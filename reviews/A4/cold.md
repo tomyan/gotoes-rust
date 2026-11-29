@@ -1,167 +1,122 @@
-Commit: 60503354799e588a2e83256907327ae29b97a2a8
+Commit: 0920ec697c4673af5e80613bc9c9ef1b28b3a450
 Verdict: fail
 
-Eighth cold review, at 6050335: a first review of the library change in
-841bd25 (`ObjectOnly`, the hand-written serde traits) and of the factory
-change in 6050335. I passed f5de904.
+Ninth cold review, a confirm pass at 0920ec6 on finding P1 of the review of
+6050335, and a reading of the test-only commit f7d00da.
 
-The library change is correct and I have no finding against it. The verdict
-is fail on one finding, P1: two sentences added to `FACTORY.md` say the new
-structure rule makes every public item a named line in `lib.rs`, and three
-ways of making an item public without such a line were observed to pass the
-whole gate.
+The three forms reported as P1 are now refused. The verdict is fail on one
+finding, P2: the reworded sentence at `FACTORY.md:36` says a `lib.rs` has no
+public item declared in it, and three ordinary kinds of public item declared
+there were observed to pass the whole gate without a change to
+`public-items.txt`.
 
 ## What was checked, and how
 
-- `scripts/check full` at 6050335: exit 0, 92 tests. `scripts/commit-check`:
-  exit 0. `scripts/mutation-gate` in a scratch clone: exit 0, "82 mutants
-  tested in 86s: 70 caught, 12 unviable".
-- `git diff f5de904 6050335` is empty for `golden/`, `filter.rs`,
-  `query_options.rs`, `rfc3339.rs`, the manifests and every script but
-  `structure-check`.
-- 44 decodes were run in a scratch clone through `from_str`, `from_value`,
-  `from_slice` and `from_reader`; the array cases were also given to Go
-  (go1.24.7, `event.Event[json.RawMessage]`).
-- The new structure rule was tried with six edits in a scratch clone; for
-  the three that passed, `scripts/check full` was run with an integration
-  test that reaches the unlisted item as `gotoes::...`. "Observed" below
-  means that.
+- `scripts/check full` at 0920ec6: exit 0, 95 tests. `scripts/commit-check`:
+  exit 0.
+- `git diff 6050335 0920ec6` over `crates/`, test files left out, shows only
+  the new `crates/gotoes/public-items.txt`. No library code changed, so the
+  review of 6050335 stands for it.
+- `scripts/public-names` on `crates/gotoes/src/lib.rs` prints exactly the nine
+  lines of `public-items.txt`.
+- Fifteen edits were tried in a scratch clone. For each that claims to make
+  an item public, an integration test reaching the item as `gotoes::...` was
+  added and `scripts/check full` run. "Observed" below means that.
 - Nothing in `/home/user/gotoes-rust` was changed except this file.
 
 ## Open finding
 
-### P1. The new rule does not make each public item a named line in `lib.rs` (observed; `FACTORY.md:36` and `:100` say it does)
+### P2. Three kinds of public item declared in `lib.rs` pass (observed; `FACTORY.md:36` says there is none)
 
-`FACTORY.md:36`: "A `lib.rs` has no public module and no glob re-export, so
-each public item is a named line there." `FACTORY.md:100`: "An item made
-public is a new `pub use` line in `lib.rs`, which the structure check
-forces".
+`FACTORY.md:36`: "A `lib.rs` has no `pub mod` line, no one-line glob
+re-export and no public item declared in it; ... Making a name public from
+the crate root therefore takes a change to that list." The header of
+`scripts/structure-check` (`:12-14`) says the same.
 
-`scripts/structure-check:39-42` refuses a line of `lib.rs` that starts
-`pub mod`, and a line that holds both `pub use` and `*`. Each of these
-passed `scripts/check full` (exit 0, 93 tests, the added test reading the
-item from outside the crate):
+`scripts/structure-check:51` refuses a line that starts `pub` followed by one
+of `fn`, `struct`, `enum`, `trait`, `const`, `static`, `type`, `macro`. Each
+of these, added to `lib.rs` with `public-items.txt` untouched, passed
+`scripts/check full` (exit 0, 96 tests, the added test using the item from
+outside the crate):
 
-1. A module re-exported by name. `filter.rs` gains
-   `pub mod widened { pub const UNLISTED: u8 = 1; }` and `lib.rs` reads
-   `pub use filter::{Filter, OWNER_WILDCARD, matches_filters, widened};`.
-   `gotoes::widened::UNLISTED` is public. The crate now has a public module,
-   and everything public inside it, present and future, has no line in
-   `lib.rs`.
-2. A glob on its own line. With `#[rustfmt::skip]` on the item:
+1. `pub async fn unlisted() -> u8 { ... }`: `gotoes::unlisted()` is public.
+2. `pub extern crate serde_json;`: `gotoes::serde_json` is public, and with
+   it every public item of that crate.
+3. `pub union Unlisted { pub a: u8 }`: `gotoes::Unlisted` is public.
 
-       pub use filter::{
-           Filter, OWNER_WILDCARD, matches_filters,
-           widened::*,
-       };
+None is contrived: each is the plain way to write that item. The
+"What is not checked by a machine" item (`FACTORY.md:100`) names three things
+the search does not see, and these are not among them.
 
-   `gotoes::UNLISTED` is public. The `*` is not on the line that holds
-   `pub use`. Without `rustfmt::skip` the same thing happens once the list is
-   long enough for rustfmt to break it.
-3. `#[macro_export]` on a `macro_rules!` in a private module:
-   `gotoes::unlisted!()` is public with no line in `lib.rs` at all.
+The rule can be stated the other way round and then holds for every keyword:
+in a `lib.rs`, refuse any line that starts with `pub` and is not `pub use` or
+`pub(crate)`. That needs no list of item kinds.
 
-The first two sentences are therefore untrue as written. Refused, as the
-rule intends (observed): `pub mod filter;` in `lib.rs`, and
-`pub use filter::*;` on one line; `pub(crate) mod` passes, as it should.
+Two further forms passed (observed, exit 0). Both need a deliberate
+construction, and I count them under the sentence at `FACTORY.md:100` that
+the check "is a text search over `lib.rs` and is not complete"; they are not
+part of what fails this pass, but that sentence lists three cases as if they
+were all of them, and these are two more:
 
-A search of the text cannot settle what is public, as with `allow`. Say what
-the check does (it refuses those two lines in `lib.rs`), list the three
-forms under "What is not checked by a machine", and leave the claim to the
-API snapshot that paragraph already names as the next addition. I read for
-it at this commit: `lib.rs:11-13` are the only `pub use` lines, and there is
-no `pub mod` and no `#[macro_export]` anywhere under `crates/`.
+- a `pub mod matches_filters { pub const UNLISTED: u8 = 1; }` in
+  `filter.rs`, beside the function of that name. `pub use
+  filter::matches_filters` re-exports both, since a module and a function
+  have separate namespaces, and `gotoes::matches_filters::UNLISTED` is
+  public. The name was already on the list, for the function.
+- `pub` passed to a local macro as a visibility
+  (`($v:vis, $p:path) => { $v use $p; }`, then
+  `export!(pub, filter::widened::UNLISTED);`): `pub use` is never written.
 
-## First review: 841bd25
+## Confirm pass on P1
 
-### How it works
+| Form | State at 0920ec6 |
+|---|---|
+| 1. A module re-exported by name (`widened` added to the `pub use` list) | Refused (observed): the names re-exported no longer equal `public-items.txt`. |
+| 2. A glob on its own line of a multi-line `pub use` | Refused (observed): `scripts/public-names` reads the whole statement and reports `*` as a name. |
+| 3. `#[macro_export]` in a private module | Refused (observed), by `structure-check:32-34`. |
 
-Each of `Event`, `EventMetadata`, `Origin` and `ErasureConfig` keeps its
-derive, with `#[serde(remote = "Self")]`, which makes the derive write
-inherent `serialize` and `deserialize` functions and not the trait
-implementations. The traits are then written by hand (`event.rs:102-134`):
-`Serialize` calls the derived function unchanged; `Deserialize` calls the
-derived function with the deserializer wrapped in `ObjectOnly`
-(`object_only.rs:10-33`), whose `deserialize_struct` calls the inner
-`deserialize_map`.
+Also refused, as the text says (observed): a new name added to a `pub use`
+with the list unchanged; a re-export under a new name
+(`Unlisted as Filter2`); a name on the list that `lib.rs` does not
+re-export; `pub fn` and `pub const fn` declared in `lib.rs`.
 
-### Encoding
+## The two `FACTORY.md` sentences against the scripts
 
-Unchanged. The hand-written `Serialize` passes `self` and the serializer
-straight to the function the derive wrote from the same attributes as before
-(`event.rs:106-110, 124-128`); an inherent function is chosen over the trait
-method of the same name, so the call does not recurse. Observed: an event
-decoded and encoded again equals its input byte for byte, and the 16 golden
-cases still pass.
+- `:36`. "no `pub mod` line": so (`structure-check:45`). "no one-line glob
+  re-export": so (`:48`). "the names its `pub use` statements re-export,
+  globs and multi-line statements included, must be exactly those in the
+  crate's `public-items.txt`": so (`:54-59`, `scripts/public-names`); a
+  nested group (`a::{B, C}` inside a group) is not parsed into names but
+  yields text that cannot equal a listed name, so it is refused, not
+  admitted. "`#[macro_export]` is refused": so. "no public item declared in
+  it" and the conclusion drawn from it: not so, P2.
+- `:100`. "A name made public at the crate root is a new line in the crate's
+  `public-items.txt`, which the structure check forces": true for
+  re-exports; not for the three kinds in P2. "a public field or method added
+  to a type that is already public is not such a line, nor is anything inside
+  a module once that module's name is on the list, and a macro exported under
+  an attribute spelled another way than `macro_export` is not seen": each is
+  true of the scripts.
 
-### Decoding an object: as before
+## The test-only commit, f7d00da
 
-Observed, each the same result as at f5de904:
+Nothing in it is untrue of Go or of `MAPPING.md`.
 
-- absent `owner`: "missing field `owner`"; absent `data` refused for raw
-  and `Option` payloads; absent `erasure` and `agent` accepted;
-- `null` for `owner` and for `erasure` refused; `null` data for an `Option`
-  payload gives `None`;
-- a field twice: "duplicate field `seq`"; a field the type lacks: ignored;
-  `"Seq"`: "missing field `seq`";
-- the raw payload kept byte for byte, with white space and as an array
-  (`[1,2.50]`); a borrowed `&RawValue` payload; a typed payload;
-- through `from_str`, `from_slice`, `from_reader` and `from_value`, the last
-  with raw and typed payloads.
-
-### An array is refused at every level
-
-Observed through `from_str` and through `from_value`, each "invalid type:
-sequence, expected struct ...": the event, `metadata`, `erasure` (with one
-element and empty), `origin` (with two elements and one); and
-`EventMetadata`, `Origin` and `ErasureConfig` decoded alone. Go refuses the
-same five ("cannot unmarshal array into ..."). A string or a number for a
-struct is refused by both, as before. Tested at `event/tests.rs:365` on.
-
-### Forwarding every other method to `deserialize_any`
-
-It cannot change what these types do. The derived `deserialize` function of
-a struct makes exactly one call on the deserializer it is given,
-`deserialize_struct`; that is the method `ObjectOnly` overrides. The wrapper
-is consumed by that call. The fields are then decoded from the inner
-deserializer's own map access, which is not wrapped, so `data`, the raw
-payload, the times and the strings see the deserializer they saw before, and
-each nested struct wraps for itself in its own `Deserialize`. The forwarded
-methods are reachable only if a derived struct decoder called something
-other than `deserialize_struct`, which it does not.
-
-For a JSON deserializer `deserialize_map` and `deserialize_struct` differ
-only in that the second also takes an array, which is the point. Callers
-that buffer still work (observed): a `#[serde(flatten)]` field of `Origin`,
-an internally tagged enum holding `Origin`, an untagged enum (an object
-selects the `EventMetadata` arm, an array no longer does), `Vec<Origin>`,
-and `Option<Origin>` from `null`.
-
-One consequence, not a finding because the crate's contract is its JSON
-form: in a format that is not self-describing, encoding still writes a
-struct and decoding now reads a map, so a round trip through such a format
-would not hold. Nothing claims it does.
-
-### Records
-
-- `MAPPING.md:20`, "decoding a JSON array where an object is expected:
-  refused. As Go's decoder does": true, observed on both sides.
-- No public item added or changed: `lib.rs:11-13` are as before, and
-  `object_only` is a private module with `pub(crate)` items. The four types
-  implement the same traits as before. No `#[expect]` added.
-- `object_only.rs:1-5` and `event.rs:102-103` say what the code does.
-
-## The other changed statements
-
-- `FACTORY.md`, "Raising a limit", the entry of 2026-11-29: true of this
-  commit. `.claude/agents/test-adversary.md` now excepts a variant whose only
-  fault is a bound beyond every tested size, provided a test covers a range
-  of sizes, which is what the entry says. The adversary report at f5de904 is
-  headed "seventh round" and proposes that such a bound should not count.
-  The change is recorded with its date and reason, as the section requires.
-- `FACTORY.md:100`, the rest of the sentence ("a public field or method added
-  to a type that is already public is not such a line"; the snapshot "would
-  catch both"): true.
+- `filter/list_tests.rs:101-141`: an event with one field empty is still
+  matched by no filters, by the default filter, by the owner wildcard, and by
+  a namespace or aggregate-type filter that does not name the emptied field.
+  In Go each of those conditions is true for such an event
+  (`internal/store/filter_match.go:16-45`).
+- `filter/list_tests.rs:143-161`: an event with every text field empty is
+  matched by no filters, the default filter, the wildcard alone and after
+  another owner, and an aggregate type of `""`. In Go a non-nil
+  `AggregateType` pointing at `""` equals an empty `AggregateType`
+  (`filter_match.go:33`), so that last case matches there too.
+- `tests/public_api.rs:200-208`: a payload may borrow from the text, as
+  `&RawValue` and as `&str`. This is about the Rust types only; it is
+  consistent with the `Event` row.
+- `crates/gotoes/public-items.txt`: the nine names `lib.rs` re-exports, each
+  a row of `MAPPING.md`.
 
 ## Standing, unchanged
 
