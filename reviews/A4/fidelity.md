@@ -1,0 +1,94 @@
+Commit: ba800c7630e611792bf48451eac65849db6757ff
+Verdict: pass
+
+Slices A2 (event model JSON), A3 (filters and filter matching) and A4 (query options and their validation), reviewed together.
+Base commit: b9690d5651bb93369c0a19cb133e331034eb542d. Go reference: `/home/user/gotoes` (HEAD efa22193a5ac, tree f46304e7, the same tree as 9bdd029, which `golden/SOURCE` records).
+Rust tests: `crates/gotoes/src/{event,filter,query_options,rfc3339}/tests.rs`, 41 tests, all pass at the reviewed commit (`cargo test -p gotoes`).
+Reference files: I ran `golden/gen/main.go` in a scratch copy of the Go checkout. `events.json`, `filter_contract.json` and `times.json` come out byte for byte as committed.
+
+Nothing is missing or weakened. Nine Go tests or subtests are out of scope, each by a row in `MAPPING.md`. One ported case differs from Go in one input field that does not decide the result (observation 1).
+
+## A2: event model JSON
+
+| Go file | Go test or case | Status | Rust test, or reason |
+|---|---|---|---|
+| `event_test.go` | `TestEvent_TypeSafety` | later slice (A2c) | Its assertions go through `AssertEventType`. `MAPPING.md` row `AssertEventType`: not yet mapped, slice A2c. |
+| `event_test.go` | `TestStreamState_BufferOperations` / `TakeEvent` | not applicable | `MAPPING.md` row `StreamState.BufferedEvents, TakeEvent, TakeEvents, PeekEvents`: left out; the row names this test. |
+| `event_test.go` | `TestStreamState_BufferOperations` / `TakeEvents` | not applicable | Same row. |
+| `event_test.go` | `TestStreamState_BufferOperations` / `PeekEvents` | not applicable | Same row. |
+| `event_test.go` | `TestEvent_JSONMarshaling` | ported | `given_a_typed_event_when_encoded_and_decoded_then_metadata_and_payload_are_kept`. Seq 1, id `evt-123`, created 2024-01-01T12:00:00Z, payload of two strings and the float 45000.0; domain names renamed. Compares the whole metadata and payload, where Go compares three fields. |
+| `erasure_test.go` | `TestEventMetadata_WithErasureConfig` / "should serialize erasure config when present" | ported | `given_an_erasure_expiry_when_encoded_and_decoded_then_the_expiry_is_kept`. A fixed UTC expiry in place of `time.Now().Add(time.Hour)`; one equality covers Go's three checks (erasure present, expiry present, expiry equal). |
+| `erasure_test.go` | `TestEventMetadata_WithErasureConfig` / "should omit erasure field when nil" | ported | `given_no_erasure_when_encoded_then_the_erasure_field_is_absent`. |
+| `clone_test.go` | `TestCloneSharesNoPointer` | not applicable | `MAPPING.md` row `EventMetadata.Clone`: `#[derive(Clone)]`; the row names this test as having no Rust form. See observation 2. |
+| `event_seq_ref_test.go` | `TestEventSeqRef_JSONMarshaling` | later slice (A6) | `MAPPING.md` row `EventSeqRef`: not yet mapped, slice A6. |
+| `event_seq_ref_test.go` | `TestEventSeqRef_InStruct` | later slice (A6) | Same row. |
+| `event_seq_ref_test.go` | `TestEventSeqRef_ZeroValue` | later slice (A6) | Same row. |
+
+## A3: filters and filter matching
+
+The Go event is seq 1, id `test-1`, schema type `order_placed_v1`, aggregate `order` / `order-123`, namespace `orders`. The Rust event is the same with `quote_received_v1`, `quote` / `quote-123`, `delivery`, and an owner `team:demo` (Go's is empty; no case below sets `owners`, so the owner does not bear on any of them).
+
+| Go file | Go test or case | Status | Rust test |
+|---|---|---|---|
+| `filter_match_test.go` | `TestMatchesFilters_GivenTheFilterContract_...` over `filtercontract.Cases()`: no filters; empty filter; one owner; two owners; owner wildcard; owner and wildcard; owner matching nothing; empty owners with namespace; namespace; aggregate type; aggregate IDs; schema types; owner and schema type in one filter; owner and namespace in one filter; either of two filters (15 cases, 5 fixtures) | ported | `given_the_filter_contract_when_each_fixture_is_tested_then_it_selects_the_contracts_events`. Reads `golden/filter_contract.json`, which the generator writes from `filtercontract.Fixtures()` and `Cases()`; the counts 5 and 15 are pinned; the selected IDs are compared in order with `want_ids`, a stricter comparison than Go's `fmt.Sprint` of both. |
+| `filter_match_cases_test.go` | `TestMatchesFilter_GivenOneFilter` / Empty filter matches all | ported | `given_an_empty_filter_or_a_namespace_when_matched_then_the_namespace_decides` |
+| | / Namespace match | ported | same test |
+| | / Namespace mismatch | ported | same test (`billing` for `payments`) |
+| | / Schema type match | ported | `given_schema_types_when_matched_then_the_events_must_be_listed` (two listed, the event's first) |
+| | / Schema type mismatch | ported | same test |
+| | / Aggregate type match | ported | `given_an_aggregate_type_when_matched_then_it_must_equal_the_events` |
+| | / Aggregate type mismatch | ported | same test |
+| | / Aggregate ID match | ported | `given_aggregate_ids_when_matched_then_the_events_must_be_listed` (`-123`, `-456`) |
+| | / Aggregate ID mismatch | ported | same test (`-456`, `-789`) |
+| | / Combined filter all match (AND logic) | ported | `given_several_fields_in_one_filter_when_matched_then_all_must_match` (namespace, schema type, aggregate type, aggregate ID) |
+| | / Combined filter partial match (AND logic) | ported | same test. See observation 1. |
+| `filter_match_cases_test.go` | `TestMatchesFilters_GivenSeveralFilters` / No filters matches all | ported | `given_several_filters_when_matched_then_any_one_matching_is_enough` |
+| | / Single filter match | ported | same test |
+| | / Multiple filters, first matches (OR logic) | ported | same test |
+| | / Multiple filters, second matches (OR logic) | ported | same test (namespace mismatch, then schema type match) |
+| | / Multiple filters, none match | ported | same test (namespace mismatch, aggregate type mismatch) |
+
+## A4: query options and their validation
+
+| Go file | Go test or case | Status | Rust test |
+|---|---|---|---|
+| `query_options_test.go` | `TestResolveTimeStart_..._ThenItUsesOneUTCInstant` / FromTime | ported | `given_from_time_when_resolved_then_it_is_the_same_instant_in_utc`. Same times (05:30 at -7, query start 12:00 at +2); asserts the instant 12:30 UTC, the UTC offset, and `from_interval` cleared. |
+| | / FromInterval | ported | `given_from_interval_when_resolved_then_it_is_the_query_start_less_the_interval_in_utc`. 45 minutes; asserts 09:15 UTC, the UTC offset, and `from_interval` cleared. |
+| `query_options_at_least_test.go` | `TestValidateQueryOptions_GivenANegativeAtLeastSequence_ThenItIsRefusedNamingTheFieldAndTheValue` | ported | `given_a_negative_at_least_sequence_then_it_is_refused_naming_the_field_and_the_value`. Value -1; the variant and Go's exact text. |
+| | `TestValidateQueryOptions_GivenAnAtLeastSequenceOfZeroOrMoreWithEachStartSelector_ThenItIsAccepted` (no selector, SinceSequence 3, LatestN 2, FromNow, FromLatestSchemaType, ToSequence 3, FromPrimary; each with 0 and 7) | ported | `given_an_at_least_sequence_of_zero_or_more_with_each_start_selector_then_it_is_accepted`. The same 7 cases and both values. |
+| | `TestValidateQueryOptions_GivenAtLeastSequenceOnALiveQuery_ThenItIsRefusedNamingTheOption` | ported | `given_at_least_sequence_on_a_live_query_then_it_is_refused_naming_the_option`. Stream with 3; the variant and Go's exact text. |
+
+### Other Go tests that assert the behaviour of the three functions
+
+Found by searching the Go repository for the function names and the four error texts. Each reaches the function through a store or the SSE handler; only the assertion about the function is in scope, and how the error is surfaced (from `Next`, from `NewHandler` with the prefix `SSE QueryOptions:`) belongs to later slices.
+
+| Go file | Assertion about the function | Status | Rust test |
+|---|---|---|---|
+| `internal/testutil/start_position_contract.go`, `runStartSelectorRejectionContract` | each pair of the five start selectors: "start selectors cannot be combined" | ported | `given_two_start_selectors_when_validated_then_it_is_refused` (every ordered pair, the same selector values) with the text in `given_the_other_refusals_when_displayed_then_the_text_is_gos` |
+| same | LatestN with each of the five selectors: the same error | ported | `given_latest_n_when_validated_then_it_is_accepted_alone_and_refused_with_a_start_selector` (LatestN 2 for Go's 1) |
+| `internal/testutil/from_latest_schema_type_contract.go` | FromLatestSchemaType with SinceSequence, FromNow, FromTime, FromInterval, LatestN: the same error | ported | the two tests above |
+| `sse/config_test.go`, `TestNewHandler_GivenConflictingStartSelectors_...` | FromNow and LatestN; FromNow and SinceSequence; FromTime and FromInterval: error contains the conflict text | ported | the two tests above |
+| `internal/testutil/store_lifecycle_cases.go` | Stream, FromNow and SinceSequence are invalid | ported | `given_several_broken_rules_when_validated_then_the_first_in_gos_order_is_returned` (first assertion: the same three with more set) |
+| `postgresstore/primary_reads_test.go`, `memorystore/from_primary_test.go` | Stream with FromPrimary: error contains "QueryOptions.FromPrimary applies to historical queries only" | ported | `given_from_primary_when_validated_then_it_is_refused_only_on_a_live_query`, and the whole text in `given_the_other_refusals_when_displayed_then_the_text_is_gos` |
+| `postgresstore/at_least_sequence_test.go`, `memorystore/at_least_sequence_test.go` | AtLeastSequence -1: the negative-value text; Stream with AtLeastSequence 1: the live-query text | ported | the two A4 `at_least_sequence` tests above |
+| `memorystore/at_least_sequence_test.go` and `postgresstore/at_least_sequence_test.go`, ToSequence below AtLeastSequence | the read is checked against ToSequence (through `AtLeastTarget`) | later slice | A store's action on the options. The function itself is checked by `given_at_least_sequence_when_the_target_is_asked_then_it_is_the_lower_of_it_and_to_sequence`. |
+| `postgresstore/query_match_test.go` | calls `ResolveTimeStart` to prepare options; asserts nothing about it | not a test of the function | |
+
+None has an assertion about the three functions without a Rust equivalent.
+
+## Rust tests with no Go test
+
+| Rust test | Supported by |
+|---|---|
+| event: `given_the_json_go_encodes_...`, `given_go_json_when_decoded_...`, `given_raw_data_...`, `given_an_empty_agent_...`, `given_json_with_a_field_this_type_does_not_have_...`, `given_a_sequence_when_decoded_...`, the two "not RFC 3339" tests | Go source and `golden/events.json` (16 cases, pinned). Go also ignores unknown fields, refuses a sequence above the int64 range and refuses a time that is not RFC 3339. |
+| event: `given_json_with_a_required_field_absent_...`, `given_null_for_a_metadata_field_...`, `given_a_field_written_twice_...`, `given_an_optional_payload_type_when_data_is_absent_...`, `..._is_null_...` | **Not Go's behaviour.** Go leaves an absent or `null` field at its zero value and takes the last of a repeated field. Each is a recorded divergence with a `MAPPING.md` row (status: proposed). |
+| rfc3339: all four | `golden/times.json` (39 cases, pinned). Three strings Go accepts are refused: **not Go's behaviour**, recorded in the `MAPPING.md` row "times in JSON: decoding", and the test checks that Go accepts exactly those three. |
+| filter: `given_owners_when_matched_...` | Go source (`MatchesFilter`, `OwnerWildcard`) and the contract's owner cases. |
+| query options: `given_no_options_or_one_start_selector_...`, `given_from_primary_...` (historical accepted), `given_the_other_refusals_when_displayed_...`, `given_several_broken_rules_...`, `given_no_time_selector_when_resolved_...`, `given_at_least_sequence_when_the_target_is_asked_...` | Go source, `internal/store/query_options.go`: the rules, their order, the texts and `AtLeastTarget` read the same. |
+
+## Observations (not part of the verdict)
+
+1. "Combined filter partial match (AND logic)": Go's filter sets namespace (match), schema types (mismatch) and aggregate type (match), and leaves aggregate IDs empty. The Rust filter also sets `aggregate_ids` to the event's ID. The one mismatching field and the expected `false` are the same, so the case tests the same thing, but the input is not field for field Go's. Building the Rust filter without `aggregate_ids` would make it exact.
+2. `TestCloneSharesNoPointer` also asserts that the clone equals the original. No Rust test asserts `metadata.clone() == metadata`; the `MAPPING.md` row declares the whole test as having no Rust form (carried over from the A2 review).
+3. Go has no unit test of `AtLeastTarget` and none of `ResolveTimeStart` with no time selector; the Rust tests for both rest on the Go source alone.
+4. `QueryOptions.DisableNotifications` is left out by `MAPPING.md`; no Go test in the files reviewed asserts anything about it.
