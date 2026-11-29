@@ -1,25 +1,42 @@
 src/event.rs: #[derive(Debug, Clone, Serialize, Deserialize)]
+src/event.rs: #[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 src/event.rs: pub struct Event<T = Box<RawValue>> {
 src/event.rs: pub metadata: EventMetadata,
+src/event.rs: #[serde(deserialize_with = "present")]
 src/event.rs: pub data: T,
 src/event.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct EventMetadata {
 src/event.rs: pub seq: i64,
 src/event.rs: pub id: String,
 src/event.rs: pub owner: String,
+src/event.rs: #[serde(with = "crate::rfc3339")]
 src/event.rs: pub created: OffsetDateTime,
 src/event.rs: pub schema_type: String,
 src/event.rs: pub aggregate_type: String,
 src/event.rs: pub aggregate_id: String,
 src/event.rs: pub namespace: String,
+src/event.rs: #[serde(
+src/event.rs: default,
+src/event.rs: deserialize_with = "some",
+src/event.rs: skip_serializing_if = "Option::is_none"
+src/event.rs: )]
 src/event.rs: pub erasure: Option<ErasureConfig>,
 src/event.rs: pub origin: Origin,
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct Origin {
 src/event.rs: pub actor: String,
+src/event.rs: #[serde(default, skip_serializing_if = "String::is_empty")]
 src/event.rs: pub agent: String,
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct ErasureConfig {
+src/event.rs: #[serde(
+src/event.rs: default,
+src/event.rs: with = "crate::rfc3339::option",
+src/event.rs: skip_serializing_if = "Option::is_none"
+src/event.rs: )]
 src/event.rs: pub expires_at: Option<OffsetDateTime>,
 src/event.rs: impl Serialize for $name {
 src/event.rs: impl<'de> Deserialize<'de> for $name {
@@ -34,7 +51,9 @@ src/filter.rs: pub schema_types: Vec<String>,
 src/filter.rs: pub aggregate_type: Option<String>,
 src/filter.rs: pub aggregate_ids: Vec<String>,
 src/filter.rs: impl Filter {
+src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches(&self, metadata: &EventMetadata) -> bool {
+src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
@@ -54,9 +73,15 @@ src/query_options.rs: pub from_primary: bool,
 src/query_options.rs: pub at_least_sequence: Option<i64>,
 src/query_options.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/query_options.rs: pub enum QueryOptionsError {
+src/query_options.rs: StartSelectorConflict,
+src/query_options.rs: FromPrimaryOnLiveQuery,
+src/query_options.rs: AtLeastSequenceOnLiveQuery,
+src/query_options.rs: NegativeAtLeastSequence(i64),
 src/query_options.rs: impl fmt::Display for QueryOptionsError {
 src/query_options.rs: impl std::error::Error for QueryOptionsError {}
 src/query_options.rs: impl QueryOptions {
 src/query_options.rs: pub fn validate(&self) -> Result<(), QueryOptionsError> {
+src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
+src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn at_least_target(&self) -> Option<i64> {

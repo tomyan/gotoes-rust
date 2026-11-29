@@ -8,8 +8,9 @@
 #     lint is
 #     #[expect(lint, reason = "...")]
 #   - every crate takes the workspace lints
-#   - the lines of a crate's source that declare something pub are exactly
-#     those recorded in its public-surface.txt
+#   - the lines of a crate's source that make up its public surface (see
+#     scripts/public-surface) are exactly those recorded in its
+#     public-surface.txt
 #   - no #[macro_export]
 #   - in a lib.rs the only line that begins "pub" is a "pub use"; it has no
 #     glob re-export; and the names it re-exports are exactly those listed in
