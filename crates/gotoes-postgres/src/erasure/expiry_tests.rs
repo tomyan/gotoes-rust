@@ -31,6 +31,11 @@ fn given_events_expired_before_and_within_the_margin_and_unexpired_then_only_the
     assert!(now + Duration::hours(1) >= bound);
 }
 
+// Go: TestEraseExpiredEvents_GivenAnExpiredEventExpressedInANonUTCLocation_WhenReadAndErased_ThenBothUseTheSameInstant
+// (postgresstore/erasure_test.go) erases an event whose expiry is written
+// in a zone nine hours from UTC, which needs a database. The part of it
+// that is a rule here: a time's zone does not change the instant, and the
+// instant the statement is given is in UTC.
 #[test]
 fn given_a_clock_in_another_zone_then_the_result_is_in_utc() {
     let now = OffsetDateTime::from_unix_timestamp(1_795_947_330)
@@ -79,5 +84,17 @@ fn given_a_time_whose_utc_form_is_past_the_latest_by_more_than_the_margin_then_t
     let bound = erasable_before(now);
 
     assert_eq!(bound, latest());
+    assert_eq!(bound.offset(), UtcOffset::UTC);
+}
+
+#[test]
+fn given_a_time_whose_utc_form_is_past_the_latest_by_less_than_the_margin_then_the_result_is_exact()
+{
+    let now =
+        PrimitiveDateTime::MAX.assume_offset(UtcOffset::from_hms(0, -1, 0).expect("an offset"));
+
+    let bound = erasable_before(now);
+
+    assert_eq!(bound, latest() - Duration::minutes(4));
     assert_eq!(bound.offset(), UtcOffset::UTC);
 }

@@ -43,3 +43,13 @@ fn given_the_runs_batch_size_then_the_statement_limits_to_one_thousand_at_the_wa
     assert_eq!(statement.parameters[1], Parameter::BigInt(41));
     assert_eq!(statement.parameters[2], Parameter::BigInt(1000));
 }
+
+// Go wraps and inspects errors as the `error` interface; here the refusals
+// are `std::error::Error`, so the store's error type can carry them.
+#[test]
+fn given_the_refusals_then_each_is_an_error() {
+    fn is_error<E: std::error::Error>(_: &E) {}
+
+    is_error(&BatchSizeBelowOne(0));
+    is_error(&super::scope::EraseScopeError::Owner);
+}
