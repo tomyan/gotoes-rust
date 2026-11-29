@@ -290,6 +290,11 @@ fn given_null_for_a_metadata_field_when_decoded_then_it_is_refused() {
         decode(&event).is_err(),
         "null for expires_at must be refused"
     );
+    event["metadata"]["erasure"] = serde_json::Value::Null;
+    assert!(decode(&event).is_err(), "null for erasure must be refused");
+    event["metadata"]["erasure"] = serde_json::json!({});
+    event["metadata"]["origin"]["agent"] = serde_json::Value::Null;
+    assert!(decode(&event).is_err(), "null for agent must be refused");
 }
 
 #[test]

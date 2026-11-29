@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use time::macros::datetime;
-use time::{OffsetDateTime, UtcOffset};
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
 use super::{QueryOptions, QueryOptionsError};
 
@@ -416,4 +416,43 @@ fn given_both_time_selectors_when_resolved_then_the_interval_is_used() {
     let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
     assert_eq!(resolved.from_time, Some(datetime!(2026-07-19 9:15 UTC)));
     assert_eq!(resolved.from_interval, None);
+}
+
+#[test]
+fn given_an_interval_reaching_before_the_earliest_time_when_resolved_then_it_is_the_earliest() {
+    let earliest = PrimitiveDateTime::MIN.assume_utc();
+    for interval in [Duration::from_hours(20_000 * 366 * 24), Duration::MAX] {
+        let options = with(|options| options.from_interval = Some(interval));
+        let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
+        assert_eq!(resolved.from_time, Some(earliest), "interval {interval:?}");
+    }
+}
+
+#[test]
+fn given_a_time_whose_utc_form_is_out_of_range_when_resolved_then_it_is_the_nearest_time_held() {
+    let resolve = |time| {
+        let options = with(|options| options.from_time = Some(time));
+        options
+            .resolve_time_start(datetime!(2026-07-19 12:00 +2))
+            .from_time
+    };
+    let after_latest = datetime!(9999-12-31 23:59:59 -1);
+    assert_eq!(
+        resolve(after_latest),
+        Some(PrimitiveDateTime::MAX.assume_utc())
+    );
+    let before_earliest = datetime!(-9999-01-01 0:00 +1);
+    assert_eq!(
+        resolve(before_earliest),
+        Some(PrimitiveDateTime::MIN.assume_utc())
+    );
+}
+
+#[test]
+fn given_a_query_start_out_of_range_in_utc_when_an_interval_is_resolved_then_it_counts_from_the_latest_time()
+ {
+    let options = with(|options| options.from_interval = Some(Duration::from_secs(1)));
+    let resolved = options.resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
+    let latest = PrimitiveDateTime::MAX.assume_utc();
+    assert_eq!(resolved.from_time, Some(latest - Duration::from_secs(1)));
 }

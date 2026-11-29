@@ -138,8 +138,9 @@ func toFilterJSON(filter gotoes.Filter) filterJSON {
 	}
 }
 
-// timeCase is one JSON string decoded as a time.Time: whether Go accepts
-// it, and what Go encodes the decoded time to.
+// timeCase is one JSON string decoded as a time.Time: whether Go's decoder
+// accepts it, and what Go encodes the decoded time to. Encoded is empty
+// when Go decodes the string and then fails to encode the time.
 type timeCase struct {
 	Input    string `json:"input"`
 	Accepted bool   `json:"accepted"`
@@ -175,6 +176,7 @@ func timeCases() []timeCase {
 		"2026-11-29T10:15:30+0100",
 		"2026-11-29T10:15:30+01",
 		"2026-11-29T10:15:30+24:00",
+		"2026-11-29T10:15:30-24:00",
 		"2026-11-29T10:15:30+01:60",
 		"2026-11-29T10:15:30-00:00",
 		"2026-11-29T10:15:30+00:00",
@@ -204,9 +206,8 @@ func timeCases() []timeCase {
 		var decoded time.Time
 		c := timeCase{Input: input}
 		if err := json.Unmarshal(quoted, &decoded); err == nil {
-			encoded, err := json.Marshal(decoded)
-			if err == nil {
-				c.Accepted = true
+			c.Accepted = true
+			if encoded, err := json.Marshal(decoded); err == nil {
 				if err := json.Unmarshal(encoded, &c.Encoded); err != nil {
 					panic(err)
 				}

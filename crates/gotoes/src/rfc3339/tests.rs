@@ -17,20 +17,23 @@ struct TimeCase {
     encoded: String,
 }
 
-/// Strings Go accepts that are not RFC 3339, and that this port refuses
-/// (`MAPPING.md`, "Times"): a comma before the fraction, a one-digit hour,
-/// and an offset of 60 minutes.
-const REFUSED_THOUGH_GO_ACCEPTS: [&str; 3] = [
+/// Strings Go's decoder accepts that are not RFC 3339, and that this port
+/// refuses (`MAPPING.md`, "Times"): a comma before the fraction, a one-digit
+/// hour, an offset of 60 minutes, and an offset of 24 hours, which Go
+/// decodes and then cannot encode.
+const REFUSED_THOUGH_GO_ACCEPTS: [&str; 5] = [
     "2026-11-29T10:15:30,5Z",
     "2026-11-29T10:15:30+01:60",
     "2026-11-29T1:15:30Z",
+    "2026-11-29T10:15:30+24:00",
+    "2026-11-29T10:15:30-24:00",
 ];
 
 fn cases() -> Vec<TimeCase> {
     let cases: Vec<TimeCase> = serde_json::from_str(GOLDEN).expect("golden/times.json decodes");
     assert_eq!(
         cases.len(),
-        44,
+        45,
         "the number of cases golden/gen/main.go writes"
     );
     cases
@@ -61,7 +64,7 @@ fn given_each_time_go_accepts_when_parsed_and_encoded_then_the_text_is_what_go_e
 }
 
 #[test]
-fn given_the_three_recorded_differences_then_go_accepts_each_and_the_table_holds_each() {
+fn given_the_recorded_differences_then_go_accepts_each_and_the_table_holds_each() {
     let cases = cases();
     for input in REFUSED_THOUGH_GO_ACCEPTS {
         let case = cases.iter().find(|case| case.input == input);

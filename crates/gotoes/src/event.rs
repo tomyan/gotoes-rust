@@ -11,7 +11,8 @@ mod tests;
 ///
 /// `T` is the payload's type. The default, [`RawValue`], is the payload's
 /// stored JSON, kept byte for byte and not decoded; the stores and the
-/// server use it. The JSON form is the one Go's `event.Event` encodes to.
+/// server use it. For a compact payload the JSON form is the one Go's
+/// `event.Event` encodes to; `MAPPING.md` lists where the two differ.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]
 pub struct Event<T = Box<RawValue>> {
@@ -26,6 +27,14 @@ pub struct Event<T = Box<RawValue>> {
 /// whose type is an `Option` be absent.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
     T::deserialize(deserializer)
+}
+
+/// Decodes an optional field that, when written, must hold a value: `null`
+/// is refused.
+fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 /// The metadata of an event.
@@ -52,7 +61,11 @@ pub struct EventMetadata {
     /// The namespace.
     pub namespace: String,
     /// When the event may be erased; `None` for an event kept for ever.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "some",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub erasure: Option<ErasureConfig>,
     /// The provenance of the event.
     pub origin: Origin,

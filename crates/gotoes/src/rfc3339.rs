@@ -2,8 +2,8 @@
 //! `time.Time` decodes them and encoded as Go encodes them.
 //!
 //! `golden/times.json` records which strings Go accepts. This module
-//! accepts the same ones, except three that Go's standard library accepts
-//! outside RFC 3339 (`MAPPING.md`, "Times").
+//! accepts the same ones, except four kinds that Go's standard library
+//! accepts outside RFC 3339 (`MAPPING.md`, "Times").
 
 use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
 use time::OffsetDateTime;

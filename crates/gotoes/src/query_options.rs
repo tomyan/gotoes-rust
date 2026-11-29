@@ -3,10 +3,36 @@
 use std::fmt;
 use std::time::Duration;
 
-use time::{OffsetDateTime, UtcOffset};
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
 #[cfg(test)]
 mod tests;
+
+/// The earliest and latest times the `time` crate holds, in UTC.
+const EARLIEST: OffsetDateTime = PrimitiveDateTime::MIN.assume_utc();
+const LATEST: OffsetDateTime = PrimitiveDateTime::MAX.assume_utc();
+
+/// The same instant in UTC. An instant outside the years the `time` crate
+/// holds becomes the nearest one it does hold: a time east of UTC can only
+/// fall before the earliest, and one west of UTC only after the latest.
+fn in_utc(time: OffsetDateTime) -> OffsetDateTime {
+    let out_of_range = if time.offset().is_positive() {
+        EARLIEST
+    } else {
+        LATEST
+    };
+    time.checked_to_offset(UtcOffset::UTC)
+        .unwrap_or(out_of_range)
+}
+
+/// The time `interval` before `time`, or the earliest time when that is
+/// before it.
+fn earlier_by(time: OffsetDateTime, interval: Duration) -> OffsetDateTime {
+    time::Duration::try_from(interval)
+        .ok()
+        .and_then(|interval| time.checked_sub(interval))
+        .unwrap_or(EARLIEST)
+}
 
 /// Configures a query. At most one start selector may be set:
 /// `since_sequence`, `from_time`, `from_interval`, `from_now` or
@@ -112,13 +138,15 @@ impl QueryOptions {
 
     /// Converts the time selectors to one fixed UTC instant in `from_time`.
     /// The caller supplies the time the query started, so that
-    /// `from_interval` cannot slide during a stream.
+    /// `from_interval` cannot slide during a stream. A start outside the
+    /// years this crate's time type holds becomes the nearest time it holds.
     #[must_use]
     pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
         if let Some(interval) = self.from_interval.take() {
-            self.from_time = Some(query_started_at.to_offset(UtcOffset::UTC) - interval);
+            let started = in_utc(query_started_at);
+            self.from_time = Some(earlier_by(started, interval));
         } else if let Some(from_time) = self.from_time {
-            self.from_time = Some(from_time.to_offset(UtcOffset::UTC));
+            self.from_time = Some(in_utc(from_time));
         }
         self
     }
