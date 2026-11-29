@@ -8,9 +8,10 @@ mod tests;
 /// no `id`, so it does not change the client's `Last-Event-ID`.
 const HEARTBEAT: &[u8] = b": heartbeat\n\n";
 
-/// The frame written when a stream has been idle for the heartbeat
-/// interval: `: heartbeat\n\n`. It reports that the connection is open and
-/// does not change the sequence a client resumes from.
+/// The frame written each time the heartbeat interval passes on an open
+/// connection, whether or not events were sent in it: `: heartbeat\n\n`. It
+/// reports that the connection is open and does not change the sequence a
+/// client resumes from.
 #[must_use]
 pub fn heartbeat_frame() -> &'static [u8] {
     HEARTBEAT

@@ -127,8 +127,8 @@ struct Internal {
 fn internal() -> Internal {
     let table: Internal = serde_json::from_str(INTERNAL).expect("golden/sse_internal.json decodes");
     assert_eq!(table.options, OPTIONS, "the order of the options in a mask");
-    assert_eq!(table.frames.len(), 148, "frames");
-    assert_eq!(table.stream.len(), 2 * 1024 + 21 * 34, "stream cases");
+    assert_eq!(table.frames.len(), 7 + 11 * 18 + 1, "frames");
+    assert_eq!(table.stream.len(), 2 * 1024 + 21 * 41, "stream cases");
     assert_eq!(table.resume.len(), 1024 + 4 * 5, "resume cases");
     table
 }
@@ -156,7 +156,7 @@ struct Exported {
 fn exported() -> Exported {
     let table: Exported = serde_json::from_str(EXPORTED).expect("golden/sse.json decodes");
     assert_eq!(table.options, OPTIONS, "the order of the options in a mask");
-    assert_eq!(table.config.len(), 3 * 1024 + 12, "config cases");
+    assert_eq!(table.config.len(), 3 * 1024 + 12 + 96, "config cases");
     assert_eq!(table.errors.len(), 5, "accepted and four refusals");
     table
 }
@@ -199,7 +199,7 @@ fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() 
     }
     assert_eq!(
         refused,
-        21 * 23,
+        21 * 29,
         "the IDs Go refuses, for each of 21 configurations"
     );
 }
