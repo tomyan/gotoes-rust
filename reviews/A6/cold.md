@@ -1,66 +1,84 @@
-Commit: a0bb7cf77a3920506cb37ab5f0da069993064575
+Commit: 50906ebd56688465b88b0b5df4cf04f89d5b113d
 Verdict: pass
 
-# Cold review, slice A6 (sequence reference markers), second confirm pass
+# Cold review, slice A6 (sequence reference markers), at 50906eb after the rebase
 
-Base e7ad7e3a28f7edd39f064c71494706256e2d004f. Reviewed before at
-0677654a2fe0bcb3533b7d26b0659e21cdaf2c2b and
-55919d5523aa6194b596fc001594f2499e0460ac; this pass covers
-`git diff 55919d5 a0bb7cf`. Go reference: my own clone of `gotoesdev/gotoes`
-at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
+Base 2ed3b47 (main). Go reference gotoesdev/gotoes at 9bdd029 (golden/SOURCE).
+I judged the code at 50906eb on its own and did not rely on the earlier pass at a0bb7cf.
 
-No open finding.
+## Gate
 
-## Earlier findings
+`scripts/check full` at 50906eb exited 0. It ran format, structure, lints,
+164 tests, doc tests, docs and dependencies, and printed "full gate passed".
 
-- Round 1, two comments saying every refusal's text is Go's word for word:
-  closed at 55919d5, still closed.
-- Round 2, `crates/gotoes/src/seq_ref/error_tests.rs:131-133` naming Go's
-  escapes as the characters themselves: closed. The comment now reads
-  `\u0085`, ` `, `­`, ` `, `​`, `﻿`, `͸`,
-  `` and `\U000e0001`, each as ASCII text. A search for any byte above
-  0x7F (`grep -nP '[^\x00-\x7F]'`) finds none in
-  `crates/gotoes/src/seq_ref.rs`, `crates/gotoes/src/seq_ref/` or
-  `crates/gotoes/tests/public_api.rs`. The forms are Go's: ` `,
-  ` `, `﻿`, `͸`, `\u0085` and `­` appeared in Go's output
-  in my differential runs, and U+E000 (private use) and U+0378 (not assigned)
-  are in no category `unicode.IsPrint` accepts.
+## Golden reproduced
 
-## What I checked at this commit
+I checked out Go at 9bdd029 in a scratch worktree and ran
+`golden/gen/main.go` from this commit against it. All five output files,
+`seq_ref.json` among them, are byte-identical to `golden/` at 50906eb. The
+three Go files (`internal/store/seq_ref_markers.go`, `seq_ref_find.go`,
+`seq_ref_patch.go`) are also unchanged between 9bdd029 and the current Go
+HEAD efa2219.
 
-**No library code changed.** Outside `reviews/`, the diff from 55919d5
-touches only `error_tests.rs`, `markers_tests.rs`, `table_tests.rs`,
-`golden/gen/main.go` and `golden/seq_ref.json`. `MAPPING.md`, `lib.rs`,
-`public-items.txt`, `public-surface.txt` and every non-test file under
-`crates/gotoes/src/` are as they were, so the review of the library at
-55919d5 stands: the order of checks in find and patch is Go's, the draw is
-uniform and in range, the one `#[expect]` reason holds, the public items match
-the `MAPPING.md` rows, and every difference from Go is a recorded row. The
-differential runs against Go (1,000,000 cases, no difference outside the
-recorded class of quoted unprintable characters) were on this library code.
+## Checked against Go, with no difference found
 
-**Gate.** `scripts/check full` exits 0.
+- `markers.rs:306,311` and `seq_ref_markers.go:34-35`: the constants match.
+- `markers.rs:351-360` and Go's `crypto/rand.Int(span)`: span - 1 has a bit
+  length of 53, so Go masks the drawn bytes to 53 bits and rejects any
+  value >= span. Rust does the same with the low 53 bits of a u64. Both
+  give a uniform draw, and "one draw in nine is thrown away" is correct
+  (10^15 / 2^53, about 0.111).
+- `markers.rs:398-409` and `seq_ref_markers.go:77-93`: the order matches
+  (source error, then the range check, then the repeat check). The bound is
+  8 draws in all, the same as Go, and the texts match.
+- `find.rs:235-271` and `seq_ref_find.go:126-145`: the checks run in the
+  same order (missing, repeated with an overlapping count, then longer
+  token). `continues_number` is the same set of bytes. A negative marker
+  is handled the same way. Every case and all 256 edge bytes are checked
+  against the golden file in `table_tests.rs`.
+- `patch.rs:436-504` and `seq_ref_patch.go:190-225`: `split_at_checked(end)`
+  together with `get(copied..start)` and `get(start..)` refuses exactly
+  `Start < copied || End > len || Start > End`. After that come the digit
+  check and then the batch-position check, in Go's order. The texts match.
+- `quote.rs` and Go's `%q` on `[]byte` (`strconv.Quote`): ASCII escapes,
+  `\x7f` and invalid bytes written as `\x..` all match, and every
+  single-byte value is checked against Go. The one difference, for
+  non-ASCII characters that `unicode.IsPrint` refuses, is stated in
+  `error.rs:1-7`, `quote.rs:11-15` and the MAPPING row.
+- All 16 Go tests in `seq_ref_*_test.go` have a Rust form that names them.
 
-**Reference file.** `golden/gen/main.go` of this commit, run in my Go clone,
-writes a `seq_ref.json` identical byte for byte to the committed one, and the
-other four files likewise. The four new rows give a reference, or a located
-marker, twice. For the two patch rows the two markers have the same span, so
-the result depends on the order of equal starts; with two or three markers
-Go's `sort.Slice` is an insertion sort and keeps the order given, which is the
-order the `MAPPING.md` row records for the port.
+## Public surface
 
-**New tests and comments.** `error_tests.rs`: two more characters, U+0378 and
-U+E000, with byte lengths 2 and 3, which are right. `markers_tests.rs`: a
-marker handed out 300 draws earlier is drawn again (304 calls: 301, two passed
-over, one used), and fifty offsets past the range in a row are each thrown
-away, which is Go's `crypto/rand.Int` having no bound on its draws. The table
-test's counts (82 find cases, 74 patch cases, 49 refused) are those of the
-regenerated file; the gate would fail otherwise. Nothing in them is untrue of
-Go or of `MAPPING.md`.
+The `lib.rs` exports and the public signatures match the A6 rows of
+`MAPPING.md`. Those rows have the status "proposed", as every row of area A
+does. `SeqRefMarkers` is not `Clone` and derives `Debug` only through
+`S: Debug`, as the row says. `public-items.txt` lists exactly the eight new
+names.
 
-## Not checked by this review
+## Findings
 
-Go's `sort.Slice` with more than twelve markers whose spans start at the same
-offset. Every such input is refused by both; which marker the refusal names
-can differ. The `MAPPING.md` row `store.PatchSeqRefMarkers` records it as
-proposed.
+None that changes behaviour, public API or the truth of a statement.
+
+## Observations (not findings)
+
+1. `patch.rs:445` uses a stable sort, so markers whose spans start at the
+   same offset are checked in the order given. Go's `sort.Slice`
+   (`seq_ref_patch.go:195`) leaves that order open, so the port does settle
+   a point Go leaves open. The behaviour is recorded in the proposed
+   `PatchSeqRefMarkers` row for the founder to approve, which is the
+   required route. It is listed here so that the approval is not missed.
+2. `markers.rs:354-359`: the rejection loop has no bound on draws. Go's
+   `crypto/rand.Int` has none either, and the comment says so. It is a
+   retry on random bits, not a wait.
+3. `SeqRefError::Draw` carries the text of the `getrandom` error, which is
+   not the text of Go's `crypto/rand` error. The row says "with the
+   source's text". Go's module pins toolchain go1.23.11, where
+   `crypto/rand` returns its errors. From Go 1.24, `crypto/rand` stops the
+   program instead, so there the Go error path cannot be reached.
+4. This is a factory matter, not the slice's: `public-surface.txt` records
+   only the first line of the multi-line `pub use seq_ref::{` in `lib.rs`.
+   It also records the private `impl fmt::Display for GoQuoted<'_>` and
+   `impl SeqRefError {`, which has only private methods. No public item is
+   missing, because `seq_ref.rs`'s `pub use` lines name all of them. Even
+   so, the script does not record a braced `use` that spans more than one
+   line in full.

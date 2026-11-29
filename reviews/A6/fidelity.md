@@ -1,19 +1,19 @@
-Commit: a0bb7cf77a3920506cb37ab5f0da069993064575
+Commit: 50906ebd56688465b88b0b5df4cf04f89d5b113d
 Verdict: pass
 
 # Fidelity review, slice A6: sequence reference markers
 
-Base e7ad7e3a28f7edd39f064c71494706256e2d004f. Go reference: gotoes `main` at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514, own clone.
+Base 2ed3b47a21cab610e507755edffe78f52e595578 (current `main`). Go reference: gotoes `main` at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). The local Go clone is at efa2219; `git diff 9bdd029 efa2219 -- internal/store/` is empty, so the Go tests below are the same at both.
 
-This is the third review. The first passed 0677654a2fe0bcb3533b7d26b0659e21cdaf2c2b and the second 55919d5523aa6194b596fc001594f2499e0460ac; `git diff 0677654 55919d5` and `git diff 55919d5 HEAD` were each read in full. Both only add to the test files: no ported test was removed or changed, apart from the counts of golden cases (find 75, then 80, now 82; patch 66, then 72, now 74) and the form of the field text in `tests/public_api.rs`, which asserts the same fields. Since 55919d5 no library code changed; a0bb7cf adds two tests, two cases to a third, four golden rows and corrects a comment.
+This is the fourth review. The third passed a0bb7cf77a3920506cb37ab5f0da069993064575. Since then the branch was rebased onto `main` and one commit (50906eb, public surface record) added. `git diff a0bb7cf HEAD` touches no file under `crates/gotoes/src/seq_ref/`, `crates/gotoes/src/seq_ref.rs`, `crates/gotoes/tests/` or `golden/seq_ref.json`; the changes are other slices' work from `main` (event shape tests, rfc3339, two time golden rows, a MAPPING note on duplicate JSON fields), scripts, and review files. The A6 rows of MAPPING.md are unchanged. Every Go test and table case was nonetheless read again against the Rust tests at this commit.
 
 Nothing is missing and nothing is weakened. Every Go test function and every table case has a Rust test with the same inputs and the same expected value or error text.
 
 ## What was run
 
 - Go: `go test ./internal/store -run SeqRefMarker -count=1` passes (16 test functions, 12 subtests).
-- Rust: `cargo test -p gotoes` passes whole: 148 unit tests, 53 of them in `seq_ref`, and 15 in `tests/public_api.rs`.
-- Golden files, regenerated again for this commit: `golden/gen/main.go` copied into the Go clone as `internal/zz_goldengen`, run into an empty directory, then removed. `events.json`, `filter_contract.json`, `query_options.json`, `seq_ref.json` and `times.json` are each byte for byte the committed file.
+- Rust: `cargo test -p gotoes` passes whole: 149 unit tests, 53 of them in `seq_ref` (the same 53 as at a0bb7cf; the extra unit test is from `main`), and 15 in `tests/public_api.rs`.
+- Golden files: `golden/gen/main.go` at this commit was run against an extract of Go 9bdd029 (`git archive`, in the scratchpad, as `internal/zz_goldengen`) into an empty directory. `events.json`, `filter_contract.json`, `query_options.json`, `seq_ref.json` and `times.json` are each byte for byte the committed file.
 
 ## Go tests and their status
 
@@ -79,7 +79,7 @@ Each was checked against the Go source or against Go's own output; none asserts 
 - `markers_tests.rs`, added in a0bb7cf: the first marker and the 151st, returned again after 301 markers, are passed over (Go's `used` map holds every marker handed out); fifty offsets past the range in a row are each thrown away (`crypto/rand.Int` puts no bound on its draws; MAPPING row for `RandomSeqRefMarker`).
 - `find_tests.rs::given_markers_already_located_elsewhere_...`: Go overwrites `Start` and `End` the same way.
 - `patch_tests.rs::given_a_marker_when_patched_then_the_result_is_new_bytes`: Go returns a new buffer whenever there is a marker.
-- `error_tests.rs`: each text is Go's format string. The `Draw` text is Go's `"draw a sequence reference marker: %w"`. I ran Go's `%q` on the two byte strings these tests quote (`a"b\\\n\xff` and `café € 😀 U+FFFD`): Go's output is what the tests expect. `given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is`, added in 55919d5, asserts text that is not Go's: for U+0085, U+00A0, U+00AD, U+2028, U+200B, U+FEFF, U+E0001 and, since a0bb7cf, U+0378 and U+E000, Go's `%q` writes `\u0085`, `\u00a0`, `\u00ad`, `\u2028`, `\u200b`, `\ufeff`, `\U000e0001`, `\u0378` and `\ue000` (I ran it for each; the test's comment now names these escapes correctly), and the test expects the characters as they are. This is the difference the "proposed" MAPPING row for the errors records, and the row names the test file; it is the only assertion in the slice that differs from Go.
+- `error_tests.rs`: each text is Go's format string. The `Draw` text is Go's `"draw a sequence reference marker: %w"`. The earlier reviews ran Go's `%q` on the two byte strings these tests quote (`a"b\\\n\xff` and `café € 😀 U+FFFD`): Go's output is what the tests expect. `given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is`, added in 55919d5, asserts text that is not Go's: for U+0085, U+00A0, U+00AD, U+2028, U+200B, U+FEFF, U+E0001 and, since a0bb7cf, U+0378 and U+E000, Go's `%q` writes `\u0085`, `\u00a0`, `\u00ad`, `\u2028`, `\u200b`, `\ufeff`, `\U000e0001`, `\u0378` and `\ue000` (run for each in the earlier reviews; `error_tests.rs` is unchanged since a0bb7cf; the test's comment now names these escapes correctly), and the test expects the characters as they are. This is the difference the "proposed" MAPPING row for the errors records, and the row names the test file; it is the only assertion in the slice that differs from Go.
 - `tests/public_api.rs` (6 added tests; the sixth patches a marker of 0 with markers and sequences local to a function, and gets borrowed data when there is no marker, both as Go's source and the MAPPING row for `PatchSeqRefMarkers` have it): the same behaviour through public items only, and the error variants' fields and trait bounds, which are Rust form (MAPPING row for the errors).
 
 ## Not applicable
