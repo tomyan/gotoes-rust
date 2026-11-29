@@ -129,3 +129,19 @@ fn given_a_start_whose_local_time_less_the_interval_is_out_of_range_but_whose_ut
     let resolved = hour.resolve_time_start(datetime!(-9999-01-01 0:30 -1));
     assert_eq!(resolved.from_time, Some(datetime!(-9999-01-01 0:30 UTC)));
 }
+
+#[test]
+fn given_a_query_start_with_nanoseconds_when_an_interval_is_resolved_then_they_are_kept() {
+    let options = with(|options| options.from_interval = Some(Duration::from_mins(45)));
+    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00:00.123456789 +2));
+    assert_eq!(
+        resolved.from_time,
+        Some(datetime!(2026-07-19 9:15:00.123456789 UTC))
+    );
+}
+
+#[test]
+fn given_a_from_time_with_nanoseconds_when_resolved_then_they_are_kept() {
+    let resolved = resolved_from_time(datetime!(2026-07-19 5:30:00.987654321 -7));
+    assert_eq!(resolved, datetime!(2026-07-19 12:30:00.987654321 UTC));
+}

@@ -467,3 +467,13 @@ fn given_a_value_that_is_a_suffix_of_the_events_or_empty_then_it_does_not_match(
         ("empty aggregate ID", aggregate_ids(&[""]), false),
     ]);
 }
+
+#[test]
+fn given_the_wildcard_character_in_a_field_other_than_owners_then_it_is_an_ordinary_value() {
+    assert_matches(&[
+        ("namespace", namespace("*"), false),
+        ("schema types", schema_types(&["*"]), false),
+        ("aggregate type", aggregate_type("*"), false),
+        ("aggregate IDs", aggregate_ids(&["*"]), false),
+    ]);
+}

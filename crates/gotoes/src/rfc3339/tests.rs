@@ -148,3 +148,24 @@ fn given_a_time_rfc_3339_cannot_write_when_encoded_then_it_is_an_error() {
     let encoded = serde_json::to_string(&Stamped { at: written }).expect("it encodes");
     assert_eq!(encoded, r#"{"at":"2026-11-29T10:15:30Z"}"#);
 }
+
+/// Metadata JSON whose expiry is the given JSON value.
+fn metadata_expiring(expires_at: &str) -> String {
+    metadata_created(r#""2026-11-29T10:15:30Z""#).replacen(
+        r#""origin""#,
+        &format!(r#""erasure":{{"expires_at":{expires_at}}},"origin""#),
+        1,
+    )
+}
+
+#[test]
+fn given_each_reference_time_when_decoded_as_created_or_as_an_expiry_then_parse_decides() {
+    for case in cases() {
+        let accepted = parse(&case.input).is_some();
+        let quoted = serde_json::to_string(&case.input).expect("a string encodes");
+        let created = serde_json::from_str::<EventMetadata>(&metadata_created(&quoted));
+        assert_eq!(created.is_ok(), accepted, "created {:?}", case.input);
+        let expiring = serde_json::from_str::<EventMetadata>(&metadata_expiring(&quoted));
+        assert_eq!(expiring.is_ok(), accepted, "expires_at {:?}", case.input);
+    }
+}
