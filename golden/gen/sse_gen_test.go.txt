@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,12 +99,15 @@ func zzFrames() []zzFrameCase {
 	schemaTypes := []string{
 		"quote_received_v1", "", " ", "quote received", "devis_reçu_☃", "a:b", "event: x",
 		"quote\nid: 99", "quote\rdata: forged", "quote\r\n\r\ndata: forged",
+		strings.Repeat("quote_received_", 40) + "v1",
 	}
 	payloads := [][]byte{
 		[]byte(`{"carrier":"north","price":12.5}`), nil, {}, []byte(" "), []byte(`"é ☃"`),
 		[]byte("{\n  \"carrier\": \"north\"\n}"), []byte("one\rtwo"), []byte("one\r\ntwo"),
 		[]byte("{}\n\nid: 99\nevent: forged\ndata: {}"), []byte("\n"), []byte("\n\n"),
 		{0xff, 0xfe, 0x00, 0x80}, []byte("data: x"), []byte("%d %s %v"),
+		[]byte("{}\r"), []byte("{}\r\n"), zzEveryByte(),
+		[]byte(`{"quotes":[` + strings.Repeat(`{"carrier":"north","price":12.5},`, 150) + `{}]}`),
 	}
 	var out []zzFrameCase
 	add := func(sequence int64, schemaType string, data []byte) {
@@ -124,6 +128,15 @@ func zzFrames() []zzFrameCase {
 		}
 	}
 	add(7, "%d %s %!", payloads[0])
+	return out
+}
+
+// zzEveryByte is the 256 byte values in order.
+func zzEveryByte() []byte {
+	out := make([]byte, 256)
+	for index := range out {
+		out[index] = byte(index)
+	}
 	return out
 }
 
@@ -208,6 +221,8 @@ func zzStream() []zzStreamCase {
 		"0", "7", "+7", "-1", "-0", "+0", " 7", "7 ", "\t7", "7\n", "07", "007", "7.0", "1e3", "1_000",
 		"9223372036854775807", "9223372036854775808", "-9223372036854775808", "", "abc", "not-a-sequence",
 		"0x7", "0b1", "0o7", "+", "-", "++7", "--7", "7,", "٧", "７", "7abc", "12346", "3",
+		" ", "  ", "\t", "\n", "\x00",
+		"0000000000000000000000000000000000000007", "00000000000000000009223372036854775808",
 	}
 	// Every start selector alone, latest_n, to_sequence, each of them with
 	// to_sequence, nothing, everything, and the options that are not start
