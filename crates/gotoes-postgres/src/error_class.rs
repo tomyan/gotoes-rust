@@ -17,7 +17,8 @@ pub(crate) enum ErrorKind {
     /// A replica's identity check that cannot run because the endpoint it
     /// is compared with is down. Go: `errReferenceDown`.
     ReferenceDown,
-    /// A check that did not return within its deadline. Go: `errNoReply`.
+    /// A check that did not return within its deadline, or that was not
+    /// sent because an earlier one has not returned. Go: `errNoReply`.
     NoReply,
     /// A connection the driver gave up on. Go: `driver.ErrBadConn`.
     BadConnection,
@@ -58,6 +59,12 @@ pub(crate) enum ReaderFailure {
     /// `unrecoverableReaderFailure`.
     Unrecoverable,
 }
+
+/// A SQLSTATE shorter than two bytes where its class is needed. Go panics
+/// there (`pq.ErrorCode.Class` slices the first two bytes); the server's
+/// protocol sends five characters, so the store has no answer for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SqlStateTooShort;
 
 impl ErrorFacts<'_> {
     /// Reports whether the error has any of `kinds`.
@@ -115,37 +122,53 @@ pub(crate) fn is_write_refusal(error: &ErrorFacts<'_>) -> bool {
 
 /// Reports whether an error from an endpoint's check means the endpoint
 /// could not be reached, and not that it answered and failed the check.
-/// `check_ended` says whether the check's own deadline or cancellation has
-/// come, `caller_ended` whether the caller's has: a passed deadline counts
-/// only when it is the check's and not the caller's. When none of those
-/// kinds holds, a SQLSTATE decides if there is one
-/// ([`server_not_accepting_connections`]), and a network error if not. Go:
-/// `isUnreachable`.
+/// The rules, in order: any of the kinds `ReferenceDown`, `NoReply`,
+/// `BadConnection`, `EndOfFile`, `UnexpectedEndOfFile`, `ConnectionRefused`
+/// and `ConnectionReset` means unreachable, whatever the SQLSTATE; so does
+/// `DeadlineExceeded` when the check's own deadline or cancellation has
+/// come (`check_ended`) and the caller's has not (`caller_ended`); then a
+/// SQLSTATE decides if there is one ([`server_not_accepting_connections`]);
+/// then a network error means unreachable. Go: `isUnreachable`.
+///
+/// # Errors
+///
+/// [`SqlStateTooShort`] when the SQLSTATE decides and is shorter than two
+/// bytes, where Go panics.
 pub(crate) fn is_unreachable(
     error: &ErrorFacts<'_>,
     check_ended: bool,
     caller_ended: bool,
-) -> bool {
+) -> Result<bool, SqlStateTooShort> {
     let check_deadline =
         error.is_any(&[ErrorKind::DeadlineExceeded]) && check_ended && !caller_ended;
     if check_deadline || error.is_any(&UNREACHABLE_KINDS) {
-        return true;
+        return Ok(true);
     }
     match error.sqlstate {
         Some(code) => server_not_accepting_connections(code),
-        None => error.is_any(&[ErrorKind::Network]),
+        None => Ok(error.is_any(&[ErrorKind::Network])),
     }
 }
 
 /// Reports whether `code` is a SQLSTATE a server sends when it does not
-/// take connections yet or now: class 08 (connection exceptions) other than
-/// 08P01 `protocol_violation`, 53300 `too_many_connections`, 57P01
-/// `admin_shutdown`, 57P02 `crash_shutdown` and 57P03 `cannot_connect_now`.
-/// Go: `serverNotAcceptingConnections`.
-pub(crate) fn server_not_accepting_connections(code: &str) -> bool {
+/// take connections yet or now: 53300 `too_many_connections`, 57P01
+/// `admin_shutdown`, 57P02 `crash_shutdown`, 57P03 `cannot_connect_now`,
+/// and every code whose first two bytes are `08` (connection exceptions)
+/// other than 08P01 `protocol_violation`. Go:
+/// `serverNotAcceptingConnections`.
+///
+/// # Errors
+///
+/// [`SqlStateTooShort`] for a code shorter than two bytes that is not one
+/// of the named codes, where Go panics.
+pub(crate) fn server_not_accepting_connections(code: &str) -> Result<bool, SqlStateTooShort> {
     match code {
-        "53300" | "57P01" | "57P02" | "57P03" => true,
-        "08P01" => false,
-        _ => code.starts_with("08"),
+        "53300" | "57P01" | "57P02" | "57P03" => Ok(true),
+        "08P01" => Ok(false),
+        _ => code
+            .as_bytes()
+            .get(..2)
+            .map(|class| class == b"08")
+            .ok_or(SqlStateTooShort),
     }
 }
