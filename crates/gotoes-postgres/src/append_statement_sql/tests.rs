@@ -332,22 +332,116 @@ fn given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as
     assert_eq!(statement.parameters.len(), 24);
 }
 
+/// The text for `table` and `sequence`, worked out from the text for two
+/// plain names by putting the given names where the plain ones are.
+fn text_with_names_substituted(table: &str, sequence: &str, references: &[Vec<usize>]) -> String {
+    let plain = append_statement_text("TABLE", "SEQUENCE", references);
+    assert_eq!(plain.sql.matches("TABLE").count(), 2);
+    assert_eq!(plain.sql.matches("SEQUENCE").count(), 1);
+    plain
+        .sql
+        .replace("SEQUENCE", sequence)
+        .replace("TABLE", table)
+}
+
+/// Every character from U+0000 to U+007F, then some outside ASCII.
+fn every_ascii_character_and_more() -> String {
+    let ascii: String = (0_u8..=127).map(char::from).collect();
+    ascii + "\u{80}\u{e9}\u{df}\u{3a9}\u{5f15}\u{1f4e6}\u{feff}\u{2028}"
+}
+
 // Go checks the table name when the store is built (validateTableName);
 // its builder, like this one, writes both names as given.
 #[test]
 fn given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given() {
-    let table = " Quote's {data} {values} ";
-    let sequence = " \"Delivery\".Seq's {table} {sequence_name} ";
-    let statement = append_statement_text(table, sequence, &shape(2, &[(1, &[0])]));
+    let tokens = "{values} {table} {sequence_name} {data} {} {0} %s %d $1 {{values}}";
+    let awkward = every_ascii_character_and_more();
+    let names = [
+        (
+            " Quote's ".to_owned() + tokens + " ",
+            " \"Delivery\".Seq's ".to_owned() + tokens + " ",
+        ),
+        (awkward.clone() + "t", awkward + "s"),
+        ("back\\slash\ttab\nline".to_owned(), "s\\q\tt\nn".to_owned()),
+    ];
+    for (table, sequence) in names {
+        let references = shape(2, &[(1, &[0])]);
+        let statement = append_statement_text(&table, &sequence, &references);
 
-    let plain = append_statement_text("TABLE", "SEQUENCE", &shape(2, &[(1, &[0])]));
-    let expected = plain
-        .sql
-        .replace("SEQUENCE", sequence)
-        .replace("TABLE", table);
-    assert_eq!(statement.sql, expected);
-    assert_eq!(statement.sql.matches(table).count(), 2);
-    assert_eq!(statement.sql.matches(sequence).count(), 1);
+        assert_eq!(
+            statement.sql,
+            text_with_names_substituted(&table, &sequence, &references),
+            "table {table:?}, sequence {sequence:?}"
+        );
+    }
+}
+
+#[test]
+fn given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place() {
+    let references = shape(2, &[(1, &[0])]);
+    for (table, sequence) in [("", ""), ("", "public.events_seq_seq"), ("events", "")] {
+        let statement = append_statement_text(table, sequence, &references);
+
+        assert_eq!(
+            statement.sql,
+            text_with_names_substituted(table, sequence, &references),
+            "table {table:?}, sequence {sequence:?}"
+        );
+    }
+    let neither = append_statement_text("", "", &references);
+    assert!(
+        neither.sql.contains("FROM input i JOIN  e ON e.owner"),
+        "{}",
+        neither.sql
+    );
+    assert!(
+        neither.sql.contains("INSERT INTO  (seq, id,"),
+        "{}",
+        neither.sql
+    );
+    assert!(
+        neither.sql.contains("SELECT nextval('') AS seq"),
+        "{}",
+        neither.sql
+    );
+}
+
+// As for the positions above: Go refuses these before it builds.
+#[test]
+fn given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given() {
+    let statement = text(&shape(3, &[(1, &[2, 3, 9, 1])]));
+
+    let patch = "CASE i.idx WHEN 1 THEN replace(replace(replace(replace(i.data, \
+                 $22::text, (SELECT seq FROM assigned WHERE idx = 2)::text), \
+                 $23::text, (SELECT seq FROM assigned WHERE idx = 3)::text), \
+                 $24::text, (SELECT seq FROM assigned WHERE idx = 9)::text), \
+                 $25::text, (SELECT seq FROM assigned WHERE idx = 1)::text)::jsonb \
+                 ELSE i.data::jsonb END,\n";
+    assert!(statement.sql.contains(patch), "{}", statement.sql);
+    assert_eq!(
+        labels(&statement)[20..26],
+        [
+            "origin_agent:1",
+            "marker:1:0",
+            "marker:1:1",
+            "marker:1:2",
+            "marker:1:3",
+            "id:2"
+        ]
+    );
+    assert_eq!(statement.parameters.len(), 35);
+}
+
+#[test]
+fn given_one_sequence_name_and_shape_with_two_tables_when_built_then_each_text_has_its_own() {
+    let references = shape(2, &[(1, &[0])]);
+
+    let first = append_statement_text("events", "public.seq", &references);
+    let second = append_statement_text("quotes", "public.seq", &references);
+
+    assert_eq!(first.sql.matches("events").count(), 2);
+    assert_eq!(second.sql.matches("quotes").count(), 2);
+    assert!(!second.sql.contains("events"));
 }
 
 #[test]
