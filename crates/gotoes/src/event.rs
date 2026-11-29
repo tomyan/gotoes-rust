@@ -7,6 +7,8 @@ use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
 #[cfg(test)]
+mod shape_tests;
+#[cfg(test)]
 mod tests;
 
 /// An event: its metadata and its payload.

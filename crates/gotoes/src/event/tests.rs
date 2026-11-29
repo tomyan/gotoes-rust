@@ -155,7 +155,7 @@ fn given_a_time_that_is_not_rfc_3339_when_decoded_then_it_is_refused() {
 }
 
 /// The reference case "origin with actor and agent" as a JSON value.
-fn full_event() -> serde_json::Value {
+pub(super) fn full_event() -> serde_json::Value {
     let cases = golden_cases();
     let case = cases
         .iter()
@@ -163,7 +163,7 @@ fn full_event() -> serde_json::Value {
     serde_json::from_str(&case.expect("the case exists").json).expect("the case is JSON")
 }
 
-fn decode(value: &serde_json::Value) -> Result<Event, serde_json::Error> {
+pub(super) fn decode(value: &serde_json::Value) -> Result<Event, serde_json::Error> {
     serde_json::from_value(value.clone())
 }
 
