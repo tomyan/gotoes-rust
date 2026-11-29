@@ -149,6 +149,9 @@ fn given_a_client_filter_outside_the_grant_then_the_empty_intersection_is_refuse
 }
 
 // Go: TestClient_GivenInvalidGrant_WhenQuerying_ThenReturnsErrorWithoutCallingRawStore.
+// Go: sse TestHandler_GivenInvalidReadGrant_WhenSubscriberConnects_ThenRejectsBeforeQuery
+// has the same six cases, with the namespace "tests" where this has "orders";
+// the handler answers an HTTP error for each.
 // Go asserts only that there is an error; the variants are what the Go code
 // returns for each case.
 #[test]

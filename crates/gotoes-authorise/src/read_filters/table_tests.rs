@@ -57,7 +57,7 @@ fn cases() -> Vec<Case> {
     let cases: Vec<Case> = serde_json::from_str(GOLDEN).expect("golden/read_filters.json decodes");
     assert_eq!(
         cases.len(),
-        1813,
+        2512,
         "the number of cases the generator writes"
     );
     cases
@@ -157,9 +157,9 @@ fn given_the_table_then_it_holds_every_kind_of_refusal_and_many_results() {
     let with_result = cases.iter().filter(|case| case.effective.is_some());
     assert_eq!(
         with_result.count(),
-        891,
+        1020,
         "cases that have effective filters"
     );
     let valid_grants = cases.iter().filter(|case| case.grant_error.is_empty());
-    assert_eq!(valid_grants.count(), 1710, "cases whose grant is accepted");
+    assert_eq!(valid_grants.count(), 2409, "cases whose grant is accepted");
 }

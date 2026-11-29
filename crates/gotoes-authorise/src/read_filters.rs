@@ -10,9 +10,13 @@ mod attack_tests;
 #[cfg(test)]
 mod intersection_tests;
 #[cfg(test)]
+mod property_tests;
+#[cfg(test)]
 mod table_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod value_tests;
 
 /// The most filters a read grant, a client's list or their intersection
 /// may have. A query selects what any one of its filters selects.
