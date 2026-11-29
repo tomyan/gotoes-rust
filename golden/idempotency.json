@@ -107,6 +107,30 @@
       "reason": "schema type differs"
     },
     {
+      "name": "an empty stored schema type",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{}",
+      "stored_schema_type": "",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "schema types that differ by a leading space",
+      "prepared_schema_type": " quote_received_v1",
+      "prepared_data": "{}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "a stored schema type with a leading tab",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{}",
+      "stored_schema_type": "\tquote_received_v1",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
       "name": "the payloads exchanged with the schema types the same",
       "prepared_schema_type": "quote_received_v1",
       "prepared_data": "{\"price\":12.6}",

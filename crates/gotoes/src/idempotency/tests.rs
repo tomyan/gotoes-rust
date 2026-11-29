@@ -209,3 +209,62 @@ fn given_values_nested_to_gos_limit_of_ten_thousand_then_one_level_more_is_refus
     assert_equal_json(&nested(9_999, "[]"), &nested(10_000, ""), true);
     assert_equal_json(&nested(10_000, "[]"), &nested(10_000, "[]"), false);
 }
+
+// From the adversary review of 4742460: the limit is on arrays and objects
+// open at once, not on how many a value holds.
+#[test]
+fn given_more_than_ten_thousand_arrays_or_objects_side_by_side_then_the_value_is_json() {
+    let row =
+        |item: &str, last: &str| ["[", &format!("{item},").repeat(10_001), last, "]"].concat();
+    assert_equal_json(&row("[]", "[]"), &row("[ ]", "[]"), true);
+    assert_equal_json(&row("[]", "[]"), &row("[]", "[0]"), false);
+    assert_equal_json(&row("{}", "{}"), &row("{ }", "{}"), true);
+    assert_equal_json(&row("{}", "{}"), &row("{}", r#"{"a":1}"#), false);
+    assert_equal_json(&row("{}", "{}"), &row("[]", "[]"), false);
+}
+
+// From the adversary review of 4742460.
+#[test]
+fn given_a_value_written_over_several_lines_then_it_equals_its_one_line_form() {
+    let one_line = r#"{"a":1,"b":[1,2]}"#;
+    let crlf = "{\r\n  \"a\": 1,\r\n  \"b\": [\r\n    1,\r\n    2\r\n  ]\r\n}\r\n";
+    let tabs = "{\n\t\"a\" : 1 ,\n\t\"b\" : [\n\t\t1 ,\n\t\t2\n\t]\n}\n";
+    let returns = "{\r\"b\"\r:\r[\r1\r,\r2\r]\r,\r\"a\"\r:\r1\r}";
+    for written in [crlf, tabs, returns] {
+        assert_equal_json(written, one_line, true);
+        assert_equal_json(written, r#"{"a":1,"b":[1,3]}"#, false);
+    }
+    for not_space in ["\u{c}", "\u{b}", "\u{a0}", "\u{feff}"] {
+        let after = format!("null{not_space}");
+        let inside = format!("[1{not_space}]");
+        assert_equal_json(&after, &after, false);
+        assert_equal_json(&inside, &inside, false);
+    }
+}
+
+// From the adversary review of 4742460.
+#[test]
+fn given_a_number_gos_big_rat_refuses_then_what_follows_it_is_not_part_of_it() {
+    assert_equal_json("1e1000001 ", "1e1000001", true);
+    assert_equal_json("[1e1000001 ]", "[1e1000001]", true);
+    assert_equal_json("[ 1e1000001 , 2 ]", "[1e1000001,2]", true);
+    assert_equal_json("[1e1000001,2]", "[1e1000001,3]", false);
+    assert_equal_json(r#"{"a":1e1000001,"b":1}"#, r#"{"b":1,"a":1e1000001}"#, true);
+}
+
+// From the adversary review of 4742460.
+#[test]
+fn given_schema_types_of_which_one_is_empty_or_has_white_space_then_the_schema_type_differs() {
+    let differs = Some(IdempotencyConflictReason::SchemaTypeDiffers);
+    assert_eq!(reason("quote_received_v1", "{}", "", "{}"), differs);
+    assert_eq!(reason("", "{}", "quote_received_v1", "{}"), differs);
+    assert_eq!(
+        reason(" quote_received_v1", "{}", "quote_received_v1", "{}"),
+        differs
+    );
+    assert_eq!(
+        reason("quote_received_v1", "{}", "quote_received_v1 ", "{}"),
+        differs
+    );
+    assert_eq!(reason("", "{}", "", "{}"), None);
+}
