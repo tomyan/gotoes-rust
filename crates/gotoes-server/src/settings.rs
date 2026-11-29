@@ -21,8 +21,9 @@ pub const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// resolver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamSettings {
-    /// How long a stream is idle before a heartbeat frame is written. Must
-    /// be greater than zero.
+    /// The interval between heartbeat frames. One is written each time the
+    /// interval passes, whether or not events were sent in it. Must be
+    /// greater than zero.
     pub heartbeat: Duration,
     /// How long one connection may stay open. Zero means
     /// [`DEFAULT_MAX_CONNECTION_DURATION`].

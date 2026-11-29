@@ -67,3 +67,19 @@ fn given_two_observations_then_they_are_equal_only_when_every_field_is() {
         }
     );
 }
+
+// Not from Go, which has no counterpart: `Display` honours a width and a
+// precision, as the `Display` of `str` does (`MAPPING.md`).
+#[test]
+fn given_a_width_or_a_precision_then_the_text_is_padded_or_cut_to_it() {
+    assert_eq!(
+        format!("{:>16}|", CloseReason::StreamEnded),
+        "    stream_ended|"
+    );
+    assert_eq!(
+        format!("{:<12}|", ObservationType::EventSent),
+        "event_sent  |"
+    );
+    assert_eq!(format!("{:.5}", CloseReason::WriteError), "write");
+    assert_eq!(format!("{:.5}", ObservationType::HeartbeatSent), "heart");
+}

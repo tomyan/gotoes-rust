@@ -11,6 +11,8 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 // Go: TestHandler_GivenIdleStream_WhenHeartbeatElapses_ThenCommentFrameIsEmittedWithoutCursor
+// (the bytes of the frame. Owed by the handler slice: that the frame is
+// written when the heartbeat interval passes.)
 #[test]
 fn given_a_heartbeat_then_the_frame_is_a_comment_with_no_cursor() {
     let frame = heartbeat_frame();
@@ -22,7 +24,8 @@ fn given_a_heartbeat_then_the_frame_is_a_comment_with_no_cursor() {
 }
 
 // Go: TestHandler_GivenMatchingEvent_WhenFrameIsWritten_ThenProtocolFieldsAndHeadersMatch
-// (the frame; the response headers come with the handler).
+// (the frame. Owed by the handler slice: the Content-Type, Cache-Control
+// and X-Accel-Buffering response headers.)
 #[test]
 fn given_an_event_when_the_frame_is_written_then_the_protocol_fields_match() {
     let frame = event_frame(1, "test_event_v1", br#"{"message":"formatted"}"#);
@@ -31,7 +34,8 @@ fn given_an_event_when_the_frame_is_written_then_the_protocol_fields_match() {
 }
 
 // Go: TestHandler_GivenConnectedSubscriber_WhenEventIsAppended_ThenLiveTailIsDelivered
-// (the two things it reads from the frame).
+// (the two things it reads from the frame. Owed by the handler slice: that
+// an event appended after the connection opened is delivered.)
 #[test]
 fn given_an_event_then_the_frame_holds_its_sequence_line_and_its_data() {
     let frame = event_frame(12346, "quote_received_v1", br#"{"message":"live"}"#);
@@ -68,6 +72,43 @@ fn given_data_that_is_not_utf8_then_its_bytes_are_written_unchanged() {
     assert_eq!(
         frame,
         b"id: 7\nevent: quote_received_v1\ndata: \xff\xfe\x00\x80\n\n"
+    );
+}
+
+#[test]
+fn given_data_of_every_byte_value_and_of_several_lengths_then_all_of_it_is_written() {
+    let every_byte: Vec<u8> = (0..=u8::MAX).collect();
+    let mut want = b"id: 7\nevent: quote_received_v1\ndata: ".to_vec();
+    want.extend_from_slice(&every_byte);
+    want.extend_from_slice(b"\n\n");
+    assert_eq!(event_frame(7, "quote_received_v1", &every_byte), want);
+    for length in [0, 1, 63, 64, 65, 1000, 4096, 100_000] {
+        let data = vec![b'9'; length];
+        let schema_type = "q".repeat(length);
+        let want = [
+            b"id: 7\nevent: ",
+            schema_type.as_bytes(),
+            b"\ndata: ",
+            &data[..],
+            b"\n\n",
+        ]
+        .concat();
+        assert!(
+            event_frame(7, &schema_type, &data) == want,
+            "length {length}"
+        );
+    }
+}
+
+#[test]
+fn given_data_that_ends_with_a_carriage_return_then_it_is_kept() {
+    assert_eq!(
+        event_frame(7, "q", b"{}\r"),
+        b"id: 7\nevent: q\ndata: {}\r\n\n"
+    );
+    assert_eq!(
+        event_frame(7, "q", b"{}\r\n"),
+        b"id: 7\nevent: q\ndata: {}\r\n\n\n"
     );
 }
 
