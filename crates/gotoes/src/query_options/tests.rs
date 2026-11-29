@@ -316,3 +316,104 @@ fn given_at_least_sequence_when_the_target_is_asked_then_it_is_the_lower_of_it_a
     assert_eq!(target(Some(5), Some(9)), Some(5));
     assert_eq!(target(Some(5), Some(5)), Some(5));
 }
+
+#[test]
+fn given_a_selector_holding_a_zero_or_empty_value_then_it_still_counts_as_set() {
+    let zero_valued = [
+        (
+            "since_sequence 0",
+            with(|options| options.since_sequence = Some(0)),
+        ),
+        (
+            "from_interval 0",
+            with(|options| options.from_interval = Some(Duration::ZERO)),
+        ),
+        (
+            "empty schema type",
+            with(|options| options.from_latest_schema_type = Some(String::new())),
+        ),
+    ];
+    for (name, options) in zero_valued {
+        let with_now = QueryOptions {
+            from_now: true,
+            ..options.clone()
+        };
+        assert_eq!(
+            with_now.validate(),
+            Err(QueryOptionsError::StartSelectorConflict),
+            "{name}"
+        );
+        let with_latest = QueryOptions {
+            latest_n: Some(0),
+            ..options
+        };
+        assert_eq!(
+            with_latest.validate(),
+            Err(QueryOptionsError::StartSelectorConflict),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn given_latest_n_on_a_live_query_then_it_is_accepted() {
+    let options = QueryOptions {
+        latest_n: Some(2),
+        stream: true,
+        ..QueryOptions::default()
+    };
+    assert_eq!(options.validate(), Ok(()));
+}
+
+#[test]
+fn given_from_primary_on_a_live_query_with_other_options_then_it_is_still_refused() {
+    let options = QueryOptions {
+        from_primary: true,
+        stream: true,
+        to_sequence: Some(9),
+        since_sequence: Some(1),
+        ..QueryOptions::default()
+    };
+    assert_eq!(
+        options.validate(),
+        Err(QueryOptionsError::FromPrimaryOnLiveQuery)
+    );
+}
+
+#[test]
+fn given_another_negative_at_least_sequence_then_the_error_carries_and_prints_that_value() {
+    let options = QueryOptions {
+        at_least_sequence: Some(-42),
+        ..QueryOptions::default()
+    };
+    let error = options.validate().expect_err("a negative value is refused");
+    assert_eq!(error, QueryOptionsError::NegativeAtLeastSequence(-42));
+    assert_eq!(
+        error.to_string(),
+        "QueryOptions.AtLeastSequence must not be negative; it is -42"
+    );
+}
+
+#[test]
+fn given_an_interval_with_a_fraction_of_a_second_when_resolved_then_the_fraction_is_kept() {
+    let options = with(|options| options.from_interval = Some(Duration::from_millis(1500)));
+    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
+    assert_eq!(
+        resolved.from_time,
+        Some(datetime!(2026-07-19 9:59:58.5 UTC))
+    );
+}
+
+// Go's ResolveTimeStart takes the interval when both are set; validate
+// refuses the combination before a store resolves it.
+#[test]
+fn given_both_time_selectors_when_resolved_then_the_interval_is_used() {
+    let options = QueryOptions {
+        from_time: Some(datetime!(2020-01-01 0:00 UTC)),
+        from_interval: Some(Duration::from_mins(45)),
+        ..QueryOptions::default()
+    };
+    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
+    assert_eq!(resolved.from_time, Some(datetime!(2026-07-19 9:15 UTC)));
+    assert_eq!(resolved.from_interval, None);
+}

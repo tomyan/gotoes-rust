@@ -257,3 +257,122 @@ fn given_owners_when_matched_then_the_wildcard_or_a_listed_owner_matches() {
         assert_eq!(filter.matches(&quote_event()), expected, "case {name:?}");
     }
 }
+
+/// A filter with every field set to the quote event's own values.
+fn exact_filter() -> Filter {
+    Filter {
+        owners: strings(&["team:demo"]),
+        namespace: "delivery".to_owned(),
+        schema_types: strings(&["quote_received_v1"]),
+        aggregate_type: Some("quote".to_owned()),
+        aggregate_ids: strings(&["quote-123"]),
+    }
+}
+
+fn owners(values: &[&str]) -> Filter {
+    Filter {
+        owners: strings(values),
+        ..Filter::default()
+    }
+}
+
+/// The exact filter with one change.
+fn exact_but(change: impl FnOnce(&mut Filter)) -> Filter {
+    let mut filter = exact_filter();
+    change(&mut filter);
+    filter
+}
+
+#[test]
+fn given_every_field_set_when_one_field_alone_differs_then_the_filter_does_not_match() {
+    assert_matches(&[
+        ("every field equal", exact_filter(), true),
+        (
+            "owner differs",
+            exact_but(|f| f.owners = strings(&["team:other"])),
+            false,
+        ),
+        (
+            "namespace differs",
+            exact_but(|f| f.namespace = "billing".to_owned()),
+            false,
+        ),
+        (
+            "schema type differs",
+            exact_but(|f| f.schema_types = strings(&["invoice_paid_v1"])),
+            false,
+        ),
+        (
+            "aggregate type differs",
+            exact_but(|f| f.aggregate_type = Some("invoice".to_owned())),
+            false,
+        ),
+        (
+            "aggregate ID differs",
+            exact_but(|f| f.aggregate_ids = strings(&["quote-456"])),
+            false,
+        ),
+    ]);
+}
+
+#[test]
+fn given_a_value_that_is_a_prefix_of_the_events_then_it_does_not_match() {
+    assert_matches(&[
+        ("owner prefix", owners(&["team:dem"]), false),
+        ("namespace prefix", namespace("deliver"), false),
+        (
+            "schema type prefix",
+            schema_types(&["quote_received"]),
+            false,
+        ),
+        ("aggregate type prefix", aggregate_type("quot"), false),
+        ("aggregate ID prefix", aggregate_ids(&["quote-12"]), false),
+    ]);
+}
+
+#[test]
+fn given_a_value_that_differs_only_in_case_then_it_does_not_match() {
+    assert_matches(&[
+        ("owner", owners(&["Team:Demo"]), false),
+        ("namespace", namespace("Delivery"), false),
+        ("schema type", schema_types(&["Quote_Received_V1"]), false),
+        ("aggregate type", aggregate_type("Quote"), false),
+        ("aggregate ID", aggregate_ids(&["QUOTE-123"]), false),
+    ]);
+}
+
+#[test]
+fn given_an_owner_that_contains_the_wildcard_character_then_it_is_not_the_wildcard() {
+    assert_matches(&[
+        ("team:*", owners(&["team:*"]), false),
+        ("**", owners(&["**"]), false),
+    ]);
+}
+
+#[test]
+fn given_an_empty_aggregate_type_that_is_set_then_only_an_empty_aggregate_type_matches() {
+    let empty = aggregate_type("");
+    assert!(
+        !empty.matches(&quote_event()),
+        "an empty type that is set must not match \"quote\""
+    );
+    let untyped = EventMetadata {
+        aggregate_type: String::new(),
+        ..quote_event()
+    };
+    assert!(
+        empty.matches(&untyped),
+        "an empty type that is set must match an empty type"
+    );
+}
+
+#[test]
+fn given_three_filters_when_only_the_last_matches_then_the_event_is_selected() {
+    let filters = [
+        namespace("billing"),
+        aggregate_type("invoice"),
+        aggregate_ids(&["quote-123"]),
+    ];
+    assert!(matches_filters(&quote_event(), &filters));
+    assert!(!matches_filters(&quote_event(), &filters[..2]));
+}
