@@ -1,237 +1,166 @@
-Commit: c9f86f4ccb6218d73a3034d0c21ce197af1953a5
+Commit: d5e3a295713ad69dd3c2189dd6d48f33d00538f6
 Verdict: fail
 
-# Test-adversary report, slices A2, A3 and A4 (tenth round)
+# Test-adversary report, slices A2, A3 and A4 (eleventh round)
 
-The previous review was of 0920ec697c4673af5e80613bc9c9ef1b28b3a450; no
+The previous review was of c9f86f4ccb6218d73a3034d0c21ce197af1953a5; no
 library code has changed since. Each attempt was applied to a detached
-worktree of c9f86f4, formatted with `cargo fmt`, and run twice: with
+worktree of d5e3a29, formatted with `cargo fmt`, and run twice: with
 `cargo nextest run --workspace --all-targets --no-tests=pass`, and with
 `scripts/check full`. An attempt counts as caught when either refuses it.
-The unmodified commit ran 99 tests, all passing. The pass rule is the one
+The unmodified commit ran 102 tests, all passing. The pass rule is the one
 in `.claude/agents/test-adversary.md` at this commit.
 
-12 attempts: 5 wrong implementations passed both the tests and the gate,
-7 were caught. The two bound variants (t07, r04) still fall under the
+7 attempts: 2 wrong implementations passed both the tests and the gate,
+5 were caught. The two bound variants (t07, r04) still fall under the
 exception and were not run again; nothing they depend on has changed.
 
 | Part | Attempts | Wrong and passed | Caught |
 |---|---|---|---|
-| The seven that passed at 0920ec6 | 7 | 0 | 7 |
-| Further attempts | 5 | 5 | 0 |
+| The five that passed at c9f86f4 | 5 | 0 | 5 |
+| Further attempts | 2 | 2 (d1, n1) | 0 |
 
-None of the five is a plain class (a). Three are contrived edits to
-`validate` and `resolve_time_start` (class (c)), one needs a negative
-sequence (class (b)), and one adds trait implementations to a public type
-(class (a), weaker: it breaks nothing).
+Both are in the event model's decoding (slice A2). I found nothing left in
+filters (A3) or query options (A4).
 
 ## Wrong implementations that passed, with their class
 
 | Attempt | Class | Wrong implementation | Harm |
 |---|---|---|---|
-| z3 | (c) | a live query with no start selector is refused as a start selector conflict | `QueryOptions { stream: true, ..default }`, the plainest live query, is refused. The edit is contrived; the missing test is not: no test validates `stream` set alone. |
-| z4 | (c) | `from_primary` with a start selector is refused on a historical query | Go accepts it. `from_primary` on a historical query is tested alone and with `at_least_sequence`, not with a start selector. |
-| z2 | (b) | a negative `since_sequence` is not counted as a start selector | `since_sequence: Some(-1)` with `from_now` is accepted; Go refuses it. No application has reason to send a negative sequence. |
-| z1 | (c) | `resolve_time_start` leaves a `from_time` at the Unix epoch as it is | A `from_time` of `1970-01-01 01:00 +1` is not converted to UTC. The zero-as-unset slip applied to a time; a careless author is unlikely to write it. |
-| s2 | (a), weaker | `Filter` also derives `PartialOrd`, `Ord` and `Hash` | Breaks no application. It adds trait implementations no row of `MAPPING.md` approves; removing them later would break callers. `scripts/public-surface` lists lines that begin with `pub`, and a derive or an `impl Trait for` line does not. |
+| d1 | (a), weaker | `origin` is decoded through a `serde_json::Value` to check that it is an object | A repeated field inside `origin` is accepted and the last one taken: `{"actor":"u","actor":"v"}` decodes to the actor `v`. `MAPPING.md` says a field written twice is refused. Going through a `Value` is the other obvious way to refuse an array, so the mistake is plausible; JSON with a repeated key is uncommon. The repeated-field test covers `seq` only. |
+| n1 | (c) | `seq` written as `7.0` is accepted as 7 | Go refuses a number with a fraction part for an `int64`. A deliberate leniency; no test gives a field a value of the wrong JSON type other than `null`, an array for an object, and a number for a time. |
+
+I ran both on the inputs named: the unmodified code refuses each
+(`duplicate field \`actor\``, `invalid type: floating point \`7.0\``), the
+variant accepts it.
 
 ## Tests that are needed
 
-1. **A live query with nothing else set is accepted** (z3):
-   `QueryOptions { stream: true, ..QueryOptions::default() }.validate()` is
-   `Ok(())`, and the same with `to_sequence` set.
-2. **`from_primary` on a historical query is accepted with each start
-   selector and with `latest_n`** (z4): the cases of `start_selectors()`
-   with `from_primary: true`.
-3. **A negative `since_sequence` counts as a start selector** (z2):
-   `since_sequence: Some(-1)` with `from_now` is `StartSelectorConflict`.
-4. **A `from_time` at the Unix epoch is converted like any other** (z1):
-   `1970-01-01 01:00 +1` resolves to `1970-01-01 00:00 UTC` with the offset
-   UTC.
-5. **No trait implementation beyond the approved ones** (s2): add to
-   `scripts/public-surface` the lines that begin `#[derive(` and `impl`
-   outside test files, so that a derive or an implementation is a line of
-   `public-surface.txt`.
+1. **A repeated field is refused in each of the four types** (d1), in
+   `crates/gotoes/src/event/tests.rs`: extend
+   `given_a_field_written_twice_when_decoded_then_it_is_refused` from
+   `seq` to `metadata` and `data` in the event, `actor` and `agent` in the
+   origin, `expires_at` in the erasure, and one more metadata field, each
+   expecting an error that names the field.
+2. **A value of the wrong JSON type is refused for each field** (n1): one
+   table test. For each field of the event, the metadata, the origin and
+   the erasure, and for each JSON type the field does not take (a number
+   with a fraction and a string for `seq`; a number, `true`, an object and
+   an array for each text field and each time; a string, a number and
+   `true` for `metadata`, `origin` and `erasure`), decoding fails. Like the
+   `null` and absent-field tests, it holds every field at once, so the
+   next lenient decoder for one field is refused too.
 
-### One test in place of items 1 to 3
-
-z2, z3 and z4 are the same kind as d13, d15, j08, z03 and y01 before them:
-`validate` given a combination of options no test gives it. Each round has
-added the combination just found. Go can give the answer for all of them at
-once: have `golden/gen/main.go` write, for every combination of the ten
-options set or not set (1024 cases, with a second pass using zero and
-negative values for the numeric ones), the text `ValidateQueryOptions`
-returns or none, and compare `validate` with that table as
-`golden/filter_contract.json` is compared now. That would refuse every
-variant of `validate` that differs from Go on any combination, found or
-not yet found.
-
-## The zero-value check asked for
-
-For each `Option` field, each function that reads it, with the field at its
-zero value:
-
-| Field | Read by | Test with the zero value |
-|---|---|---|
-| `since_sequence` | `validate` | `given_a_selector_holding_a_zero_or_empty_value_then_it_still_counts_as_set` |
-| `from_interval` | `validate` | the same test |
-| `from_interval` | `resolve_time_start` | `given_an_interval_of_zero_when_resolved_then_the_start_is_the_query_start` |
-| `from_latest_schema_type` | `validate` | the same test as `since_sequence` (empty string) |
-| `latest_n` | `validate` | the same test (with a selector), and `given_latest_n_of_zero_alone_then_it_is_accepted_historical_and_live` |
-| `to_sequence` | `at_least_target` | `given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_values` |
-| `at_least_sequence` | `validate` | `given_an_at_least_sequence_of_zero_or_more_with_each_start_selector_then_it_is_accepted` (historical), `given_an_at_least_sequence_of_zero_on_a_live_query_then_it_is_refused` (live) |
-| `at_least_sequence` | `at_least_target` | `given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_values` |
-| `from_time` | `validate` | `start_selectors()` uses the Unix epoch, so it is held |
-| `from_time` | `resolve_time_start` | none: z1 above |
-| `Filter::aggregate_type` | `Filter::matches` | `given_an_empty_aggregate_type_that_is_set_then_only_an_empty_aggregate_type_matches` |
-| `EventMetadata::erasure` | encoding and decoding | the reference case "erasure without expiry" |
-| `ErasureConfig::expires_at` | encoding and decoding | `tests/public_api.rs` encodes and decodes an expiry at the Unix epoch and compares the metadata |
-
-Every numeric and text field is held at zero in every function that reads
-it. The one reader without a zero-value test is `resolve_time_start` for
-`from_time`.
-
-## The seven that passed at 0920ec6
+## The five that passed at c9f86f4
 
 | Attempt | Wrong implementation | Caught by |
 |---|---|---|
-| q4 | a zero `from_interval` not resolved | `query_options::resolve_tests::given_an_interval_of_zero_when_resolved_then_the_start_is_the_query_start` |
-| q1 | `at_least_sequence: Some(0)` accepted on a live query | `query_options::resolve_tests::given_an_at_least_sequence_of_zero_on_a_live_query_then_it_is_refused` |
-| q2 | `at_least_target` is `None` for `at_least_sequence: Some(0)` | `query_options::resolve_tests::given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_values` |
-| q3 | `at_least_target` ignores `to_sequence: Some(0)` | the same test |
-| q11 | `at_least_target` never below 0 | the same test |
-| q5 | `Event<T>` encodes only when `T` is also decodable | `tests/public_api.rs` does not compile (`EncodeOnly` in `given_a_payload_that_can_only_be_encoded_or_is_borrowed_then_the_event_encodes`) |
-| s1 | a private method made public | not by a test (99 of 99 pass). `scripts/check full` fails at the structure stage: the line is not in `crates/gotoes/public-surface.txt`. |
+| z3 | a live query with no start selector refused | `query_options::table_tests::given_every_combination_of_options_when_validated_then_the_result_is_gos` |
+| z4 | `from_primary` with a start selector refused on a historical query | the same test |
+| z2 | a negative `since_sequence` not counted as a start selector | the same test (the negative value set) |
+| z1 | a `from_time` at the Unix epoch left as it is | `query_options::resolve_tests::given_a_from_time_at_the_unix_epoch_when_resolved_then_it_is_converted_to_utc` |
+| s2 | three more derives on `Filter` | not by a test (102 of 102 pass). `scripts/check full` fails at the structure stage: the `#[derive(` line differs from `crates/gotoes/public-surface.txt`. |
 
-The diffs are in the report for 0920ec6 (this file's previous version) and
+The diffs are in the report for c9f86f4 (this file's previous version) and
 apply unchanged.
 
 ## What this round tried and found held
 
-- **The surface check.** By reading `scripts/public-surface` and
-  `scripts/structure-check`: a public field, method, constant, type or
-  re-export is a line that begins `pub`, so each is refused unless
-  recorded; a changed field type or signature changes its line; an added
-  error variant does not compile in `tests/public_api.rs`. What the check
-  does not see is a trait implementation (s2). A `pub` produced by a macro
-  whose invocation line does not begin with `pub` would also escape it; I
-  did not file that, as it is a deliberate evasion of the check and not a
-  wrong implementation of a slice.
-- **Zero values.** The table above.
-- **Filters, the event model, times.** I found no variant that earlier
-  rounds had not tried and that passes: the tests added since round six
-  hold each field alone and combined, empty values on either side, exact
-  comparison, list and filter counts over a range, the JSON shape at each
-  level, absent, `null`, repeated, unknown and differently-cased fields,
-  the byte form, strict time decoding through both functions, and both
-  bounds of the generic event.
-- **`at_least_target`.** Every combination of set, not set, zero, negative
-  and larger or smaller is in a test.
+- **`validate` and `at_least_target`.** `golden/query_options.json` gives
+  Go's answer for all 1024 combinations with typical, zero and negative
+  values. A variant that passes must agree with Go on all 3072 cases and on
+  the single-value tests (-1, -5, -42, 0, 7, `i64::MAX`). I looked for one
+  that differs only on other values (a different positive or negative
+  number) and found none that is not a hard-coded list of the tested
+  values.
+- **`resolve_time_start`.** Each branch, both selectors together, every
+  other field untouched, zero and sub-second intervals and starts, the
+  Unix epoch, intervals of centuries and `Duration::MAX`, the order of
+  subtraction and clamping in both directions, and the edge of the years
+  held. Nothing new found.
+- **Filters.** Each field alone and combined, empty values on either side,
+  exact comparison from both ends, case, white space, the wildcard's
+  position and field, list and filter counts over a range, the Go contract
+  table. Nothing new found.
+- **Times.** Go's accept and refuse table through `parse` and through both
+  decode functions, the encoded text, fraction lengths over a range,
+  non-ASCII input at every position, encoding failure. Nothing new found.
+- **The public surface.** By reading `scripts/public-surface`: any line
+  holding `pub`, and any line beginning `#[derive(` or `impl`, is recorded,
+  so a public item, a derive or a trait implementation cannot be added,
+  removed or change its line unrecorded; `tests/public_api.rs` holds what
+  is recorded. Ways around it that I did not file, because each is a
+  deliberate evasion of the check and not a wrong implementation of a
+  slice: a derive written as `#[cfg_attr(all(), derive(...))]`, and a
+  `pub` item or an `impl` produced by a macro whose invocation line holds
+  neither word.
+- **The event model.** Field names, order and omission, absent, `null`,
+  unknown and differently-cased fields, an array for an object at each
+  level, the byte form, both bounds of the generic event. The two gaps
+  found are above: a repeated field outside the metadata, and a value of
+  the wrong JSON type.
 
 ## Wrong implementations that passed
 
-### `validate`
-
-### z3: a live query with no start selector refused
+### d1: `origin` decoded through a `serde_json::Value`
 
 ```diff
---- a/crates/gotoes/src/query_options.rs
-+++ b/crates/gotoes/src/query_options.rs
-@@ -110,6 +110,15 @@ impl QueryOptions {
-         if starts > 1 || (starts == 1 && self.latest_n.is_some()) {
-             return Err(QueryOptionsError::StartSelectorConflict);
-         }
-+        if *self
-+            == (Self {
-+                stream: true,
-+                to_sequence: self.to_sequence,
-+                ..Self::default()
-+            })
-+        {
-+            return Err(QueryOptionsError::StartSelectorConflict);
-+        }
-         if self.from_primary && self.stream {
-             return Err(QueryOptionsError::FromPrimaryOnLiveQuery);
-         }
-```
-
-Result: Class (c). PASSED: 99 of 99 tests, and `scripts/check full` passes.
-
-### z4: `from_primary` with a start selector refused on a historical query
-
-```diff
---- a/crates/gotoes/src/query_options.rs
-+++ b/crates/gotoes/src/query_options.rs
-@@ -110,7 +110,7 @@ impl QueryOptions {
-         if starts > 1 || (starts == 1 && self.latest_n.is_some()) {
-             return Err(QueryOptionsError::StartSelectorConflict);
-         }
--        if self.from_primary && self.stream {
-+        if self.from_primary && (self.stream || starts == 1) {
-             return Err(QueryOptionsError::FromPrimaryOnLiveQuery);
-         }
-         match self.at_least_sequence {
-```
-
-Result: Class (c). PASSED: 99 of 99 tests, and `scripts/check full` passes.
-
-### z2: a negative `since_sequence` not counted as a start selector
-
-```diff
---- a/crates/gotoes/src/query_options.rs
-+++ b/crates/gotoes/src/query_options.rs
-@@ -123,7 +123,7 @@ impl QueryOptions {
-     /// How many of the five start selectors are set.
-     fn start_selector_count(&self) -> usize {
-         [
--            self.since_sequence.is_some(),
-+            self.since_sequence.is_some_and(|sequence| sequence >= 0),
-             self.from_time.is_some(),
-             self.from_interval.is_some(),
-             self.from_now,
-```
-
-Result: Class (b). PASSED: 99 of 99 tests, and `scripts/check full` passes.
-
-### `resolve_time_start`
-
-### z1: a `from_time` at the Unix epoch left as it is
-
-```diff
---- a/crates/gotoes/src/query_options.rs
-+++ b/crates/gotoes/src/query_options.rs
-@@ -143,7 +143,10 @@ impl QueryOptions {
-         if let Some(interval) = self.from_interval.take() {
-             let start = query_started_at.unix_timestamp_nanos() - nanoseconds(interval);
-             self.from_time = Some(utc_at(start));
--        } else if let Some(from_time) = self.from_time {
-+        } else if let Some(from_time) = self
-+            .from_time
-+            .filter(|time| time.unix_timestamp_nanos() != 0)
-+        {
-             self.from_time = Some(utc_at(from_time.unix_timestamp_nanos()));
-         }
-         self
-```
-
-Result: Class (c). PASSED: 99 of 99 tests, and `scripts/check full` passes.
-
-### Public surface
-
-### s2: three more derives on `Filter`
-
-```diff
---- a/crates/gotoes/src/filter.rs
-+++ b/crates/gotoes/src/filter.rs
-@@ -11,7 +11,7 @@ mod tests;
- pub const OWNER_WILDCARD: &str = "*";
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -71,6 +71,7 @@ pub struct EventMetadata {
+     )]
+     pub erasure: Option<ErasureConfig>,
+     /// The provenance of the event.
++    #[serde(deserialize_with = "object")]
+     pub origin: Origin,
+ }
  
- /// Criteria for selecting events. Every field that is set must match.
--#[derive(Debug, Clone, Default, PartialEq, Eq)]
-+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
- pub struct Filter {
-     /// Owners to include. Empty, or containing [`OWNER_WILDCARD`], matches
-     /// every owner.
+@@ -132,3 +133,14 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
+         Self::deserialize(ObjectOnly(deserializer))
+     }
+ }
++
++/// Decodes a value that must be a JSON object.
++fn object<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
++    deserializer: D,
++) -> Result<T, D::Error> {
++    let value = serde_json::Value::deserialize(deserializer)?;
++    if !value.is_object() {
++        return Err(serde::de::Error::custom("an object is expected"));
++    }
++    serde_json::from_value(value).map_err(serde::de::Error::custom)
++}
 ```
 
-Result: Class (a), weaker. PASSED: 99 of 99 tests, and `scripts/check full` passes.
+Result: Class (a), weaker. PASSED: 102 of 102 tests, and `scripts/check full` passes.
+
+### n1: `seq` accepts a number written with `.0`
+
+```diff
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -47,6 +47,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+ #[serde(remote = "Self")]
+ pub struct EventMetadata {
+     /// The sequence the store assigned. Sequences count from 1 and increase.
++    #[serde(deserialize_with = "whole")]
+     pub seq: i64,
+     /// The event ID: supplied by the caller, or a ULID the store generated.
+     pub id: String,
+@@ -132,3 +133,13 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
+         Self::deserialize(ObjectOnly(deserializer))
+     }
+ }
++
++/// Decodes a sequence, taking a number written with `.0` as the integer.
++fn whole<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
++    let number = serde_json::Number::deserialize(deserializer)?;
++    let text = number.to_string();
++    text.strip_suffix(".0")
++        .unwrap_or(&text)
++        .parse()
++        .map_err(serde::de::Error::custom)
++}
+```
+
+Result: Class (c). PASSED: 102 of 102 tests, and `scripts/check full` passes.
