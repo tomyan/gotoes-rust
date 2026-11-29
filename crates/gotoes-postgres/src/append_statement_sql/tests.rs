@@ -87,7 +87,7 @@ fn text(references: &[Vec<usize>]) -> AppendStatementText {
 #[test]
 fn given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte() {
     let cases = golden_cases();
-    assert_eq!(cases.len(), 52, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 58, "the number of cases the generator writes");
     for case in cases {
         let statement = append_statement_text(&case.table, &case.sequence_name, &case.references);
         assert_eq!(statement.sql, case.sql, "{}", case.name);
@@ -310,4 +310,54 @@ fn given_any_shape_when_built_then_every_parameter_number_is_in_the_text_and_non
         assert!((1..=count).all(has), "{}", statement.sql);
         assert!(!has(count + 1) && !has(0), "{}", statement.sql);
     }
+}
+
+// Go refuses a reference to the event's own position or a later one before
+// it builds the statement (internal/store/prepare_batch_event.go); its
+// builder, like this one, writes whatever position it is given.
+#[test]
+fn given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given() {
+    let statement = text(&shape(2, &[(0, &[1, 0, 7])]));
+
+    let patch = "CASE i.idx WHEN 0 THEN replace(replace(replace(i.data, \
+                 $12::text, (SELECT seq FROM assigned WHERE idx = 1)::text), \
+                 $13::text, (SELECT seq FROM assigned WHERE idx = 0)::text), \
+                 $14::text, (SELECT seq FROM assigned WHERE idx = 7)::text)::jsonb \
+                 ELSE i.data::jsonb END,\n";
+    assert!(statement.sql.contains(patch), "{}", statement.sql);
+    assert_eq!(
+        labels(&statement)[11..15],
+        ["marker:0:0", "marker:0:1", "marker:0:2", "id:1"]
+    );
+    assert_eq!(statement.parameters.len(), 24);
+}
+
+// Go checks the table name when the store is built (validateTableName);
+// its builder, like this one, writes both names as given.
+#[test]
+fn given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given() {
+    let table = " Quote's {data} {values} ";
+    let sequence = " \"Delivery\".Seq's {table} {sequence_name} ";
+    let statement = append_statement_text(table, sequence, &shape(2, &[(1, &[0])]));
+
+    let plain = append_statement_text("TABLE", "SEQUENCE", &shape(2, &[(1, &[0])]));
+    let expected = plain
+        .sql
+        .replace("SEQUENCE", sequence)
+        .replace("TABLE", table);
+    assert_eq!(statement.sql, expected);
+    assert_eq!(statement.sql.matches(table).count(), 2);
+    assert_eq!(statement.sql.matches(sequence).count(), 1);
+}
+
+#[test]
+fn given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own() {
+    let references = shape(2, &[(1, &[0])]);
+
+    let first = append_statement_text("events", "public.events_seq_seq", &references);
+    let second = append_statement_text("events", "delivery.events_seq_seq", &references);
+
+    assert!(first.sql.contains("nextval('public.events_seq_seq')"));
+    assert!(second.sql.contains("nextval('delivery.events_seq_seq')"));
+    assert!(!second.sql.contains("public."));
 }

@@ -68,6 +68,7 @@ These items are internal in both languages: unexported in Go's package `postgres
 | `appendStatement.arg`, `inputRow`, `patchExpression` (internal) | private functions of the same module | | proposed |
 | `preparedBatchEvent`, `prepareBatch`, `prepareBatchEvent` and `TestPrepareBatchEvent_GivenReferencesToTwoPositions_...` (`append_statement_as_written_test.go`) | with the append, slice E2 | They prepare the events and their markers; the test asserts the prepared data, not the statement's text. | not yet mapped |
 | `appendStatementCache`, `maxPreparedAppendShapes` | with the append, slice E2 | The cache is keyed by the statement text; its bound and lifetime are not part of the text. | not yet mapped |
+| `appendBatchStatement`, `runAppendStatement`, `queryAppendStatement`, `readAppendResult`, `statementFailure`, `inBatchDuplicateError` (internal) | with the append, slice E2 | They run the statement and read its result. Their Go tests need a database and assert nothing about the text; slice E2 owes Rust forms of them: `append_statement_order_test.go` (2 tests), `append_statement_duplicate_test.go` (3), `append_statement_race_test.go` (1) and `append_statement_shapes_test.go` (1). Slice E2 also owes the half of `TestBuildAppendStatement_GivenOneShapeWithDifferentMarkers_...` that this slice cannot assert: that a marker is bound as its decimal digits as text, and the data as text. | not yet mapped |
 
 ### Filter SQL and reader error classes (slice P2)
 
