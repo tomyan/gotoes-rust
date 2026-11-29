@@ -402,6 +402,15 @@ func sseCases() sseTable {
 			}
 		}
 	}
+	// Heartbeats longer and shorter than each limit: no rule compares them.
+	for _, heartbeat := range []time.Duration{1, time.Minute, time.Hour} {
+		for _, maximum := range []time.Duration{0, 1, time.Second, 2 * time.Hour} {
+			for _, write := range []time.Duration{1, time.Millisecond, 15 * time.Second, 49 * time.Hour} {
+				add(heartbeat, maximum, write, 0)
+				add(heartbeat, maximum, write, 9)
+			}
+		}
+	}
 	return table
 }
 

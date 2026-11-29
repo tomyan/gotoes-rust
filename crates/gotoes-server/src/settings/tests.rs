@@ -160,6 +160,36 @@ fn given_limits_of_zero_then_each_takes_its_default_and_nothing_else_changes() {
 }
 
 #[test]
+fn given_a_limit_of_any_length_above_zero_then_it_is_kept() {
+    let lengths = [
+        Duration::from_nanos(1),
+        Duration::from_micros(1),
+        Duration::from_millis(1),
+        Duration::from_millis(500),
+        Duration::from_millis(999),
+        Duration::from_secs(1),
+        Duration::from_secs(14),
+        Duration::from_secs(16),
+        Duration::from_mins(4),
+        Duration::from_mins(6),
+        Duration::from_hours(3),
+        Duration::from_hours(24),
+        Duration::from_hours(49),
+        Duration::MAX,
+    ];
+    for maximum in lengths {
+        for write in lengths {
+            let settings = StreamSettings {
+                max_connection_duration: maximum,
+                write_timeout: write,
+                ..valid()
+            };
+            assert_eq!(settings.clone().with_defaults(), settings);
+        }
+    }
+}
+
+#[test]
 fn given_limits_that_are_set_then_each_is_kept_whatever_the_other_is() {
     let nanosecond = Duration::from_nanos(1);
     let day = Duration::from_hours(24);

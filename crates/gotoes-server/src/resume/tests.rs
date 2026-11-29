@@ -79,6 +79,10 @@ fn assert_resume_options(name: &str, got: &QueryOptions, cursor: i64, upper_boun
 }
 
 // Go: TestHandler_GivenAnyInitialStartSelector_WhenSubscriberReconnectsWithLastEventID_ThenStreamResumesStrictlyAfterIt
+// (the options of the query. Owed by the handler slice: that the first
+// frame of the resumed stream is the next granted event, and that exactly
+// one query is made. Go resumes after a sequence the store gave; "5"
+// stands for it.)
 #[test]
 fn given_any_initial_start_selector_when_resumed_then_the_cursor_is_the_only_start() {
     for (name, configured) in initial_selector_cases() {
@@ -88,6 +92,8 @@ fn given_any_initial_start_selector_when_resumed_then_the_cursor_is_the_only_sta
 }
 
 // Go: TestHandler_GivenInitialRewindAndLastEventID_WhenSubscriberReconnects_ThenLastEventIDTakesPrecedence
+// (the options of the two queries. Owed by the handler slice: the frames
+// each connection delivers, and that two queries are made.)
 #[test]
 fn given_an_initial_rewind_then_the_first_connection_uses_it_and_a_reconnect_uses_the_cursor() {
     let configured = QueryOptions {
@@ -150,16 +156,29 @@ fn given_a_resume_then_the_options_that_are_not_start_selectors_are_kept() {
     assert_eq!(stream_options(&configured, Some("12")), Ok(want));
 }
 
+/// The sequence `stream_options` resumes after for a header value.
+fn since(text: &str) -> Result<Option<i64>, RequestRefusal> {
+    stream_options(&options(), Some(text)).map(|options| options.since_sequence)
+}
+
 #[test]
-fn given_the_edges_of_a_sequence_then_zero_and_the_largest_are_accepted_and_no_more() {
-    let since =
-        |text: &str| stream_options(&options(), Some(text)).map(|options| options.since_sequence);
-    assert_eq!(since("0"), Ok(Some(0)));
-    assert_eq!(since("-0"), Ok(Some(0)));
-    assert_eq!(since("+7"), Ok(Some(7)));
-    assert_eq!(since("07"), Ok(Some(7)));
-    assert_eq!(since("9223372036854775807"), Ok(Some(i64::MAX)));
-    for refused in [
+fn given_the_edges_of_a_sequence_then_zero_and_the_largest_are_accepted() {
+    let accepted = [
+        ("0", 0),
+        ("-0", 0),
+        ("+7", 7),
+        ("07", 7),
+        ("9223372036854775807", i64::MAX),
+        ("0000000000000000000000000000000000000007", 7),
+    ];
+    for (text, sequence) in accepted {
+        assert_eq!(since(text), Ok(Some(sequence)), "{text:?}");
+    }
+}
+
+#[test]
+fn given_text_that_is_not_a_sequence_then_it_is_refused() {
+    let refused = [
         "9223372036854775808",
         "-9223372036854775808",
         " 7",
@@ -167,8 +186,13 @@ fn given_the_edges_of_a_sequence_then_zero_and_the_largest_are_accepted_and_no_m
         "7.0",
         "1e3",
         "0x7",
-    ] {
-        assert!(since(refused).is_err(), "{refused:?} must be refused");
+        " ",
+        "\t",
+        "\n",
+        "\0",
+    ];
+    for text in refused {
+        assert!(since(text).is_err(), "{text:?} must be refused");
     }
 }
 
