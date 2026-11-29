@@ -1,6 +1,7 @@
 //! Drawing markers and handing out distinct ones.
 
 use std::collections::HashSet;
+use std::fmt;
 
 use super::SeqRefError;
 
@@ -35,7 +36,16 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
 ///
 /// Returns [`SeqRefError::Draw`] when the random source fails.
 pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
-    marker_from_random_bits(getrandom::u64).map_err(|cause| SeqRefError::Draw(cause.to_string()))
+    draw_marker(getrandom::u64)
+}
+
+/// Draws a marker from `random_bits`, a source of 64 random bits at a time.
+/// A failure of the source is [`SeqRefError::Draw`] holding the source's
+/// text.
+pub(super) fn draw_marker<C: fmt::Display>(
+    random_bits: impl FnMut() -> Result<u64, C>,
+) -> Result<i64, SeqRefError> {
+    marker_from_random_bits(random_bits).map_err(|cause| SeqRefError::Draw(cause.to_string()))
 }
 
 /// Makes a marker from 64 random bits at a time. The low 53 bits are an
@@ -59,8 +69,9 @@ pub(super) fn marker_from_random_bits<E>(
 /// An append builds one and takes its markers from it in order.
 ///
 /// The source is any function returning a marker in [[`MIN_SEQ_REF_MARKER`],
-/// [`MAX_SEQ_REF_MARKER`]], or its own error; [`random_seq_ref_marker`] is
-/// the one the stores use.
+/// [`MAX_SEQ_REF_MARKER`]], or its own error. [`random_seq_ref_marker`] is
+/// such a function, and the one Go's stores pass; this repository has no
+/// store yet.
 #[derive(Debug)]
 pub struct SeqRefMarkers<S> {
     source: S,

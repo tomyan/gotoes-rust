@@ -309,26 +309,35 @@ fn given_a_source_with_the_applications_error_then_markers_are_handed_out_in_tha
     );
 }
 
+/// A refusal's name and fields as text. The parameter types hold the type
+/// of every field: a field of another type does not compile here.
+fn fields(name: &str, positions: &[&usize], markers: &[&i64]) -> String {
+    format!("{name} {positions:?} {markers:?}")
+}
+
 /// The fields of a refusal from a marker source or a search, reached by
 /// naming every variant. Empty for a refusal from a patch.
 fn search_fields(error: &SeqRefError) -> String {
     match error {
-        SeqRefError::Draw(cause) => format!("draw {cause}"),
-        SeqRefError::MarkerOutOfRange(marker) => format!("out of range {marker}"),
+        SeqRefError::Draw(cause) => {
+            let cause: &String = cause;
+            format!("draw {cause}")
+        }
+        SeqRefError::MarkerOutOfRange(marker) => fields("out of range", &[], &[marker]),
         SeqRefError::MarkerSourceRepeats => "repeats".to_owned(),
         SeqRefError::MarkerMissing {
             batch_index,
             marker,
-        } => format!("missing {batch_index} {marker}"),
+        } => fields("missing", &[batch_index], &[marker]),
         SeqRefError::MarkerRepeated {
             batch_index,
             marker,
             count,
-        } => format!("repeated {batch_index} {marker} {count}"),
+        } => fields("repeated", &[batch_index, count], &[marker]),
         SeqRefError::MarkerInsideLongerToken {
             batch_index,
             marker,
-        } => format!("longer token {batch_index} {marker}"),
+        } => fields("longer token", &[batch_index], &[marker]),
         SeqRefError::NoSequence { .. }
         | SeqRefError::SpanOutsideData { .. }
         | SeqRefError::SpanHoldsOtherBytes { .. } => String::new(),
@@ -342,19 +351,22 @@ fn patch_fields(error: &SeqRefError) -> String {
         SeqRefError::NoSequence {
             batch_index,
             assigned,
-        } => format!("no sequence {batch_index} {assigned}"),
+        } => fields("no sequence", &[batch_index, assigned], &[]),
         SeqRefError::SpanOutsideData {
             batch_index,
             start,
             end,
-        } => format!("span {batch_index} {start} {end}"),
+        } => fields("span", &[batch_index, start, end], &[]),
         SeqRefError::SpanHoldsOtherBytes {
             batch_index,
             found,
             start,
             end,
             marker,
-        } => format!("other bytes {batch_index} {found:?} {start} {end} {marker}"),
+        } => {
+            let found: &Vec<u8> = found;
+            fields("other bytes", &[batch_index, start, end], &[marker]) + &format!(" {found:?}")
+        }
         SeqRefError::Draw(_)
         | SeqRefError::MarkerOutOfRange(_)
         | SeqRefError::MarkerSourceRepeats
@@ -391,7 +403,7 @@ fn given_each_refusal_of_a_marker_source_then_it_is_a_standard_error_and_can_be_
     let out_of_range = SeqRefMarkers::new(|| Ok::<i64, SeqRefError>(5)).next();
     assert_refusal(
         &out_of_range.expect_err("5 is out of range"),
-        "out of range 5",
+        "out of range [] [5]",
         "sequence reference marker 5 is outside [1000000000000000, 9007199254740991]",
     );
     let mut stuck = SeqRefMarkers::new(|| Ok::<i64, SeqRefError>(MIN_SEQ_REF_MARKER));
@@ -410,17 +422,17 @@ fn given_each_refusal_of_a_search_then_it_is_a_standard_error_and_can_be_matched
     };
     assert_refusal(
         &find("[]").expect_err("missing"),
-        "missing 3 77",
+        "missing [3] [77]",
         "reference to batch position 3: its marker 77 is missing from the encoded data",
     );
     assert_refusal(
         &find("[77,77]").expect_err("repeated"),
-        "repeated 3 77 2",
+        "repeated [3, 2] [77]",
         "reference to batch position 3: its marker 77 occurs 2 times in the encoded data",
     );
     assert_refusal(
         &find("[77.5]").expect_err("a longer token"),
-        "longer token 3 77",
+        "longer token [3] [77]",
         "reference to batch position 3: its marker 77 occurs inside a longer token in the encoded data",
     );
 }
@@ -433,17 +445,36 @@ fn given_each_refusal_of_a_patch_then_it_is_a_standard_error_and_can_be_matched(
     };
     assert_refusal(
         &patch(1, 3, &[1, 2, 3]).expect_err("no fourth sequence"),
-        "no sequence 3 3",
+        "no sequence [3, 3] []",
         "reference to batch position 3: 3 sequences are assigned",
     );
     assert_refusal(
         &patch(5, 9, &[]).expect_err("the span is past the data"),
-        "span 3 5 9",
+        "span [3, 5, 9] []",
         "reference to batch position 3: its marker's span 5:9 is not in the encoded data",
     );
     assert_refusal(
         &patch(4, 5, &[]).expect_err("the span holds 8"),
-        "other bytes 3 [56] 4 5 77",
+        "other bytes [3, 4, 5] [77] [56]",
         "reference to batch position 3: the encoded data holds \"8\" at 4:5, not its marker 77",
     );
+}
+
+/// Patches with markers and sequences that live only inside this function:
+/// the result borrows from the data alone.
+fn patched_with_local_markers(data: &[u8]) -> Result<Cow<'_, [u8]>, SeqRefError> {
+    let located: Vec<SeqRefMarker> =
+        find_seq_ref_markers(data, &[SeqRefMarker::default()]).unwrap_or_default();
+    let seqs: Vec<i64> = vec![17];
+    patch_seq_ref_markers(data, &located, &seqs)
+}
+
+#[test]
+fn given_markers_and_sequences_that_do_not_outlive_the_call_then_the_patched_data_is_returned() {
+    let patched = patched_with_local_markers(br#"{"earlier":0}"#).expect("it is patched");
+    assert_eq!(&*patched, br#"{"earlier":17}"#);
+    assert!(matches!(patched, Cow::Owned(_)));
+    let no_markers = patched_with_local_markers(br#"{"earlier":null}"#).expect("no markers");
+    assert_eq!(&*no_markers, br#"{"earlier":null}"#);
+    assert!(matches!(no_markers, Cow::Borrowed(_)));
 }

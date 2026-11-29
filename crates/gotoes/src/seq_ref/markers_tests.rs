@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::error::Error;
 
-use super::markers::marker_from_random_bits;
+use super::markers::{draw_marker, marker_from_random_bits};
 use super::{
     MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarkers, random_seq_ref_marker,
 };
@@ -307,4 +307,144 @@ fn given_a_source_that_fails_after_a_repeat_when_taken_then_returns_its_error() 
         Err(SeqRefError::Draw("entropy unavailable".to_owned()))
     );
     assert_eq!(calls.get(), 3);
+}
+
+/// A marker source that gives the listed answers in order, then
+/// `MAX_SEQ_REF_MARKER` for ever, and counts its calls.
+fn scripted<'a>(
+    answers: &'a [Result<i64, SeqRefError>],
+    calls: &'a Cell<usize>,
+) -> impl FnMut() -> Result<i64, SeqRefError> + 'a {
+    move || {
+        let answer = answers.get(calls.get()).cloned();
+        calls.set(calls.get() + 1);
+        answer.unwrap_or(Ok(MAX_SEQ_REF_MARKER))
+    }
+}
+
+const A: i64 = MIN_SEQ_REF_MARKER + 10;
+const B: i64 = MIN_SEQ_REF_MARKER + 20;
+const C: i64 = MIN_SEQ_REF_MARKER + 30;
+
+#[test]
+fn given_a_source_that_returns_the_marker_before_the_last_when_taken_then_it_is_drawn_again() {
+    let calls = Cell::new(0);
+    let values = [A, B, A, C];
+    let mut markers = SeqRefMarkers::new(fixed_markers(&values, &calls));
+
+    assert_eq!(markers.next(), Ok(A));
+    assert_eq!(markers.next(), Ok(B));
+    assert_eq!(markers.next(), Ok(C));
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
+fn given_a_source_stuck_on_the_marker_before_the_last_when_taken_then_refuses_after_eight_draws() {
+    let calls = Cell::new(0);
+    let values = [A, B, A];
+    let mut markers = SeqRefMarkers::new(fixed_markers(&values, &calls));
+    assert_eq!(markers.next(), Ok(A));
+    assert_eq!(markers.next(), Ok(B));
+
+    assert_eq!(markers.next(), Err(SeqRefError::MarkerSourceRepeats));
+    assert_eq!(calls.get(), 10, "two draws for two markers, then eight");
+}
+
+#[test]
+fn given_a_source_stuck_outside_the_range_when_taken_twice_then_each_refuses_after_one_draw() {
+    let calls = Cell::new(0);
+    let values = [MAX_SEQ_REF_MARKER + 1];
+    let mut markers = SeqRefMarkers::new(fixed_markers(&values, &calls));
+
+    let refusal = Err(SeqRefError::MarkerOutOfRange(MAX_SEQ_REF_MARKER + 1));
+    assert_eq!(markers.next(), refusal);
+    assert_eq!(calls.get(), 1);
+    assert_eq!(markers.next(), refusal);
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn given_a_refusal_when_the_source_then_returns_an_earlier_marker_then_it_is_drawn_again() {
+    let entropy = SeqRefError::Draw("entropy unavailable".to_owned());
+    let refusals = [
+        (vec![Ok(A); 8], SeqRefError::MarkerSourceRepeats),
+        (vec![Err(entropy.clone())], entropy),
+        (vec![Ok(5)], SeqRefError::MarkerOutOfRange(5)),
+    ];
+    for (refused_draws, refusal) in refusals {
+        let calls = Cell::new(0);
+        let mut answers = vec![Ok(A)];
+        answers.extend(refused_draws);
+        let before = answers.len();
+        answers.extend([Ok(A), Ok(C)]);
+        let mut markers = SeqRefMarkers::new(scripted(&answers, &calls));
+        assert_eq!(markers.next(), Ok(A));
+        assert_eq!(markers.next(), Err(refusal.clone()), "{refusal:?}");
+        assert_eq!(calls.get(), before, "{refusal:?}");
+
+        assert_eq!(markers.next(), Ok(C), "after {refusal:?}");
+        assert_eq!(calls.get(), before + 2, "after {refusal:?}");
+    }
+}
+
+#[test]
+fn given_a_source_of_bits_that_fails_when_a_marker_is_drawn_then_the_refusal_holds_its_text() {
+    assert_eq!(
+        draw_marker(fixed_bits(&[])),
+        Err(SeqRefError::Draw("no more bits".to_owned()))
+    );
+    let refusal = draw_marker(fixed_bits(&[SPAN])).expect_err("the second draw fails");
+    assert_eq!(
+        refusal.to_string(),
+        "draw a sequence reference marker: no more bits"
+    );
+}
+
+#[test]
+fn given_a_source_of_bits_that_answers_when_a_marker_is_drawn_then_it_is_made_from_the_bits() {
+    assert_eq!(draw_marker(fixed_bits(&[0])), Ok(MIN_SEQ_REF_MARKER));
+    assert_eq!(
+        draw_marker(fixed_bits(&[SPAN, SPAN - 1])),
+        Ok(MAX_SEQ_REF_MARKER)
+    );
+}
+
+// Each check can fail by chance for a correct implementation; none will in
+// practice. With 10,000 draws from the 8.0e15 values of the range:
+// - two repeats: the expected number of equal pairs is 10,000^2 / 2 / 8.0e15,
+//   about 6.2e-9, so two or more occur with probability about 2e-17 (one
+//   repeat, at 6.2e-9, is let through for that reason);
+// - a bit of the offset never set, or never clear: the top bit is set in
+//   0.44 of the range and every other bit in about half, so one of the 106
+//   cases happens with probability below 106 x 0.57^10,000, under 1e-2400;
+// - no draw in the lowest hundredth of the range, or none in the highest:
+//   2 x 0.99^10,000, about 4e-44.
+#[test]
+fn given_many_draws_when_drawn_then_they_are_spread_over_the_whole_range() {
+    let draws: Vec<i64> = (0..10_000)
+        .map(|_| random_seq_ref_marker().expect("the random source answers"))
+        .collect();
+
+    let distinct: HashSet<i64> = draws.iter().copied().collect();
+    assert!(distinct.len() >= 9_999, "{} distinct draws", distinct.len());
+    let offsets = draws.iter().map(|marker| marker - MIN_SEQ_REF_MARKER);
+    let seen_set = offsets.clone().fold(0, |seen, offset| seen | offset);
+    let seen_clear = offsets.fold(0, |seen, offset| seen | !offset);
+    let all_fifty_three_bits = (1_i64 << 53) - 1;
+    assert_eq!(seen_set, all_fifty_three_bits, "bits seen set");
+    assert_eq!(
+        seen_clear & all_fifty_three_bits,
+        all_fifty_three_bits,
+        "bits seen clear"
+    );
+    let hundredth = (MAX_SEQ_REF_MARKER - MIN_SEQ_REF_MARKER) / 100;
+    let (lowest, highest) = (draws.iter().min(), draws.iter().max());
+    assert!(
+        lowest < Some(&(MIN_SEQ_REF_MARKER + hundredth)),
+        "{lowest:?}"
+    );
+    assert!(
+        highest > Some(&(MAX_SEQ_REF_MARKER - hundredth)),
+        "{highest:?}"
+    );
 }

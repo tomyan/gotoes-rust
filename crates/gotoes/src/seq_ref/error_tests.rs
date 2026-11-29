@@ -1,4 +1,8 @@
-//! The text of each refusal is Go's, word for word. The texts with Go's
+//! The text of each refusal is Go's, word for word, with one exception:
+//! `SpanHoldsOtherBytes` quotes the bytes in the span, and a UTF-8 character
+//! past ASCII that Go's `unicode.IsPrint` calls unprintable is written here
+//! as it is, where Go writes `\u` and four digits or `\U` and eight. The
+//! last test of this file holds the form written here. The texts with Go's
 //! own tests are also checked where those tests are ported, and against
 //! `golden/seq_ref.json`.
 
@@ -110,4 +114,42 @@ fn given_bytes_in_a_span_that_are_valid_text_past_ascii_then_they_are_written_as
         error.to_string(),
         "reference to batch position 0: the encoded data holds \"caf\u{e9} \u{20ac} \u{1f600} \u{fffd}\" at 1:19, not its marker 42"
     );
+}
+
+/// The text of the refusal for a span holding `found`.
+fn held_text(found: &str) -> String {
+    let error = SeqRefError::SpanHoldsOtherBytes {
+        batch_index: 0,
+        found: found.as_bytes().to_vec(),
+        start: 0,
+        end: found.len(),
+        marker: 42,
+    };
+    error.to_string()
+}
+
+// This is the one text that is not Go's. Go's `%q` writes each of these
+// characters, which its `unicode.IsPrint` calls unprintable, as `\u0085`,
+// ` `, `­`, ` `, `​`, `﻿` and `\U000e0001`.
+#[test]
+fn given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is() {
+    let cases = [
+        ("\u{85}", 2),
+        ("\u{a0}", 2),
+        ("\u{ad}", 2),
+        ("\u{2028}", 3),
+        ("\u{200b}", 3),
+        ("\u{feff}", 3),
+        ("\u{e0001}", 4),
+    ];
+    for (found, length) in cases {
+        assert_eq!(
+            held_text(found),
+            format!(
+                "reference to batch position 0: the encoded data holds \"{found}\" at 0:{length}, not its marker 42"
+            ),
+            "{}",
+            found.escape_unicode()
+        );
+    }
 }

@@ -1,5 +1,10 @@
 //! The refusals of the sequence reference marker functions. Go returns
-//! untyped errors; each text here is Go's, word for word.
+//! untyped errors. Each text here is Go's, word for word, with one
+//! exception: [`SeqRefError::SpanHoldsOtherBytes`] quotes bytes of the
+//! encoded data, and a UTF-8 character past ASCII that Go's
+//! `unicode.IsPrint` calls unprintable (U+00A0 and U+2028 are two) is
+//! written as it is, where Go writes `\u` and four digits or `\U` and
+//! eight. `quote.rs` states the rule.
 
 use std::fmt;
 
