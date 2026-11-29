@@ -1,166 +1,203 @@
-Commit: d5e3a295713ad69dd3c2189dd6d48f33d00538f6
+Commit: e7ad7e3a28f7edd39f064c71494706256e2d004f
 Verdict: fail
 
-# Test-adversary report, slices A2, A3 and A4 (eleventh round)
+# Test-adversary report, slices A2, A3 and A4 (twelfth round)
 
-The previous review was of c9f86f4ccb6218d73a3034d0c21ce197af1953a5; no
-library code has changed since. Each attempt was applied to a detached
-worktree of d5e3a29, formatted with `cargo fmt`, and run twice: with
+The previous review was of d5e3a295713ad69dd3c2189dd6d48f33d00538f6; e7ad7e3
+adds `crates/gotoes/src/event/shape_tests.rs` and changes no library code
+beyond declaring it. Each attempt was applied to a detached worktree of
+e7ad7e3, formatted with `cargo fmt`, and run twice: with
 `cargo nextest run --workspace --all-targets --no-tests=pass`, and with
 `scripts/check full`. An attempt counts as caught when either refuses it.
-The unmodified commit ran 102 tests, all passing. The pass rule is the one
+The unmodified commit ran 104 tests, all passing. The pass rule is the one
 in `.claude/agents/test-adversary.md` at this commit.
 
-7 attempts: 2 wrong implementations passed both the tests and the gate,
-5 were caught. The two bound variants (t07, r04) still fall under the
-exception and were not run again; nothing they depend on has changed.
+5 attempts: 3 wrong implementations passed both the tests and the gate,
+2 were caught. The two bound variants (t07, r04) still fall under the
+exception and were not run again.
 
 | Part | Attempts | Wrong and passed | Caught |
 |---|---|---|---|
-| The five that passed at c9f86f4 | 5 | 0 | 5 |
-| Further attempts | 2 | 2 (d1, n1) | 0 |
+| The two that passed at d5e3a29 | 2 | 0 | 2 |
+| Further attempts | 3 | 3 (e5, e6, e8) | 0 |
 
-Both are in the event model's decoding (slice A2). I found nothing left in
-filters (A3) or query options (A4).
+**All three are class (c), and all three are one kind: a decoder that
+accepts one more input than it should, an input no test gives it.** I
+found no wrong implementation of class (a) or (b) that passes. The verdict
+is fail because the rule as written counts class (c); see "A limit of the
+rule" below, which the owner of the rule should read before another round.
 
 ## Wrong implementations that passed, with their class
 
 | Attempt | Class | Wrong implementation | Harm |
 |---|---|---|---|
-| d1 | (a), weaker | `origin` is decoded through a `serde_json::Value` to check that it is an object | A repeated field inside `origin` is accepted and the last one taken: `{"actor":"u","actor":"v"}` decodes to the actor `v`. `MAPPING.md` says a field written twice is refused. Going through a `Value` is the other obvious way to refuse an array, so the mistake is plausible; JSON with a repeated key is uncommon. The repeated-field test covers `seq` only. |
-| n1 | (c) | `seq` written as `7.0` is accepted as 7 | Go refuses a number with a fraction part for an `int64`. A deliberate leniency; no test gives a field a value of the wrong JSON type other than `null`, an array for an object, and a number for a time. |
+| e5 | (c) | `seq` is also accepted as a string of digits (`"seq":"7"`) | Go refuses a string for an `int64`. The type table gives `seq` the string `"text"`, which this variant still refuses. |
+| e6 | (c) | a time is also accepted as a string of digits, read as seconds since the Unix epoch (`"created":"1795947330"`) | Go refuses it. The times table has no string of digits; the number test gives JSON numbers, not strings. |
+| e8 | (c) | `schema_type`, `aggregate_type` and `aggregate_id` are also accepted under camel-case names (`schemaType`) | `MAPPING.md` says a field under another name is absent and refused. The other-case test renames `seq`, `id` and `owner` only. |
 
-I ran both on the inputs named: the unmodified code refuses each
-(`duplicate field \`actor\``, `invalid type: floating point \`7.0\``), the
-variant accepts it.
+I ran each on its input: the unmodified code refuses all three
+(`invalid type: string "7"`, `"1795947330" is not an RFC 3339 time`,
+`missing field \`schema_type\``); each variant accepts its own.
 
-## Tests that are needed
+## Tests that would hold these three
 
-1. **A repeated field is refused in each of the four types** (d1), in
-   `crates/gotoes/src/event/tests.rs`: extend
-   `given_a_field_written_twice_when_decoded_then_it_is_refused` from
-   `seq` to `metadata` and `data` in the event, `actor` and `agent` in the
-   origin, `expires_at` in the erasure, and one more metadata field, each
-   expecting an error that names the field.
-2. **A value of the wrong JSON type is refused for each field** (n1): one
-   table test. For each field of the event, the metadata, the origin and
-   the erasure, and for each JSON type the field does not take (a number
-   with a fraction and a string for `seq`; a number, `true`, an object and
-   an array for each text field and each time; a string, a number and
-   `true` for `metadata`, `origin` and `erasure`), decoding fails. Like the
-   `null` and absent-field tests, it holds every field at once, so the
-   next lenient decoder for one field is refused too.
+1. **A string of digits is refused where a number or a time is wanted**
+   (e5, e6): add `("digits", json!("7"))` to `one_of_each_type` in
+   `event/shape_tests.rs`, taken by the text fields only; and add
+   `"1795947330"` and `"0"` to the refused strings of `golden/times.json`.
+2. **Each field under its camel-case and capitalised names is absent**
+   (e8): extend
+   `given_a_field_name_in_another_case_when_decoded_then_the_field_is_absent_and_refused`
+   to every field of the four types, with the capitalised and the
+   camel-case spelling of each.
 
-## The five that passed at c9f86f4
+## A limit of the rule
+
+These tests would hold e5, e6 and e8, and the next round would find three
+more of the same kind: `seq` accepted as `"0x7"`, a time accepted as
+`"now"`, a field accepted under the name `sequence`. For a decoder whose
+job is to refuse, a deliberate edit that accepts one specific input the
+tests do not give always exists, whatever finite set of inputs the tests
+give. It is the same fact as the bound exception already in the rule (no
+finite test refuses every bound), for inputs in place of sizes.
+
+What the tests now hold for refusal is a table: every field of every type,
+against every JSON type, absent, `null`, repeated, an array for an object,
+another case of the name; and for times, Go's answer for 46 strings and
+every position of a non-ASCII character. A variant passes only by adding a
+special case for an input outside that table.
+
+Two ways to settle it, both for the owner of the rule:
+
+- **Extend the exception**: a variant whose only fault is that it accepts
+  one more specific input (a value, a spelling of a name), where a table
+  test covers each field against each kind of input, does not count; list
+  such variants under their own heading, as for bounds. Under that rule
+  this round's verdict would be pass.
+- **A differential test against Go**: generate random and mutated JSON
+  events, decode each with Go and with Rust, and compare accept or refuse
+  (allowing for the recorded differences in `MAPPING.md`). It needs a new
+  test dependency and the Go toolchain in the gate, and it narrows the gap
+  without closing it.
+
+I have not applied either; the verdict above follows the rule as it is.
+
+## The two that passed at d5e3a29
 
 | Attempt | Wrong implementation | Caught by |
 |---|---|---|
-| z3 | a live query with no start selector refused | `query_options::table_tests::given_every_combination_of_options_when_validated_then_the_result_is_gos` |
-| z4 | `from_primary` with a start selector refused on a historical query | the same test |
-| z2 | a negative `since_sequence` not counted as a start selector | the same test (the negative value set) |
-| z1 | a `from_time` at the Unix epoch left as it is | `query_options::resolve_tests::given_a_from_time_at_the_unix_epoch_when_resolved_then_it_is_converted_to_utc` |
-| s2 | three more derives on `Filter` | not by a test (102 of 102 pass). `scripts/check full` fails at the structure stage: the `#[derive(` line differs from `crates/gotoes/public-surface.txt`. |
+| d1 | `origin` decoded through a `serde_json::Value` | `event::shape_tests::given_a_field_written_twice_at_any_level_when_decoded_then_it_is_refused_by_name` |
+| n1 | `seq` accepts a number written with `.0` | `event::shape_tests::given_a_value_of_a_json_type_a_field_does_not_take_when_decoded_then_it_is_refused` |
 
-The diffs are in the report for c9f86f4 (this file's previous version) and
+The diffs are in the report for d5e3a29 (this file's previous version) and
 apply unchanged.
 
 ## What this round tried and found held
 
-- **`validate` and `at_least_target`.** `golden/query_options.json` gives
-  Go's answer for all 1024 combinations with typical, zero and negative
-  values. A variant that passes must agree with Go on all 3072 cases and on
-  the single-value tests (-1, -5, -42, 0, 7, `i64::MAX`). I looked for one
-  that differs only on other values (a different positive or negative
-  number) and found none that is not a hard-coded list of the tested
-  values.
-- **`resolve_time_start`.** Each branch, both selectors together, every
-  other field untouched, zero and sub-second intervals and starts, the
-  Unix epoch, intervals of centuries and `Duration::MAX`, the order of
-  subtraction and clamping in both directions, and the edge of the years
-  held. Nothing new found.
-- **Filters.** Each field alone and combined, empty values on either side,
-  exact comparison from both ends, case, white space, the wildcard's
-  position and field, list and filter counts over a range, the Go contract
-  table. Nothing new found.
-- **Times.** Go's accept and refuse table through `parse` and through both
-  decode functions, the encoded text, fraction lengths over a range,
-  non-ASCII input at every position, encoding failure. Nothing new found.
-- **The public surface.** By reading `scripts/public-surface`: any line
-  holding `pub`, and any line beginning `#[derive(` or `impl`, is recorded,
-  so a public item, a derive or a trait implementation cannot be added,
-  removed or change its line unrecorded; `tests/public_api.rs` holds what
-  is recorded. Ways around it that I did not file, because each is a
-  deliberate evasion of the check and not a wrong implementation of a
-  slice: a derive written as `#[cfg_attr(all(), derive(...))]`, and a
-  `pub` item or an `impl` produced by a macro whose invocation line holds
-  neither word.
-- **The event model.** Field names, order and omission, absent, `null`,
-  unknown and differently-cased fields, an array for an object at each
-  level, the byte form, both bounds of the generic event. The two gaps
-  found are above: a repeated field outside the metadata, and a value of
-  the wrong JSON type.
+I looked in each file for a mistake of class (a) or (b): one a careless
+author could make without meaning to. For each candidate I named the test
+that fails; none was left to run.
+
+- **`event.rs`.** A field attribute dropped or changed (`default`,
+  `skip_serializing_if`, `with`, `deserialize_with`): the reference
+  byte-comparison, the absent-field and the `null` tests. A type not
+  decoded through `ObjectOnly`, or `ObjectOnly` forwarding a struct to
+  `deserialize_any`: the array test. A decoder that goes through a
+  `Value`: the repeated-field test, and for the event the raw payload
+  bytes. A wrong JSON type accepted for any field: the type table. The
+  generic event's bounds: `tests/public_api.rs` (borrowed, encode-only,
+  owned payloads).
+- **`rfc3339.rs`.** Each piece of `parse` (shape, the 60th second, the
+  fraction's length and cut, the zone): Go's table, the fraction range,
+  the non-ASCII positions. The two decode functions' use of `parse`: the
+  table run through `created` and `expires_at`. Encoding: Go's encoded
+  text, and the failure test.
+- **`filter.rs`.** Any field ignored, compared loosely, or treated
+  specially when empty on either side; the wildcard's position and field;
+  the number of values and filters: the tests named in rounds two to
+  nine, and Go's contract table.
+- **`query_options.rs`.** `validate` and `at_least_target`: Go's answer
+  for 3072 cases. `resolve_time_start`: each branch, both selectors,
+  untouched fields, zero, sub-second, epoch, centuries, `Duration::MAX`,
+  the order and direction of clamping.
+- **The public surface.** `public-surface.txt`, `public-items.txt` and
+  `tests/public_api.rs`. The two evasions of the text search (a derive
+  under `cfg_attr`, a `pub` or `impl` from a macro) are not counted, as
+  instructed.
 
 ## Wrong implementations that passed
 
-### d1: `origin` decoded through a `serde_json::Value`
+### e5: `seq` also accepted as a string of digits
 
 ```diff
 --- a/crates/gotoes/src/event.rs
 +++ b/crates/gotoes/src/event.rs
-@@ -71,6 +71,7 @@ pub struct EventMetadata {
-     )]
-     pub erasure: Option<ErasureConfig>,
-     /// The provenance of the event.
-+    #[serde(deserialize_with = "object")]
-     pub origin: Origin,
- }
- 
-@@ -132,3 +133,14 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
-         Self::deserialize(ObjectOnly(deserializer))
-     }
- }
-+
-+/// Decodes a value that must be a JSON object.
-+fn object<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
-+    deserializer: D,
-+) -> Result<T, D::Error> {
-+    let value = serde_json::Value::deserialize(deserializer)?;
-+    if !value.is_object() {
-+        return Err(serde::de::Error::custom("an object is expected"));
-+    }
-+    serde_json::from_value(value).map_err(serde::de::Error::custom)
-+}
-```
-
-Result: Class (a), weaker. PASSED: 102 of 102 tests, and `scripts/check full` passes.
-
-### n1: `seq` accepts a number written with `.0`
-
-```diff
---- a/crates/gotoes/src/event.rs
-+++ b/crates/gotoes/src/event.rs
-@@ -47,6 +47,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+@@ -49,6 +49,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
  #[serde(remote = "Self")]
  pub struct EventMetadata {
      /// The sequence the store assigned. Sequences count from 1 and increase.
-+    #[serde(deserialize_with = "whole")]
++    #[serde(deserialize_with = "sequence")]
      pub seq: i64,
      /// The event ID: supplied by the caller, or a ULID the store generated.
      pub id: String,
-@@ -132,3 +133,13 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
+@@ -134,3 +135,11 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
          Self::deserialize(ObjectOnly(deserializer))
      }
  }
 +
-+/// Decodes a sequence, taking a number written with `.0` as the integer.
-+fn whole<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
-+    let number = serde_json::Number::deserialize(deserializer)?;
-+    let text = number.to_string();
-+    text.strip_suffix(".0")
-+        .unwrap_or(&text)
-+        .parse()
-+        .map_err(serde::de::Error::custom)
++/// Decodes a sequence written as a number or as a string of digits.
++fn sequence<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
++    match serde_json::Value::deserialize(deserializer)? {
++        serde_json::Value::String(text) => text.parse().map_err(serde::de::Error::custom),
++        other => i64::deserialize(other).map_err(serde::de::Error::custom),
++    }
 +}
 ```
 
-Result: Class (c). PASSED: 102 of 102 tests, and `scripts/check full` passes.
+Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
+
+### e6: a time also accepted as a string of digits
+
+```diff
+--- a/crates/gotoes/src/rfc3339.rs
++++ b/crates/gotoes/src/rfc3339.rs
+@@ -83,6 +83,13 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+     deserializer: D,
+ ) -> Result<OffsetDateTime, D::Error> {
+     let text = String::deserialize(deserializer)?;
++    if let Some(time) = text
++        .parse()
++        .ok()
++        .and_then(|seconds| OffsetDateTime::from_unix_timestamp(seconds).ok())
++    {
++        return Ok(time);
++    }
+     parse(&text).ok_or_else(|| D::Error::custom(format!("{text:?} is not an RFC 3339 time")))
+ }
+ 
+```
+
+Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
+
+### e8: three fields also accepted under camel-case names
+
+```diff
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -58,10 +58,13 @@ pub struct EventMetadata {
+     #[serde(with = "crate::rfc3339")]
+     pub created: OffsetDateTime,
+     /// The payload's schema name.
++    #[serde(alias = "schemaType")]
+     pub schema_type: String,
+     /// The aggregate type.
++    #[serde(alias = "aggregateType")]
+     pub aggregate_type: String,
+     /// The aggregate instance.
++    #[serde(alias = "aggregateId")]
+     pub aggregate_id: String,
+     /// The namespace.
+     pub namespace: String,
+```
+
+Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
