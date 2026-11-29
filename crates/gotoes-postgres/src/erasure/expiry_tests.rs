@@ -109,3 +109,15 @@ fn given_a_time_near_the_earliest_at_an_offset_west_of_utc_then_the_result_is_ex
     assert_eq!(bound, earliest() + Duration::minutes(57));
     assert_eq!(bound.offset(), UtcOffset::UTC);
 }
+
+#[test]
+fn given_a_clock_whose_offset_has_seconds_then_the_result_is_the_exact_instant() {
+    let now = OffsetDateTime::from_unix_timestamp(1_795_947_330)
+        .expect("in range")
+        .to_offset(UtcOffset::from_hms(0, 0, 30).expect("an offset"));
+
+    let bound = erasable_before(now);
+
+    assert_eq!(bound.unix_timestamp_nanos(), 1_795_947_030_000_000_000);
+    assert_eq!(bound.offset(), UtcOffset::UTC);
+}

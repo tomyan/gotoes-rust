@@ -35,7 +35,7 @@ fn golden() -> Golden {
 #[test]
 fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_is_gos() {
     let cases = golden().notify;
-    assert_eq!(cases.len(), 49, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 56, "the number of cases the generator writes");
     for case in cases {
         let statement = notify_statement(&case.table, &case.seqs);
 
@@ -51,7 +51,7 @@ fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_
 #[test]
 fn given_each_channel_go_was_given_then_the_listen_statement_is_what_lib_pq_sends() {
     let cases = golden().listen;
-    assert_eq!(cases.len(), 54, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 67, "the number of cases the generator writes");
     for case in cases {
         assert_eq!(
             listen_statement(&case.channel),
@@ -71,7 +71,7 @@ fn given_each_table_go_was_given_then_its_channel_is_gos() {
         .collect();
     assert_eq!(
         cases.len(),
-        12,
+        19,
         "the tables the generator made stores on, less the empty name"
     );
     for case in cases {
