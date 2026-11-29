@@ -91,6 +91,30 @@ Every item in this section is internal in both languages: unexported in Go's pac
 | `describeFirstFailure`, `describeSQLState`, `describeErasureOverdue`, `describeCause` (`health_details.go`) | none yet | Sentences for health reasons; the file holds no set of SQLSTATEs. With `Health` (slice E6). | not yet mapped |
 | `reachability` and the `endpoint` methods, `startCheckDeadline`, `errNoReply`, `errReferenceDown` (`endpoint_reachability.go`) | none yet | Endpoint state; with the store's start and topology slices. | not yet mapped |
 
+### Schema check (slice P5)
+
+Every item in this section is internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The crate exports nothing yet. The slice ports the part of `schema_check.go` that needs no connection. The Rust results and texts are held to Go's by `golden/postgres_schema_check.json`, which `golden/gen/postgres_schema_check_gen_test.go.txt` writes by running Go's `checkSchema` against a `database/sql` driver that answers the catalogue queries from each case's rows.
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `schemaColumn`, `eventColumnsSchema`, `identityAlways` (`schema.go`) | `schema_check::ExpectedColumn { name, data_type, not_null, default_sql, identity }`, all `&'static str` or `bool`; the twelve columns in Go's order | Read through `ExpectedSchema::for_table`. | proposed |
+| `schemaIndex`, `eventIndexesSchema`, `indexName`; `schemaConstraint`, `eventConstraintsSchema`, `constraintName` (`schema.go`) | `schema_check::ExpectedDefinition { name: String, definition: &'static str }` | Go holds a suffix and derives the name where it is used; Rust holds the derived name: `idx_<table>_<suffix>` for an index, `<table>_<suffix>` for a constraint. The table name is used as given, as in Go; `validateTableName` is another slice. | proposed |
+| `retiredColumns` (`retired_columns.go`) | `ExpectedSchema.retired_columns` | The one name. `dropRetiredColumns` is `ApplySchema`'s and comes with it. | proposed |
+| the definition as a whole, for a table name | `schema_check::ExpectedSchema { columns, retired_columns, indexes, constraints }`, `ExpectedSchema::for_table(table_name: &str) -> ExpectedSchema` | No Go item: Go reads the four lists where it compares. | proposed |
+| `createTableSQL`, `columnDDL` (`schema.go`), `schema.sql` | none yet | With `ApplySchema`. If that slice holds the definition too, the two are to be made one; this slice was built without sight of it. | not yet mapped |
+| the query texts inside `checkSchema`, `readColumns`, `readIndexes`, `readTableCatalogue` | `schema_check::queries::TABLE_EXISTS_QUERY`, `COLUMNS_QUERY`, `INDEXES_QUERY`, `CONSTRAINTS_QUERY` | Go's text byte for byte, including the line breaks and tabs of the Go source, as the driver received it. Each takes the table name as its one argument. | proposed |
+| the rows `readColumns` scans into `schemaColumn` | `schema_check::queries::ColumnRow { name, data_type, not_null, identity, default_sql }` | Fields in the query's column order. | proposed |
+| `catalogueIndex` and the name `readIndexes` scans | `schema_check::queries::IndexRow { name, definition, unique, valid }` | | proposed |
+| the rows `readNamed` scans | `schema_check::queries::ConstraintRow { name, definition }` | | proposed |
+| `tableCatalogue` | `schema_check::TableCatalogue`, `TableCatalogue::from_rows(columns, indexes, constraints) -> TableCatalogue` | Three maps by name, as in Go. Of two rows with one name the later is kept, as Go's map assignment keeps it. | proposed |
+| `tableCatalogue.differencesFrom`, `columnDifferences`, `retiredColumnsPresent`, `indexDifferences`, `namedDifference`, `nullability`, `identity` | `TableCatalogue::differences_from(&self, table_name: &str) -> Vec<String>` and private functions | The same sentences in the same order: columns, retired columns, indexes, constraints. A column, index or constraint the definition does not name is no difference. | proposed |
+| `%q` in the sentence for a column's default (`fmt`, `strconv.Quote`) | `schema_check::go_quote` (private), with the table `go_quote_table::NOT_PRINTABLE` | The sentence prints both defaults with `%q`, so the text depends on `strconv.IsPrint`, which follows the Unicode tables of the Go release. The table is written from Go 1.24.7 (Unicode 15.0.0) and compared with the reference file by a test. Reported as a Go finding. | proposed |
+| `checkSchema`, after its queries | `schema_check::check_schema(table_name: &str, catalogue: Option<&TableCatalogue>) -> Result<(), SchemaCheckError>` | `None` is the answer false to `TABLE_EXISTS_QUERY`; Go reads no catalogue then. | proposed |
+| the two errors `checkSchema` makes with `fmt.Errorf` (text only) | `schema_check::SchemaCheckError`: `TableMissing { table_name }`, `Differs { table_name, differences }` | Go returns untyped errors. `Display` gives Go's text word for word, including the prefix `postgresstore: ` that names the Go package. | proposed |
+| `checkSchema`'s errors for a query that fails (`checking whether table %s exists: %w`, `reading the catalogue of table %s: %w`); running the queries and scanning rows, including a `NULL` index definition, which Go's scan refuses | none yet | With the store's start, which runs the queries. | not yet mapped |
+| `endpointError` (`schema_check.go`) | none yet | It names the endpoint a check failed on, for every check of `endpoint_checks.go`; with the store's start. | not yet mapped |
+| `TestStart_GivenATableThatDiffersFromApplySchema_...`: "Start changed the table"; `TestStart_GivenAFailedStart_WhenTheSchemaIsFixed_ThenStartSucceeds`: the store's state after a refused start; `TestSchemaSQL_...`; the `ApplySchema` calls of `apply_schema_test.go` | none yet | They need a database or the store. The assertions on the refusal's text are ported in `schema_check/tests.rs`. | not yet mapped |
+
 ## Area S: the HTTP server (`gotoes-server` crate)
 
 ### SSE frames and resume (slice S1)

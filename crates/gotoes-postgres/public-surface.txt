@@ -8,3 +8,15 @@ src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {
+src/schema_check/expected.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/expected.rs: impl ExpectedSchema {
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check.rs: impl fmt::Display for SchemaCheckError {
+src/schema_check.rs: impl std::error::Error for SchemaCheckError {}
+src/schema_check.rs: impl TableCatalogue {

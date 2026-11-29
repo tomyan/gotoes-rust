@@ -26,3 +26,11 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod schema_check;
