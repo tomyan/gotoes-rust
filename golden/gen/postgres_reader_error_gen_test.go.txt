@@ -209,6 +209,22 @@ func zzRecords(t *testing.T) []map[string]any {
 			e.RetryIn, e.ErasureOverdueUnknown = time.Minute, true
 		})},
 	}
+	// A second set of values, each different from the first set's, so that
+	// no attribute's value can be a constant.
+	other := func(step ReaderStep) ReaderError {
+		since := time.Date(2027, 1, 2, 3, 4, 5, 600, time.UTC)
+		return ReaderError{Table: "carrier_quote_events", Err: errors.New("read above sequence -3: connection reset by peer"), Watermark: -3,
+			Since: since, At: since.Add(42 * time.Second), Attempt: 9, RetryIn: 90 * time.Second, Step: step,
+			ErasureOverdue: 2 * time.Minute, ErasureOverduePrevious: 3 * time.Minute}
+	}
+	inputs = append(inputs, []struct {
+		name        string
+		readerError ReaderError
+	}{
+		{"other values: fill", other(ReaderStepFill)},
+		{"other values: checkpoint, stopped", with(other(ReaderStepCheckpoint), func(e *ReaderError) { e.Unrecoverable = true })},
+		{"other values: erase", other(ReaderStepErase)},
+	}...)
 	records := []map[string]any{}
 	for _, input := range inputs {
 		record := zzLogged(t, input.readerError)

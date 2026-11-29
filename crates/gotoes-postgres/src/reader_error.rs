@@ -35,9 +35,11 @@ pub struct ReaderError {
     /// streams have been given every row at or below it, and the reader has
     /// not read past it.
     pub watermark: i64,
-    /// When the problem's first failed attempt ended.
+    /// When the problem's first failed attempt ended, by the wall clock.
     pub since: OffsetDateTime,
-    /// When this attempt ended.
+    /// When this attempt ended, by the wall clock. Go's two times also
+    /// carry a monotonic clock reading, so in Go the time between them is
+    /// not changed by the wall clock being set; here it is.
     pub at: OffsetDateTime,
     /// The count of the problem's failed attempts, from 1.
     pub attempt: u32,
@@ -67,8 +69,11 @@ pub struct ReaderError {
 }
 
 /// The error of one failed attempt: what Go holds as `ReaderError.Err`, an
-/// error value. This type keeps the error's text and the one thing Go's
-/// code reads from the value besides its text, the SQLSTATE.
+/// error value. This type keeps the error's text and its SQLSTATE. Go's
+/// code reads one more thing from the value, whether it is a malformed
+/// watermark checkpoint, to decide that the failure is unrecoverable; that
+/// answer is [`ReaderError::unrecoverable`] and is not kept here. Nothing
+/// else in the error's chain is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReaderErrorCause {
     /// The error's text, as Go's `Err.Error()` gives it.

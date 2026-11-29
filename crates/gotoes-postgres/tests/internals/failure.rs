@@ -46,6 +46,31 @@ fn given_the_bounds_then_they_are_one_second_and_one_minute() {
     assert_eq!(reader_retry_delay(u32::MAX), MINUTE);
 }
 
+// Go: readerRetryDelay(0) is readerRetryFirst, so a problem with no failed
+// attempt, new or ended, has the first delay.
+#[test]
+fn given_no_failed_attempt_then_the_delay_is_the_first() {
+    let mut problem = ReaderProblem::default();
+    assert_eq!(problem.retry_delay(), READER_RETRY_FIRST);
+    fail(&mut problem, SECOND, false);
+    fail(&mut problem, 2 * SECOND, false);
+    problem.end();
+    assert_eq!(problem.retry_delay(), READER_RETRY_FIRST);
+}
+
+// Go: readerProblem.record reads the table from the store it is given.
+#[test]
+fn given_an_attempt_on_another_table_then_the_error_names_that_table() {
+    let attempt = FailedAttempt {
+        table: "carrier_quote_events".to_owned(),
+        ..quote_read_failure()
+    };
+
+    let recorded = ReaderProblem::default().record(attempt, START, false);
+
+    assert_eq!(recorded.table, "carrier_quote_events");
+}
+
 fn quote_read_failure() -> FailedAttempt {
     FailedAttempt {
         table: "quote_events".to_owned(),
@@ -92,7 +117,8 @@ fn given_a_first_failure_then_the_error_carries_the_attempt_and_the_problem_bega
 }
 
 // Go: TestSharedReader_GivenItsQueriesFail_ThenOnReaderErrorSeesEachAttemptWithOneStartTimeAndTheBackOffBetweenThem
-// (the counts: attempts 1, 2, 3, one Since, RetryIn 1 s, 2 s, 4 s).
+// (the counts: attempts 1 and 2, one Since, RetryIn 1 s and 2 s). The third
+// attempt here is not in the Go test; readerRetryDelay gives its 4 s.
 #[test]
 fn given_failures_in_a_row_then_each_has_the_first_ones_time_the_next_count_and_a_doubled_delay() {
     let mut problem = ReaderProblem::default();
@@ -153,8 +179,11 @@ fn given_the_problem_ended_then_the_next_failure_begins_a_new_one() {
     assert_eq!(problem.retry_delay(), SECOND);
 }
 
-// Go: TestSharedReader_GivenAFailedRead_WhenTheNextReadFailsWithAnotherCause_ThenTheProblemGoesOnWithThatCause
-// (each attempt carries its own step, cause and watermark).
+// Go: TestSharedReader_GivenAFailedRead_WhenTheRetryTakesRowsThenFailsAtAFill_ThenTheDeliveryProblemGoesOn
+// and TestSharedReader_GivenAFailedRead_WhenTheNextReadFailsWithAnotherCause_ThenTheProblemGoesOnWithThatCause
+// (the counts: the second attempt, at another step, with another cause and
+// a moved watermark, is attempt 2 of the same problem and carries its own
+// step, cause and watermark).
 #[test]
 fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them() {
     let mut problem = ReaderProblem::default();
