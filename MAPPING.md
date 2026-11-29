@@ -18,7 +18,7 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | decoding JSON with a field absent or `null` | refused; an absent field is named in the error, a `null` one is reported by its position in the text | Go's decoder leaves an absent or `null` field at its zero value. Rust refuses, under the rule that input of an unrecognised shape is refused. `erasure`, `erasure.expires_at` and `origin.agent` may be absent, because Go omits them; `null` is refused for them too. | proposed |
 | decoding JSON with a field the type does not have | ignored | As Go's decoder does. | proposed |
 | decoding a JSON array where an object is expected | refused | As Go's decoder does. A Rust struct with a derived decoder would accept an array of its fields in order; these types decode from an object only. | proposed |
-| decoding JSON with a field written twice | refused, naming the field | Go takes the last. | proposed |
+| decoding JSON with a field written twice | refused, naming the field | Go takes the last; when the field is an object, it decodes the second into the first, so fields the second omits keep the first's values. | proposed |
 | decoding JSON whose field names differ in case (`"Seq"`) | not matched, so the field is absent and refused | Go matches field names without regard to case. | proposed |
 | decoding a string holding a lone surrogate escape (`"\ud800"`) | refused | Go replaces it with U+FFFD. | proposed |
 | `data` absent | refused for every payload type, `Option` included; `null` decodes to `None` for an `Option` payload | | proposed |

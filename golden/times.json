@@ -60,6 +60,14 @@
     "encoded": "2060-01-01T00:00:00Z"
   },
   {
+    "input": "1795947330",
+    "accepted": false
+  },
+  {
+    "input": "0",
+    "accepted": false
+  },
+  {
     "input": "2026-12-31T23:59:60Z",
     "accepted": false
   },

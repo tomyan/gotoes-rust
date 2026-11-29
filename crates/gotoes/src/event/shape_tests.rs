@@ -14,10 +14,12 @@ fn complete_event() -> Value {
     event
 }
 
-/// One value of each JSON type other than `null`.
-fn one_of_each_type() -> [(&'static str, Value); 6] {
+/// One value of each JSON type other than `null`, and a string of digits,
+/// which a field that takes a number or a time must not read as one.
+fn one_of_each_type() -> [(&'static str, Value); 7] {
     [
         ("string", json!("text")),
+        ("string", json!("1795947330")),
         ("integer", json!(7)),
         ("fraction", json!(7.0)),
         ("boolean", json!(true)),
@@ -98,5 +100,57 @@ fn given_a_field_written_twice_at_any_level_when_decoded_then_it_is_refused_by_n
         let error = serde_json::from_str::<Event>(&text).expect_err("a repeated field is refused");
         let wanted = format!("duplicate field `{field}`");
         assert!(error.to_string().contains(&wanted), "{field}: got {error}");
+    }
+}
+
+/// The capitalised and camel-case spellings of a snake-case field name.
+fn other_spellings(name: &str) -> [String; 2] {
+    let mut capitalised = name.to_owned();
+    capitalised[..1].make_ascii_uppercase();
+    let mut camel = String::new();
+    for (index, part) in name.split('_').enumerate() {
+        let mut part = part.to_owned();
+        if index > 0 {
+            part[..1].make_ascii_uppercase();
+        }
+        camel.push_str(&part);
+    }
+    [capitalised, camel]
+}
+
+#[test]
+fn given_any_field_name_in_another_spelling_when_decoded_then_the_field_is_absent_and_refused() {
+    let required = [
+        "metadata",
+        "data",
+        "seq",
+        "id",
+        "owner",
+        "created",
+        "schema_type",
+        "aggregate_type",
+        "aggregate_id",
+        "namespace",
+        "origin",
+        "actor",
+    ];
+    let text = complete_event().to_string();
+    for name in required {
+        for spelling in other_spellings(name) {
+            if spelling == name {
+                continue;
+            }
+            let renamed = text.replacen(&format!("\"{name}\":"), &format!("\"{spelling}\":"), 1);
+            assert_ne!(
+                renamed, text,
+                "{name} must be a field of the event as written"
+            );
+            let error = serde_json::from_str::<Event>(&renamed).expect_err("the field is absent");
+            let wanted = format!("missing field `{name}`");
+            assert!(
+                error.to_string().contains(&wanted),
+                "{spelling}: got {error}"
+            );
+        }
     }
 }
