@@ -1,90 +1,167 @@
-Commit: f5de904d89b48b79e4bc919b3fc3d08c4ab064df
-Verdict: pass
+Commit: 60503354799e588a2e83256907327ae29b97a2a8
+Verdict: fail
 
-Seventh cold review: a confirm pass at f5de904. I passed cef9c81. No finding
-is open.
+Eighth cold review, at 6050335: a first review of the library change in
+841bd25 (`ObjectOnly`, the hand-written serde traits) and of the factory
+change in 6050335. I passed f5de904.
 
-## What changed since cef9c81, outside `reviews/`
-
-`git diff --stat cef9c81 f5de904 -- . ':!reviews'`: nine files, 328 lines
-added, 9 removed.
-
-- Library code: two lines in `crates/gotoes/src/filter.rs` (`:5-6`,
-  `#[cfg(test)] mod list_tests;`). `git diff 441bd13 f5de904` over `crates/`
-  with the test files left out shows those two lines and nothing else. No
-  code that runs outside tests changed since 441bd13, so the review of that
-  commit stands for the library.
-- Tests: new `crates/gotoes/tests/public_api.rs` and
-  `crates/gotoes/src/filter/list_tests.rs`; additions to the event,
-  query-options, resolve and rfc3339 test files; eight helpers in
-  `filter/tests.rs` made `pub(super)` so that `list_tests.rs` can use them.
-- `FACTORY.md:100`: one sentence, on the public surface.
-- Nothing changed in `MAPPING.md`, `scripts/`, `golden/`, the manifests or
-  the gate's configuration.
+The library change is correct and I have no finding against it. The verdict
+is fail on one finding, P1: two sentences added to `FACTORY.md` say the new
+structure rule makes every public item a named line in `lib.rs`, and three
+ways of making an item public without such a line were observed to pass the
+whole gate.
 
 ## What was checked, and how
 
-- `scripts/check full` at f5de904: exit 0, 88 tests in two binaries (the
-  integration test is the second). `scripts/commit-check`: exit 0.
-- Each new test was read against the Go source and `MAPPING.md`.
+- `scripts/check full` at 6050335: exit 0, 92 tests. `scripts/commit-check`:
+  exit 0. `scripts/mutation-gate` in a scratch clone: exit 0, "82 mutants
+  tested in 86s: 70 caught, 12 unviable".
+- `git diff f5de904 6050335` is empty for `golden/`, `filter.rs`,
+  `query_options.rs`, `rfc3339.rs`, the manifests and every script but
+  `structure-check`.
+- 44 decodes were run in a scratch clone through `from_str`, `from_value`,
+  `from_slice` and `from_reader`; the array cases were also given to Go
+  (go1.24.7, `event.Event[json.RawMessage]`).
+- The new structure rule was tried with six edits in a scratch clone; for
+  the three that passed, `scripts/check full` was run with an integration
+  test that reaches the unlisted item as `gotoes::...`. "Observed" below
+  means that.
 - Nothing in `/home/user/gotoes-rust` was changed except this file.
 
-## The new tests
+## Open finding
 
-None asserts anything untrue of Go or of `MAPPING.md`.
+### P1. The new rule does not make each public item a named line in `lib.rs` (observed; `FACTORY.md:36` and `:100` say it does)
 
-- `tests/public_api.rs`. Uses only `gotoes::` items.
-  - `:34-45`: an `Event<f64>` round trip, and the same JSON decoded with the
-    default raw payload gives `12.5`; as the `Event` row says.
-  - `:48-64`: a filter with every field set matches, and with another
-    namespace does not; as Go's `MatchesFilter`.
-  - `:67-87`: one start selector on a historical query is valid;
-    `at_least_target` with `to_sequence` 9 and `at_least_sequence` 12 is 9
-    (Go's `AtLeastTarget`, `internal/store/query_options.go:72-81`); an
-    interval of one minute from the epoch resolves to one minute before it.
-  - `:90-113`: `at_least_sequence` of -3 is refused with Go's text
-    (`query_options.go:46`); the error is a `std::error::Error`.
-  - `:116-146`: each `Default` is the value with every field empty, as the
-    rows say.
-- `filter/list_tests.rs:22-60`: a matching value at every position of a list
-  of one to eight values matches, for owners, the owner wildcard, aggregate
-  IDs and schema types; a list with no match does not. Go uses
-  `slices.Contains` for each (`internal/store/filter_match.go:38-45`).
-- `filter/list_tests.rs:70-99`: an event with a field empty is not matched by
-  a filter naming a value for that field. In Go each is an equality or a
-  `Contains` that fails.
-- `event/tests.rs:333-362`: `null` is refused for each metadata field, for
-  `origin.actor` and `origin.agent`, and for `metadata`. This is the row
-  "decoding JSON with a field absent or `null`", a recorded difference from
-  Go.
-- `query_options/tests.rs:472-486`: `latest_n` with any one start selector on
-  a live query is `StartSelectorConflict`. Go checks that rule first
-  (`query_options.go:36-38`).
-- `query_options/resolve_tests.rs:149-157`: an interval of one second and
-  one nanosecond from 12:00 +02:00 resolves to 09:59:58.999999999Z; that is
-  Go's `UTC().Add(-interval)`.
-- `rfc3339/tests.rs:173-186`: a fraction of one to thirty digits is accepted
-  and cut to nine. Go drops digits past the ninth; the reference file holds
-  cases of 10 and 11 digits and the comparison at 5e1b1c6 covered 12.
+`FACTORY.md:36`: "A `lib.rs` has no public module and no glob re-export, so
+each public item is a named line there." `FACTORY.md:100`: "An item made
+public is a new `pub use` line in `lib.rs`, which the structure check
+forces".
 
-## The changed sentence in `FACTORY.md` (`:100`)
+`scripts/structure-check:39-42` refuses a line of `lib.rs` that starts
+`pub mod`, and a line that holds both `pub use` and `*`. Each of these
+passed `scripts/check full` (exit 0, 93 tests, the added test reading the
+item from outside the crate):
 
-It is true of this commit.
+1. A module re-exported by name. `filter.rs` gains
+   `pub mod widened { pub const UNLISTED: u8 = 1; }` and `lib.rs` reads
+   `pub use filter::{Filter, OWNER_WILDCARD, matches_filters, widened};`.
+   `gotoes::widened::UNLISTED` is public. The crate now has a public module,
+   and everything public inside it, present and future, has no line in
+   `lib.rs`.
+2. A glob on its own line. With `#[rustfmt::skip]` on the item:
 
-- "Each crate has an integration test under `tests/` that uses only its
-  public items, naming every field and every error variant": there is one
-  crate, `gotoes`. `tests/public_api.rs` names both fields of `Event`, all
-  ten of `EventMetadata`, both of `Origin`, the one of `ErasureConfig`, all
-  five of `Filter`, all ten of `QueryOptions`, and the four variants of
-  `QueryOptionsError` in a `match` with no wildcard arm. It also uses
-  `OWNER_WILDCARD`, `Filter::matches`, `matches_filters`, `validate`,
-  `resolve_time_start` and `at_least_target`, which is every public item.
-- "the sixth adversary review ... showed that without it five such changes
-  passed every test": the adversary report at b20d051 is headed "sixth
-  round" and lists five (w01 to w05).
-- The sentence stays under "What is not checked by a machine", correctly:
-  nothing in the gate requires a new crate to have such a test, and, as it
-  says, the test does not notice an item being added.
+       pub use filter::{
+           Filter, OWNER_WILDCARD, matches_filters,
+           widened::*,
+       };
+
+   `gotoes::UNLISTED` is public. The `*` is not on the line that holds
+   `pub use`. Without `rustfmt::skip` the same thing happens once the list is
+   long enough for rustfmt to break it.
+3. `#[macro_export]` on a `macro_rules!` in a private module:
+   `gotoes::unlisted!()` is public with no line in `lib.rs` at all.
+
+The first two sentences are therefore untrue as written. Refused, as the
+rule intends (observed): `pub mod filter;` in `lib.rs`, and
+`pub use filter::*;` on one line; `pub(crate) mod` passes, as it should.
+
+A search of the text cannot settle what is public, as with `allow`. Say what
+the check does (it refuses those two lines in `lib.rs`), list the three
+forms under "What is not checked by a machine", and leave the claim to the
+API snapshot that paragraph already names as the next addition. I read for
+it at this commit: `lib.rs:11-13` are the only `pub use` lines, and there is
+no `pub mod` and no `#[macro_export]` anywhere under `crates/`.
+
+## First review: 841bd25
+
+### How it works
+
+Each of `Event`, `EventMetadata`, `Origin` and `ErasureConfig` keeps its
+derive, with `#[serde(remote = "Self")]`, which makes the derive write
+inherent `serialize` and `deserialize` functions and not the trait
+implementations. The traits are then written by hand (`event.rs:102-134`):
+`Serialize` calls the derived function unchanged; `Deserialize` calls the
+derived function with the deserializer wrapped in `ObjectOnly`
+(`object_only.rs:10-33`), whose `deserialize_struct` calls the inner
+`deserialize_map`.
+
+### Encoding
+
+Unchanged. The hand-written `Serialize` passes `self` and the serializer
+straight to the function the derive wrote from the same attributes as before
+(`event.rs:106-110, 124-128`); an inherent function is chosen over the trait
+method of the same name, so the call does not recurse. Observed: an event
+decoded and encoded again equals its input byte for byte, and the 16 golden
+cases still pass.
+
+### Decoding an object: as before
+
+Observed, each the same result as at f5de904:
+
+- absent `owner`: "missing field `owner`"; absent `data` refused for raw
+  and `Option` payloads; absent `erasure` and `agent` accepted;
+- `null` for `owner` and for `erasure` refused; `null` data for an `Option`
+  payload gives `None`;
+- a field twice: "duplicate field `seq`"; a field the type lacks: ignored;
+  `"Seq"`: "missing field `seq`";
+- the raw payload kept byte for byte, with white space and as an array
+  (`[1,2.50]`); a borrowed `&RawValue` payload; a typed payload;
+- through `from_str`, `from_slice`, `from_reader` and `from_value`, the last
+  with raw and typed payloads.
+
+### An array is refused at every level
+
+Observed through `from_str` and through `from_value`, each "invalid type:
+sequence, expected struct ...": the event, `metadata`, `erasure` (with one
+element and empty), `origin` (with two elements and one); and
+`EventMetadata`, `Origin` and `ErasureConfig` decoded alone. Go refuses the
+same five ("cannot unmarshal array into ..."). A string or a number for a
+struct is refused by both, as before. Tested at `event/tests.rs:365` on.
+
+### Forwarding every other method to `deserialize_any`
+
+It cannot change what these types do. The derived `deserialize` function of
+a struct makes exactly one call on the deserializer it is given,
+`deserialize_struct`; that is the method `ObjectOnly` overrides. The wrapper
+is consumed by that call. The fields are then decoded from the inner
+deserializer's own map access, which is not wrapped, so `data`, the raw
+payload, the times and the strings see the deserializer they saw before, and
+each nested struct wraps for itself in its own `Deserialize`. The forwarded
+methods are reachable only if a derived struct decoder called something
+other than `deserialize_struct`, which it does not.
+
+For a JSON deserializer `deserialize_map` and `deserialize_struct` differ
+only in that the second also takes an array, which is the point. Callers
+that buffer still work (observed): a `#[serde(flatten)]` field of `Origin`,
+an internally tagged enum holding `Origin`, an untagged enum (an object
+selects the `EventMetadata` arm, an array no longer does), `Vec<Origin>`,
+and `Option<Origin>` from `null`.
+
+One consequence, not a finding because the crate's contract is its JSON
+form: in a format that is not self-describing, encoding still writes a
+struct and decoding now reads a map, so a round trip through such a format
+would not hold. Nothing claims it does.
+
+### Records
+
+- `MAPPING.md:20`, "decoding a JSON array where an object is expected:
+  refused. As Go's decoder does": true, observed on both sides.
+- No public item added or changed: `lib.rs:11-13` are as before, and
+  `object_only` is a private module with `pub(crate)` items. The four types
+  implement the same traits as before. No `#[expect]` added.
+- `object_only.rs:1-5` and `event.rs:102-103` say what the code does.
+
+## The other changed statements
+
+- `FACTORY.md`, "Raising a limit", the entry of 2026-11-29: true of this
+  commit. `.claude/agents/test-adversary.md` now excepts a variant whose only
+  fault is a bound beyond every tested size, provided a test covers a range
+  of sizes, which is what the entry says. The adversary report at f5de904 is
+  headed "seventh round" and proposes that such a bound should not count.
+  The change is recorded with its date and reason, as the section requires.
+- `FACTORY.md:100`, the rest of the sentence ("a public field or method added
+  to a type that is already public is not such a line"; the snapshot "would
+  catch both"): true.
 
 ## Standing, unchanged
 
