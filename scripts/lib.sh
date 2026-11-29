@@ -19,9 +19,19 @@ is_test_file() {
 # may change it, so that a refactoring cannot loosen the checks it runs under.
 is_factory_file() {
   case "$1" in
-    scripts/*|.github/*|.config/*|.cargo/*|.claude/*|clippy.toml|deny.toml|rustfmt.toml|rust-toolchain.toml) return 0 ;;
+    scripts/*|.github/*|.config/*|.cargo/*|.claude/*|deny.toml|rust-toolchain.toml) return 0 ;;
+    clippy.toml|.clippy.toml|rustfmt.toml|.rustfmt.toml) return 0 ;;
+    */clippy.toml|*/.clippy.toml|*/rustfmt.toml|*/.rustfmt.toml) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# workspace_lints COMMIT: the [workspace.lints] table of the root manifest at
+# COMMIT, in a canonical form, or nothing when there is no manifest.
+workspace_lints() {
+  git show "$1:Cargo.toml" 2>/dev/null | python3 -c '
+import json, sys, tomllib
+print(json.dumps(tomllib.loads(sys.stdin.read()).get("workspace", {}).get("lints", {}), sort_keys=True))' 2>/dev/null || true
 }
 
 # base_commit: where this branch left main, or FACTORY_BASE while main has

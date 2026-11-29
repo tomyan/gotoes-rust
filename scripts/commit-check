@@ -9,8 +9,8 @@
 #   docs: ...        documents only. Must change no file under crates/ or
 #                    golden/.
 # Only a factory: commit may change the gate's own files (scripts/, .github/,
-# .config/, .cargo/, .claude/, clippy.toml, deny.toml, rustfmt.toml,
-# rust-toolchain.toml).
+# .config/, .cargo/, .claude/, deny.toml, rust-toolchain.toml, any clippy.toml
+# or rustfmt.toml) or the [workspace.lints] table of the root Cargo.toml.
 #   merge: ...       a merge commit, and only a merge commit. What a merge
 #                    changes beyond its parents is not checked.
 # With an argument, checks that one message file instead (the commit-msg hook).
@@ -56,6 +56,9 @@ for commit in $(git rev-list "$(base_commit)..HEAD"); do
     [[ "$file" == golden/* ]] && golden=$((golden + 1))
     is_factory_file "$file" && factory=$((factory + 1))
   done < <(git diff-tree --no-commit-id --numstat -r "$commit")
+  if [ "$kind" != factory ] && [ "$(workspace_lints "$commit")" != "$(workspace_lints "$commit^")" ]; then
+    echo "commit $short: only a factory commit may change [workspace.lints] in Cargo.toml" >&2; failures=$((failures + 1))
+  fi
   if [ "$kind" != factory ] && [ "$factory" -gt 0 ]; then
     echo "commit $short: only a factory commit may change the gate's own files; this $kind commit changed $factory" >&2; failures=$((failures + 1))
   fi

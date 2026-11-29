@@ -4,7 +4,8 @@
 #   - tests are only in test files (tests/ directories, tests.rs, *_tests.rs):
 #     outside them, the only attribute that may name "test" is #[cfg(test)]
 #     on a "mod tests;" declaration
-#   - no allow(...) anywhere outside a // comment: a relaxed lint is
+#   - no allow(...) on any line that is not wholly a // comment: a relaxed
+#     lint is
 #     #[expect(lint, reason = "...")]
 #   - every crate takes the workspace lints
 set -euo pipefail
@@ -26,7 +27,7 @@ while IFS= read -r file; do
   fi
   while IFS= read -r hit; do
     fail "$file:${hit%%:*}: allow(...) is refused; use #[expect(lint, reason = \"...\")]"
-  done < <(sed 's://.*$::' "$file" | grep -nE '\ballow\s*\(' || true)
+  done < <(grep -nE '\ballow\s*\(' "$file" | grep -vE '^[0-9]+:\s*//' || true)
 done < <(git ls-files --cached --others --exclude-standard -- 'crates/**/*.rs' 'crates/*.rs')
 
 for manifest in crates/*/Cargo.toml; do

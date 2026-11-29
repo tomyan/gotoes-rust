@@ -33,7 +33,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
 ### What each stage enforces
 
 - **Format.** `cargo fmt --check`.
-- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused anywhere outside a `//` comment. Every crate's manifest must take the workspace lints.
+- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused on every line that is not wholly a `//` comment. Every crate's manifest must take the workspace lints.
 - **Lints.** Clippy with warnings as errors, the `pedantic` group, and the limits in `clippy.toml`:
 
   | Limit | Value | Lint |
@@ -58,7 +58,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
   | `docs: ...` | change nothing under `crates/` or `golden/` |
   | `merge: ...` | be a merge commit |
 
-  Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `clippy.toml`, `deny.toml`, `rustfmt.toml` and `rust-toolchain.toml`. A refactoring therefore cannot loosen the checks it runs under.
+  Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `deny.toml`, `rust-toolchain.toml`, a `clippy.toml` or `rustfmt.toml` in any directory, and the `[workspace.lints]` table of the root `Cargo.toml`. These are the ways found so far in which a commit of another kind could loosen the checks it runs under; the list is not proven complete.
 
 - **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace.
 
@@ -101,7 +101,7 @@ A factoring review is also run at once when a slice had to work around the exist
 
 ## Defects found in the factory
 
-The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused. The confirm pass (`reviews/A4/cold.md`) found five further gaps, of which four are closed: `allow(` after a block comment, a manifest whose `[lints]` table was inside a string, `docs:` and `refactor:` commits changing reference files or the gate's configuration, and a factoring report naming a commit that does not exist. The fifth, a test behind a renamed attribute, is listed above as not checked. The rule that a `factory:` commit changes nothing under `crates/` or `golden/` would refuse the first factory commit, `c5e3af9`, which created both; it was already pushed, so the rules apply to the commits after it.
+The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused. The confirm pass (`reviews/A4/cold.md`) found five further gaps, of which four are closed: `allow(` after a block comment, a manifest whose `[lints]` table was inside a string, `docs:` and `refactor:` commits changing reference files or the gate's configuration, and a factoring report naming a commit that does not exist. The fifth, a test behind a renamed attribute, is listed above as not checked. A third pass found two more, now closed: `allow(` after a string literal holding `//`, and a `refactor:` commit lowering a lint in `[workspace.lints]` or adding a nested `clippy.toml`. The rule that a `factory:` commit changes nothing under `crates/` or `golden/` would refuse the first factory commit, `c5e3af9`, which created both; it was already pushed, so the rules apply to the commits after it.
 
 ## Records
 

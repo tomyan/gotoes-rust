@@ -33,7 +33,10 @@ last=""
 for candidate in $(git log --diff-filter=A --format=%H -- reviews/factoring 2>/dev/null); do
   added=$(git diff-tree --no-commit-id --name-only --diff-filter=A -r "$candidate" -- reviews/factoring | head -n 1)
   reviewed=$(git show "$candidate:$added" | sed -n '1s/^Commit: \([0-9a-f]\{40\}\)$/\1/p')
-  if [ -n "$reviewed" ] && git cat-file -e "$reviewed^{commit}" 2>/dev/null; then last=$candidate; break; fi
+  # The commit reviewed must be on this branch, after the factory began and
+  # no later than the commit that added the report.
+  if [ -n "$reviewed" ] && git merge-base --is-ancestor "$FACTORY_BASE" "$reviewed" 2>/dev/null \
+     && git merge-base --is-ancestor "$reviewed" "$candidate" 2>/dev/null; then last=$candidate; break; fi
 done
 since="${last:-$FACTORY_BASE}"
 slices=$(git log --format=%s "$since..HEAD" | sed -n 's/^slice(\([^)]*\)).*/\1/p' | sort -u | wc -l)
