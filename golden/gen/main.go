@@ -35,12 +35,9 @@ func main() {
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
 	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
-<<<<<<< HEAD
 	writeLines(os.Args[1], "seq_ref.json", seqRefCases())
-=======
 	write(os.Args[1], "health.json", healthNames())
 	write(os.Args[1], "reserved_keys.json", reservedKeyCases())
->>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
 }
 
 func write(directory, name string, value any) {
@@ -335,7 +332,6 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 	return options
 }
 
-<<<<<<< HEAD
 // seqRefTable is what store.FindSeqRefMarkers and store.PatchSeqRefMarkers
 // return for each input.
 //
@@ -750,7 +746,8 @@ func seqRefPatchCases() []seqRefPatch {
 		out = append(out, c)
 	}
 	return out
-=======
+}
+
 // healthName is one Go constant of the health package: its name and the
 // string it holds.
 type healthName struct {
@@ -890,5 +887,4 @@ func reservedKeyCases() reservedKeyTable {
 		}
 	}
 	return table
->>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
 }
