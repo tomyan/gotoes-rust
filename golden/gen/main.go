@@ -863,6 +863,7 @@ func reservedKeyCases() reservedKeyTable {
 			"s", "sys", "systems", "system ", " system", "system\x00", "\u017fystem",
 			"w", "water", "watermarks", "watermark ", " watermark",
 			"system.system", "system/watermark", "systemwatermark", "quote", "delivery", "*",
+			"\tsystem", "system\t", "system\r", "\twatermark", "watermark\t", "watermark\r",
 		},
 		Errors:  []string{},
 		Refused: [][3]int{},

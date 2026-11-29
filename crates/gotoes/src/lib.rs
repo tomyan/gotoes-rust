@@ -5,6 +5,8 @@
 
 mod event;
 mod filter;
+#[cfg(test)]
+mod generated_tests;
 mod health;
 mod object_only;
 mod query_options;

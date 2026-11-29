@@ -55,8 +55,11 @@ impl HealthState {
 }
 
 impl fmt::Display for HealthState {
+    /// Writes the name as a string is written: a width, fill, alignment or
+    /// precision in the format is applied, as Go applies them to its string
+    /// type.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.pad(self.as_str())
     }
 }
 
@@ -194,8 +197,11 @@ impl HealthCondition {
 }
 
 impl fmt::Display for HealthCondition {
+    /// Writes the name as a string is written: a width, fill, alignment or
+    /// precision in the format is applied, as Go applies them to its string
+    /// type.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.pad(self.as_str())
     }
 }
 
