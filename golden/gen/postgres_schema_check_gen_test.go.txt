@@ -197,8 +197,9 @@ func genOtherType(dataType string) string {
 	return "json"
 }
 
-// genAlias is another name PostgreSQL accepts for the type, which
-// format_type never prints.
+// genAlias is a type name near the wanted one that format_type does not
+// print for the column: another spelling of the same type (int8,
+// timestamptz) or a different type (varchar for text, json for jsonb).
 func genAlias(dataType string) string {
 	switch dataType {
 	case "text":
@@ -248,7 +249,7 @@ func genColumnEdits() []genEdit {
 		set("named in double quotes", 0, `"`+name+`"`)
 		set("of the type after a space", 1, " "+column.dataType)
 		set("of the type before a space", 1, column.dataType+" ")
-		set("of the type under its other name", 1, genAlias(column.dataType))
+		set("of a type with a near name", 1, genAlias(column.dataType))
 		set("of the type with a space doubled or added", 1, genDoubledSpace(column.dataType))
 		set("with its default followed by a semicolon", 4, column.defaultSQL+";")
 		set("with a default holding semicolons", 4, "'a;;b; c'::text")
@@ -539,7 +540,8 @@ func genOtherEdits() []genEdit {
 // genTables are the table names every single edit is checked under.
 // checkSchema itself takes any text. The store's constructors accept the
 // first five only: the two long names make index names of more than 63
-// bytes, and the last four hold a character an unquoted identifier may not.
+// bytes, three of the last four hold a character an unquoted identifier
+// may not, and the last is empty.
 var genTables = []string{
 	"events", "quotes", "carrier_quotes_2026", "e", "_",
 	"carrier_quotes_received_in_the_year_2026_from_every_carrier_archive",
