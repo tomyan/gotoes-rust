@@ -35,8 +35,10 @@ pub fn patch_seq_ref_markers<'a>(
     ordered.sort_by_key(|marker| marker.start);
     let mut patched = Vec::with_capacity(data.len());
     let mut copied = 0;
+    let mut after = data;
     for marker in &ordered {
-        let unchanged = bytes_before_marker(data, marker, copied)?;
+        let unchanged;
+        (unchanged, after) = bytes_around_marker(data, marker, copied)?;
         let batch_index = marker.batch_index;
         let assigned = seqs.len();
         let seq = seqs.get(batch_index).ok_or(SeqRefError::NoSequence {
@@ -47,31 +49,36 @@ pub fn patch_seq_ref_markers<'a>(
         patched.extend_from_slice(seq.to_string().as_bytes());
         copied = marker.end;
     }
-    patched.extend_from_slice(data.get(copied..).unwrap_or_default());
+    patched.extend_from_slice(after);
     Ok(Cow::Owned(patched))
 }
 
 /// The bytes of `data` from `copied`, where the marker before this one
-/// ended, up to this marker's span. Refuses a span that starts before
-/// `copied`, is not inside the data or ends before it starts, and a span
-/// that does not hold the marker's digits.
-fn bytes_before_marker<'a>(
+/// ended, up to this marker's span, and the bytes after the span. Refuses a
+/// span that starts before `copied`, is not inside the data or ends before
+/// it starts, and a span that does not hold the marker's digits.
+fn bytes_around_marker<'a>(
     data: &'a [u8],
     marker: &SeqRefMarker,
     copied: usize,
-) -> Result<&'a [u8], SeqRefError> {
+) -> Result<(&'a [u8], &'a [u8]), SeqRefError> {
     let SeqRefMarker {
         marker,
         batch_index,
         start,
         end,
     } = *marker;
-    let (Some(unchanged), Some(held)) = (data.get(copied..start), data.get(start..end)) else {
-        return Err(SeqRefError::SpanOutsideData {
-            batch_index,
-            start,
-            end,
-        });
+    let outside = SeqRefError::SpanOutsideData {
+        batch_index,
+        start,
+        end,
+    };
+    let Some((up_to_end, after)) = data.split_at_checked(end) else {
+        return Err(outside);
+    };
+    let (Some(unchanged), Some(held)) = (up_to_end.get(copied..start), up_to_end.get(start..))
+    else {
+        return Err(outside);
     };
     if held != marker.to_string().as_bytes() {
         let found = held.to_vec();
@@ -83,5 +90,5 @@ fn bytes_before_marker<'a>(
             marker,
         });
     }
-    Ok(unchanged)
+    Ok((unchanged, after))
 }

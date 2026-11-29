@@ -339,7 +339,8 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 //
 // Edges holds, for every byte value, what FindSeqRefMarkers returns when
 // that byte stands directly before the marker and when it stands directly
-// after it: "" when the marker is located, or the error text.
+// after it: "" when the marker is located, or the error text. NegEdges is
+// the same for a negative marker, whose text begins with a minus sign.
 //
 // Held holds, for every byte value, the error PatchSeqRefMarkers returns for
 // a marker whose span is that one byte: the text quotes the byte as Go's %q
@@ -348,6 +349,7 @@ type seqRefTable struct {
 	Constants seqRefConstants `json:"constants"`
 	Find      []seqRefFind    `json:"find"`
 	Edges     seqRefEdges     `json:"edges"`
+	NegEdges  seqRefEdges     `json:"negative_edges"`
 	Patch     []seqRefPatch   `json:"patch"`
 	Held      seqRefHeld      `json:"held"`
 }
@@ -417,6 +419,7 @@ func writeLines(directory, name string, table seqRefTable) {
 	line("\"constants\":", table.Constants, ",\n")
 	list("find", len(table.Find), func(i int) any { return table.Find[i] }, false)
 	line("\"edges\":", table.Edges, ",\n")
+	line("\"negative_edges\":", table.NegEdges, ",\n")
 	list("patch", len(table.Patch), func(i int) any { return table.Patch[i] }, false)
 	out = append(out, "\"held\":{"...)
 	line("\"marker\":", table.Held.Marker, ",")
@@ -448,7 +451,8 @@ func seqRefCases() seqRefTable {
 	return seqRefTable{
 		Constants: seqRefConstants{Min: store.MinSeqRefMarker, Max: store.MaxSeqRefMarker},
 		Find:      seqRefFindCases(),
-		Edges:     seqRefEdgeCases(),
+		Edges:     seqRefEdgeCases(seqRefA),
+		NegEdges:  seqRefEdgeCases(-seqRefA),
 		Patch:     seqRefPatchCases(),
 		Held:      seqRefHeldCases(),
 	}
@@ -546,6 +550,11 @@ func seqRefFindInputs() []seqRefFindInput {
 		{"a marker of zero, missing", `[]`, [][2]int64{{0, 0}}},
 		{"a negative marker", `{"a":-5}`, [][2]int64{{-5, 0}}},
 		{"a negative marker after a digit", `{"a":1-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after an exponent", `{"a":1e-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after an upper-case exponent", `{"a":1E-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after a minus sign", `{"a":--5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after a plus sign", `{"a":+-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after a point", `{"a":.-5}`, [][2]int64{{-5, 0}}},
 		{"a negative marker whose digits are a positive number in the data", `{"a":5}`, [][2]int64{{-5, 0}}},
 		{"the largest 64-bit marker", `[9223372036854775807]`, [][2]int64{{9223372036854775807, 0}}},
 		{"the smallest 64-bit marker", `[-9223372036854775808]`, [][2]int64{{-9223372036854775808, 0}}},
@@ -587,11 +596,11 @@ func locatedJSON(located []store.SeqRefMarker) [][4]int64 {
 // seqRefEdgeCases puts each of the 256 byte values directly before the
 // marker, and directly after it, in data that otherwise holds the marker as
 // a whole token.
-func seqRefEdgeCases() seqRefEdges {
-	edges := seqRefEdges{Marker: seqRefA, BatchIndex: 5, Prefix: `{"ref":`, Suffix: `,"n":1}`}
-	digits := strconv.FormatInt(seqRefA, 10)
+func seqRefEdgeCases(marker int64) seqRefEdges {
+	edges := seqRefEdges{Marker: marker, BatchIndex: 5, Prefix: `{"ref":`, Suffix: `,"n":1}`}
+	digits := strconv.FormatInt(marker, 10)
 	find := func(data string) string {
-		markers := []store.SeqRefMarker{{Marker: seqRefA, BatchIndex: edges.BatchIndex}}
+		markers := []store.SeqRefMarker{{Marker: marker, BatchIndex: edges.BatchIndex}}
 		if _, err := store.FindSeqRefMarkers([]byte(data), markers); err != nil {
 			return err.Error()
 		}
@@ -677,6 +686,12 @@ func seqRefPatchInputs() []seqRefPatchInput {
 		{"the second span inside the first", pair, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 5, 9}}, []int64{10, 11}},
 		{"the later span is given first and overlaps", pair, [][4]int64{{seqRefB, 1, 5, 9}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
 		{"the second marker's span holds other digits", `[1234567890123456,6543210987654320]`, pairAB(0, 1), []int64{10, 11}},
+		held("the marker after a plus sign", `+1234567890123456`),
+		held("the marker after a zero", `01234567890123456`),
+		held("the marker before a zero", `12345678901234560`),
+		held("the marker after a space", ` 1234567890123456`),
+		held("the marker with a point and a zero", `1234567890123456.0`),
+		held("the marker as an exponent form", `1.234567890123456e15`),
 		held("letters", `abc`),
 		held("a double quote and a backslash", `"\`),
 		held("a single quote", `'`),

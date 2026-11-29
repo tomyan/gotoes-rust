@@ -18,6 +18,7 @@ struct Table {
     constants: Constants,
     find: Vec<FindCase>,
     edges: Edges,
+    negative_edges: Edges,
     patch: Vec<PatchCase>,
     held: Held,
 }
@@ -69,9 +70,10 @@ struct Held {
 
 fn table() -> Table {
     let table: Table = serde_json::from_str(GOLDEN).expect("golden/seq_ref.json decodes");
-    assert_eq!(table.find.len(), 75, "the find cases");
-    assert_eq!(table.patch.len(), 66, "the patch cases");
+    assert_eq!(table.find.len(), 80, "the find cases");
+    assert_eq!(table.patch.len(), 72, "the patch cases");
     assert_eq!(table.edges.bytes.len(), 256, "every byte value");
+    assert_eq!(table.negative_edges.bytes.len(), 256, "every byte value");
     assert_eq!(table.held.bytes.len(), 256, "every byte value");
     table
 }
@@ -128,13 +130,12 @@ fn given_each_find_case_when_found_then_the_result_is_gos() {
 
         assert_eq!(result, (expected, case.error.clone()), "{}", case.name);
     }
-    assert_eq!(refused, 42, "the cases Go refuses");
+    assert_eq!(refused, 47, "the cases Go refuses");
 }
 
-#[test]
-fn given_each_byte_before_or_after_the_marker_when_found_then_the_result_is_gos() {
-    let table = table();
-    let edges = &table.edges;
+/// Puts each byte value directly before the marker and directly after it,
+/// and compares the result with Go's.
+fn assert_edges_are_gos(edges: &Edges) {
     let marker = located((edges.marker, edges.batch_index, 0, 0));
     let digits = edges.marker.to_string();
     let (prefix, suffix) = (bytes(&edges.prefix), bytes(&edges.suffix));
@@ -158,6 +159,20 @@ fn given_each_byte_before_or_after_the_marker_when_found_then_the_result_is_gos(
 }
 
 #[test]
+fn given_each_byte_before_or_after_the_marker_when_found_then_the_result_is_gos() {
+    let table = table();
+    assert_eq!(table.edges.marker, 1_234_567_890_123_456);
+    assert_edges_are_gos(&table.edges);
+}
+
+#[test]
+fn given_each_byte_before_or_after_a_negative_marker_when_found_then_the_result_is_gos() {
+    let table = table();
+    assert_eq!(table.negative_edges.marker, -1_234_567_890_123_456);
+    assert_edges_are_gos(&table.negative_edges);
+}
+
+#[test]
 fn given_each_patch_case_when_patched_then_the_result_is_gos() {
     let table = table();
     let mut refused = 0;
@@ -175,7 +190,7 @@ fn given_each_patch_case_when_patched_then_the_result_is_gos() {
 
         assert_eq!(result, (expected, case.error.clone()), "{}", case.name);
     }
-    assert_eq!(refused, 41, "the cases Go refuses");
+    assert_eq!(refused, 47, "the cases Go refuses");
 }
 
 #[test]
