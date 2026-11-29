@@ -18,7 +18,11 @@ const LATEST: OffsetDateTime = PrimitiveDateTime::MAX.assume_utc();
 /// outside the years the `time` crate holds becomes the nearest one it does
 /// hold.
 fn utc_at(nanoseconds: i128) -> OffsetDateTime {
-    let out_of_range = if nanoseconds < 0 { EARLIEST } else { LATEST };
+    let out_of_range = if nanoseconds.is_negative() {
+        EARLIEST
+    } else {
+        LATEST
+    };
     OffsetDateTime::from_unix_timestamp_nanos(nanoseconds).unwrap_or(out_of_range)
 }
 
