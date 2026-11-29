@@ -17,3 +17,4 @@ Ported from, by package:
 | `internal/store` reserved keys (`reserved_key.go`) | `gotoes` | `9bdd029` |
 | `authorise` read-filter rules (`filters.go`) | `gotoes-authorise` | `9bdd029` |
 | `internal/store` idempotency classification and JSON equality (`idempotency.go`) | `gotoes` | `9bdd029` |
+| `sse`: frames, `Last-Event-ID` resume, observation values, configuration defaults and checks (not the handler or the writer) | `gotoes-server` | `9bdd029` |
