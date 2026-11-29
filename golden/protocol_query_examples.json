@@ -1,0 +1,132 @@
+{
+  "source": {
+    "repository": "gotoesdev/gotoes-meta",
+    "file": "PROTOCOL.md",
+    "commit": "2cb2da4896c14cccef84c498187bd1bf3776fce7"
+  },
+  "note": "The JSON examples of PROTOCOL.md sections 6 and 7, copied by hand. Where the document writes {...} for an object it shows elsewhere, the note says which section's example fills it.",
+  "query_bodies": [
+    {
+      "name": "historical_query_request",
+      "section": "6",
+      "json": {
+        "filters": [
+          {
+            "owners": [
+              "team:demo"
+            ],
+            "namespace": "orders",
+            "schema_types": [
+              "order_placed_v1"
+            ],
+            "aggregate_type": "order",
+            "aggregate_ids": [
+              "o-1",
+              "o-2"
+            ]
+          }
+        ],
+        "options": {
+          "since_sequence": 100,
+          "to_sequence": 500
+        }
+      }
+    }
+  ],
+  "query_parameters": [
+    {
+      "name": "stream_query_parameter",
+      "section": "7",
+      "note": "Section 7 writes query=<JSON> and gives no literal value. This is section 6's request as compact JSON with sorted keys, URL-encoded by Python's urllib.parse.quote with no safe characters.",
+      "parameter": "%7B%22filters%22%3A%5B%7B%22aggregate_ids%22%3A%5B%22o-1%22%2C%22o-2%22%5D%2C%22aggregate_type%22%3A%22order%22%2C%22namespace%22%3A%22orders%22%2C%22owners%22%3A%5B%22team%3Ademo%22%5D%2C%22schema_types%22%3A%5B%22order_placed_v1%22%5D%7D%5D%2C%22options%22%3A%7B%22since_sequence%22%3A100%2C%22to_sequence%22%3A500%7D%7D",
+      "json": {
+        "filters": [
+          {
+            "owners": [
+              "team:demo"
+            ],
+            "namespace": "orders",
+            "schema_types": [
+              "order_placed_v1"
+            ],
+            "aggregate_type": "order",
+            "aggregate_ids": [
+              "o-1",
+              "o-2"
+            ]
+          }
+        ],
+        "options": {
+          "since_sequence": 100,
+          "to_sequence": 500
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "name": "event_line",
+      "section": "6",
+      "kind": "event",
+      "note": "{...} filled from section 8's event object.",
+      "json": {
+        "event": {
+          "metadata": {
+            "seq": 12346,
+            "id": "01JDX3...",
+            "owner": "team:demo",
+            "created": "2026-11-29T10:15:30.123456789Z",
+            "schema_type": "order_placed_v1",
+            "aggregate_type": "order",
+            "aggregate_id": "o-1",
+            "namespace": "orders",
+            "erasure": {
+              "expires_at": "2027-02-27T00:00:00Z"
+            },
+            "origin": {
+              "actor": "user:42",
+              "agent": "cli/1.2"
+            }
+          },
+          "data": {
+            "total": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "done_line",
+      "section": "6",
+      "kind": "done",
+      "json": {
+        "done": true
+      }
+    },
+    {
+      "name": "error_line",
+      "section": "6",
+      "kind": "error",
+      "note": "{...} filled from section 10's error body.",
+      "json": {
+        "error": {
+          "kind": "idempotency_conflict",
+          "message": "...",
+          "sequence": 12,
+          "reason": "payload differs"
+        }
+      }
+    }
+  ],
+  "not_in_slice": [
+    {
+      "section": "7",
+      "text": "data: {\"metadata\":{...},\"data\":{...}}",
+      "reason": "The data of an event frame is the event object of section 8, which the gotoes crate decodes (golden/events.json). Frames are not part of slice W2."
+    },
+    {
+      "section": "7",
+      "text": "data: {}",
+      "reason": "The data of the gotoes.stream_end frame. Frames are not part of slice W2."
+    }
+  ]
+}

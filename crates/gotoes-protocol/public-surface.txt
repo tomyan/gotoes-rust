@@ -1,0 +1,42 @@
+src/lib.rs: pub use line::{LineErrorBody, QueryLine};
+src/lib.rs: pub use parameter::{decode_query_parameter, encode_query_parameter};
+src/lib.rs: pub use query::{QueryDecodeError, QueryEncodeError, decode_query, encode_query};
+src/lib.rs: pub use stream::{
+src/line.rs: #[derive(Debug, Clone)]
+src/line.rs: pub enum QueryLine {
+src/line.rs: #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+src/line.rs: pub struct LineErrorBody {
+src/line.rs: pub kind: String,
+src/line.rs: pub message: String,
+src/line.rs: pub fields: Map<String, Value>,
+src/line.rs: impl QueryLine {
+src/line.rs: pub fn to_line(&self) -> Result<String, serde_json::Error> {
+src/line.rs: impl Serialize for QueryLine {
+src/line.rs: #[derive(Deserialize)]
+src/line.rs: impl<'de> Deserialize<'de> for QueryLine {
+src/line.rs: impl Serialize for LineErrorBody {
+src/line.rs: impl<'de> Deserialize<'de> for LineErrorBody {
+src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
+src/parameter.rs: pub fn encode_query_parameter(json: &str) -> String {
+src/parameter.rs: pub fn decode_query_parameter(value: &str) -> Result<String, QueryDecodeError> {
+src/query/decode.rs: #[derive(Deserialize)]
+src/query/decode.rs: #[derive(Deserialize)]
+src/query/decode.rs: #[derive(Deserialize)]
+src/query/decode.rs: impl<'de> Deserialize<'de> for $name {
+src/query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/query.rs: pub enum QueryEncodeError {
+src/query.rs: impl fmt::Display for QueryEncodeError {
+src/query.rs: impl std::error::Error for QueryEncodeError {}
+src/query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/query.rs: pub enum QueryDecodeError {
+src/query.rs: impl QueryDecodeError {
+src/query.rs: pub fn kind(&self) -> &'static str {
+src/query.rs: impl fmt::Display for QueryDecodeError {
+src/query.rs: impl std::error::Error for QueryDecodeError {}
+src/query.rs: pub fn encode_query(
+src/query.rs: pub fn decode_query(
+src/stream.rs: pub const HEARTBEAT_MS_HEADER: &str = "GoToES-Heartbeat-Ms";
+src/stream.rs: pub const HEARTBEAT_INTERVALS_UNTIL_CLOSED: u32 = 3;
+src/stream.rs: pub const RECONNECT_WAIT_INITIAL: Duration = Duration::from_millis(100);
+src/stream.rs: pub const RECONNECT_WAIT_FACTOR: u32 = 2;
+src/stream.rs: pub const RECONNECT_WAIT_MAX: Duration = Duration::from_secs(5);
