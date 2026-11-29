@@ -98,3 +98,14 @@ fn given_a_time_whose_utc_form_is_past_the_latest_by_less_than_the_margin_then_t
     assert_eq!(bound, latest() - Duration::minutes(4));
     assert_eq!(bound.offset(), UtcOffset::UTC);
 }
+
+#[test]
+fn given_a_time_near_the_earliest_at_an_offset_west_of_utc_then_the_result_is_exact() {
+    let now = (PrimitiveDateTime::MIN + Duration::minutes(2))
+        .assume_offset(UtcOffset::from_hms(-1, 0, 0).expect("an offset"));
+
+    let bound = erasable_before(now);
+
+    assert_eq!(bound, earliest() + Duration::minutes(57));
+    assert_eq!(bound.offset(), UtcOffset::UTC);
+}
