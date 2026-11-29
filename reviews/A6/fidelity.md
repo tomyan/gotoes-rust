@@ -1,0 +1,83 @@
+Commit: 0677654a2fe0bcb3533b7d26b0659e21cdaf2c2b
+Verdict: pass
+
+# Fidelity review, slice A6: sequence reference markers
+
+Base e7ad7e3a28f7edd39f064c71494706256e2d004f. Go reference: gotoes `main` at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514, own clone.
+
+Nothing is missing and nothing is weakened. Every Go test function and every table case has a Rust test with the same inputs and the same expected value or error text.
+
+## What was run
+
+- Go: `go test ./internal/store -run SeqRefMarker -count=1` passes (16 test functions, 12 subtests).
+- Rust: `cargo test -p gotoes seq_ref` runs 42 tests, all pass; `cargo test -p gotoes --test public_api` runs 14, all pass.
+- Golden files: `golden/gen/main.go` copied into the Go clone as `internal/zz_goldengen`, run into an empty directory, then removed. `events.json`, `filter_contract.json`, `query_options.json`, `seq_ref.json` and `times.json` are each byte for byte the committed file.
+
+## Go tests and their status
+
+Rust test names are in `crates/gotoes/src/seq_ref/`; the file is given once per group.
+
+### `internal/store/seq_ref_markers_test.go` -> `markers_tests.rs`
+
+| Go test or case | Status | Rust test |
+|---|---|---|
+| `fixedMarkers` (helper) | ported | `fixed_markers`: same values in order, then the last for ever; also counts calls |
+| `TestRandomSeqRefMarker_GivenManyDraws_...SixteenDigitsInsideTheRange` | ported | `given_many_draws_when_drawn_then_each_is_sixteen_digits_inside_the_range`: 10,000 draws, no error, both bounds, 16 digits |
+| `TestSeqRefMarkers_GivenASourceThatRepeatsOnce_...` | ported | `given_a_source_that_repeats_once_when_two_are_taken_then_the_repeat_is_skipped`: same three values, same two results |
+| `TestSeqRefMarkers_GivenASourceStuckOnOneValue_...` | ported | `given_a_source_stuck_on_one_value_when_a_second_is_taken_then_refuses_after_the_bounded_draws`: same text, plus the variant and the count of draws |
+| `TestSeqRefMarkers_GivenASourceOutsideTheRange_...` / below the floor | ported | `given_a_source_outside_the_range_when_taken_then_refuses`, case "below the floor": same value, same text |
+| the same / above the ceiling | ported | the same test, case "above the ceiling" |
+| `TestSeqRefMarkers_GivenASourceThatFails_...` | ported | `given_a_source_that_fails_when_taken_then_returns_its_error`: text "entropy unavailable" |
+
+### `internal/store/seq_ref_find_test.go` -> `find_tests.rs`
+
+| Go test or case | Status | Rust test |
+|---|---|---|
+| `markerA`, `markerB` | ported | `MARKER_A`, `MARKER_B`, same values |
+| `errEntropy` | out of scope | declared here, used only by `prepare_batch_event_test.go` (payload typing slice) |
+| `..._GivenTwoMarkersInNestedData_...` | ported | `given_two_markers_in_nested_data_when_found_then_each_is_located_at_its_digits`: same bytes, 31:47 and 73:89, both slices of the data checked |
+| `..._GivenAMarkerEncodedBesideOtherKeys_...` | ported | `given_a_marker_encoded_beside_other_keys_when_found_then_it_is_located`: 15:31 |
+| `..._GivenAMarkerMissingFromTheData_...` | ported | `given_a_marker_missing_from_the_data_when_found_then_refuses_naming_the_reference`: same text |
+| `..._GivenTheMarkerDigitsElsewhereInTheData_...` / as another number, inside a string, inside a longer number | ported (3 of 3) | `given_the_marker_digits_elsewhere_in_the_data_when_found_then_refuses_as_repeated`: same three inputs, same text |
+| `..._GivenTheOnlyOccurrenceInsideALongerToken_...` / a digit before, a digit after, a fraction after, an exponent, an upper-case exponent before, an exponent sign before, a sign before | ported (7 of 7) | `given_the_only_occurrence_inside_a_longer_token_when_found_then_refuses`: same seven inputs, same text |
+| `..._GivenNoMarkers_...` | ported | `given_no_markers_when_found_then_returns_none` |
+
+### `internal/store/seq_ref_patch_test.go` -> `patch_tests.rs`
+
+| Go test or case | Status | Rust test |
+|---|---|---|
+| `locate` (helper) | ported | `locate` |
+| `..._GivenTwoMarkersInNestedData_...` | ported | `given_two_markers_in_nested_data_when_patched_then_each_holds_its_positions_sequence_and_nothing_else_changes`: same bytes, markers out of data order, seqs 10, 11, 12, same output |
+| `..._GivenNoMarkers_...` | ported | `given_no_markers_when_patched_then_the_data_is_returned_unchanged`: same bytes; also that the data is borrowed (MAPPING row for `PatchSeqRefMarkers`) |
+| `..._GivenAMarkerNamingAPositionWithoutASequence_...` | ported | `given_a_marker_naming_a_position_without_a_sequence_when_patched_then_refuses`: same text |
+| `..._GivenASpanNotHoldingTheMarker_...` | ported | `given_a_span_not_holding_the_marker_when_patched_then_refuses`: same text |
+| `..._GivenASpanPastTheData_...` | ported | `given_a_span_past_the_data_when_patched_then_refuses`: same text |
+
+Each error is compared as the whole Go text, and as the typed variant with its fields; none is checked only for being an error.
+
+## Other Go tests that name these functions
+
+No Go test outside the three files asserts the behaviour of `SeqRefMarkers`, `RandomSeqRefMarker`, `FindSeqRefMarkers` or `PatchSeqRefMarkers` directly. Every other use is through a store or `PrepareBatchEvent`, and belongs to a later slice:
+
+| Go file | Use | Status |
+|---|---|---|
+| `internal/store/prepare_batch_event_test.go` | `PrepareBatchEvent` with `NewSeqRefMarkers(source)`; asserts the markers a prepared payload carries | out of scope: `PrepareBatchEvent` and `EventSeqRef` resolution come with payload typing (MAPPING, `EventSeqRef` row) |
+| `internal/testutil/seq_ref_encoding_contract.go`, `memorystore/seq_ref_encoding_test.go`, `postgresstore/seq_ref_encoding_test.go` | a store built with a chosen marker source; asserts what an append stores or refuses | out of scope: the stores' batch paths |
+| `internal/testutil/seq_ref_random.go` | a seeded source over the same range, for the contract's random payloads; reads `MinSeqRefMarker` and `MaxSeqRefMarker` and asserts nothing about them | out of scope: store contract |
+| `postgresstore/append_statement_sql_test.go`, `append_statement_as_written_test.go` | `SeqRefMarker` values fed to the append statement and `SeqRefsAsWritten` | out of scope: PostgreSQL store; `SeqRefsAsWritten` is "not yet mapped" in MAPPING |
+| `postgresstore/health_hole_internal_test.go`, `at_least_sequence_internal_test.go`, `memorystore/export_test.go`, `postgresstore/export_test.go` | pass `RandomSeqRefMarker` or a source to a store constructor | out of scope: store construction |
+
+## Rust tests beyond the Go tests
+
+Each was checked against the Go source or against Go's own output; none asserts behaviour Go does not have, other than the differences MAPPING records.
+
+- `table_tests.rs` (5 tests): 75 find cases, 66 patch cases and each of the 256 byte values before the marker, after it, and inside a span, against `golden/seq_ref.json`, which is Go's output and was regenerated identically. The bytes refused beside a marker are `+-.0123456789Ee`, as `continuesNumber` has them.
+- `markers_tests.rs`: the range constants (Go source); out-of-range cases zero, negative and `i64::MAX` (same branch of `Next`); the eighth draw used after seven repeats, a new value handed out after a refusal, a source failing after a repeat, both ends of the range accepted (all follow from `Next` as written, `maxSeqRefMarkerDraws = 8`); the tests of `marker_from_random_bits` check the rejection sampling Go leaves to `crypto/rand.Int` (MAPPING row for `RandomSeqRefMarker`); the refusal carried in the source's error type (MAPPING row for `SeqRefMarkerSource`).
+- `find_tests.rs::given_markers_already_located_elsewhere_...`: Go overwrites `Start` and `End` the same way.
+- `patch_tests.rs::given_a_marker_when_patched_then_the_result_is_new_bytes`: Go returns a new buffer whenever there is a marker.
+- `error_tests.rs`: each text is Go's format string. The `Draw` text is Go's `"draw a sequence reference marker: %w"`. I ran Go's `%q` on the two byte strings these tests quote (`a"b\\\n\xff` and `café € 😀 U+FFFD`): Go's output is what the tests expect. The difference for characters Go's `unicode.IsPrint` refuses is a MAPPING row and no test asserts it.
+- `tests/public_api.rs` (5 added tests): the same behaviour through public items only, and the error variants' fields and trait bounds, which are Rust form (MAPPING row for the errors).
+
+## Not applicable
+
+- A negative `BatchIndex`, `Start` or `End`: the Rust fields are `usize` (MAPPING row for `store.SeqRefMarker`). No Go test gives one.
