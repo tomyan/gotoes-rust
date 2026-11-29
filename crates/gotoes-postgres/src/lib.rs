@@ -1,0 +1,12 @@
+//! GoToES event store on PostgreSQL. This crate is a port of the Go package
+//! `postgresstore`; `MAPPING.md` at the repository root lists each Go item
+//! and its form here.
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod append_statement_sql;

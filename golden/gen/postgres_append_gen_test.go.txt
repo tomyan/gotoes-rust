@@ -1,0 +1,249 @@
+// Generator of golden/postgres_append.json: the SQL text and the order of
+// the bind parameters that Go's buildAppendStatement writes for a table of
+// batch shapes. buildAppendStatement is unexported in package
+// postgresstore, so this is a test file of that package and not part of
+// golden/gen/main.go; scripts/gen-golden does not run it. It needs no
+// database. To regenerate, in a clean checkout of gotoesdev/gotoes at the
+// commit in golden/SOURCE, with RUST the path of this repository:
+//
+//	cp $RUST/golden/gen/postgres_append_gen_test.go.txt postgresstore/zz_gen_test.go
+//	env -u DATABASE_URL POSTGRES_APPEND_GOLDEN=$RUST/golden/postgres_append.json \
+//	    go test ./postgresstore -run '^TestZZGenPostgresAppendGolden$' -count=1 -timeout 120s
+//	rm postgresstore/zz_gen_test.go
+//
+// Without POSTGRES_APPEND_GOLDEN the test is skipped.
+package postgresstore
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/gotoesdev/gotoes/internal/event"
+	"github.com/gotoesdev/gotoes/internal/store"
+)
+
+// zzAppendCase is one batch shape and what buildAppendStatement wrote for
+// it. References holds, for each event in batch order, the batch positions
+// its markers name, in marker order. Parameters describes $1, $2, ... in
+// order: "created", "<column>:<event>" or "marker:<event>:<n>" for the n-th
+// marker of the event. NullParameters lists the 1-based numbers of the
+// parameters whose argument was nil in this case (an absent erasure expiry).
+type zzAppendCase struct {
+	Name           string   `json:"name"`
+	Table          string   `json:"table"`
+	SequenceName   string   `json:"sequence_name"`
+	References     [][]int  `json:"references"`
+	ErasureExpiry  bool     `json:"erasure_expiry"`
+	OriginAgent    bool     `json:"origin_agent"`
+	SQL            string   `json:"sql"`
+	Parameters     []string `json:"parameters"`
+	NullParameters []int    `json:"null_parameters"`
+}
+
+type zzShape struct {
+	name       string
+	references [][]int
+}
+
+func zzNoReferences(events int) [][]int {
+	return make([][]int, events)
+}
+
+func zzWith(events int, references map[int][]int) [][]int {
+	shape := zzNoReferences(events)
+	for position, refs := range references {
+		shape[position] = refs
+	}
+	return shape
+}
+
+func zzChain(events int) [][]int {
+	shape := zzNoReferences(events)
+	for i := 1; i < events; i++ {
+		shape[i] = []int{i - 1}
+	}
+	return shape
+}
+
+func zzShapes() []zzShape {
+	return []zzShape{
+		// runAppendStatement returns before building for an empty batch, so
+		// this text is never run; it records what the builder writes.
+		{"0 events", zzNoReferences(0)},
+		{"1 event, no references", zzNoReferences(1)},
+		{"2 events, no references", zzNoReferences(2)},
+		{"3 events, no references", zzNoReferences(3)},
+		{"10 events, no references", zzNoReferences(10)},
+		{"100 events, no references", zzNoReferences(100)},
+		{"2 events, the second references the first", zzWith(2, map[int][]int{1: {0}})},
+		{"3 events, the third references the one before it", zzWith(3, map[int][]int{2: {1}})},
+		{"3 events, the third references the first", zzWith(3, map[int][]int{2: {0}})},
+		{"3 events, the second references the first", zzWith(3, map[int][]int{1: {0}})},
+		{"3 events, the third references the first then the second", zzWith(3, map[int][]int{2: {0, 1}})},
+		{"3 events, the third references the second then the first", zzWith(3, map[int][]int{2: {1, 0}})},
+		{"3 events, the third references the first twice", zzWith(3, map[int][]int{2: {0, 0}})},
+		{"3 events, the third references first, second, first", zzWith(3, map[int][]int{2: {0, 1, 0}})},
+		{"3 events, the second and third reference the first", zzWith(3, map[int][]int{1: {0}, 2: {0}})},
+		{"3 events, each references the one before it", zzChain(3)},
+		{"3 events, the second references the first, the third both", zzWith(3, map[int][]int{1: {0}, 2: {0, 1}})},
+		{"3 events, the second references the first twice, the third the second", zzWith(3, map[int][]int{1: {0, 0}, 2: {1}})},
+		{"10 events, references from three events", zzWith(10, map[int][]int{3: {0}, 7: {3, 6}, 9: {8, 0, 8}})},
+		{"10 events, each references the one before it", zzChain(10)},
+		{"10 events, the last references every earlier one", zzWith(10, map[int][]int{9: {0, 1, 2, 3, 4, 5, 6, 7, 8}})},
+		{"100 events, references from three events", zzWith(100, map[int][]int{50: {49}, 51: {0, 50}, 99: {0, 98, 10}})},
+		{"100 events, each references the one before it", zzChain(100)},
+	}
+}
+
+// zzBatch builds the prepared batch of a shape. Every value is distinct and
+// names its column and event, so each argument of the statement can be told
+// apart. markerBase is the first marker; each marker after it is one more.
+func zzBatch(references [][]int, erasure, agent bool, markerBase int64) ([]preparedBatchEvent, map[string]string) {
+	labels := map[string]string{}
+	batch := make([]preparedBatchEvent, len(references))
+	marker := markerBase
+	for i, refs := range references {
+		value := func(column string) string {
+			text := fmt.Sprintf("%s-value-%d", column, i)
+			labels[text] = fmt.Sprintf("%s:%d", column, i)
+			return text
+		}
+		prepared := store.PreparedEvent{
+			Key: store.EventKey{
+				Owner: value("owner"), Namespace: value("namespace"), AggregateType: value("aggregate_type"),
+				AggregateID: value("aggregate_id"), ID: value("id"),
+			},
+			SchemaType: value("schema_type"),
+			Data:       []byte(value("data")),
+			Origin:     event.Origin{Actor: value("origin_actor")},
+		}
+		if agent {
+			prepared.Origin.Agent = value("origin_agent")
+		}
+		if erasure {
+			expires := time.Date(2027, 1, 1, 0, 0, 0, i, time.UTC)
+			prepared.ErasureExpiresAt = &expires
+		}
+		batch[i] = preparedBatchEvent{PreparedEvent: prepared}
+		for n, position := range refs {
+			labels[strconv.FormatInt(marker, 10)] = fmt.Sprintf("marker:%d:%d", i, n)
+			batch[i].markers = append(batch[i].markers, store.SeqRefMarker{Marker: marker, BatchIndex: position})
+			marker++
+		}
+	}
+	return batch, labels
+}
+
+var zzCreated = time.Date(2026, 11, 29, 10, 15, 30, 0, time.UTC)
+
+// zzParameters describes each argument of a statement built from a batch
+// with every optional value present.
+func zzParameters(t *testing.T, statement appendStatement, batch []preparedBatchEvent, labels map[string]string) []string {
+	t.Helper()
+	parameters := make([]string, len(statement.args))
+	for n, arg := range statement.args {
+		switch value := arg.(type) {
+		case time.Time:
+			if !value.Equal(zzCreated) {
+				t.Fatalf("argument %d is a time other than created", n+1)
+			}
+			parameters[n] = "created"
+		case *time.Time:
+			parameters[n] = zzErasureLabel(t, value, batch)
+		case string:
+			label, ok := labels[value]
+			if !ok {
+				t.Fatalf("argument %d is the unknown string %q", n+1, value)
+			}
+			parameters[n] = label
+		default:
+			t.Fatalf("argument %d has type %T", n+1, arg)
+		}
+	}
+	return parameters
+}
+
+func zzErasureLabel(t *testing.T, value *time.Time, batch []preparedBatchEvent) string {
+	t.Helper()
+	for i := range batch {
+		if batch[i].ErasureExpiresAt == value {
+			return fmt.Sprintf("erasure_expires_at:%d", i)
+		}
+	}
+	t.Fatal("an erasure expiry argument belongs to no event")
+	return ""
+}
+
+// zzCase builds one case. The parameters are described from a build with
+// every optional value present; the case's own build must have the same
+// text and argument count, and so must a build with other markers.
+func zzCase(t *testing.T, name, table, sequenceName string, references [][]int, erasure, agent bool) zzAppendCase {
+	t.Helper()
+	fullBatch, labels := zzBatch(references, true, true, 1234567890123456)
+	full := buildAppendStatement(table, sequenceName, fullBatch, zzCreated)
+	otherBatch, _ := zzBatch(references, true, true, 6543210987654321)
+	if other := buildAppendStatement(table, sequenceName, otherBatch, zzCreated); other.sql != full.sql {
+		t.Fatalf("%s: the text changed with the markers", name)
+	}
+	batch, _ := zzBatch(references, erasure, agent, 1234567890123456)
+	statement := buildAppendStatement(table, sequenceName, batch, zzCreated)
+	if statement.sql != full.sql || len(statement.args) != len(full.args) {
+		t.Fatalf("%s: the text or the argument count changed with the optional values", name)
+	}
+	nulls := []int{}
+	for n, arg := range statement.args {
+		if expires, ok := arg.(*time.Time); ok && expires == nil {
+			nulls = append(nulls, n+1)
+		}
+		if text, ok := arg.(string); ok && text == "" && !agent {
+			if got := zzParameters(t, full, fullBatch, labels)[n]; got[:13] != "origin_agent:" {
+				t.Fatalf("%s: argument %d is empty but is %s", name, n+1, got)
+			}
+		}
+	}
+	return zzAppendCase{
+		Name: name, Table: table, SequenceName: sequenceName, References: zzNormalised(references),
+		ErasureExpiry: erasure, OriginAgent: agent, SQL: statement.sql,
+		Parameters: zzParameters(t, full, fullBatch, labels), NullParameters: nulls,
+	}
+}
+
+// zzNormalised writes an event with no references as [] and not null.
+func zzNormalised(references [][]int) [][]int {
+	out := make([][]int, len(references))
+	for i, refs := range references {
+		out[i] = append([]int{}, refs...)
+	}
+	return out
+}
+
+func TestZZGenPostgresAppendGolden(t *testing.T) {
+	path := os.Getenv("POSTGRES_APPEND_GOLDEN")
+	if path == "" {
+		t.Skip("set POSTGRES_APPEND_GOLDEN to the file to write")
+	}
+	tables := [][2]string{{"events", "public.events_seq_seq"}, {"quote_events", "delivery.quote_events_seq_seq"}}
+	var cases []zzAppendCase
+	for _, table := range tables {
+		for _, shape := range zzShapes() {
+			name := fmt.Sprintf("table %s: %s", table[0], shape.name)
+			cases = append(cases, zzCase(t, name, table[0], table[1], shape.references, true, true))
+		}
+		optional := zzWith(3, map[int][]int{2: {0, 1}})
+		for _, present := range [][2]bool{{false, false}, {true, false}, {false, true}} {
+			name := fmt.Sprintf("table %s: 3 events, the third references the first then the second, erasure expiry %t, origin agent %t", table[0], present[0], present[1])
+			cases = append(cases, zzCase(t, name, table[0], table[1], optional, present[0], present[1]))
+		}
+	}
+	data, err := json.MarshalIndent(cases, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

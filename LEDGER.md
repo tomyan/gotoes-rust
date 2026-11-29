@@ -18,3 +18,4 @@ Ported from, by package:
 | `authorise` read-filter rules (`filters.go`) | `gotoes-authorise` | `9bdd029` |
 | `internal/store` idempotency classification and JSON equality (`idempotency.go`) | `gotoes` | `9bdd029` |
 | `sse`: frames, `Last-Event-ID` resume, observation values, configuration defaults and checks (not the handler or the writer) | `gotoes-server` | `9bdd029` |
+| `postgresstore` append statement text (`append_statement_sql.go`) | `gotoes-postgres` | `9bdd029` |
