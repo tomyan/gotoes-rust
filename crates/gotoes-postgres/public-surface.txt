@@ -13,6 +13,7 @@ src/erasure/scope.rs: impl std::error::Error for EraseScopeError {}
 src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: #[derive(Debug, Clone, Copy)]
 src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {

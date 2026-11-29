@@ -11,7 +11,7 @@ use super::ErrorKind::{
 };
 use super::ReaderFailure::{self, Recoverable, Unrecoverable};
 use super::{
-    ErrorFacts, classify_reader_error, is_unreachable, is_write_refusal,
+    ErrorFacts, SqlStateTooShort, classify_reader_error, is_unreachable, is_write_refusal,
     server_not_accepting_connections,
 };
 
@@ -37,6 +37,7 @@ struct ErrorCase {
     reader_failure: String,
     write_refusal: bool,
     unreachable: bool,
+    unreachable_panics: bool,
 }
 
 #[derive(Deserialize)]
@@ -85,33 +86,144 @@ fn failure_named(name: &str) -> ReaderFailure {
 // the generator: every SQLSTATE Go names, samples of each class of the
 // PostgreSQL error code table, texts one character from a named code, each
 // error without a code that Go tells apart, alone and joined with a
-// PostgreSQL error, under each state of the two contexts.
+// PostgreSQL error, under each state of the two contexts. Where Go's
+// isUnreachable panics (a SQLSTATE shorter than two bytes reaches
+// pq.ErrorCode.Class), Rust gives no answer: it returns the error.
 #[test]
 fn given_each_error_when_classed_then_the_three_answers_are_gos() {
     let cases = golden().errors;
-    assert_eq!(cases.len(), 879, "the cases the generator writes");
+    assert_eq!(cases.len(), 957, "the cases the generator writes");
     for case in cases {
         let label = format!(
             "{:?}, check ended {}, caller ended {}",
             case.name, case.check_ended, case.caller_ended
         );
-        let kinds: Vec<ErrorKind> = case.kinds.iter().map(|name| kind_named(name)).collect();
-        let facts = ErrorFacts {
-            sqlstate: case.sqlstate.as_deref(),
-            kinds: &kinds,
+        let unreachable = if case.unreachable_panics {
+            Err(SqlStateTooShort)
+        } else {
+            Ok(case.unreachable)
         };
+        let mut kinds: Vec<ErrorKind> = case.kinds.iter().map(|name| kind_named(name)).collect();
+        // The kinds are a set: once in the generator's order, once reversed.
+        for order in ["as written", "reversed"] {
+            let facts = ErrorFacts {
+                sqlstate: case.sqlstate.as_deref(),
+                kinds: &kinds,
+            };
+            assert_eq!(
+                classify_reader_error(&facts),
+                failure_named(&case.reader_failure),
+                "{label}, kinds {order}"
+            );
+            assert_eq!(
+                is_write_refusal(&facts),
+                case.write_refusal,
+                "{label}, kinds {order}"
+            );
+            assert_eq!(
+                is_unreachable(&facts, case.check_ended, case.caller_ended),
+                unreachable,
+                "{label}, kinds {order}"
+            );
+            kinds.reverse();
+        }
+    }
+}
 
-        assert_eq!(
-            classify_reader_error(&facts),
-            failure_named(&case.reader_failure),
-            "{label}"
-        );
-        assert_eq!(is_write_refusal(&facts), case.write_refusal, "{label}");
-        assert_eq!(
-            is_unreachable(&facts, case.check_ended, case.caller_ended),
-            case.unreachable,
-            "{label}"
-        );
+// Go: endpoint_reachability.go, isUnreachable. Go panics only when the
+// short SQLSTATE is reached: an unreachable kind, or the check's deadline,
+// answers first.
+/// Kinds, whether the check ended, whether the caller ended, the answer.
+type ShortCase = (
+    &'static [ErrorKind],
+    bool,
+    bool,
+    Result<bool, SqlStateTooShort>,
+);
+
+#[test]
+fn given_a_sqlstate_shorter_than_two_bytes_then_there_is_no_answer_unless_a_kind_decides_first() {
+    let cases: [ShortCase; 5] = [
+        (&[], false, false, Err(SqlStateTooShort)),
+        (&[Network], false, false, Err(SqlStateTooShort)),
+        (&[EndOfFile], false, false, Ok(true)),
+        (&[DeadlineExceeded, Network], true, false, Ok(true)),
+        (
+            &[DeadlineExceeded, Network],
+            true,
+            true,
+            Err(SqlStateTooShort),
+        ),
+    ];
+    for short in ["", "8"] {
+        for (kinds, check_ended, caller_ended, wanted) in cases {
+            let facts = ErrorFacts {
+                sqlstate: Some(short),
+                kinds,
+            };
+            assert_eq!(
+                is_unreachable(&facts, check_ended, caller_ended),
+                wanted,
+                "{facts:?}"
+            );
+        }
+    }
+}
+
+// Go: reader_error_class.go, classifyReaderError and isWriteRefusal look a
+// code up whole and do not panic for a short one.
+#[test]
+fn given_a_sqlstate_shorter_than_two_bytes_then_it_is_recoverable_and_no_write_refusal() {
+    for short in ["", "8"] {
+        assert_eq!(classify_reader_error(&code(short)), Recoverable);
+        assert!(!is_write_refusal(&code(short)));
+    }
+}
+
+// Go: reader_error_class.go, classifyReaderError finds a malformed
+// checkpoint anywhere in the chain, whatever else the error is.
+#[test]
+fn given_a_malformed_checkpoint_with_other_kinds_then_it_is_unrecoverable() {
+    for facts in [
+        kinds(&[MalformedCheckpoint, UnexpectedEndOfFile]),
+        kinds(&[UnexpectedEndOfFile, MalformedCheckpoint]),
+        kinds(&[Network, DeadlineExceeded, MalformedCheckpoint]),
+        ErrorFacts {
+            sqlstate: Some("25006"),
+            kinds: &[Network, MalformedCheckpoint],
+        },
+    ] {
+        assert_eq!(classify_reader_error(&facts), Unrecoverable, "{facts:?}");
+    }
+}
+
+// Go: endpoint_reachability.go, isUnreachable: an unreachable kind decides
+// wherever it is among the kinds, beside a SQLSTATE and a deadline too.
+#[test]
+fn given_an_unreachable_kind_among_others_and_a_sqlstate_then_it_is_unreachable() {
+    for kinds in [
+        &[Network, DeadlineExceeded, BadConnection] as &[ErrorKind],
+        &[
+            MalformedCheckpoint,
+            DeadlineExceeded,
+            Network,
+            ConnectionReset,
+        ],
+        &[DeadlineExceeded, EndOfFile, Network],
+    ] {
+        let facts = ErrorFacts {
+            sqlstate: Some("28P01"),
+            kinds,
+        };
+        for (check_ended, caller_ended) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            assert_eq!(
+                is_unreachable(&facts, check_ended, caller_ended),
+                Ok(true),
+                "{kinds:?}"
+            );
+        }
     }
 }
 
@@ -171,15 +283,19 @@ fn given_the_golden_errors_then_both_answers_on_reachability_occur_under_each_st
 }
 
 // Go: endpoint_reachability.go, serverNotAcceptingConnections, as recorded
-// by the generator. Go panics for a code shorter than two bytes
-// (pq.ErrorCode.Class slices the first two); library code here does not
-// panic, and such a code is not in class 08, so the answer is false.
+// by the generator. Go panics for a code shorter than two bytes that is
+// not a named code (pq.ErrorCode.Class slices the first two bytes); Rust
+// gives no answer there: it returns the error.
 #[test]
 fn given_each_code_then_whether_the_server_is_not_accepting_connections_is_gos() {
     let cases = golden().codes;
-    assert_eq!(cases.len(), 140, "the cases the generator writes");
+    assert_eq!(cases.len(), 142, "the cases the generator writes");
     for case in &cases {
-        let wanted = case.not_accepting && !case.panics;
+        let wanted = if case.panics {
+            Err(SqlStateTooShort)
+        } else {
+            Ok(case.not_accepting)
+        };
         assert_eq!(
             server_not_accepting_connections(&case.code),
             wanted,
@@ -302,7 +418,7 @@ fn given_each_sqlstate_then_only_the_connection_refusals_count() {
     for (sqlstate, wanted) in cases {
         assert_eq!(
             server_not_accepting_connections(sqlstate),
-            wanted,
+            Ok(wanted),
             "{sqlstate}"
         );
     }
@@ -334,32 +450,22 @@ fn given_a_deadline_then_it_is_unreachable_only_when_the_check_ended_and_the_cal
         kinds: &[DeadlineExceeded, Network],
     };
 
-    assert!(is_unreachable(&facts, true, false));
-    assert!(!is_unreachable(&facts, false, false));
-    assert!(!is_unreachable(&facts, true, true));
-    assert!(!is_unreachable(&facts, false, true));
+    assert_eq!(is_unreachable(&facts, true, false), Ok(true));
+    assert_eq!(is_unreachable(&facts, false, false), Ok(false));
+    assert_eq!(is_unreachable(&facts, true, true), Ok(false));
+    assert_eq!(is_unreachable(&facts, false, true), Ok(false));
 }
 
 // Go: endpoint_reachability.go, isUnreachable: a PostgreSQL error in the
 // chain decides before the net.Error test is reached.
 #[test]
 fn given_a_network_error_with_a_sqlstate_then_the_sqlstate_decides() {
-    assert!(is_unreachable(&kinds(&[Network]), false, false));
-    assert!(!is_unreachable(
-        &ErrorFacts {
-            sqlstate: Some("28P01"),
-            kinds: &[Network]
-        },
-        false,
-        false
-    ));
-    assert!(is_unreachable(
-        &ErrorFacts {
-            sqlstate: Some("57P03"),
-            kinds: &[]
-        },
-        false,
-        false
-    ));
-    assert!(!is_unreachable(&kinds(&[]), true, false));
+    let refused_password = ErrorFacts {
+        sqlstate: Some("28P01"),
+        kinds: &[Network],
+    };
+    assert_eq!(is_unreachable(&kinds(&[Network]), false, false), Ok(true));
+    assert_eq!(is_unreachable(&refused_password, false, false), Ok(false));
+    assert_eq!(is_unreachable(&code("57P03"), false, false), Ok(true));
+    assert_eq!(is_unreachable(&kinds(&[]), true, false), Ok(false));
 }
