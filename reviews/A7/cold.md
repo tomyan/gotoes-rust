@@ -1,79 +1,69 @@
-Commit: 7a98ba20890e7d6431a915b61a7e5f11a955841c
-Verdict: fail
+Commit: 5e0a3676d833f0acb8873dc9efb4c6c87702c197
+Verdict: pass
 
-Cold review of slice A7 at 7a98ba2, base 026bc3d (A6's reviewed head), Go
-reference gotoesdev/gotoes at 9bdd029. I checked that `internal/health/health.go`,
-root `health.go` and `internal/store/reserved_key.go` are the same at 9bdd029
-and at the Go checkout's HEAD.
+Confirm pass of the cold review of slice A7 at 5e0a367. Base is 026bc3d, now
+main. Go reference: gotoesdev/gotoes at 9bdd029. The previous cold review was
+at 7a98ba2.
 
-`scripts/check full` (with CARGO_TARGET_DIR unset) exited 0.
+`scripts/check full` (CARGO_TARGET_DIR unset) exited 0. It ran on the
+checkout's HEAD, c792b21, which differs from 5e0a367 only under `reviews/A7/`.
 
-## Findings
+## Earlier finding
 
-### 1. `golden/gen/main.go` holds unresolved merge-conflict markers and does not compile
+### 1. `golden/gen/main.go` held unresolved conflict markers and did not compile: fixed
 
-`golden/gen/main.go` lines 38-43 and 338-893 at 7a98ba2:
+9ace86c removes the six marker lines. In `main` it keeps A6's `seq_ref.json`
+line and both of A7's lines. It closes `seqRefPatchCases` with `}` before the
+A7 types begin. `git diff 7a98ba2 5e0a367 -- golden/gen/main.go` shows only
+those changes. `git grep` at 5e0a367 finds no conflict marker outside
+`reviews/`.
 
-    38:<<<<<<< HEAD
-    40:=======
-    43:>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
-    338:<<<<<<< HEAD
-    753:=======
-    893:>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
+How I know: I copied `golden/gen/main.go` as committed at 5e0a367, unchanged,
+into a fresh worktree of Go at 9bdd029 and ran it as `scripts/gen-golden` does.
+It builds and writes seven files. Each is byte-for-byte equal to the file in
+`golden/` at 5e0a367: events, filter_contract, health, query_options,
+reserved_keys, seq_ref and times. The statements in FACTORY.md line 119 and in
+`crates/gotoes/src/health/tests.rs` lines 2-3 are true again.
 
-The rebase onto A6 left the conflict between A6's `seqRefCases` and A7's
-`healthNames` / `reservedKeyCases` unresolved. The markers are there from the
-rebased first commit, 2108052, through every later commit. `git grep` finds no
-other conflict markers in the tree. The file is not Go: `scripts/gen-golden`
-cannot run, so the claims in FACTORY.md line 119 ("`scripts/gen-golden`
-regenerates them") and in `crates/gotoes/src/health/tests.rs` lines 2-3
-(`golden/health.json` "which `golden/gen/main.go` reads from the source of
-`internal/health/health.go`") are no longer true at this commit. The gate does
-not compile the generator (FACTORY.md line 99), so it passed anyway.
+## Changes since 7a98ba2 in `crates/`
 
-Deleting the marker lines is not enough to fix it. The HEAD side of the second
-conflict ends at `return out` of `seqRefPatchCases` without its closing `}`
-(it comes after the A7 side). With only the markers deleted, `go run` fails
-with `syntax error: unexpected name healthNames, expected (` at the line where
-`healthNames` starts.
+5e0a367 changes only test files: `crates/gotoes/src/generated_tests.rs` and
+`crates/gotoes/src/health/tests.rs`. No library code, public item, MAPPING.md
+row or record file changed.
 
-How I know: I copied the file to a scratch worktree of Go at 9bdd029. I
-removed the markers and added the missing `}` before the A7 side, so that both
-sides were kept, and ran it as `scripts/gen-golden` does. With those fixes it
-writes all seven files, and each one is byte-for-byte equal to the file in
-`golden/` at 7a98ba2 (events, filter_contract, health, query_options,
-reserved_keys, seq_ref, times). The reference files are therefore correct. Only
-the generator that records how they are made is broken.
+- `health/tests.rs`: `assert_same_formatting` now also compares a width with
+  no alignment, and a width with a precision, against the same formatting of
+  the name's `&str`. A new test fixes the exact output for `{:12}`, `{:10}`
+  and `{:>10.3}`. Those outputs are Rust's `str` formatting, which
+  `Formatter::pad` gives, so the assertions say what the code does.
+- `generated_tests.rs`: the alphabet now also has ESC and DEL, and the comment
+  above it names them. The generator test checks that strings holding them are
+  produced. `assert_refused` checks three things about a refusal:
+  - the string is not a real name,
+  - the error's `name` field holds the string,
+  - the error's text is `unknown health state|condition {text:?}`, which
+    matches the `Display` impls in `health.rs`.
 
-Fix: resolve the conflict by keeping both sides. In `main`, keep the A6 line
-and both A7 lines. Close `seqRefPatchCases` with `}` before the A7 types begin.
+  The helper's doc says what it checks.
 
-## Checked and found correct
+## Rechecked at 5e0a367
 
-- Behaviour against Go: the three state strings and the fourteen condition
-  strings, in Go's declaration order (`internal/health/health.go`). The text of
-  `ReservedKeyError` matches `reserved_key.go`. The comparison is exact
-  (namespace `system`, aggregate type `system` or `watermark`), whatever the
-  owner. Every field doc says what Go's comment says. `HealthState::Failed`
-  drops "from Next", which is a Go method that does not exist here.
-- Public surface: every item in `health.rs`, `reserved_key.rs` and the `lib.rs`
-  re-exports matches its row in the A7 sections of MAPPING.md: derives,
-  `as_str`, `Display` with width and precision, `FromStr` and its two error
-  types, `HealthReporter`, `refuse_reserved_key`, and `ReservedKeyError` with
-  private fields and two accessors. `public-items.txt` and
-  `public-surface.txt` list exactly these.
-- The rebase merge of the shared records: MAPPING.md, LEDGER.md,
-  `public-items.txt`, `public-surface.txt` and `lib.rs` only add lines relative
-  to 026bc3d. No A6 line was removed (`git diff` shows no `-` lines in them).
-- The split of `tests/public_api.rs`: the 38 functions in `public_api.rs` at
-  6e8b07f are the same set as the functions in the three files at 7a98ba2. That
-  set is also the union of A6's file at 026bc3d and A7's file at 2bd4d1b. A
-  line-level comparison shows only `use` lists and module doc lines changed.
-  Each file is under 500 lines (252, 165, 248).
-- No `#[expect]` or `#[allow]` added. No waits.
+The following are unchanged from the earlier review, and I found them correct
+again:
 
-## Note, not a finding on this slice
+- the behaviour against Go,
+- the public items against the A7 rows of MAPPING.md, `public-items.txt` and
+  `public-surface.txt`,
+- the merges of the shared records with A6, which only add lines,
+- the three-way split of `tests/public_api.rs`.
 
-The gate does not check `golden/gen/main.go` for conflict markers or that it
-parses. A check for conflict markers in committed files would have caught this.
-That is a factory change, so it is for the founder.
+## Note, not a finding
+
+The test message "a width with no alignment puts the name on the left" is
+true for Rust. Go's `%12s` pads on the left, so it puts the string on the
+right. MAPPING.md says `Display` applies a width as Go does for its string
+type, citing `%12s`. I read that as "a width is applied, as for any string in
+the language". The default alignment of the two languages' format syntaxes is
+not part of the claim, and no Rust caller formats with Go verbs. If the founder
+reads the row as "the same padding as Go's `%12s`", the row needs a word on
+alignment. The code needs no change.
