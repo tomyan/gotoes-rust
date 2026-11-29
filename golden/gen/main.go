@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/gotoesdev/gotoes"
@@ -31,6 +32,7 @@ func main() {
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
 	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
+	writeLines(os.Args[1], "seq_ref.json", seqRefCases())
 }
 
 func write(directory, name string, value any) {
@@ -321,4 +323,396 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 		options.AtLeastSequence = &values.atLeast
 	}
 	return options
+}
+
+// seqRefTable is what store.FindSeqRefMarkers and store.PatchSeqRefMarkers
+// return for each input.
+//
+// Data, Before, After, Patched and Edge.Bytes are bytes written as text: one
+// character per byte, the character whose code point is the byte's value, so
+// that bytes that are not UTF-8 are carried exactly. A marker is [marker,
+// batch position] before it is located and [marker, batch position, start,
+// end] after. Error is "" when Go returns no error; Located and Patched are
+// then what Go returned, and otherwise null.
+//
+// Edges holds, for every byte value, what FindSeqRefMarkers returns when
+// that byte stands directly before the marker and when it stands directly
+// after it: "" when the marker is located, or the error text.
+//
+// Held holds, for every byte value, the error PatchSeqRefMarkers returns for
+// a marker whose span is that one byte: the text quotes the byte as Go's %q
+// writes it.
+type seqRefTable struct {
+	Constants seqRefConstants `json:"constants"`
+	Find      []seqRefFind    `json:"find"`
+	Edges     seqRefEdges     `json:"edges"`
+	Patch     []seqRefPatch   `json:"patch"`
+	Held      seqRefHeld      `json:"held"`
+}
+
+type seqRefHeld struct {
+	Marker     int64       `json:"marker"`
+	BatchIndex int         `json:"batch_index"`
+	Bytes      [][2]string `json:"bytes"`
+}
+
+type seqRefConstants struct {
+	Min int64 `json:"min"`
+	Max int64 `json:"max"`
+}
+
+type seqRefFind struct {
+	Name    string     `json:"name"`
+	Data    string     `json:"data"`
+	Markers [][2]int64 `json:"markers"`
+	Located [][4]int64 `json:"located"`
+	Error   string     `json:"error"`
+}
+
+type seqRefEdges struct {
+	Marker     int64       `json:"marker"`
+	BatchIndex int         `json:"batch_index"`
+	Prefix     string      `json:"prefix"`
+	Suffix     string      `json:"suffix"`
+	Bytes      [][3]string `json:"bytes"`
+}
+
+type seqRefPatch struct {
+	Name    string     `json:"name"`
+	Data    string     `json:"data"`
+	Markers [][4]int64 `json:"markers"`
+	Seqs    []int64    `json:"seqs"`
+	Patched *string    `json:"patched"`
+	Error   string     `json:"error"`
+}
+
+// writeLines writes a table with one case on each line.
+func writeLines(directory, name string, table seqRefTable) {
+	var out []byte
+	line := func(prefix string, value any, suffix string) {
+		data, err := json.Marshal(value)
+		if err != nil {
+			panic(err)
+		}
+		out = append(append(append(out, prefix...), data...), suffix...)
+	}
+	list := func(key string, count int, item func(int) any, last bool) {
+		out = append(out, "\""+key+"\":[\n"...)
+		for i := 0; i < count; i++ {
+			suffix := ",\n"
+			if i == count-1 {
+				suffix = "\n"
+			}
+			line("", item(i), suffix)
+		}
+		if last {
+			out = append(out, "]\n"...)
+		} else {
+			out = append(out, "],\n"...)
+		}
+	}
+	out = append(out, "{\n"...)
+	line("\"constants\":", table.Constants, ",\n")
+	list("find", len(table.Find), func(i int) any { return table.Find[i] }, false)
+	line("\"edges\":", table.Edges, ",\n")
+	list("patch", len(table.Patch), func(i int) any { return table.Patch[i] }, false)
+	out = append(out, "\"held\":{"...)
+	line("\"marker\":", table.Held.Marker, ",")
+	line("\"batch_index\":", table.Held.BatchIndex, ",\n")
+	list("bytes", len(table.Held.Bytes), func(i int) any { return table.Held.Bytes[i] }, true)
+	out = append(out, "}\n"...)
+	out = append(out, "}\n"...)
+	if err := os.WriteFile(filepath.Join(directory, name), out, 0o644); err != nil {
+		panic(err)
+	}
+}
+
+// byteText writes each byte as the character with that code point.
+func byteText(data []byte) string {
+	runes := make([]rune, len(data))
+	for i, b := range data {
+		runes[i] = rune(b)
+	}
+	return string(runes)
+}
+
+const (
+	seqRefA int64 = 1234567890123456
+	seqRefB int64 = 6543210987654321
+	seqRefC int64 = 1111111111111111
+)
+
+func seqRefCases() seqRefTable {
+	return seqRefTable{
+		Constants: seqRefConstants{Min: store.MinSeqRefMarker, Max: store.MaxSeqRefMarker},
+		Find:      seqRefFindCases(),
+		Edges:     seqRefEdgeCases(),
+		Patch:     seqRefPatchCases(),
+		Held:      seqRefHeldCases(),
+	}
+}
+
+// seqRefHeldCases gives PatchSeqRefMarkers a marker whose span is one byte,
+// for each of the 256 byte values. The data is that byte alone and the span
+// is 0:1.
+func seqRefHeldCases() seqRefHeld {
+	held := seqRefHeld{Marker: seqRefA, BatchIndex: 4}
+	for value := 0; value < 256; value++ {
+		data := []byte{byte(value)}
+		markers := []store.SeqRefMarker{{Marker: held.Marker, BatchIndex: held.BatchIndex, Start: 0, End: 1}}
+		_, err := store.PatchSeqRefMarkers(data, markers, []int64{1, 2, 3, 4, 5})
+		held.Bytes = append(held.Bytes, [2]string{byteText(data), err.Error()})
+	}
+	return held
+}
+
+type seqRefFindInput struct {
+	name    string
+	data    string
+	markers [][2]int64
+}
+
+func seqRefFindInputs() []seqRefFindInput {
+	a, b, c := [2]int64{seqRefA, 0}, [2]int64{seqRefB, 1}, [2]int64{seqRefC, 2}
+	one := [][2]int64{a}
+	return []seqRefFindInput{
+		{"the marker is the whole data", `1234567890123456`, one},
+		{"at the start of the data", `1234567890123456,"rest"`, one},
+		{"at the end of the data", `"rest",1234567890123456`, one},
+		{"in the middle of the data", `{"batch_index":1234567890123456,"note":"second"}`, one},
+		{"in a nested object", `{"inner":{"ref":{"batch_index":1234567890123456}}}`, one},
+		{"in an array", `[1,1234567890123456,3]`, one},
+		{"in an array in an object in an array", `[{"refs":[1234567890123456]}]`, one},
+		{"after white space", "{\"batch_index\": 1234567890123456\n}", one},
+		{"inside a string, alone", `{"note":"1234567890123456"}`, one},
+		{"inside a string, between spaces", `{"note":"id 1234567890123456 end"}`, one},
+		{"inside a string, after a letter", `{"note":"id1234567890123456"}`, one},
+		{"inside a string, before the letter e", `{"note":"1234567890123456e"}`, one},
+		{"inside a string, after a hyphen", `{"note":"id-1234567890123456"}`, one},
+		{"as an object key", `{"1234567890123456":true}`, one},
+		{"data that is not JSON", `<<1234567890123456>>`, one},
+		{"missing from the data", `{"note":"second"}`, one},
+		{"missing from empty data", ``, one},
+		{"missing, all but the last digit present", `{"batch_index":123456789012345}`, one},
+		{"repeated as another number", `{"ref":{"batch_index":1234567890123456},"amount":1234567890123456}`, one},
+		{"repeated inside a string", `{"ref":{"batch_index":1234567890123456},"note":"id 1234567890123456"}`, one},
+		{"repeated inside a longer number", `{"ref":{"batch_index":1234567890123456},"amount":91234567890123456}`, one},
+		{"repeated, the first inside a longer number", `{"amount":91234567890123456,"ref":{"batch_index":1234567890123456}}`, one},
+		{"repeated three times", `[1234567890123456,1234567890123456,1234567890123456]`, one},
+		{"repeated end to end", `12345678901234561234567890123456`, one},
+		{"overlapping itself once", `{"n":11111111111111111}`, [][2]int64{c}},
+		{"overlapping itself twice", `{"n":111111111111111111}`, [][2]int64{c}},
+		{"a digit before", `{"batch_index":91234567890123456}`, one},
+		{"a digit after", `{"batch_index":12345678901234567}`, one},
+		{"a fraction after", `{"batch_index":1234567890123456.5}`, one},
+		{"a fraction before", `{"batch_index":0.1234567890123456}`, one},
+		{"an exponent after", `{"batch_index":1234567890123456e3}`, one},
+		{"an upper-case exponent after", `{"batch_index":1234567890123456E3}`, one},
+		{"an exponent before", `{"batch_index":1e1234567890123456}`, one},
+		{"an upper-case exponent before", `{"batch_index":1E1234567890123456}`, one},
+		{"an exponent plus sign before", `{"batch_index":1e+1234567890123456}`, one},
+		{"an exponent minus sign before", `{"batch_index":1e-1234567890123456}`, one},
+		{"a sign before", `{"batch_index":-1234567890123456}`, one},
+		{"a plus sign after", `1234567890123456+`, one},
+		{"a minus sign after", `1234567890123456-`, one},
+		{"a digit before at the start of the data", `01234567890123456`, one},
+		{"a digit after at the end of the data", `12345678901234560`, one},
+		{"no markers", `{"amount":1234567890123456}`, [][2]int64{}},
+		{"no markers and empty data", ``, [][2]int64{}},
+		{"two markers in nested data", `{"inner":{"ref":{"batch_index":1234567890123456}},"refs":[{"batch_index":6543210987654321}]}`, [][2]int64{{seqRefA, 2}, {seqRefB, 0}}},
+		{"two markers given out of data order", `[1234567890123456,6543210987654321]`, [][2]int64{b, a}},
+		{"three markers", `[1111111111111111,{"a":6543210987654321},"1234567890123456"]`, [][2]int64{a, b, c}},
+		{"two markers side by side", `[1234567890123456 6543210987654321]`, [][2]int64{a, b}},
+		{"two markers with nothing between", `[12345678901234566543210987654321]`, [][2]int64{a, b}},
+		{"two markers naming one position", `[1234567890123456,6543210987654321]`, [][2]int64{{seqRefA, 3}, {seqRefB, 3}}},
+		{"one marker given twice", `[1234567890123456]`, [][2]int64{{seqRefA, 0}, {seqRefA, 1}}},
+		{"the first of two is missing", `[6543210987654321]`, [][2]int64{a, b}},
+		{"the second of two is missing", `[1234567890123456]`, [][2]int64{a, b}},
+		{"the second of two is repeated", `[1234567890123456,6543210987654321,6543210987654321]`, [][2]int64{a, b}},
+		{"the second of two is inside a longer token", `[1234567890123456,6543210987654321.0]`, [][2]int64{a, b}},
+		{"the first is repeated and the second missing", `[1234567890123456,1234567890123456]`, [][2]int64{a, b}},
+		{"the first is inside a longer token and the second missing", `[1234567890123456.5]`, [][2]int64{a, b}},
+		{"a large batch position", `[1234567890123456]`, [][2]int64{{seqRefA, 4294967295}}},
+		{"the lowest marker", `[1000000000000000]`, [][2]int64{{store.MinSeqRefMarker, 0}}},
+		{"the highest marker", `[9007199254740991]`, [][2]int64{{store.MaxSeqRefMarker, 0}}},
+		{"a marker below the range", `[999999999999999]`, [][2]int64{{store.MinSeqRefMarker - 1, 0}}},
+		{"a marker above the range", `[9007199254740992]`, [][2]int64{{store.MaxSeqRefMarker + 1, 0}}},
+		{"a marker of one digit", `{"a":7}`, [][2]int64{{7, 0}}},
+		{"a marker of one digit, repeated in another number", `{"a":7,"b":17}`, [][2]int64{{7, 0}}},
+		{"a marker of one digit, inside a longer number", `{"b":17}`, [][2]int64{{7, 0}}},
+		{"a marker of zero", `[0]`, [][2]int64{{0, 0}}},
+		{"a marker of zero, missing", `[]`, [][2]int64{{0, 0}}},
+		{"a negative marker", `{"a":-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker after a digit", `{"a":1-5}`, [][2]int64{{-5, 0}}},
+		{"a negative marker whose digits are a positive number in the data", `{"a":5}`, [][2]int64{{-5, 0}}},
+		{"the largest 64-bit marker", `[9223372036854775807]`, [][2]int64{{9223372036854775807, 0}}},
+		{"the smallest 64-bit marker", `[-9223372036854775808]`, [][2]int64{{-9223372036854775808, 0}}},
+		{"one marker's digits inside another's", `[12,123]`, [][2]int64{{12, 0}, {123, 1}}},
+		{"one marker's digits inside another's, the longer first", `[123]`, [][2]int64{{123, 0}, {12, 1}}},
+		{"after a multi-byte character", "{\"note\":\"é\",\"ref\":1234567890123456}", one},
+		{"after bytes that are not UTF-8", "\xff\xfe 1234567890123456 \x80", one},
+	}
+}
+
+func seqRefFindCases() []seqRefFind {
+	inputs := seqRefFindInputs()
+	out := make([]seqRefFind, 0, len(inputs))
+	for _, input := range inputs {
+		markers := make([]store.SeqRefMarker, 0, len(input.markers))
+		for _, m := range input.markers {
+			markers = append(markers, store.SeqRefMarker{Marker: m[0], BatchIndex: int(m[1])})
+		}
+		c := seqRefFind{Name: input.name, Data: byteText([]byte(input.data)), Markers: input.markers}
+		located, err := store.FindSeqRefMarkers([]byte(input.data), markers)
+		if err != nil {
+			c.Error = err.Error()
+		} else {
+			c.Located = locatedJSON(located)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func locatedJSON(located []store.SeqRefMarker) [][4]int64 {
+	out := make([][4]int64, 0, len(located))
+	for _, m := range located {
+		out = append(out, [4]int64{m.Marker, int64(m.BatchIndex), int64(m.Start), int64(m.End)})
+	}
+	return out
+}
+
+// seqRefEdgeCases puts each of the 256 byte values directly before the
+// marker, and directly after it, in data that otherwise holds the marker as
+// a whole token.
+func seqRefEdgeCases() seqRefEdges {
+	edges := seqRefEdges{Marker: seqRefA, BatchIndex: 5, Prefix: `{"ref":`, Suffix: `,"n":1}`}
+	digits := strconv.FormatInt(seqRefA, 10)
+	find := func(data string) string {
+		markers := []store.SeqRefMarker{{Marker: seqRefA, BatchIndex: edges.BatchIndex}}
+		if _, err := store.FindSeqRefMarkers([]byte(data), markers); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	for value := 0; value < 256; value++ {
+		b := string([]byte{byte(value)})
+		edges.Bytes = append(edges.Bytes, [3]string{
+			byteText([]byte(b)),
+			find(edges.Prefix + b + digits + edges.Suffix),
+			find(edges.Prefix + digits + b + edges.Suffix),
+		})
+	}
+	return edges
+}
+
+type seqRefPatchInput struct {
+	name    string
+	data    string
+	markers [][4]int64
+	seqs    []int64
+}
+
+func seqRefPatchInputs() []seqRefPatchInput {
+	const two = `{"inner":{"ref":{"batch_index":1234567890123456}}, "z":1, "refs":[{"batch_index":6543210987654321}]}`
+	const pair = `[1234567890123456,6543210987654321]`
+	const single = `{"batch_index":1234567890123456}`
+	a := func(position int64) [4]int64 { return [4]int64{seqRefA, position, 15, 31} }
+	inData := [][4]int64{{seqRefA, 2, 31, 47}, {seqRefB, 0, 81, 97}}
+	outOfData := [][4]int64{inData[1], inData[0]}
+	pairAB := func(first, second int64) [][4]int64 {
+		return [][4]int64{{seqRefA, first, 1, 17}, {seqRefB, second, 18, 34}}
+	}
+	held := func(name, span string) seqRefPatchInput {
+		return seqRefPatchInput{"a span holding " + name, "[" + span + "]", [][4]int64{{seqRefA, 0, 1, int64(1 + len(span))}}, []int64{10}}
+	}
+	return []seqRefPatchInput{
+		{"two markers in nested data", two, inData, []int64{10, 11, 12}},
+		{"two markers given out of data order", two, outOfData, []int64{10, 11, 12}},
+		{"no markers", `{"inner":{},  "refs":[]}`, [][4]int64{}, []int64{10}},
+		{"no markers and no sequences", `{"amount":1234567890123456}`, [][4]int64{}, []int64{}},
+		{"no markers and empty data", ``, [][4]int64{}, []int64{}},
+		{"the marker is the whole data", `1234567890123456`, [][4]int64{{seqRefA, 0, 0, 16}}, []int64{7}},
+		{"at the start of the data", `1234567890123456,"rest"`, [][4]int64{{seqRefA, 0, 0, 16}}, []int64{7}},
+		{"at the end of the data", `"rest",1234567890123456`, [][4]int64{{seqRefA, 0, 7, 23}}, []int64{7}},
+		{"inside a string", `{"note":"id 1234567890123456 end"}`, [][4]int64{{seqRefA, 0, 12, 28}}, []int64{7}},
+		{"a sequence of one digit", single, [][4]int64{a(0)}, []int64{1}},
+		{"a sequence of zero", single, [][4]int64{a(0)}, []int64{0}},
+		{"a sequence of fifteen digits", single, [][4]int64{a(0)}, []int64{999999999999999}},
+		{"a sequence of sixteen digits", single, [][4]int64{a(0)}, []int64{9007199254740991}},
+		{"a sequence equal to the marker", single, [][4]int64{a(0)}, []int64{seqRefA}},
+		{"a sequence of nineteen digits", single, [][4]int64{a(0)}, []int64{9223372036854775807}},
+		{"a negative sequence", single, [][4]int64{a(0)}, []int64{-12}},
+		{"the smallest 64-bit sequence", single, [][4]int64{a(0)}, []int64{-9223372036854775808}},
+		{"the last of several sequences", single, [][4]int64{a(3)}, []int64{10, 11, 12, 13}},
+		{"a middle one of several sequences", single, [][4]int64{a(1)}, []int64{10, 11, 12, 13}},
+		{"two markers naming one position", pair, pairAB(1, 1), []int64{10, 11}},
+		{"two markers with sequences of different lengths", pair, pairAB(0, 1), []int64{5, 123456789012345678}},
+		{"two markers with nothing between", `[12345678901234566543210987654321]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 17, 33}}, []int64{10, 11}},
+		{"two markers with nothing between, given out of data order", `[12345678901234566543210987654321]`, [][4]int64{{seqRefB, 1, 17, 33}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
+		{"three markers given in reverse", `[1111111111111111,{"a":6543210987654321},"1234567890123456"]`, [][4]int64{{seqRefA, 0, 42, 58}, {seqRefB, 1, 23, 39}, {seqRefC, 2, 1, 17}}, []int64{100, 200, 300}},
+		{"a position one past the sequences", single, [][4]int64{a(1)}, []int64{10}},
+		{"a position far past the sequences", single, [][4]int64{a(4294967295)}, []int64{10, 11}},
+		{"no sequences at all", single, [][4]int64{a(0)}, []int64{}},
+		{"the second marker names a position without a sequence", pair, pairAB(0, 2), []int64{10, 11}},
+		{"the first marker names a position without a sequence and the second has a bad span", pair, [][4]int64{{seqRefA, 2, 1, 17}, {seqRefB, 0, 18, 99}}, []int64{10, 11}},
+		{"a bad span and a position without a sequence on one marker", single, [][4]int64{{seqRefA, 9, 15, 99}}, []int64{10}},
+		{"other digits and a position without a sequence on one marker", `{"batch_index":6543210987654321}`, [][4]int64{a(9)}, []int64{10}},
+		{"a span located in other data", `{"batch_index":6543210987654321}`, [][4]int64{a(0)}, []int64{10}},
+		{"a span past the data", `{}`, [][4]int64{{seqRefA, 0, 1, 17}}, []int64{10}},
+		{"a span ending one past the data", `[1234567890123456`, [][4]int64{{seqRefA, 0, 1, 18}}, []int64{10}},
+		{"a span ending at the end of the data", `[1234567890123456`, [][4]int64{{seqRefA, 0, 1, 17}}, []int64{10}},
+		{"a span starting past the data", `{}`, [][4]int64{{seqRefA, 0, 5, 9}}, []int64{10}},
+		{"a span that ends before it starts", single, [][4]int64{{seqRefA, 0, 31, 15}}, []int64{10}},
+		{"a span that ends one before it starts", single, [][4]int64{{seqRefA, 0, 16, 15}}, []int64{10}},
+		{"an empty span", single, [][4]int64{{seqRefA, 0, 15, 15}}, []int64{10}},
+		{"an empty span at the end of the data", single, [][4]int64{{seqRefA, 0, 32, 32}}, []int64{10}},
+		{"a span one digit short", single, [][4]int64{{seqRefA, 0, 15, 30}}, []int64{10}},
+		{"a span one byte wider on each side", single, [][4]int64{{seqRefA, 0, 14, 32}}, []int64{10}},
+		{"a span shifted by one", single, [][4]int64{{seqRefA, 0, 14, 30}}, []int64{10}},
+		{"one marker given twice", `[1234567890123456]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefA, 1, 1, 17}}, []int64{10, 11}},
+		{"two spans that overlap by one byte", `[12345678901234566543210987654321]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 16, 33}}, []int64{10, 11}},
+		{"the second span inside the first", pair, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 5, 9}}, []int64{10, 11}},
+		{"the later span is given first and overlaps", pair, [][4]int64{{seqRefB, 1, 5, 9}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
+		{"the second marker's span holds other digits", `[1234567890123456,6543210987654320]`, pairAB(0, 1), []int64{10, 11}},
+		held("letters", `abc`),
+		held("a double quote and a backslash", `"\`),
+		held("a single quote", `'`),
+		held("a tab, a line feed and a carriage return", "\t\n\r"),
+		held("bell, backspace, form feed and vertical tab", "\a\b\f\v"),
+		held("other control bytes", "\x00\x01\x1b\x1f\x7f"),
+		held("a space and a tilde", " ~"),
+		held("angle brackets and an ampersand", `<&>`),
+		held("bytes that are not UTF-8", "\xff\x80\xc3"),
+		held("a character cut short", "\xe2\x82"),
+		held("a character cut short before a letter", "\xe2\x82a"),
+		held("an over-long encoding", "\xc0\xaf"),
+		held("an encoded surrogate", "\xed\xa0\x80"),
+		held("a code point above the last", "\xf4\x90\x80\x80"),
+		held("a printable two-byte character", "é"),
+		held("a printable three-byte character", "€"),
+		held("a printable four-byte character", "\U0001f600"),
+		held("the replacement character", "�"),
+	}
+}
+
+func seqRefPatchCases() []seqRefPatch {
+	inputs := seqRefPatchInputs()
+	out := make([]seqRefPatch, 0, len(inputs))
+	for _, input := range inputs {
+		markers := make([]store.SeqRefMarker, 0, len(input.markers))
+		for _, m := range input.markers {
+			markers = append(markers, store.SeqRefMarker{Marker: m[0], BatchIndex: int(m[1]), Start: int(m[2]), End: int(m[3])})
+		}
+		c := seqRefPatch{Name: input.name, Data: byteText([]byte(input.data)), Markers: input.markers, Seqs: input.seqs}
+		patched, err := store.PatchSeqRefMarkers([]byte(input.data), markers, input.seqs)
+		if err != nil {
+			c.Error = err.Error()
+		} else {
+			text := byteText(patched)
+			c.Patched = &text
+		}
+		out = append(out, c)
+	}
+	return out
 }

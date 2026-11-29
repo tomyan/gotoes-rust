@@ -2,8 +2,16 @@ ErasureConfig
 Event
 EventMetadata
 Filter
+MAX_SEQ_REF_MARKER
+MIN_SEQ_REF_MARKER
 OWNER_WILDCARD
 Origin
 QueryOptions
 QueryOptionsError
+SeqRefError
+SeqRefMarker
+SeqRefMarkers
+find_seq_ref_markers
 matches_filters
+patch_seq_ref_markers
+random_seq_ref_marker

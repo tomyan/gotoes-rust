@@ -39,6 +39,7 @@ src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filte
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
 src/lib.rs: pub use query_options::{QueryOptions, QueryOptionsError};
+src/lib.rs: pub use seq_ref::{
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
 src/query_options.rs: pub struct QueryOptions {
@@ -60,3 +61,29 @@ src/query_options.rs: impl QueryOptions {
 src/query_options.rs: pub fn validate(&self) -> Result<(), QueryOptionsError> {
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: pub fn at_least_target(&self) -> Option<i64> {
+src/seq_ref/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/seq_ref/error.rs: pub enum SeqRefError {
+src/seq_ref/error.rs: impl SeqRefError {
+src/seq_ref/error.rs: impl fmt::Display for SeqRefError {
+src/seq_ref/error.rs: impl std::error::Error for SeqRefError {}
+src/seq_ref/find.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/seq_ref/find.rs: pub struct SeqRefMarker {
+src/seq_ref/find.rs: pub marker: i64,
+src/seq_ref/find.rs: pub batch_index: usize,
+src/seq_ref/find.rs: pub start: usize,
+src/seq_ref/find.rs: pub end: usize,
+src/seq_ref/find.rs: pub fn find_seq_ref_markers(
+src/seq_ref/markers.rs: pub const MIN_SEQ_REF_MARKER: i64 = 1_000_000_000_000_000;
+src/seq_ref/markers.rs: pub const MAX_SEQ_REF_MARKER: i64 = (1 << 53) - 1;
+src/seq_ref/markers.rs: pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+src/seq_ref/markers.rs: #[derive(Debug)]
+src/seq_ref/markers.rs: pub struct SeqRefMarkers<S> {
+src/seq_ref/markers.rs: impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
+src/seq_ref/markers.rs: pub fn new(source: S) -> Self {
+src/seq_ref/markers.rs: pub fn next(&mut self) -> Result<i64, E> {
+src/seq_ref/patch.rs: pub fn patch_seq_ref_markers<'a>(
+src/seq_ref/quote.rs: impl fmt::Display for GoQuoted<'_> {
+src/seq_ref.rs: pub use error::SeqRefError;
+src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
+src/seq_ref.rs: pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
+src/seq_ref.rs: pub use patch::patch_seq_ref_markers;

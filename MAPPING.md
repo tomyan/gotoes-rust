@@ -28,7 +28,7 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `AssertEventType` | with payload typing, slice A2c | | not yet mapped |
 | `StreamState`, `StreamPosition` | with streams, slice A5 | | not yet mapped |
 | `StreamState.BufferedEvents`, `TakeEvent`, `TakeEvents`, `PeekEvents` | none | Filled by neither Go store; due for removal in Go. `TestStreamState_BufferOperations` has no Rust form. | left out |
-| `EventSeqRef` | with batch append, slice A6 | | not yet mapped |
+| `EventSeqRef` | with payload typing | The markers that stand for a reference while a batch is stored are slice A6, below. The `EventSeqRef` type itself, and resolving it in a payload (`PrepareBatchEvent`, `PrepareEvent`, `internal/registry/seq_ref.go`), come with payload typing. | not yet mapped |
 
 ### Filters (slice A3)
 
@@ -52,3 +52,20 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `store.ResolveTimeStart` (internal) | `QueryOptions::resolve_time_start(self, OffsetDateTime) -> Self` | The Rust types admit values Go's cannot hold: an interval longer than Go's 292-year `Duration`, and times whose UTC form is outside the years the `time` crate holds. The start is computed as an instant, in nanoseconds from the Unix epoch, so the result is exact whenever it is a time the crate holds. An instant before the earliest time held is the earliest time, and one after the latest is the latest; neither changes which events are selected. | proposed |
 | `store.AtLeastTarget` (internal) | `QueryOptions::at_least_target(&self) -> Option<i64>` | Go returns a value and `ok`. | proposed |
 | `LatestN` comment "max 100" | not enforced here | Go's comment says at most 100. `ValidateQueryOptions` does not check it, and whether a store caps or refuses a larger value is settled with the stores (slice A5). | not yet mapped |
+
+### Sequence reference markers (slice A6)
+
+Internal in Go (`internal/store`), public here: the memory store and the PostgreSQL store are separate crates and both need them.
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `store.MinSeqRefMarker`, `store.MaxSeqRefMarker` | `gotoes::MIN_SEQ_REF_MARKER`, `gotoes::MAX_SEQ_REF_MARKER`, both `i64` | 10^15 and 2^53 - 1, checked against `golden/seq_ref.json`. | proposed |
+| `store.SeqRefMarkerSource` (`func() (int64, error)`) | no named type: any `FnMut() -> Result<i64, E>` where `E: From<SeqRefError>` | `Box<dyn Error + Send + Sync>` is such an `E`, and so is `SeqRefError` itself. A store can hold its source as a boxed `Fn` and lend it to each append. | proposed |
+| `store.RandomSeqRefMarker` | `gotoes::random_seq_ref_marker() -> Result<i64, SeqRefError>` | Draws 64 bits from the operating system with the `getrandom` crate, keeps the low 53, and draws again when the offset is past the range, as Go's `crypto/rand.Int` does, so every marker is equally likely. A failure of the random source is `SeqRefError::Draw` with the source's text; Go wraps the cause with `%w`. | proposed |
+| `store.SeqRefMarkers`, `store.NewSeqRefMarkers` | `gotoes::SeqRefMarkers<S>`, `SeqRefMarkers::new(source: S) -> Self` | Not `Clone`; `Debug` when the source is. | proposed |
+| `SeqRefMarkers.Next` | `SeqRefMarkers::next(&mut self) -> Result<i64, E>` | Same rules in the same order: the source's error is returned unchanged, a value outside the range is refused, a repeat is drawn again, at most 8 draws. The two refusals are converted into the source's error type. | proposed |
+| `store.SeqRefMarker` | `gotoes::SeqRefMarker { marker: i64, batch_index: usize, start: usize, end: usize }`, `Copy` and `Default` | Go's `BatchIndex`, `Start` and `End` are `int` and can be negative; a negative one is refused by `PatchSeqRefMarkers`. Here they are `usize` and cannot be. | proposed |
+| `store.FindSeqRefMarkers` | `gotoes::find_seq_ref_markers(data: &[u8], markers: &[SeqRefMarker]) -> Result<Vec<SeqRefMarker>, SeqRefError>` | Checked against Go for every case of `golden/seq_ref.json`, which includes each of the 256 byte values before and after the marker. | proposed |
+| `store.PatchSeqRefMarkers` | `gotoes::patch_seq_ref_markers<'a>(data: &'a [u8], markers: &[SeqRefMarker], seqs: &[i64]) -> Result<Cow<'a, [u8]>, SeqRefError>` | With no markers Go returns the slice it was given; here the data is returned borrowed. Checked against Go for every case of `golden/seq_ref.json`. Markers whose spans start at the same offset are checked in the order given; Go's `sort.Slice` does not promise an order for them. | proposed |
+| the errors these return (text only) | `gotoes::SeqRefError`: `Draw(String)`, `MarkerOutOfRange(i64)`, `MarkerSourceRepeats`, `MarkerMissing { batch_index, marker }`, `MarkerRepeated { batch_index, marker, count }`, `MarkerInsideLongerToken { batch_index, marker }`, `NoSequence { batch_index, assigned }`, `SpanOutsideData { batch_index, start, end }`, `SpanHoldsOtherBytes { batch_index, found, start, end, marker }` | Go returns untyped errors. `Display` gives Go's text word for word, with one exception: `SpanHoldsOtherBytes` quotes the bytes as Go's `%q` does for ASCII and for bytes that are not UTF-8 (each of the 256 byte values is checked against Go), and writes every UTF-8 character past ASCII as it is, where Go writes those its `unicode.IsPrint` table refuses (U+00A0, U+2028) as `\u00a0`. | proposed |
+| `store.SeqRefsAsWritten` | with in-batch duplicate classification, in the store slices | Defined in `seq_ref_patch.go`; it has no test of its own there and its only callers are the stores. | not yet mapped |

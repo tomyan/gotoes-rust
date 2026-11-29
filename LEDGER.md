@@ -12,3 +12,4 @@ Ported from, by package:
 | `internal/event` (event model JSON) | `gotoes` | `9bdd029` |
 | `internal/store` filter matching, `internal/filtercontract` | `gotoes` | `9bdd029` |
 | `internal/store` query options | `gotoes` | `9bdd029` |
+| `internal/store` sequence reference markers (`seq_ref_markers.go`, `seq_ref_find.go`, `seq_ref_patch.go`) | `gotoes` | `9bdd029` |
