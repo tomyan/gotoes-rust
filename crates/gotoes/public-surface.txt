@@ -88,6 +88,38 @@ src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn at_least_target(&self) -> Option<i64> {
 src/seq_ref/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/seq_ref/error.rs: pub enum SeqRefError {
+src/seq_ref/error.rs: Draw(String),
+src/seq_ref/error.rs: MarkerOutOfRange(i64),
+src/seq_ref/error.rs: MarkerSourceRepeats,
+src/seq_ref/error.rs: MarkerMissing {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: marker: i64,
+src/seq_ref/error.rs: },
+src/seq_ref/error.rs: MarkerRepeated {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: marker: i64,
+src/seq_ref/error.rs: count: usize,
+src/seq_ref/error.rs: },
+src/seq_ref/error.rs: MarkerInsideLongerToken {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: marker: i64,
+src/seq_ref/error.rs: },
+src/seq_ref/error.rs: NoSequence {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: assigned: usize,
+src/seq_ref/error.rs: },
+src/seq_ref/error.rs: SpanOutsideData {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: start: usize,
+src/seq_ref/error.rs: end: usize,
+src/seq_ref/error.rs: },
+src/seq_ref/error.rs: SpanHoldsOtherBytes {
+src/seq_ref/error.rs: batch_index: usize,
+src/seq_ref/error.rs: found: Vec<u8>,
+src/seq_ref/error.rs: start: usize,
+src/seq_ref/error.rs: end: usize,
+src/seq_ref/error.rs: marker: i64,
+src/seq_ref/error.rs: },
 src/seq_ref/error.rs: impl SeqRefError {
 src/seq_ref/error.rs: impl fmt::Display for SeqRefError {
 src/seq_ref/error.rs: impl std::error::Error for SeqRefError {}
@@ -98,15 +130,27 @@ src/seq_ref/find.rs: pub batch_index: usize,
 src/seq_ref/find.rs: pub start: usize,
 src/seq_ref/find.rs: pub end: usize,
 src/seq_ref/find.rs: pub fn find_seq_ref_markers(
+src/seq_ref/find.rs: data: &[u8],
+src/seq_ref/find.rs: markers: &[SeqRefMarker],
+src/seq_ref/find.rs: ) -> Result<Vec<SeqRefMarker>, SeqRefError> {
 src/seq_ref/markers.rs: pub const MIN_SEQ_REF_MARKER: i64 = 1_000_000_000_000_000;
 src/seq_ref/markers.rs: pub const MAX_SEQ_REF_MARKER: i64 = (1 << 53) - 1;
 src/seq_ref/markers.rs: pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
 src/seq_ref/markers.rs: #[derive(Debug)]
 src/seq_ref/markers.rs: pub struct SeqRefMarkers<S> {
 src/seq_ref/markers.rs: impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
+src/seq_ref/markers.rs: #[must_use]
 src/seq_ref/markers.rs: pub fn new(source: S) -> Self {
+src/seq_ref/markers.rs: #[expect(
+src/seq_ref/markers.rs: clippy::should_implement_trait,
+src/seq_ref/markers.rs: reason = "Go's name. It is not an iterator's next: it returns a refusal and never ends"
+src/seq_ref/markers.rs: )]
 src/seq_ref/markers.rs: pub fn next(&mut self) -> Result<i64, E> {
 src/seq_ref/patch.rs: pub fn patch_seq_ref_markers<'a>(
+src/seq_ref/patch.rs: data: &'a [u8],
+src/seq_ref/patch.rs: markers: &[SeqRefMarker],
+src/seq_ref/patch.rs: seqs: &[i64],
+src/seq_ref/patch.rs: ) -> Result<Cow<'a, [u8]>, SeqRefError> {
 src/seq_ref/quote.rs: impl fmt::Display for GoQuoted<'_> {
 src/seq_ref.rs: pub use error::SeqRefError;
 src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
