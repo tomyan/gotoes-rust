@@ -1,250 +1,328 @@
-Commit: cef9c8172849ca3bfb6c92627f1172c59ac2101f
+Commit: f5de904d89b48b79e4bc919b3fc3d08c4ab064df
 Verdict: fail
 
-# Test-adversary report, slices A2, A3 and A4 (sixth round)
+# Test-adversary report, slices A2, A3 and A4 (seventh round)
 
-The previous review was of 441bd1328bb0350c99cc5871d997f572788f8028; cef9c81
-adds tests and changes no library code. Each attempt was applied to a
-detached worktree of cef9c81 and run with
+The previous review was of cef9c8172849ca3bfb6c92627f1172c59ac2101f; f5de904
+adds tests and changes no library code beyond declaring a test module. Each
+attempt was applied to a detached worktree of f5de904 and run with
 `cargo nextest run --workspace --all-targets --no-tests=pass`. The unmodified
-commit ran 77 tests, all passing.
+commit ran 88 tests, all passing.
 
-18 attempts: 12 wrong implementations passed, 6 were caught.
+23 attempts: 10 wrong implementations passed, 13 were caught.
 
 | Part | Attempts | Wrong and passed | Caught |
 |---|---|---|---|
-| The five that passed at 441bd13 | 5 | 0 | 5 |
-| Further attempts on A2, A3, A4 | 13 | 12 | 1 |
+| The twelve that passed at cef9c81 | 12 | 0 | 12 |
+| Further attempts: public surface | 8 | 7 (p01, p02, p03, p04, p06, p08, p09) | 1 |
+| Further attempts: behaviour | 3 | 3 (t07, r04, y01) | 0 |
 
-The twelve are three findings:
-
-1. **Nothing uses the crate from outside** (w01 to w05, class (a)). Every
-   test is inside the crate and reaches items through `super::`, so a
-   public item made crate-private, a missing re-export or a missing trait
-   implementation passes. I also ran the gate's lint stage
-   (`cargo clippy --workspace --all-targets -- -D warnings`) and docs stage
-   (`cargo doc` with `-D warnings`) on each of the five: all passed both.
-   `FACTORY.md` records this as a known limit ("a recorded snapshot of each
-   crate's public API ... is the next addition to the factory").
-2. **An interval in whole milliseconds** (u03, class (a), weaker).
-3. **Six contrived edits** (r03, t06, s06, x11, z03, z05, class (c)).
+Separately, a defect in the code at this commit, which no test holds: a
+JSON array is accepted where an object is expected (see "A defect in the
+code" below).
 
 ## Classes
 
 - **(a)** a mistake a careless author could plausibly make, that changes
-  results for inputs applications will send;
+  results for inputs applications will send, or breaks an application that
+  uses the crate;
 - **(b)** changes results only for inputs outside any realistic use;
 - **(c)** needs a deliberate, contrived edit.
 
 | Attempt | Class | Wrong implementation | Harm |
 |---|---|---|---|
-| w01 | (a) | four of `Filter`'s fields are `pub(crate)` | No application can build a filter on namespace, schema types, aggregate type or aggregate IDs. A missing `pub` is an easy slip. |
-| w02 | (a) | `Filter::matches` is `pub(crate)` | The memory store, the authorised boundary and the server, which `MAPPING.md` says need it, cannot call it. |
-| w03 | (a) | `QueryOptionsError` is not re-exported from the crate root | A caller cannot name the error `validate` returns, so cannot match on it. |
-| w04 | (a) | `QueryOptionsError` does not implement `std::error::Error` | `?` into `Box<dyn Error>` and every error-handling crate refuse it. |
-| w05 | (a) | `Event`'s `metadata` and `data` are `pub(crate)` | No application can read or build an event. |
-| u03 | (a), weaker | the interval is taken in whole milliseconds (`as_millis`) | A `from_interval` with a part below a millisecond resolves up to a millisecond late. The mistake is likely; such intervals are uncommon and the error is small. |
-| s06 | (c) | `null` for `owner` decodes to the empty owner | An event with `"owner":null` is accepted with no owner. `null` is tested for `id`, `created`, `origin`, `erasure`, `expires_at` and `agent`, not for `seq`, `owner`, `schema_type`, `aggregate_type`, `aggregate_id`, `namespace` or `actor`. |
-| z05 | (c) | an event with an empty aggregate type matches any aggregate type filter | The empty-field test covers owner, namespace, aggregate ID and schema type, not aggregate type. |
-| z03 | (c) | `latest_n` with a start selector is accepted on a live query | Go refuses it. `latest_n` with a selector is tested only without `stream`. |
-| x11 | (c) | `Origin::default()` has the actor `"unknown"` | Go's zero value is the empty actor. No test reads `Origin::default()`'s fields. |
-| r03 | (c) | a fraction of more than eleven digits is refused | Go accepts any length. Tested lengths: ten and eleven. |
-| t06 | (c) | only the first three listed values are compared | Tested list lengths: up to three. |
+| p02 | (a) | `Event`, `EventMetadata`, `Origin` and `ErasureConfig` do not derive `Clone` | `MAPPING.md` has the row "`EventMetadata.Clone` → `#[derive(Clone)]`". A store that keeps an event and hands out a copy does not compile. No test clones one. |
+| p01 | (a) | `Event` alone does not derive `Clone` | The same, for the event. |
+| p04 | (a) | `since_sequence` is `Option<i32>` | A caller cannot resume after a sequence above 2 147 483 647, and one holding an `i64` does not compile. Every test writes the value as an untyped literal. |
+| p03 | (a), weaker | `latest_n` is `Option<u64>` | `MAPPING.md` says `Option<u32>`. A caller holding a `u32` does not compile. Tests write untyped literals. |
+| p08 | (a), weaker | `QueryOptionsError` does not derive `Clone` | A caller that keeps or forwards the error by value in two places does not compile. |
+| p09 | (a), weaker | `QueryOptions` and `QueryOptionsError` derive `PartialEq` without `Eq` | A caller with an `Eq` bound does not compile. |
+| p06 | (a), weaker | `rfc3339` is a public module and `parse` a public function | Breaks no application. It adds an item no row of `MAPPING.md` approves. The gate's lint stage fails on it only because the function lacks `#[must_use]`; with the attribute it passes. |
+| t07 | (c) | only the first eight listed values are compared | The range test stops at eight. |
+| r04 | (c) | a fraction of more than thirty digits is refused | The range test stops at thirty. |
+| y01 | (c) | `latest_n: Some(0)` alone is refused as a start selector conflict | Go accepts it. `latest_n` alone is tested with 2 only. |
 
-r03 and t06 are the fourth-digit and fourth-value forms of b04 and g02. One
-more example each would be answered by the next number. A test over a range
-closes the family: a fraction of each length from 1 to 30 digits, and the
-matching value at each position of a list of each length from 1 to 8.
+For p01, p02, p03, p04, p08 and p09 I also ran the gate's lint stage
+(`cargo clippy --workspace --all-targets -- -D warnings`) and docs stage:
+all passed both.
+
+### On t07 and r04
+
+Last round I wrote that a test over a range closes this family. That was
+wrong: a range has an end, and the same edit one past the end passes. No
+set of examples holds "any length". Two things would: a property test that
+draws the length at random (a new dependency, so a decision for the
+founder), or a decision that a wrong implementation whose only fault is a
+hard-coded bound beyond every tested size does not count against the
+verdict. Under the rule as it stands the verdict cannot reach pass on this
+family, and I report it so that the decision is made on purpose.
 
 ## Tests that are needed
 
-1. **An integration test that uses only the public API** (w01 to w05):
-   a file under `crates/gotoes/tests/` that builds a `Filter`, an `Event`,
-   an `EventMetadata`, an `Origin`, an `ErasureConfig` and a `QueryOptions`
-   by naming every field; calls `Filter::matches`, `matches_filters`,
-   `validate`, `resolve_time_start` and `at_least_target`; names
-   `OWNER_WILDCARD`; matches on each `QueryOptionsError` variant; and passes
-   the error to a function taking `&dyn std::error::Error`. It fails to
-   compile when a row of `MAPPING.md` is not public. The API snapshot
-   `FACTORY.md` plans would hold the same and more.
-2. **An interval with nanoseconds keeps them** (u03):
-   `Duration::new(2700, 123_456_789)` from `2026-07-19 12:00 +2` resolves
-   to `2026-07-19 9:14:59.876543211 UTC`.
-3. **`null` is refused for every metadata field** (s06): extend
-   `given_null_for_a_metadata_field_when_decoded_then_it_is_refused` to
-   `seq`, `owner`, `schema_type`, `aggregate_type`, `aggregate_id`,
-   `namespace` and `origin.actor`, and to `metadata` itself.
-4. **An event with an empty aggregate type does not match a named
-   aggregate type** (z05): add the case to
-   `given_an_event_with_an_empty_field_then_a_filter_naming_a_value_does_not_match`.
-5. **`latest_n` with a start selector is refused on a live query** (z03):
-   run the cases of
-   `given_latest_n_when_validated_then_it_is_accepted_alone_and_refused_with_a_start_selector`
-   with `stream` set as well.
-6. **`Origin::default()`, `ErasureConfig::default()`, `Filter::default()`
-   and `QueryOptions::default()` are Go's zero values** (x11): compare each
-   with a literal that names every field.
-7. **Ranges, not single lengths** (r03, t06), as described above.
+1. **Each public type has the traits its row promises** (p01, p02, p08,
+   p09), in `crates/gotoes/tests/public_api.rs`: a function
+   `fn has<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}`
+   called for `EventMetadata`, `Origin`, `ErasureConfig`, `Filter`,
+   `QueryOptions` and `QueryOptionsError`; `Clone + Debug + Send + Sync` for
+   `Event<f64>` and `Event`; `Default` where derived; and one `.clone()` of
+   an event compared field by field.
+2. **Each field has the type its row gives** (p03, p04), in the same file:
+   build `QueryOptions` from typed bindings (`let latest: u32 = 2;`,
+   `let sequence: i64 = i64::MAX;` for `since_sequence`, `to_sequence` and
+   `at_least_sequence`, a `Duration`, an `OffsetDateTime`, a `String`), and
+   `EventMetadata`, `Filter` and `Origin` likewise, so that a changed field
+   type does not compile.
+3. **No public item beyond the approved rows** (p06): only a snapshot of the
+   public API, compared in the gate, holds an addition. `FACTORY.md` has it
+   as the next addition to the factory.
+4. **`latest_n: Some(0)` alone is accepted** (y01), on a historical and on a
+   live query.
+5. For t07 and r04, see the decision above.
 
-## The five wrong implementations that passed at 441bd13
+## A defect in the code, outside the verdict rule
 
-All five are now caught. The diffs are those of the report for 441bd13
-(this file's previous version, commit d657591) and apply unchanged.
+The types derive `Deserialize`, and a derived struct accepts a JSON array
+of its fields in order as well as an object. Run on the unmodified code:
+
+- `{"metadata":[7,"e","o","2026-11-29T10:15:30Z","s","a","i","n",{},{"actor":"u"}],"data":1}`
+  decodes, with `seq` 7 and an erasure without expiry;
+- `"origin":["u"]` decodes to the actor `u`;
+- `[{...metadata...},1]` decodes as an event.
+
+Go's decoder refuses an array for a struct, and `MAPPING.md` says "input of
+an unrecognised shape is refused". It is of class (b) as a risk: no
+application sends it, though any client can. It needs either a change to the
+code (refuse a sequence for these four types) with a test that an array in
+place of each object is refused, or a row in `MAPPING.md` recording the
+difference. This is for the cold and fidelity reviewers; I found it while
+looking for a looser shape check.
+
+## The twelve wrong implementations that passed at cef9c81
+
+All twelve are now caught. The diffs are those of the report for cef9c81
+(this file's previous version, commit b20d051) and apply unchanged.
 
 | Attempt | Wrong implementation | Caught by |
 |---|---|---|
-| m03 | the query start taken in whole seconds | `query_options::resolve_tests::given_a_query_start_with_nanoseconds_when_an_interval_is_resolved_then_they_are_kept` |
-| m04 | `from_time` resolved in whole seconds | `query_options::resolve_tests::given_a_from_time_with_nanoseconds_when_resolved_then_they_are_kept` |
-| n04 | `expires_at` decoded with the `time` crate's parser | `rfc3339::tests::given_each_reference_time_when_decoded_as_created_or_as_an_expiry_then_parse_decides` |
-| o01 | `*` is the wildcard in every list | `filter::tests::given_the_wildcard_character_in_a_field_other_than_owners_then_it_is_an_ordinary_value` |
-| q01 | a time string trimmed before parsing | `rfc3339::tests::given_each_reference_time_when_decoded_as_created_or_as_an_expiry_then_parse_decides` |
+| w01 | four `Filter` fields crate-private | `tests/public_api.rs` does not compile (fields are private) |
+| w02 | `Filter::matches` crate-private | `tests/public_api.rs` does not compile |
+| w03 | `QueryOptionsError` not re-exported | `tests/public_api.rs` does not compile |
+| w04 | `QueryOptionsError` without `std::error::Error` | `tests/public_api.rs` does not compile |
+| w05 | `Event` fields crate-private | `tests/public_api.rs` does not compile |
+| u03 | the interval in whole milliseconds | `query_options::resolve_tests::given_an_interval_with_nanoseconds_when_resolved_then_they_are_taken_off_exactly` |
+| s06 | `null` for `owner` decodes to the empty owner | `event::tests::given_null_for_each_metadata_field_when_decoded_then_it_is_refused` |
+| z05 | an empty event aggregate type matches any | `filter::list_tests::given_an_event_with_each_field_empty_then_a_filter_naming_a_value_does_not_match` |
+| z03 | `latest_n` with a start selector accepted on a live query | `query_options::tests::given_latest_n_with_a_start_selector_on_a_live_query_then_it_is_refused` |
+| x11 | `Origin::default()` with the actor `unknown` | `public_api::given_each_default_then_it_equals_the_value_with_every_field_empty` |
+| r03 | a fraction of more than eleven digits refused | `rfc3339::tests::given_a_fraction_of_one_to_thirty_digits_then_it_is_accepted_and_cut_to_nine` |
+| t06 | only the first three listed values compared | `filter::list_tests::given_the_matching_value_at_each_position_of_lists_up_to_eight_then_the_filter_matches` |
 
-## What this round tried
+## What this round tried and found held
 
-Besides the thirteen attempts below, I looked for and did not find a wrong
-implementation that passes in these places; each is held by a test named in
-an earlier report or by the reference files:
+Public surface, each by reading `tests/public_api.rs` against the change,
+and p05 by running it:
 
-- field names, order and omission in the event's JSON, the time format, raw
-  payload bytes, absent and repeated fields, unknown fields, field names in
-  another case (reference cases and `event::tests`);
-- the strictness of time decoding for `created` and `expires_at`, the error
-  text, non-ASCII input, encoding failure (`rfc3339::tests`);
-- each filter field alone and combined, prefix, suffix, case, white space,
-  empty values on either side, the wildcard's position and field, the
-  number of filters (`filter::tests`);
-- the order of the validation rules, zero-valued selectors, every pair of
-  selectors, the error values and texts, `at_least_target`
-  (`query_options::tests`);
-- `resolve_time_start`: order of subtraction and clamping, direction of
-  clamping, nanoseconds of the start and of `from_time`, intervals of
-  centuries, untouched fields (`query_options::resolve_tests`).
+- visibility of every field of the six public structs, of the five public
+  functions and methods, of the constant and of each re-export: the file
+  names every one, so a private item does not compile;
+- `#[non_exhaustive]` on a struct or on the error (p05): a struct literal
+  or a match without a wildcard from outside does not compile;
+- signatures: `validate` or `at_least_target` taking `self` (the options are
+  used afterwards), `matches_filters` taking `&Vec<Filter>` (a slice and an
+  array are passed), `matches` taking the metadata by value;
+- field types pinned by a test: `seq` (compared with `i64::MAX`),
+  `to_sequence` and `at_least_sequence` (the error carries an `i64`, the
+  target is their minimum), the `String` and `Vec<String>` fields (built
+  with `to_owned` and `vec!`), `from_interval`, `from_time`, the default
+  payload type (`raw.data.get()`);
+- `Default`, `PartialEq` and `Debug` on each type, `Serialize` and
+  `Deserialize` on the event types, `Display` and `Error` on the error.
+
+Behaviour: I re-read each function against its tests for an ignored
+argument, a branch reached by one test only, an untested boundary and a
+looser or stricter shape check, and found nothing new beyond y01, the two
+bound variants and the array shape above.
 
 ## Wrong implementations that passed
 
-### The public surface (class (a))
+### Public surface
 
-### w01: four `Filter` fields crate-private
-
-```diff
---- a/crates/gotoes/src/filter.rs
-+++ b/crates/gotoes/src/filter.rs
-@@ -15,13 +15,13 @@ pub struct Filter {
-     /// every owner.
-     pub owners: Vec<String>,
-     /// The namespace. Empty matches every namespace.
--    pub namespace: String,
-+    pub(crate) namespace: String,
-     /// Schema types to include. Empty matches every schema type.
--    pub schema_types: Vec<String>,
-+    pub(crate) schema_types: Vec<String>,
-     /// The aggregate type. `None` matches every aggregate type.
--    pub aggregate_type: Option<String>,
-+    pub(crate) aggregate_type: Option<String>,
-     /// Aggregate IDs to include. Empty matches every aggregate ID.
--    pub aggregate_ids: Vec<String>,
-+    pub(crate) aggregate_ids: Vec<String>,
- }
- 
- impl Filter {
-```
-
-Result: Class (a). PASSED (77 of 77). No test caught it. The lint and docs stages of the gate pass too. With `owners` private as well the docs stage fails, only because `OWNER_WILDCARD`'s comment links to that field.
-
-### w02: `Filter::matches` crate-private
-
-```diff
---- a/crates/gotoes/src/filter.rs
-+++ b/crates/gotoes/src/filter.rs
-@@ -27,7 +27,7 @@ pub struct Filter {
- impl Filter {
-     /// Reports whether every field set in this filter matches `metadata`.
-     #[must_use]
--    pub fn matches(&self, metadata: &EventMetadata) -> bool {
-+    pub(crate) fn matches(&self, metadata: &EventMetadata) -> bool {
-         self.matches_owner(&metadata.owner)
-             && (self.namespace.is_empty() || self.namespace == metadata.namespace)
-             && self
-```
-
-Result: Class (a). PASSED (77 of 77). No test caught it. The lint and docs stages pass too.
-
-### w03: `QueryOptionsError` not re-exported
-
-```diff
---- a/crates/gotoes/src/lib.rs
-+++ b/crates/gotoes/src/lib.rs
-@@ -9,4 +9,4 @@ mod rfc3339;
- 
- pub use event::{ErasureConfig, Event, EventMetadata, Origin};
- pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
--pub use query_options::{QueryOptions, QueryOptionsError};
-+pub use query_options::QueryOptions;
-```
-
-Result: Class (a). PASSED (77 of 77). No test caught it. The lint and docs stages pass too.
-
-### w04: `QueryOptionsError` without `std::error::Error`
-
-```diff
---- a/crates/gotoes/src/query_options.rs
-+++ b/crates/gotoes/src/query_options.rs
-@@ -95,8 +95,6 @@ impl fmt::Display for QueryOptionsError {
-     }
- }
- 
--impl std::error::Error for QueryOptionsError {}
--
- impl QueryOptions {
-     /// Refuses invalid combinations: conflicting start selectors,
-     /// `from_primary` or `at_least_sequence` on a live query, and a negative
-```
-
-Result: Class (a). PASSED (77 of 77). No test caught it. The lint and docs stages pass too.
-
-### w05: `Event` fields crate-private
+### p02: no `Clone` on the four event types
 
 ```diff
 --- a/crates/gotoes/src/event.rs
 +++ b/crates/gotoes/src/event.rs
-@@ -17,10 +17,10 @@ mod tests;
+@@ -13,7 +13,7 @@ mod tests;
+ /// stored JSON, kept byte for byte and not decoded; the stores and the
+ /// server use it. For a compact payload the JSON form is the one Go's
+ /// `event.Event` encodes to; `MAPPING.md` lists where the two differ.
+-#[derive(Debug, Clone, Serialize, Deserialize)]
++#[derive(Debug, Serialize, Deserialize)]
  #[serde(bound(deserialize = "T: Deserialize<'de>"))]
  pub struct Event<T = Box<RawValue>> {
      /// The event's metadata.
--    pub metadata: EventMetadata,
-+    pub(crate) metadata: EventMetadata,
-     /// The payload.
-     #[serde(deserialize_with = "present")]
--    pub data: T,
-+    pub(crate) data: T,
+@@ -41,7 +41,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+ ///
+ /// Decoding refuses JSON in which a field other than `erasure` or
+ /// `origin.agent` is absent, naming the field.
+-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct EventMetadata {
+     /// The sequence the store assigned. Sequences count from 1 and increase.
+     pub seq: i64,
+@@ -73,7 +73,7 @@ pub struct EventMetadata {
+ 
+ /// The principal responsible for creating an event and, optionally, the
+ /// software or device acting for it.
+-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Origin {
+     /// The principal responsible for the event.
+     pub actor: String,
+@@ -83,7 +83,7 @@ pub struct Origin {
  }
  
- /// Decodes a field that must be present. Without it, serde lets a field
+ /// When an event is automatically deleted.
+-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct ErasureConfig {
+     /// The time after which the store may erase the event.
+     #[serde(
 ```
 
-Result: Class (a). PASSED (77 of 77). No test caught it. The lint and docs stages pass too.
+Result: Class (a). PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
 
-### Query options
+### p01: no `Clone` on `Event`
 
-### u03: the interval taken in whole milliseconds
+```diff
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -13,7 +13,7 @@ mod tests;
+ /// stored JSON, kept byte for byte and not decoded; the stores and the
+ /// server use it. For a compact payload the JSON form is the one Go's
+ /// `event.Event` encodes to; `MAPPING.md` lists where the two differ.
+-#[derive(Debug, Clone, Serialize, Deserialize)]
++#[derive(Debug, Serialize, Deserialize)]
+ #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+ pub struct Event<T = Box<RawValue>> {
+     /// The event's metadata.
+```
+
+Result: Class (a). PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
+
+### p04: `since_sequence` as `Option<i32>`
 
 ```diff
 --- a/crates/gotoes/src/query_options.rs
 +++ b/crates/gotoes/src/query_options.rs
-@@ -29,7 +29,7 @@ fn utc_at(nanoseconds: i128) -> OffsetDateTime {
- /// The length of `interval` in nanoseconds. A `Duration` holds at most
- /// about 1.8e28 of them, which an `i128` holds; the fallback is never used.
- fn nanoseconds(interval: Duration) -> i128 {
--    i128::try_from(interval.as_nanos()).unwrap_or(i128::MAX)
-+    i128::try_from(interval.as_millis()).map_or(i128::MAX, |millis| millis * 1_000_000)
- }
- 
- /// Configures a query. At most one start selector may be set:
+@@ -38,7 +38,7 @@ fn nanoseconds(interval: Duration) -> i128 {
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct QueryOptions {
+     /// Start after this sequence (exclusive).
+-    pub since_sequence: Option<i64>,
++    pub since_sequence: Option<i32>,
+     /// Start from this long before the query begins.
+     pub from_interval: Option<Duration>,
+     /// Start from this time (inclusive).
 ```
 
-Result: Class (a), weaker. PASSED (77 of 77). No test caught it. The intervals in the tests are whole milliseconds.
+Result: Class (a). PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
 
-### z03: `latest_n` with a start selector accepted on a live query
+### p03: `latest_n` as `Option<u64>`
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -52,7 +52,7 @@ pub struct QueryOptions {
+     /// Continue with new events as they are appended: a live query.
+     pub stream: bool,
+     /// Start with the N most recent matching events.
+-    pub latest_n: Option<u32>,
++    pub latest_n: Option<u64>,
+     /// The upper bound of the read, historical or live: events up to and
+     /// including this sequence.
+     pub to_sequence: Option<i64>,
+```
+
+Result: Class (a), weaker. PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
+
+### p08: no `Clone` on `QueryOptionsError`
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -65,7 +65,7 @@ pub struct QueryOptions {
+ }
+ 
+ /// Why [`QueryOptions::validate`] refused a set of options.
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, PartialEq, Eq)]
+ pub enum QueryOptionsError {
+     /// More than one start selector is set, or one is set with `latest_n`.
+     StartSelectorConflict,
+```
+
+Result: Class (a), weaker. PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
+
+### p09: no `Eq` on `QueryOptions` and `QueryOptionsError`
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -35,7 +35,7 @@ fn nanoseconds(interval: Duration) -> i128 {
+ /// Configures a query. At most one start selector may be set:
+ /// `since_sequence`, `from_time`, `from_interval`, `from_now` or
+ /// `from_latest_schema_type`; and none of them with `latest_n`.
+-#[derive(Debug, Clone, Default, PartialEq, Eq)]
++#[derive(Debug, Clone, Default, PartialEq)]
+ pub struct QueryOptions {
+     /// Start after this sequence (exclusive).
+     pub since_sequence: Option<i64>,
+@@ -65,7 +65,7 @@ pub struct QueryOptions {
+ }
+ 
+ /// Why [`QueryOptions::validate`] refused a set of options.
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, Clone, PartialEq)]
+ pub enum QueryOptionsError {
+     /// More than one start selector is set, or one is set with `latest_n`.
+     StartSelectorConflict,
+```
+
+Result: Class (a), weaker. PASSED (88 of 88). No test caught it. The lint and docs stages pass too.
+
+### p06: `rfc3339::parse` public
+
+```diff
+--- a/crates/gotoes/src/lib.rs
++++ b/crates/gotoes/src/lib.rs
+@@ -5,7 +5,7 @@
+ mod event;
+ mod filter;
+ mod query_options;
+-mod rfc3339;
++pub mod rfc3339;
+ 
+ pub use event::{ErasureConfig, Event, EventMetadata, Origin};
+ pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
+--- a/crates/gotoes/src/rfc3339.rs
++++ b/crates/gotoes/src/rfc3339.rs
+@@ -20,7 +20,7 @@ const OFFSET_SHAPE: &str = "dd:dd";
+ const FRACTION_DIGITS: usize = 9;
+ 
+ /// Parses an RFC 3339 time. `None` when `text` is not one.
+-pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
++pub fn parse(text: &str) -> Option<OffsetDateTime> {
+     let (date_time, rest) = text.split_at_checked(DATE_TIME_SHAPE.len())?;
+     if !has_shape(date_time, DATE_TIME_SHAPE) || date_time.ends_with("60") {
+         return None;
+```
+
+Result: Class (a), weaker. PASSED (88 of 88). No test caught it. The lint stage fails (`must_use_candidate`); the docs stage passes.
+
+### Behaviour
+
+### y01: `latest_n: Some(0)` alone refused
 
 ```diff
 --- a/crates/gotoes/src/query_options.rs
@@ -254,74 +332,33 @@ Result: Class (a), weaker. PASSED (77 of 77). No test caught it. The intervals i
      pub fn validate(&self) -> Result<(), QueryOptionsError> {
          let starts = self.start_selector_count();
 -        if starts > 1 || (starts == 1 && self.latest_n.is_some()) {
-+        if starts > 1 || (starts == 1 && self.latest_n.is_some() && !self.stream) {
++        if starts > 1 || (starts == 1 && self.latest_n.is_some()) || self.latest_n == Some(0) {
              return Err(QueryOptionsError::StartSelectorConflict);
          }
          if self.from_primary && self.stream {
 ```
 
-Result: Class (c). PASSED (77 of 77). No test caught it.
+Result: Class (c). PASSED (88 of 88). No test caught it.
 
-### Event model and times
-
-### s06: `null` for `owner` decodes to the empty owner
+### t07: only the first eight listed values compared
 
 ```diff
---- a/crates/gotoes/src/event.rs
-+++ b/crates/gotoes/src/event.rs
-@@ -48,6 +48,7 @@ pub struct EventMetadata {
-     /// The event ID: supplied by the caller, or a ULID the store generated.
-     pub id: String,
-     /// The owner: the scope the event belongs to.
-+    #[serde(deserialize_with = "or_empty")]
-     pub owner: String,
-     /// When the event was created.
-     #[serde(with = "crate::rfc3339")]
-@@ -93,3 +94,8 @@ pub struct ErasureConfig {
-     )]
-     pub expires_at: Option<OffsetDateTime>,
- }
-+
-+/// Decodes a string, taking `null` as the empty string.
-+fn or_empty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-+    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
-+}
-```
-
-Result: Class (c). PASSED (77 of 77). No test caught it.
-
-### x11: `Origin::default()` with the actor `unknown`
-
-```diff
---- a/crates/gotoes/src/event.rs
-+++ b/crates/gotoes/src/event.rs
-@@ -73,7 +73,7 @@ pub struct EventMetadata {
+--- a/crates/gotoes/src/filter.rs
++++ b/crates/gotoes/src/filter.rs
+@@ -48,7 +48,7 @@ impl Filter {
  
- /// The principal responsible for creating an event and, optionally, the
- /// software or device acting for it.
--#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
- pub struct Origin {
-     /// The principal responsible for the event.
-     pub actor: String,
-@@ -93,3 +93,12 @@ pub struct ErasureConfig {
-     )]
-     pub expires_at: Option<OffsetDateTime>,
+ /// True when `values` is empty or contains `value`.
+ fn matches_any(value: &str, values: &[String]) -> bool {
+-    values.is_empty() || values.iter().any(|listed| listed == value)
++    values.is_empty() || values.iter().take(8).any(|listed| listed == value)
  }
-+
-+impl Default for Origin {
-+    fn default() -> Self {
-+        Self {
-+            actor: "unknown".to_owned(),
-+            agent: String::new(),
-+        }
-+    }
-+}
+ 
+ /// Reports whether an event with `metadata` is selected by `filters`: by
 ```
 
-Result: Class (c). PASSED (77 of 77). No test caught it.
+Result: Class (c). PASSED (88 of 88). No test caught it.
 
-### r03: a fraction of more than eleven digits refused
+### r04: a fraction of more than thirty digits refused
 
 ```diff
 --- a/crates/gotoes/src/rfc3339.rs
@@ -331,70 +368,29 @@ Result: Class (c). PASSED (77 of 77). No test caught it.
      }
      let kept = digits.min(FRACTION_DIGITS);
 -    Some((&rest[..=kept], &after_point[digits..]))
-+    Some((&rest[..=kept], &after_point[digits.min(FRACTION_DIGITS + 2)..]))
++    Some((&rest[..=kept], &after_point[digits.min(30)..]))
  }
  
  /// True for `Z` and for `+dd:dd` or `-dd:dd`. The range of the hours and
 ```
 
-Result: Class (c). PASSED (77 of 77). No test caught it.
-
-### Filters
-
-### z05: an event with an empty aggregate type matches any aggregate type
-
-```diff
---- a/crates/gotoes/src/filter.rs
-+++ b/crates/gotoes/src/filter.rs
-@@ -33,7 +33,9 @@ impl Filter {
-             && self
-                 .aggregate_type
-                 .as_ref()
--                .is_none_or(|wanted| *wanted == metadata.aggregate_type)
-+                .is_none_or(|wanted| {
-+                    metadata.aggregate_type.is_empty() || *wanted == metadata.aggregate_type
-+                })
-             && matches_any(&metadata.aggregate_id, &self.aggregate_ids)
-             && matches_any(&metadata.schema_type, &self.schema_types)
-     }
-```
-
-Result: Class (c). PASSED (77 of 77). No test caught it.
-
-### t06: only the first three listed values compared
-
-```diff
---- a/crates/gotoes/src/filter.rs
-+++ b/crates/gotoes/src/filter.rs
-@@ -46,7 +46,7 @@ impl Filter {
- 
- /// True when `values` is empty or contains `value`.
- fn matches_any(value: &str, values: &[String]) -> bool {
--    values.is_empty() || values.iter().any(|listed| listed == value)
-+    values.is_empty() || values.iter().take(3).any(|listed| listed == value)
- }
- 
- /// Reports whether an event with `metadata` is selected by `filters`: by
-```
-
-Result: Class (c). PASSED (77 of 77). No test caught it.
+Result: Class (c). PASSED (88 of 88). No test caught it.
 
 ## Wrong implementation that was caught
 
-### z02: `from_now` not counted as a start selector on a live query
+### p05: `#[non_exhaustive]` on `QueryOptionsError`
 
 ```diff
 --- a/crates/gotoes/src/query_options.rs
 +++ b/crates/gotoes/src/query_options.rs
-@@ -126,7 +126,7 @@ impl QueryOptions {
-             self.since_sequence.is_some(),
-             self.from_time.is_some(),
-             self.from_interval.is_some(),
--            self.from_now,
-+            self.from_now && !self.stream,
-             self.from_latest_schema_type.is_some(),
-         ]
-         .into_iter()
+@@ -66,6 +66,7 @@ pub struct QueryOptions {
+ 
+ /// Why [`QueryOptions::validate`] refused a set of options.
+ #[derive(Debug, Clone, PartialEq, Eq)]
++#[non_exhaustive]
+ pub enum QueryOptionsError {
+     /// More than one start selector is set, or one is set with `latest_n`.
+     StartSelectorConflict,
 ```
 
-Result: caught by `query_options::tests::given_several_broken_rules_when_validated_then_the_first_in_gos_order_is_returned`.
+Result: caught: `tests/public_api.rs` does not compile (the match in `describe` has no wildcard).
