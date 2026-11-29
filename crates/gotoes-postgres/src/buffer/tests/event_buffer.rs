@@ -1,0 +1,210 @@
+//! Tests for the entries, the byte bound, eviction and the floor.
+
+use super::super::DEFAULT_BUFFER_BYTES;
+use super::super::event_buffer::EventBuffer;
+use super::super::stats::BufferStats;
+use super::{entries, entry, set};
+
+fn seqs(buffer: &EventBuffer) -> Vec<i64> {
+    buffer
+        .entries
+        .iter()
+        .map(|held| held.metadata.seq)
+        .collect()
+}
+
+fn filled(bound: usize, rows: Vec<super::super::event_buffer::BufferEntry>) -> EventBuffer {
+    let mut buffer = EventBuffer::new(bound);
+    for row in rows {
+        buffer.add(row);
+    }
+    buffer
+}
+
+fn stats(entries: usize, bytes: usize, oldest_seq: i64, newest_seq: i64) -> BufferStats {
+    BufferStats {
+        entries,
+        bytes,
+        oldest_seq,
+        newest_seq,
+        watermark: 0,
+    }
+}
+
+// Go: postgresstore/config.go, DefaultBufferBytes ("64 MiB of stored
+// payload"); docs/design/streaming.md gives it as 67,108,864 bytes.
+#[test]
+fn the_default_bound_is_64_mebibytes() {
+    assert_eq!(DEFAULT_BUFFER_BYTES, 67_108_864);
+}
+
+// Go: postgresstore/buffer_stats_test.go,
+// TestBufferStats_GivenAnUnstartedStore_ThenEverythingIsZero. The store's
+// part (no reader before Start) comes with the store; this is the value.
+#[test]
+fn given_no_entries_then_every_stat_is_zero() {
+    let buffer = EventBuffer::new(100);
+
+    assert_eq!(buffer.stats(), BufferStats::default());
+    assert_eq!(buffer.stats(), stats(0, 0, 0, 0));
+    assert_eq!(buffer.floor, 0);
+}
+
+#[test]
+fn given_rows_within_the_bound_then_all_are_held_in_order_and_bytes_is_the_sum_of_payload_lengths()
+{
+    let mut buffer = EventBuffer::new(100);
+
+    buffer.add(entry(4, 10));
+    buffer.add(entry(5, 0));
+    buffer.add(entry(9, 25));
+
+    assert_eq!(seqs(&buffer), [4, 5, 9]);
+    assert_eq!(buffer.stats(), stats(3, 35, 4, 9));
+    assert_eq!(buffer.floor, 0);
+    assert_eq!(
+        buffer.entries[2],
+        entry(9, 25),
+        "the entry is held as given"
+    );
+}
+
+#[test]
+fn given_rows_that_total_exactly_the_bound_then_none_is_evicted() {
+    let buffer = filled(30, entries(1, 3, 10));
+
+    assert_eq!(buffer.stats(), stats(3, 30, 1, 3));
+    assert_eq!(buffer.floor, 0);
+}
+
+#[test]
+fn given_one_byte_over_the_bound_then_the_oldest_entry_is_evicted_and_the_floor_is_its_sequence() {
+    let mut buffer = filled(30, entries(1, 3, 10));
+
+    buffer.add(entry(4, 1));
+
+    assert_eq!(seqs(&buffer), [2, 3, 4]);
+    assert_eq!(buffer.stats(), stats(3, 21, 2, 4));
+    assert_eq!(buffer.floor, 1);
+}
+
+#[test]
+fn given_a_row_that_needs_several_evictions_then_the_floor_is_the_last_sequence_evicted() {
+    let mut buffer = filled(30, vec![entry(2, 10), entry(5, 10), entry(7, 10)]);
+
+    buffer.add(entry(8, 15));
+
+    assert_eq!(seqs(&buffer), [7, 8]);
+    assert_eq!(buffer.stats(), stats(2, 25, 7, 8));
+    assert_eq!(buffer.floor, 5);
+}
+
+// Go: postgresstore/buffer_bound_test.go,
+// TestBufferBound_GivenMoreThanTheBoundAppended_ThenBytesStayAtOrBelowItAndTheOldestEntryMoved.
+// The buffer's part, with the test's bound and row count; the payloads here
+// are exactly 1,024 bytes, so the counts are exact.
+#[test]
+fn given_three_times_the_bound_added_then_bytes_stay_at_the_bound_and_the_oldest_entry_moved() {
+    const BOUND: usize = 16 * 1024;
+    let mut buffer = EventBuffer::new(BOUND);
+
+    for row in entries(1, 48, 1024) {
+        buffer.add(row);
+        assert!(buffer.stats().bytes <= BOUND, "{:?}", buffer.stats());
+    }
+
+    assert_eq!(buffer.stats(), stats(16, BOUND, 33, 48));
+    assert_eq!(buffer.floor, 32);
+}
+
+// Go: postgresstore/buffer_bound_test.go,
+// TestBufferBound_GivenOneRowLargerThanTheBound_ThenItIsHeldAloneAndTheNextRowEvictsIt.
+#[test]
+fn given_one_row_larger_than_the_bound_then_it_is_held_alone_and_the_next_row_evicts_it() {
+    const BOUND: usize = 16 * 1024;
+    let mut buffer = EventBuffer::new(BOUND);
+
+    buffer.add(entry(1, 4 * BOUND));
+
+    assert_eq!(buffer.stats(), stats(1, 4 * BOUND, 1, 1));
+    assert_eq!(buffer.floor, 0);
+
+    buffer.add(entry(2, 1024));
+
+    assert_eq!(buffer.stats(), stats(1, 1024, 2, 2));
+    assert_eq!(buffer.floor, 1);
+}
+
+#[test]
+fn given_entries_held_when_a_row_larger_than_the_bound_is_added_then_it_evicts_all_of_them() {
+    let mut buffer = filled(30, entries(1, 3, 10));
+
+    buffer.add(entry(4, 31));
+
+    assert_eq!(buffer.stats(), stats(1, 31, 4, 4));
+    assert_eq!(buffer.floor, 3);
+}
+
+#[test]
+fn given_a_bound_of_zero_then_one_entry_is_held_and_empty_payloads_evict_nothing() {
+    let mut buffer = filled(0, entries(1, 3, 2));
+    assert_eq!(buffer.stats(), stats(1, 2, 3, 3));
+
+    buffer.add(entry(4, 0));
+    assert_eq!(buffer.stats(), stats(1, 0, 4, 4));
+
+    buffer.add(entry(5, 0));
+    assert_eq!(buffer.stats(), stats(2, 0, 4, 5));
+    assert_eq!(buffer.floor, 3);
+}
+
+#[test]
+fn first_above_is_the_index_of_the_first_entry_with_a_higher_sequence() {
+    let buffer = filled(
+        100,
+        vec![entry(3, 1), entry(4, 1), entry(8, 1), entry(9, 1)],
+    );
+
+    let found: Vec<usize> = [-1, 0, 2, 3, 4, 5, 7, 8, 9, 10, i64::MAX]
+        .into_iter()
+        .map(|seq| buffer.first_above(seq))
+        .collect();
+
+    assert_eq!(found, [0, 0, 0, 1, 2, 2, 2, 3, 4, 4, 4]);
+    assert_eq!(EventBuffer::new(100).first_above(0), 0);
+}
+
+#[test]
+fn given_erased_sequences_then_those_entries_go_the_rest_keep_their_order_and_the_floor_stays() {
+    let mut buffer = filled(
+        40,
+        vec![entry(1, 10), entry(2, 10), entry(3, 3), entry(4, 9)],
+    );
+    buffer.add(entry(5, 10));
+    buffer.add(entry(6, 7));
+    assert_eq!((seqs(&buffer), buffer.floor), (vec![2, 3, 4, 5, 6], 1));
+
+    buffer.drop_erased(&set(&[4, 6, 1, 77]));
+
+    assert_eq!(seqs(&buffer), [2, 3, 5]);
+    assert_eq!(buffer.stats(), stats(3, 23, 2, 5));
+    assert_eq!(buffer.floor, 1);
+}
+
+#[test]
+fn given_every_entry_erased_then_the_stats_are_zero_and_later_rows_are_bounded_as_before() {
+    let mut buffer = filled(30, entries(1, 4, 10));
+
+    buffer.drop_erased(&set(&[2, 3, 4]));
+
+    assert_eq!(buffer.stats(), stats(0, 0, 0, 0));
+    assert_eq!(buffer.floor, 1);
+
+    buffer.drop_erased(&set(&[]));
+    for row in entries(5, 8, 10) {
+        buffer.add(row);
+    }
+
+    assert_eq!(buffer.stats(), stats(3, 30, 6, 8));
+    assert_eq!(buffer.floor, 5);
+}

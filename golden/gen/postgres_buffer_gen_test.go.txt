@@ -1,0 +1,542 @@
+// Reference generator for golden/postgres_buffer.json: it drives Go's store
+// buffer (postgresstore/buffer.go, the parts of shared_reader_buffer.go and
+// buffer_erase.go that touch no database) through scripted sequences of
+// operations and records, after each step, the buffer's stats and floor and
+// what each read returned. The Rust test
+// crates/gotoes-postgres/src/buffer/golden_tests.rs replays every script.
+//
+// It is a Go test file because the buffer is not exported. To regenerate,
+// with GOTOES a clean checkout of gotoesdev/gotoes at the commit in
+// golden/SOURCE and RUST this repository (both absolute paths):
+//
+//	cp $RUST/golden/gen/postgres_buffer_gen_test.go.txt $GOTOES/postgresstore/zz_gen_test.go
+//	(cd $GOTOES && env -u DATABASE_URL GOTOES_POSTGRES_BUFFER_GOLDEN=$RUST/golden/postgres_buffer.json \
+//	    go test ./postgresstore -count=1 -run '^TestZZGeneratePostgresBufferGolden$')
+//	rm $GOTOES/postgresstore/zz_gen_test.go
+//
+// No database is used and DATABASE_URL must be unset. Without
+// GOTOES_POSTGRES_BUFFER_GOLDEN the test is skipped.
+package postgresstore
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	evt "github.com/gotoesdev/gotoes/internal/event"
+)
+
+// genRow is one row given to the buffer: its sequence and the length of
+// its payload. The payload's bytes are genPayload(seq, size).
+type genRow struct {
+	Seq  int64 `json:"seq"`
+	Size int   `json:"size"`
+}
+
+type genStats struct {
+	Entries   int   `json:"entries"`
+	Bytes     int64 `json:"bytes"`
+	OldestSeq int64 `json:"oldest_seq"`
+	NewestSeq int64 `json:"newest_seq"`
+	Watermark int64 `json:"watermark"`
+}
+
+// genRead is what sharedReader.read returned. Seq, Size and Prefix describe
+// the entry found (Prefix is the payload's first bytes, at most eight).
+type genRead struct {
+	Outcome   string  `json:"outcome"` // found, below or nothing
+	Seq       *int64  `json:"seq,omitempty"`
+	Size      *int    `json:"size,omitempty"`
+	Prefix    *string `json:"prefix,omitempty"`
+	Floor     int64   `json:"floor"`
+	Queued    int     `json:"queued"`
+	Watermark int64   `json:"watermark"`
+}
+
+// genDrain is a stream's reads from a position until one finds nothing:
+// the sequences found in order, and the read that ended it.
+type genDrain struct {
+	Seqs []int64 `json:"seqs"`
+	Last genRead `json:"last"`
+}
+
+type genStep struct {
+	Op      map[string]any `json:"op"`
+	Stats   genStats       `json:"stats"`
+	Floor   int64          `json:"floor"`
+	Read    *genRead       `json:"read,omitempty"`
+	Drained *genDrain      `json:"drained,omitempty"`
+}
+
+type genScript struct {
+	Name  string
+	Bound int64
+	Steps []genStep
+}
+
+func genPayload(seq int64, size int) []byte {
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = 'a' + byte((seq+int64(i))%26)
+	}
+	return data
+}
+
+func genEntry(row genRow) bufferEntry {
+	return bufferEntry{metadata: evt.EventMetadata{Seq: row.Seq}, data: genPayload(row.Seq, row.Size)}
+}
+
+// genRunner drives one sharedReader that has no store: only the methods
+// that use its mutex, buffer, watermark and erasure fields are called.
+type genRunner struct {
+	r     *sharedReader
+	steps []genStep
+}
+
+func newGenRunner(bound int64) *genRunner {
+	return &genRunner{r: &sharedReader{moved: make(chan struct{}), buffer: eventBuffer{bound: bound}}}
+}
+
+func (g *genRunner) record(op map[string]any, read *genRead, drained *genDrain) {
+	stats := g.r.stats()
+	g.steps = append(g.steps, genStep{
+		Op: op,
+		Stats: genStats{Entries: stats.Entries, Bytes: stats.Bytes, OldestSeq: stats.OldestSeq,
+			NewestSeq: stats.NewestSeq, Watermark: stats.Watermark},
+		Floor: g.r.buffer.floor, Read: read, Drained: drained,
+	})
+}
+
+func (g *genRunner) beginRead() {
+	g.r.beginRead()
+	g.record(map[string]any{"op": "begin_read"}, nil, nil)
+}
+
+func (g *genRunner) endRead() {
+	g.r.endRead()
+	g.record(map[string]any{"op": "end_read"}, nil, nil)
+}
+
+func (g *genRunner) take(seq int64, size int) {
+	g.r.take(genEntry(genRow{seq, size}))
+	g.record(map[string]any{"op": "take", "seq": seq, "size": size}, nil, nil)
+}
+
+func (g *genRunner) cover(watermark int64) {
+	g.r.cover(watermark)
+	g.record(map[string]any{"op": "cover", "watermark": watermark}, nil, nil)
+}
+
+// prefill is the part of sharedReader.prefill after its query
+// (readNewest): the same statements, on rows given newest first.
+func (g *genRunner) prefill(stoppedEarly bool, rows ...genRow) {
+	newestFirst := make([]bufferEntry, 0, len(rows))
+	for _, row := range rows {
+		newestFirst = append(newestFirst, genEntry(row))
+	}
+	g.r.mu.Lock()
+	if stoppedEarly {
+		g.r.buffer.floor = newestFirst[len(newestFirst)-1].metadata.Seq - 1
+	}
+	for i := len(newestFirst) - 1; i >= 0; i-- {
+		g.r.addUnlessErased(newestFirst[i])
+	}
+	g.r.mu.Unlock()
+	if rows == nil {
+		rows = []genRow{}
+	}
+	g.record(map[string]any{"op": "prefill", "stopped_early": stoppedEarly, "rows": rows}, nil, nil)
+}
+
+func (g *genRunner) erase(seqs ...int64) {
+	erased := make(map[int64]struct{}, len(seqs))
+	for _, seq := range seqs {
+		erased[seq] = struct{}{}
+	}
+	g.r.dropErased(erased)
+	if seqs == nil {
+		seqs = []int64{}
+	}
+	g.record(map[string]any{"op": "erase", "seqs": seqs}, nil, nil)
+}
+
+func genMatches(modulus, remainder int64) func(evt.EventMetadata) bool {
+	return func(metadata evt.EventMetadata) bool { return metadata.Seq%modulus == remainder }
+}
+
+func (g *genRunner) readAt(position, modulus, remainder int64) genRead {
+	read := g.r.read(position, genMatches(modulus, remainder))
+	out := genRead{Outcome: "nothing", Floor: read.floor, Queued: read.queued, Watermark: read.watermark}
+	switch {
+	case read.found:
+		seq, size := read.entry.metadata.Seq, len(read.entry.data)
+		prefix := string(read.entry.data[:min(size, 8)])
+		out.Outcome, out.Seq, out.Size, out.Prefix = "found", &seq, &size, &prefix
+	case read.below:
+		out.Outcome = "below"
+	}
+	return out
+}
+
+// read is one sharedReader.read from position, matching the entries whose
+// sequence is remainder modulo modulus.
+func (g *genRunner) read(position, modulus, remainder int64) {
+	read := g.readAt(position, modulus, remainder)
+	g.record(map[string]any{"op": "read", "position": position, "modulus": modulus, "remainder": remainder}, &read, nil)
+}
+
+// drain reads as a live stream does (live_stream.go, next): from position,
+// moving to each entry found, until a read finds nothing.
+func (g *genRunner) drain(position, modulus, remainder int64) {
+	drained := genDrain{Seqs: []int64{}}
+	at := position
+	for {
+		drained.Last = g.readAt(at, modulus, remainder)
+		if drained.Last.Outcome != "found" {
+			break
+		}
+		at = *drained.Last.Seq
+		drained.Seqs = append(drained.Seqs, at)
+	}
+	g.record(map[string]any{"op": "drain", "position": position, "modulus": modulus, "remainder": remainder}, nil, &drained)
+}
+
+// takeRange is sharedReader.takeRows without its query: the rows of a
+// newly proven range ending at to.
+func (g *genRunner) takeRange(to int64, rows ...genRow) {
+	g.beginRead()
+	for _, row := range rows {
+		g.take(row.Seq, row.Size)
+	}
+	g.cover(to)
+	g.endRead()
+}
+
+// genRows is count rows of size bytes at consecutive sequences from first.
+func genRows(first int64, count, size int) []genRow {
+	rows := make([]genRow, 0, count)
+	for i := 0; i < count; i++ {
+		rows = append(rows, genRow{first + int64(i), size})
+	}
+	return rows
+}
+
+func genScripted() []genScript {
+	var scripts []genScript
+	add := func(name string, bound int64, run func(g *genRunner)) {
+		g := newGenRunner(bound)
+		run(g)
+		scripts = append(scripts, genScript{name, bound, g.steps})
+	}
+	add("an empty buffer", 100, func(g *genRunner) {
+		g.read(0, 1, 0)
+		g.read(5, 1, 0)
+		g.read(-1, 1, 0)
+		g.drain(0, 1, 0)
+		g.erase()
+		g.erase(1, 2)
+		g.cover(0)
+		g.takeRange(0)
+		g.cover(7)
+		g.read(0, 1, 0)
+		g.read(9, 1, 0)
+	})
+	add("rows within the bound", 100, func(g *genRunner) {
+		g.takeRange(5, genRows(1, 5, 10)...)
+		for position := int64(-1); position <= 6; position++ {
+			g.read(position, 1, 0)
+		}
+		g.read(0, 2, 0)
+		g.read(0, 2, 1)
+		g.read(2, 3, 0)
+		g.read(3, 3, 0)
+		g.read(0, 7, 6)
+		g.drain(0, 1, 0)
+		g.drain(2, 1, 0)
+		g.drain(0, 2, 0)
+		g.drain(5, 1, 0)
+	})
+	add("eviction of the oldest entries", 30, func(g *genRunner) {
+		g.takeRange(3, genRows(1, 3, 10)...) // exactly the bound
+		g.takeRange(4, genRow{4, 1})
+		g.read(0, 1, 0)
+		g.read(1, 1, 0)
+		g.drain(1, 1, 0)
+		g.takeRange(5, genRow{5, 25})
+		g.read(3, 1, 0)
+		g.read(4, 1, 0)
+		g.takeRange(8, genRows(6, 3, 10)...)
+		g.drain(0, 1, 0)
+		g.drain(5, 1, 0)
+		g.drain(6, 1, 0)
+	})
+	add("one row larger than the bound", 16, func(g *genRunner) {
+		g.takeRange(1, genRow{1, 64})
+		g.read(0, 1, 0)
+		g.takeRange(2, genRow{2, 4})
+		g.read(0, 1, 0)
+		g.read(1, 1, 0)
+		g.takeRange(3, genRow{3, 40})
+		g.takeRange(4, genRow{4, 17})
+		g.takeRange(5, genRow{5, 16})
+		g.takeRange(6, genRow{6, 1})
+		g.drain(5, 1, 0)
+	})
+	add("a bound of zero", 0, func(g *genRunner) {
+		g.takeRange(3, genRows(1, 3, 2)...)
+		g.takeRange(6, genRows(4, 3, 0)...) // empty payloads are never over the bound
+		g.drain(0, 1, 0)
+		g.drain(3, 1, 0)
+		g.takeRange(7, genRow{7, 1})
+		g.takeRange(8, genRow{8, 0})
+		g.drain(6, 1, 0)
+	})
+	add("a bound of one", 1, func(g *genRunner) {
+		g.takeRange(4, genRows(1, 4, 1)...)
+		g.takeRange(6, genRows(5, 2, 0)...)
+		g.takeRange(7, genRow{7, 1})
+		g.drain(0, 1, 0)
+		g.drain(6, 1, 0)
+	})
+	add("internal rows leave the watermark above the newest entry", 100, func(g *genRunner) {
+		g.takeRange(4, genRow{1, 5}, genRow{2, 5})
+		g.read(2, 1, 0)
+		g.takeRange(9)
+		g.takeRange(12, genRow{11, 5})
+		g.read(2, 1, 0)
+		g.read(10, 1, 0)
+		g.read(11, 1, 0)
+		g.drain(0, 1, 0)
+	})
+	add("erasing entries", 100, func(g *genRunner) {
+		g.takeRange(6, genRows(1, 6, 10)...)
+		g.erase(3)
+		g.read(2, 1, 0)
+		g.erase(1)
+		g.erase(6)
+		g.erase(9, 3, 1)
+		g.drain(0, 1, 0)
+		g.erase(2, 4, 5)
+		g.read(0, 1, 0)
+		g.takeRange(7, genRow{7, 10})
+		g.erase(7, 7)
+		g.takeRange(9, genRows(8, 2, 60)...)
+		g.erase(8)
+		g.takeRange(10, genRow{10, 45})
+	})
+	add("erasing below and above an evicted floor", 20, func(g *genRunner) {
+		g.takeRange(5, genRows(1, 5, 10)...)
+		g.erase(1, 2, 3)
+		g.read(0, 1, 0)
+		g.read(3, 1, 0)
+		g.erase(4)
+		g.read(3, 1, 0)
+		g.read(4, 1, 0)
+		g.erase(5)
+		g.read(2, 1, 0)
+		g.read(3, 1, 0)
+	})
+	add("erasing during a read", 100, func(g *genRunner) {
+		g.takeRange(2, genRows(1, 2, 10)...)
+		g.beginRead()
+		g.take(3, 10)
+		g.erase(2, 4, 5)
+		g.take(4, 10)
+		g.take(5, 10)
+		g.take(6, 10)
+		g.cover(6)
+		g.endRead()
+		g.drain(0, 1, 0)
+		g.erase(7) // no read in progress: not remembered
+		g.takeRange(8, genRows(7, 2, 10)...)
+		g.beginRead()
+		g.erase(9)
+		g.endRead()
+		g.takeRange(9, genRow{9, 10}) // forgotten when its read ended
+		g.beginRead()
+		g.erase(10)
+		g.erase(11)
+		g.take(10, 10)
+		g.take(11, 10)
+		g.take(12, 10)
+		g.cover(12)
+		g.endRead()
+		g.drain(8, 1, 0)
+	})
+	add("prefill of every row", 100, func(g *genRunner) {
+		g.cover(5)
+		g.beginRead()
+		g.prefill(false, genRow{5, 10}, genRow{4, 10}, genRow{3, 10}, genRow{2, 10}, genRow{1, 10})
+		g.endRead()
+		g.read(-1, 1, 0)
+		g.drain(0, 1, 0)
+		g.takeRange(6, genRow{6, 10})
+		g.drain(4, 1, 0)
+	})
+	add("prefill of an empty table", 100, func(g *genRunner) {
+		g.cover(0)
+		g.beginRead()
+		g.prefill(false)
+		g.endRead()
+		g.read(0, 1, 0)
+		g.takeRange(1, genRow{1, 10})
+		g.drain(0, 1, 0)
+	})
+	add("prefill that stopped early", 100, func(g *genRunner) {
+		g.cover(1500)
+		g.beginRead()
+		g.prefill(true, genRow{1500, 10}, genRow{1499, 10}, genRow{1497, 10})
+		g.endRead()
+		g.read(0, 1, 0)
+		g.read(1495, 1, 0)
+		g.read(1496, 1, 0)
+		g.read(1497, 1, 0)
+		g.drain(1496, 1, 0)
+		g.takeRange(1501, genRow{1501, 80})
+		g.read(1496, 1, 0)
+		g.drain(1499, 1, 0)
+	})
+	add("prefill larger than the bound", 25, func(g *genRunner) {
+		g.cover(9)
+		g.beginRead()
+		g.prefill(true, genRow{9, 10}, genRow{8, 10}, genRow{7, 10}, genRow{6, 10})
+		g.endRead()
+		g.read(5, 1, 0)
+		g.read(7, 1, 0)
+		g.drain(7, 1, 0)
+	})
+	add("prefill with rows erased during its read", 100, func(g *genRunner) {
+		g.cover(6)
+		g.beginRead()
+		g.erase(5, 3)
+		g.prefill(true, genRow{6, 10}, genRow{5, 10}, genRow{4, 10}, genRow{3, 10})
+		g.endRead()
+		g.read(1, 1, 0)
+		g.drain(2, 1, 0)
+	})
+	add("the watermark is what cover was last given", 100, func(g *genRunner) {
+		g.takeRange(5, genRows(1, 3, 10)...)
+		g.cover(2)
+		g.read(0, 1, 0)
+		g.read(3, 1, 0)
+		g.cover(-4)
+		g.cover(40)
+	})
+	add("the default bound", DefaultBufferBytes, func(g *genRunner) {
+		g.takeRange(64, genRows(1, 64, 1<<20)...) // exactly the bound
+		g.takeRange(65, genRow{65, 1})
+		g.read(0, 1, 0)
+		g.read(1, 1, 0)
+		g.takeRange(66, genRow{66, 1<<20 - 1})
+		g.takeRange(67, genRow{67, 1})
+	})
+	return scripts
+}
+
+// genRandom is a linear congruential generator (Knuth's MMIX constants),
+// written out here so the scripts do not depend on a library's sequence.
+type genRandom struct{ state uint64 }
+
+func (r *genRandom) next(n int) int {
+	r.state = r.state*6364136223846793005 + 1442695040888963407
+	return int((r.state >> 33) % uint64(n))
+}
+
+// genRandomScript runs operations chosen by random on a buffer of the given
+// bound: ranges of rows with internal rows left out and erasures in the
+// middle of the read, erasures of held and absent sequences, reads and
+// drains from positions below, in and above the buffer.
+func genRandomScript(g *genRunner, random *genRandom, bound int64, operations int) {
+	sizes := []int{0, 1, 2, 3, 5, 8, 13, int(bound), int(bound) + 1, 2*int(bound) + 3}
+	next := int64(1)
+	for i := 0; i < operations; i++ {
+		position := int64(random.next(int(next)+3)) - 1
+		modulus := int64(random.next(3)) + 1
+		switch choice := random.next(10); {
+		case choice < 5:
+			g.beginRead()
+			for rows := random.next(6); rows > 0; rows-- {
+				next += int64(random.next(3)) / 2 // sometimes an internal row
+				if random.next(8) == 0 {
+					g.erase(next, next+1, int64(random.next(int(next)))+1)
+				}
+				g.take(next, sizes[random.next(len(sizes))])
+				next++
+			}
+			next += int64(random.next(2))
+			g.cover(next - 1)
+			g.endRead()
+		case choice < 7:
+			var seqs []int64
+			for count := random.next(4); count > 0; count-- {
+				seqs = append(seqs, int64(random.next(int(next)+1))+1)
+			}
+			g.erase(seqs...)
+		case choice < 9:
+			g.read(position, modulus, int64(random.next(int(modulus))))
+		default:
+			g.drain(position, modulus, int64(random.next(int(modulus))))
+		}
+	}
+}
+
+func genRandomScripts() []genScript {
+	var scripts []genScript
+	random := &genRandom{state: 20261129}
+	for round := 0; round < 3; round++ {
+		for _, bound := range []int64{0, 1, 5, 16, 40, 100, 1000} {
+			g := newGenRunner(bound)
+			genRandomScript(g, random, bound, 14)
+			scripts = append(scripts, genScript{fmt.Sprintf("random %d with bound %d", round+1, bound), bound, g.steps})
+		}
+	}
+	return scripts
+}
+
+// genEncode writes the scripts with one step to a line.
+func genEncode(scripts []genScript) ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteString("{\"scripts\": [\n")
+	for i, script := range scripts {
+		name, err := json.Marshal(script.Name)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(&out, "  {\"name\": %s, \"bound\": %d, \"steps\": [\n", name, script.Bound)
+		for j, step := range script.Steps {
+			line, err := json.Marshal(step)
+			if err != nil {
+				return nil, err
+			}
+			out.WriteString("    ")
+			out.Write(line)
+			if j < len(script.Steps)-1 {
+				out.WriteString(",")
+			}
+			out.WriteString("\n")
+		}
+		out.WriteString("  ]}")
+		if i < len(scripts)-1 {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	out.WriteString("]}\n")
+	return out.Bytes(), nil
+}
+
+func TestZZGeneratePostgresBufferGolden(t *testing.T) {
+	path := os.Getenv("GOTOES_POSTGRES_BUFFER_GOLDEN")
+	if path == "" {
+		t.Skip("GOTOES_POSTGRES_BUFFER_GOLDEN is not set")
+	}
+	data, err := genEncode(append(genScripted(), genRandomScripts()...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
