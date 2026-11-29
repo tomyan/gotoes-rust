@@ -94,6 +94,12 @@ func zzShapes() []zzShape {
 		{"10 events, references from three events", zzWith(10, map[int][]int{3: {0}, 7: {3, 6}, 9: {8, 0, 8}})},
 		{"10 events, each references the one before it", zzChain(10)},
 		{"10 events, the last references every earlier one", zzWith(10, map[int][]int{9: {0, 1, 2, 3, 4, 5, 6, 7, 8}})},
+		// PrepareBatchEvent refuses a reference to the event's own position
+		// or a later one before the statement is built, so the next two
+		// shapes are never run; they record that the builder writes each
+		// position as given.
+		{"2 events, the first references the second, itself and a position past the batch", zzWith(2, map[int][]int{0: {1, 0, 7}})},
+		{"3 events, the second references itself", zzWith(3, map[int][]int{1: {1}})},
 		{"100 events, references from three events", zzWith(100, map[int][]int{50: {49}, 51: {0, 50}, 99: {0, 98, 10}})},
 		{"100 events, each references the one before it", zzChain(100)},
 	}
@@ -238,6 +244,17 @@ func TestZZGenPostgresAppendGolden(t *testing.T) {
 			name := fmt.Sprintf("table %s: 3 events, the third references the first then the second, erasure expiry %t, origin agent %t", table[0], present[0], present[1])
 			cases = append(cases, zzCase(t, name, table[0], table[1], optional, present[0], present[1]))
 		}
+	}
+	// validateTableName refuses the first of these table names and both of
+	// the second pair, so they are never run; they record that the builder
+	// writes both names as given.
+	unchecked := [][2]string{
+		{"Quote_Events", `"Delivery"."Quote_Events_seq_seq"`},
+		{" quote's {data} {values} ", " sequence's {table} {sequence_name} "},
+	}
+	for _, names := range unchecked {
+		name := fmt.Sprintf("table %q, sequence %q: 3 events, the third references the first then the second", names[0], names[1])
+		cases = append(cases, zzCase(t, name, names[0], names[1], zzWith(3, map[int][]int{2: {0, 1}}), true, true))
 	}
 	data, err := json.MarshalIndent(cases, "", " ")
 	if err != nil {
