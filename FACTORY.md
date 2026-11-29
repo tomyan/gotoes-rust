@@ -97,7 +97,7 @@ A factoring review is also run at once when a slice had to work around the exist
 
 ## Defects found in the factory
 
-The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused.
+The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused. The rule that a `factory:` commit changes nothing under `crates/` or `golden/` would refuse the first factory commit, `c5e3af9`, which created both; it was already pushed, so the rules apply to the commits after it.
 
 ## Records
 
