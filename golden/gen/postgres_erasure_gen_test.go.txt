@@ -168,7 +168,7 @@ var p8Tables = []string{"events", "quotes", "_", "carrier_quotes_2026", "a234567
 // one. The generator sets them on a store after it is built, to record that
 // every statement writes the table name as given, unquoted and in its own
 // case, and that the channel is the name as given.
-var p8OddTables = []string{"Quotes", "two words", `quo"te`}
+var p8OddTables = []string{"Quotes", "two words", `quo"te`, " events ", "nul\x00name", "", "\tevents\n", "\ufeffevents"}
 
 // p8StoreOnOddTable is p8Store on "events" with its table name then set to
 // table.
@@ -436,7 +436,7 @@ func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
 	add("events", "same", "same", "same", "same")
 	// White space other than the ASCII space, alone in each position and in
 	// all: concrete values, sent as given.
-	for _, space := range []string{"\u00a0", "\u3000", "\u2003", "\r", "\v", "\f"} {
+	for _, space := range []string{"\u00a0", "\u3000", "\u2003", "\r", "\v", "\f", "\u200b", "\ufeff", "\u0085", "\u2028"} {
 		add("events", space, "delivery", "quote", "quote-1")
 		add("events", "team:demo", space, "quote", "quote-1")
 		add("events", "team:demo", "delivery", space, "quote-1")
@@ -450,6 +450,9 @@ func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
 	add("events", "a\x00b", "c\x00d", "e\x00f", "g\x00h")
 	add("events", "\x00a", "b\x00", "\x00\x00", "a\x00\x00b")
 	add("events", "Team:Demo", "DELIVERY", "Quote", "QUOTE-1")
+	// Long values: sent whole.
+	add("events", strings.Repeat("o", 64), strings.Repeat("n", 65), strings.Repeat("t", 255), strings.Repeat("i", 256))
+	add("events", strings.Repeat("ö", 1000), strings.Repeat("n", 4096), "quote", strings.Repeat("quote-", 500))
 	add("events", `back\slash`, `a\\b`, `\`, `\n`)
 	return cases
 }
@@ -492,6 +495,17 @@ func p8NotifyCases(t *testing.T, db *sql.DB) []p8Notify {
 		ten[i] = int64(501 + i)
 	}
 	batches = append(batches, ten)
+	// Longer batches, the highest first, last and in the middle.
+	for _, length := range []int{16, 17, 100, 1000} {
+		for _, highestAt := range []int{0, length / 2, length - 1} {
+			batch := make([]int64, length)
+			for i := range batch {
+				batch[i] = int64(7000 + i%5)
+			}
+			batch[highestAt] = 9000 + int64(length)
+			batches = append(batches, batch)
+		}
+	}
 	var cases []p8Notify
 	add := func(table string, seqs []int64) {
 		s := p8StoreOn(t, db, table, 0)
@@ -535,7 +549,8 @@ func p8ListenCases(t *testing.T, db *sql.DB) []p8Listen {
 	for _, channel := range []string{"", `quo"te`, `"`, `""`, `a"b"c`, "two words", "Mixed", "a\x00b", "\x00", `x"` + "\x00" + `y"`, "ünï", "semi;colon", "it's",
 		`a\b`, `\`, `\\`, `back\"quote`, "tab\tinside", "line\nfeed", "carriage\rreturn", "\tleading", "trailing\n",
 		" padded ", " ", "  two  ", "\u00a0nbsp\u00a0", "\x01\x02", "a\x7fb", "UPPER", "a\x00", "a\x00\x00b\x00c",
-		strings.Repeat("c", 63), strings.Repeat("c", 64), strings.Repeat("c", 200)} {
+		strings.Repeat("c", 63), strings.Repeat("c", 64), strings.Repeat("c", 200), strings.Repeat("c", 255), strings.Repeat("c", 256), strings.Repeat("c", 5000),
+		"\ufeffbom", "zero\u200bwidth", "\u2028", "bom\ufeff"} {
 		cases = append(cases, p8Listen{Channel: channel, SQL: "LISTEN " + pq.QuoteIdentifier(channel)})
 	}
 	return cases

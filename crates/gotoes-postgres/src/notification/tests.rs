@@ -35,7 +35,7 @@ fn golden() -> Golden {
 #[test]
 fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_is_gos() {
     let cases = golden().notify;
-    assert_eq!(cases.len(), 32, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 49, "the number of cases the generator writes");
     for case in cases {
         let statement = notify_statement(&case.table, &case.seqs);
 
@@ -51,7 +51,7 @@ fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_
 #[test]
 fn given_each_channel_go_was_given_then_the_listen_statement_is_what_lib_pq_sends() {
     let cases = golden().listen;
-    assert_eq!(cases.len(), 42, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 54, "the number of cases the generator writes");
     for case in cases {
         assert_eq!(
             listen_statement(&case.channel),
@@ -69,7 +69,11 @@ fn given_each_table_go_was_given_then_its_channel_is_gos() {
         .into_iter()
         .filter(|case| !case.table.is_empty())
         .collect();
-    assert_eq!(cases.len(), 8, "the tables the generator made stores on");
+    assert_eq!(
+        cases.len(),
+        12,
+        "the tables the generator made stores on, less the empty name"
+    );
     for case in cases {
         assert_eq!(notification_channel(&case.table), case.channel);
     }
@@ -144,5 +148,21 @@ fn given_a_table_name_with_capitals_then_the_channel_and_the_notification_keep_t
     assert_eq!(
         statement.parameters[0],
         Parameter::Text("Quotes".to_owned())
+    );
+}
+
+// No store is on a table with an empty name (the table-name check refuses
+// it). Go's notifyCommitted does not look at the name: it sends on the
+// channel it is given, as the reference file records for the empty name.
+#[test]
+fn given_an_empty_table_name_then_the_notification_is_still_built() {
+    let statement = notify_statement("", &[1]).expect("one sequence notifies");
+
+    assert_eq!(
+        statement.parameters,
+        [
+            Parameter::Text(String::new()),
+            Parameter::Text("1".to_owned())
+        ]
     );
 }

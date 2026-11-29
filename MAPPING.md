@@ -118,7 +118,7 @@ Every item in this section is internal in both languages: unexported in Go's pac
 
 ### Erasure SQL and notifications (slice P8)
 
-The statements are built and not run. Each is checked byte for byte, text and arguments, against `golden/postgres_erasure.json`, which `golden/gen/postgres_erasure_gen_test.go.txt` records from the Go store through a `database/sql` driver that connects to nothing. One argument is not compared directly: `EraseExpiredEvents` reads the clock itself, so the generator checks that its first argument lies between `store.ErasableBefore` of the times before and after the call and records it as `time:now-margin`; the Rust test puts each recorded result of `store.ErasableBefore` in its place. The generator also sets table names the constructor refuses (`Quotes`, `two words`) on a built store, to record that Go writes the name as given.
+The statements are built and not run. Each is checked byte for byte, text and arguments, against `golden/postgres_erasure.json`, which `golden/gen/postgres_erasure_gen_test.go.txt` records from the Go store through a `database/sql` driver that connects to nothing. One argument is not compared directly: `EraseExpiredEvents` reads the clock itself, so the generator checks that its first argument lies between `store.ErasableBefore` of the times before and after the call and records it as `time:now-margin`; the Rust test puts each recorded result of `store.ErasableBefore` in its place. The generator also sets table names the constructor refuses (`Quotes`, `two words`, the empty name, names with white space, a quote or a NUL) on a built store, to record that Go writes the name as given.
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
