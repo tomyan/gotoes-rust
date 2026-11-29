@@ -99,7 +99,7 @@ fn given_query_args_when_values_are_added_then_each_placeholder_is_its_position_
 #[test]
 fn given_each_filter_when_its_conditions_are_built_then_text_and_parameters_are_gos() {
     let cases = golden().filter_conditions;
-    assert_eq!(cases.len(), 348, "the cases the generator writes");
+    assert_eq!(cases.len(), 396, "the cases the generator writes");
     for case in cases {
         let label = format!(
             "{:?}, schema types {}, after {} parameters",
@@ -129,7 +129,7 @@ fn given_each_filter_when_its_conditions_are_built_then_text_and_parameters_are_
 #[test]
 fn given_each_filter_list_when_its_condition_is_built_then_text_and_parameters_are_gos() {
     let cases = golden().filter_lists;
-    assert_eq!(cases.len(), 432, "the cases the generator writes");
+    assert_eq!(cases.len(), 490, "the cases the generator writes");
     for case in cases {
         let (condition, args) = filters_condition(&filters_of(&case.filters));
 
