@@ -1,4 +1,4 @@
-Commit: 5e0a3676d833f0acb8873dc9efb4c6c87702c197
+Commit: 016e6c247a23e16ac122ed843daabd23e8c51548
 Verdict: pass
 
 # Fidelity review of slice A7 (store health types, reserved-key rule)
@@ -7,9 +7,25 @@ Base 026bc3dc8288f02ad45aa77e5716a7cda66da42c (slice A6's reviewed head). Go ref
 
 Nothing is missing or weakened. The golden files regenerate from Go.
 
-This report replaces the one for 7a98ba20890e7d6431a915b61a7e5f11a955841c. That review failed because `golden/gen/main.go` held two unresolved merge conflicts from the rebase onto A6, so it did not compile.
+This report replaces the one for 5e0a3676d833f0acb8873dc9efb4c6c87702c197, which passed.
 
-## Changes since 7a98ba2
+## Changes since 5e0a367
+
+- 016e6c2 changes `crates/gotoes/src/generated_tests.rs` only. `git diff 5e0a367 016e6c2` touches nothing else outside `reviews/`. Library code, `golden/`, `golden/gen/main.go` and `scripts/` are unchanged. dd09226 (HEAD of the work tree) adds review reports only.
+- The generator's alphabet gains seven characters outside ASCII that do not print: U+FEFF, U+00A0, U+00AD, U+200B, U+2028, U+0085 and U+0301. Every refused generated string is then checked by `assert_refused` (the name, and the text with `Debug` quoting), so each of these is now checked too. This adds cases and takes none away.
+- The sample checks in `given_the_generator_then_it_makes_many_distinct_strings_and_the_same_ones_each_run` become one list, and none is lost.
+  - The eight earlier samples are all still in the list: `ok`, `closed`, `failed\r`, `\tok`, `hole.open`, `"ok`, `o\u{1b}k`, `closed\u{7f}`.
+  - Two new samples are added: `\u{feff}ok` and `ok\u{a0}`.
+  - The earlier check that the empty string is generated is now the sample `""` in `distinct`. `distinct` is built from `first`, so this check is equivalent.
+  - The run-to-run equality check and the `> 20_000` distinct-strings bound are unchanged.
+- Because the generator and the golden files are unchanged since 5e0a367, the regeneration result below still holds.
+- `timeout 300 cargo test -p gotoes` at 016e6c2 passes: 177 unit tests, plus 9, 5 and 6 integration tests.
+
+## Earlier history
+
+The 5e0a367 report replaced the one for 7a98ba20890e7d6431a915b61a7e5f11a955841c. That review failed because `golden/gen/main.go` held two unresolved merge conflicts from the rebase onto A6, so it did not compile.
+
+### Changes from 7a98ba2 to 5e0a367
 
 - 9ace86c changes `golden/gen/main.go` only. It removes the conflict markers, keeps both sides (A6's `seq_ref.json` cases and A7's `health.json` and `reserved_keys.json` cases), and puts back the closing brace of `seqRefPatchCases` that the conflict had split. This is the same resolution the previous review made in a scratch clone.
 - 5e0a367 changes tests only (`src/generated_tests.rs`, `src/health/tests.rs`) and adds no assertion without support.
@@ -26,7 +42,7 @@ This report replaces the one for 7a98ba20890e7d6431a915b61a7e5f11a955841c. That 
   - It builds, runs and exits 0.
   - Afterwards `git status` in the copy is clean. All seven golden files are unchanged: `events.json`, `filter_contract.json`, `health.json`, `query_options.json`, `reserved_keys.json`, `seq_ref.json`, `times.json`. So is `golden/SOURCE`.
   - The Go clone was clean afterwards, and both scratch copies were then deleted.
-- **Tests.** `timeout 300 cargo test -p gotoes` passes: 177 unit tests, plus 9, 5 and 6 integration tests in `public_api`, `public_api_health` and `public_api_seq_ref`.
+- **Tests.** At 5e0a367 and again at 016e6c2, `timeout 300 cargo test -p gotoes` passes: 177 unit tests, plus 9, 5 and 6 integration tests in `public_api`, `public_api_health` and `public_api_seq_ref`.
 - **Earlier changes.** 7a98ba2 (the split of `tests/public_api.rs` into three files) moves tests unchanged. This was checked in the previous review and has not been touched since.
 - **Go side.** There is no test file for `internal/health`, for the root `health.go` or for `internal/store/reserved_key.go`. `RunReservedKeyContract` is used only by the two stores' `stream_ordering_test.go`. The only Go tests that assert a health string by its literal are `postgresstore/replica_job_test.go:225` (`"writes_refused"`) and `postgresstore/start_server_check_test.go:120` (`"state=degraded"`).
 
@@ -56,7 +72,7 @@ This report replaces the one for 7a98ba20890e7d6431a915b61a7e5f11a955841c. That 
 
 Each one is supported by Go source or by a `MAPPING.md` row, and none contradicts Go.
 
-- **Parsing.** Parsing to `HealthState` / `HealthCondition` and the refusal of unknown and near-miss strings. The texts `unknown health state "..."` / `unknown health condition "..."` quote the string as Rust's `Debug` does, including the control characters added in 5e0a367.
+- **Parsing.** Parsing to `HealthState` / `HealthCondition` and the refusal of unknown and near-miss strings. The texts `unknown health state "..."` / `unknown health condition "..."` quote the string as Rust's `Debug` does, including the control characters added in 5e0a367 and the characters outside ASCII that do not print added in 016e6c2.
   - Tests: `health::tests::given_a_string_near_*`, `given_a_name_that_is_not_*`, `given_an_unknown_*`, `public_api_health::given_an_unknown_health_name_*`, and the parsing tests in `generated_tests`.
   - Support: the `MAPPING.md` row "converting a string to `HealthState` or `HealthCondition`" (proposed), which states the error text and its `Debug` quoting.
 - **Formatting.** Width, fill, alignment and precision applied to a displayed state or condition, including the width alone and the width with a precision added in 5e0a367. Go's types are strings, which `fmt` pads and truncates (`%12s`, `%10.3s`), with padding on the left by default for a string. Recorded in the `HealthState` and `HealthCondition` rows.
