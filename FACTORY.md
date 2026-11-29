@@ -67,6 +67,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
 Lowering a limit needs no discussion. Raising one, or adding a licence, is recorded here with the date and the reason.
 
 - 2026-11-29, the test adversary's pass rule. The rule was "fail when any wrong implementation passed". Over seven rounds on slices A2 to A4 the adversary showed that one family can never be closed: a variant that handles only the first N values of a list, or refuses more than N digits, passes any test that stops at N, and the same edit at N+1 passes the test that replaced it. Such a variant no longer fails the review, provided a test covers a range of sizes. Every other surviving wrong implementation still fails it, whatever its class. The adversary proposed this itself (`reviews/A4/adversary.md` at f5de904).
+- 2026-11-29, the same rule, by the founder's decision. A slice passes the adversary review when no wrong implementation of class (a), a plausible careless mistake affecting inputs applications send, or class (b), one affecting only unrealistic inputs, passes. A class (c) variant, a deliberate and contrived edit, no longer fails a slice; the adversary lists each one in its report. Reason: over thirteen rounds on slices A2 to A4 and two on slice A6 the adversary reached a point where it found no (a) or (b) variant and could still always write another deliberate edit that accepts one more specific input, or that changes the one line wiring a random source, which no in-process test can refuse (`reviews/A4/adversary.md` at f599af3).
 
 ## Reviews
 

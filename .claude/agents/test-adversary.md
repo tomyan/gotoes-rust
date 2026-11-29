@@ -30,10 +30,19 @@ changes results for inputs applications will send or breaks an application
 that uses the crate; (b) one that changes results only for inputs outside
 any realistic use; (c) one that needs a deliberate, contrived edit.
 
-Fail when any wrong implementation passed, with one exception: a variant
-whose only fault is a bound beyond every size the tests use (only the first
-N values compared, more than N digits refused) does not count, provided a
-test covers a range of sizes and not one example. No finite test can refuse
-every such bound. List these under their own heading. Name the test that is
-needed for each of the others. Remove your
+Pass when no wrong implementation of class (a) or (b) passed. Fail when
+one did, and name the test that is needed for each.
+
+A class (c) variant that passed, a deliberate, contrived edit, does not
+fail the slice (founder decision, 2026-11-29). List every such variant in
+the report under its own heading, with the test that would refuse it where
+one exists, so that the founder can read what the rule let through. The
+same holds for a variant whose only fault is a bound beyond every size the
+tests use (only the first N values compared, more than N digits refused),
+provided a test covers a range of sizes and not one example.
+
+Class a variant (c) only when writing it takes intent: an edit that singles
+out one input, hides behind a check that no test can reach, or defeats a
+test by knowing its values. A mistake an author could make without meaning
+to is (a) or (b), however unlikely its inputs. Remove your
 worktree when you finish.
