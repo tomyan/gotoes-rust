@@ -143,7 +143,7 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
     let golden = golden();
     assert_eq!(
         golden.erase_expired.len(),
-        22,
+        25,
         "the number of cases the generator writes"
     );
     for case in &golden.erase_expired {
@@ -183,7 +183,7 @@ fn expected_args(recorded: &[String], erasable_before: &str) -> Vec<String> {
 #[test]
 fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
     let cases = golden().erasure_overdue;
-    assert_eq!(cases.len(), 25, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 28, "the number of cases the generator writes");
     for case in cases {
         let statement = erasure_overdue_statement(&case.table, time(&case.now), case.bound);
 
@@ -200,7 +200,7 @@ fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
 #[test]
 fn given_each_erase_aggregate_call_go_was_given_then_the_statement_or_refusal_is_gos() {
     let cases = golden().erase_aggregate;
-    assert_eq!(cases.len(), 27, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 66, "the number of cases the generator writes");
     for case in cases {
         let result = erase_aggregate_statement(
             &case.table,

@@ -76,6 +76,48 @@
       "error": ""
     },
     {
+      "table": "Quotes",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM Quotes\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM Quotes\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "two words",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM two words\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM two words\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "quo\"te",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM quo\"te\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM quo\"te\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
       "table": "events",
       "watermark": 0,
       "batch_size": 1000,
@@ -341,6 +383,42 @@
       "bound": 41,
       "sent": {
         "sql": "\n\t\tSELECT min(erasure_expires_at) FROM a2345678901234567890123456789012\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "Quotes",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM Quotes\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "two words",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM two words\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "quo\"te",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM quo\"te\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
         "args": [
           "time:2026-11-29T10:10:30Z",
           "int64:41"
@@ -1013,6 +1091,60 @@
       "scope_error": ""
     },
     {
+      "table": "Quotes",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM Quotes\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "two words",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM two words\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "quo\"te",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM quo\"te\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
       "table": "quotes",
       "owner": "team:north",
       "namespace": "freight",
@@ -1287,6 +1419,654 @@
       },
       "error": "",
       "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " ",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": " ",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string: ",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": " ",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string: ",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " ",
+      "namespace": " ",
+      "aggregate_type": " ",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string: ",
+          "string: ",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "　",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:　",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "　",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:　",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "　",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:　",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "　",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:　"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "　",
+      "namespace": "　",
+      "aggregate_type": "　",
+      "aggregate_id": "　",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:　",
+          "string:　",
+          "string:　",
+          "string:　"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " ",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": " ",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string: ",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": " ",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string: ",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " ",
+      "namespace": " ",
+      "aggregate_type": " ",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string: ",
+          "string: ",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\r",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\r",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "\r",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:\r",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "\r",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:\r",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "\r",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:\r"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\r",
+      "namespace": "\r",
+      "aggregate_type": "\r",
+      "aggregate_id": "\r",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\r",
+          "string:\r",
+          "string:\r",
+          "string:\r"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\u000b",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\u000b",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "\u000b",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:\u000b",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "\u000b",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:\u000b",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "\u000b",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:\u000b"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\u000b",
+      "namespace": "\u000b",
+      "aggregate_type": "\u000b",
+      "aggregate_id": "\u000b",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\u000b",
+          "string:\u000b",
+          "string:\u000b",
+          "string:\u000b"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\f",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\f",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "\f",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:\f",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "\f",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:\f",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "\f",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:\f"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\f",
+      "namespace": "\f",
+      "aggregate_type": "\f",
+      "aggregate_id": "\f",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\f",
+          "string:\f",
+          "string:\f",
+          "string:\f"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " team:demo ",
+      "namespace": "\tdelivery\t",
+      "aggregate_type": "quote\n",
+      "aggregate_id": "\r\nquote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: team:demo ",
+          "string:\tdelivery\t",
+          "string:quote\n",
+          "string:\r\nquote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo ",
+      "namespace": " delivery",
+      "aggregate_type": " quote ",
+      "aggregate_id": "quote-1\n",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo ",
+          "string: delivery",
+          "string: quote ",
+          "string:quote-1\n"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "a\u0000b",
+      "namespace": "c\u0000d",
+      "aggregate_type": "e\u0000f",
+      "aggregate_id": "g\u0000h",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:a\u0000b",
+          "string:c\u0000d",
+          "string:e\u0000f",
+          "string:g\u0000h"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "\u0000a",
+      "namespace": "b\u0000",
+      "aggregate_type": "\u0000\u0000",
+      "aggregate_id": "a\u0000\u0000b",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:\u0000a",
+          "string:b\u0000",
+          "string:\u0000\u0000",
+          "string:a\u0000\u0000b"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "Team:Demo",
+      "namespace": "DELIVERY",
+      "aggregate_type": "Quote",
+      "aggregate_id": "QUOTE-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:Team:Demo",
+          "string:DELIVERY",
+          "string:Quote",
+          "string:QUOTE-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "back\\slash",
+      "namespace": "a\\\\b",
+      "aggregate_type": "\\",
+      "aggregate_id": "\\n",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:back\\slash",
+          "string:a\\\\b",
+          "string:\\",
+          "string:\\n"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
     }
   ],
   "notify": [
@@ -1351,6 +2131,45 @@
         "sql": "SELECT pg_notify($1, $2)",
         "args": [
           "string:a2345678901234567890123456789012",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "Quotes",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:Quotes",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "two words",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:two words",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "quo\"te",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:quo\"te",
           "string:12346"
         ]
       }
@@ -1720,6 +2539,21 @@
       "sql": "LISTEN \"a2345678901234567890123456789012\""
     },
     {
+      "table": "Quotes",
+      "channel": "Quotes",
+      "sql": "LISTEN \"Quotes\""
+    },
+    {
+      "table": "two words",
+      "channel": "two words",
+      "sql": "LISTEN \"two words\""
+    },
+    {
+      "table": "quo\"te",
+      "channel": "quo\"te",
+      "sql": "LISTEN \"quo\"\"te\""
+    },
+    {
       "table": "",
       "channel": "",
       "sql": "LISTEN \"\""
@@ -1783,6 +2617,111 @@
       "table": "",
       "channel": "it's",
       "sql": "LISTEN \"it's\""
+    },
+    {
+      "table": "",
+      "channel": "a\\b",
+      "sql": "LISTEN \"a\\b\""
+    },
+    {
+      "table": "",
+      "channel": "\\",
+      "sql": "LISTEN \"\\\""
+    },
+    {
+      "table": "",
+      "channel": "\\\\",
+      "sql": "LISTEN \"\\\\\""
+    },
+    {
+      "table": "",
+      "channel": "back\\\"quote",
+      "sql": "LISTEN \"back\\\"\"quote\""
+    },
+    {
+      "table": "",
+      "channel": "tab\tinside",
+      "sql": "LISTEN \"tab\tinside\""
+    },
+    {
+      "table": "",
+      "channel": "line\nfeed",
+      "sql": "LISTEN \"line\nfeed\""
+    },
+    {
+      "table": "",
+      "channel": "carriage\rreturn",
+      "sql": "LISTEN \"carriage\rreturn\""
+    },
+    {
+      "table": "",
+      "channel": "\tleading",
+      "sql": "LISTEN \"\tleading\""
+    },
+    {
+      "table": "",
+      "channel": "trailing\n",
+      "sql": "LISTEN \"trailing\n\""
+    },
+    {
+      "table": "",
+      "channel": " padded ",
+      "sql": "LISTEN \" padded \""
+    },
+    {
+      "table": "",
+      "channel": " ",
+      "sql": "LISTEN \" \""
+    },
+    {
+      "table": "",
+      "channel": "  two  ",
+      "sql": "LISTEN \"  two  \""
+    },
+    {
+      "table": "",
+      "channel": " nbsp ",
+      "sql": "LISTEN \" nbsp \""
+    },
+    {
+      "table": "",
+      "channel": "\u0001\u0002",
+      "sql": "LISTEN \"\u0001\u0002\""
+    },
+    {
+      "table": "",
+      "channel": "ab",
+      "sql": "LISTEN \"ab\""
+    },
+    {
+      "table": "",
+      "channel": "UPPER",
+      "sql": "LISTEN \"UPPER\""
+    },
+    {
+      "table": "",
+      "channel": "a\u0000",
+      "sql": "LISTEN \"a\""
+    },
+    {
+      "table": "",
+      "channel": "a\u0000\u0000b\u0000c",
+      "sql": "LISTEN \"a\""
+    },
+    {
+      "table": "",
+      "channel": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "sql": "LISTEN \"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\""
+    },
+    {
+      "table": "",
+      "channel": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "sql": "LISTEN \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\""
+    },
+    {
+      "table": "",
+      "channel": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "sql": "LISTEN \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\""
     }
   ]
 }

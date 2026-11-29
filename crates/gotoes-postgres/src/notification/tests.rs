@@ -34,7 +34,7 @@ fn golden() -> Golden {
 #[test]
 fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_is_gos() {
     let cases = golden().notify;
-    assert_eq!(cases.len(), 29, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 32, "the number of cases the generator writes");
     for case in cases {
         let statement = notify_statement(&case.table, &case.seqs);
 
@@ -50,7 +50,7 @@ fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_
 #[test]
 fn given_each_channel_go_was_given_then_the_listen_statement_is_what_lib_pq_sends() {
     let cases = golden().listen;
-    assert_eq!(cases.len(), 18, "the number of cases the generator writes");
+    assert_eq!(cases.len(), 42, "the number of cases the generator writes");
     for case in cases {
         assert_eq!(
             listen_statement(&case.channel),
@@ -68,7 +68,7 @@ fn given_each_table_go_was_given_then_its_channel_is_gos() {
         .into_iter()
         .filter(|case| !case.table.is_empty())
         .collect();
-    assert_eq!(cases.len(), 5, "the tables the generator made stores on");
+    assert_eq!(cases.len(), 8, "the tables the generator made stores on");
     for case in cases {
         assert_eq!(notification_channel(&case.table), case.channel);
     }
@@ -130,4 +130,18 @@ fn given_the_default_channel_then_the_listen_statement_quotes_it() {
 #[test]
 fn given_the_notify_statement_then_its_text_is_gos() {
     assert_eq!(NOTIFY_SQL, "SELECT pg_notify($1, $2)");
+}
+
+// The channel is the table name as given: Go's notificationChannel returns
+// it unchanged. No store is on a table named with a capital (the table-name
+// check refuses one), so this pins the function, not a store.
+#[test]
+fn given_a_table_name_with_capitals_then_the_channel_and_the_notification_keep_them() {
+    let statement = notify_statement("Quotes", &[1]).expect("one sequence notifies");
+
+    assert_eq!(notification_channel("Quotes"), "Quotes");
+    assert_eq!(
+        statement.parameters[0],
+        Parameter::Text("Quotes".to_owned())
+    );
 }

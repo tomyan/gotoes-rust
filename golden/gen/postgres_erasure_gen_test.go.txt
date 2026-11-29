@@ -164,6 +164,33 @@ func p8ErrorText(err error) string {
 // the longest validateTableName accepts (32 bytes).
 var p8Tables = []string{"events", "quotes", "_", "carrier_quotes_2026", "a2345678901234567890123456789012"}
 
+// p8OddTables are names validateTableName refuses, so no store can be on
+// one. The generator sets them on a store after it is built, to record that
+// every statement writes the table name as given, unquoted and in its own
+// case, and that the channel is the name as given.
+var p8OddTables = []string{"Quotes", "two words", `quo"te`}
+
+// p8StoreOnOddTable is p8Store on "events" with its table name then set to
+// table.
+func p8StoreOnOddTable(t *testing.T, db *sql.DB, table string, bound int64) *Store {
+	t.Helper()
+	s := p8Store(t, db, "events", bound)
+	s.tableName = table
+	return s
+}
+
+// p8StoreOn is a store on table, whether or not the constructor accepts
+// the name.
+func p8StoreOn(t *testing.T, db *sql.DB, table string, bound int64) *Store {
+	t.Helper()
+	for _, odd := range p8OddTables {
+		if table == odd {
+			return p8StoreOnOddTable(t, db, table, bound)
+		}
+	}
+	return p8Store(t, db, table, bound)
+}
+
 var p8Bounds = []int64{0, 1, 41, 1000, math.MaxInt64, -1, math.MinInt64}
 
 type p8Constants struct {
@@ -188,7 +215,7 @@ type p8EraseExpired struct {
 func p8EraseExpiredCases(t *testing.T, db *sql.DB) []p8EraseExpired {
 	var cases []p8EraseExpired
 	add := func(table string, watermark int64, batchSize int) {
-		s := p8Store(t, db, table, 0)
+		s := p8StoreOn(t, db, table, 0)
 		before := time.Now()
 		_, err := s.EraseExpiredEvents(context.Background(), watermark, batchSize)
 		after := time.Now()
@@ -201,7 +228,7 @@ func p8EraseExpiredCases(t *testing.T, db *sql.DB) []p8EraseExpired {
 		}
 		cases = append(cases, c)
 	}
-	for _, table := range p8Tables {
+	for _, table := range append(p8Tables, p8OddTables...) {
 		add(table, 41, erasureBatchSize)
 	}
 	for _, bound := range p8Bounds {
@@ -265,7 +292,7 @@ func p8Nows() []time.Time {
 func p8OverdueCases(t *testing.T, db *sql.DB) []p8Overdue {
 	var cases []p8Overdue
 	add := func(table string, now time.Time, bound int64) {
-		s := p8Store(t, db, table, bound)
+		s := p8StoreOn(t, db, table, bound)
 		overdue, err := s.erasureOverdue(context.Background(), now)
 		if err != nil || overdue != 0 {
 			t.Fatalf("erasureOverdue: %v, %v", overdue, err)
@@ -273,7 +300,7 @@ func p8OverdueCases(t *testing.T, db *sql.DB) []p8Overdue {
 		cases = append(cases, p8Overdue{Table: table, Now: now.Format(time.RFC3339Nano), Bound: bound, Sent: p8One(t, "erasureOverdue")})
 	}
 	nows := p8Nows()
-	for _, table := range p8Tables {
+	for _, table := range append(p8Tables, p8OddTables...) {
 		add(table, nows[0], 41)
 	}
 	for _, bound := range p8Bounds {
@@ -372,7 +399,7 @@ type p8EraseAggregate struct {
 func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
 	var cases []p8EraseAggregate
 	add := func(table, owner, namespace, aggregateType, aggregateID string) {
-		s := p8Store(t, db, table, 0)
+		s := p8StoreOn(t, db, table, 0)
 		_, err := s.eraseAggregateEvents(context.Background(), owner, namespace, aggregateType, aggregateID)
 		c := p8EraseAggregate{
 			Table: table, Owner: owner, Namespace: namespace, AggregateType: aggregateType, AggregateID: aggregateID,
@@ -386,7 +413,7 @@ func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
 		}
 		cases = append(cases, c)
 	}
-	for _, table := range p8Tables {
+	for _, table := range append(p8Tables, p8OddTables...) {
 		add(table, "team:demo", "delivery", "quote", "quote-1")
 	}
 	// Every combination of empty and non-empty parameters.
@@ -407,6 +434,23 @@ func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
 	add("events", "o'brien", `quo"te`, "a;b", "$1")
 	add("events", "\x00", "ünïcode", "quote", "quote-1")
 	add("events", "same", "same", "same", "same")
+	// White space other than the ASCII space, alone in each position and in
+	// all: concrete values, sent as given.
+	for _, space := range []string{"\u00a0", "\u3000", "\u2003", "\r", "\v", "\f"} {
+		add("events", space, "delivery", "quote", "quote-1")
+		add("events", "team:demo", space, "quote", "quote-1")
+		add("events", "team:demo", "delivery", space, "quote-1")
+		add("events", "team:demo", "delivery", "quote", space)
+		add("events", space, space, space, space)
+	}
+	// Values with white space around them, a NUL inside them and a NUL at
+	// either end: sent whole and unchanged.
+	add("events", " team:demo ", "\tdelivery\t", "quote\n", "\r\nquote-1")
+	add("events", "team:demo ", " delivery", " quote ", "quote-1\n")
+	add("events", "a\x00b", "c\x00d", "e\x00f", "g\x00h")
+	add("events", "\x00a", "b\x00", "\x00\x00", "a\x00\x00b")
+	add("events", "Team:Demo", "DELIVERY", "Quote", "QUOTE-1")
+	add("events", `back\slash`, `a\\b`, `\`, `\n`)
 	return cases
 }
 
@@ -450,7 +494,7 @@ func p8NotifyCases(t *testing.T, db *sql.DB) []p8Notify {
 	batches = append(batches, ten)
 	var cases []p8Notify
 	add := func(table string, seqs []int64) {
-		s := p8Store(t, db, table, 0)
+		s := p8StoreOn(t, db, table, 0)
 		s.notifyCommitted(context.Background(), seqs)
 		c := p8Notify{Table: table, Seqs: seqs}
 		if sent := p8Take(); len(sent) == 1 {
@@ -460,7 +504,7 @@ func p8NotifyCases(t *testing.T, db *sql.DB) []p8Notify {
 		}
 		cases = append(cases, c)
 	}
-	for _, table := range p8Tables {
+	for _, table := range append(p8Tables, p8OddTables...) {
 		add(table, []int64{12346})
 	}
 	for _, seqs := range batches {
@@ -482,13 +526,16 @@ type p8Listen struct {
 
 func p8ListenCases(t *testing.T, db *sql.DB) []p8Listen {
 	var cases []p8Listen
-	for _, table := range p8Tables {
-		channel := p8Store(t, db, table, 0).notificationChannel()
+	for _, table := range append(p8Tables, p8OddTables...) {
+		channel := p8StoreOn(t, db, table, 0).notificationChannel()
 		cases = append(cases, p8Listen{Table: table, Channel: channel, SQL: "LISTEN " + pq.QuoteIdentifier(channel)})
 	}
 	// Not channels a store can have (a table name has none of these
 	// characters): they record what lib/pq's quoting does.
-	for _, channel := range []string{"", `quo"te`, `"`, `""`, `a"b"c`, "two words", "Mixed", "a\x00b", "\x00", `x"` + "\x00" + `y"`, "ünï", "semi;colon", "it's"} {
+	for _, channel := range []string{"", `quo"te`, `"`, `""`, `a"b"c`, "two words", "Mixed", "a\x00b", "\x00", `x"` + "\x00" + `y"`, "ünï", "semi;colon", "it's",
+		`a\b`, `\`, `\\`, `back\"quote`, "tab\tinside", "line\nfeed", "carriage\rreturn", "\tleading", "trailing\n",
+		" padded ", " ", "  two  ", "\u00a0nbsp\u00a0", "\x01\x02", "a\x7fb", "UPPER", "a\x00", "a\x00\x00b\x00c",
+		strings.Repeat("c", 63), strings.Repeat("c", 64), strings.Repeat("c", 200)} {
 		cases = append(cases, p8Listen{Channel: channel, SQL: "LISTEN " + pq.QuoteIdentifier(channel)})
 	}
 	return cases
