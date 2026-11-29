@@ -686,6 +686,8 @@ func seqRefPatchInputs() []seqRefPatchInput {
 		{"one marker given twice", `[1234567890123456]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefA, 1, 1, 17}}, []int64{10, 11}},
 		{"one located marker given twice", `[1234567890123456]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
 		{"one located marker given twice, another between", `[1234567890123456,6543210987654321]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 18, 34}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
+		{"one located marker given twice, the higher position first", `[1234567890123456]`, [][4]int64{{seqRefA, 1, 1, 17}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
+		{"two spans with one start, the longer given first", `[1234567890123456]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefA, 1, 1, 5}}, []int64{10, 11}},
 		{"two spans that overlap by one byte", `[12345678901234566543210987654321]`, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 16, 33}}, []int64{10, 11}},
 		{"the second span inside the first", pair, [][4]int64{{seqRefA, 0, 1, 17}, {seqRefB, 1, 5, 9}}, []int64{10, 11}},
 		{"the later span is given first and overlaps", pair, [][4]int64{{seqRefB, 1, 5, 9}, {seqRefA, 0, 1, 17}}, []int64{10, 11}},
