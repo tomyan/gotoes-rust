@@ -3,11 +3,14 @@
 //! reserved-key rule. An example list cannot hold every string that is
 //! nearly a name; these tests try every single-character insertion,
 //! deletion and substitution of each real value, and a few thousand strings
-//! from a fixed sequence, so every run tries the same strings.
+//! from a fixed sequence, so every run tries the same strings. The text of
+//! a refusal is compared with `Debug`'s quoting for every character.
 
 use std::collections::HashSet;
 
-use crate::{HealthCondition, HealthState, refuse_reserved_key};
+use crate::{
+    HealthCondition, HealthState, UnknownHealthCondition, UnknownHealthState, refuse_reserved_key,
+};
 
 /// The strings of Go's three states.
 const STATE_NAMES: [&str; 3] = ["ok", "degraded", "failed"];
@@ -269,4 +272,29 @@ fn given_a_generated_key_other_than_the_two_reserved_ones_then_it_is_accepted() 
         refused >= 4,
         "the two reserved keys were tried each way: {refused}"
     );
+}
+
+/// Every Unicode scalar value, alone and after a letter: `Debug` quotes a
+/// combining mark at the start of a string differently from one after
+/// another character.
+fn every_character_alone_and_after_a_letter() -> impl Iterator<Item = String> {
+    (0..=0x0010_FFFF_u32)
+        .filter_map(char::from_u32)
+        .flat_map(|character| [character.to_string(), format!("a{character}")])
+}
+
+#[test]
+fn given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does() {
+    let mut tried = 0;
+    for name in every_character_alone_and_after_a_letter() {
+        let state = UnknownHealthState { name: name.clone() };
+        assert_eq!(state.to_string(), format!("unknown health state {name:?}"));
+        let condition = UnknownHealthCondition { name: name.clone() };
+        assert_eq!(
+            condition.to_string(),
+            format!("unknown health condition {name:?}")
+        );
+        tried += 1;
+    }
+    assert_eq!(tried, 2 * 1_112_064, "every scalar value, twice");
 }
