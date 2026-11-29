@@ -1,8 +1,8 @@
 //! Filter tests over ranges: the matching value at every position of lists
 //! of every length up to eight, and an event with each field empty.
 
-use super::Filter;
 use super::tests::{aggregate_ids, aggregate_type, namespace, owners, quote_event, schema_types};
+use super::{Filter, matches_filters};
 use crate::EventMetadata;
 
 /// A list of `length` values that match nothing, with `value` at `position`.
@@ -96,4 +96,66 @@ fn given_an_event_with_each_field_empty_then_a_filter_naming_a_value_does_not_ma
             "{filter:?} must not match an event with that field empty"
         );
     }
+}
+
+/// Filters that name no value an emptied field could fail to equal.
+fn filters_that_match_an_event_with(emptied: &str) -> Vec<Filter> {
+    let mut filters = vec![Filter::default(), owners(&["*"])];
+    if emptied != "namespace" {
+        filters.push(namespace("delivery"));
+    }
+    if emptied != "aggregate_type" {
+        filters.push(aggregate_type("quote"));
+    }
+    filters
+}
+
+#[test]
+fn given_an_event_with_a_field_empty_then_filters_that_do_not_name_that_field_still_match() {
+    let cases = [
+        ("owner", quote_without(|event| event.owner.clear())),
+        ("namespace", quote_without(|event| event.namespace.clear())),
+        (
+            "aggregate_type",
+            quote_without(|event| event.aggregate_type.clear()),
+        ),
+        (
+            "aggregate_id",
+            quote_without(|event| event.aggregate_id.clear()),
+        ),
+        (
+            "schema_type",
+            quote_without(|event| event.schema_type.clear()),
+        ),
+    ];
+    for (emptied, event) in cases {
+        assert!(matches_filters(&event, &[]), "no filters, {emptied} empty");
+        for filter in filters_that_match_an_event_with(emptied) {
+            assert!(
+                filter.matches(&event),
+                "{emptied} empty: {filter:?} must match"
+            );
+        }
+    }
+}
+
+#[test]
+fn given_an_event_with_every_text_field_empty_then_the_filters_that_match_everything_match_it() {
+    let empty = quote_without(|event| {
+        for field in [
+            &mut event.id,
+            &mut event.owner,
+            &mut event.schema_type,
+            &mut event.aggregate_type,
+            &mut event.aggregate_id,
+            &mut event.namespace,
+        ] {
+            field.clear();
+        }
+    });
+    assert!(matches_filters(&empty, &[]));
+    assert!(Filter::default().matches(&empty));
+    assert!(owners(&["*"]).matches(&empty));
+    assert!(owners(&["team:other", "*"]).matches(&empty));
+    assert!(aggregate_type("").matches(&empty));
 }

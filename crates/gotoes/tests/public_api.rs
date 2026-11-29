@@ -196,3 +196,13 @@ fn given_values_of_the_documented_types_then_each_field_takes_them() {
         QueryOptionsError::NegativeAtLeastSequence(i64::MIN)
     );
 }
+
+#[test]
+fn given_text_that_outlives_the_event_then_a_payload_can_borrow_from_it() {
+    let text = r#"{"metadata":{"seq":1,"id":"e","owner":"o","created":"2026-11-29T10:15:30Z","schema_type":"s","aggregate_type":"a","aggregate_id":"i","namespace":"n","origin":{"actor":""}},"data":"north"}"#;
+    let raw: Event<&serde_json::value::RawValue> = serde_json::from_str(text).expect("it decodes");
+    assert_eq!(raw.data.get(), r#""north""#);
+    let borrowed: Event<&str> = serde_json::from_str(text).expect("it decodes");
+    assert_eq!(borrowed.data, "north");
+    assert_eq!(borrowed.metadata.seq, 1);
+}
