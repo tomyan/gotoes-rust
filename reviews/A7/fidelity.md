@@ -1,4 +1,4 @@
-Commit: 016e6c247a23e16ac122ed843daabd23e8c51548
+Commit: 2751c7c14b384f010fd549a2f1a27640a3f9ff8d
 Verdict: pass
 
 # Fidelity review of slice A7 (store health types, reserved-key rule)
@@ -7,9 +7,21 @@ Base 026bc3dc8288f02ad45aa77e5716a7cda66da42c (slice A6's reviewed head). Go ref
 
 Nothing is missing or weakened. The golden files regenerate from Go.
 
-This report replaces the one for 5e0a3676d833f0acb8873dc9efb4c6c87702c197, which passed.
+This report replaces the one for 016e6c247a23e16ac122ed843daabd23e8c51548, which passed.
 
-## Changes since 5e0a367
+## Changes since 016e6c2
+
+- 2751c7c changes `crates/gotoes/src/generated_tests.rs` only. `git diff 016e6c2 2751c7c` touches nothing else outside `reviews/`. Library code, `golden/`, `golden/gen/main.go` and `scripts/` are unchanged. 99336b4 (HEAD of the work tree) adds review reports only.
+- The change adds one test and one helper, plus an import and one sentence in the module comment. No existing assertion is changed or removed.
+- The new test is `given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does`.
+  - It takes every Unicode scalar value (1,112,064), both alone and after the letter `a`.
+  - For each string it checks that `UnknownHealthState` displays as `unknown health state {name:?}` and `UnknownHealthCondition` as `unknown health condition {name:?}`.
+  - It also checks how many strings it tried.
+  - The text it checks is the one the `MAPPING.md` row "converting a string to `HealthState` or `HealthCondition`" (proposed) states. Go has no such refusal, so no Go test is involved.
+- At 2751c7c, `timeout 300 cargo test -p gotoes` passes: 178 unit tests, plus 9, 5 and 6 integration tests. The unit tests take 2.56 s in total, within the 30-second limit.
+- Because the generator and the golden files are unchanged since 5e0a367, the regeneration result below still holds.
+
+## Changes from 5e0a367 to 016e6c2
 
 - 016e6c2 changes `crates/gotoes/src/generated_tests.rs` only. `git diff 5e0a367 016e6c2` touches nothing else outside `reviews/`. Library code, `golden/`, `golden/gen/main.go` and `scripts/` are unchanged. dd09226 (HEAD of the work tree) adds review reports only.
 - The generator's alphabet gains seven characters outside ASCII that do not print: U+FEFF, U+00A0, U+00AD, U+200B, U+2028, U+0085 and U+0301. Every refused generated string is then checked by `assert_refused` (the name, and the text with `Debug` quoting), so each of these is now checked too. This adds cases and takes none away.
@@ -18,8 +30,7 @@ This report replaces the one for 5e0a3676d833f0acb8873dc9efb4c6c87702c197, which
   - Two new samples are added: `\u{feff}ok` and `ok\u{a0}`.
   - The earlier check that the empty string is generated is now the sample `""` in `distinct`. `distinct` is built from `first`, so this check is equivalent.
   - The run-to-run equality check and the `> 20_000` distinct-strings bound are unchanged.
-- Because the generator and the golden files are unchanged since 5e0a367, the regeneration result below still holds.
-- `timeout 300 cargo test -p gotoes` at 016e6c2 passes: 177 unit tests, plus 9, 5 and 6 integration tests.
+- At 016e6c2, `timeout 300 cargo test -p gotoes` passed: 177 unit tests, plus 9, 5 and 6 integration tests.
 
 ## Earlier history
 
@@ -72,7 +83,7 @@ The 5e0a367 report replaced the one for 7a98ba20890e7d6431a915b61a7e5f11a955841c
 
 Each one is supported by Go source or by a `MAPPING.md` row, and none contradicts Go.
 
-- **Parsing.** Parsing to `HealthState` / `HealthCondition` and the refusal of unknown and near-miss strings. The texts `unknown health state "..."` / `unknown health condition "..."` quote the string as Rust's `Debug` does, including the control characters added in 5e0a367 and the characters outside ASCII that do not print added in 016e6c2.
+- **Parsing.** Parsing to `HealthState` / `HealthCondition` and the refusal of unknown and near-miss strings. The texts `unknown health state "..."` / `unknown health condition "..."` quote the string as Rust's `Debug` does, including the control characters added in 5e0a367 and the characters outside ASCII that do not print added in 016e6c2. Since 2751c7c, both refusal texts are also compared with `Debug` for every Unicode scalar value, alone and after a letter.
   - Tests: `health::tests::given_a_string_near_*`, `given_a_name_that_is_not_*`, `given_an_unknown_*`, `public_api_health::given_an_unknown_health_name_*`, and the parsing tests in `generated_tests`.
   - Support: the `MAPPING.md` row "converting a string to `HealthState` or `HealthCondition`" (proposed), which states the error text and its `Debug` quoting.
 - **Formatting.** Width, fill, alignment and precision applied to a displayed state or condition, including the width alone and the width with a precision added in 5e0a367. Go's types are strings, which `fmt` pads and truncates (`%12s`, `%10.3s`), with padding on the left by default for a string. Recorded in the `HealthState` and `HealthCondition` rows.

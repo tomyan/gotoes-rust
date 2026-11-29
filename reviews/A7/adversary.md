@@ -1,5 +1,5 @@
-Commit: 016e6c247a23e16ac122ed843daabd23e8c51548
-Verdict: fail
+Commit: 2751c7c14b384f010fd549a2f1a27640a3f9ff8d
+Verdict: pass
 
 # Test adversary, slice A7 (store health types, reserved-key rule)
 
@@ -8,73 +8,18 @@ fresh scratch work tree at the commit above (`CARGO_TARGET_DIR` unset) and
 judged by `timeout 200 cargo nextest run -p gotoes --no-fail-fast` and
 `scripts/structure-check` (which compares `scripts/public-surface` with
 `public-surface.txt`). An attempt is caught when either refuses it. The
-unchanged commit passes both (197 tests). The pass rule in
+unchanged commit passes both: 198 tests in 2.6 s. The pass rule in
 `.claude/agents/test-adversary.md` is the same at this commit as at 7a98ba2.
 
-The library code has not changed since 7a98ba2. 016e6c2 changes only
-`generated_tests.rs`, adding seven characters outside ASCII that do not
-print to the alphabet. Every attempt caught in earlier rounds is still
-caught, because the tests only grew.
+The library code has not changed since 7a98ba2. 2751c7c adds one test:
+`given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does`.
+For every Unicode scalar value, alone and after a letter, it compares both
+refusals' text with `Debug`'s quoting. Every attempt caught in earlier
+rounds is still caught, because the tests only grew.
 
-This round re-ran B3 (the one that passed at 5e0a367), B1, B2, the class (c)
-variants and the bound variant, and tried two fresh variants of the
-quoting. One of the fresh variants, B5, passed. It is class (b), so the
-verdict is `fail`.
-
-## Passed: class (b)
-
-### B5. The unknown-name errors keep letters and ASCII punctuation as they are, and escape the rest
-
-    -        write!(formatter, "unknown health state {:?}", self.name)
-    +        write!(formatter, "unknown health state \"{}\"", quote(&self.name))
-    -        write!(formatter, "unknown health condition {:?}", self.name)
-    +        write!(formatter, "unknown health condition \"{}\"", quote(&self.name))
-    +
-    +fn quote(name: &str) -> String {
-    +    name.chars()
-    +        .map(|character| match character {
-    +            c if c != '"' && c != '\\' && (c.is_alphanumeric() || c.is_ascii_graphic() || c == ' ') => c.to_string(),
-    +            c => c.escape_debug().to_string(),
-    +        })
-    +        .collect()
-    +}
-
-Not caught. This rule keeps letters, digits, ASCII punctuation and the space
-as they are, and passes every other character through `char::escape_debug`.
-It matches `Debug` on every character in the alphabet. It departs from
-`Debug` on 977 code points: the combining marks that Unicode also counts as
-letters (`is_alphanumeric`). `Debug` escapes every grapheme-extending
-character, and this rule keeps these ones because they are letters.
-Examples are U+0345, U+0363 to U+036F, the Hebrew points from U+05B0, the
-Arabic vowel marks from U+064B, and Devanagari U+0941 (so `"कु"` is written
-`"कु"` where `Debug` writes `"क\u{941}"`).
-
-I counted these with a standalone program that compares the rule with
-`format!("{:?}")` for every `char`. U+0301, the combining mark in the
-alphabet, is not a letter, so this rule escapes it as `Debug` does.
-
-Keeping the visible characters and escaping the rest is a design an author
-can choose without meaning anything wrong by it. Only the error text is
-wrong, and only for refused names holding a combining mark that is a
-letter. That is class (b).
-
-Test needed: one test over every `char` refuses this rule and every other
-rule that quotes character by character:
-
-    for character in (0..=0x10FFFF).filter_map(char::from_u32) {
-        let name = character.to_string();
-        assert_eq!(
-            UnknownHealthState { name: name.clone() }.to_string(),
-            format!("unknown health state {name:?}"),
-        );
-        // and the same for UnknownHealthCondition
-    }
-
-That is 1,112,064 characters. A debug build of the comparison above took
-0.6 s, so it fits in the suite's time limit. A smaller alternative is to add
-U+0345, U+05B0 and U+0941 to the generator's alphabet. That refuses this
-rule, but not the next rule that departs from `Debug` on some other set of
-characters.
+No class (a) or class (b) implementation passed, so the verdict is `pass`.
+Two class (c) variants and one bound-only variant passed. They are listed
+below and do not fail the slice under the rule.
 
 ## Passed: class (c)
 
@@ -111,12 +56,17 @@ and text are compared.
 
 ## Caught this round
 
+Every quoting variant below replaces the two `Display` bodies with
+`write!(formatter, "unknown health {kind} \"{}\"", quote(&self.name))`.
+
 | Attempt | Refused by |
 |---|---|
-| B3 (5e0a367): escapes only ASCII control characters, `"` and `\` | `generated_tests::given_a_generated_string_that_is_not_a_{states,conditions}_name_...` (`assert_refused`) |
-| B4 (fresh): escapes `char::is_control`, white space other than the space, `"` and `\` | the same two tests (U+200B, U+FEFF, U+00AD, U+0301 are neither) |
-| B1 (7a98ba2): escapes only `\`, `"` and `\n` | the same two tests |
-| B2 (7a98ba2): escapes `\ " \n \r \t \0` with `escape_default` | the same two tests |
+| B6 (fresh): `name.escape_debug().to_string().replace("\\'", "'")`. `str::escape_debug` escapes a grapheme-extending character only at the start; `Debug` escapes it everywhere. A standalone comparison found 2,135 characters that differ after a letter. | `given_any_character_in_an_unknown_name_...`, both generated-string parse tests |
+| B5 (016e6c2): keeps letters, digits, ASCII punctuation and the space as they are, and escapes the rest with `char::escape_debug` | `given_any_character_in_an_unknown_name_...` |
+| B3 (5e0a367): escapes ASCII control characters, `"` and `\` only | `given_any_character_in_an_unknown_name_...`, both generated-string parse tests |
+
+B1, B2 and B4 (hand-written quoting that is narrower than B3 or B5) were
+caught at 016e6c2 by the generated-string tests, which are unchanged.
 
 ## Caught in earlier rounds and still caught (library unchanged, tests only added)
 
@@ -136,8 +86,11 @@ and text are compared.
 
 ## Not wrong
 
+- Quoting by hand with `char::escape_debug` for every character except `'`.
+  It passes the suite. A standalone program compared it with `Debug` for
+  every scalar value `c` in the strings `c`, `ac`, `cc`, `\u{301}c`, `ca`,
+  `c\u{301}` and `'c"\`, and found no difference: this is what
+  `<str as Debug>` does, character by character.
 - The refused key's aggregate type set by `if aggregate_type == "system" {
   "system" } else { "watermark" }` in place of the matched constant: only
   those two values reach that line.
-- Quoting by hand with `char::escape_debug` for every character except `'`:
-  this is what `<str as Debug>` does, character by character.

@@ -1,38 +1,44 @@
-Commit: 016e6c247a23e16ac122ed843daabd23e8c51548
+Commit: 2751c7c14b384f010fd549a2f1a27640a3f9ff8d
 Verdict: pass
 
-This is the second confirm pass of the cold review of slice A7, at 016e6c2.
+This is the third confirm pass of the cold review of slice A7, at 2751c7c.
 Base is 026bc3d (main). Go reference: gotoesdev/gotoes at 9bdd029. The
-previous passes were at 7a98ba2 (fail) and 5e0a367 (pass).
+previous passes were at 7a98ba2 (fail), 5e0a367 (pass) and 016e6c2 (pass).
 
 `scripts/check full` (CARGO_TARGET_DIR unset) exited 0. It ran on the
-checkout's HEAD, dd09226, which differs from 016e6c2 only under `reviews/A7/`.
+checkout's HEAD, 99336b4, which differs from 2751c7c only under `reviews/A7/`.
+The test stage ran 198 tests in 2.8 s, against the gate's 30 s limit
+(`scripts/check` line 40). The new test alone takes 2.5 s in the unoptimised
+test profile.
 
 ## Earlier finding
 
 ### 1. Conflict markers in `golden/gen/main.go`: still fixed
 
-`golden/gen/main.go` is unchanged since 5e0a367. At 5e0a367 I ran it as
-committed against Go 9bdd029: it built, and all seven golden files it wrote
-were byte-for-byte equal to the committed ones. `git diff 5e0a367 016e6c2`
-touches nothing under `golden/`.
+`git diff 016e6c2 2751c7c` touches nothing under `golden/`. At 5e0a367 I ran
+the generator, unchanged since then, against Go 9bdd029, and it rebuilt every
+golden file byte for byte.
 
-## Changes since 5e0a367 outside `reviews/`
+## Changes since 016e6c2 outside `reviews/`
 
 Only `crates/gotoes/src/generated_tests.rs` changed, and it holds only tests.
 No library code, public item, MAPPING.md row or record file changed.
 
-- The alphabet gains seven characters: U+FEFF, U+00A0, U+00AD, U+200B,
-  U+2028, U+0085 and U+0301. The comment above `alphabet()` names the same
-  seven, as a byte-order mark, a no-break space, a soft hyphen, a zero-width
-  space, a line separator, NEL and a combining acute accent. Seven are added
-  and seven are named, and each name matches its code point.
-- The generator test's separate `assert!`s become one list of samples. The
-  list keeps every earlier sample: `ok`, `closed`, `failed\r`, `\tok`,
-  `hole.open`, `"ok`, `o\u{1b}k`, `closed\u{7f}` and the empty string. The old
-  `empty > 0` count over `first` is now `""` in `distinct`. `distinct` is
-  built from `first`, so the condition is the same. Two samples are new:
-  `\u{feff}ok` and `ok\u{a0}`. Nothing that was checked before is lost.
+- New test `given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does`.
+  For every `char::from_u32` over 0..=0x10FFFF, alone and after `a`, it checks
+  that the `Display` text of `UnknownHealthState` and of
+  `UnknownHealthCondition` equals `unknown health state|condition {name:?}`.
+  Its count of 2 x 1,112,064 is right: 0x110000 code points less the 2,048
+  surrogates gives 1,112,064 scalar values. The helper's doc says that
+  `Debug` quotes a combining mark at the start of a string differently from
+  one after another character. That is true of `str::escape_debug`, which
+  escapes grapheme extenders only in first position.
+- The test is consistent with the code and with MAPPING.md, which says the
+  string is quoted as Rust's `Debug` quotes it. Both types have only a public
+  `name` field, and the test builds them directly, so it tests `Display`
+  only. Parsing is covered by the existing generated-string tests.
+- The module doc's added sentence and the widened `use` say what the code
+  does.
 
 ## Rechecked
 
