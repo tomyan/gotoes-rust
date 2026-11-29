@@ -33,8 +33,9 @@ if [ $# -eq 1 ]; then
   exit
 fi
 
+base=$(base_commit)
 failures=0
-for commit in $(git rev-list "$(base_commit)..HEAD"); do
+for commit in $(git rev-list "$base..HEAD"); do
   subject=$(git log -1 --format=%s "$commit")
   short=$(git rev-parse --short "$commit")
   check_subject "$subject" || { failures=$((failures + 1)); continue; }

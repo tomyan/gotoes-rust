@@ -34,13 +34,20 @@ import json, sys, tomllib
 print(json.dumps(tomllib.loads(sys.stdin.read()).get("workspace", {}).get("lints", {}), sort_keys=True))' 2>/dev/null || true
 }
 
-# base_commit: where this branch left main, or FACTORY_BASE while main has
-# no factory yet.
+# base_commit: where this branch left main. Fails hard when origin/main is
+# missing or does not contain the factory, rather than measuring against
+# FACTORY_BASE: that fallback mutated and checked every slice ever written
+# (FACTORY.md, "Defects found in the factory"). Callers assign the result to
+# a variable first, so that set -e stops the script on the failure.
 base_commit() {
   local base
-  if base=$(git merge-base HEAD origin/main 2>/dev/null) && git merge-base --is-ancestor "$FACTORY_BASE" "$base" 2>/dev/null; then
-    echo "$base"
-  else
-    echo "$FACTORY_BASE"
+  if ! base=$(git merge-base HEAD origin/main 2>/dev/null); then
+    echo "gate: no origin/main to measure this branch against; run: git fetch origin main" >&2
+    return 1
   fi
+  if ! git merge-base --is-ancestor "$FACTORY_BASE" "$base" 2>/dev/null; then
+    echo "gate: origin/main ($(git rev-parse --short origin/main)) does not contain the factory base ${FACTORY_BASE:0:7}; fetch origin main" >&2
+    return 1
+  fi
+  echo "$base"
 }
