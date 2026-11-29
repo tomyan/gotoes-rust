@@ -1,53 +1,67 @@
-Commit: 53b0720600977621873f2e639e6b2bdc921aa7f4
+Commit: da8f284f54efef40e3d3a6c2639167f7e4ffb52a
 Verdict: fail
 
-# Test adversary, slice P8
+# Test adversary, slice P8 (second review)
 
 Base 895257a. Modules reviewed: `bound_statement`, `erasure` (`aggregate`,
 `expired`, `expiry`, `scope`) and `notification` of `crates/gotoes-postgres`.
-Each variant was applied in a scratch worktree and run with
-`cargo nextest run -p gotoes-postgres`; each one that passed was then
-formatted and run through `cargo fmt --all --check`, `scripts/structure-check`
-and `cargo clippy --workspace --all-targets -- -D warnings`. The unmodified
-commit passes 55 tests.
+The first review was of 53b0720. Each variant was applied in a scratch
+worktree, formatted with `cargo fmt --all`, and run with
+`cargo nextest run -p gotoes-postgres`; each one that passed was then run
+through `scripts/structure-check`,
+`cargo clippy --workspace --all-targets --quiet -- -D warnings` and
+`cargo doc --workspace --no-deps` with `-D warnings`, and counts as passed
+only when all of those accept it. The unmodified commit passes 61 tests.
 
-The verdict is `fail` by the rule that any passing wrong implementation
+All nine variants that survived the first review (S1 to S9) are now caught,
+and so is the 63-byte bound B2.
+
+The verdict is `fail` only by the rule that any passing wrong implementation
 fails the slice. No survivor is of class (a): none changes a result for an
-input an application will send. Six are class (b), three are class (c), and
-two more fall under the size-bound exception.
+input an application will send. Three are class (b) and four are class (c).
+Three more fall under the size-bound exception.
+
+The class (c) survivors are of a kind no finite test list ends: each
+hard-codes a different treatment for one character or one formatting option
+that no case uses. They are listed because the rule asks for them; the
+caller decides whether they are worth a case each.
 
 ## Summary
 
 | Variant | Result | Class |
 |---|---|---|
-| S1 `erasable_before` through `checked_to_offset` | passed | (b) |
-| S2 channel lower-cased | passed | (b) |
-| S3 `LISTEN` identifier doubles backslashes | passed | (b) |
-| S4 `LISTEN` identifier cut at any control character | passed | (b) |
-| S5 `LISTEN` identifier trimmed | passed | (b) |
-| S6 erase-expired table quoted when outside `[a-z0-9_]` | passed | (b) |
-| S7 scope of only non-ASCII white space refused | passed | (c) |
-| S8 erase-aggregate parameters trimmed unless all white space | passed | (c) |
-| S9 erase-aggregate parameters cut at an interior NUL | passed | (c) |
+| N1 `erasable_before` subtracts the margin in the clock's offset, then converts | passed | (b) |
+| N4 erase-expired table name trimmed | passed | (b) |
+| N5 no notification when the table name is empty | passed | (b) |
+| N7 scope of only U+200B or U+FEFF refused | passed | (c) |
+| N11 erase-aggregate table name cut at a NUL | passed | (c) |
+| N12 `LISTEN` identifier loses U+FEFF | passed | (c) |
+| N13 scope refusal text applies a format width to the parameter name | passed | (c) |
 | B1 notify looks at the first 16 sequences only | passed | size bound, exempt |
-| B2 `LISTEN` identifier cut to 63 bytes | passed | size bound, exempt |
-| C1 to C14 | caught | |
+| B3 `LISTEN` identifier cut to 255 bytes | passed | size bound, exempt |
+| B4 erase-aggregate parameters cut to 64 characters | passed | size bound, exempt |
+| S1 to S9, B2 (survivors of the first review) | caught | |
+| N9, N10, N14 and C1 to C14 | caught | |
 
 ## Wrong implementations that passed
 
-### S1. `erasable_before` clamps to the latest time whenever the clock's UTC form is past year 9999 — class (b)
+### N1. `erasable_before` subtracts the margin from the clock's local date-time, then converts to UTC — class (b)
 
-A natural way to write the function with the `time` crate. For a clock whose
-UTC form is past the latest time by less than the margin (the latest
-date-time at offset -00:01), the result should be four minutes before the
-latest time; this returns the latest time. The tests cover "past the latest
-by more than the margin" (offset -01:00) and the latest time itself, not the
-range between. No clock reads such a time.
+A natural way to write the function with the `time` crate
+(`checked_sub`, then `checked_to_offset`). `OffsetDateTime::checked_sub`
+fails when the local date-time leaves the years -9999 to 9999, so for a
+clock whose local form is within the margin of the earliest date-time, at an
+offset west of UTC, this returns the earliest time where the exact result is
+in range. For `-9999-01-01T00:02:00-01:00` the result should be
+`-9999-01-01T00:57:00Z`; this returns `-9999-01-01T00:00:00Z` (confirmed
+with a probe test: it passes on the commit and fails on this variant). The
+tests at the early end use UTC and offset +14:00 only. No clock reads such a
+time.
 
 ```diff
 --- a/crates/gotoes-postgres/src/erasure/expiry.rs
 +++ b/crates/gotoes-postgres/src/erasure/expiry.rs
-@@ -25,10 +25,10 @@ pub(crate) const EXPIRED_ERASURE_MARGIN: Duration = Duration::minutes(5);
+@@ -25,10 +25,11 @@ pub(crate) const EXPIRED_ERASURE_MARGIN: Duration = Duration::minutes(5);
  /// and when `now` is so late that the result is after the latest, it is the
  /// latest. Go's `time.Time` holds both. No clock reads such a time.
  pub(crate) fn erasable_before(now: OffsetDateTime) -> OffsetDateTime {
@@ -57,76 +71,122 @@ range between. No clock reads such a time.
 -    } else {
 -        PrimitiveDateTime::MAX.assume_utc()
 -    })
-+    let earliest = PrimitiveDateTime::MIN.assume_utc();
-+    match now.checked_to_offset(time::UtcOffset::UTC) {
-+        Some(utc) => utc.checked_sub(EXPIRED_ERASURE_MARGIN).unwrap_or(earliest),
-+        None if now.unix_timestamp_nanos().is_negative() => earliest,
-+        None => PrimitiveDateTime::MAX.assume_utc(),
-+    }
++    now.checked_sub(EXPIRED_ERASURE_MARGIN)
++        .and_then(|bound| bound.checked_to_offset(time::UtcOffset::UTC))
++        .unwrap_or(if now.unix_timestamp_nanos().is_negative() {
++            PrimitiveDateTime::MIN.assume_utc()
++        } else {
++            PrimitiveDateTime::MAX.assume_utc()
++        })
  }
 ```
 
 Test needed: in `erasure/expiry_tests.rs`,
-`erasable_before(PrimitiveDateTime::MAX.assume_offset(UtcOffset::from_hms(0, -1, 0)))`
-equals the latest time less four minutes.
+`erasable_before((PrimitiveDateTime::MIN + Duration::minutes(2)).assume_offset(UtcOffset::from_hms(-1, 0, 0)))`
+equals the earliest time plus 57 minutes, in UTC.
 
-### S2. The channel is the table name in lower case — class (b)
+### N4. The erase-expired statement trims the table name — class (b)
 
-Two forms, both pass: in `notify_statement` only, and in
-`notification_channel` (return type changed to `String`; the tests compile
-against either). Every table in the tests and the reference file is lower
-case. Go's `validateTableName` accepts only `[a-z_][a-z0-9_]*`, so an
-accepted table name is never changed by this.
+The tables of the reference file now include `Quotes`, `two words` and
+`quo"te`, which refuse quoting and case changes (S6). None starts or ends
+with white space. The same edit passes in `erasure_overdue_statement` and
+`erase_aggregate_statement` by the same reasoning (not run separately). The
+table-name check refuses such a name, so no store sends one.
+
+```diff
+--- a/crates/gotoes-postgres/src/erasure/expired.rs
++++ b/crates/gotoes-postgres/src/erasure/expired.rs
+@@ -45,6 +45,7 @@ pub(crate) fn erase_expired_statement(
+     if batch_size < 1 {
+         return Err(BatchSizeBelowOne(batch_size));
+     }
++    let table = table.trim();
+     Ok(BoundStatement {
+         sql: format!(
+             "\n\t\tDELETE FROM {table}\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM {table}\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at < $1\n\t\t\tAND seq <= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq"
+```
+
+Test needed: a table named `" events "` in the generator's table list (it
+then reaches `erase_expired`, `erasure_overdue`, `erase_aggregate`, `notify`
+and `listen`), written into the text as given.
+
+### N5. No notification when the table name is empty — class (b)
+
+Every `notify` case has a table name of at least one byte. Go's
+`notifyCommitted` returns early only for no sequences. No store is on a
+table with an empty name.
 
 ```diff
 --- a/crates/gotoes-postgres/src/notification.rs
 +++ b/crates/gotoes-postgres/src/notification.rs
-@@ -32,7 +32,7 @@ pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStateme
+@@ -28,6 +28,9 @@ pub(crate) fn notification_channel(table: &str) -> &str {
+ /// notification, not ten. `None` when `seqs` is empty: nothing is sent.
+ /// The statement of Go's `notifyCommitted`.
+ pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStatement> {
++    if table.is_empty() {
++        return None;
++    }
+     let highest = seqs.iter().max()?;
      Some(BoundStatement {
          sql: NOTIFY_SQL.to_owned(),
-         parameters: vec![
--            Parameter::Text(notification_channel(table).to_owned()),
-+            Parameter::Text(notification_channel(table).to_lowercase()),
-             Parameter::Text(highest.to_string()),
-         ],
-     })
 ```
 
+Test needed: `notify_statement("", &[1])` is the statement with the channel
+`""` and the payload `1` (a Rust test, as for the capitals; or a `notify`
+case of the generator with the table name set on the store directly).
+
+### N7. A scope parameter of only U+200B or U+FEFF is refused — class (c)
+
+The reference file now has U+00A0, U+3000, U+2003, CR, VT and FF in each
+position, which refuses every white-space trim (S7 is caught). The
+zero-width characters are not white space and no case holds one.
 
 ```diff
---- a/crates/gotoes-postgres/src/notification.rs
-+++ b/crates/gotoes-postgres/src/notification.rs
-@@ -18,8 +18,8 @@ pub(crate) const NOTIFY_SQL: &str = "SELECT pg_notify($1, $2)";
- /// The `LISTEN`/`NOTIFY` channel for appends to `table`: the table name, so
- /// that a listener wakes only for its own table. Go's
- /// `Store.notificationChannel`.
--pub(crate) fn notification_channel(table: &str) -> &str {
--    table
-+pub(crate) fn notification_channel(table: &str) -> String {
-+    table.to_lowercase()
- }
- 
- /// The one notification a committed append of the sequences `seqs` sends on
-@@ -32,7 +32,7 @@ pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStateme
-     Some(BoundStatement {
-         sql: NOTIFY_SQL.to_owned(),
-         parameters: vec![
--            Parameter::Text(notification_channel(table).to_owned()),
-+            Parameter::Text(notification_channel(table)),
-             Parameter::Text(highest.to_string()),
-         ],
-     })
+--- a/crates/gotoes-postgres/src/erasure/scope.rs
++++ b/crates/gotoes-postgres/src/erasure/scope.rs
+@@ -48,7 +48,10 @@ pub(crate) fn validate_erase_scope(
+         (aggregate_type, EraseScopeError::AggregateType),
+         (aggregate_id, EraseScopeError::AggregateId),
+     ];
+-    match parameters.into_iter().find(|(value, _)| value.is_empty()) {
++    match parameters
++        .into_iter()
++        .find(|(value, _)| value.chars().all(|c| c == '\u{200B}' || c == '\u{FEFF}'))
++    {
+         Some((_, refusal)) => Err(refusal),
+         None => Ok(()),
+     }
 ```
 
-Test needed: `notification_channel("Quotes")` is `"Quotes"`, and
-`notify_statement("Quotes", &[1])` has the channel `Quotes` (a Rust test, or
-a `notify` case of the generator with a mixed-case table name set on the
-store directly).
+Test needed: `erase_aggregate` generator cases with U+200B and U+FEFF as a
+whole parameter, accepted and sent unchanged.
 
-### S3. The `LISTEN` identifier doubles backslashes — class (b)
+### N11. The erase-aggregate statement cuts the table name at a NUL — class (c)
 
-No channel in the reference file holds a backslash. A channel is a table
-name, which cannot hold one.
+No table in the reference file holds a NUL. The edit copies what
+`quote_identifier` does to a channel.
+
+```diff
+--- a/crates/gotoes-postgres/src/erasure/aggregate.rs
++++ b/crates/gotoes-postgres/src/erasure/aggregate.rs
+@@ -21,6 +21,7 @@ pub(crate) fn erase_aggregate_statement(
+     aggregate_id: &str,
+ ) -> Result<BoundStatement, EraseScopeError> {
+     validate_erase_scope(owner, namespace, aggregate_type, aggregate_id)?;
++    let table = table.split('\0').next().unwrap_or(table);
+     Ok(BoundStatement {
+         sql: format!(
+             "\n\t\tDELETE FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq"
+```
+
+Test needed: a table name holding a NUL (`"ev\x00ents"`) in the generator's
+table list, written into the text whole. N4's test and this one could be one
+table.
+
+### N12. The `LISTEN` identifier loses U+FEFF — class (c)
+
+The `listen` cases now hold backslashes, control characters, padding and
+U+00A0 (S3, S4 and S5 are caught). None holds U+FEFF.
 
 ```diff
 --- a/crates/gotoes-postgres/src/notification.rs
@@ -136,170 +196,40 @@ name, which cannot hold one.
  fn quote_identifier(name: &str) -> String {
      let name = name.split('\0').next().unwrap_or(name);
 -    format!("\"{}\"", name.replace('"', "\"\""))
-+    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\"\""))
++    format!("\"{}\"", name.replace('"', "\"\"").replace('\u{feff}', ""))
  }
  
  #[cfg(test)]
 ```
 
-Test needed: a `listen` case of the generator with the channel `a\b`
-(expected `LISTEN "a\b"`).
+Test needed: a `listen` case with the channel `"\ufeffbom"`, kept whole.
 
-### S4. The `LISTEN` identifier is cut at the first control character, not only at NUL — class (b)
+### N13. The scope refusal's text applies a format width to the parameter name — class (c)
 
-The channels with a control character in the reference file hold only NUL.
-
-```diff
---- a/crates/gotoes-postgres/src/notification.rs
-+++ b/crates/gotoes-postgres/src/notification.rs
-@@ -48,7 +48,7 @@ pub(crate) fn listen_statement(channel: &str) -> String {
- /// `name` as a quoted SQL identifier: cut at its first NUL, each `"`
- /// doubled, between `"`. lib/pq v1.10.9's `QuoteIdentifier` (`conn.go`).
- fn quote_identifier(name: &str) -> String {
--    let name = name.split('\0').next().unwrap_or(name);
-+    let name = name.split(|c: char| c.is_control()).next().unwrap_or(name);
-     format!("\"{}\"", name.replace('"', "\"\""))
- }
- 
-```
-
-Test needed: `listen` cases with a tab and a line feed inside the channel
-(`"a\tb"`, `"a\nb"`), kept whole.
-
-### S5. The `LISTEN` identifier is trimmed of white space — class (b)
-
-`two words` has its space inside; no channel starts or ends with white space.
-
-```diff
---- a/crates/gotoes-postgres/src/notification.rs
-+++ b/crates/gotoes-postgres/src/notification.rs
-@@ -48,7 +48,7 @@ pub(crate) fn listen_statement(channel: &str) -> String {
- /// `name` as a quoted SQL identifier: cut at its first NUL, each `"`
- /// doubled, between `"`. lib/pq v1.10.9's `QuoteIdentifier` (`conn.go`).
- fn quote_identifier(name: &str) -> String {
--    let name = name.split('\0').next().unwrap_or(name);
-+    let name = name.split('\0').next().unwrap_or(name).trim();
-     format!("\"{}\"", name.replace('"', "\"\""))
- }
- 
-```
-
-Test needed: a `listen` case with the channel `" padded "`, kept whole.
-
-### S6. The erase-expired statement quotes a table name outside `[a-z0-9_]` — class (b)
-
-The module states that the table is written unquoted and that the caller
-passes a checked name; every table tested is inside that alphabet, so
-"unquoted for any name" is not pinned. The same edit passes in
-`erasure_overdue_statement` and `erase_aggregate_statement` by the same
-reasoning (not run separately).
-
-```diff
---- a/crates/gotoes-postgres/src/erasure/expired.rs
-+++ b/crates/gotoes-postgres/src/erasure/expired.rs
-@@ -45,6 +45,16 @@ pub(crate) fn erase_expired_statement(
-     if batch_size < 1 {
-         return Err(BatchSizeBelowOne(batch_size));
-     }
-+    let quoted;
-+    let table = if table
-+        .bytes()
-+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-+    {
-+        table
-+    } else {
-+        quoted = format!("\"{table}\"");
-+        &quoted
-+    };
-     Ok(BoundStatement {
-         sql: format!(
-             "\n\t\tDELETE FROM {table}\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM {table}\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at < $1\n\t\t\tAND seq <= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq"
-```
-
-Test needed: one Rust test per statement with a table name outside the
-alphabet (`Quotes`, `two words`), asserting the name appears in the text as
-given. If the founder prefers that these functions are never given such a
-name, record that and this variant falls away.
-
-### S7. A scope parameter of only non-ASCII white space is refused — class (c)
-
-The reference file has a space, a tab and a line feed as concrete values,
-which refuses `trim()` (C1). Only a trim limited to non-ASCII white space
-passes; that needs a deliberate edit.
+`to_string()` and `{}` give Go's text. `format!("{:>40}", error)` gives
+the text unpadded on the commit and pads the parameter name inside the
+sentence on this variant. No test formats a refusal with a width or
+precision, and nothing in the crate does.
 
 ```diff
 --- a/crates/gotoes-postgres/src/erasure/scope.rs
 +++ b/crates/gotoes-postgres/src/erasure/scope.rs
-@@ -48,7 +48,11 @@ pub(crate) fn validate_erase_scope(
-         (aggregate_type, EraseScopeError::AggregateType),
-         (aggregate_id, EraseScopeError::AggregateId),
-     ];
--    match parameters.into_iter().find(|(value, _)| value.is_empty()) {
-+    match parameters.into_iter().find(|(value, _)| {
-+        value
-+            .trim_matches(|c: char| !c.is_ascii() && c.is_whitespace())
-+            .is_empty()
-+    }) {
-         Some((_, refusal)) => Err(refusal),
-         None => Ok(()),
+@@ -25,7 +25,9 @@ impl fmt::Display for EraseScopeError {
+             Self::AggregateType => "aggregate type",
+             Self::AggregateId => "aggregate ID",
+         };
+-        write!(f, "erase {parameter} is required")
++        f.write_str("erase ")?;
++        f.pad(parameter)?;
++        f.write_str(" is required")
      }
-```
-
-Test needed: `validate_erase_scope` accepts U+00A0 and U+3000 in each
-position (a generator case, since Go's rule is `== ""`).
-
-### S8. Erase-aggregate parameters are trimmed unless they are all white space — class (c)
-
-A plain `trim()` of the parameters is caught (C2), because the all-space
-case must stay a space. The conditional form passes: no case has white
-space around a non-blank value. It would delete the events of another
-aggregate (`"quote-1"` for `" quote-1"`), but needs a contrived edit.
-
-```diff
---- a/crates/gotoes-postgres/src/erasure/aggregate.rs
-+++ b/crates/gotoes-postgres/src/erasure/aggregate.rs
-@@ -26,7 +26,13 @@ pub(crate) fn erase_aggregate_statement(
-             "\n\t\tDELETE FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq"
-         ),
-         parameters: [owner, namespace, aggregate_type, aggregate_id]
--            .map(|value| Parameter::Text(value.to_owned()))
-+            .map(|value| {
-+                Parameter::Text(if value.trim().is_empty() {
-+                    value.to_owned()
-+                } else {
-+                    value.trim().to_owned()
-+                })
-+            })
-             .into(),
-     })
  }
+ 
 ```
 
-Test needed: an `erase_aggregate` generator case with padded values
-(`" team:demo "`, `"quote-1\n"`), sent unchanged.
-
-### S9. Erase-aggregate parameters are cut at an interior NUL — class (c)
-
-The one NUL in the reference file is a whole parameter (`"\x00"`).
-
-```diff
---- a/crates/gotoes-postgres/src/erasure/aggregate.rs
-+++ b/crates/gotoes-postgres/src/erasure/aggregate.rs
-@@ -26,7 +26,10 @@ pub(crate) fn erase_aggregate_statement(
-             "\n\t\tDELETE FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq"
-         ),
-         parameters: [owner, namespace, aggregate_type, aggregate_id]
--            .map(|value| Parameter::Text(value.to_owned()))
-+            .map(|value| {
-+                let cut = value.find('\0').filter(|at| *at > 0).unwrap_or(value.len());
-+                Parameter::Text(value[..cut].to_owned())
-+            })
-             .into(),
-     })
- }
-```
-
-Test needed: an `erase_aggregate` generator case with `"a\x00b"`, sent whole.
+Test needed: `format!("{:>40}", EraseScopeError::Owner)` and
+`format!("{:.3}", ...)` equal `to_string()`, if the founder wants the
+`Display` flags pinned. The same holds for `BatchSizeBelowOne`.
 
 ## Bounds beyond every size the tests use (exempt)
 
@@ -322,10 +252,11 @@ first, middle and last position: a range of sizes.
          parameters: vec![
 ```
 
-### B2. The `LISTEN` identifier is cut to 63 bytes
+### B3. The `LISTEN` identifier is cut to 255 bytes
 
-The `listen` cases cover channels of 0 to 32 bytes; 32 is the longest table
-name the reference file uses.
+The `listen` cases now cover channels of 0 to 200 bytes, including 63 and
+64 (the first review's 63-byte cut, B2, is caught by
+`notification::tests::given_each_channel_go_was_given_then_the_listen_statement_is_what_lib_pq_sends`).
 
 ```diff
 --- a/crates/gotoes-postgres/src/notification.rs
@@ -334,34 +265,71 @@ name the reference file uses.
  /// doubled, between `"`. lib/pq v1.10.9's `QuoteIdentifier` (`conn.go`).
  fn quote_identifier(name: &str) -> String {
      let name = name.split('\0').next().unwrap_or(name);
-+    let name = name.get(..63).unwrap_or(name);
++    let name = name.get(..255).unwrap_or(name);
      format!("\"{}\"", name.replace('"', "\"\""))
  }
  
 ```
 
-## Wrong implementations that were caught
+### B4. Erase-aggregate parameters are cut to 64 characters
+
+The `erase_aggregate` cases have parameters of 1 to 11 characters.
+
+```diff
+--- a/crates/gotoes-postgres/src/erasure/aggregate.rs
++++ b/crates/gotoes-postgres/src/erasure/aggregate.rs
+@@ -26,7 +26,13 @@ pub(crate) fn erase_aggregate_statement(
+             "\n\t\tDELETE FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq"
+         ),
+         parameters: [owner, namespace, aggregate_type, aggregate_id]
+-            .map(|value| Parameter::Text(value.to_owned()))
++            .map(|value| {
++                let end = value
++                    .char_indices()
++                    .nth(64)
++                    .map_or(value.len(), |(at, _)| at);
++                Parameter::Text(value[..end].to_owned())
++            })
+             .into(),
+     })
+ }
+```
+
+## The first review's survivors, run again
 
 | # | Variant | Caught by |
 |---|---|---|
-| C1 | scope: `value.trim().is_empty()` | `golden_tests::given_each_erase_scope_go_was_given_...`, `given_each_erase_aggregate_call_go_was_given_...` |
-| C2 | aggregate: parameters trimmed of spaces | `golden_tests::given_each_erase_aggregate_call_go_was_given_...` |
-| C3 | notify: `seqs.last()` for the highest | `notification::tests::given_each_committed_batch_go_was_given_...` |
-| C4 | notify: highest compared as `f64` | same (9007199254740993 against ...992) |
-| C5 | listen: no cut at NUL | `notification::tests::given_each_channel_go_was_given_...` |
-| C6 | `erasable_before`: result left in the clock's offset | `expiry_tests::given_a_clock_in_another_zone_...`, three golden tests |
-| C7 | `erasable_before`: truncated to microseconds | four tests, golden and `expiry_tests::given_the_latest_time_...` |
-| C8 | `erasable_before`: early overflow clamps to the latest time | `expiry_tests::given_a_time_less_than_the_margin_after_the_earliest_...` |
-| C9 | `erasable_before`: late overflow clamps to the earliest time | `expiry_tests::given_a_time_whose_utc_form_is_past_the_latest_...` |
-| C10 | erase-expired: `$1` is `now - margin`, not in UTC | `golden_tests::given_each_erase_expired_call_go_was_given_...` |
-| C11 | erase-expired: batch size capped at `i32::MAX` | same |
-| C12 | erase-expired: negative watermark raised to 0 | same |
-| C13 | overdue: negative bound raised to 0 | `golden_tests::given_each_erasure_overdue_read_go_was_given_...` |
-| C14 | both `impl std::error::Error` removed | tests pass; `scripts/structure-check` refuses it (`public-surface.txt` lists both impls). No test asserts the impls, so an author who also edits the surface file is not stopped. |
+| S1 | `erasable_before` through `checked_to_offset`, latest time whenever the UTC form is past year 9999 | `erasure::expiry_tests::given_a_time_whose_utc_form_is_past_the_latest_by_less_than_the_margin_then_the_result_is_exact` |
+| S2 | channel lower-cased, in `notify_statement` and in `notification_channel` | `notification::tests::given_a_table_name_with_capitals_then_the_channel_and_the_notification_keep_them`, `given_each_committed_batch_go_was_given_...`, `given_each_table_go_was_given_then_its_channel_is_gos` |
+| S3 | `LISTEN` identifier doubles backslashes | `notification::tests::given_each_channel_go_was_given_then_the_listen_statement_is_what_lib_pq_sends` |
+| S4 | `LISTEN` identifier cut at any control character | same |
+| S5 | `LISTEN` identifier trimmed | same |
+| S6 | erase-expired table quoted when outside `[a-z0-9_]` | `erasure::golden_tests::given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_gos` |
+| S7 | scope of only non-ASCII white space refused | `erasure::golden_tests::given_each_erase_aggregate_call_go_was_given_...`, `given_each_erase_scope_go_was_given_...` |
+| S8 | erase-aggregate parameters trimmed unless all white space | `erasure::golden_tests::given_each_erase_aggregate_call_go_was_given_...` |
+| S9 | erase-aggregate parameters cut at an interior NUL | same |
+| B2 | `LISTEN` identifier cut to 63 bytes | `notification::tests::given_each_channel_go_was_given_...` |
 
-Considered and not run, because the reference file's cases refuse them on
-inspection: a hard-coded table in the subquery (five tables), swapped
-watermark and batch size (41 against 1000), swapped aggregate parameters
-(distinct values in each position), the highest by absolute value
-(`[-5, -3]`), as an unsigned number (`[-1, 0]`) or as text (`[9, 10]`), and
-a refusal at a batch size other than below 1 (0, 1 and 2 are all cases).
+## Other wrong implementations that were caught
+
+| # | Variant | Caught by |
+|---|---|---|
+| N9 | the refusal holds the batch size raised to `i64::MIN + 1` | `erasure::golden_tests::given_each_erase_expired_call_go_was_given_...` |
+| N10 | overdue: the bound lowered to `i64::MAX - 1` | `erasure::golden_tests::given_each_erasure_overdue_read_go_was_given_...` |
+| N14 | the batch-size refusal's text clamps the number to `-i64::MAX` | `erasure::golden_tests::given_each_erase_expired_call_go_was_given_...` |
+| C1 to C13 | the first review's caught variants (not run again; the cases that caught them are all still in the reference file, which only grew) | as in the first review |
+| C14 | both `impl std::error::Error` removed | now also by a test: `erasure::expired_tests::given_the_refusals_then_each_is_an_error` does not compile without them, as well as `scripts/structure-check` |
+
+Considered and not run, because the cases refuse them on inspection: the
+highest taken from the first and last sequence only (`[2, 3, 1]`), the
+timestamp cut to microseconds (clock readings with nine fractional digits
+reach all three statements), a case change of an erase-aggregate parameter
+(`Team:Demo`), a table name lower-cased (`Quotes`), and the first-review
+list (hard-coded table in the subquery, swapped parameters, the highest by
+absolute value, as unsigned or as text, a refusal at a batch size other than
+below 1).
+
+Two variants were written and dropped because they are not wrong: choosing
+the clamp by `now.year()` in place of the sign of the instant (the two agree
+wherever the result is out of range), and S1 with the exact computation
+added to its late branch.
