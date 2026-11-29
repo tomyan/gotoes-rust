@@ -206,3 +206,26 @@ fn given_text_that_outlives_the_event_then_a_payload_can_borrow_from_it() {
     assert_eq!(borrowed.data, "north");
     assert_eq!(borrowed.metadata.seq, 1);
 }
+
+/// A payload that can be encoded and not decoded.
+#[derive(serde::Serialize)]
+struct EncodeOnly {
+    carrier: &'static str,
+}
+
+#[test]
+fn given_a_payload_that_can_only_be_encoded_or_is_borrowed_then_the_event_encodes() {
+    let event = Event {
+        metadata: metadata(),
+        data: EncodeOnly { carrier: "north" },
+    };
+    let encoded = serde_json::to_string(&event).expect("an encode-only payload encodes");
+    assert!(
+        encoded.ends_with(r#""data":{"carrier":"north"}}"#),
+        "got: {encoded}"
+    );
+    let borrowed: Event<&serde_json::value::RawValue> =
+        serde_json::from_str(&encoded).expect("it decodes with a borrowed payload");
+    let again = serde_json::to_string(&borrowed).expect("a borrowed payload encodes");
+    assert_eq!(again, encoded);
+}

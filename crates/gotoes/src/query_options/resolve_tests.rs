@@ -6,8 +6,8 @@ use std::time::Duration;
 use time::macros::datetime;
 use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::QueryOptions;
 use super::tests::with;
+use super::{QueryOptions, QueryOptionsError};
 
 const QUERY_START: OffsetDateTime = datetime!(2026-07-19 12:00 +2);
 
@@ -168,4 +168,43 @@ fn given_latest_n_of_zero_alone_then_it_is_accepted_historical_and_live() {
         };
         assert_eq!(options.validate(), Ok(()), "stream {stream}");
     }
+}
+
+// Zero is a value, not "not set", for every option that holds a number.
+#[test]
+fn given_an_interval_of_zero_when_resolved_then_the_start_is_the_query_start() {
+    let options = with(|options| options.from_interval = Some(Duration::ZERO));
+    let resolved = options.resolve_time_start(QUERY_START);
+    assert_eq!(resolved.from_time, Some(datetime!(2026-07-19 10:00 UTC)));
+    assert_eq!(resolved.from_interval, None);
+}
+
+#[test]
+fn given_an_at_least_sequence_of_zero_on_a_live_query_then_it_is_refused() {
+    let options = QueryOptions {
+        at_least_sequence: Some(0),
+        stream: true,
+        ..QueryOptions::default()
+    };
+    assert_eq!(
+        options.validate(),
+        Err(QueryOptionsError::AtLeastSequenceOnLiveQuery)
+    );
+}
+
+#[test]
+fn given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_values() {
+    let target = |at_least, to| {
+        QueryOptions {
+            at_least_sequence: at_least,
+            to_sequence: to,
+            ..QueryOptions::default()
+        }
+        .at_least_target()
+    };
+    assert_eq!(target(Some(0), None), Some(0));
+    assert_eq!(target(Some(5), Some(0)), Some(0));
+    assert_eq!(target(Some(0), Some(5)), Some(0));
+    assert_eq!(target(Some(5), Some(-5)), Some(-5));
+    assert_eq!(target(None, Some(0)), None);
 }
