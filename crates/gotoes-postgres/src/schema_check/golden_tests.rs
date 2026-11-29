@@ -2,7 +2,7 @@
 //! `golden/postgres_schema_check.json` records, from Go's `postgresstore` at
 //! the commit in `golden/SOURCE`: the text of the four catalogue queries as
 //! `checkSchema` sends them; the definition of `schema.go` for several table
-//! names; what `checkSchema` returns for each of 1308 catalogue
+//! names; what `checkSchema` returns for each of 2039 catalogue
 //! contents; and what `%q` writes. The header of
 //! `golden/gen/postgres_schema_check_gen_test.go.txt` says how it is written.
 
@@ -145,8 +145,8 @@ fn the_expected_schema_is_go_s_definition_for_every_table_name() {
     let golden = golden();
     assert_eq!(
         golden.expected.len(),
-        10,
-        "the generator writes ten table names"
+        11,
+        "the generator writes eleven table names"
     );
     for want in golden.expected {
         let got = ExpectedSchema::for_table(&want.table);
@@ -179,9 +179,9 @@ fn the_expected_schema_is_go_s_definition_for_every_table_name() {
 #[test]
 fn every_catalogue_gets_go_s_result_or_go_s_error_text() {
     let cases = golden().cases;
-    assert_eq!(cases.len(), 1308, "the generator writes 1308 cases");
+    assert_eq!(cases.len(), 2039, "the generator writes 2039 cases");
     let agreeing = cases.iter().filter(|case| case.error.is_empty()).count();
-    assert_eq!(agreeing, 39, "cases Go accepts");
+    assert_eq!(agreeing, 61, "cases Go accepts");
     for (number, case) in cases.iter().enumerate() {
         assert_eq!(
             case.rust_error(),
