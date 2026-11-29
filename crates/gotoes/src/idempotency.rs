@@ -65,10 +65,16 @@ pub fn idempotency_conflict_reason(
 ///   no difference. Of a key written more than once, the last value counts.
 /// - Numbers are equal when they are the same number exactly, however they
 ///   are written: `1`, `1.0` and `1e0` are equal, and `9007199254740992`
-///   and `9007199254740993` are not. A number whose exponent Go's
-///   `math/big` refuses (a power of ten beyond a million either way, or an
-///   exponent that does not fit 64 bits) is equal only to a number written
-///   with the same characters.
+///   and `9007199254740993` are not. Zero is zero whatever its sign and
+///   exponent: `-0` and `0e1000001` equal `0`.
+/// - A number Go's `math/big` refuses is equal only to a number written
+///   with the same characters. It refuses two kinds. One is an exponent
+///   that does not fit a signed 64-bit integer, even when the digits are
+///   all zero: `0e9223372036854775808` does not equal `0`. The other is a
+///   number that is not zero and whose exponent, less the count of digits
+///   after its point, is beyond a million either way: `1e1000001` equals
+///   neither `1E1000001` nor `10e1000000`, while `1.0e1000001`, whose
+///   exponent less one digit is a million, equals `10e1000000`.
 /// - Strings are equal when they decode to the same characters, so an
 ///   escape and the character it stands for are equal. No Unicode
 ///   normalisation is applied. Bytes that are not UTF-8, and surrogate

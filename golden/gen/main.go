@@ -338,12 +338,15 @@ type jsonInput struct {
 	Nested *nestedText `json:"nested,omitempty"`
 }
 
-// nestedText is Depth copies of Open, then Leaf, then Depth copies of Shut.
+// nestedText is Before, then Depth copies of Open, then Leaf, then Depth
+// copies of Shut, then After.
 type nestedText struct {
-	Open  string `json:"open"`
-	Depth int    `json:"depth"`
-	Leaf  string `json:"leaf"`
-	Shut  string `json:"shut"`
+	Before string `json:"before,omitempty"`
+	Open   string `json:"open"`
+	Depth  int    `json:"depth"`
+	Leaf   string `json:"leaf"`
+	Shut   string `json:"shut"`
+	After  string `json:"after,omitempty"`
 }
 
 // nestedTexts holds the parts of each text nested has built.
@@ -388,6 +391,14 @@ func nested(open string, depth int, leaf, shut string) string {
 	return text
 }
 
+// siblings is an array of count copies of item with last after them: many
+// arrays or objects, of which one is open at a time.
+func siblings(item string, count int, last string) string {
+	text := "[" + strings.Repeat(item+",", count) + last + "]"
+	nestedTexts[text] = &nestedText{Before: "[", Open: item + ",", Depth: count, Leaf: last, After: "]"}
+	return text
+}
+
 // counting is the array [1,2,...,size-1,last].
 func counting(size int, last string) string {
 	var text strings.Builder
@@ -402,13 +413,104 @@ func jsonEqualityInputs() []string {
 	groups := [][]string{
 		jsonLiteralInputs(), jsonStringInputs(), jsonInvalidStringInputs(), jsonNumberInputs(),
 		jsonExponentInputs(), jsonInvalidNumberInputs(), jsonArrayInputs(), jsonObjectInputs(),
-		jsonInvalidObjectInputs(),
+		jsonInvalidObjectInputs(), jsonReviewInputs(), jsonLongInputs(),
 	}
 	var inputs []string
 	for _, group := range groups {
 		inputs = append(inputs, group...)
 	}
-	return distinct(inputs)
+	return distinct(withNew(inputs, jsonWhiteSpaceInputs()))
+}
+
+// withNew is inputs followed by each of more that inputs does not hold.
+func withNew(inputs, more []string) []string {
+	seen := map[string]bool{}
+	for _, input := range inputs {
+		seen[input] = true
+	}
+	for _, input := range more {
+		if !seen[input] {
+			seen[input] = true
+			inputs = append(inputs, input)
+		}
+	}
+	return inputs
+}
+
+// Each of JSON's four white-space bytes in each place inside an array and
+// an object, and values written over several lines.
+func jsonWhiteSpaceInputs() []string {
+	var inputs []string
+	for _, space := range []string{" ", "\t", "\n", "\r", "\r\n", " \t\n\r"} {
+		for _, pattern := range []string{
+			`[_]`, `[_1,2]`, `[1_,2]`, `[1,_2]`, `[1,2_]`, `{_}`,
+			`{_"a":1,"b":2}`, `{"a"_:1,"b":2}`, `{"a":_1,"b":2}`, `{"a":1_,"b":2}`, `{"a":1,_"b":2}`, `{"a":1,"b"_:2}`, `{"a":1,"b":_2}`, `{"a":1,"b":2_}`,
+			`[[_1,2_],_{_"a"_:_1_,_"b"_:_2_}_]`,
+		} {
+			inputs = append(inputs, strings.ReplaceAll(pattern, "_", space))
+		}
+	}
+	return append(inputs,
+		`[[1,2],{"a":1,"b":2}]`, `{"a":1,"b":[1,2]}`,
+		"{\r\n  \"a\": 1,\r\n  \"b\": [\r\n    1,\r\n    2\r\n  ]\r\n}\r\n",
+		"{\n\t\"a\": 1,\n\t\"b\": [\n\t\t1,\n\t\t2\n\t]\n}\n",
+		"{\r\n  \"a\": 1,\r\n  \"b\": [\r\n    1,\r\n    3\r\n  ]\r\n}\r\n",
+		"{\r  \"b\": [\r    1,\r    2\r  ],\r  \"a\": 1\r}",
+	)
+}
+
+// Texts the first adversary review of slice A5 found no test for.
+func jsonReviewInputs() []string {
+	return []string{
+		// Bytes that are not JSON white space, after and inside a value.
+		"null\f", "null\v", "null\u00a0", "1\f", "[1\f]", "[\f1]", "[1\v]", "[\v1]", "[1\u00a0]", "[\u00a01]", "[1,\f2]", "{\"a\":\f1}", "{\f\"a\":1}", "{\"a\"\v:1}", "[]\f", "{}\v",
+		// Wrong literals of the right length.
+		`nule`, `nulL`, `nUll`, `trux`, `tRue`, `truE`, `falsy`, `falsE`, `fAlse`, `nope`, `tree`,
+		`[nule]`, `[nulL]`, `[trux]`, `[tRue]`, `[falsy]`, `[falsE]`, `{"a":nule}`, `{"a":trux}`, `{"a":falsy}`,
+		// A number big.Rat refuses, with text after it.
+		`1e1000001 `, ` 1e1000001`, `[1e1000001 ]`, `[ 1e1000001]`, `[1e1000001,2]`, `[ 1e1000001 , 2 ]`, `[1e1000001,3]`, `[1E1000001,2]`, `[2,1e1000001]`,
+		`{"a":1e1000001,"b":1}`, `{"b":1,"a":1e1000001}`, `{"a":1e1000001,"b":2}`, `{"a":1e1000001 ,"b":1}`, `{"a":0e99999999999999999999,"b":1}`, `{"b":1,"a":0e99999999999999999999}`,
+		// Surrogate escapes that are not a pair.
+		`"\ud83d\ue000"`, `"\ufffd\ue000"`, `"\ud83d\uffff"`, `"\ufffd\uffff"`, `"\udc00\udc00"`, `"\ue000\udc00"`, `"\ue000\ufffd"`, `"\uffff\udc00"`, `"\uffff\ufffd"`,
+		`"\ud800\ud7ff"`, `"\ufffd\ud7ff"`, `"\udbff\udc00"`, `"\udbff\ue000"`, `"\udfff\udc00"`, `"\ud800\udbff"`, `"\udfff\udfff"`, `"\uffff"`, `"\ud83d\ud83d\udc00"`,
+		// Signs in an exponent.
+		`1e+-1`, `1e--1`, `1e++1`, `1e-+1`, `1e+-`, `1E--1`, `1e-1-`,
+		// Escapes JSON does not have.
+		`"\v"`, `"\e"`, `"\N"`, `"\T"`, `"\B"`,
+		// Arrays and objects of four and more members that differ in one.
+		`[1,2,3,true]`, `[1,2,3,false]`, `[1,2,3,null]`, `[true,1,2,3]`, `[false,1,2,3]`, `[1,true,2,3]`, `[1,false,2,3]`, `[1,2,3,4,"a"]`, `[1,2,3,4,"b"]`, `[1,2,3,4,5.0]`, `[1,2,3,4,5]`, `[1,2,3,4,6]`,
+		`{"a":1,"b":2,"c":3,"d":true}`, `{"a":1,"b":2,"c":3,"d":false}`, `{"d":true,"c":3,"b":2,"a":1}`, `{"d":false,"c":3,"b":2,"a":1}`, `{"a":true,"b":2,"c":3,"d":4}`, `{"a":false,"b":2,"c":3,"d":4}`,
+		`[[true,true],[true,true],[true,true]]`, `[[true,true],[true,true],[true,false]]`, `[[false,true],[true,true],[true,true]]`,
+	}
+}
+
+// keyed is an object with the keys k01 to the count given, each with the
+// value 1, in rising or falling order.
+func keyed(count int, rising bool) string {
+	members := make([]string, count)
+	for index := range members {
+		number := index + 1
+		if !rising {
+			number = count - index
+		}
+		members[index] = fmt.Sprintf(`"k%02d":1`, number)
+	}
+	return "{" + strings.Join(members, ",") + "}"
+}
+
+// Long strings, long keys, many keys and long numbers that differ at
+// their ends.
+func jsonLongInputs() []string {
+	a64, a200 := strings.Repeat("a", 64), strings.Repeat("a", 200)
+	digits := strings.Repeat("123456789", 67)
+	return []string{
+		`"` + a64 + `"`, `"` + a64 + `b"`, `"` + a64 + `c"`, `"` + a64 + `\u0062"`, `"` + a200 + `x"`, `"` + a200 + `y"`, `"` + a200 + `\u0078"`,
+		`{"` + a64 + `b":1}`, `{"` + a64 + `c":1}`, `{"aaaaaaaaaaaaaaaab":1}`, `{"aaaaaaaaaaaaaaaac":1}`, `{"aaaaaaaaaaaaaaaa\u0062":1}`,
+		keyed(20, true), keyed(20, false), keyed(21, true), keyed(19, true),
+		strings.Replace(keyed(20, true), `"k20":1`, `"k21":1`, 1), strings.Replace(keyed(20, false), `"k20":1`, `"k21":1`, 1), strings.Replace(keyed(20, true), `"k20":1`, `"k20":2`, 1),
+		strings.Replace(keyed(20, true), `"k17":1`, `"k17x":1`, 1), strings.Replace(keyed(20, false), `"k17":1`, `"k17x":1`, 1),
+		digits + `1`, digits + `2`, digits + `1e0`, digits + `.1e1`, digits + `10e-1`, `-` + digits + `1`, `0.` + digits + `1`, `0.` + digits + `2`, digits + `1e-604`,
+	}
 }
 
 // distinct is inputs, after checking that none is listed twice.
@@ -554,10 +656,10 @@ func jsonInvalidObjectInputs() []string {
 	}
 }
 
-// Deep values, with a few shallow ones to compare them with. Go's decoder
-// refuses more than 10000 open arrays and objects at once. They have their
-// own table, json_equality_deep.json, because each is tens of thousands of
-// bytes long.
+// Deep and wide values, with a few shallow ones to compare them with. Go's
+// decoder refuses more than 10000 arrays and objects open at once; it does
+// not limit how many a value holds in all. They have their own table,
+// json_equality_deep.json, because each is thousands of bytes long.
 func jsonDeepInputs() []string {
 	return distinct([]string{
 		nested(`[`, 10000, ``, `]`), nested(`[`, 10001, ``, `]`), nested(`[`, 9999, `[ ]`, `]`),
@@ -566,6 +668,9 @@ func jsonDeepInputs() []string {
 		nested(`{"":`, 9999, `{}`, `}`), nested(`{"":`, 10000, `{}`, `}`), nested(`{"":`, 9999, `[]`, `}`), nested(`[`, 10000, `{}`, `]`),
 		nested(`[{"a":`, 5000, `1`, `}]`), nested(`[{"a":`, 5000, `1.0`, `}]`), nested(`[{"a":`, 5000, `[]`, `}]`),
 		nested(`[`, 10000, ``, ``), nested(`[`, 10000, `]`, `]`),
+		siblings(`[]`, 10000, `[]`), siblings(`[ ]`, 10000, `[]`), siblings(`[]`, 10000, `[0]`), siblings(`[]`, 10001, `[]`),
+		siblings(`{}`, 10000, `{}`), siblings(`{ }`, 10000, `{}`), siblings(`{}`, 10000, `{"a":1}`), siblings(`[[]]`, 6000, `{}`), siblings(`[[]]`, 6000, `{ }`),
+		counting(1001, `1001`), counting(1001, `1.001e3`), counting(1001, `1002`), counting(1002, `1002`),
 		`[]`, `{}`, `1`, `[1]`, `{"":1}`, `[`,
 	})
 }
@@ -604,6 +709,9 @@ func idempotencyCases() idempotencyTable {
 		{Name: "schema types that differ by a trailing space", PreparedSchemaType: "quote_received_v1 ", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
 		{Name: "two empty schema types and equal payloads", PreparedData: `[1,2]`, StoredData: `[1.0,2.0]`},
 		{Name: "an empty prepared schema type", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
+		{Name: "an empty stored schema type", PreparedSchemaType: "quote_received_v1", PreparedData: `{}`, StoredSchemaType: "", StoredData: `{}`},
+		{Name: "schema types that differ by a leading space", PreparedSchemaType: " quote_received_v1", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
+		{Name: "a stored schema type with a leading tab", PreparedSchemaType: "quote_received_v1", PreparedData: `{}`, StoredSchemaType: "\tquote_received_v1", StoredData: `{}`},
 		{Name: "the payloads exchanged with the schema types the same", PreparedSchemaType: "quote_received_v1", PreparedData: `{"price":12.6}`, StoredSchemaType: "quote_received_v1", StoredData: `{"price":12.5}`},
 	}
 	for index := range cases {

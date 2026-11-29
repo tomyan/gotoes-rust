@@ -4,8 +4,9 @@
 //! them what Go's `EqualJSON` returns: character `j` of `equal[i]` is `1`
 //! when `EqualJSON(inputs[i], inputs[j])` is true. Every pair is in the table
 //! in both orders. `golden/json_equality_deep.json` is the same for values
-//! nested to Go's limit of 10000, which are too long to pair with every
-//! other text. `golden/idempotency.json` holds Go's two reason texts and
+//! nested to Go's limit of 10000 and values holding more than 10000 arrays
+//! or objects side by side, which are too long to pair with every other
+//! text. `golden/idempotency.json` holds Go's two reason texts and
 //! what `IdempotencyConflictReason` returns for each of its cases.
 
 use serde::Deserialize;
@@ -24,12 +25,17 @@ enum Input {
     Text(String),
     /// The bytes in hexadecimal, for a text that is not UTF-8.
     Hex(String),
-    /// `depth` copies of `open`, then `leaf`, then `depth` copies of `shut`.
+    /// `before`, then `depth` copies of `open`, then `leaf`, then `depth`
+    /// copies of `shut`, then `after`.
     Nested {
+        #[serde(default)]
+        before: String,
         open: String,
         depth: usize,
         leaf: String,
         shut: String,
+        #[serde(default)]
+        after: String,
     },
 }
 
@@ -46,13 +52,18 @@ impl Input {
                 })
                 .collect(),
             Input::Nested {
+                before,
                 open,
                 depth,
                 leaf,
                 shut,
-            } => [open.repeat(*depth), leaf.clone(), shut.repeat(*depth)]
-                .concat()
-                .into_bytes(),
+                after,
+            } => {
+                let (opened, shut) = (open.repeat(*depth), shut.repeat(*depth));
+                [before.as_str(), &opened, leaf, &shut, after]
+                    .concat()
+                    .into_bytes()
+            }
         }
     }
 }
@@ -125,46 +136,71 @@ fn assert_as_go(golden: &str, inputs: usize, equal_pairs: usize, share: Share) {
 }
 
 fn assert_texts_as_go(index: usize) {
-    assert_as_go(PAIRS, 629, 1615, Share { index, of: 3 });
+    assert_as_go(PAIRS, 852, 5190, Share { index, of: 6 });
 }
 
 fn assert_deep_texts_as_go(index: usize) {
-    assert_as_go(DEEP_PAIRS, 26, 25, Share { index, of: 4 });
+    assert_as_go(DEEP_PAIRS, 39, 46, Share { index, of: 6 });
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_1_of_3() {
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_1_of_6() {
     assert_texts_as_go(0);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_2_of_3() {
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_2_of_6() {
     assert_texts_as_go(1);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_3_of_3() {
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_3_of_6() {
     assert_texts_as_go(2);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_1_of_4() {
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_4_of_6() {
+    assert_texts_as_go(3);
+}
+
+#[test]
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_5_of_6() {
+    assert_texts_as_go(4);
+}
+
+#[test]
+fn given_every_ordered_pair_of_the_texts_when_compared_then_the_answer_is_gos_share_6_of_6() {
+    assert_texts_as_go(5);
+}
+
+#[test]
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_1_of_6() {
     assert_deep_texts_as_go(0);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_2_of_4() {
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_2_of_6() {
     assert_deep_texts_as_go(1);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_3_of_4() {
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_3_of_6() {
     assert_deep_texts_as_go(2);
 }
 
 #[test]
-fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_4_of_4() {
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_4_of_6() {
     assert_deep_texts_as_go(3);
+}
+
+#[test]
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_5_of_6() {
+    assert_deep_texts_as_go(4);
+}
+
+#[test]
+fn given_every_ordered_pair_of_the_deep_texts_when_compared_then_the_answer_is_gos_share_6_of_6() {
+    assert_deep_texts_as_go(5);
 }
 
 #[derive(Deserialize)]
@@ -206,7 +242,7 @@ fn given_each_reason_when_displayed_then_the_text_is_gos_constant() {
 #[test]
 fn given_each_case_of_the_table_when_classified_then_the_reason_is_gos() {
     let table = reason_table();
-    assert_eq!(table.cases.len(), 14);
+    assert_eq!(table.cases.len(), 17);
     for expected in ["", "schema type differs", "payload differs"] {
         let cases = table.cases.iter().filter(|case| case.reason == expected);
         assert!(cases.count() >= 3, "cases with the reason {expected:?}");
