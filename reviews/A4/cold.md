@@ -1,128 +1,128 @@
-Commit: c9f86f4ccb6218d73a3034d0c21ce197af1953a5
-Verdict: fail
+Commit: d5e3a295713ad69dd3c2189dd6d48f33d00538f6
+Verdict: pass
 
-Tenth cold review, a confirm pass at c9f86f4 on finding P2 of the review of
-0920ec6, and a reading of the test-only commit ac35a80.
+Eleventh cold review, a confirm pass at d5e3a29 on finding Q1 of the review
+of c9f86f4, and a review of the generator addition and the table test in
+2c971c7.
 
-P2 is fixed: the three forms are refused, and so is every other change to
-the public surface I tried but one that the text allows for. The verdict is
-fail on one small finding, Q1: one clause of `FACTORY.md:100` says neither
-check sees a form that the new check was observed to refuse. It errs on the
-safe side, but it is a statement untrue of this commit, and the rule I have
-applied in every round is that such a statement fails. The fix is to delete
-or reword one clause.
+Q1 is fixed and the form I noted is now recorded and refused. I have no
+finding that changes behaviour, public API or the truth of a statement in
+`FACTORY.md` or `MAPPING.md`. One low note on a script's docstring is at the
+end.
 
 ## What was checked, and how
 
-- `scripts/check full` at c9f86f4: exit 0, 99 tests. `scripts/commit-check`:
+- `scripts/check full` at d5e3a29: exit 0, 102 tests. `scripts/commit-check`:
   exit 0.
-- `git diff 0920ec6 c9f86f4` over `crates/`, test files left out, shows only
-  the new `crates/gotoes/public-surface.txt`. No library code changed.
-- `scripts/public-surface crates/gotoes` prints exactly the 46 lines of
-  `public-surface.txt`; `scripts/public-names` still prints the nine lines of
-  `public-items.txt`.
-- Thirteen edits were tried in a scratch clone, each run through
-  `scripts/check full`, with an integration test reaching the item from
-  outside the crate where the edit claims to make one public. "Observed"
+- `git diff c9f86f4 d5e3a29` over `crates/`, test files and
+  `public-surface.txt` left out, shows two lines in `query_options.rs`
+  (`#[cfg(test)] mod table_tests;`). No code that runs outside tests
+  changed.
+- `golden/gen/main.go` was run in a scratch clone of the Go checkout
+  (efa2219, tree equal to 9bdd029, the commit in `golden/SOURCE`). All four
+  reference files it writes, `query_options.json` among them, are
+  byte-identical to the committed ones.
+- The 3072 cases of `golden/query_options.json` were recomputed from the
+  rules as I read them in `internal/store/query_options.go`, independently of
+  both the generator and the Rust code: none disagrees.
+- `scripts/public-surface crates/gotoes` prints exactly
+  `crates/gotoes/public-surface.txt`.
+- Fourteen edits were tried in a scratch clone, nine through
+  `scripts/check full` and five through `scripts/commit-check`. "Observed"
   below means that.
 - Nothing in `/home/user/gotoes-rust` was changed except this file.
 
-## Open finding
+## Confirm pass on Q1
 
-### Q1. `FACTORY.md:100` lists as unseen a form the surface check refuses (observed)
+`FACTORY.md:100` now says that a re-export written by a macro handed `pub`
+is unseen only "when the item re-exported was already a recorded `pub`
+line", and that "a new item's declaration is a new line of
+`public-surface.txt` and is seen, as is a public module declared beside a
+function of the same name". That is what was observed at c9f86f4 and again
+here:
 
-"Known forms neither check sees: ... a public module with the same name as
-a listed function, which the existing `pub use` line then also re-exports;
-`pub` handed to a macro as a visibility, so that the text `pub use` is never
-written; ..."
-
-Observed at c9f86f4: adding
-`pub mod matches_filters { pub const UNLISTED: u8 = 1; }` to `filter.rs`
-fails the structure stage, because the two lines beginning `pub` are not in
-`public-surface.txt` ("does not match the crate's public declarations:
-`pub mod matches_filters {` `pub const UNLISTED: u8 = 1;`"). The
-`public-items.txt` check does not see it, as before; the surface check does.
-So "neither check sees" is untrue of that form.
-
-The macro form is in the same position whenever the item it exports is new:
-my run of it was refused for the `pub mod widened` and `pub const` lines it
-added. It passes unseen only when the item exported was already a recorded
-`pub` line and not yet re-exported; no such item exists at this commit. The
-clause is true of the re-export itself and can stay if it says that.
-
-Suggested wording: move the first to what is caught ("its declaration is a
-new line of `public-surface.txt`"), and say of the second that the
-re-export is not seen though the declaration of a new item is.
-
-One form to add to the same list, which passed (observed, exit 0, 100
-tests): `pub` after an attribute on the same line, kept there by
-`#[rustfmt::skip]` (`#[must_use]    pub fn matches_owner(...)` in
-`impl Filter`). The line does not begin with `pub`, so
-`scripts/public-surface` does not print it, and `gotoes::Filter` gained a
-public method with neither file changing. The text says "There may be
-others", so this is not a second failing finding; it is a known one now.
-
-## Confirm pass on P2
-
-| Form | State at c9f86f4 |
+| Form | State at d5e3a29 |
 |---|---|
-| 1. `pub async fn` declared in `lib.rs` | Refused (observed), twice over: a `lib.rs` line beginning `pub` that is not `pub use`, and a line missing from `public-surface.txt`. |
-| 2. `pub extern crate serde_json;` in `lib.rs` | Refused (observed), the same two ways. |
-| 3. `pub union` declared in `lib.rs` | Refused (observed), the same two ways. |
-| Noted: a module sharing a listed function's name | Refused (observed) by the surface check. See Q1. |
-| Noted: `pub` passed to a macro as a visibility | Refused as run (observed), for the new declarations. See Q1. |
+| A public module with the name of a listed function | Refused (observed) by the surface file, as the text now says. |
+| `pub` passed to a macro as a visibility, exporting a new item | Refused (observed) for the new declarations, as the text now says. |
+| Noted: `pub` after an attribute on the same line | Refused (observed): the line is now recorded, since the script takes any line holding the word `pub`. |
+| P2: `pub async fn`, `pub extern crate`, `pub union` in `lib.rs` | Still refused (observed). |
 
-Also refused (observed): a module re-exported by name; `#[macro_export]`; a
-public field's type changed (`latest_n: Option<u64>`); a private method made
-public; a `pub(crate)` function made `pub` in a private module; a public
-method made private.
+Also refused (observed): a derive removed (`Eq` from `Filter`); a trait
+implementation added (`impl Copy for QueryOptionsError {}`); a public
+field's type changed.
 
-## The statements against the scripts
+## The changed statements against the scripts
 
-- `FACTORY.md:36`. "In a `lib.rs` the only line that may begin with `pub` is
-  a `pub use`, whatever kind of item it would declare": so
-  (`structure-check:49`); it also refuses a `pub(crate)` line there, which
-  the sentence allows for. The clauses on `public-items.txt` and
-  `#[macro_export]`: so, as at 0920ec6. "Every source line that declares
-  something `pub` must also be a line of the crate's `public-surface.txt`":
-  the script compares the lines that *begin* with `pub` and a space
-  (`scripts/public-surface:22`), in non-test files under `src/`; the next
-  sentence says the checks are text searches and points to the list of what
-  they do not see, and I read the two together. "The intent is that ...":
-  stated as an intent, and it is the intent of the scripts.
-- `FACTORY.md:100`. "`public-surface.txt` records each line that declares
-  something `pub`, so a field or method made public, or a changed type on
-  such a line, changes that file": observed for each. The forms listed as
-  unseen: an enum variant (no `pub` on it: so); a signature past its first
-  line (only the first line is recorded: so); a trait implementation or
-  derive (no `pub`: so); a macro exported under another spelling (so); the
-  module and the macro forms: Q1.
-- `scripts/structure-check:11-16` and the docstring of
-  `scripts/public-surface`: they say what the scripts do, with the same
-  reading of "declares something `pub`" as a line that begins with it.
-  `pub(crate)` and `pub(super)` are left out, as the docstring says.
+- `FACTORY.md:36`: "Every source line that holds the word `pub` outside a
+  `//` comment, other than `pub(crate)` and `pub(super)`, and every line that
+  begins `#[derive(` or `impl`, must also be a line of the crate's
+  `public-surface.txt`". So: `scripts/public-surface:25-30` skips a line that
+  is wholly a `//` comment, takes a line holding `pub` followed by white
+  space and not by a bracket, or ending in `pub`, and takes a line beginning
+  `#[derive(`, `impl` or `unsafe impl`; `structure-check` compares that
+  output with the file. The script records somewhat more than the sentence
+  requires (a code line whose only `pub` is in a trailing comment), which
+  does not make the sentence untrue.
+- `FACTORY.md:57`, the commit-rules table: a `factory:` commit changes
+  nothing under `crates/` or `golden/` "except a crate's
+  `public-surface.txt` or `public-items.txt`". So (`scripts/commit-check:58`).
+  Observed: a `factory:` commit changing either file passes; one changing a
+  source file, a crate's manifest or a reference file is refused. The header
+  of `commit-check` says the same.
+- `FACTORY.md:100`, the forms listed as unseen: an enum variant (no `pub`);
+  a signature past its first line; "a derive that continues past its first
+  line, or a trait implemented by a macro" (only the line beginning
+  `#[derive(` is recorded, and a macro invocation holds neither `pub` nor
+  `impl`); the macro re-export of an already recorded item; a macro exported
+  under another spelling. Each is true of the scripts, and the list ends
+  "There may be others".
+- The new lines of `public-surface.txt` are the seven derives and nine
+  `impl` lines of the crate's non-test source; I checked them against the
+  files.
 
-## The test-only commit, ac35a80
+## Review: the generator addition and the table test (2c971c7)
 
-Nothing in it is untrue of Go or of `MAPPING.md`.
+- `golden/gen/main.go:234-322`. `queryOptionCases` runs every mask from 0 to
+  1023 for each of three value sets, calls `store.ValidateQueryOptions` and
+  `store.AtLeastTarget` on the options `optionsFor` builds, and records the
+  set, the mask, an index into the distinct error texts and the target or
+  `null`. `optionsFor` sets option *i* of the `Options` list when bit *i* is
+  set: pointers for the seven options that hold a value, the bit itself for
+  `FromNow`, `Stream` and `FromPrimary`. The three sets are what the comment
+  says: typical (3, 9, 7, latest 2, one minute, an hour after the epoch,
+  `quote_received`), zeros (every value zero or empty, the epoch), and
+  negative sequences (-1, -2, -3, the rest as typical). The comments describe
+  the code.
+- `crates/gotoes/src/query_options/table_tests.rs`. `OPTIONS` is the same
+  ten names in the same order, and the test asserts the file's list equals
+  it. `value_sets` holds the same three sets, value for value. `options_for`
+  sets field *i* when bit *i* is set, with `Some` where Go has a non-nil
+  pointer, including `Some(0)`, `Some(Duration::ZERO)` and `Some("")` in the
+  zero set. The test asserts 3072 cases and five error texts (accepted, the
+  three refusals, and the negative value -3), compares `validate`'s text, or
+  the empty string, with Go's, and `at_least_target` with Go's target.
+- The file holds what the generator writes from the Go checkout (observed),
+  and what the Go rules give by my own recomputation: per value set, 912
+  conflicts, 28 `FromPrimary` on a live query, 14 `AtLeastSequence` on a live
+  query, and in the negative set 28 refusals of -3; targets 7, 0 and -3 for
+  the 512 masks of each set with `at_least_sequence` set. In the typical set
+  `to_sequence` 9 is above 7, in the zero set both are 0, and in the negative
+  set -2 is above -3, so the table never has `to_sequence` lowering the
+  target; `resolve_tests.rs` covers that case with (5, to 0) and (5, to -5).
+- `resolve_tests.rs:212-217`: a `from_time` of 1970-01-01 01:00 +01:00
+  resolves to the Unix epoch in UTC, as Go's `FromTime.UTC()`.
+- Nothing in the commit is untrue of Go or of `MAPPING.md`.
 
-- `resolve_tests.rs:173-180`: an interval of zero resolves to the query
-  start in UTC and clears `from_interval`. In Go a non-nil `FromInterval` of
-  zero takes the same branch (`internal/store/query_options.go:55-60`).
-- `:182-193`: `at_least_sequence` of 0 on a live query is refused as
-  `AtLeastSequenceOnLiveQuery`. Go tests the pointer, not the value
-  (`query_options.go:42-44`).
-- `:195-210`: `at_least_target` for (0, none) is 0; for (5, to 0) is 0; for
-  (0, to 5) is 0; for (5, to -5) is -5; for (none, to 0) is none. Each is
-  what Go's `AtLeastTarget` returns (`query_options.go:72-81`).
-- `tests/public_api.rs:210-231`: an event whose payload type can only be
-  encoded encodes, and a borrowed raw payload encodes to the same text. This
-  is about the Rust trait bounds only.
-- `crates/gotoes/public-surface.txt`: 46 lines, each a declaration that
-  belongs to a row of `MAPPING.md` (the four event types and their fields,
-  `Filter` and its fields, `OWNER_WILDCARD`, `Filter::matches`,
-  `matches_filters`, `QueryOptions` and its fields, `QueryOptionsError`, the
-  three methods, and the three `pub use` lines).
+## Low note, not a finding
+
+The docstring of `scripts/public-surface` (`:10-13`) says the file holds the
+output "so that a field, method, type or re-export cannot become public ...
+and a derive or trait implementation cannot be added or removed, without
+that file changing". I read it as the purpose of the script, as I read the
+same clause at c9f86f4. `FACTORY.md:36` words it as an intent and
+`FACTORY.md:100` lists the forms that escape; the docstring would be more
+exact if it said "the intent is" too.
 
 ## Standing, unchanged
 
