@@ -1,55 +1,53 @@
-Commit: 90f0b05623aebb918657b48651e979de49fcba3f
+Commit: 4ffe2066f9faca501d943dc087012dbe8c8d700b
 Verdict: fail
 
-Cold review of slice S1 (crate `gotoes-server`: frames, resume options, observation values, stream settings), diff `dda636c..90f0b05`, against Go `gotoesdev/gotoes` at `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514`.
+Cold review of slice S1 (crate `gotoes-server`: frames, resume options, observation values, stream settings), the slice's paths in `git diff dda636c 4ffe206`, against Go `gotoesdev/gotoes` at `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514`. This replaces the report for `90f0b05` and was made afresh.
 
-No difference in behaviour from Go was found, and the public surface matches the rows of `MAPPING.md`. The verdict is fail because of statements that are not true (findings 1 and 2); findings 3 and 4 are smaller statements of the same kind.
+No difference in behaviour from Go was found and the public surface matches the rows of `MAPPING.md`. The verdict is fail because of one statement that is not true (finding 1). It is a statement in the record the founder approves from, and the correction is a few words in two places.
 
 ## What was run
 
-- `scripts/check full` at the commit, working tree clean: exit code 0 ("full gate passed", 158 tests).
-- Golden files regenerated in a copy of the Go checkout at `9bdd029`: `golden/gen/main.go` run as `scripts/gen-golden` runs it (output to a scratch directory), and `golden/gen/sse_gen_test.go.txt` run with the commands in its header. `sse.json`, `sse_internal.json`, `events.json`, `filter_contract.json`, `query_options.json` and `times.json` are byte for byte the committed files. `postgres_append.json` was not regenerated (not this slice).
+- `scripts/check full` at the commit, working tree clean: exit code 0 ("full gate passed", 183 tests run, 183 passed).
+- Golden files regenerated in a copy of the Go checkout at `9bdd029`: `golden/gen/main.go` run as `scripts/gen-golden` runs it, with output to a scratch directory, and `golden/gen/sse_gen_test.go.txt` run with the commands in its header. `sse.json`, `sse_internal.json`, `events.json`, `filter_contract.json`, `query_options.json` and `times.json` are byte for byte the committed files. `postgres_append.json` and `postgres_query.json` were not regenerated (not this slice).
+- A Go test in the same copy that formats the two string types with a width and a precision (finding 1).
 
 ## Findings
 
-### 1. The documentation says a heartbeat is written when the stream has been idle; Go writes one every interval (fails the review)
+### 1. `MAPPING.md` and a test comment say Go has no counterpart to `Display` honouring a width and a precision; Go does the same (fails the review)
 
-- `crates/gotoes-server/src/frame.rs:11-13`: "The frame written when a stream has been idle for the heartbeat interval".
-- `crates/gotoes-server/src/settings.rs:24-25`: `heartbeat` is "How long a stream is idle before a heartbeat frame is written."
+- `MAPPING.md:108` (row `sse.ObservationType`, and by "As above" row `sse.CloseReason`, `MAPPING.md:109`): "`Display` honours a width and a precision, as the `Display` of `str` does; Go has no counterpart."
+- `crates/gotoes-server/src/observability/tests.rs:71-72`: "Not from Go, which has no counterpart: `Display` honours a width and a precision".
 
-Go: `sse/handler.go:90` creates `time.NewTicker(h.config.Heartbeat)` once, and `sse/handler.go:98-103` writes `heartbeatFrame` each time it fires. The ticker is never reset when an event frame is written (`sse/handler.go:104-126`), so a stream that is sending events still gets a heartbeat every interval. Nothing in Go's `sse/doc.go` or `sse/config.go` says "idle"; only a test name does (`handler_stream_test.go:53`), and that test only shows that an idle stream gets one.
+Go's `CloseReason` and `ObservationType` are string types (`sse/observability.go:11`, `21`), and Go's `fmt` pads and cuts a string type exactly as it does a string. I ran this in package `sse` at `9bdd029`:
 
-The handler is not in this slice, so no code contradicts the sentence yet, but it states on a public item a behaviour that is not Go's, and it is the description the handler slice will be built from. Either it is a false statement (item 6) or the slice has settled the timing for itself (item 2).
+    fmt.Printf("[%20s][%-20s][%.3s]\n", CloseReasonStreamEnded, CloseReasonStreamEnded, ObservationEventSent)
 
-### 2. `FACTORY.md` now says `golden/sse_internal.json` is the one golden file `scripts/gen-golden` does not write; there are two (fails the review)
+and it printed `[        stream_ended][stream_ended        ][eve]`. That is the counterpart of `format!("{:>20}")`, `{:<20}` and `{:.3}`, which `observability.rs:37` and `:79` (`formatter.pad`) now give. So the behaviour the second commit added is Go's behaviour, and the record tells the approver it is an addition with nothing in Go to compare with. What is true is narrower: Go has no test of it, and the generated tables do not record it.
 
-`FACTORY.md:114`, the sentence this commit added: "`scripts/gen-golden` regenerates them. The exception is `golden/sse_internal.json` ...".
+The code is right; only the two statements are wrong.
 
-`golden/postgres_append.json` (present at the base commit) is also not written by `scripts/gen-golden`: `golden/gen/main.go` has no mention of it, the header of `golden/gen/postgres_append_gen_test.go.txt` says "scripts/gen-golden does not run it", and my run of the generator wrote five files, not including it. The sentence names one exception where there are two.
+## Earlier findings, checked against this commit
 
-### 3. The crate's documentation says it is a port of more than it holds
-
-`crates/gotoes-server/src/lib.rs:1`: "This crate is a port of the Go package `sse` and of the server the wire protocol specifies". `crates/gotoes-server/Cargo.toml:4`: "GoToES HTTP server: the event store boundary."
-
-At this commit the crate holds the parts of `sse` that need no HTTP: no handler, no writer, no authorisation, and nothing from the wire protocol. `MAPPING.md:76` says so; the crate's own documentation does not.
-
-### 4. The commit message counts 42 tests; there are 43
-
-The message says "36 of the 42 tests failed ... The six that passed". `cargo nextest list -p gotoes-server` lists 43 (8 in each of `frame/tests.rs`, `resume/tests.rs`, `settings/tests.rs`, `table_tests.rs` and `tests/public_api.rs`, 3 in `observability/tests.rs`). So either the red run was made before one test was written, or one of the two numbers is wrong. A commit message cannot be corrected without a new commit; recorded so that the lead knows the red evidence does not cover every test in the commit.
+1. Heartbeat described as written when the stream is idle: fixed. `frame.rs:11-14` and `settings.rs:24-26` now say one is written each time the interval passes, whether or not events were sent, which is what `sse/handler.go:90` and `:98-103` do (a ticker that an event does not reset).
+2. `FACTORY.md` named one hand-written golden file: the slice's sentence now reads "One exception is `golden/sse_internal.json` ...", which is true. See the note below on the sentences after it, which are not this slice's.
+3. Crate documentation claimed more than the crate holds: fixed in `lib.rs:3-6` ("So far it holds only the parts of `sse` that need no HTTP ..."). `Cargo.toml:4` still describes the crate as "GoToES HTTP server: the event store boundary", which is the crate's planned purpose (`PLAN.md:30`, `:34`) and not a statement of what it holds; not counted.
+4. Commit message counted 42 tests for 43: the second commit's message records the difference and its cause. A pushed message cannot be changed; nothing further to check.
 
 ## Checked and found to match Go
 
-- `event_frame` (`frame.rs:29-34`) against `eventFrame` (`sse/protocol.go:12-18`): same bytes for the 148 recorded cases, including negative and extreme sequences, an empty schema type, nil and empty data, bytes that are not UTF-8, `%` verbs in the schema type, and line ends in either. Nothing is escaped or refused in either language.
-- `heartbeat_frame` (`frame.rs:15-17`) against `heartbeatFrame` (`sse/protocol.go:10`).
-- `stream_options` (`resume.rs:48-66`) against `streamOptions` (`sse/query_options.go:24-36`): `stream` set first, an empty value treated as no header, then the parse. Rust's `str::parse::<i64>` and Go's `strconv.ParseInt(s, 10, 64)` agree on all 34 recorded IDs (signs, leading zeros, white space, `1_000`, `0x7`, overflow in both directions, non-ASCII digits), for 21 configurations; status 400 and the message are Go's. I know of no input on which the two parsers differ in base 10.
-- `resume_after` (`resume.rs:72-80`) against `resumeAfter` (`sse/query_options.go:40-48`): the same five fields cleared, the same four kept, for 1044 cases.
-- The string values of `CloseReason` and `ObservationType` (`observability.rs:25-32`, `63-73`) against `sse/observability.go:13-31`.
-- The defaults (`settings.rs:14`, `18`) against `sse/config.go:58`, `62`; `with_defaults` (`settings.rs:72-80`) against `withDefaults` (`sse/config.go:65-73`).
-- `validate` (`settings.rs:89-96`) against `validate` (`sse/config.go:75-104`): heartbeat before query options, as in Go's switch; the texts are Go's for 3084 configurations. The rules that need a store, a resolver or a marshaller, and the two negative-duration rules, are recorded in `MAPPING.md:91` and `:95` as not here.
-- Public items: `public-items.txt` (12 names) and every `pub` line of `public-surface.txt` correspond to a row of `MAPPING.md:80-94`, with the derives `MAPPING.md:76` states. No type derives `Default` or `Hash`. All rows have status "proposed", which `MAPPING.md:5` defines as built on the founder's instruction and awaiting approval; none is "approved".
-- No `#[expect]`, no `allow`, no wait, no swallowed failure in the crate's library code. Each test that names a Go test names one that exists.
+- `event_frame` (`frame.rs:30-35`) against `eventFrame` (`sse/protocol.go:12-18`): the same bytes for the 206 recorded cases, including negative and extreme sequences, an empty and a 600-character schema type, nil and empty data, every byte value, 5 kB of data, `%` verbs, and line ends in either. Nothing is escaped or refused in either language.
+- `heartbeat_frame` (`frame.rs:16-18`) against `heartbeatFrame` (`sse/protocol.go:10`).
+- `stream_options` (`resume.rs:48-66`) against `streamOptions` (`sse/query_options.go:24-36`): `stream` set first, an empty value treated as no header, then the parse, then the same status and message. Rust's `str::parse::<i64>` and Go's `strconv.ParseInt(s, 10, 64)` agree on the 41 recorded IDs for 21 configurations (2909 cases, of which 609 refused); I know of no base 10 input on which the two differ.
+- `resume_after` (`resume.rs:72-80`) against `resumeAfter` (`sse/query_options.go:40-48`): the same five fields cleared and the rest kept, 1044 cases.
+- The string values of `CloseReason` and `ObservationType` against `sse/observability.go:13-31`; the two defaults against `sse/config.go:58`, `:62`; `with_defaults` (`settings.rs:73-81`) against `withDefaults` (`sse/config.go:65-73`).
+- `validate` (`settings.rs:90-97`) against `validate` (`sse/config.go:75-104`): heartbeat before query options, as in Go's switch; Go's text for 3180 configurations, taken after the defaults as `NewHandler` does (`sse/handler.go:15-16`) and also without them. The rules that need a store, a resolver or a marshaller, and the negative-duration rules, are recorded in `MAPPING.md:116` and `:120` as elsewhere or left out.
+- The counts stated in `MAPPING.md` (2909, 1044, 3180) are the counts in the golden files and in the generators.
+- Public items: the 12 names of `public-items.txt` and every `pub` line of `public-surface.txt` correspond to a row of `MAPPING.md:103-119`, with the derives `MAPPING.md:99` states. No type derives `Default` or `Hash`. Every row is "proposed", which `MAPPING.md:5` defines as built on the founder's instruction and awaiting approval; none is "approved".
+- No `#[expect]`, no `allow`, no wait and no swallowed failure in the crate's library code.
+- Each Rust test that names a Go test names one that exists, with the values Go uses (`handler_resume_test.go:15-39`, `:71-91`; `handler_stream_test.go:12`, `:53`, `:70`, `:100`; `handler_authorisation_test.go:149-150`; `config_test.go:33`, `:56-68`), and each says which part is owed by the handler slice; `MAPPING.md:112` lists the same.
 
-## Not this slice's to settle, for the handler slice
+## Not this slice's, for the lead
 
-- `MAPPING.md:82` says a header value that is not UTF-8 "cannot be passed; the handler slice refuses it". That is a promise about code not yet written.
-- Go's HTTP server trims white space around a header value before `Header.Get` returns it, so over HTTP ` 7` reaches `streamOptions` as `7`. The recorded cases set the header directly and so show ` 7` refused. Whether the Rust handler passes a trimmed value will decide whether it matches Go over the wire.
+- `FACTORY.md:114`, after the slice's sentence: "A second exception is `golden/postgres_append.json` ... `scripts/gen-golden` rewrites neither hand-written file". At this commit there are three hand-written files: `golden/postgres_query.json` (slice P2, written by `golden/gen/postgres_query_gen_test.go.txt`) is not named. Those sentences came from the `docs:` commit `ead5048`, and P2 added the third file without changing them.
+- `StreamSettings` holds `std::time::Duration`, which reaches far beyond Go's `time.Duration` (about 292 years). `validate` accepts a heartbeat or limit Go cannot express, and `settings/tests.rs:178` shows `Duration::MAX` kept as a limit. Nothing in this slice uses the values; the handler slice will add them to a clock and must not overflow. `MAPPING.md:115` mentions only that the type cannot be negative.
+- `MAPPING.md:105` says a header value that is not UTF-8 is refused by the handler slice, and `MAPPING.md:112` that the handler must trim the header value as Go's HTTP server does. Both are promises about code not yet written.
