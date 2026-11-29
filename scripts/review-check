@@ -32,7 +32,8 @@ done
 last=""
 for candidate in $(git log --diff-filter=A --format=%H -- reviews/factoring 2>/dev/null); do
   added=$(git diff-tree --no-commit-id --name-only --diff-filter=A -r "$candidate" -- reviews/factoring | head -n 1)
-  if git show "$candidate:$added" | head -n 1 | grep -qE '^Commit: [0-9a-f]{40}$'; then last=$candidate; break; fi
+  reviewed=$(git show "$candidate:$added" | sed -n '1s/^Commit: \([0-9a-f]\{40\}\)$/\1/p')
+  if [ -n "$reviewed" ] && git cat-file -e "$reviewed^{commit}" 2>/dev/null; then last=$candidate; break; fi
 done
 since="${last:-$FACTORY_BASE}"
 slices=$(git log --format=%s "$since..HEAD" | sed -n 's/^slice(\([^)]*\)).*/\1/p' | sort -u | wc -l)

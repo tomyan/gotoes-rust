@@ -15,6 +15,15 @@ is_test_file() {
   esac
 }
 
+# is_factory_file PATH: the gate's own configuration. Only a factory: commit
+# may change it, so that a refactoring cannot loosen the checks it runs under.
+is_factory_file() {
+  case "$1" in
+    scripts/*|.github/*|.config/*|.cargo/*|.claude/*|clippy.toml|deny.toml|rustfmt.toml|rust-toolchain.toml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # base_commit: where this branch left main, or FACTORY_BASE while main has
 # no factory yet.
 base_commit() {

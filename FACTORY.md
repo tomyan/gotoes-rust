@@ -33,7 +33,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
 ### What each stage enforces
 
 - **Format.** `cargo fmt --check`.
-- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused in any attribute, `cfg_attr` included. Every crate's manifest must take the workspace lints.
+- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused anywhere outside a `//` comment. Every crate's manifest must take the workspace lints.
 - **Lints.** Clippy with warnings as errors, the `pedantic` group, and the limits in `clippy.toml`:
 
   | Limit | Value | Lint |
@@ -51,12 +51,14 @@ The budgets are targets, not yet measured against a workspace of real size. When
 
   | Subject | Must |
   |---|---|
-  | `slice(ID): ...` | change a test file |
+  | `slice(ID): ...` | add lines to a test file |
   | `refactor: ...` | change no test file |
   | `tidy: ...` | change no test file |
   | `factory: ...` | change nothing under `crates/` or `golden/` |
-| `merge: ...` | be a merge commit |
-  | `docs: ...` | change nothing under `crates/` |
+  | `docs: ...` | change nothing under `crates/` or `golden/` |
+  | `merge: ...` | be a merge commit |
+
+  Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `clippy.toml`, `deny.toml`, `rustfmt.toml` and `rust-toolchain.toml`. A refactoring therefore cannot loosen the checks it runs under.
 
 - **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace.
 
@@ -91,13 +93,15 @@ A factoring review is also run at once when a slice had to work around the exist
 - That `main` moves only through `merge-slice`. A direct push to `main` runs CI, which has no review gate. Branch protection with required checks is a repository setting the founder controls.
 - What a merge commit changes beyond its two parents.
 - Declarative code. `cargo mutants` makes no mutant for a `serde` attribute or a field's type, so for a slice that is mostly declarations the mutation gate passes having tested nothing. The test adversary is the check there: on slice A2 the mutation gate made no mutants and the adversary found ten wrong implementations the tests accepted.
-- That a file named as a test file holds only tests.
+- That a file named as a test file holds only tests, and that no test hides outside one behind a renamed attribute (`use core::prelude::v1::test as check;`).
+- That the files under `golden/` are what the generator writes. The reviewers regenerate them and compare; the gate does not, because it has no Go checkout.
+- That the ID given to `merge-slice` is the slice in the commits being merged.
 - That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. A recorded snapshot of each crate's public API, compared in the gate, would make this mechanical; it is the next addition to the factory.
 - Test coverage as a number. The mutation gate is the stronger check on changed lines; a coverage threshold is not enforced.
 
 ## Defects found in the factory
 
-The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused. The rule that a `factory:` commit changes nothing under `crates/` or `golden/` would refuse the first factory commit, `c5e3af9`, which created both; it was already pushed, so the rules apply to the commits after it.
+The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory with slice A2 and found eleven defects, eight of them reproduced: the test pre-build command always failed and the failure was ignored; `cfg_attr(..., allow(...))`, a crate without the workspace lints and several spellings of a test attribute passed the structure check; a `factory:` commit could change code; merge commits were not checked; the review gate read its two lines from anywhere in a report; any commit under `reviews/factoring` reset the slice count; the hooks checked the working tree and not what was committed. Each is fixed, and the bypasses the review used were run again and are now refused. The confirm pass (`reviews/A4/cold.md`) found five further gaps, of which four are closed: `allow(` after a block comment, a manifest whose `[lints]` table was inside a string, `docs:` and `refactor:` commits changing reference files or the gate's configuration, and a factoring report naming a commit that does not exist. The fifth, a test behind a renamed attribute, is listed above as not checked. The rule that a `factory:` commit changes nothing under `crates/` or `golden/` would refuse the first factory commit, `c5e3af9`, which created both; it was already pushed, so the rules apply to the commits after it.
 
 ## Records
 

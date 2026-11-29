@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Commit rules, over every commit this branch adds to main.
-#   slice(ID): ...   behaviour: tests and code together. Must change a test file.
+#   slice(ID): ...   behaviour: tests and code together. Must add lines to a
+#                    test file.
 #   refactor: ...    no behaviour change. Must change no test file.
 #   tidy: ...        formatting, renames, comments. Must change no test file.
 #   factory: ...     the gate, CI, review agents, tooling. Must change no file
 #                    under crates/ or golden/.
+#   docs: ...        documents only. Must change no file under crates/ or
+#                    golden/.
+# Only a factory: commit may change the gate's own files (scripts/, .github/,
+# .config/, .cargo/, .claude/, clippy.toml, deny.toml, rustfmt.toml,
+# rust-toolchain.toml).
 #   merge: ...       a merge commit, and only a merge commit. What a merge
 #                    changes beyond its parents is not checked.
-#   docs: ...        documents only. Must change no file under crates/.
 # With an argument, checks that one message file instead (the commit-msg hook).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,17 +46,24 @@ for commit in $(git rev-list "$(base_commit)..HEAD"); do
     [ "$parents" -gt 2 ] || { echo "commit $short: 'merge: ' is for merge commits only" >&2; failures=$((failures + 1)); }
     continue
   fi
-  tests=0; crates=0; golden=0
-  while IFS= read -r file; do
-    is_test_file "$file" && tests=$((tests + 1))
+  tests=0; test_lines=0; crates=0; golden=0; factory=0
+  while IFS=$'\t' read -r added _removed file; do
+    if is_test_file "$file"; then
+      tests=$((tests + 1))
+      [ "$added" = - ] || test_lines=$((test_lines + added))
+    fi
     [[ "$file" == crates/* ]] && crates=$((crates + 1))
     [[ "$file" == golden/* ]] && golden=$((golden + 1))
-  done < <(git diff-tree --no-commit-id --name-only -r "$commit")
+    is_factory_file "$file" && factory=$((factory + 1))
+  done < <(git diff-tree --no-commit-id --numstat -r "$commit")
+  if [ "$kind" != factory ] && [ "$factory" -gt 0 ]; then
+    echo "commit $short: only a factory commit may change the gate's own files; this $kind commit changed $factory" >&2; failures=$((failures + 1))
+  fi
   case "$kind" in
-    slice)    [ "$tests" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must change a test file" >&2; failures=$((failures + 1)); } ;;
+    slice)    [ "$test_lines" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must add lines to a test file" >&2; failures=$((failures + 1)); } ;;
     refactor|tidy) [ "$tests" -eq 0 ] || { echo "commit $short: a $kind commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
     factory)  [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a factory commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
-    docs)     [ "$crates" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/" >&2; failures=$((failures + 1)); } ;;
+    docs)     [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
   esac
 done
 [ "$failures" -eq 0 ] || exit 1
