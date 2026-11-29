@@ -2,6 +2,14 @@ src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append_statement_sql.rs: impl Parameters {
+src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/erasure/expired.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/erasure/expired.rs: impl fmt::Display for BatchSizeBelowOne {
+src/erasure/expired.rs: impl std::error::Error for BatchSizeBelowOne {}
+src/erasure/scope.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/erasure/scope.rs: impl fmt::Display for EraseScopeError {
+src/erasure/scope.rs: impl std::error::Error for EraseScopeError {}
 src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: #[derive(Debug, Clone, Copy)]
 src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
