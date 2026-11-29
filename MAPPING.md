@@ -52,3 +52,21 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `store.ResolveTimeStart` (internal) | `QueryOptions::resolve_time_start(self, OffsetDateTime) -> Self` | The Rust types admit values Go's cannot hold: an interval longer than Go's 292-year `Duration`, and times whose UTC form is outside the years the `time` crate holds. The start is computed as an instant, in nanoseconds from the Unix epoch, so the result is exact whenever it is a time the crate holds. An instant before the earliest time held is the earliest time, and one after the latest is the latest; neither changes which events are selected. | proposed |
 | `store.AtLeastTarget` (internal) | `QueryOptions::at_least_target(&self) -> Option<i64>` | Go returns a value and `ok`. | proposed |
 | `LatestN` comment "max 100" | not enforced here | Go's comment says at most 100. `ValidateQueryOptions` does not check it, and whether a store caps or refuses a larger value is settled with the stores (slice A5). | not yet mapped |
+
+## Area C: the authorised boundary (`gotoes-authorise` crate)
+
+### Read-filter rules (slice C1)
+
+The Go functions of `authorise/filters.go` are private: Go's `authorise.Client` is their only caller. They are public here because the server crate and the authorised client are separate crates and both apply them. Checked against Go, case by case, in `golden/read_filters.json`.
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `authorise.MaxFilterBranches` | `gotoes_authorise::MAX_FILTER_BRANCHES: usize` (64) | | proposed |
+| `authorise.MaxSelectorValues` | `gotoes_authorise::MAX_SELECTOR_VALUES: usize` (100) | | proposed |
+| `validateReadGrant` (private) | `validate_read_grant(&[Filter]) -> Result<(), ReadFilterError>` | Same rules in the same order: the number of filters, then for each filter its selector limits, its having an owner, and no owner being empty or `*`. | proposed |
+| `validateClientFilters` (private) | `validate_client_filters(&[Filter]) -> Result<(), ReadFilterError>` | Same rules in the same order: the number of filters, then for each filter its naming no owner and its selector limits. | proposed |
+| `intersectReadFilters` (private) | `intersect_read_filters(grant: &[Filter], narrowing: &[Filter]) -> Result<Vec<Filter>, ReadFilterError>` | Validates `narrowing` and not `grant`, as Go does. With no `narrowing` the result is a copy of `grant`, whatever its size. Otherwise every possible conjunction, ordered by granted filter and then by requested filter; refused when there are none or more than 64. Go's result can hold a nil list where another holds an empty one; a Rust `Vec` has one empty form. | proposed |
+| `validateSelectorCardinality`, `intersectReadFilter`, `intersectValue`, `intersectOptionalValue`, `intersectValues` (private) | private functions of the same names in snake case | | proposed |
+| `cloneReadFilters`, `cloneString` (private) | `<[Filter]>::to_vec`, `Clone` | A Rust clone of a `Filter` shares nothing. | proposed |
+| the errors these functions return (text only) | `gotoes_authorise::ReadFilterError`, derives `Debug, Clone, PartialEq, Eq`, implements `Display` and `std::error::Error`: `EmptyGrant`, `GrantBranchLimit { branches: usize, limit: usize }`, `GrantFilterWithoutOwner { branch: usize }`, `GrantFilterNonConcreteOwner { branch: usize }`, `ClientBranchLimit { branches: usize, limit: usize }`, `ClientFilterWithOwners { branch: usize }`, `SelectorLimit { source: &'static str, branch: usize, selector: &'static str, values: usize, limit: usize }`, `IntersectionBranchLimit { limit: usize }`, `EmptyIntersection` | Go returns untyped errors. `Display` gives Go's text word for word. `source` is `"read grant"` or `"client"` and `selector` is `"owners"`, `"schema types"` or `"aggregate IDs"`: the words of Go's message. Each `limit` is the constant; it is a field because Go's message carries it. | proposed |
+| `authorise.Client`, the resolvers, filter/map, write scope, origin | later slices of area C | | not yet mapped |

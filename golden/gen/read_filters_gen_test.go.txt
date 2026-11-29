@@ -1,0 +1,487 @@
+// Writes golden/read_filters.json: what Go's validateReadGrant,
+// validateClientFilters and intersectReadFilters return for many grants and
+// client filter lists. Those functions are unexported in package authorise,
+// so this file is a test in that package and not part of golden/gen/main.go,
+// which scripts/gen-golden runs as package main. It is run by hand:
+//
+//	cp golden/gen/read_filters_gen_test.go.txt CHECKOUT/authorise/zz_read_filters_gen_test.go
+//	(cd CHECKOUT && READ_FILTERS_GOLDEN=RUST_REPOSITORY/golden/read_filters.json \
+//	    go test ./authorise -count=1 -run '^TestZZWriteReadFiltersGolden$')
+//	rm CHECKOUT/authorise/zz_read_filters_gen_test.go
+//
+// CHECKOUT is a clean checkout of gotoesdev/gotoes at the commit in
+// golden/SOURCE; RUST_REPOSITORY is the absolute path of this repository.
+// The file has one case to a line. A filter is written with its empty
+// fields left out; a nil list and an empty one are both left out.
+package authorise
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/gotoesdev/gotoes"
+)
+
+type goldenFilter struct {
+	Owners        []string `json:"owners,omitempty"`
+	Namespace     string   `json:"namespace,omitempty"`
+	SchemaTypes   []string `json:"schema_types,omitempty"`
+	AggregateType *string  `json:"aggregate_type,omitempty"`
+	AggregateIDs  []string `json:"aggregate_ids,omitempty"`
+}
+
+type goldenCase struct {
+	Name           string         `json:"name"`
+	Grant          []goldenFilter `json:"grant"`
+	Narrowing      []goldenFilter `json:"narrowing"`
+	GrantError     string         `json:"grant_error"`
+	ClientError    string         `json:"client_error"`
+	IntersectError string         `json:"intersect_error"`
+	Effective      []goldenFilter `json:"effective"`
+}
+
+type goldenInput struct {
+	name      string
+	grant     []gotoes.Filter
+	narrowing []gotoes.Filter
+}
+
+func TestZZWriteReadFiltersGolden(t *testing.T) {
+	path := os.Getenv("READ_FILTERS_GOLDEN")
+	if path == "" {
+		t.Skip("READ_FILTERS_GOLDEN is not set")
+	}
+	var inputs []goldenInput
+	inputs = append(inputs, goldenGrantCases()...)
+	inputs = append(inputs, goldenClientCases()...)
+	inputs = append(inputs, goldenValueCases()...)
+	inputs = append(inputs, goldenCombinationCases()...)
+	inputs = append(inputs, goldenBranchCases()...)
+
+	var out bytes.Buffer
+	out.WriteString("[\n")
+	names := map[string]bool{}
+	for index, input := range inputs {
+		if names[input.name] {
+			t.Fatalf("case name %q is used twice", input.name)
+		}
+		names[input.name] = true
+		line, err := json.Marshal(goldenResult(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Write(line)
+		if index < len(inputs)-1 {
+			out.WriteByte(',')
+		}
+		out.WriteByte('\n')
+	}
+	out.WriteString("]\n")
+	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func goldenResult(input goldenInput) goldenCase {
+	result := goldenCase{
+		Name:        input.name,
+		Grant:       goldenFilters(input.grant),
+		Narrowing:   goldenFilters(input.narrowing),
+		GrantError:  goldenText(validateReadGrant(input.grant)),
+		ClientError: goldenText(validateClientFilters(input.narrowing)),
+	}
+	effective, err := intersectReadFilters(input.grant, input.narrowing)
+	result.IntersectError = goldenText(err)
+	if err == nil {
+		result.Effective = goldenFilters(effective)
+	}
+	return result
+}
+
+func goldenText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func goldenFilters(filters []gotoes.Filter) []goldenFilter {
+	converted := make([]goldenFilter, len(filters))
+	for index, filter := range filters {
+		converted[index] = goldenFilter{
+			Owners: filter.Owners, Namespace: filter.Namespace, SchemaTypes: filter.SchemaTypes,
+			AggregateType: filter.AggregateType, AggregateIDs: filter.AggregateIDs,
+		}
+	}
+	return converted
+}
+
+func goldenOwner(owners ...string) gotoes.Filter { return gotoes.Filter{Owners: owners} }
+
+func goldenRepeat(count int, filter gotoes.Filter) []gotoes.Filter {
+	filters := make([]gotoes.Filter, count)
+	for index := range filters {
+		filters[index] = filter
+	}
+	return filters
+}
+
+// goldenNumbered is count distinct values: prefix-0, prefix-1 and so on.
+func goldenNumbered(count int, prefix string) []string {
+	values := make([]string, count)
+	for index := range values {
+		values[index] = fmt.Sprintf("%s-%d", prefix, index)
+	}
+	return values
+}
+
+func goldenSame(count int, value string) []string {
+	return strings.Split(strings.Repeat(value+",", count-1)+value, ",")
+}
+
+// goldenGrantCases are grants on their own: the client sends no filter.
+func goldenGrantCases() []goldenInput {
+	one := goldenOwner("owner-a")
+	withLast := func(count int, last gotoes.Filter) []gotoes.Filter {
+		return append(goldenRepeat(count-1, one), last)
+	}
+	withFirst := func(count int, first gotoes.Filter) []gotoes.Filter {
+		return append([]gotoes.Filter{first}, goldenRepeat(count-1, one)...)
+	}
+	order := "order"
+	grants := []struct {
+		name  string
+		grant []gotoes.Filter
+	}{
+		{"nil", nil},
+		{"empty list", []gotoes.Filter{}},
+		{"one owner", []gotoes.Filter{one}},
+		{"two owners", []gotoes.Filter{goldenOwner("owner-a", "owner-b")}},
+		{"the same owner twice", []gotoes.Filter{goldenOwner("owner-a", "owner-a")}},
+		{"63 branches", goldenRepeat(63, one)},
+		{"64 branches", goldenRepeat(64, one)},
+		{"65 branches", goldenRepeat(65, one)},
+		{"66 branches", goldenRepeat(66, one)},
+		{"200 branches", goldenRepeat(200, one)},
+		{"65 branches the first without owners", withFirst(65, gotoes.Filter{Namespace: "orders"})},
+		{"65 branches the first over the selector limit", withFirst(65, goldenOwner(goldenNumbered(101, "owner")...))},
+		{"64 branches the first without owners", withFirst(64, gotoes.Filter{Namespace: "orders"})},
+		{"64 branches the last without owners", withLast(64, gotoes.Filter{Namespace: "orders"})},
+		{"64 branches the last with a wildcard", withLast(64, goldenOwner("*"))},
+		{"64 branches the last over the selector limit", withLast(64, gotoes.Filter{Owners: []string{"owner-a"}, AggregateIDs: goldenNumbered(101, "quote")})},
+		{"no owners and nothing else", []gotoes.Filter{{}}},
+		{"owners an empty list", []gotoes.Filter{{Owners: []string{}}}},
+		{"no owners with a namespace", []gotoes.Filter{{Namespace: "orders"}}},
+		{"no owners with schema types", []gotoes.Filter{{SchemaTypes: []string{"quote_received_v1"}}}},
+		{"no owners with an aggregate type", []gotoes.Filter{{AggregateType: &order}}},
+		{"no owners with aggregate IDs", []gotoes.Filter{{AggregateIDs: []string{"quote-1"}}}},
+		{"owner empty", []gotoes.Filter{goldenOwner("")}},
+		{"owner wildcard", []gotoes.Filter{goldenOwner("*")}},
+		{"wildcard after a concrete owner", []gotoes.Filter{goldenOwner("owner-a", "*")}},
+		{"wildcard before a concrete owner", []gotoes.Filter{goldenOwner("*", "owner-a")}},
+		{"empty owner after a concrete owner", []gotoes.Filter{goldenOwner("owner-a", "")}},
+		{"empty owner before a concrete owner", []gotoes.Filter{goldenOwner("", "owner-a")}},
+		{"wildcard between concrete owners", []gotoes.Filter{goldenOwner("owner-a", "*", "owner-b")}},
+		{"empty owner between concrete owners", []gotoes.Filter{goldenOwner("owner-a", "", "owner-b")}},
+		{"empty owner and wildcard", []gotoes.Filter{goldenOwner("", "*")}},
+		{"owner a space", []gotoes.Filter{goldenOwner(" ")}},
+		{"owner two asterisks", []gotoes.Filter{goldenOwner("**")}},
+		{"owner beginning with an asterisk", []gotoes.Filter{goldenOwner("*a")}},
+		{"owner ending with an asterisk", []gotoes.Filter{goldenOwner("team:*")}},
+		{"owner an asterisk with spaces", []gotoes.Filter{goldenOwner(" * ")}},
+		{"second branch without owners", []gotoes.Filter{one, {Namespace: "orders"}}},
+		{"second branch with a wildcard", []gotoes.Filter{one, goldenOwner("*")}},
+		{"third branch with an empty owner", []gotoes.Filter{one, one, goldenOwner("")}},
+		{"first branch without owners second with a wildcard", []gotoes.Filter{{Namespace: "orders"}, goldenOwner("*")}},
+		{"first branch with a wildcard second without owners", []gotoes.Filter{goldenOwner("*"), {Namespace: "orders"}}},
+		{"first branch without owners second over the selector limit", []gotoes.Filter{{Namespace: "orders"}, goldenOwner(goldenNumbered(101, "owner")...)}},
+		{"first branch over the selector limit second without owners", []gotoes.Filter{goldenOwner(goldenNumbered(101, "owner")...), {Namespace: "orders"}}},
+		{"99 owners", []gotoes.Filter{goldenOwner(goldenNumbered(99, "owner")...)}},
+		{"100 owners", []gotoes.Filter{goldenOwner(goldenNumbered(100, "owner")...)}},
+		{"101 owners", []gotoes.Filter{goldenOwner(goldenNumbered(101, "owner")...)}},
+		{"102 owners", []gotoes.Filter{goldenOwner(goldenNumbered(102, "owner")...)}},
+		{"100 times the same owner", []gotoes.Filter{goldenOwner(goldenSame(100, "owner-a")...)}},
+		{"101 times the same owner", []gotoes.Filter{goldenOwner(goldenSame(101, "owner-a")...)}},
+		{"101 owners the first a wildcard", []gotoes.Filter{goldenOwner(append([]string{"*"}, goldenNumbered(100, "owner")...)...)}},
+		{"100 owners the last a wildcard", []gotoes.Filter{goldenOwner(append(goldenNumbered(99, "owner"), "*")...)}},
+		{"100 owners the last empty", []gotoes.Filter{goldenOwner(append(goldenNumbered(99, "owner"), "")...)}},
+		{"100 schema types", []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: goldenNumbered(100, "schema")}}},
+		{"101 schema types", []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: goldenNumbered(101, "schema")}}},
+		{"101 times the same schema type", []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: goldenSame(101, "schema")}}},
+		{"100 aggregate IDs", []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: goldenNumbered(100, "quote")}}},
+		{"101 aggregate IDs", []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: goldenNumbered(101, "quote")}}},
+		{"150 aggregate IDs", []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: goldenNumbered(150, "quote")}}},
+		{"every selector at 100", []gotoes.Filter{{Owners: goldenNumbered(100, "owner"), SchemaTypes: goldenNumbered(100, "schema"), AggregateIDs: goldenNumbered(100, "quote")}}},
+		{"101 schema types and no owners", []gotoes.Filter{{SchemaTypes: goldenNumbered(101, "schema")}}},
+		{"101 aggregate IDs and a wildcard owner", []gotoes.Filter{{Owners: []string{"*"}, AggregateIDs: goldenNumbered(101, "quote")}}},
+		{"101 owners and 102 schema types", []gotoes.Filter{{Owners: goldenNumbered(101, "owner"), SchemaTypes: goldenNumbered(102, "schema")}}},
+		{"101 schema types and 102 aggregate IDs", []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: goldenNumbered(101, "schema"), AggregateIDs: goldenNumbered(102, "quote")}}},
+		{"102 owners and 101 aggregate IDs", []gotoes.Filter{{Owners: goldenNumbered(102, "owner"), AggregateIDs: goldenNumbered(101, "quote")}}},
+		{"third branch with 101 schema types", []gotoes.Filter{one, one, {Owners: []string{"owner-a"}, SchemaTypes: goldenNumbered(101, "schema")}}},
+		{"a full filter", []gotoes.Filter{{Owners: []string{"owner-a", "owner-b"}, Namespace: "orders", SchemaTypes: []string{"a", "b"}, AggregateType: &order, AggregateIDs: []string{"quote-1"}}}},
+	}
+	inputs := make([]goldenInput, 0, 2*len(grants))
+	for _, grant := range grants {
+		inputs = append(inputs, goldenInput{name: "grant: " + grant.name, grant: grant.grant})
+		if goldenValueCount(grant.grant) <= 10 {
+			inputs = append(inputs, goldenInput{name: "grant: " + grant.name + ", one empty client filter", grant: grant.grant, narrowing: []gotoes.Filter{{}}})
+		}
+	}
+	return inputs
+}
+
+// goldenClientCases are client filter lists against a grant of one owner.
+func goldenClientCases() []goldenInput {
+	schema := gotoes.Filter{SchemaTypes: []string{"schema_v1"}}
+	owned := goldenOwner("owner-b")
+	order := "order"
+	lists := []struct {
+		name      string
+		narrowing []gotoes.Filter
+	}{
+		{"empty list", []gotoes.Filter{}},
+		{"one empty filter", []gotoes.Filter{{}}},
+		{"63 branches", goldenRepeat(63, schema)},
+		{"64 branches", goldenRepeat(64, schema)},
+		{"65 branches", goldenRepeat(65, schema)},
+		{"66 branches", goldenRepeat(66, schema)},
+		{"65 branches the first with owners", append([]gotoes.Filter{owned}, goldenRepeat(64, schema)...)},
+		{"65 branches the first over the selector limit", append([]gotoes.Filter{{SchemaTypes: goldenNumbered(101, "schema")}}, goldenRepeat(64, schema)...)},
+		{"64 branches the last with owners", append(goldenRepeat(63, schema), owned)},
+		{"64 branches the last over the selector limit", append(goldenRepeat(63, schema), gotoes.Filter{AggregateIDs: goldenNumbered(101, "quote")})},
+		{"one owner", []gotoes.Filter{owned}},
+		{"the granted owner", []gotoes.Filter{goldenOwner("owner-a")}},
+		{"owner empty", []gotoes.Filter{goldenOwner("")}},
+		{"owner wildcard", []gotoes.Filter{goldenOwner("*")}},
+		{"owners with every other field", []gotoes.Filter{{Owners: []string{"owner-a"}, Namespace: "orders", SchemaTypes: []string{"a"}, AggregateType: &order, AggregateIDs: []string{"quote-1"}}}},
+		{"second filter with owners", []gotoes.Filter{schema, owned}},
+		{"third filter with owners", []gotoes.Filter{schema, schema, owned}},
+		{"100 owners", []gotoes.Filter{goldenOwner(goldenNumbered(100, "owner")...)}},
+		{"101 owners", []gotoes.Filter{goldenOwner(goldenNumbered(101, "owner")...)}},
+		{"owners and 101 schema types", []gotoes.Filter{{Owners: []string{"owner-b"}, SchemaTypes: goldenNumbered(101, "schema")}}},
+		{"99 schema types", []gotoes.Filter{{SchemaTypes: goldenNumbered(99, "schema")}}},
+		{"100 schema types", []gotoes.Filter{{SchemaTypes: goldenNumbered(100, "schema")}}},
+		{"101 schema types", []gotoes.Filter{{SchemaTypes: goldenNumbered(101, "schema")}}},
+		{"102 schema types", []gotoes.Filter{{SchemaTypes: goldenNumbered(102, "schema")}}},
+		{"101 times the same schema type", []gotoes.Filter{{SchemaTypes: goldenSame(101, "schema")}}},
+		{"100 times the same schema type", []gotoes.Filter{{SchemaTypes: goldenSame(100, "schema")}}},
+		{"100 aggregate IDs", []gotoes.Filter{{AggregateIDs: goldenNumbered(100, "quote")}}},
+		{"101 aggregate IDs", []gotoes.Filter{{AggregateIDs: goldenNumbered(101, "quote")}}},
+		{"100 schema types and 100 aggregate IDs", []gotoes.Filter{{SchemaTypes: goldenNumbered(100, "schema"), AggregateIDs: goldenNumbered(100, "quote")}}},
+		{"101 schema types and 102 aggregate IDs", []gotoes.Filter{{SchemaTypes: goldenNumbered(101, "schema"), AggregateIDs: goldenNumbered(102, "quote")}}},
+		{"second filter with 101 aggregate IDs", []gotoes.Filter{schema, {AggregateIDs: goldenNumbered(101, "quote")}}},
+		{"first filter over the selector limit second with owners", []gotoes.Filter{{SchemaTypes: goldenNumbered(101, "schema")}, owned}},
+		{"first filter with owners second over the selector limit", []gotoes.Filter{owned, {SchemaTypes: goldenNumbered(101, "schema")}}},
+	}
+	grants := []struct {
+		name  string
+		grant []gotoes.Filter
+	}{
+		{"one owner", []gotoes.Filter{goldenOwner("owner-a")}},
+		{"no grant", nil},
+		{"a grant without owners", []gotoes.Filter{{Namespace: "orders"}}},
+	}
+	var inputs []goldenInput
+	for index, grant := range grants {
+		for _, list := range lists {
+			if index > 0 && goldenValueCount(list.narrowing) > 10 {
+				continue
+			}
+			inputs = append(inputs, goldenInput{name: "client: " + list.name + ", against " + grant.name, grant: grant.grant, narrowing: list.narrowing})
+		}
+	}
+	return inputs
+}
+
+// goldenValueCount is the number of selector values and filters in a list.
+// The large client lists are tried against the first grant only, to keep
+// the file small.
+func goldenValueCount(filters []gotoes.Filter) int {
+	count := len(filters)
+	for _, filter := range filters {
+		count += len(filter.Owners) + len(filter.SchemaTypes) + len(filter.AggregateIDs)
+	}
+	return count
+}
+
+// goldenValueCases intersect one selector at a time, with values chosen to
+// show order, duplicates, case, prefixes and the empty string.
+func goldenValueCases() []goldenInput {
+	lists := [][]string{
+		nil, {"a"}, {"b"}, {"a", "b"}, {"b", "a"}, {"b", "c"}, {"c", "d"}, {"a", "a"}, {"a", "b", "a"},
+		{"b", "a", "b", "c", "a"}, {"c", "b", "a"}, {"c", "c", "a", "a"}, {"A"}, {"ab"}, {""}, {"", "a"}, {"a "},
+	}
+	texts := []string{"", "orders", "billing", "Orders", "orders-eu", "order", " orders", "*"}
+	var inputs []goldenInput
+	for _, granted := range lists {
+		for _, requested := range lists {
+			inputs = append(inputs, goldenInput{
+				name:      fmt.Sprintf("schema types: %q with %q", granted, requested),
+				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: granted}},
+				narrowing: []gotoes.Filter{{SchemaTypes: requested}},
+			}, goldenInput{
+				name:      fmt.Sprintf("aggregate IDs: %q with %q", granted, requested),
+				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: granted}},
+				narrowing: []gotoes.Filter{{AggregateIDs: requested}},
+			})
+		}
+	}
+	optional := func(index int) (*string, string) {
+		if index < 0 {
+			return nil, "none"
+		}
+		return &texts[index], fmt.Sprintf("%q", texts[index])
+	}
+	for granted := range texts {
+		for requested := range texts {
+			inputs = append(inputs, goldenInput{
+				name:      fmt.Sprintf("namespace: %q with %q", texts[granted], texts[requested]),
+				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, Namespace: texts[granted]}},
+				narrowing: []gotoes.Filter{{Namespace: texts[requested]}},
+			})
+		}
+	}
+	for granted := -1; granted < len(texts); granted++ {
+		for requested := -1; requested < len(texts); requested++ {
+			grantedType, grantedName := optional(granted)
+			requestedType, requestedName := optional(requested)
+			inputs = append(inputs, goldenInput{
+				name:      "aggregate type: " + grantedName + " with " + requestedName,
+				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateType: grantedType}},
+				narrowing: []gotoes.Filter{{AggregateType: requestedType}},
+			})
+		}
+	}
+	for _, owners := range [][]string{{"owner-b", "owner-a", "owner-b"}, {"owner-a", "*"}, {"*"}, {""}, nil} {
+		inputs = append(inputs, goldenInput{
+			name:      fmt.Sprintf("owners carried: %q", owners),
+			grant:     []gotoes.Filter{{Owners: owners, Namespace: "orders"}},
+			narrowing: []gotoes.Filter{{SchemaTypes: []string{"a"}}, {Namespace: "orders"}},
+		})
+	}
+	return inputs
+}
+
+// goldenCombinationCases give each of the four selectors every relation
+// between what is granted and what is requested, in every combination.
+func goldenCombinationCases() []goldenInput {
+	type textPair struct{ granted, requested, name string }
+	type listPair struct {
+		granted, requested []string
+		name               string
+	}
+	type optionalPair struct {
+		granted, requested *string
+		name               string
+	}
+	order, quote := "order", "quote"
+	namespaces := []textPair{{"", "", "absent"}, {"orders", "", "granted"}, {"", "orders", "requested"}, {"orders", "orders", "equal"}, {"orders", "billing", "different"}}
+	types := []optionalPair{{nil, nil, "absent"}, {&order, nil, "granted"}, {nil, &order, "requested"}, {&order, &order, "equal"}, {&order, &quote, "different"}}
+	lists := func(a, b, c, d string) []listPair {
+		return []listPair{
+			{nil, nil, "absent"}, {[]string{a, b}, nil, "granted"}, {nil, []string{a, b}, "requested"},
+			{[]string{a, b}, []string{a, b}, "equal"}, {[]string{a, b}, []string{c, d}, "different"}, {[]string{a, b}, []string{b, c}, "overlapping"},
+		}
+	}
+	var inputs []goldenInput
+	for _, namespace := range namespaces {
+		for _, schemaTypes := range lists("created_v1", "updated_v1", "cancelled_v1", "charged_v1") {
+			for _, aggregateType := range types {
+				for _, aggregateIDs := range lists("quote-1", "quote-2", "quote-3", "quote-4") {
+					inputs = append(inputs, goldenInput{
+						name: fmt.Sprintf("combination: namespace %s, schema types %s, aggregate type %s, aggregate IDs %s",
+							namespace.name, schemaTypes.name, aggregateType.name, aggregateIDs.name),
+						grant: []gotoes.Filter{{
+							Owners: []string{"owner-a", "owner-b"}, Namespace: namespace.granted, SchemaTypes: schemaTypes.granted,
+							AggregateType: aggregateType.granted, AggregateIDs: aggregateIDs.granted,
+						}},
+						narrowing: []gotoes.Filter{{
+							Namespace: namespace.requested, SchemaTypes: schemaTypes.requested,
+							AggregateType: aggregateType.requested, AggregateIDs: aggregateIDs.requested,
+						}},
+					})
+				}
+			}
+		}
+	}
+	return inputs
+}
+
+// goldenBranchCases have several granted filters, several requested ones,
+// or both: the order of the result and the branch limit.
+func goldenBranchCases() []goldenInput {
+	owner := func(name, namespace string) gotoes.Filter {
+		return gotoes.Filter{Owners: []string{name}, Namespace: namespace}
+	}
+	one := goldenOwner("owner-a")
+	schema := gotoes.Filter{SchemaTypes: []string{"schema_v1"}}
+	numberedGrant := func(count int) []gotoes.Filter {
+		filters := make([]gotoes.Filter, count)
+		for index := range filters {
+			filters[index] = owner(fmt.Sprintf("owner-%d", index), fmt.Sprintf("namespace-%d", index))
+		}
+		return filters
+	}
+	numberedClient := func(count int) []gotoes.Filter {
+		filters := make([]gotoes.Filter, count)
+		for index := range filters {
+			filters[index] = gotoes.Filter{Namespace: fmt.Sprintf("namespace-%d", index)}
+		}
+		return filters
+	}
+	distinctSchemas := func(count int) []gotoes.Filter {
+		filters := make([]gotoes.Filter, count)
+		for index := range filters {
+			filters[index] = gotoes.Filter{SchemaTypes: []string{fmt.Sprintf("schema-%d", index)}}
+		}
+		return filters
+	}
+	orders, billing := owner("owner-a", "orders"), owner("owner-b", "billing")
+	return []goldenInput{
+		{"branches: Go test, multi-branch OR grant", []gotoes.Filter{orders, billing}, nil},
+		{"branches: Go test, OR sets produce matching conjunctions", []gotoes.Filter{orders, billing},
+			[]gotoes.Filter{{Namespace: "orders", SchemaTypes: []string{"created_v1"}}, {Namespace: "billing", SchemaTypes: []string{"charged_v1"}}}},
+		{"branches: Go test, empty intersection is denied", []gotoes.Filter{orders}, []gotoes.Filter{{Namespace: "billing"}}},
+		{"branches: requested in the other order", []gotoes.Filter{orders, billing},
+			[]gotoes.Filter{{Namespace: "billing", SchemaTypes: []string{"charged_v1"}}, {Namespace: "orders", SchemaTypes: []string{"created_v1"}}}},
+		{"branches: two granted by three requested, all possible", []gotoes.Filter{goldenOwner("owner-a"), goldenOwner("owner-b")},
+			[]gotoes.Filter{{SchemaTypes: []string{"a"}}, {SchemaTypes: []string{"b"}}, {SchemaTypes: []string{"c"}}}},
+		{"branches: three granted by two requested, some impossible", []gotoes.Filter{orders, goldenOwner("owner-c"), billing},
+			[]gotoes.Filter{{Namespace: "billing"}, {Namespace: "orders", AggregateIDs: []string{"quote-1"}}}},
+		{"branches: the same requested filter twice", []gotoes.Filter{orders}, []gotoes.Filter{schema, schema}},
+		{"branches: the same granted filter twice", []gotoes.Filter{orders, orders}, []gotoes.Filter{schema}},
+		{"branches: an empty requested filter beside a narrowing one", []gotoes.Filter{orders}, []gotoes.Filter{{}, schema}},
+		{"branches: only the last pair possible", []gotoes.Filter{orders, billing}, []gotoes.Filter{{Namespace: "shipping"}, {Namespace: "billing"}}},
+		{"branches: only the first pair possible", []gotoes.Filter{orders, billing}, []gotoes.Filter{{Namespace: "orders"}, {Namespace: "shipping"}}},
+		{"branches: no pair possible", []gotoes.Filter{orders, billing}, []gotoes.Filter{{Namespace: "shipping"}, {Namespace: "returns"}}},
+		{"branches: no grant, one requested", nil, []gotoes.Filter{schema}},
+		{"branches: no grant, nothing requested", nil, nil},
+		{"branches: no grant, an empty list requested", []gotoes.Filter{}, []gotoes.Filter{}},
+		{"limit: 64 by 1", goldenRepeat(64, one), []gotoes.Filter{schema}},
+		{"limit: 65 by 1", goldenRepeat(65, one), []gotoes.Filter{schema}},
+		{"limit: 1 by 64", []gotoes.Filter{one}, goldenRepeat(64, schema)},
+		{"limit: 8 by 8", goldenRepeat(8, one), goldenRepeat(8, schema)},
+		{"limit: 9 by 8, Go test", goldenRepeat(9, one), goldenRepeat(8, schema)},
+		{"limit: 8 by 9", goldenRepeat(8, one), goldenRepeat(9, schema)},
+		{"limit: 13 by 5", goldenRepeat(13, one), goldenRepeat(5, schema)},
+		{"limit: 32 by 2", goldenRepeat(32, one), goldenRepeat(2, schema)},
+		{"limit: 33 by 2", goldenRepeat(33, one), goldenRepeat(2, schema)},
+		{"limit: 64 by 2", goldenRepeat(64, one), goldenRepeat(2, schema)},
+		{"limit: 64 by 64", goldenRepeat(64, one), goldenRepeat(64, schema)},
+		{"limit: 2 by 32 distinct", []gotoes.Filter{goldenOwner("owner-a"), goldenOwner("owner-b")}, distinctSchemas(32)},
+		{"limit: 2 by 33 distinct", []gotoes.Filter{goldenOwner("owner-a"), goldenOwner("owner-b")}, distinctSchemas(33)},
+		{"limit: 64 by 2, one of each pair impossible", goldenRepeat(64, orders), []gotoes.Filter{{Namespace: "orders"}, {Namespace: "billing"}}},
+		{"limit: 65 by 2, one of each pair impossible", goldenRepeat(65, orders), []gotoes.Filter{{Namespace: "billing"}, {Namespace: "orders"}}},
+		{"limit: 64 by 64, one requested possible for each granted", numberedGrant(64), numberedClient(64)},
+		{"limit: 65 by 64, one requested possible for 64 granted", numberedGrant(65), numberedClient(64)},
+		{"limit: 64 by 64, none possible", goldenRepeat(64, orders), goldenRepeat(64, gotoes.Filter{Namespace: "billing"})},
+		{"limit: 100 granted by 1, 64 possible", append(goldenRepeat(64, orders), goldenRepeat(36, billing)...), []gotoes.Filter{{Namespace: "orders"}}},
+		{"limit: 100 granted by 1, 65 possible", append(goldenRepeat(65, orders), goldenRepeat(35, billing)...), []gotoes.Filter{{Namespace: "orders"}}},
+		{"limit: 100 granted by 2, 64 possible", append(goldenRepeat(36, billing), goldenRepeat(64, orders)...), []gotoes.Filter{{Namespace: "shipping"}, {Namespace: "orders"}}},
+		{"limit: 100 granted by 2, 65 possible", append(goldenRepeat(35, billing), goldenRepeat(65, orders)...), []gotoes.Filter{{Namespace: "shipping"}, {Namespace: "orders"}}},
+	}
+}
