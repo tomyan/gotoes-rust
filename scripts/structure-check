@@ -8,10 +8,12 @@
 #     lint is
 #     #[expect(lint, reason = "...")]
 #   - every crate takes the workspace lints
+#   - the lines of a crate's source that declare something pub are exactly
+#     those recorded in its public-surface.txt
 #   - no #[macro_export]
-#   - a lib.rs has no public module, no glob re-export and no public item of
-#     its own, and the names it re-exports are exactly those listed in the
-#     crate's public-items.txt
+#   - in a lib.rs the only line that begins "pub" is a "pub use"; it has no
+#     glob re-export; and the names it re-exports are exactly those listed in
+#     the crate's public-items.txt
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
@@ -40,15 +42,14 @@ done < <(git ls-files --cached --others --exclude-standard -- 'crates/**/*.rs' '
 # A crate's public items are the ones its lib.rs re-exports by name, so that
 # every addition to the public surface is a changed line in lib.rs.
 for lib in crates/*/src/lib.rs; do
+  # Whatever the kind of item: the only line in a lib.rs that may begin
+  # with "pub" is a "pub use".
   while IFS= read -r hit; do
-    fail "$lib:${hit%%:*}: a public module is refused; keep modules private and re-export items by name with 'pub use'"
-  done < <(grep -nE '^\s*pub(\([a-z]+\))?\s+mod\b' "$lib" | grep -vE 'pub\(crate\)' || true)
+    fail "$lib:${hit%%:*}: a lib.rs line beginning 'pub' must be a 'pub use'; declare the item in a private module and re-export it by name"
+  done < <(grep -nE '^\s*pub\b' "$lib" | grep -vE '^[0-9]+:\s*pub\s+use\b' || true)
   while IFS= read -r hit; do
     fail "$lib:${hit%%:*}: a glob re-export is refused; name each public item"
   done < <(grep -nE '^\s*pub\s+use\b.*\*' "$lib" || true)
-  while IFS= read -r hit; do
-    fail "$lib:${hit%%:*}: lib.rs declares a public item; declare it in a module and re-export it by name"
-  done < <(grep -nE '^\s*pub\s+(fn|struct|enum|trait|const|static|type|macro)\b' "$lib" || true)
   # The names re-exported must be exactly the recorded list, so that an item
   # cannot become public without the list, and so the diff, saying so.
   listed="$(dirname "$(dirname "$lib")")/public-items.txt"
@@ -56,6 +57,19 @@ for lib in crates/*/src/lib.rs; do
     fail "$listed is missing: it lists, one per line and sorted, the names $lib re-exports"
   elif ! diff <(python3 scripts/public-names "$lib") "$listed" > /dev/null; then
     fail "$lib re-exports $(python3 scripts/public-names "$lib" | tr '\n' ' ')but $listed lists $(tr '\n' ' ' < "$listed")"
+  fi
+done
+
+# Every declaration that says "pub" is a line of the crate's
+# public-surface.txt, so a field, method or type cannot become public, or
+# change the type written on that line, without that file changing.
+for crate in crates/*/; do
+  crate=${crate%/}
+  recorded="$crate/public-surface.txt"
+  if [ ! -f "$recorded" ]; then
+    fail "$recorded is missing: write it with 'scripts/public-surface $crate > $recorded'"
+  elif ! diff <(scripts/public-surface "$crate") "$recorded" > /dev/null; then
+    fail "$recorded does not match the crate's public declarations: $(diff <(scripts/public-surface "$crate") "$recorded" | grep -E '^[<>]' | head -n 3 | tr '\n' ' ')"
   fi
 done
 

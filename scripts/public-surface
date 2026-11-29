@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Print every line of a crate's source that declares something `pub`.
+
+usage: scripts/public-surface crates/NAME
+
+One line per declaration: the file, then the line with its white space
+collapsed. Test files are left out, as are `pub(crate)` and `pub(super)`.
+The crate's public-surface.txt holds this output, so that a field, method,
+type or re-export cannot become public, or change its declared type on that
+line, without that file changing.
+"""
+import pathlib
+import re
+import sys
+
+crate = pathlib.Path(sys.argv[1])
+for path in sorted((crate / "src").rglob("*.rs")):
+    relative = path.relative_to(crate).as_posix()
+    if "/tests/" in f"/{relative}" or relative.endswith(("/tests.rs", "_tests.rs")):
+        continue
+    for line in path.read_text().splitlines():
+        if re.match(r"\s*pub\s+(?!\()", line) or re.match(r"\s*pub$", line):
+            print(f"{relative}: {' '.join(line.split())}")
