@@ -24,6 +24,16 @@ first two lines are exactly:
     Verdict: pass
 
 or `Verdict: fail`. For each attempt give the wrong implementation as a
-diff, and the test that caught it or the fact that none did. Fail when any
-wrong implementation passed; name the test that is needed. Remove your
+diff, and the test that caught it or the fact that none did. Class each one
+that passed: (a) a mistake a careless author could plausibly make, that
+changes results for inputs applications will send or breaks an application
+that uses the crate; (b) one that changes results only for inputs outside
+any realistic use; (c) one that needs a deliberate, contrived edit.
+
+Fail when any wrong implementation passed, with one exception: a variant
+whose only fault is a bound beyond every size the tests use (only the first
+N values compared, more than N digits refused) does not count, provided a
+test covers a range of sizes and not one example. No finite test can refuse
+every such bound. List these under their own heading. Name the test that is
+needed for each of the others. Remove your
 worktree when you finish.

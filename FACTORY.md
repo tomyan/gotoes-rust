@@ -33,7 +33,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
 ### What each stage enforces
 
 - **Format.** `cargo fmt --check`.
-- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused on every line that is not wholly a `//` comment. Every crate's manifest must take the workspace lints.
+- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test: outside those files the only attribute that may name `test` is `#[cfg(test)]` on the `mod tests;` line. `allow(...)` is refused on every line that is not wholly a `//` comment. Every crate's manifest must take the workspace lints. A `lib.rs` has no public module and no glob re-export, so each public item is a named line there.
 - **Lints.** Clippy with warnings as errors, the `pedantic` group, and the limits in `clippy.toml`:
 
   | Limit | Value | Lint |
@@ -66,7 +66,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
 
 Lowering a limit needs no discussion. Raising one, or adding a licence, is recorded here with the date and the reason.
 
-(None so far.)
+- 2026-11-29, the test adversary's pass rule. The rule was "fail when any wrong implementation passed". Over seven rounds on slices A2 to A4 the adversary showed that one family can never be closed: a variant that handles only the first N values of a list, or refuses more than N digits, passes any test that stops at N, and the same edit at N+1 passes the test that replaced it. Such a variant no longer fails the review, provided a test covers a range of sizes. Every other surviving wrong implementation still fails it, whatever its class. The adversary proposed this itself (`reviews/A4/adversary.md` at f5de904).
 
 ## Reviews
 
@@ -97,7 +97,7 @@ A factoring review is also run at once when a slice had to work around the exist
 - That a file named as a test file holds only tests, and that no test hides outside one behind a renamed attribute (`use core::prelude::v1::test as check;`).
 - That the files under `golden/` are what the generator writes. The reviewers regenerate them and compare; the gate does not, because it has no Go checkout.
 - That the ID given to `merge-slice` is the slice in the commits being merged.
-- That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. Each crate has an integration test under `tests/` that uses only its public items, naming every field and every error variant, so an item it uses cannot stop being public or change shape unnoticed; the sixth adversary review of slices A2 to A4 showed that without it five such changes passed every test. A recorded snapshot of each crate's public API, compared in the gate, would also catch an item being added; it is the next addition to the factory.
+- That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. Each crate has an integration test under `tests/` that uses only its public items, naming every field and every error variant, so an item it uses cannot stop being public or change shape unnoticed; the sixth adversary review of slices A2 to A4 showed that without it five such changes passed every test. An item made public is a new `pub use` line in `lib.rs`, which the structure check forces and the cold reviewer reads against `MAPPING.md`; a public field or method added to a type that is already public is not such a line. A recorded snapshot of each crate's public API, compared in the gate, would catch both; it is the next addition to the factory.
 - Test coverage as a number. The mutation gate is the stronger check on changed lines; a coverage threshold is not enforced.
 
 ## Defects found in the factory
