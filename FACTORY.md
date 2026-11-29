@@ -116,5 +116,5 @@ The same handover recorded that `scripts/public-surface` did not record the meth
 - `LEDGER.md`: Go changes merged after a package was ported, and the slice that carries each into Rust.
 - `DIVERGENCE.md`: where the Rust store design differs from Go's, and why.
 - `TIDY.md`: factoring findings not yet fixed.
-- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them.
+- `golden/`: files generated from the Go code. `scripts/gen-golden` regenerates the ones `golden/gen/main.go` writes and records the Go commit in `golden/SOURCE`. A table whose Go functions are private to their package cannot be written by that program; it is written by a Go test kept as `golden/gen/*_gen_test.go.txt`, run by hand with the commands in its header, and it names the Go commit it was generated from in `LEDGER.md`. `scripts/gen-golden` does not regenerate those tables and does not check them against `golden/SOURCE`.
 - `reviews/`: the review reports.
