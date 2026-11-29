@@ -131,3 +131,53 @@ fn given_an_erased_row_larger_than_the_bound_then_it_evicts_nothing() {
     assert_eq!(reader.buffer.floor, 0);
     assert_eq!(reader.stats().watermark, 4);
 }
+
+#[test]
+fn given_a_read_that_has_ended_then_a_row_taken_before_the_next_read_begins_is_held() {
+    let mut reader = ReaderBuffer::new(100);
+    reader.begin_read();
+    reader.drop_erased(&set(&[1]));
+    reader.end_read();
+
+    reader.take(entry(1, 10));
+
+    assert_eq!(held(&reader), [1]);
+}
+
+#[test]
+fn given_a_second_begin_during_a_read_then_the_erasures_are_kept() {
+    let mut reader = ReaderBuffer::new(100);
+    reader.begin_read();
+    reader.drop_erased(&set(&[1]));
+
+    reader.begin_read();
+    reader.take(entry(1, 10));
+    reader.take(entry(2, 10));
+
+    assert_eq!(held(&reader), [2]);
+}
+
+#[test]
+fn given_an_erased_sequence_then_it_is_kept_out_each_time_it_is_given() {
+    let mut reader = ReaderBuffer::new(100);
+    reader.begin_read();
+    reader.drop_erased(&set(&[1]));
+
+    reader.take(entry(1, 10));
+    reader.take(entry(1, 10));
+
+    assert_eq!(reader.stats().entries, 0);
+}
+
+#[test]
+fn given_a_held_entry_erased_during_a_read_then_the_read_does_not_take_it_again() {
+    let mut reader = taken(100, entries(1, 3, 10), 3);
+    reader.begin_read();
+
+    reader.drop_erased(&set(&[2, 3]));
+    reader.take(entry(2, 10));
+    reader.take(entry(3, 10));
+    reader.take(entry(4, 10));
+
+    assert_eq!(held(&reader), [1, 4]);
+}

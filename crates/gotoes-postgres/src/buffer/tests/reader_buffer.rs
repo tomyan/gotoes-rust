@@ -250,3 +250,34 @@ fn given_a_consumer_that_changes_what_it_read_then_the_next_read_is_unchanged() 
     assert_eq!(reader.read(0, every), found(1, 8, 0, 0, 1));
     assert_eq!(reader.stats().bytes, 8);
 }
+
+// Go: postgresstore/buffer_queued_count_test.go,
+// TestQueuedCount_GivenARowCommittedAboveAHeldSequence_WhenTheEventBelowIsDelivered_ThenTheRowIsNotCountedAndIsDeliveredOnceTheHoldEnds.
+// The buffer's part: a row the reader has not taken is not counted, and it
+// is found once it is taken.
+#[test]
+fn given_one_row_taken_then_nothing_is_counted_above_it_until_the_next_row_is_taken() {
+    let mut reader = taken(1000, vec![entry(1, 8)], 1);
+
+    assert_eq!(reader.read(0, every), found(1, 8, 0, 0, 1));
+    assert_eq!(reader.read(1, every), nothing(0, 1));
+
+    reader.begin_read();
+    reader.take(entry(3, 8));
+    reader.end_read();
+
+    assert_eq!(reader.read(1, every), found(3, 8, 0, 0, 3));
+}
+
+#[test]
+fn take_sets_the_watermark_to_its_row_with_no_read_in_progress_and_when_the_watermark_is_higher() {
+    let mut reader = ReaderBuffer::new(100);
+
+    reader.take(entry(3, 10));
+    assert_eq!(reader.stats().watermark, 3);
+
+    reader.cover(20);
+    reader.take(entry(7, 10));
+    assert_eq!(reader.stats().watermark, 7);
+    assert_eq!(reader.stats().entries, 2);
+}

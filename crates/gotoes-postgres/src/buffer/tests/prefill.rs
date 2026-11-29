@@ -45,6 +45,10 @@ fn outcome_seq(read: &BufferRead) -> Option<i64> {
     }
 }
 
+// Go: postgresstore/buffer_prefill_test.go,
+// TestBufferPrefill_GivenARolledBackHoleAndNoCheckpoint_WhenStarted_ThenTheProofFillsTheHoleAndTheReaderRecordsACheckpoint.
+// The buffer's part: a sequence among the rows that is not buffered (there,
+// the gap marker, an internal row) leaves the rows on either side as entries.
 #[test]
 fn given_a_read_of_every_row_then_the_buffer_holds_them_oldest_first_and_the_floor_is_zero() {
     let reader = prefilled(100, 6, &[5, 4, 2, 1], 10, false);
@@ -157,4 +161,51 @@ fn given_the_oldest_row_of_an_early_stop_erased_then_the_floor_is_still_just_bel
 
     assert_eq!(reader.stats(), stats(2, 20, 8, 9, 9));
     assert_eq!(reader.buffer.floor, 6);
+}
+
+// Go: postgresstore/shared_reader_buffer.go, prefill: `Seq - 1` on an int64
+// wraps. No table holds this sequence; the port does what Go does.
+#[test]
+fn given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest() {
+    let reader = prefilled(100, 3, &[i64::MIN], 0, true);
+
+    assert_eq!(reader.buffer.floor, i64::MAX);
+    assert_eq!(reader.stats(), stats(1, 0, i64::MIN, i64::MIN, 3));
+    assert_eq!(reader.read(0, every).outcome, ReadOutcome::BelowFloor);
+    assert_eq!(reader.read(i64::MAX, every).outcome, ReadOutcome::Nothing);
+}
+
+#[test]
+fn given_a_read_of_every_row_whose_oldest_is_above_the_first_sequence_then_the_floor_is_zero() {
+    let reader = prefilled(100, 9, &[9, 8, 5], 10, false);
+
+    assert_eq!(reader.buffer.floor, 0);
+    let read = reader.read(0, every);
+    assert_eq!(
+        (outcome_seq(&read), read.floor, read.queued),
+        (Some(5), 0, 2)
+    );
+    assert_eq!(reader.read(-1, every).outcome, ReadOutcome::BelowFloor);
+}
+
+#[test]
+fn given_rows_above_the_watermark_then_prefill_leaves_the_watermark() {
+    let reader = prefilled(100, 2, &[5, 4], 10, false);
+
+    assert_eq!(reader.stats(), stats(2, 20, 4, 5, 2));
+}
+
+#[test]
+fn given_a_higher_floor_held_then_an_early_stop_sets_the_floor_below_its_oldest_row() {
+    let mut reader = ReaderBuffer::new(10);
+    for seq in 1..=6 {
+        reader.take(entry(seq, 10));
+    }
+    reader.drop_erased(&set(&[6]));
+    assert_eq!((reader.buffer.floor, reader.stats().entries), (5, 0));
+
+    reader.prefill(vec![entry(4, 5), entry(3, 5)], true);
+
+    assert_eq!(reader.buffer.floor, 2);
+    assert_eq!(reader.stats(), stats(2, 10, 3, 4, 6));
 }

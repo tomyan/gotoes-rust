@@ -208,3 +208,44 @@ fn given_every_entry_erased_then_the_stats_are_zero_and_later_rows_are_bounded_a
     assert_eq!(buffer.stats(), stats(3, 30, 6, 8));
     assert_eq!(buffer.floor, 5);
 }
+
+// Go: postgresstore/buffer_bound_sweep_test.go,
+// TestBufferBound_GivenTwoHundredMegabytesAppended_ThenBytesNeverExceedTheDefaultBound.
+// The buffer's part, with the test's 200 rows of 1 MiB.
+#[test]
+fn given_two_hundred_mebibytes_added_then_bytes_never_exceed_the_default_bound() {
+    const MEBIBYTE: usize = 1 << 20;
+    let mut buffer = EventBuffer::new(DEFAULT_BUFFER_BYTES);
+
+    for seq in 1..=200 {
+        let mut row = entry(seq, 0);
+        row.data = vec![b'x'; MEBIBYTE];
+        buffer.add(row);
+        assert!(buffer.stats().bytes <= DEFAULT_BUFFER_BYTES, "at {seq}");
+    }
+
+    assert_eq!(buffer.stats(), stats(64, DEFAULT_BUFFER_BYTES, 137, 200));
+    assert_eq!(buffer.floor, 136);
+}
+
+// Go: postgresstore/buffer_bound_test.go,
+// TestBufferBound_GivenAnAppendHeldAtTheTip_WhenLaterAppendsAndThenTheHeldOneCommit_ThenNothingAboveTheHeldSequenceIsBufferedUntilItCommitsAndTheBoundHolds.
+// The buffer's part: once the held row commits, the buffer takes it and the
+// rows above it and evicts to the bound, past the held row. That nothing
+// above it is buffered before then is the watermark's rule, with the reader.
+#[test]
+fn given_a_buffer_at_its_bound_when_a_row_and_twice_the_bound_above_it_are_added_then_the_bound_holds_and_that_row_is_evicted()
+ {
+    const BOUND: usize = 16 * 1024;
+    let mut buffer = filled(BOUND, entries(1, 16, 1024));
+    assert_eq!(buffer.stats(), stats(16, BOUND, 1, 16));
+    let held = 17;
+
+    for row in entries(held, held + 32, 1024) {
+        buffer.add(row);
+        assert!(buffer.stats().bytes <= BOUND);
+    }
+
+    assert_eq!(buffer.stats(), stats(16, BOUND, 34, 49));
+    assert!(buffer.stats().oldest_seq > held);
+}
