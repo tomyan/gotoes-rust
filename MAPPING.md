@@ -15,7 +15,8 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `Origin` | `gotoes::Origin { actor, agent }` | `agent` is absent from JSON when empty, as in Go. | proposed |
 | `ErasureConfig` | `gotoes::ErasureConfig { expires_at: Option<OffsetDateTime> }` | | proposed |
 | `EventMetadata.Clone` | `#[derive(Clone)]` | Go's method exists so that no pointer is shared. A Rust clone of these types shares nothing. `TestCloneSharesNoPointer` has no Rust form. | proposed |
-| decoding JSON with a field absent | refused, naming the field | Go's decoder leaves an absent field at its zero value. Rust refuses, under the rule that input of an unrecognised shape is refused. `erasure` and `origin.agent` may be absent, because Go omits them. | proposed |
+| decoding JSON with a field absent or `null` | refused, naming the field | Go's decoder leaves an absent or `null` field at its zero value. Rust refuses, under the rule that input of an unrecognised shape is refused. `erasure`, `erasure.expires_at` and `origin.agent` may be absent, because Go omits them. | proposed |
+| decoding JSON with a field the type does not have | ignored | As Go's decoder does. | proposed |
 | JSON string escaping | `serde_json`'s | Go writes `<`, `>`, `&`, U+2028 and U+2029 in strings as `\u` escapes; `serde_json` writes them as they are. Both are the same JSON value. Byte equality with Go holds for strings without those characters. | proposed |
 | `AssertEventType` | with payload typing, slice A2c | | not yet mapped |
 | `StreamState`, `StreamPosition` | with streams, slice A5 | | not yet mapped |

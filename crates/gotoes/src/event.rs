@@ -44,7 +44,7 @@ pub struct EventMetadata {
     /// The namespace.
     pub namespace: String,
     /// When the event may be erased; `None` for an event kept for ever.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub erasure: Option<ErasureConfig>,
     /// The provenance of the event.
     pub origin: Origin,

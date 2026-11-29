@@ -39,7 +39,7 @@ fn given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_sam
     let cases = golden_cases();
     assert_eq!(
         cases.len(),
-        12,
+        16,
         "the number of cases golden/gen/main.go writes"
     );
     for case in cases {
@@ -154,15 +154,95 @@ fn given_a_time_that_is_not_rfc_3339_when_decoded_then_it_is_refused() {
     );
 }
 
+/// The reference case "origin with actor and agent" as a JSON value.
+fn full_event() -> serde_json::Value {
+    let cases = golden_cases();
+    let case = cases
+        .iter()
+        .find(|case| case.name == "origin with actor and agent");
+    serde_json::from_str(&case.expect("the case exists").json).expect("the case is JSON")
+}
+
+fn decode(value: &serde_json::Value) -> Result<Event, serde_json::Error> {
+    serde_json::from_value(value.clone())
+}
+
 #[test]
-fn given_json_with_a_missing_metadata_field_when_decoded_then_the_error_names_the_field() {
-    let json = golden_cases()[0]
-        .json
-        .replace(r#""owner":"team:demo","#, "");
-    let error = serde_json::from_str::<Event>(&json).expect_err("a missing owner is refused");
+fn given_json_with_a_required_field_absent_when_decoded_then_the_error_names_the_field() {
+    for field in ["metadata", "data"] {
+        let mut event = full_event();
+        event.as_object_mut().expect("an object").remove(field);
+        let error = decode(&event).expect_err("an absent field is refused");
+        assert!(error.to_string().contains(field), "field {field}: {error}");
+    }
+    let required = [
+        "seq",
+        "id",
+        "owner",
+        "created",
+        "schema_type",
+        "aggregate_type",
+        "aggregate_id",
+        "namespace",
+        "origin",
+    ];
+    for field in required {
+        let mut event = full_event();
+        event["metadata"]
+            .as_object_mut()
+            .expect("an object")
+            .remove(field);
+        let error = decode(&event).expect_err("an absent field is refused");
+        assert!(
+            error.to_string().contains(&format!("`{field}`")),
+            "field {field}: {error}"
+        );
+    }
+    let mut event = full_event();
+    event["metadata"]["origin"]
+        .as_object_mut()
+        .expect("an object")
+        .remove("actor");
+    let error = decode(&event).expect_err("an absent actor is refused");
+    assert!(error.to_string().contains("`actor`"), "actor: {error}");
+}
+
+#[test]
+fn given_json_with_a_field_this_type_does_not_have_when_decoded_then_it_is_ignored() {
+    let mut event = full_event();
+    event["later"] = 1.into();
+    event["metadata"]["later"] = 1.into();
+    event["metadata"]["origin"]["later"] = 1.into();
+    event["metadata"]["erasure"] = serde_json::json!({"later": 1});
+    let decoded = decode(&event).expect("unknown fields are ignored, as Go ignores them");
+    assert_eq!(
+        decoded.metadata.erasure,
+        Some(ErasureConfig { expires_at: None })
+    );
+    assert_eq!(decoded.metadata.origin.agent, "cli/1.2");
+}
+
+#[test]
+fn given_a_sequence_when_decoded_then_it_is_a_64_bit_signed_integer() {
+    let with_seq = |seq: &str| full_event().to_string().replace("12346", seq);
+    let largest: Event = serde_json::from_str(&with_seq("9223372036854775807")).expect("i64::MAX");
+    assert_eq!(largest.metadata.seq, i64::MAX);
+    let lowest: Event = serde_json::from_str(&with_seq("-9223372036854775808")).expect("i64::MIN");
+    assert_eq!(lowest.metadata.seq, i64::MIN);
+    let too_large: Result<Event, _> = serde_json::from_str(&with_seq("9223372036854775808"));
     assert!(
-        error.to_string().contains("owner"),
-        "the error must name the field, got: {error}"
+        too_large.is_err(),
+        "a sequence above i64::MAX must be refused"
+    );
+}
+
+#[test]
+fn given_an_expiry_that_is_not_rfc_3339_when_decoded_then_it_is_refused() {
+    let mut event = full_event();
+    event["metadata"]["erasure"] = serde_json::json!({"expires_at": "27/02/2027"});
+    assert!(
+        decode(&event).is_err(),
+        "an expiry that is not RFC 3339 must be refused"
     );
 }
 

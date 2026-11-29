@@ -70,6 +70,13 @@ func eventCases() []eventCase {
 		}), object},
 		{"zero metadata", event.EventMetadata{}, json.RawMessage(`null`)},
 		{"text with quotes and unicode", with(func(m *event.EventMetadata) { m.AggregateID = "quote \"é\" ☃ \\ end" }), json.RawMessage(`"text"`)},
+		{"erasure expiry with an offset and nanoseconds", with(func(m *event.EventMetadata) {
+			offsetExpiry := time.Date(2027, 2, 27, 9, 30, 0, 123456789, time.FixedZone("", 3600))
+			m.Erasure = &event.ErasureConfig{ExpiresAt: &offsetExpiry}
+		}), object},
+		{"largest sequence", with(func(m *event.EventMetadata) { m.Seq = 9223372036854775807 }), object},
+		{"negative sequence", with(func(m *event.EventMetadata) { m.Seq = -1 }), object},
+		{"agent of one space", with(func(m *event.EventMetadata) { m.Origin = event.Origin{Actor: "user:42", Agent: " "} }), object},
 		{"data is an array", base, json.RawMessage(`[1,2.50,"three",null,true]`)},
 		{"data is a number", base, json.RawMessage(`12345678901234567890`)},
 	}

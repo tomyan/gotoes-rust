@@ -40,6 +40,22 @@
     "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote \\\"é\\\" ☃ \\\\ end\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":\"text\"}"
   },
   {
+    "name": "erasure expiry with an offset and nanoseconds",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"erasure\":{\"expires_at\":\"2027-02-27T09:30:00.123456789+01:00\"},\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "largest sequence",
+    "json": "{\"metadata\":{\"seq\":9223372036854775807,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "negative sequence",
+    "json": "{\"metadata\":{\"seq\":-1,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "agent of one space",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"user:42\",\"agent\":\" \"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
     "name": "data is an array",
     "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":[1,2.50,\"three\",null,true]}"
   },
