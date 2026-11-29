@@ -8,3 +8,6 @@ src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {
+src/table_name.rs: #[derive(Debug, PartialEq, Eq)]
+src/table_name.rs: impl fmt::Display for TableNameError {
+src/table_name.rs: impl std::error::Error for TableNameError {}

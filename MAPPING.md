@@ -55,6 +55,30 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 
 ## Area E: PostgreSQL store (`gotoes-postgres` crate)
 
+### Table names and schema text (slice P1)
+
+Every item in this section is unexported in Go's package `postgresstore` and `pub(crate)` here: the crate exports nothing yet. The functions are checked against `golden/postgres_names.json`, which records what Go returns for 417 table names.
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `maxIdentifierBytes` | `table_name::MAX_IDENTIFIER_BYTES: usize` | 63. | proposed |
+| `validateTableName` | `table_name::validate_table_name(&str) -> Result<(), TableNameError>` | Same rules in the same order: the empty name, then the first byte outside `[a-z_][a-z0-9_]*`, then the length of the longest derived name. | proposed |
+| the errors `validateTableName` returns (text only) | `table_name::TableNameError`: `Empty`, `InvalidByte { table_name, byte, position }`, `DerivedNameTooLong { table_name, longest }` | Go returns untyped errors. `Display` gives Go's text word for word, including the prefix `postgresstore:`, which names the Go package. | proposed |
+| a table name that is not UTF-8 | none | A Go string can hold bytes that are not UTF-8, and Go refuses such a name by its first byte outside ASCII. A `&str` is UTF-8. Go's test case "not UTF-8" has no Rust form. | left out |
+| `checkTableNameCharacters`, `isIdentifierByte`, `checkDerivedNameLength` | private functions of `table_name` | | proposed |
+| `describeByte` | `table_name::describe_byte(u8) -> String` | Checked for all 256 byte values. | proposed |
+| `%q` of a string and of a byte (`strconv.Quote`, `strconv.QuoteRune`) | `go_quote::quote(&str) -> String`, `go_quote::quote_char(char) -> String` | Go's error texts hold the table name in this form. Which characters are printed and which escaped follows the Unicode version of the toolchain, in Go and in Rust: Go 1.24 has Unicode 15 and Rust 1.97 has Unicode 17, and the two differ on the 10,615 characters assigned in between, which Rust prints and Go writes as an escape. They agree on every other character. | proposed |
+| `derivedIdentifiers` | `table_name::derived_identifiers(&str) -> Vec<String>` | The eight index names, then the two constraint names. | proposed |
+| `longestDerivedIdentifier` | `table_name::longest_derived_identifier(&str) -> String` | | proposed |
+| `(*Store).notificationChannel` | `table_name::notification_channel(&str) -> &str` | A method of the store in Go. A function of the table name here, until the store exists. | proposed |
+| `schemaColumn`, `schemaIndex`, `schemaConstraint`, `identityAlways` | `schema::SchemaColumn`, `SchemaIndex`, `SchemaConstraint`, `IDENTITY_ALWAYS` | Field for field. `default_sql` and `identity` are empty for none, as in Go. | proposed |
+| `eventColumnsSchema`, `eventIndexesSchema`, `eventConstraintsSchema` | `schema::EVENT_COLUMNS`, `EVENT_INDEXES`, `EVENT_CONSTRAINTS` | Constant arrays in Go's order. | proposed |
+| `indexName`, `constraintName` | `schema::index_name`, `schema::constraint_name`, each `(&str, &str) -> String` | | proposed |
+| `createTableSQL`, `columnDDL` | `schema::create_table_sql(&str) -> String`; `column_ddl` is private | One text holding nine statements, as Go returns it and passes to one `ExecContext` call. Byte for byte Go's text. | proposed |
+| `ApplySchema`, the migrations, `schema_check.go` | with schema application and the start-up check, later slices of phase E | | not yet mapped |
+| `postgresstore/schema.sql` | with the start-up schema check | Go does not embed the file. Its one test applies it to a database and compares catalogues; its spelling differs from `createTableSQL`'s, so no comparison of text holds. | not yet mapped |
+| `internalTestTableName` (test helper) | with the first slice that makes tables in a database | | not yet mapped |
+
 ### Append statement text (slice P3)
 
 These items are internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The crate exports nothing yet. They are listed because the statement's text is the contract of the one-statement append (Go's `docs/design/event-storage.md`, "Appends are one statement").
