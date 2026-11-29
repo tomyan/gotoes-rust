@@ -1,48 +1,65 @@
-Commit: da8f284f54efef40e3d3a6c2639167f7e4ffb52a
+Commit: f4ef155922755cda9c0226f354dd559b968b7e62
 Verdict: pass
 
 # Cold review of slice P8: the SQL text of erasure, and the notification an append sends
 
-Confirm pass. The first pass reviewed 53b0720600977621873f2e639e6b2bdc921aa7f4.
-Base 895257ad5e3b6f4bba04fc9f93e9558c9e3be7f8. Go reference
+Second confirm pass. The first pass reviewed
+53b0720600977621873f2e639e6b2bdc921aa7f4 and the first confirm pass
+da8f284f54efef40e3d3a6c2639167f7e4ffb52a. Base
+895257ad5e3b6f4bba04fc9f93e9558c9e3be7f8. Go reference
 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (the checkout's HEAD, and the commit
 in `golden/SOURCE`).
 
-The slice's commits are 53b0720 and 289f525. The two `merge:` commits between
-base and da8f284 bring other slices' work and are not reviewed here.
+The slice's commits are 53b0720, 289f525, a2bfd0b and 44e46b3. The `merge:`
+commits between base and f4ef155 bring other slices' work (table names and
+schema, `go_quote`, slice S1) and are not reviewed here, nor are the `docs:`
+commits of review reports.
 
 No finding changes behaviour on an input the store can produce, the public
-API, or the truth of a statement in the diff. Two notes remain; neither
-blocks. Note 1 is a decision that belongs to the founder and is written in
-the mapping row it concerns.
+API, or the truth of a statement in the diff. Two notes remain from the
+earlier passes; neither blocks. Note 1 is a decision that belongs to the
+founder and is written in the mapping row it concerns.
 
-## What changed since the first pass
+## What changed since da8f284
 
-`git diff 53b0720 da8f284` over the slice's library files
-(`src/bound_statement.rs`, `src/erasure.rs`, `src/erasure/{aggregate,expired,expiry,scope}.rs`,
-`src/notification.rs`, `src/lib.rs`, `Cargo.toml`, `public-surface.txt`) is
-empty. 289f525 changes tests, the generator, the golden file, `MAPPING.md`,
-`PLAN.md` and `FACTORY.md` only, as its message says. I read the library
-files again in full against the Go source all the same; the comparison is
-below.
+Library code of the slice, `git diff da8f284 f4ef155` over
+`src/bound_statement.rs`, `src/erasure.rs`, `src/erasure/{aggregate,expired,expiry,scope}.rs`
+and `src/notification.rs`: one change, in a2bfd0b.
+`notification::notification_channel` is removed and `notify_statement`
+(`crates/gotoes-postgres/src/notification.rs:13, 29`) calls
+`table_name::notification_channel`
+(`crates/gotoes-postgres/src/table_name.rs:165-167`), which the table-name
+slice added. That function returns its argument unchanged, as the removed one
+did and as Go's `Store.notificationChannel` does
+(`postgresstore/notification_channel.go:21-23`). The statement
+`notify_statement` builds is therefore the same as at da8f284. Every other
+library file of the slice is byte for byte what it was.
+
+44e46b3 changes tests, the generator, the golden file and one sentence of
+`MAPPING.md`, and no library code, as its message says.
+
+`src/lib.rs` gained three `mod` lines (`go_quote`, `schema`, `table_name`)
+from the merged table-name slice; the three `mod` lines of this slice and
+their `expect` are unchanged.
 
 ## What I ran
 
-- `scripts/check full`: exit 0 ("full gate passed"). It ran on the working
-  tree at 1de5e1e; `git diff --stat da8f284 HEAD` lists three files, all under
-  `reviews/P8/`.
+- `scripts/check full` at f4ef155 with a clean working tree (`git status`
+  empty before and after, HEAD f4ef155 before and after): exit 0, "full gate
+  passed", 259 tests run and passed. Run twice; both exit 0.
 - The golden file, regenerated with the commands in the generator's header in
   a scratch copy of the Go checkout (`git archive HEAD`, generator copied to
-  `postgresstore/zz_gen_test.go`, `DATABASE_URL` unset): the test passes and
-  `cmp` reports the output identical to `golden/postgres_erasure.json`. The
-  Go checkout itself was not written to; its `git status` is clean.
+  `postgresstore/zz_gen_test.go`, `DATABASE_URL` unset): the Go test passes
+  and `cmp` reports the output identical to `golden/postgres_erasure.json`.
+  The Go checkout was not written to; its `git status` is clean.
 - Not run again: `cargo mutants`. The first pass ran it on the library files
-  (20 mutants, 15 caught, 5 unviable, none missed) and those files have not
-  changed.
-- `git status` of the Rust repository afterwards: clean apart from this
-  report.
+  (20 mutants, 15 caught, 5 unviable, none missed). The one library change
+  since replaces a call to an identity function with a call to another
+  identity function.
 
-## What I compared with Go, and found the same
+## What I compared with Go again, and found the same
+
+I read each library file of the slice again against the Go source.
 
 - `erase_expired_statement` (`src/erasure/expired.rs:39-58`) against
   `postgresstore/erase_expired.go:23-40`: the refusal for a batch size below
@@ -59,67 +76,70 @@ below.
   against `internal/store/erase.go:8-20`: only the empty string is refused,
   the first empty parameter in Go's order is named, the four texts are Go's.
 - `EXPIRED_ERASURE_INTERVAL`, `EXPIRED_ERASURE_MARGIN`, `erasable_before`
-  (`src/erasure/expiry.rs`) against `internal/store/erase_expired.go:17-29`;
-  `ERASURE_BATCH_SIZE` against `postgresstore/shared_reader_erasure.go:31-33`,
-  whose comment does say "section 2.12, decided 2026-10-12; chosen, not
-  measured".
-- `notification_channel`, `NOTIFY_SQL`, `notify_statement`
-  (`src/notification.rs:16-39`) against
-  `postgresstore/notification_channel.go:21-48`: the channel is the table
-  name as given; nothing for no sequences; otherwise one statement with the
-  channel and the highest sequence in decimal, both strings.
-- `listen_statement` and `quote_identifier` (`notification.rs:44-53`) against
-  lib/pq v1.10.9 (the version in Go's `go.mod`) `notify.go:280`
-  (`"LISTEN " + QuoteIdentifier(channel)`) and `conn.go:1656-1662` (cut at
-  the first NUL, each `"` doubled). The store hands `notificationChannel()`
-  to the listener (`postgresstore/shared_reader.go:314`,
-  `notification_listener.go:82`). The `unwrap_or(name)` at
-  `notification.rs:51` cannot be reached: `split` always yields a first
-  piece.
-- The parameter types `Parameter`'s documentation states
-  (`src/bound_statement.rs:9-17`) against `postgresstore/schema.go:41-50`:
-  `seq` is `bigint`, `owner`, `namespace`, `aggregate_type` and
-  `aggregate_id` are `text`, `erasure_expires_at` is
-  `timestamp with time zone`.
+  (`src/erasure/expiry.rs`) against `internal/store/erase_expired.go:14-29`;
+  `ERASURE_BATCH_SIZE` against `postgresstore/shared_reader_erasure.go:31-33`.
+- `NOTIFY_SQL` and `notify_statement` (`src/notification.rs:17-33`) against
+  `postgresstore/notification_channel.go:43-48`: nothing for no sequences;
+  otherwise one statement with the channel and the highest sequence in
+  decimal, both strings.
+- `listen_statement` and `quote_identifier` (`notification.rs:38-47`) against
+  lib/pq v1.10.9 (the version in Go's `go.mod`) `notify.go:280` and
+  `conn.go:1656-1662`: cut at the first NUL, each `"` doubled. The
+  `unwrap_or(name)` at `notification.rs:45` cannot be reached: `split` always
+  yields a first piece.
 
-Public surface: every item is `pub(crate)`; `lib.rs` has private `mod` lines
-and no `pub use`; the crate exports nothing. The items, their signatures and
-their derives match the rows of "Erasure SQL and notifications (slice P8)" in
-`MAPPING.md`. `public-surface.txt` holds the derive and `impl` lines of the
-new files and nothing `pub`.
+Public surface: every item of the slice is `pub(crate)`; `lib.rs` has
+private `mod` lines and no `pub use`. The items and signatures match the rows
+of "Erasure SQL and notifications (slice P8)" in `MAPPING.md`. The row for
+`Store.notificationChannel` and `maxIdentifierBytes` (`MAPPING.md:138`) now
+points to the table-name rows (`MAPPING.md:64, 73`), which name
+`table_name::MAX_IDENTIFIER_BYTES: usize` and
+`table_name::notification_channel(&str) -> &str`; the code has both with
+those types. The lines `public-surface.txt` gained since da8f284 are the
+table-name slice's.
 
-`#[expect]`: the three `cfg_attr(not(test), expect(dead_code, ...))` on
-`mod bound_statement`, `mod erasure` and `mod notification`
-(`src/lib.rs:13-28, 45-52`) give the reason "used by the store, which later
-slices add; until then only its tests use it". It holds: nothing outside the
-tests calls these modules, and the gate passes, so the lint fires in the
-non-test build. No `allow` in any spelling in the slice's files.
+`#[expect]`: the `cfg_attr(not(test), expect(dead_code, ...))` on
+`mod bound_statement`, `mod erasure` and `mod notification` still holds:
+nothing outside the tests calls these modules, and the gate passes, so the
+lint fires in the non-test build. `notification` now uses one function of
+`table_name`; `table_name`'s own `expect(dead_code)` (another slice's) still
+fires in both builds, as the passing gate shows. No `allow` in any spelling
+in the slice's files.
 
-No wait, no connection, no driver: the only new dependency is `time`.
+No wait, no connection, no driver.
 
-## What 289f525 added, checked
+## What a2bfd0b and 44e46b3 added, checked
 
-- Generator: `p8OddTables` (`Quotes`, `two words`, `quo"te`) are names
-  `validateTableName` refuses (`postgresstore/table_name.go:40-61`: only
-  `[a-z_][a-z0-9_]*` passes), as the generator's comment and the new test
-  comment in `src/notification/tests.rs:135-137` say. The generator sets
-  `s.tableName` on a store built on `events`; the statements it records are
-  the ones Go's methods build from that field.
-- The case counts the Rust tests assert (25, 28, 66, 32, 42, 8) are the
-  counts in the regenerated file: the gate passes against a file identical
-  to my regeneration.
-- `expiry_tests.rs:90-100`: the latest time at offset -00:01 is one minute
-  past the latest UTC time; less five minutes is four minutes before it. The
-  expected value is right and the function returns it exactly.
-- `expiry_tests.rs:34-38` names
-  `TestEraseExpiredEvents_GivenAnExpiredEventExpressedInANonUTCLocation_WhenReadAndErased_ThenBothUseTheSameInstant`
-  in `postgresstore/erasure_test.go`: it exists (line 161) and uses a zone
-  nine hours from UTC (line 164).
-- `MAPPING.md`, the three new rows: the eight Go tests they name exist in
-  the files named; both `erase_aggregate_test.go` files hold
-  `var _ gotoes.EraserStore = (*...Store)(nil)`.
+- `MAPPING.md:140`, the new row for `notifyCommitted` running the statement,
+  owed by slice E2. The three notification tests it names exist in
+  `postgresstore/notification_channel_test.go` (lines 57, 70, 117), and
+  `postgresstore/notify_failure_test.go` holds exactly three tests (lines
+  108, 122, 138). What the row says of the warning (table, channel, highest
+  sequence, batch size) is what `notification_channel.go:49-50` logs.
+  `PLAN.md:151` says the same of what remains.
+- Generator, `p8OddTables`: the five names added (` events `, `nul\x00name`,
+  the empty name, `\tevents\n`, a name beginning with a byte order mark) are
+  names `validateTableName` refuses (`postgresstore/table_name.go`: empty is
+  refused, and only `[a-z_][a-z0-9_]*` passes), as the generator's comment
+  and the sentence in `MAPPING.md:121` say.
+- The case counts the Rust tests assert (30, 33, 93, 49, 54, 12) are the
+  counts in the regenerated file: the gate passes against a file identical to
+  my regeneration.
+- `expiry_tests.rs:102-111`: two minutes after the earliest local time at
+  offset -01:00 is 62 minutes after the earliest UTC time; less five minutes
+  is 57 minutes after it. The expected value is right.
+- `expired_tests.rs:57-68`: `BatchSizeBelowOne` and `EraseScopeError` write
+  with `write!` and ignore the formatter's width and precision, so the test's
+  statement holds for the code.
+- `notification/tests.rs:154-168`: Go's `notifyCommitted` does not look at
+  the table name (`notification_channel.go:36-48`), and the reference file
+  records the notification of a store whose name was set to the empty string;
+  the comment says so and does not say a store can be built on that name.
+- `notification/tests.rs:66-80`: the filter drops the listen cases that have
+  no table and the one for the empty name; the message says "less the empty
+  name". The empty name's channel is compared in the notify cases.
 
-## The first pass's notes, against da8f284
+## The earlier notes, against f4ef155
 
 1. `erasable_before` at the ends of `OffsetDateTime`'s range
    (`crates/gotoes-postgres/src/erasure/expiry.rs:27-34`). **Unchanged; still
@@ -131,40 +151,35 @@ No wait, no connection, no driver: the only new dependency is `time`.
    a `DELETE` removes. Its direction: at the low end the result is later than
    the true one only by instants before any expiry PostgreSQL can hold; at
    the high end it is earlier, so fewer rows are due. No clock reads either
-   range, and for every other `now` the result is exact (13 golden cases, 44
-   expiry cases, and now the case just inside the high end). The behaviour is
-   in the doc comment, in `expiry_tests.rs`, and in the `store.ErasableBefore`
-   row of `MAPPING.md`. It is the slice's own decision where the Rust type
-   cannot follow Go, so it is the founder's to accept, or to change to a
-   refusal, when approving that row. I do not fail the slice for it because
-   it is reported in the row and not hidden.
+   range, and for every other `now` the result is exact; 44e46b3 adds a case
+   just inside the low end at an offset west of UTC. The behaviour is in the
+   doc comment, in `expiry_tests.rs`, and in the `store.ErasableBefore` row
+   of `MAPPING.md`. It is the slice's own decision where the Rust type cannot
+   follow Go, so it is the founder's to accept, or to change to a refusal,
+   when approving that row. I do not fail the slice for it because it is
+   reported in the row and not hidden.
 
-2. `MAPPING.md`, "Each is checked byte for byte" was wider than what is
-   compared for the clock argument of `EraseExpiredEvents`. **Closed.** The
-   paragraph now says the generator checks that argument lies between
-   `store.ErasableBefore` of the times before and after the call, records it
-   as `time:now-margin`, and that the Rust test puts each recorded result in
-   its place. That is what `p8CheckClockArgument` and
-   `erasure/golden_tests.rs:142-188` do.
+2. `MAPPING.md`, "Each is checked byte for byte" and the clock argument.
+   **Closed at da8f284; still closed.** The paragraph is unchanged in that
+   part and still describes what `p8CheckClockArgument` and
+   `erasure/golden_tests.rs` do.
 
-3. Process. **Half closed.** `PLAN.md:151` now records `P8` as a slice cut
-   out of phase E (a part of E.7 and E.5) and what remains of those slices.
-   The rows of `MAPPING.md` are still `proposed`. Nothing here is public, so
-   my check 3 has no public item to compare; the lead should not read this
-   pass as the founder's approval of the rows.
+3. Process. **Unchanged.** `PLAN.md:151` records `P8` as a slice cut out of
+   phase E. The rows of `MAPPING.md` are still `proposed`. Nothing here is
+   public, so my check 3 has no public item to compare; the lead should not
+   read this pass as the founder's approval of the rows.
 
-4. `FACTORY.md`, "Records" named one hand-written golden file as "the
-   exception". **Closed.** The paragraph now names `postgres_append.json` and
-   `postgres_erasure.json` as hand-run as well, and says nothing checks that
-   they were regenerated at the commit in `golden/SOURCE`.
+4. `FACTORY.md`, "Records", the hand-run golden files. **Closed at da8f284;
+   still closed.** The paragraph names `postgres_erasure.json` as written by
+   hand with its generator.
 
 ## Not checked
 
 - The commit messages' red counts. I did not rebuild the stubs.
 - The generator's comment that 32 bytes is the longest table name
-  `validateTableName` accepts. The 32-byte name is accepted (the generator
-  builds a store on it); I did not show that 33 is refused. It is a comment
-  about Go in the generator and no Rust code depends on it.
+  `validateTableName` accepts. No Rust code of this slice depends on it.
+- The merged table-name slice beyond `notification_channel` and
+  `MAX_IDENTIFIER_BYTES`: it has its own reviews.
 - Whether each Go test in the named test files has a Rust equivalent, and
   whether a wrong implementation passes the tests: the fidelity reviewer's
   and the adversary's questions. I did not read their reports.
