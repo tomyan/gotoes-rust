@@ -8,6 +8,7 @@
 #     lint is
 #     #[expect(lint, reason = "...")]
 #   - every crate takes the workspace lints
+#   - no #[macro_export]
 #   - a lib.rs has no public module, no glob re-export and no public item of
 #     its own, and the names it re-exports are exactly those listed in the
 #     crate's public-items.txt
@@ -28,6 +29,9 @@ while IFS= read -r file; do
       fail "$file:${hit%%:*}: a test outside a test file (move it to tests.rs, *_tests.rs or tests/)"
     done < <(grep -nE '#!?\[.*\b(test|rstest|proptest|test_case|quickcheck)\b|\bproptest!' "$file" | grep -vE '^[0-9]+:\s*#\[cfg\(test\)\]\s*$' || true)
   fi
+  while IFS= read -r hit; do
+    fail "$file:${hit%%:*}: #[macro_export] makes a macro public with no line in lib.rs; it is refused"
+  done < <(grep -nE 'macro_export' "$file" | grep -vE '^[0-9]+:\s*//' || true)
   while IFS= read -r hit; do
     fail "$file:${hit%%:*}: allow(...) is refused; use #[expect(lint, reason = \"...\")]"
   done < <(grep -nE '\ballow\s*\(' "$file" | grep -vE '^[0-9]+:\s*//' || true)
