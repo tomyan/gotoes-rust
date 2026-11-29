@@ -1,0 +1,97 @@
+src/append.rs: #[derive(Debug, Clone, Serialize)]
+src/append.rs: pub struct AppendRequest {
+src/append.rs: pub id: Option<String>,
+src/append.rs: pub owner: Option<String>,
+src/append.rs: pub namespace: Option<String>,
+src/append.rs: pub aggregate_type: String,
+src/append.rs: pub aggregate_id: String,
+src/append.rs: pub schema_type: String,
+src/append.rs: pub data: Box<RawValue>,
+src/append.rs: pub erasure: Option<ErasureConfig>,
+src/append.rs: impl AppendRequest {
+src/append.rs: impl<'de> Deserialize<'de> for AppendRequest {
+src/append.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+src/append.rs: pub struct AppendResponse {
+src/append.rs: pub seq: i64,
+src/append.rs: pub existing: bool,
+src/append.rs: impl<'de> Deserialize<'de> for AppendResponse {
+src/batch.rs: #[derive(Debug, Clone, Serialize)]
+src/batch.rs: pub struct BatchRequest {
+src/batch.rs: pub events: Vec<BatchEvent>,
+src/batch.rs: #[derive(Debug, Clone, Serialize)]
+src/batch.rs: pub struct BatchEvent {
+src/batch.rs: pub event: AppendRequest,
+src/batch.rs: pub seq_refs: Vec<SeqRef>,
+src/batch.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+src/batch.rs: pub struct SeqRef {
+src/batch.rs: pub marker: i64,
+src/batch.rs: pub batch_index: usize,
+src/batch.rs: impl<'de> Deserialize<'de> for BatchRequest {
+src/batch.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+src/batch.rs: pub struct BatchResponse {
+src/batch.rs: pub seqs: Vec<i64>,
+src/batch.rs: impl<'de> Deserialize<'de> for BatchResponse {
+src/error/kind.rs: pub const REASON_SCHEMA_TYPE_DIFFERS: &str = "schema type differs";
+src/error/kind.rs: pub const REASON_PAYLOAD_DIFFERS: &str = "payload differs";
+src/error/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/kind.rs: pub enum ErrorKind {
+src/error/kind.rs: impl ErrorKind {
+src/error/kind.rs: pub fn name(&self) -> &str {
+src/error/kind.rs: pub fn status(&self) -> u16 {
+src/error.rs: pub use kind::{ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS};
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: pub struct ErrorBody {
+src/error.rs: pub kind: ErrorKind,
+src/error.rs: pub message: String,
+src/error.rs: impl ErrorBody {
+src/error.rs: pub fn decode(status: u16, body: &[u8]) -> Result<Self, ErrorDecodeError> {
+src/error.rs: impl<'de> Deserialize<'de> for Body {
+src/error.rs: impl Serialize for ErrorBody {
+src/error.rs: impl Serialize for Detail<'_> {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: pub struct ErrorDecodeError {
+src/error.rs: impl fmt::Display for ErrorDecodeError {
+src/error.rs: impl std::error::Error for ErrorDecodeError {}
+src/fields.rs: impl<'de> Visitor<'de> for ObjectVisitor {
+src/fields.rs: impl<'de> Deserialize<'de> for Object {
+src/fields.rs: impl Fields {
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+src/health.rs: pub struct HealthResponse {
+src/health.rs: pub state: String,
+src/health.rs: pub since: OffsetDateTime,
+src/health.rs: pub reasons: Vec<HealthReason>,
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+src/health.rs: pub struct HealthReason {
+src/health.rs: pub condition: String,
+src/health.rs: pub since: OffsetDateTime,
+src/health.rs: pub detail: String,
+src/health.rs: impl<'de> Deserialize<'de> for HealthResponse {
+src/lib.rs: pub use append::{AppendRequest, AppendResponse};
+src/lib.rs: pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
+src/lib.rs: pub use error::{
+src/lib.rs: pub use health::{HealthReason, HealthResponse};
+src/lib.rs: pub use limits::{
+src/lib.rs: pub use seq_ref::{MARKER_MAX, MARKER_MIN, SeqRefError, SeqRefProblem};
+src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
+src/limits.rs: pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024 * 1024;
+src/limits.rs: pub const MAX_BATCH_EVENTS: usize = 1_000;
+src/limits.rs: pub const MAX_QUERY_FILTERS: usize = 64;
+src/limits.rs: pub const MAX_FILTER_VALUES: usize = 100;
+src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT_MS: u64 = 5_000;
+src/limits.rs: pub const MAX_WAIT_TIMEOUT_MS: u64 = 60_000;
+src/limits.rs: pub const MAX_LIVE_CONNECTION: Duration = Duration::from_mins(5);
+src/limits.rs: pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+src/limits.rs: pub const FRAME_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+src/limits.rs: pub fn wait_timeout_ms(requested: Option<u64>) -> u64 {
+src/seq_ref.rs: pub const MARKER_MIN: i64 = 1_000_000_000_000_000;
+src/seq_ref.rs: pub const MARKER_MAX: i64 = (1 << 53) - 1;
+src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/seq_ref.rs: pub struct SeqRefError {
+src/seq_ref.rs: pub position: usize,
+src/seq_ref.rs: pub problem: SeqRefProblem,
+src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/seq_ref.rs: pub enum SeqRefProblem {
+src/seq_ref.rs: impl fmt::Display for SeqRefError {
+src/seq_ref.rs: impl std::error::Error for SeqRefError {}
+src/seq_ref.rs: impl BatchRequest {
+src/seq_ref.rs: pub fn validate_seq_refs(&self) -> Result<(), SeqRefError> {
