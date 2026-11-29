@@ -1,0 +1,98 @@
+//! More tests for `resolve_time_start`: values at the edge of the years the
+//! time type holds, and that resolving changes only the time selectors.
+
+use std::time::Duration;
+
+use time::macros::datetime;
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
+
+use super::QueryOptions;
+use super::tests::with;
+
+const QUERY_START: OffsetDateTime = datetime!(2026-07-19 12:00 +2);
+
+fn resolved_from_time(time: OffsetDateTime) -> OffsetDateTime {
+    let options = with(|options| options.from_time = Some(time));
+    options
+        .resolve_time_start(QUERY_START)
+        .from_time
+        .expect("from_time is kept")
+}
+
+#[test]
+fn given_a_time_in_the_last_or_first_year_held_whose_utc_form_is_in_range_then_it_is_converted() {
+    let last_year = resolved_from_time(datetime!(9999-01-01 0:00 +1));
+    assert_eq!(last_year, datetime!(9998-12-31 23:00 UTC));
+    assert_eq!(last_year.offset(), UtcOffset::UTC);
+    let first_year = resolved_from_time(datetime!(-9999-06-01 0:00 -1));
+    assert_eq!(first_year, datetime!(-9999-06-01 1:00 UTC));
+    assert_eq!(first_year.offset(), UtcOffset::UTC);
+}
+
+#[test]
+fn given_an_interval_of_centuries_whose_start_is_in_range_then_the_exact_time_is_given() {
+    for years in [300_u32, 11_000] {
+        let days = u64::from(years) * 365;
+        let options = with(|options| options.from_interval = Some(Duration::from_hours(days * 24)));
+        let resolved = options.resolve_time_start(QUERY_START);
+        let expected =
+            datetime!(2026-07-19 10:00 UTC) - time::Duration::days(i64::from(years) * 365);
+        assert_eq!(resolved.from_time, Some(expected), "{years} years");
+    }
+}
+
+#[test]
+fn given_a_query_start_before_the_earliest_time_in_utc_then_an_interval_resolves_to_the_earliest() {
+    let options = with(|options| options.from_interval = Some(Duration::from_secs(1)));
+    let resolved = options.resolve_time_start(datetime!(-9999-01-01 0:00 +1));
+    assert_eq!(
+        resolved.from_time,
+        Some(PrimitiveDateTime::MIN.assume_utc())
+    );
+}
+
+/// Options with every field set that is not a time selector.
+fn every_other_field() -> QueryOptions {
+    QueryOptions {
+        since_sequence: Some(4),
+        from_now: true,
+        from_latest_schema_type: Some("quote_received".to_owned()),
+        stream: true,
+        latest_n: Some(3),
+        to_sequence: Some(90),
+        from_primary: true,
+        at_least_sequence: Some(7),
+        ..QueryOptions::default()
+    }
+}
+
+#[test]
+fn given_every_other_field_set_when_an_interval_is_resolved_then_only_the_time_selectors_change() {
+    let options = QueryOptions {
+        from_interval: Some(Duration::from_mins(45)),
+        ..every_other_field()
+    };
+    let expected = QueryOptions {
+        from_time: Some(datetime!(2026-07-19 9:15 UTC)),
+        ..every_other_field()
+    };
+    assert_eq!(options.resolve_time_start(QUERY_START), expected);
+}
+
+#[test]
+fn given_every_other_field_set_when_from_time_is_resolved_then_only_from_time_changes() {
+    let options = QueryOptions {
+        from_time: Some(datetime!(2026-07-19 5:30 -7)),
+        ..every_other_field()
+    };
+    let resolved = options.resolve_time_start(QUERY_START);
+    let expected = QueryOptions {
+        from_time: Some(datetime!(2026-07-19 12:30 UTC)),
+        ..every_other_field()
+    };
+    assert_eq!(resolved, expected);
+    assert_eq!(
+        resolved.from_time.map(OffsetDateTime::offset),
+        Some(UtcOffset::UTC)
+    );
+}

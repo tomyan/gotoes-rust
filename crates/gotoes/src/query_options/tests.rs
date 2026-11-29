@@ -9,7 +9,7 @@ use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 use super::{QueryOptions, QueryOptionsError};
 
 /// The default options with one change.
-fn with(change: impl FnOnce(&mut QueryOptions)) -> QueryOptions {
+pub(super) fn with(change: impl FnOnce(&mut QueryOptions)) -> QueryOptions {
     let mut options = QueryOptions::default();
     change(&mut options);
     options

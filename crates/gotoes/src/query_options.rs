@@ -6,6 +6,8 @@ use std::time::Duration;
 use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
 #[cfg(test)]
+mod resolve_tests;
+#[cfg(test)]
 mod tests;
 
 /// The earliest and latest times the `time` crate holds, in UTC.

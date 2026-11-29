@@ -33,7 +33,7 @@ fn cases() -> Vec<TimeCase> {
     let cases: Vec<TimeCase> = serde_json::from_str(GOLDEN).expect("golden/times.json decodes");
     assert_eq!(
         cases.len(),
-        45,
+        46,
         "the number of cases golden/gen/main.go writes"
     );
     cases

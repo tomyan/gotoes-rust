@@ -55,6 +55,11 @@
     "accepted": false
   },
   {
+    "input": "2060-01-01T00:00:00Z",
+    "accepted": true,
+    "encoded": "2060-01-01T00:00:00Z"
+  },
+  {
     "input": "2026-12-31T23:59:60Z",
     "accepted": false
   },

@@ -311,3 +311,21 @@ fn given_a_field_written_twice_when_decoded_then_it_is_refused() {
         "got: {error}"
     );
 }
+
+#[test]
+fn given_a_field_name_in_another_case_when_decoded_then_the_field_is_absent_and_refused() {
+    for (name, other_case) in [("seq", "Seq"), ("id", "ID"), ("owner", "Owner")] {
+        let renamed = full_event().to_string().replacen(
+            &format!("\"{name}\":"),
+            &format!("\"{other_case}\":"),
+            1,
+        );
+        let error = serde_json::from_str::<Event>(&renamed).expect_err("the field is absent");
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("missing field `{name}`")),
+            "got: {error}"
+        );
+    }
+}

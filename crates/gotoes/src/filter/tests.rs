@@ -376,3 +376,69 @@ fn given_three_filters_when_only_the_last_matches_then_the_event_is_selected() {
     assert!(matches_filters(&quote_event(), &filters));
     assert!(!matches_filters(&quote_event(), &filters[..2]));
 }
+
+#[test]
+fn given_the_matching_value_as_the_third_of_a_list_then_the_filter_matches() {
+    assert_matches(&[
+        ("owners", owners(&["team:a", "team:b", "team:demo"]), true),
+        (
+            "aggregate IDs",
+            aggregate_ids(&["quote-1", "quote-2", "quote-123"]),
+            true,
+        ),
+        (
+            "schema types",
+            schema_types(&["a_v1", "b_v1", "quote_received_v1"]),
+            true,
+        ),
+        (
+            "the wildcard between two owners",
+            owners(&["team:a", "*", "team:b"]),
+            true,
+        ),
+    ]);
+}
+
+#[test]
+fn given_an_event_with_an_empty_field_then_a_filter_naming_a_value_does_not_match() {
+    let cases = [
+        (
+            "owner",
+            EventMetadata {
+                owner: String::new(),
+                ..quote_event()
+            },
+            owners(&["team:demo"]),
+        ),
+        (
+            "namespace",
+            EventMetadata {
+                namespace: String::new(),
+                ..quote_event()
+            },
+            namespace("delivery"),
+        ),
+        (
+            "aggregate ID",
+            EventMetadata {
+                aggregate_id: String::new(),
+                ..quote_event()
+            },
+            aggregate_ids(&["quote-123"]),
+        ),
+        (
+            "schema type",
+            EventMetadata {
+                schema_type: String::new(),
+                ..quote_event()
+            },
+            schema_types(&["quote_received_v1"]),
+        ),
+    ];
+    for (name, event, filter) in cases {
+        assert!(
+            !filter.matches(&event),
+            "an empty {name} must not match a named value"
+        );
+    }
+}
