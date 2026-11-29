@@ -70,8 +70,8 @@ struct Held {
 
 fn table() -> Table {
     let table: Table = serde_json::from_str(GOLDEN).expect("golden/seq_ref.json decodes");
-    assert_eq!(table.find.len(), 80, "the find cases");
-    assert_eq!(table.patch.len(), 72, "the patch cases");
+    assert_eq!(table.find.len(), 82, "the find cases");
+    assert_eq!(table.patch.len(), 74, "the patch cases");
     assert_eq!(table.edges.bytes.len(), 256, "every byte value");
     assert_eq!(table.negative_edges.bytes.len(), 256, "every byte value");
     assert_eq!(table.held.bytes.len(), 256, "every byte value");
@@ -190,7 +190,7 @@ fn given_each_patch_case_when_patched_then_the_result_is_gos() {
 
         assert_eq!(result, (expected, case.error.clone()), "{}", case.name);
     }
-    assert_eq!(refused, 47, "the cases Go refuses");
+    assert_eq!(refused, 49, "the cases Go refuses");
 }
 
 #[test]

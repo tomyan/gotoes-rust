@@ -130,7 +130,9 @@ fn held_text(found: &str) -> String {
 
 // This is the one text that is not Go's. Go's `%q` writes each of these
 // characters, which its `unicode.IsPrint` calls unprintable, as `\u0085`,
-// ` `, `­`, ` `, `​`, `﻿` and `\U000e0001`.
+// `\u00a0`, `\u00ad`, `\u2028`, `\u200b`, `\ufeff`, `\u0378`,
+// `\ue000` and `\U000e0001`. U+0378 is not assigned and U+E000 is for
+// private use.
 #[test]
 fn given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is() {
     let cases = [
@@ -140,6 +142,8 @@ fn given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_
         ("\u{2028}", 3),
         ("\u{200b}", 3),
         ("\u{feff}", 3),
+        ("\u{378}", 2),
+        ("\u{e000}", 3),
         ("\u{e0001}", 4),
     ];
     for (found, length) in cases {
