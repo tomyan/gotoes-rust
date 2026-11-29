@@ -5,7 +5,8 @@
 #   refactor: ...    no behaviour change. Must change no test file.
 #   tidy: ...        formatting, renames, comments. Must change no test file.
 #   factory: ...     the gate, CI, review agents, tooling. Must change no file
-#                    under crates/ or golden/.
+#                    under crates/ or golden/, except a crate's
+#                    public-surface.txt or public-items.txt.
 #   docs: ...        documents only. Must change no file under crates/ or
 #                    golden/.
 # Only a factory: commit may change the gate's own files (scripts/, .github/,
@@ -52,6 +53,9 @@ for commit in $(git rev-list "$(base_commit)..HEAD"); do
       tests=$((tests + 1))
       [ "$added" = - ] || test_lines=$((test_lines + added))
     fi
+    # A crate's recorded public surface is the gate's record: a factory
+    # commit that changes how it is written must be able to rewrite it.
+    case "$kind:$file" in factory:crates/*/public-surface.txt|factory:crates/*/public-items.txt) continue ;; esac
     [[ "$file" == crates/* ]] && crates=$((crates + 1))
     [[ "$file" == golden/* ]] && golden=$((golden + 1))
     is_factory_file "$file" && factory=$((factory + 1))

@@ -3,11 +3,14 @@
 
 usage: scripts/public-surface crates/NAME
 
-One line per declaration: the file, then the line with its white space
-collapsed. Test files are left out, as are `pub(crate)` and `pub(super)`.
+One line per source line that holds the word `pub` anywhere outside a `//`
+comment, or that begins `#[derive(` or `impl`: the file, then the line with
+its white space collapsed. Test files
+are left out, as are `pub(crate)` and `pub(super)`.
 The crate's public-surface.txt holds this output, so that a field, method,
-type or re-export cannot become public, or change its declared type on that
-line, without that file changing.
+type or re-export cannot become public or change its declared type on that
+line, and a derive or trait implementation cannot be added or removed,
+without that file changing.
 """
 import pathlib
 import re
@@ -19,5 +22,9 @@ for path in sorted((crate / "src").rglob("*.rs")):
     if "/tests/" in f"/{relative}" or relative.endswith(("/tests.rs", "_tests.rs")):
         continue
     for line in path.read_text().splitlines():
-        if re.match(r"\s*pub\s+(?!\()", line) or re.match(r"\s*pub$", line):
+        if line.lstrip().startswith("//"):
+            continue
+        declares_pub = re.search(r"\bpub\s+(?!\()", line) or re.search(r"\bpub$", line)
+        implements = re.match(r"\s*(#\[derive\(|(unsafe\s+)?impl\b)", line)
+        if declares_pub or implements:
             print(f"{relative}: {' '.join(line.split())}")
