@@ -92,11 +92,13 @@ impl ReaderBuffer {
     /// Fills the buffer at start from the newest rows at or below the
     /// watermark, given newest first, leaving out those erased during the
     /// read. `stopped_early` says the read stopped at a limit, so older
-    /// rows exist: the floor is then just below the oldest row given.
-    /// A read that stopped early gave at least one row.
+    /// rows exist: the floor is then one below the oldest row given
+    /// (wrapping at the lowest sequence, as Go's subtraction does), whatever
+    /// the floor was. A read that stopped early gave at least one row; with
+    /// none, the floor is left as it is.
     pub(crate) fn prefill(&mut self, newest_first: Vec<BufferEntry>, stopped_early: bool) {
         if let (true, Some(oldest)) = (stopped_early, newest_first.last()) {
-            self.buffer.floor = oldest.metadata.seq - 1;
+            self.buffer.floor = oldest.metadata.seq.wrapping_sub(1);
         }
         for entry in newest_first.into_iter().rev() {
             self.add_unless_erased(entry);
