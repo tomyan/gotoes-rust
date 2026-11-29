@@ -1,0 +1,337 @@
+// Reference generator for golden/postgres_reader_error.json (slice P9): what
+// Go's postgresstore does with a ReaderError in its default OnReaderError,
+// its retry delays, and its bookkeeping of a problem.
+//
+// It is a Go test file in package postgresstore, because everything it
+// calls is unexported. It needs no database. To regenerate, from the root
+// of this repository, with GOTOES a clean checkout of gotoesdev/gotoes at
+// the commit in golden/SOURCE:
+//
+//	OUT="$PWD/golden/postgres_reader_error.json"
+//	cp golden/gen/postgres_reader_error_gen_test.go.txt "$GOTOES/postgresstore/zz_gen_test.go"
+//	(cd "$GOTOES" && env -u DATABASE_URL GOTOES_GOLDEN_OUT="$OUT" \
+//	    go test ./postgresstore -run '^TestZZGenPostgresReaderErrorGolden$' -count=1)
+//	rm "$GOTOES/postgresstore/zz_gen_test.go"
+//
+// Nothing is restated from the source: the level, message and attributes
+// are what logReaderError passes to slog, captured by a slog handler set as
+// the default while it runs, as Go's own tests do
+// (health_log_agreement_internal_test.go); the delays are readerRetryDelay's
+// return values; the problem runs call readerProblem.record on a
+// sharedReader built without a database.
+package postgresstore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"math"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// zzRecord is one record logReaderError logged.
+type zzRecord struct {
+	level   slog.Level
+	message string
+	attrs   []zzAttr
+}
+
+// zzAttr is one attribute of a record: its key, the kind of its value and
+// the value. Kinds: "string", "int", "duration" (nanoseconds), "time"
+// (RFC 3339 with nanoseconds), "step" (a ReaderStep's string) and "error"
+// (the error's text).
+type zzAttr struct {
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	Value any    `json:"value"`
+}
+
+type zzRecorder struct{ records []zzRecord }
+
+func (h *zzRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (h *zzRecorder) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *zzRecorder) WithGroup(string) slog.Handler            { return h }
+func (h *zzRecorder) Handle(_ context.Context, record slog.Record) error {
+	kept := zzRecord{level: record.Level, message: record.Message}
+	record.Attrs(func(attr slog.Attr) bool {
+		kept.attrs = append(kept.attrs, zzAttrOf(attr))
+		return true
+	})
+	h.records = append(h.records, kept)
+	return nil
+}
+
+func zzAttrOf(attr slog.Attr) zzAttr {
+	switch attr.Value.Kind() {
+	case slog.KindString:
+		return zzAttr{attr.Key, "string", attr.Value.String()}
+	case slog.KindInt64:
+		return zzAttr{attr.Key, "int", attr.Value.Int64()}
+	case slog.KindDuration:
+		return zzAttr{attr.Key, "duration", int64(attr.Value.Duration())}
+	case slog.KindTime:
+		return zzAttr{attr.Key, "time", attr.Value.Time().Format(time.RFC3339Nano)}
+	}
+	switch value := attr.Value.Any().(type) {
+	case ReaderStep:
+		return zzAttr{attr.Key, "step", string(value)}
+	case error:
+		return zzAttr{attr.Key, "error", value.Error()}
+	}
+	panic("zz_gen: attribute " + attr.Key + " has a value of a kind the generator does not write")
+}
+
+// zzLogged is the one record the default OnReaderError logs for readerError.
+func zzLogged(t *testing.T, readerError ReaderError) zzRecord {
+	t.Helper()
+	recorder := &zzRecorder{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(recorder))
+	defer slog.SetDefault(previous)
+	logReaderError(readerError)
+	if len(recorder.records) != 1 {
+		t.Fatalf("logReaderError logged %d records", len(recorder.records))
+	}
+	return recorder.records[0]
+}
+
+var zzSince = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+
+// zzIndex returns the index of value in *values, appending it when absent.
+func zzIndex(values *[]string, value string) int {
+	for i, have := range *values {
+		if have == value {
+			return i
+		}
+	}
+	*values = append(*values, value)
+	return len(*values) - 1
+}
+
+// zzLevels is the table of levels: for every step, stopped or not, each
+// duration the problem has lasted, and each combination of the three
+// erasure fields, the level, message and attribute keys of the record.
+// A case is [step, unrecoverable, lasted ns, overdue ns, previous ns,
+// unknown, level, index into messages, index into attribute_keys].
+func zzLevels(t *testing.T) map[string]any {
+	steps := []ReaderStep{ReaderStepRead, ReaderStepFill, ReaderStepCheckpoint, ReaderStepErase}
+	lasted := []time.Duration{-2 * time.Hour, 0, time.Nanosecond,
+		readerErrorEscalation - time.Nanosecond, readerErrorEscalation, readerErrorEscalation + time.Nanosecond, 2 * readerErrorEscalation,
+		erasureOverdueAlert - time.Nanosecond, erasureOverdueAlert, erasureOverdueAlert + time.Nanosecond, 2 * erasureOverdueAlert}
+	overdue := []time.Duration{0, erasureOverdueAlert - time.Nanosecond, erasureOverdueAlert, erasureOverdueAlert + time.Nanosecond}
+	var messages, attributeKeys []string
+	cases := [][]any{}
+	for _, step := range steps {
+		for _, unrecoverable := range []bool{false, true} {
+			for _, last := range lasted {
+				for _, due := range overdue {
+					for _, previous := range overdue {
+						for _, unknown := range []bool{false, true} {
+							readerError := ReaderError{Table: "quote_events", Err: errors.New("carrier database refused the connection"), Watermark: 7,
+								Since: zzSince, At: zzSince.Add(last), Attempt: 4, RetryIn: 8 * time.Second, Step: step,
+								ErasureOverdue: due, ErasureOverdueUnknown: unknown, ErasureOverduePrevious: previous, Unrecoverable: unrecoverable}
+							record := zzLogged(t, readerError)
+							keys := make([]string, len(record.attrs))
+							for i, attr := range record.attrs {
+								keys[i] = attr.Key
+							}
+							cases = append(cases, []any{string(step), unrecoverable, int64(last), int64(due), int64(previous), unknown,
+								record.level.String(), zzIndex(&messages, record.message), zzIndex(&attributeKeys, strings.Join(keys, ","))})
+						}
+					}
+				}
+			}
+		}
+	}
+	return map[string]any{"messages": messages, "attribute_keys": attributeKeys, "cases": cases}
+}
+
+// zzInput is a ReaderError as the Rust test builds it.
+type zzInput struct {
+	Table                 string `json:"table"`
+	Err                   string `json:"err"`
+	Watermark             int64  `json:"watermark"`
+	Since                 string `json:"since"`
+	At                    string `json:"at"`
+	Attempt               int    `json:"attempt"`
+	RetryInNs             int64  `json:"retry_in_ns"`
+	Step                  string `json:"step"`
+	ErasureOverdueNs      int64  `json:"erasure_overdue_ns"`
+	ErasureOverdueUnknown bool   `json:"erasure_overdue_unknown"`
+	ErasureOverduePrevNs  int64  `json:"erasure_overdue_previous_ns"`
+	Unrecoverable         bool   `json:"unrecoverable"`
+}
+
+func zzInputOf(readerError ReaderError) zzInput {
+	return zzInput{Table: readerError.Table, Err: readerError.Err.Error(), Watermark: readerError.Watermark,
+		Since: readerError.Since.Format(time.RFC3339Nano), At: readerError.At.Format(time.RFC3339Nano),
+		Attempt: readerError.Attempt, RetryInNs: int64(readerError.RetryIn), Step: string(readerError.Step),
+		ErasureOverdueNs: int64(readerError.ErasureOverdue), ErasureOverdueUnknown: readerError.ErasureOverdueUnknown,
+		ErasureOverduePrevNs: int64(readerError.ErasureOverduePrevious), Unrecoverable: readerError.Unrecoverable}
+}
+
+// zzRecords is whole records, with every attribute's value, for inputs
+// whose fields all differ from one another.
+func zzRecords(t *testing.T) []map[string]any {
+	base := func(step ReaderStep, lasted time.Duration) ReaderError {
+		return ReaderError{Table: "quote_events", Err: errors.New("fill gap at sequence 8: refused"), Watermark: 7,
+			Since: zzSince, At: zzSince.Add(lasted), Attempt: 4, RetryIn: 8 * time.Second, Step: step,
+			ErasureOverdue: 90 * time.Minute, ErasureOverduePrevious: 61 * time.Minute}
+	}
+	with := func(readerError ReaderError, change func(*ReaderError)) ReaderError {
+		change(&readerError)
+		return readerError
+	}
+	inputs := []struct {
+		name        string
+		readerError ReaderError
+	}{
+		{"read, young", base(ReaderStepRead, time.Second)},
+		{"fill, young", base(ReaderStepFill, 1500*time.Millisecond)},
+		{"checkpoint, young", base(ReaderStepCheckpoint, time.Second)},
+		{"read, lasted the escalation", base(ReaderStepRead, readerErrorEscalation)},
+		{"checkpoint, lasted the escalation", base(ReaderStepCheckpoint, readerErrorEscalation)},
+		{"read, stopped", with(base(ReaderStepRead, 0), func(e *ReaderError) { e.Unrecoverable, e.RetryIn = true, 0 })},
+		{"checkpoint, stopped", with(base(ReaderStepCheckpoint, time.Minute), func(e *ReaderError) { e.Unrecoverable, e.RetryIn = true, 0 })},
+		{"erase, marked stopped", with(base(ReaderStepErase, time.Minute), func(e *ReaderError) { e.Unrecoverable = true })},
+		{"erase, overdue twice", with(base(ReaderStepErase, 3*time.Minute), func(e *ReaderError) { e.RetryIn = time.Minute })},
+		{"erase, no row due", with(base(ReaderStepErase, 2*time.Hour), func(e *ReaderError) {
+			e.RetryIn, e.ErasureOverdue, e.ErasureOverduePrevious = time.Minute, 0, 0
+		})},
+		{"erase, overdue unknown", with(base(ReaderStepErase, 2*time.Hour), func(e *ReaderError) {
+			e.RetryIn, e.ErasureOverdue, e.ErasureOverdueUnknown = time.Minute, 0, true
+		})},
+		{"erase, overdue unknown with a measurement set", with(base(ReaderStepErase, time.Minute), func(e *ReaderError) {
+			e.RetryIn, e.ErasureOverdueUnknown = time.Minute, true
+		})},
+	}
+	records := []map[string]any{}
+	for _, input := range inputs {
+		record := zzLogged(t, input.readerError)
+		records = append(records, map[string]any{"name": input.name, "input": zzInputOf(input.readerError),
+			"level": record.level.String(), "message": record.message, "attributes": record.attrs})
+	}
+	return records
+}
+
+// zzDelays is readerRetryDelay for each attempt, as [attempt, delay ns].
+func zzDelays() [][]int64 {
+	attempts := []int{math.MinInt64, -1000, -1, 0}
+	for attempt := 1; attempt <= 40; attempt++ {
+		attempts = append(attempts, attempt)
+	}
+	attempts = append(attempts, 63, 64, 65, 1000, math.MaxInt32, math.MaxUint32, math.MaxInt64)
+	delays := [][]int64{}
+	for _, attempt := range attempts {
+		delays = append(delays, []int64{int64(attempt), int64(readerRetryDelay(attempt))})
+	}
+	return delays
+}
+
+// zzEvent is one event of a problem run: a failed attempt that ended
+// after_ns after zzSince, or, with Succeed, the success that ends the
+// problem, which the owner makes by setting the problem to its zero value
+// (shared_reader.go, "reads = readerProblem{}").
+type zzEvent struct {
+	Succeed    bool   `json:"succeed"`
+	AfterNs    int64  `json:"after_ns"`
+	Progressed bool   `json:"progressed"`
+	Step       string `json:"step"`
+	Err        string `json:"err"`
+	Watermark  int64  `json:"watermark"`
+	// Recorded is what record returned, and RetryDelayNs is
+	// readerRetryDelay of the problem's back-off count after it, which
+	// handleReadFailure and checkpointIfDue set as RetryIn.
+	Recorded     *zzInput `json:"recorded,omitempty"`
+	RetryDelayNs int64    `json:"retry_delay_ns"`
+}
+
+func zzRun(events []zzEvent) []zzEvent {
+	reader := &sharedReader{store: &Store{tableName: "quote_events"}}
+	var problem readerProblem
+	for i := range events {
+		event := &events[i]
+		if event.Succeed {
+			problem = readerProblem{}
+			continue
+		}
+		reader.watermark = event.Watermark
+		recorded := zzInputOf(problem.record(reader, ReaderStep(event.Step), errors.New(event.Err), zzSince.Add(time.Duration(event.AfterNs)), event.Progressed))
+		event.Recorded = &recorded
+		event.RetryDelayNs = int64(readerRetryDelay(problem.backOff))
+	}
+	return events
+}
+
+// zzFailures is count failed attempts, a second apart from after seconds,
+// none having moved the watermark.
+func zzFailures(after, count int) []zzEvent {
+	events := []zzEvent{}
+	for i := 0; i < count; i++ {
+		events = append(events, zzEvent{AfterNs: int64(time.Duration(after+i) * time.Second), Step: "read",
+			Err: "carrier database refused the connection", Watermark: 7})
+	}
+	return events
+}
+
+func zzRuns() []map[string]any {
+	succeedInTheMiddle := append(zzFailures(0, 12), zzEvent{Succeed: true})
+	succeedInTheMiddle = append(succeedInTheMiddle, zzFailures(100, 18)...)
+	progress := zzFailures(5, 30)
+	for _, at := range []int{0, 9, 10, 20, 29} {
+		progress[at].Progressed = true
+		progress[at].Watermark = int64(8 + at)
+	}
+	changing := zzFailures(0, 6)
+	changing[1].Step, changing[1].Err = "fill", "fill gap at sequence 8: refused"
+	changing[2].Step, changing[2].Err, changing[2].Watermark = "checkpoint", "record checkpoint at sequence 9: refused", 9
+	changing[3].Step, changing[3].Err = "erase", "erase expired events: permission denied"
+	changing[4].AfterNs = changing[3].AfterNs // two attempts ending at one instant
+	changing[5].AfterNs = -int64(time.Hour)   // a clock that went back
+	twoSuccesses := append([]zzEvent{{Succeed: true}}, zzFailures(3, 2)...)
+	twoSuccesses = append(twoSuccesses, zzEvent{Succeed: true}, zzEvent{Succeed: true})
+	twoSuccesses = append(twoSuccesses, zzFailures(50, 3)...)
+	return []map[string]any{
+		{"name": "thirty consecutive failures", "events": zzRun(zzFailures(0, 30))},
+		{"name": "a success in the middle", "events": zzRun(succeedInTheMiddle)},
+		{"name": "attempts that moved the watermark before they failed", "events": zzRun(progress)},
+		{"name": "the step, cause, watermark and time change within one problem", "events": zzRun(changing)},
+		{"name": "a success before any failure, and two in a row", "events": zzRun(twoSuccesses)},
+	}
+}
+
+func TestZZGenPostgresReaderErrorGolden(t *testing.T) {
+	path := os.Getenv("GOTOES_GOLDEN_OUT")
+	if path == "" {
+		t.Skip("GOTOES_GOLDEN_OUT is not set")
+	}
+	golden := map[string]any{
+		"constants": map[string]int64{
+			"reader_retry_first_ns":      int64(readerRetryFirst),
+			"reader_retry_max_ns":        int64(readerRetryMax),
+			"reader_error_escalation_ns": int64(readerErrorEscalation),
+			"erasure_overdue_alert_ns":   int64(erasureOverdueAlert),
+		},
+		"steps": map[string]string{
+			"ReaderStepRead": string(ReaderStepRead), "ReaderStepFill": string(ReaderStepFill),
+			"ReaderStepCheckpoint": string(ReaderStepCheckpoint), "ReaderStepErase": string(ReaderStepErase),
+		},
+		"levels":       zzLevels(t),
+		"records":      zzRecords(t),
+		"retry_delays": zzDelays(),
+		"runs":         zzRuns(),
+	}
+	data, err := json.Marshal(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One case to a line, so that a changed case is a changed line.
+	text := strings.NewReplacer("],[", "],\n[", "},{", "},\n{").Replace(string(data))
+	if err := os.WriteFile(path, []byte(text+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

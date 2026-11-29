@@ -17,6 +17,43 @@ src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {
+src/lib.rs: pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
+src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_error.rs: pub struct ReaderError {
+src/reader_error.rs: pub table: String,
+src/reader_error.rs: pub err: ReaderErrorCause,
+src/reader_error.rs: pub watermark: i64,
+src/reader_error.rs: pub since: OffsetDateTime,
+src/reader_error.rs: pub at: OffsetDateTime,
+src/reader_error.rs: pub attempt: u32,
+src/reader_error.rs: pub retry_in: Duration,
+src/reader_error.rs: pub step: ReaderStep,
+src/reader_error.rs: pub erasure_overdue: Duration,
+src/reader_error.rs: pub erasure_overdue_unknown: bool,
+src/reader_error.rs: pub erasure_overdue_previous: Duration,
+src/reader_error.rs: pub unrecoverable: bool,
+src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_error.rs: pub struct ReaderErrorCause {
+src/reader_error.rs: pub text: String,
+src/reader_error.rs: pub sqlstate: Option<String>,
+src/reader_error.rs: impl fmt::Display for ReaderErrorCause {
+src/reader_error.rs: impl std::error::Error for ReaderErrorCause {}
+src/reader_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/reader_error.rs: pub enum ReaderStep {
+src/reader_error.rs: Read,
+src/reader_error.rs: Fill,
+src/reader_error.rs: Checkpoint,
+src/reader_error.rs: Erase,
+src/reader_error.rs: impl ReaderStep {
+src/reader_error.rs: #[must_use]
+src/reader_error.rs: pub fn as_str(self) -> &'static str {
+src/reader_error.rs: impl fmt::Display for ReaderStep {
+src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_failure.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+src/reader_failure.rs: impl ReaderProblem {
 src/table_name.rs: #[derive(Debug, PartialEq, Eq)]
 src/table_name.rs: impl fmt::Display for TableNameError {
 src/table_name.rs: impl std::error::Error for TableNameError {}
