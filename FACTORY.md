@@ -93,6 +93,7 @@ A factoring review is also run at once when a slice had to work around the exist
 - That `main` moves only through `merge-slice`. A direct push to `main` runs CI, which has no review gate. Branch protection with required checks is a repository setting the founder controls.
 - What a merge commit changes beyond its two parents.
 - Declarative code. `cargo mutants` makes no mutant for a `serde` attribute or a field's type, so for a slice that is mostly declarations the mutation gate passes having tested nothing. The test adversary is the check there: on slice A2 the mutation gate made no mutants and the adversary found ten wrong implementations the tests accepted.
+- That no lint is relaxed except with `#[expect]`. The structure check refuses the text `allow(` on a line; it does not see `allow` and `(` on different lines, or `allow` passed to a macro as an identifier. A text search cannot be complete here. The cold reviewer reads for it.
 - That a file named as a test file holds only tests, and that no test hides outside one behind a renamed attribute (`use core::prelude::v1::test as check;`).
 - That the files under `golden/` are what the generator writes. The reviewers regenerate them and compare; the gate does not, because it has no Go checkout.
 - That the ID given to `merge-slice` is the slice in the commits being merged.
