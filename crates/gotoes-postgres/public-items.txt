@@ -1,3 +1,4 @@
+BufferStats
 ReaderError
 ReaderErrorCause
 ReaderStep

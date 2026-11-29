@@ -25,6 +25,14 @@ mod bound_statement;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
+mod buffer;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod erasure;
 #[cfg_attr(
     not(test),
@@ -70,4 +78,5 @@ mod schema_check;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod table_name;
 
+pub use buffer::stats::BufferStats;
 pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};

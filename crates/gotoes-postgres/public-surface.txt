@@ -4,6 +4,20 @@ src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append_statement_sql.rs: impl Parameters {
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/buffer/event_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/buffer/event_buffer.rs: #[derive(Debug)]
+src/buffer/event_buffer.rs: impl EventBuffer {
+src/buffer/reader_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/buffer/reader_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/buffer/reader_buffer.rs: #[derive(Debug)]
+src/buffer/reader_buffer.rs: impl ReaderBuffer {
+src/buffer/stats.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/buffer/stats.rs: pub struct BufferStats {
+src/buffer/stats.rs: pub entries: usize,
+src/buffer/stats.rs: pub bytes: usize,
+src/buffer/stats.rs: pub oldest_seq: i64,
+src/buffer/stats.rs: pub newest_seq: i64,
+src/buffer/stats.rs: pub watermark: i64,
 src/erasure/expired.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/erasure/expired.rs: impl fmt::Display for BatchSizeBelowOne {
 src/erasure/expired.rs: impl std::error::Error for BatchSizeBelowOne {}
@@ -17,6 +31,7 @@ src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {
+src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
 src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error.rs: pub struct ReaderError {
