@@ -36,12 +36,15 @@ const RESERVED_AGGREGATE_TYPES: [&str; 2] = ["system", "watermark"];
 
 /// The characters strings are made from: the lower-case letters and the
 /// underscore, which between them spell every real value; upper case; white
-/// space; quotes; control characters (NUL, ESC, DEL), which a refusal's
-/// text must quote as `Debug` does; and letters outside ASCII, one of which
-/// (U+017F) folds to "s" and one (U+FF53) is a full-width "s".
+/// space; quotes; control characters (NUL, ESC, DEL) and characters outside
+/// ASCII that do not print (a byte-order mark, a no-break space, a soft
+/// hyphen, a zero-width space, a line separator, NEL and a combining acute
+/// accent), which a refusal's text must quote as `Debug` does; and letters
+/// outside ASCII, one of which (U+017F) folds to "s" and one (U+FF53) is a
+/// full-width "s".
 fn alphabet() -> Vec<char> {
     let mut out: Vec<char> = ('a'..='z').collect();
-    out.extend("_-. \t\n\r\0\u{1b}\u{7f}\"'ASYWEMOK\u{e9}\u{17f}\u{ff53}".chars());
+    out.extend("_-. \t\n\r\0\u{1b}\u{7f}\u{feff}\u{a0}\u{ad}\u{200b}\u{2028}\u{85}\u{301}\"'ASYWEMOK\u{e9}\u{17f}\u{ff53}".chars());
     out
 }
 
@@ -141,12 +144,24 @@ fn given_the_generator_then_it_makes_many_distinct_strings_and_the_same_ones_eac
         "distinct strings: {}",
         distinct.len()
     );
-    assert!(distinct.contains("ok") && distinct.contains("closed"));
-    assert!(distinct.contains("failed\r") && distinct.contains("\tok"));
-    assert!(distinct.contains("hole.open") && distinct.contains("\"ok"));
-    assert!(distinct.contains("o\u{1b}k") && distinct.contains("closed\u{7f}"));
-    let empty = first.iter().filter(|text| text.is_empty()).count();
-    assert!(empty > 0, "the empty string is generated");
+    let samples = [
+        "ok",
+        "closed",
+        "failed\r",
+        "\tok",
+        "hole.open",
+        "\"ok",
+        "o\u{1b}k",
+        "closed\u{7f}",
+        "\u{feff}ok",
+        "ok\u{a0}",
+        "",
+    ];
+    let missing: Vec<&str> = samples
+        .into_iter()
+        .filter(|sample| !distinct.contains(sample))
+        .collect();
+    assert!(missing.is_empty(), "not generated: {missing:?}");
 }
 
 /// Checks the refusal of `text`: it is not one of `names`, the error names
