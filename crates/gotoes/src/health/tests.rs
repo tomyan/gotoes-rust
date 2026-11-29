@@ -133,6 +133,12 @@ fn assert_same_formatting(name: &impl std::fmt::Display, text: &str) {
     assert_eq!(format!("{name:*^41}"), format!("{text:*^41}"));
     assert_eq!(format!("{name:.3}"), format!("{text:.3}"));
     assert_eq!(
+        format!("{name:40}|"),
+        format!("{text:40}|"),
+        "a width with no alignment puts the name on the left"
+    );
+    assert_eq!(format!("{name:>10.3}|"), format!("{text:>10.3}|"));
+    assert_eq!(
         format!("{name:1}"),
         text,
         "a width below the length adds nothing"
@@ -151,6 +157,13 @@ fn given_a_width_fill_alignment_or_precision_then_a_name_is_written_as_a_string_
         "[hole_open ]"
     );
     assert_eq!(format!("[{:.4}]", HealthCondition::NotStarted), "[not_]");
+}
+
+#[test]
+fn given_a_width_alone_or_with_a_precision_then_a_name_is_written_as_a_string_is() {
+    assert_eq!(format!("[{:12}]", HealthState::Ok), "[ok          ]");
+    assert_eq!(format!("[{:10}]", HealthCondition::Closed), "[closed    ]");
+    assert_eq!(format!("[{:>10.3}]", HealthState::Degraded), "[       deg]");
 }
 
 #[test]

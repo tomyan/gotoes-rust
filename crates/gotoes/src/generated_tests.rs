@@ -36,11 +36,12 @@ const RESERVED_AGGREGATE_TYPES: [&str; 2] = ["system", "watermark"];
 
 /// The characters strings are made from: the lower-case letters and the
 /// underscore, which between them spell every real value; upper case; white
-/// space; quotes; and letters outside ASCII, one of which (U+017F) folds to
-/// "s" and one (U+FF53) is a full-width "s".
+/// space; quotes; control characters (NUL, ESC, DEL), which a refusal's
+/// text must quote as `Debug` does; and letters outside ASCII, one of which
+/// (U+017F) folds to "s" and one (U+FF53) is a full-width "s".
 fn alphabet() -> Vec<char> {
     let mut out: Vec<char> = ('a'..='z').collect();
-    out.extend("_-. \t\n\r\0\"'ASYWEMOK\u{e9}\u{17f}\u{ff53}".chars());
+    out.extend("_-. \t\n\r\0\u{1b}\u{7f}\"'ASYWEMOK\u{e9}\u{17f}\u{ff53}".chars());
     out
 }
 
@@ -143,8 +144,17 @@ fn given_the_generator_then_it_makes_many_distinct_strings_and_the_same_ones_eac
     assert!(distinct.contains("ok") && distinct.contains("closed"));
     assert!(distinct.contains("failed\r") && distinct.contains("\tok"));
     assert!(distinct.contains("hole.open") && distinct.contains("\"ok"));
+    assert!(distinct.contains("o\u{1b}k") && distinct.contains("closed\u{7f}"));
     let empty = first.iter().filter(|text| text.is_empty()).count();
     assert!(empty > 0, "the empty string is generated");
+}
+
+/// Checks the refusal of `text`: it is not one of `names`, the error names
+/// it, and the error's text quotes it as `Debug` does.
+fn assert_refused(text: &str, names: &[&str], name: &str, message: &str, kind: &str) {
+    assert!(!names.contains(&text), "{text:?} was refused");
+    assert_eq!(name, text);
+    assert_eq!(message, format!("unknown health {kind} {text:?}"));
 }
 
 #[test]
@@ -160,13 +170,13 @@ fn given_a_generated_string_that_is_not_a_states_name_when_parsed_then_it_is_ref
                 assert_eq!(state.as_str(), text);
                 accepted += 1;
             }
-            Err(error) => {
-                assert!(
-                    !STATE_NAMES.contains(&text.as_str()),
-                    "{text:?} was refused"
-                );
-                assert_eq!(error.name, text);
-            }
+            Err(error) => assert_refused(
+                &text,
+                &STATE_NAMES,
+                &error.name,
+                &error.to_string(),
+                "state",
+            ),
         }
     }
     assert!(accepted >= STATE_NAMES.len(), "each real name was tried");
@@ -186,13 +196,13 @@ fn given_a_generated_string_that_is_not_a_conditions_name_when_parsed_then_it_is
                 assert_eq!(condition.as_str(), text);
                 accepted += 1;
             }
-            Err(error) => {
-                assert!(
-                    !CONDITION_NAMES.contains(&text.as_str()),
-                    "{text:?} was refused"
-                );
-                assert_eq!(error.name, text);
-            }
+            Err(error) => assert_refused(
+                &text,
+                &CONDITION_NAMES,
+                &error.name,
+                &error.to_string(),
+                "condition",
+            ),
         }
     }
     assert!(
