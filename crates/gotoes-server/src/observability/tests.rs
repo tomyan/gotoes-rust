@@ -68,8 +68,9 @@ fn given_two_observations_then_they_are_equal_only_when_every_field_is() {
     );
 }
 
-// Not from Go, which has no counterpart: `Display` honours a width and a
-// precision, as the `Display` of `str` does (`MAPPING.md`).
+// No Go test records this. Go's `fmt` pads and cuts these string types
+// with `%20s`, `%-20s` and `%.3s`; `Display` honours a width and a
+// precision in the same way, as the `Display` of `str` does.
 #[test]
 fn given_a_width_or_a_precision_then_the_text_is_padded_or_cut_to_it() {
     assert_eq!(
