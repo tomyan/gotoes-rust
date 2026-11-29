@@ -4,6 +4,8 @@
 
 mod event;
 mod filter;
+mod query_options;
 
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
+pub use query_options::{QueryOptions, QueryOptionsError};

@@ -31,3 +31,15 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `store.MatchesFilter` (internal) | `Filter::matches(&self, &EventMetadata) -> bool` | Internal in Go, public here: the memory store, the authorised boundary and the server are separate crates and all need it. | proposed |
 | `store.MatchesFilters` (internal) | `gotoes::matches_filters(&EventMetadata, &[Filter]) -> bool` | As above. Checked against Go's `internal/filtercontract` table in `golden/filter_contract.json`. | proposed |
 | `Filter.Owners` comment "empty = current owner" | empty matches every owner | The Go comment on the field says an empty list means the current owner. `MatchesFilter` and the filter contract say it matches every owner, and the code is what Rust follows. Reported as a Go finding: the comment is out of date. | proposed |
+
+### Query options (slice A4)
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `gotoes.QueryOptions` (`store.QueryOptions`) | `gotoes::QueryOptions`, fields in snake case | A Go pointer field is an `Option`. `from_interval` is `std::time::Duration`, which cannot be negative; Go's can, and no Go test or document gives a negative interval a meaning. `latest_n` is `Option<u32>`; Go's `*int` can be negative. | proposed |
+| `QueryOptions.DisableNotifications` | none | Accepted by Go and changes nothing. | left out |
+| `store.ValidateQueryOptions` (internal) | `QueryOptions::validate(&self) -> Result<(), QueryOptionsError>` | Same rules in the same order. | proposed |
+| the errors `ValidateQueryOptions` returns (text only) | `gotoes::QueryOptionsError`: `StartSelectorConflict`, `FromPrimaryOnLiveQuery`, `AtLeastSequenceOnLiveQuery`, `NegativeAtLeastSequence(i64)` | Go returns untyped errors. `Display` gives Go's text word for word, including the Go field names. | proposed |
+| `store.ResolveTimeStart` (internal) | `QueryOptions::resolve_time_start(self, OffsetDateTime) -> Self` | | proposed |
+| `store.AtLeastTarget` (internal) | `QueryOptions::at_least_target(&self) -> Option<i64>` | Go returns a value and `ok`. | proposed |
+| `LatestN` comment "max 100" | not enforced here | Go's comment says at most 100. `ValidateQueryOptions` does not check it, and whether a store caps or refuses a larger value is settled with the stores (slice A5). | not yet mapped |

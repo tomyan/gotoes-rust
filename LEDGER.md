@@ -11,3 +11,4 @@ Ported from, by package:
 |---|---|---|
 | `internal/event` (event model JSON) | `gotoes` | `9bdd029` |
 | `internal/store` filter matching, `internal/filtercontract` | `gotoes` | `9bdd029` |
+| `internal/store` query options | `gotoes` | `9bdd029` |
