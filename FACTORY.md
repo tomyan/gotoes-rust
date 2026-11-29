@@ -97,7 +97,7 @@ A factoring review is also run at once when a slice had to work around the exist
 - That a file named as a test file holds only tests, and that no test hides outside one behind a renamed attribute (`use core::prelude::v1::test as check;`).
 - That the files under `golden/` are what the generator writes. The reviewers regenerate them and compare; the gate does not, because it has no Go checkout.
 - That the ID given to `merge-slice` is the slice in the commits being merged.
-- That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. A recorded snapshot of each crate's public API, compared in the gate, would make this mechanical; it is the next addition to the factory.
+- That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. Each crate has an integration test under `tests/` that uses only its public items, naming every field and every error variant, so an item it uses cannot stop being public or change shape unnoticed; the sixth adversary review of slices A2 to A4 showed that without it five such changes passed every test. A recorded snapshot of each crate's public API, compared in the gate, would also catch an item being added; it is the next addition to the factory.
 - Test coverage as a number. The mutation gate is the stronger check on changed lines; a coverage threshold is not enforced.
 
 ## Defects found in the factory
