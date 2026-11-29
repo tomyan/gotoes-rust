@@ -33,6 +33,22 @@ mod buffer;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
+mod checkpoint;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod checkpoint_decode;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod erasure;
 #[cfg_attr(
     not(test),
@@ -50,8 +66,50 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod gap_marker;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod go_quote;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod go_text;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod go_time;
+#[cfg(test)]
+mod golden_tests;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod internal_row;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod literal;
 #[cfg_attr(
     not(test),
     expect(
@@ -75,6 +133,14 @@ mod schema;
     )
 )]
 mod schema_check;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod system;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod table_name;
 

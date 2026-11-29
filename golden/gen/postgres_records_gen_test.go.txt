@@ -1,0 +1,570 @@
+// Reference generator for golden/postgres_records.json: the rows the
+// PostgreSQL store writes for itself (gap markers and watermark
+// checkpoints), as the Go package postgresstore builds and reads them.
+//
+// The functions it calls are unexported, so it is a test file of package
+// postgresstore and not part of golden/gen/main.go; scripts/gen-golden does
+// not run it. To regenerate, in a checkout of gotoesdev/gotoes at the commit
+// in golden/SOURCE, with DATABASE_URL unset:
+//
+//	cp RUST/golden/gen/postgres_records_gen_test.go.txt postgresstore/zz_gen_test.go
+//	POSTGRES_RECORDS_OUT=RUST/golden/postgres_records.json go test ./postgresstore -run '^TestZZGenPostgresRecords$' -count=1
+//	rm postgresstore/zz_gen_test.go
+//
+// where RUST is the absolute path of the Rust repository. The cases called
+// "direct" hold the output of Go's own functions, which read the clock and
+// draw a ULID: their times and ULIDs differ on every run, and nothing else
+// in the file does. The cases called "composed" give chosen times and ULIDs
+// to copies of the two format calls of newGapMarkerRow and
+// noWaitFillMessage; the generator fails unless the copies reproduce every
+// direct case. The checkpoint read cases run a copy of the last lines of
+// loadPersistedWatermark, which in Go follow a query.
+package postgresstore
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	evt "github.com/gotoesdev/gotoes/internal/event"
+	"github.com/gotoesdev/gotoes/internal/system"
+	"github.com/lib/pq"
+)
+
+// zzInstant is a time as its calendar fields in its own zone, so that a
+// time whose UTC form is outside the years another library holds can still
+// be written down.
+type zzInstant struct {
+	Year          int `json:"year"`
+	Month         int `json:"month"`
+	Day           int `json:"day"`
+	Hour          int `json:"hour"`
+	Minute        int `json:"minute"`
+	Second        int `json:"second"`
+	Nanosecond    int `json:"nanosecond"`
+	OffsetSeconds int `json:"offset_seconds"`
+}
+
+func zzInstantOf(t time.Time) zzInstant {
+	_, offset := t.Zone()
+	return zzInstant{t.Year(), int(t.Month()), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), offset}
+}
+
+type zzMarkerCase struct {
+	Kind        string    `json:"kind"`
+	Table       string    `json:"table"`
+	Seq         int64     `json:"seq"`
+	Processor   string    `json:"processor"`
+	Now         zzInstant `json:"now"`
+	ULID        string    `json:"ulid"`
+	ID          string    `json:"id,omitempty"`
+	AggregateID string    `json:"aggregate_id,omitempty"`
+	Created     string    `json:"created,omitempty"`
+	Data        string    `json:"data,omitempty"`
+	Message     string    `json:"message,omitempty"`
+	Error       string    `json:"error,omitempty"`
+}
+
+type zzCheckpointCase struct {
+	Watermark int64     `json:"watermark"`
+	Now       zzInstant `json:"now"`
+	ID        string    `json:"id"`
+	Data      string    `json:"data,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+type zzLoadCase struct {
+	Name             string     `json:"name"`
+	ID               string     `json:"id"`
+	Seq              int64      `json:"seq"`
+	Table            string     `json:"table"`
+	Data             string     `json:"data"`
+	Watermark        *int64     `json:"watermark,omitempty"`
+	Time             *zzInstant `json:"time,omitempty"`
+	NodeID           *string    `json:"node_id,omitempty"`
+	Error            string     `json:"error,omitempty"`
+	ErrorBeforeCause string     `json:"error_before_cause,omitempty"`
+}
+
+type zzTextCase struct {
+	Input  string `json:"input"`
+	Output string `json:"output"`
+}
+
+type zzRowCase struct {
+	Owner         string `json:"owner"`
+	Namespace     string `json:"namespace"`
+	AggregateType string `json:"aggregate_type"`
+	AggregateID   string `json:"aggregate_id"`
+	SchemaType    string `json:"schema_type"`
+	Internal      bool   `json:"internal"`
+}
+
+type zzFile struct {
+	GoVersion        string             `json:"go_version"`
+	Constants        map[string]string  `json:"constants"`
+	CheckpointInsert map[string]string  `json:"checkpoint_insert"`
+	QuoteLiteral     []zzTextCase       `json:"quote_literal"`
+	GoQuote          []zzTextCase       `json:"go_quote"`
+	JSONString       []zzTextCase       `json:"json_string"`
+	GapMarkers       []zzMarkerCase     `json:"gap_markers"`
+	Checkpoints      []zzCheckpointCase `json:"checkpoints"`
+	CheckpointLoads  []zzLoadCase       `json:"checkpoint_loads"`
+	InternalRows     []zzRowCase        `json:"internal_rows"`
+}
+
+func TestZZGenPostgresRecords(t *testing.T) {
+	out := os.Getenv("POSTGRES_RECORDS_OUT")
+	if out == "" {
+		t.Skip("POSTGRES_RECORDS_OUT is not set")
+	}
+	file := zzFile{
+		GoVersion: runtime.Version(),
+		Constants: map[string]string{
+			"gap_marker_schema_type": gapMarkerSchemaType,
+			"checkpoint_schema_type": checkpointSchemaType,
+			"checkpoint_id_prefix":   checkpointIDPrefix,
+			"no_wait_lock_timeout":   noWaitLockTimeout,
+			"exclude_internal_rows":  excludeInternalRows,
+		},
+		CheckpointInsert: zzCheckpointInsert(t),
+		QuoteLiteral:     zzQuoteLiteral(),
+		GoQuote:          zzGoQuote(),
+		JSONString:       zzJSONString(t),
+		GapMarkers:       zzGapMarkers(t),
+		Checkpoints:      zzCheckpoints(),
+		CheckpointLoads:  zzLoads(),
+		InternalRows:     zzInternalRows(),
+	}
+	data, err := json.MarshalIndent(file, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zzCheckpointInsert reads the checkpoint INSERT of recordWatermark from
+// the source file and pairs each column with the value written for it.
+func zzCheckpointInsert(t *testing.T) map[string]string {
+	source, err := os.ReadFile("watermark_checkpoint.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`INSERT INTO %s \(([^)]*)\)\s*VALUES \(([^)]*)\)\s*ON CONFLICT \(([^)]*)\) DO NOTHING`).FindSubmatch(source)
+	if found == nil {
+		t.Fatal("the checkpoint INSERT was not found in watermark_checkpoint.go")
+	}
+	columns, values := strings.Split(string(found[1]), ", "), strings.Split(string(found[2]), ", ")
+	if len(columns) != len(values) {
+		t.Fatalf("%d columns and %d values", len(columns), len(values))
+	}
+	pairs := map[string]string{"ON CONFLICT": string(found[3])}
+	for i, column := range columns {
+		pairs[column] = values[i]
+	}
+	return pairs
+}
+
+var zzStrings = []string{
+	"", "reader", "plain text", "it's", "''", "'", "a''b", `\`, `\\`, `a\b`, `'\'`, `\'`, `C:\dir\file's`,
+	"line\nbreak", "tab\there", "carriage\rreturn", "nul\x00byte", "bell\a", "backspace\b", "formfeed\f", "vertical\v",
+	"escape\x1b", "delete\x7f", `double "quotes"`, "<carrier> & 'quote'", "caf\u00e9", "\u65e5\u672c\u8a9e",
+	"emoji \U0001F69A", "combining e\u0301", "nbsp\u00a0here", "zero\u200bwidth", "bom\ufeff", "line\u2028separator",
+	"paragraph\u2029separator", "last\U0010ffff", "private\ue000use", "E'x'", " E'\\'", "$1", "%s %d", "; DROP TABLE quotes; --",
+}
+
+func zzQuoteLiteral() []zzTextCase {
+	cases := []zzTextCase{}
+	for _, s := range zzStrings {
+		cases = append(cases, zzTextCase{s, pq.QuoteLiteral(s)})
+	}
+	return cases
+}
+
+func zzGoQuote() []zzTextCase {
+	cases := []zzTextCase{}
+	for _, s := range zzStrings {
+		cases = append(cases, zzTextCase{s, fmt.Sprintf("%q", s)})
+	}
+	return cases
+}
+
+func zzJSONString(t *testing.T) []zzTextCase {
+	cases := []zzTextCase{}
+	for _, s := range zzStrings {
+		encoded, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases = append(cases, zzTextCase{s, string(encoded)})
+	}
+	return cases
+}
+
+var zzSeqs = []int64{
+	0, 1, 2, 9, 10, 11, 99, 100, 12345, 999999999999999999, 1000000000000000000, 9223372036854775806,
+	9223372036854775807, -1, -9, -10, -12345, -9223372036854775807, -9223372036854775808,
+}
+
+var zzTables = []string{"events", "quotes_2026", "delivery.quote_events", `"Quote Events"`}
+
+var zzULIDs = []string{"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z", "00000000000000000000000000", "7ZZZZZZZZZZZZZZZZZZZZZZZZZ", "", "it's", `back\slash`}
+
+func zzTimes() []time.Time {
+	plusFive := time.FixedZone("", 5*3600+1800)
+	minusEight := time.FixedZone("", -8*3600)
+	return []time.Time{
+		time.Date(2026, 11, 29, 10, 15, 30, 0, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 123456789, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 120000000, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 100, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 1, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 999999999, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 123456000, time.UTC),
+		time.Date(2026, 1, 2, 3, 4, 5, 60000, time.UTC),
+		time.Date(2024, 2, 29, 23, 59, 59, 500000000, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 250000000, plusFive),
+		time.Date(2026, 1, 1, 0, 0, 0, 0, plusFive),
+		time.Date(2026, 12, 31, 20, 0, 0, 7, minusEight),
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(987, 6, 5, 4, 3, 2, 1, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(-1, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(-1, 12, 31, 23, 59, 59, 0, minusEight),
+		time.Date(0, 1, 1, 0, 0, 0, 0, plusFive),
+		time.Date(-9999, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 0, minusEight),
+		time.Date(9999, 12, 31, 23, 59, 59, 0, plusFive),
+	}
+}
+
+// zzComposeRow is newGapMarkerRow with the time and the ULID given.
+func zzComposeRow(seq int64, processorID string, now time.Time, ulid string) (gapMarkerRow, error) {
+	now = now.UTC()
+	data, err := json.Marshal(system.GapMarker{MissingSequence: seq, DetectedBy: processorID, DetectedAt: now})
+	if err != nil {
+		return gapMarkerRow{}, fmt.Errorf("encode gap marker for sequence %d: %w", seq, err)
+	}
+	return gapMarkerRow{
+		id:          fmt.Sprintf("gap-%d-%s", seq, ulid),
+		aggregateID: fmt.Sprintf("gap-%d", seq),
+		created:     now,
+		data:        data,
+	}, nil
+}
+
+// zzComposeMessage is the format call of noWaitFillMessage over a row.
+func zzComposeMessage(table string, seq int64, marker gapMarkerRow) string {
+	return fmt.Sprintf(`SET LOCAL lock_timeout = %s;
+		INSERT INTO %s (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+		OVERRIDING SYSTEM VALUE
+		VALUES (%d, %s, 'system', %s, %s, 'system', %s, 'system', %s)
+		ON CONFLICT (seq) DO NOTHING`,
+		pq.QuoteLiteral(noWaitLockTimeout), table, seq, pq.QuoteLiteral(marker.id),
+		pq.QuoteLiteral(marker.created.Format(time.RFC3339Nano)), pq.QuoteLiteral(gapMarkerSchemaType),
+		pq.QuoteLiteral(marker.aggregateID), pq.QuoteLiteral(string(marker.data)))
+}
+
+func zzMarkerCaseOf(kind, table string, seq int64, processor string, now time.Time, ulid string, row gapMarkerRow, message string) zzMarkerCase {
+	return zzMarkerCase{
+		Kind: kind, Table: table, Seq: seq, Processor: processor, Now: zzInstantOf(now), ULID: ulid,
+		ID: row.id, AggregateID: row.aggregateID, Created: row.created.Format(time.RFC3339Nano),
+		Data: string(row.data), Message: message,
+	}
+}
+
+func zzGapMarkers(t *testing.T) []zzMarkerCase {
+	cases := []zzMarkerCase{}
+	// Direct: Go's newGapMarkerRow, whose time and ULID are read back from
+	// the row; the message is composed from that row.
+	for i, seq := range zzSeqs {
+		processor := zzStrings[i%len(zzStrings)]
+		row, err := newGapMarkerRow(seq, processor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ulid := strings.TrimPrefix(row.id, fmt.Sprintf("gap-%d-", seq))
+		composed, err := zzComposeRow(seq, processor, row.created, ulid)
+		if err != nil || composed.id != row.id || composed.aggregateID != row.aggregateID || !composed.created.Equal(row.created) || string(composed.data) != string(row.data) {
+			t.Fatalf("the copy of newGapMarkerRow does not reproduce it for sequence %d: %v", seq, err)
+		}
+		table := zzTables[i%len(zzTables)]
+		cases = append(cases, zzMarkerCaseOf("direct row", table, seq, processor, row.created, ulid, row, zzComposeMessage(table, seq, row)))
+	}
+	// Direct: Go's noWaitFillMessage, whose time and ULID are read back
+	// from its text.
+	idPattern := regexp.MustCompile(`'gap-(-?[0-9]+)-([0-9A-Z]{26})'`)
+	timePattern := regexp.MustCompile(`"detected_at":"([^"]*)"`)
+	for i, seq := range zzSeqs {
+		table := zzTables[i%len(zzTables)]
+		message, err := (&Store{tableName: table}).noWaitFillMessage(seq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ulid := idPattern.FindStringSubmatch(message)[2]
+		now, err := time.Parse(time.RFC3339Nano, timePattern.FindStringSubmatch(message)[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := zzComposeRow(seq, "reader", now, ulid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if zzComposeMessage(table, seq, row) != message {
+			t.Fatalf("the copy of noWaitFillMessage does not reproduce it for sequence %d", seq)
+		}
+		cases = append(cases, zzMarkerCaseOf("direct message", table, seq, "reader", now, ulid, row, message))
+	}
+	// Composed: chosen times and ULIDs.
+	n := 0
+	for _, now := range zzTimes() {
+		for j := 0; j < 3; j++ {
+			seq, table := zzSeqs[n%len(zzSeqs)], zzTables[n%len(zzTables)]
+			ulid, processor := zzULIDs[n%len(zzULIDs)], "reader"
+			if j == 2 {
+				processor = zzStrings[n%len(zzStrings)]
+			}
+			n++
+			row, err := zzComposeRow(seq, processor, now, ulid)
+			if err != nil {
+				cases = append(cases, zzMarkerCase{Kind: "composed", Table: table, Seq: seq, Processor: processor, Now: zzInstantOf(now), ULID: ulid, Error: err.Error()})
+				continue
+			}
+			cases = append(cases, zzMarkerCaseOf("composed", table, seq, processor, now, ulid, row, zzComposeMessage(table, seq, row)))
+		}
+	}
+	return cases
+}
+
+func zzCheckpoints() []zzCheckpointCase {
+	cases := []zzCheckpointCase{}
+	times := zzTimes()
+	for i, watermark := range zzSeqs {
+		for j := 0; j < 2; j++ {
+			now := times[(2*i+j)%len(times)]
+			c := zzCheckpointCase{Watermark: watermark, Now: zzInstantOf(now), ID: checkpointID(watermark)}
+			// As recordWatermark encodes it, with the time given.
+			data, err := json.Marshal(system.GapFilledCheckpoint{CheckpointSeq: watermark, CheckpointTime: now.UTC()})
+			if err != nil {
+				c.Error = fmt.Errorf("encode watermark checkpoint %d: %w", watermark, err).Error()
+			} else {
+				c.Data = string(data)
+			}
+			cases = append(cases, c)
+		}
+	}
+	return cases
+}
+
+// zzLoad is the end of loadPersistedWatermark: decode the row's data and
+// compare the id with the id of the sequence it claims.
+func zzLoad(id string, seq int64, table string, data []byte) (system.GapFilledCheckpoint, error, error) {
+	var checkpoint system.GapFilledCheckpoint
+	if err := json.Unmarshal(data, &checkpoint); err != nil {
+		return checkpoint, malformedCheckpoint(id, seq, table, err), err
+	}
+	if id != checkpointID(checkpoint.CheckpointSeq) {
+		return checkpoint, mismatchedCheckpoint(id, seq, table, checkpoint.CheckpointSeq), nil
+	}
+	return checkpoint, nil, nil
+}
+
+func zzLoads() []zzLoadCase {
+	const five = "contiguous-00000000000000000005"
+	const zero = "contiguous-00000000000000000000"
+	full := `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30.123456789Z","node_id":""}`
+	inputs := []struct{ name, id, data string }{
+		// Ids against a well formed payload claiming 5.
+		{"well formed", five, full},
+		{"id of another watermark", "contiguous-00000000000000000006", full},
+		{"id with another prefix", "contiguous_00000000000000000005", full},
+		{"id with the prefix in capitals", "Contiguous-00000000000000000005", full},
+		{"id with no prefix", "00000000000000000005", full},
+		{"id with 19 digits", "contiguous-0000000000000000005", full},
+		{"id with 21 digits", "contiguous-000000000000000000005", full},
+		{"id with no padding", "contiguous-5", full},
+		{"id with a letter", "contiguous-0000000000000000000x", full},
+		{"id with a plus sign", "contiguous-+0000000000000000005", full},
+		{"id with a minus sign", "contiguous--0000000000000000005", full},
+		{"id with a space after", five + " ", full},
+		{"id with a space before", " " + five, full},
+		{"id with a line break after", five + "\n", full},
+		{"id with full-width digits", "contiguous-0000000000000000000\uff15", full},
+		{"empty id", "", full},
+		{"id with a quote and a backslash", `contiguous-"5"\`, full},
+		{"id with a control character", "contiguous-\x00\x7f\u00a0", full},
+		{"id from reserved_key_test", five, `{"checkpoint_seq":99999}`},
+		// Sequences at the ends of the range.
+		{"zero", zero, `{"checkpoint_seq":0}`},
+		{"minus zero", zero, `{"checkpoint_seq":-0}`},
+		{"the highest sequence", "contiguous-09223372036854775807", `{"checkpoint_seq":9223372036854775807}`},
+		{"one above the highest sequence", "contiguous-09223372036854775808", `{"checkpoint_seq":9223372036854775808}`},
+		{"a negative sequence with its own id", "contiguous--0000000000000000005", `{"checkpoint_seq":-5}`},
+		{"a negative sequence with the positive id", five, `{"checkpoint_seq":-5}`},
+		{"the lowest sequence", "contiguous--9223372036854775808", `{"checkpoint_seq":-9223372036854775808}`},
+		{"one below the lowest sequence", "contiguous--9223372036854775809", `{"checkpoint_seq":-9223372036854775809}`},
+		{"twenty nines", "contiguous-99999999999999999999", `{"checkpoint_seq":99999999999999999999}`},
+		// Payload shapes.
+		{"sequence only", five, `{"checkpoint_seq":5}`},
+		{"empty object", zero, `{}`},
+		{"empty object with the id of 5", five, `{}`},
+		{"null", zero, `null`},
+		{"null with the id of 5", five, `null`},
+		{"a string, from shared_reader_failure_test", five, `"not a checkpoint"`},
+		{"a number", five, `5`},
+		{"true", five, `true`},
+		{"an array", five, `[]`},
+		{"an array holding the object", five, `[` + full + `]`},
+		{"sequence as a string, from reserved_key_test", "contiguous-bad", `{"checkpoint_seq":"not a number"}`},
+		{"sequence as a string of digits", five, `{"checkpoint_seq":"5"}`},
+		{"sequence with a fraction", five, `{"checkpoint_seq":5.0}`},
+		{"sequence with an exponent", five, `{"checkpoint_seq":5e0}`},
+		{"sequence true", five, `{"checkpoint_seq":true}`},
+		{"sequence null", zero, `{"checkpoint_seq":null}`},
+		{"sequence an object", five, `{"checkpoint_seq":{}}`},
+		{"sequence an array", five, `{"checkpoint_seq":[5]}`},
+		{"extra fields", five, `{"checkpoint_seq":5,"carrier":"north","price":12.5,"quotes":[1,{"a":null}],"nested":{"checkpoint_seq":6}}`},
+		{"extra field before", five, `{"note":"x","checkpoint_seq":5}`},
+		{"white space", five, " {\n\t\"checkpoint_seq\" : 5 ,\r\n \"node_id\" : \"n\" } \n"},
+		{"sequence twice, the last taken", five, `{"checkpoint_seq":6,"checkpoint_seq":5}`},
+		{"sequence twice, the first a string", five, `{"checkpoint_seq":"x","checkpoint_seq":5}`},
+		{"sequence then null", five, `{"checkpoint_seq":5,"checkpoint_seq":null}`},
+		{"sequence under capitals", five, `{"CHECKPOINT_SEQ":5}`},
+		{"sequence under mixed case", five, `{"Checkpoint_Seq":5}`},
+		{"sequence under capitals then exact", five, `{"CHECKPOINT_SEQ":6,"checkpoint_seq":5}`},
+		{"sequence exact then under capitals", five, `{"checkpoint_seq":6,"CHECKPOINT_SEQ":5}`},
+		{"sequence under a long s", five, "{\"checkpoint_\u017feq\":5}"},
+		{"sequence under a Kelvin sign", five, "{\"chec\u212apoint_seq\":5}"},
+		{"sequence under an escaped name", five, `{"checkpoint\u005fseq":5}`},
+		{"sequence under a name with a space", zero, `{"checkpoint_seq ":5}`},
+		{"sequence under the Go field name", zero, `{"CheckpointSeq":5}`},
+		{"node id set", five, `{"checkpoint_seq":5,"node_id":"node-1"}`},
+		{"node id with escapes", five, `{"checkpoint_seq":5,"node_id":"a\"b\\c\u00e9\n"}`},
+		{"node id null", five, `{"checkpoint_seq":5,"node_id":null}`},
+		{"node id a number", five, `{"checkpoint_seq":5,"node_id":7}`},
+		{"node id under capitals", five, `{"checkpoint_seq":5,"NODE_ID":"n"}`},
+		// Times.
+		{"time with an offset", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+05:30"}`},
+		{"time with a negative offset", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30.5-08:00"}`},
+		{"time with twelve fraction digits", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30.123456789999Z"}`},
+		{"time null", five, `{"checkpoint_seq":5,"checkpoint_time":null}`},
+		{"time under capitals", five, `{"checkpoint_seq":5,"CHECKPOINT_TIME":"2026-11-29T10:15:30Z"}`},
+		{"time in year 0", five, `{"checkpoint_seq":5,"checkpoint_time":"0000-01-01T00:00:00Z"}`},
+		{"time on 29 February of a leap year", five, `{"checkpoint_seq":5,"checkpoint_time":"2024-02-29T00:00:00Z"}`},
+		{"time on 29 February of another year", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-02-29T00:00:00Z"}`},
+		{"time on 29 February 1900", five, `{"checkpoint_seq":5,"checkpoint_time":"1900-02-29T00:00:00Z"}`},
+		{"time on 29 February 2000", five, `{"checkpoint_seq":5,"checkpoint_time":"2000-02-29T00:00:00Z"}`},
+		{"time on 31 April", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-04-31T00:00:00Z"}`},
+		{"time in month 13", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-13-01T00:00:00Z"}`},
+		{"time on day 0", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-01-00T00:00:00Z"}`},
+		{"time at hour 24", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T24:00:00Z"}`},
+		{"time at minute 60", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:60:00Z"}`},
+		{"time at second 60", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:60Z"}`},
+		{"time with offset +23:59", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+23:59"}`},
+		{"time with a lower-case z", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30z"}`},
+		{"time with a lower-case t", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29t10:15:30Z"}`},
+		{"time with a space for T", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29 10:15:30Z"}`},
+		{"time with no zone", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30"}`},
+		{"time with a point and no digit", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30.Z"}`},
+		{"time with an offset without a colon", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+0530"}`},
+		{"time with text after the zone", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30Zx"}`},
+		{"time with a five-digit year", five, `{"checkpoint_seq":5,"checkpoint_time":"12026-11-29T10:15:30Z"}`},
+		{"time date only", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29"}`},
+		{"time empty", five, `{"checkpoint_seq":5,"checkpoint_time":""}`},
+		{"time not a time", five, `{"checkpoint_seq":5,"checkpoint_time":"yesterday"}`},
+		{"time a number", five, `{"checkpoint_seq":5,"checkpoint_time":1764411330}`},
+		{"time an object", five, `{"checkpoint_seq":5,"checkpoint_time":{}}`},
+		{"time with an escaped Z", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30\u005a"}`},
+		{"time with a space inside the string", five, `{"checkpoint_seq":5,"checkpoint_time":" 2026-11-29T10:15:30Z"}`},
+		{"time twice, the first not a time", five, `{"checkpoint_seq":5,"checkpoint_time":"x","checkpoint_time":"2026-11-29T10:15:30Z"}`},
+		{"time with a comma before the fraction", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30,5Z"}`},
+		{"time with a one-digit hour", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T1:15:30Z"}`},
+		{"time with an offset of 60 minutes", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+01:60"}`},
+		{"time with an offset of 24 hours", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+24:00"}`},
+		// Not JSON.
+		{"empty data", five, ``},
+		{"white space only", five, `  `},
+		{"an open brace", five, `{`},
+		{"a bare word", five, `nope`},
+		{"text after the object", five, `{"checkpoint_seq":5} x`},
+		{"two objects", five, `{"checkpoint_seq":5}{"checkpoint_seq":5}`},
+		{"a trailing comma", five, `{"checkpoint_seq":5,}`},
+		{"single quotes", five, `{'checkpoint_seq':5}`},
+		{"an unquoted name", five, `{checkpoint_seq:5}`},
+		{"a leading zero", five, `{"checkpoint_seq":05}`},
+		{"a plus sign", five, `{"checkpoint_seq":+5}`},
+		{"a byte order mark", five, "\ufeff" + `{"checkpoint_seq":5}`},
+		{"a comment", five, `{"checkpoint_seq":5} // five`},
+		{"NaN", five, `{"checkpoint_seq":NaN}`},
+		{"an unterminated string", five, `{"checkpoint_seq":5,"node_id":"n}`},
+		{"a line break in a string", five, "{\"checkpoint_seq\":5,\"node_id\":\"a\nb\"}"},
+		{"a bad escape in an extra field", five, `{"checkpoint_seq":5,"note":"\x"}`},
+		{"syntax broken after the sequence", five, `{"checkpoint_seq":5,"note":tru}`},
+		// Go's decoder reads values nested 10,000 deep, the payload's
+		// own object being the first level.
+		{"an extra field nested 9,999 arrays deep", five, `{"checkpoint_seq":5,"note":` + strings.Repeat("[", 9999) + strings.Repeat("]", 9999) + `}`},
+		{"an extra field nested 10,000 arrays deep", five, `{"checkpoint_seq":5,"note":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `}`},
+		{"an extra field nested 9,999 objects deep", five, `{"checkpoint_seq":5,"note":` + strings.Repeat(`{"a":`, 9998) + `{}` + strings.Repeat("}", 9998) + `}`},
+		{"an extra field nested 10,000 objects deep", five, `{"checkpoint_seq":5,"note":` + strings.Repeat(`{"a":`, 9999) + `{}` + strings.Repeat("}", 9999) + `}`},
+		{"10,001 arrays side by side are two levels", five, `{"checkpoint_seq":5,"note":[` + strings.Repeat("[],", 10000) + `[]]}`},
+		{"brackets in a string are not levels", five, `{"checkpoint_seq":5,"note":"` + strings.Repeat("[", 20000) + `"}`},
+		{"brackets after an escaped quote are in the string", five, `{"checkpoint_seq":5,"note":"\"` + strings.Repeat("[", 20000) + `"}`},
+		{"a string ending in an escaped backslash ends", five, `{"checkpoint_seq":5,"note":["\\",` + strings.Repeat("[", 9999) + strings.Repeat("]", 9999) + `]}`},
+		// Strings Go's decoder repairs.
+		{"a lone surrogate in the node id", five, `{"checkpoint_seq":5,"node_id":"\ud800"}`},
+		{"a lone surrogate in an extra field", five, `{"checkpoint_seq":5,"note":"\ud800"}`},
+		{"a lone surrogate in an extra name", five, `{"checkpoint_seq":5,"\ud800":1}`},
+		{"a surrogate pair in the node id", five, `{"checkpoint_seq":5,"node_id":"\ud83d\ude9a"}`},
+	}
+	cases := []zzLoadCase{}
+	for i, in := range inputs {
+		seq, table := int64(3+i), zzTables[i%len(zzTables)]
+		c := zzLoadCase{Name: in.name, ID: in.id, Seq: seq, Table: table, Data: in.data}
+		checkpoint, err, cause := zzLoad(in.id, seq, table, []byte(in.data))
+		if err != nil {
+			c.Error = err.Error()
+			if cause != nil {
+				c.ErrorBeforeCause = strings.TrimSuffix(c.Error, cause.Error())
+			}
+		} else {
+			instant := zzInstantOf(checkpoint.CheckpointTime)
+			c.Watermark, c.Time, c.NodeID = &checkpoint.CheckpointSeq, &instant, &checkpoint.NodeID
+		}
+		cases = append(cases, c)
+	}
+	return cases
+}
+
+func zzInternalRows() []zzRowCase {
+	owners := []string{"system", "default", "", "System", "team:demo"}
+	namespaces := []string{"system", "delivery", ""}
+	aggregateTypes := []string{"system", "watermark", "quote", "checkpoint"}
+	aggregateIDs := []string{"contiguous", "gap-7", "quote-1"}
+	schemaTypes := []string{gapMarkerSchemaType, checkpointSchemaType, "quote_received_v1", "", "GAP_MARKER_V1", "gap_marker_v2", "gap_filled_checkpoint_v2"}
+	cases := []zzRowCase{}
+	for _, owner := range owners {
+		for _, namespace := range namespaces {
+			for _, aggregateType := range aggregateTypes {
+				for _, aggregateID := range aggregateIDs {
+					for _, schemaType := range schemaTypes {
+						internal := isInternalRow(evt.EventMetadata{
+							Owner: owner, Namespace: namespace, AggregateType: aggregateType, AggregateID: aggregateID, SchemaType: schemaType,
+						})
+						cases = append(cases, zzRowCase{owner, namespace, aggregateType, aggregateID, schemaType, internal})
+					}
+				}
+			}
+		}
+	}
+	return cases
+}
