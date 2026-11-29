@@ -144,3 +144,55 @@ fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
     };
     assert_eq!(QueryOptions::default(), options);
 }
+
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+
+fn assert_event_type<T: Clone + std::fmt::Debug + Send + Sync>() {}
+
+#[test]
+fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
+    assert_value_type::<EventMetadata>();
+    assert_value_type::<Origin>();
+    assert_value_type::<ErasureConfig>();
+    assert_value_type::<Filter>();
+    assert_value_type::<QueryOptions>();
+    assert_value_type::<QueryOptionsError>();
+    assert_event_type::<Event>();
+    assert_event_type::<Event<String>>();
+    let event = Event {
+        metadata: metadata(),
+        data: "payload".to_owned(),
+    };
+    let copy = event.clone();
+    assert_eq!(copy.metadata, event.metadata);
+    assert_eq!(copy.data, event.data);
+}
+
+#[test]
+fn given_values_of_the_documented_types_then_each_field_takes_them() {
+    let sequence: i64 = i64::MAX;
+    let latest: u32 = u32::MAX;
+    let interval: Duration = Duration::MAX;
+    let options = QueryOptions {
+        since_sequence: Some(sequence),
+        to_sequence: Some(sequence),
+        at_least_sequence: Some(sequence),
+        latest_n: Some(latest),
+        from_interval: Some(interval),
+        ..QueryOptions::default()
+    };
+    assert_eq!(options.since_sequence, Some(i64::MAX));
+    assert_eq!(options.latest_n, Some(u32::MAX));
+    let target: Option<i64> = options.at_least_target();
+    assert_eq!(target, Some(i64::MAX));
+    let stored = EventMetadata {
+        seq: sequence,
+        ..metadata()
+    };
+    assert_eq!(stored.seq, i64::MAX);
+    let refused: QueryOptionsError = QueryOptionsError::NegativeAtLeastSequence(i64::MIN);
+    assert_eq!(
+        refused,
+        QueryOptionsError::NegativeAtLeastSequence(i64::MIN)
+    );
+}

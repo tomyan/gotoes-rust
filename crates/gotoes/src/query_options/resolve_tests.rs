@@ -155,3 +155,17 @@ fn given_an_interval_with_nanoseconds_when_resolved_then_they_are_taken_off_exac
         Some(datetime!(2026-07-19 9:59:58.999999999 UTC))
     );
 }
+
+// A validation case, kept here because the validation test file is at the
+// size limit: Go counts start selectors, and latest_n is not one of them.
+#[test]
+fn given_latest_n_of_zero_alone_then_it_is_accepted_historical_and_live() {
+    for stream in [false, true] {
+        let options = QueryOptions {
+            latest_n: Some(0),
+            stream,
+            ..QueryOptions::default()
+        };
+        assert_eq!(options.validate(), Ok(()), "stream {stream}");
+    }
+}

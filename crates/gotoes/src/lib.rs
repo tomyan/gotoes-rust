@@ -4,6 +4,7 @@
 
 mod event;
 mod filter;
+mod object_only;
 mod query_options;
 mod rfc3339;
 

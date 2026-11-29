@@ -360,3 +360,37 @@ fn given_null_for_each_metadata_field_when_decoded_then_it_is_refused() {
     event["metadata"] = serde_json::Value::Null;
     assert!(decode(&event).is_err(), "null for metadata must be refused");
 }
+
+#[test]
+fn given_an_array_where_an_object_is_expected_when_decoded_then_it_is_refused() {
+    let object = full_event();
+    let metadata_fields = serde_json::json!([
+        7, "e", "o", "2026-11-29T10:15:30Z", "s", "a", "i", "n", {}, {"actor": "u"}
+    ]);
+    let mut as_arrays = Vec::new();
+    for (pointer, array) in [
+        ("/metadata", metadata_fields),
+        ("/metadata/origin", serde_json::json!(["u", "cli"])),
+        (
+            "/metadata/erasure",
+            serde_json::json!(["2027-02-27T00:00:00Z"]),
+        ),
+    ] {
+        let mut event = object.clone();
+        event["metadata"]["erasure"] = serde_json::json!({});
+        *event.pointer_mut(pointer).expect("the field exists") = array;
+        as_arrays.push(event);
+    }
+    as_arrays.push(serde_json::json!([object["metadata"], object["data"]]));
+    for event in as_arrays {
+        assert!(
+            decode(&event).is_err(),
+            "from a value: {event} must be refused"
+        );
+        let text = event.to_string();
+        assert!(
+            serde_json::from_str::<Event>(&text).is_err(),
+            "from text: {text} must be refused"
+        );
+    }
+}

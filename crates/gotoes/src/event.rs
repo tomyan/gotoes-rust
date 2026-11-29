@@ -1,6 +1,8 @@
 //! The event model: an event's metadata and payload, and their JSON form.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::object_only::ObjectOnly;
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
@@ -14,7 +16,7 @@ mod tests;
 /// server use it. For a compact payload the JSON form is the one Go's
 /// `event.Event` encodes to; `MAPPING.md` lists where the two differ.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(bound(deserialize = "T: Deserialize<'de>"))]
+#[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 pub struct Event<T = Box<RawValue>> {
     /// The event's metadata.
     pub metadata: EventMetadata,
@@ -42,6 +44,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 /// Decoding refuses JSON in which a field other than `erasure` or
 /// `origin.agent` is absent, naming the field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct EventMetadata {
     /// The sequence the store assigned. Sequences count from 1 and increase.
     pub seq: i64,
@@ -74,6 +77,7 @@ pub struct EventMetadata {
 /// The principal responsible for creating an event and, optionally, the
 /// software or device acting for it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Origin {
     /// The principal responsible for the event.
     pub actor: String,
@@ -84,6 +88,7 @@ pub struct Origin {
 
 /// When an event is automatically deleted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct ErasureConfig {
     /// The time after which the store may erase the event.
     #[serde(
@@ -92,4 +97,38 @@ pub struct ErasureConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub expires_at: Option<OffsetDateTime>,
+}
+
+/// Gives a type the `Serialize` and `Deserialize` traits from the functions
+/// its derive wrote for `remote = "Self"`, decoding from a JSON object only.
+macro_rules! object_only_serde {
+    ($name:ident) => {
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                Self::serialize(self, serializer)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                Self::deserialize(ObjectOnly(deserializer))
+            }
+        }
+    };
+}
+
+object_only_serde!(EventMetadata);
+object_only_serde!(Origin);
+object_only_serde!(ErasureConfig);
+
+impl<T: Serialize> Serialize for Event<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::deserialize(ObjectOnly(deserializer))
+    }
 }
