@@ -33,6 +33,9 @@ src/error.rs: impl fmt::Display for ReadFilterError {
 src/error.rs: impl std::error::Error for ReadFilterError {}
 src/lib.rs: pub use error::ReadFilterError;
 src/lib.rs: pub use read_filters::{
+src/lib.rs: MAX_FILTER_BRANCHES, MAX_SELECTOR_VALUES, intersect_read_filters, validate_client_filters,
+src/lib.rs: validate_read_grant,
+src/lib.rs: };
 src/read_filters.rs: pub const MAX_FILTER_BRANCHES: usize = 64;
 src/read_filters.rs: pub const MAX_SELECTOR_VALUES: usize = 100;
 src/read_filters.rs: pub fn validate_read_grant(filters: &[Filter]) -> Result<(), ReadFilterError> {

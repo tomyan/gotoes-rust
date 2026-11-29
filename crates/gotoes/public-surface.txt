@@ -111,9 +111,15 @@ src/health.rs: fn health(&self) -> Health;
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
 src/lib.rs: pub use health::{
+src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
+src/lib.rs: UnknownHealthState,
+src/lib.rs: };
 src/lib.rs: pub use query_options::{QueryOptions, QueryOptionsError};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 src/lib.rs: pub use seq_ref::{
+src/lib.rs: MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, SeqRefMarkers,
+src/lib.rs: find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,
+src/lib.rs: };
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
 src/query_options.rs: pub struct QueryOptions {

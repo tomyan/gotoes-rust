@@ -12,6 +12,7 @@
 #     scripts/public-surface) are exactly those recorded in its
 #     public-surface.txt
 #   - no #[macro_export]
+#   - no merge conflict marker in any committed file outside reviews/
 #   - in a lib.rs the only line that begins "pub" is a "pub use"; it has no
 #     glob re-export; and the names it re-exports are exactly those listed in
 #     the crate's public-items.txt
@@ -73,6 +74,14 @@ for crate in crates/*/; do
     fail "$recorded does not match the crate's public declarations: $(diff <(scripts/public-surface "$crate") "$recorded" | grep -E '^[<>]' | head -n 3 | tr '\n' ' ')"
   fi
 done
+
+# A merge conflict left in a committed file. The gate does not build every
+# file it holds (the Go reference generator needs a Go checkout), so a
+# conflict in one passed every other check (FACTORY.md, "Defects found in
+# the factory"). Review reports may quote the markers.
+while IFS= read -r hit; do
+  fail "${hit%%:*}:$(echo "$hit" | cut -d: -f2): a merge conflict marker; resolve the conflict"
+done < <(git grep -nE '^(<<<<<<<|>>>>>>>)( |$)' -- . ':!reviews' || true)
 
 for manifest in crates/*/Cargo.toml; do
   python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb")).get("lints", {}).get("workspace") is True else 1)' "$manifest" \
