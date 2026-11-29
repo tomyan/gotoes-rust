@@ -7,6 +7,7 @@ HealthCondition
 HealthReason
 HealthReporter
 HealthState
+IdempotencyConflictReason
 MAX_SEQ_REF_MARKER
 MIN_SEQ_REF_MARKER
 OWNER_WILDCARD
@@ -19,7 +20,9 @@ SeqRefMarker
 SeqRefMarkers
 UnknownHealthCondition
 UnknownHealthState
+equal_json
 find_seq_ref_markers
+idempotency_conflict_reason
 matches_filters
 patch_seq_ref_markers
 random_seq_ref_marker

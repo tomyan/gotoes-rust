@@ -1,5 +1,6 @@
-//! GoToES for Rust: the event model, filters, query options, sequence
-//! reference markers, store health and the reserved-key rule so far. This
+//! GoToES for Rust: the event model, filters, query options, idempotency
+//! classification, sequence reference markers, store health and the
+//! reserved-key rule so far. This
 //! crate is a port of the Go module `github.com/gotoesdev/gotoes`;
 //! `MAPPING.md` at the repository root lists each Go item and its form here.
 
@@ -8,6 +9,7 @@ mod filter;
 #[cfg(test)]
 mod generated_tests;
 mod health;
+mod idempotency;
 mod object_only;
 mod query_options;
 mod reserved_key;
@@ -20,6 +22,7 @@ pub use health::{
     Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
     UnknownHealthState,
 };
+pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
 pub use query_options::{QueryOptions, QueryOptionsError};
 pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 pub use seq_ref::{

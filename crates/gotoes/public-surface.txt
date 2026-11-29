@@ -108,12 +108,30 @@ src/health.rs: impl fmt::Display for UnknownHealthCondition {
 src/health.rs: impl std::error::Error for UnknownHealthCondition {}
 src/health.rs: pub trait HealthReporter {
 src/health.rs: fn health(&self) -> Health;
+src/idempotency/number.rs: #[derive(PartialEq, Eq)]
+src/idempotency/parse.rs: impl Open {
+src/idempotency/parse.rs: impl Reader<'_> {
+src/idempotency.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/idempotency.rs: pub enum IdempotencyConflictReason {
+src/idempotency.rs: SchemaTypeDiffers,
+src/idempotency.rs: PayloadDiffers,
+src/idempotency.rs: impl fmt::Display for IdempotencyConflictReason {
+src/idempotency.rs: #[must_use]
+src/idempotency.rs: pub fn idempotency_conflict_reason(
+src/idempotency.rs: prepared_schema_type: &str,
+src/idempotency.rs: prepared_data: &[u8],
+src/idempotency.rs: stored_schema_type: &str,
+src/idempotency.rs: stored_data: &[u8],
+src/idempotency.rs: ) -> Option<IdempotencyConflictReason> {
+src/idempotency.rs: #[must_use]
+src/idempotency.rs: pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
 src/lib.rs: pub use health::{
 src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
 src/lib.rs: UnknownHealthState,
 src/lib.rs: };
+src/lib.rs: pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
 src/lib.rs: pub use query_options::{QueryOptions, QueryOptionsError};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 src/lib.rs: pub use seq_ref::{
