@@ -114,3 +114,37 @@ fn given_a_number_for_a_time_when_decoded_then_it_is_refused() {
         "the helper's JSON decodes"
     );
 }
+
+#[test]
+fn given_a_string_with_a_character_of_several_bytes_at_any_position_then_it_is_refused() {
+    let valid = "2026-11-29T10:15:30.5+01:00";
+    for position in 0..valid.len() {
+        let mut text = valid.to_owned();
+        text.replace_range(position..=position, "é");
+        assert!(parse(&text).is_none(), "{text:?} must be refused");
+    }
+    assert!(parse("2026-11-29T10:15:3éZ").is_none());
+    assert!(parse("é").is_none());
+}
+
+#[derive(serde::Serialize)]
+struct Stamped {
+    #[serde(with = "super")]
+    at: time::OffsetDateTime,
+}
+
+#[test]
+fn given_a_time_rfc_3339_cannot_write_when_encoded_then_it_is_an_error() {
+    let negative_year = time::macros::datetime!(-0001-01-01 0:00 UTC);
+    assert!(serde_json::to_string(&Stamped { at: negative_year }).is_err());
+    let offset_with_seconds = time::macros::datetime!(2026-11-29 10:15:30 +1:00:30);
+    assert!(
+        serde_json::to_string(&Stamped {
+            at: offset_with_seconds
+        })
+        .is_err()
+    );
+    let written = time::macros::datetime!(2026-11-29 10:15:30 UTC);
+    let encoded = serde_json::to_string(&Stamped { at: written }).expect("it encodes");
+    assert_eq!(encoded, r#"{"at":"2026-11-29T10:15:30Z"}"#);
+}

@@ -104,3 +104,28 @@ fn given_a_query_start_after_the_latest_time_in_utc_then_the_interval_is_taken_o
     let resolved = options.resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
     assert_eq!(resolved.from_time, Some(datetime!(9999-12-31 23:59:59 UTC)));
 }
+
+#[test]
+fn given_an_interval_whose_result_is_just_out_of_range_then_it_is_the_nearest_time_held() {
+    let second = with(|options| options.from_interval = Some(Duration::from_secs(1)));
+    let after_latest = second
+        .clone()
+        .resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
+    assert_eq!(
+        after_latest.from_time,
+        Some(PrimitiveDateTime::MAX.assume_utc())
+    );
+    let before_earliest = second.resolve_time_start(datetime!(-9999-01-01 0:30 +1));
+    assert_eq!(
+        before_earliest.from_time,
+        Some(PrimitiveDateTime::MIN.assume_utc())
+    );
+}
+
+#[test]
+fn given_a_start_whose_local_time_less_the_interval_is_out_of_range_but_whose_utc_result_is_not_then_it_is_exact()
+ {
+    let hour = with(|options| options.from_interval = Some(Duration::from_hours(1)));
+    let resolved = hour.resolve_time_start(datetime!(-9999-01-01 0:30 -1));
+    assert_eq!(resolved.from_time, Some(datetime!(-9999-01-01 0:30 UTC)));
+}

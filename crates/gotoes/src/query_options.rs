@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
+use time::{OffsetDateTime, PrimitiveDateTime};
 
 #[cfg(test)]
 mod resolve_tests;
@@ -14,26 +14,18 @@ mod tests;
 const EARLIEST: OffsetDateTime = PrimitiveDateTime::MIN.assume_utc();
 const LATEST: OffsetDateTime = PrimitiveDateTime::MAX.assume_utc();
 
-/// The same instant in UTC. An instant outside the years the `time` crate
-/// holds becomes the nearest one it does hold: a time east of UTC can only
-/// fall before the earliest, and one west of UTC only after the latest.
-fn in_utc(time: OffsetDateTime) -> OffsetDateTime {
-    let out_of_range = if time.offset().is_positive() {
-        EARLIEST
-    } else {
-        LATEST
-    };
-    time.checked_to_offset(UtcOffset::UTC)
-        .unwrap_or(out_of_range)
+/// The time in UTC that is `nanoseconds` after the Unix epoch. An instant
+/// outside the years the `time` crate holds becomes the nearest one it does
+/// hold.
+fn utc_at(nanoseconds: i128) -> OffsetDateTime {
+    let out_of_range = if nanoseconds < 0 { EARLIEST } else { LATEST };
+    OffsetDateTime::from_unix_timestamp_nanos(nanoseconds).unwrap_or(out_of_range)
 }
 
-/// The time `interval` before `time`, or the earliest time when that is
-/// before it.
-fn earlier_by(time: OffsetDateTime, interval: Duration) -> OffsetDateTime {
-    time::Duration::try_from(interval)
-        .ok()
-        .and_then(|interval| time.checked_sub(interval))
-        .unwrap_or(EARLIEST)
+/// The length of `interval` in nanoseconds. A `Duration` holds at most
+/// about 1.8e28 of them, which an `i128` holds; the fallback is never used.
+fn nanoseconds(interval: Duration) -> i128 {
+    i128::try_from(interval.as_nanos()).unwrap_or(i128::MAX)
 }
 
 /// Configures a query. At most one start selector may be set:
@@ -145,9 +137,10 @@ impl QueryOptions {
     #[must_use]
     pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
         if let Some(interval) = self.from_interval.take() {
-            self.from_time = Some(in_utc(earlier_by(query_started_at, interval)));
+            let start = query_started_at.unix_timestamp_nanos() - nanoseconds(interval);
+            self.from_time = Some(utc_at(start));
         } else if let Some(from_time) = self.from_time {
-            self.from_time = Some(in_utc(from_time));
+            self.from_time = Some(utc_at(from_time.unix_timestamp_nanos()));
         }
         self
     }

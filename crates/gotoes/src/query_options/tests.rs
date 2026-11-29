@@ -447,3 +447,24 @@ fn given_a_time_whose_utc_form_is_out_of_range_when_resolved_then_it_is_the_near
         Some(PrimitiveDateTime::MIN.assume_utc())
     );
 }
+
+#[test]
+fn given_a_negative_at_least_sequence_with_each_other_option_then_it_is_still_refused() {
+    let others = [
+        with(|options| options.since_sequence = Some(3)),
+        with(|options| options.latest_n = Some(2)),
+        with(|options| options.from_now = true),
+        with(|options| options.to_sequence = Some(3)),
+        with(|options| options.from_primary = true),
+    ];
+    for options in others {
+        let negative = QueryOptions {
+            at_least_sequence: Some(-5),
+            ..options
+        };
+        assert_eq!(
+            negative.validate(),
+            Err(QueryOptionsError::NegativeAtLeastSequence(-5))
+        );
+    }
+}

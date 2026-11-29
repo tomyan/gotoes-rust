@@ -442,3 +442,28 @@ fn given_an_event_with_an_empty_field_then_a_filter_naming_a_value_does_not_matc
         );
     }
 }
+
+#[test]
+fn given_a_value_with_white_space_around_it_then_it_does_not_match() {
+    assert_matches(&[
+        ("owner", owners(&[" team:demo "]), false),
+        ("namespace", namespace(" delivery"), false),
+        ("schema type", schema_types(&["quote_received_v1 "]), false),
+        ("aggregate type", aggregate_type(" quote "), false),
+        ("aggregate ID", aggregate_ids(&["\tquote-123"]), false),
+    ]);
+}
+
+#[test]
+fn given_a_value_that_is_a_suffix_of_the_events_or_empty_then_it_does_not_match() {
+    assert_matches(&[
+        ("owner suffix", owners(&["demo"]), false),
+        ("empty owner", owners(&[""]), false),
+        ("namespace suffix", namespace("very"), false),
+        ("schema type suffix", schema_types(&["received_v1"]), false),
+        ("empty schema type", schema_types(&[""]), false),
+        ("aggregate type suffix", aggregate_type("uote"), false),
+        ("aggregate ID suffix", aggregate_ids(&["123"]), false),
+        ("empty aggregate ID", aggregate_ids(&[""]), false),
+    ]);
+}
