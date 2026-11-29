@@ -448,3 +448,39 @@ fn given_many_draws_when_drawn_then_they_are_spread_over_the_whole_range() {
         "{highest:?}"
     );
 }
+
+#[test]
+fn given_the_first_marker_again_after_three_hundred_others_when_taken_then_it_is_drawn_again() {
+    let calls = Cell::new(0);
+    let mut values: Vec<i64> = (0..=300).map(|step| MIN_SEQ_REF_MARKER + step).collect();
+    values.extend([
+        MIN_SEQ_REF_MARKER,
+        MIN_SEQ_REF_MARKER + 150,
+        MAX_SEQ_REF_MARKER,
+    ]);
+    let mut markers = SeqRefMarkers::new(fixed_markers(&values, &calls));
+    for step in 0..=300 {
+        assert_eq!(markers.next(), Ok(MIN_SEQ_REF_MARKER + step));
+    }
+
+    assert_eq!(markers.next(), Ok(MAX_SEQ_REF_MARKER));
+    assert_eq!(
+        calls.get(),
+        304,
+        "the first and the 151st marker are passed over"
+    );
+}
+
+#[test]
+fn given_fifty_offsets_past_the_range_in_a_row_when_a_marker_is_drawn_then_each_is_thrown_away() {
+    let mut bits = [SPAN + 12_345; 51];
+    bits[50] = 6;
+    let mut draws = 0;
+    let mut source = fixed_bits(&bits);
+    let marker = draw_marker(|| {
+        draws += 1;
+        source()
+    });
+    assert_eq!(marker, Ok(MIN_SEQ_REF_MARKER + 6));
+    assert_eq!(draws, 51);
+}
