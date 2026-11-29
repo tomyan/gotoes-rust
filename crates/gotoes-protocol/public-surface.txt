@@ -4,7 +4,7 @@ src/lib.rs: pub use query::{QueryDecodeError, QueryEncodeError, decode_query, en
 src/lib.rs: pub use stream::{
 src/line.rs: #[derive(Debug, Clone)]
 src/line.rs: pub enum QueryLine {
-src/line.rs: #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+src/line.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/line.rs: pub struct LineErrorBody {
 src/line.rs: pub kind: String,
 src/line.rs: pub message: String,
@@ -12,17 +12,16 @@ src/line.rs: pub fields: Map<String, Value>,
 src/line.rs: impl QueryLine {
 src/line.rs: pub fn to_line(&self) -> Result<String, serde_json::Error> {
 src/line.rs: impl Serialize for QueryLine {
-src/line.rs: #[derive(Deserialize)]
+src/line.rs: impl<'de> Visitor<'de> for LineVisitor {
 src/line.rs: impl<'de> Deserialize<'de> for QueryLine {
 src/line.rs: impl Serialize for LineErrorBody {
+src/line.rs: impl<'de> Visitor<'de> for ErrorBodyVisitor {
 src/line.rs: impl<'de> Deserialize<'de> for LineErrorBody {
-src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/parameter.rs: pub fn encode_query_parameter(json: &str) -> String {
 src/parameter.rs: pub fn decode_query_parameter(value: &str) -> Result<String, QueryDecodeError> {
-src/query/decode.rs: #[derive(Deserialize)]
-src/query/decode.rs: #[derive(Deserialize)]
-src/query/decode.rs: #[derive(Deserialize)]
+src/query/decode.rs: #[derive(Default)]
 src/query/decode.rs: impl<'de> Deserialize<'de> for $name {
+src/query/decode.rs: impl<'de> Visitor<'de> for ObjectVisitor {
 src/query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/query.rs: pub enum QueryEncodeError {
 src/query.rs: impl fmt::Display for QueryEncodeError {
@@ -40,3 +39,5 @@ src/stream.rs: pub const HEARTBEAT_INTERVALS_UNTIL_CLOSED: u32 = 3;
 src/stream.rs: pub const RECONNECT_WAIT_INITIAL: Duration = Duration::from_millis(100);
 src/stream.rs: pub const RECONNECT_WAIT_FACTOR: u32 = 2;
 src/stream.rs: pub const RECONNECT_WAIT_MAX: Duration = Duration::from_secs(5);
+src/strict_value.rs: impl<'de> Deserialize<'de> for Strict {
+src/strict_value.rs: impl<'de> Visitor<'de> for StrictVisitor {

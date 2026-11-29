@@ -3,10 +3,10 @@
 //! specification; `MAPPING.md` at the repository root lists each item here.
 
 mod line;
-mod object_only;
 mod parameter;
 mod query;
 mod stream;
+mod strict_value;
 mod utc_time;
 
 pub use line::{LineErrorBody, QueryLine};

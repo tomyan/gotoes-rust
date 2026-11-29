@@ -1,63 +1,96 @@
 //! From the JSON text of a query to filters and options.
 
+use std::fmt;
 use std::time::Duration;
 
 use gotoes::{Filter, QueryOptions};
+use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use time::OffsetDateTime;
 
 use super::{LATEST_N_RANGE, QueryDecodeError};
-use crate::object_only::ObjectOnly;
 use crate::utc_time;
 
-/// The query object. Every field may be absent, and `null` is read as
-/// absent, which is what an `Option` decodes it to.
-#[derive(Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-struct WireQuery {
-    filters: Option<Vec<WireFilter>>,
-    options: Option<WireOptions>,
-}
+/// Declares a struct whose every field is optional and gives it
+/// `Deserialize` from a JSON object only. `null` is read as absent, which
+/// is what an `Option` decodes it to. A field the struct does not have and
+/// a field written twice are refused by name, and a refusal of a field's
+/// value begins with the field's name.
+macro_rules! wire_object {
+    ($name:ident, $expecting:literal, { $($field:ident: $type:ty,)* }) => {
+        #[derive(Default)]
+        struct $name {
+            $($field: Option<$type>,)*
+        }
 
-#[derive(Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-struct WireFilter {
-    owners: Option<Vec<String>>,
-    namespace: Option<String>,
-    schema_types: Option<Vec<String>>,
-    aggregate_type: Option<String>,
-    aggregate_ids: Option<Vec<String>>,
-}
-
-#[derive(Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-struct WireOptions {
-    since_sequence: Option<i64>,
-    from_time: Option<String>,
-    from_interval_ms: Option<u64>,
-    from_now: Option<bool>,
-    from_latest_schema_type: Option<String>,
-    latest_n: Option<u32>,
-    to_sequence: Option<i64>,
-    from_primary: Option<bool>,
-    at_least_sequence: Option<i64>,
-}
-
-/// Gives a type `Deserialize` from the function its derive wrote for
-/// `remote = "Self"`, decoding from a JSON object only.
-macro_rules! object_only_deserialize {
-    ($name:ident) => {
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                Self::deserialize(ObjectOnly(deserializer))
+                struct ObjectVisitor;
+
+                impl<'de> Visitor<'de> for ObjectVisitor {
+                    type Value = $name;
+
+                    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        formatter.write_str($expecting)
+                    }
+
+                    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<$name, A::Error> {
+                        let mut object = $name::default();
+                        let mut seen = Vec::new();
+                        while let Some(name) = map.next_key::<String>()? {
+                            if seen.contains(&name) {
+                                return Err(A::Error::custom(format!("duplicate field `{name}`")));
+                            }
+                            match name.as_str() {
+                                $(stringify!($field) => {
+                                    object.$field = map.next_value().map_err(|error: A::Error| {
+                                        A::Error::custom(in_field(stringify!($field), &error))
+                                    })?;
+                                })*
+                                _ => return Err(A::Error::custom(format!("unknown field `{name}`"))),
+                            }
+                            seen.push(name);
+                        }
+                        Ok(object)
+                    }
+                }
+
+                deserializer.deserialize_map(ObjectVisitor)
             }
         }
     };
 }
 
-object_only_deserialize!(WireQuery);
-object_only_deserialize!(WireFilter);
-object_only_deserialize!(WireOptions);
+/// The message of a refusal of the value of `field`: the field's name,
+/// then the reason.
+fn in_field(field: &str, error: &dyn fmt::Display) -> String {
+    format!("{field}: {error}")
+}
+
+wire_object!(WireQuery, "a query object", {
+    filters: Vec<WireFilter>,
+    options: WireOptions,
+});
+
+wire_object!(WireFilter, "a filter object", {
+    owners: Vec<String>,
+    namespace: String,
+    schema_types: Vec<String>,
+    aggregate_type: String,
+    aggregate_ids: Vec<String>,
+});
+
+wire_object!(WireOptions, "an options object", {
+    since_sequence: i64,
+    from_time: String,
+    from_interval_ms: u64,
+    from_now: bool,
+    from_latest_schema_type: String,
+    latest_n: u32,
+    to_sequence: i64,
+    from_primary: bool,
+    at_least_sequence: i64,
+});
 
 /// Reads the filters and options of a query. The options are not
 /// validated and `stream` is not set: the object does not hold it.
@@ -104,7 +137,7 @@ fn options(wire: WireOptions) -> Result<QueryOptions, QueryDecodeError> {
 fn from_time(text: &str) -> Result<OffsetDateTime, QueryDecodeError> {
     utc_time::parse(text).ok_or_else(|| {
         invalid(format!(
-            "options.from_time must be an RFC 3339 time in UTC ending Z; it is {text:?}"
+            "options: from_time: must be an RFC 3339 time in UTC: a date and time that exist, at most nine fraction digits, ending Z; it is {text:?}"
         ))
     })
 }
@@ -114,7 +147,7 @@ fn latest_n(count: u32) -> Result<u32, QueryDecodeError> {
         Ok(count)
     } else {
         Err(invalid(format!(
-            "options.latest_n must be from 1 to 100; it is {count}"
+            "options: latest_n: must be from 1 to 100; it is {count}"
         )))
     }
 }

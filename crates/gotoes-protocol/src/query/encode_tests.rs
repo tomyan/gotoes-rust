@@ -7,7 +7,7 @@ use gotoes::{Filter, QueryOptions, QueryOptionsError};
 use serde_json::{Value, json};
 use time::{PrimitiveDateTime, UtcOffset};
 
-use super::tests::{full_filter, half_past};
+use super::tests::{full_filter, half_past, to_the_nanosecond};
 use super::{QueryDecodeError, QueryEncodeError, decode_query, encode_query};
 
 #[test]
@@ -252,4 +252,24 @@ fn given_invalid_options_when_encoded_then_they_are_written_for_the_server_to_re
         refusal,
         QueryDecodeError::InvalidQueryOptions(QueryOptionsError::StartSelectorConflict)
     );
+}
+
+#[test]
+fn given_a_from_time_to_the_nanosecond_when_encoded_then_every_digit_is_written_and_read() {
+    let options = QueryOptions {
+        from_time: Some(to_the_nanosecond()),
+        ..QueryOptions::default()
+    };
+    let text = encode_query(&[], &options).expect("encodes");
+    assert_eq!(
+        text,
+        r#"{"filters":[],"options":{"from_time":"2026-11-29T10:15:30.123456789Z"}}"#
+    );
+    let (_, decoded) = decode_query(text.as_bytes(), false).expect("decodes");
+    let from_time = decoded.from_time.expect("set");
+    assert_eq!(from_time.unix_timestamp_nanos(), 1_795_947_330_123_456_789);
+    let written = br#"{"options":{"from_time":"2026-11-29T10:15:30.000000001Z"}}"#;
+    let (_, decoded) = decode_query(written, false).expect("decodes");
+    let from_time = decoded.from_time.expect("set");
+    assert_eq!(from_time.unix_timestamp_nanos(), 1_795_947_330_000_000_001);
 }

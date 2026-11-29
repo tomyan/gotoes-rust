@@ -130,6 +130,9 @@ The order puts first what Go has finished changing, and last what Go is still ch
 4. Batch, `GetEventBySeq`, `WaitForSequence`, health; the client's snapshot append.
 5. The contract suites pass on the client talking to a server over the memory store. A protocol test suite that takes a base URL is kept separate, so that it can be pointed at the Go server when that exists.
 
+Slices cut out of phase B ahead of its prerequisite, on the lead's instruction of 2026-11-29: the specification is a proposal the founder has not agreed, and each slice is built from it as written so that building shows where it is open. Each holds wire types only, with no HTTP, server or client; its rows in `MAPPING.md` are marked as pending the agreement, and what it had to choose is listed there for the founder.
+- `W2`: the wire form of a query, a part of B.1 and B.3: the query request object and its conversion to and from filters and query options, the stream route's `query` parameter, the lines of the historical response, and the stream route's header name and reconnect numbers.
+
 **C. The authorised boundary.** `gotoes-authorise`: read grant intersection, filter/map, write scope, origin. The server library takes the four resolvers. The `sse` hardening tests are ported (write timeout, maximum connection duration, close reasons). The development binary refuses a non-loopback address.
 
 **D. Projection and coordination.** `gotoes-projection` needs only phase A. `gotoes-coordination` starts after `codex/workflow-11c-recovery` merges in Go, because that branch adds `SkipIfHeld` and `ErrLeaseHeld` to it.

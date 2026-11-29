@@ -52,6 +52,7 @@ const NOT_AN_INTEGER: &[&str] = &[
     "1.5",
     "100.0",
     "-0.5",
+    "-0",
     "1e2",
     "1E2",
     "100e0",
@@ -73,6 +74,7 @@ const NOT_AN_INTERVAL: &[&str] = &[
     "1e3",
     "-1",
     "-1500",
+    "-0",
     "-0.5",
     "18446744073709551616",
 ];
@@ -92,6 +94,7 @@ const NOT_A_LATEST_N: &[&str] = &[
     "1000",
     "-1",
     "-5",
+    "-0",
     "4294967296",
     "4294967297",
 ];
@@ -109,6 +112,8 @@ const NOT_A_TIME: &[&str] = &[
     r#""2026-11-29t10:15:30Z""#,
     r#""2026-11-29 10:15:30Z""#,
     r#""2026-11-29T10:15:30.1234567890Z""#,
+    r#""2026-11-29T10:15:30.12345678901Z""#,
+    r#""2026-11-29T10:15:30.12345678901234567890Z""#,
     r#""2026-11-29T10:15:30.Z""#,
     r#""2026-11-29T10:15:60Z""#,
     r#""2026-11-29T24:00:00Z""#,
@@ -128,10 +133,25 @@ const NOT_FILTERS: &[&str] = &[
     "[true]",
     r#"[["team:demo"]]"#,
     r#"[[null,"delivery"]]"#,
+    r#"[[["team:demo"],"delivery",["quote_received_v1"],"quote",["quote-1"]]]"#,
+    r#"[[["team:demo"],"delivery","quote",["quote-1"],["quote_received_v1"]]]"#,
+    "[[null,null,null,null,null]]",
+    r#"[[[],"",[],"",[]]]"#,
     "[{},[]]",
     r#"{"owners":["team:demo"]}"#,
 ];
-const NOT_OPTIONS: &[&str] = &[r#""a""#, "1", "true", "[]", "[{}]", "[100]", "[null,null]"];
+const NOT_OPTIONS: &[&str] = &[
+    r#""a""#,
+    "1",
+    "true",
+    "[]",
+    "[{}]",
+    "[100]",
+    "[null,null]",
+    "[null,null,null,null,null,null,null,null,null]",
+    r#"[100,"2026-11-29T10:15:30Z",1500,true,"quote_received_v1",5,500,true,450]"#,
+    "[100,null,null,null,null,null,500,null,null]",
+];
 
 pub(super) const FIELDS: &[Field] = &[
     Field {
@@ -246,6 +266,16 @@ pub(super) fn member(name: &str, value: &str) -> String {
     format!(r#""{name}":{value}"#)
 }
 
+/// How a refusal of the value of `field` begins: the names of the fields
+/// from the query object down to it, each followed by a colon.
+fn field_path(field: &Field) -> String {
+    match field.place {
+        Place::Top => format!("{}: ", field.name),
+        Place::Filter => format!("filters: {}: ", field.name),
+        Place::Options => format!("options: {}: ", field.name),
+    }
+}
+
 /// The message of the refusal, which must be an invalid request whether
 /// the route is historical or live.
 pub(super) fn refused(text: &str) -> String {
@@ -310,11 +340,15 @@ fn given_each_field_with_a_value_of_the_wrong_type_or_range_then_it_is_refused()
         for wrong in field.wrong {
             let text = query_with(field.place, &member(field.name, wrong));
             let message = refused(&text);
-            assert!(!message.is_empty(), "{text}");
+            let named = field_path(field);
+            assert!(
+                message.starts_with(&named),
+                "{text} must name {named}: {message}"
+            );
             rows += 1;
         }
     }
-    assert_eq!(rows, 194, "every row of every field was checked");
+    assert_eq!(rows, 208, "every row of every field was checked");
 }
 
 #[test]
@@ -335,8 +369,14 @@ fn given_a_wrong_value_beside_valid_fields_then_it_is_still_refused() {
                 member(other.name, other.valid),
                 member(field.name, wrong)
             );
-            refused(&query_with(field.place, &first));
-            refused(&query_with(field.place, &last));
+            for members in [first, last] {
+                let message = refused(&query_with(field.place, &members));
+                let named = field_path(field);
+                assert!(
+                    message.starts_with(&named),
+                    "{members} must name {named}: {message}"
+                );
+            }
         }
     }
 }

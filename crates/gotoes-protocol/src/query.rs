@@ -143,7 +143,9 @@ pub fn encode_query(
 /// that is valid and that [`encode_query`] writes, this returns the pair.
 ///
 /// `filters` and `options` may each be absent. A field whose value is
-/// `null` is read as absent.
+/// `null` is read as absent. That holds for fields only: text that is
+/// `null`, and `null` as an element of `filters` or of a list of strings,
+/// are refused.
 ///
 /// # Errors
 ///
@@ -151,8 +153,11 @@ pub fn encode_query(
 /// JSON object of the stated shape: a field `PROTOCOL.md` does not define
 /// (the message names it), a field written twice, a value of the wrong
 /// JSON type, a number with a fraction or exponent where an integer is
-/// required, a negative `from_interval_ms`, a `latest_n` outside 1 to 100,
-/// or a `from_time` that is not an RFC 3339 time in UTC ending `Z`.
+/// required (`-0` among them), a negative `from_interval_ms`, a `latest_n`
+/// outside 1 to 100, or a `from_time` that is not an RFC 3339 time in UTC:
+/// one that does not end `Z`, has more than nine fraction digits, or names
+/// a 60th second or a date or time of day that does not exist. The message
+/// of a refused value begins with the names of the fields down to it.
 ///
 /// Returns [`QueryDecodeError::InvalidQueryOptions`] when
 /// `QueryOptions::validate` refuses the options, which for a live query

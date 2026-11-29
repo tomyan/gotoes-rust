@@ -27,6 +27,11 @@ pub(super) fn full_filter() -> Filter {
     }
 }
 
+/// 2026-11-29T10:15:30.123456789Z: every fraction digit differs.
+pub(super) fn to_the_nanosecond() -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp_nanos(1_795_947_330_123_456_789).expect("a time held")
+}
+
 /// The filter that matches everything, with one change.
 fn filter_with(change: impl FnOnce(&mut Filter)) -> Filter {
     let mut filter = Filter::default();
@@ -82,6 +87,7 @@ fn starts() -> Vec<QueryOptions> {
         options_with(|options| options.since_sequence = Some(i64::MAX)),
         options_with(|options| options.since_sequence = Some(i64::MIN)),
         options_with(|options| options.from_time = Some(half_past())),
+        options_with(|options| options.from_time = Some(to_the_nanosecond())),
         options_with(|options| options.from_time = Some(OffsetDateTime::UNIX_EPOCH)),
         options_with(|options| options.from_interval = Some(Duration::from_millis(1500))),
         options_with(|options| options.from_interval = Some(Duration::ZERO)),

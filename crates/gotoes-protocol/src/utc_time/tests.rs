@@ -55,6 +55,15 @@ const NOT_WIRE_TIMES: &[(&str, &str)] = &[
     ("2026-11-29 10:15:30Z", "a space for T"),
     ("2026-11-29T10:15:30.Z", "a point and no digit"),
     ("2026-11-29T10:15:30.1234567890Z", "ten fraction digits"),
+    ("2026-11-29T10:15:30.12345678901Z", "eleven fraction digits"),
+    (
+        "2026-11-29T10:15:30.123456789012Z",
+        "twelve fraction digits",
+    ),
+    (
+        "2026-11-29T10:15:30.12345678901234567890Z",
+        "twenty fraction digits",
+    ),
     ("2026-11-29T10:15:30,5Z", "a comma before the fraction"),
     ("2026-11-29T10:15:30.5xZ", "a letter in the fraction"),
     ("2026-11-29T10:15:30.+5Z", "a sign in the fraction"),

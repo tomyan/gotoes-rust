@@ -90,6 +90,18 @@ fn given_an_error_body_with_no_other_field_then_it_is_kind_and_message_only() {
 }
 
 #[test]
+fn given_an_error_field_that_is_null_then_it_is_kept_when_read_and_written() {
+    let text = r#"{"error":{"kind":"store_closed","message":"the store is closed","detail":null,"sequence":12}}"#;
+    let Ok(QueryLine::Error(body)) = decode(text) else {
+        panic!("decodes to an error body");
+    };
+    assert_eq!(body, error_body(json!({"detail": null, "sequence": 12})));
+    assert_eq!(body.fields.get("detail"), Some(&Value::Null));
+    assert_eq!(body.fields.len(), 2);
+    assert_eq!(QueryLine::Error(body).to_line().expect("encodes"), text);
+}
+
+#[test]
 fn given_two_error_bodies_then_they_are_equal_only_when_every_part_is() {
     let body = error_body(json!({"sequence": 12}));
     assert_eq!(body, body.clone());
@@ -133,6 +145,11 @@ fn given_a_payload_holding_a_line_break_when_the_line_is_written_then_it_is_refu
         "{\"price\":\r2.5}",
         "[1,\r\n2]",
         "[\n]",
+        "[\r]",
+        "{\r\"price\":2.5}",
+        "{\"price\":2.5\r}",
+        "[1\r,2]",
+        "[1,2\n]",
     ] {
         let Ok(QueryLine::Event(event)) =
             decode(&format!(r#"{{"event":{}}}"#, event_text(payload)))
@@ -194,6 +211,42 @@ const NOT_LINES: &[(&str, &str)] = &[
     (r#"{"event":EVENT,"extra":1}"#, "an event and another field"),
     (r#"{"error":ERROR,"extra":1}"#, "an error and another field"),
     (r#"{"event":null}"#, "an event that is null"),
+    (r#"{"done":true,"event":null}"#, "done and a null event"),
+    (r#"{"done":true,"error":null}"#, "done and a null error"),
+    (
+        r#"{"done":true,"event":null,"error":null}"#,
+        "done and two nulls",
+    ),
+    (r#"{"event":EVENT,"done":null}"#, "an event and a null done"),
+    (
+        r#"{"event":EVENT,"error":null}"#,
+        "an event and a null error",
+    ),
+    (
+        r#"{"error":ERROR,"event":null}"#,
+        "an error and a null event",
+    ),
+    (r#"{"error":ERROR,"done":null}"#, "an error and a null done"),
+    (
+        r#"{"error":{"kind":"a","message":"m","sequence":1,"sequence":2}}"#,
+        "another field of an error twice",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","sequence":1,"sequence":1}}"#,
+        "the same field and value twice",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","detail":{"x":1,"x":2}}}"#,
+        "a field twice inside a field",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","tries":[{"x":1,"x":2}]}}"#,
+        "a field twice inside an array",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","kind":"a"}}"#,
+        "kind twice around message",
+    ),
     (r#"{"event":{}}"#, "an event with no fields"),
     (r#"{"event":7}"#, "an event that is a number"),
     (r#"{"event":[EVENT]}"#, "an event in an array"),
@@ -253,13 +306,54 @@ fn given_text_that_is_not_a_line_when_decoded_then_it_is_refused() {
     }
 }
 
+/// What a line that does not hold exactly one field is refused with.
+const ONE_FIELD: &str = "a line holds exactly one field: `event`, `done` or `error`";
+
+/// Refused lines and how the message of each begins. `ERROR` stands for an
+/// error body.
+const REFUSALS: &[(&str, &str)] = &[
+    (r#"{"done":true,"extra":1}"#, "unknown field `extra`"),
+    (r#"{"extra":1,"done":true}"#, "unknown field `extra`"),
+    ("{}", ONE_FIELD),
+    (r#"{"done":true,"done":true}"#, ONE_FIELD),
+    (r#"{"done":true,"error":ERROR}"#, ONE_FIELD),
+    (r#"{"error":ERROR,"error":ERROR}"#, ONE_FIELD),
+    (r#"{"done":false}"#, "`done` must be true"),
+    (r#"{"error":{"kind":"a"}}"#, "missing field `message`"),
+    (r#"{"error":{"message":"m"}}"#, "missing field `kind`"),
+    (
+        r#"{"error":{"kind":"a","message":"m","x":1,"x":2}}"#,
+        "duplicate field `x`",
+    ),
+    (
+        r#"{"error":{"kind":"a","kind":"b","message":"m"}}"#,
+        "duplicate field `kind`",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","message":"n"}}"#,
+        "duplicate field `message`",
+    ),
+    (
+        r#"{"error":{"kind":"a","message":"m","d":{"y":1,"y":2}}}"#,
+        "duplicate field `y`",
+    ),
+    (
+        "[true]",
+        "invalid type: sequence, expected a response line object",
+    ),
+    (
+        r#"{"error":["a","m"]}"#,
+        "invalid type: sequence, expected an error object",
+    ),
+];
+
 #[test]
-fn given_another_field_when_decoded_then_the_refusal_names_it() {
-    let error = decode(r#"{"done":true,"extra":1}"#).expect_err("refused");
-    assert!(
-        error.to_string().contains("unknown field `extra`"),
-        "{error}"
-    );
+fn given_a_refused_line_then_the_message_says_why() {
+    for &(pattern, why) in REFUSALS {
+        let text = pattern.replace("ERROR", r#"{"kind":"internal","message":"m"}"#);
+        let message = decode(&text).expect_err("refused").to_string();
+        assert!(message.starts_with(why), "{text}: {message}");
+    }
 }
 
 /// Checks that `line` is the variant `kind` names, with the content the

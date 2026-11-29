@@ -111,5 +111,5 @@ The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory wi
 - `LEDGER.md`: Go changes merged after a package was ported, and the slice that carries each into Rust.
 - `DIVERGENCE.md`: where the Rust store design differs from Go's, and why.
 - `TIDY.md`: factoring findings not yet fixed.
-- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them.
+- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them. One file is not generated: `golden/protocol_query_examples.json` holds the JSON examples of `PROTOCOL.md`, copied by hand, and names the gotoes-meta commit it was copied from inside itself.
 - `reviews/`: the review reports.

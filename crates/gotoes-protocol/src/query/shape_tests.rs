@@ -117,15 +117,15 @@ fn given_the_longest_interval_and_the_earliest_time_then_they_decode() {
 fn given_a_refused_latest_n_or_from_time_then_the_message_names_the_field_and_the_value() {
     assert_eq!(
         refused(r#"{"options":{"latest_n":0}}"#),
-        "options.latest_n must be from 1 to 100; it is 0"
+        "options: latest_n: must be from 1 to 100; it is 0"
     );
     assert_eq!(
         refused(r#"{"options":{"latest_n":101}}"#),
-        "options.latest_n must be from 1 to 100; it is 101"
+        "options: latest_n: must be from 1 to 100; it is 101"
     );
     assert_eq!(
         refused(r#"{"options":{"from_time":"2026-11-29T11:15:30+01:00"}}"#),
-        "options.from_time must be an RFC 3339 time in UTC ending Z; it is \"2026-11-29T11:15:30+01:00\""
+        "options: from_time: must be an RFC 3339 time in UTC: a date and time that exist, at most nine fraction digits, ending Z; it is \"2026-11-29T11:15:30+01:00\""
     );
 }
 
@@ -134,6 +134,80 @@ fn given_a_shape_refusal_and_options_the_store_would_refuse_then_the_shape_is_re
     let text = r#"{"options":{"since_sequence":1,"from_now":true,"latest_n":0}}"#;
     assert_eq!(
         refused(text),
-        "options.latest_n must be from 1 to 100; it is 0"
+        "options: latest_n: must be from 1 to 100; it is 0"
     );
+}
+
+/// `PROTOCOL.md`, section 2: a body of the wrong shape is refused "naming
+/// the field". The messages are for people; these fix that each says
+/// which field, and says what the wire expects in the wire's own terms.
+#[test]
+fn given_a_value_of_the_wrong_type_then_the_message_names_the_field_and_what_was_expected() {
+    let cases = [
+        (
+            r#"{"options":{"since_sequence":"100"}}"#,
+            r#"options: since_sequence: invalid type: string "100", expected i64 at line 1 column 34"#,
+        ),
+        (
+            r#"{"filters":[{"owners":"a"}]}"#,
+            r#"filters: owners: invalid type: string "a", expected a sequence at line 1 column 25"#,
+        ),
+        (
+            r#"{"filters":[{"owners":[1]}]}"#,
+            "filters: owners: invalid type: integer `1`, expected a string at line 1 column 24",
+        ),
+        (
+            r#"{"filters":[[1]]}"#,
+            "filters: invalid type: sequence, expected a filter object at line 1 column 12",
+        ),
+        (
+            r#"{"options":[1]}"#,
+            "options: invalid type: sequence, expected an options object at line 1 column 11",
+        ),
+        (
+            "null",
+            "invalid type: null, expected a query object at line 1 column 4",
+        ),
+        (
+            r#"{"options":{"colour":"red"}}"#,
+            "options: unknown field `colour` at line 1 column 20",
+        ),
+        (
+            r#"{"filters":[{"owners":[],"owners":[]}]}"#,
+            "filters: duplicate field `owners` at line 1 column 33",
+        ),
+    ];
+    for (text, message) in cases {
+        assert_eq!(refused(text), message, "{text}");
+    }
+}
+
+/// The route says whether a query is live whatever the text holds: with no
+/// `options` field, with `options` as `null`, with no fields at all.
+#[test]
+fn given_a_query_without_options_on_the_stream_route_then_it_is_live() {
+    let live = QueryOptions {
+        stream: true,
+        ..QueryOptions::default()
+    };
+    let no_filters = [
+        "{}",
+        r#"{"options":null}"#,
+        r#"{"options":{}}"#,
+        r#"{"filters":[]}"#,
+    ];
+    for text in no_filters {
+        assert_eq!(
+            decode_query(text.as_bytes(), true),
+            Ok((Vec::new(), live.clone())),
+            "{text}"
+        );
+        let historical = Ok((Vec::new(), QueryOptions::default()));
+        assert_eq!(decode_query(text.as_bytes(), false), historical, "{text}");
+    }
+    let one_filter = [r#"{"filters":[{}]}"#, r#"{"filters":[{}],"options":null}"#];
+    for text in one_filter {
+        let expected = Ok((vec![Filter::default()], live.clone()));
+        assert_eq!(decode_query(text.as_bytes(), true), expected, "{text}");
+    }
 }
