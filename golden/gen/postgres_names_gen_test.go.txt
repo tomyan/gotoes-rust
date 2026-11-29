@@ -1,0 +1,168 @@
+// The generator of golden/postgres_names.json: what Go's postgresstore says
+// about a table name. For each name it records validateTableName's error
+// text (null when the name is accepted), the name as %q writes it, every
+// identifier derivedIdentifiers returns, longestDerivedIdentifier, the
+// notification channel, and createTableSQL's text; and, for each of the 256
+// byte values, what describeByte writes.
+//
+// The functions are unexported, so this is a test file of package
+// postgresstore and not part of golden/gen/main.go; scripts/gen-golden does
+// not run it. To regenerate, in a clean checkout of gotoesdev/gotoes at the
+// commit golden/SOURCE names, with RUST the path of this repository:
+//
+//	cp "$RUST/golden/gen/postgres_names_gen_test.go.txt" postgresstore/zz_gen_test.go
+//	env -u DATABASE_URL GOTOES_POSTGRES_NAMES_OUT="$RUST/golden/postgres_names.json" \
+//		go test ./postgresstore -run '^TestZZGenPostgresNames$' -count=1 -timeout 60s
+//	rm postgresstore/zz_gen_test.go
+//
+// It opens no database connection. A name that is not UTF-8 is left out: a
+// JSON string cannot hold it, and neither can a Rust &str.
+package postgresstore
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+type zzNameCase struct {
+	TableName string   `json:"table_name"`
+	Error     *string  `json:"error"`
+	Quoted    string   `json:"quoted"`
+	Derived   []string `json:"derived"`
+	Longest   string   `json:"longest"`
+	Channel   string   `json:"channel"`
+	// SQL is null for the names of the byte sweep, to keep the file small.
+	SQL *string `json:"sql"`
+}
+
+type zzNameTable struct {
+	MaxIdentifierBytes int          `json:"max_identifier_bytes"`
+	ByteDescriptions   []string     `json:"byte_descriptions"`
+	Cases              []zzNameCase `json:"cases"`
+}
+
+func TestZZGenPostgresNames(t *testing.T) {
+	path := os.Getenv("GOTOES_POSTGRES_NAMES_OUT")
+	if path == "" {
+		t.Skip("GOTOES_POSTGRES_NAMES_OUT is not set")
+	}
+	table := zzNameTable{MaxIdentifierBytes: maxIdentifierBytes}
+	for c := 0; c < 256; c++ {
+		table.ByteDescriptions = append(table.ByteDescriptions, describeByte(byte(c)))
+	}
+	seen := map[string]bool{}
+	add := func(name string, withSQL bool) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		table.Cases = append(table.Cases, zzCase(name, withSQL))
+	}
+	for _, name := range zzWrittenNames() {
+		add(name, true)
+	}
+	for _, name := range zzLengthNames() {
+		add(name, true)
+	}
+	for c := 0; c < 128; c++ {
+		add(string(rune(c))+"x", false)
+		add("x"+string(rune(c)), false)
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", " ")
+	if err := encoder.Encode(table); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func zzCase(name string, withSQL bool) zzNameCase {
+	c := zzNameCase{
+		TableName: name,
+		Quoted:    strconv.Quote(name),
+		Derived:   derivedIdentifiers(name),
+		Longest:   longestDerivedIdentifier(name),
+		Channel:   (&Store{tableName: name}).notificationChannel(),
+	}
+	if err := validateTableName(name); err != nil {
+		text := err.Error()
+		c.Error = &text
+	}
+	if withSQL {
+		sql := createTableSQL(name)
+		c.SQL = &sql
+	}
+	return c
+}
+
+// zzWrittenNames is the names chosen by hand: accepted shapes, each kind of
+// character an unquoted identifier does not have, SQL keywords, and the
+// characters %q writes in each of its forms.
+func zzWrittenNames() []string {
+	return []string{
+		// accepted
+		"events", "_events", "events_2026_v1", "_", "__", "_1", "a", "z", "e2", "x_",
+		"quotes", "carrier_quotes", "a0123456789", "abcdefghijklmnopqrstuvwxyz_",
+		// SQL keywords are unquoted identifiers by this rule
+		"select", "table", "user", "order", "null",
+		// empty
+		"",
+		// upper case
+		"Events", "eventS", "EVENTS", "evEnts", "A", "Z",
+		// a leading digit
+		"2events", "9", "0", "0_",
+		// punctuation, spaces, quotes
+		"my-events", "my events", " events", "events ", `my"events`, `"events"`, "my'events", "'events'",
+		"events; drop table events", "public.events", ".events", "events.", "events$", "$events",
+		"ev`ents", "ev%sents", "ev{}ents", `ev\ents`, "ev/ents", "ev@ents", "ev[ents", "ev^ents", "ev~ents",
+		// control characters
+		"events\n", "ev\tents", "ev\x00ents", "ev\x7fents", "ev\rents", "ev\aents", "ev\bents", "ev\fents",
+		"ev\vents", "ev\x1bents", "\a\b\f\n\r\t\v", `ev"\` + "\n",
+		// letters outside ASCII
+		"evénements", "événements", "ß", "таблица", "日本語", "ｅvents", "evｅnts", "ǆ", "eventſ", "even\u212as",
+		// characters %q writes as they are
+		"ev\ufffdents", "ev\u0301ents", "\u0301events", "ev\U0001f600ents", "\U0001f600", "ev\u20acents",
+		// characters %q writes as an escape
+		"ev\u00a0ents", "ev\u200bents", "\ufeffevents", "ev\ue000ents", "ev\u2028ents", "ev\u2029ents",
+		"ev\u0085ents", "ev\u0378ents", "ev\U000e0001ents", "ev\U000f0000ents", "ev\U0010fffdents",
+		"ev\U0010ffffents", "ev\u3000ents", "ev\u00adents", "ev\u202eents",
+		// too long and not an identifier: the character is reported
+		strings.Repeat("é", 40), strings.Repeat("T", 40), strings.Repeat("t", 40) + "-",
+		"-" + strings.Repeat("t", 40),
+	}
+}
+
+// zzLengthNames is names one byte under, at and one byte over each length
+// at which the table name, or a name derived from it, reaches the limit.
+func zzLengthNames() []string {
+	lengths := map[int]bool{}
+	note := func(overhead int) {
+		for _, length := range []int{maxIdentifierBytes - overhead - 1, maxIdentifierBytes - overhead, maxIdentifierBytes - overhead + 1} {
+			lengths[length] = true
+		}
+	}
+	note(0) // the table name and the notification channel
+	for _, derived := range derivedIdentifiers("") {
+		note(len(derived))
+	}
+	var names []string
+	for length := 1; length <= maxIdentifierBytes+2; length++ {
+		if !lengths[length] {
+			continue
+		}
+		names = append(names,
+			strings.Repeat("t", length),
+			"_"+strings.Repeat("9", length-1),
+			strings.Repeat("quote_", length)[:length],
+		)
+	}
+	return names
+}

@@ -4,16 +4,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/gotoesdev/gotoes"
+	"github.com/gotoesdev/gotoes/authorise"
 	"github.com/gotoesdev/gotoes/internal/event"
 	"github.com/gotoesdev/gotoes/internal/filtercontract"
 	"github.com/gotoesdev/gotoes/internal/store"
+	"github.com/gotoesdev/gotoes/memorystore"
+	"github.com/gotoesdev/gotoes/sse"
 )
 
 // eventCase is one event and the exact JSON Go encodes it to.
@@ -31,6 +36,7 @@ func main() {
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
 	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
+	writeCompact(os.Args[1], "sse.json", sseCases())
 }
 
 func write(directory, name string, value any) {
@@ -323,4 +329,109 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 		options.AtLeastSequence = &values.atLeast
 	}
 	return options
+}
+
+// namedValue is one exported constant of package sse and its string value.
+type namedValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// sseTable is what package sse exports: the string value of every
+// CloseReason and ObservationType, the two default durations in
+// nanoseconds, and the error sse.NewHandler returns for a configuration.
+//
+// A config case is [heartbeat, maximum connection duration, write timeout,
+// mask, index into Errors]. The durations are nanoseconds. The mask selects
+// the QueryOptions as in query_options.json, with the "typical" values.
+// Errors[0] is "" for a configuration NewHandler accepts. The store, the
+// resolvers and the marshaller are present in every case.
+type sseTable struct {
+	CloseReasons          []namedValue `json:"close_reasons"`
+	ObservationTypes      []namedValue `json:"observation_types"`
+	MaxConnectionDuration int64        `json:"default_max_connection_duration_ns"`
+	WriteTimeout          int64        `json:"default_write_timeout_ns"`
+	Options               []string     `json:"options"`
+	Errors                []string     `json:"errors"`
+	Config                [][5]int64   `json:"config"`
+}
+
+func sseCases() sseTable {
+	table := sseTable{
+		CloseReasons: []namedValue{
+			{"CloseReasonRequestCancelled", string(sse.CloseReasonRequestCancelled)},
+			{"CloseReasonMaxDuration", string(sse.CloseReasonMaxDuration)},
+			{"CloseReasonWriteTimeout", string(sse.CloseReasonWriteTimeout)},
+			{"CloseReasonWriteError", string(sse.CloseReasonWriteError)},
+			{"CloseReasonStreamEnded", string(sse.CloseReasonStreamEnded)},
+			{"CloseReasonStreamError", string(sse.CloseReasonStreamError)},
+			{"CloseReasonMarshalError", string(sse.CloseReasonMarshalError)},
+		},
+		ObservationTypes: []namedValue{
+			{"ObservationConnectionOpened", string(sse.ObservationConnectionOpened)},
+			{"ObservationConnectionClosed", string(sse.ObservationConnectionClosed)},
+			{"ObservationEventSent", string(sse.ObservationEventSent)},
+			{"ObservationHeartbeatSent", string(sse.ObservationHeartbeatSent)},
+		},
+		MaxConnectionDuration: int64(sse.DefaultMaxConnectionDuration),
+		WriteTimeout:          int64(sse.DefaultWriteTimeout),
+		Options:               queryOptionCases().Options,
+		Errors:                []string{""},
+	}
+	errorIndex := map[string]int64{"": 0}
+	add := func(heartbeat, maximum, write time.Duration, mask int) {
+		text := sseConfigError(heartbeat, maximum, write, mask)
+		index, known := errorIndex[text]
+		if !known {
+			index = int64(len(table.Errors))
+			errorIndex[text] = index
+			table.Errors = append(table.Errors, text)
+		}
+		table.Config = append(table.Config, [5]int64{int64(heartbeat), int64(maximum), int64(write), int64(mask), index})
+	}
+	for _, heartbeat := range []time.Duration{0, 1, time.Second} {
+		for mask := 0; mask < 1<<len(table.Options); mask++ {
+			add(heartbeat, 0, 0, mask)
+		}
+	}
+	// Mask 9 is SinceSequence with FromNow, which the store refuses.
+	for _, limits := range [][2]time.Duration{{1, 0}, {0, 1}, {time.Second, time.Hour}} {
+		for _, heartbeat := range []time.Duration{0, time.Second} {
+			for _, mask := range []int{0, 9} {
+				add(heartbeat, limits[0], limits[1], mask)
+			}
+		}
+	}
+	// Heartbeats longer and shorter than each limit: no rule compares them.
+	for _, heartbeat := range []time.Duration{1, time.Minute, time.Hour} {
+		for _, maximum := range []time.Duration{0, 1, time.Second, 2 * time.Hour} {
+			for _, write := range []time.Duration{1, time.Millisecond, 15 * time.Second, 49 * time.Hour} {
+				add(heartbeat, maximum, write, 0)
+				add(heartbeat, maximum, write, 9)
+			}
+		}
+	}
+	return table
+}
+
+// sseConfigError is the text of the error sse.NewHandler returns for a
+// configuration that is complete apart from the values given, or "".
+func sseConfigError(heartbeat, maximum, write time.Duration, mask int) string {
+	values := queryOptionValues{since: 3, to: 9, atLeast: 7, latest: 2, interval: time.Minute, fromTime: time.Unix(3600, 0).UTC(), schema: "quote_received"}
+	_, err := sse.NewHandler(sse.Config[string]{
+		Store:      memorystore.New(gotoes.NewTypeRegistry()),
+		Subscriber: func(*http.Request) (string, error) { return "subscriber-a", nil },
+		ReadScope: authorise.ReadScopeResolverFunc[string](func(context.Context, string) (authorise.ReadGrant[string], error) {
+			return authorise.ReadGrant[string]{}, nil
+		}),
+		Heartbeat:             heartbeat,
+		MarshalData:           func(event gotoes.Event) ([]byte, error) { return json.Marshal(event.Data) },
+		MaxConnectionDuration: maximum,
+		WriteTimeout:          write,
+		QueryOptions:          optionsFor(mask, values),
+	})
+	if err != nil {
+		return err.Error()
+	}
+	return ""
 }

@@ -13,3 +13,7 @@ Ported from, by package:
 | `internal/store` filter matching, `internal/filtercontract` | `gotoes` | `9bdd029` |
 | `internal/store` query options | `gotoes` | `9bdd029` |
 | `PROTOCOL.md` of `gotoesdev/gotoes-meta`, sections 2, 6 and 7 (a proposal, not Go code): the query request, the `query` parameter, the response lines, the stream numbers | `gotoes-protocol` (slice W2) | gotoes-meta `2cb2da4896c14cccef84c498187bd1bf3776fce7`; Go's filter and option meaning from `9bdd029` |
+| `postgresstore` append statement text (`append_statement_sql.go`) | `gotoes-postgres` | `9bdd029` |
+| `sse`: frames, `Last-Event-ID` resume, observation values, configuration defaults and checks (not the handler or the writer) | `gotoes-server` | `9bdd029` |
+| `postgresstore` filter conditions (`query_builder.go`), reader error classes (`reader_error_class.go`), `isUnreachable` and `serverNotAcceptingConnections` (`endpoint_reachability.go`) | `gotoes-postgres` | `9bdd029` |
+| `postgresstore` table names and schema text (`table_name.go`, `schema.go`, `notification_channel.go`: the channel name and the identifier limit) | `gotoes-postgres` | `9bdd029` |

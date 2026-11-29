@@ -1,0 +1,44 @@
+src/frame.rs: pub fn heartbeat_frame() -> &'static [u8] {
+src/frame.rs: pub fn event_frame(sequence: i64, schema_type: &str, data: &[u8]) -> Vec<u8> {
+src/lib.rs: pub use frame::{event_frame, heartbeat_frame};
+src/lib.rs: pub use observability::{CloseReason, Observation, ObservationType};
+src/lib.rs: pub use resume::{RequestRefusal, resume_after, stream_options};
+src/lib.rs: pub use settings::{
+src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/observability.rs: pub enum ObservationType {
+src/observability.rs: impl ObservationType {
+src/observability.rs: pub const fn as_str(self) -> &'static str {
+src/observability.rs: impl fmt::Display for ObservationType {
+src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/observability.rs: pub enum CloseReason {
+src/observability.rs: impl CloseReason {
+src/observability.rs: pub const fn as_str(self) -> &'static str {
+src/observability.rs: impl fmt::Display for CloseReason {
+src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/observability.rs: pub struct Observation {
+src/observability.rs: pub kind: ObservationType,
+src/observability.rs: pub sequence: i64,
+src/observability.rs: pub close_reason: Option<CloseReason>,
+src/resume.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/resume.rs: pub struct RequestRefusal {
+src/resume.rs: pub status: u16,
+src/resume.rs: pub message: String,
+src/resume.rs: impl fmt::Display for RequestRefusal {
+src/resume.rs: impl std::error::Error for RequestRefusal {}
+src/resume.rs: pub fn stream_options(
+src/resume.rs: pub fn resume_after(mut options: QueryOptions, sequence: i64) -> QueryOptions {
+src/settings.rs: pub const DEFAULT_MAX_CONNECTION_DURATION: Duration = Duration::from_mins(5);
+src/settings.rs: pub const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/settings.rs: pub struct StreamSettings {
+src/settings.rs: pub heartbeat: Duration,
+src/settings.rs: pub max_connection_duration: Duration,
+src/settings.rs: pub write_timeout: Duration,
+src/settings.rs: pub query_options: QueryOptions,
+src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/settings.rs: pub enum StreamSettingsError {
+src/settings.rs: impl fmt::Display for StreamSettingsError {
+src/settings.rs: impl std::error::Error for StreamSettingsError {
+src/settings.rs: impl StreamSettings {
+src/settings.rs: pub fn with_defaults(mut self) -> Self {
+src/settings.rs: pub fn validate(&self) -> Result<(), StreamSettingsError> {
