@@ -1,0 +1,284 @@
+//! Tests for the bodies `ErrorBody::decode` refuses (`PROTOCOL.md`
+//! section 10). The reference is the specification.
+
+use super::ErrorBody;
+
+fn body(name: &str, extra: &str) -> String {
+    format!(r#"{{"error":{{"kind":"{name}","message":"a sentence for people"{extra}}}}}"#)
+}
+
+fn refusal(status: u16, json: &str) -> String {
+    ErrorBody::decode(status, json.as_bytes())
+        .expect_err(json)
+        .to_string()
+}
+
+const EXTRA_FIELD_REFUSALS: &[(&str, &str, &str)] = &[
+    ("invalid_seq_ref", "", "field `error.position` is required"),
+    (
+        "invalid_seq_ref",
+        r#","position":null"#,
+        "field `error.position` is required",
+    ),
+    (
+        "invalid_seq_ref",
+        r#","Position":1"#,
+        "field `error.position` is required",
+    ),
+    (
+        "invalid_seq_ref",
+        r#","position":"1""#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "invalid_seq_ref",
+        r#","position":-1"#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "invalid_seq_ref",
+        r#","position":1.5"#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    ("event_not_found", "", "field `error.sequence` is required"),
+    (
+        "event_not_found",
+        r#","seq":41"#,
+        "field `error.sequence` is required",
+    ),
+    (
+        "event_not_found",
+        r#","sequence":"41""#,
+        "field `error.sequence` must be an integer",
+    ),
+    (
+        "event_not_found",
+        r#","sequence":41.5"#,
+        "field `error.sequence` must be an integer",
+    ),
+    (
+        "idempotency_conflict",
+        r#","reason":"payload differs""#,
+        "field `error.sequence` is required",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":true,"reason":"payload differs""#,
+        "field `error.sequence` must be an integer",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":12"#,
+        "field `error.reason` is required",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":12,"reason":null"#,
+        "field `error.reason` is required",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":12,"reason":7"#,
+        "field `error.reason` must be a string",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":12,"reason":"a","position":"0""#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "idempotency_conflict",
+        r#","sequence":12,"reason":"a","position":-2"#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "event_already_exists",
+        r#","position":4"#,
+        "field `error.sequence` is required",
+    ),
+    (
+        "event_already_exists",
+        r#","sequence":[9],"position":4"#,
+        "field `error.sequence` must be an integer",
+    ),
+    (
+        "event_already_exists",
+        r#","sequence":9"#,
+        "field `error.position` is required",
+    ),
+    (
+        "event_already_exists",
+        r#","sequence":9,"position":{}"#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "sequence_not_committed",
+        r#","highest":44"#,
+        "field `error.wanted` is required",
+    ),
+    (
+        "sequence_not_committed",
+        r#","wanted":"50","highest":44"#,
+        "field `error.wanted` must be an integer",
+    ),
+    (
+        "sequence_not_committed",
+        r#","wanted":50"#,
+        "field `error.highest` is required",
+    ),
+    (
+        "sequence_not_committed",
+        r#","wanted":50,"highest":4.4"#,
+        "field `error.highest` must be an integer",
+    ),
+    ("not_supported", "", "field `error.operation` is required"),
+    (
+        "not_supported",
+        r#","operation":5"#,
+        "field `error.operation` must be a string",
+    ),
+    (
+        "replica_behind",
+        r#","wanted":70,"reached":66"#,
+        "field `error.endpoint` is required",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":1,"wanted":70,"reached":66"#,
+        "field `error.endpoint` must be a string",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":"r","reached":66"#,
+        "field `error.wanted` is required",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":"r","wanted":"70","reached":66"#,
+        "field `error.wanted` must be an integer",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":"r","wanted":70"#,
+        "field `error.reached` is required",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":"r","wanted":70,"reached":null"#,
+        "field `error.reached` is required",
+    ),
+    (
+        "replica_behind",
+        r#","endpoint":"r","wanted":70,"reached":"66""#,
+        "field `error.reached` must be an integer",
+    ),
+];
+
+#[test]
+fn given_a_known_kind_without_its_extra_field_then_the_body_is_refused_by_name() {
+    for &(name, extra, wanted) in EXTRA_FIELD_REFUSALS {
+        let json = body(name, extra);
+        assert_eq!(
+            refusal(409, &json),
+            format!("not an error body: {wanted}"),
+            "{json}"
+        );
+    }
+}
+
+const SHAPE_REFUSALS: &[(&str, &str)] = &[
+    ("{}", "field `error` is required"),
+    (r#"{"error":null}"#, "field `error` is required"),
+    (
+        r#"{"Error":{"kind":"internal","message":"m"}}"#,
+        "field `error` is required",
+    ),
+    (
+        r#"{"kind":"internal","message":"m"}"#,
+        "field `error` is required",
+    ),
+    (r#"{"error":"internal"}"#, "field `error` must be an object"),
+    (r#"{"error":[]}"#, "field `error` must be an object"),
+    (r#"{"error":5}"#, "field `error` must be an object"),
+    (r#"{"error":{}}"#, "field `error.kind` is required"),
+    (
+        r#"{"error":{"message":"m"}}"#,
+        "field `error.kind` is required",
+    ),
+    (
+        r#"{"error":{"kind":null,"message":"m"}}"#,
+        "field `error.kind` is required",
+    ),
+    (
+        r#"{"error":{"Kind":"internal","message":"m"}}"#,
+        "field `error.kind` is required",
+    ),
+    (
+        r#"{"error":{"kind":"","message":"m"}}"#,
+        "field `error.kind` must not be an empty string",
+    ),
+    (
+        r#"{"error":{"kind":500,"message":"m"}}"#,
+        "field `error.kind` must be a string",
+    ),
+    (
+        r#"{"error":{"kind":["internal"],"message":"m"}}"#,
+        "field `error.kind` must be a string",
+    ),
+    (
+        r#"{"error":{"kind":"internal"}}"#,
+        "field `error.message` is required",
+    ),
+    (
+        r#"{"error":{"kind":"internal","message":null}}"#,
+        "field `error.message` is required",
+    ),
+    (
+        r#"{"error":{"kind":"internal","Message":"m"}}"#,
+        "field `error.message` is required",
+    ),
+    (
+        r#"{"error":{"kind":"internal","message":5}}"#,
+        "field `error.message` must be a string",
+    ),
+    (
+        r#"{"error":{"kind":"internal","message":{}}}"#,
+        "field `error.message` must be a string",
+    ),
+    (
+        r#"{"error":{"kind":"rate_limited"}}"#,
+        "field `error.message` is required",
+    ),
+    (
+        r#"{"error":{"kind":"internal","kind":"internal","message":"m"}}"#,
+        "field `error.kind` is written twice",
+    ),
+    (
+        r#"{"error":{"kind":"internal","message":"m"},"error":{"kind":"internal","message":"m"}}"#,
+        "field `error` is written twice",
+    ),
+    (
+        "[]",
+        "invalid type: sequence, expected a JSON object at line 1 column 0",
+    ),
+    ("", "EOF while parsing a value at line 1 column 0"),
+    (
+        "<html>Bad Gateway</html>",
+        "expected value at line 1 column 1",
+    ),
+    (
+        r#"{"error":{"kind":"internal","message":"m"}} {}"#,
+        "trailing characters at line 1 column 45",
+    ),
+];
+
+#[test]
+fn given_a_body_without_the_stated_shape_then_it_is_refused() {
+    for &(json, wanted) in SHAPE_REFUSALS {
+        assert_eq!(
+            refusal(500, json),
+            format!("not an error body: {wanted}"),
+            "{json}"
+        );
+    }
+}

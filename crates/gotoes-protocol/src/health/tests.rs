@@ -1,0 +1,249 @@
+//! Tests for the health response (`PROTOCOL.md` sections 2 and 9). The
+//! reference is the specification.
+
+use super::{HealthReason, HealthResponse};
+use crate::support_tests::{refusal, time, with};
+
+const DEGRADED: &str = r#"{"state":"degraded","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"hole_open","since":"2026-11-29T09:59:30.5Z","detail":"sequence 12 has been open for 30s"},{"condition":"reader_failing","since":"2026-11-29T09:00:00Z","detail":""}]}"#;
+const REASON: &str =
+    r#"{"condition":"hole_open","since":"2026-11-29T09:59:30Z","detail":"a sentence"}"#;
+
+fn decode(json: &str) -> HealthResponse {
+    serde_json::from_str(json).unwrap_or_else(|error| panic!("{json} does not decode: {error}"))
+}
+
+fn with_reason(reason: &str) -> String {
+    with(DEGRADED, "reasons", Some(&format!("[{REASON},{reason}]")))
+}
+
+#[test]
+fn given_a_health_body_when_decoded_then_each_field_has_its_value() {
+    let wanted = HealthResponse {
+        state: "degraded".to_owned(),
+        since: time("2026-11-29T10:00:00Z"),
+        reasons: vec![
+            HealthReason {
+                condition: "hole_open".to_owned(),
+                since: time("2026-11-29T09:59:30.5Z"),
+                detail: "sequence 12 has been open for 30s".to_owned(),
+            },
+            HealthReason {
+                condition: "reader_failing".to_owned(),
+                since: time("2026-11-29T09:00:00Z"),
+                detail: String::new(),
+            },
+        ],
+    };
+    assert_eq!(decode(DEGRADED), wanted);
+}
+
+#[test]
+fn given_a_health_body_when_encoded_then_the_json_is_the_one_decoded() {
+    let encoded = serde_json::to_string(&decode(DEGRADED)).expect("it encodes");
+    assert_eq!(encoded, DEGRADED);
+}
+
+#[test]
+fn given_no_reasons_then_the_list_is_empty_and_is_encoded_as_an_empty_array() {
+    let ok = r#"{"state":"ok","since":"2026-11-29T10:00:00Z","reasons":[]}"#;
+    for body in [
+        ok.to_owned(),
+        with(ok, "reasons", None),
+        with(ok, "reasons", Some("null")),
+    ] {
+        let health = decode(&body);
+        assert_eq!(health.reasons, []);
+        assert_eq!(health.state, "ok");
+        assert_eq!(serde_json::to_string(&health).expect("it encodes"), ok);
+    }
+}
+
+#[test]
+fn given_a_state_or_condition_go_does_not_define_then_it_is_kept_as_the_text_sent() {
+    let body = with(DEGRADED, "state", Some("\"starting\""));
+    assert_eq!(decode(&body).state, "starting");
+    let reason = with(REASON, "condition", Some("\"disk_full\""));
+    assert_eq!(
+        decode(&with_reason(&reason)).reasons[1].condition,
+        "disk_full"
+    );
+}
+
+#[test]
+fn given_times_with_an_offset_then_they_decode_and_are_encoded_in_utc() {
+    let body = with(DEGRADED, "since", Some("\"2026-11-29T11:00:00.25+01:00\""));
+    let health = decode(&with(
+        &body,
+        "reasons",
+        Some(&format!(
+            "[{}]",
+            with(REASON, "since", Some("\"2026-11-29T04:29:30-05:30\""))
+        )),
+    ));
+    assert_eq!(health.since, time("2026-11-29T10:00:00.25Z"));
+    assert_eq!(health.reasons[0].since, time("2026-11-29T09:59:30Z"));
+    let encoded = serde_json::to_string(&health).expect("it encodes");
+    assert_eq!(
+        encoded,
+        r#"{"state":"degraded","since":"2026-11-29T10:00:00.25Z","reasons":[{"condition":"hole_open","since":"2026-11-29T09:59:30Z","detail":"a sentence"}]}"#
+    );
+}
+
+#[test]
+fn given_a_time_past_year_9999_in_utc_then_encoding_fails() {
+    let mut health = decode(DEGRADED);
+    health.since = time("9999-12-31T23:59:59-01:00");
+    let error = serde_json::to_string(&health).expect_err("the time has no UTC form");
+    assert_eq!(
+        error.to_string(),
+        "the time cannot be written as RFC 3339 in UTC"
+    );
+}
+
+const SINCE_TIME: &str = "field `since` must be an RFC 3339 time";
+const REASON_SINCE_TIME: &str = "field `reasons[1].since` must be an RFC 3339 time";
+
+const TOP_LEVEL_REFUSALS: &[(&str, Option<&str>, &str)] = &[
+    ("state", None, "field `state` is required"),
+    ("state", Some("null"), "field `state` is required"),
+    (
+        "state",
+        Some("\"\""),
+        "field `state` must not be an empty string",
+    ),
+    ("state", Some("5"), "field `state` must be a string"),
+    ("state", Some("true"), "field `state` must be a string"),
+    ("state", Some("[\"ok\"]"), "field `state` must be a string"),
+    ("state", Some("{}"), "field `state` must be a string"),
+    ("since", None, "field `since` is required"),
+    ("since", Some("null"), "field `since` is required"),
+    ("since", Some("\"\""), SINCE_TIME),
+    ("since", Some("\"yesterday\""), SINCE_TIME),
+    ("since", Some("\"2026-11-29\""), SINCE_TIME),
+    ("since", Some("1795947330"), SINCE_TIME),
+    ("since", Some("{}"), SINCE_TIME),
+    ("since", Some("[]"), SINCE_TIME),
+    ("reasons", Some("{}"), "field `reasons` must be an array"),
+    (
+        "reasons",
+        Some("\"none\""),
+        "field `reasons` must be an array",
+    ),
+    ("reasons", Some("0"), "field `reasons` must be an array"),
+    ("reasons", Some("false"), "field `reasons` must be an array"),
+    (
+        "reasons",
+        Some("[null]"),
+        "field `reasons[0]` must be an object",
+    ),
+    (
+        "reasons",
+        Some("[\"hole_open\"]"),
+        "field `reasons[0]` must be an object",
+    ),
+    (
+        "reasons",
+        Some("[[]]"),
+        "field `reasons[0]` must be an object",
+    ),
+];
+
+#[test]
+fn given_a_wrong_top_level_field_then_the_body_is_refused_by_name() {
+    for &(name, value, wanted) in TOP_LEVEL_REFUSALS {
+        let body = with(DEGRADED, name, value);
+        assert_eq!(refusal::<HealthResponse>(&body), wanted, "{body}");
+    }
+    let spelled = with(&with(DEGRADED, "state", None), "State", Some("\"ok\""));
+    assert_eq!(
+        refusal::<HealthResponse>(&spelled),
+        "field `state` is required"
+    );
+    let twice = r#"{"state":"ok","state":"ok","since":"2026-11-29T10:00:00Z"}"#;
+    assert_eq!(
+        refusal::<HealthResponse>(twice),
+        "field `state` is written twice"
+    );
+    assert_eq!(
+        refusal::<HealthResponse>("[]"),
+        "invalid type: sequence, expected a JSON object"
+    );
+}
+
+const REASON_REFUSALS: &[(&str, Option<&str>, &str)] = &[
+    (
+        "condition",
+        None,
+        "field `reasons[1].condition` is required",
+    ),
+    (
+        "condition",
+        Some("null"),
+        "field `reasons[1].condition` is required",
+    ),
+    (
+        "condition",
+        Some("\"\""),
+        "field `reasons[1].condition` must not be an empty string",
+    ),
+    (
+        "condition",
+        Some("5"),
+        "field `reasons[1].condition` must be a string",
+    ),
+    (
+        "condition",
+        Some("[]"),
+        "field `reasons[1].condition` must be a string",
+    ),
+    ("since", None, "field `reasons[1].since` is required"),
+    (
+        "since",
+        Some("null"),
+        "field `reasons[1].since` is required",
+    ),
+    ("since", Some("\"\""), REASON_SINCE_TIME),
+    ("since", Some("\"2026-11-29T09:59:30\""), REASON_SINCE_TIME),
+    ("since", Some("5"), REASON_SINCE_TIME),
+    ("detail", None, "field `reasons[1].detail` is required"),
+    (
+        "detail",
+        Some("null"),
+        "field `reasons[1].detail` is required",
+    ),
+    (
+        "detail",
+        Some("5"),
+        "field `reasons[1].detail` must be a string",
+    ),
+    (
+        "detail",
+        Some("{}"),
+        "field `reasons[1].detail` must be a string",
+    ),
+];
+
+#[test]
+fn given_a_wrong_field_in_a_reason_then_the_body_is_refused_with_its_position() {
+    for &(name, value, wanted) in REASON_REFUSALS {
+        let body = with_reason(&with(REASON, name, value));
+        assert_eq!(refusal::<HealthResponse>(&body), wanted, "{body}");
+    }
+    let twice = format!(
+        r#"{{"state":"ok","since":"2026-11-29T10:00:00Z","reasons":[{REASON},{{"condition":"a","condition":"a"}}]}}"#
+    );
+    assert_eq!(
+        refusal::<HealthResponse>(&twice),
+        "field `reasons[1].condition` is written twice"
+    );
+}
+
+// Section 2 has a server refuse an undefined field; it does not say a
+// client does, so a response's is ignored.
+#[test]
+fn given_a_field_the_protocol_does_not_define_then_it_is_ignored() {
+    let body = with(DEGRADED, "endpoints", Some("[]"));
+    assert_eq!(decode(&body), decode(DEGRADED));
+    let reason = with(REASON, "threshold_ms", Some("5"));
+    assert_eq!(decode(&with_reason(&reason)), decode(&with_reason(REASON)));
+}

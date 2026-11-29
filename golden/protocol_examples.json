@@ -1,0 +1,51 @@
+{
+  "source": "The JSON examples of PROTOCOL.md sections 4, 5, 8, 9 and 10, copied by hand from gotoesdev/gotoes-meta at 2cb2da4. `type` is the Rust type the example decodes to; `status` is the status of the response an error body came with.",
+  "examples": [
+    {
+      "section": "4",
+      "name": "request",
+      "type": "AppendRequest",
+      "json": {"id": "01JDX3...", "owner": "team:demo", "namespace": "orders", "aggregate_type": "order", "aggregate_id": "order-123", "schema_type": "order_placed_v1", "data": {"total": 99.99}, "erasure": {"expires_at": "2027-02-27T00:00:00Z"}}
+    },
+    {
+      "section": "4",
+      "name": "response",
+      "type": "AppendResponse",
+      "json": {"seq": 12345}
+    },
+    {
+      "section": "5",
+      "name": "request",
+      "type": "BatchRequest",
+      "json": {"events": [
+        {"namespace": "orders", "aggregate_type": "order", "aggregate_id": "o-1", "schema_type": "order_placed_v1", "data": {"total": 5}},
+        {"namespace": "orders", "aggregate_type": "order", "aggregate_id": "o-1", "schema_type": "order_audited_v1", "data": {"placed": {"batch_index": 4821093372651044}}, "seq_refs": [{"marker": 4821093372651044, "batch_index": 0}]}
+      ]}
+    },
+    {
+      "section": "5",
+      "name": "response",
+      "type": "BatchResponse",
+      "json": {"seqs": [12346, 12347]}
+    },
+    {
+      "section": "8",
+      "name": "event object",
+      "type": "Event",
+      "json": {"metadata": {"seq": 12346, "id": "01JDX3...", "owner": "team:demo", "created": "2026-11-29T10:15:30.123456789Z", "schema_type": "order_placed_v1", "aggregate_type": "order", "aggregate_id": "o-1", "namespace": "orders", "erasure": {"expires_at": "2027-02-27T00:00:00Z"}, "origin": {"actor": "user:42", "agent": "cli/1.2"}}, "data": {"total": 5}}
+    },
+    {
+      "section": "9",
+      "name": "health",
+      "type": "HealthResponse",
+      "json": {"state": "degraded", "since": "2026-11-29T10:00:00Z", "reasons": [{"condition": "hole_open", "since": "2026-11-29T09:59:30Z", "detail": "..."}]}
+    },
+    {
+      "section": "10",
+      "name": "error body",
+      "type": "ErrorBody",
+      "status": 409,
+      "json": {"error": {"kind": "idempotency_conflict", "message": "...", "sequence": 12, "reason": "payload differs"}}
+    }
+  ]
+}
