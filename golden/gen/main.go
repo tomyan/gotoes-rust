@@ -4,11 +4,14 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gotoesdev/gotoes"
 	"github.com/gotoesdev/gotoes/internal/event"
@@ -31,6 +34,9 @@ func main() {
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
 	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
+	write(os.Args[1], "json_equality.json", jsonEqualityCases(jsonEqualityInputs()))
+	write(os.Args[1], "json_equality_deep.json", jsonEqualityCases(jsonDeepInputs()))
+	write(os.Args[1], "idempotency.json", idempotencyCases())
 }
 
 func write(directory, name string, value any) {
@@ -321,4 +327,292 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 		options.AtLeastSequence = &values.atLeast
 	}
 	return options
+}
+
+// jsonInput is one text given to store.EqualJSON, in one of three forms:
+// Text when it is valid UTF-8; Hex, its bytes in hexadecimal, when it is
+// not; and Nested for a deep value, which is too long to write out.
+type jsonInput struct {
+	Text   *string     `json:"text,omitempty"`
+	Hex    *string     `json:"hex,omitempty"`
+	Nested *nestedText `json:"nested,omitempty"`
+}
+
+// nestedText is Depth copies of Open, then Leaf, then Depth copies of Shut.
+type nestedText struct {
+	Open  string `json:"open"`
+	Depth int    `json:"depth"`
+	Leaf  string `json:"leaf"`
+	Shut  string `json:"shut"`
+}
+
+// nestedTexts holds the parts of each text nested has built.
+var nestedTexts = map[string]*nestedText{}
+
+// jsonEqualityTable is what store.EqualJSON returns for every ordered pair
+// of Inputs: character j of Equal[i] is '1' when EqualJSON(Inputs[i],
+// Inputs[j]) is true and '0' when it is false.
+type jsonEqualityTable struct {
+	Inputs []jsonInput `json:"inputs"`
+	Equal  []string    `json:"equal"`
+}
+
+func jsonEqualityCases(inputs []string) jsonEqualityTable {
+	table := jsonEqualityTable{}
+	for _, input := range inputs {
+		if parts, deep := nestedTexts[input]; deep {
+			table.Inputs = append(table.Inputs, jsonInput{Nested: parts})
+		} else if utf8.ValidString(input) {
+			table.Inputs = append(table.Inputs, jsonInput{Text: &input})
+		} else {
+			encoded := hex.EncodeToString([]byte(input))
+			table.Inputs = append(table.Inputs, jsonInput{Hex: &encoded})
+		}
+		var row strings.Builder
+		for _, other := range inputs {
+			if store.EqualJSON([]byte(input), []byte(other)) {
+				row.WriteByte('1')
+			} else {
+				row.WriteByte('0')
+			}
+		}
+		table.Equal = append(table.Equal, row.String())
+	}
+	return table
+}
+
+// nested is depth copies of open, then leaf, then depth copies of shut.
+func nested(open string, depth int, leaf, shut string) string {
+	text := strings.Repeat(open, depth) + leaf + strings.Repeat(shut, depth)
+	nestedTexts[text] = &nestedText{Open: open, Depth: depth, Leaf: leaf, Shut: shut}
+	return text
+}
+
+// counting is the array [1,2,...,size-1,last].
+func counting(size int, last string) string {
+	var text strings.Builder
+	text.WriteByte('[')
+	for item := 1; item < size; item++ {
+		fmt.Fprintf(&text, "%d,", item)
+	}
+	return text.String() + last + "]"
+}
+
+func jsonEqualityInputs() []string {
+	groups := [][]string{
+		jsonLiteralInputs(), jsonStringInputs(), jsonInvalidStringInputs(), jsonNumberInputs(),
+		jsonExponentInputs(), jsonInvalidNumberInputs(), jsonArrayInputs(), jsonObjectInputs(),
+		jsonInvalidObjectInputs(),
+	}
+	var inputs []string
+	for _, group := range groups {
+		inputs = append(inputs, group...)
+	}
+	return distinct(inputs)
+}
+
+// distinct is inputs, after checking that none is listed twice.
+func distinct(inputs []string) []string {
+	seen := map[string]bool{}
+	for _, input := range inputs {
+		if seen[input] {
+			panic("json equality input listed twice: " + input)
+		}
+		seen[input] = true
+	}
+	return inputs
+}
+
+// Literals, white space, empty input and trailing data.
+func jsonLiteralInputs() []string {
+	return []string{
+		`null`, `true`, `false`, ` null `, "\t\r\n null \t\r\n", "null\n", " true", "false ",
+		``, ` `, "\n", "\t", "\r",
+		`Null`, `NULL`, `nul`, `nulll`, `True`, `tru`, `fals`, `falsey`, `nil`, `undefined`,
+		`truefalse`, `true false`, `null null`, `nullnull`, `null x`, `null,`, `,null`,
+		"\fnull", "\vnull", "\u00a0null", "\ufeffnull", "null\x00", "\x00", "null\ufeff",
+		`//c` + "\nnull", `null//c`, `/* c */null`, `null # c`,
+	}
+}
+
+// Strings: escapes, unicode, surrogate escapes and bytes that are not UTF-8.
+func jsonStringInputs() []string {
+	return []string{
+		`""`, `"a"`, `"A"`, `"a "`, `" a"`, `"ab"`, `"ba"`, ` "a" `, `"\u0061"`, `"\u0041"`, `"\u0061b"`,
+		`"\""`, `"\u0022"`, `"\\"`, `"\u005c"`, `"\u005C"`, `"\/"`, `"/"`, `"\u002f"`,
+		`"\b"`, `"\u0008"`, `"\f"`, `"\u000c"`, `"\n"`, `"\u000a"`, `"\u000A"`, `"\r"`, `"\u000d"`, `"\t"`, `"\u0009"`,
+		`"\b\f\n\r\t"`, `"\u0008\u000c\u000a\u000d\u0009"`, `"\\n"`, `"n"`, `"\\u0061"`,
+		`"\u0000"`, `"\u0001"`, `"\u001f"`, `"\u007f"`, "\"\x7f\"",
+		`"é"`, `"\u00e9"`, `"\u00E9"`, `"e\u0301"`, `"É"`, `"☃"`, `"\u2603"`, `"quote \"é\" ☃ \\ end"`, `"quote \u0022\u00e9\u0022 \u2603 \u005c end"`,
+		`"😀"`, `"\ud83d\ude00"`, `"\uD83D\uDE00"`, `"\ud83d\ude01"`, `"\ud83c\ude00"`, `"\ud800\udc00"`, `"𐀀"`, `"\udbff\udfff"`, "\"\U0010ffff\"",
+		`"\ud83d"`, `"\ude00"`, `"\ufffd"`, `"\uFFFD"`, "\"\ufffd\"", `"\ud800"`, `"\udbff"`, `"\udc00"`, `"\udfff"`, `"\ud7ff"`, `"\ue000"`, "\"\ud7ff\"", "\"\ue000\"",
+		`"\ud83dx"`, `"\ufffdx"`, `"\ud83d\u0041"`, `"\ufffdA"`, `"\ude00\ud83d"`, `"\ufffd\ufffd"`, `"\ud83d\ud83d"`,
+		`"\ud83d\ud83d\ude00"`, `"\ufffd😀"`, `"\ud83d\ude00\ude00"`, `"😀\ufffd"`, `"\ud83d\\ude00"`, `"\ufffd\\ude00"`, `"\ud83d\n"`, `"\ufffd\n"`,
+		"\"\xff\"", "\"\x80\"", "\"\xe2\x82\"", `"€"`, `"\u20ac"`, "\"\xc0\x80\"", "\"\xed\xa0\x80\"", `"\ufffd\ufffd\ufffd"`,
+		"\"\xf4\x90\x80\x80\"", `"\ufffd\ufffd\ufffd\ufffd"`, "\"a\xffb\"", `"a\ufffdb"`, "\"\xe2\x82a\"", `"\ufffd\ufffda"`, "\"\xf0\x9f\x98\"",
+		`"null"`, `"true"`, `"false"`, `"1"`, `"1.0"`, `"[]"`, `"{}"`,
+	}
+}
+
+// Texts that look like strings and are not JSON.
+func jsonInvalidStringInputs() []string {
+	return []string{
+		`"`, `"a`, `a"`, `a`, `'a'`, `"a\"`, `"\`, `"\"`, `"a""b"`, `"a" "b"`, `"a"b`, `"a",`,
+		`"\a"`, `"\x41"`, `"\U0041"`, `"\u"`, `"\u12"`, `"\u123"`, `"\u12G4"`, `"\u+041"`, `"\u 041"`, `"\'"`, `"\0"`, `"\ "`,
+		"\"a\x01\"", "\"\t\"", "\"\n\"", "\"\r\"", "\"\x00\"", "\"\x1f\"", "\xff", "\"a\"\xff",
+	}
+}
+
+// Numbers Go's math/big parses: the same number in several notations, and
+// numbers that differ only beyond what a float64 holds.
+func jsonNumberInputs() []string {
+	return []string{
+		`0`, `-0`, `0.0`, `-0.0`, `0e0`, `0E5`, `0e-5`, `0e+5`, `0.000`, `-0e-0`, `0.0e10`, ` 0 `,
+		`1`, `1.0`, `1e0`, `1E0`, `1e+0`, `1e-0`, `10e-1`, `0.1e1`, `100e-2`, `0.01e2`, `1.00`, `1.0E+0`, `1000e-3`, `0.001E3`,
+		`-1`, `-1.0`, `-1e0`, `-10e-1`, `-0.1e1`,
+		`10`, `1e1`, `1E1`, `1e+1`, `1e01`, `10.0`, `100e-1`, `0.1e2`, `1.0e1`, `100`, `1e2`, `10e1`, `101`, `110`, `1.01e2`, `11`, `1.1e1`,
+		`0.1`, `1e-1`, `0.10`, `10e-2`, `0.01`, `1e-2`, `0.010`, `0.001`, `-0.1`, `-1e-1`,
+		`0.5`, `5e-1`, `50e-2`, `5`, `2.5`, `2.50`, `25e-1`, `0.25e1`, `-2.5`, `12.5`, `1.25e1`, `125e-1`, `12.50`, `12.6`, `12.05`, `12.005`, `1.2005e1`,
+		`2`, `3`, `12`, `21`, `120`, `1.2e2`, `1.20e2`, `102`, `1.02e2`, `1002`, `1.002e3`, `1020`,
+		`9007199254740992`, `9007199254740993`, `9007199254740992.0`, `9.007199254740992e15`, `9.007199254740993e15`, `9007199254740994`,
+		`0.1000000000000000055511151231257827`, `0.30000000000000004`, `0.3`, `0.30000000000000000`,
+		`123456789012345678901234567890123456789012345678901234567890`, `123456789012345678901234567890123456789012345678901234567891`,
+		`123456789012345678901234567890123456789012345678901234567890e0`, `1.2345678901234567890123456789012345678901234567890123456789e59`,
+		`12345678901234567890123456789012345678901234567890123456789e1`, `-123456789012345678901234567890123456789012345678901234567890`,
+		`0.000000000000000000000000000000000000000000000000000000000001`, `1e-60`, `0.000000000000000000000000000000000000000000000000000000000002`,
+		`1` + strings.Repeat("0", 400), `1e400`, `10e399`, `1e401`, `1e-400`, `0.1e-399`, `0.` + strings.Repeat("0", 399) + `1`, `1e-401`,
+		`1.7976931348623157e308`, `1.7976931348623158e308`, `17976931348623157e292`, `5e-324`, `4.9e-324`, `2e308`, `-2e308`,
+	}
+}
+
+// Exponents at and past the limits of Go's big.Rat.SetString, which refuses
+// an exponent that does not fit an int64 and, for a mantissa that is not
+// zero, a power of ten beyond a million either way.
+func jsonExponentInputs() []string {
+	return []string{
+		`1e1000000`, `10e999999`, `1e1000001`, `1E1000001`, `1e+1000001`, `10e1000000`, `1.0e1000001`, `0.1e1000002`,
+		`1e-1000000`, `0.1e-999999`, `1e-1000001`, `0.1e-1000000`, `10e-1000001`, `1E-1000001`, `0.10e-1000000`, `0.10e-1000001`,
+		`0e1000001`, `0e-1000001`, `0.0e1000001`, `0e9223372036854775807`, `0e-9223372036854775808`,
+		`0e9223372036854775808`, `0E9223372036854775808`, `0e-9223372036854775809`, `0e99999999999999999999`, `0.0e99999999999999999999`, `-0e99999999999999999999`,
+		`1e99999999999999999999`, `1e9223372036854775807`, `1e9223372036854775808`, `1e-9223372036854775808`, `1.5e-9223372036854775808`, `1.5e9223372036854775807`,
+		`0e00000000000000000000001`, `1e00000000000000000000001`, `1e-00000000000000000000001`, `1e+00000000000000000000001`,
+		`[1e1000001]`, `[1E1000001]`, `{"a":1e1000001}`, `{"a":10e1000000}`, `{"a":0e99999999999999999999}`,
+	}
+}
+
+// Texts that look like numbers and are not JSON.
+func jsonInvalidNumberInputs() []string {
+	return []string{
+		`01`, `00`, `-`, `+1`, `+0`, `1.`, `0.`, `.5`, `-.5`, `1e`, `1E`, `1e+`, `1e-`, `-01`, `1.e1`, `1.5.5`, `--1`, `1e1.5`, `1e1e1`,
+		`0x10`, `0b1`, `0o7`, `1_000`, `1,000`, `Infinity`, `-Infinity`, `NaN`, `1 2`, `1 1`, `1,`, `1a`, `1-`, `1+1`, `-a`, `- 1`, `1 .0`, `1. 0`, `1e 1`,
+		"\u0663", `1f`, `1.0f`, `1d`, `1L`, `0e`, `-0.`, `1.0.`, `1/2`, `1p1`, `0x1p1`,
+	}
+}
+
+// Arrays: order matters, length matters, nesting is compared.
+func jsonArrayInputs() []string {
+	return []string{
+		`[]`, `[ ]`, "[\n]", ` [] `, `[1]`, `[1.0]`, `[ 1 ]`, `[1e0]`, `[2]`, `[1,2]`, `[2,1]`, `[1, 2]`, `[ 1 , 2 ]`, `[1.0,2.0]`, `[1,2,3]`, `[1,3,2]`,
+		counting(300, `300`), counting(300, `3e2`), counting(300, `301`), counting(299, `299`), counting(300, `"300"`), `[1,2,4]`, `[1,1]`, `[2,2]`,
+		`[[1,2]]`, `[[1],[2]]`, `[[1],2]`, `[1,[2]]`, `[[]]`, `[[],[]]`, `[[[]]]`, `[[],[[]]]`, `[[[]],[]]`,
+		`[null]`, `[true]`, `[false]`, `[0]`, `[""]`, `["1"]`, `[[1]]`, `[{}]`, `[{"a":1}]`, `[{"a":1.0}]`, `[{"a":2}]`,
+		`[1,[2,[3,[4]]]]`, `[1,[2,[3,[4.0]]]]`, `[1,[2,[3,[5]]]]`, `[1,[2,[3,[4]],5]]`, `[[[[1],2],3],4]`, `[[[[1.0],2e0],3],4]`, `[[[[1],2],4],3]`,
+		`["a","b"]`, `["b","a"]`, `["a", "b"]`, `["a","b","c"]`, `["a"]`, `[true,false,null]`, `[false,true,null]`, `[true,false]`, `[null,null]`, `[null,null,null]`,
+		`[1,"a",null,true,{"b":[2]}]`, `[ 1 , "a" , null , true , { "b" : [ 2.0 ] } ]`, `[1,"a",null,true,{"b":[3]}]`, `[1,"a",null,true,{"c":[2]}]`,
+		`[1,]`, `[,1]`, `[,]`, `[1,,2]`, `[1 2]`, `[`, `]`, `[1`, `[1,`, `[1,2`, `[1]]`, `[[1]`, `[1][2]`, `[1] [2]`, `[] []`, `[] 1`, `[]]`, `[1}`, `[1;2]`, `[1:2]`, `(1)`, `[a]`, `["a]`, `[1,2}`, `[],`, `[] x`,
+	}
+}
+
+// Objects: key order and white space do not matter, and of a key written
+// more than once Go's decoder keeps the last value.
+func jsonObjectInputs() []string {
+	return []string{
+		`{}`, `{ }`, "{\n}", ` {} `, `{"a":1}`, `{"a":1.0}`, `{ "a" : 1 }`, "{\n\t\"a\": 1\n}", `{"a":2}`, `{"b":1}`, `{"A":1}`, `{"a ":1}`, `{"aa":1}`,
+		`{"a":1,"b":2}`, `{"b":2,"a":1}`, `{"a":2,"b":1}`, `{"b":1,"a":2}`, `{"a":1,"b":2,"c":3}`, `{"c":3,"a":1,"b":2}`, `{"a":1,"b":2,"c":4}`, `{"a":1,"b":2,"d":3}`, `{"a":1,"c":2}`,
+		`{"a":1,"a":2}`, `{"a":2,"a":1}`, `{"a":1,"a":1}`, `{"a":2,"a":2}`, `{"a":1,"b":2,"a":3}`, `{"a":3,"b":2}`, `{"b":2,"a":3}`, `{"a":1,"a":2,"a":3}`, `{"a":3}`,
+		`{"a":{"b":1,"b":2}}`, `{"a":{"b":2}}`, `{"a":{"b":1}}`, `{"a":[1,2,3],"a":1}`, `{"a":1,"a":[1,2,3]}`, `{"a":[1,2,3]}`, `{"a":{"a":1},"a":{"a":2}}`, `{"a":{"a":2}}`,
+		`{"\u0061":1}`, `{"a":1,"\u0061":2}`, `{"\u0061":2,"a":1}`, `{"":1}`, `{"":1,"":2}`, `{"":2}`, `{"":{"":{}}}`, `{"": {"": {}}}`,
+		`{"\ud800":1,"\udc00":2}`, `{"\ufffd":2}`, `{"\ufffd":1}`, "{\"\xff\":1}", "{\"\xff\":1,\"\\ufffd\":2}", `{"\ud83d\ude00":1}`, `{"😀":1}`, `{"é":1,"e":2}`, `{"e":2,"\u00e9":1}`,
+		`{"a":null}`, `{"a":true}`, `{"a":false}`, `{"a":"1"}`, `{"a":"a"}`, `{"a":[]}`, `{"a":{}}`, `{"a":[1]}`, `{"a":0}`, `{"a":""}`, `{"a":[null]}`, `{"a":{"a":null}}`,
+		`{"a":[1,2]}`, `{"a":[2,1]}`, `{"a":[1,2],"b":[3,4]}`, `{"b":[3,4],"a":[1,2]}`, `{"b":[1,2],"a":[3,4]}`,
+		`{"a":{"b":{"c":[1,{"d":2}]}}}`, `{ "a" : { "b" : { "c" : [ 1.0 , { "d" : 2e0 } ] } } }`, `{"a":{"b":{"c":[1,{"d":3}]}}}`, `{"a":{"b":{"c":[{"d":2},1]}}}`, `{"a":{"b":{"d":[1,{"d":2}]}}}`,
+		`[{"a":1,"b":2},{"c":3}]`, `[{"b":2,"a":1},{"c":3}]`, `[{"c":3},{"a":1,"b":2}]`, `[{"a":1,"b":2},{"c":3},{}]`,
+		`{"x":{"a":1,"b":2},"y":{"c":3,"d":4}}`, `{"y":{"d":4,"c":3},"x":{"b":2,"a":1}}`, `{"x":{"c":3,"d":4},"y":{"a":1,"b":2}}`, `{"y":{"d":4,"c":3},"x":{"b":2,"a":1.5}}`,
+		`{"count":1e0,"message":"same"}`, `{"message": "same", "count": 1.0}`, `{"count":9007199254740992}`, `{"count":9007199254740993}`, `{"message":"same"}`,
+		`{"carrier":"north","price":12.5}`, `{"price":1.25e1,"carrier":"north"}`, `{"carrier":"north","price":12.6}`, `{"carrier":"south","price":12.5}`, `{"carrier":"north","price":"12.5"}`,
+		`{"carrier":"north","price":12.5,"days":2}`, `{"carrier":"north"}`, `{"Carrier":"north","price":12.5}`,
+	}
+}
+
+// Texts that look like objects and are not JSON, a repeated key among them
+// whose first value is not JSON.
+func jsonInvalidObjectInputs() []string {
+	return []string{
+		`{"a":1,}`, `{,"a":1}`, `{,}`, `{"a"}`, `{"a":}`, `{"a" 1}`, `{"a"::1}`, `{"a":1:2}`, `{a:1}`, `{'a':1}`, `{1:1}`, `{null:1}`, `{"a":1 "b":2}`, `{"a":1,,"b":2}`, `{"a":1;"b":2}`,
+		`{"a":1`, `{"a":1,`, `{"a":1,"b"`, `{"a":1,"b":`, `{"a"`, `{"a":`, `{"`, `{`, `}`, `{"a":1}}`, `{{"a":1}`, `{"a":1}{"a":1}`, `{"a":1} {"a":1}`, `{"a":1} x`, `{"a":1},`, `{} {}`, `{}}`, `{"a":1]`, `{[]}`, `{"a":[}`, `{"a":{]}`, `["a":1]`,
+		`{"a":x,"a":1}`, `{"a":1,"a":x}`, `{"a":01,"a":1}`, `{"a":[1,],"a":1}`, `{"a\x":1}`, `{"a":1,"b":2,}`, `{"a"=1}`, `{"a":undefined}`, "{\"a\x01\":1}",
+	}
+}
+
+// Deep values, with a few shallow ones to compare them with. Go's decoder
+// refuses more than 10000 open arrays and objects at once. They have their
+// own table, json_equality_deep.json, because each is tens of thousands of
+// bytes long.
+func jsonDeepInputs() []string {
+	return distinct([]string{
+		nested(`[`, 10000, ``, `]`), nested(`[`, 10001, ``, `]`), nested(`[`, 9999, `[ ]`, `]`),
+		nested(`[`, 10000, `1`, `]`), nested(`[`, 10000, `1.0`, `]`), nested(`[`, 10000, `2`, `]`), nested(`[`, 10001, `1`, `]`),
+		nested(`{"":`, 10000, `1`, `}`), nested(`{"":`, 10000, `1e0`, `}`), nested(`{"":`, 10000, `2`, `}`), nested(`{"":`, 10001, `1`, `}`),
+		nested(`{"":`, 9999, `{}`, `}`), nested(`{"":`, 10000, `{}`, `}`), nested(`{"":`, 9999, `[]`, `}`), nested(`[`, 10000, `{}`, `]`),
+		nested(`[{"a":`, 5000, `1`, `}]`), nested(`[{"a":`, 5000, `1.0`, `}]`), nested(`[{"a":`, 5000, `[]`, `}]`),
+		nested(`[`, 10000, ``, ``), nested(`[`, 10000, `]`, `]`),
+		`[]`, `{}`, `1`, `[1]`, `{"":1}`, `[`,
+	})
+}
+
+// idempotencyCase is one prepared event compared with a stored one, and the
+// text store.IdempotencyConflictReason returns: empty for an identical retry.
+type idempotencyCase struct {
+	Name               string `json:"name"`
+	PreparedSchemaType string `json:"prepared_schema_type"`
+	PreparedData       string `json:"prepared_data"`
+	StoredSchemaType   string `json:"stored_schema_type"`
+	StoredData         string `json:"stored_data"`
+	Reason             string `json:"reason"`
+}
+
+// idempotencyTable holds Go's two reason constants and the cases.
+type idempotencyTable struct {
+	SchemaTypeReason string            `json:"schema_type_reason"`
+	PayloadReason    string            `json:"payload_reason"`
+	Cases            []idempotencyCase `json:"cases"`
+}
+
+func idempotencyCases() idempotencyTable {
+	table := idempotencyTable{SchemaTypeReason: store.IdempotencySchemaTypeReason, PayloadReason: store.IdempotencyPayloadReason}
+	cases := []idempotencyCase{
+		{Name: "identical JSON with different object order and numeric notation", PreparedSchemaType: "event_v1", PreparedData: `{"count":1e0,"message":"same"}`, StoredSchemaType: "event_v1", StoredData: `{"message": "same", "count": 1.0}`},
+		{Name: "different large integer payload", PreparedSchemaType: "event_v1", PreparedData: `{"count":9007199254740992}`, StoredSchemaType: "event_v1", StoredData: `{"count":9007199254740993}`},
+		{Name: "different schema type with identical payload", PreparedSchemaType: "event_v2", PreparedData: `{"message":"same"}`, StoredSchemaType: "event_v1", StoredData: `{"message":"same"}`},
+		{Name: "different schema type and different payload", PreparedSchemaType: "quote_received_v2", PreparedData: `{"carrier":"north"}`, StoredSchemaType: "quote_received_v1", StoredData: `{"carrier":"south"}`},
+		{Name: "different schema type and a prepared payload that is not JSON", PreparedSchemaType: "quote_received_v2", PreparedData: `{`, StoredSchemaType: "quote_received_v1", StoredData: `{"carrier":"north"}`},
+		{Name: "same schema type and the same bytes", PreparedSchemaType: "quote_received_v1", PreparedData: `{"carrier":"north","price":12.5}`, StoredSchemaType: "quote_received_v1", StoredData: `{"carrier":"north","price":12.5}`},
+		{Name: "same schema type and the same bytes that are not JSON", PreparedSchemaType: "quote_received_v1", PreparedData: `{"carrier":`, StoredSchemaType: "quote_received_v1", StoredData: `{"carrier":`},
+		{Name: "same schema type and two empty payloads", PreparedSchemaType: "quote_received_v1", StoredSchemaType: "quote_received_v1"},
+		{Name: "same schema type and a stored payload that is not JSON", PreparedSchemaType: "quote_received_v1", PreparedData: `{"carrier":"north"}`, StoredSchemaType: "quote_received_v1", StoredData: `{"carrier":"north"`},
+		{Name: "schema types that differ in case", PreparedSchemaType: "Quote_Received_v1", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
+		{Name: "schema types that differ by a trailing space", PreparedSchemaType: "quote_received_v1 ", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
+		{Name: "two empty schema types and equal payloads", PreparedData: `[1,2]`, StoredData: `[1.0,2.0]`},
+		{Name: "an empty prepared schema type", PreparedData: `{}`, StoredSchemaType: "quote_received_v1", StoredData: `{}`},
+		{Name: "the payloads exchanged with the schema types the same", PreparedSchemaType: "quote_received_v1", PreparedData: `{"price":12.6}`, StoredSchemaType: "quote_received_v1", StoredData: `{"price":12.5}`},
+	}
+	for index := range cases {
+		c := &cases[index]
+		c.Reason = store.IdempotencyConflictReason(
+			store.PreparedEvent{SchemaType: c.PreparedSchemaType, Data: []byte(c.PreparedData)},
+			store.StoredEventContent{SchemaType: c.StoredSchemaType, Data: []byte(c.StoredData)},
+		)
+	}
+	table.Cases = cases
+	return table
 }

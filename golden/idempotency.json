@@ -1,0 +1,118 @@
+{
+  "schema_type_reason": "schema type differs",
+  "payload_reason": "payload differs",
+  "cases": [
+    {
+      "name": "identical JSON with different object order and numeric notation",
+      "prepared_schema_type": "event_v1",
+      "prepared_data": "{\"count\":1e0,\"message\":\"same\"}",
+      "stored_schema_type": "event_v1",
+      "stored_data": "{\"message\": \"same\", \"count\": 1.0}",
+      "reason": ""
+    },
+    {
+      "name": "different large integer payload",
+      "prepared_schema_type": "event_v1",
+      "prepared_data": "{\"count\":9007199254740992}",
+      "stored_schema_type": "event_v1",
+      "stored_data": "{\"count\":9007199254740993}",
+      "reason": "payload differs"
+    },
+    {
+      "name": "different schema type with identical payload",
+      "prepared_schema_type": "event_v2",
+      "prepared_data": "{\"message\":\"same\"}",
+      "stored_schema_type": "event_v1",
+      "stored_data": "{\"message\":\"same\"}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "different schema type and different payload",
+      "prepared_schema_type": "quote_received_v2",
+      "prepared_data": "{\"carrier\":\"north\"}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"carrier\":\"south\"}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "different schema type and a prepared payload that is not JSON",
+      "prepared_schema_type": "quote_received_v2",
+      "prepared_data": "{",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"carrier\":\"north\"}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "same schema type and the same bytes",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{\"carrier\":\"north\",\"price\":12.5}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"carrier\":\"north\",\"price\":12.5}",
+      "reason": ""
+    },
+    {
+      "name": "same schema type and the same bytes that are not JSON",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{\"carrier\":",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"carrier\":",
+      "reason": "payload differs"
+    },
+    {
+      "name": "same schema type and two empty payloads",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "",
+      "reason": "payload differs"
+    },
+    {
+      "name": "same schema type and a stored payload that is not JSON",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{\"carrier\":\"north\"}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"carrier\":\"north\"",
+      "reason": "payload differs"
+    },
+    {
+      "name": "schema types that differ in case",
+      "prepared_schema_type": "Quote_Received_v1",
+      "prepared_data": "{}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "schema types that differ by a trailing space",
+      "prepared_schema_type": "quote_received_v1 ",
+      "prepared_data": "{}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "two empty schema types and equal payloads",
+      "prepared_schema_type": "",
+      "prepared_data": "[1,2]",
+      "stored_schema_type": "",
+      "stored_data": "[1.0,2.0]",
+      "reason": ""
+    },
+    {
+      "name": "an empty prepared schema type",
+      "prepared_schema_type": "",
+      "prepared_data": "{}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{}",
+      "reason": "schema type differs"
+    },
+    {
+      "name": "the payloads exchanged with the schema types the same",
+      "prepared_schema_type": "quote_received_v1",
+      "prepared_data": "{\"price\":12.6}",
+      "stored_schema_type": "quote_received_v1",
+      "stored_data": "{\"price\":12.5}",
+      "reason": "payload differs"
+    }
+  ]
+}

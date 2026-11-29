@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use gotoes::{
-    ErasureConfig, Event, EventMetadata, Filter, OWNER_WILDCARD, Origin, QueryOptions,
-    QueryOptionsError, matches_filters,
+    ErasureConfig, Event, EventMetadata, Filter, IdempotencyConflictReason, OWNER_WILDCARD, Origin,
+    QueryOptions, QueryOptionsError, equal_json, idempotency_conflict_reason, matches_filters,
 };
 use time::OffsetDateTime;
 
@@ -112,6 +112,58 @@ fn given_a_refusal_then_it_is_a_standard_error_and_each_variant_can_be_matched()
     assert!(as_standard.source().is_none());
 }
 
+/// The Go constant for each reason, reached by naming every variant.
+fn go_constant(reason: &IdempotencyConflictReason) -> &'static str {
+    match reason {
+        IdempotencyConflictReason::SchemaTypeDiffers => "IdempotencySchemaTypeReason",
+        IdempotencyConflictReason::PayloadDiffers => "IdempotencyPayloadReason",
+    }
+}
+
+const STORED_QUOTE: &[u8] = br#"{"carrier":"north","price":12.5}"#;
+const REORDERED_QUOTE: &[u8] = br#"{"price":1.25e1,"carrier":"north"}"#;
+const DEARER_QUOTE: &[u8] = br#"{"carrier":"north","price":12.6}"#;
+
+#[test]
+fn given_only_public_items_then_json_values_are_compared_and_a_retry_is_recognised() {
+    let same: bool = equal_json(STORED_QUOTE, REORDERED_QUOTE);
+    assert!(same);
+    assert!(!equal_json(STORED_QUOTE, DEARER_QUOTE));
+    let retry: Option<IdempotencyConflictReason> = idempotency_conflict_reason(
+        "quote_received_v1",
+        REORDERED_QUOTE,
+        "quote_received_v1",
+        STORED_QUOTE,
+    );
+    assert_eq!(retry, None);
+}
+
+#[test]
+fn given_only_public_items_then_a_different_payload_is_classified() {
+    let schema_type = "quote_received_v1";
+    let reason = idempotency_conflict_reason(schema_type, DEARER_QUOTE, schema_type, STORED_QUOTE);
+    let reason = reason.expect("a different price is a conflict");
+    assert_eq!(reason, IdempotencyConflictReason::PayloadDiffers);
+    assert_eq!(go_constant(&reason), "IdempotencyPayloadReason");
+    assert_eq!(reason.to_string(), "payload differs");
+}
+
+#[test]
+fn given_only_public_items_then_a_different_schema_type_is_classified() {
+    let reason = idempotency_conflict_reason(
+        "quote_received_v2",
+        STORED_QUOTE,
+        "quote_received_v1",
+        STORED_QUOTE,
+    );
+    let reason = reason.expect("a different schema type is a conflict");
+    assert_eq!(reason, IdempotencyConflictReason::SchemaTypeDiffers);
+    assert_eq!(go_constant(&reason), "IdempotencySchemaTypeReason");
+    assert_eq!(reason.to_string(), "schema type differs");
+    assert_eq!(reason.clone(), reason);
+    assert_eq!(format!("{reason:?}"), "SchemaTypeDiffers");
+}
+
 #[test]
 fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
     assert_eq!(
@@ -157,6 +209,7 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<Filter>();
     assert_value_type::<QueryOptions>();
     assert_value_type::<QueryOptionsError>();
+    assert_value_type::<IdempotencyConflictReason>();
     assert_event_type::<Event>();
     assert_event_type::<Event<String>>();
     let event = Event {

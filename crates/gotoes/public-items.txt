@@ -2,8 +2,11 @@ ErasureConfig
 Event
 EventMetadata
 Filter
+IdempotencyConflictReason
 OWNER_WILDCARD
 Origin
 QueryOptions
 QueryOptionsError
+equal_json
+idempotency_conflict_reason
 matches_filters
