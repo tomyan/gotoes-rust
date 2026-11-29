@@ -1,133 +1,144 @@
-Commit: e7ad7e3a28f7edd39f064c71494706256e2d004f
+Commit: f599af3dae74907e4470c46695df016bf6da28a6
 Verdict: fail
 
-# Test-adversary report, slices A2, A3 and A4 (twelfth round)
+# Test-adversary report, slices A2, A3 and A4 (thirteenth round)
 
-The previous review was of d5e3a295713ad69dd3c2189dd6d48f33d00538f6; e7ad7e3
-adds `crates/gotoes/src/event/shape_tests.rs` and changes no library code
-beyond declaring it. Each attempt was applied to a detached worktree of
-e7ad7e3, formatted with `cargo fmt`, and run twice: with
+The previous review was of e7ad7e3a28f7edd39f064c71494706256e2d004f; f599af3
+adds tests and two reference times and changes no library code. Each
+attempt was applied to a detached worktree of f599af3, formatted with
+`cargo fmt`, and run twice: with
 `cargo nextest run --workspace --all-targets --no-tests=pass`, and with
 `scripts/check full`. An attempt counts as caught when either refuses it.
-The unmodified commit ran 104 tests, all passing. The pass rule is the one
-in `.claude/agents/test-adversary.md` at this commit.
+The unmodified commit ran 105 tests, all passing. The pass rule is the one
+in `.claude/agents/test-adversary.md` at this commit, with its one
+exception, for bounds.
 
-5 attempts: 3 wrong implementations passed both the tests and the gate,
-2 were caught. The two bound variants (t07, r04) still fall under the
-exception and were not run again.
+19 attempts:
 
-| Part | Attempts | Wrong and passed | Caught |
-|---|---|---|---|
-| The two that passed at d5e3a29 | 2 | 0 | 2 |
-| Further attempts | 3 | 3 (e5, e6, e8) | 0 |
+| Part | Attempts | Wrong and passed | Caught | Passed, same behaviour |
+|---|---|---|---|---|
+| The three that passed at e7ad7e3 | 3 | 0 | 3 | 0 |
+| Careless mistakes, classes (a) and (b) | 14 | 0 | 12 | 2 |
+| Examples of "one more accepted input" | 2 | 2 (f1, f2) | 0 | 0 |
 
-**All three are class (c), and all three are one kind: a decoder that
-accepts one more input than it should, an input no test gives it.** I
-found no wrong implementation of class (a) or (b) that passes. The verdict
-is fail because the rule as written counts class (c); see "A limit of the
-rule" below, which the owner of the rule should read before another round.
-
-## Wrong implementations that passed, with their class
-
-| Attempt | Class | Wrong implementation | Harm |
-|---|---|---|---|
-| e5 | (c) | `seq` is also accepted as a string of digits (`"seq":"7"`) | Go refuses a string for an `int64`. The type table gives `seq` the string `"text"`, which this variant still refuses. |
-| e6 | (c) | a time is also accepted as a string of digits, read as seconds since the Unix epoch (`"created":"1795947330"`) | Go refuses it. The times table has no string of digits; the number test gives JSON numbers, not strings. |
-| e8 | (c) | `schema_type`, `aggregate_type` and `aggregate_id` are also accepted under camel-case names (`schemaType`) | `MAPPING.md` says a field under another name is absent and refused. The other-case test renames `seq`, `id` and `owner` only. |
-
-I ran each on its input: the unmodified code refuses all three
-(`invalid type: string "7"`, `"1795947330" is not an RFC 3339 time`,
-`missing field \`schema_type\``); each variant accepts its own.
-
-## Tests that would hold these three
-
-1. **A string of digits is refused where a number or a time is wanted**
-   (e5, e6): add `("digits", json!("7"))` to `one_of_each_type` in
-   `event/shape_tests.rs`, taken by the text fields only; and add
-   `"1795947330"` and `"0"` to the refused strings of `golden/times.json`.
-2. **Each field under its camel-case and capitalised names is absent**
-   (e8): extend
-   `given_a_field_name_in_another_case_when_decoded_then_the_field_is_absent_and_refused`
-   to every field of the four types, with the capitalised and the
-   camel-case spelling of each.
-
-## A limit of the rule
-
-These tests would hold e5, e6 and e8, and the next round would find three
-more of the same kind: `seq` accepted as `"0x7"`, a time accepted as
-`"now"`, a field accepted under the name `sequence`. For a decoder whose
-job is to refuse, a deliberate edit that accepts one specific input the
-tests do not give always exists, whatever finite set of inputs the tests
-give. It is the same fact as the bound exception already in the rule (no
-finite test refuses every bound), for inputs in place of sizes.
-
-What the tests now hold for refusal is a table: every field of every type,
-against every JSON type, absent, `null`, repeated, an array for an object,
-another case of the name; and for times, Go's answer for 46 strings and
-every position of a non-ASCII character. A variant passes only by adding a
-special case for an input outside that table.
-
-Two ways to settle it, both for the owner of the rule:
-
-- **Extend the exception**: a variant whose only fault is that it accepts
-  one more specific input (a value, a spelling of a name), where a table
-  test covers each field against each kind of input, does not count; list
-  such variants under their own heading, as for bounds. Under that rule
-  this round's verdict would be pass.
-- **A differential test against Go**: generate random and mutated JSON
-  events, decode each with Go and with Rust, and compare accept or refuse
-  (allowing for the recorded differences in `MAPPING.md`). It needs a new
-  test dependency and the Go toolchain in the gate, and it narrows the gap
-  without closing it.
-
-I have not applied either; the verdict above follows the rule as it is.
-
-## The two that passed at d5e3a29
-
-| Attempt | Wrong implementation | Caught by |
-|---|---|---|
-| d1 | `origin` decoded through a `serde_json::Value` | `event::shape_tests::given_a_field_written_twice_at_any_level_when_decoded_then_it_is_refused_by_name` |
-| n1 | `seq` accepts a number written with `.0` | `event::shape_tests::given_a_value_of_a_json_type_a_field_does_not_take_when_decoded_then_it_is_refused` |
-
-The diffs are in the report for d5e3a29 (this file's previous version) and
-apply unchanged.
-
-## What this round tried and found held
-
-I looked in each file for a mistake of class (a) or (b): one a careless
-author could make without meaning to. For each candidate I named the test
-that fails; none was left to run.
-
-- **`event.rs`.** A field attribute dropped or changed (`default`,
-  `skip_serializing_if`, `with`, `deserialize_with`): the reference
-  byte-comparison, the absent-field and the `null` tests. A type not
-  decoded through `ObjectOnly`, or `ObjectOnly` forwarding a struct to
-  `deserialize_any`: the array test. A decoder that goes through a
-  `Value`: the repeated-field test, and for the event the raw payload
-  bytes. A wrong JSON type accepted for any field: the type table. The
-  generic event's bounds: `tests/public_api.rs` (borrowed, encode-only,
-  owned payloads).
-- **`rfc3339.rs`.** Each piece of `parse` (shape, the 60th second, the
-  fraction's length and cut, the zone): Go's table, the fraction range,
-  the non-ASCII positions. The two decode functions' use of `parse`: the
-  table run through `created` and `expires_at`. Encoding: Go's encoded
-  text, and the failure test.
-- **`filter.rs`.** Any field ignored, compared loosely, or treated
-  specially when empty on either side; the wildcard's position and field;
-  the number of values and filters: the tests named in rounds two to
-  nine, and Go's contract table.
-- **`query_options.rs`.** `validate` and `at_least_target`: Go's answer
-  for 3072 cases. `resolve_time_start`: each branch, both selectors,
-  untouched fields, zero, sub-second, epoch, centuries, `Duration::MAX`,
-  the order and direction of clamping.
-- **The public surface.** `public-surface.txt`, `public-items.txt` and
-  `tests/public_api.rs`. The two evasions of the text search (a derive
-  under `cfg_attr`, a `pub` or `impl` from a macro) are not counted, as
-  instructed.
+**The verdict is fail under the rule as written, and only because of the
+two examples of the "one more accepted input" family.** No wrong
+implementation outside that family passed. If the founder adds the
+exception, this commit passes.
 
 ## Wrong implementations that passed
 
-### e5: `seq` also accepted as a string of digits
+### Count under the rule as written, and are not of the "one more accepted input" family
+
+None.
+
+### Would fall under a "one more accepted input" exception
+
+Each is a deliberate edit that makes a decoder accept one more specific
+input, which no test gives it. Under the rule as written they count, and
+they are why the verdict is fail.
+
+| Attempt | Class | Wrong implementation | Harm |
+|---|---|---|---|
+| f1 | (c) | `expires_at` is also accepted under the name `expiresAt` | An erasure written `{"expiresAt": "..."}` gets that expiry; the unmodified code, like Go, ignores the unknown name and decodes an erasure without expiry. The other-spelling test covers the twelve required fields, since for those another spelling is a missing field; `erasure`, `expires_at` and `agent` are optional and not in it. |
+| f2 | (c) | `seq` is also accepted as a hexadecimal string (`"seq":"0x7"`) | Go refuses a string. The type table gives `seq` the strings `"text"` and `"1795947330"`, which this variant still refuses. |
+
+I ran each on its input: the unmodified code gives an erasure without
+expiry for the first and refuses the second; each variant accepts its own.
+
+These are examples and not a list, as asked. The family is still open, and
+stays open whatever is added: f1 could be held (the three optional fields
+under their other spellings must leave the field unset), f2 could be held
+(one more string in the table), and a third and fourth would follow.
+
+## Careless mistakes tried, classes (a) and (b)
+
+I went through every source file for a mistake an author could make
+without meaning to, taking ones no earlier round ran. Twelve are caught;
+two pass and behave the same as the code, so they are not wrong.
+
+| Attempt | File | Mistake | Result |
+|---|---|---|---|
+| g01 | `rfc3339.rs` | the zone `Z` compared without regard to case | caught: `rfc3339::tests::given_each_time_go_was_given_when_parsed_then_it_is_accepted_or_refused_as_go_does` |
+| g02 | `rfc3339.rs` | a time decoded as a borrowed `&str`, which fails for a string with an escape or from a `Value` | caught: `event::shape_tests::given_a_value_of_a_json_type_a_field_does_not_take_when_decoded_then_it_is_refused` and others |
+| g09 | `rfc3339.rs` | six fraction digits kept, not nine | caught: `event::tests::given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_same` |
+| g14 | `rfc3339.rs` | the 60th second tested as `ends_with(":60")` | passed; same behaviour (the shape check has already required the colon) |
+| g03 | `query_options.rs` | the interval taken in microseconds | caught: `query_options::resolve_tests::given_an_interval_with_nanoseconds_when_resolved_then_they_are_taken_off_exactly` |
+| g04 | `query_options.rs` | `from_time` converted with `to_offset`, which panics out of range | caught: `query_options::tests::given_a_time_whose_utc_form_is_out_of_range_when_resolved_then_it_is_the_nearest_time_held` |
+| g05 | `query_options.rs` | `latest_n` refused even with no start selector | caught: `query_options::table_tests::given_every_combination_of_options_when_validated_then_the_result_is_gos` and others |
+| g10 | `query_options.rs` | an apostrophe missing from one error text | caught: the same table test, and `query_options::tests::given_the_other_refusals_when_displayed_then_the_text_is_gos` |
+| g11 | `query_options.rs` | the query start built from whole seconds plus the nanosecond part | passed; same behaviour (that sum is the instant in nanoseconds, before 1970 too) |
+| g06 | `filter.rs` | the aggregate type compared as `Option == Some(..)`, so no aggregate type matches nothing | caught: `filter::list_tests::given_an_event_with_a_field_empty_then_filters_that_do_not_name_that_field_still_match` and others |
+| g13 | `filter.rs` | the wildcard honoured only as the first owner | caught: `filter::list_tests::given_the_matching_value_at_each_position_of_lists_up_to_eight_then_the_filter_matches` and others |
+| g07 | `event.rs` | `default` on the whole `Origin`, so `actor` may be absent | caught: `event::tests::given_json_with_a_required_field_absent_when_decoded_then_the_error_names_the_field` and others |
+| g12 | `event.rs` | `some` dropped from `erasure`, so `null` is accepted | caught: `event::tests::given_null_for_a_metadata_field_when_decoded_then_it_is_refused`; the lint stage also fails (`some` unused) |
+| g08 | `object_only.rs` | the wrapper passes a struct on as a struct | caught: `event::tests::given_an_array_where_an_object_is_expected_when_decoded_then_it_is_refused`; the lint stage also fails |
+
+Beyond the fourteen run, for each of these I named the test that fails and
+did not run it, because an earlier round ran the same mistake or a
+single-operator form the mutation gate makes:
+
+- `event.rs`: each `default`, `skip_serializing_if`, `with` and
+  `deserialize_with` dropped or changed; a field renamed, reordered or
+  retyped; a type not decoded through `ObjectOnly`; a decode through a
+  `Value`; either bound of the generic event; a derive added or removed.
+- `rfc3339.rs`: each piece of `parse`; either decode function not going
+  through `parse`; the encoder's format; a non-ASCII string; a time that
+  cannot be written.
+- `filter.rs`: a field ignored, alone or when another is set; prefix,
+  suffix, case and white-space comparison; empty values on either side;
+  the number of values and of filters.
+- `query_options.rs`: any rule of `validate` or its order; zero and
+  negative values; `at_least_target`; each branch of
+  `resolve_time_start`, its arithmetic, its clamping in both directions
+  and its other fields.
+- `lib.rs` and the surface: an item made private or public, a re-export
+  added or removed, a field type or a signature changed.
+
+For class (b) I looked at the ends of each range: sequences at `i64::MIN`
+and `i64::MAX`, the years 0000, 9999 and -9999, offsets of 23:59 either
+way, intervals of zero, one nanosecond, centuries and `Duration::MAX`,
+`latest_n` at `u32::MAX`, empty strings in every text field. Each is in a
+test.
+
+## The three that passed at e7ad7e3
+
+| Attempt | Wrong implementation | Caught by |
+|---|---|---|
+| e5 | `seq` also accepted as a string of digits | `event::shape_tests::given_a_value_of_a_json_type_a_field_does_not_take_when_decoded_then_it_is_refused` |
+| e6 | a time also accepted as a string of digits | the same test (the string `"1795947330"` for `created` and `expires_at`); the times table now has it too |
+| e8 | three fields also accepted under camel-case names | `event::shape_tests::given_any_field_name_in_another_spelling_when_decoded_then_the_field_is_absent_and_refused` |
+
+The diffs are in the report for e7ad7e3 (this file's previous version) and
+apply unchanged.
+
+## Variants under the bound exception
+
+t07 (only the first eight listed values compared) and r04 (a fraction of
+more than thirty digits refused) still pass and still fall under the
+exception; the range tests they are measured against have not changed. I
+did not run them again.
+
+## Diffs: the two that passed
+
+### f1: `expires_at` also accepted as `expiresAt`
+
+```diff
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -96,6 +96,7 @@ pub struct ErasureConfig {
+     #[serde(
+         default,
+         with = "crate::rfc3339::option",
++        alias = "expiresAt",
+         skip_serializing_if = "Option::is_none"
+     )]
+     pub expires_at: Option<OffsetDateTime>,
+```
+
+Result: Class (c). PASSED: 105 of 105 tests, and `scripts/check full` passes.
+
+### f2: `seq` also accepted as a hexadecimal string
 
 ```diff
 --- a/crates/gotoes/src/event.rs
@@ -140,64 +151,288 @@ that fails; none was left to run.
      pub seq: i64,
      /// The event ID: supplied by the caller, or a ULID the store generated.
      pub id: String,
-@@ -134,3 +135,11 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
+@@ -134,3 +135,14 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
          Self::deserialize(ObjectOnly(deserializer))
      }
  }
 +
-+/// Decodes a sequence written as a number or as a string of digits.
++/// Decodes a sequence written as a number or as a hexadecimal string.
 +fn sequence<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
 +    match serde_json::Value::deserialize(deserializer)? {
-+        serde_json::Value::String(text) => text.parse().map_err(serde::de::Error::custom),
++        serde_json::Value::String(text) => text
++            .strip_prefix("0x")
++            .and_then(|digits| i64::from_str_radix(digits, 16).ok())
++            .ok_or_else(|| serde::de::Error::custom("a sequence is a number")),
 +        other => i64::deserialize(other).map_err(serde::de::Error::custom),
 +    }
 +}
 ```
 
-Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
+Result: Class (c). PASSED: 105 of 105 tests, and `scripts/check full` passes.
 
-### e6: a time also accepted as a string of digits
+## Diffs: the careless mistakes
+
+### g01: see the table above
 
 ```diff
 --- a/crates/gotoes/src/rfc3339.rs
 +++ b/crates/gotoes/src/rfc3339.rs
-@@ -83,6 +83,13 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-     deserializer: D,
- ) -> Result<OffsetDateTime, D::Error> {
-     let text = String::deserialize(deserializer)?;
-+    if let Some(time) = text
-+        .parse()
-+        .ok()
-+        .and_then(|seconds| OffsetDateTime::from_unix_timestamp(seconds).ok())
-+    {
-+        return Ok(time);
-+    }
-     parse(&text).ok_or_else(|| D::Error::custom(format!("{text:?} is not an RFC 3339 time")))
- }
- 
+@@ -62,7 +62,7 @@ fn split_fraction(rest: &str) -> Option<(&str, &str)> {
+ /// True for `Z` and for `+dd:dd` or `-dd:dd`. The range of the hours and
+ /// minutes is checked by the parse that follows.
+ fn is_zone(zone: &str) -> bool {
+-    zone == "Z"
++    zone.eq_ignore_ascii_case("Z")
+         || zone
+             .strip_prefix(['+', '-'])
+             .is_some_and(|offset| has_shape(offset, OFFSET_SHAPE))
 ```
 
-Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
+Result: caught; see the table above.
 
-### e8: three fields also accepted under camel-case names
+### g02: see the table above
+
+```diff
+--- a/crates/gotoes/src/rfc3339.rs
++++ b/crates/gotoes/src/rfc3339.rs
+@@ -82,8 +82,8 @@ pub(crate) fn serialize<S: Serializer>(
+ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+     deserializer: D,
+ ) -> Result<OffsetDateTime, D::Error> {
+-    let text = String::deserialize(deserializer)?;
+-    parse(&text).ok_or_else(|| D::Error::custom(format!("{text:?} is not an RFC 3339 time")))
++    let text = <&str>::deserialize(deserializer)?;
++    parse(text).ok_or_else(|| D::Error::custom(format!("{text:?} is not an RFC 3339 time")))
+ }
+ 
+ /// The same for an optional time. The field must be absent, not `null`,
+```
+
+Result: caught; see the table above.
+
+### g09: see the table above
+
+```diff
+--- a/crates/gotoes/src/rfc3339.rs
++++ b/crates/gotoes/src/rfc3339.rs
+@@ -17,7 +17,7 @@ const DATE_TIME_SHAPE: &str = "dddd-dd-ddTdd:dd:dd";
+ /// A numeric offset; the sign is checked separately.
+ const OFFSET_SHAPE: &str = "dd:dd";
+ /// The fraction digits a time holds: nanoseconds.
+-const FRACTION_DIGITS: usize = 9;
++const FRACTION_DIGITS: usize = 6;
+ 
+ /// Parses an RFC 3339 time. `None` when `text` is not one.
+ pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
+```
+
+Result: caught; see the table above.
+
+### g14: see the table above
+
+```diff
+--- a/crates/gotoes/src/rfc3339.rs
++++ b/crates/gotoes/src/rfc3339.rs
+@@ -22,7 +22,7 @@ const FRACTION_DIGITS: usize = 9;
+ /// Parses an RFC 3339 time. `None` when `text` is not one.
+ pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
+     let (date_time, rest) = text.split_at_checked(DATE_TIME_SHAPE.len())?;
+-    if !has_shape(date_time, DATE_TIME_SHAPE) || date_time.ends_with("60") {
++    if !has_shape(date_time, DATE_TIME_SHAPE) || date_time.ends_with(":60") {
+         return None;
+     }
+     let (fraction, zone) = split_fraction(rest)?;
+```
+
+Result: passed; same behaviour as the code, not a wrong implementation.
+
+### g03: see the table above
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -31,7 +31,7 @@ fn utc_at(nanoseconds: i128) -> OffsetDateTime {
+ /// The length of `interval` in nanoseconds. A `Duration` holds at most
+ /// about 1.8e28 of them, which an `i128` holds; the fallback is never used.
+ fn nanoseconds(interval: Duration) -> i128 {
+-    i128::try_from(interval.as_nanos()).unwrap_or(i128::MAX)
++    i128::try_from(interval.as_micros()).map_or(i128::MAX, |micros| micros * 1000)
+ }
+ 
+ /// Configures a query. At most one start selector may be set:
+```
+
+Result: caught; see the table above.
+
+### g04: see the table above
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -146,7 +146,7 @@ impl QueryOptions {
+             let start = query_started_at.unix_timestamp_nanos() - nanoseconds(interval);
+             self.from_time = Some(utc_at(start));
+         } else if let Some(from_time) = self.from_time {
+-            self.from_time = Some(utc_at(from_time.unix_timestamp_nanos()));
++            self.from_time = Some(from_time.to_offset(time::UtcOffset::UTC));
+         }
+         self
+     }
+```
+
+Result: caught; see the table above.
+
+### g05: see the table above
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -109,7 +109,7 @@ impl QueryOptions {
+     /// Returns the first rule the options break, in the order above.
+     pub fn validate(&self) -> Result<(), QueryOptionsError> {
+         let starts = self.start_selector_count();
+-        if starts > 1 || (starts == 1 && self.latest_n.is_some()) {
++        if starts > 1 || self.latest_n.is_some() {
+             return Err(QueryOptionsError::StartSelectorConflict);
+         }
+         if self.from_primary && self.stream {
+```
+
+Result: caught; see the table above.
+
+### g10: see the table above
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -84,7 +84,7 @@ impl fmt::Display for QueryOptionsError {
+         match self {
+             Self::StartSelectorConflict => formatter.write_str("start selectors cannot be combined"),
+             Self::FromPrimaryOnLiveQuery => formatter.write_str(
+-                "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the store's shared reader",
++                "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the stores shared reader",
+             ),
+             Self::AtLeastSequenceOnLiveQuery => formatter.write_str(
+                 "QueryOptions.AtLeastSequence applies to historical queries only; a live query (Stream) with it is refused",
+```
+
+Result: caught; see the table above.
+
+### g11: see the table above
+
+```diff
+--- a/crates/gotoes/src/query_options.rs
++++ b/crates/gotoes/src/query_options.rs
+@@ -143,7 +143,9 @@ impl QueryOptions {
+     #[must_use]
+     pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
+         if let Some(interval) = self.from_interval.take() {
+-            let start = query_started_at.unix_timestamp_nanos() - nanoseconds(interval);
++            let start = i128::from(query_started_at.unix_timestamp()) * 1_000_000_000
++                + i128::from(query_started_at.nanosecond())
++                - nanoseconds(interval);
+             self.from_time = Some(utc_at(start));
+         } else if let Some(from_time) = self.from_time {
+             self.from_time = Some(utc_at(from_time.unix_timestamp_nanos()));
+```
+
+Result: passed; same behaviour as the code, not a wrong implementation.
+
+### g06: see the table above
+
+```diff
+--- a/crates/gotoes/src/filter.rs
++++ b/crates/gotoes/src/filter.rs
+@@ -32,10 +32,7 @@ impl Filter {
+     pub fn matches(&self, metadata: &EventMetadata) -> bool {
+         self.matches_owner(&metadata.owner)
+             && (self.namespace.is_empty() || self.namespace == metadata.namespace)
+-            && self
+-                .aggregate_type
+-                .as_ref()
+-                .is_none_or(|wanted| *wanted == metadata.aggregate_type)
++            && self.aggregate_type.as_deref() == Some(metadata.aggregate_type.as_str())
+             && matches_any(&metadata.aggregate_id, &self.aggregate_ids)
+             && matches_any(&metadata.schema_type, &self.schema_types)
+     }
+```
+
+Result: caught; see the table above.
+
+### g13: see the table above
+
+```diff
+--- a/crates/gotoes/src/filter.rs
++++ b/crates/gotoes/src/filter.rs
+@@ -41,7 +41,9 @@ impl Filter {
+     }
+ 
+     fn matches_owner(&self, owner: &str) -> bool {
+-        self.owners.iter().any(|listed| listed == OWNER_WILDCARD)
++        self.owners
++            .first()
++            .is_some_and(|listed| listed == OWNER_WILDCARD)
+             || matches_any(owner, &self.owners)
+     }
+ }
+```
+
+Result: caught; see the table above.
+
+### g07: see the table above
 
 ```diff
 --- a/crates/gotoes/src/event.rs
 +++ b/crates/gotoes/src/event.rs
-@@ -58,10 +58,13 @@ pub struct EventMetadata {
-     #[serde(with = "crate::rfc3339")]
-     pub created: OffsetDateTime,
-     /// The payload's schema name.
-+    #[serde(alias = "schemaType")]
-     pub schema_type: String,
-     /// The aggregate type.
-+    #[serde(alias = "aggregateType")]
-     pub aggregate_type: String,
-     /// The aggregate instance.
-+    #[serde(alias = "aggregateId")]
-     pub aggregate_id: String,
-     /// The namespace.
-     pub namespace: String,
+@@ -79,7 +79,7 @@ pub struct EventMetadata {
+ /// The principal responsible for creating an event and, optionally, the
+ /// software or device acting for it.
+ #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+-#[serde(remote = "Self")]
++#[serde(remote = "Self", default)]
+ pub struct Origin {
+     /// The principal responsible for the event.
+     pub actor: String,
 ```
 
-Result: Class (c). PASSED: 104 of 104 tests, and `scripts/check full` passes.
+Result: caught; see the table above.
+
+### g12: see the table above
+
+```diff
+--- a/crates/gotoes/src/event.rs
++++ b/crates/gotoes/src/event.rs
+@@ -66,11 +66,7 @@ pub struct EventMetadata {
+     /// The namespace.
+     pub namespace: String,
+     /// When the event may be erased; `None` for an event kept for ever.
+-    #[serde(
+-        default,
+-        deserialize_with = "some",
+-        skip_serializing_if = "Option::is_none"
+-    )]
++    #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub erasure: Option<ErasureConfig>,
+     /// The provenance of the event.
+     pub origin: Origin,
+```
+
+Result: caught; see the table above.
+
+### g08: see the table above
+
+```diff
+--- a/crates/gotoes/src/object_only.rs
++++ b/crates/gotoes/src/object_only.rs
+@@ -22,7 +22,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
+         _fields: &'static [&'static str],
+         visitor: V,
+     ) -> Result<V::Value, D::Error> {
+-        self.0.deserialize_map(visitor)
++        self.0.deserialize_struct(_name, _fields, visitor)
+     }
+ 
+     serde::forward_to_deserialize_any! {
+```
+
+Result: caught; see the table above.
