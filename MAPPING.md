@@ -21,3 +21,13 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 | `StreamState`, `StreamPosition` | with streams, slice A5 | | not yet mapped |
 | `StreamState.BufferedEvents`, `TakeEvent`, `TakeEvents`, `PeekEvents` | none | Filled by neither Go store; due for removal in Go. `TestStreamState_BufferOperations` has no Rust form. | left out |
 | `EventSeqRef` | with batch append, slice A6 | | not yet mapped |
+
+### Filters (slice A3)
+
+| Go | Rust | Notes | Status |
+|---|---|---|---|
+| `gotoes.Filter` (`store.Filter`) | `gotoes::Filter { owners: Vec<String>, namespace: String, schema_types: Vec<String>, aggregate_type: Option<String>, aggregate_ids: Vec<String> }` | Field for field as Go: an empty `namespace` matches every namespace, `aggregate_type` is optional. `Default` is the filter that matches every event. | proposed |
+| `store.OwnerWildcard` (internal) | `gotoes::OWNER_WILDCARD` | | proposed |
+| `store.MatchesFilter` (internal) | `Filter::matches(&self, &EventMetadata) -> bool` | Internal in Go, public here: the memory store, the authorised boundary and the server are separate crates and all need it. | proposed |
+| `store.MatchesFilters` (internal) | `gotoes::matches_filters(&EventMetadata, &[Filter]) -> bool` | As above. Checked against Go's `internal/filtercontract` table in `golden/filter_contract.json`. | proposed |
+| `Filter.Owners` comment "empty = current owner" | empty matches every owner | The Go comment on the field says an empty list means the current owner. `MatchesFilter` and the filter contract say it matches every owner, and the code is what Rust follows. Reported as a Go finding: the comment is out of date. | proposed |

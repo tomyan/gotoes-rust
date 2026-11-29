@@ -3,5 +3,7 @@
 //! `MAPPING.md` at the repository root lists each Go item and its form here.
 
 mod event;
+mod filter;
 
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
+pub use filter::{Filter, OWNER_WILDCARD, matches_filters};

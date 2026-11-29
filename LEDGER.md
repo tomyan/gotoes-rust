@@ -10,3 +10,4 @@ Ported from, by package:
 | Go package | Rust crate | Go commit ported from |
 |---|---|---|
 | `internal/event` (event model JSON) | `gotoes` | `9bdd029` |
+| `internal/store` filter matching, `internal/filtercontract` | `gotoes` | `9bdd029` |
