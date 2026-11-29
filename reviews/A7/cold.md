@@ -1,82 +1,79 @@
-Commit: 61a8b96411b375075abcf85fadd036f170052cb2
-Verdict: fail
+Commit: 2bd4d1b37ddb1683859c3f8fa4a41595240c47a4
+Verdict: pass
 
-Cold review of slice A7 (store health types and the reserved-key rule), diff
-f599af3..61a8b96, against Go `gotoesdev/gotoes` main at 9bdd029.
+Confirm pass of the cold review of slice A7 (store health types and the
+reserved-key rule), against Go `gotoesdev/gotoes` main at 9bdd029. The first
+pass reviewed 61a8b96 and failed it on two findings; this pass checks both
+against 2bd4d1b and reviews the diff 61a8b96..2bd4d1b (f7eb791 adds review
+reports only).
 
-## Findings
+## Earlier findings
 
-### 1. `Display` of `HealthState` and `HealthCondition` drops width, fill and alignment; Go applies them; not recorded
+### 1. `Display` dropped width, fill and alignment: closed
 
-- Rust: `crates/gotoes/src/health.rs:59` and `:198`, `formatter.write_str(self.as_str())`.
-  `format!("{:>12}", HealthState::Ok)` is `ok`.
-- The tests assert it as intended: `crates/gotoes/src/health/tests.rs:135` and
-  `:147`, `assert_eq!(format!("{state:>12}"), go.value, "width is not applied")`.
-- Go: `internal/health/health.go:21` and `:48`, both types are `string`. A
-  program in my clone printed `fmt.Printf("[%12s] [%-12s]", health.HealthOK,
-  health.HealthOK)` as `[          ok] [ok          ]`.
-- `MAPPING.md`, "Health (slice A7)", says only that `Display` "give[s] Go's
-  strings". That the width a caller asks for is not applied is a behaviour the
-  slice chose and pinned with a test, it differs from what a Go string and a
-  Rust `&str` both do, and no row records it.
-- Either write with `formatter.pad(self.as_str())` and change the two test
-  lines, or record the behaviour in the two rows. Small; it is the only
-  behaviour here that differs from Go without a row.
+- `crates/gotoes/src/health.rs:62` and `:204` now call
+  `formatter.pad(self.as_str())`.
+- Compared with Go on the same formats, with a program in my clone and a Rust
+  program using `pad`:
 
-### 2. The module documentation of `reserved_key.rs` states as fact what no code in this repository does
+  | Go | Go prints | Rust | Rust prints |
+  |---|---|---|---|
+  | `%12s` of `HealthOK` | `[          ok]` | `{:>12}` | `[          ok]` |
+  | `%-12s` of `HealthOK` | `[ok          ]` | `{:<12}` | `[ok          ]` |
+  | `%.3s` of `HealthDegraded` | `[deg]` | `{:.3}` | `[deg]` |
+  | `%8s` of `ConditionClosed` | `[  closed]` | `{:>8}` | `[  closed]` |
+  | `%-10s` of `ConditionHoleOpen` | `[hole_open ]` | `{:<10}` | `[hole_open ]` |
+  | `%.4s` of `ConditionNotStarted` | `[not_]` | `{:.4}` | `[not_]` |
+  | `%1s` of `HealthFailed` | `[failed]` | `{:1}` | `[failed]` |
+  | `%10.3s` of `HealthDegraded` | `[       deg]` | `{:>10.3}` | `[       deg]` |
 
-- `crates/gotoes/src/reserved_key.rs:1-7`: "PostgreSQL stores write two kinds
-  of rows themselves ... so every store's public append paths refuse them; the
-  memory store refuses them too, so an application behaves the same on both."
-- At this commit the workspace holds one crate (`crates/gotoes`), no store, and
-  no caller of `refuse_reserved_key` outside tests. The sentences are Go's
-  (`internal/store/reserved_key.go:5-13`), where they are true because
-  `prepare_batch_event.go:22` calls the rule; here they describe Go's stores,
-  or stores still to be ported, and the text does not say which.
-- Say that these are Go's stores and that the Rust stores are to call the rule
-  on every public append path (as the test file's header already does: "how a
-  store applies the rule on append is tested with the stores").
+- The two test lines that pinned "width is not applied" are replaced by
+  `assert_same_formatting` (`health/tests.rs:130`), which holds each name to
+  what a `&str` of the same text gives, and by a test with literal results that
+  equal Go's output above.
+- Both MAPPING rows record it: `Display` "applies a width, fill, alignment and
+  precision as for a string". That is what the code does.
 
-## Checked and found correct
+### 2. Module documentation of `reserved_key.rs` stated as fact what no Rust code does: closed
 
+- `crates/gotoes/src/reserved_key.rs:1-11` now says "what follows describes
+  Go's stores", names each store as Go's, and ends "This crate holds the rule
+  only. No Rust store exists yet; each is to call the rule on every public
+  append path when it is ported." True of this commit: `crates/` holds
+  `gotoes` only and nothing outside tests calls `refuse_reserved_key`.
+
+## This pass
+
+- Library code changed: the two `Display` bodies and their comments, the module
+  documentation above, and `#[cfg(test)] mod generated_tests;` in `lib.rs`.
+  Nothing else. No public item added or changed: `public-items.txt` is
+  unchanged and `scripts/public-surface crates/gotoes` prints exactly the
+  committed `public-surface.txt`.
 - Gate: `scripts/check full` with the given `CARGO_TARGET_DIR` exited 0
-  (132 tests passed).
-- Reference files: `golden/gen/main.go` copied to `internal/zz_goldengen/` of a
-  clean clone at 9bdd029 and run into an empty directory; all six files
-  (`events`, `filter_contract`, `health`, `query_options`, `reserved_keys`,
-  `times`) are byte for byte the committed ones. `golden/SOURCE` names 9bdd029.
-- Health strings: the 3 states and 14 conditions, their order and their
-  strings are those of `internal/health/health.go:24-98`; the root `health.go`
-  aliases exactly those names (the generator stops otherwise).
-- Reserved keys: `refuse_reserved_key` refuses exactly namespace `system` with
-  aggregate type `system` or `watermark`, as `reserved_key.go:24`; the text is
-  Go's (observed from Go: `event key namespace "system", aggregate type
-  "watermark" is reserved for the store's gap markers and watermark
-  checkpoints`); `System`/`watermark` is accepted by both. The error can hold
-  only the two reserved keys (private `&'static str` fields), so writing the
-  values between plain quotes equals `%q`.
-- MAPPING claim that Go orders `Reasons` by the condition's string:
-  `postgresstore/health_evaluate.go:31`, `strings.Compare`. True.
-- MAPPING claim that `health.OK` has a zero `Since`: observed
-  `{State:ok Reasons:[] Since:0001-01-01 00:00:00 +0000 UTC}`. Not ported, row
-  "not yet mapped". Its only Go caller is `memorystore/health.go:14`.
-- Differences from Go, each with a "proposed" row: enums in place of string
-  types; `FromStr` with `UnknownHealthState` / `UnknownHealthCondition`; no
-  `Default` on `Health`; no `Ord` on `HealthCondition`; `Copy` on the two
-  enums; `Health.Clone` as a derive; `refuse_reserved_key` public and taking
-  two strings; `ReservedKeyError` typed, private fields, two accessors.
-- Condition documentation reworded where it named Go API (`Start`, `Close`,
-  `Next`, `ReplicaBehindError`, `QueryOptions.AtLeastSequence`): each rewording
-  says the same thing; `QueryOptions::at_least_sequence` exists
-  (`query_options.rs:66`).
-- Public surface: the nine new names in `lib.rs` are the nine new lines of
-  `public-items.txt` and the items of the MAPPING rows; `scripts/public-surface
-  crates/gotoes` prints exactly the committed `public-surface.txt`; derives and
-  signatures on those lines are those the rows state. `HealthState::ALL` and
-  `HealthCondition::ALL` are private.
-- No `#[expect]`, no `allow`, no wait, no swallowed failure in the two new
-  source files. Test file headers ("Go's `internal/health` has no tests of its
-  own"; Go asserts the reserved-key rule only through its stores) are true of
-  the Go checkout.
-- `LEDGER.md`, `FACTORY.md` (unchanged) and the `lib.rs` crate documentation:
-  nothing untrue of this commit found.
+  (137 tests passed).
+- Reference files: `golden/gen/main.go` of this commit, run from a clean clone
+  at 9bdd029 into an empty directory, writes all six files byte for byte as
+  committed. `reserved_keys.json` holds 32 values and the same two refusals;
+  MAPPING's "every pair of 32 values" and the tests' `32` and `32 * 32` agree.
+- New tests read for untrue statements: the apostrophe and non-ASCII names,
+  the white-space near misses, and `generated_tests.rs` (fixed-seed sequence,
+  single edits, the alphabet's description, the `is_reserved` oracle, which is
+  Go's rule at `internal/store/reserved_key.go:24`). Nothing found that
+  changes behaviour or misstates what is tested.
+
+## Notes, not findings
+
+- Formats on which Rust and Go still differ, because the two languages format
+  every string so, not because of this code: with a width and no alignment Go
+  pads on the left (`%12s` gives `[          ok]`) and Rust on the right
+  (`{:12}` gives `[ok          ]`); and Go's `%012s` pads a string with zeros
+  (`[0000000000ok]`) where Rust's `{:012}` pads a string with spaces. The
+  MAPPING rows say "as for a string", which holds in each language.
+- `crates/gotoes/src/generated_tests.rs:95`, the helper `generated`, is
+  documented as making "one to three edits". One to three are attempted; a
+  deletion or substitution drawn at the position past the end changes nothing,
+  so a string may carry fewer. No assertion depends on the count.
+- The commit message records that the adversary's C1 and C2 (a default method
+  on `HealthReporter`, `#[doc(hidden)]`) are not changed because they need a
+  factory change. Not part of the cold review's question; left to the
+  adversary's confirm pass.
