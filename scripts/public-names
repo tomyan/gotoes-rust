@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Print, sorted and one per line, the names a lib.rs re-exports with `pub use`.
+
+A re-export under another name (`pub use a::B as C;`) is printed as the
+public name, C.
+"""
+import re
+import sys
+
+source = re.sub(r"//.*", "", open(sys.argv[1]).read())
+names = set()
+for statement in re.findall(r"\bpub\s+use\s+([^;]+);", source):
+    tail = statement.split("{", 1)[1].rsplit("}", 1)[0] if "{" in statement else statement
+    for item in tail.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        name = item.split(" as ")[-1].split("::")[-1].strip()
+        names.add(name)
+print("\n".join(sorted(names)))

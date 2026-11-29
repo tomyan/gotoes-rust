@@ -8,7 +8,9 @@
 #     lint is
 #     #[expect(lint, reason = "...")]
 #   - every crate takes the workspace lints
-#   - a lib.rs has no public module and no glob re-export
+#   - a lib.rs has no public module, no glob re-export and no public item of
+#     its own, and the names it re-exports are exactly those listed in the
+#     crate's public-items.txt
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
@@ -40,6 +42,17 @@ for lib in crates/*/src/lib.rs; do
   while IFS= read -r hit; do
     fail "$lib:${hit%%:*}: a glob re-export is refused; name each public item"
   done < <(grep -nE '^\s*pub\s+use\b.*\*' "$lib" || true)
+  while IFS= read -r hit; do
+    fail "$lib:${hit%%:*}: lib.rs declares a public item; declare it in a module and re-export it by name"
+  done < <(grep -nE '^\s*pub\s+(fn|struct|enum|trait|const|static|type|macro)\b' "$lib" || true)
+  # The names re-exported must be exactly the recorded list, so that an item
+  # cannot become public without the list, and so the diff, saying so.
+  listed="$(dirname "$(dirname "$lib")")/public-items.txt"
+  if [ ! -f "$listed" ]; then
+    fail "$listed is missing: it lists, one per line and sorted, the names $lib re-exports"
+  elif ! diff <(python3 scripts/public-names "$lib") "$listed" > /dev/null; then
+    fail "$lib re-exports $(python3 scripts/public-names "$lib" | tr '\n' ' ')but $listed lists $(tr '\n' ' ' < "$listed")"
+  fi
 done
 
 for manifest in crates/*/Cargo.toml; do
