@@ -36,9 +36,44 @@ src/filter.rs: pub aggregate_ids: Vec<String>,
 src/filter.rs: impl Filter {
 src/filter.rs: pub fn matches(&self, metadata: &EventMetadata) -> bool {
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: pub struct Health {
+src/health.rs: pub state: HealthState,
+src/health.rs: pub reasons: Vec<HealthReason>,
+src/health.rs: pub since: OffsetDateTime,
+src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/health.rs: pub enum HealthState {
+src/health.rs: impl HealthState {
+src/health.rs: pub const fn as_str(self) -> &'static str {
+src/health.rs: impl fmt::Display for HealthState {
+src/health.rs: impl FromStr for HealthState {
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: pub struct UnknownHealthState {
+src/health.rs: pub name: String,
+src/health.rs: impl fmt::Display for UnknownHealthState {
+src/health.rs: impl std::error::Error for UnknownHealthState {}
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: pub struct HealthReason {
+src/health.rs: pub condition: HealthCondition,
+src/health.rs: pub since: OffsetDateTime,
+src/health.rs: pub detail: String,
+src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/health.rs: pub enum HealthCondition {
+src/health.rs: impl HealthCondition {
+src/health.rs: pub const fn as_str(self) -> &'static str {
+src/health.rs: impl fmt::Display for HealthCondition {
+src/health.rs: impl FromStr for HealthCondition {
+src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: pub struct UnknownHealthCondition {
+src/health.rs: pub name: String,
+src/health.rs: impl fmt::Display for UnknownHealthCondition {
+src/health.rs: impl std::error::Error for UnknownHealthCondition {}
+src/health.rs: pub trait HealthReporter {
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
+src/lib.rs: pub use health::{
 src/lib.rs: pub use query_options::{QueryOptions, QueryOptionsError};
+src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
 src/query_options.rs: pub struct QueryOptions {
@@ -60,3 +95,11 @@ src/query_options.rs: impl QueryOptions {
 src/query_options.rs: pub fn validate(&self) -> Result<(), QueryOptionsError> {
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: pub fn at_least_target(&self) -> Option<i64> {
+src/reserved_key.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reserved_key.rs: pub struct ReservedKeyError {
+src/reserved_key.rs: impl ReservedKeyError {
+src/reserved_key.rs: pub const fn namespace(&self) -> &str {
+src/reserved_key.rs: pub const fn aggregate_type(&self) -> &str {
+src/reserved_key.rs: impl fmt::Display for ReservedKeyError {
+src/reserved_key.rs: impl std::error::Error for ReservedKeyError {}
+src/reserved_key.rs: pub fn refuse_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {

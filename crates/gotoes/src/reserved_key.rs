@@ -1,0 +1,81 @@
+//! The keys a store keeps for rows it writes itself. PostgreSQL stores write
+//! two kinds of rows themselves, under keys no application may use: gap
+//! markers under namespace `system`, aggregate type `system`, and watermark
+//! checkpoints under namespace `system`, aggregate type `watermark`. A row
+//! an application put there could set the persisted watermark or break
+//! every read, so every store's public append paths refuse them; the memory
+//! store refuses them too, so an application behaves the same on both. The
+//! rule is Go's `internal/store/reserved_key.go`.
+
+use std::fmt;
+
+#[cfg(test)]
+mod tests;
+
+/// The namespace of the reserved keys.
+const RESERVED_NAMESPACE: &str = "system";
+
+/// The aggregate types that are reserved under [`RESERVED_NAMESPACE`]: gap
+/// markers, then watermark checkpoints.
+const RESERVED_AGGREGATE_TYPES: [&str; 2] = ["system", "watermark"];
+
+/// An event key that is reserved for the store's own rows. It holds one of
+/// the reserved keys and no other value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReservedKeyError {
+    namespace: &'static str,
+    aggregate_type: &'static str,
+}
+
+impl ReservedKeyError {
+    /// The namespace of the key that was refused.
+    #[must_use]
+    pub const fn namespace(&self) -> &str {
+        self.namespace
+    }
+
+    /// The aggregate type of the key that was refused.
+    #[must_use]
+    pub const fn aggregate_type(&self) -> &str {
+        self.aggregate_type
+    }
+}
+
+impl fmt::Display for ReservedKeyError {
+    /// Go's text. Go writes the two values with `%q`, which for the
+    /// reserved values, plain ASCII letters, is the value between double
+    /// quotes.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "event key namespace \"{}\", aggregate type \"{}\" is reserved for the store's gap markers and watermark checkpoints",
+            self.namespace, self.aggregate_type
+        )
+    }
+}
+
+impl std::error::Error for ReservedKeyError {}
+
+/// Refuses an event that would be written under one of the reserved keys,
+/// whatever its owner. The comparison is exact: no other spelling of a
+/// reserved value is refused.
+///
+/// # Errors
+///
+/// Returns an error naming the key when `namespace` is `system` and
+/// `aggregate_type` is `system` or `watermark`.
+pub fn refuse_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
+    if namespace != RESERVED_NAMESPACE {
+        return Ok(());
+    }
+    let reserved = RESERVED_AGGREGATE_TYPES
+        .into_iter()
+        .find(|reserved| *reserved == aggregate_type);
+    match reserved {
+        Some(aggregate_type) => Err(ReservedKeyError {
+            namespace: RESERVED_NAMESPACE,
+            aggregate_type,
+        }),
+        None => Ok(()),
+    }
+}

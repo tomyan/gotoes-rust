@@ -1,0 +1,46 @@
+{
+  "values": [
+    "system",
+    "watermark",
+    "",
+    "System",
+    "SYSTEM",
+    "sYstem",
+    "Watermark",
+    "WATERMARK",
+    "s",
+    "sys",
+    "systems",
+    "system ",
+    " system",
+    "system\u0000",
+    "ſystem",
+    "w",
+    "water",
+    "watermarks",
+    "watermark ",
+    " watermark",
+    "system.system",
+    "system/watermark",
+    "systemwatermark",
+    "quote",
+    "delivery",
+    "*"
+  ],
+  "errors": [
+    "event key namespace \"system\", aggregate type \"system\" is reserved for the store's gap markers and watermark checkpoints",
+    "event key namespace \"system\", aggregate type \"watermark\" is reserved for the store's gap markers and watermark checkpoints"
+  ],
+  "refused": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      1
+    ]
+  ]
+}

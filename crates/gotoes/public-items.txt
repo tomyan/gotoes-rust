@@ -2,8 +2,17 @@ ErasureConfig
 Event
 EventMetadata
 Filter
+Health
+HealthCondition
+HealthReason
+HealthReporter
+HealthState
 OWNER_WILDCARD
 Origin
 QueryOptions
 QueryOptionsError
+ReservedKeyError
+UnknownHealthCondition
+UnknownHealthState
 matches_filters
+refuse_reserved_key
