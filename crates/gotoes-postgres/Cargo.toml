@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 gotoes = { path = "../gotoes", version = "0.0.0" }
+time = { workspace = true }
 
 [dev-dependencies]
 serde = { workspace = true }
