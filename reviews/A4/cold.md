@@ -1,50 +1,92 @@
-Commit: cef9c8172849ca3bfb6c92627f1172c59ac2101f
+Commit: f5de904d89b48b79e4bc919b3fc3d08c4ab064df
 Verdict: pass
 
-Sixth cold review: a confirm pass at cef9c81. I passed 441bd13
-(the report at af429c5). No finding is open.
+Seventh cold review: a confirm pass at f5de904. I passed cef9c81. No finding
+is open.
+
+## What changed since cef9c81, outside `reviews/`
+
+`git diff --stat cef9c81 f5de904 -- . ':!reviews'`: nine files, 328 lines
+added, 9 removed.
+
+- Library code: two lines in `crates/gotoes/src/filter.rs` (`:5-6`,
+  `#[cfg(test)] mod list_tests;`). `git diff 441bd13 f5de904` over `crates/`
+  with the test files left out shows those two lines and nothing else. No
+  code that runs outside tests changed since 441bd13, so the review of that
+  commit stands for the library.
+- Tests: new `crates/gotoes/tests/public_api.rs` and
+  `crates/gotoes/src/filter/list_tests.rs`; additions to the event,
+  query-options, resolve and rfc3339 test files; eight helpers in
+  `filter/tests.rs` made `pub(super)` so that `list_tests.rs` can use them.
+- `FACTORY.md:100`: one sentence, on the public surface.
+- Nothing changed in `MAPPING.md`, `scripts/`, `golden/`, the manifests or
+  the gate's configuration.
 
 ## What was checked, and how
 
-- `git diff --stat 441bd13 cef9c81 -- . ':!reviews'`: three files, 47 lines
-  added, none removed, all test files:
-  `crates/gotoes/src/filter/tests.rs` (+10),
-  `crates/gotoes/src/query_options/resolve_tests.rs` (+16),
-  `crates/gotoes/src/rfc3339/tests.rs` (+21). No library code, script,
-  reference file, `MAPPING.md` or `FACTORY.md` changed, so the review of
-  441bd13 stands for everything else.
-- `scripts/check full` at cef9c81: exit 0, 77 tests. `scripts/commit-check`:
-  exit 0.
+- `scripts/check full` at f5de904: exit 0, 88 tests in two binaries (the
+  integration test is the second). `scripts/commit-check`: exit 0.
 - Each new test was read against the Go source and `MAPPING.md`.
 - Nothing in `/home/user/gotoes-rust` was changed except this file.
 
 ## The new tests
 
-- `filter/tests.rs:471-479`: `*` as a namespace, schema type, aggregate type
-  or aggregate ID does not match the quote event. True of Go:
-  `OwnerWildcard` is consulted only in `matchesOwners`
-  (`internal/store/filter_match.go:38-40`); the other four fields are compared
-  by equality or `matchesAny` (`:32-35`), where `*` is an ordinary value. The
-  event's values are `delivery`, `quote_received_v1`, `quote` and
-  `quote-123`, so each case is false in Go too.
-- `resolve_tests.rs:133-141`: an interval of 45 minutes from
-  2026-07-19 12:00:00.123456789 +02:00 resolves to
-  2026-07-19T09:15:00.123456789Z. That is Go's
-  `queryStartedAt.UTC().Add(-interval)` (`internal/store/query_options.go:56`):
-  10:00:00.123456789Z less 45 minutes.
-- `resolve_tests.rs:143-147`: a `from_time` of 2026-07-19 05:30:00.987654321
-  -07:00 resolves to 2026-07-19T12:30:00.987654321Z. That is Go's
-  `FromTime.UTC()` (`:62`).
-- `rfc3339/tests.rs:152-171`: for each case of `golden/times.json`, decoding
-  the string as `created` and as `erasure.expires_at` succeeds exactly when
-  `parse` accepts it. This asserts that both fields use the one parser; it
-  says nothing of Go beyond what the existing tests over the same file
-  already hold `parse` to, and it agrees with the `MAPPING.md` row "times in
-  JSON: decoding".
-
 None asserts anything untrue of Go or of `MAPPING.md`.
 
-## Standing, unchanged from the review of 441bd13
+- `tests/public_api.rs`. Uses only `gotoes::` items.
+  - `:34-45`: an `Event<f64>` round trip, and the same JSON decoded with the
+    default raw payload gives `12.5`; as the `Event` row says.
+  - `:48-64`: a filter with every field set matches, and with another
+    namespace does not; as Go's `MatchesFilter`.
+  - `:67-87`: one start selector on a historical query is valid;
+    `at_least_target` with `to_sequence` 9 and `at_least_sequence` 12 is 9
+    (Go's `AtLeastTarget`, `internal/store/query_options.go:72-81`); an
+    interval of one minute from the epoch resolves to one minute before it.
+  - `:90-113`: `at_least_sequence` of -3 is refused with Go's text
+    (`query_options.go:46`); the error is a `std::error::Error`.
+  - `:116-146`: each `Default` is the value with every field empty, as the
+    rows say.
+- `filter/list_tests.rs:22-60`: a matching value at every position of a list
+  of one to eight values matches, for owners, the owner wildcard, aggregate
+  IDs and schema types; a list with no match does not. Go uses
+  `slices.Contains` for each (`internal/store/filter_match.go:38-45`).
+- `filter/list_tests.rs:70-99`: an event with a field empty is not matched by
+  a filter naming a value for that field. In Go each is an equality or a
+  `Contains` that fails.
+- `event/tests.rs:333-362`: `null` is refused for each metadata field, for
+  `origin.actor` and `origin.agent`, and for `metadata`. This is the row
+  "decoding JSON with a field absent or `null`", a recorded difference from
+  Go.
+- `query_options/tests.rs:472-486`: `latest_n` with any one start selector on
+  a live query is `StartSelectorConflict`. Go checks that rule first
+  (`query_options.go:36-38`).
+- `query_options/resolve_tests.rs:149-157`: an interval of one second and
+  one nanosecond from 12:00 +02:00 resolves to 09:59:58.999999999Z; that is
+  Go's `UTC().Add(-interval)`.
+- `rfc3339/tests.rs:173-186`: a fraction of one to thirty digits is accepted
+  and cut to nine. Go drops digits past the ninth; the reference file holds
+  cases of 10 and 11 digits and the comparison at 5e1b1c6 covered 12.
+
+## The changed sentence in `FACTORY.md` (`:100`)
+
+It is true of this commit.
+
+- "Each crate has an integration test under `tests/` that uses only its
+  public items, naming every field and every error variant": there is one
+  crate, `gotoes`. `tests/public_api.rs` names both fields of `Event`, all
+  ten of `EventMetadata`, both of `Origin`, the one of `ErasureConfig`, all
+  five of `Filter`, all ten of `QueryOptions`, and the four variants of
+  `QueryOptionsError` in a `match` with no wildcard arm. It also uses
+  `OWNER_WILDCARD`, `Filter::matches`, `matches_filters`, `validate`,
+  `resolve_time_start` and `at_least_target`, which is every public item.
+- "the sixth adversary review ... showed that without it five such changes
+  passed every test": the adversary report at b20d051 is headed "sixth
+  round" and lists five (w01 to w05).
+- The sentence stays under "What is not checked by a machine", correctly:
+  nothing in the gate requires a new crate to have such a test, and, as it
+  says, the test does not notice an item being added.
+
+## Standing, unchanged
 
 Known limits recorded in `FACTORY.md` ("What is not checked by a machine")
 and the differences from Go recorded as proposed rows in `MAPPING.md`, which
