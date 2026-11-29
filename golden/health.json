@@ -1,0 +1,74 @@
+{
+  "states": [
+    {
+      "name": "HealthOK",
+      "value": "ok"
+    },
+    {
+      "name": "HealthDegraded",
+      "value": "degraded"
+    },
+    {
+      "name": "HealthFailed",
+      "value": "failed"
+    }
+  ],
+  "conditions": [
+    {
+      "name": "ConditionErasureOverdue",
+      "value": "erasure_overdue"
+    },
+    {
+      "name": "ConditionReaderFailing",
+      "value": "reader_failing"
+    },
+    {
+      "name": "ConditionReaderStopped",
+      "value": "reader_stopped"
+    },
+    {
+      "name": "ConditionReplicaOnWritableConnection",
+      "value": "replica_on_writable_connection"
+    },
+    {
+      "name": "ConditionWritesRefused",
+      "value": "writes_refused"
+    },
+    {
+      "name": "ConditionPrimaryUnreachable",
+      "value": "primary_unreachable"
+    },
+    {
+      "name": "ConditionReplicaUnreachable",
+      "value": "replica_unreachable"
+    },
+    {
+      "name": "ConditionEndpointCheckFailed",
+      "value": "endpoint_check_failed"
+    },
+    {
+      "name": "ConditionReplicaMissedReadDeadline",
+      "value": "replica_missed_read_deadline"
+    },
+    {
+      "name": "ConditionHoleOpen",
+      "value": "hole_open"
+    },
+    {
+      "name": "ConditionCheckpointsNotAdvancing",
+      "value": "checkpoints_not_advancing"
+    },
+    {
+      "name": "ConditionNotStreamingFromPrimary",
+      "value": "not_streaming_from_primary"
+    },
+    {
+      "name": "ConditionNotStarted",
+      "value": "not_started"
+    },
+    {
+      "name": "ConditionClosed",
+      "value": "closed"
+    }
+  ]
+}

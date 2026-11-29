@@ -6,6 +6,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,7 +35,12 @@ func main() {
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
 	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
+<<<<<<< HEAD
 	writeLines(os.Args[1], "seq_ref.json", seqRefCases())
+=======
+	write(os.Args[1], "health.json", healthNames())
+	write(os.Args[1], "reserved_keys.json", reservedKeyCases())
+>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
 }
 
 func write(directory, name string, value any) {
@@ -327,6 +335,7 @@ func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
 	return options
 }
 
+<<<<<<< HEAD
 // seqRefTable is what store.FindSeqRefMarkers and store.PatchSeqRefMarkers
 // return for each input.
 //
@@ -741,4 +750,144 @@ func seqRefPatchCases() []seqRefPatch {
 		out = append(out, c)
 	}
 	return out
+=======
+// healthName is one Go constant of the health package: its name and the
+// string it holds.
+type healthName struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// healthNamesJSON holds the constants of type HealthState and of type
+// HealthCondition, each in Go's declaration order.
+type healthNamesJSON struct {
+	States     []healthName `json:"states"`
+	Conditions []healthName `json:"conditions"`
+}
+
+// healthNames reads the constants from the source of internal/health, so
+// that a constant added in Go is in the file without a change here. The
+// generator runs from the root of the checkout. It stops when the root
+// package's health.go does not alias exactly the same names.
+func healthNames() healthNamesJSON {
+	out := healthNamesJSON{
+		States:     typedStringConstants("internal/health/health.go", "HealthState"),
+		Conditions: typedStringConstants("internal/health/health.go", "HealthCondition"),
+	}
+	internal := map[string]bool{}
+	for _, constant := range append(append([]healthName{}, out.States...), out.Conditions...) {
+		internal[constant.Name] = true
+	}
+	public := constantNames("health.go")
+	if len(public) != len(internal) {
+		panic(fmt.Sprintf("health.go declares %d constants and internal/health %d", len(public), len(internal)))
+	}
+	for _, name := range public {
+		if !internal[name] {
+			panic("health.go declares " + name + ", which internal/health does not")
+		}
+	}
+	return out
+}
+
+// constantSpecs returns every constant specification of a Go source file,
+// in the order written.
+func constantSpecs(path string) []*ast.ValueSpec {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		panic(err)
+	}
+	var specs []*ast.ValueSpec
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range general.Specs {
+			specs = append(specs, spec.(*ast.ValueSpec))
+		}
+	}
+	return specs
+}
+
+// constantNames returns the name of every constant a Go source file declares.
+func constantNames(path string) []string {
+	var names []string
+	for _, spec := range constantSpecs(path) {
+		for _, name := range spec.Names {
+			names = append(names, name.Name)
+		}
+	}
+	return names
+}
+
+// typedStringConstants returns the constants a Go source file declares with
+// the named type and a string literal as the value.
+func typedStringConstants(path, typeName string) []healthName {
+	var out []healthName
+	for _, spec := range constantSpecs(path) {
+		declared, ok := spec.Type.(*ast.Ident)
+		if !ok || declared.Name != typeName {
+			continue
+		}
+		if len(spec.Names) != 1 || len(spec.Values) != 1 {
+			panic("a " + typeName + " constant is not one name with one value")
+		}
+		literal, ok := spec.Values[0].(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			panic(spec.Names[0].Name + " is not a string literal")
+		}
+		value, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, healthName{Name: spec.Names[0].Name, Value: value})
+	}
+	return out
+}
+
+// reservedKeyTable is what store.RefuseReservedKey returns for every pair of
+// Values as the namespace and the aggregate type. Refused holds the pairs Go
+// refuses, each as [index of the namespace, index of the aggregate type,
+// index into Errors]; every other pair is accepted.
+type reservedKeyTable struct {
+	Values  []string `json:"values"`
+	Errors  []string `json:"errors"`
+	Refused [][3]int `json:"refused"`
+}
+
+func reservedKeyCases() reservedKeyTable {
+	table := reservedKeyTable{
+		Values: []string{
+			"system", "watermark", "", "System", "SYSTEM", "sYstem", "Watermark", "WATERMARK",
+			"s", "sys", "systems", "system ", " system", "system\x00", "\u017fystem",
+			"w", "water", "watermarks", "watermark ", " watermark",
+			"system.system", "system/watermark", "systemwatermark", "quote", "delivery", "*",
+		},
+		Errors:  []string{},
+		Refused: [][3]int{},
+	}
+	errorIndex := map[string]int{}
+	for namespaceIndex, namespace := range table.Values {
+		for typeIndex, aggregateType := range table.Values {
+			// The owner and every other field are set, to values that are
+			// themselves reserved words: the rule reads two fields only.
+			err := store.RefuseReservedKey(store.EventParams{
+				Owner: "system", Namespace: namespace, AggregateType: aggregateType,
+				AggregateID: "system", ID: "watermark",
+			})
+			if err == nil {
+				continue
+			}
+			index, known := errorIndex[err.Error()]
+			if !known {
+				index = len(table.Errors)
+				errorIndex[err.Error()] = index
+				table.Errors = append(table.Errors, err.Error())
+			}
+			table.Refused = append(table.Refused, [3]int{namespaceIndex, typeIndex, index})
+		}
+	}
+	return table
+>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
 }
