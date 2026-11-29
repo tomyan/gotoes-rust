@@ -1,0 +1,101 @@
+# The factory
+
+How a change gets from an idea to `main` in this repository. The aim is that a mistake is reported by a machine, within seconds where possible, and that what machines cannot check is checked by a reviewer that did not write the code. `PLAN.md` says what is built and in what order; this file says how.
+
+## The loop
+
+Work is cut into slices: the smallest change that adds one behaviour a person could observe. Each slice has an ID from `PLAN.md` (`A2`, `A2b`).
+
+1. **Red.** Port the Go tests for the behaviour, and write the tests Go did not need (cancellation by drop). Run them and see them fail for the reason expected.
+2. **Green.** Write the least code that passes. `scripts/check fast` passes.
+3. **Refactor.** With the tests green, make the code say what it does. Each refactoring is its own `refactor:` commit, which the commit rules stop from touching a test.
+4. **Commit and push.** The `slice(ID):` commit holds the tests and the code together. The pre-commit hook runs the fast gate; the pre-push hook runs the deep gate, including the mutation gate. CI runs the same script.
+5. **Review.** Three reviewers, started with no knowledge of the author's reasoning, each write a report (below). Findings are fixed; each reviewer makes a confirm pass on the fixed commit.
+6. **Merge.** `scripts/merge-slice ID` checks everything again and fast-forwards `main`.
+7. **Replan.** Read the next slices in `PLAN.md` and change them if this slice taught something.
+
+A red commit is never pushed: the hooks refuse it. The proof that the tests could fail is the mutation gate, which is run by a machine on every push, and the test adversary, which looks for the wrong implementations a mutation tool does not generate.
+
+## Gates
+
+One script, three levels, cheapest checks first, stopping at the first failure. Success is the exit code.
+
+| Level | Runs | When | Budget |
+|---|---|---|---|
+| `scripts/check fast` | format, structure, lints, tests | pre-commit hook; CI job `fast` | under 20 s warm |
+| `scripts/check full` | fast, doc tests, docs, dependency check | before asking for review | under 60 s warm |
+| `scripts/check deep` | full, commit rules, mutation gate | pre-push hook; CI job `deep`; `merge-slice` | minutes, grows with the diff |
+
+`scripts/install-hooks` installs the hooks, once per clone.
+
+The budgets are targets, not yet measured against a workspace of real size. When the fast gate passes 20 s on the development machine, that is a defect to fix (split a crate, speed a test) before more slices are added.
+
+### What each stage enforces
+
+- **Format.** `cargo fmt --check`.
+- **Structure** (`scripts/structure-check`). A source file has at most 300 lines and a test file at most 500. Tests live only in files named `tests.rs` or `*_tests.rs`, or under a `tests/` directory, so that the commit rules can tell whether a commit changed a test. `#[allow]` is refused.
+- **Lints.** Clippy with warnings as errors, the `pedantic` group, and the limits in `clippy.toml`:
+
+  | Limit | Value | Lint |
+  |---|---|---|
+  | Complexity of one function | 8 | `cognitive_complexity` |
+  | Nesting depth | 4 | `excessive_nesting` |
+  | Lines in one function | 40 | `too_many_lines` |
+  | Arguments | 5 | `too_many_arguments` |
+
+  Clippy has no cyclomatic complexity lint. `cognitive_complexity` is its nearest measure: it counts branches and adds weight for nesting. Library code may not `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or print. `unsafe` is forbidden. Every public item has documentation. A lint is relaxed only with `#[expect(lint, reason = "...")]` on the item it applies to; `#[expect]` fails the build when the lint stops firing, so a relaxation cannot outlive its cause.
+- **Tests.** `cargo nextest`. A test still running after 10 s is killed. The whole run has 30 s after the build.
+- **Docs and doc tests.** Rustdoc warnings are errors. Examples in documentation are compiled and run.
+- **Dependencies.** `cargo deny`: licences from the list in `deny.toml`, no yanked crates, no unknown registries or git sources, security advisories.
+- **Commit rules** (`scripts/commit-check`).
+
+  | Subject | Must |
+  |---|---|
+  | `slice(ID): ...` | change a test file |
+  | `refactor: ...` | change no test file |
+  | `tidy: ...` | change no test file |
+  | `factory: ...` | |
+  | `docs: ...` | change nothing under `crates/` |
+
+- **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace.
+
+### Raising a limit
+
+Lowering a limit needs no discussion. Raising one, or adding a licence, is recorded here with the date and the reason.
+
+(None so far.)
+
+## Reviews
+
+The agents are defined in `.claude/agents/`. Each writes a report under `reviews/<ID>/` whose first two lines are `Commit: <hash>` and `Verdict: pass` or `Verdict: fail`.
+
+| Report | Agent | Question |
+|---|---|---|
+| `cold.md` | `cold-reviewer` | Does it behave as Go does, within the approved surface, with no failure hidden? |
+| `fidelity.md` | `fidelity-reviewer` | Does every Go test for this behaviour have a Rust equivalent that asserts as much? |
+| `adversary.md` | `test-adversary` | Can an incorrect implementation pass these tests? |
+
+`scripts/review-check ID` is the review gate. It refuses unless all three reports pass and the commit each one names is the code being merged: nothing outside `reviews/` may differ between that commit and `HEAD`. A fix made after a review therefore cannot be merged until the reviewer has looked again.
+
+### Factoring review
+
+At most five slices may merge between two factoring reviews; `scripts/review-check` counts them and refuses the sixth. The `factoring-reviewer` reads the whole workspace for duplication, modules doing two jobs, misleading names, dependencies pointing the wrong way, and thresholds that could be lowered. Findings that do not change public API are fixed at once as `refactor:` commits. The rest go to `TIDY.md` with a date, and public API changes go to the founder.
+
+A factoring review is also run at once when a slice had to work around the existing structure. Tidying first and then making the change is the order; a prerequisite found in the middle of a slice becomes its own slice.
+
+## What is not checked by a machine
+
+- That a reviewer's `Verdict: pass` is deserved. The three reports are read by the lead, and the founder can read them in `reviews/`.
+- That CI was green before `merge-slice` ran. The lead checks it; the script cannot.
+- That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. A recorded snapshot of each crate's public API, compared in the gate, would make this mechanical; it is the next addition to the factory.
+- Test coverage as a number. The mutation gate is the stronger check on changed lines; a coverage threshold is not enforced.
+
+## Records
+
+- `PLAN.md`: scope, decisions, order of slices.
+- `MAPPING.md`: each Go public item and its Rust form, with its approval.
+- `LEDGER.md`: Go changes merged after a package was ported, and the slice that carries each into Rust.
+- `DIVERGENCE.md`: where the Rust store design differs from Go's, and why.
+- `TIDY.md`: factoring findings not yet fixed.
+- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them.
+- `reviews/`: the review reports.

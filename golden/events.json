@@ -1,0 +1,50 @@
+[
+  {
+    "name": "minimal",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "origin with actor and agent",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"user:42\",\"agent\":\"cli/1.2\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "origin with actor only",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"user:42\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "erasure with expiry",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"erasure\":{\"expires_at\":\"2027-02-27T00:00:00Z\"},\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "erasure without expiry",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"erasure\":{},\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "created with nanoseconds",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30.123456789Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "created with tenths",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30.1Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "created with an offset",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T11:15:30+01:00\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":{\"carrier\":\"north\",\"price\":12.5}}"
+  },
+  {
+    "name": "zero metadata",
+    "json": "{\"metadata\":{\"seq\":0,\"id\":\"\",\"owner\":\"\",\"created\":\"0001-01-01T00:00:00Z\",\"schema_type\":\"\",\"aggregate_type\":\"\",\"aggregate_id\":\"\",\"namespace\":\"\",\"origin\":{\"actor\":\"\"}},\"data\":null}"
+  },
+  {
+    "name": "text with quotes and unicode",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote \\\"é\\\" ☃ \\\\ end\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":\"text\"}"
+  },
+  {
+    "name": "data is an array",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":[1,2.50,\"three\",null,true]}"
+  },
+  {
+    "name": "data is a number",
+    "json": "{\"metadata\":{\"seq\":12346,\"id\":\"01JDX3ZK5T9Q8R7S6V5W4X3Y2Z\",\"owner\":\"team:demo\",\"created\":\"2026-11-29T10:15:30Z\",\"schema_type\":\"quote_received_v1\",\"aggregate_type\":\"quote\",\"aggregate_id\":\"quote-1\",\"namespace\":\"delivery\",\"origin\":{\"actor\":\"\"}},\"data\":12345678901234567890}"
+  }
+]

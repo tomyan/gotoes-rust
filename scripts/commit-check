@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Commit rules, over every commit this branch adds to main.
+#   slice(ID): ...   behaviour: tests and code together. Must change a test file.
+#   refactor: ...    no behaviour change. Must change no test file.
+#   tidy: ...        formatting, renames, comments. Must change no test file.
+#   factory: ...     the gate, CI, review agents, tooling.
+#   docs: ...        documents only. Must change no file under crates/.
+# With an argument, checks that one message file instead (the commit-msg hook).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/lib.sh
+
+subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|factory|docs): [^ ].*[^.]$'
+
+check_subject() {
+  if ! [[ "$1" =~ $subject_pattern ]]; then
+    echo "commit: subject \"$1\" must be 'slice(ID): ', 'refactor: ', 'tidy: ', 'factory: ' or 'docs: ' followed by a sentence with no final full stop" >&2
+    return 1
+  fi
+}
+
+if [ $# -eq 1 ]; then
+  check_subject "$(head -n 1 "$1")"
+  exit
+fi
+
+failures=0
+for commit in $(git rev-list --no-merges "$(base_commit)..HEAD"); do
+  subject=$(git log -1 --format=%s "$commit")
+  short=$(git rev-parse --short "$commit")
+  check_subject "$subject" || { failures=$((failures + 1)); continue; }
+  kind=${subject%%[:(]*}
+  tests=0; crates=0
+  while IFS= read -r file; do
+    is_test_file "$file" && tests=$((tests + 1))
+    [[ "$file" == crates/* ]] && crates=$((crates + 1))
+  done < <(git diff-tree --no-commit-id --name-only -r "$commit")
+  case "$kind" in
+    slice)    [ "$tests" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must change a test file" >&2; failures=$((failures + 1)); } ;;
+    refactor|tidy) [ "$tests" -eq 0 ] || { echo "commit $short: a $kind commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
+    docs)     [ "$crates" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/" >&2; failures=$((failures + 1)); } ;;
+  esac
+done
+[ "$failures" -eq 0 ] || exit 1

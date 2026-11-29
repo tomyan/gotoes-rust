@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# scripts/review-check ID: the review gate for slice ID.
+# Each required report is reviews/ID/<role>.md and begins:
+#     Commit: <full hash of the commit reviewed>
+#     Verdict: pass
+# The reviewed commit must be the code being merged: nothing outside
+# reviews/ may differ between it and HEAD. A fix after a review therefore
+# needs the reviewer's confirm pass, which rewrites the two lines.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/lib.sh
+
+id="${1:?usage: scripts/review-check ID}"
+failures=0
+fail() { echo "review: $*" >&2; failures=$((failures + 1)); }
+
+for role in cold fidelity adversary; do
+  report="reviews/$id/$role.md"
+  [ -f "$report" ] || { fail "$report is missing"; continue; }
+  commit=$(sed -n 's/^Commit: \([0-9a-f]\{40\}\)$/\1/p' "$report" | head -n 1)
+  verdict=$(sed -n 's/^Verdict: \(.*\)$/\1/p' "$report" | head -n 1)
+  [ -n "$commit" ] || { fail "$report has no 'Commit: <40 hex digits>' line"; continue; }
+  [ "$verdict" = pass ] || fail "$report: verdict is '${verdict:-absent}', not 'pass'"
+  git cat-file -e "$commit^{commit}" 2>/dev/null || { fail "$report: commit $commit is not in this repository"; continue; }
+  changed=$(git diff --name-only "$commit" HEAD -- . ':!reviews' | head -n 5)
+  [ -z "$changed" ] || fail "$report reviewed $(echo "$commit" | cut -c1-7), and these changed since: $(echo $changed)"
+done
+
+# Factoring review cadence: at most five slices between two of them.
+last=$(git log -1 --format=%H -- reviews/factoring 2>/dev/null || true)
+since="${last:-$FACTORY_BASE}"
+slices=$(git log --format=%s "$since..HEAD" | sed -n 's/^slice(\([^)]*\)).*/\1/p' | sort -u | wc -l)
+[ "$slices" -le 5 ] || fail "$slices slices since the last factoring review; one is due before this merge (FACTORY.md, \"Factoring review\")"
+
+[ "$failures" -eq 0 ] || exit 1
+echo "review gate passed for $id"

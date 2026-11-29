@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# scripts/merge-slice ID: the guarded merge of a reviewed slice to main.
+# It refuses unless the tree is clean, the deep gate passes, the review gate
+# passes for ID, and main can be fast-forwarded to HEAD. CI on HEAD must be
+# green before this is run; the script cannot see CI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+id="${1:?usage: scripts/merge-slice ID}"
+[ -z "$(git status --porcelain)" ] || { echo "merge: the working tree is not clean" >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref HEAD)" != main ] || { echo "merge: run from the work branch, not main" >&2; exit 1; }
+git fetch --quiet origin main
+git merge-base --is-ancestor origin/main HEAD || { echo "merge: main has commits this branch lacks; merge main in and review again" >&2; exit 1; }
+scripts/check deep
+scripts/review-check "$id"
+git push origin HEAD:refs/heads/main
+echo "merged $(git rev-parse --short HEAD) to main as slice $id"

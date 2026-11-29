@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# scripts/gen-golden GOTOES_CHECKOUT: regenerate golden/ from the Go code.
+# The checkout must be clean; its commit is recorded in golden/SOURCE. The
+# generator is copied under the checkout's internal/ while it runs, because
+# it imports internal packages, and removed afterwards.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+here=$PWD
+checkout="${1:?usage: scripts/gen-golden GOTOES_CHECKOUT}"
+checkout=$(cd "$checkout" && pwd)
+
+[ -z "$(git -C "$checkout" status --porcelain)" ] || { echo "gen-golden: $checkout has uncommitted changes" >&2; exit 1; }
+commit=$(git -C "$checkout" rev-parse HEAD)
+work="$checkout/internal/zz_goldengen"
+[ ! -e "$work" ] || { echo "gen-golden: $work already exists" >&2; exit 1; }
+trap 'rm -rf "$work"' EXIT
+mkdir "$work"
+cp golden/gen/main.go "$work/main.go"
+(cd "$checkout" && go run ./internal/zz_goldengen "$here/golden")
+{
+  echo "repository: gotoesdev/gotoes"
+  echo "commit: $commit"
+} > golden/SOURCE
+echo "golden files written from gotoesdev/gotoes at ${commit:0:7}"

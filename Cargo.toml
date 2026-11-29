@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/tomyan/gotoes-rust"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+
+# Every lint below is an error in the gate: scripts/check runs clippy with
+# -D warnings. A lint is relaxed only where it applies, with
+# #[expect(lint, reason = "...")]; #[allow] is refused.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Complexity and size: thresholds are in clippy.toml.
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+too_many_lines = "warn"
+too_many_arguments = "warn"
+# Failure must stop the work: no silent panics or leftovers in library code.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# A relaxed lint names its reason where it applies.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Point git at the repository's hooks. Run once per clone.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+git config core.hooksPath scripts/hooks
+echo "hooks installed: pre-commit (fast gate), commit-msg (commit rules), pre-push (deep gate)"

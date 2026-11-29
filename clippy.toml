@@ -1,0 +1,11 @@
+# Limits the gate enforces. Lower them freely; raising one is a decision
+# recorded in FACTORY.md with its reason.
+cognitive-complexity-threshold = 8
+excessive-nesting-threshold = 4
+too-many-lines-threshold = 40
+too-many-arguments-threshold = 5
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = false
+doc-valid-idents = ["GoToES", "PostgreSQL", ".."]

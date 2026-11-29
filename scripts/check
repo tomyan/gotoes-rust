@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# The gate. Stages run cheapest first and the first failure stops the run,
+# so the common mistakes are reported in seconds.
+#
+#   scripts/check fast   format, structure, lints, tests       (pre-commit)
+#   scripts/check full   fast + docs, doc tests, dependencies  (before review)
+#   scripts/check deep   full + commit rules, mutation gate    (pre-push, CI)
+#
+# Success is the exit code: 0 only when every stage of the level passed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+level="${1:-fast}"
+case "$level" in fast|full|deep) ;; *) echo "usage: scripts/check [fast|full|deep]" >&2; exit 64 ;; esac
+
+stage() {
+  local name="$1"; shift
+  local started=$SECONDS
+  printf '== %s\n' "$name"
+  if ! "$@"; then
+    printf 'FAILED: %s (%ss)\n' "$name" "$((SECONDS - started))" >&2
+    exit 1
+  fi
+  printf '   ok (%ss)\n' "$((SECONDS - started))"
+}
+
+# The test run has 30 s once the tests are built. A suite that needs longer
+# is a defect in the suite (CLAUDE.md, "Tests").
+run_tests() {
+  cargo nextest run --workspace --all-targets --no-run --quiet 2>&1 | tail -n 5
+  timeout --foreground 30 cargo nextest run --workspace --all-targets --no-tests=pass
+}
+
+stage "format"    cargo fmt --all --check
+stage "structure" scripts/structure-check
+stage "lints"     cargo clippy --workspace --all-targets --quiet -- -D warnings
+stage "tests"     run_tests
+[ "$level" = fast ] && { echo "fast gate passed"; exit 0; }
+
+stage "doc tests" timeout --foreground 120 cargo test --workspace --doc --quiet
+stage "docs"      env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
+stage "dependencies" cargo deny --log-level error check
+[ "$level" = full ] && { echo "full gate passed"; exit 0; }
+
+stage "commit rules" scripts/commit-check
+stage "mutation gate" scripts/mutation-gate
+echo "deep gate passed"

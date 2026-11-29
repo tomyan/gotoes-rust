@@ -1,0 +1,350 @@
+{
+  "fixtures": [
+    {
+      "seq": 1,
+      "id": "e1",
+      "owner": "allowed",
+      "created": "2026-10-11T00:00:00Z",
+      "schema_type": "filter_contract_alpha_v1",
+      "aggregate_type": "order",
+      "aggregate_id": "o-1",
+      "namespace": "orders",
+      "origin": {
+        "actor": ""
+      }
+    },
+    {
+      "seq": 2,
+      "id": "e2",
+      "owner": "review",
+      "created": "2026-10-11T00:00:00Z",
+      "schema_type": "filter_contract_alpha_v1",
+      "aggregate_type": "order",
+      "aggregate_id": "o-2",
+      "namespace": "orders",
+      "origin": {
+        "actor": ""
+      }
+    },
+    {
+      "seq": 3,
+      "id": "e3",
+      "owner": "allowed",
+      "created": "2026-10-11T00:00:00Z",
+      "schema_type": "filter_contract_beta_v1",
+      "aggregate_type": "payment",
+      "aggregate_id": "p-1",
+      "namespace": "payments",
+      "origin": {
+        "actor": ""
+      }
+    },
+    {
+      "seq": 4,
+      "id": "e4",
+      "owner": "other",
+      "created": "2026-10-11T00:00:00Z",
+      "schema_type": "filter_contract_beta_v1",
+      "aggregate_type": "payment",
+      "aggregate_id": "p-2",
+      "namespace": "payments",
+      "origin": {
+        "actor": ""
+      }
+    },
+    {
+      "seq": 5,
+      "id": "e5",
+      "owner": "allowed",
+      "created": "2026-10-11T00:00:00Z",
+      "schema_type": "filter_contract_beta_v1",
+      "aggregate_type": "order",
+      "aggregate_id": "o-3",
+      "namespace": "orders",
+      "origin": {
+        "actor": ""
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "no filters",
+      "filters": [],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e3",
+        "e4",
+        "e5"
+      ]
+    },
+    {
+      "name": "empty filter",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e3",
+        "e4",
+        "e5"
+      ]
+    },
+    {
+      "name": "one owner",
+      "filters": [
+        {
+          "owners": [
+            "allowed"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e3",
+        "e5"
+      ]
+    },
+    {
+      "name": "two owners",
+      "filters": [
+        {
+          "owners": [
+            "review",
+            "other"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e2",
+        "e4"
+      ]
+    },
+    {
+      "name": "owner wildcard",
+      "filters": [
+        {
+          "owners": [
+            "*"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e3",
+        "e4",
+        "e5"
+      ]
+    },
+    {
+      "name": "owner and wildcard",
+      "filters": [
+        {
+          "owners": [
+            "allowed",
+            "*"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e3",
+        "e4",
+        "e5"
+      ]
+    },
+    {
+      "name": "owner matching nothing",
+      "filters": [
+        {
+          "owners": [
+            "nobody"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": []
+    },
+    {
+      "name": "empty owners with namespace",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "orders",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e5"
+      ]
+    },
+    {
+      "name": "namespace",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "payments",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e3",
+        "e4"
+      ]
+    },
+    {
+      "name": "aggregate type",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": "order",
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e2",
+        "e5"
+      ]
+    },
+    {
+      "name": "aggregate IDs",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": [
+            "o-2",
+            "p-1"
+          ]
+        }
+      ],
+      "want_ids": [
+        "e2",
+        "e3"
+      ]
+    },
+    {
+      "name": "schema types",
+      "filters": [
+        {
+          "owners": null,
+          "namespace": "",
+          "schema_types": [
+            "filter_contract_beta_v1"
+          ],
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e3",
+        "e4",
+        "e5"
+      ]
+    },
+    {
+      "name": "owner and schema type in one filter",
+      "filters": [
+        {
+          "owners": [
+            "allowed"
+          ],
+          "namespace": "",
+          "schema_types": [
+            "filter_contract_beta_v1"
+          ],
+          "aggregate_type": null,
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e3",
+        "e5"
+      ]
+    },
+    {
+      "name": "owner and namespace in one filter",
+      "filters": [
+        {
+          "owners": [
+            "allowed"
+          ],
+          "namespace": "orders",
+          "schema_types": null,
+          "aggregate_type": "order",
+          "aggregate_ids": null
+        }
+      ],
+      "want_ids": [
+        "e1",
+        "e5"
+      ]
+    },
+    {
+      "name": "either of two filters",
+      "filters": [
+        {
+          "owners": [
+            "review"
+          ],
+          "namespace": "",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": null
+        },
+        {
+          "owners": null,
+          "namespace": "payments",
+          "schema_types": null,
+          "aggregate_type": null,
+          "aggregate_ids": [
+            "p-2"
+          ]
+        }
+      ],
+      "want_ids": [
+        "e2",
+        "e4"
+      ]
+    }
+  ]
+}

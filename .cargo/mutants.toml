@@ -1,0 +1,6 @@
+# cargo-mutants: each mutant is a deliberate break of the code. A mutant no
+# test catches fails the gate (FACTORY.md, "Mutation gate").
+test_tool = "nextest"
+timeout_multiplier = 3.0
+minimum_test_timeout = 20.0
+additional_cargo_test_args = ["--no-fail-fast"]

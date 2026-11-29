@@ -1,0 +1,11 @@
+# Ledger
+
+Go changes merged to `gotoesdev/gotoes` `main` after a package was ported here. A package is in step with Go when it has no open entry.
+
+| Go commit | Go package | Change | Rust needs it | Slice | Done |
+|---|---|---|---|---|---|
+
+Ported from, by package:
+
+| Go package | Rust crate | Go commit ported from |
+|---|---|---|
