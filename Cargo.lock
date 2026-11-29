@@ -46,6 +46,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotoes-postgres"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gotoes-server"
 version = "0.0.0"
 dependencies = [
@@ -53,14 +61,6 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
-]
-
-[[package]]
-name = "gotoes-postgres"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
