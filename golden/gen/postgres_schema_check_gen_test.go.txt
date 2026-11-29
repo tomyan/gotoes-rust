@@ -215,8 +215,13 @@ func genColumnEdits() []genEdit {
 		set("of another type", 1, genOtherType(column.dataType))
 		set("of the type in upper case", 1, strings.ToUpper(column.dataType))
 		set("of an empty type", 1, "")
+		set("of the type with text after it", 1, column.dataType+"[]")
+		set("of the type with text before it", 1, "public."+column.dataType)
+		set("of the type between spaces", 1, " "+column.dataType+" ")
+		set("named between spaces", 0, " "+name+" ")
+		set("with its default followed by a space", 4, column.defaultSQL+" ")
 		set("of the other nullability", 2, !column.notNull)
-		for _, identity := range []string{"a", "d", "", "x", "A"} {
+		for _, identity := range []string{"a", "d", "", "x", "A", "ad", "da", "a ", " "} {
 			if identity != column.identity {
 				set(fmt.Sprintf("with identity %q", identity), 3, identity)
 			}
@@ -278,6 +283,9 @@ func genIndexEdits() []genEdit {
 		})
 		add("with a predicate added", func(c *genCatalogue, table string) { row(c, table)[1] = index.definition + " WHERE (seq > 0)" })
 		add("with an empty definition", func(c *genCatalogue, table string) { row(c, table)[1] = "" })
+		add("with text before its definition", func(c *genCatalogue, table string) { row(c, table)[1] = "UNIQUE " + index.definition })
+		add("with its definition between spaces", func(c *genCatalogue, table string) { row(c, table)[1] = " " + index.definition + " " })
+		add("named between spaces", func(c *genCatalogue, table string) { row(c, table)[0] = " " + indexName(table, suffix) + " " })
 		add("unique", func(c *genCatalogue, table string) { row(c, table)[2] = true })
 		add("invalid", func(c *genCatalogue, table string) { row(c, table)[3] = false })
 		add("unique and invalid", func(c *genCatalogue, table string) { row(c, table)[2], row(c, table)[3] = true, false })
@@ -307,6 +315,10 @@ func genConstraintEdits() []genEdit {
 		add("over other columns", func(c *genCatalogue, table string) { row(c, table)[1] = "UNIQUE (owner, id)" })
 		add("in lower case", func(c *genCatalogue, table string) { row(c, table)[1] = strings.ToLower(constraint.definition) })
 		add("with an empty definition", func(c *genCatalogue, table string) { row(c, table)[1] = "" })
+		add("with text after its definition", func(c *genCatalogue, table string) { row(c, table)[1] = constraint.definition + " DEFERRABLE" })
+		add("with text before its definition", func(c *genCatalogue, table string) { row(c, table)[1] = "NOT " + constraint.definition })
+		add("with its definition between spaces", func(c *genCatalogue, table string) { row(c, table)[1] = " " + constraint.definition + " " })
+		add("named between spaces", func(c *genCatalogue, table string) { row(c, table)[0] = " " + constraintName(table, suffix) + " " })
 		add("reported as an index and not a constraint", func(c *genCatalogue, table string) {
 			c.Constraints = genRemove(c.Constraints, constraintName(table, suffix))
 			c.Indexes = append(c.Indexes, []any{constraintName(table, suffix), constraint.definition, true, true})
@@ -340,6 +352,23 @@ func genOtherEdits() []genEdit {
 		}},
 		{"the retired column named in upper case", addColumn("ERASURE_ON_NEWER_AGGREGATE_EVENT", "boolean", false, "", "false")},
 		{"a column named as the retired one with a suffix", addColumn("erasure_on_newer_aggregate_event_2", "boolean", false, "", "false")},
+		{"a column named as the retired one between spaces", addColumn(" erasure_on_newer_aggregate_event ", "boolean", false, "", "false")},
+		{"every defined item different in every way, and the retired column", func(c *genCatalogue, table string) {
+			for i, column := range eventColumnsSchema {
+				identity := "d"
+				if column.identity == "" {
+					identity = "a"
+				}
+				c.Columns[i] = []any{column.name, genOtherType(column.dataType), !column.notNull, identity, column.defaultSQL + "x"}
+			}
+			c.Columns = append(c.Columns, []any{"erasure_on_newer_aggregate_event", "boolean", false, "", "false"})
+			for i := range c.Indexes {
+				c.Indexes[i][1], c.Indexes[i][2], c.Indexes[i][3] = "gin (data)", true, false
+			}
+			for i := range c.Constraints {
+				c.Constraints[i][1] = "CHECK ((seq > 0))"
+			}
+		}},
 		{"an added index", func(c *genCatalogue, table string) {
 			c.Indexes = append(c.Indexes, []any{"idx_" + table + "_audit", "btree (audit_note)", false, true})
 		}},
@@ -400,9 +429,14 @@ func genOtherEdits() []genEdit {
 }
 
 // genTables are the table names every single edit is checked under. The
-// last three are not names the store's constructors accept; checkSchema
-// itself takes any text.
-var genTables = []string{"events", "quotes", "carrier_quotes_2026", "e", "_", "delivery.events", "Quotes", ""}
+// last five are not names the store's constructors accept (the fifth
+// makes index names of more than 63 bytes); checkSchema itself takes any
+// text.
+var genTables = []string{
+	"events", "quotes", "carrier_quotes_2026", "e", "_",
+	"carrier_quotes_received_in_the_year_2026_from_every_carrier_archive",
+	"delivery.events", "Quotes", " quotes ", "",
+}
 
 func genCases(t *testing.T, db *sql.DB) []genCase {
 	var cases []genCase

@@ -61,7 +61,7 @@ src/schema_check/expected.rs: impl ExpectedSchema {
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/schema_check.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check.rs: impl fmt::Display for SchemaCheckError {
 src/schema_check.rs: impl std::error::Error for SchemaCheckError {}

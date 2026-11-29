@@ -403,8 +403,9 @@ fn old_sql_file_rows() -> Rows {
 
 // Go: TestApplySchema_GivenATableOfTheOldSQLFileShape_WhenApplied_ThenItFailsNamingOwnerAndStartNamesEveryDifference
 // (the assertions on Start's error). The rows are the old file's table as
-// PostgreSQL reports it; Go's test runs ApplySchema on it first, which fails
-// at the index on owner, and what that leaves behind is not stated in Go.
+// PostgreSQL reports it. Go's test runs ApplySchema on it first; that
+// returns at its first step, the index on owner, and leaves the table as it
+// was.
 #[test]
 fn given_a_table_of_the_old_sql_file_shape_then_the_error_names_every_difference() {
     let text = refusal(old_sql_file_rows());
