@@ -69,3 +69,7 @@ New entries:
 9. `validate_erase_scope` and `erase_aggregate_statement` take four scope strings in a row. Use a crate-private `AggregateScope` struct, which also lets the argument limit go to 4 in library code (finding 41). Founder for the rows; no public API.
 10. `ReaderError.err` should be `cause`. Decide, for the workspace, whether public structs with public fields that port growing Go structs (`ReaderError`, P7's `BufferStats`) are `#[non_exhaustive]` (finding 42). Founder.
 11. Name the table parameter `table_name` throughout `gotoes-postgres`'s crate-private functions (`erasure`, `notification`) (finding 43). Tidy, low.
+
+## Authors' notes
+
+- 2026-11-29, slice P4 (the author's note, not a review). `gotoes-postgres::go_time::parse_rfc3339` is a second implementation of the RFC 3339 decoding in `gotoes::rfc3339`, which is private to the `gotoes` crate. Both are checked against `golden/times.json`. One of them should serve both crates; making the `gotoes` one reachable changes that crate's surface, which is the founder's decision.

@@ -18,6 +18,11 @@ src/buffer/stats.rs: pub bytes: usize,
 src/buffer/stats.rs: pub oldest_seq: i64,
 src/buffer/stats.rs: pub newest_seq: i64,
 src/buffer/stats.rs: pub watermark: i64,
+src/checkpoint.rs: #[derive(Debug)]
+src/checkpoint.rs: impl fmt::Display for MalformedCheckpointError {
+src/checkpoint.rs: impl Error for MalformedCheckpointError {
+src/checkpoint_decode.rs: impl GapFilledCheckpoint {
+src/checkpoint_decode.rs: impl<'de> Visitor<'de> for CheckpointVisitor {
 src/erasure/expired.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/erasure/expired.rs: impl fmt::Display for BatchSizeBelowOne {
 src/erasure/expired.rs: impl std::error::Error for BatchSizeBelowOne {}
@@ -31,6 +36,9 @@ src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/error_class.rs: impl ErrorFacts<'_> {
 src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
 src/filter_sql.rs: impl QueryArgs {
+src/gap_marker.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/go_time.rs: #[derive(Debug, PartialEq, Eq)]
+src/go_time.rs: impl fmt::Display for YearOutOfRange {
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
 src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +89,13 @@ src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check.rs: impl fmt::Display for SchemaCheckError {
 src/schema_check.rs: impl std::error::Error for SchemaCheckError {}
 src/schema_check.rs: impl TableCatalogue {
+src/system.rs: #[derive(Debug, PartialEq, Eq)]
+src/system.rs: impl fmt::Display for EncodeError {
+src/system.rs: impl std::error::Error for EncodeError {}
+src/system.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/system.rs: impl GapMarker {
+src/system.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/system.rs: impl GapFilledCheckpoint {
 src/table_name.rs: #[derive(Debug, PartialEq, Eq)]
 src/table_name.rs: impl fmt::Display for TableNameError {
 src/table_name.rs: impl std::error::Error for TableNameError {}
