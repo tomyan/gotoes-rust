@@ -1,16 +1,16 @@
-Commit: 2ea87008167e61f6bfd27b067c9d6d7889888790
+Commit: 41922ba6c91ab49172372e1cfd0e31acbfff01c1
 Verdict: pass
 
 # Fidelity review of slice C1 (read-filter rules)
 
 Base f599af3dae74907e4470c46695df016bf6da28a6. Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (a fresh clone, `main`), source `authorise/filters.go`.
 
-Nothing is missing or weakened. One observation that does not change the verdict is under "Observations".
+Nothing is missing or weakened. This report replaces the one written for 2ea87008167e61f6bfd27b067c9d6d7889888790; what changed since then is under "Changes since 2ea8700".
 
 ## What was run
 
-- `cargo test -p gotoes-authorise --offline`: 42 unit tests and 7 tests of `tests/public_api.rs` pass.
-- The reference table was regenerated from the clone with the commands in the header of `golden/gen/read_filters_gen_test.go.txt` (copied to `authorise/zz_read_filters_gen_test.go`, run with `READ_FILTERS_GOLDEN` set to a path in the scratchpad, then deleted). The output is byte for byte `golden/read_filters.json` (`cmp`: identical; 1815 lines, 922178 bytes, 1813 cases). The generator calls Go's own `validateReadGrant`, `validateClientFilters` and `intersectReadFilters`; `table_tests.rs` compares all three results of every case, error text in full and effective filters by equality.
+- `cargo test -p gotoes-authorise --offline`: 52 unit tests and 7 tests of `tests/public_api.rs` pass.
+- The reference table was regenerated from the clone with the commands in the header of `golden/gen/read_filters_gen_test.go.txt` (copied to `authorise/zz_read_filters_gen_test.go`, run with `READ_FILTERS_GOLDEN` set to a path in the scratchpad, then deleted). The output is byte for byte `golden/read_filters.json` (`cmp`: identical; 2514 lines, 1111670 bytes, 2512 cases). The generator calls Go's own `validateReadGrant`, `validateClientFilters` and `intersectReadFilters`; `table_tests.rs` compares all three results of every case, error text in full and effective filters by equality.
 
 Rust test names below are in `crates/gotoes-authorise/src/read_filters/tests.rs` unless a file is named.
 
@@ -62,8 +62,18 @@ Out of scope: the HTTP status and `queryCount() == 0`.
 
 ## Rust tests beyond Go's tests
 
-`attack_tests.rs`, `intersection_tests.rs`, `error/tests.rs` and `tests/public_api.rs` assert more than Go's tests do. Each assertion was read against `authorise/filters.go` and is what the Go source returns: the order of checks in both validations, the selector order (owners, schema types, aggregate IDs), duplicates counting towards the 100, the intersection not validating the grant, a copy of the grant of any size when there is no narrowing, granted order and de-duplication in `intersectValues`, a present and empty aggregate type being a value, impossible pairs not counting towards the 64, and every message text. No Rust test asserts behaviour that neither a Go test nor the Go source supports. The tests that build an error with limits other than 64 and 100 (`given_the_fields_of_a_refusal_then_the_text_holds_them_and_not_the_limits`) test the Rust `Display` form of a MAPPING.md row (the limit is a field), not a Go behaviour, and claim nothing about Go.
+`attack_tests.rs`, `intersection_tests.rs`, `value_tests.rs`, `property_tests.rs`, `error/tests.rs` and `tests/public_api.rs` assert more than Go's tests do. Each assertion was read against `authorise/filters.go` and is what the Go source returns: the order of checks in both validations, the selector order (owners, schema types, aggregate IDs), duplicates counting towards the 100, the intersection not validating the grant, a copy of the grant of any size when there is no narrowing, granted order and de-duplication in `intersectValues`, a present and empty aggregate type being a value, impossible pairs not counting towards the 64, and every message text. No Rust test asserts behaviour that neither a Go test nor the Go source supports. The tests that build an error with limits other than 64 and 100 (`given_the_fields_of_a_refusal_then_the_text_holds_them_and_not_the_limits`) test the Rust `Display` form of a MAPPING.md row (the limit is a field), not a Go behaviour, and claim nothing about Go.
 
-## Observations (not blocking)
+## Changes since 2ea8700
 
-- The two sse cases above use the namespace `"tests"`; the Rust test uses `"orders"`, the literal of the identical authorise test, and the comment on `given_an_invalid_grant_then_it_is_refused` cites only the authorise test. `validateReadGrant` never reads the namespace, the Rust assertion is stricter than Go's (exact variant and branch against "status >= 400"), and the attack test covers an ownerless filter with every other field set, so the behaviour is checked. Citing the sse test in that comment would make the correspondence traceable.
+`git diff 2ea8700 HEAD`: no library code changed (`read_filters.rs` gains only two `#[cfg(test)] mod` lines; `error.rs`, `lib.rs` and `tests/public_api.rs` are unchanged).
+
+- No ported Go assertion was removed or weakened. `tests.rs`, which holds every test ported from Go's test files, changed only by a comment: `given_an_invalid_grant_then_it_is_refused` now also cites sse `TestHandler_GivenInvalidReadGrant_...` and says its namespace is `"tests"` where the Rust test has `"orders"`. That settles the observation of the earlier report.
+- Three tests moved from `intersection_tests.rs` to `value_tests.rs` under the same names: `given_two_lists_then_the_result_is_what_both_hold_in_the_grants_order_once_each` (the same 12 rows), `given_two_aggregate_types_then_they_meet_only_when_equal_or_one_is_absent` (the same 12 rows) and `given_two_namespaces_then_they_meet_only_when_equal_or_one_is_empty`. Of the last one's 9 rows, 8 stayed; `("orders", " orders")` moved to `given_a_blank_padded_or_wildcard_namespace_then_it_is_a_value_like_any_other`, and a row of long values differing in the last byte was added. None of the three is a port of a Go test.
+- New tests, each read against `authorise/filters.go`, which compares values with `==` and a map lookup, byte for byte, and treats `*` specially only among a grant's owners:
+  - `value_tests.rs`: blank, tab, padded, slash-ended, NUL-holding and `"*"` values of namespaces, aggregate types, schema types and aggregate IDs are ordinary values; equal lists with a repeated value give it once; a 200-value granted list keeps the granted order. As the source does.
+  - `intersection_tests.rs`: a granted filter written twice gives its conjunctions twice; the 64 limit is checked when a pair is added, so impossible pairs after the 64th result are accepted. As the source does (`len(effective) > MaxFilterBranches` after each `append`).
+  - `attack_tests.rs`: more owners that only resemble the wildcard are accepted in a grant (`"\t"`, `"\t*"`, `"*\t"`, `"* "`); client owners `" "` and `"\t"` are refused. As the source does (`owner == "" || owner == "*"`; `len(filter.Owners) != 0`).
+  - `property_tests.rs`: for 4000 generated pairs and 400 events, an event is matched by the effective filters exactly when the grant matches it and the client's filters match it (`Filter::matches`, `matches_filters` of slice A3), and the effective owners are granted owners in order. No Go test states this; it follows from the Go source (each conjunction is the field-wise intersection, with the granted owners) and nothing in Go contradicts it.
+  - `error/tests.rs` `given_a_width_and_a_precision_then_every_refusal_is_written_whole_and_unpadded`: differs from Go's `fmt` on purpose and is covered by the amended "proposed" row of MAPPING.md for the errors ("`Display` writes the whole text whatever width or precision the format gives").
+- The generator gained 699 cases (special list values and texts, two-owner granted filters written twice); `table_tests.rs` now expects 2512 cases, 1020 with effective filters and 2409 with an accepted grant, and still compares every case in full.
