@@ -119,3 +119,42 @@ fn given_a_refusal_then_it_is_a_standard_error_with_no_source() {
     assert!(standard.source().is_none());
     assert_eq!(standard.to_string(), "read filter intersection is empty");
 }
+
+// Go's `fmt` pads and cuts an error's text when a verb has a width or a
+// precision (`%40.4v`). Rust's `Display` here writes the whole text whatever
+// the width, the precision or the alignment: this pins that.
+#[test]
+fn given_a_width_and_a_precision_then_every_refusal_is_written_whole_and_unpadded() {
+    let selector = ReadFilterError::SelectorLimit {
+        source: "client",
+        branch: 1,
+        selector: "owners",
+        values: 101,
+        limit: 100,
+    };
+    let branches = (65, 64);
+    let all = [
+        ReadFilterError::EmptyGrant,
+        ReadFilterError::GrantBranchLimit {
+            branches: branches.0,
+            limit: branches.1,
+        },
+        ReadFilterError::GrantFilterWithoutOwner { branch: 1 },
+        ReadFilterError::GrantFilterNonConcreteOwner { branch: 1 },
+        ReadFilterError::ClientBranchLimit {
+            branches: branches.0,
+            limit: branches.1,
+        },
+        ReadFilterError::ClientFilterWithOwners { branch: 1 },
+        selector,
+        ReadFilterError::IntersectionBranchLimit { limit: 64 },
+        ReadFilterError::EmptyIntersection,
+    ];
+    for error in all {
+        let text = error.to_string();
+        assert!(text.len() > 20 && text.len() < 80, "{text}");
+        assert_eq!(format!("{error:>80.3}"), text);
+        assert_eq!(format!("{error:<80}"), text);
+        assert_eq!(format!("{error:.3}"), text);
+    }
+}

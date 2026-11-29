@@ -179,7 +179,9 @@ fn given_an_empty_or_wildcard_owner_anywhere_in_a_grant_then_it_is_refused() {
 
 #[test]
 fn given_an_owner_that_only_resembles_the_wildcard_then_the_grant_is_accepted() {
-    for owner in [" ", "**", "*a", "team:*", " * ", "owner-a"] {
+    for owner in [
+        " ", "\t", "**", "*a", "team:*", " * ", "\t*", "*\t", "* ", "owner-a",
+    ] {
         let grant = [owned_by(&[owner]), owned_by(&["owner-a", owner])];
         assert_eq!(validate_read_grant(&grant), Ok(()), "{owner:?}");
     }
@@ -257,6 +259,8 @@ fn given_client_owners_then_they_are_refused_whatever_else_the_filter_holds() {
         owned_by(&["owner-a"]),
         owned_by(&[""]),
         owned_by(&["*"]),
+        owned_by(&[" "]),
+        owned_by(&["\t"]),
         full,
         many,
     ] {

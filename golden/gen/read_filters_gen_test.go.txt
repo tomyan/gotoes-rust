@@ -315,19 +315,42 @@ func goldenValueCases() []goldenInput {
 		nil, {"a"}, {"b"}, {"a", "b"}, {"b", "a"}, {"b", "c"}, {"c", "d"}, {"a", "a"}, {"a", "b", "a"},
 		{"b", "a", "b", "c", "a"}, {"c", "b", "a"}, {"c", "c", "a", "a"}, {"A"}, {"ab"}, {""}, {"", "a"}, {"a "},
 	}
-	texts := []string{"", "orders", "billing", "Orders", "orders-eu", "order", " orders", "*"}
+	// Values that are blank, padded, end in a slash, hold a NUL, are the
+	// owner wildcard, or differ only after their 16th or 32nd byte. Go
+	// compares every one of them as an ordinary value.
+	special := [][]string{
+		{" "}, {"\t"}, {" a"}, {"a/"}, {"a\x00x"}, {"*"}, {"*", "a"}, {"a", "a", "b"},
+		{"quote-0123456789-0123456789-01234-a"}, {"quote-0123456789-0123456789-01234-b"},
+	}
+	plain := [][]string{nil, {"a"}, {"a", "b"}, {"a "}}
+	texts := []string{
+		"", "orders", "billing", "Orders", "orders-eu", "order", " orders", "*",
+		" ", "\t", "orders ", "orders/", "orders\x00x", "orders-0123456789-a", "orders-0123456789-b",
+	}
 	var inputs []goldenInput
+	listCase := func(granted, requested []string) {
+		inputs = append(inputs, goldenInput{
+			name:      fmt.Sprintf("schema types: %q with %q", granted, requested),
+			grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: granted}},
+			narrowing: []gotoes.Filter{{SchemaTypes: requested}},
+		}, goldenInput{
+			name:      fmt.Sprintf("aggregate IDs: %q with %q", granted, requested),
+			grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: granted}},
+			narrowing: []gotoes.Filter{{AggregateIDs: requested}},
+		})
+	}
+	for _, first := range special {
+		for _, second := range special {
+			listCase(first, second)
+		}
+		for _, second := range plain {
+			listCase(first, second)
+			listCase(second, first)
+		}
+	}
 	for _, granted := range lists {
 		for _, requested := range lists {
-			inputs = append(inputs, goldenInput{
-				name:      fmt.Sprintf("schema types: %q with %q", granted, requested),
-				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, SchemaTypes: granted}},
-				narrowing: []gotoes.Filter{{SchemaTypes: requested}},
-			}, goldenInput{
-				name:      fmt.Sprintf("aggregate IDs: %q with %q", granted, requested),
-				grant:     []gotoes.Filter{{Owners: []string{"owner-a"}, AggregateIDs: granted}},
-				narrowing: []gotoes.Filter{{AggregateIDs: requested}},
-			})
+			listCase(granted, requested)
 		}
 	}
 	optional := func(index int) (*string, string) {
@@ -454,6 +477,12 @@ func goldenBranchCases() []goldenInput {
 			[]gotoes.Filter{{Namespace: "billing"}, {Namespace: "orders", AggregateIDs: []string{"quote-1"}}}},
 		{"branches: the same requested filter twice", []gotoes.Filter{orders}, []gotoes.Filter{schema, schema}},
 		{"branches: the same granted filter twice", []gotoes.Filter{orders, orders}, []gotoes.Filter{schema}},
+		{"branches: the same two-owner granted filter twice", goldenRepeat(2, gotoes.Filter{Owners: []string{"owner-a", "owner-b"}, Namespace: "orders"}),
+			[]gotoes.Filter{schema, {Namespace: "orders"}}},
+		{"branches: the same two-owner granted filter twice, nothing requested", goldenRepeat(2, gotoes.Filter{Owners: []string{"owner-a", "owner-b"}, Namespace: "orders"}), nil},
+		{"branches: the same two-owner granted filter three times among others", []gotoes.Filter{
+			{Owners: []string{"owner-a", "owner-b"}}, orders, {Owners: []string{"owner-a", "owner-b"}}, {Owners: []string{"owner-a", "owner-b"}},
+		}, []gotoes.Filter{schema}},
 		{"branches: an empty requested filter beside a narrowing one", []gotoes.Filter{orders}, []gotoes.Filter{{}, schema}},
 		{"branches: only the last pair possible", []gotoes.Filter{orders, billing}, []gotoes.Filter{{Namespace: "shipping"}, {Namespace: "billing"}}},
 		{"branches: only the first pair possible", []gotoes.Filter{orders, billing}, []gotoes.Filter{{Namespace: "orders"}, {Namespace: "shipping"}}},
