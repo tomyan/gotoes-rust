@@ -1,5 +1,34 @@
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: pub enum ReadFilterError {
+src/error.rs: EmptyGrant,
+src/error.rs: GrantBranchLimit {
+src/error.rs: branches: usize,
+src/error.rs: limit: usize,
+src/error.rs: },
+src/error.rs: GrantFilterWithoutOwner {
+src/error.rs: branch: usize,
+src/error.rs: },
+src/error.rs: GrantFilterNonConcreteOwner {
+src/error.rs: branch: usize,
+src/error.rs: },
+src/error.rs: ClientBranchLimit {
+src/error.rs: branches: usize,
+src/error.rs: limit: usize,
+src/error.rs: },
+src/error.rs: ClientFilterWithOwners {
+src/error.rs: branch: usize,
+src/error.rs: },
+src/error.rs: SelectorLimit {
+src/error.rs: source: &'static str,
+src/error.rs: branch: usize,
+src/error.rs: selector: &'static str,
+src/error.rs: values: usize,
+src/error.rs: limit: usize,
+src/error.rs: },
+src/error.rs: IntersectionBranchLimit {
+src/error.rs: limit: usize,
+src/error.rs: },
+src/error.rs: EmptyIntersection,
 src/error.rs: impl fmt::Display for ReadFilterError {
 src/error.rs: impl std::error::Error for ReadFilterError {}
 src/lib.rs: pub use error::ReadFilterError;
@@ -9,3 +38,6 @@ src/read_filters.rs: pub const MAX_SELECTOR_VALUES: usize = 100;
 src/read_filters.rs: pub fn validate_read_grant(filters: &[Filter]) -> Result<(), ReadFilterError> {
 src/read_filters.rs: pub fn validate_client_filters(filters: &[Filter]) -> Result<(), ReadFilterError> {
 src/read_filters.rs: pub fn intersect_read_filters(
+src/read_filters.rs: grant: &[Filter],
+src/read_filters.rs: narrowing: &[Filter],
+src/read_filters.rs: ) -> Result<Vec<Filter>, ReadFilterError> {
