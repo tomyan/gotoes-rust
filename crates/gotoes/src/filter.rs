@@ -3,6 +3,8 @@
 use crate::EventMetadata;
 
 #[cfg(test)]
+mod list_tests;
+#[cfg(test)]
 mod tests;
 
 /// In [`Filter::owners`], matches every owner.

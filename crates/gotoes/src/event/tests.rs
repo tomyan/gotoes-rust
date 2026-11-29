@@ -329,3 +329,34 @@ fn given_a_field_name_in_another_case_when_decoded_then_the_field_is_absent_and_
         );
     }
 }
+
+#[test]
+fn given_null_for_each_metadata_field_when_decoded_then_it_is_refused() {
+    let fields = [
+        "seq",
+        "id",
+        "owner",
+        "created",
+        "schema_type",
+        "aggregate_type",
+        "aggregate_id",
+        "namespace",
+        "origin",
+    ];
+    for field in fields {
+        let mut event = full_event();
+        event["metadata"][field] = serde_json::Value::Null;
+        assert!(decode(&event).is_err(), "null for {field} must be refused");
+    }
+    for field in ["actor", "agent"] {
+        let mut event = full_event();
+        event["metadata"]["origin"][field] = serde_json::Value::Null;
+        assert!(
+            decode(&event).is_err(),
+            "null for origin.{field} must be refused"
+        );
+    }
+    let mut event = full_event();
+    event["metadata"] = serde_json::Value::Null;
+    assert!(decode(&event).is_err(), "null for metadata must be refused");
+}

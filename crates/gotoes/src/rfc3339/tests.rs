@@ -169,3 +169,18 @@ fn given_each_reference_time_when_decoded_as_created_or_as_an_expiry_then_parse_
         assert_eq!(expiring.is_ok(), accepted, "expires_at {:?}", case.input);
     }
 }
+
+#[test]
+fn given_a_fraction_of_one_to_thirty_digits_then_it_is_accepted_and_cut_to_nine() {
+    let digits = "123456789012345678901234567890";
+    for length in 1..=digits.len() {
+        let text = format!("2026-11-29T10:15:30.{}Z", &digits[..length]);
+        let time = parse(&text).unwrap_or_else(|| panic!("{text:?} must be accepted"));
+        let kept = format!("{:0<9}", &digits[..length.min(9)]);
+        assert_eq!(
+            time.nanosecond().to_string(),
+            kept.trim_start_matches('0'),
+            "{text:?}"
+        );
+    }
+}

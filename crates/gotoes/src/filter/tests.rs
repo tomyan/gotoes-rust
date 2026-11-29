@@ -72,7 +72,7 @@ fn given_the_filter_contract_when_each_fixture_is_tested_then_it_selects_the_con
     }
 }
 
-fn quote_event() -> EventMetadata {
+pub(super) fn quote_event() -> EventMetadata {
     EventMetadata {
         seq: 1,
         id: "test-1".to_owned(),
@@ -87,39 +87,39 @@ fn quote_event() -> EventMetadata {
     }
 }
 
-fn strings(values: &[&str]) -> Vec<String> {
+pub(super) fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|&value| value.to_owned()).collect()
 }
 
 /// Checks each named filter against the quote event.
-fn assert_matches(cases: &[(&str, Filter, bool)]) {
+pub(super) fn assert_matches(cases: &[(&str, Filter, bool)]) {
     for (name, filter, expected) in cases {
         assert_eq!(filter.matches(&quote_event()), *expected, "case {name:?}");
     }
 }
 
-fn namespace(name: &str) -> Filter {
+pub(super) fn namespace(name: &str) -> Filter {
     Filter {
         namespace: name.to_owned(),
         ..Filter::default()
     }
 }
 
-fn schema_types(values: &[&str]) -> Filter {
+pub(super) fn schema_types(values: &[&str]) -> Filter {
     Filter {
         schema_types: strings(values),
         ..Filter::default()
     }
 }
 
-fn aggregate_type(name: &str) -> Filter {
+pub(super) fn aggregate_type(name: &str) -> Filter {
     Filter {
         aggregate_type: Some(name.to_owned()),
         ..Filter::default()
     }
 }
 
-fn aggregate_ids(values: &[&str]) -> Filter {
+pub(super) fn aggregate_ids(values: &[&str]) -> Filter {
     Filter {
         aggregate_ids: strings(values),
         ..Filter::default()
@@ -269,7 +269,7 @@ fn exact_filter() -> Filter {
     }
 }
 
-fn owners(values: &[&str]) -> Filter {
+pub(super) fn owners(values: &[&str]) -> Filter {
     Filter {
         owners: strings(values),
         ..Filter::default()

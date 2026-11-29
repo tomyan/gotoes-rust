@@ -468,3 +468,19 @@ fn given_a_negative_at_least_sequence_with_each_other_option_then_it_is_still_re
         );
     }
 }
+
+#[test]
+fn given_latest_n_with_a_start_selector_on_a_live_query_then_it_is_refused() {
+    for (name, options) in start_selectors() {
+        let live = QueryOptions {
+            latest_n: Some(2),
+            stream: true,
+            ..options
+        };
+        assert_eq!(
+            live.validate(),
+            Err(QueryOptionsError::StartSelectorConflict),
+            "{name}"
+        );
+    }
+}

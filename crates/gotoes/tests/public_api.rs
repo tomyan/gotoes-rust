@@ -1,0 +1,146 @@
+//! Uses the crate as an application does: only through its public items.
+//! Every other test is inside the crate and would still pass if an item
+//! here stopped being public.
+
+use std::time::Duration;
+
+use gotoes::{
+    ErasureConfig, Event, EventMetadata, Filter, OWNER_WILDCARD, Origin, QueryOptions,
+    QueryOptionsError, matches_filters,
+};
+use time::OffsetDateTime;
+
+fn metadata() -> EventMetadata {
+    EventMetadata {
+        seq: 7,
+        id: "quote-event-1".to_owned(),
+        owner: "team:demo".to_owned(),
+        created: OffsetDateTime::UNIX_EPOCH,
+        schema_type: "quote_received_v1".to_owned(),
+        aggregate_type: "quote".to_owned(),
+        aggregate_id: "quote-1".to_owned(),
+        namespace: "delivery".to_owned(),
+        erasure: Some(ErasureConfig {
+            expires_at: Some(OffsetDateTime::UNIX_EPOCH),
+        }),
+        origin: Origin {
+            actor: "user:42".to_owned(),
+            agent: "cli/1.2".to_owned(),
+        },
+    }
+}
+
+#[test]
+fn given_only_public_items_then_an_event_is_built_encoded_and_decoded() {
+    let event = Event {
+        metadata: metadata(),
+        data: 12.5_f64,
+    };
+    let encoded = serde_json::to_string(&event).expect("an event encodes");
+    let decoded: Event<f64> = serde_json::from_str(&encoded).expect("it decodes");
+    assert_eq!(decoded.metadata, metadata());
+    assert!((decoded.data - 12.5).abs() < f64::EPSILON);
+    let raw: Event = serde_json::from_str(&encoded).expect("it decodes with a raw payload");
+    assert_eq!(raw.data.get(), "12.5");
+}
+
+#[test]
+fn given_only_public_items_then_a_filter_is_built_and_matched() {
+    let filter = Filter {
+        owners: vec![OWNER_WILDCARD.to_owned()],
+        namespace: "delivery".to_owned(),
+        schema_types: vec!["quote_received_v1".to_owned()],
+        aggregate_type: Some("quote".to_owned()),
+        aggregate_ids: vec!["quote-1".to_owned()],
+    };
+    assert_eq!(OWNER_WILDCARD, "*");
+    assert!(filter.matches(&metadata()));
+    assert!(matches_filters(&metadata(), std::slice::from_ref(&filter)));
+    let other = Filter {
+        namespace: "billing".to_owned(),
+        ..filter
+    };
+    assert!(!matches_filters(&metadata(), &[other]));
+}
+
+#[test]
+fn given_only_public_items_then_query_options_are_built_validated_and_resolved() {
+    let options = QueryOptions {
+        since_sequence: None,
+        from_interval: Some(Duration::from_mins(1)),
+        from_time: None,
+        from_now: false,
+        from_latest_schema_type: None,
+        stream: false,
+        latest_n: None,
+        to_sequence: Some(9),
+        from_primary: false,
+        at_least_sequence: Some(12),
+    };
+    assert_eq!(options.validate(), Ok(()));
+    assert_eq!(options.at_least_target(), Some(9));
+    let resolved = options.resolve_time_start(OffsetDateTime::UNIX_EPOCH);
+    assert_eq!(
+        resolved.from_time,
+        Some(OffsetDateTime::UNIX_EPOCH - Duration::from_mins(1))
+    );
+}
+
+/// The text of each refusal, reached by naming every variant.
+fn describe(error: &QueryOptionsError) -> &'static str {
+    match error {
+        QueryOptionsError::StartSelectorConflict => "conflict",
+        QueryOptionsError::FromPrimaryOnLiveQuery => "from primary",
+        QueryOptionsError::AtLeastSequenceOnLiveQuery => "at least, live",
+        QueryOptionsError::NegativeAtLeastSequence(_) => "at least, negative",
+    }
+}
+
+#[test]
+fn given_a_refusal_then_it_is_a_standard_error_and_each_variant_can_be_matched() {
+    let options = QueryOptions {
+        at_least_sequence: Some(-3),
+        ..QueryOptions::default()
+    };
+    let error = options.validate().expect_err("a negative value is refused");
+    assert_eq!(describe(&error), "at least, negative");
+    let as_standard: &dyn std::error::Error = &error;
+    assert_eq!(
+        as_standard.to_string(),
+        "QueryOptions.AtLeastSequence must not be negative; it is -3"
+    );
+    assert!(as_standard.source().is_none());
+}
+
+#[test]
+fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
+    assert_eq!(
+        Origin::default(),
+        Origin {
+            actor: String::new(),
+            agent: String::new()
+        }
+    );
+    assert_eq!(ErasureConfig::default(), ErasureConfig { expires_at: None });
+    let filter = Filter {
+        owners: Vec::new(),
+        namespace: String::new(),
+        schema_types: Vec::new(),
+        aggregate_type: None,
+        aggregate_ids: Vec::new(),
+    };
+    assert_eq!(Filter::default(), filter);
+    let options = QueryOptions {
+        since_sequence: None,
+        from_interval: None,
+        from_time: None,
+        from_now: false,
+        from_latest_schema_type: None,
+        stream: false,
+        latest_n: None,
+        to_sequence: None,
+        from_primary: false,
+        at_least_sequence: None,
+    };
+    assert_eq!(QueryOptions::default(), options);
+}

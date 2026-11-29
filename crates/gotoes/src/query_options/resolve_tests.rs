@@ -145,3 +145,13 @@ fn given_a_from_time_with_nanoseconds_when_resolved_then_they_are_kept() {
     let resolved = resolved_from_time(datetime!(2026-07-19 5:30:00.987654321 -7));
     assert_eq!(resolved, datetime!(2026-07-19 12:30:00.987654321 UTC));
 }
+
+#[test]
+fn given_an_interval_with_nanoseconds_when_resolved_then_they_are_taken_off_exactly() {
+    let options = with(|options| options.from_interval = Some(Duration::new(1, 1)));
+    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
+    assert_eq!(
+        resolved.from_time,
+        Some(datetime!(2026-07-19 9:59:58.999999999 UTC))
+    );
+}
