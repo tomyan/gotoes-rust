@@ -26,3 +26,9 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod go_quote;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod schema;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod table_name;
