@@ -145,8 +145,7 @@ impl QueryOptions {
     #[must_use]
     pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
         if let Some(interval) = self.from_interval.take() {
-            let started = in_utc(query_started_at);
-            self.from_time = Some(earlier_by(started, interval));
+            self.from_time = Some(in_utc(earlier_by(query_started_at, interval)));
         } else if let Some(from_time) = self.from_time {
             self.from_time = Some(in_utc(from_time));
         }

@@ -447,12 +447,3 @@ fn given_a_time_whose_utc_form_is_out_of_range_when_resolved_then_it_is_the_near
         Some(PrimitiveDateTime::MIN.assume_utc())
     );
 }
-
-#[test]
-fn given_a_query_start_out_of_range_in_utc_when_an_interval_is_resolved_then_it_counts_from_the_latest_time()
- {
-    let options = with(|options| options.from_interval = Some(Duration::from_secs(1)));
-    let resolved = options.resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
-    let latest = PrimitiveDateTime::MAX.assume_utc();
-    assert_eq!(resolved.from_time, Some(latest - Duration::from_secs(1)));
-}

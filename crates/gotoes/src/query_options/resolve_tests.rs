@@ -96,3 +96,11 @@ fn given_every_other_field_set_when_from_time_is_resolved_then_only_from_time_ch
         Some(UtcOffset::UTC)
     );
 }
+
+#[test]
+fn given_a_query_start_after_the_latest_time_in_utc_then_the_interval_is_taken_off_before_clamping()
+{
+    let options = with(|options| options.from_interval = Some(Duration::from_hours(1)));
+    let resolved = options.resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
+    assert_eq!(resolved.from_time, Some(datetime!(9999-12-31 23:59:59 UTC)));
+}
