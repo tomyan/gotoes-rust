@@ -111,5 +111,5 @@ The first cold review (2026-11-29, `reviews/A2/cold.md`) reviewed the factory wi
 - `LEDGER.md`: Go changes merged after a package was ported, and the slice that carries each into Rust.
 - `DIVERGENCE.md`: where the Rust store design differs from Go's, and why.
 - `TIDY.md`: factoring findings not yet fixed.
-- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them.
+- `golden/`: files generated from the Go code, with the Go commit in `golden/SOURCE`. `scripts/gen-golden` regenerates them. The exception is `golden/sse_internal.json`, which records what unexported functions of Go's package `sse` return: `scripts/gen-golden` cannot call them, so it is written by hand with the Go test in `golden/gen/sse_gen_test.go.txt`, whose header gives the commands.
 - `reviews/`: the review reports.

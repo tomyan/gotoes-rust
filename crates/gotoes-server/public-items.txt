@@ -1,0 +1,12 @@
+CloseReason
+DEFAULT_MAX_CONNECTION_DURATION
+DEFAULT_WRITE_TIMEOUT
+Observation
+ObservationType
+RequestRefusal
+StreamSettings
+StreamSettingsError
+event_frame
+heartbeat_frame
+resume_after
+stream_options
