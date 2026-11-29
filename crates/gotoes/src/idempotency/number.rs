@@ -105,13 +105,13 @@ fn exact(parts: &Parts<'_>) -> Option<Number> {
     if power.unsigned_abs() > LARGEST_POWER_OF_TEN {
         return None;
     }
-    let kept = digits.iter().rposition(|digit| *digit != b'0')? + 1;
-    let dropped = i64::try_from(digits.len() - kept).ok()?;
-    digits.truncate(kept);
+    let zeros = digits.iter().rev().take_while(|digit| **digit == b'0');
+    let trailing = zeros.count();
+    digits.truncate(digits.len() - trailing);
     Some(Number::Exact {
         negative: parts.negative,
         digits,
-        exponent: power.checked_add(dropped)?,
+        exponent: power.checked_add(i64::try_from(trailing).ok()?)?,
     })
 }
 
