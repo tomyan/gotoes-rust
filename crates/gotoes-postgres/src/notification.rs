@@ -10,20 +10,14 @@
 //! payload, so there is no function here that reads one: Go has none.
 
 use crate::bound_statement::{BoundStatement, Parameter};
+use crate::table_name::notification_channel;
 
 /// The statement that sends a notification. Parameters: `$1` the channel,
 /// `$2` the payload, both text. From Go's `notifyCommitted`.
 pub(crate) const NOTIFY_SQL: &str = "SELECT pg_notify($1, $2)";
 
-/// The `LISTEN`/`NOTIFY` channel for appends to `table`: the table name, so
-/// that a listener wakes only for its own table. Go's
-/// `Store.notificationChannel`.
-pub(crate) fn notification_channel(table: &str) -> &str {
-    table
-}
-
 /// The one notification a committed append of the sequences `seqs` sends on
-/// `table`'s channel: [`NOTIFY_SQL`] with the channel and, as the payload,
+/// `table`'s channel ([`notification_channel`]): [`NOTIFY_SQL`] with the channel and, as the payload,
 /// the highest of `seqs` in decimal. A batch of ten events sends one
 /// notification, not ten. `None` when `seqs` is empty: nothing is sent.
 /// The statement of Go's `notifyCommitted`.
