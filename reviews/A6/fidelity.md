@@ -1,19 +1,21 @@
-Commit: 50906ebd56688465b88b0b5df4cf04f89d5b113d
+Commit: 9dda01d0c5994a2f4735014d209ee061ff1b50e3
 Verdict: pass
 
 # Fidelity review, slice A6: sequence reference markers
 
 Base 2ed3b47a21cab610e507755edffe78f52e595578 (current `main`). Go reference: gotoes `main` at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). The local Go clone is at efa2219; `git diff 9bdd029 efa2219 -- internal/store/` is empty, so the Go tests below are the same at both.
 
-This is the fourth review. The third passed a0bb7cf77a3920506cb37ab5f0da069993064575. Since then the branch was rebased onto `main` and one commit (50906eb, public surface record) added. `git diff a0bb7cf HEAD` touches no file under `crates/gotoes/src/seq_ref/`, `crates/gotoes/src/seq_ref.rs`, `crates/gotoes/tests/` or `golden/seq_ref.json`; the changes are other slices' work from `main` (event shape tests, rfc3339, two time golden rows, a MAPPING note on duplicate JSON fields), scripts, and review files. The A6 rows of MAPPING.md are unchanged. Every Go test and table case was nonetheless read again against the Rust tests at this commit.
+This is the fifth review. The fourth passed 50906ebd56688465b88b0b5df4cf04f89d5b113d, and the third a0bb7cf77a3920506cb37ab5f0da069993064575. Between a0bb7cf and 50906eb the branch was rebased onto `main`; that diff touches nothing under `crates/gotoes/src/seq_ref/`, `seq_ref.rs`, `crates/gotoes/tests/` or `golden/seq_ref.json`.
+
+`git diff 50906eb 9dda01d` was read in full. Outside `reviews/` it changes three files. `golden/gen/main.go` and `golden/seq_ref.json` each gain the same two patch rows: "one located marker given twice, the higher position first" and "two spans with one start, the longer given first". Go refuses both with "its marker's span ... is not in the encoded data", for batch position 0 and for batch position 1. `table_tests.rs` changes two counts: patch cases go from 74 to 76, and the cases Go refuses from 49 to 51. No assertion was removed or loosened, and no library code changed. Both new rows have markers that tie on their start. For two elements Go's `sort.Slice` uses insertion sort and keeps the order given, which is the order the MAPPING row for `PatchSeqRefMarkers` gives for ties. Every Go test and table case was read again against the Rust tests at this commit.
 
 Nothing is missing and nothing is weakened. Every Go test function and every table case has a Rust test with the same inputs and the same expected value or error text.
 
 ## What was run
 
 - Go: `go test ./internal/store -run SeqRefMarker -count=1` passes (16 test functions, 12 subtests).
-- Rust: `cargo test -p gotoes` passes whole: 149 unit tests, 53 of them in `seq_ref` (the same 53 as at a0bb7cf; the extra unit test is from `main`), and 15 in `tests/public_api.rs`.
-- Golden files: `golden/gen/main.go` at this commit was run against an extract of Go 9bdd029 (`git archive`, in the scratchpad, as `internal/zz_goldengen`) into an empty directory. `events.json`, `filter_contract.json`, `query_options.json`, `seq_ref.json` and `times.json` are each byte for byte the committed file.
+- Rust: `cargo test -p gotoes` passes whole: 149 unit tests, 53 of them in `seq_ref` (the same 53 as at a0bb7cf and 50906eb), and 15 in `tests/public_api.rs`.
+- Golden files: `golden/gen/main.go` at 9dda01d was run against an extract of Go 9bdd029 (`git archive`, in the scratchpad, as `internal/zz_goldengen`) into an empty directory. `events.json`, `filter_contract.json`, `query_options.json`, `seq_ref.json` and `times.json` are each byte for byte the committed file.
 
 ## Go tests and their status
 
@@ -73,7 +75,7 @@ No Go test outside the three files asserts the behaviour of `SeqRefMarkers`, `Ra
 
 Each was checked against the Go source or against Go's own output; none asserts behaviour Go does not have, other than the differences MAPPING records.
 
-- `table_tests.rs` (6 tests): 82 find cases, 74 patch cases (a0bb7cf adds one reference or one located marker given twice, alone and with another between: Go locates both and refuses the patch for the overlapping span), each of the 256 byte values before and after a positive marker and a negative one, and each inside a span, against `golden/seq_ref.json`, which is Go's output and was regenerated identically. The bytes refused beside a marker are `+-.0123456789Ee`, as `continuesNumber` has them.
+- `table_tests.rs` (6 tests): 82 find cases, 76 patch cases, 51 of them refused (9dda01d adds the two tie rows above; a0bb7cf added one reference or one located marker given twice, alone and with another between: Go locates both and refuses the patch for the overlapping span), each of the 256 byte values before and after a positive marker and a negative one, and each inside a span, against `golden/seq_ref.json`, which is Go's output and was regenerated identically. The bytes refused beside a marker are `+-.0123456789Ee`, as `continuesNumber` has them.
 - `markers_tests.rs`: the range constants (Go source); out-of-range cases zero, negative and `i64::MAX` (same branch of `Next`); the eighth draw used after seven repeats, a new value handed out after a refusal, a source failing after a repeat, both ends of the range accepted (all follow from `Next` as written, `maxSeqRefMarkerDraws = 8`); the tests of `marker_from_random_bits` check the rejection sampling Go leaves to `crypto/rand.Int` (MAPPING row for `RandomSeqRefMarker`); the refusal carried in the source's error type (MAPPING row for `SeqRefMarkerSource`).
 - `markers_tests.rs`, added in 55919d5: a repeat of the marker before the last is drawn again, and a source stuck on it is refused after eight draws (Go's `used` map holds every marker handed out); a source stuck outside the range is refused after one draw each time; after each kind of refusal an earlier marker is still a repeat (`Next` removes nothing from `used`); `draw_marker` gives Go's `"draw a sequence reference marker: %w"` text; 10,000 real draws are spread over the range (a property of `crypto/rand.Int`, uniform over the span).
 - `markers_tests.rs`, added in a0bb7cf: the first marker and the 151st, returned again after 301 markers, are passed over (Go's `used` map holds every marker handed out); fifty offsets past the range in a row are each thrown away (`crypto/rand.Int` puts no bound on its draws; MAPPING row for `RandomSeqRefMarker`).

@@ -1,337 +1,148 @@
-Commit: 50906ebd56688465b88b0b5df4cf04f89d5b113d
+Commit: 9dda01d0c5994a2f4735014d209ee061ff1b50e3
 Verdict: fail
 
-# Test adversary report, slice A6 (sequence reference markers), third round
+# Test adversary report, slice A6 (sequence reference markers), fourth round
 
-Base 2ed3b47a21cab610e507755edffe78f52e595578. Go reference: the merged
-`main` at efa22193a5ac21acb52460d06e5052716fcdb812,
-`internal/store/seq_ref_{markers,find,patch}.go`. I made each attempt in a
-scratch work tree at the reviewed commit and ran it against
-`timeout 200 cargo nextest run -p gotoes --no-fail-fast`. The two that
-passed and are counted (W1, W2) also pass `scripts/check full`. The
-unchanged commit passes all 164 tests.
+Previous round: 50906eb, which failed on W1 and W2. Since then, 9dda01d
+adds two patch table rows and updates the two counts in `table_tests.rs`.
+The library code is unchanged. The rule applied is the one in
+`.claude/agents/test-adversary.md` at 9dda01d (identical to the one at
+50906eb): class (a) or (b) fails the slice; class (c) and bound-only
+variants are listed but do not fail it.
 
-## Summary and how the verdict was reached
+I made each attempt in a fresh scratch work tree at 9dda01d and ran it
+against `timeout 200 cargo nextest run -p gotoes --no-fail-fast`, with
+CARGO_TARGET_DIR unset. The two variants counted below (T1, T2) also pass
+`scripts/check full`. The unchanged commit passes all 164 tests. I took
+Go's answers from a scratch copy of `internal/store/seq_ref_find.go` and
+`seq_ref_patch.go` from the local Go checkout, which is at efa2219, with a
+small test added. The new rows were generated from Go 9bdd029. I did not
+check whether the patch code differs between the two commits.
 
-- Two class (b) wrong implementations pass (W1, W2). Both are in
-  `patch_seq_ref_markers`: they add a second sort key. Go's results confirm
-  that each one changes which refusal is returned when two markers have
-  the same `start`. A class (b) pass fails the slice under either form of
-  the rule: the one in my agent definition (any pass fails, except a
-  bound) and the one in `.claude/agents/test-adversary.md` at the
-  reviewed commit (class (c) does not fail).
-- Four class (c) variants pass. All are deliberate edits to the one line
-  in `random_seq_ref_marker` that connects the OS random source (N2, N3,
-  N4b, R1). No test inside the process can refuse N3 or N4b.
-- Two variants pass under the bounds exception (B1, B2).
-- Of the earlier rounds' passing variants, N5, N6 and N7 are now caught.
-  N1 and D2 are now caught at their earlier sizes. Bigger bounds still
-  pass (B1, B2).
+## Summary
 
-A note on the rule: my agent definition fails the slice on any pass except
-a bound. The definition checked in at the reviewed commit (founder
-decision, 2026-11-29) does not fail it on class (c). Because W1 and W2 are
-class (b), the verdict is `fail` under both. If W1 and W2 were fixed, the
-verdict would depend on which rule applies.
+- W1 and W2 are now caught.
+- Two more tie-break keys on the same sort still pass (T1, T2). They
+  belong to the same family as W1 and W2 and get the same class, (b). The
+  new rows cover the tie-breaks by `end` ascending and by `batch_index`.
+  They do not cover a tie-break by `marker`, or by `end` descending.
+  Verdict: `fail`.
+- Class (c) and the bounds exception: nothing changed since the last
+  round. The four `random_seq_ref_marker` edits (N2, N3, N4b, R1) and the
+  two bounds (B1, B2) still pass.
 
 ## 1. Passed and counted: class (b)
 
-### W1. Patch sorts the markers by start, then by end
+The rest of the code relies on the sort in `patch_seq_ref_markers` to keep
+markers with the same `start` in the order given, which Go's `sort.Slice`
+also does at these sizes. Any extra sort key changes which refusal is
+returned when two markers share a start. A table row refuses a key only
+when, in that row, the markers given first sort later on that key.
 
-Go sorts by `Start` only (`sort.Slice`). For two markers this sort is an
-insertion sort, so markers with the same start stay in the order given.
-This variant puts the shorter span first.
-
-```diff
---- a/crates/gotoes/src/seq_ref/patch.rs
-+++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -32,7 +32,7 @@ pub fn patch_seq_ref_markers<'a>(
-         return Ok(Cow::Borrowed(data));
-     }
-     let mut ordered = markers.to_vec();
--    ordered.sort_by_key(|marker| marker.start);
-+    ordered.sort_by_key(|marker| (marker.start, marker.end));
-     let mut patched = Vec::with_capacity(data.len());
-     let mut copied = 0;
-     let mut after = data;
-```
-
-Result: no test caught it (`cargo nextest run` and `scripts/check full`
-both pass). Input: data `[1234567890123456]`, markers
-`(1234567890123456, 0, 1, 17)` then `(1234567890123456, 1, 1, 5)`, seqs
-`[10, 11]`.
-
-- Go and the commit: `reference to batch position 1: its marker's span 1:5 is not in the encoded data`
-- W1: `reference to batch position 1: the encoded data holds "1234" at 1:5, not its marker 1234567890123456`
-
-Class (b): adding a tie-break to a sort key is an ordinary thing to do and
-needs no intent. It changes only which refusal a caller defect gets: two
-markers with the same start, which `find_seq_ref_markers` never returns.
-
-Test needed: a row in the patch table of `golden/gen/main.go`, "two spans
-with one start, the longer given first": the input above, with Go's
-refusal.
-
-### W2. Patch sorts the markers by start, then by batch position
+### T1. Tie-break by marker
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/patch.rs
 +++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -32,7 +32,7 @@ pub fn patch_seq_ref_markers<'a>(
-         return Ok(Cow::Borrowed(data));
-     }
+@@ -34,3 +34,3 @@ pub fn patch_seq_ref_markers<'a>(
      let mut ordered = markers.to_vec();
 -    ordered.sort_by_key(|marker| marker.start);
-+    ordered.sort_by_key(|marker| (marker.start, marker.batch_index));
++    ordered.sort_by_key(|marker| (marker.start, marker.marker));
      let mut patched = Vec::with_capacity(data.len());
-     let mut copied = 0;
-     let mut after = data;
 ```
 
-Result: no test caught it (`cargo nextest run` and `scripts/check full`
-both pass). The table's rows "one marker given twice" and "one located
-marker given twice" give the lower batch position first, so the order
-does not change for them. Input: data `[1234567890123456]`, markers
-`(1234567890123456, 1, 1, 17)` then `(1234567890123456, 0, 1, 17)`, seqs
+Result: no test caught it (nextest and `scripts/check full` both pass).
+In every table row where two markers share a start, they hold the same
+marker. Input: data `[1234567890123456]`, markers
+`(6543210987654321, 0, 1, 17)` then `(1234567890123456, 1, 1, 17)`, seqs
 `[10, 11]`.
 
-- Go and the commit: `reference to batch position 0: its marker's span 1:17 is not in the encoded data`
-- W2: `reference to batch position 1: its marker's span 1:17 is not in the encoded data`
+- Go and the commit: `reference to batch position 0: the encoded data holds "1234567890123456" at 1:17, not its marker 6543210987654321`
+- T1: `reference to batch position 0: its marker's span 1:17 is not in the encoded data`
 
-Class (b), for the same reason as W1.
+Class (b): it is the same kind of tie-break as W1 and W2, and it changes
+the refusal only for a caller defect.
 
-Test needed: a row in the patch table, "one marker given twice, the higher
-batch position first": the input above, with Go's refusal naming
-position 0.
-
-The Go results for both inputs come from a scratch copy of
-`seq_ref_find.go` and `seq_ref_patch.go` with a small test added. The
-commit's results come from a scratch integration test that uses the public
-API. Neither file is kept.
-
-## 2. Passed: class (c), deliberate edits to `random_seq_ref_marker`
-
-`random_seq_ref_marker` is `draw_marker(getrandom::u64)`. Tests cannot
-supply the OS random source or make it fail, so whatever stands in that
-one line is checked only by statistics on its output. Each variant below
-needs a deliberate edit there, beside a seam (`draw_marker`) that the tests
-do cover.
-
-### N2. 32 random bits spread over all 53 (earlier round, re-run)
+### T2. Tie-break by end, the longer span first
 
 ```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -36,7 +36,12 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    draw_marker(getrandom::u64)
-+    draw_marker(|| {
-+        getrandom::u32().map(|bits| {
-+            let bits = u64::from(bits);
-+            (bits << 21) | (bits >> 11)
-+        })
-+    })
- }
+--- a/crates/gotoes/src/seq_ref/patch.rs
++++ b/crates/gotoes/src/seq_ref/patch.rs
+@@ -34,3 +34,3 @@ pub fn patch_seq_ref_markers<'a>(
+     let mut ordered = markers.to_vec();
+-    ordered.sort_by_key(|marker| marker.start);
++    ordered.sort_by_key(|marker| (marker.start, std::cmp::Reverse(marker.end)));
+     let mut patched = Vec::with_capacity(data.len());
 ```
 
-Result: no test caught it. A test that refuses it: check that the low 21
-bits of the offset are not a function of the high bits. N3 passes any such
-test.
+Result: no test caught it (nextest and `scripts/check full` both pass).
+The new row "two spans with one start, the longer given first" already
+has the order this key produces. Input: data `[1234567890123456]`, markers
+`(1234567890123456, 0, 1, 5)` then `(1234567890123456, 1, 1, 17)`, seqs
+`[10, 11]`.
 
-### N3. A deterministic generator (earlier round, re-run)
+- Go and the commit: `reference to batch position 0: the encoded data holds "1234" at 1:5, not its marker 1234567890123456`
+- T2: `reference to batch position 0: its marker's span 1:5 is not in the encoded data`
 
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -36,7 +36,16 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    draw_marker(getrandom::u64)
-+    static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-+    draw_marker(|| {
-+        getrandom::u64().map(|_| {
-+            let count = DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-+            let mut mixed = count.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-+            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-+            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-+            mixed ^ (mixed >> 31)
-+        })
-+    })
- }
-```
+Class (b): putting the outer span first is a plausible tie-break, and it
+changes the refusal only for a caller defect.
 
-Result: no test caught it. No test inside one process can refuse it. The
-only check is in review: the body must be `draw_marker(getrandom::u64)`.
+### Tests needed
 
-### N4b. The source's error text is replaced (earlier round, re-run)
+Three rows in the patch table of `golden/gen/main.go`, each on data
+`[1234567890123456]` with seqs `[10, 11]`:
 
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -37,6 +37,7 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
-     draw_marker(getrandom::u64)
-+        .map_err(|_| SeqRefError::Draw("the random source failed".to_owned()))
- }
-```
+1. "two spans with one start, the shorter given first":
+   `(A, 0, 1, 5)`, `(A, 1, 1, 17)` (refuses T2).
+2. "two markers with one span, the higher marker given first":
+   `(B, 0, 1, 17)`, `(A, 1, 1, 17)` (refuses T1).
+3. "two markers with one span, the lower marker given first":
+   `(A, 0, 1, 17)`, `(B, 1, 1, 17)` (refuses the descending form of T1).
 
-Result: no test caught it. No test inside the process can refuse it, as
-for N3.
+Here A is 1234567890123456 and B is 6543210987654321. The existing rows
+already cover `end` ascending (W1), `batch_index` ascending (W2) and
+`batch_index` descending ("one marker given twice"). With the three new
+rows, every single-field tie-break in either direction is refused.
 
-### R1. Modulo reduction in place of rejection (new)
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -36,7 +36,7 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    draw_marker(getrandom::u64)
-+    draw_marker(|| getrandom::u64().map(|bits| bits % SPAN))
- }
-```
-
-Result: no test caught it. The bias is about 1 part in 2,300, too small
-for any sampling test to detect. If the same modulo is written in
-`marker_from_random_bits`, which a careless author would edit first, the
-draw-count tests catch it. Putting it here, beside a seam that is tested,
-is class (c).
-
-## 3. Passed under the bounds exception (not counted)
-
-### B1. `SeqRefMarkers` remembers only the last 512 markers
-
-The tests check for repeats at distances of 1, 2, 151 and 301 markers
-(`given_the_first_marker_again_after_three_hundred_others...`), a range of
-sizes. Any bound above 301 passes.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -1,6 +1,6 @@
--use std::collections::HashSet;
-+use std::collections::VecDeque;
-@@ -75,14 +75,14 @@
--    used: HashSet<i64>,
-+    used: VecDeque<i64>,
-@@
--        let used = HashSet::new();
-+        let used = VecDeque::new();
-@@ -106,7 +106,11 @@
--            if self.used.insert(marker) {
-+            if !self.used.contains(&marker) {
-+                if self.used.len() == 512 {
-+                    self.used.pop_front();
-+                }
-+                self.used.push_back(marker);
-                 return Ok(marker);
-```
-
-Result: no test caught it.
-
-### B2. The draw stops rejecting after 64 offsets past the range
-
-The tests use 0, 1, 3 and 50 rejected offsets in a row. Sixty-four in a
-row happen with probability about 0.11^64 per marker.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -56,11 +56,16 @@ pub(super) fn draw_marker<C: fmt::Display>(
- ) -> Result<i64, E> {
-+    let mut rejected = 0;
-     loop {
-         let offset = random_bits()? & OFFSET_BITS;
-         if offset < SPAN {
-             return Ok(MIN_SEQ_REF_MARKER + offset.cast_signed());
-         }
-+        rejected += 1;
-+        if rejected > 63 {
-+            return Ok(MIN_SEQ_REF_MARKER + (offset % SPAN).cast_signed());
-+        }
-     }
-```
-
-Result: no test caught it.
-
-## 4. Tried and caught
+## 2. Re-run and caught
 
 | Variant | Caught by |
 | --- | --- |
-| N5 (earlier), patch drops a marker given twice (`ordered.dedup()`) | `table_tests::given_each_patch_case_when_patched_then_the_result_is_gos` ("one located marker given twice") |
-| N6 (earlier), find drops a repeated reference | `table_tests::given_each_find_case_when_found_then_the_result_is_gos` ("one reference given twice") |
-| N7 (earlier), private-use characters quoted as `\u` and four digits | `error_tests::given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is` |
-| Find counts at most two occurrences (`occurrences.take(1).count()` for the others) | find table ("repeated three times", "overlapping itself twice") |
-| Find searches each marker after the previous marker's end (assumes data order) | find table, `patch_tests::given_two_markers_in_nested_data...`, `public_api::given_only_public_items_then_markers_are_handed_out_found_and_patched` |
-| `SeqRefMarkers::next` remembers only the draws of the current call | twelve marker tests, including both public API marker tests |
+| W1, `(start, end)` | `table_tests::given_each_patch_case_when_patched_then_the_result_is_gos` ("two spans with one start, the longer given first") |
+| W2, `(start, batch_index)` | same test ("one located marker given twice, the higher position first") |
+| `(start, Reverse(batch_index))` | same test ("one marker given twice") |
+| `(start, end, batch_index)` | same test |
+| N5, N6, N7, find counting at most two occurrences, find searching after the previous marker, `next` remembering only the current call's draws | as in the previous round. Each still fails one or more tests |
 
-```diff
---- a/crates/gotoes/src/seq_ref/find.rs
-+++ b/crates/gotoes/src/seq_ref/find.rs
-@@ -67,3 +67,3 @@
--    let others = occurrences.count();
-+    let others = occurrences.take(1).count();
-```
+`sort_unstable_by_key` still passes. As in the last round, I found no
+input on which its result differs from the commit's or Go's, so it is not
+counted.
 
-```diff
---- a/crates/gotoes/src/seq_ref/find.rs
-+++ b/crates/gotoes/src/seq_ref/find.rs
-@@ -46,3 +46,12 @@
--    markers.iter().map(|marker| locate(data, *marker)).collect()
-+    let mut from = 0;
-+    let mut out = Vec::new();
-+    for marker in markers {
-+        let mut found = locate(&data[from..], *marker)?;
-+        found.start += from;
-+        found.end += from;
-+        from = found.end;
-+        out.push(found);
-+    }
-+    Ok(out)
-```
+## 3. Class (c), listed, not failing
 
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -103,3 +103,5 @@
-     pub fn next(&mut self) -> Result<i64, E> {
-+        self.used.clear();
-+        let mut last = None;
-         for _ in 0..MAX_SEQ_REF_MARKER_DRAWS {
-@@ -108,3 +110,4 @@
--            if self.used.insert(marker) {
-+            if last != Some(marker) {
-+                self.used.insert(marker);
-                 return Ok(marker);
-             }
-+            last = Some(marker);
-```
+The library code is unchanged, so these are the variants and diffs of the
+previous round. Each is a deliberate edit to the one line
+`draw_marker(getrandom::u64)` in `random_seq_ref_marker`, which no test can
+reach with a source it controls. All four still pass:
 
-I also read the find table (82 rows), the patch table (74 rows), the three
-256-byte tables and the marker tests against these possible mistakes:
-- byte-boundary and ordering mistakes in find: refusals checked kind by
-  kind across markers, results returned sorted, a lossy UTF-8 search, a
-  zero-padded or unsigned format of the marker;
-- off-by-one mistakes in the patch span checks: an end equal to the
-  length, adjacent spans, an overlap of one byte;
-- sorting by `end`;
-- each end of the marker range, and draw counts of 7 and 9;
-- upper-case hexadecimal in the quoting.
+- N2: 32 random bits spread over 53. A test that refuses it would check
+  that the low bits of the offset are not a function of the high bits.
+- N3: a deterministic generator mixed from a counter. No test inside one
+  process can refuse it.
+- N4b: the source's error text is replaced. No test can refuse it,
+  because the OS source cannot be made to fail.
+- R1: `bits % SPAN` written in this line. The bias is about 1 in 2,300,
+  too small to detect. The same mistake in `marker_from_random_bits` is
+  caught.
 
-Each of these is refused by a row I can name. I did not run them all.
+The only check for all four is in review: the body of
+`random_seq_ref_marker` must be exactly `draw_marker(getrandom::u64)`.
 
-### Tried, no observable difference
+## 4. Bounds exception, listed, not failing
 
-- `sort_unstable_by_key` in patch: passes the suite. For 2, 12, 13, 20,
-  21 and 50 markers with the same span it names the same position as the
-  commit and as Go (position 1). I found no input where it is wrong, so it
-  is not counted. Go itself uses the unstable `sort.Slice`.
+- B1: `SeqRefMarkers` remembers only the last 512 markers. The tests check
+  repeat distances of 1, 2, 151 and 301.
+- B2: the draw stops rejecting after 64 out-of-range offsets. The tests
+  use 0, 1, 3 and 50.
 
-## 5. Tests needed
-
-1. Patch table row: two spans with the same start, the longer given
-   first (refuses W1).
-2. Patch table row: one marker given twice with the same span, the higher
-   batch position first (refuses W2).
-
-Both rows need Go's output, from `golden/gen/main.go`. A row with both
-features would refuse both variants together: same start, the longer
-span given first with the higher batch position. Separate rows say more.
+Both still pass. The diffs are those of the previous round.

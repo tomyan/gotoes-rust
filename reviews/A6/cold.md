@@ -1,12 +1,40 @@
-Commit: 50906ebd56688465b88b0b5df4cf04f89d5b113d
+Commit: 9dda01d0c5994a2f4735014d209ee061ff1b50e3
 Verdict: pass
 
-# Cold review, slice A6 (sequence reference markers), at 50906eb after the rebase
+# Cold review, slice A6 (sequence reference markers), confirm pass at 9dda01d (first review at 50906eb after the rebase)
 
 Base 2ed3b47 (main). Go reference gotoesdev/gotoes at 9bdd029 (golden/SOURCE).
 I judged the code at 50906eb on its own and did not rely on the earlier pass at a0bb7cf.
 
-## Gate
+## Confirm pass at 9dda01d
+
+The changes since 50906eb are 1ce3265, which adds the review reports, and
+9dda01d. 9dda01d adds two patch inputs to `golden/gen/main.go:689-690` and
+their two rows to `golden/seq_ref.json`, and in `table_tests.rs` raises the
+patch case count from 74 to 76 and the refused count from 49 to 51. No
+library code changed (`git diff 50906eb 9dda01d -- crates/gotoes/src` touches
+only `table_tests.rs`).
+
+- I ran the generator at 9dda01d against Go 9bdd029 in a scratch worktree.
+  All five golden files came out byte-identical to the ones committed.
+- Both new rows are refusals, which matches the counts going up by 2 and
+  2. "one located marker given twice, the higher position first" refuses
+  batch position 0's span 1:17. "two spans with one start, the longer given
+  first" refuses batch position 1's span 1:5. In both rows Go kept the
+  given order on the tie, and Rust's stable sort (`patch.rs:445`) gives the
+  same result. With markers tied on their start, the rows now tell apart
+  an implementation that keeps the given order from one that reverses it
+  or orders the ties by another key.
+- `scripts/check full` at 9dda01d exited 0 ("full gate passed").
+
+Observation 1 below still holds. For fewer than 12 elements, Go's
+`sort.Slice` uses insertion sort, which keeps the given order, and so do
+these two-marker rows. Go makes no such promise for larger inputs. The
+behaviour stays a decision recorded in the proposed MAPPING row.
+
+My earlier findings: none. My observations 1 to 4 are unchanged.
+
+## Gate (at 50906eb)
 
 `scripts/check full` at 50906eb exited 0. It ran format, structure, lints,
 164 tests, doc tests, docs and dependencies, and printed "full gate passed".
