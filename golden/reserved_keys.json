@@ -25,7 +25,13 @@
     "systemwatermark",
     "quote",
     "delivery",
-    "*"
+    "*",
+    "\tsystem",
+    "system\t",
+    "system\r",
+    "\twatermark",
+    "watermark\t",
+    "watermark\r"
   ],
   "errors": [
     "event key namespace \"system\", aggregate type \"system\" is reserved for the store's gap markers and watermark checkpoints",

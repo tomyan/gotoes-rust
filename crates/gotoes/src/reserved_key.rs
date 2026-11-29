@@ -1,11 +1,14 @@
-//! The keys a store keeps for rows it writes itself. PostgreSQL stores write
-//! two kinds of rows themselves, under keys no application may use: gap
-//! markers under namespace `system`, aggregate type `system`, and watermark
-//! checkpoints under namespace `system`, aggregate type `watermark`. A row
-//! an application put there could set the persisted watermark or break
-//! every read, so every store's public append paths refuse them; the memory
-//! store refuses them too, so an application behaves the same on both. The
-//! rule is Go's `internal/store/reserved_key.go`.
+//! The keys a store keeps for rows it writes itself. The rule is Go's
+//! `internal/store/reserved_key.go`, and what follows describes Go's stores.
+//! Go's PostgreSQL store writes two kinds of rows itself, under keys no
+//! application may use: gap markers under namespace `system`, aggregate type
+//! `system`, and watermark checkpoints under namespace `system`, aggregate
+//! type `watermark`. A row an application put there could set the persisted
+//! watermark or break every read, so every public append path of Go's
+//! stores refuses them; Go's memory store refuses them too, so an
+//! application behaves the same on both. This crate holds the rule only. No
+//! Rust store exists yet; each is to call the rule on every public append
+//! path when it is ported.
 
 use std::fmt;
 

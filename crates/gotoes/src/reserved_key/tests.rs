@@ -35,7 +35,7 @@ fn refusal(namespace: &str, aggregate_type: &str) -> ReservedKeyError {
 #[test]
 fn given_gos_table_then_it_holds_the_values_the_tests_rely_on() {
     let table = table();
-    assert_eq!(table.values.len(), 26);
+    assert_eq!(table.values.len(), 32);
     for value in [
         "system",
         "watermark",
@@ -45,6 +45,12 @@ fn given_gos_table_then_it_holds_the_values_the_tests_rely_on() {
         "sys",
         "systems",
         "quote",
+        "\tsystem",
+        "system\t",
+        "system\r",
+        "\twatermark",
+        "watermark\t",
+        "watermark\r",
     ] {
         assert!(table.values.iter().any(|held| held == value), "{value:?}");
     }
@@ -79,7 +85,7 @@ fn given_every_pair_of_gos_values_when_checked_then_the_result_is_gos() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 26 * 26);
+    assert_eq!(checked, 32 * 32);
 }
 
 // Go: RunReservedKeyContract, "it is refused naming the key", for the two
@@ -142,6 +148,12 @@ fn near_misses(value: &str) -> Vec<String> {
         format!(" {value}"),
         format!("{value} "),
         format!("{value}\n"),
+        format!("\n{value}"),
+        format!("{value}\r\n"),
+        format!("{value}\r"),
+        format!("\r{value}"),
+        format!("{value}\t"),
+        format!("\t{value}"),
         format!("{value}\0"),
         format!("{value}s"),
         format!("{value}{value}"),

@@ -125,6 +125,34 @@ fn given_gos_conditions_then_there_are_as_many_variants_in_the_same_order() {
     }
 }
 
+/// A name is written as its string is: Go's types are strings, to which
+/// Go applies a width (`%12s`, `%-12s`) and a precision (`%.3s`).
+fn assert_same_formatting(name: &impl std::fmt::Display, text: &str) {
+    assert_eq!(format!("{name:>40}"), format!("{text:>40}"));
+    assert_eq!(format!("{name:<40}|"), format!("{text:<40}|"));
+    assert_eq!(format!("{name:*^41}"), format!("{text:*^41}"));
+    assert_eq!(format!("{name:.3}"), format!("{text:.3}"));
+    assert_eq!(
+        format!("{name:1}"),
+        text,
+        "a width below the length adds nothing"
+    );
+}
+
+#[test]
+fn given_a_width_fill_alignment_or_precision_then_a_name_is_written_as_a_string_is() {
+    assert_eq!(format!("[{:>12}]", HealthState::Ok), "[          ok]");
+    assert_eq!(format!("[{:<12}]", HealthState::Ok), "[ok          ]");
+    assert_eq!(format!("[{:-^10}]", HealthState::Failed), "[--failed--]");
+    assert_eq!(format!("[{:.3}]", HealthState::Degraded), "[deg]");
+    assert_eq!(format!("[{:>8}]", HealthCondition::Closed), "[  closed]");
+    assert_eq!(
+        format!("[{:<10}]", HealthCondition::HoleOpen),
+        "[hole_open ]"
+    );
+    assert_eq!(format!("[{:.4}]", HealthCondition::NotStarted), "[not_]");
+}
+
 #[test]
 fn given_each_state_then_its_string_is_gos_and_parses_back_to_it() {
     let golden = golden();
@@ -132,7 +160,7 @@ fn given_each_state_then_its_string_is_gos_and_parses_back_to_it() {
     for (state, go) in STATES.into_iter().zip(&golden.states) {
         assert_eq!(state.as_str(), go.value, "{}", go.name);
         assert_eq!(state.to_string(), go.value, "{}", go.name);
-        assert_eq!(format!("{state:>12}"), go.value, "width is not applied");
+        assert_same_formatting(&state, &go.value);
         assert_eq!(go.value.parse::<HealthState>(), Ok(state), "{}", go.name);
     }
 }
@@ -144,7 +172,7 @@ fn given_each_condition_then_its_string_is_gos_and_parses_back_to_it() {
     for (condition, go) in CONDITIONS.into_iter().zip(&golden.conditions) {
         assert_eq!(condition.as_str(), go.value, "{}", go.name);
         assert_eq!(condition.to_string(), go.value, "{}", go.name);
-        assert_eq!(format!("{condition:>40}"), go.value, "width is not applied");
+        assert_same_formatting(&condition, &go.value);
         assert_eq!(
             go.value.parse::<HealthCondition>(),
             Ok(condition),
@@ -205,6 +233,12 @@ fn near_misses(name: &str) -> Vec<String> {
         format!(" {name}"),
         format!("{name} "),
         format!("{name}\n"),
+        format!("\n{name}"),
+        format!("{name}\r\n"),
+        format!("\r\n{name}"),
+        format!("{name}\r"),
+        format!("{name}\t"),
+        format!("\t{name}"),
         format!("{name}\0"),
         format!("{name}_"),
         format!("{name}{name}"),
@@ -313,6 +347,13 @@ fn given_an_unknown_state_then_the_error_names_the_string() {
         name: "a\"b\n".to_owned(),
     };
     assert_eq!(quoted.to_string(), r#"unknown health state "a\"b\n""#);
+    // An apostrophe and a letter outside ASCII are written as they are.
+    let accented = UnknownHealthState {
+        name: "d'été".to_owned(),
+    };
+    assert_eq!(accented.to_string(), r#"unknown health state "d'été""#);
+    let parsed = "d'été".parse::<HealthState>();
+    assert_eq!(parsed, Err(accented));
     let standard: &dyn std::error::Error = &error;
     assert!(standard.source().is_none());
 }
@@ -332,6 +373,13 @@ fn given_an_unknown_condition_then_the_error_names_the_string() {
         name: "a\"b\n".to_owned(),
     };
     assert_eq!(quoted.to_string(), r#"unknown health condition "a\"b\n""#);
+    // An apostrophe and a letter outside ASCII are written as they are.
+    let accented = UnknownHealthCondition {
+        name: "d'été".to_owned(),
+    };
+    assert_eq!(accented.to_string(), r#"unknown health condition "d'été""#);
+    let parsed = "d'été".parse::<HealthCondition>();
+    assert_eq!(parsed, Err(accented));
     let standard: &dyn std::error::Error = &error;
     assert!(standard.source().is_none());
 }
