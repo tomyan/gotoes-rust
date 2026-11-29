@@ -188,6 +188,104 @@
       "error": ""
     },
     {
+      "table": "ev;ents",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM ev;ents\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM ev;ents\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "public.events",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM public.events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM public.events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "a.b.c",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM a.b.c\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM a.b.c\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "ev-ents",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM ev-ents\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM ev-ents\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "évènements😀",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM évènements😀\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM évènements😀\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "watermark": 41,
+      "batch_size": 1000,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:41",
+          "int64:1000"
+        ]
+      },
+      "error": ""
+    },
+    {
       "table": "events",
       "watermark": 0,
       "batch_size": 1000,
@@ -396,6 +494,230 @@
       "batch_size": -9223372036854775808,
       "sent": null,
       "error": "erase expired events: batch size -9223372036854775808 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": -9223372036854775808,
+      "batch_size": -9223372036854775808,
+      "sent": null,
+      "error": "erase expired events: batch size -9223372036854775808 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": -9223372036854775808,
+      "batch_size": 0,
+      "sent": null,
+      "error": "erase expired events: batch size 0 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": -9223372036854775808,
+      "batch_size": 1,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-9223372036854775808",
+          "int64:1"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": -9223372036854775808,
+      "batch_size": 1001,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-9223372036854775808",
+          "int64:1001"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": -9223372036854775808,
+      "batch_size": 9223372036854775807,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-9223372036854775808",
+          "int64:9223372036854775807"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": -1,
+      "batch_size": -9223372036854775808,
+      "sent": null,
+      "error": "erase expired events: batch size -9223372036854775808 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": -1,
+      "batch_size": 0,
+      "sent": null,
+      "error": "erase expired events: batch size 0 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": -1,
+      "batch_size": 1,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-1",
+          "int64:1"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": -1,
+      "batch_size": 1001,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-1",
+          "int64:1001"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": -1,
+      "batch_size": 9223372036854775807,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:-1",
+          "int64:9223372036854775807"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 0,
+      "batch_size": -9223372036854775808,
+      "sent": null,
+      "error": "erase expired events: batch size -9223372036854775808 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": 0,
+      "batch_size": 0,
+      "sent": null,
+      "error": "erase expired events: batch size 0 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": 0,
+      "batch_size": 1,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:0",
+          "int64:1"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 0,
+      "batch_size": 1001,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:0",
+          "int64:1001"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 0,
+      "batch_size": 9223372036854775807,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:0",
+          "int64:9223372036854775807"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 9223372036854775807,
+      "batch_size": -9223372036854775808,
+      "sent": null,
+      "error": "erase expired events: batch size -9223372036854775808 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": 9223372036854775807,
+      "batch_size": 0,
+      "sent": null,
+      "error": "erase expired events: batch size 0 is below 1"
+    },
+    {
+      "table": "events",
+      "watermark": 9223372036854775807,
+      "batch_size": 1,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:9223372036854775807",
+          "int64:1"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 9223372036854775807,
+      "batch_size": 1001,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:9223372036854775807",
+          "int64:1001"
+        ]
+      },
+      "error": ""
+    },
+    {
+      "table": "events",
+      "watermark": 9223372036854775807,
+      "batch_size": 9223372036854775807,
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM events\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at \u003c $1\n\t\t\tAND seq \u003c= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq",
+        "args": [
+          "time:now-margin",
+          "int64:9223372036854775807",
+          "int64:9223372036854775807"
+        ]
+      },
+      "error": ""
     }
   ],
   "erasure_overdue": [
@@ -549,6 +871,90 @@
       "bound": 41,
       "sent": {
         "sql": "\n\t\tSELECT min(erasure_expires_at) FROM ﻿events\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "ev;ents",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM ev;ents\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "public.events",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM public.events\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "a.b.c",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM a.b.c\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "ev-ents",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM ev-ents\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "évènements😀",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM évènements😀\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
+        "args": [
+          "time:2026-11-29T10:10:30Z",
+          "int64:41"
+        ]
+      }
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "now": "2026-11-29T10:15:30Z",
+      "bound": 41,
+      "sent": {
+        "sql": "\n\t\tSELECT min(erasure_expires_at) FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at \u003c $1\n\t\tAND seq \u003c= $2",
         "args": [
           "time:2026-11-29T10:10:30Z",
           "int64:41"
@@ -1354,6 +1760,132 @@
       "aggregate_id": "quote-1",
       "sent": {
         "sql": "\n\t\tDELETE FROM ﻿events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "ev;ents",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM ev;ents\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "public.events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM public.events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "a.b.c",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM a.b.c\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "ev-ents",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM ev-ents\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "évènements😀",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM évènements😀\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
         "args": [
           "string:team:demo",
           "string:delivery",
@@ -2542,6 +3074,276 @@
     },
     {
       "table": "events",
+      "owner": " ",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": " ",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string: ",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": " ",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string: ",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": " ",
+      "namespace": " ",
+      "aggregate_type": " ",
+      "aggregate_id": " ",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string: ",
+          "string: ",
+          "string: ",
+          "string: "
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "­",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:­",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "­",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:­",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "­",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:­",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "­",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:­"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "­",
+      "namespace": "­",
+      "aggregate_type": "­",
+      "aggregate_id": "­",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:­",
+          "string:­",
+          "string:­",
+          "string:­"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "😀",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:😀",
+          "string:delivery",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "😀",
+      "aggregate_type": "quote",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:😀",
+          "string:quote",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "😀",
+      "aggregate_id": "quote-1",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:😀",
+          "string:quote-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team:demo",
+      "namespace": "delivery",
+      "aggregate_type": "quote",
+      "aggregate_id": "😀",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team:demo",
+          "string:delivery",
+          "string:quote",
+          "string:😀"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "😀",
+      "namespace": "😀",
+      "aggregate_type": "😀",
+      "aggregate_id": "😀",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:😀",
+          "string:😀",
+          "string:😀",
+          "string:😀"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
       "owner": " team:demo ",
       "namespace": "\tdelivery\t",
       "aggregate_type": "quote\n",
@@ -2625,6 +3427,24 @@
           "string:DELIVERY",
           "string:Quote",
           "string:QUOTE-1"
+        ]
+      },
+      "error": "",
+      "scope_error": ""
+    },
+    {
+      "table": "events",
+      "owner": "team😀demo",
+      "namespace": "𐍈",
+      "aggregate_type": "quote­",
+      "aggregate_id": " quote-1🚀",
+      "sent": {
+        "sql": "\n\t\tDELETE FROM events\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tRETURNING seq",
+        "args": [
+          "string:team😀demo",
+          "string:𐍈",
+          "string:quote­",
+          "string: quote-1🚀"
         ]
       },
       "error": "",
@@ -2851,6 +3671,97 @@
         "sql": "SELECT pg_notify($1, $2)",
         "args": [
           "string:﻿events",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "ev;ents",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:ev;ents",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "public.events",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:public.events",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "a.b.c",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:a.b.c",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "ev-ents",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:ev-ents",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "évènements😀",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:évènements😀",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "string:12346"
+        ]
+      }
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "seqs": [
+        12346
+      ],
+      "sent": {
+        "sql": "SELECT pg_notify($1, $2)",
+        "args": [
+          "string:tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
           "string:12346"
         ]
       }
@@ -6803,6 +7714,41 @@
       "sql": "LISTEN \"﻿events\""
     },
     {
+      "table": "ev;ents",
+      "channel": "ev;ents",
+      "sql": "LISTEN \"ev;ents\""
+    },
+    {
+      "table": "public.events",
+      "channel": "public.events",
+      "sql": "LISTEN \"public.events\""
+    },
+    {
+      "table": "a.b.c",
+      "channel": "a.b.c",
+      "sql": "LISTEN \"a.b.c\""
+    },
+    {
+      "table": "ev-ents",
+      "channel": "ev-ents",
+      "sql": "LISTEN \"ev-ents\""
+    },
+    {
+      "table": "évènements😀",
+      "channel": "évènements😀",
+      "sql": "LISTEN \"évènements😀\""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "channel": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "sql": "LISTEN \"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\""
+    },
+    {
+      "table": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "channel": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+      "sql": "LISTEN \"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\""
+    },
+    {
       "table": "",
       "channel": "",
       "sql": "LISTEN \"\""
@@ -7006,6 +7952,36 @@
       "table": "",
       "channel": "bom﻿",
       "sql": "LISTEN \"bom﻿\""
+    },
+    {
+      "table": "",
+      "channel": "soft­hyphen",
+      "sql": "LISTEN \"soft­hyphen\""
+    },
+    {
+      "table": "",
+      "channel": " ",
+      "sql": "LISTEN \" \""
+    },
+    {
+      "table": "",
+      "channel": "face😀",
+      "sql": "LISTEN \"face😀\""
+    },
+    {
+      "table": "",
+      "channel": "a.b",
+      "sql": "LISTEN \"a.b\""
+    },
+    {
+      "table": "",
+      "channel": "a;b",
+      "sql": "LISTEN \"a;b\""
+    },
+    {
+      "table": "",
+      "channel": "a-b",
+      "sql": "LISTEN \"a-b\""
     }
   ]
 }
