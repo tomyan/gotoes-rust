@@ -8,6 +8,8 @@ use time::{OffsetDateTime, PrimitiveDateTime};
 #[cfg(test)]
 mod resolve_tests;
 #[cfg(test)]
+mod table_tests;
+#[cfg(test)]
 mod tests;
 
 /// The earliest and latest times the `time` crate holds, in UTC.

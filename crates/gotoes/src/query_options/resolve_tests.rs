@@ -208,3 +208,10 @@ fn given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_
     assert_eq!(target(Some(5), Some(-5)), Some(-5));
     assert_eq!(target(None, Some(0)), None);
 }
+
+#[test]
+fn given_a_from_time_at_the_unix_epoch_when_resolved_then_it_is_converted_to_utc() {
+    let resolved = resolved_from_time(datetime!(1970-01-01 1:00 +1));
+    assert_eq!(resolved, OffsetDateTime::UNIX_EPOCH);
+    assert_eq!(resolved.offset(), UtcOffset::UTC);
+}

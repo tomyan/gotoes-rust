@@ -13,6 +13,7 @@ import (
 	"github.com/gotoesdev/gotoes"
 	"github.com/gotoesdev/gotoes/internal/event"
 	"github.com/gotoesdev/gotoes/internal/filtercontract"
+	"github.com/gotoesdev/gotoes/internal/store"
 )
 
 // eventCase is one event and the exact JSON Go encodes it to.
@@ -29,6 +30,7 @@ func main() {
 	write(os.Args[1], "events.json", eventCases())
 	write(os.Args[1], "filter_contract.json", filterContract())
 	write(os.Args[1], "times.json", timeCases())
+	writeCompact(os.Args[1], "query_options.json", queryOptionCases())
 }
 
 func write(directory, name string, value any) {
@@ -217,4 +219,106 @@ func timeCases() []timeCase {
 		out = append(out, c)
 	}
 	return out
+}
+
+func writeCompact(directory, name string, value any) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, name), append(data, '\n'), 0o644); err != nil {
+		panic(err)
+	}
+}
+
+// queryOptionTable is what store.ValidateQueryOptions and store.AtLeastTarget
+// return for every combination of the ten options being set or not, with
+// three sets of values: typical ones, zeros, and negative sequences.
+//
+// Bit i of a case's mask says whether option i of Options is set. Values
+// names the three value sets. A case is [value set, mask, index into Errors,
+// target]: Errors[0] is "" for options that are accepted, and target is the
+// AtLeastTarget result, or null when there is none.
+type queryOptionTable struct {
+	Options []string `json:"options"`
+	Values  []string `json:"values"`
+	Errors  []string `json:"errors"`
+	Cases   [][4]any `json:"cases"`
+}
+
+// queryOptionValues is one set of values for the options that hold one.
+type queryOptionValues struct {
+	since, to, atLeast int64
+	latest             int
+	interval           time.Duration
+	fromTime           time.Time
+	schema             string
+}
+
+func queryOptionCases() queryOptionTable {
+	table := queryOptionTable{
+		Options: []string{
+			"since_sequence", "from_interval", "from_time", "from_now", "from_latest_schema_type",
+			"stream", "latest_n", "to_sequence", "from_primary", "at_least_sequence",
+		},
+		Values: []string{"typical", "zero", "negative"},
+		Errors: []string{""},
+	}
+	sets := []queryOptionValues{
+		{since: 3, to: 9, atLeast: 7, latest: 2, interval: time.Minute, fromTime: time.Unix(3600, 0).UTC(), schema: "quote_received"},
+		{fromTime: time.Unix(0, 0).UTC()},
+		{since: -1, to: -2, atLeast: -3, latest: 2, interval: time.Minute, fromTime: time.Unix(3600, 0).UTC(), schema: "quote_received"},
+	}
+	errorIndex := map[string]int{"": 0}
+	for setIndex, values := range sets {
+		for mask := 0; mask < 1<<len(table.Options); mask++ {
+			options := optionsFor(mask, values)
+			text := ""
+			if err := store.ValidateQueryOptions(options); err != nil {
+				text = err.Error()
+			}
+			index, known := errorIndex[text]
+			if !known {
+				index = len(table.Errors)
+				errorIndex[text] = index
+				table.Errors = append(table.Errors, text)
+			}
+			var target any
+			if value, ok := store.AtLeastTarget(options); ok {
+				target = value
+			}
+			table.Cases = append(table.Cases, [4]any{setIndex, mask, index, target})
+		}
+	}
+	return table
+}
+
+func optionsFor(mask int, values queryOptionValues) store.QueryOptions {
+	set := func(bit int) bool { return mask&(1<<bit) != 0 }
+	var options store.QueryOptions
+	if set(0) {
+		options.SinceSequence = &values.since
+	}
+	if set(1) {
+		options.FromInterval = &values.interval
+	}
+	if set(2) {
+		options.FromTime = &values.fromTime
+	}
+	options.FromNow = set(3)
+	if set(4) {
+		options.FromLatestSchemaType = &values.schema
+	}
+	options.Stream = set(5)
+	if set(6) {
+		options.LatestN = &values.latest
+	}
+	if set(7) {
+		options.ToSequence = &values.to
+	}
+	options.FromPrimary = set(8)
+	if set(9) {
+		options.AtLeastSequence = &values.atLeast
+	}
+	return options
 }
