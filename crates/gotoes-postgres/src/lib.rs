@@ -17,6 +17,22 @@ mod append_statement_sql;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
+mod bound_statement;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod erasure;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod error_class;
 #[cfg_attr(
     not(test),
@@ -26,3 +42,11 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
+mod notification;
