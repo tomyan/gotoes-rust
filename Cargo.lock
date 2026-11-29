@@ -21,6 +21,7 @@ dependencies = [
 name = "gotoes-postgres"
 version = "0.0.0"
 dependencies = [
+ "gotoes",
  "serde",
  "serde_json",
 ]

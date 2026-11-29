@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+gotoes = { path = "../gotoes", version = "0.0.0" }
 
 [dev-dependencies]
 serde = { workspace = true }

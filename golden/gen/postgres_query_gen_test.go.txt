@@ -1,0 +1,524 @@
+// This file writes golden/postgres_query.json: what Go's postgresstore
+// builds as the SQL for filters, and how it classes errors. The functions
+// are unexported in package postgresstore, so the generator is a test file
+// of that package and scripts/gen-golden does not run it. To regenerate, in
+// a clean checkout of gotoesdev/gotoes at the commit in golden/SOURCE:
+//
+//	cp GOTOES_RUST/golden/gen/postgres_query_gen_test.go.txt postgresstore/zz_gen_test.go
+//	env -u DATABASE_URL POSTGRES_QUERY_GOLDEN=GOTOES_RUST/golden/postgres_query.json \
+//	    go test ./postgresstore -run 'TestZZWritePostgresQueryGolden' -count=1 -timeout 60s
+//	rm postgresstore/zz_gen_test.go
+//
+// GOTOES_RUST is the absolute path of the gotoes-rust checkout. The test
+// connects to no database. Without POSTGRES_QUERY_GOLDEN it is skipped.
+package postgresstore
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/gotoesdev/gotoes/internal/filtercontract"
+	"github.com/gotoesdev/gotoes/internal/store"
+	"github.com/lib/pq"
+)
+
+// zzFilter is a Filter as golden/gen/main.go writes it: a nil slice is null.
+type zzFilter struct {
+	Owners        []string `json:"owners"`
+	Namespace     string   `json:"namespace"`
+	SchemaTypes   []string `json:"schema_types"`
+	AggregateType *string  `json:"aggregate_type"`
+	AggregateIDs  []string `json:"aggregate_ids"`
+}
+
+func zzToFilter(filter store.Filter) zzFilter {
+	return zzFilter{Owners: filter.Owners, Namespace: filter.Namespace, SchemaTypes: filter.SchemaTypes,
+		AggregateType: filter.AggregateType, AggregateIDs: filter.AggregateIDs}
+}
+
+// zzConditionsCase is one call of filterConditions: Preceding is how many
+// parameters args already held (each the text "earlier"), Conditions what
+// the call returned, and Args the parameters it added.
+type zzConditionsCase struct {
+	Name               string   `json:"name"`
+	Filter             zzFilter `json:"filter"`
+	IncludeSchemaTypes bool     `json:"include_schema_types"`
+	Preceding          int      `json:"preceding"`
+	Conditions         []string `json:"conditions"`
+	Args               []string `json:"args"`
+}
+
+// zzListCase is the condition buildQueryAndArgsWithBoundaries writes for a
+// filter list with no query options: the text between " WHERE " and the
+// two conditions every read ends with, or null when there is none.
+type zzListCase struct {
+	Name      string     `json:"name"`
+	Filters   []zzFilter `json:"filters"`
+	Condition *string    `json:"condition"`
+	Args      []string   `json:"args"`
+}
+
+// zzErrorCase is one error and what Go's three predicates say of it.
+// SQLState and Kinds are what the predicates inspect, found with the same
+// errors.As and errors.Is probes they use.
+type zzErrorCase struct {
+	Name          string   `json:"name"`
+	SQLState      *string  `json:"sqlstate"`
+	Kinds         []string `json:"kinds"`
+	CheckEnded    bool     `json:"check_ended"`
+	CallerEnded   bool     `json:"caller_ended"`
+	ReaderFailure string   `json:"reader_failure"`
+	WriteRefusal  bool     `json:"write_refusal"`
+	Unreachable   bool     `json:"unreachable"`
+}
+
+// zzCodeCase is serverNotAcceptingConnections for one code. Panics is true
+// where Go panics (a code shorter than two bytes that is not one of the
+// named codes: pq.ErrorCode.Class slices its first two bytes).
+type zzCodeCase struct {
+	Code         string `json:"code"`
+	NotAccepting bool   `json:"not_accepting"`
+	Panics       bool   `json:"panics"`
+}
+
+type zzGolden struct {
+	FilterConditions []zzConditionsCase `json:"filter_conditions"`
+	FilterLists      []zzListCase       `json:"filter_lists"`
+	Errors           []zzErrorCase      `json:"errors"`
+	Codes            []zzCodeCase       `json:"codes"`
+}
+
+func TestZZWritePostgresQueryGolden(t *testing.T) {
+	path := os.Getenv("POSTGRES_QUERY_GOLDEN")
+	if path == "" {
+		t.Skip("POSTGRES_QUERY_GOLDEN is not set")
+	}
+	golden := zzGolden{
+		FilterConditions: zzConditionsCases(),
+		FilterLists:      zzListCases(t),
+		Errors:           zzErrorCases(),
+		Codes:            zzCodeCases(),
+	}
+	var out strings.Builder
+	out.WriteString("{\n")
+	zzSection(t, &out, "filter_conditions", golden.FilterConditions, ",")
+	zzSection(t, &out, "filter_lists", golden.FilterLists, ",")
+	zzSection(t, &out, "errors", golden.Errors, ",")
+	zzSection(t, &out, "codes", golden.Codes, "")
+	out.WriteString("}\n")
+	if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zzSection writes one array with a case on each line.
+func zzSection[T any](t *testing.T, out *strings.Builder, name string, cases []T, separator string) {
+	fmt.Fprintf(out, "%q: [\n", name)
+	for index, c := range cases {
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Write(data)
+		if index < len(cases)-1 {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	fmt.Fprintf(out, "]%s\n", separator)
+}
+
+type zzNamedFilter struct {
+	name   string
+	filter store.Filter
+}
+
+func zzPtr(value string) *string { return &value }
+
+// zzFilters are the single filters: every combination of the five fields
+// being set, then the shapes of each selector.
+func zzFilters() []zzNamedFilter {
+	var out []zzNamedFilter
+	fields := []string{"owners", "namespace", "aggregate type", "aggregate IDs", "schema types"}
+	for mask := 0; mask < 32; mask++ {
+		var filter store.Filter
+		var set []string
+		for bit, field := range fields {
+			if mask&(1<<bit) != 0 {
+				set = append(set, field)
+			}
+		}
+		if mask&1 != 0 {
+			filter.Owners = []string{"team:north"}
+		}
+		if mask&2 != 0 {
+			filter.Namespace = "delivery"
+		}
+		if mask&4 != 0 {
+			filter.AggregateType = zzPtr("quote")
+		}
+		if mask&8 != 0 {
+			filter.AggregateIDs = []string{"quote-1"}
+		}
+		if mask&16 != 0 {
+			filter.SchemaTypes = []string{"quote_received_v1"}
+		}
+		name := "fields set: " + strings.Join(set, ", ")
+		if mask == 0 {
+			name = "no field set"
+		}
+		out = append(out, zzNamedFilter{name, filter})
+	}
+	two := []string{"a", "b"}
+	five := []string{"a", "b", "c", "d", "e"}
+	return append(out,
+		zzNamedFilter{"two owners", store.Filter{Owners: two}},
+		zzNamedFilter{"five owners", store.Filter{Owners: five}},
+		zzNamedFilter{"two aggregate IDs", store.Filter{AggregateIDs: two}},
+		zzNamedFilter{"five aggregate IDs", store.Filter{AggregateIDs: five}},
+		zzNamedFilter{"two schema types", store.Filter{SchemaTypes: two}},
+		zzNamedFilter{"five schema types", store.Filter{SchemaTypes: five}},
+		zzNamedFilter{"two, five and two values", store.Filter{Owners: two, AggregateIDs: five, SchemaTypes: two}},
+		zzNamedFilter{"five values in every selector, with namespace and aggregate type", store.Filter{
+			Owners: five, Namespace: "delivery", AggregateType: zzPtr("quote"), AggregateIDs: five, SchemaTypes: five}},
+		zzNamedFilter{"the wildcard alone", store.Filter{Owners: []string{"*"}}},
+		zzNamedFilter{"the wildcard first among owners", store.Filter{Owners: []string{"*", "a", "b"}}},
+		zzNamedFilter{"the wildcard in the middle of owners", store.Filter{Owners: []string{"a", "*", "b"}}},
+		zzNamedFilter{"the wildcard last among owners", store.Filter{Owners: []string{"a", "b", "*"}}},
+		zzNamedFilter{"the wildcard twice", store.Filter{Owners: []string{"*", "*"}}},
+		zzNamedFilter{"the wildcard with every other field", store.Filter{
+			Owners: []string{"a", "*"}, Namespace: "delivery", AggregateType: zzPtr("quote"),
+			AggregateIDs: two, SchemaTypes: two}},
+		zzNamedFilter{"owners that contain the wildcard character and are not it", store.Filter{Owners: []string{"**", "* ", "a*", ""}}},
+		zzNamedFilter{"an empty owner", store.Filter{Owners: []string{""}}},
+		zzNamedFilter{"the wildcard character as an aggregate ID", store.Filter{AggregateIDs: []string{"*"}}},
+		zzNamedFilter{"the wildcard character as a schema type", store.Filter{SchemaTypes: []string{"*", "a"}}},
+		zzNamedFilter{"the wildcard character as the namespace", store.Filter{Namespace: "*"}},
+		zzNamedFilter{"the wildcard character as the aggregate type", store.Filter{AggregateType: zzPtr("*")}},
+		zzNamedFilter{"an empty aggregate type", store.Filter{AggregateType: zzPtr("")}},
+		zzNamedFilter{"an empty aggregate type with a namespace", store.Filter{Namespace: "delivery", AggregateType: zzPtr("")}},
+		zzNamedFilter{"empty lists that are not nil", store.Filter{Owners: []string{}, AggregateIDs: []string{}, SchemaTypes: []string{}}},
+		zzNamedFilter{"an empty aggregate ID and an empty schema type", store.Filter{AggregateIDs: []string{""}, SchemaTypes: []string{""}}},
+		zzNamedFilter{"an owner listed twice", store.Filter{Owners: []string{"a", "a"}}},
+		zzNamedFilter{"values holding SQL characters", store.Filter{
+			Owners: []string{"o'brien", "$1"}, Namespace: "a%b", AggregateType: zzPtr("x) OR (TRUE"),
+			AggregateIDs: []string{"\"q\"", "a, b"}, SchemaTypes: []string{"é", "\\"}}},
+	)
+}
+
+func zzConditionsCases() []zzConditionsCase {
+	var out []zzConditionsCase
+	for _, named := range zzFilters() {
+		for _, include := range []bool{true, false} {
+			for _, preceding := range []int{0, 3, 9} {
+				args := &queryArgs{}
+				for range preceding {
+					args.add("earlier")
+				}
+				conditions := (&Store{tableName: "events"}).filterConditions(named.filter, include, args)
+				if conditions == nil {
+					conditions = []string{}
+				}
+				out = append(out, zzConditionsCase{
+					Name: named.name, Filter: zzToFilter(named.filter), IncludeSchemaTypes: include,
+					Preceding: preceding, Conditions: conditions, Args: zzStrings(args.values[preceding:]),
+				})
+			}
+		}
+	}
+	return out
+}
+
+func zzStrings(values []interface{}) []string {
+	out := []string{}
+	for _, value := range values {
+		out = append(out, value.(string))
+	}
+	return out
+}
+
+type zzNamedList struct {
+	name    string
+	filters []store.Filter
+}
+
+func zzLists() []zzNamedList {
+	var out []zzNamedList
+	for _, c := range filtercontract.Cases() {
+		out = append(out, zzNamedList{"filter contract: " + c.Name, c.Filters})
+	}
+	singles := zzFilters()
+	for _, named := range singles {
+		out = append(out, zzNamedList{"one filter: " + named.name, []store.Filter{named.filter}})
+	}
+	// Every single filter beside each of three others, in both positions.
+	others := []zzNamedFilter{singles[0], singles[2], singles[31]}
+	for _, named := range singles {
+		for _, other := range others {
+			out = append(out,
+				zzNamedList{"two filters: " + named.name + "; then " + other.name, []store.Filter{named.filter, other.filter}},
+				zzNamedList{"two filters: " + other.name + "; then " + named.name, []store.Filter{other.filter, named.filter}})
+		}
+	}
+	wildcard := store.Filter{Owners: []string{"*"}}
+	owner := store.Filter{Owners: []string{"team:north"}}
+	namespace := store.Filter{Namespace: "delivery"}
+	ids := store.Filter{AggregateIDs: []string{"quote-1", "quote-2"}}
+	all := singles[31].filter
+	return append(out,
+		zzNamedList{"an empty list that is not nil", []store.Filter{}},
+		zzNamedList{"two empty filters", []store.Filter{{}, {}}},
+		zzNamedList{"three filters", []store.Filter{owner, namespace, ids}},
+		zzNamedList{"three filters, the middle one empty", []store.Filter{owner, {}, ids}},
+		zzNamedList{"three filters, the middle one the wildcard", []store.Filter{owner, wildcard, ids}},
+		zzNamedList{"three filters, the first one empty", []store.Filter{{}, owner, ids}},
+		zzNamedList{"three filters, the last one empty", []store.Filter{owner, ids, {}}},
+		zzNamedList{"five filters", []store.Filter{owner, namespace, ids, all, {SchemaTypes: []string{"a", "b", "c", "d", "e"}}}},
+		zzNamedList{"five filters with every field set", []store.Filter{all, all, all, all, all}},
+		zzNamedList{"the same filter twice", []store.Filter{namespace, namespace}},
+		zzNamedList{"twelve filters, so parameters pass $9", []store.Filter{
+			owner, namespace, owner, namespace, owner, namespace, owner, namespace, owner, namespace, ids, all}},
+	)
+}
+
+func zzListCases(t *testing.T) []zzListCase {
+	s := &Store{tableName: "events"}
+	prefix := "SELECT " + eventColumns + " FROM events WHERE "
+	suffix := "(erasure_expires_at IS NULL OR erasure_expires_at > NOW()) AND " + excludeInternalRows + " ORDER BY seq"
+	var out []zzListCase
+	for _, list := range zzLists() {
+		query, args := s.buildQueryAndArgsWithBoundaries(list.filters, store.QueryOptions{}, nil, false)
+		if !strings.HasPrefix(query, prefix) || !strings.HasSuffix(query, suffix) {
+			t.Fatalf("%s: the query is not the fixed text around a filter condition: %s", list.name, query)
+		}
+		c := zzListCase{Name: list.name, Filters: []zzFilter{}, Args: zzStrings(args)}
+		for _, filter := range list.filters {
+			c.Filters = append(c.Filters, zzToFilter(filter))
+		}
+		if middle := query[len(prefix) : len(query)-len(suffix)]; middle != "" {
+			if !strings.HasSuffix(middle, " AND ") {
+				t.Fatalf("%s: the filter condition is not joined with AND: %s", list.name, query)
+			}
+			condition := strings.TrimSuffix(middle, " AND ")
+			c.Condition = &condition
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// zzDeadlineOnly reports itself as context.DeadlineExceeded through Is and,
+// unlike context.DeadlineExceeded, is not a net.Error.
+type zzDeadlineOnly struct{}
+
+func (zzDeadlineOnly) Error() string        { return "deadline reported through Is" }
+func (zzDeadlineOnly) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// zzCodes are every SQLSTATE the Go code and its tests name, samples of
+// each class of the PostgreSQL error code table, and texts one character
+// away from a named code.
+func zzCodes() []string {
+	return []string{
+		"00000", "01000", "02000", "03000",
+		"08000", "08001", "08003", "08004", "08006", "08007", "08P01",
+		"09000", "0A000", "0B000", "0L000", "0P000", "20000", "21000",
+		"22000", "22001", "22003", "22007", "22008", "22012", "22023", "22P02",
+		"23000", "23001", "23502", "23503", "23505", "23514", "23P01",
+		"24000", "25000", "25001", "25006", "25P01", "25P02", "25P03", "26000", "27000",
+		"28000", "28P01", "2D000", "2F000", "34000", "38000", "39000", "3B000",
+		"3D000", "3F000",
+		"40000", "40001", "40002", "40003", "40P01",
+		"42000", "42501", "42601", "42703", "42710", "42883", "42P01", "42P02", "42P07",
+		"44000", "53000", "53100", "53200", "53300", "53400",
+		"54000", "55000", "55006", "55P03",
+		"57000", "57014", "57P01", "57P02", "57P03", "57P04", "57P05",
+		"58000", "58030", "58P01", "58P02", "72000", "F0000", "HV000", "P0001",
+		"XX000", "XX001", "XX002",
+		// One character away from a named code, or a named code with more.
+		"42P00", "42p01", "42P010", "42P0", "2P01", "42P1", " 42P01", "42P01 ",
+		"25005", "25007", "2500", "250060", "42500", "42502", "4250", "425010",
+		"53301", "5330", "533000", "57P00", "57P06", "57P0", "57P010", "57p01", "57P1",
+		"08P00", "08P02", "08p01", "08P010", "08P0", "8P01", "08", "080", "0800", "080000", "08ZZZ",
+		"008000", " 08006", "x08006", "18006", "09006", "80", "8",
+	}
+}
+
+func zzCodeCases() []zzCodeCase {
+	var out []zzCodeCase
+	for _, code := range append(zzCodes(), "0", "5", "") {
+		c := zzCodeCase{Code: code}
+		func() {
+			defer func() {
+				if recover() != nil {
+					c.Panics = true
+				}
+			}()
+			c.NotAccepting = serverNotAcceptingConnections(pq.ErrorCode(code))
+		}()
+		out = append(out, c)
+	}
+	return out
+}
+
+type zzNamedError struct {
+	name string
+	err  error
+}
+
+// zzPlainErrors are the errors with no SQLSTATE that Go's predicates tell
+// apart, and some they do not.
+func zzPlainErrors() []zzNamedError {
+	reset := &net.OpError{Op: "read", Net: "tcp",
+		Source: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40001},
+		Addr:   &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5432},
+		Err:    syscall.ECONNRESET}
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	return []zzNamedError{
+		{"a checkpoint row that does not decode", malformedCheckpoint("contiguous-1", 3, "events", errors.New("bad json"))},
+		{"a checkpoint row whose id and payload disagree", mismatchedCheckpoint("contiguous-1", 3, "events", 2)},
+		{"errReferenceDown", errReferenceDown},
+		{"errNoReply", errNoReply},
+		{"driver.ErrBadConn", driver.ErrBadConn},
+		{"context.DeadlineExceeded", context.DeadlineExceeded},
+		{"an error whose Is method reports context.DeadlineExceeded", zzDeadlineOnly{}},
+		{"context.Canceled", context.Canceled},
+		{"os.ErrDeadlineExceeded", os.ErrDeadlineExceeded},
+		{"io.EOF", io.EOF},
+		{"io.ErrUnexpectedEOF", io.ErrUnexpectedEOF},
+		{"syscall.ECONNREFUSED", syscall.ECONNREFUSED},
+		{"syscall.ECONNRESET", syscall.ECONNRESET},
+		{"syscall.EPIPE", syscall.EPIPE},
+		{"a reset connection (net.OpError)", reset},
+		{"a refused connection (net.OpError)", refused},
+		{"a DNS error", &net.DNSError{Err: "no such host", Name: "db.invalid", IsNotFound: true}},
+		{"net.ErrClosed", net.ErrClosed},
+		{"sql.ErrConnDone", sql.ErrConnDone},
+		{"sql.ErrNoRows", sql.ErrNoRows},
+		{"an error with no code", errors.New("something else")},
+	}
+}
+
+func zzPQ(code string) error { return &pq.Error{Code: pq.ErrorCode(code), Message: "from the server"} }
+
+// zzErrors are the errors classed: each code alone, each plain error alone
+// and wrapped, each plain error joined with a PostgreSQL error, and pairs
+// of PostgreSQL errors.
+func zzErrors() (codes, mixed []zzNamedError) {
+	for _, code := range zzCodes() {
+		if len(code) < 2 {
+			continue
+		}
+		codes = append(codes, zzNamedError{"SQLSTATE " + code, fmt.Errorf("fill gap at sequence 7: %w", zzPQ(code))})
+	}
+	// The cases of TestClassifyReaderError_SortsUnrecoverableFromRecoverableFailures
+	// that are not a code or a plain error alone.
+	mixed = append(mixed,
+		zzNamedError{"an unrecoverable code wrapped twice", fmt.Errorf("advance: %w", fmt.Errorf("fill gap at sequence 7: %w", zzPQ("42P01")))},
+		zzNamedError{"an unrecoverable code inside a join", fmt.Errorf("record watermark checkpoint 2000: %w", errors.Join(&pq.Error{Code: "42P01"}, nil))},
+		zzNamedError{"a bad pooled connection", fmt.Errorf("read rows in (1, 2]: %w", driver.ErrBadConn)},
+		zzNamedError{"a connection cut mid-reply", fmt.Errorf("read rows in (1, 2]: %w", io.ErrUnexpectedEOF)},
+		zzNamedError{"a deadline", fmt.Errorf("read sequences above 4: %w", context.DeadlineExceeded)},
+	)
+	plain := zzPlainErrors()
+	for _, named := range plain {
+		mixed = append(mixed, zzNamedError{named.name, named.err})
+	}
+	for index, named := range plain {
+		for _, code := range []string{"42P01", "25006", "42501", "08006", "57P03", "28P01", "08P01"} {
+			joined := errors.Join(zzPQ(code), named.err)
+			if index%2 == 1 {
+				joined = errors.Join(named.err, zzPQ(code))
+			}
+			mixed = append(mixed, zzNamedError{named.name + " joined with SQLSTATE " + code, fmt.Errorf("advance: %w", joined)})
+		}
+	}
+	for _, pair := range [][2]string{{"42P01", "25006"}, {"25006", "42P01"}, {"08006", "28P01"}, {"28P01", "08006"}, {"42501", "57P03"}, {"23505", "42P01"}} {
+		mixed = append(mixed, zzNamedError{"SQLSTATE " + pair[0] + " joined before SQLSTATE " + pair[1], errors.Join(zzPQ(pair[0]), zzPQ(pair[1]))})
+	}
+	return codes, append(mixed,
+		zzNamedError{"a checkpoint row that does not decode because of SQLSTATE 25006", malformedCheckpoint("contiguous-1", 3, "events", zzPQ("25006"))},
+		zzNamedError{"a deadline joined with a bad connection", errors.Join(context.DeadlineExceeded, driver.ErrBadConn)},
+		zzNamedError{"a deadline joined with io.EOF", errors.Join(context.DeadlineExceeded, io.EOF)},
+	)
+}
+
+func zzErrorCases() []zzErrorCase {
+	live := context.Background()
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	codes, mixed := zzErrors()
+	var out []zzErrorCase
+	for _, named := range codes {
+		out = append(out, zzErrorCaseOf(named, live, live))
+	}
+	for _, named := range mixed {
+		for _, contexts := range [][2]context.Context{{live, live}, {ended, live}, {live, ended}, {ended, ended}} {
+			out = append(out, zzErrorCaseOf(named, contexts[0], contexts[1]))
+		}
+	}
+	for _, code := range []string{"42P01", "25006", "08006", "57P03", "28P01"} {
+		for _, contexts := range [][2]context.Context{{ended, live}, {live, ended}, {ended, ended}} {
+			out = append(out, zzErrorCaseOf(zzNamedError{"SQLSTATE " + code, zzPQ(code)}, contexts[0], contexts[1]))
+		}
+	}
+	return out
+}
+
+func zzErrorCaseOf(named zzNamedError, checkCtx, callerCtx context.Context) zzErrorCase {
+	c := zzErrorCase{Name: named.name, Kinds: zzKinds(named.err),
+		CheckEnded: checkCtx.Err() != nil, CallerEnded: callerCtx.Err() != nil,
+		ReaderFailure: "recoverable", WriteRefusal: isWriteRefusal(named.err),
+		Unreachable: isUnreachable(named.err, checkCtx, callerCtx)}
+	if classifyReaderError(named.err) == unrecoverableReaderFailure {
+		c.ReaderFailure = "unrecoverable"
+	}
+	var pqErr *pq.Error
+	if errors.As(named.err, &pqErr) {
+		code := string(pqErr.Code)
+		c.SQLState = &code
+	}
+	return c
+}
+
+// zzKinds are the properties of err, other than its SQLSTATE, that
+// classifyReaderError and isUnreachable test, each found as they find it.
+func zzKinds(err error) []string {
+	kinds := []string{}
+	var malformed *malformedCheckpointError
+	if errors.As(err, &malformed) {
+		kinds = append(kinds, "malformed_checkpoint")
+	}
+	sentinels := []struct {
+		kind   string
+		target error
+	}{
+		{"reference_down", errReferenceDown},
+		{"no_reply", errNoReply},
+		{"bad_connection", driver.ErrBadConn},
+		{"deadline_exceeded", context.DeadlineExceeded},
+		{"end_of_file", io.EOF},
+		{"unexpected_end_of_file", io.ErrUnexpectedEOF},
+		{"connection_refused", syscall.ECONNREFUSED},
+		{"connection_reset", syscall.ECONNRESET},
+	}
+	for _, sentinel := range sentinels {
+		if errors.Is(err, sentinel.target) {
+			kinds = append(kinds, sentinel.kind)
+		}
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		kinds = append(kinds, "network")
+	}
+	return kinds
+}

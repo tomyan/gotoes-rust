@@ -2,3 +2,9 @@ src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append_statement_sql.rs: impl Parameters {
+src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/error_class.rs: #[derive(Debug, Clone, Copy)]
+src/error_class.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/error_class.rs: impl ErrorFacts<'_> {
+src/filter_sql.rs: #[derive(Debug, Default, PartialEq, Eq)]
+src/filter_sql.rs: impl QueryArgs {
