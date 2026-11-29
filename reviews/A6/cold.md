@@ -1,10 +1,42 @@
-Commit: 9dda01d0c5994a2f4735014d209ee061ff1b50e3
+Commit: b46fdbc242e00e6d358bd19691766212c3da90ab
 Verdict: pass
 
-# Cold review, slice A6 (sequence reference markers), confirm pass at 9dda01d (first review at 50906eb after the rebase)
+# Cold review, slice A6 (sequence reference markers), confirm pass at b46fdbc (earlier passes at 9dda01d and at 50906eb after the rebase)
 
 Base 2ed3b47 (main). Go reference gotoesdev/gotoes at 9bdd029 (golden/SOURCE).
 I judged the code at 50906eb on its own and did not rely on the earlier pass at a0bb7cf.
+
+## Confirm pass at b46fdbc
+
+Since 9dda01d, b46fdbc adds three patch inputs to `golden/gen/main.go`
+(lines 691-693) and their three rows to `golden/seq_ref.json`. In
+`table_tests.rs` it raises the patch case count from 76 to 79 and the
+refused count from 51 to 54. No library code changed. The branch head,
+b551543, changes only `reviews/` after b46fdbc.
+
+- I ran the generator at b46fdbc against Go 9bdd029 in a scratch worktree.
+  All five golden files came out byte-identical to the ones committed.
+- All three new rows are refusals, which matches the counts going up by 3
+  and 3. In each one, Go checked the two tied markers in the order given:
+  - "two spans with one start, the shorter given first": the first marker,
+    at span 1:5, is refused because its span holds `"1234"`.
+  - "two markers with one span, the higher marker given first": the first
+    marker, 6543210987654321, is refused because the span holds the other
+    marker's digits.
+  - "the lower marker given first": the first marker passes, and the
+    second, at batch position 1, is refused because its span 1:17 starts
+    before the end of the first span.
+
+  Rust's stable sort (`patch.rs:445`) checks them in the same order. A sort
+  that breaks ties by end, by marker value or by reversing the order now
+  fails one of these rows or the two added at 9dda01d.
+- `scripts/check full` at b46fdbc exited 0 ("full gate passed").
+
+My earlier findings: none. Observations 1 to 4 are unchanged. On 1: these
+rows pin what Go's `sort.Slice` does with two markers, where it uses
+insertion sort and keeps the given order. Go promises no order for
+markers tied on their start, so the behaviour is still a decision recorded
+in the proposed MAPPING row.
 
 ## Confirm pass at 9dda01d
 
