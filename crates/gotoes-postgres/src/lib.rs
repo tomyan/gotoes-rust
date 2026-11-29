@@ -26,6 +26,10 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod go_quote;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod schema;
 #[cfg_attr(
     not(test),
     expect(
@@ -34,3 +38,5 @@ mod filter_sql;
     )
 )]
 mod schema_check;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod table_name;
