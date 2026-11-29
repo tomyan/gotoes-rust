@@ -197,6 +197,29 @@ func genOtherType(dataType string) string {
 	return "json"
 }
 
+// genAlias is another name PostgreSQL accepts for the type, which
+// format_type never prints.
+func genAlias(dataType string) string {
+	switch dataType {
+	case "text":
+		return "varchar"
+	case "bigint":
+		return "int8"
+	case "timestamp with time zone":
+		return "timestamptz"
+	}
+	return "json"
+}
+
+// genDoubledSpace doubles the first space of text, or adds two spaces
+// after its first byte when it has none.
+func genDoubledSpace(text string) string {
+	if strings.Contains(text, " ") {
+		return strings.Replace(text, " ", "  ", 1)
+	}
+	return text[:1] + "  " + text[1:]
+}
+
 func genColumnEdits() []genEdit {
 	var edits []genEdit
 	for _, column := range eventColumnsSchema {
@@ -219,6 +242,37 @@ func genColumnEdits() []genEdit {
 		set("of the type with text before it", 1, "public."+column.dataType)
 		set("of the type between spaces", 1, " "+column.dataType+" ")
 		set("named between spaces", 0, " "+name+" ")
+		set("named after a space", 0, " "+name)
+		set("named before a space", 0, name+" ")
+		set("renamed with a suffix", 0, name+"_new")
+		set("named in double quotes", 0, `"`+name+`"`)
+		set("of the type after a space", 1, " "+column.dataType)
+		set("of the type before a space", 1, column.dataType+" ")
+		set("of the type under its other name", 1, genAlias(column.dataType))
+		set("of the type with a space doubled or added", 1, genDoubledSpace(column.dataType))
+		set("with its default followed by a semicolon", 4, column.defaultSQL+";")
+		set("with a default holding semicolons", 4, "'a;;b; c'::text")
+		// Two fields of the column changed together, for every pair.
+		fields := []struct {
+			label string
+			field int
+			value any
+		}{
+			{"type", 1, genOtherType(column.dataType)}, {"type with text after it", 1, column.dataType + "[]"},
+			{"nullability", 2, !column.notNull}, {"identity", 3, map[bool]string{true: "d", false: "a"}[column.identity != ""]},
+			{"default", 4, column.defaultSQL + "x"},
+		}
+		for i, first := range fields {
+			for _, second := range fields[i+1:] {
+				if first.field == second.field {
+					continue
+				}
+				edits = append(edits, genEdit{"column " + name + " of another " + first.label + " and " + second.label, func(c *genCatalogue, _ string) {
+					row := c.Columns[genFind(c.Columns, name)]
+					row[first.field], row[second.field] = first.value, second.value
+				}})
+			}
+		}
 		set("with its default followed by a space", 4, column.defaultSQL+" ")
 		set("of the other nullability", 2, !column.notNull)
 		for _, identity := range []string{"a", "d", "", "x", "A", "ad", "da", "a ", " "} {
@@ -286,6 +340,29 @@ func genIndexEdits() []genEdit {
 		add("with text before its definition", func(c *genCatalogue, table string) { row(c, table)[1] = "UNIQUE " + index.definition })
 		add("with its definition between spaces", func(c *genCatalogue, table string) { row(c, table)[1] = " " + index.definition + " " })
 		add("named between spaces", func(c *genCatalogue, table string) { row(c, table)[0] = " " + indexName(table, suffix) + " " })
+		add("named after a space", func(c *genCatalogue, table string) { row(c, table)[0] = " " + indexName(table, suffix) })
+		add("named before a space", func(c *genCatalogue, table string) { row(c, table)[0] = indexName(table, suffix) + " " })
+		add("with its definition after a space", func(c *genCatalogue, table string) { row(c, table)[1] = " " + index.definition })
+		add("with its definition before a space", func(c *genCatalogue, table string) { row(c, table)[1] = index.definition + " " })
+		add("with its definition in upper case", func(c *genCatalogue, table string) { row(c, table)[1] = strings.ToUpper(index.definition) })
+		add("with its definition in lower case", func(c *genCatalogue, table string) { row(c, table)[1] = strings.ToLower(index.definition) })
+		add("with no space after its commas or before its bracket", func(c *genCatalogue, table string) {
+			row(c, table)[1] = strings.ReplaceAll(strings.ReplaceAll(index.definition, ", ", ","), " (", "(")
+		})
+		add("with a space doubled", func(c *genCatalogue, table string) { row(c, table)[1] = genDoubledSpace(index.definition) })
+		add("with its definition followed by a semicolon", func(c *genCatalogue, table string) { row(c, table)[1] = index.definition + ";" })
+		add("reported as a constraint and not an index", func(c *genCatalogue, table string) {
+			c.Indexes = genRemove(c.Indexes, indexName(table, suffix))
+			c.Constraints = append(c.Constraints, []any{indexName(table, suffix), index.definition})
+		})
+		for _, definition := range []string{"", "btree (aggregate_type, aggregate_id)"} {
+			add(fmt.Sprintf("with definition %q and unique", definition), func(c *genCatalogue, table string) {
+				row(c, table)[1], row(c, table)[2] = definition, true
+			})
+			add(fmt.Sprintf("with definition %q and invalid", definition), func(c *genCatalogue, table string) {
+				row(c, table)[1], row(c, table)[3] = definition, false
+			})
+		}
 		add("unique", func(c *genCatalogue, table string) { row(c, table)[2] = true })
 		add("invalid", func(c *genCatalogue, table string) { row(c, table)[3] = false })
 		add("unique and invalid", func(c *genCatalogue, table string) { row(c, table)[2], row(c, table)[3] = true, false })
@@ -319,6 +396,16 @@ func genConstraintEdits() []genEdit {
 		add("with text before its definition", func(c *genCatalogue, table string) { row(c, table)[1] = "NOT " + constraint.definition })
 		add("with its definition between spaces", func(c *genCatalogue, table string) { row(c, table)[1] = " " + constraint.definition + " " })
 		add("named between spaces", func(c *genCatalogue, table string) { row(c, table)[0] = " " + constraintName(table, suffix) + " " })
+		add("named after a space", func(c *genCatalogue, table string) { row(c, table)[0] = " " + constraintName(table, suffix) })
+		add("named before a space", func(c *genCatalogue, table string) { row(c, table)[0] = constraintName(table, suffix) + " " })
+		add("named in upper case", func(c *genCatalogue, table string) { row(c, table)[0] = strings.ToUpper(constraintName(table, suffix)) })
+		add("with its definition after a space", func(c *genCatalogue, table string) { row(c, table)[1] = " " + constraint.definition })
+		add("with its definition before a space", func(c *genCatalogue, table string) { row(c, table)[1] = constraint.definition + " " })
+		add("with no space after its commas or before its bracket", func(c *genCatalogue, table string) {
+			row(c, table)[1] = strings.ReplaceAll(strings.ReplaceAll(constraint.definition, ", ", ","), " (", "(")
+		})
+		add("with a space doubled", func(c *genCatalogue, table string) { row(c, table)[1] = genDoubledSpace(constraint.definition) })
+		add("with its definition followed by a semicolon", func(c *genCatalogue, table string) { row(c, table)[1] = constraint.definition + ";" })
 		add("reported as an index and not a constraint", func(c *genCatalogue, table string) {
 			c.Constraints = genRemove(c.Constraints, constraintName(table, suffix))
 			c.Indexes = append(c.Indexes, []any{constraintName(table, suffix), constraint.definition, true, true})
@@ -352,6 +439,27 @@ func genOtherEdits() []genEdit {
 		}},
 		{"the retired column named in upper case", addColumn("ERASURE_ON_NEWER_AGGREGATE_EVENT", "boolean", false, "", "false")},
 		{"a column named as the retired one with a suffix", addColumn("erasure_on_newer_aggregate_event_2", "boolean", false, "", "false")},
+		{"a column named as the retired one with a prefix", addColumn("old_erasure_on_newer_aggregate_event", "boolean", false, "", "false")},
+		{"a column named as the retired one after a space", addColumn(" erasure_on_newer_aggregate_event", "boolean", false, "", "false")},
+		{"a column named as the retired one before a space", addColumn("erasure_on_newer_aggregate_event ", "boolean", false, "", "false")},
+		{"a column named as the retired one in double quotes", addColumn(`"erasure_on_newer_aggregate_event"`, "boolean", false, "", "false")},
+		{"the retired column, boolean NOT NULL", addColumn("erasure_on_newer_aggregate_event", "boolean", true, "", "false")},
+		{"the retired column, text and nullable", addColumn("erasure_on_newer_aggregate_event", "text", false, "", "")},
+		{"the retired column, an identity with no default", addColumn("erasure_on_newer_aggregate_event", "bigint", true, "d", "")},
+		{"forty added columns before the defined ones", func(c *genCatalogue, _ string) {
+			var added [][]any
+			for i := 0; i < 40; i++ {
+				added = append(added, []any{fmt.Sprintf("audit_%d", i), "text", false, "", ""})
+			}
+			c.Columns = append(added, c.Columns...)
+		}},
+		{"forty added columns before the defined ones, the last defined column missing", func(c *genCatalogue, _ string) {
+			var added [][]any
+			for i := 0; i < 40; i++ {
+				added = append(added, []any{fmt.Sprintf("audit_%d", i), "text", false, "", ""})
+			}
+			c.Columns = append(added, c.Columns[:len(c.Columns)-1]...)
+		}},
 		{"a column named as the retired one between spaces", addColumn(" erasure_on_newer_aggregate_event ", "boolean", false, "", "false")},
 		{"every defined item different in every way, and the retired column", func(c *genCatalogue, table string) {
 			for i, column := range eventColumnsSchema {
@@ -428,13 +536,14 @@ func genOtherEdits() []genEdit {
 	}
 }
 
-// genTables are the table names every single edit is checked under. The
-// last five are not names the store's constructors accept (the fifth
-// makes index names of more than 63 bytes); checkSchema itself takes any
-// text.
+// genTables are the table names every single edit is checked under.
+// checkSchema itself takes any text. The store's constructors accept the
+// first five only: the two long names make index names of more than 63
+// bytes, and the last four hold a character an unquoted identifier may not.
 var genTables = []string{
 	"events", "quotes", "carrier_quotes_2026", "e", "_",
 	"carrier_quotes_received_in_the_year_2026_from_every_carrier_archive",
+	"carrier_quotes_" + strings.Repeat("received_from_a_carrier_", 8) + "archive",
 	"delivery.events", "Quotes", " quotes ", "",
 }
 
