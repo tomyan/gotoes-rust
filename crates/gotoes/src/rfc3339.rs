@@ -59,16 +59,13 @@ fn split_fraction(rest: &str) -> Option<(&str, &str)> {
     Some((&rest[..=kept], &after_point[digits..]))
 }
 
-/// True for `Z` and for `+hh:mm` or `-hh:mm` with `hh` below 24 and `mm`
-/// below 60.
+/// True for `Z` and for `+dd:dd` or `-dd:dd`. The range of the hours and
+/// minutes is checked by the parse that follows.
 fn is_zone(zone: &str) -> bool {
-    if zone == "Z" {
-        return true;
-    }
-    let Some(offset) = zone.strip_prefix(['+', '-']) else {
-        return false;
-    };
-    has_shape(offset, OFFSET_SHAPE) && &offset[..2] < "24" && &offset[3..] < "60"
+    zone == "Z"
+        || zone
+            .strip_prefix(['+', '-'])
+            .is_some_and(|offset| has_shape(offset, OFFSET_SHAPE))
 }
 
 /// Encodes a time as Go does: RFC 3339 with the fraction's trailing zeros
