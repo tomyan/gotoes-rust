@@ -1,7 +1,7 @@
 [package]
 name = "gotoes"
 version = "0.0.0"
-description = "Event sourcing: the event model, filters, query options and the store traits."
+description = "Event sourcing: the event model, filters and query options."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -14,3 +14,6 @@ workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
+
+[dev-dependencies]
+time = { workspace = true, features = ["macros"] }

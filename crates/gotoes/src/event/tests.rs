@@ -256,3 +256,53 @@ fn given_raw_data_when_decoded_then_the_stored_bytes_are_kept() {
     let event: Event<Box<RawValue>> = serde_json::from_str(&case.json).expect("the case decodes");
     assert_eq!(event.data.get(), r#"[1,2.50,"three",null,true]"#);
 }
+
+#[test]
+fn given_an_optional_payload_type_when_data_is_absent_then_it_is_refused() {
+    let mut event = full_event();
+    event.as_object_mut().expect("an object").remove("data");
+    let absent: Result<Event<Option<QuoteReceived>>, _> = serde_json::from_value(event);
+    let error = absent.expect_err("an absent data field is refused whatever the payload type");
+    assert!(
+        error.to_string().contains("`data`"),
+        "the error must name data: {error}"
+    );
+}
+
+#[test]
+fn given_an_optional_payload_type_when_data_is_null_then_it_decodes_to_none() {
+    let mut event = full_event();
+    event["data"] = serde_json::Value::Null;
+    let decoded: Event<Option<QuoteReceived>> = serde_json::from_value(event).expect("null data");
+    assert_eq!(decoded.data, None);
+}
+
+#[test]
+fn given_null_for_a_metadata_field_when_decoded_then_it_is_refused() {
+    for field in ["id", "created", "origin"] {
+        let mut event = full_event();
+        event["metadata"][field] = serde_json::Value::Null;
+        assert!(decode(&event).is_err(), "null for {field} must be refused");
+    }
+    let mut event = full_event();
+    event["metadata"]["erasure"] = serde_json::json!({"expires_at": null});
+    assert!(
+        decode(&event).is_err(),
+        "null for expires_at must be refused"
+    );
+}
+
+#[test]
+fn given_a_field_written_twice_when_decoded_then_it_is_refused() {
+    let once = full_event().to_string();
+    let twice = once.replacen(r#""seq":12346"#, r#""seq":12346,"seq":7"#, 1);
+    assert_ne!(
+        once, twice,
+        "the sequence must have been written a second time"
+    );
+    let error = serde_json::from_str::<Event>(&twice).expect_err("a repeated field is refused");
+    assert!(
+        error.to_string().contains("duplicate field `seq`"),
+        "got: {error}"
+    );
+}

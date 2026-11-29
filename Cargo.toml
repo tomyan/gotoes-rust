@@ -11,7 +11,7 @@ publish = false
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
 
 # Every lint below is an error in the gate: scripts/check runs clippy with
 # -D warnings. A lint is relaxed only where it applies, with

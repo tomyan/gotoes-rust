@@ -28,6 +28,7 @@ func main() {
 	}
 	write(os.Args[1], "events.json", eventCases())
 	write(os.Args[1], "filter_contract.json", filterContract())
+	write(os.Args[1], "times.json", timeCases())
 }
 
 func write(directory, name string, value any) {
@@ -135,4 +136,78 @@ func toFilterJSON(filter gotoes.Filter) filterJSON {
 		Owners: filter.Owners, Namespace: filter.Namespace, SchemaTypes: filter.SchemaTypes,
 		AggregateType: filter.AggregateType, AggregateIDs: filter.AggregateIDs,
 	}
+}
+
+// timeCase is one JSON string decoded as a time.Time: whether Go accepts
+// it, and what Go encodes the decoded time to.
+type timeCase struct {
+	Input    string `json:"input"`
+	Accepted bool   `json:"accepted"`
+	Encoded  string `json:"encoded,omitempty"`
+}
+
+// timeCases records which time strings Go's decoder accepts, so that the
+// Rust decoder can be held to the same answer.
+func timeCases() []timeCase {
+	inputs := []string{
+		"2026-11-29T10:15:30Z",
+		"2026-11-29T10:15:30+01:00",
+		"2026-11-29T10:15:30-07:30",
+		"2026-11-29T10:15:30.5Z",
+		"2026-11-29T10:15:30.123456789Z",
+		"2026-11-29T10:15:30.1234567891Z",
+		"2026-11-29T10:15:30,5Z",
+		"2026-11-29T10:15:30.Z",
+		"2026-11-29t10:15:30Z",
+		"2026-11-29T10:15:30z",
+		"2026-11-29 10:15:30Z",
+		"2026-11-29T10:15:60Z",
+		"2026-12-31T23:59:60Z",
+		"2026-11-29T24:00:00Z",
+		"2026-11-29T10:60:00Z",
+		"2026-11-29T10:15Z",
+		"2026-11-29T10:15:30",
+		"2026-11-29T10:15:30+0100",
+		"2026-11-29T10:15:30+01",
+		"2026-11-29T10:15:30+24:00",
+		"2026-11-29T10:15:30+01:60",
+		"2026-11-29T10:15:30-00:00",
+		"2026-11-29T10:15:30+00:00",
+		"2026-02-30T10:15:30Z",
+		"2024-02-29T10:15:30Z",
+		"2026-02-29T10:15:30Z",
+		"2026-13-01T10:15:30Z",
+		"0001-01-01T00:00:00Z",
+		"0000-01-01T00:00:00Z",
+		"9999-12-31T23:59:59Z",
+		"10000-01-01T00:00:00Z",
+		"-0001-01-01T00:00:00Z",
+		"2026-1-29T10:15:30Z",
+		"2026-11-29T1:15:30Z",
+		" 2026-11-29T10:15:30Z",
+		"2026-11-29T10:15:30Z ",
+		"2026-11-29",
+		"29/11/2026 10:15",
+		"",
+	}
+	out := make([]timeCase, 0, len(inputs))
+	for _, input := range inputs {
+		quoted, err := json.Marshal(input)
+		if err != nil {
+			panic(err)
+		}
+		var decoded time.Time
+		c := timeCase{Input: input}
+		if err := json.Unmarshal(quoted, &decoded); err == nil {
+			encoded, err := json.Marshal(decoded)
+			if err == nil {
+				c.Accepted = true
+				if err := json.Unmarshal(encoded, &c.Encoded); err != nil {
+					panic(err)
+				}
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }

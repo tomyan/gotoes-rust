@@ -1,6 +1,6 @@
 # Mapping from Go to Rust
 
-Every public item of the Go module `github.com/gotoesdev/gotoes` and its form here, or the reason it has none. The founder approves rows per area before the area is built (`PLAN.md`, decision 10).
+Each public item of the Go module `github.com/gotoesdev/gotoes` and its form here, or the reason it has none. Rows are added with the slice that ports the item; an item with no row is not ported yet. The founder approves rows per area before the area is built (`PLAN.md`, decision 10).
 
 Status values: **approved** (by the founder, with the date); **proposed** (built on the founder's instruction of 2026-11-29 to start the port, and awaiting approval: a change to a proposed row is cheap and is made on request); **left out** (with the reason).
 
@@ -10,14 +10,20 @@ Status values: **approved** (by the founder, with the date); **proposed** (built
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
-| `gotoes.Event` (`event.Event[any]`), `event.Event[T]` | `gotoes::Event<T>`, default `T = Box<serde_json::value::RawValue>` | One generic type. The default payload is the stored JSON, not decoded. | proposed |
-| `EventMetadata` and its fields | `gotoes::EventMetadata`, fields in snake case: `seq: i64`, `id`, `owner`, `created: time::OffsetDateTime`, `schema_type`, `aggregate_type`, `aggregate_id`, `namespace`, `erasure: Option<ErasureConfig>`, `origin` | JSON is byte for byte what Go encodes, checked against `golden/events.json`. | proposed |
+| `gotoes.Event` (`event.Event[any]`), `event.Event[T]` | `gotoes::Event<T>`, default `T = Box<serde_json::value::RawValue>` | One generic type. The default payload is the stored JSON, kept byte for byte and not decoded. This is a decision, not Go's behaviour: Go's `gotoes.Event` is `Event[any]`, whose payload is a decoded value, so Go re-encodes it (`2.50` becomes `2.5`, object keys are sorted). Keeping the bytes is what lets the stores and the server pass a payload on without decoding it. | proposed |
+| `EventMetadata` and its fields | `gotoes::EventMetadata`, fields in snake case: `seq: i64`, `id`, `owner`, `created: time::OffsetDateTime`, `schema_type`, `aggregate_type`, `aggregate_id`, `namespace`, `erasure: Option<ErasureConfig>`, `origin` | For an event whose payload is compact JSON, the encoding is byte for byte what Go's `Event[json.RawMessage]` encodes, checked against `golden/events.json`. A raw payload holding white space is written as stored; Go compacts it. | proposed |
 | `Origin` | `gotoes::Origin { actor, agent }` | `agent` is absent from JSON when empty, as in Go. | proposed |
 | `ErasureConfig` | `gotoes::ErasureConfig { expires_at: Option<OffsetDateTime> }` | | proposed |
 | `EventMetadata.Clone` | `#[derive(Clone)]` | Go's method exists so that no pointer is shared. A Rust clone of these types shares nothing. `TestCloneSharesNoPointer` has no Rust form. | proposed |
 | decoding JSON with a field absent or `null` | refused, naming the field | Go's decoder leaves an absent or `null` field at its zero value. Rust refuses, under the rule that input of an unrecognised shape is refused. `erasure`, `erasure.expires_at` and `origin.agent` may be absent, because Go omits them. | proposed |
 | decoding JSON with a field the type does not have | ignored | As Go's decoder does. | proposed |
+| decoding JSON with a field written twice | refused, naming the field | Go takes the last. | proposed |
+| decoding JSON whose field names differ in case (`"Seq"`) | not matched, so the field is absent and refused | Go matches field names without regard to case. | proposed |
+| decoding a string holding a lone surrogate escape (`"\ud800"`) | refused | Go replaces it with U+FFFD. | proposed |
+| `data` absent | refused for every payload type, `Option` included; `null` decodes to `None` for an `Option` payload | | proposed |
 | JSON string escaping | `serde_json`'s | Go writes `<`, `>`, `&`, U+2028 and U+2029 in strings as `\u` escapes; `serde_json` writes them as they are. Both are the same JSON value. Byte equality with Go holds for strings without those characters. | proposed |
+| times in JSON: decoding | `crate::rfc3339` (private): the strings Go accepts, less three | `golden/times.json` records, for 39 strings, whether Go's `time.Time` decoder accepts each. Rust accepts the same ones except three that Go's standard library accepts and RFC 3339 does not: a comma before the fraction (`30,5Z`), a one-digit hour (`T1:15:30Z`), and an offset of 60 minutes (`+01:60`). Like Go, it refuses lower-case `t` and `z`, a space for `T`, and a 60th second, and drops fraction digits past the ninth. Reported as a Go finding: whether those three should be accepted is Go's to say. | proposed |
+| times in JSON: encoding | RFC 3339, fraction without trailing zeros, `Z` for UTC | The text Go encodes for every accepted case of `golden/times.json`. A time whose offset has seconds, or whose year is above 9999, fails to encode; Go truncates the offset's seconds and refuses the year. | proposed |
 | `AssertEventType` | with payload typing, slice A2c | | not yet mapped |
 | `StreamState`, `StreamPosition` | with streams, slice A5 | | not yet mapped |
 | `StreamState.BufferedEvents`, `TakeEvent`, `TakeEvents`, `PeekEvents` | none | Filled by neither Go store; due for removal in Go. `TestStreamState_BufferOperations` has no Rust form. | left out |

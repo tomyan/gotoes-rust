@@ -1,0 +1,173 @@
+[
+  {
+    "input": "2026-11-29T10:15:30Z",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30+01:00",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30+01:00"
+  },
+  {
+    "input": "2026-11-29T10:15:30-07:30",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30-07:30"
+  },
+  {
+    "input": "2026-11-29T10:15:30.5Z",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30.5Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30.123456789Z",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30.123456789Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30.1234567891Z",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30.123456789Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30,5Z",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30.5Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30.Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29t10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29 10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:60Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-12-31T23:59:60Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T24:00:00Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:60:00Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30+0100",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30+01",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30+24:00",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30+01:60",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30+02:00"
+  },
+  {
+    "input": "2026-11-29T10:15:30-00:00",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30Z"
+  },
+  {
+    "input": "2026-11-29T10:15:30+00:00",
+    "accepted": true,
+    "encoded": "2026-11-29T10:15:30Z"
+  },
+  {
+    "input": "2026-02-30T10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2024-02-29T10:15:30Z",
+    "accepted": true,
+    "encoded": "2024-02-29T10:15:30Z"
+  },
+  {
+    "input": "2026-02-29T10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-13-01T10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "0001-01-01T00:00:00Z",
+    "accepted": true,
+    "encoded": "0001-01-01T00:00:00Z"
+  },
+  {
+    "input": "0000-01-01T00:00:00Z",
+    "accepted": true,
+    "encoded": "0000-01-01T00:00:00Z"
+  },
+  {
+    "input": "9999-12-31T23:59:59Z",
+    "accepted": true,
+    "encoded": "9999-12-31T23:59:59Z"
+  },
+  {
+    "input": "10000-01-01T00:00:00Z",
+    "accepted": false
+  },
+  {
+    "input": "-0001-01-01T00:00:00Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-1-29T10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T1:15:30Z",
+    "accepted": true,
+    "encoded": "2026-11-29T01:15:30Z"
+  },
+  {
+    "input": " 2026-11-29T10:15:30Z",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29T10:15:30Z ",
+    "accepted": false
+  },
+  {
+    "input": "2026-11-29",
+    "accepted": false
+  },
+  {
+    "input": "29/11/2026 10:15",
+    "accepted": false
+  },
+  {
+    "input": "",
+    "accepted": false
+  }
+]

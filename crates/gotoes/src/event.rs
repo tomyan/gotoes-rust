@@ -1,6 +1,6 @@
 //! The event model: an event's metadata and payload, and their JSON form.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
@@ -13,11 +13,19 @@ mod tests;
 /// stored JSON, kept byte for byte and not decoded; the stores and the
 /// server use it. The JSON form is the one Go's `event.Event` encodes to.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(bound(deserialize = "T: Deserialize<'de>"))]
 pub struct Event<T = Box<RawValue>> {
     /// The event's metadata.
     pub metadata: EventMetadata,
     /// The payload.
+    #[serde(deserialize_with = "present")]
     pub data: T,
+}
+
+/// Decodes a field that must be present. Without it, serde lets a field
+/// whose type is an `Option` be absent.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
+    T::deserialize(deserializer)
 }
 
 /// The metadata of an event.
@@ -33,7 +41,7 @@ pub struct EventMetadata {
     /// The owner: the scope the event belongs to.
     pub owner: String,
     /// When the event was created.
-    #[serde(with = "time::serde::rfc3339")]
+    #[serde(with = "crate::rfc3339")]
     pub created: OffsetDateTime,
     /// The payload's schema name.
     pub schema_type: String,
@@ -67,7 +75,7 @@ pub struct ErasureConfig {
     /// The time after which the store may erase the event.
     #[serde(
         default,
-        with = "time::serde::rfc3339::option",
+        with = "crate::rfc3339::option",
         skip_serializing_if = "Option::is_none"
     )]
     pub expires_at: Option<OffsetDateTime>,
