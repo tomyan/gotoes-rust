@@ -195,7 +195,7 @@ fn given_every_name_then_no_two_are_the_same() {
 }
 
 /// Strings near `name` that are not it: another case, white space around
-/// it, a character more, every shorter beginning and every shorter ending.
+/// it, a character more, and every part of it.
 fn near_misses(name: &str) -> Vec<String> {
     let mut capitalised = name.to_owned();
     capitalised[..1].make_ascii_uppercase();
@@ -212,8 +212,12 @@ fn near_misses(name: &str) -> Vec<String> {
         name.replace('_', " "),
         name.replace('_', ""),
     ];
-    out.extend((0..name.len()).map(|end| name[..end].to_owned()));
-    out.extend((1..name.len()).map(|start| name[start..].to_owned()));
+    // Every part of it: each beginning, each ending and each middle.
+    for start in 0..name.len() {
+        out.extend((start..name.len()).map(|end| name[start..end].to_owned()));
+        out.push(name[start..].to_owned());
+    }
+    out.retain(|near| near != name);
     out
 }
 
@@ -369,4 +373,42 @@ fn given_a_reporter_then_its_health_is_read_through_the_trait_and_compared_by_va
         ..health.clone()
     };
     assert_ne!(later, health);
+}
+
+#[test]
+fn given_two_healths_that_differ_in_one_field_then_they_are_not_equal() {
+    let health = DegradedStore.health();
+    let reason = health.reasons[0].clone();
+    let failed = Health {
+        state: HealthState::Failed,
+        ..health.clone()
+    };
+    assert_ne!(failed, health);
+    let other_reasons = [
+        HealthReason {
+            condition: HealthCondition::PrimaryUnreachable,
+            ..reason.clone()
+        },
+        HealthReason {
+            since: OffsetDateTime::UNIX_EPOCH + time::Duration::SECOND,
+            ..reason.clone()
+        },
+        HealthReason {
+            detail: "replica db-3 refused the connection".to_owned(),
+            ..reason.clone()
+        },
+    ];
+    for other in other_reasons {
+        assert_ne!(other, reason);
+        let changed = Health {
+            reasons: vec![other],
+            ..health.clone()
+        };
+        assert_ne!(changed, health);
+    }
+    let twice = Health {
+        reasons: vec![reason.clone(), reason],
+        ..health.clone()
+    };
+    assert_ne!(twice, health);
 }
