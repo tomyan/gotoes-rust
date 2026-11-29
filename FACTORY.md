@@ -109,6 +109,8 @@ The handover after the first parallel run (`HANDOVER.md`) recorded two faults in
 
 The same handover recorded that `scripts/public-surface` did not record the methods of a `pub trait`, attributes other than a derive (`#[doc(hidden)]`, `#[non_exhaustive]`), enum variants, or a signature past its first line; the A7 adversary review found the first two. It now records each of them.
 
+Landing slice A7 on top of A6 found two more. The rebase left two merge conflicts in `golden/gen/main.go`; nothing in the gate builds the Go generator, so the commit passed every check until the cold and fidelity reviews ran `scripts/gen-golden`. The structure check now refuses a conflict marker in any committed file outside `reviews/`. And `scripts/public-surface` ended a multi-line `pub use` at its `{`, so only its first line was recorded; a `use` now runs to its `;`.
+
 ## Records
 
 - `PLAN.md`: scope, decisions, order of slices.

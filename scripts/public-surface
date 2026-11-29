@@ -10,8 +10,8 @@ space collapsed. Test files are left out, as are `pub(crate)` and
 - holds the word `pub` outside a `//` comment, or begins `#[derive(` or
   `impl`;
 - continues such a line: a signature, derive or field that runs on past
-  its first line, up to the `{` or `;` that ends an item, or the `,` that
-  ends a field;
+  its first line, up to the `{` or `;` that ends an item (the `;` for a
+  `use`), or the `,` that ends a field;
 - is an attribute (`#[...]`, other than `#[cfg(test)]`) written directly
   above a recorded line, such as `#[doc(hidden)]` or `#[non_exhaustive]`;
 - is inside the body of a `pub enum` (its variants and their fields), or
@@ -51,6 +51,8 @@ def ends_record(text, brackets, is_item, next_line):
     if brackets > 0:
         return False
     stripped = text.rstrip()
+    if is_item == "use":
+        return stripped.endswith(";")
     if is_item:
         return "{" in text or stripped.endswith(";")
     return stripped.endswith((",", ";", "{", "}", "]")) or next_line.lstrip().startswith("}")
@@ -120,7 +122,8 @@ class Surface:
         self.flush_attributes()
         self.emit(line)
         kind = re.search(r"\b(enum|trait)\b", text) if re.search(r"\bpub\b", text) else None
-        self.record = (0, bool(ITEM.search(text)), kind.group(1) if kind else None)
+        item = ITEM.search(text)
+        self.record = (0, item and item.group(1), kind.group(1) if kind else None)
         self.continue_record(None, text, next_line)
 
     def continue_record(self, line, text, next_line):
