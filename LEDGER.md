@@ -16,6 +16,7 @@ Ported from, by package:
 | `postgresstore` append statement text (`append_statement_sql.go`) | `gotoes-postgres` | `9bdd029` |
 | `sse`: frames, `Last-Event-ID` resume, observation values, configuration defaults and checks (not the handler or the writer) | `gotoes-server` | `9bdd029` |
 | `postgresstore` filter conditions (`query_builder.go`), reader error classes (`reader_error_class.go`), `isUnreachable` and `serverNotAcceptingConnections` (`endpoint_reachability.go`) | `gotoes-postgres` | `9bdd029` |
+| `postgresstore` schema check without its queries being run (`schema_check.go`), the table definition (`schema.go`), the retired column names (`retired_columns.go`) | `gotoes-postgres` | `9bdd029` |
 | `postgresstore` erasure statements and the append notification (`erase_expired.go`, `erase_aggregate.go`, `notification_channel.go`, `erasureBatchSize`); `internal/store` erase scope and erasure margin (`erase.go`, `erase_expired.go`) | `gotoes-postgres` | `9bdd029` |
 | `postgresstore` table names and schema text (`table_name.go`, `schema.go`, `notification_channel.go`: the channel name and the identifier limit) | `gotoes-postgres` | `9bdd029` |
 | `postgresstore` reader errors and back-off: `ReaderError`, `ReaderStep`, the default handler's log record (`reader_error.go`), `readerProblem.record` (`shared_reader_failure.go`), `problemEscalated` and `erasureOverdueAlerting` (`health_evaluate.go`), `erasureOverdueAlert` (`shared_reader_erasure.go`) | `gotoes-postgres` | `9bdd029` |
