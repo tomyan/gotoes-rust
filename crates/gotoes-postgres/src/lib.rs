@@ -28,7 +28,14 @@ mod error_class;
 mod filter_sql;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod go_quote;
+mod reader_error;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod reader_error_log;
+#[expect(dead_code, reason = "used by the store, which later slices add")]
+mod reader_failure;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod schema;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod table_name;
+
+pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
