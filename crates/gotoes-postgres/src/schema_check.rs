@@ -32,7 +32,7 @@ use queries::{ColumnRow, ConstraintRow, IndexRow};
 
 /// A table's shape as the system catalogues report it, by name (Go's
 /// `tableCatalogue`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TableCatalogue {
     columns: HashMap<String, ColumnRow>,
     indexes: HashMap<String, IndexRow>,
@@ -83,7 +83,7 @@ impl fmt::Display for SchemaCheckError {
 impl std::error::Error for SchemaCheckError {}
 
 /// Compares a table with the schema the store requires (Go's `checkSchema`
-/// after its queries). `catalogue` is `None` when [`TABLE_EXISTS_QUERY`]
+/// after its queries). `catalogue` is `None` when [`queries::TABLE_EXISTS_QUERY`]
 /// answered false, and otherwise what the other three queries returned.
 pub(crate) fn check_schema(
     table_name: &str,
@@ -104,8 +104,8 @@ pub(crate) fn check_schema(
 }
 
 impl TableCatalogue {
-    /// The catalogue holding the rows of [`COLUMNS_QUERY`],
-    /// [`INDEXES_QUERY`] and [`CONSTRAINTS_QUERY`], in any order. Where two
+    /// The catalogue holding the rows of [`queries::COLUMNS_QUERY`],
+    /// [`queries::INDEXES_QUERY`] and [`queries::CONSTRAINTS_QUERY`], in any order. Where two
     /// rows of one kind have the same name the later one is kept, as Go's
     /// maps keep it.
     pub(crate) fn from_rows(
