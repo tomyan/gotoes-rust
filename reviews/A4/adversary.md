@@ -1,17 +1,24 @@
-Commit: f599af3dae74907e4470c46695df016bf6da28a6
-Verdict: fail
+Commit: 42dfd39ef1ca60bd3d82f6de40050c55a8879148
+Verdict: pass
 
-# Test-adversary report, slices A2, A3 and A4 (thirteenth round)
+# Test-adversary report, slices A2, A3 and A4
 
-The previous review was of e7ad7e3a28f7edd39f064c71494706256e2d004f; f599af3
-adds tests and two reference times and changes no library code. Each
-attempt was applied to a detached worktree of f599af3, formatted with
+This restates the thirteenth-round review under the pass rule in
+`.claude/agents/test-adversary.md` at this commit (founder decision,
+2026-11-29): pass when no wrong implementation of class (a) or (b) passed;
+class (c) variants are listed and do not fail the slice.
+
+No new attempts were run for this commit. The attempts below were run on
+f599af3dae74907e4470c46695df016bf6da28a6, and
+`git diff --stat f599af3 42dfd39 -- crates golden` is empty: the code and
+the reference files are identical. The commits differ only in
+`.claude/agents/test-adversary.md`, `FACTORY.md` and the review reports.
+
+Each attempt was applied to a detached worktree of f599af3, formatted with
 `cargo fmt`, and run twice: with
 `cargo nextest run --workspace --all-targets --no-tests=pass`, and with
 `scripts/check full`. An attempt counts as caught when either refuses it.
-The unmodified commit ran 105 tests, all passing. The pass rule is the one
-in `.claude/agents/test-adversary.md` at this commit, with its one
-exception, for bounds.
+The unmodified commit ran 105 tests, all passing.
 
 19 attempts:
 
@@ -19,37 +26,47 @@ exception, for bounds.
 |---|---|---|---|---|
 | The three that passed at e7ad7e3 | 3 | 0 | 3 | 0 |
 | Careless mistakes, classes (a) and (b) | 14 | 0 | 12 | 2 |
-| Examples of "one more accepted input" | 2 | 2 (f1, f2) | 0 | 0 |
+| Deliberate edits, class (c) | 2 | 2 (f1, f2) | 0 | 0 |
 
-**The verdict is fail under the rule as written, and only because of the
-two examples of the "one more accepted input" family.** No wrong
-implementation outside that family passed. If the founder adds the
-exception, this commit passes.
+**The verdict is pass: no wrong implementation of class (a) or (b)
+passed.** Two class (c) variants passed and are listed below, with two
+bound variants from earlier rounds, so that the founder can read what the
+rule let through.
 
-## Wrong implementations that passed
-
-### Count under the rule as written, and are not of the "one more accepted input" family
+## Wrong implementations of class (a) or (b) that passed
 
 None.
 
-### Would fall under a "one more accepted input" exception
+## Class (c) variants that passed
 
-Each is a deliberate edit that makes a decoder accept one more specific
-input, which no test gives it. Under the rule as written they count, and
-they are why the verdict is fail.
+Each is a deliberate edit that singles out one input: it makes a decoder
+accept one more specific input, which no test gives it. Writing either
+takes intent, so both are class (c) under the rule's definition. They do
+not fail the slice.
 
-| Attempt | Class | Wrong implementation | Harm |
-|---|---|---|---|
-| f1 | (c) | `expires_at` is also accepted under the name `expiresAt` | An erasure written `{"expiresAt": "..."}` gets that expiry; the unmodified code, like Go, ignores the unknown name and decodes an erasure without expiry. The other-spelling test covers the twelve required fields, since for those another spelling is a missing field; `erasure`, `expires_at` and `agent` are optional and not in it. |
-| f2 | (c) | `seq` is also accepted as a hexadecimal string (`"seq":"0x7"`) | Go refuses a string. The type table gives `seq` the strings `"text"` and `"1795947330"`, which this variant still refuses. |
+| Attempt | Class | Wrong implementation | Harm | The test that would refuse it |
+|---|---|---|---|---|
+| f1 | (c) | `expires_at` is also accepted under the name `expiresAt` | An erasure written `{"expiresAt": "..."}` gets that expiry; the unmodified code, like Go, ignores the unknown name and decodes an erasure without expiry. | In `event/shape_tests.rs`: for the three optional fields (`erasure`, `expires_at`, `agent`), the capitalised and camel-case spellings leave the field unset. The present other-spelling test covers the twelve required fields. |
+| f2 | (c) | `seq` is also accepted as a hexadecimal string (`"seq":"0x7"`) | Go refuses a string. | One more string, `"0x7"`, in the type table of `event/shape_tests.rs`. The table gives `seq` the strings `"text"` and `"1795947330"`, which this variant still refuses. |
 
 I ran each on its input: the unmodified code gives an erasure without
 expiry for the first and refuses the second; each variant accepts its own.
 
-These are examples and not a list, as asked. The family is still open, and
-stays open whatever is added: f1 could be held (the three optional fields
-under their other spellings must leave the field unset), f2 could be held
-(one more string in the table), and a third and fourth would follow.
+These are two examples of a family, not a list of it. Either test above
+would refuse its example, and another deliberate edit of the same kind
+would then pass: for a decoder whose job is to refuse, an edit that accepts
+one specific input outside the tests always exists.
+
+### Bound variants
+
+Each one's only fault is a bound beyond every size a test uses, and a test
+covers a range of sizes. They passed in earlier rounds and were not run
+again; the range tests have not changed.
+
+| Attempt | Wrong implementation | The range test |
+|---|---|---|
+| t07 | only the first eight listed values are compared | `filter::list_tests::given_the_matching_value_at_each_position_of_lists_up_to_eight_then_the_filter_matches` (lengths 1 to 8) |
+| r04 | a fraction of more than thirty digits is refused | `rfc3339::tests::given_a_fraction_of_one_to_thirty_digits_then_it_is_accepted_and_cut_to_nine` (lengths 1 to 30) |
 
 ## Careless mistakes tried, classes (a) and (b)
 
@@ -109,17 +126,10 @@ test.
 | e6 | a time also accepted as a string of digits | the same test (the string `"1795947330"` for `created` and `expires_at`); the times table now has it too |
 | e8 | three fields also accepted under camel-case names | `event::shape_tests::given_any_field_name_in_another_spelling_when_decoded_then_the_field_is_absent_and_refused` |
 
-The diffs are in the report for e7ad7e3 (this file's previous version) and
-apply unchanged.
+The diffs are in the report for e7ad7e3 (an earlier version of this file)
+and apply unchanged.
 
-## Variants under the bound exception
-
-t07 (only the first eight listed values compared) and r04 (a fraction of
-more than thirty digits refused) still pass and still fall under the
-exception; the range tests they are measured against have not changed. I
-did not run them again.
-
-## Diffs: the two that passed
+## Diffs: the two class (c) variants that passed
 
 ### f1: `expires_at` also accepted as `expiresAt`
 

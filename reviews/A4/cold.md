@@ -1,79 +1,84 @@
-Commit: f599af3dae74907e4470c46695df016bf6da28a6
+Commit: 42dfd39ef1ca60bd3d82f6de40050c55a8879148
 Verdict: pass
 
-Thirteenth cold review, a confirm pass at f599af3 on finding R1 of the
-review of e7ad7e3.
+Cold review, confirm pass on the commit that lands slices A2 to A4. I passed
+f599af3. No finding is open.
 
-R1 is fixed. I have no finding that changes behaviour, public API or the
-truth of a statement.
+## What changed since f599af3, outside `reviews/`
 
-## What changed since e7ad7e3, outside `reviews/`
+`git diff --stat f599af3 42dfd39 -- . ':!reviews'`: two files, 16 lines
+added, 6 removed.
 
-`git diff --stat e7ad7e3 f599af3 -- . ':!reviews'`: five files, 68 lines
-added, 4 removed.
+- `.claude/agents/test-adversary.md`: the pass rule.
+- `FACTORY.md:70`: one new entry under "Raising a limit".
 
-- `MAPPING.md:21`: the note of the row on a field written twice.
-- `crates/gotoes/src/event/shape_tests.rs`: a second string in the type
-  table, and a new test of field names in other spellings.
-- `crates/gotoes/src/rfc3339/tests.rs`: the pinned number of cases, 46 to 48.
-- `golden/gen/main.go` and `golden/times.json`: two inputs, `1795947330` and
-  `0`.
-
-No library code, script, `FACTORY.md`, `public-surface.txt` or
-`public-items.txt` changed (`git diff --quiet` over them).
+Nothing under `crates/`, `golden/` or `scripts/` changed, and `MAPPING.md` is
+unchanged, so the review of f599af3 stands for the code, the reference files
+and the gate.
 
 ## What was checked, and how
 
-- `scripts/check full` at f599af3: exit 0, 105 tests. `scripts/commit-check`:
-  exit 0.
-- `golden/gen/main.go` run in a scratch clone of the Go checkout (efa2219,
-  tree equal to 9bdd029, the commit in `golden/SOURCE`): all four reference
-  files, `times.json` among them, are byte-identical to the committed ones.
-- Ten inputs of the new tests were given to Go's decoder (go1.24.7,
-  `event.Event[json.RawMessage]`).
-- Nothing in `/home/user/gotoes-rust` was changed except this file. The
-  other work trees were not touched.
+- `scripts/check full` in the landing work tree at 42dfd39, with its own
+  target directory: exit 0, 105 tests. `scripts/commit-check` there: exit 0.
+- The two changed texts were read against each other, against the rest of
+  `FACTORY.md`, and against the adversary reports they cite.
+- No file was changed except this one.
 
-## Confirm pass on R1
+## The two changed texts
 
-`MAPPING.md:21` now reads: "Go takes the last; when the field is an object,
-it decodes the second into the first, so fields the second omits keep the
-first's values." That is what Go was observed to do at e7ad7e3: `seq`,
-`actor` and `data` written twice take the last value, and `origin`,
-`erasure` and `metadata` written twice keep from the first whatever the
-second omits. Go's code is unchanged since then. Fixed.
+They agree with each other.
 
-## The new tests against Go
+- Pass rule. The agent file: "Pass when no wrong implementation of class (a)
+  or (b) passed. Fail when one did". `FACTORY.md:70`: "A slice passes the
+  adversary review when no wrong implementation of class (a) ... or class
+  (b) ... passes." The same.
+- Class (c). The agent file: a class (c) variant "does not fail the slice",
+  and every one is listed in the report under its own heading. `FACTORY.md`:
+  "no longer fails a slice; the adversary lists each one in its report."
+  The same. The agent file also says when a variant may be classed (c)
+  (only when writing it takes intent; an unintended mistake is (a) or (b)
+  "however unlikely its inputs"), which narrows the exception and
+  contradicts nothing in `FACTORY.md`.
+- The classes. (a), (b) and (c) are defined in the agent file as before;
+  the entry's short descriptions of them match.
+- The bounds exception of the earlier entry (`FACTORY.md:69`) is kept in the
+  agent file ("The same holds for a variant whose only fault is a bound ...
+  provided a test covers a range of sizes").
 
-- `shape_tests.rs:17-29`, a string of digits (`"1795947330"`) in the type
-  table, counted as a string. For the seven text fields it is accepted, as
-  any string is, in both. For `seq` it is refused: Go refuses a string for
-  an `int64` (observed). For `created` and `expires_at` it is refused: Go's
-  time decoder refuses it (observed, and `golden/times.json` now records
-  `1795947330` and `0` as not accepted). For `metadata`, `origin`, `erasure`
-  and the event it is refused, as Go refuses a string for a struct
-  (observed for `origin`).
-- `shape_tests.rs:106-156`, each required field under its capitalised
-  spelling and, where the name has an underscore, its camel-case spelling:
-  refused with "missing field" and the field's own name. Go differs in both,
-  and both differences are recorded rows:
-  - capitalised (`"Seq"`, `"Schema_type"`, `"Metadata"`): Go matches the
-    field and decodes it (observed). Row "decoding JSON whose field names
-    differ in case" (`MAPPING.md:22`): not matched here, so the field is
-    absent and refused.
-  - camel case (`"schemaType"`, `"aggregateId"`): Go does not match it
-    either, and leaves the field at its zero value (observed: the schema
-    type and the aggregate ID come out empty). Row "decoding JSON with a
-    field absent or `null`" (`MAPPING.md:18`): refused here, and the absent
-    field is named, which is what the test asserts.
-- `rfc3339/tests.rs:36`: 48 is the number of cases in `golden/times.json`.
-  The existing tests over that file hold `parse` to Go's answer for the two
-  new strings: refused.
-- The comments in the changed test code say what it does.
+They say nothing untrue of this commit that I can check:
+
+- "over thirteen rounds on slices A2 to A4": the adversary report on
+  f599af3 (at 70acd17) is headed "thirteenth round".
+- "and two on slice A6": the repository holds two adversary reports on A6
+  (commits 6727a25 and 7c15d6a, on the A6 branch; `reviews/A6` is not in
+  this commit's tree).
+- "it found no (a) or (b) variant and could still always write another
+  deliberate edit that accepts one more specific input": the thirteenth-round
+  A4 report says so (no (a) or (b) passed; f1 and f2 are examples of "one
+  more accepted input", and another always exists). "or that changes the one
+  line wiring a random source, which no in-process test can refuse": the
+  second-round A6 report says so (N3, N4b, N2).
+- The change is recorded under "Raising a limit" with its date and reason,
+  as that section requires.
+
+"By the founder's decision of 2026-11-29" is stated in both texts. I cannot
+check that from the repository; I have it only from the coordinator's
+message, and I record it as such.
+
+## Low notes, not findings
+
+- The entry's citation, "`reviews/A4/adversary.md` at f599af3", supports the
+  half of the reason about one more accepted input. The half about the
+  random source comes from the A6 report at 55919d5, which the entry does
+  not cite.
+- The earlier entry (`FACTORY.md:69`) ends "Every other surviving wrong
+  implementation still fails it, whatever its class." The new entry
+  supersedes that sentence. The section is a dated record and the two
+  entries read in order say what happened; a reader who stops at the first
+  would be misled.
 
 ## Standing, unchanged
 
 Known limits recorded in `FACTORY.md` ("What is not checked by a machine")
 and the differences from Go recorded as proposed rows in `MAPPING.md`, which
-await the founder's approval. None is a finding. The low note on the
-docstring of `scripts/public-surface` from the review of d5e3a29 stands.
+await the founder's approval. None is a finding.
