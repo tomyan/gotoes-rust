@@ -12,7 +12,7 @@ use crate::reader_error_log::{
     ERASURE_OVERDUE_ALERT, LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level,
     default_log_record,
 };
-use gotoes_postgres::{ReaderError, ReaderStep};
+use gotoes_postgres::{ReaderError, ReaderErrorCause, ReaderStep};
 
 /// The name Go's `slog.Level.String` gives each level, matched with no
 /// wildcard.
@@ -109,6 +109,18 @@ fn value(attribute: &Attribute) -> LogValue {
     }
 }
 
+/// `input` with a cause that also holds a SQLSTATE, as every failure the
+/// server reports does. Go logs the error's text, so the record is the same.
+fn with_sqlstate(input: &ReaderError) -> ReaderError {
+    ReaderError {
+        err: ReaderErrorCause {
+            sqlstate: Some("57P01".to_owned()),
+            ..input.err.clone()
+        },
+        ..input.clone()
+    }
+}
+
 // Go: logReaderError and logErasureError, captured by the generator.
 #[test]
 fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_order() {
@@ -128,10 +140,21 @@ fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_ord
         assert_eq!(logged.attributes, expected, "{}", record.name);
         steps.insert(input.step.as_str());
     }
-    assert_eq!(records.len(), 12);
+    assert_eq!(records.len(), 15);
     assert_eq!(
         steps,
         BTreeSet::from(["read", "fill", "checkpoint", "erase"])
     );
     assert_eq!(ReaderStep::Erase.as_str(), "erase");
+}
+
+// Go: logReaderError logs the error's text, so a cause that also holds a
+// SQLSTATE gives the record of the same cause without one.
+#[test]
+fn given_every_whole_record_then_a_sqlstate_in_the_cause_changes_nothing() {
+    for record in &golden().records {
+        let input = record.input.to_rust();
+        let logged = default_log_record(&with_sqlstate(&input));
+        assert_eq!(logged, default_log_record(&input), "{}", record.name);
+    }
 }

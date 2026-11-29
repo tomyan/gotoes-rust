@@ -69,7 +69,10 @@ pub(crate) struct LogRecord {
 
 /// Says whether a problem that began at `since` has lasted
 /// [`READER_ERROR_ESCALATION`] at `at`. It is the rule for logging a
-/// recoverable attempt at Error. Go's `problemEscalated`.
+/// recoverable attempt at Error. Go's `problemEscalated`. The time lasted
+/// is the difference of two wall-clock times: Go's `at.Sub(since)` uses
+/// the monotonic readings its times carry when both have one, which these
+/// times do not have (`MAPPING.md`, slice P9).
 pub(crate) fn problem_escalated(since: OffsetDateTime, at: OffsetDateTime) -> bool {
     at - since >= READER_ERROR_ESCALATION
 }

@@ -88,6 +88,54 @@ fn given_a_problem_younger_than_the_threshold_then_it_logs_at_warn_naming_the_fa
     );
 }
 
+// Go: logReaderError logs `"error", readerError.Err`, which slog writes as
+// the error's text. The cause's SQLSTATE is not part of that text.
+#[test]
+fn given_a_cause_with_a_sqlstate_then_the_error_attribute_is_the_text_alone() {
+    let refused = ReaderErrorCause {
+        text: "erase expired quotes: permission denied".to_owned(),
+        sqlstate: Some("42501".to_owned()),
+    };
+    let retried = ReaderError {
+        err: refused.clone(),
+        ..failed_for(SECOND)
+    };
+    let stopped = ReaderError {
+        unrecoverable: true,
+        ..retried.clone()
+    };
+    let run = ReaderError {
+        step: ReaderStep::Erase,
+        ..retried.clone()
+    };
+
+    for reader_error in [retried, stopped, run] {
+        let record = default_log_record(&reader_error);
+        assert_eq!(
+            attribute(&record, "error"),
+            LogValue::Error(refused.text.clone())
+        );
+    }
+}
+
+// Go: logErasureError logs `"retry_in", readerError.RetryIn`, whatever it
+// holds; the erasure loop sets a minute.
+#[test]
+fn given_a_failed_erasure_run_with_another_delay_then_retry_in_is_that_delay() {
+    let run = ReaderError {
+        step: ReaderStep::Erase,
+        retry_in: 90 * SECOND,
+        ..failed_for(SECOND)
+    };
+
+    let record = default_log_record(&run);
+
+    assert_eq!(
+        attribute(&record, "retry_in"),
+        LogValue::Duration(90 * SECOND)
+    );
+}
+
 // Go: TestDefaultOnReaderError_GivenACheckpointFailure_ThenItSaysLiveReadsGoOn
 #[test]
 fn given_a_checkpoint_failure_then_it_says_live_reads_go_on() {
