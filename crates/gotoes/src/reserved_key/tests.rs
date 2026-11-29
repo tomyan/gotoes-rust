@@ -148,8 +148,11 @@ fn near_misses(value: &str) -> Vec<String> {
         // U+017F, a letter that lower-cases to "s" under Unicode folding.
         value.replace('s', "\u{17f}"),
     ];
-    out.extend((0..value.len()).map(|end| value[..end].to_owned()));
-    out.extend((1..value.len()).map(|start| value[start..].to_owned()));
+    // Every part of it: each beginning, each ending and each middle.
+    for start in 0..value.len() {
+        out.extend((start..value.len()).map(|end| value[start..end].to_owned()));
+        out.push(value[start..].to_owned());
+    }
     out.retain(|near| near != value);
     out
 }
