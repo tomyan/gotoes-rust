@@ -1,10 +1,12 @@
-Commit: ba800c7630e611792bf48451eac65849db6757ff
+Commit: f69e37441ba5ebc1640df006576071113e4c6f9b
 Verdict: pass
 
 Slices A2 (event model JSON), A3 (filters and filter matching) and A4 (query options and their validation), reviewed together.
 Base commit: b9690d5651bb93369c0a19cb133e331034eb542d. Go reference: `/home/user/gotoes` (HEAD efa22193a5ac, tree f46304e7, the same tree as 9bdd029, which `golden/SOURCE` records).
-Rust tests: `crates/gotoes/src/{event,filter,query_options,rfc3339}/tests.rs`, 41 tests, all pass at the reviewed commit (`cargo test -p gotoes`).
-Reference files: I ran `golden/gen/main.go` in a scratch copy of the Go checkout. `events.json`, `filter_contract.json` and `times.json` come out byte for byte as committed.
+Rust tests: `crates/gotoes/src/{event,filter,query_options,rfc3339}/tests.rs`, 58 tests, all pass at the reviewed commit (`cargo test -p gotoes`).
+Reference files: I ran `golden/gen/main.go` in a scratch copy of the Go checkout. `events.json`, `filter_contract.json` and `times.json` (now 45 cases) come out byte for byte as committed.
+
+This report replaces the review of ba800c7. Since then (`git log ba800c7..f69e374`) the test files only gained tests: no test or assertion was removed, and every ported Go test in the tables below is unchanged. The only edits to existing test lines are in `rfc3339/tests.rs`: the pinned count 39 became 45, the list of strings refused though Go accepts them grew from three to five, and one test was renamed to match. The new tests are listed under "Tests added since ba800c7".
 
 Nothing is missing or weakened. Nine Go tests or subtests are out of scope, each by a row in `MAPPING.md`. One ported case differs from Go in one input field that does not decide the result (observation 1).
 
@@ -82,9 +84,25 @@ None has an assertion about the three functions without a Rust equivalent.
 |---|---|
 | event: `given_the_json_go_encodes_...`, `given_go_json_when_decoded_...`, `given_raw_data_...`, `given_an_empty_agent_...`, `given_json_with_a_field_this_type_does_not_have_...`, `given_a_sequence_when_decoded_...`, the two "not RFC 3339" tests | Go source and `golden/events.json` (16 cases, pinned). Go also ignores unknown fields, refuses a sequence above the int64 range and refuses a time that is not RFC 3339. |
 | event: `given_json_with_a_required_field_absent_...`, `given_null_for_a_metadata_field_...`, `given_a_field_written_twice_...`, `given_an_optional_payload_type_when_data_is_absent_...`, `..._is_null_...` | **Not Go's behaviour.** Go leaves an absent or `null` field at its zero value and takes the last of a repeated field. Each is a recorded divergence with a `MAPPING.md` row (status: proposed). |
-| rfc3339: all four | `golden/times.json` (39 cases, pinned). Three strings Go accepts are refused: **not Go's behaviour**, recorded in the `MAPPING.md` row "times in JSON: decoding", and the test checks that Go accepts exactly those three. |
+| rfc3339: the four tests over `golden/times.json` | `golden/times.json` (45 cases, pinned). Five strings Go's decoder accepts are refused: **not Go's behaviour**, recorded in the `MAPPING.md` row "times in JSON: decoding", and a test checks that Go accepts each of the five. |
 | filter: `given_owners_when_matched_...` | Go source (`MatchesFilter`, `OwnerWildcard`) and the contract's owner cases. |
 | query options: `given_no_options_or_one_start_selector_...`, `given_from_primary_...` (historical accepted), `given_the_other_refusals_when_displayed_...`, `given_several_broken_rules_...`, `given_no_time_selector_when_resolved_...`, `given_at_least_sequence_when_the_target_is_asked_...` | Go source, `internal/store/query_options.go`: the rules, their order, the texts and `AtLeastTarget` read the same. |
+
+## Tests added since ba800c7
+
+None is contradicted by a Go test or by the Go source, except where a `MAPPING.md` row with status "proposed" records the difference.
+
+| Rust test | Supported by |
+|---|---|
+| event: `given_null_for_a_metadata_field_...`, two added assertions (`erasure: null` refused, `origin.agent: null` refused) | **Not Go's behaviour** (Go leaves a `null` field at its zero value). `MAPPING.md` row "decoding JSON with a field absent or `null`", which now says `null` is refused for the fields that may be absent. |
+| filter: `given_every_field_set_when_one_field_alone_differs_...`, `given_a_value_that_is_a_prefix_...`, `given_a_value_that_differs_only_in_case_...`, `given_an_owner_that_contains_the_wildcard_character_...`, `given_an_empty_aggregate_type_that_is_set_...`, `given_three_filters_when_only_the_last_matches_...` | Go source, `internal/store/filter_match.go`: every comparison is `==` or `slices.Contains` on whole strings, the wildcard is the string `"*"` and nothing else, and a non-nil `AggregateType` is compared even when empty. |
+| query options: `given_a_selector_holding_a_zero_or_empty_value_then_it_still_counts_as_set` | Go source: `ValidateQueryOptions` counts a selector by `!= nil`, and `LatestN` likewise, whatever the value. |
+| query options: `given_latest_n_on_a_live_query_then_it_is_accepted`, `given_from_primary_on_a_live_query_with_other_options_...`, `given_another_negative_at_least_sequence_...` (-42) | Go source: no rule joins `LatestN` and `Stream`; one start selector with `FromPrimary` and `Stream` reaches the `FromPrimary` rule; the text is formatted with `%d`. |
+| query options: `given_an_interval_with_a_fraction_of_a_second_...`, `given_both_time_selectors_when_resolved_then_the_interval_is_used` | Go source: `ResolveTimeStart` subtracts the interval as it is, and tests `FromInterval` first. |
+| query options: `given_an_interval_reaching_before_the_earliest_time_...`, `given_a_time_whose_utc_form_is_out_of_range_...`, `given_a_query_start_out_of_range_in_utc_...` | **No Go counterpart**: the inputs are values Go's types cannot hold or the `time` crate cannot convert. `MAPPING.md` row `store.ResolveTimeStart` (proposed) records the nearest-time result. |
+| rfc3339: the count 45 and the five refused strings | `golden/times.json` as the generator writes it: Go's decoder accepts `+24:00` and `-24:00` and then fails to encode them (`encoded` is empty). Refusing them is **not Go's behaviour**; `MAPPING.md` row "times in JSON: decoding". |
+| rfc3339: `given_a_number_for_a_time_when_decoded_then_it_is_refused` | Go: `Time.UnmarshalJSON` refuses input that is not a JSON string. |
+| rfc3339: `given_a_string_that_is_not_a_time_when_decoded_then_the_error_quotes_it` | Go refuses the string too. The error's wording is this port's; no Go test fixes one. |
 
 ## Observations (not part of the verdict)
 
@@ -92,3 +110,5 @@ None has an assertion about the three functions without a Rust equivalent.
 2. `TestCloneSharesNoPointer` also asserts that the clone equals the original. No Rust test asserts `metadata.clone() == metadata`; the `MAPPING.md` row declares the whole test as having no Rust form (carried over from the A2 review).
 3. Go has no unit test of `AtLeastTarget` and none of `ResolveTimeStart` with no time selector; the Rust tests for both rest on the Go source alone.
 4. `QueryOptions.DisableNotifications` is left out by `MAPPING.md`; no Go test in the files reviewed asserts anything about it.
+5. The `MAPPING.md` row "times in JSON: decoding" says "less three" in its Rust column and "four kinds" (five strings) in its notes; the notes and the tests agree with each other.
+6. The generator's meaning of `accepted` changed from "decodes and encodes" to "decodes". That is what turned `+24:00` from refused to accepted in `golden/times.json`; Go's behaviour did not change.
