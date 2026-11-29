@@ -1,0 +1,586 @@
+// Reference generator for golden/postgres_schema_check.json (slice P5).
+//
+// Go's schema check is unexported, so this is a test file of package
+// postgresstore and not part of golden/gen/main.go. It needs no database:
+// checkSchema runs against a database/sql driver defined here, which
+// answers the four catalogue queries from the rows of each case and records
+// the query text it was sent. Nothing in the Go checkout is changed.
+//
+// To regenerate, from the root of this repository, with GOTOES a clean
+// checkout of gotoesdev/gotoes at the commit in golden/SOURCE and
+// DATABASE_URL unset:
+//
+//	cp golden/gen/postgres_schema_check_gen_test.go.txt "$GOTOES/postgresstore/zz_gen_test.go"
+//	(cd "$GOTOES" && env -u DATABASE_URL POSTGRES_SCHEMA_CHECK_GOLDEN="$PWD/golden/postgres_schema_check.json" \
+//	    go test ./postgresstore -run '^TestZZGenPostgresSchemaCheckGolden$' -count=1)
+//	rm "$GOTOES/postgresstore/zz_gen_test.go"
+//
+// (Write the output path as an absolute path: go test runs in the package
+// directory.) The file also records which code points Go's %q escapes;
+// crates/gotoes-postgres/src/schema_check/go_quote_table.rs holds the same
+// ranges and a test compares the two.
+package postgresstore
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// genCatalogue is what the driver answers: whether the table exists and
+// the rows of the three catalogue queries, in the order given. A column row
+// is name, type, not null, identity, default; an index row is name,
+// definition, unique, valid; a constraint row is name, definition.
+type genCatalogue struct {
+	Exists      bool    `json:"exists"`
+	Columns     [][]any `json:"columns"`
+	Indexes     [][]any `json:"indexes"`
+	Constraints [][]any `json:"constraints"`
+}
+
+type genCase struct {
+	Name  string `json:"name"`
+	Table string `json:"table"`
+	genCatalogue
+	// Error is the text of the error checkSchema returned, or "" for nil.
+	Error string `json:"error"`
+}
+
+func (c genCatalogue) clone() genCatalogue {
+	out := genCatalogue{Exists: c.Exists}
+	out.Columns = cloneRows(c.Columns)
+	out.Indexes = cloneRows(c.Indexes)
+	out.Constraints = cloneRows(c.Constraints)
+	return out
+}
+
+func cloneRows(rows [][]any) [][]any {
+	out := make([][]any, len(rows))
+	for i, row := range rows {
+		out[i] = append([]any(nil), row...)
+	}
+	return out
+}
+
+// genDriver answers queries from current and records each distinct query.
+type genDriver struct {
+	mu      sync.Mutex
+	current genCatalogue
+	table   string
+	queries map[string]string
+	failure string
+}
+
+var genState = &genDriver{queries: map[string]string{}}
+
+func (d *genDriver) Open(string) (driver.Conn, error) { return genConn{d}, nil }
+
+type genConn struct{ d *genDriver }
+
+func (c genConn) Prepare(string) (driver.Stmt, error) {
+	return nil, fmt.Errorf("the generator's driver prepares nothing")
+}
+func (c genConn) Close() error { return nil }
+func (c genConn) Begin() (driver.Tx, error) {
+	return nil, fmt.Errorf("the generator's driver has no transactions")
+}
+
+func (c genConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	d := c.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(args) != 1 || args[0].Value != d.table {
+		d.failure = fmt.Sprintf("query %q was sent arguments %v, want the table name alone", query, args)
+		return nil, fmt.Errorf("%s", d.failure)
+	}
+	var key string
+	var rows [][]any
+	switch {
+	case strings.Contains(query, "to_regclass"):
+		key, rows = "table_exists", [][]any{{d.current.Exists}}
+	case strings.Contains(query, "pg_attribute"):
+		key, rows = "columns", d.current.Columns
+	case strings.Contains(query, "pg_get_indexdef"):
+		key, rows = "indexes", d.current.Indexes
+	case strings.Contains(query, "pg_get_constraintdef"):
+		key, rows = "constraints", d.current.Constraints
+	default:
+		d.failure = fmt.Sprintf("unrecognised query %q", query)
+		return nil, fmt.Errorf("%s", d.failure)
+	}
+	if earlier, ok := d.queries[key]; ok && earlier != query {
+		d.failure = fmt.Sprintf("query %s changed between calls", key)
+		return nil, fmt.Errorf("%s", d.failure)
+	}
+	d.queries[key] = query
+	return &genRows{rows: rows}, nil
+}
+
+type genRows struct {
+	rows [][]any
+	next int
+}
+
+func (r *genRows) Columns() []string {
+	if len(r.rows) == 0 {
+		return nil
+	}
+	return make([]string, len(r.rows[0]))
+}
+func (r *genRows) Close() error { return nil }
+func (r *genRows) Next(dest []driver.Value) error {
+	if r.next == len(r.rows) {
+		return io.EOF
+	}
+	for i, value := range r.rows[r.next] {
+		dest[i] = value
+	}
+	r.next++
+	return nil
+}
+
+// genMatching is the catalogue of a table exactly as schema.go defines it.
+func genMatching(table string) genCatalogue {
+	c := genCatalogue{Exists: true, Columns: [][]any{}, Indexes: [][]any{}, Constraints: [][]any{}}
+	for _, column := range eventColumnsSchema {
+		c.Columns = append(c.Columns, []any{column.name, column.dataType, column.notNull, column.identity, column.defaultSQL})
+	}
+	for _, index := range eventIndexesSchema {
+		c.Indexes = append(c.Indexes, []any{indexName(table, index.suffix), index.definition, false, true})
+	}
+	for _, constraint := range eventConstraintsSchema {
+		c.Constraints = append(c.Constraints, []any{constraintName(table, constraint.suffix), constraint.definition})
+	}
+	return c
+}
+
+// genEdit is one change to a matching catalogue.
+type genEdit struct {
+	name  string
+	apply func(c *genCatalogue, table string)
+}
+
+func genFind(rows [][]any, name string) int {
+	for i, row := range rows {
+		if row[0] == name {
+			return i
+		}
+	}
+	panic("no row named " + name)
+}
+
+func genRemove(rows [][]any, name string) [][]any {
+	i := genFind(rows, name)
+	return append(rows[:i:i], rows[i+1:]...)
+}
+
+func genOtherType(dataType string) string {
+	switch dataType {
+	case "text":
+		return "character varying(255)"
+	case "bigint":
+		return "integer"
+	case "timestamp with time zone":
+		return "timestamp without time zone"
+	}
+	return "json"
+}
+
+func genColumnEdits() []genEdit {
+	var edits []genEdit
+	for _, column := range eventColumnsSchema {
+		name := column.name
+		set := func(label string, field int, value any) {
+			edits = append(edits, genEdit{"column " + name + " " + label, func(c *genCatalogue, _ string) {
+				c.Columns[genFind(c.Columns, name)][field] = value
+			}})
+		}
+		edits = append(edits, genEdit{"column " + name + " missing", func(c *genCatalogue, _ string) {
+			c.Columns = genRemove(c.Columns, name)
+		}})
+		edits = append(edits, genEdit{"column " + name + " named in upper case", func(c *genCatalogue, _ string) {
+			c.Columns[genFind(c.Columns, name)][0] = strings.ToUpper(name)
+		}})
+		set("of another type", 1, genOtherType(column.dataType))
+		set("of the type in upper case", 1, strings.ToUpper(column.dataType))
+		set("of an empty type", 1, "")
+		set("of the other nullability", 2, !column.notNull)
+		for _, identity := range []string{"a", "d", "", "x", "A"} {
+			if identity != column.identity {
+				set(fmt.Sprintf("with identity %q", identity), 3, identity)
+			}
+		}
+		for _, defaultSQL := range []string{"", "'default'::text", "''::text", "'x'::text", "now()", "'DEFAULT'::text", " ''::text"} {
+			if defaultSQL != column.defaultSQL {
+				set(fmt.Sprintf("with default %q", defaultSQL), 4, defaultSQL)
+			}
+		}
+		edits = append(edits, genEdit{"column " + name + " different in every way", func(c *genCatalogue, _ string) {
+			identity := "d"
+			if column.identity == "" {
+				identity = "a"
+			}
+			c.Columns[genFind(c.Columns, name)] = []any{name, genOtherType(column.dataType), !column.notNull, identity, column.defaultSQL + "x"}
+		}})
+	}
+	return edits
+}
+
+// genQuoted are defaults that exercise %q, with which Go prints a default.
+var genQuoted = []string{
+	`"quoted"`, `back\slash`, "line\nfeed", "tab\there", "bell\a", "backspace\b", "form\ffeed", "return\r", "vertical\vtab",
+	"nul\x00", "unit\x1fseparator", "delete\x7f", "c1\u0080control", "no-break\u00a0space", "soft\u00adhyphen",
+	"caf\u00e9", "e\u0301 combining", "line\u2028separator", "zero\u200bwidth", "byte\ufefforder", "replacement\ufffd",
+	"private\ue000use", "unassigned\u0378", "snowman\u2603", "emoji\U0001F600", "tag\U000E0001", "last\U0010FFFF",
+	"plane16\U00100000", "ideographic\u3000space", "'it''s'::text", "",
+}
+
+func genQuotedEdits() []genEdit {
+	var edits []genEdit
+	for i, text := range genQuoted {
+		column := eventColumnsSchema[i%len(eventColumnsSchema)].name
+		edits = append(edits, genEdit{fmt.Sprintf("column %s with default %+q", column, text), func(c *genCatalogue, _ string) {
+			c.Columns[genFind(c.Columns, column)][4] = text
+		}})
+	}
+	return edits
+}
+
+func genIndexEdits() []genEdit {
+	var edits []genEdit
+	for _, index := range eventIndexesSchema {
+		suffix := index.suffix
+		row := func(c *genCatalogue, table string) []any {
+			return c.Indexes[genFind(c.Indexes, indexName(table, suffix))]
+		}
+		add := func(label string, apply func(c *genCatalogue, table string)) {
+			edits = append(edits, genEdit{"index " + suffix + " " + label, apply})
+		}
+		add("missing", func(c *genCatalogue, table string) { c.Indexes = genRemove(c.Indexes, indexName(table, suffix)) })
+		add("renamed with a suffix", func(c *genCatalogue, table string) { row(c, table)[0] = indexName(table, suffix) + "_old" })
+		add("named without idx_", func(c *genCatalogue, table string) { row(c, table)[0] = table + "_" + suffix })
+		add("named by its suffix alone", func(c *genCatalogue, table string) { row(c, table)[0] = suffix })
+		add("named in upper case", func(c *genCatalogue, table string) { row(c, table)[0] = strings.ToUpper(indexName(table, suffix)) })
+		add("over other columns", func(c *genCatalogue, table string) { row(c, table)[1] = "btree (aggregate_type, aggregate_id)" })
+		add("of another method", func(c *genCatalogue, table string) {
+			row(c, table)[1] = strings.Replace(index.definition, "btree", "hash", 1)
+		})
+		add("with a predicate added", func(c *genCatalogue, table string) { row(c, table)[1] = index.definition + " WHERE (seq > 0)" })
+		add("with an empty definition", func(c *genCatalogue, table string) { row(c, table)[1] = "" })
+		add("unique", func(c *genCatalogue, table string) { row(c, table)[2] = true })
+		add("invalid", func(c *genCatalogue, table string) { row(c, table)[3] = false })
+		add("unique and invalid", func(c *genCatalogue, table string) { row(c, table)[2], row(c, table)[3] = true, false })
+		add("different in every way", func(c *genCatalogue, table string) {
+			r := row(c, table)
+			r[1], r[2], r[3] = "gin (data)", true, false
+		})
+	}
+	return edits
+}
+
+func genConstraintEdits() []genEdit {
+	var edits []genEdit
+	for _, constraint := range eventConstraintsSchema {
+		suffix := constraint.suffix
+		row := func(c *genCatalogue, table string) []any {
+			return c.Constraints[genFind(c.Constraints, constraintName(table, suffix))]
+		}
+		add := func(label string, apply func(c *genCatalogue, table string)) {
+			edits = append(edits, genEdit{"constraint " + suffix + " " + label, apply})
+		}
+		add("missing", func(c *genCatalogue, table string) {
+			c.Constraints = genRemove(c.Constraints, constraintName(table, suffix))
+		})
+		add("renamed with a suffix", func(c *genCatalogue, table string) { row(c, table)[0] = constraintName(table, suffix) + "1" })
+		add("named by its suffix alone", func(c *genCatalogue, table string) { row(c, table)[0] = suffix })
+		add("over other columns", func(c *genCatalogue, table string) { row(c, table)[1] = "UNIQUE (owner, id)" })
+		add("in lower case", func(c *genCatalogue, table string) { row(c, table)[1] = strings.ToLower(constraint.definition) })
+		add("with an empty definition", func(c *genCatalogue, table string) { row(c, table)[1] = "" })
+		add("reported as an index and not a constraint", func(c *genCatalogue, table string) {
+			c.Constraints = genRemove(c.Constraints, constraintName(table, suffix))
+			c.Indexes = append(c.Indexes, []any{constraintName(table, suffix), constraint.definition, true, true})
+		})
+	}
+	return edits
+}
+
+// genOtherEdits are changes that are not to one defined item: additions,
+// which the check tolerates unless the column is a retired one, the rows in
+// another order, and a name reported twice.
+func genOtherEdits() []genEdit {
+	addColumn := func(row ...any) func(*genCatalogue, string) {
+		return func(c *genCatalogue, _ string) { c.Columns = append(c.Columns, row) }
+	}
+	reverse := func(rows [][]any) {
+		for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+			rows[i], rows[j] = rows[j], rows[i]
+		}
+	}
+	rotate := func(rows [][]any) [][]any {
+		return append(rows[len(rows)/2:len(rows):len(rows)], rows[:len(rows)/2]...)
+	}
+	return []genEdit{
+		{"an added column", addColumn("audit_note", "text", false, "", "")},
+		{"an added NOT NULL identity column with a default", addColumn("audit_id", "bigint", true, "d", "0")},
+		{"the retired column", addColumn("erasure_on_newer_aggregate_event", "boolean", false, "", "false")},
+		{"the retired column, NOT NULL", addColumn("erasure_on_newer_aggregate_event", "text", true, "a", "")},
+		{"the retired column first", func(c *genCatalogue, _ string) {
+			c.Columns = append([][]any{{"erasure_on_newer_aggregate_event", "boolean", false, "", "false"}}, c.Columns...)
+		}},
+		{"the retired column named in upper case", addColumn("ERASURE_ON_NEWER_AGGREGATE_EVENT", "boolean", false, "", "false")},
+		{"a column named as the retired one with a suffix", addColumn("erasure_on_newer_aggregate_event_2", "boolean", false, "", "false")},
+		{"an added index", func(c *genCatalogue, table string) {
+			c.Indexes = append(c.Indexes, []any{"idx_" + table + "_audit", "btree (audit_note)", false, true})
+		}},
+		{"an added unique invalid index", func(c *genCatalogue, table string) {
+			c.Indexes = append(c.Indexes, []any{"operator_index", "btree (id)", true, false})
+		}},
+		{"an added constraint", func(c *genCatalogue, table string) {
+			c.Constraints = append(c.Constraints, []any{table + "_seq_check", "CHECK ((seq > 0))"})
+		}},
+		{"the constraints' definitions exchanged", func(c *genCatalogue, _ string) {
+			c.Constraints[0][1], c.Constraints[1][1] = c.Constraints[1][1], c.Constraints[0][1]
+		}},
+		{"the first two indexes' definitions exchanged", func(c *genCatalogue, _ string) {
+			c.Indexes[0][1], c.Indexes[1][1] = c.Indexes[1][1], c.Indexes[0][1]
+		}},
+		{"the first two columns' names exchanged", func(c *genCatalogue, _ string) {
+			c.Columns[0][0], c.Columns[1][0] = c.Columns[1][0], c.Columns[0][0]
+		}},
+		{"every row in reverse order", func(c *genCatalogue, _ string) {
+			reverse(c.Columns)
+			reverse(c.Indexes)
+			reverse(c.Constraints)
+		}},
+		{"every row rotated by half", func(c *genCatalogue, _ string) {
+			c.Columns, c.Indexes, c.Constraints = rotate(c.Columns), rotate(c.Indexes), rotate(c.Constraints)
+		}},
+		{"a column reported twice, the second of another type", func(c *genCatalogue, _ string) {
+			c.Columns = append(c.Columns, []any{"owner", "integer", true, "", "'default'::text"})
+		}},
+		{"a column reported twice, the first of another type", func(c *genCatalogue, _ string) {
+			c.Columns = append([][]any{{"owner", "integer", true, "", "'default'::text"}}, c.Columns...)
+		}},
+		{"an index reported twice, the second unique", func(c *genCatalogue, table string) {
+			c.Indexes = append(c.Indexes, []any{"idx_" + table + "_owner", "btree (owner)", true, true})
+		}},
+		{"an index reported twice, the first unique", func(c *genCatalogue, table string) {
+			c.Indexes = append([][]any{{"idx_" + table + "_owner", "btree (owner)", true, true}}, c.Indexes...)
+		}},
+		{"a constraint reported twice, the second over other columns", func(c *genCatalogue, table string) {
+			c.Constraints = append(c.Constraints, []any{table + "_pkey", "PRIMARY KEY (id)"})
+		}},
+		{"a constraint reported twice, the first over other columns", func(c *genCatalogue, table string) {
+			c.Constraints = append([][]any{{table + "_pkey", "PRIMARY KEY (id)"}}, c.Constraints...)
+		}},
+		{"no columns", func(c *genCatalogue, _ string) { c.Columns = [][]any{} }},
+		{"no indexes", func(c *genCatalogue, _ string) { c.Indexes = [][]any{} }},
+		{"no constraints", func(c *genCatalogue, _ string) { c.Constraints = [][]any{} }},
+		{"no rows at all", func(c *genCatalogue, _ string) {
+			c.Columns, c.Indexes, c.Constraints = [][]any{}, [][]any{}, [][]any{}
+		}},
+		{"the table absent", func(c *genCatalogue, _ string) { c.Exists = false }},
+		{"the table absent and no rows", func(c *genCatalogue, _ string) {
+			*c = genCatalogue{Exists: false, Columns: [][]any{}, Indexes: [][]any{}, Constraints: [][]any{}}
+		}},
+		{"the catalogue of a table named quotes", func(c *genCatalogue, _ string) { *c = genMatching("quotes") }},
+		{"the catalogue of a table named with a suffix", func(c *genCatalogue, table string) { *c = genMatching(table + "_v2") }},
+	}
+}
+
+// genTables are the table names every single edit is checked under. The
+// last three are not names the store's constructors accept; checkSchema
+// itself takes any text.
+var genTables = []string{"events", "quotes", "carrier_quotes_2026", "e", "_", "delivery.events", "Quotes", ""}
+
+func genCases(t *testing.T, db *sql.DB) []genCase {
+	var cases []genCase
+	run := func(name, table string, catalogue genCatalogue) {
+		genState.mu.Lock()
+		genState.current, genState.table = catalogue, table
+		genState.mu.Unlock()
+		c := genCase{Name: name, Table: table, genCatalogue: catalogue}
+		if err := checkSchema(context.Background(), db, table); err != nil {
+			c.Error = err.Error()
+		}
+		if genState.failure != "" {
+			t.Fatal(genState.failure)
+		}
+		cases = append(cases, c)
+	}
+	var edits []genEdit
+	edits = append(edits, genColumnEdits()...)
+	edits = append(edits, genQuotedEdits()...)
+	edits = append(edits, genIndexEdits()...)
+	edits = append(edits, genConstraintEdits()...)
+	edits = append(edits, genOtherEdits()...)
+	for _, table := range genTables {
+		run("an exact match", table, genMatching(table))
+	}
+	for i, edit := range edits {
+		// Every edit on the first table; each also on one of the others.
+		for _, table := range []string{genTables[0], genTables[1+i%(len(genTables)-1)]} {
+			catalogue := genMatching(table)
+			edit.apply(&catalogue, table)
+			run(edit.name, table, catalogue)
+		}
+	}
+	// Several differences at once, to record their order and that each is
+	// reported whatever the others are. The seed is fixed so the file is
+	// the same on every run.
+	random := rand.New(rand.NewSource(5))
+	for i := 0; i < 250; i++ {
+		table := genTables[random.Intn(4)]
+		catalogue := genMatching(table)
+		var names []string
+		for n := 2 + random.Intn(5); n > 0; n-- {
+			edit := edits[random.Intn(len(edits))]
+			if !genApplies(edit, &catalogue, table) {
+				continue
+			}
+			names = append(names, edit.name)
+		}
+		run("together: "+strings.Join(names, "; "), table, catalogue)
+	}
+	return cases
+}
+
+// genApplies applies edit, or reports false and leaves the catalogue as it
+// was when the row the edit changes is no longer there.
+func genApplies(edit genEdit, catalogue *genCatalogue, table string) (applied bool) {
+	before := catalogue.clone()
+	defer func() {
+		if recover() != nil {
+			*catalogue, applied = before, false
+		}
+	}()
+	edit.apply(catalogue, table)
+	return true
+}
+
+type genExpected struct {
+	Table string `json:"table"`
+	// Each column is name, type, not null, identity, default; each index
+	// and constraint is name, definition.
+	Columns     [][]any    `json:"columns"`
+	Indexes     [][]string `json:"indexes"`
+	Constraints [][]string `json:"constraints"`
+	Retired     []string   `json:"retired_columns"`
+}
+
+func genExpectedFor(table string) genExpected {
+	e := genExpected{Table: table, Retired: retiredColumns}
+	for _, column := range eventColumnsSchema {
+		e.Columns = append(e.Columns, []any{column.name, column.dataType, column.notNull, column.identity, column.defaultSQL})
+	}
+	for _, index := range eventIndexesSchema {
+		e.Indexes = append(e.Indexes, []string{indexName(table, index.suffix), index.definition})
+	}
+	for _, constraint := range eventConstraintsSchema {
+		e.Constraints = append(e.Constraints, []string{constraintName(table, constraint.suffix), constraint.definition})
+	}
+	return e
+}
+
+// genNotPrintable is the code points from U+0080 up that %q writes as an
+// escape, as inclusive ranges: start, end, start, end. The surrogates are
+// among them.
+func genNotPrintable() []int {
+	var ranges []int
+	start := -1
+	for r := rune(0x80); r <= 0x10FFFF+1; r++ {
+		escaped := r <= 0x10FFFF && !strconv.IsPrint(r)
+		if escaped && start < 0 {
+			start = int(r)
+		}
+		if !escaped && start >= 0 {
+			ranges = append(ranges, start, int(r)-1)
+			start = -1
+		}
+	}
+	return ranges
+}
+
+type genQuote struct {
+	Text   string `json:"text"`
+	Quoted string `json:"quoted"`
+}
+
+func genQuotes() []genQuote {
+	var quotes []genQuote
+	for r := rune(0); r < 0x100; r++ {
+		quotes = append(quotes, genQuote{string(r), fmt.Sprintf("%q", string(r))})
+	}
+	for _, text := range genQuoted {
+		quotes = append(quotes, genQuote{text, fmt.Sprintf("%q", text)})
+	}
+	return quotes
+}
+
+func TestZZGenPostgresSchemaCheckGolden(t *testing.T) {
+	path := os.Getenv("POSTGRES_SCHEMA_CHECK_GOLDEN")
+	if path == "" {
+		t.Skip("POSTGRES_SCHEMA_CHECK_GOLDEN is not set")
+	}
+	sql.Register("zz_gen_schema_check", genState)
+	db, err := sql.Open("zz_gen_schema_check", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cases := genCases(t, db)
+
+	var expected []genExpected
+	for _, table := range genTables {
+		expected = append(expected, genExpectedFor(table))
+	}
+	var out bytes.Buffer
+	line := func(key string, value any, last bool) {
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(value); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&out, "%q: %s", key, bytes.TrimSpace(encoded.Bytes()))
+		if !last {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	out.WriteString("{\n")
+	line("go_version", runtime.Version(), false)
+	line("queries", genState.queries, false)
+	line("expected", expected, false)
+	line("quotes", genQuotes(), false)
+	line("not_printable", genNotPrintable(), false)
+	out.WriteString("\"cases\": [\n")
+	for i, c := range cases {
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(c); err != nil {
+			t.Fatal(err)
+		}
+		out.Write(bytes.TrimSpace(encoded.Bytes()))
+		if i < len(cases)-1 {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	out.WriteString("]\n}\n")
+	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

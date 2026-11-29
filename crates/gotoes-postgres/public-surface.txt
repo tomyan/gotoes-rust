@@ -54,6 +54,18 @@ src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 src/reader_failure.rs: impl ReaderProblem {
+src/schema_check/expected.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/expected.rs: impl ExpectedSchema {
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/schema_check.rs: impl fmt::Display for SchemaCheckError {
+src/schema_check.rs: impl std::error::Error for SchemaCheckError {}
+src/schema_check.rs: impl TableCatalogue {
 src/table_name.rs: #[derive(Debug, PartialEq, Eq)]
 src/table_name.rs: impl fmt::Display for TableNameError {
 src/table_name.rs: impl std::error::Error for TableNameError {}
