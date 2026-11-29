@@ -17,9 +17,9 @@ fail() { echo "review: $*" >&2; failures=$((failures + 1)); }
 for role in cold fidelity adversary; do
   report="reviews/$id/$role.md"
   [ -f "$report" ] || { fail "$report is missing"; continue; }
-  commit=$(sed -n 's/^Commit: \([0-9a-f]\{40\}\)$/\1/p' "$report" | head -n 1)
-  verdict=$(sed -n 's/^Verdict: \(.*\)$/\1/p' "$report" | head -n 1)
-  [ -n "$commit" ] || { fail "$report has no 'Commit: <40 hex digits>' line"; continue; }
+  commit=$(sed -n '1s/^Commit: \([0-9a-f]\{40\}\)$/\1/p' "$report")
+  verdict=$(sed -n '2s/^Verdict: \(.*\)$/\1/p' "$report")
+  [ -n "$commit" ] || { fail "$report: line 1 is not 'Commit: <40 hex digits>'"; continue; }
   [ "$verdict" = pass ] || fail "$report: verdict is '${verdict:-absent}', not 'pass'"
   git cat-file -e "$commit^{commit}" 2>/dev/null || { fail "$report: commit $commit is not in this repository"; continue; }
   changed=$(git diff --name-only "$commit" HEAD -- . ':!reviews' | head -n 5)
@@ -27,7 +27,13 @@ for role in cold fidelity adversary; do
 done
 
 # Factoring review cadence: at most five slices between two of them.
-last=$(git log -1 --format=%H -- reviews/factoring 2>/dev/null || true)
+# A factoring review counts when a commit added a report under
+# reviews/factoring whose first line names the commit reviewed.
+last=""
+for candidate in $(git log --diff-filter=A --format=%H -- reviews/factoring 2>/dev/null); do
+  added=$(git diff-tree --no-commit-id --name-only --diff-filter=A -r "$candidate" -- reviews/factoring | head -n 1)
+  if git show "$candidate:$added" | head -n 1 | grep -qE '^Commit: [0-9a-f]{40}$'; then last=$candidate; break; fi
+done
 since="${last:-$FACTORY_BASE}"
 slices=$(git log --format=%s "$since..HEAD" | sed -n 's/^slice(\([^)]*\)).*/\1/p' | sort -u | wc -l)
 [ "$slices" -le 5 ] || fail "$slices slices since the last factoring review; one is due before this merge (FACTORY.md, \"Factoring review\")"

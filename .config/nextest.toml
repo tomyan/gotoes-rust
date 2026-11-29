@@ -5,7 +5,3 @@ slow-timeout = { period = "5s", terminate-after = 2 }
 fail-fast = true
 status-level = "fail"
 final-status-level = "fail"
-
-[profile.ci]
-slow-timeout = { period = "5s", terminate-after = 2 }
-fail-fast = false

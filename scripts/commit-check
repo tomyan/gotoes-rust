@@ -3,18 +3,21 @@
 #   slice(ID): ...   behaviour: tests and code together. Must change a test file.
 #   refactor: ...    no behaviour change. Must change no test file.
 #   tidy: ...        formatting, renames, comments. Must change no test file.
-#   factory: ...     the gate, CI, review agents, tooling.
+#   factory: ...     the gate, CI, review agents, tooling. Must change no file
+#                    under crates/ or golden/.
+#   merge: ...       a merge commit, and only a merge commit. What a merge
+#                    changes beyond its parents is not checked.
 #   docs: ...        documents only. Must change no file under crates/.
 # With an argument, checks that one message file instead (the commit-msg hook).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|factory|docs): [^ ].*[^.]$'
+subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|factory|docs|merge): [^ ].*[^.]$'
 
 check_subject() {
   if ! [[ "$1" =~ $subject_pattern ]]; then
-    echo "commit: subject \"$1\" must be 'slice(ID): ', 'refactor: ', 'tidy: ', 'factory: ' or 'docs: ' followed by a sentence with no final full stop" >&2
+    echo "commit: subject \"$1\" must be 'slice(ID): ', 'refactor: ', 'tidy: ', 'factory: ', 'docs: ' or 'merge: ' followed by a sentence with no final full stop" >&2
     return 1
   fi
 }
@@ -25,19 +28,29 @@ if [ $# -eq 1 ]; then
 fi
 
 failures=0
-for commit in $(git rev-list --no-merges "$(base_commit)..HEAD"); do
+for commit in $(git rev-list "$(base_commit)..HEAD"); do
   subject=$(git log -1 --format=%s "$commit")
   short=$(git rev-parse --short "$commit")
   check_subject "$subject" || { failures=$((failures + 1)); continue; }
   kind=${subject%%[:(]*}
-  tests=0; crates=0
+  parents=$(git rev-list --parents -n 1 "$commit" | wc -w)
+  if [ "$parents" -gt 2 ] && [ "$kind" != merge ]; then
+    echo "commit $short: a merge commit's subject must begin 'merge: '" >&2; failures=$((failures + 1)); continue
+  fi
+  if [ "$kind" = merge ]; then
+    [ "$parents" -gt 2 ] || { echo "commit $short: 'merge: ' is for merge commits only" >&2; failures=$((failures + 1)); }
+    continue
+  fi
+  tests=0; crates=0; golden=0
   while IFS= read -r file; do
     is_test_file "$file" && tests=$((tests + 1))
     [[ "$file" == crates/* ]] && crates=$((crates + 1))
+    [[ "$file" == golden/* ]] && golden=$((golden + 1))
   done < <(git diff-tree --no-commit-id --name-only -r "$commit")
   case "$kind" in
     slice)    [ "$tests" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must change a test file" >&2; failures=$((failures + 1)); } ;;
     refactor|tidy) [ "$tests" -eq 0 ] || { echo "commit $short: a $kind commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
+    factory)  [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a factory commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
     docs)     [ "$crates" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/" >&2; failures=$((failures + 1)); } ;;
   esac
 done

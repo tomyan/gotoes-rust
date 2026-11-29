@@ -11,12 +11,16 @@ checkout=$(cd "$checkout" && pwd)
 
 [ -z "$(git -C "$checkout" status --porcelain)" ] || { echo "gen-golden: $checkout has uncommitted changes" >&2; exit 1; }
 commit=$(git -C "$checkout" rev-parse HEAD)
+git -C "$checkout" remote get-url origin | grep -q 'gotoesdev/gotoes\(\.git\)\?$' || { echo "gen-golden: $checkout is not a checkout of gotoesdev/gotoes" >&2; exit 1; }
+git -C "$checkout" merge-base --is-ancestor "$commit" origin/main || { echo "gen-golden: $commit is not on origin/main; reference files come from merged Go code only" >&2; exit 1; }
 work="$checkout/internal/zz_goldengen"
 [ ! -e "$work" ] || { echo "gen-golden: $work already exists" >&2; exit 1; }
-trap 'rm -rf "$work"' EXIT
+out=$(mktemp -d)
+trap 'rm -rf "$work" "$out"' EXIT
 mkdir "$work"
 cp golden/gen/main.go "$work/main.go"
-(cd "$checkout" && go run ./internal/zz_goldengen "$here/golden")
+(cd "$checkout" && go run ./internal/zz_goldengen "$out")
+cp "$out"/*.json "$here/golden/"
 {
   echo "repository: gotoesdev/gotoes"
   echo "commit: $commit"

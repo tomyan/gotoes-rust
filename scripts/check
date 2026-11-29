@@ -26,9 +26,18 @@ stage() {
 
 # The test run has 30 s once the tests are built. A suite that needs longer
 # is a defect in the suite (CLAUDE.md, "Tests").
+# Each command's failure is returned explicitly: inside stage's "if", set -e
+# does not stop a function at a failing command.
 run_tests() {
-  cargo nextest run --workspace --all-targets --no-run --quiet 2>&1 | tail -n 5
-  timeout --foreground 30 cargo nextest run --workspace --all-targets --no-tests=pass
+  local log
+  log=$(mktemp)
+  if ! cargo nextest run --workspace --all-targets --no-run > "$log" 2>&1; then
+    cat "$log" >&2
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
+  timeout --foreground 30 cargo nextest run --workspace --all-targets --no-tests=fail || return 1
 }
 
 stage "format"    cargo fmt --all --check
@@ -38,8 +47,8 @@ stage "tests"     run_tests
 [ "$level" = fast ] && { echo "fast gate passed"; exit 0; }
 
 stage "doc tests" timeout --foreground 120 cargo test --workspace --doc --quiet
-stage "docs"      env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
-stage "dependencies" cargo deny --log-level error check
+stage "docs"      env RUSTDOCFLAGS="-D warnings" timeout --foreground 120 cargo doc --workspace --no-deps --quiet
+stage "dependencies" timeout --foreground 120 cargo deny --log-level error check
 [ "$level" = full ] && { echo "full gate passed"; exit 0; }
 
 stage "commit rules" scripts/commit-check

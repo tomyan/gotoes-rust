@@ -1,2 +1,8 @@
 #!/usr/bin/env bash
+# The gate reads the working tree, so the working tree must be what is being
+# committed: nothing unstaged, nothing untracked.
+if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  echo "pre-commit: unstaged or untracked files; the gate would check files this commit does not hold. Stage or stash them." >&2
+  exit 1
+fi
 exec "$(git rev-parse --show-toplevel)/scripts/check" fast

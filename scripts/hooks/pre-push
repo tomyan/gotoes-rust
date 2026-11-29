@@ -1,2 +1,15 @@
 #!/usr/bin/env bash
+# The gate reads the working tree, so it must be clean and HEAD must be what
+# is pushed.
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: the working tree is not clean; the gate would not be checking the commits pushed" >&2
+  exit 1
+fi
+head=$(git rev-parse HEAD)
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  if [ "$local_sha" != "$head" ] && [ "$local_sha" != 0000000000000000000000000000000000000000 ]; then
+    echo "pre-push: pushing $local_sha, which is not HEAD; check it out and push from there" >&2
+    exit 1
+  fi
+done
 exec "$(git rev-parse --show-toplevel)/scripts/check" deep
