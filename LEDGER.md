@@ -16,3 +16,4 @@ Ported from, by package:
 | `sse`: frames, `Last-Event-ID` resume, observation values, configuration defaults and checks (not the handler or the writer) | `gotoes-server` | `9bdd029` |
 | `postgresstore` filter conditions (`query_builder.go`), reader error classes (`reader_error_class.go`), `isUnreachable` and `serverNotAcceptingConnections` (`endpoint_reachability.go`) | `gotoes-postgres` | `9bdd029` |
 | `postgresstore` erasure statements and the append notification (`erase_expired.go`, `erase_aggregate.go`, `notification_channel.go`, `erasureBatchSize`); `internal/store` erase scope and erasure margin (`erase.go`, `erase_expired.go`) | `gotoes-postgres` | `9bdd029` |
+| `postgresstore` table names and schema text (`table_name.go`, `schema.go`, `notification_channel.go`: the channel name and the identifier limit) | `gotoes-postgres` | `9bdd029` |
