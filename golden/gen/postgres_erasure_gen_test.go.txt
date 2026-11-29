@@ -1,0 +1,612 @@
+// Reference generator for golden/postgres_erasure.json (slice P8): the SQL
+// text and arguments of erasure and of the notification an append sends, as
+// the Go package postgresstore produces them.
+//
+// The functions are unexported and build their SQL inside the methods that
+// run it, so this is a test file of package postgresstore. It gives each
+// store a database/sql driver that connects to nothing: the driver records
+// every statement and its arguments and answers with no rows. No database
+// is used and DATABASE_URL must not be set.
+//
+// To regenerate, from a clean checkout of gotoesdev/gotoes at the commit in
+// golden/SOURCE, with RUST the path of this repository:
+//
+//	cp "$RUST/golden/gen/postgres_erasure_gen_test.go.txt" postgresstore/zz_gen_test.go
+//	env -u DATABASE_URL P8_GOLDEN_OUT="$RUST/golden/postgres_erasure.json" \
+//	    go test ./postgresstore -count=1 -run '^TestZZGenerateP8ErasureGolden$'
+//	rm postgresstore/zz_gen_test.go
+//
+// The test fails when P8_GOLDEN_OUT is not set, so it cannot pass having
+// written nothing.
+package postgresstore
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lib/pq"
+
+	"github.com/gotoesdev/gotoes/internal/registry"
+	"github.com/gotoesdev/gotoes/internal/store"
+)
+
+// p8Sent is one statement the store sent: its text and its arguments, each
+// written as the Go type the driver received and its value.
+type p8Sent struct {
+	SQL  string   `json:"sql"`
+	Args []string `json:"args"`
+}
+
+var p8Record struct {
+	mu   sync.Mutex
+	sent []p8Sent
+}
+
+func p8Take() []p8Sent {
+	p8Record.mu.Lock()
+	defer p8Record.mu.Unlock()
+	sent := p8Record.sent
+	p8Record.sent = nil
+	return sent
+}
+
+func p8Describe(value any) string {
+	switch v := value.(type) {
+	case time.Time:
+		return "time:" + v.Format(time.RFC3339Nano)
+	case int64:
+		return fmt.Sprintf("int64:%d", v)
+	case string:
+		return "string:" + v
+	default:
+		return fmt.Sprintf("%T:%v", value, value)
+	}
+}
+
+func p8Remember(query string, args []driver.NamedValue) {
+	sent := p8Sent{SQL: query, Args: []string{}}
+	for _, arg := range args {
+		sent.Args = append(sent.Args, p8Describe(arg.Value))
+	}
+	p8Record.mu.Lock()
+	defer p8Record.mu.Unlock()
+	p8Record.sent = append(p8Record.sent, sent)
+}
+
+type p8Driver struct{}
+
+func (p8Driver) Open(string) (driver.Conn, error) { return p8Conn{}, nil }
+
+type p8Conn struct{}
+
+func (p8Conn) Prepare(string) (driver.Stmt, error) {
+	return nil, fmt.Errorf("the P8 generator's driver prepares nothing")
+}
+func (p8Conn) Close() error              { return nil }
+func (p8Conn) Begin() (driver.Tx, error) { return p8Tx{}, nil }
+func (p8Conn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
+	return p8Tx{}, nil
+}
+
+func (p8Conn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	p8Remember(query, args)
+	// The oldest-expiry read scans one row; it is given NULL, as a table
+	// with no row due returns. The deletes are given no rows.
+	return &p8Rows{null: strings.Contains(query, "min(")}, nil
+}
+
+func (p8Conn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	p8Remember(query, args)
+	return driver.RowsAffected(0), nil
+}
+
+type p8Tx struct{}
+
+func (p8Tx) Commit() error   { return nil }
+func (p8Tx) Rollback() error { return nil }
+
+type p8Rows struct{ null bool }
+
+func (*p8Rows) Columns() []string { return []string{"value"} }
+func (*p8Rows) Close() error      { return nil }
+func (r *p8Rows) Next(dest []driver.Value) error {
+	if !r.null {
+		return io.EOF
+	}
+	r.null = false
+	dest[0] = nil
+	return nil
+}
+
+// p8Store is a store on table whose pool is the recording driver and whose
+// cached persisted watermark is bound, loaded now, so that reading it sends
+// no statement.
+func p8Store(t *testing.T, db *sql.DB, table string, bound int64) *Store {
+	t.Helper()
+	s, err := newStore(singleEndpoint(db, "", false), registry.NewTypeRegistry(), table, "default", DefaultBufferBytes, store.RandomSeqRefMarker)
+	if err != nil {
+		t.Fatalf("store on %q: %v", table, err)
+	}
+	s.primary.persisted.mu.Lock()
+	s.primary.persisted.value = bound
+	s.primary.persisted.loadedAt = time.Now()
+	s.primary.persisted.mu.Unlock()
+	return s
+}
+
+func p8One(t *testing.T, what string) p8Sent {
+	t.Helper()
+	sent := p8Take()
+	if len(sent) != 1 {
+		t.Fatalf("%s: sent %d statements, want 1: %+v", what, len(sent), sent)
+	}
+	return sent[0]
+}
+
+func p8ErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// p8Tables are valid table names: the default, others, the shortest, and
+// the longest validateTableName accepts (32 bytes).
+var p8Tables = []string{"events", "quotes", "_", "carrier_quotes_2026", "a2345678901234567890123456789012"}
+
+// p8OddTables are names validateTableName refuses, so no store can be on
+// one. The generator sets them on a store after it is built, to record that
+// every statement writes the table name as given, unquoted and in its own
+// case, and that the channel is the name as given.
+var p8OddTables = []string{"Quotes", "two words", `quo"te`, " events ", "nul\x00name", "", "\tevents\n", "\ufeffevents",
+	"ev;ents", "public.events", "a.b.c", "ev-ents", "évènements\U0001F600", strings.Repeat("t", 64), strings.Repeat("t", 300)}
+
+// p8StoreOnOddTable is p8Store on "events" with its table name then set to
+// table.
+func p8StoreOnOddTable(t *testing.T, db *sql.DB, table string, bound int64) *Store {
+	t.Helper()
+	s := p8Store(t, db, "events", bound)
+	s.tableName = table
+	return s
+}
+
+// p8StoreOn is a store on table, whether or not the constructor accepts
+// the name.
+func p8StoreOn(t *testing.T, db *sql.DB, table string, bound int64) *Store {
+	t.Helper()
+	for _, odd := range p8OddTables {
+		if table == odd {
+			return p8StoreOnOddTable(t, db, table, bound)
+		}
+	}
+	return p8Store(t, db, table, bound)
+}
+
+var p8Bounds = []int64{0, 1, 41, 1000, math.MaxInt64, -1, math.MinInt64}
+
+type p8Constants struct {
+	ExpiredErasureIntervalNanos int64 `json:"expired_erasure_interval_nanos"`
+	ExpiredErasureMarginNanos   int64 `json:"expired_erasure_margin_nanos"`
+	ErasureBatchSize            int   `json:"erasure_batch_size"`
+}
+
+type p8EraseExpired struct {
+	Table     string `json:"table"`
+	Watermark int64  `json:"watermark"`
+	BatchSize int    `json:"batch_size"`
+	// Sent is absent when the call was refused before any statement. Its
+	// first argument is written "time:now-margin": the store reads the
+	// clock itself, and the generator checks the argument lies between
+	// store.ErasableBefore of the times just before and just after the
+	// call.
+	Sent  *p8Sent `json:"sent"`
+	Error string  `json:"error"`
+}
+
+func p8EraseExpiredCases(t *testing.T, db *sql.DB) []p8EraseExpired {
+	var cases []p8EraseExpired
+	add := func(table string, watermark int64, batchSize int) {
+		s := p8StoreOn(t, db, table, 0)
+		before := time.Now()
+		_, err := s.EraseExpiredEvents(context.Background(), watermark, batchSize)
+		after := time.Now()
+		c := p8EraseExpired{Table: table, Watermark: watermark, BatchSize: batchSize, Error: p8ErrorText(err)}
+		if sent := p8Take(); len(sent) == 1 {
+			c.Sent = &sent[0]
+			p8CheckClockArgument(t, c.Sent, before, after)
+		} else if len(sent) != 0 {
+			t.Fatalf("EraseExpiredEvents sent %d statements", len(sent))
+		}
+		cases = append(cases, c)
+	}
+	for _, table := range append(p8Tables, p8OddTables...) {
+		add(table, 41, erasureBatchSize)
+	}
+	for _, bound := range p8Bounds {
+		add("events", bound, erasureBatchSize)
+	}
+	for _, batchSize := range []int{1, 2, 10, 999, 1001, math.MaxInt64, 0, -1, -1000, math.MinInt64} {
+		add("quotes", 41, batchSize)
+	}
+	// The ends of the watermark with the ends of the batch size.
+	for _, watermark := range []int64{math.MinInt64, -1, 0, math.MaxInt64} {
+		for _, batchSize := range []int{math.MinInt64, 0, 1, 1001, math.MaxInt64} {
+			add("events", watermark, batchSize)
+		}
+	}
+	return cases
+}
+
+func p8CheckClockArgument(t *testing.T, sent *p8Sent, before, after time.Time) {
+	t.Helper()
+	text, isTime := strings.CutPrefix(sent.Args[0], "time:")
+	if !isTime {
+		t.Fatalf("first argument %q is not a time", sent.Args[0])
+	}
+	got, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Before(store.ErasableBefore(before)) || got.After(store.ErasableBefore(after)) {
+		t.Fatalf("first argument %v is not ErasableBefore of the time of the call", got)
+	}
+	if !strings.HasSuffix(text, "Z") {
+		t.Fatalf("first argument %q is not in UTC", text)
+	}
+	sent.Args[0] = "time:now-margin"
+}
+
+type p8Overdue struct {
+	Table string `json:"table"`
+	Now   string `json:"now"`
+	Bound int64  `json:"bound"`
+	Sent  p8Sent `json:"sent"`
+}
+
+// p8Nows are clock readings: in UTC, in other zones, with and without a
+// fraction, and where subtracting the margin crosses a day, a year and
+// the epoch.
+func p8Nows() []time.Time {
+	plus := time.FixedZone("", 5*3600+30*60)
+	minus := time.FixedZone("", -8*3600)
+	return []time.Time{
+		time.Date(2026, 11, 29, 10, 15, 30, 0, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 123456789, time.UTC),
+		time.Date(2026, 11, 29, 10, 15, 30, 500000000, plus),
+		time.Date(2026, 11, 29, 10, 15, 30, 1, minus),
+		time.Date(2026, 11, 29, 0, 4, 59, 999999999, time.UTC),
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2027, 1, 1, 5, 32, 0, 0, plus),
+		time.Date(2024, 3, 1, 0, 2, 0, 0, time.UTC),
+		time.Date(1970, 1, 1, 0, 5, 0, 0, time.UTC),
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(1, 1, 1, 0, 5, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC),
+	}
+}
+
+func p8OverdueCases(t *testing.T, db *sql.DB) []p8Overdue {
+	var cases []p8Overdue
+	add := func(table string, now time.Time, bound int64) {
+		s := p8StoreOn(t, db, table, bound)
+		overdue, err := s.erasureOverdue(context.Background(), now)
+		if err != nil || overdue != 0 {
+			t.Fatalf("erasureOverdue: %v, %v", overdue, err)
+		}
+		cases = append(cases, p8Overdue{Table: table, Now: now.Format(time.RFC3339Nano), Bound: bound, Sent: p8One(t, "erasureOverdue")})
+	}
+	nows := p8Nows()
+	for _, table := range append(p8Tables, p8OddTables...) {
+		add(table, nows[0], 41)
+	}
+	for _, bound := range p8Bounds {
+		add("events", nows[1], bound)
+	}
+	for _, now := range nows {
+		add("quotes", now, 7)
+	}
+	return cases
+}
+
+type p8ErasableBefore struct {
+	Now            string `json:"now"`
+	ErasableBefore string `json:"erasable_before"`
+	// UnixNanos is the result as nanoseconds from the Unix epoch, where
+	// that fits an int64, else empty.
+	UnixNanos string `json:"unix_nanos"`
+}
+
+func p8ErasableBeforeCases() []p8ErasableBefore {
+	var cases []p8ErasableBefore
+	for _, now := range p8Nows() {
+		result := store.ErasableBefore(now)
+		c := p8ErasableBefore{Now: now.Format(time.RFC3339Nano), ErasableBefore: result.Format(time.RFC3339Nano)}
+		if result.Year() > 1700 && result.Year() < 2200 {
+			c.UnixNanos = fmt.Sprintf("%d", result.UnixNano())
+		}
+		cases = append(cases, c)
+	}
+	return cases
+}
+
+// p8Expiry is whether an event expiring at Expires is erased by a run at
+// Now: its expiry is before store.ErasableBefore(now), the comparison the
+// DELETE makes in SQL (erasure_expires_at < $1) and memorystore makes in
+// Go (erasable).
+type p8Expiry struct {
+	Name     string `json:"name"`
+	Expires  string `json:"expires"`
+	Now      string `json:"now"`
+	Erasable bool   `json:"erasable"`
+}
+
+func p8ExpiryCases() []p8Expiry {
+	expiries := []time.Time{
+		time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 29, 15, 30, 0, 250000000, time.FixedZone("", 5*3600+30*60)),
+	}
+	offsets := []struct {
+		name string
+		d    time.Duration
+	}{
+		{"an hour before expiry", -time.Hour},
+		{"one nanosecond before expiry", -time.Nanosecond},
+		{"at expiry", 0},
+		{"one nanosecond after expiry", time.Nanosecond},
+		{"one second before the margin ends", store.ExpiredErasureMargin - time.Second},
+		{"one nanosecond before the margin ends", store.ExpiredErasureMargin - time.Nanosecond},
+		{"when the margin ends", store.ExpiredErasureMargin},
+		{"one nanosecond after the margin ends", store.ExpiredErasureMargin + time.Nanosecond},
+		{"one second after the margin ends", store.ExpiredErasureMargin + time.Second},
+		{"ten minutes after expiry", 10 * time.Minute},
+		{"a day after expiry", 24 * time.Hour},
+	}
+	zones := []*time.Location{time.UTC, time.FixedZone("", -8*3600)}
+	var cases []p8Expiry
+	for _, expires := range expiries {
+		for _, offset := range offsets {
+			for _, zone := range zones {
+				now := expires.Add(offset.d).In(zone)
+				cases = append(cases, p8Expiry{
+					Name:     offset.name,
+					Expires:  expires.Format(time.RFC3339Nano),
+					Now:      now.Format(time.RFC3339Nano),
+					Erasable: expires.Before(store.ErasableBefore(now)),
+				})
+			}
+		}
+	}
+	return cases
+}
+
+type p8EraseAggregate struct {
+	Table         string `json:"table"`
+	Owner         string `json:"owner"`
+	Namespace     string `json:"namespace"`
+	AggregateType string `json:"aggregate_type"`
+	AggregateID   string `json:"aggregate_id"`
+	// Sent is absent when the scope was refused; nothing is sent then.
+	Sent  *p8Sent `json:"sent"`
+	Error string  `json:"error"`
+	// ScopeError is store.ValidateEraseScope's error for the same four.
+	ScopeError string `json:"scope_error"`
+}
+
+func p8EraseAggregateCases(t *testing.T, db *sql.DB) []p8EraseAggregate {
+	var cases []p8EraseAggregate
+	add := func(table, owner, namespace, aggregateType, aggregateID string) {
+		s := p8StoreOn(t, db, table, 0)
+		_, err := s.eraseAggregateEvents(context.Background(), owner, namespace, aggregateType, aggregateID)
+		c := p8EraseAggregate{
+			Table: table, Owner: owner, Namespace: namespace, AggregateType: aggregateType, AggregateID: aggregateID,
+			Error:      p8ErrorText(err),
+			ScopeError: p8ErrorText(store.ValidateEraseScope(owner, namespace, aggregateType, aggregateID)),
+		}
+		if sent := p8Take(); len(sent) == 1 {
+			c.Sent = &sent[0]
+		} else if len(sent) != 0 {
+			t.Fatalf("eraseAggregateEvents sent %d statements", len(sent))
+		}
+		cases = append(cases, c)
+	}
+	for _, table := range append(p8Tables, p8OddTables...) {
+		add(table, "team:demo", "delivery", "quote", "quote-1")
+	}
+	// Every combination of empty and non-empty parameters.
+	for mask := 0; mask < 16; mask++ {
+		pick := func(bit int, value string) string {
+			if mask&(1<<bit) != 0 {
+				return ""
+			}
+			return value
+		}
+		add("quotes", pick(0, "team:north"), pick(1, "freight"), pick(2, "carrier"), pick(3, "carrier-7"))
+	}
+	// Values that are not empty but might be taken for it, values that
+	// look like wildcards, and values holding SQL: all are concrete.
+	add("events", " ", " ", " ", " ")
+	add("events", "*", "*", "*", "*")
+	add("events", "%", "_", "\t", "\n")
+	add("events", "o'brien", `quo"te`, "a;b", "$1")
+	add("events", "\x00", "ünïcode", "quote", "quote-1")
+	add("events", "same", "same", "same", "same")
+	// White space other than the ASCII space, alone in each position and in
+	// all: concrete values, sent as given.
+	for _, space := range []string{"\u00a0", "\u3000", "\u2003", "\r", "\v", "\f", "\u200b", "\ufeff", "\u0085", "\u2028", "\u1680", "\u00ad", "\U0001F600"} {
+		add("events", space, "delivery", "quote", "quote-1")
+		add("events", "team:demo", space, "quote", "quote-1")
+		add("events", "team:demo", "delivery", space, "quote-1")
+		add("events", "team:demo", "delivery", "quote", space)
+		add("events", space, space, space, space)
+	}
+	// Values with white space around them, a NUL inside them and a NUL at
+	// either end: sent whole and unchanged.
+	add("events", " team:demo ", "\tdelivery\t", "quote\n", "\r\nquote-1")
+	add("events", "team:demo ", " delivery", " quote ", "quote-1\n")
+	add("events", "a\x00b", "c\x00d", "e\x00f", "g\x00h")
+	add("events", "\x00a", "b\x00", "\x00\x00", "a\x00\x00b")
+	add("events", "Team:Demo", "DELIVERY", "Quote", "QUOTE-1")
+	add("events", "team\U0001F600demo", "\U00010348", "quote\u00ad", "\u1680quote-1\U0001F680")
+	// Long values: sent whole.
+	add("events", strings.Repeat("o", 64), strings.Repeat("n", 65), strings.Repeat("t", 255), strings.Repeat("i", 256))
+	add("events", strings.Repeat("ö", 1000), strings.Repeat("n", 4096), "quote", strings.Repeat("quote-", 500))
+	add("events", `back\slash`, `a\\b`, `\`, `\n`)
+	return cases
+}
+
+type p8Notify struct {
+	Table string  `json:"table"`
+	Seqs  []int64 `json:"seqs"`
+	// Sent is absent when nothing is sent: a batch of no sequences.
+	Sent *p8Sent `json:"sent"`
+}
+
+func p8NotifyCases(t *testing.T, db *sql.DB) []p8Notify {
+	batches := [][]int64{
+		{},
+		{1},
+		{0},
+		{12346},
+		{1, 2, 3},
+		{3, 2, 1},
+		{2, 3, 1},
+		{7, 7, 7},
+		{5, 9, 9, 2},
+		{10, 9},
+		{9, 10},
+		{99, 100, 101, 98},
+		{math.MaxInt64},
+		{math.MaxInt64 - 1, math.MaxInt64},
+		{math.MaxInt64, 1},
+		{-1},
+		{-5, -3},
+		{-3, -5},
+		{-1, 0},
+		{math.MinInt64},
+		{math.MinInt64, math.MinInt64 + 1},
+		{1000000, 999999},
+		{9007199254740993, 9007199254740992},
+	}
+	ten := make([]int64, 10)
+	for i := range ten {
+		ten[i] = int64(501 + i)
+	}
+	batches = append(batches, ten)
+	// Longer batches, the highest first, last and in the middle.
+	for _, length := range []int{16, 17, 100, 1000} {
+		for _, highestAt := range []int{0, length / 2, length - 1} {
+			batch := make([]int64, length)
+			for i := range batch {
+				batch[i] = int64(7000 + i%5)
+			}
+			batch[highestAt] = 9000 + int64(length)
+			batches = append(batches, batch)
+		}
+	}
+	var cases []p8Notify
+	add := func(table string, seqs []int64) {
+		s := p8StoreOn(t, db, table, 0)
+		s.notifyCommitted(context.Background(), seqs)
+		c := p8Notify{Table: table, Seqs: seqs}
+		if sent := p8Take(); len(sent) == 1 {
+			c.Sent = &sent[0]
+		} else if len(sent) != 0 {
+			t.Fatalf("notifyCommitted sent %d statements", len(sent))
+		}
+		cases = append(cases, c)
+	}
+	for _, table := range append(p8Tables, p8OddTables...) {
+		add(table, []int64{12346})
+	}
+	for _, seqs := range batches {
+		add("quotes", seqs)
+	}
+	return cases
+}
+
+// p8Listen is the statement lib/pq sends for Listen(channel): the Go store
+// writes no LISTEN text of its own. lib/pq v1.10.9, notify.go,
+// ListenerConn.Listen: "LISTEN " + QuoteIdentifier(channel).
+type p8Listen struct {
+	// Table is the store's table when Channel is its notification channel,
+	// and empty when Channel was given to lib/pq's quoting directly.
+	Table   string `json:"table"`
+	Channel string `json:"channel"`
+	SQL     string `json:"sql"`
+}
+
+func p8ListenCases(t *testing.T, db *sql.DB) []p8Listen {
+	var cases []p8Listen
+	for _, table := range append(p8Tables, p8OddTables...) {
+		channel := p8StoreOn(t, db, table, 0).notificationChannel()
+		cases = append(cases, p8Listen{Table: table, Channel: channel, SQL: "LISTEN " + pq.QuoteIdentifier(channel)})
+	}
+	// Not channels a store can have (a table name has none of these
+	// characters): they record what lib/pq's quoting does.
+	for _, channel := range []string{"", `quo"te`, `"`, `""`, `a"b"c`, "two words", "Mixed", "a\x00b", "\x00", `x"` + "\x00" + `y"`, "ünï", "semi;colon", "it's",
+		`a\b`, `\`, `\\`, `back\"quote`, "tab\tinside", "line\nfeed", "carriage\rreturn", "\tleading", "trailing\n",
+		" padded ", " ", "  two  ", "\u00a0nbsp\u00a0", "\x01\x02", "a\x7fb", "UPPER", "a\x00", "a\x00\x00b\x00c",
+		strings.Repeat("c", 63), strings.Repeat("c", 64), strings.Repeat("c", 200), strings.Repeat("c", 255), strings.Repeat("c", 256), strings.Repeat("c", 5000),
+		"\ufeffbom", "zero\u200bwidth", "\u2028", "bom\ufeff", "soft\u00adhyphen", "\u1680", "face\U0001F600", "a.b", "a;b", "a-b"} {
+		cases = append(cases, p8Listen{Channel: channel, SQL: "LISTEN " + pq.QuoteIdentifier(channel)})
+	}
+	return cases
+}
+
+func TestZZGenerateP8ErasureGolden(t *testing.T) {
+	out := os.Getenv("P8_GOLDEN_OUT")
+	if out == "" {
+		t.Fatal("P8_GOLDEN_OUT is not set: it is the path of the file to write")
+	}
+	if os.Getenv("DATABASE_URL") != "" {
+		t.Fatal("DATABASE_URL is set: the generator uses no database")
+	}
+	sql.Register("p8-recording", p8Driver{})
+	db, err := sql.Open("p8-recording", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	golden := struct {
+		Constants      p8Constants        `json:"constants"`
+		EraseExpired   []p8EraseExpired   `json:"erase_expired"`
+		ErasureOverdue []p8Overdue        `json:"erasure_overdue"`
+		ErasableBefore []p8ErasableBefore `json:"erasable_before"`
+		Expiry         []p8Expiry         `json:"expiry"`
+		EraseAggregate []p8EraseAggregate `json:"erase_aggregate"`
+		Notify         []p8Notify         `json:"notify"`
+		Listen         []p8Listen         `json:"listen"`
+	}{
+		Constants: p8Constants{
+			ExpiredErasureIntervalNanos: int64(store.ExpiredErasureInterval),
+			ExpiredErasureMarginNanos:   int64(store.ExpiredErasureMargin),
+			ErasureBatchSize:            erasureBatchSize,
+		},
+		EraseExpired:   p8EraseExpiredCases(t, db),
+		ErasureOverdue: p8OverdueCases(t, db),
+		ErasableBefore: p8ErasableBeforeCases(),
+		Expiry:         p8ExpiryCases(),
+		EraseAggregate: p8EraseAggregateCases(t, db),
+		Notify:         p8NotifyCases(t, db),
+		Listen:         p8ListenCases(t, db),
+	}
+	data, err := json.MarshalIndent(golden, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
