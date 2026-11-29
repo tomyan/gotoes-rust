@@ -1,79 +1,79 @@
-Commit: 2bd4d1b37ddb1683859c3f8fa4a41595240c47a4
-Verdict: pass
+Commit: 7a98ba20890e7d6431a915b61a7e5f11a955841c
+Verdict: fail
 
-Confirm pass of the cold review of slice A7 (store health types and the
-reserved-key rule), against Go `gotoesdev/gotoes` main at 9bdd029. The first
-pass reviewed 61a8b96 and failed it on two findings; this pass checks both
-against 2bd4d1b and reviews the diff 61a8b96..2bd4d1b (f7eb791 adds review
-reports only).
+Cold review of slice A7 at 7a98ba2, base 026bc3d (A6's reviewed head), Go
+reference gotoesdev/gotoes at 9bdd029. I checked that `internal/health/health.go`,
+root `health.go` and `internal/store/reserved_key.go` are the same at 9bdd029
+and at the Go checkout's HEAD.
 
-## Earlier findings
+`scripts/check full` (with CARGO_TARGET_DIR unset) exited 0.
 
-### 1. `Display` dropped width, fill and alignment: closed
+## Findings
 
-- `crates/gotoes/src/health.rs:62` and `:204` now call
-  `formatter.pad(self.as_str())`.
-- Compared with Go on the same formats, with a program in my clone and a Rust
-  program using `pad`:
+### 1. `golden/gen/main.go` holds unresolved merge-conflict markers and does not compile
 
-  | Go | Go prints | Rust | Rust prints |
-  |---|---|---|---|
-  | `%12s` of `HealthOK` | `[          ok]` | `{:>12}` | `[          ok]` |
-  | `%-12s` of `HealthOK` | `[ok          ]` | `{:<12}` | `[ok          ]` |
-  | `%.3s` of `HealthDegraded` | `[deg]` | `{:.3}` | `[deg]` |
-  | `%8s` of `ConditionClosed` | `[  closed]` | `{:>8}` | `[  closed]` |
-  | `%-10s` of `ConditionHoleOpen` | `[hole_open ]` | `{:<10}` | `[hole_open ]` |
-  | `%.4s` of `ConditionNotStarted` | `[not_]` | `{:.4}` | `[not_]` |
-  | `%1s` of `HealthFailed` | `[failed]` | `{:1}` | `[failed]` |
-  | `%10.3s` of `HealthDegraded` | `[       deg]` | `{:>10.3}` | `[       deg]` |
+`golden/gen/main.go` lines 38-43 and 338-893 at 7a98ba2:
 
-- The two test lines that pinned "width is not applied" are replaced by
-  `assert_same_formatting` (`health/tests.rs:130`), which holds each name to
-  what a `&str` of the same text gives, and by a test with literal results that
-  equal Go's output above.
-- Both MAPPING rows record it: `Display` "applies a width, fill, alignment and
-  precision as for a string". That is what the code does.
+    38:<<<<<<< HEAD
+    40:=======
+    43:>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
+    338:<<<<<<< HEAD
+    753:=======
+    893:>>>>>>> 0d8f26d (slice(A7): store health types and the reserved-key rule)
 
-### 2. Module documentation of `reserved_key.rs` stated as fact what no Rust code does: closed
+The rebase onto A6 left the conflict between A6's `seqRefCases` and A7's
+`healthNames` / `reservedKeyCases` unresolved. The markers are there from the
+rebased first commit, 2108052, through every later commit. `git grep` finds no
+other conflict markers in the tree. The file is not Go: `scripts/gen-golden`
+cannot run, so the claims in FACTORY.md line 119 ("`scripts/gen-golden`
+regenerates them") and in `crates/gotoes/src/health/tests.rs` lines 2-3
+(`golden/health.json` "which `golden/gen/main.go` reads from the source of
+`internal/health/health.go`") are no longer true at this commit. The gate does
+not compile the generator (FACTORY.md line 99), so it passed anyway.
 
-- `crates/gotoes/src/reserved_key.rs:1-11` now says "what follows describes
-  Go's stores", names each store as Go's, and ends "This crate holds the rule
-  only. No Rust store exists yet; each is to call the rule on every public
-  append path when it is ported." True of this commit: `crates/` holds
-  `gotoes` only and nothing outside tests calls `refuse_reserved_key`.
+Deleting the marker lines is not enough to fix it. The HEAD side of the second
+conflict ends at `return out` of `seqRefPatchCases` without its closing `}`
+(it comes after the A7 side). With only the markers deleted, `go run` fails
+with `syntax error: unexpected name healthNames, expected (` at the line where
+`healthNames` starts.
 
-## This pass
+How I know: I copied the file to a scratch worktree of Go at 9bdd029. I
+removed the markers and added the missing `}` before the A7 side, so that both
+sides were kept, and ran it as `scripts/gen-golden` does. With those fixes it
+writes all seven files, and each one is byte-for-byte equal to the file in
+`golden/` at 7a98ba2 (events, filter_contract, health, query_options,
+reserved_keys, seq_ref, times). The reference files are therefore correct. Only
+the generator that records how they are made is broken.
 
-- Library code changed: the two `Display` bodies and their comments, the module
-  documentation above, and `#[cfg(test)] mod generated_tests;` in `lib.rs`.
-  Nothing else. No public item added or changed: `public-items.txt` is
-  unchanged and `scripts/public-surface crates/gotoes` prints exactly the
-  committed `public-surface.txt`.
-- Gate: `scripts/check full` with the given `CARGO_TARGET_DIR` exited 0
-  (137 tests passed).
-- Reference files: `golden/gen/main.go` of this commit, run from a clean clone
-  at 9bdd029 into an empty directory, writes all six files byte for byte as
-  committed. `reserved_keys.json` holds 32 values and the same two refusals;
-  MAPPING's "every pair of 32 values" and the tests' `32` and `32 * 32` agree.
-- New tests read for untrue statements: the apostrophe and non-ASCII names,
-  the white-space near misses, and `generated_tests.rs` (fixed-seed sequence,
-  single edits, the alphabet's description, the `is_reserved` oracle, which is
-  Go's rule at `internal/store/reserved_key.go:24`). Nothing found that
-  changes behaviour or misstates what is tested.
+Fix: resolve the conflict by keeping both sides. In `main`, keep the A6 line
+and both A7 lines. Close `seqRefPatchCases` with `}` before the A7 types begin.
 
-## Notes, not findings
+## Checked and found correct
 
-- Formats on which Rust and Go still differ, because the two languages format
-  every string so, not because of this code: with a width and no alignment Go
-  pads on the left (`%12s` gives `[          ok]`) and Rust on the right
-  (`{:12}` gives `[ok          ]`); and Go's `%012s` pads a string with zeros
-  (`[0000000000ok]`) where Rust's `{:012}` pads a string with spaces. The
-  MAPPING rows say "as for a string", which holds in each language.
-- `crates/gotoes/src/generated_tests.rs:95`, the helper `generated`, is
-  documented as making "one to three edits". One to three are attempted; a
-  deletion or substitution drawn at the position past the end changes nothing,
-  so a string may carry fewer. No assertion depends on the count.
-- The commit message records that the adversary's C1 and C2 (a default method
-  on `HealthReporter`, `#[doc(hidden)]`) are not changed because they need a
-  factory change. Not part of the cold review's question; left to the
-  adversary's confirm pass.
+- Behaviour against Go: the three state strings and the fourteen condition
+  strings, in Go's declaration order (`internal/health/health.go`). The text of
+  `ReservedKeyError` matches `reserved_key.go`. The comparison is exact
+  (namespace `system`, aggregate type `system` or `watermark`), whatever the
+  owner. Every field doc says what Go's comment says. `HealthState::Failed`
+  drops "from Next", which is a Go method that does not exist here.
+- Public surface: every item in `health.rs`, `reserved_key.rs` and the `lib.rs`
+  re-exports matches its row in the A7 sections of MAPPING.md: derives,
+  `as_str`, `Display` with width and precision, `FromStr` and its two error
+  types, `HealthReporter`, `refuse_reserved_key`, and `ReservedKeyError` with
+  private fields and two accessors. `public-items.txt` and
+  `public-surface.txt` list exactly these.
+- The rebase merge of the shared records: MAPPING.md, LEDGER.md,
+  `public-items.txt`, `public-surface.txt` and `lib.rs` only add lines relative
+  to 026bc3d. No A6 line was removed (`git diff` shows no `-` lines in them).
+- The split of `tests/public_api.rs`: the 38 functions in `public_api.rs` at
+  6e8b07f are the same set as the functions in the three files at 7a98ba2. That
+  set is also the union of A6's file at 026bc3d and A7's file at 2bd4d1b. A
+  line-level comparison shows only `use` lists and module doc lines changed.
+  Each file is under 500 lines (252, 165, 248).
+- No `#[expect]` or `#[allow]` added. No waits.
+
+## Note, not a finding on this slice
+
+The gate does not check `golden/gen/main.go` for conflict markers or that it
+parses. A check for conflict markers in committed files would have caught this.
+That is a factory change, so it is for the founder.
