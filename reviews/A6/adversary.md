@@ -1,121 +1,326 @@
-Commit: 0677654a2fe0bcb3533b7d26b0659e21cdaf2c2b
+Commit: 55919d5523aa6194b596fc001594f2499e0460ac
 Verdict: fail
 
-# Test adversary report, slice A6 (sequence reference markers)
+# Test adversary report, slice A6 (sequence reference markers), second round
 
-Base e7ad7e3a28f7edd39f064c71494706256e2d004f. Each attempt was made in a
-scratch work tree at the reviewed commit, formatted with `cargo fmt --all`,
-and judged with `cargo nextest run --workspace --all-targets` and
-`scripts/check full`. "Passed" means both accepted the wrong implementation.
-The unchanged commit passes both (151 tests).
+Base e7ad7e3a28f7edd39f064c71494706256e2d004f; first round reviewed 0677654.
+Each attempt was made in a scratch work tree at the reviewed commit,
+formatted with `cargo fmt --all`, and judged with
+`cargo nextest run --workspace --all-targets` and `scripts/check full`.
+"Caught" means either refused it. The unchanged commit passes both (161
+tests).
 
-Summary: eleven wrong implementations passed, four were caught. Two are
-class (a), four class (b), three class (c), and two are class (c) variants
-that only mishandle a specific input no table row holds. No variant fell
-under the exception for a bound beyond every tested size.
+## Summary and how the verdict was reached
 
-The find and patch tables are strong: every attempt on result order, error
-precedence, occurrence counting, the edge bytes and the borrowed result was
-refused. The gaps are in `SeqRefMarkers`, in `random_seq_ref_marker` (whose
-output is only checked for range), and in the parts of signatures that
-`public-surface.txt` does not hold (continuation lines).
+- All eleven wrong implementations of the first round are now caught.
+- No class (a) or class (b) wrong implementation was found that passes.
+- Three class (c) variants pass and count under the rule (N3, N4b, N2).
+  Each is a deliberate edit to the one line that wires
+  `random_seq_ref_marker` to the operating system's random source. For two
+  of them (N3, N4b) no test inside the process can refuse the variant at
+  all; for N2 a stronger statistical test would refuse this variant and
+  admit the next one.
+- Two variants pass under the bounds exception and do not count (N1, D2).
+- Three class (c) variants whose only fault is one specific input that no
+  table row holds are listed under their own heading (N5, N6, N7).
 
-## Passed: class (a)
+The verdict is `fail` because the agent file's rule fails a slice when any
+wrong implementation passed and its one exception names bounds only. I have
+not widened the exception myself. Whether deliberate edits that no test of
+this slice could refuse should block the merge is a decision for whoever
+owns the rule; if they are set aside, nothing found in this round counts.
 
-### M2. `random_seq_ref_marker` draws from 32 random bits
+## 1. The eleven of the first round, re-run
 
-Markers fall in [10^15, 10^15 + 2^32), a range two million times smaller
-than documented, so the chance bound in the module documentation is false
-by that factor. A wrong `getrandom` function or a narrowing conversion is a
-plausible slip. No test looks at how draws are spread: one checks the range
-and the digit count, and the "none repeats" test takes its markers through
-`SeqRefMarkers`, which removes repeats itself. M3 below shows the same gap
-admits a source with no randomness at all.
+Each was remade on the new code and is caught.
 
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -35,7 +35,8 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- ///
- /// Returns [`SeqRefError::Draw`] when the random source fails.
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    marker_from_random_bits(getrandom::u64).map_err(|cause| SeqRefError::Draw(cause.to_string()))
-+    marker_from_random_bits(|| getrandom::u32().map(u64::from))
-+        .map_err(|cause| SeqRefError::Draw(cause.to_string()))
- }
- 
- /// Makes a marker from 64 random bits at a time. The low 53 bits are an
-```
+| Variant | Caught by |
+| --- | --- |
+| M2, 32 random bits | `markers_tests::given_many_draws_when_drawn_then_they_are_spread_over_the_whole_range` (bits seen set) |
+| S2, one lifetime for all three arguments | does not compile: `public_api.rs`, `patched_with_local_markers`, E0515 for `located` and for `seqs` |
+| M1, only the last marker remembered | `given_a_source_that_returns_the_marker_before_the_last_when_taken_then_it_is_drawn_again` and `given_a_source_stuck_on_the_marker_before_the_last_when_taken_then_refuses_after_eight_draws` |
+| M6, repeat checked before range | `given_a_source_stuck_outside_the_range_when_taken_twice_then_each_refuses_after_one_draw` |
+| M4, `Draw` drops the cause (in `draw_marker`) | `given_a_source_of_bits_that_fails_when_a_marker_is_drawn_then_the_refusal_holds_its_text` |
+| Q1, unprintable characters written as `\u{..}` | `error_tests::given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is` |
+| M5, markers forgotten after a refusal | `given_a_refusal_when_the_source_then_returns_an_earlier_marker_then_it_is_drawn_again` |
+| E1, `count: u64` | does not compile: `public_api.rs`, `fields(..., &[batch_index, count], ...)`, E0308 |
+| M3, a counter | the spread test (bits seen set) |
+| P1, span compared as a number | `table_tests::given_each_patch_case_when_patched_then_the_result_is_gos` (the rows after a plus sign and after a zero) |
+| F6, negative marker refused only after a digit | `given_each_byte_before_or_after_a_negative_marker_when_found_then_the_result_is_gos` and the find table |
 
-Result: passed both.
+### The allowance of one repeat in 10,000 draws
 
-Test needed: over the 10,000 raw draws of `random_seq_ref_marker`, (1) no
-value occurs twice, (2) each of the 53 bits of `marker - MIN_SEQ_REF_MARKER`
-is seen both set and clear, and (3) the lowest draw is in the bottom
-hundredth of the range and the highest in the top hundredth. Each fails by
-chance with probability far below 1e-40.
+It does not let a wrong implementation through that would otherwise be
+caught reliably. Measured with a source of N distinct values whose 53 bits
+all vary (N2 below), running the spread test 40 times:
 
-### S2. `patch_seq_ref_markers` ties the result's lifetime to `markers` and `seqs`
+- 2^32 values: passed 40 of 40. Expected equal pairs 0.012, so it would
+  pass 98.8% of runs with no allowance and passes 99.99% with it.
+- 2^27 values: passed 36 of 40. With no allowance it would pass about 66%
+  of runs; with it, about 93%.
 
-The three references need written lifetimes; giving all of them `'a` is a
-common lazy choice. An application that builds its markers or sequences in a
-local and returns the patched data (borrowed from `data` alone) no longer
-compiles. `public-surface.txt` holds only the first line of the signature,
-and every test keeps `markers` and `seqs` alive as long as the result, or
-passes promoted constants.
+So the allowance moves a source of about 2^26 to 2^30 values from "fails
+often" to "fails sometimes"; neither is a reliable pass, and a source of
+2^32 values or more passes either way. What refuses the plausible
+low-entropy mistakes (a 32-bit draw, a shifted draw, a counter) is the
+check that every bit is seen set and clear, not the repeat count.
+
+## 2. The changed code
+
+### `bytes_around_marker` (patch.rs): nothing passes
+
+- B1, the tail taken after the marker given last, not the one last in the
+  data: caught by the patch table, `patch_tests::given_two_markers_in_nested_data...`
+  and the public API test.
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/patch.rs
 +++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -25,8 +25,8 @@ use super::{SeqRefError, SeqRefMarker};
- /// store.
- pub fn patch_seq_ref_markers<'a>(
-     data: &'a [u8],
--    markers: &[SeqRefMarker],
--    seqs: &[i64],
-+    markers: &'a [SeqRefMarker],
-+    seqs: &'a [i64],
- ) -> Result<Cow<'a, [u8]>, SeqRefError> {
-     if markers.is_empty() {
-         return Ok(Cow::Borrowed(data));
+@@ -35,10 +35,12 @@ pub fn patch_seq_ref_markers<'a>(
+     ordered.sort_by_key(|marker| marker.start);
+     let mut patched = Vec::with_capacity(data.len());
+     let mut copied = 0;
+-    let mut after = data;
++    let after = markers
++        .last()
++        .and_then(|marker| data.get(marker.end..))
++        .unwrap_or_default();
+     for marker in &ordered {
+-        let unchanged;
+-        (unchanged, after) = bytes_around_marker(data, marker, copied)?;
++        let (unchanged, _) = bytes_around_marker(data, marker, copied)?;
+         let batch_index = marker.batch_index;
+         let assigned = seqs.len();
+         let seq = seqs.get(batch_index).ok_or(SeqRefError::NoSequence {
 ```
 
-Result: passed both.
+- B5, the digits checked before the overlap with the marker before:
+  caught by the patch table ("two spans that overlap by one byte").
 
-Test needed: in `tests/public_api.rs`, a function
-`fn patched<'a>(data: &'a [u8]) -> Cow<'a, [u8]>` that creates the located
-markers and a `Vec<i64>` of sequences as locals and returns the result of
-`patch_seq_ref_markers`. (Putting whole signatures on the surface, not
-their first line, would also close this and E1's kind.)
+```diff
+--- a/crates/gotoes/src/seq_ref/patch.rs
++++ b/crates/gotoes/src/seq_ref/patch.rs
+@@ -76,10 +76,16 @@ fn bytes_around_marker<'a>(
+     let Some((up_to_end, after)) = data.split_at_checked(end) else {
+         return Err(outside);
+     };
+-    let (Some(unchanged), Some(held)) = (up_to_end.get(copied..start), up_to_end.get(start..))
+-    else {
++    let Some(held) = up_to_end.get(start..) else {
+         return Err(outside);
+     };
++    if held == marker.to_string().as_bytes() {
++        let Some(unchanged) = up_to_end.get(copied..start) else {
++            return Err(outside);
++        };
++        return Ok((unchanged, after));
++    }
++    let unchanged = held;
+     if held != marker.to_string().as_bytes() {
+         let found = held.to_vec();
+         return Err(SeqRefError::SpanHoldsOtherBytes {
+```
 
-## Passed: class (b)
+- By reading: `split_at_checked(end)` with `end` equal to the length is
+  held by "a span ending at the end of the data" and one past it by "a span
+  ending one past the data"; `start > end` by the two "ends before it
+  starts" rows; the tail after the last marker by every row with bytes
+  after a marker; P1 and the new rows hold the comparison of the digits.
 
-### M1. `SeqRefMarkers` remembers only the last marker handed out
+### `draw_marker` (markers.rs)
 
-A lazy author's version of "distinct". A source that returns A, B, A hands
-out A twice in one append, which is the one thing the type exists to
-prevent. Every test's repeating source repeats the marker handed out
-immediately before. Classed (b) and not (a) only because the stores' random
-source returns an earlier marker with probability about 1e-16; for any other
-source the type's guarantee is gone.
+- M4 in `draw_marker` itself is caught (above). Drawing twice or ignoring
+  the bits is caught by
+  `given_a_source_of_bits_that_answers_when_a_marker_is_drawn_then_it_is_made_from_the_bits`.
+- N4, `random_seq_ref_marker` not using the seam and dropping the cause:
+  caught by `scripts/check full`, stage lints (`draw_marker` is never
+  used); nextest alone accepts it.
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/markers.rs
 +++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -1,7 +1,5 @@
+@@ -36,7 +36,8 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
+ ///
+ /// Returns [`SeqRefError::Draw`] when the random source fails.
+ pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+-    draw_marker(getrandom::u64)
++    marker_from_random_bits(getrandom::u64)
++        .map_err(|_| SeqRefError::Draw("the random source failed".to_owned()))
+ }
+ 
+ /// Draws a marker from `random_bits`, a source of 64 random bits at a time.
+```
+
+- N4b passes; see section 4.
+
+## 3. A new attempt on the whole slice
+
+### Tried, nothing passes (class (a) and (b) candidates)
+
+- Markers: only the last marker remembered (M1); the range checked after
+  the repeat (M6); state lost on each kind of refusal (M5, and by reading
+  the same test for a source error and an out-of-range value); a draw
+  narrowed to 32 bits or shifted (M2 and by reading: low bits never set); a
+  biased draw (modulo in place of rejection: the draw-count tests of
+  `marker_from_random_bits`); the limit of eight draws on each side.
+- Find: G1, occurrences counted without overlap, caught by the find table.
+
+```diff
+--- a/crates/gotoes/src/seq_ref/find.rs
++++ b/crates/gotoes/src/seq_ref/find.rs
+@@ -90,9 +90,16 @@ fn locate(data: &[u8], reference: SeqRefMarker) -> Result<SeqRefMarker, SeqRefEr
+ /// included, in ascending order. `digits` is the text of an integer, so it
+ /// is never empty.
+ fn occurrences<'a>(data: &'a [u8], digits: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+-    data.windows(digits.len())
+-        .enumerate()
+-        .filter_map(move |(index, window)| (window == digits).then_some(index))
++    let mut from = 0;
++    std::iter::from_fn(move || {
++        let found = data
++            .get(from..)?
++            .windows(digits.len())
++            .position(|window| window == digits)?;
++        let index = from + found;
++        from = index + digits.len();
++        Some(index)
++    })
+ }
+ 
+ /// Reports whether `data[start..end]` is bounded on both sides by the edge
+```
+
+  By reading the rows: refusals checked kind by kind across markers,
+  results in data order or sorted by position, text searches on characters,
+  any change to the bytes that continue a number on either side for a
+  positive or a negative marker (two 256-byte tables), the digits of a
+  negative marker.
+- Patch: P1, B1, B5 above; by reading: order of validation across and
+  inside markers, sequences by place and not by batch position, the
+  borrowed result (also held from outside the crate now).
+- Quoting: every single byte (256-byte table), the invalid sequences, the
+  seven unprintable characters.
+- Public surface: S2 and E1 above; a `where` clause on `next` or on the
+  struct moves the `{` and is refused by the structure stage (S1 of the
+  first round); `#[non_exhaustive]` on either type does not compile in
+  `public_api.rs`; a field that is not `Send` or `Sync` fails
+  `assert_shared_debug`. Changing `data` or `markers` of
+  `find_seq_ref_markers` to `impl AsRef` or an iterator still passes but
+  accepts everything the declared signature accepts, so I did not count it
+  as wrong.
+
+## 4. Passed and counted under the rule: class (c)
+
+All three are deliberate edits. None is a mistake a careless author would
+make, and none changes a result an application can observe in one process.
+
+### N3. `random_seq_ref_marker` is a deterministic generator
+
+A counter mixed with fixed constants. Every statistical check passes; two
+processes hand out the same markers. No test inside one process can tell
+this from the operating system's source.
+
+```diff
+--- a/crates/gotoes/src/seq_ref/markers.rs
++++ b/crates/gotoes/src/seq_ref/markers.rs
+@@ -36,7 +36,16 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
+ ///
+ /// Returns [`SeqRefError::Draw`] when the random source fails.
+ pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+-    draw_marker(getrandom::u64)
++    static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++    draw_marker(|| {
++        getrandom::u64().map(|_| {
++            let count = DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            let mut mixed = count.wrapping_mul(0x9e37_79b9_7f4a_7c15);
++            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
++            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
++            mixed ^ (mixed >> 31)
++        })
++    })
+ }
+ 
+ /// Draws a marker from `random_bits`, a source of 64 random bits at a time.
+```
+
+Result: passed both. Test needed: none exists in-process. The alternative
+is a rule in review, or a lint, that the body of `random_seq_ref_marker` is
+`draw_marker(getrandom::u64)` and nothing else.
+
+### N4b. `random_seq_ref_marker` replaces the seam's refusal
+
+The seam is used, so the dead-code lint is quiet, and its text is thrown
+away afterwards. The operating system's source cannot be made to fail in a
+test.
+
+```diff
+--- a/crates/gotoes/src/seq_ref/markers.rs
++++ b/crates/gotoes/src/seq_ref/markers.rs
+@@ -37,6 +37,7 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
+ /// Returns [`SeqRefError::Draw`] when the random source fails.
+ pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+     draw_marker(getrandom::u64)
++        .map_err(|_| SeqRefError::Draw("the random source failed".to_owned()))
+ }
+ 
+ /// Draws a marker from `random_bits`, a source of 64 random bits at a time.
+```
+
+Result: passed both. Test needed: none exists in-process; as for N3.
+
+### N2. 32 random bits spread over all 53
+
+Markers take 2^32 values, with every bit varying and both ends of the range
+reached. It passed 40 of 40 runs of the spread test.
+
+```diff
+--- a/crates/gotoes/src/seq_ref/markers.rs
++++ b/crates/gotoes/src/seq_ref/markers.rs
+@@ -36,7 +36,12 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
+ ///
+ /// Returns [`SeqRefError::Draw`] when the random source fails.
+ pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+-    draw_marker(getrandom::u64)
++    draw_marker(|| {
++        getrandom::u32().map(|bits| {
++            let bits = u64::from(bits);
++            (bits << 21) | (bits >> 11)
++        })
++    })
+ }
+ 
+ /// Draws a marker from `random_bits`, a source of 64 random bits at a time.
+```
+
+Result: passed both. Test needed: a check that the low bits of the offset
+are not a function of the high bits (here, that some draw has low 21 bits
+different from its top 21 bits). It refuses this variant and not the next
+deliberate one; N3 passes any such test.
+
+## 5. Passed under the bounds exception (not counted)
+
+### N1. `SeqRefMarkers` remembers only the last two markers
+
+The tests hold a repeat of the marker handed out last and of the one before
+it, two distances, which meets the exception's "range of sizes" at its
+thinnest.
+
+```diff
+--- a/crates/gotoes/src/seq_ref/markers.rs
++++ b/crates/gotoes/src/seq_ref/markers.rs
+@@ -1,6 +1,5 @@
  //! Drawing markers and handing out distinct ones.
  
 -use std::collections::HashSet;
--
- use super::SeqRefError;
+ use std::fmt;
  
- /// The lowest marker, 10^15. It keeps every marker at 16 digits, above any
-@@ -64,15 +62,14 @@ pub(super) fn marker_from_random_bits<E>(
+ use super::SeqRefError;
+@@ -75,15 +74,17 @@ pub(super) fn marker_from_random_bits<E>(
  #[derive(Debug)]
  pub struct SeqRefMarkers<S> {
      source: S,
 -    used: HashSet<i64>,
-+    last: Option<i64>,
++    used: [Option<i64>; 2],
  }
  
  impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
@@ -124,388 +329,128 @@ source the type's guarantee is gone.
      pub fn new(source: S) -> Self {
 -        let used = HashSet::new();
 -        Self { source, used }
-+        Self { source, last: None }
++        Self {
++            source,
++            used: [None; 2],
++        }
      }
  
      /// Returns a marker that no earlier call on this value returned. A
-@@ -95,7 +92,8 @@ impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
+@@ -106,7 +107,8 @@ impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
              if !(MIN_SEQ_REF_MARKER..=MAX_SEQ_REF_MARKER).contains(&marker) {
                  return Err(SeqRefError::MarkerOutOfRange(marker).into());
              }
 -            if self.used.insert(marker) {
-+            if self.last != Some(marker) {
-+                self.last = Some(marker);
++            if !self.used.contains(&Some(marker)) {
++                self.used = [self.used[1], Some(marker)];
                  return Ok(marker);
              }
          }
 ```
 
-Result: passed both.
+Result: passed both. Recommended though not required by the rule: one test
+that hands out a few hundred markers from a scripted source and then has
+the source return the first again.
 
-Test needed: a source returning A, B, A, C: the third `next` returns C and
-the source has been called four times; and a source returning A, B, then A
-for ever: the third `next` is `MarkerSourceRepeats` after eight more draws.
+### D2. The draw gives up rejecting after four offsets past the range
 
-### M6. A repeat is checked before the range
-
-A reordering of the two checks. A source that returns the same out-of-range
-value on two calls gets `MarkerOutOfRange` the first time and, the second
-time, eight draws and `MarkerSourceRepeats`. Go checks the range first on
-every draw. Every out-of-range test takes one marker from a fresh value.
+The tests hold zero, one and three rejected offsets in a row. Four in a row
+happen with probability about 1.5e-4 per marker, after which this variant
+returns a biased marker.
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/markers.rs
 +++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -92,12 +92,13 @@ impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
-     pub fn next(&mut self) -> Result<i64, E> {
-         for _ in 0..MAX_SEQ_REF_MARKER_DRAWS {
-             let marker = (self.source)()?;
-+            if !self.used.insert(marker) {
-+                continue;
-+            }
-             if !(MIN_SEQ_REF_MARKER..=MAX_SEQ_REF_MARKER).contains(&marker) {
-                 return Err(SeqRefError::MarkerOutOfRange(marker).into());
-             }
--            if self.used.insert(marker) {
--                return Ok(marker);
--            }
-+            return Ok(marker);
+@@ -56,11 +56,16 @@ pub(super) fn draw_marker<C: fmt::Display>(
+ pub(super) fn marker_from_random_bits<E>(
+     mut random_bits: impl FnMut() -> Result<u64, E>,
+ ) -> Result<i64, E> {
++    let mut rejected = 0;
+     loop {
+         let offset = random_bits()? & OFFSET_BITS;
+         if offset < SPAN {
+             return Ok(MIN_SEQ_REF_MARKER + offset.cast_signed());
          }
-         Err(SeqRefError::MarkerSourceRepeats.into())
-     }
-```
-
-Result: passed both.
-
-Test needed: one `SeqRefMarkers` whose source is stuck on an out-of-range
-value; two calls of `next`, each `MarkerOutOfRange` with one draw.
-
-### M4. `SeqRefError::Draw` drops the random source's error
-
-The text of a real draw failure is not reachable from any test, so any text
-passes, including one without the cause.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -35,7 +35,8 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- ///
- /// Returns [`SeqRefError::Draw`] when the random source fails.
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    marker_from_random_bits(getrandom::u64).map_err(|cause| SeqRefError::Draw(cause.to_string()))
-+    marker_from_random_bits(getrandom::u64)
-+        .map_err(|_| SeqRefError::Draw("the random source failed".to_owned()))
- }
- 
- /// Makes a marker from 64 random bits at a time. The low 53 bits are an
-```
-
-Result: passed both.
-
-Test needed: a seam. Move the `map_err` into a `pub(super)` function that
-takes the source of bits (as `marker_from_random_bits` does) and test it
-with a failing source: the result is `Draw` holding the source's text.
-
-### Q1. Unprintable characters past ASCII in quoted bytes
-
-`quote.rs` documents that it differs from Go's `%q` for valid UTF-8
-characters Go finds unprintable (U+0080 to U+00A0, U+2028 and others). No
-test or table row holds one, so neither Go's form nor the crate's documented
-form is pinned: this variant writes a third form (`\u{a0}`) and passes.
-
-```diff
---- a/crates/gotoes/src/seq_ref/quote.rs
-+++ b/crates/gotoes/src/seq_ref/quote.rs
-@@ -42,6 +42,9 @@ fn write_character(formatter: &mut fmt::Formatter<'_>, character: char) -> fmt::
-         '\t' => formatter.write_str("\\t"),
-         '\u{b}' => formatter.write_str("\\v"),
-         '\0'..='\u{1f}' | '\u{7f}' => write!(formatter, "\\x{:02x}", u32::from(character)),
-+        '\u{80}'..='\u{a0}' | '\u{2028}' | '\u{2029}' => {
-+            write!(formatter, "{}", character.escape_unicode())
++        rejected += 1;
++        if rejected > 3 {
++            return Ok(MIN_SEQ_REF_MARKER + (offset % SPAN).cast_signed());
 +        }
-         _ => formatter.write_char(character),
      }
- }
-```
-
-Result: passed both.
-
-Test needed: rows in the patch table (or cases in `error_tests.rs`) for a
-span holding U+0085, U+00A0, U+00AD and U+2028, asserting the text the
-crate is meant to produce. If the documented difference from Go stays, the
-test should assert the crate's form and name the difference.
-
-## Passed: class (c)
-
-### M5. The markers handed out are forgotten after a refusal for repeats
-
-After `MarkerSourceRepeats`, an earlier marker can be handed out again. The
-one test that continues after that refusal has the source move to a new
-value.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -99,6 +99,7 @@ impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
-                 return Ok(marker);
-             }
-         }
-+        self.used.clear();
-         Err(SeqRefError::MarkerSourceRepeats.into())
-     }
- }
-```
-
-Result: passed both.
-
-Test needed: after `MarkerSourceRepeats`, a source that returns the earlier
-marker and then a new one: `next` returns the new one, with two draws. The
-same after a source error and after `MarkerOutOfRange` (forgetting there
-also passes by reasoning: the public API test's later values are new or are
-checked only against the marker handed out last).
-
-### E1. `MarkerRepeated::count` is `u64`, not `usize`
-
-Variant fields are not on `public-surface.txt` (they have no `pub`), and
-the tests give `count`, `assigned`, `start`, `end` and `batch_index` of the
-refusals as untyped literals or format them, so their types are free. An
-application binding `count` to a `usize` stops compiling.
-
-```diff
---- a/crates/gotoes/src/seq_ref/error.rs
-+++ b/crates/gotoes/src/seq_ref/error.rs
-@@ -32,7 +32,7 @@ pub enum SeqRefError {
-         /// The marker written for the reference.
-         marker: i64,
-         /// How many times the digits occur, overlapping ones included.
--        count: usize,
-+        count: u64,
-     },
-     /// The marker's digits occur once, as part of a longer number token.
-     MarkerInsideLongerToken {
---- a/crates/gotoes/src/seq_ref/find.rs
-+++ b/crates/gotoes/src/seq_ref/find.rs
-@@ -64,7 +64,7 @@ fn locate(data: &[u8], reference: SeqRefMarker) -> Result<SeqRefMarker, SeqRefEr
-     };
-     let others = occurrences.count();
-     if others > 0 {
--        let count = others + 1;
-+        let count = u64::try_from(others + 1).unwrap_or(u64::MAX);
-         return Err(SeqRefError::MarkerRepeated {
-             batch_index,
-             marker,
-```
-
-Result: passed both.
-
-Test needed: in the `search_fields` and `patch_fields` matches of
-`tests/public_api.rs`, bind each field to a typed local
-(`let count: &usize = count;`, likewise `batch_index`, `assigned`, `start`,
-`end`, `marker: &i64`, `found: &Vec<u8>`).
-
-### M3. `random_seq_ref_marker` is a counter (same gap as M2)
-
-Deliberate, listed to show how far the gap in M2 goes: markers are 10^15,
-10^15 + 1, ... with no randomness. The test for M2 refuses it.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -35,7 +35,11 @@ pub(super) const MAX_SEQ_REF_MARKER_DRAWS: usize = 8;
- ///
- /// Returns [`SeqRefError::Draw`] when the random source fails.
- pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
--    marker_from_random_bits(getrandom::u64).map_err(|cause| SeqRefError::Draw(cause.to_string()))
-+    static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-+    marker_from_random_bits(|| {
-+        getrandom::u64().map(|_| DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-+    })
-+    .map_err(|cause| SeqRefError::Draw(cause.to_string()))
  }
  
- /// Makes a marker from 64 random bits at a time. The low 53 bits are an
 ```
 
 Result: passed both.
 
-## Passed: class (c), only one specific input no table row holds
+## 6. Class (c), only one specific input no table row holds
 
-### P1. A span is compared with the marker as a number
+### N5. Patch drops a marker given twice with the same batch position
 
-Accepts a span holding `+1234567890123456` or `01234567890123456` for
-marker 1234567890123456 and replaces it; Go refuses both.
+Go refuses the second (its span starts inside the first). The row "one
+marker given twice" has two batch positions, so the two entries differ.
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/patch.rs
 +++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -73,7 +73,10 @@ fn bytes_before_marker<'a>(
-             end,
-         });
-     };
--    if held != marker.to_string().as_bytes() {
-+    let number = std::str::from_utf8(held)
-+        .ok()
-+        .and_then(|text| text.parse::<i64>().ok());
-+    if number != Some(marker) {
-         let found = held.to_vec();
-         return Err(SeqRefError::SpanHoldsOtherBytes {
-             batch_index,
-```
-
-Result: passed both.
-
-Test needed: patch table rows for a span holding the marker's digits after
-a `+` and after a `0`, each refused as holding other bytes.
-
-### F6. A negative marker is refused only after a digit
-
-For a negative marker, `.`, `e`, `E`, `+` and `-` before it are accepted
-(`1e-5` locates marker -5); Go refuses them. The edge table uses one
-positive marker and the only negative row with a refusing byte before has a
-digit. Markers in range are never negative.
-
-```diff
---- a/crates/gotoes/src/seq_ref/find.rs
-+++ b/crates/gotoes/src/seq_ref/find.rs
-@@ -72,7 +72,7 @@ fn locate(data: &[u8], reference: SeqRefMarker) -> Result<SeqRefMarker, SeqRefEr
-         });
-     }
-     let end = start + digits.len();
--    if !is_whole_number_token(data, start, end) {
-+    if !is_whole_number_token(data, start, end, marker < 0) {
-         return Err(SeqRefError::MarkerInsideLongerToken {
-             batch_index,
-             marker,
-@@ -97,8 +97,11 @@ fn occurrences<'a>(data: &'a [u8], digits: &'a [u8]) -> impl Iterator<Item = usi
- 
- /// Reports whether `data[start..end]` is bounded on both sides by the edge
- /// of the data or by a byte that cannot continue a JSON number.
--fn is_whole_number_token(data: &[u8], start: usize, end: usize) -> bool {
--    let before = start.checked_sub(1).and_then(|index| data.get(index));
-+fn is_whole_number_token(data: &[u8], start: usize, end: usize, signed: bool) -> bool {
-+    let before = start
-+        .checked_sub(1)
-+        .and_then(|index| data.get(index))
-+        .filter(|byte| !signed || byte.is_ascii_digit());
-     let after = data.get(end);
-     !before
-         .into_iter()
-```
-
-Result: passed both.
-
-Test needed: find table rows for marker -5 in `1e-5`, `--5`, `+-5` and
-`.-5`, or the 256-byte edge table run a second time with a negative marker.
-
-## Bounds beyond every tested size
-
-None found.
-
-## Caught
-
-### S1. Extra bounds on `SeqRefMarkers::next` in a `where` clause
-
-`E: Debug + Send + Sync + 'static` holds for every error type the tests
-use. Refused by `scripts/check full`, stage structure: the `where` clause
-moves the `{` off the `pub fn next` line, so `public-surface.txt` no longer
-matches. `cargo nextest run` alone accepts it. A bound cannot be added
-without changing either that line or the `impl` line, which is also held.
-
-```diff
---- a/crates/gotoes/src/seq_ref/markers.rs
-+++ b/crates/gotoes/src/seq_ref/markers.rs
-@@ -89,7 +89,10 @@ impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
-         clippy::should_implement_trait,
-         reason = "Go's name. It is not an iterator's next: it returns a refusal and never ends"
-     )]
--    pub fn next(&mut self) -> Result<i64, E> {
-+    pub fn next(&mut self) -> Result<i64, E>
-+    where
-+        E: std::fmt::Debug + Send + Sync + 'static,
-+    {
-         for _ in 0..MAX_SEQ_REF_MARKER_DRAWS {
-             let marker = (self.source)()?;
-             if !(MIN_SEQ_REF_MARKER..=MAX_SEQ_REF_MARKER).contains(&marker) {
-```
-
-### C1. Patch orders the markers by `end`
-
-Refused by `seq_ref::table_tests::given_each_patch_case_when_patched_then_the_result_is_gos`.
-
-```diff
---- a/crates/gotoes/src/seq_ref/patch.rs
-+++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -32,7 +32,7 @@ pub fn patch_seq_ref_markers<'a>(
-         return Ok(Cow::Borrowed(data));
+@@ -33,6 +33,7 @@ pub fn patch_seq_ref_markers<'a>(
      }
      let mut ordered = markers.to_vec();
--    ordered.sort_by_key(|marker| marker.start);
-+    ordered.sort_by_key(|marker| marker.end);
+     ordered.sort_by_key(|marker| marker.start);
++    ordered.dedup();
      let mut patched = Vec::with_capacity(data.len());
      let mut copied = 0;
-     for marker in &ordered {
+     let mut after = data;
 ```
 
-### C2. Find returns the markers in data order
+Result: passed both. Row needed: one marker given twice with the same batch
+position, refused with the span text.
 
-Refused by `seq_ref::table_tests::given_each_find_case_when_found_then_the_result_is_gos`
-and `public_api::given_only_public_items_then_markers_are_handed_out_found_and_patched`.
+### N6. Find drops a reference given twice with the same batch position
+
+Go returns both. Same gap as N5 in the find table.
 
 ```diff
 --- a/crates/gotoes/src/seq_ref/find.rs
 +++ b/crates/gotoes/src/seq_ref/find.rs
-@@ -44,7 +44,12 @@ pub fn find_seq_ref_markers(
+@@ -44,7 +44,14 @@ pub fn find_seq_ref_markers(
      data: &[u8],
      markers: &[SeqRefMarker],
  ) -> Result<Vec<SeqRefMarker>, SeqRefError> {
 -    markers.iter().map(|marker| locate(data, *marker)).collect()
-+    let mut located = markers
-+        .iter()
-+        .map(|marker| locate(data, *marker))
-+        .collect::<Result<Vec<_>, _>>()?;
-+    located.sort_by_key(|marker| marker.start);
++    let mut located: Vec<SeqRefMarker> = Vec::new();
++    for marker in markers {
++        let found = locate(data, *marker)?;
++        if !located.contains(&found) {
++            located.push(found);
++        }
++    }
 +    Ok(located)
  }
  
  /// `reference` with the bounds of its one occurrence in `data`.
 ```
 
-### C3. Patch returns the data borrowed whenever nothing changed
+Result: passed both. Row needed: `[1234567890123456]` with the reference
+`[1234567890123456, 0]` twice, located twice.
 
-Refused by `seq_ref::patch_tests::given_a_marker_when_patched_then_the_result_is_new_bytes`.
+### N7. Private-use characters in quoted bytes are written as `\u` and four digits
+
+This is Go's form, and not the form `quote.rs` documents (every valid
+character past ASCII as it is). The seven characters of the new test do not
+include a private-use or an unassigned one.
 
 ```diff
---- a/crates/gotoes/src/seq_ref/patch.rs
-+++ b/crates/gotoes/src/seq_ref/patch.rs
-@@ -48,6 +48,9 @@ pub fn patch_seq_ref_markers<'a>(
-         copied = marker.end;
+--- a/crates/gotoes/src/seq_ref/quote.rs
++++ b/crates/gotoes/src/seq_ref/quote.rs
+@@ -42,6 +42,7 @@ fn write_character(formatter: &mut fmt::Formatter<'_>, character: char) -> fmt::
+         '\t' => formatter.write_str("\\t"),
+         '\u{b}' => formatter.write_str("\\v"),
+         '\0'..='\u{1f}' | '\u{7f}' => write!(formatter, "\\x{:02x}", u32::from(character)),
++        '\u{e000}'..='\u{f8ff}' => write!(formatter, "\\u{:04x}", u32::from(character)),
+         _ => formatter.write_char(character),
      }
-     patched.extend_from_slice(data.get(copied..).unwrap_or_default());
-+    if patched == data {
-+        return Ok(Cow::Borrowed(data));
-+    }
-     Ok(Cow::Owned(patched))
  }
- 
 ```
 
-### Refused by reading the tables, not run
-
-Checked against the rows of `golden/seq_ref.json` and the ported tests
-without a run: counting occurrences without overlap ("overlapping itself
-once"), refusals checked kind by kind across all markers and not marker by
-marker ("the first is repeated and the second missing", "the first is
-inside a longer token and the second missing"), patch validating all spans
-before any sequence ("the first marker names a position without a sequence
-and the second has a bad span"), patch checking in the order given ("the
-later span is given first and overlaps"), text searches that count
-characters or replace invalid bytes ("after a multi-byte character", "after
-bytes that are not UTF-8"), any change to the set of bytes that continue a
-number (the 256-byte edge table, both sides), and any change to the quoting
-of a single byte (the 256-byte held table).
-
-## Notes
-
-- Go sorts the markers with `sort.Slice`, which is not stable, so the order
-  of two markers with one `start` is not defined by the reference; variants
-  that differ only there were not counted as wrong.
+Result: passed both. Case needed: U+E000 and an unassigned code point such
+as U+0378 in `given_a_character_past_ascii_that_go_calls_unprintable_then_it_is_written_as_it_is`.
