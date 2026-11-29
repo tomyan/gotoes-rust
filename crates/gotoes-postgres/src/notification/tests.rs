@@ -3,9 +3,10 @@
 
 use serde::Deserialize;
 
-use super::{NOTIFY_SQL, listen_statement, notification_channel, notify_statement};
+use super::{NOTIFY_SQL, listen_statement, notify_statement};
 use crate::bound_statement::Parameter;
 use crate::bound_statement::tests::{GOLDEN, Sent, sent};
+use crate::table_name::notification_channel;
 
 #[derive(Deserialize)]
 struct Golden {
