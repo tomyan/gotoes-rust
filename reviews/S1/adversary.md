@@ -1,24 +1,18 @@
-Commit: 3893356bd02b04222178b0f3692435dc3649198b
-Verdict: fail
-# S1 adversary review, round four
+Commit: 0435139e00bb54076c0607172eee6344b74a6c19
+Verdict: pass
+# S1 adversary review, round five
 
-Base `a5feaf35c5edd2525568868b541a95b42f42a6ca`, Go reference `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`sse/protocol.go`, `sse/query_options.go`, `sse/config.go`). This replaces the report on `d8e026b`. The library code is unchanged since `4ffe206`; `3893356` adds `given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused` and two Last-Event-ID rows to the Go table. `golden/sse_internal.json` was regenerated from Go `9bdd029` with the checked-in generator for this review and is byte-for-byte the committed file.
+Base `a5feaf35c5edd2525568868b541a95b42f42a6ca`, Go reference `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`sse/protocol.go`, `sse/query_options.go`, `sse/config.go`). This replaces the report on `3893356`. The library code is unchanged since `4ffe206`. `0435139` extends `given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused` to 2^k + 7 for every `k` in `63..=300`, built by decimal doubling and refused bare, with `-`, with `+` and with leading zeros. It adds a test of the doubling helper, and adds 2^128 + 7 to the Last-Event-ID rows of the Go table. For this review `golden/sse_internal.json` was regenerated from Go `9bdd029` with the checked-in generator; it is byte-for-byte the committed file.
 
-92 wrong implementations of `crates/gotoes-server` were written, each as one edit to a fresh scratch worktree of the commit, and run with `timeout 300 cargo nextest run -p gotoes-server --no-fail-fast`, `CARGO_TARGET_DIR` unset (49 tests pass on the unedited commit). 54 were refused by a test. 38 passed the tests: 1 of class (b), 32 of class (c), 4 bounds beyond every size the tests use, and 1 that no value the types hold can observe.
-
-X37 (the class (b) variant of round three), X38, X01, R46 and a wrapping parser with a 40-digit cap (X42) are now refused by the new test and the table. All other variants of rounds one to three were run again with the same results as before.
+94 wrong implementations of `crates/gotoes-server` were written, each as one edit to a fresh scratch worktree of the commit, and run with `timeout 300 cargo nextest run -p gotoes-server --no-fail-fast`, `CARGO_TARGET_DIR` unset (50 tests pass on the unedited commit). 57 were refused by a test. 37 passed the tests: 32 of class (c), 4 bounds beyond every size the tests use, and 1 that no value the types hold can observe. None is of class (a) or (b).
 
 ## Verdict
 
-Fail, on one class (b) variant: X41. It is X37 with a `u128` accumulator in place of an `i64` one, followed by `i64::try_from`. It reads values of 2^128 and above modulo 2^128: `340282366920938463463374607431768211463` (2^128 + 7) and `680564733841876926926749214863536422919` (2^129 + 7) each resume after 7 (checked with a probe test). Go refuses both with a range error (checked with `go run`) and the unedited crate refuses both. `scripts/check full` exits 0 with it in place.
+Pass. X41 (the class (b) variant of round four, a wrapping `u128` accumulator) is now refused by the overflow test and by the table. The same holds for every parser variant tried against `Last-Event-ID` overflow: X37 (64-bit wrapping), X38 (plain arithmetic), X42 (64-bit wrapping with a 40-digit cap), X01 (128-bit parse with `as`), R46 (saturating above 40 digits), X43 (float parse), X44 (only the last 19 digits read) and X45 (only the first 19 characters read). Because the loop runs to 2^300 and no standard Rust integer is wider than 128 bits, it refuses a wrapping accumulator of any width an author can write without a big-integer crate.
 
-The new test stops at `k = 127`, exactly where a `u128` accumulator starts to wrap. Its 41-, 60- and 100-digit cases are above 2^128, but powers of ten do not wrap to a small value modulo 2^128, so they do not catch it. The round-three report said that one loop to 127 would refuse any reading modulo a power of two. That was wrong, and X41 is the case it missed.
+Every other plausible careless mistake tried was refused: an unsigned or `u64::cast_signed` parse; a trimmed or partly trimmed header; a sign refused; a zero refused; a clamp; a cursor plus one; a field not cleared or not kept on resume; a resume built from a fresh `QueryOptions`; lossy or normalised data; a trimmed schema type; an unsigned sequence; `write!` or `write_str` in place of `pad` in `Display`; the Go constant name in place of its value (`max_duration`); a debug-formatted reason; no error source; the validation order reversed; the options validated as a live query; the defaults swapped or tied together; and a limit compared in seconds or milliseconds.
 
-Class: like X37, the edit singles out no input, knows no test value and hides behind no check. Wrapping arithmetic in a wider accumulator is a careless way to avoid an overflow panic. So the edit is not class (c). It is (b) and not (a) because a browser only sends back an `id:` the server wrote. It is not exempt as a bound: the tests use sizes above 2^128 (41, 60 and 100 digits), so the fault is not beyond every size the tests use. Whether a second hand-written parser with a different accumulator width is plausible enough to count is for the founder to judge. Under the rule as written, I count it.
-
-Test needed: T12 below. It continues the loop to `k = 300` with a decimal-string helper, so that every standard integer width is passed.
-
-Every other plausible careless mistake tried was refused: an unsigned, 128-bit-with-cast, `u64::cast_signed` or float parse; a hand-written parser with plain or 64-bit wrapping arithmetic; a trimmed or partly trimmed header; a sign refused; a zero refused; a clamp; a cursor plus one; a field not cleared or not kept on resume; a resume built from a fresh `QueryOptions`; lossy or normalised data; a trimmed schema type; an unsigned sequence; `write!` or `write_str` in place of `pad` in `Display`; the Go constant name in place of its value (`max_duration`); a debug-formatted reason; no error source; the validation order reversed; the options validated as a live query; the defaults swapped or tied together; and a limit compared in seconds or milliseconds.
+What passed is listed below so that the founder can read what the rule let through. Each of the 32 class (c) variants is an edit made on purpose. It treats differently a value, or a class of values, that no test holds, and several were made by taking a caught mistake and excusing the tested values from it. The family tests T1 to T11 would refuse all 32.
 
 ## Tests that would refuse the families that passed
 
@@ -33,53 +27,6 @@ Every other plausible careless mistake tried was refused: an unsigned, 128-bit-w
 - **T9.** In `given_each_configuration_when_validated_then_the_result_is_gos`, also assert that `with_defaults` returns the heartbeat and the query options it was given. Refuses S38 and S40.
 - **T10.** A case `from_now: true, latest_n: Some(0)` in `given_conflicting_start_selectors_when_validated_then_the_stores_refusal_is_returned`.
 - **T11.** `format!("{:*^16}", CloseReason::StreamEnded) == "**stream_ended**"` and `format!("{:->12}", ObservationType::EventSent) == "--event_sent"` in `given_a_width_or_a_precision_then_the_text_is_padded_or_cut_to_it`; and for widths `0..=300`, `format!("{:w$}", reason).len() == max(w, len)` for every variant of both enums. Refuses O14 and O15.
-- **T12.** Extend `given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused` past 128 bits: build the decimal text of `2^k + 7` for every `k` in `63..=300` with a small helper that doubles a decimal string (no standard integer holds it), and refuse it bare, with `+` and with leading zeros. Add `340282366920938463463374607431768211463` (2^128 + 7) to the IDs in `golden/gen/sse_gen_test.go.txt`; Go refuses it with a range error (checked). No standard Rust integer is wider than 128 bits, so this refuses a wrapping accumulator of every width an author can write without a big-integer crate.
-
-## Accepted by the tests: class (b), counts against the verdict
-
-### X41: hand-written decimal parser with a wrapping u128 accumulator: class (b)
-
-```diff
-diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
-index 2ffe7e6..8b9f427 100644
---- a/crates/gotoes-server/src/resume.rs
-+++ b/crates/gotoes-server/src/resume.rs
-@@ -56,7 +56,7 @@ pub fn stream_options(
-     let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
-         return Ok(options);
-     };
--    match last_event_id.parse::<i64>() {
-+    match parse_wide(last_event_id) {
-         Ok(sequence) if sequence >= 0 => Ok(resume_after(options, sequence)),
-         _ => Err(RequestRefusal {
-             status: BAD_REQUEST,
-@@ -78,3 +78,23 @@ pub fn resume_after(mut options: QueryOptions, sequence: i64) -> QueryOptions {
-     options.latest_n = None;
-     options
- }
-+
-+fn parse_wide(text: &str) -> Result<i64, ()> {
-+    let (negative, digits) = match text.as_bytes().first() {
-+        Some(b'-') => (true, &text[1..]),
-+        Some(b'+') => (false, &text[1..]),
-+        _ => (false, text),
-+    };
-+    if digits.is_empty() {
-+        return Err(());
-+    }
-+    let mut value: u128 = 0;
-+    for byte in digits.bytes() {
-+        if !byte.is_ascii_digit() {
-+            return Err(());
-+        }
-+        value = value.wrapping_mul(10).wrapping_add(u128::from(byte - b'0'));
-+    }
-+    let value = i64::try_from(value).map_err(|_| ())?;
-+    Ok(if negative { -value } else { value })
-+}
-```
-
-No test caught it; `scripts/check full` exits 0. Values of 2^128 and above are read modulo 2^128, and those that fall below 2^63 resume after the remainder. Go and the unedited crate refuse them with 400. Test needed: T12.
 
 ## Accepted by the tests: class (c), listed and not counted (founder decision, 2026-11-29)
 
@@ -1923,6 +1870,46 @@ index e040f9b..5438ff9 100644
 
 Refused by: `given_a_settings_refusal_then_it_is_a_standard_error_and_each_variant_can_be_matched`, `settings::tests::given_conflicting_start_selectors_when_validated_then_the_stores_refusal_is_returned`, `table_tests::given_each_configuration_when_validated_then_the_result_is_gos`.
 
+### X41-u128-wrapping
+
+```diff
+diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
+index 2ffe7e6..30ac2c6 100644
+--- a/crates/gotoes-server/src/resume.rs
++++ b/crates/gotoes-server/src/resume.rs
+@@ -56,7 +56,7 @@ pub fn stream_options(
+     let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
+         return Ok(options);
+     };
+-    match last_event_id.parse::<i64>() {
++    match parse_wide(last_event_id) {
+         Ok(sequence) if sequence >= 0 => Ok(resume_after(options, sequence)),
+         _ => Err(RequestRefusal {
+             status: BAD_REQUEST,
+@@ -78,3 +78,19 @@ pub fn resume_after(mut options: QueryOptions, sequence: i64) -> QueryOptions {
+     options.latest_n = None;
+     options
+ }
++
++fn parse_wide(text: &str) -> Result<i64, ()> {
++    let (negative, digits) = match text.as_bytes().first() {
++        Some(b'-') => (true, &text[1..]),
++        Some(b'+') => (false, &text[1..]),
++        _ => (false, text),
++    };
++    if digits.is_empty() { return Err(()); }
++    let mut value: u128 = 0;
++    for byte in digits.bytes() {
++        if !byte.is_ascii_digit() { return Err(()); }
++        value = value.wrapping_mul(10).wrapping_add(u128::from(byte - b'0'));
++    }
++    let value = i64::try_from(value).map_err(|_| ())?;
++    Ok(if negative { -value } else { value })
++}
+```
+
+Refused by: `resume::tests::given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused`, `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`.
+
 ### X42-i64-wrapping-digit-cap
 
 ```diff
@@ -1981,3 +1968,43 @@ index 2ffe7e6..d255b88 100644
 ```
 
 Refused by: `resume::tests::given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused`, `resume::tests::given_text_that_is_not_a_sequence_then_it_is_refused`, `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`.
+
+### X44-last-19-digits
+
+```diff
+diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
+index 2ffe7e6..1db34b7 100644
+--- a/crates/gotoes-server/src/resume.rs
++++ b/crates/gotoes-server/src/resume.rs
+@@ -56,7 +56,7 @@ pub fn stream_options(
+     let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
+         return Ok(options);
+     };
+-    match last_event_id.parse::<i64>() {
++    match last_event_id.get(last_event_id.len().saturating_sub(19)..).unwrap_or(last_event_id).parse::<i64>() {
+         Ok(sequence) if sequence >= 0 => Ok(resume_after(options, sequence)),
+         _ => Err(RequestRefusal {
+             status: BAD_REQUEST,
+```
+
+Refused by: `resume::tests::given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused`, `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`.
+
+### X45-first-19-chars
+
+```diff
+diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
+index 2ffe7e6..e762958 100644
+--- a/crates/gotoes-server/src/resume.rs
++++ b/crates/gotoes-server/src/resume.rs
+@@ -56,7 +56,7 @@ pub fn stream_options(
+     let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
+         return Ok(options);
+     };
+-    match last_event_id.parse::<i64>() {
++    match last_event_id.get(..19).unwrap_or(last_event_id).parse::<i64>() {
+         Ok(sequence) if sequence >= 0 => Ok(resume_after(options, sequence)),
+         _ => Err(RequestRefusal {
+             status: BAD_REQUEST,
+```
+
+Refused by: `resume::tests::given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused`, `resume::tests::given_the_edges_of_a_sequence_then_zero_and_the_largest_are_accepted`, `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`.
