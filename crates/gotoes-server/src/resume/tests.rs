@@ -197,6 +197,28 @@ fn given_text_that_is_not_a_sequence_then_it_is_refused() {
 }
 
 #[test]
+fn given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused() {
+    // Go's strconv.ParseInt refuses every value outside int64 with a range
+    // error. A parser that wraps would read 2^64 + 7 as 7, so each power of
+    // two from 2^63 to 2^127 is tried, plus 7, in each written form.
+    for power in 63..=127_u32 {
+        let past = (1_u128 << power) + 7;
+        for text in [
+            past.to_string(),
+            format!("-{past}"),
+            format!("+{past}"),
+            format!("000{past}"),
+        ] {
+            assert!(since(&text).is_err(), "{text:?} must be refused");
+        }
+    }
+    for digits in [41, 60, 100] {
+        let text = format!("1{}", "0".repeat(digits - 1));
+        assert!(since(&text).is_err(), "{digits} digits must be refused");
+    }
+}
+
+#[test]
 fn given_resume_after_then_it_sets_the_sequence_it_is_given_and_does_not_set_stream() {
     let configured = QueryOptions {
         since_sequence: Some(3),
