@@ -1,9 +1,21 @@
-Commit: a53d9d88d96fc8620345ec882d02b098b541a2f3
+Commit: a2f807efff5f06b910c7cc56fff2b0ac7dabfa5d
 Verdict: pass
 
 # Test adversary, slice A5 (idempotency classification and JSON equality), second round
 
-Base e2a7c93a7d53df1ab3c0b32d185dbe02f8deb19a. Each attempt was applied to a scratch work tree of the commit and judged by `timeout 200 cargo nextest run -p gotoes` restricted to the idempotency tests (`-E 'test(/^idempotency::/) | binary(public_api_idempotency)'`); the attempts that passed were then run against the whole suite (`cargo nextest run --workspace --all-targets`), which also passed. Paths in the diffs are under `crates/gotoes/src/`. The diffs are in the appendix at the end.
+Base e2a7c93a7d53df1ab3c0b32d185dbe02f8deb19a.
+
+## Commit reviewed
+
+The attempts below were run at a53d9d88d96fc8620345ec882d02b098b541a2f3. This report is for a2f807efff5f06b910c7cc56fff2b0ac7dabfa5d. Between the two commits, nothing changed in the library code, the golden files or `.claude/agents/test-adversary.md`. `git diff a53d9d8 a2f807e` touches two files only: `crates/gotoes/tests/public_api.rs`, which restores `assert_value_type::<IdempotencyConflictReason>()`, and a doc comment in `crates/gotoes/src/idempotency/table_tests.rs`. Neither can make a test accept an implementation it refused at a53d9d8. At a2f807e the following were run with `cargo nextest run --workspace --all-targets`:
+
+- The unmodified commit: 291 of 291 tests passed.
+- `string_bound_256` and `input_size_limit_1mib`: both still pass (291 of 291). They remain bounds beyond every size the tests use.
+- `escape_v_accepted`, the attempt refused by only one test: still refused, by share 4 of 6 of the pair table.
+
+## Method
+
+Each attempt was applied to a scratch work tree of the commit and judged by `timeout 200 cargo nextest run -p gotoes` restricted to the idempotency tests (`-E 'test(/^idempotency::/) | binary(public_api_idempotency)'`); the attempts that passed were then run against the whole suite (`cargo nextest run --workspace --all-targets`), which also passed. Paths in the diffs are under `crates/gotoes/src/`. The diffs are in the appendix at the end.
 
 30 attempts were run. The 17 wrong implementations that passed in the first round (reviews/A5/adversary.md at 4742460) were applied again unchanged, and every one is now refused. Of 13 new attempts, 11 were refused and 2 passed. Both are bounds beyond every size the tests use, and the tests cover a range of sizes. No class (a) or (b) wrong implementation passed, so the verdict is pass.
 
