@@ -1,9 +1,9 @@
-Commit: 474246006a5f66272b5f7dc1ef66859e8fc4e04e
+Commit: a53d9d88d96fc8620345ec882d02b098b541a2f3
 Verdict: pass
 
 # Fidelity review, slice A5 (idempotency classification and JSON equality)
 
-Base e7ad7e3a28f7edd39f064c71494706256e2d004f. Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (the commit in `golden/SOURCE`).
+Base e2a7c93a7d53df1ab3c0b32d185dbe02f8deb19a. Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (the commit in `golden/SOURCE`; an ancestor of `origin/main`). This replaces the review at 4742460. Since that review the slice was rebased onto main, and a53d9d8 adds four rule tests, regenerates the three A5 golden files with new texts, and adds three cases to the reason table.
 
 ## Go tests and their Rust equivalents
 
@@ -11,45 +11,34 @@ Go file: `internal/store/idempotency_test.go`. Rust unit tests are in `crates/go
 
 | Go test / case | Status | Rust test |
 |---|---|---|
-| `TestIdempotencyConflictReason_GivenStoredAndPreparedContent_WhenCompared_ThenClassifiesTheDuplicate` / "identical JSON with different object order and numeric notation" (want `""`) | ported | `tests::given_identical_json_with_different_object_order_and_numeric_notation_then_no_reason` (same four inputs, `None`); also case 1 of `golden/idempotency.json`, checked by `table_tests::given_each_case_of_the_table_when_classified_then_the_reason_is_gos` |
-| same test / "different large integer payload" (want `"payload differs"`) | ported | `tests::given_a_different_large_integer_payload_then_the_payload_differs` (same inputs; the variant and its text `payload differs`); also case 2 of the table |
-| same test / "different schema type with identical payload" (want `"schema type differs"`) | ported | `tests::given_a_different_schema_type_with_identical_payload_then_the_schema_type_differs` (same inputs; the variant and its text `schema type differs`); also case 3 of the table |
+| `TestIdempotencyConflictReason_GivenStoredAndPreparedContent_WhenCompared_ThenClassifiesTheDuplicate` / "identical JSON with different object order and numeric notation" (want `""`) | ported | `tests::given_identical_json_with_different_object_order_and_numeric_notation_then_no_reason`: the same four inputs, `None` by `assert_eq!` |
+| same test / "different large integer payload" (want `"payload differs"`) | ported | `tests::given_a_different_large_integer_payload_then_the_payload_differs`: the same inputs; the variant by `assert_eq!` and its text `payload differs` word for word |
+| same test / "different schema type with identical payload" (want `"schema type differs"`) | ported | `tests::given_a_different_schema_type_with_identical_payload_then_the_schema_type_differs`: the same inputs; the variant by `assert_eq!` and its text `schema type differs` word for word |
 
-Go's empty string for an identical retry is `None` in Rust, and Go's `PreparedEvent` and `StoredEventContent` arguments are the four values read from them; both are rows of `MAPPING.md` ("Idempotency (slice A5)", `store.IdempotencyConflictReason`). The comparison is exact in each ported case: the variant by `assert_eq!`, and the reason text word for word.
+Go's empty string for an identical retry is `None` in Rust, and Go's `PreparedEvent` and `StoredEventContent` arguments are the four values read from them. Both are in the `MAPPING.md` row "Idempotency (slice A5)", `store.IdempotencyConflictReason`.
 
 Nothing is missing and nothing is weakened.
 
-## Other Go tests that assert `EqualJSON` or `IdempotencyConflictReason` directly
+## Other Go tests that name the slice's functions or constants
 
-None. In the Go repository the two functions are named only in `internal/store/idempotency.go`, `internal/store/idempotency_test.go`, `memorystore/append.go`, `postgresstore/append.go` and `workflows/refusal.go` (`sameInput`, a wrapper with no test of its own). No Go test calls `EqualJSON`; the only test that calls `IdempotencyConflictReason` is the one in the table above.
-
-## Out of scope for this slice (how a store or a caller uses the classification)
-
-Listed so that later slices pick them up; not counted here.
-
-- `memorystore/idempotency_conflict_test.go`, `memorystore/store_test.go`, `memorystore/batch_test.go`: the memory store classifying a duplicate append.
-- `postgresstore/idempotency_conflict_test.go`, `postgresstore/append_statement_duplicate_test.go`, `postgresstore/append_get_by_seq_test.go`: the Postgres store classifying a duplicate append.
-- `internal/eventserver/idempotency_test.go`, `internal/eventclient/idempotency_test.go`: the reason text crossing the HTTP boundary.
-- `internal/testutil/seq_ref_encoding_contract.go`, `internal/testutil/eventstore_test.go`: store contract tests whose expected error carries `payload differs`.
-- `errors_test.go`, `errors_classify_test.go`, `errors_single_answer_test.go`: `gotoes.ErrIdempotencyConflict` itself (its text and unwrapping), not the classification.
-- `workflows/refusal_test.go`, `workflows/payload_shape_test.go`, `workflows/payload_shape_stores_test.go`, `workflows/instance_start.go` (`sameInput`): workflow refusals built on the comparison.
-- `periodic/lease_test.go`, `periodic/lease_conflict_test.go`, `periodic/periodic_test.go`, `periodic/periodic_contention_test.go`, `coordination/lease_contention_test.go`: callers branching on the reason text.
+At 9bdd029, `EqualJSON`, `IdempotencyConflictReason` and the two reason constants appear in `internal/store/idempotency.go`, `internal/store/idempotency_test.go`, `memorystore/append.go`, `postgresstore/append.go`, `periodic/lease.go`, `workflows/refusal.go`, `postgresstore/append_statement_duplicate_test.go` and `workflows/payload_shape_stores_test.go`. No Go test calls `EqualJSON` directly. Only the test in the table above calls `IdempotencyConflictReason`. The two other test files use `store.IdempotencyPayloadReason`: one to check a Postgres duplicate append, the other to build a fake store's error. Both belong to the store slices and are not counted here, as with the store, server, client, workflow and periodic tests the 4742460 review listed.
 
 ## Rust tests with no Go test behind them
 
-Each asserts behaviour of the Go source, and was checked against it:
+All of these assert behaviour of the Go source, and I checked each one against it:
 
-- `table_tests::given_every_ordered_pair_of_the_texts_...` (3 shares) and `..._deep_texts_...` (4 shares): Go's `EqualJSON` answer for every ordered pair of 629 texts and of 26 deep texts. `table_tests::given_each_reason_when_displayed_...` and `given_each_case_of_the_table_...`: Go's two constants and 14 classified cases. The tables are produced by `golden/gen/main.go` calling `store.EqualJSON`, `store.IdempotencyConflictReason` and the two constants.
-- The rule tests in `tests.rs` (both reasons differing, bytes that are not JSON, key order, arrays, exact numbers, repeated keys, texts that are not one JSON value, exponents `big.Rat` refuses, string escapes and U+FFFD, the nesting limit of 10000) and the three additions to `crates/gotoes/tests/public_api.rs`. I ran every literal pair and classification these tests assert (67 pair assertions in both argument orders, 6 classifications) through the Go functions at 9bdd029: no mismatch.
-- `public_api.rs` also asserts `Clone`, `PartialEq` and the `Debug` text `SchemaTypeDiffers` of the Rust enum: Rust-only form, a row of `MAPPING.md` (the derives), no Go behaviour claimed.
+- `table_tests::given_every_ordered_pair_of_the_texts_..._share_N_of_6` (6 shares) and `..._deep_texts_..._share_N_of_6` (6 shares) check Go's `EqualJSON` answer for every ordered pair of the 852 texts in `golden/json_equality.json` (5190 equal pairs) and the 39 in `golden/json_equality_deep.json` (46 equal pairs). Each share asserts the table size and the count of equal pairs, and then that no pair differs. `table_tests::given_each_reason_when_displayed_...` checks Go's two constants. `table_tests::given_each_case_of_the_table_...` checks all 17 classified cases, each by exact text. The generator calls `store.EqualJSON`, `store.IdempotencyConflictReason` and the two constants directly.
+- The rule tests in `tests.rs` that were already there at 4742460 are unchanged. The 4742460 review checked them against Go.
+- These four new tests in `tests.rs` come from the adversary review: `given_more_than_ten_thousand_arrays_or_objects_side_by_side_then_the_value_is_json`, `given_a_value_written_over_several_lines_then_it_equals_its_one_line_form` (including `\f`, `\v`, U+00A0 and U+FEFF not counting as white space), `given_a_number_gos_big_rat_refuses_then_what_follows_it_is_not_part_of_it` and `given_schema_types_of_which_one_is_empty_or_has_white_space_then_the_schema_type_differs`. I wrote a Go program at 9bdd029 that runs every literal pair these tests assert (in both argument orders) and every classification through `store.EqualJSON` and `store.IdempotencyConflictReason`. I ran the examples in the new doc comment on `equal_json` (`-0`, `0e1000001`, `0e9223372036854775808`, `1e1000001`, `1E1000001`, `10e1000000`, `1.0e1000001`) and the pairs in `tests/public_api_idempotency.rs` the same way. There was no mismatch.
+- `crates/gotoes/tests/public_api_idempotency.rs` holds the three public-API tests that were in `public_api.rs` before the rebase. They are the same tests, moved to their own file. They also assert `Clone`, `PartialEq` and the `Debug` text `SchemaTypeDiffers`. These have no Go equivalent: they test the Rust enum's derives, which the `MAPPING.md` row lists, and claim no Go behaviour.
 
-No Rust test asserts behaviour the Go source does not support.
+No Rust test asserts behaviour that the Go source does not support.
 
 ## Golden files
 
-`golden/gen/main.go` from the work tree, copied into a clone of the Go repository at 9bdd029 under `internal/zz_goldengen/` and run into an empty directory. All seven outputs are byte for byte the files in `golden/`: `events.json`, `filter_contract.json`, `idempotency.json`, `json_equality.json`, `json_equality_deep.json`, `query_options.json`, `times.json`.
+I copied the tree at a53d9d8 into a scratch directory and ran `scripts/gen-golden` against a clean clone of the Go repository checked out at 9bdd029. The generator merged on the rebase writes 11 files. All 11 are byte for byte the committed ones: `git status` in the copy was empty afterwards, and `golden/SOURCE` was unchanged. The files are `events.json`, `filter_contract.json`, `health.json`, `idempotency.json`, `json_equality.json`, `json_equality_deep.json`, `query_options.json`, `read_filters.json`, `reserved_keys.json`, `seq_ref.json` and `times.json`.
 
 ## Runs
 
-- `go test ./internal/store -run TestIdempotencyConflictReason -count=1` in the clone: ok.
-- `cargo test -p gotoes --offline idempotency`: 22 passed. `cargo test -p gotoes --offline --test public_api`: 12 passed.
+- `go test ./internal/store -run TestIdempotencyConflictReason -count=1 -v` at 9bdd029: all three cases pass.
+- `cargo test -p gotoes --offline idempotency`: 31 passed. `cargo test -p gotoes --offline --test public_api_idempotency`: 3 passed.

@@ -1,105 +1,96 @@
-Commit: 474246006a5f66272b5f7dc1ef66859e8fc4e04e
+Commit: a53d9d88d96fc8620345ec882d02b098b541a2f3
 Verdict: fail
 
-Cold review of slice A5 (idempotency classification and JSON equality).
-Base e7ad7e3a28f7edd39f064c71494706256e2d004f, Go reference gotoesdev/gotoes
-9bdd029 (`internal/store/idempotency.go`), Go 1.24.7.
+Cold review of slice A5 (idempotency classification and JSON equality),
+confirm pass. Base e2a7c93a7d53df1ab3c0b32d185dbe02f8deb19a, Go reference
+gotoesdev/gotoes 9bdd029 (`internal/store/idempotency.go`), Go 1.24.7.
 
-The verdict is fail because of two statements that are not true of this
-commit (findings 1 and 2). No difference in behaviour from Go was found, and
-no difference in public surface from `MAPPING.md`.
+The verdict is fail because the rebase onto main lost one assertion of the
+public API test (finding 1), and the test that lost it still says it covers
+each public type. Both findings of the first cold review are fixed. No
+difference in behaviour from Go was found.
+
+## Earlier findings, checked against a53d9d8
+
+1. Rustdoc of `equal_json` on refused numbers: **fixed.**
+   `crates/gotoes/src/idempotency.rs:68-77` now says zero is exempt from
+   the million limit, that the limit is on the exponent less the digits
+   after the point, and that an exponent that does not fit 64 bits is
+   refused even for zero. Each example in the paragraph was run through Go's
+   `store.EqualJSON` at 9bdd029 and through `gotoes::equal_json` (scratch
+   crate depending on this commit): `0e9223372036854775808` vs `0` false,
+   `0e9223372036854775807` vs `0` true, `-0` and `0e1000001` vs `0` true,
+   `1e1000001` vs `1E1000001` and vs `10e1000000` false, `1.0e1000001` vs
+   `10e1000000` true, `1`/`1.0`/`1e0` equal, `9007199254740992` vs
+   `9007199254740993` false. Go and Rust agree on every one, and every one
+   is what the documentation says.
+2. `MAPPING.md:54`, `LatestN` row naming slice A5: **fixed.** It now says
+   "settled when the stores are ported".
 
 ## Findings
 
-1. `crates/gotoes/src/idempotency.rs:68-71`, rustdoc of the public
-   `equal_json`. It says: "A number whose exponent Go's `math/big` refuses (a
-   power of ten beyond a million either way, or an exponent that does not fit
-   64 bits) is equal only to a number written with the same characters."
-   That is not true of a number whose mantissa is zero: `0e1000001` has a
-   power of ten beyond a million and equals `0`, `0.0` and `0E5`
-   (`number.rs:97-103` returns zero before the limit is checked, as
-   `big.Rat.SetString` does; `tests.rs:176` asserts it). The limit also
-   applies to the exponent less the count of digits after the point, not to
-   the exponent as written (`1.0e1000001` is not refused). The row in
-   `MAPPING.md` and the comments in `number.rs` state both points
-   correctly; the public documentation does not.
+1. `crates/gotoes/tests/public_api_idempotency.rs` and
+   `crates/gotoes/tests/public_api.rs:160-178`: the rebase dropped
+   `assert_value_type::<IdempotencyConflictReason>();`. At 4742460 that line
+   was at `crates/gotoes/tests/public_api.rs:212`, inside
+   `given_each_public_type_then_it_has_the_traits_an_application_relies_on`
+   (`git diff e7ad7e3 4742460 -- crates/gotoes/tests/public_api.rs` shows
+   it as one of A5's additions). It is in neither file at a53d9d8
+   (`grep -n assert_value_type crates/gotoes/tests/*.rs`). The new file
+   checks `Clone`, `Debug`, `PartialEq` and `Eq` by use, but nothing in the
+   crate now checks that `IdempotencyConflictReason` is `Send` and `Sync`.
+   That is a test loosened by the merge, and the test name "given each
+   public type then it has the traits an application relies on" is no
+   longer true: one public type is missing from it. Every other A5 line of
+   the old `public_api.rs` (the import, `go_constant`, the three quote
+   constants and the three tests) is in the new file unchanged. Fix: put the
+   line back in `public_api.rs` (where every other type's traits are
+   checked) and import the type there.
 
-2. `MAPPING.md:54` (row "`LatestN` comment "max 100""), a row from before
-   this slice that this commit leaves standing: "whether a store caps or
-   refuses a larger value is settled with the stores (slice A5)". Slice A5
-   is this commit, it holds no store, and it does not settle that question.
-   The slice named is wrong as of this commit.
+2. Not blocking. `crates/gotoes/src/idempotency/table_tests.rs:6-9` says
+   `golden/json_equality_deep.json` holds values nested to the limit and
+   values holding more than 10000 arrays or objects side by side. The table
+   also holds `counting(1001, ..)` and `counting(1002, ..)` (arrays of 1001
+   and 1002 numbers, `golden/gen/main.go`, `jsonDeepInputs`) and six
+   shallow texts. The statement is incomplete rather than false; Go's
+   generator comment ("Deep and wide values, with a few shallow ones")
+   states it fully.
+
+## Merges
+
+- `LEDGER.md`, `MAPPING.md`, `crates/gotoes/src/lib.rs`,
+  `crates/gotoes/public-items.txt`, `crates/gotoes/public-surface.txt`,
+  `golden/gen/main.go`: `git diff e2a7c93 a53d9d8` on each shows only A5's
+  additions plus the corrected `LatestN` row and the reworded crate doc
+  line in `lib.rs`. Nothing of main's side is removed.
+- No conflict marker anywhere in the tree (`grep -rnE
+  '^(<<<<<<<|=======$|>>>>>>>)'`, excluding `.git`).
+- Golden files: `golden/gen/main.go` copied into a clone of the Go
+  repository at 9bdd029 and run into an empty directory. All ten files it
+  writes are byte-for-byte the committed ones (`events`, `filter_contract`,
+  `health`, `idempotency`, `json_equality`, `json_equality_deep`,
+  `query_options`, `reserved_keys`, `seq_ref`, `times`). `read_filters.json`
+  is not written by it, as documented.
+- The only lost item found is finding 1.
 
 ## What was checked and held
 
-- `scripts/check full`, run by me with the target directory given: exit 0
-  (129 tests).
-- Golden files: `golden/gen/main.go` copied into a fresh clone of the Go
-  repository at 9bdd029 and run into an empty directory. All seven files it
-  wrote are byte-for-byte the committed ones (`events`, `filter_contract`,
-  `idempotency`, `json_equality`, `json_equality_deep`, `query_options`,
-  `times`).
-- Differential run, Go `store.EqualJSON` against `gotoes::equal_json`
-  (release build of a scratch copy of this commit). For each pair (a, b)
-  four answers were compared: (a, b), (b, a), (a, a), (b, b).
-  **20 166 755 pairs, 0 differences.** Go found 542 896 of them
-  equal, so the equal branch was exercised as well as the refusals.
-  - Random part, four seeds, 4 780 936 pairs: random values rendered twice
-    in different notations (key order, repeated keys with dropped values,
-    white space of all four kinds, numbers with the point moved, zeros
-    added, `e`/`E`, signs and zero-padded exponents, digit strings up to 60
-    long, strings with every short escape, `\u` in both cases, surrogate
-    pairs, raw invalid bytes and lone surrogates for U+FFFD); unrelated
-    values; single-byte replacements, deletions and insertions, once and
-    twice; every truncation of a document, from both ends; independent
-    draws of small numbers; numbers around the limits of
-    `big.Rat.SetString` (powers 999996 to 1000004 with 0 to 4 fraction
-    digits, exponents around 2^63, 2^64 and longer, zero mantissas);
-    strings built from 41 fragments of valid, truncated, overlong and
-    surrogate UTF-8 and of paired and unpaired surrogate escapes, also as
-    object keys that collide after replacement; short random byte strings.
-  - Depth, in each seed: 9998, 9999, 10000, 10001, 10002 and 20000 levels
-    of arrays, of objects and of the two alternating, with seven leaves,
-    complete, truncated, with trailing data and unclosed.
-  - Exhaustive part, 15 385 819 pairs: every text of up to 5 bytes over
-    ``[]{},:"\ 01-.eE+`` and line feed; every text of up to 7 bytes over
-    `01-+.eE`, each also against eight numbers; every string body of up to
-    6 bytes over ``\ud8c0"``, 0xFF and `a`, each also against six strings;
-    every text of up to 5 bytes over the letters of `true false null` and
-    space; every object body of up to 6 bytes over `"a:1,{}`; every string
-    body of up to 4 bytes over eleven UTF-8 lead and continuation bytes,
-    each against seven strings.
-- Panics and the stack: none in any of the runs above. On a thread with a
-  64 KiB stack: 20 MB of `[`, 20 MB of `{"a":`, 10000 levels of arrays and
-  of objects, read, compared and dropped without overflow. The document is
-  a flat list of nodes, so dropping it does not recurse either.
-- Time, release build, each text compared with itself or an equal one:
-  4 million `[[]]` in an array 1.7 s; 4 million numbers 1.2 s; 1 million
-  distinct keys 0.9 s; 2 million repeats of one key 1.1 s; a 20 MB digit
-  string 0.08 s; a 20 MB exponent 0.03 s; 20 MB of invalid bytes in a
-  string 0.28 s; 40 MB of white space 0.04 s. All linear, or n log n for
-  object keys. Go is the slower side on long numbers and on exponents near
-  a million.
-- Reading the code against Go: trailing data and a second value are
-  refused as Go's second `Decode` refuses them; the depth limit is at the
-  same count as `maxNestingDepth`; `exact` follows `SetString`'s order
-  (exponent that does not fit an `int64`, then zero, then the limit on the
-  exponent less the fraction digits), and the wrap-around Go has for an
-  exponent near the smallest `int64` lands on a refusal on both sides; a
-  number Go parses never equals one it refuses, on both sides; object
-  equality by equal key sets is Go's equal length and every left key
-  present.
-- Public surface: `equal_json`, `idempotency_conflict_reason` and
-  `IdempotencyConflictReason` with `Debug`, `Clone`, `PartialEq`, `Eq` and
-  `Display`, as the rows of `MAPPING.md` say; `public-items.txt` and
-  `public-surface.txt` agree (the gate's structure stage compares them).
-  Every rule of `equal_json` that is not plain from Go's signature has a
-  "proposed" row. No `#[expect]` or `#[allow]` in the diff.
-- Counts stated: 629 and 26 texts, 1615 and 25 equal pairs, 14 cases: as
-  the golden files hold.
-
-## Not verifiable from the repository
-
-- "Reported as a Go finding" in three of the new rows: the repository
-  holds no record of where Go findings are reported, as with the same
-  words in earlier rows.
+- `scripts/check full`, run by me with `CARGO_TARGET_DIR` unset and then set
+  to a scratch directory: exit 0 (291 tests).
+- The code of `crates/gotoes/src/idempotency/{number,parse,text}.rs` is
+  unchanged since 4742460 (`git diff 4742460 a53d9d8` on them is empty) and
+  `idempotency.rs` changed only in rustdoc, so the first cold review's
+  differential run against Go (20 million pairs, no difference) still
+  applies. Reading `idempotency.go` again: schema type compared first as
+  text, then `EqualJSON`; empty reason maps to `None`.
+- New tests: two of the adversary's mutants reapplied to a copy of this
+  commit. `ws_key_only_spaces` now fails the pair tables;
+  `depth_never_decrement` fails the six deep-table shares and
+  `given_more_than_ten_thousand_arrays_or_objects_side_by_side_then_the_value_is_json`.
+  The other fifteen were not reapplied.
+- Counts stated in the commit message and `MAPPING.md`: 852 texts (852^2 =
+  725904 ordered pairs), 39 deep texts, 5190 and 46 equal pairs, 17 reason
+  cases: as the golden files hold and as the tests assert. "17 wrong
+  implementations" is the adversary report's 10 + 3 + 4.
+- Public surface: unchanged from 4742460 and matching the A5 rows of
+  `MAPPING.md`. No `#[expect]` or `#[allow]` in the diff.
