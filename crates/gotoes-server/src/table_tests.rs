@@ -128,7 +128,7 @@ fn internal() -> Internal {
     let table: Internal = serde_json::from_str(INTERNAL).expect("golden/sse_internal.json decodes");
     assert_eq!(table.options, OPTIONS, "the order of the options in a mask");
     assert_eq!(table.frames.len(), 7 + 11 * 18 + 1, "frames");
-    assert_eq!(table.stream.len(), 2 * 1024 + 21 * 43, "stream cases");
+    assert_eq!(table.stream.len(), 2 * 1024 + 21 * 44, "stream cases");
     assert_eq!(table.resume.len(), 1024 + 4 * 5, "resume cases");
     table
 }
@@ -199,7 +199,7 @@ fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() 
     }
     assert_eq!(
         refused,
-        21 * 31,
+        21 * 32,
         "the IDs Go refuses, for each of 21 configurations"
     );
 }

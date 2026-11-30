@@ -196,15 +196,59 @@ fn given_text_that_is_not_a_sequence_then_it_is_refused() {
     }
 }
 
+/// The decimal digits of 2^power + 7, built by doubling a decimal string, so
+/// that no integer type limits the size.
+fn power_of_two_plus_seven(power: u32) -> String {
+    // Least significant digit first.
+    let mut digits = vec![1_u8];
+    for _ in 0..power {
+        let mut carry = 0;
+        for digit in &mut digits {
+            let doubled = *digit * 2 + carry;
+            *digit = doubled % 10;
+            carry = doubled / 10;
+        }
+        if carry > 0 {
+            digits.push(carry);
+        }
+    }
+    let mut carry = 7;
+    for digit in &mut digits {
+        let sum = *digit + carry;
+        *digit = sum % 10;
+        carry = sum / 10;
+    }
+    if carry > 0 {
+        digits.push(carry);
+    }
+    digits
+        .iter()
+        .rev()
+        .map(|digit| char::from(b'0' + digit))
+        .collect()
+}
+
+#[test]
+fn given_the_decimal_doubling_then_it_writes_powers_of_two_plus_seven() {
+    assert_eq!(power_of_two_plus_seven(0), "8");
+    assert_eq!(power_of_two_plus_seven(10), "1031");
+    assert_eq!(power_of_two_plus_seven(63), "9223372036854775815");
+    assert_eq!(
+        power_of_two_plus_seven(128),
+        "340282366920938463463374607431768211463"
+    );
+}
+
 #[test]
 fn given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused() {
     // Go's strconv.ParseInt refuses every value outside int64 with a range
-    // error. A parser that wraps would read 2^64 + 7 as 7, so each power of
-    // two from 2^63 to 2^127 is tried, plus 7, in each written form.
-    for power in 63..=127_u32 {
-        let past = (1_u128 << power) + 7;
+    // error. A parser that wraps would read 2^64 + 7, or 2^128 + 7 with a
+    // wider accumulator, as 7. Each power of two from 2^63 to 2^300 is
+    // tried, plus 7, in each written form: wider than any integer type.
+    for power in 63..=300 {
+        let past = power_of_two_plus_seven(power);
         for text in [
-            past.to_string(),
+            past.clone(),
             format!("-{past}"),
             format!("+{past}"),
             format!("000{past}"),
