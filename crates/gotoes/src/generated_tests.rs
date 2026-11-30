@@ -4,7 +4,8 @@
 //! nearly a name; these tests try every single-character insertion,
 //! deletion and substitution of each real value, and a few thousand strings
 //! from a fixed sequence, so every run tries the same strings. The text of
-//! a refusal is compared with `Debug`'s quoting for every character.
+//! a refusal is compared with `Debug`'s quoting for every character, in
+//! eight ranges that run side by side.
 
 use std::collections::HashSet;
 
@@ -274,19 +275,35 @@ fn given_a_generated_key_other_than_the_two_reserved_ones_then_it_is_accepted() 
     );
 }
 
-/// Every Unicode scalar value, alone and after a letter: `Debug` quotes a
-/// combining mark at the start of a string differently from one after
-/// another character.
-fn every_character_alone_and_after_a_letter() -> impl Iterator<Item = String> {
-    (0..=0x0010_FFFF_u32)
+/// The code points, cut into eight ranges of equal width, each tested by
+/// its own test so that they run side by side: one test over every scalar
+/// value took longer than the test time limit on a busy machine.
+const CODE_POINT_RANGES: [(u32, u32); 8] = [
+    (0x00_0000, 0x02_1FFF),
+    (0x02_2000, 0x04_3FFF),
+    (0x04_4000, 0x06_5FFF),
+    (0x06_6000, 0x08_7FFF),
+    (0x08_8000, 0x0A_9FFF),
+    (0x0A_A000, 0x0C_BFFF),
+    (0x0C_C000, 0x0E_DFFF),
+    (0x0E_E000, 0x10_FFFF),
+];
+
+/// Every Unicode scalar value in range `index`, alone and after a letter:
+/// `Debug` quotes a combining mark at the start of a string differently
+/// from one after another character.
+fn names_in_range(index: usize) -> impl Iterator<Item = String> {
+    let (first, last) = CODE_POINT_RANGES[index];
+    (first..=last)
         .filter_map(char::from_u32)
         .flat_map(|character| [character.to_string(), format!("a{character}")])
 }
 
-#[test]
-fn given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does() {
+/// Checks both refusals' text against `Debug`'s quoting for every name in
+/// range `index`.
+fn assert_quoted_as_debug_in_range(index: usize) {
     let mut tried = 0;
-    for name in every_character_alone_and_after_a_letter() {
+    for name in names_in_range(index) {
         let state = UnknownHealthState { name: name.clone() };
         assert_eq!(state.to_string(), format!("unknown health state {name:?}"));
         let condition = UnknownHealthCondition { name: name.clone() };
@@ -296,5 +313,67 @@ fn given_any_character_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_do
         );
         tried += 1;
     }
-    assert_eq!(tried, 2 * 1_112_064, "every scalar value, twice");
+    assert!(tried > 0, "range {index} holds scalar values");
+}
+
+#[test]
+fn given_the_code_point_ranges_then_together_they_hold_every_scalar_value_once() {
+    let mut next = 0;
+    for (first, last) in CODE_POINT_RANGES {
+        assert_eq!(first, next, "no gap and no overlap");
+        next = last + 1;
+    }
+    assert_eq!(next, 0x11_0000, "up to the last code point");
+    let scalars: usize = (0..CODE_POINT_RANGES.len())
+        .map(|index| names_in_range(index).count())
+        .sum();
+    assert_eq!(scalars, 2 * 1_112_064, "every scalar value, twice");
+}
+
+#[test]
+fn given_any_character_of_the_first_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(0);
+}
+
+#[test]
+fn given_any_character_of_the_second_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(1);
+}
+
+#[test]
+fn given_any_character_of_the_third_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(2);
+}
+
+#[test]
+fn given_any_character_of_the_fourth_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(3);
+}
+
+#[test]
+fn given_any_character_of_the_fifth_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(4);
+}
+
+#[test]
+fn given_any_character_of_the_sixth_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(5);
+}
+
+#[test]
+fn given_any_character_of_the_seventh_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(6);
+}
+
+#[test]
+fn given_any_character_of_the_eighth_range_in_an_unknown_name_then_the_refusal_quotes_it_as_debug_does()
+ {
+    assert_quoted_as_debug_in_range(7);
 }
