@@ -4,9 +4,10 @@
 //! them what Go's `EqualJSON` returns: character `j` of `equal[i]` is `1`
 //! when `EqualJSON(inputs[i], inputs[j])` is true. Every pair is in the table
 //! in both orders. `golden/json_equality_deep.json` is the same for values
-//! nested to Go's limit of 10000 and values holding more than 10000 arrays
-//! or objects side by side, which are too long to pair with every other
-//! text. `golden/idempotency.json` holds Go's two reason texts and
+//! nested to Go's limit of 10000, values holding more than 10000 arrays or
+//! objects side by side, and long arrays of numbers, which are too long to
+//! pair with every other text, with six short texts to pair them with.
+//! `golden/idempotency.json` holds Go's two reason texts and
 //! what `IdempotencyConflictReason` returns for each of its cases.
 
 use serde::Deserialize;

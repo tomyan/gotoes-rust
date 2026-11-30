@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use gotoes::{
     ErasureConfig, Event, EventMetadata, Filter, Health, HealthCondition, HealthReason,
-    HealthState, OWNER_WILDCARD, Origin, QueryOptions, QueryOptionsError, ReservedKeyError,
-    SeqRefError, SeqRefMarker, SeqRefMarkers, UnknownHealthCondition, UnknownHealthState,
-    matches_filters,
+    HealthState, IdempotencyConflictReason, OWNER_WILDCARD, Origin, QueryOptions,
+    QueryOptionsError, ReservedKeyError, SeqRefError, SeqRefMarker, SeqRefMarkers,
+    UnknownHealthCondition, UnknownHealthState, matches_filters,
 };
 use time::OffsetDateTime;
 
@@ -165,6 +165,7 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<Filter>();
     assert_value_type::<QueryOptions>();
     assert_value_type::<QueryOptionsError>();
+    assert_value_type::<IdempotencyConflictReason>();
     assert_value_type::<SeqRefError>();
     assert_value_type::<SeqRefMarker>();
     assert_copied_default::<SeqRefMarker>();
