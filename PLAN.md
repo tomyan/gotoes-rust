@@ -148,6 +148,7 @@ The order puts first what Go has finished changing, and last what Go is still ch
 
 Slices cut out of phase E ahead of its order, on the lead's instruction of 2026-11-29. Each is a pure function with no database and no driver, so it does not wait for E.0 or E.1; its ID is the one the lead's brief gave it:
 - `P3`: the SQL text of the append statement and the order of its bind parameters, a part of E.2. What remains of E.2 is preparing the batch, reading the identity sequence's name, binding the values, running the statement, the statement cache, duplicate and conflict classification and the retry. `MAPPING.md`, Area E, calls that remainder "slice E2".
+- `P2`: the SQL conditions of a filter list and the classes of database errors (`query_builder.go`, `reader_error_class.go`, the SQLSTATE checks of `endpoint_reachability.go`), parts of E.3 and E.6 that need no database. What remains of them is named in `MAPPING.md`, Area E.
 
 **F. Workflows.** Needs the builder sketch approved, phase D, and the Go M2 state at that time as the reference. Embedded first, over the memory store and then PostgreSQL. Remote slices need the authorised batch design. The slice breakdown is written when the phase starts, from `M2_PLAN.md` and the Go slices as merged, because M2 will have moved by then.
 

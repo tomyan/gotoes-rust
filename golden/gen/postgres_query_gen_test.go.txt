@@ -23,6 +23,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -385,9 +386,45 @@ func zzCodes() []string {
 	}
 }
 
+// zzCodeTexts are the codes of zzCodes, each bare and with a space, a tab
+// and a newline before it and after it, then every string of one or two
+// characters over the alphabet 0, 8, P, a and é, each text once. The
+// second byte of "0é" is the first byte of a character of two bytes.
+func zzCodeTexts() []string {
+	var texts []string
+	for _, code := range zzCodes() {
+		texts = append(texts, code)
+		for _, space := range []string{" ", "\t", "\n"} {
+			texts = append(texts, space+code, code+space)
+		}
+	}
+	alphabet := []string{"0", "8", "P", "a", "é"}
+	texts = append(texts, alphabet...)
+	for _, first := range alphabet {
+		for _, second := range alphabet {
+			texts = append(texts, first+second)
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, text := range texts {
+		if !seen[text] {
+			seen[text] = true
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
 func zzCodeCases() []zzCodeCase {
 	var out []zzCodeCase
-	for _, code := range append(zzCodes(), "0", "5", "") {
+	codes := zzCodeTexts()
+	for _, code := range []string{"5", ""} {
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
+	for _, code := range codes {
 		c := zzCodeCase{Code: code}
 		func() {
 			defer func() {
@@ -446,7 +483,7 @@ func zzPQ(code string) error { return &pq.Error{Code: pq.ErrorCode(code), Messag
 // and wrapped, each plain error joined with a PostgreSQL error, and pairs
 // of PostgreSQL errors.
 func zzErrors() (codes, mixed []zzNamedError) {
-	for _, code := range zzCodes() {
+	for _, code := range zzCodeTexts() {
 		if len(code) < 2 {
 			continue
 		}

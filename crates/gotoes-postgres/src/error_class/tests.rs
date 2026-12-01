@@ -85,14 +85,16 @@ fn failure_named(name: &str) -> ReaderFailure {
 // Go: reader_error_class.go and endpoint_reachability.go, as recorded by
 // the generator: every SQLSTATE Go names, samples of each class of the
 // PostgreSQL error code table, texts one character from a named code, each
-// error without a code that Go tells apart, alone and joined with a
+// of those codes with a space, a tab and a newline before it and after it,
+// every text of two characters over 0, 8, P, a and é, each error without a
+// code that Go tells apart, alone and joined with a
 // PostgreSQL error, under each state of the two contexts. Where Go's
 // isUnreachable panics (a SQLSTATE shorter than two bytes reaches
 // pq.ErrorCode.Class), Rust gives no answer: it returns the error.
 #[test]
 fn given_each_error_when_classed_then_the_three_answers_are_gos() {
     let cases = golden().errors;
-    assert_eq!(cases.len(), 957, "the cases the generator writes");
+    assert_eq!(cases.len(), 1810, "the cases the generator writes");
     for case in cases {
         let label = format!(
             "{:?}, check ended {}, caller ended {}",
@@ -130,9 +132,6 @@ fn given_each_error_when_classed_then_the_three_answers_are_gos() {
     }
 }
 
-// Go: endpoint_reachability.go, isUnreachable. Go panics only when the
-// short SQLSTATE is reached: an unreachable kind, or the check's deadline,
-// answers first.
 /// Kinds, whether the check ended, whether the caller ended, the answer.
 type ShortCase = (
     &'static [ErrorKind],
@@ -141,6 +140,9 @@ type ShortCase = (
     Result<bool, SqlStateTooShort>,
 );
 
+// Go: endpoint_reachability.go, isUnreachable. Go panics only when the
+// short SQLSTATE is reached: an unreachable kind, or the check's deadline,
+// answers first.
 #[test]
 fn given_a_sqlstate_shorter_than_two_bytes_then_there_is_no_answer_unless_a_kind_decides_first() {
     let cases: [ShortCase; 5] = [
@@ -283,13 +285,15 @@ fn given_the_golden_errors_then_both_answers_on_reachability_occur_under_each_st
 }
 
 // Go: endpoint_reachability.go, serverNotAcceptingConnections, as recorded
-// by the generator. Go panics for a code shorter than two bytes that is
+// by the generator for the codes of the table above, each with white space
+// before it and after it, and every text of one or two characters over 0,
+// 8, P, a and é. Go panics for a code shorter than two bytes that is
 // not a named code (pq.ErrorCode.Class slices the first two bytes); Rust
 // gives no answer there: it returns the error.
 #[test]
 fn given_each_code_then_whether_the_server_is_not_accepting_connections_is_gos() {
     let cases = golden().codes;
-    assert_eq!(cases.len(), 142, "the cases the generator writes");
+    assert_eq!(cases.len(), 997, "the cases the generator writes");
     for case in &cases {
         let wanted = if case.panics {
             Err(SqlStateTooShort)
@@ -310,7 +314,7 @@ fn given_each_code_then_whether_the_server_is_not_accepting_connections_is_gos()
         .collect();
     assert_eq!(
         panicking,
-        ["8", "0", "5", ""],
+        ["8", "0", "P", "a", "5", ""],
         "the codes for which Go panics"
     );
 }

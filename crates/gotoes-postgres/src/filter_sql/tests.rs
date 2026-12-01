@@ -125,7 +125,7 @@ fn given_each_filter_when_its_conditions_are_built_then_text_and_parameters_are_
 
 // Go: query_builder.go, buildQueryAndArgsWithBoundaries with no options, as
 // recorded by the generator: the cases of internal/filtercontract and lists
-// of none, one, two, three, five and twelve filters.
+// of none, one, two, three, five, twelve, thirty and forty filters.
 #[test]
 fn given_each_filter_list_when_its_condition_is_built_then_text_and_parameters_are_gos() {
     let cases = golden().filter_lists;
@@ -209,4 +209,160 @@ fn given_the_wildcard_among_owners_then_no_owner_condition_and_no_owner_paramete
 
     assert_eq!(conditions, ["namespace = $1"]);
     assert_eq!(args.values(), ["delivery"]);
+}
+
+/// A linear congruential sequence with a fixed seed (the multiplier and
+/// increment are Knuth's for MMIX), so every run builds the same filters.
+/// The same sequence as in `gotoes`'s `generated_tests.rs`.
+struct Sequence(u64);
+
+impl Sequence {
+    /// The next number below `bound`, from the high bits of the state.
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let high = usize::try_from(self.0 >> 33).expect("31 bits fit");
+        high % bound
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())]
+    }
+}
+
+/// White space, ASCII and not: a space, a tab, a carriage return, a line
+/// feed, a no-break space, an em space and an ideographic space.
+const WHITE_SPACE: [char; 7] = [' ', '\t', '\r', '\n', '\u{a0}', '\u{2003}', '\u{3000}'];
+
+/// The characters a generated value is made from: the white space above,
+/// NUL, letters in both cases, a digit, the wildcard, the characters `LIKE`
+/// and SQL quoting treat specially, and a path separator. `generated_value`
+/// adds `é`, a letter outside ASCII, as one character in ten.
+const CHARACTERS: [char; 21] = [
+    ' ', '\t', '\r', '\n', '\u{a0}', '\u{2003}', '\u{3000}', '\0', 'q', 'u', 'O', 'T', 'E', '7',
+    '*', '%', '_', '/', '\'', '"', '\\',
+];
+
+/// A value of 0 to 200 characters. One value in five is white space only;
+/// one in three of the rest is short, so that values of a few characters
+/// are as common as long ones.
+fn generated_value(sequence: &mut Sequence) -> String {
+    let length = if sequence.below(3) == 0 {
+        sequence.below(201)
+    } else {
+        sequence.below(6)
+    };
+    if sequence.below(5) == 0 {
+        return (0..length.max(1))
+            .map(|_| sequence.pick(&WHITE_SPACE))
+            .collect();
+    }
+    (0..length)
+        .map(|_| match sequence.below(10) {
+            0 => '\u{e9}',
+            _ => sequence.pick(&CHARACTERS),
+        })
+        .collect()
+}
+
+/// A list of 0 to 4 values. One list in eight also holds the wildcard `*`.
+fn generated_list(sequence: &mut Sequence) -> Vec<String> {
+    let mut values: Vec<String> = (0..sequence.below(5))
+        .map(|_| generated_value(sequence))
+        .collect();
+    if sequence.below(8) == 0 {
+        let position = sequence.below(values.len() + 1);
+        values.insert(position, "*".to_owned());
+    }
+    values
+}
+
+fn generated_filter(sequence: &mut Sequence) -> Filter {
+    Filter {
+        owners: generated_list(sequence),
+        namespace: generated_value(sequence),
+        schema_types: generated_list(sequence),
+        aggregate_type: (sequence.below(3) != 0).then(|| generated_value(sequence)),
+        aggregate_ids: generated_list(sequence),
+    }
+}
+
+/// Go's rule, from `filterConditions` and `placeholders` at 9bdd029: the
+/// fields that set a condition, in order, each with its column, whether it
+/// is a list, and its values unchanged. Owners count unless empty or one of
+/// them is exactly `*`; the namespace unless empty; the aggregate type
+/// whenever it is set; the aggregate IDs and schema types unless empty, and
+/// schema types only when included.
+fn gos_fields(filter: &Filter, include_schema_types: bool) -> Vec<(&str, bool, Vec<String>)> {
+    let mut fields = Vec::new();
+    if !filter.owners.is_empty() && !filter.owners.iter().any(|owner| owner == "*") {
+        fields.push(("owner", true, filter.owners.clone()));
+    }
+    if !filter.namespace.is_empty() {
+        fields.push(("namespace", false, vec![filter.namespace.clone()]));
+    }
+    if let Some(aggregate_type) = &filter.aggregate_type {
+        fields.push(("aggregate_type", false, vec![aggregate_type.clone()]));
+    }
+    if !filter.aggregate_ids.is_empty() {
+        fields.push(("aggregate_id", true, filter.aggregate_ids.clone()));
+    }
+    if include_schema_types && !filter.schema_types.is_empty() {
+        fields.push(("schema_type", true, filter.schema_types.clone()));
+    }
+    fields
+}
+
+/// The conditions and parameters Go writes for `filter` after `preceding`
+/// parameters.
+fn gos_conditions(
+    filter: &Filter,
+    include_schema_types: bool,
+    preceding: usize,
+) -> (Vec<String>, Vec<String>) {
+    let mut conditions = Vec::new();
+    let mut values = Vec::new();
+    for (column, list, field_values) in gos_fields(filter, include_schema_types) {
+        let placeholders: Vec<String> = (1..=field_values.len())
+            .map(|offset| format!("${}", preceding + values.len() + offset))
+            .collect();
+        conditions.push(if list {
+            format!("{column} IN ({})", placeholders.join(", "))
+        } else {
+            format!("{column} = {}", placeholders[0])
+        });
+        values.extend(field_values);
+    }
+    (conditions, values)
+}
+
+// Go: query_builder.go, filterConditions and placeholders pass every value
+// to args.add unchanged. For 3000 generated filters, with and without schema
+// types, after 0 to 3 earlier parameters, the parameters are the field
+// values byte for byte in Go's order, and each contributing field has its
+// one condition. The values hold NUL, control characters, white space
+// outside ASCII, values of white space only, quotes, `%`, `_`, `/`, `\` and
+// `é`, with lengths from 0 to 200.
+#[test]
+fn given_generated_filters_then_the_parameters_are_the_field_values_unchanged_in_gos_order() {
+    let mut sequence = Sequence(29);
+    for case in 0..3000 {
+        let filter = generated_filter(&mut sequence);
+        let include_schema_types = sequence.below(2) == 0;
+        let preceding = sequence.below(4);
+        let mut args = QueryArgs::default();
+        for _ in 0..preceding {
+            args.add("earlier");
+        }
+
+        let conditions = filter_conditions(&filter, include_schema_types, &mut args);
+
+        let (wanted_conditions, wanted_values) =
+            gos_conditions(&filter, include_schema_types, preceding);
+        let label = format!("case {case}: {filter:?}, schema types {include_schema_types}");
+        assert_eq!(conditions, wanted_conditions, "{label}");
+        assert_eq!(args.values()[preceding..], wanted_values, "{label}");
+    }
 }
