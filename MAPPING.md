@@ -174,7 +174,9 @@ Every item in this section is unexported in Go's package `postgresstore` and `pu
 | `eventColumnsSchema`, `eventIndexesSchema`, `eventConstraintsSchema` | `schema::EVENT_COLUMNS`, `EVENT_INDEXES`, `EVENT_CONSTRAINTS` | Constant arrays in Go's order. | proposed |
 | `indexName`, `constraintName` | `schema::index_name`, `schema::constraint_name`, each `(&str, &str) -> String` | | proposed |
 | `createTableSQL`, `columnDDL` | `schema::create_table_sql(&str) -> String`; `column_ddl` is private | One text holding nine statements, as Go returns it and passes to one `ExecContext` call. Byte for byte Go's text. | proposed |
-| `ApplySchema`, the migrations, `schema_check.go` | with schema application and the start-up check, later slices of phase E | | not yet mapped |
+| `ApplySchema`, the migrations, `schema_check.go` | with schema application and the start-up check, later slices of phase E | Owes the `ApplySchema` half of `TestTableName_*`: that `ApplySchema` refuses each name `validateTableName` refuses, with the same error. | not yet mapped |
+| `New`, `NewWithTable`, `validateConfig` | with the store, a later slice of phase E | Owes the constructor half of `TestTableName_*`: a store for each accepted name, and for each refused name no store and the error `validateTableName` returns; and `TestConstructors_ValidateInputOnce` (`validate_test.go`), which holds the same table-name cases. | not yet mapped |
+| `notifyCommitted` | with the append, slice E2 | Sends on the channel `notification_channel` names. Owes the four tests of `notification_channel_test.go` (`TestAddEvent_*Notified`, `TestAppendEventFromSnapshot_*Notified` and the two `TestAddEventBatch_*` tests), which need a database. | not yet mapped |
 | `postgresstore/schema.sql` | with the start-up schema check | Go does not embed the file. Its one test applies it to a database and compares catalogues; its spelling differs from `createTableSQL`'s, so no comparison of text holds. | not yet mapped |
 | `internalTestTableName` (test helper) | with the first slice that makes tables in a database | | not yet mapped |
 

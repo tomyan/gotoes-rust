@@ -1,7 +1,9 @@
 //! Tests for the `%q` forms. Go's `strconv.Quote` and `strconv.QuoteRune`
-//! are the reference; the expected texts here were written by Go, in
-//! `golden/postgres_names.json`, and are repeated so that each form of
-//! escape has a named case.
+//! are the reference. The texts for ASCII names and for the bytes 0x00 to
+//! 0x7F are also in `golden/postgres_names.json`, which Go wrote; the others
+//! (characters outside ASCII, U+0080, U+FFFF and the two longer strings) are
+//! what Go 1.24's `strconv.Quote` and `strconv.QuoteRune` return for them,
+//! written here by hand so that each form of escape has a named case.
 
 use crate::go_quote::{quote, quote_char};
 
