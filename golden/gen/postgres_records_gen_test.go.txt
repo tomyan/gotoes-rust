@@ -578,5 +578,38 @@ func zzInternalRows() []zzRowCase {
 			}
 		}
 	}
+	return append(cases, zzNearMisses()...)
+}
+
+// zzNearMisses varies one field of each internal row at a time, each value
+// close to the one Go compares: with white space or text around it, cut
+// short, or in other case.
+func zzNearMisses() []zzRowCase {
+	near := func(v string) []string {
+		return []string{
+			v + " ", " " + v, "\t" + v, v + "\x00", v + "s", "x" + v, "eu-" + v, v + "-eu",
+			v[:len(v)-1], v[1:], strings.ToUpper(v), strings.ToUpper(v[:1]) + v[1:], "",
+		}
+	}
+	bases := []zzRowCase{
+		{"system", "system", "watermark", "contiguous", checkpointSchemaType, true},
+		{"system", "delivery", "quote", "gap-7", gapMarkerSchemaType, true},
+	}
+	cases := []zzRowCase{}
+	for _, base := range bases {
+		fields := []*string{&base.Owner, &base.Namespace, &base.AggregateType, &base.SchemaType}
+		for _, field := range fields {
+			exact := *field
+			for _, value := range near(exact) {
+				*field = value
+				c := base
+				c.Internal = isInternalRow(evt.EventMetadata{
+					Owner: c.Owner, Namespace: c.Namespace, AggregateType: c.AggregateType, AggregateID: c.AggregateID, SchemaType: c.SchemaType,
+				})
+				cases = append(cases, c)
+			}
+			*field = exact
+		}
+	}
 	return cases
 }
