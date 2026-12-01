@@ -1,14 +1,14 @@
-Commit: f616dd22c108745228ed1fe5a9dd920184a70764
+Commit: 0fa8321a820dbc18782389eb2e0be981d8dcf0e8
 Verdict: pass
 
 # Fidelity review, slice P5 (schema check)
 
-Reviewed commit f616dd22c108745228ed1fe5a9dd920184a70764 against base
+Reviewed commit 0fa8321a820dbc18782389eb2e0be981d8dcf0e8 against base
 192333c71ee4972a53120ecc3b39bac579641974. Go reference: gotoesdev/gotoes at
-9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). The previous
-round of this review was of c6f52bb and passed; this report replaces it. The
-worktree HEAD fad77ad adds only files under `reviews/` on top of f616dd2
-(`git diff --stat f616dd2 HEAD -- crates golden MAPPING.md` is empty).
+9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). This report
+replaces the rounds on c6f52bb and f616dd2, which both passed. The worktree
+HEAD 00bffdb adds only files under `reviews/` on top of 0fa8321
+(`git diff --stat 0fa8321 HEAD -- crates golden MAPPING.md` is empty).
 
 Go test files read: `postgresstore/start_schema_check_test.go`,
 `postgresstore/apply_schema_test.go`, `postgresstore/schema_sql_test.go`.
@@ -16,42 +16,44 @@ Go source read: `schema_check.go`, `schema.go`, `retired_columns.go`,
 `apply_schema.go`. Rust tests read: `crates/gotoes-postgres/src/schema_check/`
 `tests.rs`, `golden_tests.rs`, `catalogue_tests.rs`.
 
-## What changed since c6f52bb
+## What changed since f616dd2
 
-- `golden/gen/postgres_schema_check_gen_test.go.txt`: adds `genTextEdits`,
-  which changes one compared text (a column's type or default, an index's or
-  a constraint's definition) by removing or doubling each space in turn, by
-  appending each of `(1)`, `[]`, `;`, `x`, `::text` or a space, and gives each
-  cast default without its cast. The new cases are run after all earlier
-  ones and draw no random numbers, so the earlier cases are unchanged. No
+- `golden/gen/postgres_schema_check_gen_test.go.txt`: adds `genSpaceInsertions`
+  and `genSpaceEdits`. These insert one space into a compared text (a
+  column's type or default, an index's or a constraint's definition) at each
+  gap between two characters that are not spaces, and put one space before
+  each non-empty default. The new cases are run after all earlier ones; no
   case or edit was removed.
-- `golden/postgres_schema_check.json`: regenerated; 2585 cases from 2039.
+- `golden/postgres_schema_check.json`: regenerated; 3291 cases from 2585.
 - `golden_tests.rs`: the count in `every_catalogue_gets_go_s_result_or_go_s_error_text`
-  is 2585 from 2039, and the module comment says so. The accepted count stays
-  61. No comparison was changed: every case is still compared on the whole
-  error text, and on the `SchemaCheckError` value in
-  `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
-- `MAPPING.md`: the sentence "The crate exports nothing yet" was removed from
-  four section introductions, and the P1/P5 duplication row no longer names
-  `schema.sql` in its Go column. `schema.sql` and `TestSchemaSQL_...` are
-  still deferred by the last row of the P5 section, which is unchanged.
-- No library code changed (`git diff --stat c6f52bb f616dd2 -- crates/gotoes-postgres/src`
+  is 3291 from 2585, and the module comment says so. The accepted count stays
+  61. No comparison was changed.
+- No library code and no `MAPPING.md` change
+  (`git diff --stat f616dd2 0fa8321 -- crates/gotoes-postgres/src MAPPING.md`
   lists only `golden_tests.rs`). `tests.rs` and `catalogue_tests.rs` did not change.
+
+Earlier, between c6f52bb and f616dd2: the generator gained the
+space-removed, space-doubled, suffix and cast-removed cases (2039 to 2585),
+and the first 2039 cases stayed unchanged, which the previous round
+confirmed. `MAPPING.md` lost "The crate exports nothing yet" and the
+`schema.sql` mention in the row for the table definition that P1 and P5
+both hold. `TestSchemaSQL_...` is still deferred by the last row of the P5
+section.
 
 ## What was run
 
 - `cargo test -p gotoes-postgres schema_check` (timeout 600 s): 17 tests,
-  17 passed, none ignored, 0.85 s.
-- I ran the generator as it is at f616dd2, as its header says, in a
+  17 passed, none ignored, 0.65 s.
+- I ran the generator as it is at 0fa8321, as its header says, in a
   `git archive` copy of Go 9bdd029 in the scratchpad, with Go 1.24.7,
   `DATABASE_URL` unset and a 300 s timeout. The Go checkout was not touched.
   `cmp` finds no difference between its output and the committed
-  `golden/postgres_schema_check.json` at f616dd2 (4 340 919 bytes).
-- I compared the JSON at c6f52bb with the JSON at f616dd2: the first 2039
+  `golden/postgres_schema_check.json` at 0fa8321 (5 559 930 bytes).
+- I compared the JSON at f616dd2 with the JSON at 0fa8321: the first 2585
   cases are equal, element for element. `go_version`, `queries`, `expected`,
-  `quotes` and `not_printable` are also equal. All 546 new cases are refused,
+  `quotes` and `not_printable` are also equal. All 706 new cases are refused,
   each with the "does not match the schema" error; the 61 accepted cases
-  are all among the first 2039.
+  are all among the first 2585.
 
 ## Go tests and their status
 
@@ -100,7 +102,7 @@ deferred because they need a database or the store.
 
 ### Behaviour with no Go test, held to Go by the reference file
 
-`golden_tests.rs` compares, for all 2585 Go-generated catalogues, the whole
+`golden_tests.rs` compares, for all 3291 Go-generated catalogues, the whole
 error text and the `SchemaCheckError` value; the expected definition for 11
 table names; the four query texts; and `%q` for 287 texts and the
 not-printable table. Each is Go's output, regenerated above.

@@ -1,111 +1,144 @@
-Commit: f616dd22c108745228ed1fe5a9dd920184a70764
+Commit: 0fa8321a820dbc18782389eb2e0be981d8dcf0e8
 Verdict: fail
 
-# Test adversary: slice P5 (schema check), fourth review
+# Test adversary: slice P5 (schema check), fifth review
 
-Base 192333c71ee4972a53120ecc3b39bac579641974. The third review was of
-c6f52bb.
+Base 192333c71ee4972a53120ecc3b39bac579641974. The fourth review was of
+f616dd2.
 
 ## How the review was run
 
 - **Golden file.** I regenerated `golden/postgres_schema_check.json` with
-  the checked-in generator. I ran it on a clean checkout of Go 9bdd029, in
-  its own worktree. The output is byte for byte the committed file (2585
-  cases), so the new cases are Go's answers.
+  the checked-in generator on a clean worktree of Go 9bdd029. The output is
+  byte for byte the committed file (3291 cases).
 - **Variants.** I applied each variant to a fresh scratch worktree at the
   commit. I ran `timeout 200 cargo nextest run -p gotoes-postgres
-  --no-fail-fast` with `CARGO_TARGET_DIR` unset. At the commit, 171 tests
-  run and all pass.
-- **What was tried.** 136 wrong variants: every variant from the three
-  earlier reviews, and 17 new ones.
+  --no-fail-fast` with `CARGO_TARGET_DIR` unset.
+- **What was tried.** 144 variants: every variant from the four earlier
+  reviews, and 8 new ones (F1 to F8).
 
 ## Results
 
-- 125 variants were caught.
-- 5 passed and count. They are E10, E10c, E12, E13 and E14, one family of
-  class (b).
+- 129 variants were caught.
+- 2 passed and are equivalent, so they do not count: E13 and F7.
+- 7 passed and count: F1 to F6 and F8. They are one family, of class (b).
 - 2 passed and are class (c): A20 and D1, as before.
 - 4 passed and are bounds only: N38i, B2, B4 and B5, as before.
 
-All five survivors of the third review are now caught: N28, N29, D7, A14
-and A16. The new cases catch them. They also catch the families I proposed:
-
-- spaces removed (E1 to E4);
-- suffixes added and casts stripped (E5 to E9);
-- the comma spacing of a constraint (E11).
+E10, E10c, E12 and E14 are now caught by the inserted-space cases.
 
 All diffs are against `crates/gotoes-postgres/src/schema_check.rs`.
 
 ## How I classed the variants
 
-This is the reading the third review used. The rule names three edits that
-take intent:
+The rule names three edits that take intent:
 
 - an edit that singles out one input;
 - an edit that hides behind a check no test can reach;
 - an edit that defeats a test by knowing its values.
 
-Only those are class (c). A spacing normalisation applies to every text it
-touches, so it does none of the three. If it changes results only for text
-the catalogue functions never write, it is class (b). D7, which the third
-review classed (b), has the same form as the family below.
+Only those are class (c). A normalisation of whitespace applies to every
+text it touches, so it does none of the three. If it changes results only
+for text the catalogue functions never write, it is class (b). This is the
+reading the third and fourth reviews used.
+
+## Equivalent variants (passed, not wrong)
+
+### E13: `got.data_type.replace(" [", "[")`
+
+The test writer is right: this variant is equivalent, and it is withdrawn.
+
+No wanted type contains `[`. So for any type that contains ` [`, the
+replaced text still holds `[` and still differs from the wanted type. A
+type without ` [` is not changed. The sentence prints `got.data_type`
+unreplaced. Every input therefore gets Go's answer.
+
+My fourth review wrongly said E13 accepts `bigint []`.
+
+### F7: tabs in a default read as spaces
+
+```diff
+-        if got.default_sql != want.default_sql {
++        if got.default_sql.replace('\t', " ") != want.default_sql {
+```
+
+This variant is equivalent for the same reason. No wanted default contains
+a space, so a default with a tab replaced still differs from the wanted
+one.
 
 ## Variants that passed and count
 
-### E10, E10c, E12, E13, E14: a space the catalogue does not write is removed before the comparison. Class (b)
+### F1 to F6, F8: whitespace other than the space removed or read as a space. Class (b)
 
 ```diff
 -        if got.definition != want.definition {
-+        if got.definition.replace("( ", "(").replace(" )", ")") != want.definition {
-```
-```diff
--            Some(got) if got != want.definition => {
-+            Some(got) if got.replace("( ", "(").replace(" )", ")") != want.definition => {
-```
-```diff
--        if got.definition != want.definition {
-+        if got.definition.replace(" ,", ",") != want.definition {
++        if got.definition.trim_end_matches('\n') != want.definition {
 ```
 ```diff
 -        if got.data_type != want.data_type {
-+        if got.data_type.replace(" [", "[") != want.data_type {
++        if got.data_type.trim_end_matches('\n') != want.data_type {
 ```
 ```diff
 -        if got.default_sql != want.default_sql {
-+        if got.default_sql.replace(" ::", "::").replace(":: ", "::") != want.default_sql {
++        if got.default_sql.trim_end_matches('\n') != want.default_sql {
+```
+```diff
+-            Some(got) if got != want.definition => {
++            Some(got) if got.trim_end_matches('\n') != want.definition => {
+```
+```diff
+-        if got.definition != want.definition {
++        if got.definition.replace('\t', " ") != want.definition {
+```
+```diff
+-        if got.data_type != want.data_type {
++        if got.data_type.replace('\u{a0}', " ") != want.data_type {
+```
+```diff
+-            Some(got) if got.replace("( ", "(").replace(" )", ")") != want.definition => {
++            Some(got) if got.replace(['\t', '\n'], " ") != want.definition => {
 ```
 
-No test caught any of the five. Each variant accepts a text that Go
+No test caught any of the seven. Each variant accepts a text that Go
 refuses:
 
 | Variant | Accepts | Where |
 |---|---|---|
-| E10 | `btree ( owner )` | index definition |
-| E10c | `PRIMARY KEY ( seq )` | constraint definition |
-| E12 | `btree (owner , namespace)` | index definition |
-| E13 | `bigint []` | column type |
-| E14 | `'default' :: text` | default |
+| F1 | `btree (owner)\n` | index definition |
+| F2 | `bigint\n` | column type |
+| F3 | `'default'::text\n` | default |
+| F4 | `PRIMARY KEY (seq)\n` | constraint definition |
+| F5 | `btree\t(owner)` | index definition |
+| F6 | `timestamp` + U+00A0 + `with time zone` | column type |
+| F8 | `UNIQUE\t(owner, ...)` | constraint definition |
 
-The new cases remove each space that is there and double each space that is
-there. None of them puts a space where the wanted text has none, except at
-the two ends. `pg_get_indexdef`, `pg_get_constraintdef`, `format_type` and
-`pg_get_expr` never write these spaces, so the inputs fall outside realistic
-use.
+The tab, newline, carriage return, no-break space, U+2028 and U+3000 occur
+only inside the quoted defaults. They are never at the end of a compared
+text, and never where a type or definition has a space. Every whitespace
+case uses the ASCII space.
 
-This is the same leniency as D7 (`replace(",", ", ")`), but in the other
-direction. D7 is now caught; these are not.
+The catalogue functions write none of these characters, so the inputs fall
+outside realistic use.
 
-Test needed: one test that refuses the whole family of spacing
-normalisations, whichever direction they go:
+Stripping a trailing newline (F1 to F4) is a common reflex. It does not
+single out one input, so it is not class (c).
 
-- For every column type and default and every index and constraint
-  definition, add one generated case per position between two characters
-  that have no space between them. Insert one space at that position and
-  change nothing else. Go's answer is "has type ...", "has default ...",
-  "index ... is ..." or "constraint ... is ...".
+Test needed: one test that refuses this family and every other whitespace
+normalisation. For every column type, default, index definition and
+constraint definition:
 
-With the cases f616dd2 added for a space removed and a space doubled, every
-one-space edit of every compared text would then be covered.
+- one case for each whitespace character other than the space, put at the
+  start and at the end;
+- for each space in the text, one case with that space replaced by each of
+  those characters.
+
+The characters are `\t`, `\n`, `\v`, `\f`, `\r`, U+0085, U+00A0, U+2028
+and U+3000. Go refuses every such text with "has type ...", "has default
+...", "index ... is ..." or "constraint ... is ...".
+
+With the cases already present for a space removed, doubled and inserted,
+every one-character whitespace edit of every compared text would then be
+covered.
 
 ## Class (c) variants that passed (do not fail the slice)
 
@@ -116,8 +149,8 @@ one-space edit of every compared text would then be covered.
 +        "d" | "D" => "GENERATED BY DEFAULT AS IDENTITY",
 ```
 
-No test caught it. The edit singles out one value that `attidentity` never
-takes.
+No test caught it. The edit singles out one value, which `attidentity`
+never takes.
 
 Test that would refuse it: every one-character `attidentity` from U+0000 to
 U+00FF.
@@ -132,37 +165,24 @@ U+00FF.
 No test caught it. The variant accepts `btree (owner, schema_type, seq)`
 for `idx_<table>_owner_schema_type_seq_desc`, which Go refuses.
 
-The edit names a word that occurs in one wanted definition. That singles
-out one index, so I class it (c).
-
-Its input is realistic: an operator could create the index by hand without
-`DESC`. The founder should note this.
+The edit names a word that occurs in one wanted definition, which singles
+out one index. Its input is realistic: an operator could create the index
+by hand without `DESC`. The founder should note this.
 
 Test that would refuse it: for each index, a case with each column's
-direction changed. That means `DESC` removed, `DESC` added and `ASC`
-added.
+direction changed.
 
 ## Bounds beyond every tested size (do not count)
 
-### B5: only the first 52 column rows read
+- **B5: columns cut at 52.** Passed. The cases have 0 to 52 column rows.
+  `take(51)` (B6) is caught.
+- **N38i and B2: indexes cut at 16 and at 9.** Both passed. `take(8)` (B1)
+  is caught.
+- **B4: constraints cut at 3.** Passed. `take(2)` (B3) is caught.
 
-Passed. The cases have 0 to 52 column rows, so the tests cover a range of
-sizes. `take(51)` (B6) is caught.
-
-### N38i and B2: only the first 16, or 9, index rows read
-
-Both passed. `take(8)` (B1) is caught.
-
-### B4: only the first 3 constraint rows read
-
-Passed. `take(2)` (B3) is caught.
-
-### Note on N38i, B2 and B4
-
-The tested sizes are narrow: index rows 0 and 7 to 9, constraint rows 0 to
-3. An operator who adds two indexes or two constraints of their own has
-more rows than that, and operators adding their own items is endorsed (Go
-founder decision 2026-10-12).
+For indexes and constraints the tested sizes are narrow: index rows 0 and 7
+to 9, constraint rows 0 to 3. An operator who adds two indexes or two
+constraints of their own has more rows than that.
 
 The edit `.take(n)` is deliberate, so these variants are listed and do not
 count.
@@ -172,32 +192,17 @@ and "forty added constraints before the defined ones".
 
 ## Variants the tests caught
 
-The tests that caught them:
-
-- All but A24 and E8 were caught by
-  `every_catalogue_gets_go_s_result_or_go_s_error_text`. Most of them were
-  also caught by
-  `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
-- A24 was caught by
-  `every_boundary_of_the_table_is_quoted_as_the_table_says`.
-- E8 was caught by
-  `catalogue_tests::given_a_name_reported_twice_then_the_later_row_is_compared`
+- **Which tests.** All but A24 and E8 were caught by
+  `every_catalogue_gets_go_s_result_or_go_s_error_text`. A24 was caught by
+  `every_boundary_of_the_table_is_quoted_as_the_table_says`. E8 was caught
+  by `catalogue_tests::given_a_name_reported_twice_then_the_later_row_is_compared`
   and by the golden tests.
-
-The variants:
-
-- **Survivors of the third review, now caught:** N28, N29, D7, A14 and A16.
-- **New at this review, caught:**
-  - E1 to E4: spaces removed from both sides of a definition, a constraint,
-    a type or a default.
-  - E5: a default cut at `::`.
-  - E6: `x`, `;` and spaces trimmed from a type's end.
-  - E7 and E8: `::text` trimmed from an index definition or a default.
-  - E9: `(1)` trimmed from a type.
-  - E11: the comma spacing of a constraint normalised.
-- **All the others from the three earlier reviews**, as listed in the third
-  review: the N, V, A, B and D variants other than those named above as
-  passing.
+- **Caught for the first time:** E10, E10c, E12 and E14.
+- **Caught again:**
+  - every variant the fourth review lists as caught;
+  - N28, N29, D7, A14 and A16;
+  - all the N, V, A, B, D and E variants from the earlier reviews that are
+    not named above as passing.
 
 ## Not run
 
@@ -208,7 +213,11 @@ The variants:
 
 ## Test needed for a pass
 
-For every compared text, one generated case per position where a space can
-be inserted between two characters that have none, with one space inserted
-there and nothing else changed. This refuses E10, E10c, E12, E13 and E14,
-and any other spacing normalisation.
+For every compared text, add one generated case for each whitespace
+character other than the space:
+
+- at the start;
+- at the end;
+- in place of each space, one space at a time.
+
+This refuses F1 to F6 and F8.

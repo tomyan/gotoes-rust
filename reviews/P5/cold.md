@@ -1,84 +1,96 @@
-Commit: f616dd22c108745228ed1fe5a9dd920184a70764
+Commit: 0fa8321a820dbc18782389eb2e0be981d8dcf0e8
 Verdict: pass
 
-# Cold review of slice P5 (schema check), confirm pass
+# Cold review of slice P5 (schema check), second confirm pass
 
-Commit reviewed f616dd2 (the branch head fad77ad adds only review reports on
-top of it). The earlier pass was on c6f52bb; base 192333c (main). Go
-reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
+I reviewed commit 0fa8321. The branch head, 00bffdb, adds only review
+reports on top of it. The previous pass was on f616dd2. The base is
+192333c (main). Go reference: gotoesdev/gotoes at
+9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
 
 ## What I ran
 
-- `scripts/check full` in a scratch worktree at exactly f616dd2 with
-  `CARGO_TARGET_DIR` unset: exit code 0 ("full gate passed"). The worktree was
-  removed afterwards.
-- The generator at f616dd2, as its header says, in a scratch worktree of the
-  Go repository at 9bdd029 with Go 1.24.7 and `DATABASE_URL` unset. The
-  output is byte for byte `golden/postgres_schema_check.json` at f616dd2
-  (`cmp`). It holds 2585 cases, 61 of them accepted. The Go worktree was
-  removed, and `/home/user/gotoes` is unchanged.
-- I compared the reference file at c6f52bb with the one at f616dd2. The
-  first 2039 cases are identical. `go_version`, `queries`, `expected`,
-  `quotes` and `not_printable` are unchanged. All 546 new cases are refused
-  by Go.
+- `scripts/check full` in a scratch worktree at exactly 0fa8321, with
+  `CARGO_TARGET_DIR` unset: exit code 0 ("full gate passed"). I removed the
+  worktree afterwards.
+- The generator at 0fa8321, run as its header says, in a scratch worktree
+  of the Go repository at 9bdd029 with Go 1.24.7 and `DATABASE_URL` unset.
+  - Its output is byte for byte `golden/postgres_schema_check.json` at
+    0fa8321 (`cmp`).
+  - The file holds 3291 cases, of which 61 are accepted.
+  - I removed the Go worktree. `/home/user/gotoes` is unchanged.
+- I compared this file with the one at f616dd2, which the previous pass
+  regenerated and found identical to that commit's file.
+  - The first 2585 cases are identical.
+  - Every other entry is unchanged: `go_version`, `queries`, `expected`,
+    `quotes` and `not_printable`.
+  - Go refuses all 706 new cases.
 - Not run: the mutation gate (`scripts/check deep`).
 
-## What f616dd2 changes
+## What 0fa8321 changes
 
-- No library code. In `golden_tests.rs` only the case count changes, at
-  line 5 and at line 182 (2039 to 2585). The count of accepted cases stays
-  at 61, which matches the regenerated file.
-- The generator, `golden/gen/postgres_schema_check_gen_test.go.txt:418-490,
-  675-683`, adds `genTextVariants` and `genTextEdits`. These take each type,
-  default, index definition and constraint definition of `schema.go`. For
-  each, they remove each space one at a time, double each space one at a
-  time, and append each of the six suffixes. A default with a cast is also
-  given without it. Each case is run under `events` and one other table
-  name. The comments say what the code does:
-  - `genSuffixes` lists the six kinds its comment names.
-  - The new cases come after the old ones and leave them unchanged, as I
-    confirmed above.
-  - Go's `go.mod` says `go 1.23.0`, so each loop variable captured in a
-    closure is a fresh variable per iteration.
-- `MAPPING.md`: see the earlier findings below. No other row changed.
+Outside `reviews/`, 0fa8321 changes three files:
+- the generator;
+- the reference file;
+- the case count at `golden_tests.rs:5` and `:182`, from 2585 to 3291.
 
-## Earlier findings against f616dd2
+The tree diff confirms that `MAPPING.md` and the library code are unchanged.
+No other file still names the old count.
 
-1. **`schema.sql` was mapped to P1's `create_table_sql` (`MAPPING.md:285`).
-   Closed.** The row's Go column now reads "the table definition of
-   `createTableSQL` and `columnDDL` (`schema.go`)" and no longer names
-   `schema.sql`. `schema.sql` now appears only in P1's row
-   (`MAPPING.md:180`, "with the start-up schema check", not yet mapped). It
-   is consistent with P5's row for `TestSchemaSQL_...` (owed, needs a
-   database). The note on duplication in the row is unchanged and still
-   true:
-   - the table definition is in both `src/schema.rs` and
-     `src/schema_check/expected.rs`;
-   - Go's `%q` is in both `src/go_quote.rs` and
-     `src/schema_check/go_quote.rs`, and the two differ on 10,615 code
-     points under Rust 1.97, as measured in the earlier pass;
-   - the choice is left to the founder.
-2. **"The crate exports nothing yet" was false. Closed.** The sentence is
-   gone from the sections for P1 (line 159), P3 (line 185), P2 (line 200)
-   and P5 (line 277). No other occurrence is left in `MAPPING.md`. What
-   remains of each introduction is true, that the items are `pub(crate)`.
-   The crate exports `ReaderError`, `ReaderErrorCause` and `ReaderStep`
-   (`lib.rs:73`), and those are P9's, which its own section says.
+## The generator's new comments
 
-## Unchanged from the earlier pass
+File: `golden/gen/postgres_schema_check_gen_test.go.txt`.
 
-The library code is the code reviewed at c6f52bb, so the findings recorded
-there still hold:
+1. **`genSpaceInsertions` (lines 450-453): true.** The comment says it
+   inserts one space between two characters that have none between them, at
+   each such place in turn. The loop runs `i` from 1 to `len(text)-1` and
+   skips a place only where either neighbour is a space. Every compared text
+   is ASCII, so indexing by byte is indexing by character.
+2. **"A space at the end is one of genSuffixes": true.** `genSuffixes`
+   (line 421) holds `" "`. `genTextVariants` appends it to every type,
+   default, index definition and constraint definition.
+3. **"A space at the start is a case of its own for every type and
+   definition": true.**
+   - Types: "of the type after a space" (line 250).
+   - Index definitions: "with its definition after a space" (line 346).
+   - Constraint definitions: "with its definition after a space"
+     (line 403).
+4. **`genSpaceEdits` (lines 466-468) puts one space before each non-empty
+   default, "which no other case does for every default": true.** Before
+   this commit, the one case with a leading space in a default was the
+   literal `" ''::text"` (line 283). That is a space before the default of
+   `origin_actor` and `origin_agent` only, not before `owner`'s. The new
+   cases cover all three columns with a non-empty default: owner,
+   origin_actor and origin_agent, each under two table names.
+5. **The comment in `genCases` (lines 741-742): true.** It says these cases
+   come after every case above, so that those cases keep their order. The
+   loop is the last in `genCases`, and the first 2585 cases are unchanged.
+   The comment's first sentence, "one space inserted into each compared text
+   where it has none", also covers the leading space before each default.
+   That reading is accurate.
+6. **Loop variables captured in closures are a fresh variable per
+   iteration.** Go's `go.mod` says `go 1.23.0`.
+
+## Earlier findings
+
+- The previous pass (f616dd2) had none.
+- Both findings of the first pass (c6f52bb) concerned `MAPPING.md`. They
+  stay closed, because the file is unchanged since f616dd2:
+  - `schema.sql` is no longer mapped to P1's `create_table_sql`.
+  - "The crate exports nothing yet" is gone.
+
+## Unchanged from the earlier passes
+
+The library code is the code reviewed at c6f52bb and f616dd2. The
+findings recorded there still hold:
 
 - `check_schema`, `differences_from`, `from_rows`, the expected definition,
-  the four query texts and `go_quote` are equal in behaviour to
-  `schema_check.go:19-228`, `schema.go:40-72` and `retired_columns.go:18`.
-- The only items added are `pub(crate)` ones that match their rows.
-- There is one `expect(dead_code)`, and its reason holds.
+  the four query texts and `go_quote` behave as `schema_check.go:19-228`,
+  `schema.go:40-72` and `retired_columns.go:18` do.
+- Every item is `pub(crate)` and matches its row.
+- The one `expect(dead_code)` has a true reason.
 - No query is run and nothing waits.
-- There are no conflict markers at f616dd2, and nothing from another slice
-  is in the slice's diff. The edits to the P1, P2 and P3 introductions are
-  the removal of the one false sentence asked for by finding 2.
+- There are no conflict markers at 0fa8321.
 
 ## Findings that change behaviour, public API or the truth of a statement
 
@@ -86,9 +98,8 @@ None.
 
 ## Notes that do not change the verdict
 
-1. The `%q` table is written from Go 1.24.7 while `go.mod` names toolchain
-   go1.23.11. Both use Unicode 15.0.0, but I could not check against
-   go1.23.11. This is recorded in the `%q` row, as a question for the
-   founder.
-2. P1's `src/go_quote.rs` gives text other than Go's for those 10,615 code
-   points. That is P1's, and it is recorded in row 285.
+1. The `%q` table is written from Go 1.24.7, while `go.mod` names toolchain
+   go1.23.11. Both use Unicode 15.0.0, but I have not checked the table
+   against 1.23.11. This is recorded in the `%q` row of `MAPPING.md`.
+2. P1's `src/go_quote.rs` differs from Go on 10,615 code points under Rust
+   1.97. That is P1's, and row 285 of `MAPPING.md` records it.
