@@ -1,57 +1,56 @@
-Commit: 045354160a28fb9a036879cc1347716382a6a31d
-Verdict: fail
+Commit: a544b75e8b71e1ac5f1a1a0800f856a6198ddd5c
+Verdict: pass
 
-# Test adversary: slice P3, fifth round
+# Test adversary: slice P3, sixth round
 
-**Verdict: fail.** Two class (b) variants pass the tests at 0453541: g68 and g69. One more test, described under "What fails" below, would refuse them both.
+The tests at a544b75 refuse every class (a) and class (b) wrong implementation I tried. The variants that still pass are class (c) or differ only beyond a tested size bound, so the verdict is pass.
 
-## What was reviewed
+## Scope
 
-- **Base:** f486e882afa6af859f9d3f24ff7f55457f18e5f5.
-- **Code:** `crates/gotoes-postgres/src/append_statement_sql.rs`.
-- **Tests:** `crates/gotoes-postgres/src/append_statement_sql/tests.rs`, the new `crates/gotoes-postgres/src/append_statement_sql/keyword_and_shape_tests.rs`, and `golden/postgres_append.json`.
-- **Go reference:** `/home/user/gotoes` at 9bdd029, `postgresstore/append_statement_sql.go`.
-- **Change since 307a501:** 0453541 adds `keyword_and_shape_tests.rs` and its `mod` line. The builder's code is unchanged.
-- **Rule applied:** `.claude/agents/test-adversary.md` at this commit. Class (c) survivors and bound-only survivors are listed and do not fail the slice.
+Base: f486e882afa6af859f9d3f24ff7f55457f18e5f5.
 
-## How it was run
+Files under review:
+- Code: `crates/gotoes-postgres/src/append_statement_sql.rs`.
+- Tests: `crates/gotoes-postgres/src/append_statement_sql/tests.rs` and `crates/gotoes-postgres/src/append_statement_sql/keyword_and_shape_tests.rs`.
+- Golden table: `golden/postgres_append.json`.
 
-- 70 wrong implementations were tried:
-  - the 55 of the first three rounds (v01 to v55);
-  - the 11 of the fourth round (f56 to f66);
-  - 4 new ones (g67 to g70), written against the new key-word test.
-- Each was applied to a fresh worktree at 0453541 and run with `timeout 200 cargo nextest run -p gotoes-postgres --no-fail-fast`, CARGO_TARGET_DIR unset.
-- `scripts/check full` was not run on the survivors.
+Go reference: `/home/user/gotoes` at 9bdd029, `postgresstore/append_statement_sql.go`.
+
+Change since 0453541: a544b75 changes only `keyword_and_shape_tests.rs`. The key-word list is now all 471 key words of PostgreSQL 16. Each word is tried in lower, upper and title case, alone and as each part of `w.events_seq_id_seq`, `public.w`, `w.w` and `w.w.w`. Each name is tried as the table, as the sequence and as both. The builder's code has not changed since the first round.
+
+Rule: `.claude/agents/test-adversary.md` at this commit. Class (c) survivors, and survivors whose only fault is a bound, are listed and do not fail the slice.
+
+## Method
+
+I tried 72 wrong implementations:
+- the 55 of the first three rounds (v01 to v55);
+- the 11 of the fourth round (f56 to f66);
+- the 4 of the fifth round (g67 to g70);
+- 2 new ones (h71, h72), aimed at what a complete PostgreSQL 16 list still leaves out.
+
+Each was applied to a fresh worktree at a544b75 and run with `timeout 200 cargo nextest run -p gotoes-postgres --no-fail-fast`, with CARGO_TARGET_DIR unset. `scripts/check full` was not run on the survivors.
 
 ## Results
 
-- **Previous survivors now caught (11):**
-  - The two class (b) families of the fourth round are caught: v47, f56, f59 and f60.
-  - So are f57 and the class (c) variants v38, v39, v52 and v55.
-  - So are v09 and v49, which were listed as bounds before. Their faults now fall inside the tested range of 12 positions and 12 markers.
-- **Caught in total:** 50 of 70.
-- **Survivors that count:**
-  - Class (a): none.
-  - Class (b): 2 (g68, g69).
-  - Class (c): 8 (v40, v42, v43, v46, v50, v54, g67, g70).
-- **Survive only on a bound:** 9. These are v08, v10, v16, v17, v23, v35, v36, v44 and f66.
-- **Not a wrong implementation:** f64.
+- 54 of the 72 are caught.
+- All four survivors of the fifth round are now caught by `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`:
+  - g67: unreserved key words left out of the earlier list;
+  - g68: reserved parts of qualified names;
+  - g69: the same for the sequence name only;
+  - g70: title case.
+- Survivors that count: none of class (a), none of class (b), and 8 of class (c): v40, v42, v43, v46, v50, v54, h71 and h72.
+- 9 survive only on a bound: v08, v10, v16, v17, v23, v35, v36, v44 and f66.
+- 1 is not a wrong implementation: f64.
 
-## What fails
+### Each family now
 
-g68 and g69 quote a key word that is one part of a dot-qualified name. The new test puts every key word in as a whole name, never as one part of a qualified name. So a helper that quotes reserved parts of a name of the form `schema.relation`, and returns an unqualified name unchanged, passes the tests:
-
-- g68 applies the helper to both names;
-- g69 applies it to the sequence name only.
-
-The helper is a `split_once('.')` whose `None` branch returns the name as given. That is how such a helper is usually written; it needs no knowledge of the tests' values. So I class both as mistakes an author could make, not as contrived edits.
-
-The inputs are outside realistic use, which makes them (b) and not (a):
-
-- Go's `validateTableName` refuses a table name with a dot.
-- `pg_get_serial_sequence` quotes any part of the sequence name that needs it, so a bare reserved part never reaches the builder.
-
-**Test needed:** in `given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, also use each key word as a part of a qualified name: `w.events_seq_id_seq`, `public.w`, `w.w` and `w.w.w`, in lower and in upper case, as the table name and as the sequence name. Compare each with `with_names`. This refuses per-part quoting of names of up to three parts, whether it is written with `split_once` or with `split`.
+- **Key words.** A variant that quotes a name on a key-word test now gets through only with a word list that leaves out every PostgreSQL 16 key word. Any list an author would take (PostgreSQL's reserved words, all of its key words, the SQL standard's reserved words, PostgreSQL 17's key words) holds some PostgreSQL 16 key word, and the test refuses it. h71 and h72 pass only because their lists were filtered against the tested words.
+- **Reference shapes.** These are refused in full up to 10 events and position 11. Every shape variant that survives differs only above those sizes.
+- **Realistic input.** No variant survives except the bounds. Realistic input means:
+  - a table name of `[a-z_][a-z0-9_]*`;
+  - a sequence name from `pg_get_serial_sequence`;
+  - any batch size;
+  - references to earlier positions only.
 
 ## Survivors
 
@@ -61,91 +60,15 @@ None.
 
 ### Class (b): changes results only for inputs outside realistic use
 
-#### g68_reserved_parts_of_qualified_names_quoted
-
-Each part of a dot-qualified table or sequence name is quoted when it is a reserved word. A name without a dot is written as given.
-
-    --- a/append_statement_sql.rs
-    +++ b/append_statement_sql.rs
-    @@ -8,6 +8,16 @@
-     mod keyword_and_shape_tests;
-     #[cfg(test)]
-     mod tests;
-    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
-    +
-    +/// Quotes each part of a schema-qualified name that is a reserved word.
-    +fn quote_parts(name: &str) -> String {
-    +    let quote = |part: &str| if KW.contains(&part) { format!("\"{part}\"") } else { part.to_owned() };
-    +    match name.split_once('.') {
-    +        Some((schema, relation)) => format!("{}.{}", quote(schema), quote(relation)),
-    +        None => name.to_owned(),
-    +    }
-    +}
-     
-     /// A column of the statement's input rows whose value is a bind parameter.
-     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    @@ -113,7 +123,7 @@ pub(crate) fn append_statement_text(
-         }
-         let data = data_expression(&patched);
-         AppendStatementText {
-    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
-    +        sql: statement_sql(&rows.join(",\n"), &quote_parts(table), &quote_parts(sequence_name), &data),
-             parameters: parameters.0,
-         }
-     }
-
-Caught by: nothing.
-
-Checked by hand: with the variant applied, the table `public.user` and the sequence `order.events_seq` are written as `INSERT INTO public."user" (` and `nextval('"order".events_seq')`. Go writes them as given.
-
-Test needed: the qualified key-word names above.
-
-#### g69_reserved_parts_of_qualified_sequence_name_quoted
-
-As g68, for the sequence name only. An author could write this because the sequence name is the one that comes schema-qualified from the database.
-
-    --- a/append_statement_sql.rs
-    +++ b/append_statement_sql.rs
-    @@ -8,6 +8,16 @@
-     mod keyword_and_shape_tests;
-     #[cfg(test)]
-     mod tests;
-    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
-    +
-    +/// Quotes each part of a schema-qualified name that is a reserved word.
-    +fn quote_parts(name: &str) -> String {
-    +    let quote = |part: &str| if KW.contains(&part) { format!("\"{part}\"") } else { part.to_owned() };
-    +    match name.split_once('.') {
-    +        Some((schema, relation)) => format!("{}.{}", quote(schema), quote(relation)),
-    +        None => name.to_owned(),
-    +    }
-    +}
-     
-     /// A column of the statement's input rows whose value is a bind parameter.
-     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    @@ -113,7 +123,7 @@ pub(crate) fn append_statement_text(
-         }
-         let data = data_expression(&patched);
-         AppendStatementText {
-    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
-    +        sql: statement_sql(&rows.join(",\n"), table, &quote_parts(sequence_name), &data),
-             parameters: parameters.0,
-         }
-     }
-
-Caught by: nothing.
-
-The text differs from Go's, but PostgreSQL resolves both forms to the same sequence. Go writes the name inside a `regclass` string literal, and PostgreSQL reads `'user.x'` and `'"user".x'` as the same name.
-
-Test needed: as for g68.
+None.
 
 ### Class (c): needs a deliberate, contrived edit
 
 These do not fail the slice. They are listed so that the founder can read what the rule lets through.
 
-#### g67_untested_unreserved_key_word_table_quoted
+#### h71_sql_standard_only_word_table_quoted
 
-The table name is quoted when it is one of a list of unreserved key words: `version`, `content`, `names`, `index`, `key`, `level`, `system`, `action`, `row`, `rows`, `schema`, `role`, `comment`. The list also has one word that is not a key word, `account`.
+New. The table name is quoted when it is one of a list of SQL-standard reserved words that PostgreSQL 16 does not treat as key words, such as `count`, `date`, `max`, `sum` and `result`.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -153,7 +76,7 @@ The table name is quoted when it is one of a list of unreserved key words: `vers
      mod keyword_and_shape_tests;
      #[cfg(test)]
      mod tests;
-    +const UK: &[&str] = &["version","content","names","index","key","level","system","action","row","rows","schema","role","comment","account"];
+    +const SW: &[&str] = &["abs","avg","count","date","max","min","sum","upper","lower","result","element","signal","cardinality","ceiling","floor","power","sqrt","stddev_pop"];
      
      /// A column of the statement's input rows whose value is a bind parameter.
      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,27 +85,22 @@ The table name is quoted when it is one of a list of unreserved key words: `vers
          let data = data_expression(&patched);
          AppendStatementText {
     -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
-    +        sql: statement_sql(&rows.join(",\n"), &if UK.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if SW.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
              parameters: parameters.0,
          }
      }
 
 Caught by: nothing.
 
-Why (c): `KEY_WORDS` holds all reserved key words, the key words reserved as function or type names, and nine unreserved ones. Two lists an author would naturally write are caught:
+Why (c): the SQL standard's reserved-word list holds `select`, `user`, `all` and many other PostgreSQL key words, and the key-word test refuses it. Only a list stripped of every PostgreSQL 16 key word gets through, and writing one takes knowing the test's values.
 
-- every key word (f57);
-- reserved key words only (f56).
+Effect: the text changes for a table named, for example, `count`. PostgreSQL resolves `"count"` and `count` to the same table, so the statement does the same thing.
 
-A list that leaves out exactly the tested unreserved words takes knowing the test's values.
+Test needed: none that ends the family. For any finite list of tested names there is another word an edit can single out. Without key words, PostgreSQL's own quoting rule gives no reason to quote these names.
 
-This variant changes the text for a table named, for example, `version`. PostgreSQL resolves `"version"` and `version` to the same table.
+#### h72_postgresql_17_key_word_table_quoted
 
-Test needed: the whole of `pg_get_keywords()` in `KEY_WORDS`, unreserved words included, about 500 words. With the whole list, any key-word list an author picks is caught.
-
-#### g70_title_case_key_word_table_quoted
-
-A table name in title case whose lower-case form is a reserved word, such as `User`, is quoted.
+New. The table name is quoted when it is one of the key words PostgreSQL 17 added: `quotes`, `keep`, `omit`, `empty`, `error`, the `json_*` functions, `nested`, `path`, `string`, `source`, `target` and `merge_action`.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -190,7 +108,7 @@ A table name in title case whose lower-case form is a reserved word, such as `Us
      mod keyword_and_shape_tests;
      #[cfg(test)]
      mod tests;
-    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+    +const SW: &[&str] = &["quotes","keep","omit","empty","error","conditional","unconditional","json_exists","json_query","json_value","json_table","json_scalar","json_serialize","nested","path","string","source","target","merge_action"];
      
      /// A column of the statement's input rows whose value is a bind parameter.
      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,16 +117,19 @@ A table name in title case whose lower-case form is a reserved word, such as `Us
          let data = data_expression(&patched);
          AppendStatementText {
     -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
-    +        sql: statement_sql(&rows.join(",\n"), &if table.chars().next().is_some_and(char::is_uppercase) && table.chars().skip(1).all(|c| !c.is_uppercase()) && KW.contains(&table.to_lowercase().as_str()) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if SW.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
              parameters: parameters.0,
          }
      }
 
-Caught by: nothing. The test uses lower case and upper case only.
+Caught by: nothing.
 
-Why (c): the condition on title case is contrived. Go's validator also refuses any name that is not lower case.
+- `given_one_sequence_name_and_shape_with_two_tables_...` uses the table `quotes`, but only counts how often `quotes` appears, and a quoted `"quotes"` still counts two.
+- The key-word test reads PostgreSQL 16, which has none of these words.
 
-Test needed: a mixed-case form of each key word, for example `User`, in the key-word test.
+Why (c): PostgreSQL 17's full key-word list holds the 471 tested words and is refused. Only the words added in 17 get through, and a list of just those takes knowing the test's values. Every word in the list is unreserved, so quoting changes the text and not the table it names.
+
+Test needed: PostgreSQL 17's key words in `KEY_WORDS`, if the store is to support PostgreSQL 17. The test's own comment ties the list to version 16.
 
 #### v40_cache_key_is_the_two_names_joined
     --- a/append_statement_sql.rs
@@ -250,9 +171,9 @@ Test needed: a mixed-case form of each key word, for example `User`, in the key-
 
 Caught by: nothing.
 
-Why (c): it adds a cache whose key is the two names joined. The key-word test builds pairs such as (`user`, `user`) and (`user`, `events_seq_id_seq`), and no two of its pairs join to the same text.
+What it does: it adds a cache whose key is the two names joined together. The key-word test's pairs never join to the same text with a different split.
 
-Test needed: in one test, build `("events", "_seq")` and then `("events_", "seq")` with one shape. Check that the second text holds `JOIN events_ e` and `nextval('seq')`.
+Test needed: in one test, build one shape for `("events", "_seq")` and then for `("events_", "seq")`. Check that the second text holds `JOIN events_ e` and `nextval('seq')`.
 
 #### v42_leading_byte_order_mark_stripped
     --- a/append_statement_sql.rs
@@ -324,7 +245,9 @@ Test needed: U+00A0 in `every_ascii_character_and_more`. No finite list of examp
          }
      }
 
-Caught by: nothing. The names with white space are still built only with shapes that have references. The new shape test uses plain names.
+Caught by: nothing.
+
+Why it gets through: the names that have outer white space are built only with shapes that have references.
 
 Test needed: run the names tests over several shapes: no events, events without references, and 10 events. This also refuses v50.
 
@@ -356,7 +279,9 @@ Test needed: run the names tests over several shapes: no events, events without 
          }
      }
 
-Caught by: nothing. The key-word test builds batches of 2 events only.
+Caught by: nothing.
+
+Why it gets through: the names tests and the key-word test build batches of 2 or 3 events.
 
 Test needed: as for v46.
 
@@ -382,6 +307,8 @@ Test needed: as for v46.
 
 Caught by: nothing.
 
+Why it changes no real input: `pg_get_serial_sequence` returns `pg_temp_N.name`, never `pg_temp.name`.
+
 Test needed: the sequence name `pg_temp.events_seq_seq` in the names test.
 
 ## Bounds beyond the tested sizes (do not count)
@@ -392,15 +319,15 @@ Each of these passed `cargo nextest run`. Its only fault is a bound above every 
 | --- | --- |
 | v08_event_number_wraps_at_256 | Batch sizes 1 to 100 are compared. |
 | v23_events_beyond_100_dropped | As v08. |
-| v36_marker_number_wraps_at_16 | Events with 1 to 12 markers are compared by the shape test. |
+| v36_marker_number_wraps_at_16 | Events with 1 to 12 markers. |
 | v10_position_wraps_at_256 | Positions 0 to 98. |
 | v35_when_branches_beyond_99_dropped | 1 to 10 events with references in the shape test, and 99 in the golden table. |
 | v16_placeholder_number_wraps_at_65536 | Up to 1100 parameters. |
 | v17_parameters_beyond_1100_dropped | As v16. |
-| v44_names_truncated_at_1024_characters | Names of 0 to 137 characters; the same cut at 63 characters (v45) is caught. |
+| v44_names_truncated_at_1024_characters | Names of 0 to 137 characters. The same cut at 63 characters (v45) is caught. |
 | f66_references_sorted_before_patching | Unsorted lists of 1 to 4 markers. |
 
-f66 sorts an event's positions when it has more than 9. The shape test's lists of 12 positions are already in order, so sorting them changes nothing. A test with a list of 12 positions in reverse order would refuse it.
+f66 sorts an event's positions when it has more than 9 markers. The shape test's lists of 12 positions are already in order, so a list of 12 positions in reverse order would refuse f66.
 
 The diffs of these variants:
 
@@ -595,7 +522,7 @@ Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_wher
          }
      }
 
-Caught by: `FAIL`, `[`, `0.260s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v03_sequence_quote_escaped
 
@@ -647,7 +574,7 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.120s]`, `(12/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v06_no_when_branch_for_event_0
 
@@ -665,7 +592,7 @@ Caught by: `FAIL`, `[`, `0.120s]`, `(12/18)`, `gotoes-postgres`, `append_stateme
          }
          let data = data_expression(&patched);
 
-Caught by: `FAIL`, `[`, `0.110s]`, `(16/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v07_position_reduced_modulo_batch_length
 
@@ -693,7 +620,7 @@ Caught by: `FAIL`, `[`, `0.110s]`, `(16/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.097s]`, `(12/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v09_only_first_nine_markers_patched
 
@@ -709,7 +636,7 @@ Caught by: `FAIL`, `[`, `0.097s]`, `(12/18)`, `gotoes-postgres`, `append_stateme
              }
          }
 
-Caught by: `FAIL`, `[`, `0.111s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v11_marker_numbered_across_batch
 
@@ -742,7 +669,7 @@ Caught by: `FAIL`, `[`, `0.111s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.104s]`, `(16/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v12_markers_after_all_rows
 
@@ -758,7 +685,7 @@ Caught by: `FAIL`, `[`, `0.104s]`, `(16/18)`, `gotoes-postgres`, `append_stateme
                  let patch = parameters.patch_expression(event, positions);
                  patched.push(format!("WHEN {event} THEN {patch}"));
 
-Caught by: `FAIL`, `[`, `0.107s]`, `(10/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`, `given_references_in_several_events_when_built_then_each_event_has_its_own_when_branch`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_references_in_several_events_when_built_then_each_event_has_its_own_when_branch`.
 
 ### v13_duplicate_positions_share_a_marker
 
@@ -795,7 +722,7 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
              }
          }
 
-Caught by: `FAIL`, `[`, `0.146s]`, `(15/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_several_references_in_one_event_when_built_then_each_is_patched_with_its_own_positions_sequence`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_several_references_in_one_event_when_built_then_each_is_patched_with_its_own_positions_sequence`.
 
 ### v15_statement_cached_by_table_and_shape
 
@@ -832,7 +759,7 @@ Caught by: `FAIL`, `[`, `0.146s]`, `(15/18)`, `gotoes-postgres`, `append_stateme
 
      /// The parameters of a statement being written, in order.
 
-Caught by: `FAIL`, `[`, `0.098s]`, `(`, `7/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
 
 ### v18_position_at_or_past_batch_end_skipped
 
@@ -862,7 +789,7 @@ Caught by: `FAIL`, `[`, `0.098s]`, `(`, `7/18)`, `gotoes-postgres`, `append_stat
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.096s]`, `(11/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v19_template_filled_by_sequential_replace
 
@@ -944,7 +871,7 @@ Caught by: `given_a_golden_shape_without_erasure_expiry_when_built_then_gos_null
 
      /// The parameters of a statement being written, in order.
 
-Caught by: `FAIL`, `[`, `0.113s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v22_forward_reference_dropped
 
@@ -961,7 +888,7 @@ Caught by: `FAIL`, `[`, `0.113s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.094s]`, `(11/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v24_marker_event_is_the_position_named
 
@@ -980,7 +907,7 @@ Caught by: `FAIL`, `[`, `0.094s]`, `(11/18)`, `gotoes-postgres`, `append_stateme
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
                  );
 
-Caught by: `FAIL`, `[`, `0.115s]`, `(12/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v25_sequence_name_lowercased
 
@@ -1001,7 +928,7 @@ Caught by: `FAIL`, `[`, `0.115s]`, `(12/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `FAIL`, `[`, `0.092s]`, `(`, `8/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v26_statement_cached_by_sequence_and_shape
 
@@ -1041,7 +968,7 @@ Caught by: `FAIL`, `[`, `0.092s]`, `(`, `8/18)`, `gotoes-postgres`, `append_stat
 
      /// The parameters of a statement being written, in order.
 
-Caught by: `FAIL`, `[`, `0.094s]`, `(`, `6/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_one_sequence_name_and_shape_with_two_tables_when_built_then_each_text_has_its_own`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_one_sequence_name_and_shape_with_two_tables_when_built_then_each_text_has_its_own`.
 
 ### v27_backslash_doubled_in_names
 
@@ -1120,7 +1047,7 @@ Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_w
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.097s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v31_empty_sequence_name_derived_from_table
 
@@ -1196,7 +1123,7 @@ Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_wri
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.114s]`, `(16/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v34_position_clamped_to_last_event_after_event_0
 
@@ -1228,7 +1155,7 @@ Caught by: `FAIL`, `[`, `0.114s]`, `(16/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.091s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v37_names_control_characters_to_spaces
 
@@ -1249,7 +1176,7 @@ Caught by: `FAIL`, `[`, `0.091s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `FAIL`, `[`, `0.131s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v38_forward_reference_dropped_after_event_1
 
@@ -1266,7 +1193,7 @@ Caught by: `FAIL`, `[`, `0.131s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.092s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v39_self_reference_skipped_after_event_1
 
@@ -1283,7 +1210,7 @@ Caught by: `FAIL`, `[`, `0.092s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.093s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v41_cache_key_is_the_positions_flattened
 
@@ -1329,7 +1256,7 @@ Caught by: `FAIL`, `[`, `0.093s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
 
      /// The parameters of a statement being written, in order.
 
-Caught by: `FAIL`, `[`, `0.137s]`, `(14/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`.
+Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v45_names_truncated_at_63_characters
 
@@ -1376,7 +1303,7 @@ Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_w
          }
      }
 
-Caught by: `FAIL`, `[`, `0.104s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`.
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
 
 ### v48_unqualified_table_given_public_schema
 
@@ -1401,7 +1328,7 @@ Caught by: `FAIL`, `[`, `0.104s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_where_go_writes_it`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
+Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_where_go_writes_it`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
 
 ### v49_position_past_batch_end_and_above_9_skipped
 
@@ -1431,7 +1358,7 @@ Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_wher
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.098s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### v51_no_parameters_when_table_is_not_lower_case_ascii
 
@@ -1475,7 +1402,7 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
          }
      }
 
-Caught by: `FAIL`, `[`, `0.109s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`.
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
 
 ### v53_when_branches_sorted_as_text
 
@@ -1507,7 +1434,7 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: `FAIL`, `[`, `0.109s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### f56_every_reserved_key_word_table_quoted
 
@@ -1531,7 +1458,7 @@ Caught by: `FAIL`, `[`, `0.109s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `FAIL`, `[`, `0.095s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`.
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
 
 ### f57_key_word_table_quoted_including_unreserved
 
@@ -1555,7 +1482,7 @@ Caught by: `FAIL`, `[`, `0.095s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `FAIL`, `[`, `0.096s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`.
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
 
 ### f58_reserved_key_word_table_quoted_any_case
 
@@ -1579,7 +1506,7 @@ Caught by: `FAIL`, `[`, `0.096s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `FAIL`, `[`, `0.113s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given`, `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### f59_single_event_batch_references_ignored
 
@@ -1595,7 +1522,7 @@ Caught by: `FAIL`, `[`, `0.113s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
                  patched.push(format!("WHEN {event} THEN {patch}"));
              }
 
-Caught by: `FAIL`, `[`, `0.097s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### f60_else_left_out_when_every_event_is_patched
 
@@ -1615,7 +1542,7 @@ Caught by: `FAIL`, `[`, `0.097s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
              sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
              parameters: parameters.0,
 
-Caught by: `FAIL`, `[`, `0.120s]`, `(18/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+Caught by: `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### f61_public_schema_stripped_from_sequence
 
@@ -1631,7 +1558,7 @@ Caught by: `FAIL`, `[`, `0.120s]`, `(18/18)`, `gotoes-postgres`, `append_stateme
          }
      }
 
-Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
 
 ### f62_event_0_references_ignored_when_alone_in_batch_or_first
 
@@ -1647,7 +1574,7 @@ Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_wri
                  patched.push(format!("WHEN {event} THEN {patch}"));
              }
 
-Caught by: `FAIL`, `[`, `0.090s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`.
+Caught by: `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### f63_self_reference_uses_row_sequence
 
@@ -1662,7 +1589,7 @@ Caught by: `FAIL`, `[`, `0.090s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
              expression + "::jsonb"
          }
 
-Caught by: `FAIL`, `[`, `0.101s]`, `(12/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
 
 ### f65_case_branches_in_reverse_order
 
@@ -1677,11 +1604,125 @@ Caught by: `FAIL`, `[`, `0.101s]`, `(12/18)`, `gotoes-postgres`, `append_stateme
          AppendStatementText {
              sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
 
-Caught by: `FAIL`, `[`, `0.088s]`, `(17/18)`, `gotoes-postgres`, `append_statement_sql::keyword_and_shape_tests::given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`.
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_references_in_one_event_or_every_event_of_1_to_10_when_built_then_the_case_is_gos`.
+
+### g67_untested_unreserved_key_word_table_quoted
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -8,6 +8,7 @@
+     mod keyword_and_shape_tests;
+     #[cfg(test)]
+     mod tests;
+    +const UK: &[&str] = &["version","content","names","index","key","level","system","action","row","rows","schema","role","comment","account"];
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -113,7 +114,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if UK.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
+
+### g68_reserved_parts_of_qualified_names_quoted
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -8,6 +8,16 @@
+     mod keyword_and_shape_tests;
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+    +
+    +/// Quotes each part of a schema-qualified name that is a reserved word.
+    +fn quote_parts(name: &str) -> String {
+    +    let quote = |part: &str| if KW.contains(&part) { format!("\"{part}\"") } else { part.to_owned() };
+    +    match name.split_once('.') {
+    +        Some((schema, relation)) => format!("{}.{}", quote(schema), quote(relation)),
+    +        None => name.to_owned(),
+    +    }
+    +}
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -113,7 +123,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &quote_parts(table), &quote_parts(sequence_name), &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
+
+### g69_reserved_parts_of_qualified_sequence_name_quoted
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -8,6 +8,16 @@
+     mod keyword_and_shape_tests;
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+    +
+    +/// Quotes each part of a schema-qualified name that is a reserved word.
+    +fn quote_parts(name: &str) -> String {
+    +    let quote = |part: &str| if KW.contains(&part) { format!("\"{part}\"") } else { part.to_owned() };
+    +    match name.split_once('.') {
+    +        Some((schema, relation)) => format!("{}.{}", quote(schema), quote(relation)),
+    +        None => name.to_owned(),
+    +    }
+    +}
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -113,7 +123,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), table, &quote_parts(sequence_name), &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
+
+### g70_title_case_key_word_table_quoted
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -8,6 +8,7 @@
+     mod keyword_and_shape_tests;
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -113,7 +114,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if table.chars().next().is_some_and(char::is_uppercase) && table.chars().skip(1).all(|c| !c.is_uppercase()) && KW.contains(&table.to_lowercase().as_str()) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given`.
 
 ## Notes
 
-- **f64 is not a wrong implementation.** f64_patched_branches_deduplicated skips a `WHEN` branch whose text equals one already written. Each branch starts with its own event number, so no two branches are ever equal, and the variant writes the same text as the code.
+- f64_patched_branches_deduplicated is not a wrong implementation. It skips a `WHEN` branch whose text equals one already written. Each branch starts with its own event number, so no two branches are ever equal, and the variant writes the same text as the code.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1696,9 +1737,4 @@ Caught by: `FAIL`, `[`, `0.088s]`, `(17/18)`, `gotoes-postgres`, `append_stateme
          }
          let data = data_expression(&patched);
 
-- **Realistic input finds no survivors.** Realistic input here means a table name of `[a-z_][a-z0-9_]*`, a sequence name from `pg_get_serial_sequence`, any batch size, and references to earlier positions only. For that input, no variant tried survives other than the bounds.
-  - g67 changes only the text for an unreserved key-word table name, and PostgreSQL resolves the quoted and unquoted forms to the same table.
-  - Every other edit tried on this input is refused by the golden table, the 1-to-100 test, the names test or the new shape test.
-- **Family 2 is closed.** The fourth round's family 2 (reference shapes, including v38, v39 and v55) is refused in full up to 10 events and position 11.
-- **Family 1 is closed for whole names only.** Family 1 (key words) is refused for whole names. Its remaining forms are g68 and g69 (key words inside qualified names), and g67 and g70, which are class (c).
-- **Worktree removed.** The scratch worktree at `/tmp/claude-0/-home-user/05a7c4c4-0954-5bd5-8097-e8f076435978/scratchpad/adv-P3` has been removed.
+- The scratch worktree at `/tmp/claude-0/-home-user/05a7c4c4-0954-5bd5-8097-e8f076435978/scratchpad/adv-P3` has been removed.
