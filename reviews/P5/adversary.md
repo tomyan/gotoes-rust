@@ -1,195 +1,42 @@
-Commit: e3f7c2be60324d91d2c6589eaaa11fb4c911e3e3
+Commit: c6f52bb250be18fc810b0ae420baad461fd1ecb1
 Verdict: fail
 
-# Test adversary: slice P5 (schema check), second review
+# Test adversary: slice P5 (schema check), third review
 
-Base 895257ad5e3b6f4bba04fc9f93e9558c9e3be7f8. The first review was of
-1f245c9. Each variant was applied to a scratch worktree at the commit and run
-with `cargo nextest run -p gotoes-postgres` (47 tests at the commit, all
-passing). Every variant that passed the tests was then formatted with
-`cargo fmt` and run through `scripts/check full`, which also passed for each
-of them. 53 wrong variants were tried: 24 were caught, 27 passed and count,
-2 passed and are bounds.
+Base 192333c71ee4972a53120ecc3b39bac579641974. The second review was of
+e3f7c2b. I applied each variant to a scratch worktree at the commit and ran
+`timeout 200 cargo nextest run -p gotoes-postgres --no-fail-fast` (171 tests
+at the commit, all passing). I tried 120 wrong variants:
 
-All 16 variants that passed at 1f245c9 (14 counted, 2 bounds) are caught at
-this commit by the generated cases the commit added.
+- 109 were caught.
+- 4 passed and count: N28, N29 and D7 (class b, one family) and A14 (class b).
+- 1 passed and is class (c): A20.
+- A16 passed and is class (b), but it is weak, and I record it as such below.
+- D1 passed and is class (c).
+- 4 passed and are bounds only: N38i, B2, B4 and B5.
 
-What still passes is of three kinds, none of class (a):
+I re-ran every variant from the second review. 27 of them passed there and
+counted. All are caught at this commit except N28 and N29.
 
-- Whitespace removed from one end only. The new cases put a space on both
-  ends of a type, a definition and a name, so an implementation that trims
-  one end still sees a difference and still prints Go's sentence. Only the
-  default has a case for each end.
-- Comparison that ignores letter case where no upper-case case exists: the
-  index definition and the constraint's name. Columns and indexes have
-  "named in upper case"; constraints do not.
-- Deliberate exceptions for one value, or for a pair of edits no case
-  combines.
+All diffs are against `crates/gotoes-postgres/src/schema_check.rs`.
 
-No variant found changes a result for a value PostgreSQL's catalogues return
-for a table an operator could plausibly have, except N12 and N13, whose
-inputs an operator could make and whose edits are deliberate.
+## How I classed the variants
 
-All diffs are against `crates/gotoes-postgres/src/schema_check.rs` unless a
-file is named.
+The rule names three edits that take intent:
 
-## Variants that passed
+- an edit that singles out one input;
+- an edit that hides behind a check no test can reach;
+- an edit that defeats a test by knowing its values.
 
-### N1, N2, N3, N35, N4, N36: whitespace ignored at one end of a type or a definition. Class (b)
+Only those are class (c). A general normalisation does none of the three.
+Examples are "ignore the spacing after commas" and "ignore a type's
+modifier". If it changes results only for text the catalogue functions never
+return, it is class (b), not (c). The second review classed N28 and N29 as
+(c). I class them as (b) under this reading, and that decides the verdict.
 
-```diff
--        if got.data_type != want.data_type {
-+        if got.data_type.trim_end() != want.data_type {
-```
-```diff
--        if got.data_type != want.data_type {
-+        if got.data_type.trim_start() != want.data_type {
-```
-```diff
--        if got.definition != want.definition {
-+        if got.definition.trim_end() != want.definition {
-```
-```diff
--        if got.definition != want.definition {
-+        if got.definition.trim_start() != want.definition {
-```
-```diff
--            Some(got) if got != want.definition => {
-+            Some(got) if got.trim_end() != want.definition => {
-```
-```diff
--            Some(got) if got != want.definition => {
-+            Some(got) if got.trim_start() != want.definition => {
-```
+## Variants that passed and count
 
-No test caught any of the six. The cases "of the type between spaces" and
-"with its definition between spaces" have a space at both ends; after one end
-is trimmed the other still differs, and the sentence prints the untrimmed
-text, as Go's does. `trim()` at both ends (V1, V3, V4) is caught. The
-catalogue functions do not return padded text.
-
-Test needed: generated cases with a leading space alone and a trailing space
-alone on each column's type, each index's definition and each constraint's
-definition, as the default already has (`" ''::text"` and "with its default
-followed by a space").
-
-### N5, N7, N37, N6: whitespace ignored at one end of a name. Class (b)
-
-```diff
-             columns: columns
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_end().to_owned(), row))
-```
-```diff
-             indexes: indexes
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_end().to_owned(), row))
-```
-```diff
--                .map(|row| (row.name, row.definition))
-+                .map(|row| (row.name.trim_end().to_owned(), row.definition))
-```
-```diff
--            if self.columns.contains_key(name) {
-+            if self.columns.keys().any(|key| key.trim_start() == name) {
-```
-
-No test caught any of the four (column, index, constraint, retired column).
-The "named between spaces" cases have a space at both ends. `trim_start` on
-a constraint's name (N8) is caught, by the table named `" quotes "`, whose
-own names begin with a space. Such a name needs a quoted identifier.
-
-Test needed: generated cases with a column, an index and a constraint named
-with a leading space alone and with a trailing space alone (Go: "missing
-..."), and a column named as the retired one with a leading space alone and
-with a trailing space alone (Go: accepted).
-
-### N10: a constraint found under a name in another letter case. Class (b)
-
-```diff
--        match self.constraints.get(name) {
-+        match self
-+            .constraints
-+            .iter()
-+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-+            .map(|(_, value)| value)
-+        {
-```
-
-No test caught it. `QUOTES_PKEY` stands in for `quotes_pkey`. The generator
-has "named in upper case" for every column and every index and not for a
-constraint. The name needs a quoted identifier.
-
-Test needed: a generated case "constraint <suffix> named in upper case" for
-each constraint (Go: "missing constraint ...").
-
-### N9: an index definition compared without regard to letter case. Class (b)
-
-```diff
--        if got.definition != want.definition {
-+        if !got.definition.eq_ignore_ascii_case(want.definition) {
-```
-
-No test caught it. `BTREE (OWNER)` is accepted. The constraint definition
-has "in lower case" and the type has "of the type in upper case"; the index
-definition has neither. `pg_get_indexdef` writes the method in lower case and
-a column of an upper-case name in quotes, so only a made-up row differs. The
-same edit on the default (N11) is caught.
-
-Test needed: a generated case "index <suffix> with its definition in upper
-case" for each index (Go: "index ... is ..., want ...").
-
-### N12: a column whose name ends with the retired name is taken for the retired column. Class (c)
-
-```diff
--            if self.columns.contains_key(name) {
-+            if self.columns.keys().any(|key| key.ends_with(name)) {
-```
-
-No test caught it. An operator's column `old_erasure_on_newer_aggregate_event`
-is refused as retired; Go accepts it. The generator has the name with a
-suffix (`..._2`) and not with a prefix. An operator could make the input; the
-edit is deliberate.
-
-Test needed: a generated case "a column named as the retired one with a
-prefix" (Go: accepted).
-
-### N13: an index is not missing when a constraint has its name. Class (c)
-
-```diff
-         let Some(got) = self.indexes.get(name) else {
-+            if self.constraints.contains_key(name) {
-+                return;
-+            }
-             differences.push(format!("missing index {name}"));
-```
-
-No test caught it. The indexes query leaves out an index that backs a
-constraint, so a table where `idx_quotes_owner` is a `UNIQUE (owner)`
-constraint reports no index of that name and Go says "missing index
-idx_quotes_owner". The generator has the converse ("constraint ... reported
-as an index and not a constraint") and not this.
-
-Test needed: a generated case "index <suffix> reported as a constraint and
-not an index" for each index (Go: "missing index ...").
-
-### N17: an alias accepted for a type. Class (c)
-
-```diff
--        if got.data_type != want.data_type {
-+        if got.data_type != want.data_type
-+            && !(got.data_type == "timestamptz" && want.data_type == "timestamp with time zone")
-+        {
-```
-
-No test caught it. `format_type` does not return the alias.
-
-Test needed: generated cases with each column's type as its alias
-(`timestamptz`, `int8`, `varchar`), expecting "has type ..., want ...".
-
-### N28, N29: a definition compared without the space after a comma. Class (c)
+### N28, N29, D7: a definition compared without the space after its commas. Class (b)
 
 ```diff
 -        if got.definition != want.definition {
@@ -199,182 +46,267 @@ Test needed: generated cases with each column's type as its alias
 -            Some(got) if got != want.definition => {
 +            Some(got) if got.replace(", ", ",") != want.definition.replace(", ", ",") => {
 ```
-
-No test caught either. `btree (owner,namespace)` is accepted. The catalogue
-functions always write the space.
-
-Test needed: generated cases with each index's and each constraint's
-definition written without the spaces after its commas.
-
-### N27, N30: a doubled space read as one. Class (c)
-
 ```diff
--            Some(got) if got != want.definition => {
-+            Some(got) if got.replace("  ", " ") != want.definition => {
+-        if got.definition != want.definition {
++        if got.definition.replace(",", ", ").replace(",  ", ", ") != want.definition {
 ```
+
+No test caught any of the three.
+
+The case "with no space after its commas or before its bracket" removes both
+spaces at once, as in `btree(owner,namespace)` and `UNIQUE(owner,...)`.
+After the commas are normalised, the bracket still differs. The variant
+therefore still reports a difference, and the sentence prints the text it
+was given, as Go's does.
+
+So the variants accept `btree (owner,namespace)` and
+`UNIQUE (owner,namespace,aggregate_type,aggregate_id,id)`, where Go refuses
+both. `pg_get_indexdef` and `pg_get_constraintdef` always write the space,
+so these inputs fall outside realistic use. The edit is a general spacing
+leniency, not aimed at one value.
+
+Test needed: for each index over more than one column and for the unique
+constraint, a generated case whose definition has the commas' spaces removed
+and nothing else changed. Go's answer is "index ... is ..., want ..." or
+"constraint ... is ..., want ...".
+
+One test refuses the whole family of spacing normalisations, including this
+one, N27 and N30. For every compared text (type, default, index definition,
+constraint definition), it would add one case per space removed, one space
+at a time, and one case per space doubled, one space at a time.
+
+### A14: a column's type compared without a parenthesised modifier. Class (b)
+
 ```diff
 -        if got.data_type != want.data_type {
-+        if got.data_type.replace("  ", " ") != want.data_type {
++        if got.data_type.split('(').next().unwrap_or_default() != want.data_type {
 ```
 
-No test caught either. `PRIMARY  KEY (seq)` and `timestamp  with time zone`
-are accepted. Only a made-up row differs.
+No test caught it. The variant accepts `text(10)`, `bigint(8)`, `jsonb(1)`
+and `timestamp with time zone(3)`, which Go refuses.
 
-Test needed: generated cases with a doubled space inside a type and inside
-a definition.
+The suffixes the generator appends to a type are `[]` and the near names.
+None of them is a bracket. A type with a real modifier, such as
+`character varying(255)`, still differs before the bracket. `format_type`
+writes no modifier for the four types the schema uses, so the inputs fall
+outside realistic use. The edit ("ignore the typmod") is general.
 
-### N33, N34: a semicolon at the end ignored. Class (c)
+Test needed: each column's type with `(1)` appended (Go: "has type ...,
+want ..."). The family is "text added after a compared value". One test
+refuses it: for every type, default and definition, a case for each of
+several suffixes of different kinds appended alone: `(1)`, `[]`, `;`, `x`,
+`::text` and a space.
+
+### A16: a default compared without its `::text` cast. Class (b), weakly
 
 ```diff
 -        if got.default_sql != want.default_sql {
-+        if got.default_sql.trim_end_matches(';') != want.default_sql {
++        if got.default_sql.trim_end_matches("::text") != want.default_sql.trim_end_matches("::text") {
 ```
+
+No test caught it. The variant accepts `'default'` for `owner` and `''` for
+`origin_actor` and `origin_agent`, which Go refuses. `pg_get_expr` always
+writes the cast for a text column's literal default.
+
+I class it (b), not (c), because the edit applies to every default the
+schema has, not to one. A reader who holds that naming the `::text` token
+is "knowing the values" would class it (c). It does not decide the verdict.
+
+Test needed: each default written without its cast (Go: "has default ...,
+want ...").
+
+## Class (c) variants that passed (do not fail the slice)
+
+### A20: `attidentity` "D" read as BY DEFAULT
+
+```diff
+-        "d" => "GENERATED BY DEFAULT AS IDENTITY",
++        "d" | "D" => "GENERATED BY DEFAULT AS IDENTITY",
+```
+
+No test caught it. For `seq` with identity `D`, the variant prints "is
+GENERATED BY DEFAULT AS IDENTITY, want GENERATED ALWAYS AS IDENTITY". Go
+prints "is not an identity column, want ...".
+
+The cases have `A` and not `D`. The ASCII-case-insensitive version (D4) is
+caught. The edit singles out one value, and `attidentity` is never `D`.
+
+Test that would refuse it and its family: every one-character `attidentity`
+from U+0000 to U+00FF on `seq` and on `id`.
+
+### D1: an index definition compared without `DESC`
+
 ```diff
 -        if got.definition != want.definition {
-+        if got.definition.trim_end_matches(';') != want.definition {
++        if got.definition.replace(" DESC", "") != want.definition.replace(" DESC", "") {
 ```
 
-No test caught either. Only a made-up row differs.
+No test caught it. The variant accepts `btree (owner, schema_type, seq)`
+for `idx_<table>_owner_schema_type_seq_desc`, which Go refuses
+("index ... is btree (owner, schema_type, seq), want btree (owner,
+schema_type, seq DESC)").
 
-Test needed: generated cases with a default and a definition followed by
-`;`. A case that appends one character of each of several kinds (`;`, `)`,
-a letter) to every compared text would refuse this family.
+An operator could make this input by creating the index by hand without
+`DESC`. The edit names a word that occurs in one wanted definition, which
+singles out that index, so I class it (c). The founder should note that the
+input is realistic.
 
-### N26, N39: a column found under another name when its own is absent. Class (c)
-
-```diff
--        let Some(got) = self.columns.get(name) else {
-+        let Some(got) = self
-+            .columns
-+            .get(name)
-+            .or_else(|| self.columns.get(&format!("\"{name}\"")))
-+        else {
-```
-```diff
-+            .or_else(|| self.columns.get(&format!("{name}_new")))
-```
-
-No test caught either: a column named `"owner"` with the quotes in the name,
-or `owner_new`, stands in for a missing `owner`. The generator renames an
-index and a constraint with a suffix and with a part of the name removed; a
-column it renames only to upper case and between spaces.
-
-Test needed: generated cases "column <name> renamed with a suffix" and
-"column <name> named in double quotes" (Go: "missing column ...").
-
-### N23, N40, N25: one check skipped for a pair of values no case combines. Class (c)
-
-```diff
--        if !got.valid {
-+        if !got.valid && !got.definition.is_empty() {
-```
-```diff
--        if got.not_null != want.not_null {
-+        if got.not_null != want.not_null && !got.data_type.ends_with(']') {
-```
-```diff
--            if self.columns.contains_key(name) {
-+            if self
-+                .columns
-+                .get(name)
-+                .is_some_and(|row| !row.not_null || row.data_type != "boolean")
-+            {
-```
-
-No test caught any of the three. Each edit of the generator is applied alone
-to a matching table; the only combinations are "different in every way" and
-"unique and invalid". So an invalid index with an empty definition, a column
-of type `text[]` with the other nullability, and the retired column as
-`boolean NOT NULL` (the cases have it as nullable `boolean` and as
-`text NOT NULL`) are not among the cases.
-
-Test needed: generated cases that apply two edits of one item together, for
-every pair of a column's fields and of an index's fields, and the retired
-column once for each pair of a type and a nullability.
-
-### N32: `;;` in the error's text written as `;`. Class (c)
-
-```diff
--                differences.join("; ")
-+                differences.join("; ").replace(";;", ";")
-```
-
-No test caught it. No type, default or definition in the cases holds two
-semicolons together. `the_differences_are_the_sentences_of_go_s_error_in_its_order`
-builds the text from the differences itself and so does not see `Display`;
-`every_catalogue_gets_go_s_result_or_go_s_error_text` does, with no such
-value.
-
-Test needed: a generated default holding `;;` and one holding `; ` (the
-separator), for example `'a;;b; c'::text`.
+Test that would refuse it: for each index, a case with the direction of
+each column changed (`DESC` removed, `DESC` added, `ASC` added).
 
 ## Bounds beyond every tested size (do not count)
 
-### N15: derived names cut at 100 characters
-
-`schema_check/expected.rs`:
-```diff
--                name: format!("{prefix}{table_name}_{suffix}"),
-+                name: format!("{prefix}{table_name}_{suffix}")
-+                    .chars()
-+                    .take(100)
-+                    .collect(),
-```
-
-Passed. The generator's table names run from 0 to 67 characters, so the
-longest derived name is 98. The cut at 63 (V7 of the first review) is now
-caught.
-
-### N38: only the first 32 column rows read
+### B5: only the first 52 column rows read
 
 ```diff
              columns: columns
                  .into_iter()
-+                .take(32)
++                .take(52)
 ```
 
-Passed. The cases have from 0 to 14 column rows.
+Passed. The cases have 0 to 52 column rows, including "forty added columns
+before the defined ones", so the tests cover a range of sizes. `take(51)`
+(B6) and `take(32)` (N38, which passed at e3f7c2b) are caught.
+
+### N38i, B2: only the first 16, or 9, index rows read
+
+```diff
+             indexes: indexes
+                 .into_iter()
++                .take(9)
+```
+
+Both passed. `take(8)` (B1) is caught.
+
+### B4: only the first 3 constraint rows read
+
+```diff
+             constraints: constraints
+                 .into_iter()
++                .take(3)
+```
+
+Passed. `take(2)` (B3) is caught.
+
+### Note on N38i, B2 and B4
+
+For indexes and constraints the tested sizes are narrow: index rows 0 and
+7 to 9, constraint rows 0 to 3. At most one row is added beyond the
+definition. A bound at the largest tested size passes.
+
+An operator who adds two indexes of their own, or two CHECK or foreign-key
+constraints, has more rows than that. Operators adding their own items is
+an endorsed use (Go founder decision 2026-10-12). Under either reading the
+edit `.take(n)` is deliberate, so these variants do not fail the slice.
+
+Test that would refuse them: "forty added indexes before the defined ones"
+and "forty added constraints before the defined ones", as the columns
+already have.
 
 ## Variants the tests caught
 
-All were caught by `every_catalogue_gets_go_s_result_or_go_s_error_text` and
-`the_differences_are_the_sentences_of_go_s_error_in_its_order`; V7 and V8
-also by `the_expected_schema_is_go_s_definition_for_every_table_name`.
+The tests that caught them:
 
-| Variant | Diff | First review |
-|---|---|---|
-| V15: a type accepted when it starts with the wanted type | `if !got.data_type.starts_with(want.data_type) {` | passed |
-| V16: a constraint accepted when it starts with the wanted definition | `Some(got) if !got.starts_with(want.definition) => {` | passed |
-| V21: a type accepted when it ends with the wanted type | `if !got.data_type.ends_with(want.data_type) {` | passed |
-| V22: a constraint accepted when it ends with the wanted definition | `Some(got) if !got.ends_with(want.definition) => {` | passed |
-| V20: an index accepted when it ends with the wanted definition | `if !got.definition.ends_with(want.definition) {` | passed |
-| V1: a type trimmed | `if got.data_type.trim() != want.data_type {` | passed |
-| V2: a default trimmed at its end | `if got.default_sql.trim_end() != want.default_sql {` | passed |
-| V3: an index definition trimmed | `if got.definition.trim() != want.definition {` | passed |
-| V4: a constraint definition trimmed | `Some(got) if got.trim() != want.definition => {` | passed |
-| V5: column names trimmed | `.map(\|row\| (row.name.trim().to_owned(), row))` | passed |
-| V25: the retired column found under a padded name | `if self.columns.keys().any(\|key\| key.trim() == name) {` | passed |
-| V6: the first character of `attidentity` compared | `if got.identity.chars().next() != want.identity.chars().next() {` | passed |
-| V8: derived names from the trimmed table name | `expected.rs`: `format!("{prefix}{}_{suffix}", table_name.trim())` | passed |
-| V17: the table name trimmed in the errors | `let table_name = table_name.trim().to_owned();` | passed |
-| V7: derived names cut at 63 characters | `expected.rs`: `.chars().take(63).collect()` | passed (bound) |
-| V18: at most 32 differences listed | `differences.truncate(32);` | passed (bound) |
-| N16: at most 74 differences listed | `differences.truncate(74);` | new |
-| N8: constraint names trimmed at the start | `.map(\|row\| (row.name.trim_start().to_owned(), row.definition))` | new |
-| N11: a default compared without regard to letter case | `if !got.default_sql.eq_ignore_ascii_case(want.default_sql) {` | new |
-| N18: the last byte of `attidentity` compared | `if got.identity.as_bytes().last() != want.identity.as_bytes().last() {` | new |
-| N19: `attidentity` trimmed at the start | `if got.identity.trim_start() != want.identity {` | new |
-| N20: `attidentity` accepted when it ends with the wanted value | `if !got.identity.ends_with(want.identity) \|\| got.identity.is_empty() != want.identity.is_empty() {` | new |
-| N21: a default trimmed at its start | `if got.default_sql.trim_start() != want.default_sql {` | new |
-| N22: UNIQUE said only of a btree index | `if got.unique && got.definition.starts_with("btree") {` | new |
+- Every variant below except A24 was caught by
+  `every_catalogue_gets_go_s_result_or_go_s_error_text`. A24 was caught only
+  by `every_boundary_of_the_table_is_quoted_as_the_table_says`.
+- All except N6, N32 and B6 were also caught by
+  `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
+- A8 was also caught by
+  `catalogue_tests::given_a_name_reported_twice_then_the_later_row_is_compared`.
+- A11 was also caught by
+  `catalogue_tests::given_the_rows_of_a_table_of_another_name_then_every_index_and_constraint_is_missing`.
+- V7, V7b, V8 and N15 were also caught by
+  `the_expected_schema_is_go_s_definition_for_every_table_name`.
+- The `go_quote` variants (A22 to A28) were caught by
+  `a_string_is_quoted_as_go_s_percent_q_quotes_it` or
+  `every_boundary_of_the_table_is_quoted_as_the_table_says`.
 
-The eight variants the first review found caught (V9 to V14, V19, V23) were
-not run again; the code they edit and the tests that caught them are
-unchanged between 1f245c9 and this commit, apart from added cases.
+### From the second review: passed at e3f7c2b, caught now
+
+- **N1, N2, N3, N35, N4, N36.** A type, an index definition or a constraint
+  definition trimmed at one end.
+- **N5, N7, N37, N6.** Names trimmed at their end. The retired column found
+  by `trim_start`.
+- **N10.** A constraint name matched without regard to letter case.
+- **N9.** An index definition compared without regard to letter case.
+- **N12.** The retired column matched by `ends_with`.
+- **N13.** An index not missing when a constraint has its name.
+- **N17.** `timestamptz` accepted as an alias.
+- **N27, N30.** A doubled space read as one, in a constraint and in a type.
+- **N33, N34.** A semicolon at the end ignored, in a default and in an index
+  definition.
+- **N26, N39.** A column found as `"name"` or as `name_new`.
+- **N23.** INVALID skipped for an empty definition.
+- **N40.** Nullability skipped for array types.
+- **N25.** The retired column skipped when it is `boolean NOT NULL`.
+- **N32.** `;;` written as `;` in the error.
+- **N15.** Derived names cut at 100 characters. The 240-character table name
+  catches it.
+- **N38.** Columns cut at 32. The forty added columns catch it.
+
+### From the reviews before: caught then and caught now
+
+V1 to V8, V15 to V18, V20 to V22, V25, N8, N11, N16, and N18 to N22.
+
+### New variants, caught
+
+- **Names.** Trimmed at the start: columns (N5s) and indexes (N7s). The
+  retired column found by `trim_end` (N6e). Names matched without regard to
+  letter case: indexes (N10i), columns (N10c) and the retired column (N10r).
+  The retired column found by `starts_with` (N12b) or `contains` (N12c).
+- **Missing items.** A constraint not missing when an index has its name
+  (N13b).
+- **Letter case.** Types (N9t), constraint definitions (N9c) and
+  `attidentity` (N11i) compared without regard to letter case.
+- **Whitespace and semicolons.** A doubled space in an index definition
+  (N27i). Whitespace runs collapsed, by `split_whitespace`, in a type, an
+  index definition and a constraint definition (N30w, N30iw, N30cw). A
+  constraint's trailing semicolon ignored (N34c). `attidentity` trimmed at
+  its end (N19e).
+- **Prefixes and contains.** An index definition accepted when it starts
+  with the wanted one (V20s). `contains` used for a definition, a constraint
+  and a type (A13, A13c, A13t).
+- **Compared only in one direction.** Default compared only where one is
+  wanted (A1). Identity compared only where one is wanted (A2). Nullability
+  checked in one direction only (A3, A3b).
+- **Identity.** Compared by its description (A4). Compared by its first
+  character (A18). Mapping `A` to ALWAYS (A19). Any other value read as BY
+  DEFAULT (A21). The match made case-insensitive (D4).
+- **Defaults.** Printed with Rust's `{:?}` (A5).
+- **Unique and invalid.** UNIQUE said only of a valid index (A6). INVALID
+  said only of a non-unique index (A7).
+- **Duplicate rows.** The first duplicate kept instead of the later one:
+  columns, indexes and constraints (A8, A8i, A8c).
+- **Table name.** The schema prefix dropped from the table name (A9). The
+  table name lower-cased (A10).
+- **Order and existence.** Differences sorted (A11). A table with no columns
+  reported as missing (A12).
+- **Types.** `[]` stripped (A15). `public.` stripped (A17). The typmod
+  stripped and the type trimmed at its end (D5). A difference list that
+  stops at an empty type (A30).
+- **Constraints.** `DEFERRABLE` ignored (D6).
+- **Retired column.** Also reported as missing (A29).
+- **`go_quote`.** `'` escaped (A22). DEL taken as printable (A23). U+FFFF
+  sent to `\U` (A24). Range end exclusive (A25). Everything above U+2FFFF
+  taken as printable (A26). `\v` not escaped (A27). Upper-case hex (A28).
+- **Bounds.** Indexes cut at 8 (B1). Constraints cut at 2 (B3). Columns cut
+  at 51 (B6).
 
 ## Not run
 
-Variants that make an exception for one table name no case uses (for
-example a name in double quotes) were not tried: there is one for every
-text the generator's ten names leave out, and Go's `validateTableName`
-refuses such names before the check.
+- `scripts/check full` on the variants that passed. Each was run through
+  the tests only.
+- Exceptions for one table name that no case uses. Go's
+  `validateTableName` refuses such names before the check.
+
+## Tests needed for a pass
+
+1. For each multi-column index and for the unique constraint, the
+   definition with only the spaces after its commas removed (refuses N28,
+   N29 and D7). Better: one case per space removed and per space doubled,
+   one at a time, in every compared text.
+2. For each column's type, `(1)` appended (refuses A14). Better: several
+   suffixes of different kinds appended alone to every compared text.
+3. Recommended: for each default, the default without its `::text` cast
+   (refuses A16).
