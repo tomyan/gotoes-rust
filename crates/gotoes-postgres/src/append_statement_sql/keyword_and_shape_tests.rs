@@ -1,126 +1,60 @@
-//! Tests over two families of input the third adversary review found
-//! untested: every PostgreSQL key word as the table or sequence name, which
-//! Go writes as given, and every shape of references up to ten events and
-//! position 11. Go's `buildAppendStatement` at 9bdd029 is the reference; the
-//! golden table checks the text byte for byte for 58 shapes, and these
-//! tests carry its rules to every shape in the range.
+//! Tests over two families of input the fourth adversary review, at
+//! 307a501, found untested: every key word of PostgreSQL 16 in the table or
+//! sequence name, alone or as a part of a qualified name, which Go writes as
+//! given, and every shape of references up to ten events and position 11.
+//! Go's `buildAppendStatement` at 9bdd029 is the reference; the golden table
+//! checks the text byte for byte for 58 shapes, and these tests carry its
+//! rules to every shape in the range.
 
 use super::{AppendParameter, ROW_COLUMNS, append_statement_text};
 
-/// PostgreSQL's reserved key words, those reserved as a function or type
-/// name, and some unreserved ones an application might use as a name.
-const KEY_WORDS: &[&str] = &[
-    "all",
-    "analyse",
-    "analyze",
-    "and",
-    "any",
-    "array",
-    "as",
-    "asc",
-    "asymmetric",
-    "both",
-    "case",
-    "cast",
-    "check",
-    "collate",
-    "column",
-    "constraint",
-    "create",
-    "current_catalog",
-    "current_date",
-    "current_role",
-    "current_time",
-    "current_timestamp",
-    "current_user",
-    "default",
-    "deferrable",
-    "desc",
-    "distinct",
-    "do",
-    "else",
-    "end",
-    "except",
-    "false",
-    "fetch",
-    "for",
-    "foreign",
-    "from",
-    "grant",
-    "group",
-    "having",
-    "in",
-    "initially",
-    "intersect",
-    "into",
-    "lateral",
-    "leading",
-    "limit",
-    "localtime",
-    "localtimestamp",
-    "not",
-    "null",
-    "offset",
-    "on",
-    "only",
-    "or",
-    "order",
-    "placing",
-    "primary",
-    "references",
-    "returning",
-    "select",
-    "session_user",
-    "some",
-    "symmetric",
-    "system_user",
-    "table",
-    "then",
-    "to",
-    "trailing",
-    "true",
-    "union",
-    "unique",
-    "user",
-    "using",
-    "variadic",
-    "when",
-    "where",
-    "window",
-    "with",
-    "authorization",
-    "binary",
-    "collation",
-    "concurrently",
-    "cross",
-    "current_schema",
-    "freeze",
-    "full",
-    "ilike",
-    "inner",
-    "is",
-    "isnull",
-    "join",
-    "left",
-    "like",
-    "natural",
-    "notnull",
-    "outer",
-    "overlaps",
-    "right",
-    "similar",
-    "tablesample",
-    "verbose",
-    "event",
-    "data",
-    "owner",
-    "quotes",
-    "sequence",
-    "name",
-    "type",
-    "value",
-    "position",
-];
+/// Every key word of PostgreSQL 16, 471 of them: unreserved, reserved,
+/// those that cannot be a function or type name, and those that can only
+/// be one. Read from the key-word table of the PostgreSQL 16.15 server.
+const KEY_WORDS: &str = "\
+    abort absent absolute access action add admin after aggregate all also alter always \
+    analyse analyze and any array as asc asensitive assertion assignment asymmetric at \
+    atomic attach attribute authorization backward before begin between bigint binary bit \
+    boolean both breadth by cache call called cascade cascaded case cast catalog chain char \
+    character characteristics check checkpoint class close cluster coalesce collate \
+    collation column columns comment comments commit committed compression concurrently \
+    configuration conflict connection constraint constraints content continue conversion \
+    copy cost create cross csv cube current current_catalog current_date current_role \
+    current_schema current_time current_timestamp current_user cursor cycle data database \
+    day deallocate dec decimal declare default defaults deferrable deferred definer delete \
+    delimiter delimiters depends depth desc detach dictionary disable discard distinct do \
+    document domain double drop each else enable encoding encrypted end enum escape event \
+    except exclude excluding exclusive execute exists explain expression extension external \
+    extract false family fetch filter finalize first float following for force foreign \
+    format forward freeze from full function functions generated global grant granted \
+    greatest group grouping groups handler having header hold hour identity if ilike \
+    immediate immutable implicit import in include including increment indent index indexes \
+    inherit inherits initially inline inner inout input insensitive insert instead int \
+    integer intersect interval into invoker is isnull isolation join json json_array \
+    json_arrayagg json_object json_objectagg key keys label language large last lateral \
+    leading leakproof least left level like limit listen load local localtime localtimestamp \
+    location lock locked logged mapping match matched materialized maxvalue merge method \
+    minute minvalue mode month move name names national natural nchar new next nfc nfd nfkc \
+    nfkd no none normalize normalized not nothing notify notnull nowait null nullif nulls \
+    numeric object of off offset oids old on only operator option options or order \
+    ordinality others out outer over overlaps overlay overriding owned owner parallel \
+    parameter parser partial partition passing password placing plans policy position \
+    preceding precision prepare prepared preserve primary prior privileges procedural \
+    procedure procedures program publication quote range read real reassign recheck \
+    recursive ref references referencing refresh reindex relative release rename repeatable \
+    replace replica reset restart restrict return returning returns revoke right role \
+    rollback rollup routine routines row rows rule savepoint scalar schema schemas scroll \
+    search second security select sequence sequences serializable server session \
+    session_user set setof sets share show similar simple skip smallint snapshot some sql \
+    stable standalone start statement statistics stdin stdout storage stored strict strip \
+    subscription substring support symmetric sysid system system_user table tables \
+    tablesample tablespace temp template temporary text then ties time timestamp to trailing \
+    transaction transform treat trigger trim true truncate trusted type types uescape \
+    unbounded uncommitted unencrypted union unique unknown unlisten unlogged until update \
+    user using vacuum valid validate validator value values varchar variadic varying verbose \
+    version view views volatile when where whitespace window with within without work \
+    wrapper write xml xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces \
+    xmlparse xmlpi xmlroot xmlserialize xmltable year yes zone";
 
 /// The statement for `references` with `table` and `sequence` written where
 /// the placeholder names were. The placeholders are control characters, so
@@ -132,15 +66,40 @@ fn with_names(table: &str, sequence: &str, references: &[Vec<usize>]) -> String 
         .replace('\u{2}', sequence)
 }
 
+/// The names made from `word`: in lower, upper and title case, alone and
+/// as each part of a name of two or three parts, as a qualified name is
+/// written.
+fn names_from(word: &str) -> Vec<String> {
+    let mut title = word.to_owned();
+    title[..1].make_ascii_uppercase();
+    let mut names = Vec::new();
+    for spelling in [word.to_owned(), word.to_ascii_uppercase(), title] {
+        names.push(format!("{spelling}.events_seq_id_seq"));
+        names.push(format!("public.{spelling}"));
+        names.push(format!("{spelling}.{spelling}"));
+        names.push(format!("{spelling}.{spelling}.{spelling}"));
+        names.push(spelling);
+    }
+    names
+}
+
+/// Checks that `table` and `sequence` are written as given.
+fn assert_written_as_given(table: &str, sequence: &str, references: &[Vec<usize>]) {
+    let built = append_statement_text(table, sequence, references).sql;
+    let expected = with_names(table, sequence, references);
+    assert_eq!(built, expected, "table {table:?}, sequence {sequence:?}");
+}
+
 #[test]
-fn given_every_postgresql_key_word_as_a_name_when_built_then_it_is_written_as_given() {
+fn given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as_given() {
     let references = vec![Vec::new(), vec![0]];
-    for word in KEY_WORDS {
-        for name in [(*word).to_owned(), word.to_ascii_uppercase()] {
-            let both = append_statement_text(&name, &name, &references).sql;
-            assert_eq!(both, with_names(&name, &name, &references), "{name}");
-            let table = append_statement_text(&name, "events_seq_id_seq", &references).sql;
-            assert_eq!(table, with_names(&name, "events_seq_id_seq", &references));
+    let words: Vec<&str> = KEY_WORDS.split_whitespace().collect();
+    assert_eq!(words.len(), 471, "every key word of PostgreSQL 16");
+    for word in words {
+        for name in names_from(word) {
+            assert_written_as_given(&name, &name, &references);
+            assert_written_as_given(&name, "events_seq_id_seq", &references);
+            assert_written_as_given("events", &name, &references);
         }
     }
 }
