@@ -1,160 +1,141 @@
-Commit: 61aabeae4a02198a6af5a7191ea389be0c77939a
+Commit: 74f03c8abf9a9be2d7263dbc3d51d7e97b7d57a3
 Verdict: fail
 
-# Slice P4: test adversary (second review)
+# Slice P4: test adversary (third review, on 74f03c8)
 
-The wrong implementations were tried in a separate scratch worktree, detached at
-61aabea. Each was run with `timeout 200 cargo nextest run -p gotoes-postgres
---no-fail-fast` and then reverted. Baseline: 309 tests, all pass. The survivors
-were also applied together and run with `cargo nextest run` over the whole
-workspace: 658 tests run, 658 passed.
+The wrong implementations were tried in a separate scratch worktree, detached
+at 74f03c8. Each was run with `timeout 200 cargo nextest run -p gotoes-postgres
+--no-fail-fast` and then reverted. Baseline: 309 tests, all pass. The newline
+survivors were also applied together and run with `cargo nextest run
+--workspace`: 658 tests run, 658 passed.
 
-Commit 61aabea refuses all four families found at 32c2352 (S1 to S4), and every
-variant of them tried here. It does not close the S4 family completely: the
-comparisons in `is_internal_row` can still be loosened in other ways that no
-test refuses. Seven wrong implementations passed. All are class (b), so the
-slice fails. None is class (a) or (c).
+Commit 74f03c8 adds `zzNearMisses` to the generator: each field of the two
+internal rows is varied in turn to a value with a space before or after it, a
+tab before it, a NUL after it, `s` after it, `x` or `eu-` before it, `-eu`
+after it, its last or first character removed, upper case, a capital first
+letter, and the empty string. All seven survivors of 61aabea (N1, N4, N5, N6,
+N8, N9, N10) and every variant of them tried here are now refused.
 
-## The four survivors of 32c2352, now refused
+The near-miss list does not hold a value that ends in a line break. A
+comparison that strips trailing line breaks before comparing passes every
+test, on each of the four fields. That is class (b), so the slice fails.
 
-| Id | Edit | Refused by |
+## The seven survivors of 61aabea, now refused
+
+Every edit below is refused by
+`internal_row::tests::every_golden_row_is_internal_exactly_when_go_says_so`
+(and, where named, by another test too).
+
+| Id | Edit (in `is_internal_row`) | Also refused by |
 |---|---|---|
-| S1 | `folded`: `name.to_lowercase().to_uppercase()` | `checkpoint_decode::tests::a_dotless_i_or_a_capital_i_with_a_dot_does_not_match_an_i`, `every_golden_payload_go_decodes_gives_the_same_three_values`, `checkpoint::tests::every_golden_stored_checkpoint_is_read_as_go_reads_it` |
-| S1b | `name.to_uppercase().to_lowercase().to_uppercase()` | same three |
-| F5 | each character's `to_uppercase()` when it is one character, Kelvin sign mapped | same three |
-| F6 | each character's first `to_lowercase()` character, then ASCII upper case, long s mapped (only U+0130 shows it) | same three |
-| F7 | each character's `to_uppercase()` when the result is ASCII | same three |
-| S2 | `malformed_checkpoint`: id written as `"{id}"` | `checkpoint::tests::every_golden_stored_checkpoint_is_read_as_go_reads_it` |
-| S2b | id written with Rust's `{id:?}` | same |
-| S2c | id written by `go_text::json_string` | same |
-| S2d | only `\` and `"` escaped | same |
-| S2e | `str::escape_default` | same |
-| S2f | ASCII controls, tab, line break, `\` and `"` escaped; U+00A0 printed | same |
-| Q2' | `mismatched_checkpoint`: `{id:?}` | `the_id_in_an_error_is_quoted_as_go_quotes_it`, golden |
-| S3 | `offset`: minutes not multiplied by the sign | `go_time::tests::a_negative_offset_under_an_hour_keeps_its_sign`, `checkpoint_decode::tests::every_golden_payload_go_decodes_gives_the_same_three_values` |
-| S3b | sign applied to the minutes only when the hours are not 0 | same two |
-| S3c | sign of the minutes taken from the signed hours | same two |
-| S3d | `from_whole_seconds(sign * hours * 3600 + minutes * 60)` | same two, and four other `go_time` tests |
-| S4 | namespace and aggregate type by `eq_ignore_ascii_case` | `internal_row::tests::every_golden_row_is_internal_exactly_when_go_says_so` |
-| S4b | namespace alone by `eq_ignore_ascii_case` | same |
-| S4c | aggregate type alone by `eq_ignore_ascii_case` | same |
+| N1 | checkpoint schema type by `eq_ignore_ascii_case` | |
+| N1b | checkpoint schema type by `to_lowercase() ==` | |
+| N1c | gap marker schema type by `to_ascii_lowercase() ==` | |
+| N4 | namespace by `starts_with(NAMESPACE)` | |
+| N4b | namespace by `ends_with(NAMESPACE)` | |
+| N6 | namespace by `contains(NAMESPACE)` | |
+| N6b | `NAMESPACE.starts_with(namespace)` | |
+| N5 | aggregate type by `starts_with` | |
+| N5b | aggregate type by `contains` | |
+| N5c | aggregate type by `ends_with` | |
+| N8 | namespace `trim()` | |
+| N8b | namespace `trim_end()` | |
+| N8c | namespace `trim_start()` | |
+| N8d | namespace `trim_end_matches('\0')` | |
+| N9 | aggregate type `trim()` | |
+| N9b | aggregate type `trim_end()` | |
+| N10 | owner `trim()` | |
+| N10b | owner `trim_end()` | |
+| N10c | owner `trim_start()` | |
+| N10d | owner by `starts_with(OWNER)` | |
+| N10e | owner by `contains(OWNER)` | |
+| N10f | owner by `to_lowercase()` | `a_gap_marker_is_internal_only_under_owner_system` |
+| N10g | owner `trim_end_matches('\0')` | |
 
-## New wrong implementations refused
+## Further wrong implementations refused
 
-| Id | Edit | Refused by |
+All refused by `every_golden_row_is_internal_exactly_when_go_says_so`, and
+where named, by another test too.
+
+| Id | Edit | Also refused by |
 |---|---|---|
-| N2 | gap marker schema type by `eq_ignore_ascii_case` | `every_golden_row_is_internal_exactly_when_go_says_so` |
-| N3 | owner by `eq_ignore_ascii_case` | same, `a_gap_marker_is_internal_only_under_owner_system` |
-| N7 | `namespace.to_lowercase() == NAMESPACE` | `every_golden_row_is_internal_exactly_when_go_says_so` |
-| N11 | namespace or aggregate type, not both | same, `a_checkpoint_is_internal_only_under_the_stores_key` |
-| N12 | empty namespace also accepted | `every_golden_row_is_internal_exactly_when_go_says_so` |
-| N13 | empty owner also accepted | same, `a_gap_marker_is_internal_only_under_owner_system` |
+| X1 | checkpoint schema type `trim()` | |
+| X2 | gap marker schema type `trim()` | |
+| X3 | gap marker schema type by `starts_with("gap_marker")` | |
+| X4 | checkpoint schema type by `contains` | |
+| X5 | gap marker schema type with trailing digits removed, compared to `gap_marker_v` | |
+| X6 | namespace trimmed of white space and control characters | |
+| X7 | owner trimmed of white space and control characters | |
+| X9 | namespace by Unicode `to_lowercase()` | |
+| X10 | namespace by `to_uppercase()` on both sides | |
+| X11 | aggregate type by Unicode `to_lowercase()` | |
+| X12 | owner checked only for the gap marker | `a_checkpoint_is_internal_only_under_the_stores_key` |
+| X13 | owner or namespace `system` accepted | `a_checkpoint_is_internal_only_under_the_stores_key`, `a_gap_marker_is_internal_only_under_owner_system` |
+| X15 | namespace cut at the first `-` | |
+| X17 | aggregate type with trailing `s` removed | |
+| X18 | namespace or aggregate type, not both | `a_checkpoint_is_internal_only_under_the_stores_key` |
+| X19 | aggregate type by `eq_ignore_ascii_case` | |
+| Y1 | any `gap_marker_v<n>` accepted | |
+| Y2 | any `gap_filled_checkpoint_v<n>` accepted | |
+| Y11 | gap marker version digits ignored | |
+
+X8 (`metadata.namespace == metadata.owner` in place of
+`metadata.namespace == NAMESPACE`) passes, but it is not a wrong
+implementation: the owner has already been checked equal to `OWNER`, and
+`OWNER` and `NAMESPACE` are both `"system"` (`system.rs:18,20`), so it gives
+Go's result on every input.
 
 ## Survivors that fail the slice
 
-All seven are in `internal_row::is_internal_row`. Go compares all four fields
-exactly (`postgresstore/query_match.go:94-100`). The generator's product of
-values (`postgres_records_gen_test.go.txt`, `zzInternalRows`) now holds case
-variants of the owner, namespace and aggregate type and of the gap marker
-schema type, but no case variant of the checkpoint schema type and no value
-that differs from the right one by a prefix, a suffix or surrounding spaces.
-Each mutant makes Go's "not internal" rows internal, so a read hides an
-application's row. The rows that show it (owner `system` with the checkpoint
-schema type and a namespace such as `system-eu`, or a value with a space)
-are outside realistic use, and none of the edits needs intent: each is a
-common way to write a comparison that compares less than it should. Class (b).
-
-### N1 (b): checkpoint schema type compared ignoring ASCII case
-
-```diff
-     metadata.schema_type == GapMarker::SCHEMA_TYPE
--        || metadata.schema_type == GapFilledCheckpoint::SCHEMA_TYPE
-+        || metadata.schema_type.eq_ignore_ascii_case(GapFilledCheckpoint::SCHEMA_TYPE)
-             && metadata.namespace == NAMESPACE
-```
-
-This is in the S4 family. The same edit on the gap marker schema type (N2) is
-refused by `GAP_MARKER_V1`; there is no `GAP_FILLED_CHECKPOINT_V1`.
-Test needed: add `"GAP_FILLED_CHECKPOINT_V1"` (or `"Gap_Filled_Checkpoint_V1"`)
-to `schemaTypes` in `zzInternalRows` and regenerate.
-
-### N4 (b): namespace compared by prefix
-
-```diff
--            && metadata.namespace == NAMESPACE
-+            && metadata.namespace.starts_with(NAMESPACE)
-```
-
-### N6 (b): namespace compared by `contains`
-
-```diff
--            && metadata.namespace == NAMESPACE
-+            && metadata.namespace.contains(NAMESPACE)
-```
-
-### N5 (b): aggregate type compared by prefix
-
-```diff
--            && metadata.aggregate_type == checkpoint::AGGREGATE_TYPE
-+            && metadata.aggregate_type.starts_with(checkpoint::AGGREGATE_TYPE)
-```
-
-Test needed for N4, N5 and N6: a namespace that holds `system` and is longer,
-for example `"system-eu"` (refuses N4 and N6) and `"eu-system"` (refuses N6),
-and an aggregate type `"watermarks"`, in `namespaces` and `aggregateTypes` of
-`zzInternalRows`.
-
-### N8 (b): namespace trimmed before comparing
-
-```diff
--            && metadata.namespace == NAMESPACE
-+            && metadata.namespace.trim() == NAMESPACE
-```
-
-### N9 (b): aggregate type trimmed before comparing
-
-```diff
--            && metadata.aggregate_type == checkpoint::AGGREGATE_TYPE
-+            && metadata.aggregate_type.trim() == checkpoint::AGGREGATE_TYPE
-```
-
-### N10 (b): owner trimmed before comparing
+### L1 (b): trailing line breaks stripped before comparing
 
 ```diff
 -    if metadata.owner != OWNER {
-+    if metadata.owner.trim() != OWNER {
-```
-
-For N10 the hidden row is any row with owner `" system"` or `"system "` and
-schema type `gap_marker_v1`, whatever its namespace and aggregate type.
-Test needed for N8, N9 and N10: `"system "` in `namespaces`, `" watermark"` in
-`aggregateTypes` and `"system "` in `owners` of `zzInternalRows`. If the product
-grows too large, the values can be added as a short list of single-field
-variations of the two internal rows instead of to the product.
-
-The combined diff of the survivors that were run together over the workspace
-(N1, N4, N9, N10) is
-
-```diff
--    if metadata.owner != OWNER {
-+    if metadata.owner.trim() != OWNER {
++    if metadata.owner.trim_end_matches(['\r', '\n']) != OWNER {
          return false;
      }
      metadata.schema_type == GapMarker::SCHEMA_TYPE
--        || metadata.schema_type == GapFilledCheckpoint::SCHEMA_TYPE
+         || metadata.schema_type == GapFilledCheckpoint::SCHEMA_TYPE
 -            && metadata.namespace == NAMESPACE
 -            && metadata.aggregate_type == checkpoint::AGGREGATE_TYPE
-+        || metadata.schema_type.eq_ignore_ascii_case(GapFilledCheckpoint::SCHEMA_TYPE)
-+            && metadata.namespace.starts_with(NAMESPACE)
-+            && metadata.aggregate_type.trim() == checkpoint::AGGREGATE_TYPE
++            && metadata.namespace.trim_end_matches(['\r', '\n']) == NAMESPACE
++            && metadata.aggregate_type.trim_end_matches(['\r', '\n']) == checkpoint::AGGREGATE_TYPE
 ```
 
-## Class (c) variants that passed (they do not fail the slice)
+Each of the three edits passes alone (Y5 namespace, Y6 owner, Y7 aggregate
+type), and all three together pass over the workspace (658 of 658). The same
+edit with `trim_end_matches('\n')` passes on the namespace (Y14), the gap
+marker schema type (Y12) and the checkpoint schema type (Y13).
 
-None in this review. H2 of the first review (the row's sequence returned when
-it is not positive) is unchanged by 61aabea and still passes; it stays class
-(c).
+Go compares exactly (`postgresstore/query_match.go:94-100`), so under these
+edits a row with owner `"system\n"` and schema type `gap_marker_v1`, or a
+checkpoint-typed row under namespace `"system\n"`, is internal and a read
+hides an application's row. Those values are outside realistic use. Stripping
+the line break that `read_line` leaves is a common Rust habit, and an author
+can add it as a harmless-looking normalisation without meaning to. Class (b).
 
-## Equivalent edits
+Test needed: add `v + "\n"` and `v + "\r\n"` (and for symmetry `"\n" + v`) to
+`near` in `zzNearMisses` (`golden/gen/postgres_records_gen_test.go.txt`) and
+regenerate `golden/postgres_records.json`. `trim()` is already refused by the
+space cases, so this closes only the line-break-specific trims.
 
-The three listed in the first review (E5, S4', S5') are unchanged.
+## Class (c) survivors (do not fail the slice)
+
+These pass, but writing them needs a normalisation that nothing in the store
+calls for, chosen for a character the near-miss list does not hold, or an
+edit that compares part of the value. Listed for the founder.
+
+| Id | Edit | Test that would refuse it |
+|---|---|---|
+| Y3 | namespace `trim_matches('"')` | `"\"" + v + "\""` in `near` |
+| Y4 | owner `trim_matches('"')` | same |
+| Y8 | namespace `trim_end_matches('/')` | `v + "/"` in `near` |
+| Y9 | aggregate type `trim_end_matches('/')` | same |
+| Y10 / X14 | namespace compared by length and first character only (`len() == 6 && starts_with('s')`) | a six-letter namespace that starts with `s` and is not `system`, for example `"sydney"`, in `near` or the product |
+| X16 | namespace `trim_end_matches('/')` (same as Y8) | `v + "/"` in `near` |
+
+The metadata fields reach `is_internal_row` as separate columns, not as JSON
+text (there is no caller in the crate yet, and no `->` extraction of these
+fields), so stripping quotes has nothing to compensate for. That is why Y3 and
+Y4 are put in (c) and not (b). The near-miss family cannot hold every
+character an edit might strip; the cheap additions above close the ones found.
