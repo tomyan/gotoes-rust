@@ -582,13 +582,15 @@ func zzInternalRows() []zzRowCase {
 }
 
 // zzNearMisses varies one field of each internal row at a time, each value
-// close to the one Go compares: with white space or text around it, cut
-// short, or in other case.
+// close to the one Go compares: with white space, a line break, a slash,
+// quotes or text around it, cut short, with its first or last letter
+// changed, or in other case.
 func zzNearMisses() []zzRowCase {
 	near := func(v string) []string {
 		return []string{
-			v + " ", " " + v, "\t" + v, v + "\x00", v + "s", "x" + v, "eu-" + v, v + "-eu",
-			v[:len(v)-1], v[1:], strings.ToUpper(v), strings.ToUpper(v[:1]) + v[1:], "",
+			v + " ", " " + v, "\t" + v, v + "\x00", v + "\n", v + "\r", v + "\r\n", "\n" + v, "\r\n" + v,
+			v + "s", "x" + v, "eu-" + v, v + "-eu", v + "/", "/" + v, "\"" + v + "\"", "'" + v + "'",
+			v[:len(v)-1], v[1:], v[:len(v)-1] + "x", "x" + v[1:], strings.ToUpper(v), strings.ToUpper(v[:1]) + v[1:], "",
 		}
 	}
 	bases := []zzRowCase{

@@ -527,17 +527,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608014512,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684405187,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW35T60KKT0",
-   "id": "gap-0-01M8SXTA58CRBVBPW35T60KKT0",
+   "ulid": "01M8SYA15CVMV2VHBHWAD2XF5G",
+   "id": "gap-0-01M8SYA15CVMV2VHBHWAD2XF5G",
    "aggregate_id": "gap-0",
-   "created": "2026-12-01T23:07:41.608014512Z",
-   "data": "{\"missing_sequence\":0,\"detected_by\":\"\",\"detected_at\":\"2026-12-01T23:07:41.608014512Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (0, 'gap-0-01M8SXTA58CRBVBPW35T60KKT0', 'system', '2026-12-01T23:07:41.608014512Z', 'gap_marker_v1', 'system', 'gap-0', 'system', '{\"missing_sequence\":0,\"detected_by\":\"\",\"detected_at\":\"2026-12-01T23:07:41.608014512Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684405187Z",
+   "data": "{\"missing_sequence\":0,\"detected_by\":\"\",\"detected_at\":\"2026-12-01T23:16:16.684405187Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (0, 'gap-0-01M8SYA15CVMV2VHBHWAD2XF5G', 'system', '2026-12-01T23:16:16.684405187Z', 'gap_marker_v1', 'system', 'gap-0', 'system', '{\"missing_sequence\":0,\"detected_by\":\"\",\"detected_at\":\"2026-12-01T23:16:16.684405187Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -549,17 +549,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608111219,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684477714,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW35WZH43FQ",
-   "id": "gap-1-01M8SXTA58CRBVBPW35WZH43FQ",
+   "ulid": "01M8SYA15CVMV2VHBHWDNYC1NH",
+   "id": "gap-1-01M8SYA15CVMV2VHBHWDNYC1NH",
    "aggregate_id": "gap-1",
-   "created": "2026-12-01T23:07:41.608111219Z",
-   "data": "{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608111219Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1, 'gap-1-01M8SXTA58CRBVBPW35WZH43FQ', 'system', '2026-12-01T23:07:41.608111219Z', 'gap_marker_v1', 'system', 'gap-1', 'system', '{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608111219Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684477714Z",
+   "data": "{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684477714Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1, 'gap-1-01M8SYA15CVMV2VHBHWDNYC1NH', 'system', '2026-12-01T23:16:16.684477714Z', 'gap_marker_v1', 'system', 'gap-1', 'system', '{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684477714Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -571,17 +571,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608118993,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684482981,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW35ZGGXM8N",
-   "id": "gap-2-01M8SXTA58CRBVBPW35ZGGXM8N",
+   "ulid": "01M8SYA15CVMV2VHBHWECF6J5R",
+   "id": "gap-2-01M8SYA15CVMV2VHBHWECF6J5R",
    "aggregate_id": "gap-2",
-   "created": "2026-12-01T23:07:41.608118993Z",
-   "data": "{\"missing_sequence\":2,\"detected_by\":\"plain text\",\"detected_at\":\"2026-12-01T23:07:41.608118993Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (2, 'gap-2-01M8SXTA58CRBVBPW35ZGGXM8N', 'system', '2026-12-01T23:07:41.608118993Z', 'gap_marker_v1', 'system', 'gap-2', 'system', '{\"missing_sequence\":2,\"detected_by\":\"plain text\",\"detected_at\":\"2026-12-01T23:07:41.608118993Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684482981Z",
+   "data": "{\"missing_sequence\":2,\"detected_by\":\"plain text\",\"detected_at\":\"2026-12-01T23:16:16.684482981Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (2, 'gap-2-01M8SYA15CVMV2VHBHWECF6J5R', 'system', '2026-12-01T23:16:16.684482981Z', 'gap_marker_v1', 'system', 'gap-2', 'system', '{\"missing_sequence\":2,\"detected_by\":\"plain text\",\"detected_at\":\"2026-12-01T23:16:16.684482981Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -593,17 +593,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608128145,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684488873,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW361PHHTJX",
-   "id": "gap-9-01M8SXTA58CRBVBPW361PHHTJX",
+   "ulid": "01M8SYA15CVMV2VHBHWJ7M9VQD",
+   "id": "gap-9-01M8SYA15CVMV2VHBHWJ7M9VQD",
    "aggregate_id": "gap-9",
-   "created": "2026-12-01T23:07:41.608128145Z",
-   "data": "{\"missing_sequence\":9,\"detected_by\":\"it's\",\"detected_at\":\"2026-12-01T23:07:41.608128145Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9, 'gap-9-01M8SXTA58CRBVBPW361PHHTJX', 'system', '2026-12-01T23:07:41.608128145Z', 'gap_marker_v1', 'system', 'gap-9', 'system', '{\"missing_sequence\":9,\"detected_by\":\"it''s\",\"detected_at\":\"2026-12-01T23:07:41.608128145Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684488873Z",
+   "data": "{\"missing_sequence\":9,\"detected_by\":\"it's\",\"detected_at\":\"2026-12-01T23:16:16.684488873Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9, 'gap-9-01M8SYA15CVMV2VHBHWJ7M9VQD', 'system', '2026-12-01T23:16:16.684488873Z', 'gap_marker_v1', 'system', 'gap-9', 'system', '{\"missing_sequence\":9,\"detected_by\":\"it''s\",\"detected_at\":\"2026-12-01T23:16:16.684488873Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -615,17 +615,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608136976,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684494425,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW364P5XV34",
-   "id": "gap-10-01M8SXTA58CRBVBPW364P5XV34",
+   "ulid": "01M8SYA15CVMV2VHBHWJXMZ8D3",
+   "id": "gap-10-01M8SYA15CVMV2VHBHWJXMZ8D3",
    "aggregate_id": "gap-10",
-   "created": "2026-12-01T23:07:41.608136976Z",
-   "data": "{\"missing_sequence\":10,\"detected_by\":\"''\",\"detected_at\":\"2026-12-01T23:07:41.608136976Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (10, 'gap-10-01M8SXTA58CRBVBPW364P5XV34', 'system', '2026-12-01T23:07:41.608136976Z', 'gap_marker_v1', 'system', 'gap-10', 'system', '{\"missing_sequence\":10,\"detected_by\":\"''''\",\"detected_at\":\"2026-12-01T23:07:41.608136976Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684494425Z",
+   "data": "{\"missing_sequence\":10,\"detected_by\":\"''\",\"detected_at\":\"2026-12-01T23:16:16.684494425Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (10, 'gap-10-01M8SYA15CVMV2VHBHWJXMZ8D3', 'system', '2026-12-01T23:16:16.684494425Z', 'gap_marker_v1', 'system', 'gap-10', 'system', '{\"missing_sequence\":10,\"detected_by\":\"''''\",\"detected_at\":\"2026-12-01T23:16:16.684494425Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -637,17 +637,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608152197,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684498763,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW367KCYPBK",
-   "id": "gap-11-01M8SXTA58CRBVBPW367KCYPBK",
+   "ulid": "01M8SYA15CVMV2VHBHWN0RHNHK",
+   "id": "gap-11-01M8SYA15CVMV2VHBHWN0RHNHK",
    "aggregate_id": "gap-11",
-   "created": "2026-12-01T23:07:41.608152197Z",
-   "data": "{\"missing_sequence\":11,\"detected_by\":\"'\",\"detected_at\":\"2026-12-01T23:07:41.608152197Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (11, 'gap-11-01M8SXTA58CRBVBPW367KCYPBK', 'system', '2026-12-01T23:07:41.608152197Z', 'gap_marker_v1', 'system', 'gap-11', 'system', '{\"missing_sequence\":11,\"detected_by\":\"''\",\"detected_at\":\"2026-12-01T23:07:41.608152197Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684498763Z",
+   "data": "{\"missing_sequence\":11,\"detected_by\":\"'\",\"detected_at\":\"2026-12-01T23:16:16.684498763Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (11, 'gap-11-01M8SYA15CVMV2VHBHWN0RHNHK', 'system', '2026-12-01T23:16:16.684498763Z', 'gap_marker_v1', 'system', 'gap-11', 'system', '{\"missing_sequence\":11,\"detected_by\":\"''\",\"detected_at\":\"2026-12-01T23:16:16.684498763Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -659,17 +659,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608185608,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684503828,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36A3XB01S",
-   "id": "gap-99-01M8SXTA58CRBVBPW36A3XB01S",
+   "ulid": "01M8SYA15CVMV2VHBHWQSFPFSN",
+   "id": "gap-99-01M8SYA15CVMV2VHBHWQSFPFSN",
    "aggregate_id": "gap-99",
-   "created": "2026-12-01T23:07:41.608185608Z",
-   "data": "{\"missing_sequence\":99,\"detected_by\":\"a''b\",\"detected_at\":\"2026-12-01T23:07:41.608185608Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (99, 'gap-99-01M8SXTA58CRBVBPW36A3XB01S', 'system', '2026-12-01T23:07:41.608185608Z', 'gap_marker_v1', 'system', 'gap-99', 'system', '{\"missing_sequence\":99,\"detected_by\":\"a''''b\",\"detected_at\":\"2026-12-01T23:07:41.608185608Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684503828Z",
+   "data": "{\"missing_sequence\":99,\"detected_by\":\"a''b\",\"detected_at\":\"2026-12-01T23:16:16.684503828Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (99, 'gap-99-01M8SYA15CVMV2VHBHWQSFPFSN', 'system', '2026-12-01T23:16:16.684503828Z', 'gap_marker_v1', 'system', 'gap-99', 'system', '{\"missing_sequence\":99,\"detected_by\":\"a''''b\",\"detected_at\":\"2026-12-01T23:16:16.684503828Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -681,17 +681,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608192650,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684509002,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36E0THVN2",
-   "id": "gap-100-01M8SXTA58CRBVBPW36E0THVN2",
+   "ulid": "01M8SYA15CVMV2VHBHWT3Q8CA4",
+   "id": "gap-100-01M8SYA15CVMV2VHBHWT3Q8CA4",
    "aggregate_id": "gap-100",
-   "created": "2026-12-01T23:07:41.60819265Z",
-   "data": "{\"missing_sequence\":100,\"detected_by\":\"\\\\\",\"detected_at\":\"2026-12-01T23:07:41.60819265Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (100, 'gap-100-01M8SXTA58CRBVBPW36E0THVN2', 'system', '2026-12-01T23:07:41.60819265Z', 'gap_marker_v1', 'system', 'gap-100', 'system',  E'{\"missing_sequence\":100,\"detected_by\":\"\\\\\\\\\",\"detected_at\":\"2026-12-01T23:07:41.60819265Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684509002Z",
+   "data": "{\"missing_sequence\":100,\"detected_by\":\"\\\\\",\"detected_at\":\"2026-12-01T23:16:16.684509002Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (100, 'gap-100-01M8SYA15CVMV2VHBHWT3Q8CA4', 'system', '2026-12-01T23:16:16.684509002Z', 'gap_marker_v1', 'system', 'gap-100', 'system',  E'{\"missing_sequence\":100,\"detected_by\":\"\\\\\\\\\",\"detected_at\":\"2026-12-01T23:16:16.684509002Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -703,17 +703,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608199200,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684512989,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36FQC7YG6",
-   "id": "gap-12345-01M8SXTA58CRBVBPW36FQC7YG6",
+   "ulid": "01M8SYA15CVMV2VHBHWX37PM2V",
+   "id": "gap-12345-01M8SYA15CVMV2VHBHWX37PM2V",
    "aggregate_id": "gap-12345",
-   "created": "2026-12-01T23:07:41.6081992Z",
-   "data": "{\"missing_sequence\":12345,\"detected_by\":\"\\\\\\\\\",\"detected_at\":\"2026-12-01T23:07:41.6081992Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (12345, 'gap-12345-01M8SXTA58CRBVBPW36FQC7YG6', 'system', '2026-12-01T23:07:41.6081992Z', 'gap_marker_v1', 'system', 'gap-12345', 'system',  E'{\"missing_sequence\":12345,\"detected_by\":\"\\\\\\\\\\\\\\\\\",\"detected_at\":\"2026-12-01T23:07:41.6081992Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684512989Z",
+   "data": "{\"missing_sequence\":12345,\"detected_by\":\"\\\\\\\\\",\"detected_at\":\"2026-12-01T23:16:16.684512989Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (12345, 'gap-12345-01M8SYA15CVMV2VHBHWX37PM2V', 'system', '2026-12-01T23:16:16.684512989Z', 'gap_marker_v1', 'system', 'gap-12345', 'system',  E'{\"missing_sequence\":12345,\"detected_by\":\"\\\\\\\\\\\\\\\\\",\"detected_at\":\"2026-12-01T23:16:16.684512989Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -725,17 +725,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608210451,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684520573,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36J89SGK7",
-   "id": "gap-999999999999999999-01M8SXTA58CRBVBPW36J89SGK7",
+   "ulid": "01M8SYA15CVMV2VHBHWZ98AWD5",
+   "id": "gap-999999999999999999-01M8SYA15CVMV2VHBHWZ98AWD5",
    "aggregate_id": "gap-999999999999999999",
-   "created": "2026-12-01T23:07:41.608210451Z",
-   "data": "{\"missing_sequence\":999999999999999999,\"detected_by\":\"a\\\\b\",\"detected_at\":\"2026-12-01T23:07:41.608210451Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (999999999999999999, 'gap-999999999999999999-01M8SXTA58CRBVBPW36J89SGK7', 'system', '2026-12-01T23:07:41.608210451Z', 'gap_marker_v1', 'system', 'gap-999999999999999999', 'system',  E'{\"missing_sequence\":999999999999999999,\"detected_by\":\"a\\\\\\\\b\",\"detected_at\":\"2026-12-01T23:07:41.608210451Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684520573Z",
+   "data": "{\"missing_sequence\":999999999999999999,\"detected_by\":\"a\\\\b\",\"detected_at\":\"2026-12-01T23:16:16.684520573Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (999999999999999999, 'gap-999999999999999999-01M8SYA15CVMV2VHBHWZ98AWD5', 'system', '2026-12-01T23:16:16.684520573Z', 'gap_marker_v1', 'system', 'gap-999999999999999999', 'system',  E'{\"missing_sequence\":999999999999999999,\"detected_by\":\"a\\\\\\\\b\",\"detected_at\":\"2026-12-01T23:16:16.684520573Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -747,17 +747,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608222079,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684531734,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36KEZYQ1J",
-   "id": "gap-1000000000000000000-01M8SXTA58CRBVBPW36KEZYQ1J",
+   "ulid": "01M8SYA15CVMV2VHBHX2F6D50B",
+   "id": "gap-1000000000000000000-01M8SYA15CVMV2VHBHX2F6D50B",
    "aggregate_id": "gap-1000000000000000000",
-   "created": "2026-12-01T23:07:41.608222079Z",
-   "data": "{\"missing_sequence\":1000000000000000000,\"detected_by\":\"'\\\\'\",\"detected_at\":\"2026-12-01T23:07:41.608222079Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1000000000000000000, 'gap-1000000000000000000-01M8SXTA58CRBVBPW36KEZYQ1J', 'system', '2026-12-01T23:07:41.608222079Z', 'gap_marker_v1', 'system', 'gap-1000000000000000000', 'system',  E'{\"missing_sequence\":1000000000000000000,\"detected_by\":\"''\\\\\\\\''\",\"detected_at\":\"2026-12-01T23:07:41.608222079Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684531734Z",
+   "data": "{\"missing_sequence\":1000000000000000000,\"detected_by\":\"'\\\\'\",\"detected_at\":\"2026-12-01T23:16:16.684531734Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1000000000000000000, 'gap-1000000000000000000-01M8SYA15CVMV2VHBHX2F6D50B', 'system', '2026-12-01T23:16:16.684531734Z', 'gap_marker_v1', 'system', 'gap-1000000000000000000', 'system',  E'{\"missing_sequence\":1000000000000000000,\"detected_by\":\"''\\\\\\\\''\",\"detected_at\":\"2026-12-01T23:16:16.684531734Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -769,17 +769,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608230896,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684536497,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36NN3Z92E",
-   "id": "gap-9223372036854775806-01M8SXTA58CRBVBPW36NN3Z92E",
+   "ulid": "01M8SYA15CVMV2VHBHX5VF46NC",
+   "id": "gap-9223372036854775806-01M8SYA15CVMV2VHBHX5VF46NC",
    "aggregate_id": "gap-9223372036854775806",
-   "created": "2026-12-01T23:07:41.608230896Z",
-   "data": "{\"missing_sequence\":9223372036854775806,\"detected_by\":\"\\\\'\",\"detected_at\":\"2026-12-01T23:07:41.608230896Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775806, 'gap-9223372036854775806-01M8SXTA58CRBVBPW36NN3Z92E', 'system', '2026-12-01T23:07:41.608230896Z', 'gap_marker_v1', 'system', 'gap-9223372036854775806', 'system',  E'{\"missing_sequence\":9223372036854775806,\"detected_by\":\"\\\\\\\\''\",\"detected_at\":\"2026-12-01T23:07:41.608230896Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684536497Z",
+   "data": "{\"missing_sequence\":9223372036854775806,\"detected_by\":\"\\\\'\",\"detected_at\":\"2026-12-01T23:16:16.684536497Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775806, 'gap-9223372036854775806-01M8SYA15CVMV2VHBHX5VF46NC', 'system', '2026-12-01T23:16:16.684536497Z', 'gap_marker_v1', 'system', 'gap-9223372036854775806', 'system',  E'{\"missing_sequence\":9223372036854775806,\"detected_by\":\"\\\\\\\\''\",\"detected_at\":\"2026-12-01T23:16:16.684536497Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -791,17 +791,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608246042,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684540265,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36RYSVP2Y",
-   "id": "gap-9223372036854775807-01M8SXTA58CRBVBPW36RYSVP2Y",
+   "ulid": "01M8SYA15CVMV2VHBHX67AR48C",
+   "id": "gap-9223372036854775807-01M8SYA15CVMV2VHBHX67AR48C",
    "aggregate_id": "gap-9223372036854775807",
-   "created": "2026-12-01T23:07:41.608246042Z",
-   "data": "{\"missing_sequence\":9223372036854775807,\"detected_by\":\"C:\\\\dir\\\\file's\",\"detected_at\":\"2026-12-01T23:07:41.608246042Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775807, 'gap-9223372036854775807-01M8SXTA58CRBVBPW36RYSVP2Y', 'system', '2026-12-01T23:07:41.608246042Z', 'gap_marker_v1', 'system', 'gap-9223372036854775807', 'system',  E'{\"missing_sequence\":9223372036854775807,\"detected_by\":\"C:\\\\\\\\dir\\\\\\\\file''s\",\"detected_at\":\"2026-12-01T23:07:41.608246042Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684540265Z",
+   "data": "{\"missing_sequence\":9223372036854775807,\"detected_by\":\"C:\\\\dir\\\\file's\",\"detected_at\":\"2026-12-01T23:16:16.684540265Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775807, 'gap-9223372036854775807-01M8SYA15CVMV2VHBHX67AR48C', 'system', '2026-12-01T23:16:16.684540265Z', 'gap_marker_v1', 'system', 'gap-9223372036854775807', 'system',  E'{\"missing_sequence\":9223372036854775807,\"detected_by\":\"C:\\\\\\\\dir\\\\\\\\file''s\",\"detected_at\":\"2026-12-01T23:16:16.684540265Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -813,17 +813,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608258156,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684545961,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36TJG2ZG1",
-   "id": "gap--1-01M8SXTA58CRBVBPW36TJG2ZG1",
+   "ulid": "01M8SYA15CVMV2VHBHX6WY7RQV",
+   "id": "gap--1-01M8SYA15CVMV2VHBHX6WY7RQV",
    "aggregate_id": "gap--1",
-   "created": "2026-12-01T23:07:41.608258156Z",
-   "data": "{\"missing_sequence\":-1,\"detected_by\":\"line\\nbreak\",\"detected_at\":\"2026-12-01T23:07:41.608258156Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-1, 'gap--1-01M8SXTA58CRBVBPW36TJG2ZG1', 'system', '2026-12-01T23:07:41.608258156Z', 'gap_marker_v1', 'system', 'gap--1', 'system',  E'{\"missing_sequence\":-1,\"detected_by\":\"line\\\\nbreak\",\"detected_at\":\"2026-12-01T23:07:41.608258156Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684545961Z",
+   "data": "{\"missing_sequence\":-1,\"detected_by\":\"line\\nbreak\",\"detected_at\":\"2026-12-01T23:16:16.684545961Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-1, 'gap--1-01M8SYA15CVMV2VHBHX6WY7RQV', 'system', '2026-12-01T23:16:16.684545961Z', 'gap_marker_v1', 'system', 'gap--1', 'system',  E'{\"missing_sequence\":-1,\"detected_by\":\"line\\\\nbreak\",\"detected_at\":\"2026-12-01T23:16:16.684545961Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -835,17 +835,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608264971,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684549984,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36XAPENFG",
-   "id": "gap--9-01M8SXTA58CRBVBPW36XAPENFG",
+   "ulid": "01M8SYA15CVMV2VHBHX8VT6C4R",
+   "id": "gap--9-01M8SYA15CVMV2VHBHX8VT6C4R",
    "aggregate_id": "gap--9",
-   "created": "2026-12-01T23:07:41.608264971Z",
-   "data": "{\"missing_sequence\":-9,\"detected_by\":\"tab\\there\",\"detected_at\":\"2026-12-01T23:07:41.608264971Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9, 'gap--9-01M8SXTA58CRBVBPW36XAPENFG', 'system', '2026-12-01T23:07:41.608264971Z', 'gap_marker_v1', 'system', 'gap--9', 'system',  E'{\"missing_sequence\":-9,\"detected_by\":\"tab\\\\there\",\"detected_at\":\"2026-12-01T23:07:41.608264971Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684549984Z",
+   "data": "{\"missing_sequence\":-9,\"detected_by\":\"tab\\there\",\"detected_at\":\"2026-12-01T23:16:16.684549984Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9, 'gap--9-01M8SYA15CVMV2VHBHX8VT6C4R', 'system', '2026-12-01T23:16:16.684549984Z', 'gap_marker_v1', 'system', 'gap--9', 'system',  E'{\"missing_sequence\":-9,\"detected_by\":\"tab\\\\there\",\"detected_at\":\"2026-12-01T23:16:16.684549984Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -857,17 +857,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608271488,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684553756,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW36Z8W972W",
-   "id": "gap--10-01M8SXTA58CRBVBPW36Z8W972W",
+   "ulid": "01M8SYA15CVMV2VHBHXBX0NQ8N",
+   "id": "gap--10-01M8SYA15CVMV2VHBHXBX0NQ8N",
    "aggregate_id": "gap--10",
-   "created": "2026-12-01T23:07:41.608271488Z",
-   "data": "{\"missing_sequence\":-10,\"detected_by\":\"carriage\\rreturn\",\"detected_at\":\"2026-12-01T23:07:41.608271488Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-10, 'gap--10-01M8SXTA58CRBVBPW36Z8W972W', 'system', '2026-12-01T23:07:41.608271488Z', 'gap_marker_v1', 'system', 'gap--10', 'system',  E'{\"missing_sequence\":-10,\"detected_by\":\"carriage\\\\rreturn\",\"detected_at\":\"2026-12-01T23:07:41.608271488Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684553756Z",
+   "data": "{\"missing_sequence\":-10,\"detected_by\":\"carriage\\rreturn\",\"detected_at\":\"2026-12-01T23:16:16.684553756Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-10, 'gap--10-01M8SYA15CVMV2VHBHXBX0NQ8N', 'system', '2026-12-01T23:16:16.684553756Z', 'gap_marker_v1', 'system', 'gap--10', 'system',  E'{\"missing_sequence\":-10,\"detected_by\":\"carriage\\\\rreturn\",\"detected_at\":\"2026-12-01T23:16:16.684553756Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -879,17 +879,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608278690,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684557760,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW371V5WEDZ",
-   "id": "gap--12345-01M8SXTA58CRBVBPW371V5WEDZ",
+   "ulid": "01M8SYA15CVMV2VHBHXDR9V5RP",
+   "id": "gap--12345-01M8SYA15CVMV2VHBHXDR9V5RP",
    "aggregate_id": "gap--12345",
-   "created": "2026-12-01T23:07:41.60827869Z",
-   "data": "{\"missing_sequence\":-12345,\"detected_by\":\"nul\\u0000byte\",\"detected_at\":\"2026-12-01T23:07:41.60827869Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-12345, 'gap--12345-01M8SXTA58CRBVBPW371V5WEDZ', 'system', '2026-12-01T23:07:41.60827869Z', 'gap_marker_v1', 'system', 'gap--12345', 'system',  E'{\"missing_sequence\":-12345,\"detected_by\":\"nul\\\\u0000byte\",\"detected_at\":\"2026-12-01T23:07:41.60827869Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.68455776Z",
+   "data": "{\"missing_sequence\":-12345,\"detected_by\":\"nul\\u0000byte\",\"detected_at\":\"2026-12-01T23:16:16.68455776Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-12345, 'gap--12345-01M8SYA15CVMV2VHBHXDR9V5RP', 'system', '2026-12-01T23:16:16.68455776Z', 'gap_marker_v1', 'system', 'gap--12345', 'system',  E'{\"missing_sequence\":-12345,\"detected_by\":\"nul\\\\u0000byte\",\"detected_at\":\"2026-12-01T23:16:16.68455776Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -901,17 +901,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608286084,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684563681,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW374XBGANP",
-   "id": "gap--9223372036854775807-01M8SXTA58CRBVBPW374XBGANP",
+   "ulid": "01M8SYA15CVMV2VHBHXF1TPQ8G",
+   "id": "gap--9223372036854775807-01M8SYA15CVMV2VHBHXF1TPQ8G",
    "aggregate_id": "gap--9223372036854775807",
-   "created": "2026-12-01T23:07:41.608286084Z",
-   "data": "{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"bell\\u0007\",\"detected_at\":\"2026-12-01T23:07:41.608286084Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775807, 'gap--9223372036854775807-01M8SXTA58CRBVBPW374XBGANP', 'system', '2026-12-01T23:07:41.608286084Z', 'gap_marker_v1', 'system', 'gap--9223372036854775807', 'system',  E'{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"bell\\\\u0007\",\"detected_at\":\"2026-12-01T23:07:41.608286084Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684563681Z",
+   "data": "{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"bell\\u0007\",\"detected_at\":\"2026-12-01T23:16:16.684563681Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775807, 'gap--9223372036854775807-01M8SYA15CVMV2VHBHXF1TPQ8G', 'system', '2026-12-01T23:16:16.684563681Z', 'gap_marker_v1', 'system', 'gap--9223372036854775807', 'system',  E'{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"bell\\\\u0007\",\"detected_at\":\"2026-12-01T23:16:16.684563681Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct row",
@@ -923,17 +923,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608300336,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684574939,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW3760SN9QP",
-   "id": "gap--9223372036854775808-01M8SXTA58CRBVBPW3760SN9QP",
+   "ulid": "01M8SYA15CVMV2VHBHXHHK2366",
+   "id": "gap--9223372036854775808-01M8SYA15CVMV2VHBHXHHK2366",
    "aggregate_id": "gap--9223372036854775808",
-   "created": "2026-12-01T23:07:41.608300336Z",
-   "data": "{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"backspace\\b\",\"detected_at\":\"2026-12-01T23:07:41.608300336Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775808, 'gap--9223372036854775808-01M8SXTA58CRBVBPW3760SN9QP', 'system', '2026-12-01T23:07:41.608300336Z', 'gap_marker_v1', 'system', 'gap--9223372036854775808', 'system',  E'{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"backspace\\\\b\",\"detected_at\":\"2026-12-01T23:07:41.608300336Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684574939Z",
+   "data": "{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"backspace\\b\",\"detected_at\":\"2026-12-01T23:16:16.684574939Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775808, 'gap--9223372036854775808-01M8SYA15CVMV2VHBHXHHK2366', 'system', '2026-12-01T23:16:16.684574939Z', 'gap_marker_v1', 'system', 'gap--9223372036854775808', 'system',  E'{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"backspace\\\\b\",\"detected_at\":\"2026-12-01T23:16:16.684574939Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -945,17 +945,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608338422,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684595124,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW379XYNMN8",
-   "id": "gap-0-01M8SXTA58CRBVBPW379XYNMN8",
+   "ulid": "01M8SYA15CVMV2VHBHXK22FRCH",
+   "id": "gap-0-01M8SYA15CVMV2VHBHXK22FRCH",
    "aggregate_id": "gap-0",
-   "created": "2026-12-01T23:07:41.608338422Z",
-   "data": "{\"missing_sequence\":0,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608338422Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (0, 'gap-0-01M8SXTA58CRBVBPW379XYNMN8', 'system', '2026-12-01T23:07:41.608338422Z', 'gap_marker_v1', 'system', 'gap-0', 'system', '{\"missing_sequence\":0,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608338422Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684595124Z",
+   "data": "{\"missing_sequence\":0,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684595124Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (0, 'gap-0-01M8SYA15CVMV2VHBHXK22FRCH', 'system', '2026-12-01T23:16:16.684595124Z', 'gap_marker_v1', 'system', 'gap-0', 'system', '{\"missing_sequence\":0,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684595124Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -967,17 +967,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608378184,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684621616,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37ADKE6V3",
-   "id": "gap-1-01M8SXTA58CRBVBPW37ADKE6V3",
+   "ulid": "01M8SYA15CVMV2VHBHXKJ6X9E2",
+   "id": "gap-1-01M8SYA15CVMV2VHBHXKJ6X9E2",
    "aggregate_id": "gap-1",
-   "created": "2026-12-01T23:07:41.608378184Z",
-   "data": "{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608378184Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1, 'gap-1-01M8SXTA58CRBVBPW37ADKE6V3', 'system', '2026-12-01T23:07:41.608378184Z', 'gap_marker_v1', 'system', 'gap-1', 'system', '{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608378184Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684621616Z",
+   "data": "{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684621616Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1, 'gap-1-01M8SYA15CVMV2VHBHXKJ6X9E2', 'system', '2026-12-01T23:16:16.684621616Z', 'gap_marker_v1', 'system', 'gap-1', 'system', '{\"missing_sequence\":1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684621616Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -989,17 +989,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608389479,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684628188,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37AY54HJZ",
-   "id": "gap-2-01M8SXTA58CRBVBPW37AY54HJZ",
+   "ulid": "01M8SYA15CVMV2VHBHXM89NJQX",
+   "id": "gap-2-01M8SYA15CVMV2VHBHXM89NJQX",
    "aggregate_id": "gap-2",
-   "created": "2026-12-01T23:07:41.608389479Z",
-   "data": "{\"missing_sequence\":2,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608389479Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (2, 'gap-2-01M8SXTA58CRBVBPW37AY54HJZ', 'system', '2026-12-01T23:07:41.608389479Z', 'gap_marker_v1', 'system', 'gap-2', 'system', '{\"missing_sequence\":2,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608389479Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684628188Z",
+   "data": "{\"missing_sequence\":2,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684628188Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (2, 'gap-2-01M8SYA15CVMV2VHBHXM89NJQX', 'system', '2026-12-01T23:16:16.684628188Z', 'gap_marker_v1', 'system', 'gap-2', 'system', '{\"missing_sequence\":2,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684628188Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1011,17 +1011,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608400112,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684640598,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37AZTPQ0P",
-   "id": "gap-9-01M8SXTA58CRBVBPW37AZTPQ0P",
+   "ulid": "01M8SYA15CVMV2VHBHXQPESB12",
+   "id": "gap-9-01M8SYA15CVMV2VHBHXQPESB12",
    "aggregate_id": "gap-9",
-   "created": "2026-12-01T23:07:41.608400112Z",
-   "data": "{\"missing_sequence\":9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608400112Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9, 'gap-9-01M8SXTA58CRBVBPW37AZTPQ0P', 'system', '2026-12-01T23:07:41.608400112Z', 'gap_marker_v1', 'system', 'gap-9', 'system', '{\"missing_sequence\":9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608400112Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684640598Z",
+   "data": "{\"missing_sequence\":9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684640598Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9, 'gap-9-01M8SYA15CVMV2VHBHXQPESB12', 'system', '2026-12-01T23:16:16.684640598Z', 'gap_marker_v1', 'system', 'gap-9', 'system', '{\"missing_sequence\":9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684640598Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1033,17 +1033,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608410804,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684655144,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37BQ4XZJ3",
-   "id": "gap-10-01M8SXTA58CRBVBPW37BQ4XZJ3",
+   "ulid": "01M8SYA15CVMV2VHBHXS5VAGS3",
+   "id": "gap-10-01M8SYA15CVMV2VHBHXS5VAGS3",
    "aggregate_id": "gap-10",
-   "created": "2026-12-01T23:07:41.608410804Z",
-   "data": "{\"missing_sequence\":10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608410804Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (10, 'gap-10-01M8SXTA58CRBVBPW37BQ4XZJ3', 'system', '2026-12-01T23:07:41.608410804Z', 'gap_marker_v1', 'system', 'gap-10', 'system', '{\"missing_sequence\":10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608410804Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684655144Z",
+   "data": "{\"missing_sequence\":10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684655144Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (10, 'gap-10-01M8SYA15CVMV2VHBHXS5VAGS3', 'system', '2026-12-01T23:16:16.684655144Z', 'gap_marker_v1', 'system', 'gap-10', 'system', '{\"missing_sequence\":10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684655144Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1055,17 +1055,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608470412,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684661314,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37CD69TJV",
-   "id": "gap-11-01M8SXTA58CRBVBPW37CD69TJV",
+   "ulid": "01M8SYA15CVMV2VHBHXW99XRYY",
+   "id": "gap-11-01M8SYA15CVMV2VHBHXW99XRYY",
    "aggregate_id": "gap-11",
-   "created": "2026-12-01T23:07:41.608470412Z",
-   "data": "{\"missing_sequence\":11,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608470412Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (11, 'gap-11-01M8SXTA58CRBVBPW37CD69TJV', 'system', '2026-12-01T23:07:41.608470412Z', 'gap_marker_v1', 'system', 'gap-11', 'system', '{\"missing_sequence\":11,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608470412Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684661314Z",
+   "data": "{\"missing_sequence\":11,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684661314Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (11, 'gap-11-01M8SYA15CVMV2VHBHXW99XRYY', 'system', '2026-12-01T23:16:16.684661314Z', 'gap_marker_v1', 'system', 'gap-11', 'system', '{\"missing_sequence\":11,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684661314Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1077,17 +1077,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608481952,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684666844,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37EVVA3BF",
-   "id": "gap-99-01M8SXTA58CRBVBPW37EVVA3BF",
+   "ulid": "01M8SYA15CVMV2VHBHXZ4C9RN4",
+   "id": "gap-99-01M8SYA15CVMV2VHBHXZ4C9RN4",
    "aggregate_id": "gap-99",
-   "created": "2026-12-01T23:07:41.608481952Z",
-   "data": "{\"missing_sequence\":99,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608481952Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (99, 'gap-99-01M8SXTA58CRBVBPW37EVVA3BF', 'system', '2026-12-01T23:07:41.608481952Z', 'gap_marker_v1', 'system', 'gap-99', 'system', '{\"missing_sequence\":99,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608481952Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684666844Z",
+   "data": "{\"missing_sequence\":99,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684666844Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (99, 'gap-99-01M8SYA15CVMV2VHBHXZ4C9RN4', 'system', '2026-12-01T23:16:16.684666844Z', 'gap_marker_v1', 'system', 'gap-99', 'system', '{\"missing_sequence\":99,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684666844Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1099,17 +1099,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608498163,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684674261,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37GBRYM8V",
-   "id": "gap-100-01M8SXTA58CRBVBPW37GBRYM8V",
+   "ulid": "01M8SYA15CVMV2VHBHY2DHVD91",
+   "id": "gap-100-01M8SYA15CVMV2VHBHY2DHVD91",
    "aggregate_id": "gap-100",
-   "created": "2026-12-01T23:07:41.608498163Z",
-   "data": "{\"missing_sequence\":100,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608498163Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (100, 'gap-100-01M8SXTA58CRBVBPW37GBRYM8V', 'system', '2026-12-01T23:07:41.608498163Z', 'gap_marker_v1', 'system', 'gap-100', 'system', '{\"missing_sequence\":100,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608498163Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684674261Z",
+   "data": "{\"missing_sequence\":100,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684674261Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (100, 'gap-100-01M8SYA15CVMV2VHBHY2DHVD91', 'system', '2026-12-01T23:16:16.684674261Z', 'gap_marker_v1', 'system', 'gap-100', 'system', '{\"missing_sequence\":100,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684674261Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1121,17 +1121,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608509148,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684680304,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37GPY9FZZ",
-   "id": "gap-12345-01M8SXTA58CRBVBPW37GPY9FZZ",
+   "ulid": "01M8SYA15CVMV2VHBHY47J6YR0",
+   "id": "gap-12345-01M8SYA15CVMV2VHBHY47J6YR0",
    "aggregate_id": "gap-12345",
-   "created": "2026-12-01T23:07:41.608509148Z",
-   "data": "{\"missing_sequence\":12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608509148Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (12345, 'gap-12345-01M8SXTA58CRBVBPW37GPY9FZZ', 'system', '2026-12-01T23:07:41.608509148Z', 'gap_marker_v1', 'system', 'gap-12345', 'system', '{\"missing_sequence\":12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608509148Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684680304Z",
+   "data": "{\"missing_sequence\":12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684680304Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (12345, 'gap-12345-01M8SYA15CVMV2VHBHY47J6YR0', 'system', '2026-12-01T23:16:16.684680304Z', 'gap_marker_v1', 'system', 'gap-12345', 'system', '{\"missing_sequence\":12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684680304Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1143,17 +1143,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608520656,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684691831,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37H9NR8DH",
-   "id": "gap-999999999999999999-01M8SXTA58CRBVBPW37H9NR8DH",
+   "ulid": "01M8SYA15CVMV2VHBHY5YJQXYV",
+   "id": "gap-999999999999999999-01M8SYA15CVMV2VHBHY5YJQXYV",
    "aggregate_id": "gap-999999999999999999",
-   "created": "2026-12-01T23:07:41.608520656Z",
-   "data": "{\"missing_sequence\":999999999999999999,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608520656Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (999999999999999999, 'gap-999999999999999999-01M8SXTA58CRBVBPW37H9NR8DH', 'system', '2026-12-01T23:07:41.608520656Z', 'gap_marker_v1', 'system', 'gap-999999999999999999', 'system', '{\"missing_sequence\":999999999999999999,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608520656Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684691831Z",
+   "data": "{\"missing_sequence\":999999999999999999,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684691831Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (999999999999999999, 'gap-999999999999999999-01M8SYA15CVMV2VHBHY5YJQXYV', 'system', '2026-12-01T23:16:16.684691831Z', 'gap_marker_v1', 'system', 'gap-999999999999999999', 'system', '{\"missing_sequence\":999999999999999999,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684691831Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1165,17 +1165,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608537028,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684698718,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37JSEFNAP",
-   "id": "gap-1000000000000000000-01M8SXTA58CRBVBPW37JSEFNAP",
+   "ulid": "01M8SYA15CVMV2VHBHY9H2RFS0",
+   "id": "gap-1000000000000000000-01M8SYA15CVMV2VHBHY9H2RFS0",
    "aggregate_id": "gap-1000000000000000000",
-   "created": "2026-12-01T23:07:41.608537028Z",
-   "data": "{\"missing_sequence\":1000000000000000000,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608537028Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1000000000000000000, 'gap-1000000000000000000-01M8SXTA58CRBVBPW37JSEFNAP', 'system', '2026-12-01T23:07:41.608537028Z', 'gap_marker_v1', 'system', 'gap-1000000000000000000', 'system', '{\"missing_sequence\":1000000000000000000,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608537028Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684698718Z",
+   "data": "{\"missing_sequence\":1000000000000000000,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684698718Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (1000000000000000000, 'gap-1000000000000000000-01M8SYA15CVMV2VHBHY9H2RFS0', 'system', '2026-12-01T23:16:16.684698718Z', 'gap_marker_v1', 'system', 'gap-1000000000000000000', 'system', '{\"missing_sequence\":1000000000000000000,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684698718Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1187,17 +1187,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608548817,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684707627,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37PB55JCD",
-   "id": "gap-9223372036854775806-01M8SXTA58CRBVBPW37PB55JCD",
+   "ulid": "01M8SYA15CVMV2VHBHYADFESS6",
+   "id": "gap-9223372036854775806-01M8SYA15CVMV2VHBHYADFESS6",
    "aggregate_id": "gap-9223372036854775806",
-   "created": "2026-12-01T23:07:41.608548817Z",
-   "data": "{\"missing_sequence\":9223372036854775806,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608548817Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775806, 'gap-9223372036854775806-01M8SXTA58CRBVBPW37PB55JCD', 'system', '2026-12-01T23:07:41.608548817Z', 'gap_marker_v1', 'system', 'gap-9223372036854775806', 'system', '{\"missing_sequence\":9223372036854775806,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608548817Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684707627Z",
+   "data": "{\"missing_sequence\":9223372036854775806,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684707627Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775806, 'gap-9223372036854775806-01M8SYA15CVMV2VHBHYADFESS6', 'system', '2026-12-01T23:16:16.684707627Z', 'gap_marker_v1', 'system', 'gap-9223372036854775806', 'system', '{\"missing_sequence\":9223372036854775806,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684707627Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1209,17 +1209,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608611984,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684719641,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37SG8103S",
-   "id": "gap-9223372036854775807-01M8SXTA58CRBVBPW37SG8103S",
+   "ulid": "01M8SYA15CVMV2VHBHYBH5NM5N",
+   "id": "gap-9223372036854775807-01M8SYA15CVMV2VHBHYBH5NM5N",
    "aggregate_id": "gap-9223372036854775807",
-   "created": "2026-12-01T23:07:41.608611984Z",
-   "data": "{\"missing_sequence\":9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608611984Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775807, 'gap-9223372036854775807-01M8SXTA58CRBVBPW37SG8103S', 'system', '2026-12-01T23:07:41.608611984Z', 'gap_marker_v1', 'system', 'gap-9223372036854775807', 'system', '{\"missing_sequence\":9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608611984Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684719641Z",
+   "data": "{\"missing_sequence\":9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684719641Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (9223372036854775807, 'gap-9223372036854775807-01M8SYA15CVMV2VHBHYBH5NM5N', 'system', '2026-12-01T23:16:16.684719641Z', 'gap_marker_v1', 'system', 'gap-9223372036854775807', 'system', '{\"missing_sequence\":9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684719641Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1231,17 +1231,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608623598,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684728012,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37WHT0E3T",
-   "id": "gap--1-01M8SXTA58CRBVBPW37WHT0E3T",
+   "ulid": "01M8SYA15CVMV2VHBHYD5D1BZB",
+   "id": "gap--1-01M8SYA15CVMV2VHBHYD5D1BZB",
    "aggregate_id": "gap--1",
-   "created": "2026-12-01T23:07:41.608623598Z",
-   "data": "{\"missing_sequence\":-1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608623598Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-1, 'gap--1-01M8SXTA58CRBVBPW37WHT0E3T', 'system', '2026-12-01T23:07:41.608623598Z', 'gap_marker_v1', 'system', 'gap--1', 'system', '{\"missing_sequence\":-1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608623598Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684728012Z",
+   "data": "{\"missing_sequence\":-1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684728012Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-1, 'gap--1-01M8SYA15CVMV2VHBHYD5D1BZB', 'system', '2026-12-01T23:16:16.684728012Z', 'gap_marker_v1', 'system', 'gap--1', 'system', '{\"missing_sequence\":-1,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684728012Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1253,17 +1253,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608637291,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684734180,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW37YEJCAF6",
-   "id": "gap--9-01M8SXTA58CRBVBPW37YEJCAF6",
+   "ulid": "01M8SYA15CVMV2VHBHYGMEKK34",
+   "id": "gap--9-01M8SYA15CVMV2VHBHYGMEKK34",
    "aggregate_id": "gap--9",
-   "created": "2026-12-01T23:07:41.608637291Z",
-   "data": "{\"missing_sequence\":-9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608637291Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9, 'gap--9-01M8SXTA58CRBVBPW37YEJCAF6', 'system', '2026-12-01T23:07:41.608637291Z', 'gap_marker_v1', 'system', 'gap--9', 'system', '{\"missing_sequence\":-9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608637291Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.68473418Z",
+   "data": "{\"missing_sequence\":-9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.68473418Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9, 'gap--9-01M8SYA15CVMV2VHBHYGMEKK34', 'system', '2026-12-01T23:16:16.68473418Z', 'gap_marker_v1', 'system', 'gap--9', 'system', '{\"missing_sequence\":-9,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.68473418Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1275,17 +1275,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608654060,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684740158,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW380V5RPHN",
-   "id": "gap--10-01M8SXTA58CRBVBPW380V5RPHN",
+   "ulid": "01M8SYA15CVMV2VHBHYHK0BJ3Y",
+   "id": "gap--10-01M8SYA15CVMV2VHBHYHK0BJ3Y",
    "aggregate_id": "gap--10",
-   "created": "2026-12-01T23:07:41.60865406Z",
-   "data": "{\"missing_sequence\":-10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.60865406Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-10, 'gap--10-01M8SXTA58CRBVBPW380V5RPHN', 'system', '2026-12-01T23:07:41.60865406Z', 'gap_marker_v1', 'system', 'gap--10', 'system', '{\"missing_sequence\":-10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.60865406Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684740158Z",
+   "data": "{\"missing_sequence\":-10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684740158Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO \"Quote Events\" (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-10, 'gap--10-01M8SYA15CVMV2VHBHYHK0BJ3Y', 'system', '2026-12-01T23:16:16.684740158Z', 'gap_marker_v1', 'system', 'gap--10', 'system', '{\"missing_sequence\":-10,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684740158Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1297,17 +1297,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608668832,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684746195,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW382S49E1Z",
-   "id": "gap--12345-01M8SXTA58CRBVBPW382S49E1Z",
+   "ulid": "01M8SYA15CVMV2VHBHYJJKBRA8",
+   "id": "gap--12345-01M8SYA15CVMV2VHBHYJJKBRA8",
    "aggregate_id": "gap--12345",
-   "created": "2026-12-01T23:07:41.608668832Z",
-   "data": "{\"missing_sequence\":-12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608668832Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-12345, 'gap--12345-01M8SXTA58CRBVBPW382S49E1Z', 'system', '2026-12-01T23:07:41.608668832Z', 'gap_marker_v1', 'system', 'gap--12345', 'system', '{\"missing_sequence\":-12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608668832Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684746195Z",
+   "data": "{\"missing_sequence\":-12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684746195Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-12345, 'gap--12345-01M8SYA15CVMV2VHBHYJJKBRA8', 'system', '2026-12-01T23:16:16.684746195Z', 'gap_marker_v1', 'system', 'gap--12345', 'system', '{\"missing_sequence\":-12345,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684746195Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1319,17 +1319,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608688066,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684765578,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW383V9V85J",
-   "id": "gap--9223372036854775807-01M8SXTA58CRBVBPW383V9V85J",
+   "ulid": "01M8SYA15CVMV2VHBHYN6ZJ2PP",
+   "id": "gap--9223372036854775807-01M8SYA15CVMV2VHBHYN6ZJ2PP",
    "aggregate_id": "gap--9223372036854775807",
-   "created": "2026-12-01T23:07:41.608688066Z",
-   "data": "{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608688066Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775807, 'gap--9223372036854775807-01M8SXTA58CRBVBPW383V9V85J', 'system', '2026-12-01T23:07:41.608688066Z', 'gap_marker_v1', 'system', 'gap--9223372036854775807', 'system', '{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608688066Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684765578Z",
+   "data": "{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684765578Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO quotes_2026 (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775807, 'gap--9223372036854775807-01M8SYA15CVMV2VHBHYN6ZJ2PP', 'system', '2026-12-01T23:16:16.684765578Z', 'gap_marker_v1', 'system', 'gap--9223372036854775807', 'system', '{\"missing_sequence\":-9223372036854775807,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684765578Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "direct message",
@@ -1341,17 +1341,17 @@
     "month": 12,
     "day": 1,
     "hour": 23,
-    "minute": 7,
-    "second": 41,
-    "nanosecond": 608702453,
+    "minute": 16,
+    "second": 16,
+    "nanosecond": 684773223,
     "offset_seconds": 0
    },
-   "ulid": "01M8SXTA58CRBVBPW3841FBMZK",
-   "id": "gap--9223372036854775808-01M8SXTA58CRBVBPW3841FBMZK",
+   "ulid": "01M8SYA15CVMV2VHBHYP4XK05M",
+   "id": "gap--9223372036854775808-01M8SYA15CVMV2VHBHYP4XK05M",
    "aggregate_id": "gap--9223372036854775808",
-   "created": "2026-12-01T23:07:41.608702453Z",
-   "data": "{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608702453Z\"}",
-   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775808, 'gap--9223372036854775808-01M8SXTA58CRBVBPW3841FBMZK', 'system', '2026-12-01T23:07:41.608702453Z', 'gap_marker_v1', 'system', 'gap--9223372036854775808', 'system', '{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:07:41.608702453Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
+   "created": "2026-12-01T23:16:16.684773223Z",
+   "data": "{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684773223Z\"}",
+   "message": "SET LOCAL lock_timeout = '1ms';\n\t\tINSERT INTO delivery.quote_events (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\tOVERRIDING SYSTEM VALUE\n\t\tVALUES (-9223372036854775808, 'gap--9223372036854775808-01M8SYA15CVMV2VHBHYP4XK05M', 'system', '2026-12-01T23:16:16.684773223Z', 'gap_marker_v1', 'system', 'gap--9223372036854775808', 'system', '{\"missing_sequence\":-9223372036854775808,\"detected_by\":\"reader\",\"detected_at\":\"2026-12-01T23:16:16.684773223Z\"}')\n\t\tON CONFLICT (seq) DO NOTHING"
   },
   {
    "kind": "composed",
@@ -25475,6 +25475,46 @@
    "internal": false
   },
   {
+   "owner": "system\n",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system\r",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system\r\n",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "\nsystem",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "\r\nsystem",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
    "owner": "systems",
    "namespace": "system",
    "aggregate_type": "watermark",
@@ -25507,6 +25547,38 @@
    "internal": false
   },
   {
+   "owner": "system/",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "/system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "\"system\"",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "'system'",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
    "owner": "syste",
    "namespace": "system",
    "aggregate_type": "watermark",
@@ -25516,6 +25588,22 @@
   },
   {
    "owner": "ystem",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "systex",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "xystem",
    "namespace": "system",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
@@ -25580,6 +25668,46 @@
   },
   {
    "owner": "system",
+   "namespace": "system\n",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system\r",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system\r\n",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "\nsystem",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "\r\nsystem",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
    "namespace": "systems",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
@@ -25612,6 +25740,38 @@
   },
   {
    "owner": "system",
+   "namespace": "system/",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "/system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "\"system\"",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "'system'",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
    "namespace": "syste",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
@@ -25621,6 +25781,22 @@
   {
    "owner": "system",
    "namespace": "ystem",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "systex",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "xystem",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v1",
@@ -25685,6 +25861,46 @@
   {
    "owner": "system",
    "namespace": "system",
+   "aggregate_type": "watermark\n",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark\r",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark\r\n",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "\nwatermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "\r\nwatermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
    "aggregate_type": "watermarks",
    "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v1",
@@ -25717,6 +25933,38 @@
   {
    "owner": "system",
    "namespace": "system",
+   "aggregate_type": "watermark/",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "/watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "\"watermark\"",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "'watermark'",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
    "aggregate_type": "watermar",
    "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v1",
@@ -25726,6 +25974,22 @@
    "owner": "system",
    "namespace": "system",
    "aggregate_type": "atermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermarx",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "xatermark",
    "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v1",
    "internal": false
@@ -25791,6 +26055,46 @@
    "namespace": "system",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1\n",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1\r",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1\r\n",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "\ngap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "\r\ngap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v1s",
    "internal": false
   },
@@ -25823,6 +26127,38 @@
    "namespace": "system",
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_v1/",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "/gap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "\"gap_filled_checkpoint_v1\"",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "'gap_filled_checkpoint_v1'",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
    "schema_type": "gap_filled_checkpoint_v",
    "internal": false
   },
@@ -25832,6 +26168,22 @@
    "aggregate_type": "watermark",
    "aggregate_id": "contiguous",
    "schema_type": "ap_filled_checkpoint_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "gap_filled_checkpoint_vx",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "system",
+   "aggregate_type": "watermark",
+   "aggregate_id": "contiguous",
+   "schema_type": "xap_filled_checkpoint_v1",
    "internal": false
   },
   {
@@ -25891,6 +26243,46 @@
    "internal": false
   },
   {
+   "owner": "system\n",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system\r",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system\r\n",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "\nsystem",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "\r\nsystem",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
    "owner": "systems",
    "namespace": "delivery",
    "aggregate_type": "quote",
@@ -25923,6 +26315,38 @@
    "internal": false
   },
   {
+   "owner": "system/",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "/system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "\"system\"",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "'system'",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
    "owner": "syste",
    "namespace": "delivery",
    "aggregate_type": "quote",
@@ -25932,6 +26356,22 @@
   },
   {
    "owner": "ystem",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "systex",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "xystem",
    "namespace": "delivery",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
@@ -25996,6 +26436,46 @@
   },
   {
    "owner": "system",
+   "namespace": "delivery\n",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery\r",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery\r\n",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "\ndelivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "\r\ndelivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
    "namespace": "deliverys",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
@@ -26028,6 +26508,38 @@
   },
   {
    "owner": "system",
+   "namespace": "delivery/",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "/delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "\"delivery\"",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "'delivery'",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
    "namespace": "deliver",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
@@ -26037,6 +26549,22 @@
   {
    "owner": "system",
    "namespace": "elivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "deliverx",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "xelivery",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v1",
@@ -26101,6 +26629,46 @@
   {
    "owner": "system",
    "namespace": "delivery",
+   "aggregate_type": "quote\n",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote\r",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote\r\n",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "\nquote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "\r\nquote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
    "aggregate_type": "quotes",
    "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v1",
@@ -26133,6 +26701,38 @@
   {
    "owner": "system",
    "namespace": "delivery",
+   "aggregate_type": "quote/",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "/quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "\"quote\"",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "'quote'",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
    "aggregate_type": "quot",
    "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v1",
@@ -26142,6 +26742,22 @@
    "owner": "system",
    "namespace": "delivery",
    "aggregate_type": "uote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quotx",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1",
+   "internal": true
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "xuote",
    "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v1",
    "internal": true
@@ -26207,6 +26823,46 @@
    "namespace": "delivery",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1\n",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1\r",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1\r\n",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "\ngap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "\r\ngap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v1s",
    "internal": false
   },
@@ -26239,6 +26895,38 @@
    "namespace": "delivery",
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_v1/",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "/gap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "\"gap_marker_v1\"",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "'gap_marker_v1'",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
    "schema_type": "gap_marker_v",
    "internal": false
   },
@@ -26248,6 +26936,22 @@
    "aggregate_type": "quote",
    "aggregate_id": "gap-7",
    "schema_type": "ap_marker_v1",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "gap_marker_vx",
+   "internal": false
+  },
+  {
+   "owner": "system",
+   "namespace": "delivery",
+   "aggregate_type": "quote",
+   "aggregate_id": "gap-7",
+   "schema_type": "xap_marker_v1",
    "internal": false
   },
   {

@@ -139,6 +139,6 @@ pub(crate) fn golden() -> Golden {
         golden.checkpoint_loads.len(),
         golden.internal_rows.len(),
     ];
-    assert_eq!(counts, [41, 41, 41, 110, 38, 142, 2624]);
+    assert_eq!(counts, [41, 41, 41, 110, 38, 142, 2712]);
     golden
 }

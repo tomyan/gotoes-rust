@@ -37,7 +37,7 @@ fn every_golden_row_is_internal_exactly_when_go_says_so() {
         assert_eq!(is_internal_row(&metadata), case.internal, "{metadata:?}");
         internal += usize::from(case.internal);
     }
-    assert_eq!(internal, 101);
+    assert_eq!(internal, 123);
 }
 
 /// Go: `matchFixture` in `query_match_test.go`, whose test
