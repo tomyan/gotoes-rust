@@ -1,7 +1,44 @@
-Commit: 0271e8f16c5e91f638d1963c1b68b14dd2598355
+Commit: 98dde751cddbef9b0c12e02ed2855e081be662cb
 Verdict: pass
 
-# Test adversary, slice P1 (first pass)
+# Test adversary, slice P1 (first pass, confirmed at 98dde75)
+
+## Confirmation at 98dde75
+
+98dde75 follows 0271e8f, the commit the first pass reviewed. Between them
+`git diff 0271e8f 98dde75` changes two files:
+
+- `MAPPING.md`: the `ApplySchema` row and two new rows (`New`,
+  `NewWithTable`, `validateConfig`; `notifyCommitted`), which name the Go
+  tests that later slices owe;
+- the header comment of
+  `crates/gotoes-postgres/tests/names_and_schema/go_quote_tests.rs`, which
+  now says which expected texts are in the golden file and which were
+  written by hand from Go 1.24's `strconv.Quote` and `strconv.QuoteRune`.
+
+No library code, test code, generator, golden file or
+`.claude/agents/test-adversary.md` changed. The hand-written texts the new
+comment describes are all among the characters on which my full comparison
+with Go 1.24.7 (last section) found Rust and Go to agree.
+
+I checked this in a new worktree at 98dde75, with `CARGO_TARGET_DIR` unset
+and `timeout 200 cargo nextest run -p gotoes-postgres`. The 82 tests pass.
+Six variants were applied again, each by itself, and gave the same results
+as at 0271e8f:
+
+| Variant | Result at 98dde75 |
+| --- | --- |
+| V02 | survives, class (c) and bound-only |
+| V03 | caught |
+| V08 | caught |
+| V13 | caught |
+| V15 | caught |
+| V21 | caught |
+
+The other attempts were not run again at 98dde75. The code they edit is
+unchanged, so every result below, found at 0271e8f, holds at 98dde75.
+
+## First pass, at 0271e8f
 
 Slice: 0271e8f16c5e91f638d1963c1b68b14dd2598355 on base
 53cf1948420b42639f87c771d3ea54f9bb51c5dd. Go reference: 9bdd029

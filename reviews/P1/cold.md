@@ -1,7 +1,77 @@
-Commit: 0271e8f16c5e91f638d1963c1b68b14dd2598355
-Verdict: fail
+Commit: 98dde751cddbef9b0c12e02ed2855e081be662cb
+Verdict: pass
 
-# Cold review, slice P1 (table names and the schema's SQL text), first pass at 0271e8f
+# Cold review, slice P1 (table names and the schema's SQL text), confirm pass at 98dde75 (first pass at 0271e8f)
+
+## Confirm pass at 98dde75
+
+Since 0271e8f, 98dde75 changes two files: the header of
+`crates/gotoes-postgres/tests/names_and_schema/go_quote_tests.rs` (lines
+1-6) and three rows of `MAPPING.md` (one reworded, two added). No source
+file, golden file or assertion changed. I checked with `git diff --quiet
+0271e8f HEAD -- golden crates/gotoes-postgres/src`. So the regenerated
+`golden/postgres_names.json` and the full-range comparison of
+`QuoteRune` from the first pass still apply. HEAD 7203abb adds only
+`reviews/P1/`.
+
+- I ran `scripts/check full` at 98dde75 in a scratch worktree, with
+  CARGO_TARGET_DIR unset. It exited 0 ("full gate passed"; 431 tests run,
+  431 passed).
+
+### Finding 1 of the first pass: fixed
+
+The header now says that the texts for ASCII names and for the bytes 0x00
+to 0x7F are also in `golden/postgres_names.json`. It says the others are
+what Go 1.24's `strconv.Quote` and `strconv.QuoteRune` return, written by
+hand, and it lists them: characters outside ASCII, U+0080, U+FFFF and the
+two longer strings. I checked each part:
+
+- The ASCII names `events`, `""`, `my"events`, `ev\ents`, `my'events` and
+  the seven named control characters are golden names, with their
+  `quoted` texts.
+- The bytes 0x00 to 0x7F are in `byte_descriptions`.
+- The other texts match Go. My run of Go 1.24.7's `strconv.QuoteRune` gives
+  the same text for every character outside ASCII that the file asserts,
+  and also for U+0080 and U+FFFF.
+- "The two longer strings" can only mean `"my events ~"` (`:14`) and
+  `"evénements 日本語 😀 €"` (`:16-17`). Both are listed among the texts
+  written by hand. Neither is in the golden file.
+
+What I left as an observation, not a finding: `quote("\0")`, `quote("\x1b")`,
+`quote("\x1f")` and `quote("\x7f")` (`:46-49`) assert the quoted texts of
+one-character ASCII names, and the golden file does not have those names.
+It does have each of these escapes inside other golden names (`"\x00x"`,
+`"ev\x1bents"`, `"x\x1f"`, `"ev\x7fents"`) and in `byte_descriptions`.
+Read as the escape texts, the statement holds. The expected values are
+Go's either way.
+
+### The two added rows of `MAPPING.md`
+
+- `New`, `NewWithTable`, `validateConfig`. `postgresstore/store.go:89,97`
+  and `validate.go:18` exist at 9bdd029.
+  `TestConstructors_ValidateInputOnce` is in `validate_test.go:23`, and its
+  cases include the table name cases (`validate_test.go:26-54`): the
+  longest name that fits, one byte over it, and `"Events"`.
+  `TestTableName_*` calls `NewWithTable` for each name in
+  `table_name_test.go`. The row states this accurately.
+- `notifyCommitted`. `notification_channel_test.go` has exactly four tests
+  (`:57`, `:70`, `:117`, `:136`), with the names and shapes the row gives.
+  They open a `pq.NewListener` on `DATABASE_URL` (`:36`), so they need a
+  database. Placing them "with the append, slice E2" agrees with the P3
+  rows.
+- The reworded `ApplySchema` row says it owes the `ApplySchema` half of
+  `TestTableName_*`. That half is the `require.Equal` of the constructor's
+  error and `ApplySchema`'s error in `table_name_test.go`. This is
+  accurate.
+
+All three rows are "not yet mapped" and add no item to the code.
+
+The first pass's other conclusions are unchanged: the `#[expect(dead_code)]`
+form is not a defect, and observations 1 to 3 stand.
+
+---
+
+# First pass at 0271e8f (kept as written)
 
 Base 53cf194 (P2's reviewed head). Go reference gotoesdev/gotoes at
 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (golden/SOURCE): postgresstore
