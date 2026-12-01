@@ -1,57 +1,93 @@
-Commit: d880b751e64490fd40aa42a7807c0ed51080ac28
+Commit: 66b2c3d5ab336e6b730d7107eba673e5021a7801
 Verdict: pass
 
 # Fidelity review, slice P2 (on main)
 
-- Reviewed: `d880b751e64490fd40aa42a7807c0ed51080ac28`. The commits after it on the branch (`f117285`, `cf15e22`) change only `reviews/P2/*`.
+- Reviewed: `66b2c3d5ab336e6b730d7107eba673e5021a7801`. The next commit on the branch, `94f75cc`, changes only `reviews/P2/*`.
 - Base: `edab7bfbfb5fd6131edee032765e23acb60ad4c3` (P3's reviewed head).
-- Go reference: `gotoesdev/gotoes` at `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`golden/SOURCE`). The files: `postgresstore/query_builder.go`, `reader_error_class.go`, `endpoint_reachability.go` (`isUnreachable`, `serverNotAcceptingConnections`).
-- Go test files in scope: `query_builder_test.go`, `query_builder_latest_schema_test.go`, `query_builder_time_test.go`, `reader_error_class_test.go`, `endpoint_reachability_internal_test.go`. Also checked are `filter_contract_test.go` and `query_match_test.go`, which run the filter SQL against a database. `git grep` at 9bdd029 finds no other Go test that calls `filterConditions`, `classifyReaderError`, `isWriteRefusal`, `isUnreachable` or `serverNotAcceptingConnections` directly.
+- Previous fidelity review: `d880b751e64490fd40aa42a7807c0ed51080ac28`, pass.
+- Go reference: `gotoesdev/gotoes` at `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`golden/SOURCE`).
+  - Source: `postgresstore/query_builder.go`, `reader_error_class.go`, and `endpoint_reachability.go` (`isUnreachable`, `serverNotAcceptingConnections`).
+  - Tests: `query_builder_test.go`, `query_builder_latest_schema_test.go`, `query_builder_time_test.go`, `reader_error_class_test.go`, `endpoint_reachability_internal_test.go`. I also checked `filter_contract_test.go` and `query_match_test.go`, which run the filter SQL against a database. At 9bdd029, `git grep` finds no other Go test that calls these functions directly.
+
+## What changed since d880b75
+
+`git diff d880b75 66b2c3d` touches these files:
+- `PLAN.md`: one line.
+- `error_class/tests.rs`: comments, table counts, and the list of codes for which Go panics.
+- `filter_sql/tests.rs`: one comment and one new property test.
+- The generator.
+- The golden table.
+
+No library code changed: `error_class.rs`, `filter_sql.rs`, `lib.rs` and `MAPPING.md` are the same as at d880b75. The hand-ported Go cases (`CLASSIFY_CASES` and the 15 codes of `given_each_sqlstate_…`) are unchanged.
 
 ## Golden table regeneration
 
-I made a clean detached worktree of `/home/user/gotoes` at 9bdd029 and copied `golden/gen/postgres_query_gen_test.go.txt` (from d880b75) to `postgresstore/zz_gen_test.go`. Then I ran the header's command:
-`env -u DATABASE_URL POSTGRES_QUERY_GOLDEN=<scratch> go test ./postgresstore -run 'TestZZWritePostgresQueryGolden' -count=1 -timeout 60s` (go1.24.7). The test passed. The output matches `golden/postgres_query.json` at d880b75 byte for byte (`cmp` is silent; sha256 `5a0e8601…0951` for both). The table holds 396 filterConditions calls, 490 filter lists, 957 errors and 142 codes. These are the counts the Rust tests assert.
+I made a clean detached worktree of `/home/user/gotoes` at 9bdd029, with no local changes, and copied in the generator from 66b2c3d as `postgresstore/zz_gen_test.go`. Then I ran the header's command with go1.24.7 and a timeout:
+`env -u DATABASE_URL POSTGRES_QUERY_GOLDEN=<scratch> go test ./postgresstore -run 'TestZZWritePostgresQueryGolden' -count=1 -timeout 60s`
+It passed. Its output is byte for byte the same as `golden/postgres_query.json` at 66b2c3d: `cmp` reports no difference, and both files have sha256 `fab92244…fc757`. I removed the worktree afterwards.
 
-The generator records a SQLSTATE and kinds for each error with the same `errors.As`/`errors.Is` probes Go's predicates use. It takes the answers from the Go functions themselves, panics included. So the table is Go's output and not a copy of the Rust model.
+The new table keeps every row of the d880b75 table. I compared each row as JSON with sorted keys, and none of the old rows is missing:
+
+| Section | Rows at d880b75 | Rows at 66b2c3d |
+|---|---|---|
+| filter_conditions | 396 | 396 |
+| filter_lists | 490 | 490 |
+| errors | 957 | 1810 |
+| codes | 142 | 997 |
+
+The codes for which Go panics are `8`, `0`, `P`, `a`, `5` and the empty text, as the Rust test asserts. 30 error rows have `unreachable_panics`, the same number as before.
+
+The generator change only adds inputs. `zzCodeTexts` keeps every code of `zzCodes` and adds:
+- each code with a space, a tab or a newline before it or after it;
+- every text of one or two characters over 0, 8, P, a and é.
+
+`"5"` and `""` are still appended. The answers still come from Go's own functions, with panics recovered and recorded.
+
+## The property test
+
+`filter_sql::tests::given_generated_filters_then_the_parameters_are_the_field_values_unchanged_in_gos_order` builds 3000 filters from a fixed seed. For each one, it compares `filter_conditions` with an oracle, `gos_fields` and `gos_conditions`, that states Go's rule from `filterConditions` and `placeholders`:
+
+- **Owners:** a condition when the list is non-empty and no owner is exactly `*`.
+- **Namespace:** a condition when it is not empty.
+- **Aggregate type:** a condition whenever it is set (`!= nil` in Go), even when it is empty.
+- **Aggregate IDs:** a condition when the list is non-empty.
+- **Schema types:** a condition only when included and the list is non-empty.
+- **Placeholders:** numbered on from the earlier parameters, with each value passed unchanged.
+- **Text:** `column IN ($n, …)` for a list field and `column = $n` for a single field, in Go's order.
+
+That is exactly Go's rule. The oracle does not trim, normalise or compare case, so the test asserts nothing that Go does not do. It is extra checking and replaces no ported case. It passes.
 
 ## Rust tests run
 
-`cargo test -p gotoes-postgres --offline` (timeout 500 s) gave 39 passed and 0 failed. All 18 tests in `error_class` and `filter_sql` pass.
+`cargo test -p gotoes-postgres --offline` (timeout 500 s) at 66b2c3d: 40 passed, 0 failed. All 19 tests in `error_class` and `filter_sql` pass, including the golden tests with the new counts (1810 errors, 997 codes).
 
 ## Go tests and their status
 
 | Go test / case | Status | Rust test or reason |
 |---|---|---|
-| `TestClassifyReaderError_SortsUnrecoverableFromRecoverableFailures` (19 cases) | ported | `error_class::tests::classify_reader_error_sorts_unrecoverable_from_recoverable_failures` (`CLASSIFY_CASES`, all 19 rows by name, same expected class). All 19 Go errors are also in the golden error table (generator `zzErrors`/`zzPlainErrors`), and `given_each_error_when_classed_then_the_three_answers_are_gos` checks them. I compared the golden kinds and SQLSTATE for each case with the hand-written `ErrorFacts`, and they agree. Example: "a reset connection" is `[connection_reset, network]` and "a deadline" is `[deadline_exceeded, network]`. |
-| … "read-only transaction (25006)", "insufficient privilege (42501)", "undefined table (42P01)", "lock not available (55P03)", "admin shutdown (57P01)", "connection failure (08006)", "too many connections (53300)", "serialization failure (40001)", "deadlock (40P01)", "query canceled (57014)" | ported | as above: `code("…")` with the same expected class |
-| … "a checkpoint row that does not decode", "a checkpoint row whose id and payload disagree" | ported | as above: `kinds(&[MalformedCheckpoint])` → Unrecoverable. The error values and their text are left out by a row in MAPPING.md (`malformedCheckpointError`… slice E4). |
+| `TestClassifyReaderError_SortsUnrecoverableFromRecoverableFailures` (19 cases) | ported | `error_class::tests::classify_reader_error_sorts_unrecoverable_from_recoverable_failures`. It has all 19 rows by name with the same expected class, unchanged since d880b75. The golden error table also holds the same Go errors, and `given_each_error_when_classed_then_the_three_answers_are_gos` checks them. The golden kinds and SQLSTATE of each case match the hand-written `ErrorFacts`. |
+| … "read-only transaction (25006)", "insufficient privilege (42501)", "undefined table (42P01)", "lock not available (55P03)", "admin shutdown (57P01)", "connection failure (08006)", "too many connections (53300)", "serialization failure (40001)", "deadlock (40P01)", "query canceled (57014)" | ported | as above |
+| … "a checkpoint row that does not decode", "a checkpoint row whose id and payload disagree" | ported | `kinds(&[MalformedCheckpoint])` gives Unrecoverable. The error values and their text are out of scope under the MAPPING.md row `malformedCheckpointError` (slice E4). |
 | … "a bad pooled connection", "a connection cut mid-reply", "a reset connection", "a deadline", "an error with no code" | ported | as above |
-| … "an unrecoverable code wrapped twice", "an unrecoverable code inside a join" | ported (class); chain-walking not applicable | Both are `code("42P01")` → Unrecoverable here, and the golden table holds the real Go wrapped and joined errors. A row in MAPPING.md (the `ErrorFacts` row) defers the rule that the first PostgreSQL error in a real chain decides to the driver slice, and names these two cases. |
-| `TestServerNotAcceptingConnections_GivenEachSQLState_ThenOnlyTheConnectionRefusalsCount` (15 codes) | ported | `error_class::tests::given_each_sqlstate_then_only_the_connection_refusals_count`. It has the same 15 codes and the same booleans, compared exactly as `Ok(wanted)`. All 15 are also golden rows that `given_each_code_then_whether_the_server_is_not_accepting_connections_is_gos` checks. |
-| `TestReaderStep_IsFillForAGapFillAndReadOtherwise` (2 cases) | not applicable | MAPPING.md row "`readerStep`, `problemOf`, `refusedSource`" defers it to slice E6 and names the test. |
-| `TestQueryBuilder_SingleFilter` | not applicable | Needs a database. The MAPPING.md row "the rest of `query_builder.go`" names it for slice E3. The SQL for a one-aggregate-ID filter is in the golden table. |
-| `TestQueryBuilder_MultipleAggregateIDs` | not applicable | Needs a database. Same MAPPING.md row, slice E3. The SQL for a two-aggregate-ID filter is in the golden table. |
-| `TestBuildQuery_GivenPerBranchBoundariesWhenBuildingTheTailQueryThenBranchesAreCombinedWithOr` | not applicable | Tests `FromLatestSchemaType` boundaries, which are not ported. The same MAPPING.md row names it ("ported with start positions"). |
-| `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter` | not applicable | Tests `FromTime`, which is not ported. The same MAPPING.md row names it. |
-| `TestFilterContract_GivenAPostgresStore_WhenQueriedHistorically_ThenItSelectsTheContractsEvents` | not applicable | Needs a database. The MAPPING.md row "`matchesQuery` and the rest of `query_match.go`" names it (slice E3). The SQL of all 15 contract cases is held to Go's by the golden list table, and `given_the_filter_contract_then_every_case_has_its_sql_recorded_from_go` checks that no case is missing. |
-| `TestFilterContract_GivenAPostgresStore_WhenStreamed_ThenItSelectsTheContractsEventsBeforeTheSentinel` | not applicable | Needs a database and live streams. Same MAPPING.md row (slice E5). |
-| `TestQueryMatch_GivenEveryKindOfRow_…`, `TestQueryMatch_GivenTheFixture_…`, `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_…` | not applicable | The same MAPPING.md row covers them as "the three `TestQueryMatch_*` tests" (slice E5): the Go predicate on buffered rows, ranges and boundaries. |
+| … "an unrecoverable code wrapped twice", "an unrecoverable code inside a join" | ported for the class; walking the chain is not applicable | Here both are `code("42P01")`, which gives Unrecoverable. The golden table holds the real Go chains. The `ErrorFacts` row of MAPPING.md names both cases and defers the chain rule to the driver slice. |
+| `TestServerNotAcceptingConnections_GivenEachSQLState_ThenOnlyTheConnectionRefusalsCount` (15 codes) | ported | `error_class::tests::given_each_sqlstate_then_only_the_connection_refusals_count`. It has the same 15 codes and the same answers, compared as `Ok(wanted)`. The golden code table also holds all 15. |
+| `TestReaderStep_IsFillForAGapFillAndReadOtherwise` (2 cases) | not applicable | The MAPPING.md row "`readerStep`, `problemOf`, `refusedSource`" names it (slice E6). |
+| `TestQueryBuilder_SingleFilter` | not applicable | It needs a database. The MAPPING.md row "the rest of `query_builder.go`" names it (slice E3). |
+| `TestQueryBuilder_MultipleAggregateIDs` | not applicable | It needs a database. The same row names it (slice E3). |
+| `TestBuildQuery_GivenPerBranchBoundariesWhenBuildingTheTailQueryThenBranchesAreCombinedWithOr` | not applicable | It tests `FromLatestSchemaType` boundaries, which are not ported. The same row names it. |
+| `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter` | not applicable | It tests `FromTime`, which is not ported. The same row names it. |
+| `TestFilterContract_GivenAPostgresStore_WhenQueriedHistorically_ThenItSelectsTheContractsEvents` | not applicable | It needs a database. The MAPPING.md row "`matchesQuery` and the rest of `query_match.go`" names it (slice E3). The SQL of all 15 contract cases is in the golden table, and `given_the_filter_contract_then_every_case_has_its_sql_recorded_from_go` checks this. |
+| `TestFilterContract_GivenAPostgresStore_WhenStreamed_ThenItSelectsTheContractsEventsBeforeTheSentinel` | not applicable | It needs a database and live streams. The same row names it (slice E5). |
+| `TestQueryMatch_GivenEveryKindOfRow_…`, `TestQueryMatch_GivenTheFixture_…`, `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_…` | not applicable | The same row covers them as "the three `TestQueryMatch_*` tests" (slice E5). |
 
-Missing: none. Weakened: none.
+Missing: none. Weakened: none. Since d880b75, no assertion was removed or loosened: the only changes to existing tests are higher counts and a longer list of codes for which Go panics, and both are taken from Go's output.
 
 ## Rust tests beyond the Go tests
 
-Each of these tests asserts behaviour that the Go source or the generated Go table supports:
+Every other Rust test asserts behaviour that the Go source or the generated Go table supports:
+- the golden table tests;
+- the property test above, which states only Go's rule;
+- the hand-written cases, each of which matches a golden row or follows directly from the Go source.
 
-- `given_each_filter_when_its_conditions_are_built_then_text_and_parameters_are_gos` and `given_each_filter_list_when_its_condition_is_built_then_text_and_parameters_are_gos` compare whole text and parameters with Go's output.
-- `given_each_error_when_classed_then_the_three_answers_are_gos` and `given_each_code_then_whether_the_server_is_not_accepting_connections_is_gos` compare with Go's answers, panics included.
-- `given_query_args_…` matches `queryArgs.add`.
-- The hand-written cases match golden rows or follow from the Go source:
-  - `given_two_filters_…` is the golden row "filter contract: either of two filters".
-  - `given_no_filters_…` matches the rows "an empty list that is not nil" and "one filter: no field set".
-  - `given_the_wildcard_among_owners_…` follows from `containsString(filter.Owners, "*")`.
-  - The deadline, network and near-code tests follow from the order in `isUnreachable` and from the whole-code map lookups.
-- The three coverage tests (`given_the_golden_errors_then_…`) assert only facts about the table itself.
-
-One point to note: `server_not_accepting_connections` and `is_unreachable` return `Err(SqlStateTooShort)` where Go panics, which is a SQLSTATE shorter than two bytes. Go gives no answer there, so this is a Rust form for a Go panic rather than a Go behaviour. The generator records exactly where the panics happen (`panics` and `unreachable_panics`), and the Rust tests require `Err` at those rows and only there. MAPPING.md records the choice and reports it as a Go finding, with status "proposed". The tests do not settle an answer that Go does not give. Whether to approve that public-surface row is for the founder, not for this review.
+One point to note, unchanged since d880b75: where Go panics on a SQLSTATE shorter than two bytes, Rust returns `Err(SqlStateTooShort)`. This is the Rust form of a Go panic, not an answer Go gives. The tests require it exactly at the rows where the generator recorded a Go panic, and nowhere else. MAPPING.md records the choice ("proposed") and reports it as a Go finding. Approving it is for the founder.
