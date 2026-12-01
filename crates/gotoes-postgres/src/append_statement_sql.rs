@@ -5,6 +5,8 @@
 //! "Appends are one statement".
 
 #[cfg(test)]
+mod keyword_and_shape_tests;
+#[cfg(test)]
 mod tests;
 
 /// A column of the statement's input rows whose value is a bind parameter.
