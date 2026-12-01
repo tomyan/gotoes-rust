@@ -245,9 +245,10 @@ const CHARACTERS: [char; 21] = [
     '*', '%', '_', '/', '\'', '"', '\\',
 ];
 
-/// A value of 0 to 200 characters. One value in five is white space only;
-/// one in three of the rest is short, so that values of a few characters
-/// are as common as long ones.
+/// A value of 0 to 200 characters. One value in three has a length of 0 to
+/// 200 and the others a length of 0 to 5, so that short values, where an
+/// edge is more likely to be hit, are the more common. Separately, one value
+/// in five is white space only, at least one character long.
 fn generated_value(sequence: &mut Sequence) -> String {
     let length = if sequence.below(3) == 0 {
         sequence.below(201)
