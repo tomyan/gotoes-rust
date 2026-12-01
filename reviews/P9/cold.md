@@ -1,7 +1,23 @@
-Commit: 9e0dcdf92990ec95712c45fe572ebb3b3fcfde7d
+Commit: 4d065f214f7c32702197363e7a8c871773f23670
 Verdict: pass
 
-# Cold review of slice P9, as copied onto main
+# Cold review of slice P9, as copied onto main (confirm pass)
+
+## Confirm pass at `4d065f2`
+
+The first pass below was for `9e0dcdf92990ec95712c45fe572ebb3b3fcfde7d`, verdict pass. The diff `9e0dcdf..4d065f2` changes `MAPPING.md` (one line, the closing paragraph of the P9 section) and the two review reports; no code, test, golden file or other document. `scripts/check full`, `CARGO_TARGET_DIR` unset, at the checkout head `666579c` (reports only on top of `4d065f2`): exit code 0.
+
+The added text names eleven Go tests owed by later slices. Each was checked in Go at `9bdd029` (`git show 9bdd029:postgresstore/<file>`):
+
+- `checkpoint_refusal_test.go`: the two `TestSharedReader_GivenAReadOnlyConnection_WhenACheckpointIsDue_*` tests exist (lines 69, 82; no third with that prefix) and assert `RetryIn`, one `Since` and the back-off between attempts.
+- `shared_reader_checkpoint_test.go`: it has exactly two tests (21, 59); they assert `Attempt`, `Since`, `RetryIn` (2 s on the second) and the back-off.
+- `shared_reader_start_test.go`: `TestStart_GivenARoleWithoutInsertAndACheckpointDue_...` (44) and `TestStart_GivenAReadOnlyConnectionAndAnAppendInFlight...` (77) exist, each prefix matches one test, and they assert the step and `Attempt`.
+- `erasure_loop_sweep_test.go`: `TestErasureLoop_GivenARoleWithoutDelete_WhenAMinutePassesAfterStart_ThenTheFailedRunIsPassedToOnReaderError` (65) exists and asserts step `erase`, `Attempt` 1 and `RetryIn` of one minute.
+- `erasure_overdue_test.go`: it has exactly four tests (20, 44, 76, 103); they assert `level=WARN`/`level=ERROR` and the `overdue=` text (`overdue=1h5`, `overdue=0s`).
+
+2 + 2 + 2 + 1 + 4 = 11, as the message says. The phases named (E.4 checkpoint, E.1 start-up checks, E.7 erasure) are the slices those behaviours belong to in `PLAN.md`. The statement is true. Nothing in the earlier findings changes: none was a finding against the code, and the open items for the founder below stand as written.
+
+## First pass, at `9e0dcdf`
 
 Base `67c49e8d6c65665b6a2c634589e12e36320017cb` (P8's reviewed head). Go reference `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`golden/SOURCE`). The four slice commits `fd5e844`, `5b5903e`, `9e0dcdf` (and `a84aad4`, reports only) are the copies of the shared branch's `9beacd2`/`2d153d1` pair; this review judges `9e0dcdf` on its own.
 

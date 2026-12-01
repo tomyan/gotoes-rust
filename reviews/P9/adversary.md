@@ -1,7 +1,9 @@
-Commit: 9e0dcdf92990ec95712c45fe572ebb3b3fcfde7d
+Commit: 4d065f214f7c32702197363e7a8c871773f23670
 Verdict: pass
 
 # Test adversary: slice P9 (second round)
+
+The attempts below were run at 9e0dcdf92990ec95712c45fe572ebb3b3fcfde7d. Between that commit and 4d065f214f7c32702197363e7a8c871773f23670 the only changes are one line of `MAPPING.md` and the review reports in `reviews/P9/` (`git diff --stat 9e0dcdf 4d065f2`). No code, test or golden file changed, so every result below holds at 4d065f2 without a re-run.
 
 Base 67c49e8d6c65665b6a2c634589e12e36320017cb (slice P8's reviewed head). Code `crates/gotoes-postgres/src/reader_error.rs`, `reader_error_log.rs`, `reader_failure.rs`; tests `crates/gotoes-postgres/tests/public_api.rs`, `tests/internals/` and `golden/postgres_reader_error.json`. Go reference `/home/user/gotoes` at 9bdd029 (`postgresstore/reader_error.go`, `shared_reader_failure.go`, `health_evaluate.go`).
 
