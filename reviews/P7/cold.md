@@ -1,69 +1,76 @@
-Commit: 9c801b62097e920924a87e4abd71ff5165f3e956
+Commit: 1c5c8a603d6d2c4c41691e7a04d2ce388714ea31
 Verdict: fail
 
-# Cold review of slice P7: the PostgreSQL store's buffer of recent events
+# Cold review of slice P7 (second round): the store's buffer of recent events
 
-Base 895257ad5e3b6f4bba04fc9f93e9558c9e3be7f8. Go reference 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`/home/user/gotoes`, left clean).
+Base ef601ae5b80f4ffe193d01887e2636ffbbd5acc1 (slice P5's reviewed head). Go reference 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514; the seven Go files the slice ports (`buffer.go`, `buffer_stats.go`, `shared_reader_buffer.go`, `buffer_erase.go`, `config.go`, `shared_reader.go`) are byte for byte the same at the Go checkout's head and at 9bdd029.
 
-The verdict is `fail` on finding 1 alone, which is one comment line that names a file that does not exist. Finding 2 is a behaviour difference on an input no table can produce. Nothing else I found differs from Go. The fix for 1 is a one-line edit; 2 needs a decision or a line in `MAPPING.md`.
+The code does what Go does, and every finding of the first round is fixed. The verdict is `fail` on two statements that are untrue: a count in `MAPPING.md` and a figure in a test comment, both added by the fix commit. Neither changes behaviour; each is a one-line edit.
 
 ## What I ran
 
-- `scripts/check full`: exit 0 (220 tests passed, doc tests, docs, `cargo deny` all ok).
-- Regenerated the golden file from Go, by the commands in the header of `golden/gen/postgres_buffer_gen_test.go.txt` (generator copied to `postgresstore/zz_gen_test.go`, run with `DATABASE_URL` unset, copy deleted, `git status` of the Go checkout clean afterwards). The output is byte for byte `golden/postgres_buffer.json` (`cmp` reports no difference). It holds 38 scripts and 1,329 steps, the numbers `MAPPING.md`, the commit message and `buffer/tests/golden.rs` give.
-- `cargo mutants` on `crates/gotoes-postgres/src/buffer.rs` and `src/buffer/*.rs`, output outside the repository: 46 mutants, 45 caught, 1 unviable, as the commit message says.
-- Counted the tests: 43 under `src/buffer/tests/` and 2 in `tests/public_api.rs`, the 45 the commit message gives. I did not reproduce the "39 of 45 failed with stubs" red run.
+- `scripts/check full` with `CARGO_TARGET_DIR` unset: exit 0, "full gate passed", 577 tests passed.
+- Regenerated `golden/postgres_buffer.json` with the commands in the header of `golden/gen/postgres_buffer_gen_test.go.txt`. I used a scratch Go worktree at 9bdd029, with `DATABASE_URL` unset, and removed the worktree afterwards. The output matches the committed file byte for byte (`cmp`). It holds 45 scripts and 1,407 steps, the numbers `MAPPING.md`, the commit message and `buffer/tests/golden.rs` give.
+- Applied four wrong implementations in a scratch Rust worktree, one at a time, and ran the buffer tests:
+  - the adversary's class (a) `prefill` that sets the floor whether or not the read stopped early;
+  - `take` that never lowers the watermark (its finding 2);
+  - `begin_read` that clears the erasures (finding 8);
+  - an erased sequence that keeps out only one row (finding 9).
+  
+  A new unit test and the golden test refuse each of them.
+
+## Earlier findings, checked against this commit
+
+1. The generator's header named `buffer/golden_tests.rs`. Fixed: it now names `crates/gotoes-postgres/src/buffer/tests/golden.rs`, which exists. The comment produces no generated output, so the golden file is unaffected.
+2. `prefill` computed `seq - 1`, which panics with overflow checks on, where Go wraps. Fixed: `reader_buffer.rs:101` uses `wrapping_sub(1)`, as Go's `int64` subtraction wraps (`shared_reader_buffer.go:120`). The `MAPPING.md` row and the doc comment say so. `prefill::given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest` and the golden script "prefill that stopped early at the lowest sequence" (Go output) check it.
+3. `FACTORY.md` named one hand-written table. Fixed: main's general sentence (`FACTORY.md:121`) now covers every table written by a `golden/gen/*_gen_test.go.txt`, and `LEDGER.md` names 9bdd029 for this one, as that sentence requires.
+4. The earlier observation that `buffer.rs` described the shared reader as if it existed is fixed (`buffer.rs:3-4`, future tense). The copy that `read` makes under the lock, and the `stopped_early` pair with no rows, are now stated in their `MAPPING.md` rows and left to the founder.
 
 ## What I read against Go
 
-Every statement of `buffer.go`, `buffer_stats.go`, the reader methods of `buffer_erase.go` (`dropErased`, `beginRead`, `endRead`, `addUnlessErased`) and `take`, `cover`, `prefill` (after its query), `read` and `stats` of `shared_reader_buffer.go`, against `event_buffer.rs`, `reader_buffer.rs` and `stats.rs`. Also `config.go` (`DefaultBufferBytes`), `validate.go`, `shared_reader.go` (the fields the mutex guards), `live_stream.go` (the one caller of `read`), `docs/design/streaming.md` ("The buffer"), and `BUFFERING_PLAN.md` sections 2.7 and 2.12.
+I read every statement of `event_buffer.rs`, `reader_buffer.rs` and `stats.rs` against `buffer.go:38-87`, `buffer_stats.go`, `buffer_erase.go:51-90` and `shared_reader_buffer.go:110-126, 156-170, 210-235`. Eviction, `first_above`, `drop_erased`, the stats, `begin_read`/`end_read`, `take`, `cover`, `prefill`, `read` (floor test, search from `first_above`, `queued` in each case) and `stats` all match. I found no behaviour that differs and no failure that is swallowed. There is no wait, and no `#[allow]`. The one `#[expect(dead_code)]` (`lib.rs`, on `mod buffer`) has a reason that holds: outside the tests, nothing uses the module except `BufferStats`.
 
-Same in both, checked line by line:
+The public surface is `BufferStats` alone (`public-items.txt`, `lib.rs` `pub use buffer::stats::BufferStats`). Its fields, types and derives are those of its `MAPPING.md` row. Every other item is `pub(crate)` or narrower and matches its row.
 
-- `add` then eviction: `bytes > bound` and more than one entry held; the floor is the sequence of each entry dropped (`buffer.go:38-56`, `event_buffer.rs:50-66`).
-- `firstAbove` (`buffer.go:59-61`) and `first_above` (`event_buffer.rs:69-72`): first index with a higher sequence, for entries in order. For entries out of order the two binary searches can probe differently; both languages leave order to the caller and `MAPPING.md` says so.
-- `drop` (`buffer.go:66-77`) and `drop_erased` (`event_buffer.rs:77-87`): bytes reduced, order kept, floor unchanged.
-- `stats`, zero sequences when empty, watermark zero from the buffer and filled in by the reader.
-- `dropErased` records the sequences only while `reading`; `endRead` forgets them; `take` moves the watermark whether or not the row was erased; `cover` assigns without comparing.
-- `read` (`shared_reader_buffer.go:210-226`, `reader_buffer.rs:118-146`): below the floor gives every entry as `queued`; a match gives the entries above it; nothing gives zero. The predicate is asked only from `first_above(position)` on.
-- `DEFAULT_BUFFER_BYTES` is `64 << 20`.
-
-Public surface: `public-items.txt` holds `BufferStats` only; `lib.rs` re-exports only it; its fields, types and derives are those of the `MAPPING.md` row. Every other item is `pub(crate)` or narrower and matches its row. No `allow`, and no `#[expect]` in the slice's files other than the `dead_code` one on `mod buffer` in `lib.rs:20-26`, whose reason holds: without tests, everything in the module but `BufferStats` is unused.
+Other slices: the diff from the base touches only P7's files. These are the buffer module and its tests, `tests/buffer_stats_api.rs`, the generator and table, `public-items.txt`, `public-surface.txt` and `lib.rs`. The shared files changed are one `LEDGER.md` row, the P7 section of `MAPPING.md`, the P7 line of `PLAN.md`, and the first round's reports. `FACTORY.md`, `Cargo.toml` and `Cargo.lock` are unchanged.
 
 ## Findings
 
-### 1. The generator's header names a Rust test file that does not exist (truth of a statement)
+### 1. `MAPPING.md:275` gives the wrong number of Go tests and of tests named (truth of a statement)
 
-`golden/gen/postgres_buffer_gen_test.go.txt:5-6`:
+    Fourteen of the seventeen assert something about what the buffer holds; for each of those a test under `buffer/tests/` checks that part on the buffer alone and names the Go test in a comment. The three `TestBufferCost_*` tests ...
 
-    // what each read returned. The Rust test
-    // crates/gotoes-postgres/src/buffer/golden_tests.rs replays every script.
+At 9bdd029 the seven files hold 19 test functions. I listed them with `git show 9bdd029:postgresstore/<file>.go | grep '^func Test'`:
 
-There is no such file. The replay is `crates/gotoes-postgres/src/buffer/tests/golden.rs`, which is what `MAPPING.md` line 96 and the commit message name. `grep -rn golden_tests` over the tree finds only this line. Changing the comment changes no generated byte: the golden file depends only on the Go code below it.
+| File | Test functions |
+|---|---|
+| `buffer_bound_test.go` | 4 |
+| `buffer_bound_sweep_test.go` | 1 |
+| `buffer_cost_test.go` | 3 |
+| `buffer_erase_test.go` | 2 |
+| `buffer_prefill_test.go` | 4 |
+| `buffer_queued_count_test.go` | 3 |
+| `buffer_stats_test.go` | 2 |
 
-### 2. `prefill` panics in a build with overflow checks where Go wraps (behaviour differs from Go; remote)
+Leaving out the three `TestBufferCost_*` tests leaves 16, and a comment under `buffer/tests/` or in `tests/buffer_stats_api.rs` names each of those 16 (I grepped for every name). The figures should be "Sixteen of the nineteen". The first round's fidelity report (`reviews/P7/fidelity.md:15`) and the handover also say seventeen.
 
-Go, `postgresstore/shared_reader_buffer.go:120`:
+### 2. `crates/gotoes-postgres/src/buffer/tests/event_buffer.rs:214` misstates the Go test it names (truth of a statement)
 
-    r.buffer.floor = newestFirst[len(newestFirst)-1].metadata.Seq - 1
+    // The buffer's part, with the test's 200 rows of 1 MiB.
 
-Rust, `crates/gotoes-postgres/src/buffer/reader_buffer.rs:99`:
+Go's `TestBufferBound_GivenTwoHundredMegabytesAppended_ThenBytesNeverExceedTheDefaultBound` (`buffer_bound_sweep_test.go:20-21, 45`) appends `sweepRunBytes / sweepPayloadBytes` rows: `200 << 20` bytes in rows of `64 << 10`, which is 3,200 rows of 64 KiB. The Rust test adds 200 rows of 1 MiB. That is the same total, and the test still checks the bound after each add. Only the comment's claim that this is "the test's" row size is untrue. Either the comment says the rows differ from Go's, or the test uses 3,200 rows of 64 KiB.
 
-    self.buffer.floor = oldest.metadata.seq - 1;
+### 3. `MAPPING.md:250` says everything is internal in Go except `BufferStats` (truth of a statement)
 
-For an oldest row at sequence `i64::MIN` with `stopped_early`, Go's subtraction wraps to the highest `int64`. Rust's panics with "attempt to subtract with overflow" under the dev and test profiles (the workspace sets no profile, so overflow checks are on there) and wraps in a release build. `FACTORY.md` says library code may not panic; Clippy's `panic` lint does not see arithmetic. I know this from the language rules, not from a run: the method is `pub(crate)` and I may not add a test. No row of an identity column has that sequence, and `MAPPING.md` says of `add` that order is the caller's to ensure but says nothing of the range of a sequence. Either the row for `prefill` says what Rust does there, or the code does what Go does (`wrapping_sub`). Which is not the port's to pick silently.
+    Everything is internal in both languages (`pub(crate)` here, under the module `buffer`) except `BufferStats`.
 
-### 3. `FACTORY.md` says one golden file is outside `scripts/gen-golden`; this slice adds another (truth of a statement; stale before this slice)
-
-`FACTORY.md:114`: "`scripts/gen-golden` regenerates them. The exception is `golden/sse_internal.json`". `golden/postgres_buffer.json` is also written by a Go test file by hand (`scripts/gen-golden` runs only `golden/gen/main.go`). The sentence was already untrue at the base commit for `golden/postgres_append.json` and `golden/postgres_query.json`; this slice adds a third file it does not cover and leaves the sentence as it was. I do not count this against the slice alone, and report it so that the sentence is corrected.
+Go exports `DefaultBufferBytes` (`config.go`, used as `postgresstore.DefaultBufferBytes` in `buffer_bound_sweep_test.go:28`). The row three lines below says "`postgresstore.DefaultBufferBytes` (exported)". The sentence was already there in the first round; I report it now because it contradicts its own table.
 
 ## Observations that do not change the verdict
 
-These are inside the proposed rows I was told to treat as approved, or outside the six questions. They are here so the founder sees them when approving the rows.
-
-- **`prefill` with `stopped_early` and no rows.** Go indexes an empty slice and panics (`shared_reader_buffer.go:120`); Rust leaves the floor as it is and returns (`reader_buffer.rs:98-100`). The `MAPPING.md` row states this, and it is true that Go's `readNewest` never returns that pair (it returns `true` only after appending a row, or with exactly 1,000 rows). The consequence of the Rust choice, which the row does not state: a caller that passes the pair gets a buffer whose floor says it holds every row above it, when the caller has just said older rows exist. A stream at that floor would then not read the table for them. The pair is accepted without being refused; the type could make it impossible (the early stop carried with the oldest row), but that is a change of the approved signature and not mine to make.
-- **The copy in `read` is made inside what will be the reader's lock.** Go's `read` returns the entry sharing the stored bytes, and the stream copies them after the mutex is released (`live_stream.go:150`, `registry.DecodeCopy`). Rust's `read` clones the metadata and the payload before it returns (`reader_buffer.rs:134`), so when slice E5 holds a `ReaderBuffer` under a mutex, each read of a row copies its payload while holding it; for a 1 MiB payload that is 1 MiB per stream per row under the lock. The row states the copy and calls it Go's payload isolation; it does not state where the copy happens relative to the lock.
-- **`buffer.rs:3-4`** says "the shared reader holds one `ReaderBuffer` under its mutex". No shared reader exists in Rust yet; `MAPPING.md` says the same in the future tense ("come with the shared reader (slice E5)"). `DIVERGENCE.md` records no difference from Go's design, so the sentence is the intended design, written as present fact.
-- **`ReaderBuffer.buffer` is `pub(super)`** (`reader_buffer.rs:43`). Nothing outside `reader_buffer.rs` reads it except the tests under `buffer/tests/`, which read `reader.buffer.floor`. It is visibility, not behaviour, and `BufferRead.floor` gives the same number.
-- **The slice ID.** `FACTORY.md` says each slice has an ID from `PLAN.md`. `PLAN.md` holds no `P7` (nor `P2`, `P3`, `S1`, nor the `E5`, `E7` and `A2c` that the new `MAPPING.md` rows name); the buffer is item 5 of phase E there, which "starts after `claude/live-start-rule` merges in Go". This slice takes the part of it that has no start position. The same was done for P2 and P3 on this branch.
-- **Go tests.** All seven named Go test files build a store on a database in every test; I confirmed each test function exists under the name the Rust comments give, and that the numbers the comments claim are Go's (bound `16 * 1024`, 48 rows of 1,024 bytes, a row of four times the bound, five rows of 1 MiB of which four are held, 1,000 of 1,500 rows). Whether the Rust tests assert as much as those tests is the fidelity reviewer's question.
+- The commit message says "FACTORY.md lists golden/postgres_buffer.json among the files scripts/gen-golden does not write". On this commit `FACTORY.md` is unchanged and names no table. Main's general sentence covers the file, as the context of the copy onto main explains. The message describes the shared branch's commit, not this one.
+- The public-surface test is `tests/buffer_stats_api.rs`, not the `tests/public_api.rs` that the first round's report names. The handover gives the reason: P9 added `tests/public_api.rs`.
+- Still open for the founder, and stated in `MAPPING.md`:
+  - `prefill` with `stopped_early` and no rows leaves the floor as it is;
+  - the copy in `read` will be made under the shared reader's lock;
+  - `bytes` is `usize`.
