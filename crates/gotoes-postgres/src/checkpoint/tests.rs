@@ -168,7 +168,7 @@ fn every_golden_stored_checkpoint_is_read_as_go_reads_it() {
             (Some(_), Some(_)) => undecodable += 1,
         }
     }
-    assert_eq!((read, mismatched, undecodable), (46, 21, 62));
+    assert_eq!((read, mismatched, undecodable), (52, 21, 65));
 }
 
 #[test]

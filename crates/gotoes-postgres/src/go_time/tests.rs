@@ -130,6 +130,12 @@ fn every_string_of_the_times_table_is_accepted_or_refused_as_go_does() {
 }
 
 #[test]
+fn a_negative_offset_under_an_hour_keeps_its_sign() {
+    let parsed = parse_rfc3339("2026-11-29T10:15:30-00:30").expect("a time");
+    assert_eq!(parsed.offset().whole_seconds(), -1800);
+}
+
+#[test]
 fn a_parsed_time_is_the_instant_and_offset_written() {
     assert_eq!(
         parse_rfc3339("2026-11-29T10:15:30Z"),

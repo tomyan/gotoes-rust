@@ -38,7 +38,7 @@ fn every_golden_payload_go_decodes_gives_the_same_three_values() {
         assert_eq!(&checkpoint.node_id, node_id, "{}", case.name);
         compared += 1;
     }
-    assert_eq!(compared, 46);
+    assert_eq!(compared, 52);
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn every_golden_payload_go_refuses_is_refused() {
             compared += 1;
         }
     }
-    assert_eq!(compared, 62);
+    assert_eq!(compared, 65);
 }
 
 #[test]
@@ -83,6 +83,14 @@ fn each_field_is_read_from_its_own_name() {
         datetime!(2026-11-29 09:15:30.5 UTC)
     );
     assert_eq!(checkpoint.node_id, "node-1");
+}
+
+#[test]
+fn a_dotless_i_or_a_capital_i_with_a_dot_does_not_match_an_i() {
+    // Go's folding joins neither letter to an ASCII i, though full case
+    // mapping does.
+    assert_eq!(decoded("{\"checkpo\u{131}nt_seq\":5}").checkpoint_seq, 0);
+    assert_eq!(decoded("{\"checkpo\u{130}nt_seq\":5}").checkpoint_seq, 0);
 }
 
 #[test]

@@ -525,6 +525,18 @@ func zzLoads() []zzLoadCase {
 		{"a lone surrogate in an extra field", five, `{"checkpoint_seq":5,"note":"\ud800"}`},
 		{"a lone surrogate in an extra name", five, `{"checkpoint_seq":5,"\ud800":1}`},
 		{"a surrogate pair in the node id", five, `{"checkpoint_seq":5,"node_id":"\ud83d\ude9a"}`},
+		// Letters whose case Go's folding does not join to an ASCII letter.
+		{"sequence under a dotless i", zero, "{\"checkpo\u0131nt_seq\":5}"},
+		{"sequence under a capital I with a dot", zero, "{\"checkpo\u0130nt_seq\":5}"},
+		{"node id under a dotless i", five, "{\"checkpoint_seq\":5,\"node_\u0131d\":\"n\"}"},
+		// Ids Go quotes, against a payload that does not decode.
+		{"id with a quote and a backslash, not decoding", `contiguous-"5"\`, `true`},
+		{"id with a control character, not decoding", "contiguous-\x00\x7f\u00a0", `{`},
+		{"id with a tab and a line break, not decoding", "contiguous-\t5\n", `{"checkpoint_seq":"5"}`},
+		// Offsets whose hours are zero.
+		{"time with offset -00:30", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30-00:30"}`},
+		{"time with offset +00:30", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30+00:30"}`},
+		{"time with offset -00:00", five, `{"checkpoint_seq":5,"checkpoint_time":"2026-11-29T10:15:30-00:00"}`},
 	}
 	cases := []zzLoadCase{}
 	for i, in := range inputs {
@@ -547,8 +559,8 @@ func zzLoads() []zzLoadCase {
 
 func zzInternalRows() []zzRowCase {
 	owners := []string{"system", "default", "", "System", "team:demo"}
-	namespaces := []string{"system", "delivery", ""}
-	aggregateTypes := []string{"system", "watermark", "quote", "checkpoint"}
+	namespaces := []string{"system", "delivery", "", "System"}
+	aggregateTypes := []string{"system", "watermark", "quote", "checkpoint", "Watermark", "SYSTEM"}
 	aggregateIDs := []string{"contiguous", "gap-7", "quote-1"}
 	schemaTypes := []string{gapMarkerSchemaType, checkpointSchemaType, "quote_received_v1", "", "GAP_MARKER_V1", "gap_marker_v2", "gap_filled_checkpoint_v2"}
 	cases := []zzRowCase{}
