@@ -1,17 +1,26 @@
-Commit: 32c2352385c724277497e2bb2a0afc077f6aec30
+Commit: 61aabeae4a02198a6af5a7191ea389be0c77939a
 Verdict: pass
 
-# Fidelity review, slice P4: gap marker rows and watermark checkpoint rows
+# Fidelity review, slice P4: gap marker rows and watermark checkpoint rows (confirming review)
 
-Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (clean worktree).
-Rust: branch slice-P4, commit 32c2352 (the whole slice).
+Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (clean worktree, copied before use).
+Rust: branch slice-P4, commit 61aabea. The earlier review (pass) was of 32c2352. This review covers the whole slice again, with a focus on `git diff 2ceec5e 61aabea`.
+
+## What 61aabea changes
+
+- Generator `golden/gen/postgres_records_gen_test.go.txt`: nine new checkpoint load inputs (dotless i and capital I with a dot in field names; three ids Go quotes against payloads that do not decode; offsets -00:30, +00:30, -00:00), and namespace `System` and aggregate types `Watermark`, `SYSTEM` added to the internal-row axes.
+- `golden/postgres_records.json` regenerated.
+- Count assertions raised to match the larger table: loads 133 to 142 (read 46 to 52, undecodable 62 to 65, mismatched 21 unchanged); internal rows 1260 to 2520 (internal 39 to 75). No count was lowered.
+- Two new direct tests: `checkpoint_decode::tests::a_dotless_i_or_a_capital_i_with_a_dot_does_not_match_an_i` and `go_time::tests::a_negative_offset_under_an_hour_keeps_its_sign`.
+- MAPPING: the rows for `malformedCheckpointError ...` and for `createTableSQL`/`columnDDL` now state that the id in the two checkpoint error texts is quoted by P1's `go_quote::quote`, which differs from Go's `%q` for characters assigned after Unicode 15. No test was removed, skipped or loosened. The diff deletes no test lines.
 
 ## How it was checked
 
-- Searched every Go test file for the slice's functions and values (`newGapMarkerRow`, `noWaitFillMessage`, `checkpointID`, `malformedCheckpoint`, `mismatchedCheckpoint`, `isInternalRow`, `GapMarker`, `GapFilledCheckpoint`, `contiguous-`, `gap_marker_v1`, `SET LOCAL lock_timeout`, `does not decode`, `claims sequence`). The list below covers every match.
-- Golden table: copied the Go worktree, placed `golden/gen/postgres_records_gen_test.go.txt` in `postgresstore/` and ran it as its header says (go1.24.7, DATABASE_URL unset, timeout set). I compared the output with `golden/postgres_records.json`. `constants`, `checkpoint_insert`, `quote_literal`, `go_quote`, `json_string`, `checkpoints`, `checkpoint_loads` and `internal_rows` are identical. All 72 "composed" marker cases are identical. The 38 "direct" cases match in kind, table, sequence and processor; their times and ULIDs differ on every run, as the header says. The generator's copies `zzComposeRow`, `zzComposeMessage` and `zzLoad` match `newGapMarkerRow`, `noWaitFillMessage` and the end of `loadPersistedWatermark` in Go's source, and the generator stops with an error if the copies do not reproduce Go's direct output.
-- Ran a throwaway Go program (now deleted) on every hand-written input in the Rust tests that is not in the golden table. Covered: the decoder cases in `checkpoint_decode/tests.rs`, the `unquote`, `json_string` and `%q` cases in `go_text/tests.rs`, the literal JSON in `system/tests.rs`, `%020d` of negative watermarks, and the year -1 encode error. Go gives the result the Rust test expects for each one.
-- `cargo test -p gotoes-postgres` run with a timeout: 226 + 2 + 32 + 42 + 5 passed, 0 failed.
+- Regenerated the table. I copied the Go worktree to a scratch directory, placed the generator in `postgresstore/zz_gen_test.go` and ran it as its header says (DATABASE_URL unset, timeout set). The run passed, so the generator's copies reproduced every direct case. Compared with the committed `golden/postgres_records.json`: `go_version`, `constants`, `checkpoint_insert`, `quote_literal`, `go_quote`, `json_string`, `checkpoints`, `checkpoint_loads` (142) and `internal_rows` (2520) are identical. All 72 composed gap-marker cases are identical. The 38 direct cases differ only in `now`, `ulid`, `created`, `id`, `data` and `message`. After the ULID and the RFC 3339 time are replaced with placeholders, every string is identical, as the header says it must be.
+- The old table against the new one: every one of the old 133 load cases and 1260 internal-row cases is still present unchanged. The gap-marker composed cases are unchanged. 2520 = 5 owners x 4 namespaces x 6 aggregate types x 3 ids x 7 schema types.
+- New direct tests against Go. I ran a throwaway Go program (in scratch, outside the Go tree) with the same struct tags as `system.GapFilledCheckpoint`. `json.Unmarshal` of `{"checkpo\u0131nt_seq":5}` and of `{"checkpo\u0130nt_seq":5}` each gives `CheckpointSeq` 0 with no error, as the Rust test expects. `time.Parse(time.RFC3339, "2026-11-29T10:15:30-00:30")` gives an offset of -1800 seconds, as the Rust test expects. The golden cases from Go agree: "sequence under a dotless i" gives watermark 0, and "time with offset -00:30" has `offset_seconds` -1800.
+- The new quoted-id load cases are checked through `check_load`. It compares the whole error text before the cause with Go's, so the Rust `%q` of `contiguous-"5"\`, `contiguous-\x00\x7f\u00a0` and `contiguous-\t5\n` matches Go's.
+- `cargo test -p gotoes-postgres` run with a timeout: 228 + 2 + 32 + 42 + 5 passed, 0 failed. That is 226 + 2 at 32c2352, plus the two new tests.
 
 ## Go tests and their status
 
@@ -30,7 +39,7 @@ Rust: branch slice-P4, commit 32c2352 (the whole slice).
 | `TestGapFill_GivenANoWaitFill_ThenItIsOneMessageHoldingSetLocalAndTheInsertWithNoBindParameters` (`gap_fill_hold_test.go`): one message holding `SET LOCAL lock_timeout`, `OVERRIDING SYSTEM VALUE`, `VALUES (<seq>,`, no bind parameters | ported (message part) | `gap_marker::tests::the_message_is_set_local_then_the_insert_with_every_value_a_literal` (exact text, no `$`), `every_golden_message_is_the_text_go_builds` (68 messages Go built). Sending it and the stored `gap_marker_v1` row: MAPPING row `Store.fillGapWithoutWaiting ...` (E3) |
 | `TestGapFill_GivenAReaderFrozenAfterItsNoWaitFillReachedTheServer_...` | not applicable | MAPPING row `Store.fillMissing, Store.fillGap ..., fillGapWithoutWaiting` (E3) |
 | `TestQueryMatch_GivenTheFixture_ThenItHoldsEveryShapeThePredicateDistinguishes` (`query_match_test.go`), internal-row shapes | ported | `internal_row::tests::the_rows_of_gos_fixture_are_sorted_as_its_comment_says` |
-| same test, expiry shapes; `TestQueryMatch_GivenEveryKindOfRow_...`; `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_...` | not applicable | MAPPING row 208 `matchesQuery and the rest of query_match.go` (E5). The `isInternalRow` half of the agreement test is covered by 1,260 golden rows (`every_golden_row_is_internal_exactly_when_go_says_so`); the SQL half is the row `excludeInternalRows` (E3) |
+| same test, expiry shapes; `TestQueryMatch_GivenEveryKindOfRow_...`; `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_...` | not applicable | MAPPING row 208 `matchesQuery and the rest of query_match.go` (E5). The `isInternalRow` half of the agreement test is covered by 2,520 golden rows (`every_golden_row_is_internal_exactly_when_go_says_so`); the SQL half is the row `excludeInternalRows` (E3) |
 | `TestInternalRows_GivenALiveStreamAcrossAFilledGapAndAThousandAppends_...` | not applicable | needs a database; rows `excludeInternalRows` (E3) and `matchesQuery` (E5) |
 | `TestWatermark_GivenCheckpointsWithDifferentDigitCounts_WhenANewStoreReads_ThenItStartsFromTheHighest` (`watermark_guard_test.go`) | ported (id ordering) | `checkpoint::tests::ids_order_as_their_watermarks_do`; the read from a database is E4 |
 | `TestWatermark_GivenPersistedCheckpoints_WhenReadHistoricallyOrBySequence_ThenNoCheckpointIsReturned` | not applicable | `excludeInternalRows` (E3) |
@@ -52,3 +61,8 @@ None of these goes against Go. Each was checked against Go's source or a Go run,
 
 - Go's `gap_fill.go` comment refers to a `gap_fill_test.go`. That file does not exist at 9bdd029. The assertion it describes is in `gap_fill_hold_test.go` (mapped above). This is a Go documentation slip, not a gap in the port.
 - The untracked directory `adv-P4/` in the worktree is not part of the commit and was not reviewed.
+
+## Observations on 61aabea (not failures)
+
+- `every_golden_payload_go_decodes_gives_the_same_three_values` compares `checkpoint_time` with `==` on `time::OffsetDateTime`, which compares the instant, not the offset. For the new offset cases, the golden comparison alone would not catch a wrong sign on an offset under an hour. For -00:30 the new direct test closes that gap. For +00:30 and -00:00 only the instant is compared against Go. No Go test asserts a decoded checkpoint's offset, and the watermark does not depend on it, so this is not a weakening. A test that compares the offset with `offset_seconds` from the table would hold all three.
+- The MAPPING change records a difference. It does not change a test: for an id holding a character assigned after Unicode 15, the Rust error text differs from Go 1.24's. No golden case holds such an id. The row is `proposed`, so the founder decides it together with the P1/P5 `%q` question in the same row.
