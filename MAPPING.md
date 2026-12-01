@@ -156,7 +156,7 @@ The pure parts of Go's package `sse`, with no HTTP dependency. The handler, the 
 
 ### Table names and schema text (slice P1)
 
-Every item in this section is unexported in Go's package `postgresstore` and `pub(crate)` here: the crate exports nothing yet. The functions are checked against `golden/postgres_names.json`, which records what Go returns for 417 table names.
+Every item in this section is unexported in Go's package `postgresstore` and `pub(crate)` here. The functions are checked against `golden/postgres_names.json`, which records what Go returns for 417 table names.
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
@@ -182,7 +182,7 @@ Every item in this section is unexported in Go's package `postgresstore` and `pu
 
 ### Append statement text (slice P3)
 
-These items are internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The crate exports nothing yet. They are listed because the statement's text is the contract of the one-statement append (Go's `docs/design/event-storage.md`, "Appends are one statement").
+These items are internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. They are listed because the statement's text is the contract of the one-statement append (Go's `docs/design/event-storage.md`, "Appends are one statement").
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
@@ -197,7 +197,7 @@ These items are internal in both languages: unexported in Go's package `postgres
 
 ### Filter SQL and reader error classes (slice P2)
 
-Every item in this section is internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The crate exports nothing yet. The Rust text and classes are held to Go's by `golden/postgres_query.json`, which `golden/gen/postgres_query_gen_test.go.txt` writes from the Go functions.
+Every item in this section is internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The Rust text and classes are held to Go's by `golden/postgres_query.json`, which `golden/gen/postgres_query_gen_test.go.txt` writes from the Go functions.
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
@@ -274,7 +274,7 @@ Go tests of this behaviour that need a database or the health types, owed by the
 
 ### Schema check (slice P5)
 
-Every item in this section is internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The crate exports nothing yet. The slice ports the part of `schema_check.go` that needs no connection. The Rust results and texts are held to Go's by `golden/postgres_schema_check.json`, which `golden/gen/postgres_schema_check_gen_test.go.txt` writes by running Go's `checkSchema` against a `database/sql` driver that answers the catalogue queries from each case's rows.
+Every item in this section is internal in both languages: unexported in Go's package `postgresstore`, `pub(crate)` here. The slice ports the part of `schema_check.go` that needs no connection. The Rust results and texts are held to Go's by `golden/postgres_schema_check.json`, which `golden/gen/postgres_schema_check_gen_test.go.txt` writes by running Go's `checkSchema` against a `database/sql` driver that answers the catalogue queries from each case's rows.
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
@@ -282,7 +282,7 @@ Every item in this section is internal in both languages: unexported in Go's pac
 | `schemaIndex`, `eventIndexesSchema`, `indexName`; `schemaConstraint`, `eventConstraintsSchema`, `constraintName` (`schema.go`) | `schema_check::ExpectedDefinition { name: String, definition: &'static str }` | Go holds a suffix and derives the name where it is used; Rust holds the derived name: `idx_<table>_<suffix>` for an index, `<table>_<suffix>` for a constraint. The table name is used as given, as in Go; `validateTableName` is another slice. | proposed |
 | `retiredColumns` (`retired_columns.go`) | `ExpectedSchema.retired_columns` | The one name. `dropRetiredColumns` is `ApplySchema`'s and comes with it. | proposed |
 | the definition as a whole, for a table name | `schema_check::ExpectedSchema { columns, retired_columns, indexes, constraints }`, `ExpectedSchema::for_table(table_name: &str) -> ExpectedSchema` | No Go item: Go reads the four lists where it compares. | proposed |
-| `createTableSQL`, `columnDDL` (`schema.go`), `schema.sql` | `schema::create_table_sql` and the definition in `src/schema.rs`, from slice P1 (section "Table names and schema text") | Slices P1 and P5 were built side by side, so the crate now holds two things twice. The table definition is in `src/schema.rs` (P1) and in `src/schema_check/expected.rs` (P5); both are held to Go's by a reference file. Go's `%q` is in `src/go_quote.rs` (P1), which uses Rust's Unicode tables, and in `src/schema_check/go_quote.rs` (P5), which uses a table written from Go; the two give different text for the characters on which those tables differ. Making each one, and which `%q` the crate keeps, is owed and is the founder's to decide. | proposed |
+| the table definition of `createTableSQL` and `columnDDL` (`schema.go`) | `schema::create_table_sql` and the definition in `src/schema.rs`, from slice P1 (section "Table names and schema text") | Slices P1 and P5 were built side by side, so the crate now holds two things twice. The table definition is in `src/schema.rs` (P1) and in `src/schema_check/expected.rs` (P5); both are held to Go's by a reference file. Go's `%q` is in `src/go_quote.rs` (P1), which uses Rust's Unicode tables, and in `src/schema_check/go_quote.rs` (P5), which uses a table written from Go; the two give different text for the characters on which those tables differ. Making each one, and which `%q` the crate keeps, is owed and is the founder's to decide. | proposed |
 | the query texts inside `checkSchema`, `readColumns`, `readIndexes`, `readTableCatalogue` | `schema_check::queries::TABLE_EXISTS_QUERY`, `COLUMNS_QUERY`, `INDEXES_QUERY`, `CONSTRAINTS_QUERY` | Go's text byte for byte, including the line breaks and tabs of the Go source, as the driver received it. Each takes the table name as its one argument. | proposed |
 | the rows `readColumns` scans into `schemaColumn` | `schema_check::queries::ColumnRow { name, data_type, not_null, identity, default_sql }` | Fields in the query's column order. | proposed |
 | `catalogueIndex` and the name `readIndexes` scans | `schema_check::queries::IndexRow { name, definition, unique, valid }` | | proposed |

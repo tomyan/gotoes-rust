@@ -415,6 +415,80 @@ func genConstraintEdits() []genEdit {
 	return edits
 }
 
+// genSuffixes are appended alone to every compared text: a type modifier,
+// an array marker, a semicolon, a letter, a cast and a space.
+var genSuffixes = []string{"(1)", "[]", ";", "x", "::text", " "}
+
+// genTextVariant is one changed form of a compared text.
+type genTextVariant struct {
+	label string
+	text  string
+}
+
+// genTextVariants is text with each of its spaces removed, one at a time;
+// with each of its spaces doubled, one at a time; and with each of
+// genSuffixes appended alone. A default with a cast is also given without
+// it.
+func genTextVariants(text string) []genTextVariant {
+	var variants []genTextVariant
+	n := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] != ' ' {
+			continue
+		}
+		n++
+		variants = append(variants,
+			genTextVariant{fmt.Sprintf("with space %d removed", n), text[:i] + text[i+1:]},
+			genTextVariant{fmt.Sprintf("with space %d doubled", n), text[:i] + " " + text[i:]})
+	}
+	for _, suffix := range genSuffixes {
+		variants = append(variants, genTextVariant{fmt.Sprintf("followed by %q", suffix), text + suffix})
+	}
+	return variants
+}
+
+// genTextEdits changes one compared text of the expected definition (a
+// column's type or default, an index's definition or a constraint's
+// definition) by one of genTextVariants, and gives each default that has a
+// cast without it.
+func genTextEdits() []genEdit {
+	var edits []genEdit
+	for _, column := range eventColumnsSchema {
+		name := column.name
+		set := func(label string, field int, value string) {
+			edits = append(edits, genEdit{"column " + name + " " + label, func(c *genCatalogue, _ string) {
+				c.Columns[genFind(c.Columns, name)][field] = value
+			}})
+		}
+		for _, v := range genTextVariants(column.dataType) {
+			set("of the type "+v.label, 1, v.text)
+		}
+		for _, v := range genTextVariants(column.defaultSQL) {
+			set("with its default "+v.label, 4, v.text)
+		}
+		if cast := strings.LastIndex(column.defaultSQL, "::"); cast >= 0 {
+			set("with its default without its cast", 4, column.defaultSQL[:cast])
+		}
+	}
+	for _, index := range eventIndexesSchema {
+		suffix := index.suffix
+		for _, v := range genTextVariants(index.definition) {
+			edits = append(edits, genEdit{"index " + suffix + " with its definition " + v.label, func(c *genCatalogue, table string) {
+				c.Indexes[genFind(c.Indexes, indexName(table, suffix))][1] = v.text
+			}})
+		}
+	}
+	for _, constraint := range eventConstraintsSchema {
+		suffix := constraint.suffix
+		for _, v := range genTextVariants(constraint.definition) {
+			edits = append(edits, genEdit{"constraint " + suffix + " with its definition " + v.label, func(c *genCatalogue, table string) {
+				c.Constraints[genFind(c.Constraints, constraintName(table, suffix))][1] = v.text
+			}})
+		}
+	}
+	return edits
+}
+
 // genOtherEdits are changes that are not to one defined item: additions,
 // which the check tolerates unless the column is a retired one, the rows in
 // another order, and a name reported twice.
@@ -597,6 +671,15 @@ func genCases(t *testing.T, db *sql.DB) []genCase {
 			names = append(names, edit.name)
 		}
 		run("together: "+strings.Join(names, "; "), table, catalogue)
+	}
+	// Each compared text changed alone. These come after the cases above,
+	// and are not drawn from for them, so that those cases are unchanged.
+	for i, edit := range genTextEdits() {
+		for _, table := range []string{genTables[0], genTables[1+i%(len(genTables)-1)]} {
+			catalogue := genMatching(table)
+			edit.apply(&catalogue, table)
+			run(edit.name, table, catalogue)
+		}
 	}
 	return cases
 }
