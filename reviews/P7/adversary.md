@@ -1,78 +1,38 @@
-Commit: 47641e336136608cc7ae2674f048657ba5e2e1b2
-Verdict: fail
+Commit: 549e393550c83a73246614098a7ae231b85c873f
+Verdict: pass
 
-# Adversary review of slice P7, third round (the store's buffer of recent events)
+# Adversary review of slice P7, fourth round (the store's buffer of recent events)
 
 Base: ef601ae5b80f4ffe193d01887e2636ffbbd5acc1 (slice P5's reviewed head). Go
 reference: `postgresstore` at 9bdd029 (`buffer.go`, `shared_reader_buffer.go`,
-`buffer_erase.go`). Library code is unchanged from 1c5c8a6; the commit adds
-tests and 56 random golden scripts (101 scripts, 5043 steps).
+`buffer_erase.go`). Library code is unchanged from 1c5c8a6. Since round
+three (47641e3) the commit adds
+`reader_buffer::given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_one_below_finds_it`
+and corrects counts in `MAPPING.md`.
 
-Method: 104 wrong implementations of `crates/gotoes-postgres/src/buffer/`,
-each applied alone in a scratch worktree of the commit and run against
-`timeout 200 cargo nextest run -p gotoes-postgres` (232 tests; the unmodified
-commit passes all of them). All 89 distinct attempts of the earlier rounds
-were re-run, and 15 fresh ones were added across the input surface:
-erased-key filters (above the floor, positive only), clamps on the
-watermark and the oldest sequence, overflow-safe rewrites of every
-comparison (`checked_sub`, `wrapping_add`, `saturating_add`,
-`wrapping_sub` of position and floor), prefill skipping rows above the
-watermark, take skipping non-positive rows.
+Method: every one of the 104 wrong implementations from the three earlier
+rounds, each applied alone in a fresh scratch worktree of the commit and
+run against `timeout 200 cargo nextest run -p gotoes-postgres` (233 tests;
+the unmodified commit passes all of them). The attempts cover the whole
+input surface: sequence values (at or below zero, `i64::MIN`, `i64::MAX`),
+erased-key sets and filters, counts (entries, bytes, prefill rows,
+erasures), order of rows and of calls (prefill on a held buffer, `cover`
+inside a read, `begin_read` twice, `take` outside a read or below the
+watermark), and the boundary of every comparison, including
+overflow-safe rewrites.
 
-Result: 93 caught, 11 passed. Of the 11: one is class (b) (finding 1); two
-are bound-only (listed, not counted); eight are not wrong for any input the
-contract allows.
+Result: 94 caught, 10 passed. Of the 10, none is class (a) or (b). Two
+are bound-only and eight are not wrong for any input the contract allows.
+The round-three survivor (`first_above` with `seq.saturating_add(1)`) is
+now caught by
+`reader_buffer::given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_one_below_finds_it`.
 
-All eleven class (b) variants of round two are now refused (each by the
-golden file and, where shown below, a named unit test): r37, n1, n3, n4,
-n6, n7 (sequences at or below zero), p3, p4 (a full prefill resets what is
-held), c1, c2 (`cover` ends the read) and e15 (eviction never lowers the
-floor).
-
-The verdict is fail because of one class (b) variant.
-
-## Wrong implementation that passed
-
-### 1. `first_above` written as "below position + 1", saturating: class (b)
-
-```diff
-     pub(crate) fn first_above(&self, seq: i64) -> usize {
-         self.entries
--            .partition_point(|entry| entry.metadata.seq <= seq)
-+            .partition_point(|entry| entry.metadata.seq < seq.saturating_add(1))
-     }
-```
-
-At `seq == i64::MAX` the bound saturates to `i64::MAX`, so an entry at
-`i64::MAX` counts as above position `i64::MAX`: a read from `i64::MAX`
-finds the entry at `i64::MAX` itself, where Go's `sort.Search(... Seq >
-seq)` gives `len(entries)` and the read finds nothing. (The `wrapping_add`
-form is caught by
-`event_buffer::first_above_is_the_index_of_the_first_entry_with_a_higher_sequence`
-and the wrapping test.)
-
-Why (b) and not (c): it is an overflow-minded way to write the comparison,
-written without singling out an input; it changes results only for a row
-at sequence `i64::MAX` read from position `i64::MAX`, which no store
-reaches. The new random scripts start at 1, 0, -1, -7, -1000, `i64::MIN`,
-`i64::MIN + 1` and `i64::MIN + 6`; none reaches the top of the range, and
-no unit test holds an entry at `i64::MAX`.
-
-Test needed (probe run in the scratch worktree; passes on the commit and
-refuses the variant): bound 100, `take(entry(i64::MAX - 1, 1))`,
-`take(entry(i64::MAX, 1))`; `read(i64::MAX, every)` is `Nothing` and
-`read(i64::MAX - 1, every)` finds `i64::MAX`. This closes the family of
-sequences at the top of the range: the matching variant on the floor
-comparison (`position.saturating_add(1) <= floor`) is already caught by
-`prefill::given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest`.
-A random golden script that ends at `i64::MAX` would hold the same in Go's
-terms.
-
-## Bound beyond every size the tests use (not counted)
+## Class (c) and bound-only variants that passed (not counted)
 
 - r34 `prefill` stops adding rows once more than three sequences were
   erased during its read: class (c) and bound-only. The tests give a prefill
-  0, 1 and 2 erased sequences; reads that take rows have more.
+  0, 1 and 2 erased sequences (unit tests and golden scripts); reads that
+  take rows have more.
   ```diff
            for entry in newest_first.into_iter().rev() {
   +            if self.erased_while_reading.len() > 3 { break; }
@@ -80,11 +40,14 @@ terms.
   ```
   Test that would refuse it: a prefill during whose read four or more
   sequences are erased and whose other rows are all held.
-- p5 `prefill` adds only the newest 1000 rows it is given
-  (`newest_first.into_iter().take(1000).rev()`): bound-only. Go's limit is in
-  the query (`LIMIT 1000`), so the store never gives more; the tests give 0
-  to 1000 rows. Test that would refuse it: a prefill given 1001 rows holds
-  all of them.
+- p5 `prefill` adds only the newest 1000 rows it is given: bound-only.
+  ```diff
+  -        for entry in newest_first.into_iter().rev() {
+  +        for entry in newest_first.into_iter().take(1000).rev() {
+  ```
+  Go's limit is in the query (`LIMIT 1000`), so the store never gives more;
+  the tests give 0 to 1000 rows. Test that would refuse it: a prefill given
+  1001 rows holds all of them.
 
 ## Passed, but not wrong for any input the contract allows (not counted)
 
@@ -102,14 +65,13 @@ terms.
 - h2: `Found`'s `queued` as `(len - first).saturating_sub(offset + 1)`; it
   never underflows.
 
-## Caught by the tests (93)
+## Caught by the tests (94)
 
 Each line: the variant, the number of tests that failed, and one unit test
 among them, or "golden only" when only
 `buffer::tests::golden::every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step`
-failed. The diffs of round two's variants are in round two's report
-(`reviews/P7/adversary.md` at 662d511); the `g` and `h` variants are named
-in the method above.
+failed. The diffs are in the earlier rounds' reports (`reviews/P7/adversary.md`
+at 662d511 and 9eab0da).
 
 - e1_evict_ge: 11 tests; `erasure::given_an_erased_row_larger_than_the_bound_then_it_evicts_nothing`
 - e2_evict_to_empty: 5 tests; `event_buffer::given_a_bound_of_zero_then_one_entry_is_held_and_empty_payloads_evict_nothing`
@@ -117,7 +79,7 @@ in the method above.
 - e4_floor_newoldest_minus1: 2 tests; `event_buffer::given_a_row_that_needs_several_evictions_then_the_floor_is_the_last_sequence_evicted`
 - e5_floor_plus_one: 4 tests; `event_buffer::given_a_row_that_needs_several_evictions_then_the_floor_is_the_last_sequence_evicted`
 - e6_first_above_arith: 7 tests; `erasure::given_a_read_in_progress_then_erasures_remove_held_entries_and_keep_out_later_ones`
-- e7_first_above_lt: 23 tests; `erasure::given_a_held_entry_erased_during_a_read_then_the_read_does_not_take_it_again`
+- e7_first_above_lt: 24 tests; `erasure::given_a_held_entry_erased_during_a_read_then_the_read_does_not_take_it_again`
 - e8_drop_no_bytes: 6 tests; `erasure::given_a_read_in_progress_then_erasures_remove_held_entries_and_keep_out_later_ones`
 - e9_drop_raises_floor: 1 tests; golden only
 - e10_drop_leading: 5 tests; `erasure::given_a_held_entry_erased_during_a_read_then_the_read_does_not_take_it_again`
@@ -197,21 +159,18 @@ in the method above.
 - g3_drop_positive_only: 1 tests; golden only
 - g4_read_wm_nonneg: 2 tests; `reader_buffer::given_sequences_below_zero_then_the_floor_the_watermark_and_reads_are_not_clamped_at_zero`
 - g5_stats_wm_nonneg: 3 tests; `prefill::given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence`
-- g6_first_above_wrapping_add: 4 tests; `event_buffer::first_above_is_the_index_of_the_first_entry_with_a_higher_sequence`
+- g6_first_above_wrapping_add: 5 tests; `event_buffer::first_above_is_the_index_of_the_first_entry_with_a_higher_sequence`
+- g7_first_above_saturating_add: 1 tests; `reader_buffer::given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_one_below_finds_it`
 - g8_below_via_sub: 2 tests; `prefill::given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence`
 - g9_stats_oldest_min0: 4 tests; `prefill::given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence`
 - g10_prefill_floor_checked: 3 tests; `prefill::given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence`
 - g11_take_ignore_nonpos: 3 tests; `prefill::given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence`
 - g12_prefill_skip_above_wm: 2 tests; `prefill::given_rows_above_the_watermark_then_prefill_leaves_the_watermark`
-- h1_below_saturating: 1 tests; `prefill::given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest`
+- h1_below_saturating: 2 tests; `prefill::given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest`
 
 ## Notes
 
-- Eight variants are refused by the golden file alone: e9 (`drop_erased`
-  raises the floor), r13 ("below" only with entries held), r19 (`Nothing`
-  reports floor 0), r35 (`BelowFloor` counts from the position), n2
-  (`cover` clamps at zero), g1 (erasures kept only above the floor), g2
-  (erasures kept only for positive sequences), g3 (`drop_erased` drops only
-  positive sequences). A unit test for each would name the behaviour.
-- Survivors were found by `cargo nextest run` only; `scripts/check` was not
-  run on them.
+- 8 variants are refused by the golden file alone: e9_drop_raises_floor, r13_below_nonempty, r19_nothing_floor0, r35_below_q_first_above, n2_cover_nonneg, g1_keep_above_floor, g2_keep_positive, g3_drop_positive_only.
+  A unit test for each would name the behaviour.
+- Results are from `cargo nextest run` only; `scripts/check` was not run
+  on the variants.

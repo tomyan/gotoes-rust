@@ -1,10 +1,10 @@
-Commit: 47641e336136608cc7ae2674f048657ba5e2e1b2
+Commit: 549e393550c83a73246614098a7ae231b85c873f
 Verdict: pass
 
 # Fidelity review, slice P7 (the PostgreSQL store's buffer of recent events)
 
 - Base commit: ef601ae5b80f4ffe193d01887e2636ffbbd5acc1 (slice P5's reviewed head)
-- Previous fidelity review: pass at 1c5c8a603d6d2c4c41691e7a04d2ce388714ea31. This review covers the whole slice at 47641e3 and the changes since 1c5c8a6.
+- Previous fidelity reviews: pass at 1c5c8a603d6d2c4c41691e7a04d2ce388714ea31 and at 47641e336136608cc7ae2674f048657ba5e2e1b2. This review covers the whole slice at 549e393 and the changes since 1c5c8a6. Between 47641e3 and 549e393 the only changes outside `reviews/` are one new test in `buffer/tests/reader_buffer.rs` and the counts in `MAPPING.md` (45 to 101 scripts, 1,407 to 5,043 steps).
 - Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514. The local Go checkout is at efa2219; `git diff 9bdd029 efa2219 -- postgresstore` is empty.
 - Go test files reviewed: `postgresstore/buffer_bound_test.go`, `buffer_bound_sweep_test.go`, `buffer_cost_test.go`, `buffer_erase_test.go`, `buffer_prefill_test.go`, `buffer_queued_count_test.go`, `buffer_stats_test.go`: 19 test functions (4 + 1 + 3 + 2 + 4 + 3 + 2), no table cases. Go source checked by hand: `buffer.go`, `buffer_stats.go`, `buffer_erase.go`, `shared_reader_buffer.go`.
 - Rust tests reviewed: `crates/gotoes-postgres/src/buffer/tests.rs`, `buffer/tests/{event_buffer,reader_buffer,erasure,prefill,golden}.rs`, `crates/gotoes-postgres/tests/buffer_stats_api.rs`.
@@ -31,9 +31,11 @@ values and against the Go source. Each asserts at least what the Go test
 asserts about the buffer.
 
 Since 1c5c8a6 no Rust test was removed or loosened. The diff is additions
-(four tests, 56 generator scripts, 3,636 golden steps), two counts in
-`golden.rs` raised to the new totals, one test comment corrected and two
-`MAPPING.md` sentences rewritten. No library code changed.
+(five tests, 56 generator scripts, 3,636 golden steps), two counts in
+`golden.rs` raised to the new totals, one test comment corrected and three
+`MAPPING.md` sentences rewritten. No library code changed. Since 47641e3 the
+golden file and the generator are unchanged (same git blobs, `67ade46` and
+`917e335`).
 
 ## What I ran
 
@@ -42,7 +44,9 @@ Since 1c5c8a6 no Rust test was removed or loosened. The diff is additions
   both in the scratch directory and removed afterwards; neither checkout was
   changed. I ran the commands in the generator's header with `DATABASE_URL`
   unset. The test ran (`ok`, 0.201s), and the output is byte-identical to the
-  committed file: 101 scripts, 5,043 steps.
+  committed file: 101 scripts, 5,043 steps. At 549e393 the committed file is
+  the same blob, and its SHA-256 (`4e680642...89ea2f73`) equals that of the
+  regenerated file.
 - The first 45 scripts of the new file, decoded as JSON, equal all 45 scripts
   of the file at 1c5c8a6. The `genPayload` change (`((x%26)+26)%26`) gives the
   same letters as before for every sequence that is not negative, and matches
@@ -55,9 +59,10 @@ Since 1c5c8a6 no Rust test was removed or loosened. The diff is additions
   written by Go's own `sharedReader` and `eventBuffer`. The generator's
   `prefill` still repeats the statements of `sharedReader.prefill` after its
   query, word for word.
-- `cargo test -p gotoes-postgres --offline` at 47641e3, under a timeout, in a
-  separate target directory. All test binaries pass with 0 ignored, including
-  151 unit tests (147 before, plus the 4 new ones) and the 2 tests in
+- `cargo test -p gotoes-postgres --offline` at 549e393 (a scratch worktree,
+  removed afterwards), under a timeout, in a separate target directory. All
+  test binaries pass with 0 ignored, including 152 unit tests (147 at
+  1c5c8a6, plus 4 at 47641e3 and 1 at 549e393) and the 2 tests in
   `tests/buffer_stats_api.rs`. The golden replay asserts 101 scripts and
   5,043 steps. It compares the stats, the floor, every read (outcome,
   sequence, size, payload prefix, floor, queued, watermark) and every drain
@@ -129,6 +134,13 @@ is also covered by a golden script that Go produced.
 
 New since 1c5c8a6, each traced by hand through the Go source:
 
+- `reader_buffer::given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_one_below_finds_it`
+  (new at 549e393): `read` checks `position < floor` (floor 0, so no), then
+  scans from `firstAbove(position)`, a `sort.Search` for the first entry with
+  `Seq > position`. From `MaxInt64` no entry is above, so it finds nothing.
+  From `MaxInt64 - 1` the entry at `MaxInt64` is first above, and it matches.
+  Bound 100 and 2 bytes held mean nothing is evicted. The test asserts the
+  outcome and the found sequence only. Go gives the same.
 - `erasure::given_cover_during_a_read_then_the_erasures_before_and_after_it_keep_their_rows_out`:
   Go's `cover` assigns only `r.watermark`, and `erasedWhileReading` is
   cleared only by `endRead`. Both rows are kept out; the watermark is 6 from
@@ -164,12 +176,9 @@ never makes that call either (`stoppedEarly` only when there are rows).
 
 ## Findings (none changes the verdict)
 
-1. One statement in `MAPPING.md` is now out of date. The paragraph that opens
-   "Store buffer (slice P7)" says the generator "drives Go's `sharedReader`
-   and `eventBuffer` through 45 scripts of operations and records ... after
-   each of 1,407 steps". At 47641e3 the generator writes 101 scripts and
-   5,043 steps, and `golden.rs` asserts those numbers. The paragraph should
-   say 101 and 5,043.
+1. Resolved at 549e393: the opening paragraph of "Store buffer (slice P7)"
+   in `MAPPING.md` now gives 101 scripts and 5,043 steps, which are the
+   numbers the generator writes and `golden.rs` asserts.
 2. My report at 1c5c8a6 gave the number of Go tests as 17 and the named ones
    as 14. The files hold 19 tests, of which 16 are named, as `MAPPING.md` now
    says. That report's table already listed all 19, so no test was left
