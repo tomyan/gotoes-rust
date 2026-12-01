@@ -1,96 +1,100 @@
-Commit: 0fa8321a820dbc18782389eb2e0be981d8dcf0e8
+Commit: 1ae714c0ed7d91e6e4506d7efb57060a409a1223
 Verdict: pass
 
-# Cold review of slice P5 (schema check), second confirm pass
+# Cold review of slice P5 (schema check), third confirm pass
 
-I reviewed commit 0fa8321. The branch head, 00bffdb, adds only review
-reports on top of it. The previous pass was on f616dd2. The base is
-192333c (main). Go reference: gotoesdev/gotoes at
-9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
+- Commit reviewed: 1ae714c. The branch head, a9532f6, adds only review
+  reports on top of it.
+- The previous pass was on 0fa8321.
+- Base: 192333c (main).
+- Go reference: gotoesdev/gotoes at
+  9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
 
 ## What I ran
 
-- `scripts/check full` in a scratch worktree at exactly 0fa8321, with
-  `CARGO_TARGET_DIR` unset: exit code 0 ("full gate passed"). I removed the
-  worktree afterwards.
-- The generator at 0fa8321, run as its header says, in a scratch worktree
-  of the Go repository at 9bdd029 with Go 1.24.7 and `DATABASE_URL` unset.
+- `scripts/check full` in a scratch worktree at exactly 1ae714c, with
+  `CARGO_TARGET_DIR` unset.
+  - The gate exited with code 0 ("full gate passed").
+  - The test run, timed once the tests were built, took 12.1 s for 520
+    tests, within the gate's 30 s.
+  - I removed the worktree afterwards.
+- The generator at 1ae714c, run as its header says.
+  - It ran in a scratch worktree of the Go repository at 9bdd029, with
+    Go 1.24.7 and `DATABASE_URL` unset.
   - Its output is byte for byte `golden/postgres_schema_check.json` at
-    0fa8321 (`cmp`).
-  - The file holds 3291 cases, of which 61 are accepted.
-  - I removed the Go worktree. `/home/user/gotoes` is unchanged.
-- I compared this file with the one at f616dd2, which the previous pass
-  regenerated and found identical to that commit's file.
-  - The first 2585 cases are identical.
-  - Every other entry is unchanged: `go_version`, `queries`, `expected`,
-    `quotes` and `not_printable`.
-  - Go refuses all 706 new cases.
+    1ae714c (`cmp`). The file is 7,069,843 bytes and holds 4119 cases, of
+    which 61 are accepted.
+  - I removed the Go worktree; `/home/user/gotoes` is unchanged.
+- I compared the new reference file with the one at 0fa8321, which the
+  previous pass regenerated and found identical to that commit's file.
+  - The first 3291 cases are identical.
+  - `go_version`, `queries`, `expected`, `quotes` and `not_printable` are
+    unchanged.
+  - Go refuses all 828 new cases.
+  - The new cases are spread over all eleven table names, 75 or 76 each.
 - Not run: the mutation gate (`scripts/check deep`).
 
-## What 0fa8321 changes
+## What 1ae714c changes
 
-Outside `reviews/`, 0fa8321 changes three files:
+Outside `reviews/`, the commit changes only three things:
+
 - the generator;
 - the reference file;
-- the case count at `golden_tests.rs:5` and `:182`, from 2585 to 3291.
+- the case count at `golden_tests.rs:5` and `:182`, from 3291 to 4119.
 
-The tree diff confirms that `MAPPING.md` and the library code are unchanged.
-No other file still names the old count.
+`MAPPING.md` and the library code are unchanged, as the tree diff shows. No
+other file names the old count, and there are no conflict markers.
 
 ## The generator's new comments
 
-File: `golden/gen/postgres_schema_check_gen_test.go.txt`.
+All are in `golden/gen/postgres_schema_check_gen_test.go.txt`.
 
-1. **`genSpaceInsertions` (lines 450-453): true.** The comment says it
-   inserts one space between two characters that have none between them, at
-   each such place in turn. The loop runs `i` from 1 to `len(text)-1` and
-   skips a place only where either neighbour is a space. Every compared text
-   is ASCII, so indexing by byte is indexing by character.
-2. **"A space at the end is one of genSuffixes": true.** `genSuffixes`
-   (line 421) holds `" "`. `genTextVariants` appends it to every type,
-   default, index definition and constraint definition.
-3. **"A space at the start is a case of its own for every type and
-   definition": true.**
-   - Types: "of the type after a space" (line 250).
-   - Index definitions: "with its definition after a space" (line 346).
-   - Constraint definitions: "with its definition after a space"
-     (line 403).
-4. **`genSpaceEdits` (lines 466-468) puts one space before each non-empty
-   default, "which no other case does for every default": true.** Before
-   this commit, the one case with a leading space in a default was the
-   literal `" ''::text"` (line 283). That is a space before the default of
-   `origin_actor` and `origin_agent` only, not before `owner`'s. The new
-   cases cover all three columns with a non-empty default: owner,
-   origin_actor and origin_agent, each under two table names.
-5. **The comment in `genCases` (lines 741-742): true.** It says these cases
-   come after every case above, so that those cases keep their order. The
-   loop is the last in `genCases`, and the first 2585 cases are unchanged.
-   The comment's first sentence, "one space inserted into each compared text
-   where it has none", also covers the leading space before each default.
-   That reading is accurate.
-6. **Loop variables captured in closures are a fresh variable per
-   iteration.** Go's `go.mod` says `go 1.23.0`.
+1. **`genOtherWhitespace` (lines 507-510): true.** The list is `\t \n \v
+   \f \r`, which are five ASCII controls, then U+0085 (NEL), U+00A0
+   (no-break space), U+2028 (line separator) and U+3000 (ideographic
+   space). This is what the comment lists, and none of them is U+0020.
+2. **`genWhitespaceVariants` (lines 512-515): true.**
+   - For each character, the function makes three kinds of variant:
+     - one with the character at the start;
+     - one with it at the end, made only when the text is not empty;
+     - one with it in place of each space, one space at a time.
+   - An empty text has no space, so it gets one variant per character, as
+     the comment says.
+   - The replacement `text[:i] + ws + text[i+len(" "):]` swaps exactly one
+     space, because the byte index from `range` falls on a space.
+3. **`genWhitespaceEdits` (lines 535-536): true.** It covers every column's
+   type and default, every index definition and every constraint definition
+   of `schema.go`. These are the compared texts.
+4. **The comment in `genCases` (lines 816-819): true.**
+   - It says these cases come after every case above, so those cases keep
+     their order. The loop is the last in the function, and the first 3291
+     cases are unchanged.
+   - It says each edit runs on one table name, taken in turn. The code
+     uses `genTables[i%len(genTables)]`.
+   - It says the compared text does not depend on the table name. That
+     holds: the types, defaults and definitions of `schema.go` contain no
+     table name. Only the names of indexes and constraints do, and these
+     edits leave names unchanged.
+5. **Loop variables in closures.** Go's `go.mod` says `go 1.23.0`, so each
+   loop variable captured in a closure is fresh per iteration.
 
 ## Earlier findings
 
-- The previous pass (f616dd2) had none.
-- Both findings of the first pass (c6f52bb) concerned `MAPPING.md`. They
-  stay closed, because the file is unchanged since f616dd2:
-  - `schema.sql` is no longer mapped to P1's `create_table_sql`.
-  - "The crate exports nothing yet" is gone.
+The passes on 0fa8321 and f616dd2 had none. The two `MAPPING.md` findings
+of the first pass (c6f52bb) stay closed, because `MAPPING.md` is unchanged
+since f616dd2.
 
 ## Unchanged from the earlier passes
 
-The library code is the code reviewed at c6f52bb and f616dd2. The
-findings recorded there still hold:
+The library code is the code reviewed at c6f52bb, f616dd2 and 0fa8321, so
+the earlier findings still hold:
 
 - `check_schema`, `differences_from`, `from_rows`, the expected definition,
   the four query texts and `go_quote` behave as `schema_check.go:19-228`,
   `schema.go:40-72` and `retired_columns.go:18` do.
-- Every item is `pub(crate)` and matches its row.
+- Every item is `pub(crate)` and matches its row in `MAPPING.md`.
 - The one `expect(dead_code)` has a true reason.
 - No query is run and nothing waits.
-- There are no conflict markers at 0fa8321.
 
 ## Findings that change behaviour, public API or the truth of a statement
 
@@ -98,8 +102,11 @@ None.
 
 ## Notes that do not change the verdict
 
-1. The `%q` table is written from Go 1.24.7, while `go.mod` names toolchain
-   go1.23.11. Both use Unicode 15.0.0, but I have not checked the table
-   against 1.23.11. This is recorded in the `%q` row of `MAPPING.md`.
-2. P1's `src/go_quote.rs` differs from Go on 10,615 code points under Rust
-   1.97. That is P1's, and row 285 of `MAPPING.md` records it.
+1. The `%q` table was written from Go 1.24.7, while `go.mod` names the
+   toolchain go1.23.11. Both use Unicode 15.0.0, but I have not checked the
+   table against go1.23.11. The `%q` row of `MAPPING.md` records this.
+2. P1's `src/go_quote.rs` differs from Go on 10,615 code points under
+   Rust 1.97. That is P1's code, and row 285 of `MAPPING.md` records it.
+3. The reference file is now about 7 MB, and `golden_tests.rs` parses it
+   several times, once per test. The test run stays well within the
+   30 s gate.
