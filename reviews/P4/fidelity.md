@@ -1,25 +1,25 @@
-Commit: 74f03c8abf9a9be2d7263dbc3d51d7e97b7d57a3
+Commit: e56029d2518dec4c8ad0366b91436310dfc605fa
 Verdict: pass
 
-# Fidelity review, slice P4: gap marker rows and watermark checkpoint rows (second confirming review)
+# Fidelity review, slice P4: gap marker rows and watermark checkpoint rows (third confirming review)
 
 Go reference: gotoesdev/gotoes at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (clean worktree, copied before use).
-Rust: branch slice-P4, commit 74f03c8. The previous review (pass) was of 61aabea. This review covers `git diff 1dfd2fd 74f03c8` and confirms that the table of Go tests from that review still holds.
+Rust: branch slice-P4, commit e56029d. The previous review (pass) was of 74f03c8. This review covers `git diff ba6db5e e56029d` (ba6db5e holds only the review files for 74f03c8) and confirms that the table of Go tests from that review still holds.
 
-## What 74f03c8 changes
+## What e56029d changes
 
-- Generator `golden/gen/postgres_records_gen_test.go.txt`: `zzInternalRows` now appends `zzNearMisses()`. It takes two internal base rows (a checkpoint `system/system/watermark/contiguous/gap_filled_checkpoint_v1` and a gap marker `system/delivery/quote/gap-7/gap_marker_v1`) and varies one of owner, namespace, aggregate type and schema type at a time over 13 near values (trailing or leading space, leading tab, trailing NUL, `s` suffix, `x` prefix, `eu-` prefix, `-eu` suffix, last character cut, first character cut, upper case, first letter upper case, empty). 2 x 4 x 13 = 104 cases. `internal` is the result of Go's own `isInternalRow`.
-- `golden/postgres_records.json` regenerated: internal rows 2520 to 2624.
-- Count assertions raised to match: `golden_tests::golden` internal-row count 2520 to 2624; `internal_row::tests::every_golden_row_is_internal_exactly_when_go_says_so` internal count 75 to 101. No count was lowered, no test line was removed, no library source changed.
+- Generator `golden/gen/postgres_records_gen_test.go.txt`: `zzNearMisses` now has 24 near values instead of 13. Added: trailing `\n`, `\r`, `\r\n`; leading `\n`, `\r\n`; trailing and leading `/`; the value in double quotes and in single quotes; last letter changed to `x`; first letter changed to `x`. The 13 earlier values are kept, in the same order. 2 bases x 4 fields x 24 = 192 cases (was 104). `internal` is still the result of Go's own `isInternalRow`.
+- `golden/postgres_records.json` regenerated: internal rows 2624 to 2712.
+- Count assertions raised to match: `golden_tests::golden` internal-row count 2624 to 2712; `internal_row::tests::every_golden_row_is_internal_exactly_when_go_says_so` internal count 101 to 123. No count was lowered, no test line removed, no library source changed (the diff touches only these four files).
 
 ## How it was checked
 
 - Regenerated the table. I copied the Go worktree (HEAD 9bdd029, clean) to a scratch directory, placed the generator in `postgresstore/zz_gen_test.go` and ran it as its header says (DATABASE_URL unset, timeout set). The run passed, so the composed copies again reproduced every direct case.
-- Generated against committed: `go_version`, `constants`, `checkpoint_insert`, `quote_literal`, `go_quote`, `json_string`, `checkpoints`, `checkpoint_loads` (142) and `internal_rows` (2624) are identical. All 72 composed gap-marker cases are identical. The 38 direct cases differ only in `now`, `ulid`, `id`, `created`, `data` and `message`; with the ULID, the RFC 3339 time and `now` replaced by placeholders they are identical, as the header says they must be.
-- Old table (1dfd2fd) against new: the first 2520 internal-row cases of the new table equal the old 2520 in order; the 104 new cases are appended. Every other section is unchanged (gap-marker direct cases differ only in clock and ULID, as above). Nothing Go-generated was lost.
-- The 26 new internal cases are the gap-marker base with namespace or aggregate type varied, which Go's `isInternalRow` does not look at for a gap marker; all 52 checkpoint near-miss cases and the owner and schema-type gap-marker variants are not internal. 75 + 26 = 101, matching the raised assertion.
-- `every_golden_row_is_internal_exactly_when_go_says_so` asserts `is_internal_row(...) == case.internal` per case on every row of the table, so each new case is checked exactly, not only counted.
-- `cargo test -p gotoes-postgres` at 74f03c8 (working tree clean), run with a timeout: 228 + 2 + 32 + 42 + 5 passed, 0 failed. Same totals as at 61aabea; the commit adds cases to a table-driven test, not new test functions.
+- Generated against committed: `go_version`, `constants`, `checkpoint_insert`, `quote_literal`, `go_quote`, `json_string`, `checkpoints`, `checkpoint_loads` and `internal_rows` (2712) are identical. 72 of 110 gap-marker cases are identical; the 38 direct cases differ only in `now`, `ulid` and the fields that carry them (`id`, `created`, `data`, `message`); with the ULID, the RFC 3339 times and `now` replaced by placeholders they are identical, as the header says they must be.
+- Old table (ba6db5e) against new: the first 2520 internal-row cases are equal in order; every one of the 104 earlier near-miss cases is present among the 192 new ones; every other section is unchanged apart from clock and ULID in the 38 direct gap-marker cases. Nothing Go-generated was lost.
+- The 22 new internal cases are the gap-marker base with namespace or aggregate type varied over the 11 new near values; Go's `isInternalRow` does not look at those fields for a gap marker. 101 + 22 = 123, matching the raised assertion. All other new cases are not internal, per Go.
+- `every_golden_row_is_internal_exactly_when_go_says_so` asserts `is_internal_row(...) == case.internal` on every row of the table, so each new case is checked exactly, not only counted.
+- `cargo test -p gotoes-postgres` at e56029d (working tree clean), run with a timeout: 228 + 2 + 32 + 42 + 5 passed, 0 failed. Same totals as at 74f03c8; the commit adds cases to a table-driven test, not new test functions.
 
 ## Go tests and their status
 
@@ -38,7 +38,7 @@ Rust: branch slice-P4, commit 74f03c8. The previous review (pass) was of 61aabea
 | `TestGapFill_GivenANoWaitFill_ThenItIsOneMessageHoldingSetLocalAndTheInsertWithNoBindParameters` (`gap_fill_hold_test.go`): one message holding `SET LOCAL lock_timeout`, `OVERRIDING SYSTEM VALUE`, `VALUES (<seq>,`, no bind parameters | ported (message part) | `gap_marker::tests::the_message_is_set_local_then_the_insert_with_every_value_a_literal` (exact text, no `$`), `every_golden_message_is_the_text_go_builds` (68 messages Go built). Sending it and the stored `gap_marker_v1` row: MAPPING row `Store.fillGapWithoutWaiting ...` (E3) |
 | `TestGapFill_GivenAReaderFrozenAfterItsNoWaitFillReachedTheServer_...` | not applicable | MAPPING row `Store.fillMissing, Store.fillGap ..., fillGapWithoutWaiting` (E3) |
 | `TestQueryMatch_GivenTheFixture_ThenItHoldsEveryShapeThePredicateDistinguishes` (`query_match_test.go`), internal-row shapes | ported | `internal_row::tests::the_rows_of_gos_fixture_are_sorted_as_its_comment_says` |
-| same test, expiry shapes; `TestQueryMatch_GivenEveryKindOfRow_...`; `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_...` | not applicable | MAPPING row 208 `matchesQuery and the rest of query_match.go` (E5). The `isInternalRow` half of the agreement test is covered by 2,520 golden rows (`every_golden_row_is_internal_exactly_when_go_says_so`); the SQL half is the row `excludeInternalRows` (E3) |
+| same test, expiry shapes; `TestQueryMatch_GivenEveryKindOfRow_...`; `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_...` | not applicable | MAPPING row 208 `matchesQuery and the rest of query_match.go` (E5). The `isInternalRow` half of the agreement test is covered by 2,712 golden rows (`every_golden_row_is_internal_exactly_when_go_says_so`); the SQL half is the row `excludeInternalRows` (E3) |
 | `TestInternalRows_GivenALiveStreamAcrossAFilledGapAndAThousandAppends_...` | not applicable | needs a database; rows `excludeInternalRows` (E3) and `matchesQuery` (E5) |
 | `TestWatermark_GivenCheckpointsWithDifferentDigitCounts_WhenANewStoreReads_ThenItStartsFromTheHighest` (`watermark_guard_test.go`) | ported (id ordering) | `checkpoint::tests::ids_order_as_their_watermarks_do`; the read from a database is E4 |
 | `TestWatermark_GivenPersistedCheckpoints_WhenReadHistoricallyOrBySequence_ThenNoCheckpointIsReturned` | not applicable | `excludeInternalRows` (E3) |
@@ -58,12 +58,6 @@ None of these goes against Go. Each was checked against Go's source or a Go run,
 
 ## Notes
 
-- Go's `gap_fill.go` comment refers to a `gap_fill_test.go`. That file does not exist at 9bdd029. The assertion it describes is in `gap_fill_hold_test.go` (mapped above). This is a Go documentation slip, not a gap in the port.
-- The untracked directory `adv-P4/` in the worktree is not part of the commit and was not reviewed.
-
-## Notes carried from the previous review
-
-- Go's `gap_fill.go` comment refers to a `gap_fill_test.go` that does not exist at 9bdd029; the assertion is in `gap_fill_hold_test.go` (mapped above).
-- The observation on 61aabea still stands and is not a failure: `every_golden_payload_go_decodes_gives_the_same_three_values` compares `checkpoint_time` as an instant, so for the +00:30 and -00:00 golden cases the offset itself is not compared with Go's `offset_seconds`. No Go test asserts a decoded offset.
-- The recorded differences (`REFUSED_THOUGH_GO_ACCEPTS`, the post-Unicode-15 `%q` difference) are unchanged by 74f03c8 and remain with the founder through their `proposed` MAPPING rows.
-- Untracked directories in the worktree (for example `adv-P4/`) are not part of the commit and were not reviewed.
+- Go's `gap_fill.go` comment refers to a `gap_fill_test.go` that does not exist at 9bdd029; the assertion is in `gap_fill_hold_test.go` (mapped above). A Go documentation slip, not a gap in the port.
+- Carried from earlier reviews and not a failure: `every_golden_payload_go_decodes_gives_the_same_three_values` compares `checkpoint_time` as an instant, so for the +00:30 and -00:00 golden cases the offset itself is not compared with Go's `offset_seconds`. No Go test asserts a decoded offset.
+- The recorded differences (`REFUSED_THOUGH_GO_ACCEPTS`, the post-Unicode-15 `%q` difference) are unchanged by e56029d and remain with the founder through their `proposed` MAPPING rows.
