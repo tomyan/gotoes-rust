@@ -1,27 +1,20 @@
-Commit: e96afa7e37d114544b00186e2a001fa040526e94
+Commit: 307a5017620d25b2837925572431c80802778a0c
 Verdict: fail
 
-# Test adversary: slice P3, third round
+# Test adversary: slice P3, fourth round
 
-Base 70acd17f9dfe228262cb94f9247f354d32679c90. Code `crates/gotoes-postgres/src/append_statement_sql.rs`, tests `crates/gotoes-postgres/src/append_statement_sql/tests.rs` and `golden/postgres_append.json`. Go reference `/home/user/gotoes` at 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514. The second round reviewed e1ee89e342cd5f37364247098921372e3cf1f245; the code under test is the same as then, and the tests have grown (16 tests, 58 golden cases).
+Base f486e882afa6af859f9d3f24ff7f55457f18e5f5. Code `crates/gotoes-postgres/src/append_statement_sql.rs`, tests `crates/gotoes-postgres/src/append_statement_sql/tests.rs` and `golden/postgres_append.json`. Go reference `/home/user/gotoes` at 9bdd029, `postgresstore/append_statement_sql.go`. The commit under review is the third-round commit e96afa7 rebased onto the new base: the code, the tests and the golden table are byte for byte the same as at e96afa7 (`git diff e96afa7 307a501` on those three paths is empty). The pass rule applied is the one in `.claude/agents/test-adversary.md` at 307a501: class (c) survivors and bound-only survivors are listed and do not fail the slice.
 
-55 wrong implementations were tried: the 37 of the first two rounds again, and 18 new ones (v38 to v55). Each was run with `cargo nextest run -p gotoes-postgres`. Each one the tests accepted was then formatted with `cargo fmt` and run through `scripts/check full`, which also accepted it.
+66 wrong implementations were tried: the 55 of the earlier rounds again (v01 to v55, the diffs taken from the third-round report) and 11 new ones (f56 to f66). Each was applied to a worktree at 307a501 and run with `timeout 200 cargo nextest run -p gotoes-postgres --no-fail-fast`, CARGO_TARGET_DIR unset. `scripts/check full` was not run on the survivors in this round.
 
-- All 10 survivors of the second round are now caught (v26, v27, v28, v29, v30, v31, v32, v33, v34, v37).
-- 34 are caught in all, 11 survive, and 10 more survive with a fault that is only a bound beyond the tested sizes (the 8 of the second round and 2 new).
-- No survivor is class (a). 1 is class (b) and 10 are class (c). The verdict is fail because the definition file fails the slice on any surviving wrong implementation other than a bound.
+- The results of the 55 earlier variants are the same as in the third round: 34 caught, 11 survive, 10 survive only on a bound.
+- Of the 11 new ones, 5 are caught, 4 survive and count, 1 survives only on a bound (f66), and 1 is not wrong (f64; see Notes).
+- Survivors that count: none of class (a); 4 of class (b) (v47, f56, f59, f60); 11 of class (c) (v38, v39, v40, v42, v43, v46, v50, v52, v54, v55, f57).
 
-No survivor changes the text or the parameters for input an application can send through Go's callers: a table name of `[a-z_][a-z0-9_]*` that PostgreSQL accepts unquoted, a sequence name from `pg_get_serial_sequence`, any batch size, and references to earlier positions only. For that input I found no wrong implementation that passes, other than the bounds; the golden table and the 1-to-100 test refused each one tried.
+The verdict is fail on the four class (b) survivors. They are in two families, and one test per family refuses the whole family, not one more example:
 
-The 11 survivors fall in five groups:
-
-1. Positions Go refuses, in places the tests do not put them (v38, v39, v55): past the event's own position in an event at position 2 or later, and a first event with one reference to itself. One test over a range of batch sizes, events and positions refuses all three and leaves only bounds.
-2. Names that are not plain, with shapes other than the two they are tested with (v46, v50). Running the names tests over several shapes refuses both.
-3. A cache key in which two pairs of names collide (v40). One test with two such pairs.
-4. Equal non-empty names (v52). One case.
-5. Whole names and characters the tests do not hold (v47, v54, v42, v43). One more example refuses each, and no number of examples ends the group.
-
-For the reviewer, on group 5 and on the rounds so far. Group 5 has no end, and it is not a bound on size. The tested names now hold every ASCII character and eight others, so an edit to a single ASCII character is refused. What is left is an edit conditioned on a character outside that set (v43), on where a character stands (v42) or on the whole name (v47, v54). For any finite list of names there is such an edit that the list does not reach. The same holds, less sharply, for groups 1 and 2: each round's tests refused the earlier round's variants, and a narrower form of each then passed (v22, then v30, then v38). Under the definition file these count and the verdict is fail; a fourth round of examples will leave a fifth set of the same kind. Two things would end it: tests over generated names and shapes (the loop asked for under group 1 needs no new dependency; generated names would need one, or a hand-written generator), or a ruling that class (c) survivors on input Go's callers do not pass are accepted for this slice. That ruling is not mine to make.
+1. **Key words written as table names (v47, f56).** The table name is quoted when it is a PostgreSQL key word. No tested table name is a lower-case key word. Test needed: the names test run over every PostgreSQL key word as the table name and as the sequence name, each compared with `text_with_names_substituted`. That is about 500 names from `kwlist.h` or `SELECT word FROM pg_get_keywords()`, in lower case and in upper case. The key word list is finite, so the test covers every key word an edit of this kind could test for. It also refuses f57.
+2. **Shapes in which the first event has references (f59, f60).** A batch of one event with a reference has its reference ignored. When every event of the batch has references, the `ELSE` is left out. In both shapes the first event has a reference, which Go refuses before it builds the statement, and the only tested shape of that kind (`[[1, 0, 7], []]`) has two events and leaves event 1 without references. Test needed: one test over a range. For each batch size from 1 to 10, for each event of the batch, and for each of these reference lists: each position 0 to 11 alone, then all of 0 to 11 in order. Build the shape where that event has the list and the others have none, and build the shape where every event has the list. Compare the whole `CASE` text and the labels with values that a helper in the test works out on its own. This refuses f59, f60, v38, v39 and v55. Any narrower variant left after it differs only above 10 events or above position 11, which is a bound.
 
 ## Survivors
 
@@ -33,7 +26,7 @@ None.
 
 #### v47_reserved_word_table_quoted
 
-A table named `user`, `order`, `group` or `table` is written in double quotes.
+Carried over from the third round. A table named `user`, `order`, `group` or `table` is written in double quotes.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -57,18 +50,125 @@ A table named `user`, `order`, `group` or `table` is written in double quotes.
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
+Caught by: nothing.
 
-Why it passes: No test passes a table with one of these names. Each passes Go's `validateTableName`, and Go writes it without quotes; PostgreSQL then refuses the statement, because each is a reserved word, so no working application has such a table: class (b). Quoting reserved words is an edit an author could make to be helpful. The condition is on the whole name, so the test of every ASCII character does not reach it.
+Why it is (b): Each of these names passes Go's `validateTableName`, and Go writes it without quotes. PostgreSQL then refuses the statement because the name is a reserved word, so no working application has such a table. An author could quote reserved words to be helpful without meaning to change Go's behaviour.
 
-Test needed: The four names as tables in `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`. This refuses this variant only: for any list of tested names there is an edit that treats one other name specially (see the paragraph for the reviewer above).
+Test needed: family 1 above.
+
+#### f56_every_reserved_key_word_table_quoted
+
+New. This is v47 with PostgreSQL's whole list of reserved key words (78 words) in place of four. The table name is quoted when it equals a lower-case reserved word. This is how an author would write "quote it if it is reserved".
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -6,6 +6,7 @@
+     
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -111,7 +112,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if KW.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: nothing. The same edit with a comparison that ignores case (f58) is caught, because the substitution helper builds its text with the table `TABLE`.
+
+Why it is (b): As for v47. Every name this changes is a reserved word, and Go's statement fails for each of them.
+
+Test needed: family 1 above.
+
+#### f59_single_event_batch_references_ignored
+
+New. In a batch of one event, the event's references are ignored: no parameter, no `replace()`, no `CASE`. An author could reason that a lone event has nothing to reference and write this as a shortcut.
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -104,7 +104,7 @@ pub(crate) fn append_statement_text(
+         let mut patched = Vec::new();
+         for (event, positions) in references.iter().enumerate() {
+             rows.push(parameters.input_row(event));
+    -        if !positions.is_empty() {
+    +        if !positions.is_empty() && references.len() > 1 {
+                 let patch = parameters.patch_expression(event, positions);
+                 patched.push(format!("WHEN {event} THEN {patch}"));
+             }
+
+Caught by: nothing. No test or golden case has a batch of one event with references.
+
+Why it is (b): In a batch of one, every reference names the event itself or a position past the batch. Go refuses both (`internal/store/prepare_batch_event.go`) before it builds the statement. Go's builder still writes them, and the tests hold this builder to the same behaviour in other shapes.
+
+Test needed: family 2 above. The single example `[[0]]`, with the text and the labels asserted, refuses this variant alone.
+
+#### f60_else_left_out_when_every_event_is_patched
+
+New. When every event of the batch has references, the `CASE` is written without `ELSE i.data::jsonb`. An author could see that the `ELSE` is never reached in that case and leave it out.
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -109,7 +109,11 @@ pub(crate) fn append_statement_text(
+                 patched.push(format!("WHEN {event} THEN {patch}"));
+             }
+         }
+    -    let data = data_expression(&patched);
+    +    let data = if patched.len() == references.len() && !patched.is_empty() {
+    +        format!("CASE i.idx {} END", patched.join(" "))
+    +    } else {
+    +        data_expression(&patched)
+    +    };
+         AppendStatementText {
+             sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+             parameters: parameters.0,
+
+Caught by: nothing. In every tested shape at least one event has no references.
+
+Why it is (b): For every event to have references, the first event must have one, and Go refuses that. Go still writes the `ELSE`.
+
+Test needed: family 2 above. The single example `[[0], [0]]` refuses this variant alone.
 
 ### Class (c): needs a deliberate, contrived edit
 
+These do not fail the slice. They are listed so that the founder can read what the rule lets through.
+
+#### f57_key_word_table_quoted_including_unreserved
+
+New. The table name is quoted when it is in a list of PostgreSQL key words that includes unreserved ones: `data`, `owner`, `event`, `version`, `name`, `sequence`, `type`, `quotes` and others.
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -6,6 +6,7 @@
+     
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with","data","owner","position","content","event","version","name","names","value","quotes","sequence","type","key","index","level","system","action"];
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -111,7 +112,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if KW.contains(&table) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: nothing. The test `given_one_sequence_name_and_shape_with_two_tables_...` uses the table `quotes`, which is an unreserved key word from PostgreSQL 17. That test counts occurrences of `quotes` and still counts two when the name is quoted.
+
+Class: This variant changes the text for table names an application could use, for example `event` or `data`. PostgreSQL treats `"event"` and `event` as the same relation, so the statement does the same thing; only the text differs from Go's. Quoting unreserved key words is not a mistake an author makes by accident: PostgreSQL's own rule (`quote_ident`) quotes only reserved ones, so an author has to choose a list that goes past that rule. I class it (c) on that ground. If the reviewer reads "an author quoted every key word" as careless, it is (a), because the inputs are realistic. Either way the verdict does not change.
+
+Test needed: family 1 above, which covers every key word category.
+
 #### v38_forward_reference_dropped_after_event_1
-
-For an event at batch position 2 or later, a marker naming a later position gets no parameter and no `replace()`.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,9 @@
@@ -82,16 +182,9 @@ For an event at batch position 2 or later, a marker naming a later position gets
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The earlier v30 (the same from event 1 on) is now caught by `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`. Positions past the event's own are tested in events 0 and 1 only; in every golden shape an event at position 2 or later names earlier positions. Go refuses these positions before the statement is built: class (c).
-
-Test needed: One test over a range in place of one more example: for each batch of 1 to 10 events and each event of it, the positions 0 to 11 in order as that event's references, with the `CASE` text and the labels worked out by a helper and compared in full. A threshold above 10 events is then a bound beyond the tested sizes. It also refuses v39.
+Caught by: nothing. For an event at position 2 or later, a marker that names a later position is dropped. This singles out events by position past the tested ones. Go refuses such positions. Test needed: family 2.
 
 #### v39_self_reference_skipped_after_event_1
-
-For an event at batch position 2 or later, a marker naming the event's own position gets no parameter and no `replace()`.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,9 @@
@@ -105,16 +198,9 @@ For an event at batch position 2 or later, a marker naming the event's own posit
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: A reference to the event's own position is tested in events 0 and 1 (`[[1, 0, 7], []]`, `[[], [1], []]`, `[[], [2, 3, 9, 1], []]`) and not in a later one. Class (c).
-
-Test needed: As for v38.
+Caught by: nothing. As v38, for a reference to the event's own position. Test needed: family 2.
 
 #### v55_self_reference_in_event_0_only_when_alone
-
-When the first event has one reference and it names position 0, the marker gets no parameter and no `replace()`; the branch written is `WHEN 0 THEN i.data::jsonb`.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,9 @@
@@ -128,16 +214,9 @@ When the first event has one reference and it names position 0, the marker gets 
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The first event has references in one tested shape, `[[1, 0, 7], []]`, where it has three. No tested shape has a first event with one reference. Class (c).
-
-Test needed: The shape `[[0]]` with the text and the labels asserted; or, in the test asked for under v38, each position alone as well as all in order.
+Caught by: nothing. This singles out the shape "first event, one reference, to itself". Test needed: family 2.
 
 #### v40_cache_key_is_the_two_names_joined
-
-A cache of built statements keyed on the two names joined with nothing between them, and the shape. `("ab", "c")` and `("a", "bc")` share a key, so the second call returns the first call's text.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -99,6 +99,18 @@
@@ -175,16 +254,9 @@ A cache of built statements keyed on the two names joined with nothing between t
 
      /// The parameters of a statement being written, in order.
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The earlier caches keyed on one name (v15, v26) are caught by the two tests that build one shape with two tables and with two sequence names. No test builds, in one process, two pairs of names whose joined text is the same: the pairs in `given_an_empty_table_or_sequence_name_...` join to the empty text, `public.events_seq_seq` and `events`. Adding a cache is a deliberate edit: class (c).
-
-Test needed: In one test, one shape built for `("events", "_seq")` and then for `("events_", "seq")`, the second text holding `JOIN events_ e` and `nextval('seq')`.
+Caught by: nothing. This adds a cache whose key is the two names joined. Test needed: one test that builds `("events", "_seq")` and then `("events_", "seq")` with one shape, and checks that the second text holds `JOIN events_ e` and `nextval('seq')`.
 
 #### v42_leading_byte_order_mark_stripped
-
-A U+FEFF at the start of either name is removed.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -202,16 +274,9 @@ A U+FEFF at the start of either name is removed.
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The names in `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given` hold U+FEFF, but not first. Class (c).
-
-Test needed: A name that starts with U+FEFF in that test. See the paragraph for the reviewer above.
+Caught by: nothing. The tested names hold U+FEFF, but never as the first character. Test needed: a name that starts with U+FEFF.
 
 #### v43_no_break_space_to_space
-
-A U+00A0 in either name is replaced by a space.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -229,16 +294,9 @@ A U+00A0 in either name is replaced by a space.
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The tested names hold every character from U+0000 to U+007F and eight others; U+00A0 is not one of them. Class (c).
-
-Test needed: U+00A0 in `every_ascii_character_and_more`. See the paragraph for the reviewer above.
+Caught by: nothing. No tested name holds U+00A0. Test needed: U+00A0 in `every_ascii_character_and_more`. An edit conditioned on one character outside the tested set has no end: no list of example names refuses every such edit. Generated names would refuse them.
 
 #### v46_names_trimmed_when_no_event_has_references
-
-White space is trimmed from both names when no event of the batch has a reference.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,20 @@
@@ -264,16 +322,9 @@ White space is trimmed from both names when no event of the batch has a referenc
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: Every test that passes a name with outer white space, and both golden cases with such names, use a shape with a reference (`[[], [0]]` or `[[], [], [0, 1]]`). The shapes without references are built with plain names only. Class (c).
-
-Test needed: The loop of `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given` and of the empty-names test run over several shapes and not one: no events, one event, events without references, and a batch of 10 with references. It also refuses v50.
+Caught by: nothing. Test needed: run the names tests over several shapes (no events, one event, events with no references, 10 events with references) instead of the one shape `[[], [0]]`. This also refuses v50.
 
 #### v50_names_lowercased_in_batches_of_more_than_3
-
-Both names are lower-cased when the batch has more than three events.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,22 @@
@@ -301,16 +352,9 @@ Both names are lower-cased when the batch has more than three events.
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: As v46: names that are not lower-case are built with batches of 2 and 3 events only. Class (c).
-
-Test needed: As for v46.
+Caught by: nothing. Test needed: as for v46.
 
 #### v52_equal_names_sequence_gets_seq_suffix
-
-When the two names are equal and not empty, `_seq` is added to the sequence name.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,16 @@
@@ -332,16 +376,9 @@ When the two names are equal and not empty, `_seq` is added to the sequence name
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: The only test that passes equal names passes two empty names. Class (c).
-
-Test needed: One case with the same non-empty text for both names, for example in the list of `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+Caught by: nothing. Test needed: one case in which both names are the same non-empty text.
 
 #### v54_sequence_name_pg_temp_schema_stripped
-
-A sequence name that starts with `pg_temp.` loses that prefix.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,14 @@
@@ -361,19 +398,27 @@ A sequence name that starts with `pg_temp.` loses that prefix.
          }
      }
 
-Caught by: nothing. `cargo nextest run` passed and `scripts/check full` passed.
-
-Why it passes: No tested sequence name starts with `pg_temp.`. `pg_get_serial_sequence` gives `pg_temp_N.name` for a temporary table, not `pg_temp.name`, so no real input is changed. Class (c). Like v47 the condition is on the whole name.
-
-Test needed: A sequence name `pg_temp.events_seq_seq` in the names test. See the paragraph for the reviewer above.
+Caught by: nothing. `pg_get_serial_sequence` returns `pg_temp_N.name` and never `pg_temp.name`, so this changes no real input. Test needed: the sequence name `pg_temp.events_seq_seq` in the names test.
 
 ## Bounds beyond the tested sizes (do not count)
 
-Each of these passed the tests and `scripts/check full`. Its only fault is a bound above every size the tests use, and a test covers a range of sizes.
+Each of these passed `cargo nextest run`. Its only fault is a bound above every size the tests use, and a test covers a range of sizes. The ranges are as stated in the third-round report, and the tests are unchanged since then.
+
+- v08_event_number_wraps_at_256: batch sizes 1 to 100 are compared.
+- v23_events_beyond_100_dropped: as v08.
+- v09_only_first_nine_markers_patched: events with 1, 2, 3 and 9 markers.
+- v36_marker_number_wraps_at_16: as v09.
+- v10_position_wraps_at_256: positions 0 to 98.
+- v35_when_branches_beyond_99_dropped: 1, 2, 3, 9 and 99 events with references.
+- v16_placeholder_number_wraps_at_65536: up to 1001 parameters in the 1-to-100 test, and 1100 in the golden table.
+- v17_parameters_beyond_1100_dropped: as v16.
+- v44_names_truncated_at_1024_characters: names of 0 to 137 characters; the same cut at 63 characters (v45) is caught.
+- v49_position_past_batch_end_and_above_9_skipped: positions past the batch of 3, 7 and 9 are tested. Family 2 above would raise this to 12 sizes.
+- f66_references_sorted_before_patching (new): an event's positions are sorted when it has more than 9. Events with 1, 2, 3, 4 and 9 markers are tested, and unsorted lists of 2 to 4 markers are caught.
+
+The diffs of these variants:
 
 ### v08_event_number_wraps_at_256
-
-The batch position written in an input row wraps at 256. Range covered: rows are compared for every batch size from 1 to 100 and in golden shapes of 0, 1, 2, 3, 10 and 100 events.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -386,9 +431,9 @@ The batch position written in an input row wraps at 256. Range covered: rows are
                  "({event}, {id}, {owner}, $1::timestamptz, {schema_type}, {aggregate_type}, {aggregate_id}, \
                   {namespace}, {data}::text, {erasure}::timestamptz, {actor}, {agent})"
 
-### v23_events_beyond_100_dropped
+Caught by: nothing (bound).
 
-Events after the first 100 are left out. Range covered: as v08.
+### v23_events_beyond_100_dropped
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -402,9 +447,9 @@ Events after the first 100 are left out. Range covered: as v08.
              if !positions.is_empty() {
                  let patch = parameters.patch_expression(event, positions);
 
-### v09_only_first_nine_markers_patched
+Caught by: nothing (bound).
 
-Only the first nine markers of an event are patched. Range covered: golden shapes have events with 1, 2, 3 and 9 markers.
+### v09_only_first_nine_markers_patched
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -418,9 +463,9 @@ Only the first nine markers of an event are patched. Range covered: golden shape
              }
          }
 
-### v36_marker_number_wraps_at_16
+Caught by: nothing (bound).
 
-`Marker::marker` wraps at 16. Range covered: as v09.
+### v36_marker_number_wraps_at_16
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -433,9 +478,9 @@ Only the first nine markers of an event are patched. Range covered: golden shape
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-### v10_position_wraps_at_256
+Caught by: nothing (bound).
 
-The position a marker names wraps at 256. Range covered: golden positions run from 0 to 98.
+### v10_position_wraps_at_256
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -448,9 +493,9 @@ The position a marker names wraps at 256. Range covered: golden positions run fr
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
-### v35_when_branches_beyond_99_dropped
+Caught by: nothing (bound).
 
-`WHEN` branches after the first 99 are left out. Range covered: golden shapes have 1, 2, 3, 9 and 99 events with references.
+### v35_when_branches_beyond_99_dropped
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -466,9 +511,9 @@ The position a marker names wraps at 256. Range covered: golden positions run fr
          }
          let data = data_expression(&patched);
 
-### v16_placeholder_number_wraps_at_65536
+Caught by: nothing (bound).
 
-The placeholder number wraps at 65536. Range covered: statements of 1 to 1100 parameters are compared; PostgreSQL accepts at most 65535 parameters.
+### v16_placeholder_number_wraps_at_65536
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -482,9 +527,9 @@ The placeholder number wraps at 65536. Range covered: statements of 1 to 1100 pa
 
          /// The input row of the event at batch position `event`.
 
-### v17_parameters_beyond_1100_dropped
+Caught by: nothing (bound).
 
-Parameters after the first 1100 are dropped from the list. Range covered: parameter lists of 11, 21 and so on to 1001, and up to 1100, are compared in full.
+### v17_parameters_beyond_1100_dropped
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -497,9 +542,9 @@ Parameters after the first 1100 are dropped from the list. Range covered: parame
          }
      }
 
-### v44_names_truncated_at_1024_characters
+Caught by: nothing (bound).
 
-New in this round. Each name is cut to its first 1024 characters. Range covered: names of several lengths from 0 to 137 characters are compared in full, and the same cut at 63 characters is caught (v45).
+### v44_names_truncated_at_1024_characters
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -518,9 +563,9 @@ New in this round. Each name is cut to its first 1024 characters. Range covered:
          }
      }
 
-### v49_position_past_batch_end_and_above_9_skipped
+Caught by: nothing (bound).
 
-New in this round. A marker naming a position that is at or past the batch length and above 9 gets no parameter and no `replace()`. Range covered: the tested positions at or past the batch length are 7 (batch of 2) and 3 and 9 (batch of 3); positions inside the batch run from 0 to 98. Listed here because the fault is a bound on the size of a position past the batch, and three sizes of it are tested. If the reviewer does not take three sizes as a range, it counts as a class (c) survivor with v38, and the test asked for under v38 covers 12 sizes.
+### v49_position_past_batch_end_and_above_9_skipped
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -548,11 +593,29 @@ New in this round. A marker naming a position that is at or past the batch lengt
                  expression = format!(
                      "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
 
+Caught by: nothing (bound).
+
+### f66_references_sorted_before_patching
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -105,7 +105,9 @@ pub(crate) fn append_statement_text(
+         for (event, positions) in references.iter().enumerate() {
+             rows.push(parameters.input_row(event));
+             if !positions.is_empty() {
+    -            let patch = parameters.patch_expression(event, positions);
+    +            let mut sorted = positions.clone();
+    +            if sorted.len() > 9 { sorted.sort_unstable(); }
+    +            let patch = parameters.patch_expression(event, &sorted);
+                 patched.push(format!("WHEN {event} THEN {patch}"));
+             }
+         }
+
+Caught by: nothing (bound).
+
 ## Caught
 
 ### v01_sequence_derived_from_table
-
-`sequence_name` ignored; the name is derived from the table.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -575,8 +638,6 @@ Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_wher
 
 ### v02_table_lowercased
 
-`table` lower-cased. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -597,8 +658,6 @@ Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_wher
 Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v03_sequence_quote_escaped
-
-A `'` in `sequence_name` doubled. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -621,8 +680,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
 
 ### v04_names_trimmed
 
-White space trimmed from both names. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,7 @@
@@ -639,8 +696,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
 
 ### v05_position_clamped_below_event
 
-A position at or above the event's own replaced by the one before the event. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,7 @@
@@ -655,8 +710,6 @@ A position at or above the event's own replaced by the one before the event. Sur
 Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v06_no_when_branch_for_event_0
-
-No `WHEN 0` branch. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -675,8 +728,6 @@ No `WHEN 0` branch. Survivor of the first round.
 Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`.
 
 ### v07_position_reduced_modulo_batch_length
-
-Position written modulo the batch length. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -705,8 +756,6 @@ Position written modulo the batch length. Survivor of the first round.
 Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v11_marker_numbered_across_batch
-
-`Marker::marker` counts across the batch.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -741,8 +790,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 
 ### v12_markers_after_all_rows
 
-Markers numbered after all rows.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -104,6 +104,8 @@
@@ -758,8 +805,6 @@ Markers numbered after all rows.
 Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`, `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`, `given_references_in_several_events_when_built_then_each_event_has_its_own_when_branch`.
 
 ### v13_duplicate_positions_share_a_marker
-
-Duplicate positions of one event share a parameter.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -783,8 +828,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 
 ### v14_when_numbered_by_patched_count
 
-`WHEN` numbered by the count of patched events.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -106,6 +106,7 @@
@@ -799,8 +842,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_several_references_in_one_event_when_built_then_each_is_patched_with_its_own_positions_sequence`.
 
 ### v15_statement_cached_by_table_and_shape
-
-Cache keyed on table and shape, not the sequence name. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -839,8 +880,6 @@ Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_wri
 
 ### v18_position_at_or_past_batch_end_skipped
 
-A marker naming a position at or past the batch length skipped. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -105,7 +105,7 @@
@@ -871,8 +910,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 
 ### v19_template_filled_by_sequential_replace
 
-Template tokens replaced in the order table, sequence, data, values. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,11 @@
@@ -893,8 +930,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
 
 ### v20_erasure_and_actor_swapped_in_parameters
 
-`ErasureExpiresAt` and `OriginActor` swapped in `ROW_COLUMNS`.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -74,8 +74,8 @@
@@ -910,8 +945,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
 Caught by: `given_a_golden_shape_without_erasure_expiry_when_built_then_gos_null_arguments_are_the_erasure_parameters`, `given_batches_of_1_to_100_events_when_built_then_each_row_takes_the_next_ten_parameters`, `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`.
 
 ### v21_statement_cached_by_marker_counts
-
-Cache keyed on the marker counts, not the positions.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -959,8 +992,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byt
 
 ### v22_forward_reference_dropped
 
-A marker naming a later position skipped. Survivor of the first round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,9 @@
@@ -977,8 +1008,6 @@ A marker naming a later position skipped. Survivor of the first round.
 Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v24_marker_event_is_the_position_named
-
-`Marker::event` holds the position named when it is not below the event. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -998,8 +1027,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v25_sequence_name_lowercased
-
-`sequence_name` lower-cased. Survivor of the first round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1021,8 +1048,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v26_statement_cached_by_sequence_and_shape
-
-A cache of built statements keyed on the sequence name and the shape; `table` is not in the key. The second call for a sequence name and shape returns the first call's text whatever table it is given. Survivor of the second round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1064,8 +1089,6 @@ Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_wri
 
 ### v27_backslash_doubled_in_names
 
-A `\` in either name is doubled. Survivor of the second round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -1086,8 +1109,6 @@ A `\` in either name is doubled. Survivor of the second round.
 Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v28_non_ascii_dropped_from_names
-
-Characters outside ASCII are removed from both names. Survivor of the second round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1110,8 +1131,6 @@ Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_w
 
 ### v29_template_replace_table_before_sequence
 
-The text is built with `{values}`, `{table}`, `{sequence_name}` and `{data}` as literal tokens, replaced in the order data, values, table, sequence name. A table name that holds `{sequence_name}` is rewritten with the sequence name. Survivor of the second round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,11 @@
@@ -1132,8 +1151,6 @@ Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_w
 
 ### v30_forward_reference_dropped_after_event_0
 
-For an event other than the first, a marker naming a later position gets no parameter and no `replace()`. Survivor of the second round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -153,6 +153,9 @@
@@ -1150,8 +1167,6 @@ For an event other than the first, a marker naming a later position gets no para
 Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v31_empty_sequence_name_derived_from_table
-
-An empty `sequence_name` is replaced by `public.{table}_seq_seq`. Survivor of the second round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1178,8 +1193,6 @@ Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_wri
 
 ### v32_empty_table_defaults_to_events
 
-An empty `table` is replaced by `events`. Survivor of the second round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -1200,8 +1213,6 @@ An empty `table` is replaced by `events`. Survivor of the second round.
 Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`.
 
 ### v33_position_equal_to_batch_length_skipped
-
-A marker naming exactly the batch length (one past the last event) gets no parameter and no `replace()`. Survivor of the second round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1232,8 +1243,6 @@ A marker naming exactly the batch length (one past the last event) gets no param
 Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
 
 ### v34_position_clamped_to_last_event_after_event_0
-
-For an event other than the first, a position past the batch is replaced by the last batch position. Survivor of the second round.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1267,8 +1276,6 @@ Caught by: `given_positions_past_its_own_in_a_later_event_when_built_then_each_i
 
 ### v37_names_control_characters_to_spaces
 
-Each control character (tab, newline and so on) in a name is replaced by a space. Survivor of the second round.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -1289,8 +1296,6 @@ Each control character (tab, newline and so on) in a name is replaced by a space
 Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v41_cache_key_is_the_positions_flattened
-
-New in this round. Cache keyed on both names, the number of events and the positions of all events in one list, so that `[[], [0], []]` and `[[], [], [0]]` share a key.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1338,8 +1343,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 
 ### v45_names_truncated_at_63_characters
 
-New in this round. Each name cut to its first 63 characters (the length of a PostgreSQL identifier).
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -111,7 +111,12 @@
@@ -1360,8 +1363,6 @@ New in this round. Each name cut to its first 63 characters (the length of a Pos
 Caught by: `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
 
 ### v48_unqualified_table_given_public_schema
-
-New in this round. A table name without a `.` is written as `public.{table}`.
 
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
@@ -1388,8 +1389,6 @@ Caught by: `given_a_table_and_sequence_name_when_built_then_each_is_written_wher
 
 ### v51_no_parameters_when_table_is_not_lower_case_ascii
 
-New in this round. The parameter list is empty when the table name has a character other than a lower-case ASCII letter or `_`. The tests of awkward names do not compare parameters; the two golden cases with such names do.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -112,7 +112,11 @@
@@ -1409,8 +1408,6 @@ Caught by: `given_each_golden_shape_when_built_then_the_parameters_are_in_gos_or
 
 ### v53_when_branches_sorted_as_text
 
-New in this round. The `WHEN` branches sorted as text, so that `WHEN 10` comes before `WHEN 2`.
-
     --- a/append_statement_sql.rs
     +++ b/append_statement_sql.rs
     @@ -109,6 +109,7 @@
@@ -1424,9 +1421,108 @@ New in this round. The `WHEN` branches sorted as text, so that `WHEN 10` comes b
 
 Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`.
 
+### f58_reserved_key_word_table_quoted_any_case
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -6,6 +6,7 @@
+     
+     #[cfg(test)]
+     mod tests;
+    +const KW: &[&str] = &["all","analyse","analyze","and","any","array","as","asc","asymmetric","both","case","cast","check","collate","column","constraint","create","current_catalog","current_date","current_role","current_time","current_timestamp","current_user","default","deferrable","desc","distinct","do","else","end","except","false","fetch","for","foreign","from","grant","group","having","in","initially","intersect","into","lateral","leading","limit","localtime","localtimestamp","not","null","offset","on","only","or","order","placing","primary","references","returning","select","session_user","some","symmetric","system_user","table","then","to","trailing","true","union","unique","user","using","variadic","when","where","window","with"];
+     
+     /// A column of the statement's input rows whose value is a bind parameter.
+     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    @@ -111,7 +112,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), &if KW.contains(&table.to_lowercase().as_str()) { format!("\"{table}\"") } else { table.to_owned() }, sequence_name, &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given`.
+
+### f61_public_schema_stripped_from_sequence
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -111,7 +111,7 @@ pub(crate) fn append_statement_text(
+         }
+         let data = data_expression(&patched);
+         AppendStatementText {
+    -        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+    +        sql: statement_sql(&rows.join(",\n"), table, sequence_name.strip_prefix("public.").unwrap_or(sequence_name), &data),
+             parameters: parameters.0,
+         }
+     }
+
+Caught by: `given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place`, `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own`.
+
+### f62_event_0_references_ignored_when_alone_in_batch_or_first
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -104,7 +104,7 @@ pub(crate) fn append_statement_text(
+         let mut patched = Vec::new();
+         for (event, positions) in references.iter().enumerate() {
+             rows.push(parameters.input_row(event));
+    -        if !positions.is_empty() {
+    +        if !positions.is_empty() && !(event == 0 && positions.iter().all(|p| *p == 0)) {
+                 let patch = parameters.patch_expression(event, positions);
+                 patched.push(format!("WHEN {event} THEN {patch}"));
+             }
+
+Caught by: `given_references_in_an_earlier_event_when_built_then_later_rows_are_numbered_after_its_markers`.
+
+### f63_self_reference_uses_row_sequence
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -157,6 +157,7 @@ impl Parameters {
+                 expression = format!(
+                     "replace({expression}, {placeholder}::text, (SELECT seq FROM assigned WHERE idx = {position})::text)"
+                 );
+    +            if *position == event { expression = expression.replace(&format!("(SELECT seq FROM assigned WHERE idx = {position})::text)"), "a.seq::text)"); }
+             }
+             expression + "::jsonb"
+         }
+
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`, `given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as_given`, `given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written_as_given`.
+
+### f65_case_branches_in_reverse_order
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -109,6 +109,7 @@ pub(crate) fn append_statement_text(
+                 patched.push(format!("WHEN {event} THEN {patch}"));
+             }
+         }
+    +    if patched.len() > 3 { patched.reverse(); }
+         let data = data_expression(&patched);
+         AppendStatementText {
+             sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+
+Caught by: `given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte`.
+
 ## Notes
 
-- Not written, because the byte-for-byte golden comparison refuses them on inspection: the two names swapped, the table written in one of its two places only, a `created` parameter for each row, markers labelled by the position they name, `WHEN` branches joined with anything but one space, positions sorted or de-duplicated (golden shapes `[1, 0]`, `[0, 0]`, `[0, 1, 0]`), any change to the fixed text of the statement.
-- `text_with_names_substituted` works the expected text out from the function under test, built with the names `TABLE` and `SEQUENCE`. A fault that is the same for those two names and for the tested names passes that comparison. The fixed text and the places of the names are held by the golden table and by `given_a_table_and_sequence_name_when_built_then_each_is_written_where_go_writes_it`, and I found no variant that passes on this account alone (v48 is an attempt, and is caught).
-- The names tests compare the text and not the parameters. A variant whose parameters depend on a name (v51) is caught only by the two golden cases with names that are not plain.
-- The worktree was restored to the commit after each variant.
+- f64_patched_branches_deduplicated is not a wrong implementation. It skips a `WHEN` branch whose text equals one already written. Each branch starts with its own event number, so no two branches are ever equal, and the variant writes the same text as the code. It is listed for completeness only.
+
+    --- a/append_statement_sql.rs
+    +++ b/append_statement_sql.rs
+    @@ -106,7 +106,8 @@ pub(crate) fn append_statement_text(
+             rows.push(parameters.input_row(event));
+             if !positions.is_empty() {
+                 let patch = parameters.patch_expression(event, positions);
+    -            patched.push(format!("WHEN {event} THEN {patch}"));
+    +            let branch = format!("WHEN {event} THEN {patch}");
+    +            if !patched.contains(&branch) { patched.push(branch); }
+             }
+         }
+         let data = data_expression(&patched);
+
+- Realistic input: a table name of `[a-z_][a-z0-9_]*`, a sequence name from `pg_get_serial_sequence`, any batch size, and references to earlier positions only. For this input the only survivors are the bounds and f57. f57 changes the text and not what the statement does. Every other edit tried on this input was refused by the golden table, the 1-to-100 test or the names test.
+- The worktree used was at `/tmp/claude-0/-home-user/05a7c4c4-0954-5bd5-8097-e8f076435978/scratchpad/adv-P3` and has been removed.
