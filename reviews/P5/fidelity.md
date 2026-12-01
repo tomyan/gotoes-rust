@@ -1,13 +1,14 @@
-Commit: c6f52bb250be18fc810b0ae420baad461fd1ecb1
+Commit: f616dd22c108745228ed1fe5a9dd920184a70764
 Verdict: pass
 
 # Fidelity review, slice P5 (schema check)
 
-Reviewed commit c6f52bb250be18fc810b0ae420baad461fd1ecb1 against base
+Reviewed commit f616dd22c108745228ed1fe5a9dd920184a70764 against base
 192333c71ee4972a53120ecc3b39bac579641974. Go reference: gotoesdev/gotoes at
-9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). This report
-replaces the earlier round's file at this path, which reviewed e3f7c2b; it was
-written from the files at c6f52bb and not from that report.
+9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). The previous
+round of this review was of c6f52bb and passed; this report replaces it. The
+worktree HEAD fad77ad adds only files under `reviews/` on top of f616dd2
+(`git diff --stat f616dd2 HEAD -- crates golden MAPPING.md` is empty).
 
 Go test files read: `postgresstore/start_schema_check_test.go`,
 `postgresstore/apply_schema_test.go`, `postgresstore/schema_sql_test.go`.
@@ -15,20 +16,42 @@ Go source read: `schema_check.go`, `schema.go`, `retired_columns.go`,
 `apply_schema.go`. Rust tests read: `crates/gotoes-postgres/src/schema_check/`
 `tests.rs`, `golden_tests.rs`, `catalogue_tests.rs`.
 
+## What changed since c6f52bb
+
+- `golden/gen/postgres_schema_check_gen_test.go.txt`: adds `genTextEdits`,
+  which changes one compared text (a column's type or default, an index's or
+  a constraint's definition) by removing or doubling each space in turn, by
+  appending each of `(1)`, `[]`, `;`, `x`, `::text` or a space, and gives each
+  cast default without its cast. The new cases are run after all earlier
+  ones and draw no random numbers, so the earlier cases are unchanged. No
+  case or edit was removed.
+- `golden/postgres_schema_check.json`: regenerated; 2585 cases from 2039.
+- `golden_tests.rs`: the count in `every_catalogue_gets_go_s_result_or_go_s_error_text`
+  is 2585 from 2039, and the module comment says so. The accepted count stays
+  61. No comparison was changed: every case is still compared on the whole
+  error text, and on the `SchemaCheckError` value in
+  `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
+- `MAPPING.md`: the sentence "The crate exports nothing yet" was removed from
+  four section introductions, and the P1/P5 duplication row no longer names
+  `schema.sql` in its Go column. `schema.sql` and `TestSchemaSQL_...` are
+  still deferred by the last row of the P5 section, which is unchanged.
+- No library code changed (`git diff --stat c6f52bb f616dd2 -- crates/gotoes-postgres/src`
+  lists only `golden_tests.rs`). `tests.rs` and `catalogue_tests.rs` did not change.
+
 ## What was run
 
-- `cargo test -p gotoes-postgres schema_check` (timeout 600 s) at c6f52bb:
-  17 tests, 17 passed, none ignored, 0.25 s.
-- The generator `golden/gen/postgres_schema_check_gen_test.go.txt` was run as
-  its header says, with Go 1.24.7, in a `git archive` copy of Go 9bdd029 in
-  the scratchpad (the Go checkout was not touched), `DATABASE_URL` unset,
-  timeout 300 s. Its output is byte for byte the committed
-  `golden/postgres_schema_check.json` (3 435 614 bytes; `cmp` reports no
-  difference). The generator calls Go's own `checkSchema` and reads
-  `eventColumnsSchema`, `retiredColumns` and `strconv.IsPrint` directly.
-- Counts in the reference file: 2039 cases, 61 accepted, 11 table names,
-  287 `%q` texts, 4 query texts. These are the numbers the Rust golden tests
-  assert.
+- `cargo test -p gotoes-postgres schema_check` (timeout 600 s): 17 tests,
+  17 passed, none ignored, 0.85 s.
+- I ran the generator as it is at f616dd2, as its header says, in a
+  `git archive` copy of Go 9bdd029 in the scratchpad, with Go 1.24.7,
+  `DATABASE_URL` unset and a 300 s timeout. The Go checkout was not touched.
+  `cmp` finds no difference between its output and the committed
+  `golden/postgres_schema_check.json` at f616dd2 (4 340 919 bytes).
+- I compared the JSON at c6f52bb with the JSON at f616dd2: the first 2039
+  cases are equal, element for element. `go_version`, `queries`, `expected`,
+  `quotes` and `not_printable` are also equal. All 546 new cases are refused,
+  each with the "does not match the schema" error; the 61 accepted cases
+  are all among the first 2039.
 
 ## Go tests and their status
 
@@ -73,11 +96,11 @@ deferred because they need a database or the store.
 
 | Go test | Status | Reason |
 |---|---|---|
-| `TestSchemaSQL_GivenAFreshSchema_WhenApplied_ThenItMatchesApplySchema...` | not applicable | N/A row (needs a database); `schema.sql` is P1's, MAPPING row for `createTableSQL` |
+| `TestSchemaSQL_GivenAFreshSchema_WhenApplied_ThenItMatchesApplySchema...` | not applicable | N/A row (needs a database), which names `TestSchemaSQL_...` |
 
 ### Behaviour with no Go test, held to Go by the reference file
 
-`golden_tests.rs` compares, for all 2039 Go-generated catalogues, the whole
+`golden_tests.rs` compares, for all 2585 Go-generated catalogues, the whole
 error text and the `SchemaCheckError` value; the expected definition for 11
 table names; the four query texts; and `%q` for 287 texts and the
 not-printable table. Each is Go's output, regenerated above.
