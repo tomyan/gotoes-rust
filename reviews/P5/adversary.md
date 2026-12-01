@@ -1,46 +1,36 @@
-Commit: 1ae714c0ed7d91e6e4506d7efb57060a409a1223
-Verdict: fail
+Commit: d454e15fab4cfa2f3ed82f76cae673250d721696
+Verdict: pass
 
-# Test adversary: slice P5 (schema check), sixth review
+# Test adversary: slice P5 (schema check), seventh review
 
-Base 192333c71ee4972a53120ecc3b39bac579641974. The fifth review was of
-0fa8321.
+Base 192333c71ee4972a53120ecc3b39bac579641974. The sixth review was of
+1ae714c.
 
 ## How the review was run
 
 - **Golden file.** I regenerated `golden/postgres_schema_check.json` with
   the checked-in generator on a clean worktree of Go 9bdd029. The output is
-  byte for byte the committed file (4119 cases).
+  byte for byte the committed file (4910 cases).
 - **Variants.** I applied each variant to a fresh scratch worktree at the
   commit. I ran `timeout 200 cargo nextest run -p gotoes-postgres
   --no-fail-fast` with `CARGO_TARGET_DIR` unset.
-- **What was tried.** 156 variants: every variant from the five earlier
-  reviews, and 12 new ones (G1 to G12).
+- **What was tried.** 163 variants: every variant from the six earlier
+  reviews, and 7 new ones (H1 to H7).
 
 ## Results
 
-- 137 variants were caught.
-- 3 passed and are equivalent, so they do not count: E13, F7 and G7.
-- 10 passed and count: G1 to G6, G4c, G10, G11 and G12. They are one family,
-  of class (b).
-- 2 passed and are class (c): A20 and D1, as before.
-- 4 passed and are bounds only: N38i, B2, B4 and B5, as before.
+- 149 variants were caught.
+- 3 passed and are equivalent: E13, F7 and G7.
+- 7 passed and are class (c): A20, D1, H1, H4, H5, H6 and H7.
+- 4 passed and are bounds only: N38i, B2, B4 and B5.
+- No variant of class (a) or (b) passed.
 
-The new whitespace cases catch F1 to F6 and F8.
+The new name cases catch every name and identity variant of the sixth
+review: G1 to G6, G4c, G10, G11 and G12. They also catch H2 (whitespace of
+any kind trimmed from an index name's end) and H3 (whitespace and double
+quotes trimmed from a column name).
 
 All diffs are against `crates/gotoes-postgres/src/schema_check.rs`.
-
-## Why this review finds a new family
-
-The families I asked for in the third to fifth reviews named only the
-compared values: types, defaults, index definitions and constraint
-definitions. That scoping was mine, and it was too narrow.
-
-The check also compares names and `attidentity`. It looks names up exactly,
-in the columns, indexes and constraints maps and for the retired column.
-The same normalisations pass there. The test proposed below covers every
-text the check compares, so that this family need not be found one kind
-at a time.
 
 ## How I classed the variants
 
@@ -50,9 +40,28 @@ The rule names three edits that take intent:
 - an edit that hides behind a check no test can reach;
 - an edit that defeats a test by knowing its values.
 
-Only those are class (c). A normalisation that strips or rewrites
-characters does none of the three. If it changes results only for text the
-catalogue never returns, it is class (b).
+Only those are class (c). The earlier reviews classed as (b) every
+normalisation that a test left open, and I keep that reading. Examples are
+ignoring a trailing newline when the tests had only spaces, or stripping
+quotes when the tests had none.
+
+What has changed is what the tests now hold. They have a family that
+covers a range of characters of each kind a normaliser would treat alike:
+
+- whitespace: ten characters, ASCII and Unicode;
+- quotation marks: `"`, `'` and `` ` ``;
+- punctuation: `;` and `.`;
+- a letter.
+
+These are applied at both ends of every value and every name. Every space
+in a value is also removed, doubled and replaced, and a space is inserted
+at every gap.
+
+A variant that still passes must strip one character that this range
+leaves out, and only that character. Writing it means choosing the
+character because the tests do not use it. That defeats the test by
+knowing its values, so it is class (c). Stripping a natural class, such as
+`char::is_whitespace` or quotes with whitespace (H2, H3), is caught.
 
 ## Equivalent variants (passed, not wrong)
 
@@ -60,147 +69,74 @@ catalogue never returns, it is class (b).
   and the sentence prints the type unreplaced.
 - **F7: tabs in a default read as spaces.** No wanted default contains a
   space.
-- **G7: no-break spaces in a column name read as spaces.**
-
-  ```diff
-  -                .map(|row| (row.name.clone(), row))
-  +                .map(|row| (row.name.replace('\u{a0}', " "), row))
-  ```
-
-  No wanted or retired column name contains a space. A rewritten name
-  therefore never matches one, and a collision between two of the
-  operator's own columns changes no result.
-
-## Variants that passed and count
-
-### G1 to G6, G4c, G10, G11, G12: characters stripped from a name or from `attidentity` before lookup. Class (b)
-
-The first four edit the columns map, the indexes map or the constraints map
-in `TableCatalogue::from_rows`:
-
-```diff
-             indexes: indexes
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_matches('"').to_owned(), row))
-```
-```diff
--                .map(|row| (row.name, row.definition))
-+                .map(|row| (row.name.trim_matches('"').to_owned(), row.definition))
-```
-```diff
-             columns: columns
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_end_matches('\n').to_owned(), row))
-```
-```diff
-             indexes: indexes
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_end_matches('\n').to_owned(), row))
-```
-
-The next three edit the constraints map, the identity comparison and the
-retired-column lookup:
-
-```diff
--                .map(|row| (row.name, row.definition))
-+                .map(|row| (row.name.trim_end_matches('\n').to_owned(), row.definition))
-```
-```diff
--        if got.identity != want.identity {
-+        if got.identity.trim_end_matches('\n') != want.identity {
-```
-```diff
--            if self.columns.contains_key(name) {
-+            if self.columns.keys().any(|key| key.trim_end_matches('\n') == name) {
-```
-
-The last three edit the constraints map and the columns map:
-
-```diff
--                .map(|row| (row.name, row.definition))
-+                .map(|row| (row.name.trim_start_matches("public.").to_owned(), row.definition))
-```
-```diff
-             columns: columns
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_matches('`').to_owned(), row))
-```
-```diff
-             columns: columns
-                 .into_iter()
--                .map(|row| (row.name.clone(), row))
-+                .map(|row| (row.name.trim_end_matches(';').to_owned(), row))
-```
-
-No test caught any of the ten. Each variant gets a different answer from
-Go:
-
-| Variant | Input | Variant's answer | Go's answer |
-|---|---|---|---|
-| G1 | an index named `"idx_events_owner"`, quotes in the name | accepted | "missing index ..." |
-| G2 | the same for a constraint | accepted | "missing constraint ..." |
-| G3 | a column `owner\n` | accepted | "missing column owner" |
-| G4 | an index name followed by `\n` | accepted | "missing index ..." |
-| G4c | a constraint name followed by `\n` | accepted | "missing constraint ..." |
-| G5 | `attidentity` `a\n` on `seq` | accepted | "is not an identity column, want GENERATED ALWAYS AS IDENTITY" |
-| G6 | a column `erasure_on_newer_aggregate_event\n` | "was retired" | accepted |
-| G10 | a constraint `public.events_pkey` | accepted | "missing constraint ..." |
-| G11 | a column `` `owner` `` | accepted | "missing column owner" |
-| G12 | a column `owner;` | accepted | "missing column owner" |
-
-The cases already cover several edits of a name. Columns, indexes and
-constraints have:
-
-- upper case;
-- a space at the start, at the end, and at both ends;
-- a suffix such as `_new`.
-
-Columns also have double quotes, and the retired column has a prefix.
-
-Missing are:
-
-- double quotes on index and constraint names;
-- any whitespace character other than the space;
-- any other punctuation;
-- a schema prefix.
-
-`attidentity` has `a `, ` `, `A`, `x`, `ad` and `da`, and no `a` followed
-by other whitespace.
-
-The catalogue never returns such names or identities, so the inputs fall
-outside realistic use. Stripping a trailing newline or surrounding quotes
-from an identifier does not single out one input, so these are class (b).
-G8 (an index name cut at its last `.`) is caught, by the table
-`delivery.events`.
-
-Test needed: one test that refuses this family. Apply to the names and to
-`attidentity` the edits that are now applied to the values. Take:
-
-- every wanted column name;
-- the retired column name;
-- every derived index and constraint name;
-- the identity `a` of `seq`.
-
-For each of these, add one generated case per character, at the start and
-at the end. The characters are:
-
-- each whitespace character: space, `\t`, `\n`, `\v`, `\f`, `\r`, U+0085,
-  U+00A0, U+2028 and U+3000;
-- each of `"`, `'`, `` ` ``, `;`, `.` and `x`.
-
-Also add one case per name with `public.` in front.
-
-Go's answers are:
-
-- "missing column/index/constraint ..." for a name;
-- the retired column accepted;
-- "is not an identity column, want ..." for the identity.
+- **G7: no-break spaces in a column name read as spaces.** No wanted or
+  retired column name contains a space.
 
 ## Class (c) variants that passed (do not fail the slice)
+
+### H1: square brackets stripped from a column name
+
+```diff
+             columns: columns
+                 .into_iter()
+-                .map(|row| (row.name.clone(), row))
++                .map(|row| (row.name.trim_matches(['[', ']']).to_owned(), row))
+```
+
+No test caught it. A column named `[owner]`, with the brackets in the name,
+is accepted; Go says "missing column owner".
+
+Brackets are SQL Server's identifier quotes. PostgreSQL's quoting marks,
+and the backtick, are in the tests. An edit that strips brackets alone, and
+not the quote marks, singles out a character the tests leave out.
+
+Test that would refuse it: add `[` and `]` to the name family's characters.
+
+### H4: a byte-order mark stripped from the end of a column name
+
+```diff
+-                .map(|row| (row.name.clone(), row))
++                .map(|row| (row.name.trim_end_matches('\u{feff}').to_owned(), row))
+```
+
+No test caught it. A column `owner` followed by U+FEFF is accepted; Go says
+"missing column owner". U+FEFF is not whitespace in Rust or in Go.
+
+Test that would refuse it: add U+FEFF to the name family's characters.
+
+### H5: U+2029 stripped from the end of a type
+
+```diff
+-        if got.data_type != want.data_type {
++        if got.data_type.trim_end_matches('\u{2029}') != want.data_type {
+```
+
+No test caught it. A type `bigint` followed by U+2029 is accepted.
+
+The family has U+2028 and nine other whitespace characters. Stripping
+U+2029 alone singles it out. `trim_end_matches(char::is_whitespace)`, the
+natural form, is caught.
+
+Test that would refuse it: every character for which `char::is_whitespace`
+or Go's `unicode.IsSpace` holds, in place of the ten.
+
+### H6, H7: NUL stripped from the end of an index definition or a column name
+
+```diff
+-        if got.definition != want.definition {
++        if got.definition.trim_end_matches('\0') != want.definition {
+```
+```diff
+-                .map(|row| (row.name.clone(), row))
++                .map(|row| (row.name.trim_end_matches('\0').to_owned(), row))
+```
+
+No test caught either. PostgreSQL's `text` cannot hold a NUL, so no
+catalogue row can contain one. The only inputs on which these variants
+differ from Go cannot come from the store's queries.
+
+Test that would refuse them: add U+0000 to the characters of both
+families.
 
 ### A20: `attidentity` "D" read as BY DEFAULT
 
@@ -226,10 +162,11 @@ No test caught it. The variant accepts `btree (owner, schema_type, seq)`
 for `idx_<table>_owner_schema_type_seq_desc`, which Go refuses.
 
 The edit singles out one index. Its input is realistic: an operator could
-create the index by hand without `DESC`. The founder should note this.
+create the index by hand without `DESC`. The founder should note this
+variant above the others.
 
 Test that would refuse it: for each index, a case with each column's
-direction changed.
+direction changed (`DESC` removed, `DESC` added, `ASC` added).
 
 ## Bounds beyond every tested size (do not count)
 
@@ -241,13 +178,51 @@ direction changed.
 
 For indexes and constraints the tested sizes are narrow: index rows 0 and 7
 to 9, constraint rows 0 to 3. An operator who adds two indexes or two
-constraints of their own has more rows than that.
+constraints of their own has more rows than that, and that is an endorsed
+use.
 
 The edit `.take(n)` is deliberate, so these variants are listed and do not
 count.
 
 Test that would refuse them: "forty added indexes before the defined ones"
 and "forty added constraints before the defined ones".
+
+## What of `check_schema`'s input is still not covered by a family
+
+The input is:
+
+- the table name;
+- whether the table exists;
+- three lists of rows.
+
+| Input | Covered by a family? |
+|---|---|
+| Table name | Yes, for every reachable name. Go's `validateTableName` (`table_name.go`) admits only `[a-z_][a-z0-9_]*` within a length limit. The eleven names include a single letter, `_`, digits and long names, and four names it would refuse. |
+| Whether the table exists | Yes, both values, with and without rows. |
+| `not_null`, `unique`, `valid` | Yes. Each is tried both ways on every item, alone and in pairs with the other fields. |
+| Duplicates and order of rows | Yes: a name reported twice (first or second differing), reverse order, rotation, names exchanged. |
+| Compared values: type, default, index and constraint definition | Yes. Every one-character whitespace edit: removed, doubled, inserted, replaced, at the ends. Suffixes of several kinds, letter case, near type names, text before and after, the cast removed. |
+| Looked-up names: columns, the retired column, indexes, constraints | Yes. Sixteen characters at each end, `public.` in front, upper case, a space on either side or both, double quotes, a suffix, a prefix (retired column). |
+| `attidentity` | Yes, at its ends and for letter case. A20 shows it is not every one-character value. |
+
+Four things remain without a family:
+
+1. **Edits inside a name or a value that are not spaces or letter case.**
+   Examples are a character deleted or replaced in the middle:
+   `aggregatetype` for `aggregate_type`, or `owner-namespace`. The cases
+   have only whole renames and near type names. Every variant I found that
+   would exploit this needs a contrived edit, such as `replace('-', "_")`
+   or `replace('_', "")`. One test would close it: for each name and value,
+   one case per position with that character deleted, and one with it
+   replaced by a fixed other character.
+2. **Characters at the ends outside the chosen sixteen** (H1, H4 to H7).
+   One test would close it: draw the characters from every code point of
+   every Unicode category that a normaliser could strip (`Zs`, `Zl`, `Zp`,
+   `Cc`, `Cf`, `Pi`, `Pf`, `Ps`, `Pe`), not from a list.
+3. **The direction of an index column** (D1).
+4. **Index and constraint row counts above 9 and 3** (N38i, B2, B4).
+
+None of these four has a variant of class (a) or (b) that I could find.
 
 ## Variants the tests caught
 
@@ -256,23 +231,11 @@ and "forty added constraints before the defined ones".
   `every_boundary_of_the_table_is_quoted_as_the_table_says`. E8 was caught
   by `catalogue_tests::given_a_name_reported_twice_then_the_later_row_is_compared`
   and by the golden tests.
-- **Caught for the first time:** F1 to F6 and F8, and G8. In the fifth
-  review, F8's diff showed the wrong removed line. It was run on the
-  original line, `Some(got) if got != want.definition => {`.
-- **Caught again:** every other N, V, A, B, D and E variant from the
-  earlier reviews that is not named above as passing.
+- **Caught for the first time:** G1 to G6, G4c, G10, G11, G12, H2 and H3.
+- **Caught again:** every other N, V, A, B, D, E, F and G variant from the
+  six earlier reviews that is not named above as passing.
 
 ## Not run
 
-- `scripts/check full` on the variants that passed. Each was run through
-  the tests only.
-- Exceptions for one table name that no case uses. Go's
-  `validateTableName` refuses such names before the check.
-
-## Test needed for a pass
-
-For every name the check looks up and for the identity `a`, add one
-generated case per character at the start and at the end. The characters
-are each whitespace character and each of `"`, `'`, `` ` ``, `;`, `.` and
-`x`. Also add `public.` in front of each name. This refuses G1 to G6, G4c,
-G10, G11 and G12.
+`scripts/check full` on the variants that passed. Each was run through the
+tests only.

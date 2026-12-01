@@ -1,14 +1,14 @@
-Commit: 1ae714c0ed7d91e6e4506d7efb57060a409a1223
+Commit: d454e15fab4cfa2f3ed82f76cae673250d721696
 Verdict: pass
 
 # Fidelity review, slice P5 (schema check)
 
-Reviewed commit 1ae714c0ed7d91e6e4506d7efb57060a409a1223 against base
+Reviewed commit d454e15fab4cfa2f3ed82f76cae673250d721696 against base
 192333c71ee4972a53120ecc3b39bac579641974. Go reference: gotoesdev/gotoes at
 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514 (`golden/SOURCE`). This report
-replaces the rounds on c6f52bb, f616dd2 and 0fa8321, which all passed. The
-worktree HEAD a9532f6 adds only files under `reviews/` on top of 1ae714c
-(`git diff --stat 1ae714c HEAD -- crates golden MAPPING.md` is empty).
+replaces the rounds on c6f52bb, f616dd2, 0fa8321 and 1ae714c, which all
+passed. The worktree HEAD 14d05b1 adds only files under `reviews/` on top of
+d454e15 (`git diff --stat d454e15 HEAD -- crates golden MAPPING.md` is empty).
 
 Go test files read: `postgresstore/start_schema_check_test.go`,
 `postgresstore/apply_schema_test.go`, `postgresstore/schema_sql_test.go`.
@@ -16,27 +16,38 @@ Go source read: `schema_check.go`, `schema.go`, `retired_columns.go`,
 `apply_schema.go`. Rust tests read: `crates/gotoes-postgres/src/schema_check/`
 `tests.rs`, `golden_tests.rs`, `catalogue_tests.rs`.
 
-## What changed since 0fa8321
+## What changed since 1ae714c
 
-- `golden/gen/postgres_schema_check_gen_test.go.txt`: adds
-  `genWhitespaceVariants` and `genWhitespaceEdits`, which take each compared
-  text (a column's type or default, an index's or a constraint's definition).
-  They put one of tab, LF, VT, FF, CR, U+0085, U+00A0, U+2028 or U+3000 at its
-  start, at its end and in place of each space. The new cases are run after
-  all earlier ones, one table name per case in turn; no case or edit was
-  removed.
-- `golden/postgres_schema_check.json`: regenerated; 4119 cases from 3291.
-- `golden_tests.rs`: the count in `every_catalogue_gets_go_s_result_or_go_s_error_text`
-  is 4119 from 3291, and the module comment says so. The accepted count stays
-  61. No comparison was changed.
+- `golden/gen/postgres_schema_check_gen_test.go.txt`: adds `genNameVariants`
+  and `genNameEdits`. These take each name the check looks up and the
+  identity value of seq. The names are a wanted column, the retired column,
+  and a derived index or constraint name. Each of 16 characters is put at
+  the start or the end: kinds of white space, three quote characters, `;`,
+  `.` and `x`. Names also get a variant with `public.` in front. The retired
+  column is added to the wanted table under the changed name. The new cases
+  are run after all earlier ones; no case or edit was removed.
+- `golden/postgres_schema_check.json`: regenerated; 4910 cases from 4119.
+- `golden_tests.rs`: in `every_catalogue_gets_go_s_result_or_go_s_error_text`
+  the case count is 4910 from 4119 and the accepted count is 94 from 61, and
+  the module comment says so. Both are exact counts of Go's output, not
+  looser bounds. No comparison was changed: every case is still compared on
+  the whole error text and on the `SchemaCheckError` value.
 - No other file outside `reviews/` changed
-  (`git diff --stat 0fa8321 1ae714c -- . ':!reviews'` lists the three files
+  (`git diff --stat 1ae714c d454e15 -- . ':!reviews'` lists the three files
   above). No library code, `MAPPING.md`, `tests.rs` or `catalogue_tests.rs` change.
+
+The 33 new accepted cases are all of "the retired column named ..." (16
+characters at two ends, and `public.`). The 33 cases are all accepted, and
+no other new case is. This is Go's behaviour: `retiredColumnsPresent` looks
+up the exact name, so a column under any other name is one the definition
+does not name, which the check tolerates (founder decision 2026-10-12 in
+`schema_check.go`). Rust agrees on all of them.
 
 Earlier rounds confirmed that each earlier extension of the generator left
 the earlier cases unchanged:
 - c6f52bb to f616dd2: 2039 cases to 2585.
 - f616dd2 to 0fa8321: 2585 cases to 3291.
+- 0fa8321 to 1ae714c: 3291 cases to 4119.
 
 At f616dd2, `MAPPING.md` lost "The crate exports nothing yet" and the
 `schema.sql` mention in the row for the table definition that P1 and P5
@@ -46,17 +57,17 @@ section.
 ## What was run
 
 - `cargo test -p gotoes-postgres schema_check` (timeout 600 s): 17 tests,
-  17 passed, none ignored, 1.28 s.
-- I ran the generator as it is at 1ae714c, as its header says, in a
+  17 passed, none ignored, 1.79 s.
+- I ran the generator as it is at d454e15, as its header says, in a
   `git archive` copy of Go 9bdd029 in the scratchpad, with Go 1.24.7,
   `DATABASE_URL` unset and a 300 s timeout. The Go checkout was not touched.
   `cmp` finds no difference between its output and the committed
-  `golden/postgres_schema_check.json` at 1ae714c (7 069 843 bytes).
-- I compared the JSON at 0fa8321 with the JSON at 1ae714c: the first 3291
+  `golden/postgres_schema_check.json` at d454e15 (8 449 257 bytes).
+- I compared the JSON at 1ae714c with the JSON at d454e15: the first 4119
   cases are equal, element for element. `go_version`, `queries`, `expected`,
-  `quotes` and `not_printable` are also equal. All 828 new cases are refused,
-  each with the "does not match the schema" error; the 61 accepted cases
-  are all among the first 3291.
+  `quotes` and `not_printable` are also equal. Of the 791 new cases, 33 are
+  accepted, as above, and every other one is refused with the "does not
+  match the schema" error.
 
 ## Go tests and their status
 
@@ -90,7 +101,7 @@ deferred because they need a database or the store.
 
 | Go test | Status | Rust test / reason |
 |---|---|---|
-| `TestApplySchema_GivenNoTable_WhenApplied_ThenStartSucceeds` | not applicable (accepting the applied table is ported) | `ApplySchema` and the store: N/A row. That the table `ApplySchema` leaves is accepted is asserted by `tests::given_a_refused_table_when_the_schema_is_fixed_then_it_is_accepted` and by the 61 accepted golden cases from Go |
+| `TestApplySchema_GivenNoTable_WhenApplied_ThenStartSucceeds` | not applicable (accepting the applied table is ported) | `ApplySchema` and the store: N/A row. That the table `ApplySchema` leaves is accepted is asserted by `tests::given_a_refused_table_when_the_schema_is_fixed_then_it_is_accepted` and by the accepted golden cases from Go |
 | `TestApplySchema_GivenAnAppliedTable_WhenAppliedAgain_ThenTheCatalogueIsUnchanged` | not applicable | Only `ApplySchema` calls and catalogue reads: N/A row |
 | `TestApplySchema_GivenTheShapesTheMigrationsHandle_WhenApplied_ThenStartSucceeds`: Start refuses the outdated table (Go: `require.Error`) | ported, stronger | `tests::given_the_shapes_the_migrations_handle_then_the_table_is_refused` asserts the whole text |
 | ... `ApplySchema`, then Start succeeds | not applicable | N/A row |
@@ -105,7 +116,7 @@ deferred because they need a database or the store.
 
 ### Behaviour with no Go test, held to Go by the reference file
 
-`golden_tests.rs` compares, for all 4119 Go-generated catalogues, the whole
+`golden_tests.rs` compares, for all 4910 Go-generated catalogues, the whole
 error text and the `SchemaCheckError` value; the expected definition for 11
 table names; the four query texts; and `%q` for 287 texts and the
 not-printable table. Each is Go's output, regenerated above.
