@@ -570,6 +570,82 @@ func genWhitespaceEdits() []genEdit {
 	return edits
 }
 
+// genNameCharacters are put at the start or end of a name the check looks
+// up, and of the identity value of seq: white space of several kinds,
+// quotes, a semicolon, a full stop and a letter.
+var genNameCharacters = []string{
+	" ", "\t", "\n", "\v", "\f", "\r", "\u0085", "\u00a0", "\u2028", "\u3000", `"`, "'", "`", ";", ".", "x",
+}
+
+// genNameVariants is name with each of genNameCharacters at its start and
+// at its end, and, when prefixed, with "public." in front.
+func genNameVariants(name string, prefixed bool) []genTextVariant {
+	var variants []genTextVariant
+	for _, character := range genNameCharacters {
+		variants = append(variants,
+			genTextVariant{fmt.Sprintf("with %+q at the start", character), character + name},
+			genTextVariant{fmt.Sprintf("with %+q at the end", character), name + character})
+	}
+	if prefixed {
+		variants = append(variants, genTextVariant{"with public. in front", "public." + name})
+	}
+	return variants
+}
+
+// genNameEdits changes one name the check looks up (a wanted column, the
+// retired column, a derived index or constraint name) or the identity value
+// of seq by one of genNameVariants, and leaves the rest of the catalogue as
+// wanted. The retired column is added under the changed name.
+func genNameEdits() []genEdit {
+	var edits []genEdit
+	for _, column := range eventColumnsSchema {
+		name := column.name
+		for _, v := range genNameVariants(name, true) {
+			edits = append(edits, genEdit{"column " + name + " named " + v.label, func(c *genCatalogue, _ string) {
+				c.Columns[genFind(c.Columns, name)][0] = v.text
+			}})
+		}
+		if column.identity == "" {
+			continue
+		}
+		for _, v := range genNameVariants(column.identity, false) {
+			edits = append(edits, genEdit{"column " + name + " with its identity " + v.label, func(c *genCatalogue, _ string) {
+				c.Columns[genFind(c.Columns, name)][3] = v.text
+			}})
+		}
+	}
+	for _, retired := range retiredColumns {
+		for _, v := range genNameVariants(retired, true) {
+			edits = append(edits, genEdit{"the retired column named " + v.label, func(c *genCatalogue, _ string) {
+				c.Columns = append(c.Columns, []any{v.text, "boolean", false, "", "false"})
+			}})
+		}
+	}
+	for _, index := range eventIndexesSchema {
+		suffix := index.suffix
+		// The name depends on the table, so the variant is made when the
+		// edit is applied; the labels do not depend on it.
+		for k, v := range genNameVariants("", true) {
+			edits = append(edits, genEdit{"index " + suffix + " named " + v.label, func(c *genCatalogue, table string) {
+				row := c.Indexes[genFind(c.Indexes, indexName(table, suffix))]
+				row[0] = genNameVariants(indexName(table, suffix), true)[k].text
+			}})
+		}
+	}
+	for _, constraint := range eventConstraintsSchema {
+		suffix := constraint.suffix
+		// The name depends on the table, so the variant is made when the
+		// edit is applied; the labels do not depend on it.
+		for k, v := range genNameVariants("", true) {
+			edits = append(edits, genEdit{"constraint " + suffix + " named " + v.label, func(c *genCatalogue, table string) {
+				row := c.Constraints[genFind(c.Constraints, constraintName(table, suffix))]
+				row[0] = genNameVariants(constraintName(table, suffix), true)[k].text
+			}})
+		}
+	}
+	return edits
+}
+
 // genTextEdits changes one compared text of the expected definition (a
 // column's type or default, an index's definition or a constraint's
 // definition) by one of genTextVariants, and gives each default that has a
@@ -818,6 +894,15 @@ func genCases(t *testing.T, db *sql.DB) []genCase {
 	// on one table name, taken in turn, to keep the file small: the text
 	// compared does not depend on the table name.
 	for i, edit := range genWhitespaceEdits() {
+		table := genTables[i%len(genTables)]
+		catalogue := genMatching(table)
+		edit.apply(&catalogue, table)
+		run(edit.name, table, catalogue)
+	}
+	// A name the check looks up, or the identity of seq, with a character
+	// at one end or a schema in front. As above, each runs on one table name,
+	// taken in turn, and comes after every case above.
+	for i, edit := range genNameEdits() {
 		table := genTables[i%len(genTables)]
 		catalogue := genMatching(table)
 		edit.apply(&catalogue, table)
