@@ -181,3 +181,28 @@ fn given_a_held_entry_erased_during_a_read_then_the_read_does_not_take_it_again(
 
     assert_eq!(held(&reader), [1, 4]);
 }
+
+// Go: postgresstore/shared_reader_buffer.go, cover, sets only the
+// watermark; the read in progress and its erasures last until endRead
+// (postgresstore/buffer_erase.go).
+#[test]
+fn given_cover_during_a_read_then_the_erasures_before_and_after_it_keep_their_rows_out() {
+    let mut reader = ReaderBuffer::new(100);
+    reader.begin_read();
+
+    reader.drop_erased(&set(&[5]));
+    reader.cover(4);
+    reader.drop_erased(&set(&[6]));
+    reader.take(entry(5, 10));
+    reader.take(entry(6, 10));
+    reader.end_read();
+
+    assert_eq!(held(&reader), [0_i64; 0]);
+    assert_eq!(
+        reader.stats(),
+        BufferStats {
+            watermark: 6,
+            ..BufferStats::default()
+        }
+    );
+}

@@ -209,3 +209,38 @@ fn given_a_higher_floor_held_then_an_early_stop_sets_the_floor_below_its_oldest_
     assert_eq!(reader.buffer.floor, 2);
     assert_eq!(reader.stats(), stats(2, 10, 3, 4, 6));
 }
+
+// Go: postgresstore/shared_reader_buffer.go, prefill: the floor is set only
+// when the read stopped early, and the rows are added to the entries held.
+#[test]
+fn given_entries_held_and_a_floor_above_zero_then_a_prefill_of_every_row_keeps_both() {
+    let mut reader = ReaderBuffer::new(10);
+    for seq in 1..=6 {
+        reader.take(entry(seq, 10));
+    }
+    assert_eq!(reader.buffer.floor, 5);
+
+    reader.begin_read();
+    reader.prefill(Vec::new(), false);
+    reader.end_read();
+
+    assert_eq!(reader.buffer.floor, 5);
+    assert_eq!(reader.stats(), stats(1, 10, 6, 6, 6));
+}
+
+// Go: postgresstore/buffer.go, evictToBound: `b.floor = ...Seq` sets the
+// floor to the evicted sequence, also when that is below the floor held.
+#[test]
+fn given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence() {
+    let mut reader = prefilled(0, 3, &[i64::MIN], 0, true);
+    assert_eq!(reader.buffer.floor, i64::MAX);
+
+    reader.take(entry(i64::MIN + 1, 1));
+
+    assert_eq!(reader.buffer.floor, i64::MIN);
+    assert_eq!(
+        reader.stats(),
+        stats(1, 1, i64::MIN + 1, i64::MIN + 1, i64::MIN + 1)
+    );
+    assert_eq!(reader.read(0, every).outcome, ReadOutcome::Nothing);
+}

@@ -281,3 +281,38 @@ fn take_sets_the_watermark_to_its_row_with_no_read_in_progress_and_when_the_wate
     assert_eq!(reader.stats().watermark, 7);
     assert_eq!(reader.stats().entries, 2);
 }
+
+// Go: postgresstore/shared_reader_buffer.go, prefill (`Seq - 1`), take and
+// read (`position < r.buffer.floor`), and postgresstore/buffer.go,
+// evictToBound: int64 arithmetic and comparisons with no clamp at zero.
+// A PostgreSQL store's sequences start at 1; for the others the port does
+// what Go does.
+#[test]
+fn given_sequences_below_zero_then_the_floor_the_watermark_and_reads_are_not_clamped_at_zero() {
+    let mut reader = ReaderBuffer::new(20);
+    reader.cover(-4);
+    reader.begin_read();
+    reader.prefill(vec![entry(-6, 10), entry(-7, 10)], true);
+    reader.end_read();
+    assert_eq!(reader.buffer.floor, -8);
+
+    reader.begin_read();
+    reader.take(entry(-5, 10));
+    reader.take(entry(-3, 10));
+    reader.end_read();
+
+    assert_eq!(
+        reader.stats(),
+        BufferStats {
+            entries: 2,
+            bytes: 20,
+            oldest_seq: -5,
+            newest_seq: -3,
+            watermark: -3,
+        }
+    );
+    assert_eq!(reader.buffer.floor, -6);
+    assert_eq!(reader.read(-7, every), below(-6, 2, -3));
+    assert_eq!(reader.read(-6, every), found(-5, 10, -6, 1, -3));
+    assert_eq!(reader.read(-5, every), found(-3, 10, -6, 0, -3));
+}

@@ -77,10 +77,12 @@ type genScript struct {
 	Steps []genStep
 }
 
+// genPayload is size letters, starting at the letter that seq chooses. The
+// remainder is taken in 0 to 25 for a negative sequence too.
 func genPayload(seq int64, size int) []byte {
 	data := make([]byte, size)
 	for i := range data {
-		data[i] = 'a' + byte((seq+int64(i))%26)
+		data[i] = 'a' + byte(((seq+int64(i))%26+26)%26)
 	}
 	return data
 }
@@ -575,6 +577,106 @@ func genRandomScripts() []genScript {
 	return scripts
 }
 
+// genWideRandomScript runs operations chosen by random, as genRandomScript
+// does, on rows from start, which may be zero, negative or the lowest
+// sequence. It also makes calls that the store does not make in this
+// order: a prefill at any point, inside a read or not, that stopped early
+// or read every row, with no rows or with rows below the floor; and cover
+// between begin_read and end_read, with a value below, at or above the
+// rows taken. Every row given is above every row given before it, except
+// that a prefill on an empty buffer may give rows below ones erased or
+// evicted. Positions and sequences wrap where start is near the lowest
+// sequence, as Go's int64 arithmetic does.
+func genWideRandomScript(g *genRunner, random *genRandom, bound int64, operations int, start int64) {
+	sizes := []int{0, 1, 2, 3, 5, 8, 13, int(bound), int(bound) + 1, 2*int(bound) + 3}
+	next := start // every row given so far is below next
+	near := func(below, above int) int64 {
+		return start - int64(below) + int64(random.next(int(next-start)+below+above+1))
+	}
+	prefill := func() {
+		low := next
+		if len(g.r.buffer.entries) == 0 {
+			low = start + int64(random.next(int(next-start)+1))
+		}
+		var oldestFirst []genRow
+		for seq, count := low, random.next(5); count > 0; count-- {
+			oldestFirst = append(oldestFirst, genRow{seq, sizes[random.next(len(sizes))]})
+			next = max(next, seq+1)
+			seq += 1 + int64(random.next(3))/2 // sometimes a row left out
+		}
+		stoppedEarly := len(oldestFirst) > 0 && random.next(2) == 0
+		newestFirst := make([]genRow, 0, len(oldestFirst))
+		for i := len(oldestFirst) - 1; i >= 0; i-- {
+			newestFirst = append(newestFirst, oldestFirst[i])
+		}
+		g.prefill(stoppedEarly, newestFirst...)
+	}
+	for i := 0; i < operations; i++ {
+		modulus := int64(random.next(3)) + 1
+		switch choice := random.next(10); {
+		case choice < 4:
+			g.beginRead()
+			for rows := random.next(6); rows > 0; rows-- {
+				next += int64(random.next(3)) / 2 // sometimes an internal row
+				switch random.next(8) {
+				case 0:
+					g.erase(next, next+1, near(1, 0))
+				case 1:
+					g.cover(near(1, 2))
+				case 2:
+					prefill()
+				}
+				g.take(next, sizes[random.next(len(sizes))])
+				next++
+			}
+			next += int64(random.next(2))
+			if random.next(3) > 0 {
+				g.cover(next - 1)
+			}
+			g.endRead()
+		case choice < 5:
+			if random.next(2) == 0 {
+				prefill()
+			} else {
+				g.beginRead()
+				if random.next(2) == 0 {
+					g.erase(next, next+1)
+				}
+				prefill()
+				g.endRead()
+			}
+		case choice < 6:
+			g.cover(near(2, 2))
+		case choice < 7:
+			var seqs []int64
+			for count := random.next(4); count > 0; count-- {
+				seqs = append(seqs, near(1, 1))
+			}
+			g.erase(seqs...)
+		case choice < 9:
+			g.read(near(2, 2), modulus, int64(random.next(int(modulus))))
+		default:
+			g.drain(near(2, 2), modulus, int64(random.next(int(modulus))))
+		}
+	}
+}
+
+// genWideRandomScripts are written after genRandomScripts, so that adding
+// them changed no earlier script.
+func genWideRandomScripts() []genScript {
+	var scripts []genScript
+	random := &genRandom{state: 20261201}
+	starts := []int64{1, 0, -1, -7, -1000, math.MinInt64, math.MinInt64 + 1, math.MinInt64 + 6}
+	for _, start := range starts {
+		for _, bound := range []int64{0, 1, 5, 16, 40, 100, 1000} {
+			g := newGenRunner(bound)
+			genWideRandomScript(g, random, bound, 20, start)
+			scripts = append(scripts, genScript{fmt.Sprintf("wide random from %d with bound %d", start, bound), bound, g.steps})
+		}
+	}
+	return scripts
+}
+
 // genEncode writes the scripts with one step to a line.
 func genEncode(scripts []genScript) ([]byte, error) {
 	var out bytes.Buffer
@@ -612,7 +714,7 @@ func TestZZGeneratePostgresBufferGolden(t *testing.T) {
 	if path == "" {
 		t.Skip("GOTOES_POSTGRES_BUFFER_GOLDEN is not set")
 	}
-	data, err := genEncode(append(genScripted(), genRandomScripts()...))
+	data, err := genEncode(append(append(genScripted(), genRandomScripts()...), genWideRandomScripts()...))
 	if err != nil {
 		t.Fatal(err)
 	}

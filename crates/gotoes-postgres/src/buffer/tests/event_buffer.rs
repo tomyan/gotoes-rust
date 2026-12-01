@@ -211,7 +211,8 @@ fn given_every_entry_erased_then_the_stats_are_zero_and_later_rows_are_bounded_a
 
 // Go: postgresstore/buffer_bound_sweep_test.go,
 // TestBufferBound_GivenTwoHundredMegabytesAppended_ThenBytesNeverExceedTheDefaultBound.
-// The buffer's part, with the test's 200 rows of 1 MiB.
+// The buffer's part. Go appends 200 MiB as 3,200 rows of 64 KiB; this adds
+// the same 200 MiB as 200 rows of 1 MiB, which reaches the bound the same way.
 #[test]
 fn given_two_hundred_mebibytes_added_then_bytes_never_exceed_the_default_bound() {
     const MEBIBYTE: usize = 1 << 20;

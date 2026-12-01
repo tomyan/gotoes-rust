@@ -201,7 +201,11 @@ fn check(reader: &mut ReaderBuffer, step: &Step, at: &str) {
 #[test]
 fn every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step() {
     let golden: Golden = serde_json::from_str(GOLDEN).expect("golden/postgres_buffer.json decodes");
-    assert_eq!(golden.scripts.len(), 45, "the scripts the generator writes");
+    assert_eq!(
+        golden.scripts.len(),
+        101,
+        "the scripts the generator writes"
+    );
     let mut steps = 0;
 
     for script in &golden.scripts {
@@ -213,5 +217,5 @@ fn every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step() {
         }
     }
 
-    assert_eq!(steps, 1407, "the steps the generator writes");
+    assert_eq!(steps, 5043, "the steps the generator writes");
 }
