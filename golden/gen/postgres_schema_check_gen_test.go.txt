@@ -447,6 +447,63 @@ func genTextVariants(text string) []genTextVariant {
 	return variants
 }
 
+// genSpaceInsertions is text with one space inserted between two
+// characters that have none between them, at each such place in turn. A
+// space at the end is one of genSuffixes, and a space at the start is a case
+// of its own for every type and definition, so neither is made here.
+func genSpaceInsertions(text string) []genTextVariant {
+	var variants []genTextVariant
+	for i := 1; i < len(text); i++ {
+		if text[i-1] == ' ' || text[i] == ' ' {
+			continue
+		}
+		variants = append(variants, genTextVariant{
+			fmt.Sprintf("with a space inserted after %q", text[:i]), text[:i] + " " + text[i:]})
+	}
+	return variants
+}
+
+// genSpaceEdits inserts one space into one compared text of the expected
+// definition, by genSpaceInsertions, and puts one space before each
+// non-empty default, which no other case does for every default.
+func genSpaceEdits() []genEdit {
+	var edits []genEdit
+	for _, column := range eventColumnsSchema {
+		name := column.name
+		set := func(label string, field int, value string) {
+			edits = append(edits, genEdit{"column " + name + " " + label, func(c *genCatalogue, _ string) {
+				c.Columns[genFind(c.Columns, name)][field] = value
+			}})
+		}
+		for _, v := range genSpaceInsertions(column.dataType) {
+			set("of the type "+v.label, 1, v.text)
+		}
+		for _, v := range genSpaceInsertions(column.defaultSQL) {
+			set("with its default "+v.label, 4, v.text)
+		}
+		if column.defaultSQL != "" {
+			set("with its default after a space", 4, " "+column.defaultSQL)
+		}
+	}
+	for _, index := range eventIndexesSchema {
+		suffix := index.suffix
+		for _, v := range genSpaceInsertions(index.definition) {
+			edits = append(edits, genEdit{"index " + suffix + " with its definition " + v.label, func(c *genCatalogue, table string) {
+				c.Indexes[genFind(c.Indexes, indexName(table, suffix))][1] = v.text
+			}})
+		}
+	}
+	for _, constraint := range eventConstraintsSchema {
+		suffix := constraint.suffix
+		for _, v := range genSpaceInsertions(constraint.definition) {
+			edits = append(edits, genEdit{"constraint " + suffix + " with its definition " + v.label, func(c *genCatalogue, table string) {
+				c.Constraints[genFind(c.Constraints, constraintName(table, suffix))][1] = v.text
+			}})
+		}
+	}
+	return edits
+}
+
 // genTextEdits changes one compared text of the expected definition (a
 // column's type or default, an index's definition or a constraint's
 // definition) by one of genTextVariants, and gives each default that has a
@@ -675,6 +732,15 @@ func genCases(t *testing.T, db *sql.DB) []genCase {
 	// Each compared text changed alone. These come after the cases above,
 	// and are not drawn from for them, so that those cases are unchanged.
 	for i, edit := range genTextEdits() {
+		for _, table := range []string{genTables[0], genTables[1+i%(len(genTables)-1)]} {
+			catalogue := genMatching(table)
+			edit.apply(&catalogue, table)
+			run(edit.name, table, catalogue)
+		}
+	}
+	// One space inserted into each compared text where it has none. These
+	// come after every case above, so that those cases keep their order.
+	for i, edit := range genSpaceEdits() {
 		for _, table := range []string{genTables[0], genTables[1+i%(len(genTables)-1)]} {
 			catalogue := genMatching(table)
 			edit.apply(&catalogue, table)
