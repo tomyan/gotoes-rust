@@ -156,6 +156,22 @@ fn a_read_finds_the_first_entry_above_the_position() {
 
 // Go: postgresstore/buffer_queued_count_test.go,
 // TestQueuedCount_GivenFiveEventsCommittedTogether_WhenALiveStreamReadsThem_ThenEachReportsTheEntriesAboveIt.
+// Go: postgresstore/buffer.go, eventBuffer.firstAbove (sort.Search for the
+// first entry whose Seq is above seq), which shared_reader_buffer.go's
+// sharedReader.read starts from. At the highest sequence nothing is above
+// it, so a read there finds nothing, and a read one below finds it.
+#[test]
+fn given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_one_below_finds_it() {
+    let mut buffer = ReaderBuffer::new(100);
+    buffer.take(entry(i64::MAX - 1, 1));
+    buffer.take(entry(i64::MAX, 1));
+    assert_eq!(buffer.read(i64::MAX, every).outcome, ReadOutcome::Nothing);
+    let ReadOutcome::Found(found) = buffer.read(i64::MAX - 1, every).outcome else {
+        panic!("a read one below the highest sequence finds the entry there");
+    };
+    assert_eq!(found.metadata.seq, i64::MAX);
+}
+
 #[test]
 fn given_five_rows_when_a_stream_reads_each_in_turn_then_each_reports_the_entries_above_it() {
     let reader = taken(1000, entries(11, 15, 20), 15);
