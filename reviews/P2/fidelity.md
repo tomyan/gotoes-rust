@@ -1,16 +1,26 @@
-Commit: 66b2c3d5ab336e6b730d7107eba673e5021a7801
+Commit: 989e468736c5ceee61173aee29c4254c217c2849
 Verdict: pass
 
 # Fidelity review, slice P2 (on main)
 
-- Reviewed: `66b2c3d5ab336e6b730d7107eba673e5021a7801`. The next commit on the branch, `94f75cc`, changes only `reviews/P2/*`.
+- Reviewed: `989e468736c5ceee61173aee29c4254c217c2849`. The next commit on the branch, `3401fcd`, changes only `reviews/P2/*`.
 - Base: `edab7bfbfb5fd6131edee032765e23acb60ad4c3` (P3's reviewed head).
-- Previous fidelity review: `d880b751e64490fd40aa42a7807c0ed51080ac28`, pass.
+- Previous fidelity reviews: `d880b751e64490fd40aa42a7807c0ed51080ac28`, pass, and `66b2c3d5ab336e6b730d7107eba673e5021a7801`, pass.
 - Go reference: `gotoesdev/gotoes` at `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514` (`golden/SOURCE`).
   - Source: `postgresstore/query_builder.go`, `reader_error_class.go`, and `endpoint_reachability.go` (`isUnreachable`, `serverNotAcceptingConnections`).
   - Tests: `query_builder_test.go`, `query_builder_latest_schema_test.go`, `query_builder_time_test.go`, `reader_error_class_test.go`, `endpoint_reachability_internal_test.go`. I also checked `filter_contract_test.go` and `query_match_test.go`, which run the filter SQL against a database. At 9bdd029, `git grep` finds no other Go test that calls these functions directly.
 
-## What changed since d880b75
+## What changed since 66b2c3d
+
+Outside `reviews/`, `git diff 66b2c3d 989e468` changes only two files:
+- `PLAN.md`: one line, which names the parts of phase E that P2 takes.
+- `crates/gotoes-postgres/src/filter_sql/tests.rs`: the doc comment of `generated_value`, which now says what the generator draws. The function's code is unchanged.
+
+`git diff --quiet` confirms that `golden/`, `error_class.rs`, `filter_sql.rs`, `error_class/tests.rs` and `MAPPING.md` are the same as at 66b2c3d. The golden table's sha256 is still `fab92244…fc757`, so the byte-for-byte regeneration from Go 9bdd029 recorded below holds at this commit. No assertion was added, removed or loosened.
+
+At 989e468, `cargo test -p gotoes-postgres --offline` (timeout 500 s) passes: 40 passed, 0 failed.
+
+## What changed between d880b75 and 66b2c3d
 
 `git diff d880b75 66b2c3d` touches these files:
 - `PLAN.md`: one line.

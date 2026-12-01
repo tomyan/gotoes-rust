@@ -1,9 +1,40 @@
-Commit: 66b2c3d5ab336e6b730d7107eba673e5021a7801
+Commit: 989e468736c5ceee61173aee29c4254c217c2849
 Verdict: pass
 
-# Test adversary, slice P2 (fourth pass)
+# Test adversary, slice P2 (fourth pass, confirmed at 989e468)
 
-The slice is a39ab7e, d880b75 and 66b2c3d on base
+## Confirmation at 989e468
+
+989e468 follows 66b2c3d, the commit the fourth pass reviewed. Between them
+`git diff 66b2c3d 989e468` changes two files outside `reviews/`:
+
+- the doc comment of `generated_value` in
+  `crates/gotoes-postgres/src/filter_sql/tests.rs`;
+- one line of `PLAN.md`.
+
+No test code, library code, generator, golden file or
+`.claude/agents/test-adversary.md` changed. So every result below, found at
+66b2c3d, holds at 989e468.
+
+I checked this in a new worktree at 989e468, with `CARGO_TARGET_DIR` unset
+and `timeout 200 cargo nextest run -p gotoes-postgres`. The 40 tests pass.
+Six variants were applied again, each on its own, and gave the same results
+as at 66b2c3d:
+
+| Variant | Result at 989e468 |
+| --- | --- |
+| E37 | caught |
+| E41d | caught |
+| F65 | caught |
+| F41 | caught |
+| E42i | survives, class (c) |
+| G01 | survives, class (c) |
+
+The other attempts were not run again at 989e468.
+
+## Fourth pass, at 66b2c3d
+
+The slice is a39ab7e, d880b75, 66b2c3d and 989e468 on base
 edab7bfbfb5fd6131edee032765e23acb60ad4c3. The Go reference is
 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514. This report replaces the one on
 d880b75, which failed with seven class (b) survivors in two families.
@@ -147,7 +178,7 @@ larger.
 
 ## Housekeeping
 
-The worktrees `adv-P2` (at 66b2c3d) and `go-P2` (gotoes at 9bdd029, used to
+The worktrees `adv-P2` (at 66b2c3d, and again at 989e468) and `go-P2` (gotoes at 9bdd029, used to
 regenerate the golden file) were made under the scratch directory and are
 removed. Only this file in the original tree was written. Nothing was
 committed.
