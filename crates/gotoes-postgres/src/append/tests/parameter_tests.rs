@@ -58,6 +58,25 @@ fn given_utc_times_then_each_is_written_as_lib_pq_writes_it() {
     }
 }
 
+// No Go test: from the same program. Only 29 February of a year before 1
+// moves; the 29th of another month and another day of February do not.
+#[test]
+fn given_other_days_of_a_year_before_1_then_each_is_written_as_lib_pq_writes_it() {
+    let cases = [
+        (
+            datetime!(0000-03-29 05:06:07 UTC),
+            "0001-03-29 05:06:07Z BC",
+        ),
+        (
+            datetime!(0000-02-28 05:06:07 UTC),
+            "0001-02-28 05:06:07Z BC",
+        ),
+    ];
+    for (time, text) in cases {
+        assert_eq!(pq_timestamp(time), text, "{time}");
+    }
+}
+
 /// `date`'s wall-clock time at an offset of `seconds` east of UTC.
 fn at(date: OffsetDateTime, seconds: i32) -> OffsetDateTime {
     let offset = time::UtcOffset::from_whole_seconds(seconds).expect("an offset");

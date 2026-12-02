@@ -51,6 +51,49 @@ async fn given_no_table_when_appended_then_the_sequence_read_fails() {
     assert_eq!(source_code(&error), SqlState::UNDEFINED_TABLE);
 }
 
+// No Go test. Go refuses an empty name as it refuses NULL. No table gives
+// an empty name, so a `pg_get_serial_sequence` that returns one shadows
+// the built-in one on the append's search path.
+#[tokio::test]
+async fn given_an_empty_sequence_name_when_appended_then_it_fails_naming_the_table() {
+    // Given
+    let table = AppendTable::new("empty_identity_").await;
+    let schema = fresh_table_name("empty_identity_");
+    table
+        .client
+        .batch_execute(&format!(
+            "CREATE SCHEMA {schema};
+             CREATE FUNCTION {schema}.pg_get_serial_sequence(text, text) RETURNS text
+                 LANGUAGE sql AS $$ SELECT ''::text $$;
+             SET search_path TO {schema}, public, pg_catalog"
+        ))
+        .await
+        .expect("shadow pg_get_serial_sequence");
+
+    // When
+    let error = table
+        .append(&[test_event("quote", "empty name")])
+        .await
+        .expect_err("the name is empty");
+
+    // Then
+    assert_eq!(
+        error.to_string(),
+        format!("table {} has no identity sequence on seq", table.table)
+    );
+    let unkept = table
+        .catalogue
+        .identity_sequence_name(&closed_client().await, &table.table)
+        .await;
+    assert_eq!(
+        unkept.expect_err("nothing was kept").to_string(),
+        format!(
+            "read identity sequence of {}: connection closed",
+            table.table
+        )
+    );
+}
+
 // No Go test. The seq column is a plain bigint with no identity sequence.
 #[tokio::test]
 async fn given_a_seq_column_with_no_sequence_when_appended_then_it_fails_naming_the_table() {
