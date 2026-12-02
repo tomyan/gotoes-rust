@@ -79,6 +79,76 @@ async fn given_data_that_is_not_json_on_a_table_with_no_primary_key_then_it_fail
     );
 }
 
+// No Go test. An operator's CHECK constraint, which the start-up check
+// allows, refuses the event with 23514. Go's `sequenceTaken` returns at
+// once for any code other than 23505, so the error is the statement's:
+// only a unique violation is classified further.
+#[tokio::test]
+async fn given_a_check_constraint_that_refuses_the_event_then_it_fails_as_the_statement() {
+    // Given
+    let table = AppendTable::new("check_refuses_").await;
+    let name = &table.table;
+    table
+        .client
+        .batch_execute(&format!(
+            "ALTER TABLE {name} ADD CONSTRAINT {name}_no_withdrawn
+                 CHECK (schema_type <> 'quote_withdrawn_v1')"
+        ))
+        .await
+        .expect("add the check");
+    let mut event = test_event("quote", "withdrawn");
+    event.schema_type = "quote_withdrawn_v1".to_owned();
+
+    // When
+    let error = table
+        .append(&[event])
+        .await
+        .expect_err("the check refuses it");
+
+    // Then
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "append statement: new row for relation \"{name}\" violates check constraint \"{name}_no_withdrawn\""
+        )
+    );
+    assert!(matches!(error, AppendError::Driver { .. }), "{error:?}");
+}
+
+// No Go test. A trigger raises 23505 with no constraint name. Go compares
+// the empty name with the primary key's, so it is not a taken sequence:
+// no stored event is found under the batch's keys, and the conflict is
+// reported unread, not retried.
+#[tokio::test]
+async fn given_a_unique_violation_naming_no_constraint_then_it_is_not_a_taken_sequence() {
+    // Given
+    let table = AppendTable::new("unnamed_violation_").await;
+    let name = &table.table;
+    table
+        .client
+        .batch_execute(&format!(
+            "CREATE FUNCTION {name}_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 RAISE EXCEPTION USING ERRCODE = 'unique_violation', MESSAGE = 'carrier already quoted';
+             END $$;
+             CREATE TRIGGER {name}_refuse BEFORE INSERT ON {name}
+                 FOR EACH ROW EXECUTE FUNCTION {name}_refuse()"
+        ))
+        .await
+        .expect("add the trigger");
+
+    // When
+    let error = table
+        .append(&[test_event("quote", "x")])
+        .await
+        .expect_err("the trigger refuses it");
+
+    // Then
+    assert_eq!(
+        error.to_string(),
+        "event key conflicted but no stored event under the batch's keys could be read: carrier already quoted"
+    );
+}
+
 // No Go test. Two sessions' inserts of both keys of a batch commit first:
 // the duplicate is the first position's, as Go's loop over the batch
 // returns at the first stored key.

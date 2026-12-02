@@ -16,6 +16,7 @@ mod notify_tests;
 mod order_tests;
 mod retry_tests;
 mod stored_failure_tests;
+mod unnamed_tests;
 
 use std::future::poll_fn;
 use std::time::Duration;

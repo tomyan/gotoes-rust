@@ -13,6 +13,11 @@
 //! The tests here drop at the append statement and at the notification;
 //! `drop_read_tests.rs` drops at each of the reads. Every one of them also
 //! checks that the append's connection is left with no prepared statement.
+//! That check can fail only where the drop lands while the statement is
+//! parsed: the append statement and the stored-event reads, whose parse
+//! waits on a table lock. The identity sequence read, the primary key read
+//! and the notification cannot be held there, so `unnamed_tests.rs` checks
+//! that they run as the unnamed statement.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -234,7 +239,12 @@ pub(super) async fn await_row(table: &AppendTable, id: &str) -> i64 {
 // session's ACCESS EXCLUSIVE lock on the table. The append is dropped
 // there; the lock is let go. The whole statement had been sent, so it runs
 // then: the event is stored, with the identity value it takes then, and
-// no prepared statement is left on the connection.
+// no prepared statement is left on the connection. Go differs: lib/pq
+// sends only the parse at this point, and a call whose context ends here
+// (or while the statement runs) is cancelled by lib/pq's cancel request
+// (57014), so nothing is stored. The store settles this with
+// `withContextError` in slice E2c (its `MAPPING.md` row, and `PLAN.md`
+// section 8); `TIDY.md`, 2026-12-02, slice E2a, item 10.
 #[tokio::test]
 async fn given_an_append_dropped_while_its_statement_waits_to_be_parsed_then_it_is_stored_when_the_lock_goes()
  {

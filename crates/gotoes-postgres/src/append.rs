@@ -12,15 +12,21 @@
 //! store, its connections, the statement cache, the clock and the Warn log
 //! of a failed notification come with slices E2b and E2c.
 //!
-//! Every statement the append runs is the unnamed statement: its parse,
-//! bind, execute and sync go to the server in one message, as lib/pq sends
-//! a query with arguments, so the connection is left with no prepared
-//! statement whatever happens to the future. Dropping the future of
+//! Every statement the append runs is the unnamed statement, as in lib/pq,
+//! so the connection is left with no prepared statement whatever happens
+//! to the future. Here its parse, bind, execute and sync go to the server
+//! in one message; lib/pq sends the parse, waits for its reply, and only
+//! then sends the bind and execute. Dropping the future of
 //! [`Appender::append_batch`] stops it at its next `await`; the statement
 //! sent before that await runs to its end on the server whether or not
 //! anyone waits for its answer. An append whose caller saw no answer may
 //! be stored, and an identical append made again reports it as a
 //! duplicate with its sequence (`PLAN.md`, section 4, "Dropped futures").
+//! This differs from Go: a Go call whose context ends while the parse
+//! waits, or while the statement runs, is cancelled by lib/pq's cancel
+//! request (SQLSTATE 57014) and stores nothing. The store settles this
+//! with `withContextError` in slice E2c (`MAPPING.md`, and `PLAN.md`
+//! section 8); `TIDY.md`, 2026-12-02, slice E2a, item 10.
 
 mod catalogue;
 mod error;
@@ -151,9 +157,10 @@ impl Appender<'_> {
     }
 
     /// Runs the statement unprepared, every parameter declared `text`
-    /// (`parameters`), as the unnamed statement: parse, bind, execute and
-    /// sync go to the server in one message, as lib/pq sends a query with
-    /// arguments, and the next unnamed statement replaces it. Go:
+    /// (`parameters`), as the unnamed statement, as lib/pq does; the next
+    /// unnamed statement replaces it. Parse, bind, execute and sync are
+    /// sent in one message, where lib/pq waits for the parse's reply before
+    /// it sends the bind and execute (see the module documentation). Go:
     /// `queryAppendStatement` when the statement's shape is not cached;
     /// the cache is slice E2b.
     async fn query_append_statement(
