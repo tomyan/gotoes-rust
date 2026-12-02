@@ -148,7 +148,8 @@ fn erasure_in_utc<S: Serializer>(
 /// Decoding refuses a body that is not one JSON object, and a `seq` that is
 /// absent, `null`, not an integer, or outside 1 to
 /// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE). It ignores a field the protocol
-/// does not define (`PROTOCOL.md` section 2). An append whose key already
+/// does not define and reads a field written twice as its last value
+/// (`PROTOCOL.md` section 2). An append whose key already
 /// holds an event is not a 200: it is an error body of kind
 /// `event_already_exists` or `idempotency_conflict`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -159,7 +160,7 @@ pub struct AppendResponse {
 
 impl<'de> Deserialize<'de> for AppendResponse {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut fields = Fields::read(deserializer)?;
+        let mut fields = Fields::read_response(deserializer)?;
         let path = fields.path("seq");
         let seq = fields
             .required("seq", &sequence_range())

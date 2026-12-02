@@ -229,3 +229,52 @@ fn given_only_public_items_then_the_time_limits_are_read() {
     assert_eq!(MAX_LIVE_CONNECTION, Duration::from_mins(5));
     assert_eq!(HEARTBEAT_INTERVAL, FRAME_WRITE_TIMEOUT);
 }
+
+/// Decodes `json` as `T` from a string, a byte slice, a reader and a
+/// `serde_json::Value`, and gives each result encoded again.
+fn decoded_four_ways<T: serde::de::DeserializeOwned + serde::Serialize>(
+    json: &str,
+) -> Result<[String; 4], serde_json::Error> {
+    let value: serde_json::Value = serde_json::from_str(json)?;
+    let encode = |decoded: Result<T, serde_json::Error>| serde_json::to_string(&decoded?);
+    Ok([
+        encode(serde_json::from_str(json))?,
+        encode(serde_json::from_slice(json.as_bytes()))?,
+        encode(serde_json::from_reader(json.as_bytes()))?,
+        encode(serde_json::from_value(value))?,
+    ])
+}
+
+// An application may decode a body from a reader, as a blocking HTTP client
+// does, or from a `serde_json::Value` it has already parsed. Each gives what
+// a string gives. The field names in the request are written with JSON
+// escapes, which name the same fields.
+#[test]
+fn given_a_reader_or_a_value_then_each_type_decodes_as_from_a_string() {
+    let append = r#"{"id":"quote-event-1","aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{"price":12.5},"erasure":{"expires_at":"1970-01-01T00:00:00Z"}}"#;
+    let batch = r#"{"events":[{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{}},{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_accepted_v1","data":{"received":{"batch_index":1000000000000000}},"seq_refs":[{"marker":1000000000000000,"batch_index":0}]}]}"#;
+    let health = r#"{"state":"degraded","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"hole_open","since":"2026-11-29T10:00:00Z","detail":"d"}]}"#;
+    let cases: [(&str, Result<[String; 4], serde_json::Error>); 5] = [
+        (append, decoded_four_ways::<AppendRequest>(append)),
+        (batch, decoded_four_ways::<BatchRequest>(batch)),
+        (
+            r#"{"seq":7}"#,
+            decoded_four_ways::<AppendResponse>(r#"{"seq":7}"#),
+        ),
+        (
+            r#"{"seqs":[7,8]}"#,
+            decoded_four_ways::<BatchResponse>(r#"{"seqs":[7,8]}"#),
+        ),
+        (health, decoded_four_ways::<HealthResponse>(health)),
+    ];
+    for (json, decoded) in cases {
+        let [from_str, from_slice, from_reader, from_value] =
+            decoded.expect("it decodes four ways");
+        let wanted: serde_json::Value = serde_json::from_str(json).expect("it is JSON");
+        let got: serde_json::Value = serde_json::from_str(&from_str).expect("it is JSON");
+        assert_eq!(got, wanted, "{json}");
+        assert_eq!(from_slice, from_str, "{json}");
+        assert_eq!(from_reader, from_str, "{json}");
+        assert_eq!(from_value, from_str, "{json}");
+    }
+}

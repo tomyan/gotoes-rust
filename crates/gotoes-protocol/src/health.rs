@@ -17,9 +17,11 @@ mod tests;
 /// `state` and each `condition` are held as the text sent: this type does
 /// not check them against the values Go defines. Times are encoded in UTC.
 /// Decoding refuses a body that is not one JSON object, a field that is
-/// absent, `null`, of the wrong JSON type or not an RFC 3339 time, and an
-/// empty `state` or `condition`; `reasons` may be absent or `null`, which
-/// is read as no reasons. It ignores a field the protocol does not define.
+/// absent, `null`, of the wrong JSON type or not an RFC 3339 time; an empty
+/// `state` or `condition` is kept, as any other text is. `reasons` may be
+/// absent or `null`, which is read as no reasons. It ignores a field the
+/// protocol does not define and reads a field written twice as its last
+/// value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HealthResponse {
     /// The overall state: `ok`, `degraded` or `failed`.
@@ -45,16 +47,18 @@ pub struct HealthReason {
 
 impl<'de> Deserialize<'de> for HealthResponse {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut fields = Fields::read(deserializer)?;
+        let mut fields = Fields::read_response(deserializer)?;
         response(&mut fields).map_err(D::Error::custom)
     }
 }
 
 fn response(fields: &mut Fields) -> Result<HealthResponse, String> {
-    let state = fields.required_text("state")?;
+    let state = fields.required("state", "a string")?;
     let since = time(fields, "since")?;
     let elements = fields.list("reasons")?.unwrap_or_default();
-    let reason = |(path, raw): &(String, Box<RawValue>)| reason(Fields::of_value(path, raw)?);
+    let reading = fields.reading();
+    let reason =
+        |(path, raw): &(String, Box<RawValue>)| reason(Fields::of_value(path, raw, reading)?);
     let reasons = elements.iter().map(reason).collect::<Result<_, _>>()?;
     Ok(HealthResponse {
         state,
@@ -65,7 +69,7 @@ fn response(fields: &mut Fields) -> Result<HealthResponse, String> {
 
 fn reason(mut fields: Fields) -> Result<HealthReason, String> {
     Ok(HealthReason {
-        condition: fields.required_text("condition")?,
+        condition: fields.required("condition", "a string")?,
         since: time(&mut fields, "since")?,
         detail: fields.required("detail", "a string")?,
     })

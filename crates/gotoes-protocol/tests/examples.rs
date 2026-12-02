@@ -140,7 +140,8 @@ fn given_the_batch_examples_then_the_stored_data_is_the_data_sent_with_the_marke
     .expect("the response decodes");
     let seq_ref = batch.events[1].seq_refs[0];
     let sent = batch.events[1].event.data.get();
-    let target = response.seqs[seq_ref.batch_index];
+    let index = usize::try_from(seq_ref.batch_index).expect("the example's index is not negative");
+    let target = response.seqs[index];
     let stored = sent.replace(&seq_ref.marker.to_string(), &target.to_string());
     let stored: Value = serde_json::from_str(&stored).expect("the stored data is JSON");
     let wanted = example(&examples, "5", "StoredData").expect("section 5 has stored data");

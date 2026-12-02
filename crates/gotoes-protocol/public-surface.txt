@@ -33,7 +33,7 @@ src/batch.rs: pub seq_refs: Vec<SeqRef>,
 src/batch.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 src/batch.rs: pub struct SeqRef {
 src/batch.rs: pub marker: i64,
-src/batch.rs: pub batch_index: usize,
+src/batch.rs: pub batch_index: i64,
 src/batch.rs: impl<'de> Deserialize<'de> for BatchRequest {
 src/batch.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 src/batch.rs: pub struct BatchResponse {
@@ -108,6 +108,7 @@ src/error.rs: impl fmt::Display for ErrorDecodeError {
 src/error.rs: impl std::error::Error for ErrorDecodeError {}
 src/fields.rs: impl<'de> Visitor<'de> for ObjectVisitor {
 src/fields.rs: impl<'de> Deserialize<'de> for Object {
+src/fields.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/fields.rs: impl Fields {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 src/health.rs: pub struct HealthResponse {
@@ -161,7 +162,7 @@ src/seq_ref.rs: MarkerRepeated {
 src/seq_ref.rs: marker: i64,
 src/seq_ref.rs: },
 src/seq_ref.rs: NotEarlier {
-src/seq_ref.rs: batch_index: usize,
+src/seq_ref.rs: batch_index: i64,
 src/seq_ref.rs: },
 src/seq_ref.rs: impl fmt::Display for SeqRefError {
 src/seq_ref.rs: impl std::error::Error for SeqRefError {}

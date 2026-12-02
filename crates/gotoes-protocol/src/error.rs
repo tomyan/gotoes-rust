@@ -37,7 +37,8 @@ impl ErrorBody {
     /// The kind decides the result and the status does not: a kind this
     /// crate knows decodes to its variant whatever `status` is, and any
     /// other kind decodes to [`ErrorKind::Unknown`] with `status` and the
-    /// kind's text. A field the protocol does not define is ignored.
+    /// kind's text, which may be empty. A field the protocol does not define
+    /// is ignored, and a field written twice is read as its last value.
     ///
     /// # Errors
     ///
@@ -58,7 +59,7 @@ struct Body(Fields);
 
 impl<'de> Deserialize<'de> for Body {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Fields::read(deserializer).map(Self)
+        Fields::read_response(deserializer).map(Self)
     }
 }
 
@@ -66,7 +67,7 @@ impl<'de> Deserialize<'de> for Body {
 fn detail(status: u16, outer: &mut Fields) -> Result<ErrorBody, String> {
     let absent = is_required(&outer.path("error"));
     let mut fields = outer.optional_object("error")?.ok_or(absent)?;
-    let name = fields.required_text("kind")?;
+    let name: String = fields.required("kind", "a string")?;
     let message = fields.required("message", "a string")?;
     let kind = ErrorKind::read(status, &name, &mut fields)?;
     Ok(ErrorBody { kind, message })

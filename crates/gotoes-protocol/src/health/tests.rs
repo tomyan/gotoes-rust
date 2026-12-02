@@ -106,11 +106,6 @@ const REASON_SINCE_TIME: &str = "field `reasons[1].since` must be an RFC 3339 ti
 const TOP_LEVEL_REFUSALS: &[(&str, Option<&str>, &str)] = &[
     ("state", None, "field `state` is required"),
     ("state", Some("null"), "field `state` is required"),
-    (
-        "state",
-        Some("\"\""),
-        "field `state` must not be an empty string",
-    ),
     ("state", Some("5"), "field `state` must be a string"),
     ("state", Some("true"), "field `state` must be a string"),
     ("state", Some("[\"ok\"]"), "field `state` must be a string"),
@@ -159,11 +154,6 @@ fn given_a_wrong_top_level_field_then_the_body_is_refused_by_name() {
         refusal::<HealthResponse>(&spelled),
         "field `state` is required"
     );
-    let twice = r#"{"state":"ok","state":"ok","since":"2026-11-29T10:00:00Z"}"#;
-    assert_eq!(
-        refusal::<HealthResponse>(twice),
-        "field `state` is written twice"
-    );
     assert_eq!(
         refusal::<HealthResponse>("[]"),
         "invalid type: sequence, expected a JSON object"
@@ -180,11 +170,6 @@ const REASON_REFUSALS: &[(&str, Option<&str>, &str)] = &[
         "condition",
         Some("null"),
         "field `reasons[1].condition` is required",
-    ),
-    (
-        "condition",
-        Some("\"\""),
-        "field `reasons[1].condition` must not be an empty string",
     ),
     (
         "condition",
@@ -229,13 +214,6 @@ fn given_a_wrong_field_in_a_reason_then_the_body_is_refused_with_its_position() 
         let body = with_reason(&with(REASON, name, value));
         assert_eq!(refusal::<HealthResponse>(&body), wanted, "{body}");
     }
-    let twice = format!(
-        r#"{{"state":"ok","since":"2026-11-29T10:00:00Z","reasons":[{REASON},{{"condition":"a","condition":"a"}}]}}"#
-    );
-    assert_eq!(
-        refusal::<HealthResponse>(&twice),
-        "field `reasons[1].condition` is written twice"
-    );
 }
 
 // Section 2 has a server refuse an undefined field; it does not say a
@@ -246,4 +224,19 @@ fn given_a_field_the_protocol_does_not_define_then_it_is_ignored() {
     assert_eq!(decode(&body), decode(DEGRADED));
     let reason = with(REASON, "threshold_ms", Some("5"));
     assert_eq!(decode(&with_reason(&reason)), decode(&with_reason(REASON)));
+}
+
+// Section 9 and decision W12: `state` and `condition` are text the client
+// does not check, so an empty one is kept. Section 2: a field written twice
+// in a response is read as its last value, in `reasons` too.
+#[test]
+fn given_empty_text_or_a_field_written_twice_then_the_body_decodes() {
+    let body = r#"{"state":"","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"","since":"2026-11-29T10:00:00Z","detail":"a","detail":"b"}],"state":"failed","x":1,"x":2}"#;
+    let health: HealthResponse = serde_json::from_str(body).expect("it decodes");
+    assert_eq!(health.state, "failed");
+    assert_eq!(health.reasons[0].condition, "");
+    assert_eq!(health.reasons[0].detail, "b");
+    let empty = r#"{"state":"","since":"2026-11-29T10:00:00Z"}"#;
+    let health: HealthResponse = serde_json::from_str(empty).expect("it decodes");
+    assert_eq!(health.state, "");
 }

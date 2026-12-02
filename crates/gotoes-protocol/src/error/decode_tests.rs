@@ -219,10 +219,6 @@ const SHAPE_REFUSALS: &[(&str, &str)] = &[
         "field `error.kind` is required",
     ),
     (
-        r#"{"error":{"kind":"","message":"m"}}"#,
-        "field `error.kind` must not be an empty string",
-    ),
-    (
         r#"{"error":{"kind":500,"message":"m"}}"#,
         "field `error.kind` must be a string",
     ),
@@ -253,14 +249,6 @@ const SHAPE_REFUSALS: &[(&str, &str)] = &[
     (
         r#"{"error":{"kind":"rate_limited"}}"#,
         "field `error.message` is required",
-    ),
-    (
-        r#"{"error":{"kind":"internal","kind":"internal","message":"m"}}"#,
-        "field `error.kind` is written twice",
-    ),
-    (
-        r#"{"error":{"kind":"internal","message":"m"},"error":{"kind":"internal","message":"m"}}"#,
-        "field `error` is written twice",
     ),
     (
         "[]",
@@ -346,4 +334,28 @@ fn given_body_too_large_with_another_status_then_the_kind_decides() {
         assert_eq!(decoded.kind, ErrorKind::BodyTooLarge);
         assert_eq!(decoded.kind.status(), 413);
     }
+}
+
+// Section 10: a kind the client does not know is kept as the text sent,
+// and an empty kind is such a kind. Section 2: a field written twice in a
+// response is read as its last value.
+#[test]
+fn given_an_empty_kind_or_a_field_written_twice_then_the_body_decodes() {
+    let empty =
+        ErrorBody::decode(502, br#"{"error":{"kind":"","message":"m"}}"#).expect("it decodes");
+    assert_eq!(
+        empty.kind,
+        ErrorKind::Unknown {
+            status: 502,
+            kind: String::new()
+        }
+    );
+    let twice = br#"{"error":{"kind":"internal","message":"a","kind":"not_found","message":"b","x":1,"x":2},"error":{"kind":"store_closed","message":"c"},"y":1,"y":2}"#;
+    let decoded = ErrorBody::decode(503, twice).expect("it decodes");
+    assert_eq!(decoded.kind, ErrorKind::StoreClosed);
+    assert_eq!(decoded.message, "c");
+    let inner = br#"{"error":{"kind":"internal","message":"a","kind":"not_found","message":"b"}}"#;
+    let decoded = ErrorBody::decode(404, inner).expect("it decodes");
+    assert_eq!(decoded.kind, ErrorKind::NotFound);
+    assert_eq!(decoded.message, "b");
 }

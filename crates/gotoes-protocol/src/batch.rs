@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 use crate::append::AppendRequest;
-use crate::fields::{Fields, is_required, issued_sequence};
+use crate::fields::{Fields, Reading, is_required, issued_sequence};
 
 #[cfg(test)]
 mod tests;
@@ -46,8 +46,10 @@ pub struct BatchEvent {
 pub struct SeqRef {
     /// The number the client wrote where the sequence is to go.
     pub marker: i64,
-    /// The zero-based position in the batch of the event referred to.
-    pub batch_index: usize,
+    /// The zero-based position in the batch of the event referred to. A
+    /// negative one is refused by
+    /// [`BatchRequest::validate_seq_refs`], as one that is not earlier.
+    pub batch_index: i64,
 }
 
 impl<'de> Deserialize<'de> for BatchRequest {
@@ -63,7 +65,9 @@ impl<'de> Deserialize<'de> for BatchRequest {
 fn events(fields: &mut Fields) -> Result<Vec<BatchEvent>, String> {
     let path = fields.path("events");
     let elements = fields.list("events")?.ok_or_else(|| is_required(&path))?;
-    let event = |(path, raw): &(String, Box<RawValue>)| batch_event(Fields::of_value(path, raw)?);
+    let event = |(path, raw): &(String, Box<RawValue>)| {
+        batch_event(Fields::of_value(path, raw, Reading::Request)?)
+    };
     elements.iter().map(event).collect()
 }
 
@@ -73,16 +77,22 @@ fn batch_event(mut fields: Fields) -> Result<BatchEvent, String> {
     let event = AppendRequest::take_from(&mut fields)?;
     let elements = fields.list("seq_refs")?.unwrap_or_default();
     fields.finish()?;
-    let seq_ref = |(path, raw): &(String, Box<RawValue>)| seq_ref(Fields::of_value(path, raw)?);
+    let seq_ref = |(path, raw): &(String, Box<RawValue>)| {
+        seq_ref(Fields::of_value(path, raw, Reading::Request)?)
+    };
     let seq_refs = elements.iter().map(seq_ref).collect::<Result<_, _>>()?;
     Ok(BatchEvent { event, seq_refs })
 }
 
+/// What `marker` and `batch_index` must be, in the words of a refusal: a
+/// JSON integer that fits 64 signed bits (`PROTOCOL.md` section 5, W6).
+const INTEGER: &str = "an integer from -9223372036854775808 to 9223372036854775807";
+
 /// Reads one element of `seq_refs`.
 fn seq_ref(mut fields: Fields) -> Result<SeqRef, String> {
     let seq_ref = SeqRef {
-        marker: fields.required("marker", "an integer")?,
-        batch_index: fields.required("batch_index", "a non-negative integer")?,
+        marker: fields.required("marker", INTEGER)?,
+        batch_index: fields.required("batch_index", INTEGER)?,
     };
     fields.finish()?;
     Ok(seq_ref)
@@ -94,8 +104,8 @@ fn seq_ref(mut fields: Fields) -> Result<SeqRef, String> {
 /// absent, `null` or not an array of integers, and a sequence outside 1 to
 /// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE), naming its position
 /// (`seqs[1]`). An empty `seqs` answers an empty batch. It ignores a field
-/// the protocol does not define, as
-/// [`AppendResponse`](crate::AppendResponse) does.
+/// the protocol does not define and reads a field written twice as its last
+/// value, as [`AppendResponse`](crate::AppendResponse) does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BatchResponse {
     /// The sequence of each event, in the order of the request.
@@ -104,7 +114,7 @@ pub struct BatchResponse {
 
 impl<'de> Deserialize<'de> for BatchResponse {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut fields = Fields::read(deserializer)?;
+        let mut fields = Fields::read_response(deserializer)?;
         let path = fields.path("seqs");
         let seqs: Vec<i64> = fields
             .required("seqs", "an array of integers")

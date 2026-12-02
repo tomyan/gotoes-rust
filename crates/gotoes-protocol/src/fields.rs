@@ -7,6 +7,10 @@
 //! this crate decode through [`Fields`]: each field is taken by name, and
 //! every refusal is a sentence that names the field with its path
 //! (`events[1].seq_refs[0].marker`).
+//!
+//! A request is read strictly and a response leniently (section 2): a
+//! request is refused when a field is written twice, and in a response the
+//! last value written counts.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -19,7 +23,8 @@ use serde_json::value::RawValue;
 mod tests;
 
 /// The fields of one JSON object, each as the text sent, and the name of
-/// the first field written twice.
+/// the first field written twice. Of a field written twice, the last value
+/// is held.
 struct Object {
     values: BTreeMap<String, Box<RawValue>>,
     twice: Option<String>,
@@ -58,40 +63,75 @@ impl<'de> Deserialize<'de> for Object {
 /// The elements of a JSON array, each with its path and the text sent.
 pub(crate) type Elements = Vec<(String, Box<RawValue>)>;
 
+/// How a message is read: a request strictly, a response leniently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// A field written twice is refused.
+    Request,
+    /// A field written twice is read as its last value.
+    Response,
+}
+
 /// The fields of one JSON object that have not been taken yet.
 pub(crate) struct Fields {
     /// What comes before a field's name in a message: empty for the body,
     /// `erasure.` for the fields of the body's `erasure`.
     prefix: String,
     values: BTreeMap<String, Box<RawValue>>,
+    /// How the objects inside this one are read.
+    reading: Reading,
 }
 
 impl Fields {
-    /// Reads the body, which must be one JSON object with no field written
-    /// twice.
+    /// Reads the body of a request, which must be one JSON object with no
+    /// field written twice.
     pub(crate) fn read<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let object = Object::deserialize(deserializer)?;
-        Self::from_object(String::new(), object).map_err(D::Error::custom)
+        Self::read_as(deserializer, Reading::Request)
     }
 
-    /// Reads the object held in `raw`, which is the value at `path`.
-    pub(crate) fn of_value(path: &str, raw: &RawValue) -> Result<Self, String> {
+    /// Reads the body of a response, which must be one JSON object. A field
+    /// written twice is read as its last value.
+    pub(crate) fn read_response<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Self::read_as(deserializer, Reading::Response)
+    }
+
+    fn read_as<'de, D: Deserializer<'de>>(
+        deserializer: D,
+        reading: Reading,
+    ) -> Result<Self, D::Error> {
+        let object = Object::deserialize(deserializer)?;
+        Self::from_object(String::new(), object, reading).map_err(D::Error::custom)
+    }
+
+    /// Reads the object held in `raw`, which is the value at `path`, as
+    /// `reading` says.
+    pub(crate) fn of_value(path: &str, raw: &RawValue, reading: Reading) -> Result<Self, String> {
         let wrong = || must_be(path, "an object");
         if !raw.get().starts_with('{') {
             return Err(wrong());
         }
         let object = serde_json::from_str::<Object>(raw.get()).map_err(|_| wrong())?;
-        Self::from_object(format!("{path}."), object)
+        Self::from_object(format!("{path}."), object, reading)
     }
 
-    fn from_object(prefix: String, object: Object) -> Result<Self, String> {
-        match object.twice {
-            Some(name) => Err(format!("field `{prefix}{name}` is written twice")),
-            None => Ok(Self {
+    fn from_object(prefix: String, object: Object, reading: Reading) -> Result<Self, String> {
+        match (object.twice, reading) {
+            (Some(name), Reading::Request) => {
+                Err(format!("field `{prefix}{name}` is written twice"))
+            }
+            _ => Ok(Self {
                 prefix,
                 values: object.values,
+                reading,
             }),
         }
+    }
+
+    /// How this object, and the objects inside it, are read.
+    pub(crate) fn reading(&self) -> Reading {
+        self.reading
     }
 
     /// The path of the field `name` of this object.
@@ -151,7 +191,7 @@ impl Fields {
     /// Takes an optional field that must be an object, as its fields.
     pub(crate) fn optional_object(&mut self, name: &str) -> Result<Option<Self>, String> {
         match self.take(name) {
-            Some(raw) => Self::of_value(&self.path(name), &raw).map(Some),
+            Some(raw) => Self::of_value(&self.path(name), &raw, self.reading).map(Some),
             None => Ok(None),
         }
     }

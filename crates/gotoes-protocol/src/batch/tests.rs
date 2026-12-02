@@ -271,6 +271,10 @@ fn given_seq_refs_of_another_shape_then_the_batch_is_refused_by_name() {
     );
 }
 
+/// The refusal of a `marker` or `batch_index` that is not a JSON integer
+/// fitting 64 signed bits (section 5, decision W6).
+const INTEGER: &str = "must be an integer from -9223372036854775808 to 9223372036854775807";
+
 /// A reference, the field of it that is refused, and why.
 const REFERENCE_REFUSALS: &[(&str, &str, &str)] = &[
     (r#"{"batch_index":0}"#, "marker", "is required"),
@@ -280,41 +284,31 @@ const REFERENCE_REFUSALS: &[(&str, &str, &str)] = &[
         "is required",
     ),
     (r#"{"Marker":1,"batch_index":0}"#, "marker", "is required"),
-    (
-        r#"{"marker":"1","batch_index":0}"#,
-        "marker",
-        "must be an integer",
-    ),
-    (
-        r#"{"marker":1.5,"batch_index":0}"#,
-        "marker",
-        "must be an integer",
-    ),
-    (
-        r#"{"marker":1e15,"batch_index":0}"#,
-        "marker",
-        "must be an integer",
-    ),
+    (r#"{"marker":"1","batch_index":0}"#, "marker", INTEGER),
+    (r#"{"marker":1.5,"batch_index":0}"#, "marker", INTEGER),
+    (r#"{"marker":1e15,"batch_index":0}"#, "marker", INTEGER),
     (
         r#"{"marker":1000000000000000.0,"batch_index":0}"#,
         "marker",
-        "must be an integer",
+        INTEGER,
     ),
     (
         r#"{"marker":9223372036854775808,"batch_index":0}"#,
         "marker",
-        "must be an integer",
+        INTEGER,
     ),
     (
-        r#"{"marker":[1],"batch_index":0}"#,
+        r#"{"marker":-9223372036854775809,"batch_index":0}"#,
         "marker",
-        "must be an integer",
+        INTEGER,
     ),
     (
-        r#"{"marker":true,"batch_index":0}"#,
+        r#"{"marker":99999999999999999999,"batch_index":0}"#,
         "marker",
-        "must be an integer",
+        INTEGER,
     ),
+    (r#"{"marker":[1],"batch_index":0}"#, "marker", INTEGER),
+    (r#"{"marker":true,"batch_index":0}"#, "marker", INTEGER),
     (r#"{"marker":1}"#, "batch_index", "is required"),
     (
         r#"{"marker":1,"batch_index":null}"#,
@@ -327,29 +321,27 @@ const REFERENCE_REFUSALS: &[(&str, &str, &str)] = &[
         "is required",
     ),
     (
-        r#"{"marker":1,"batch_index":-1}"#,
+        r#"{"marker":1,"batch_index":9223372036854775808}"#,
         "batch_index",
-        "must be a non-negative integer",
+        INTEGER,
     ),
     (
-        r#"{"marker":1,"batch_index":0.0}"#,
+        r#"{"marker":1,"batch_index":-9223372036854775809}"#,
         "batch_index",
-        "must be a non-negative integer",
+        INTEGER,
     ),
     (
-        r#"{"marker":1,"batch_index":"0"}"#,
+        r#"{"marker":1,"batch_index":18446744073709551616}"#,
         "batch_index",
-        "must be a non-negative integer",
+        INTEGER,
     ),
-    (
-        r#"{"marker":1,"batch_index":[0]}"#,
-        "batch_index",
-        "must be a non-negative integer",
-    ),
+    (r#"{"marker":1,"batch_index":0.0}"#, "batch_index", INTEGER),
+    (r#"{"marker":1,"batch_index":"0"}"#, "batch_index", INTEGER),
+    (r#"{"marker":1,"batch_index":[0]}"#, "batch_index", INTEGER),
     (
         r#"{"marker":1,"batch_index":false}"#,
         "batch_index",
-        "must be a non-negative integer",
+        INTEGER,
     ),
 ];
 
@@ -403,10 +395,6 @@ const RESPONSE_REFUSALS: &[(&str, &str)] = &[
     (r#"{"seqs":[null]}"#, NOT_INTEGERS),
     (r#"{"seqs":[18446744073709551616]}"#, NOT_INTEGERS),
     (r#"{"seqs":[-0]}"#, NOT_INTEGERS),
-    (
-        r#"{"seqs":[1],"seqs":[1]}"#,
-        "field `seqs` is written twice",
-    ),
     ("[1]", "invalid type: sequence, expected a JSON object"),
 ];
 
@@ -453,4 +441,41 @@ fn given_two_sequences_out_of_range_then_the_first_is_named() {
         refusal::<BatchResponse>(body),
         "field `seqs[1]` must be an integer from 1 to 9007199254740991"
     );
+}
+
+// Section 2: a client ignores a response field the protocol does not
+// define, also when it is written twice, and reads a defined field written
+// twice as its last value.
+#[test]
+fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
+    let response: BatchResponse =
+        serde_json::from_str(r#"{"seqs":[1],"x":1,"x":2,"seqs":[4,5]}"#).expect("it decodes");
+    assert_eq!(response.seqs, [4, 5]);
+    assert_eq!(
+        refusal::<BatchResponse>(r#"{"seqs":[4],"seqs":[0]}"#),
+        "field `seqs[0]` must be an integer from 1 to 9007199254740991"
+    );
+}
+
+// Section 5: a `batch_index` that is an integer but not an earlier position
+// is `invalid_seq_ref`, not `invalid_request`. A negative one decodes, and
+// the check refuses it, as Go's `PrepareBatchEvent` refuses it as out of
+// bounds.
+#[test]
+fn given_a_negative_batch_index_then_it_decodes_and_is_refused_as_not_earlier() {
+    for index in [-1_i64, i64::MIN] {
+        let body = with_seq_ref(&format!(
+            r#"{{"marker":1000000000000000,"batch_index":{index}}}"#
+        ));
+        let request: BatchRequest = serde_json::from_str(&body).expect("it decodes");
+        assert_eq!(request.events[1].seq_refs[0].batch_index, index);
+        let refused = request
+            .validate_seq_refs()
+            .expect_err("the index is not earlier");
+        assert_eq!(refused.position, 1);
+        assert_eq!(
+            refused.problem,
+            crate::SeqRefProblem::NotEarlier { batch_index: index }
+        );
+    }
 }

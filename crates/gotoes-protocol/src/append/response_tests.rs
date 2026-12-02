@@ -57,7 +57,7 @@ const RESPONSE_REFUSALS: &[(&str, &str)] = &[
     (r#"{"seq":9223372036854775807}"#, SEQ_RANGE),
     (r#"{"seq":9223372036854775808}"#, SEQ_RANGE),
     (r#"{"seq":18446744073709551616}"#, SEQ_RANGE),
-    (r#"{"seq":7,"seq":8}"#, "field `seq` is written twice"),
+    (r#"{"seq":7,"seq":0}"#, SEQ_RANGE),
     ("[12345]", "invalid type: sequence, expected a JSON object"),
     (
         "12345",
@@ -85,5 +85,21 @@ fn given_a_response_with_a_field_the_protocol_does_not_define_then_it_is_ignored
         r#"{"seq":7,"existing":null}"#,
     ] {
         assert_eq!(response(json), AppendResponse { seq: 7 }, "{json}");
+    }
+}
+
+// Section 2: a client ignores a response field the protocol does not
+// define, also when it is written twice, and reads a defined field written
+// twice as its last value.
+#[test]
+fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
+    for (json, seq) in [
+        (r#"{"seq":7,"seq":8}"#, 8),
+        (r#"{"seq":0,"seq":8}"#, 8),
+        (r#"{"seq":7,"x":1,"x":2}"#, 7),
+        (r#"{"x":{"y":1,"y":2},"seq":7}"#, 7),
+    ] {
+        let response: AppendResponse = serde_json::from_str(json).expect("it decodes");
+        assert_eq!(response.seq, seq, "{json}");
     }
 }

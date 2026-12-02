@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer};
 
-use super::{Fields, is_required, must_be};
+use super::{Fields, Reading, is_required, must_be};
 
 struct Body(Fields);
 
@@ -92,7 +92,7 @@ fn given_a_value_that_is_not_an_object_then_of_value_refuses_it_by_path() {
     let mut fields = fields(r#"{"a":[],"b":"{}","c":7}"#);
     for name in ["a", "b", "c"] {
         let raw = fields.take_raw(name).expect("it is present");
-        let refused = Fields::of_value("at.path", &raw).map(|_| ());
+        let refused = Fields::of_value("at.path", &raw, Reading::Request).map(|_| ());
         assert_eq!(refused, Err("field `at.path` must be an object".to_owned()));
     }
 }
@@ -106,5 +106,54 @@ fn given_the_refusals_then_each_sentence_names_the_path() {
     assert_eq!(
         must_be("seq", "an integer"),
         "field `seq` must be an integer"
+    );
+}
+
+struct ResponseBody(Fields);
+
+impl<'de> Deserialize<'de> for ResponseBody {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Fields::read_response(deserializer).map(Self)
+    }
+}
+
+fn response_fields(json: &str) -> Fields {
+    serde_json::from_str::<ResponseBody>(json)
+        .expect("the body is an object")
+        .0
+}
+
+// Section 2: requests are read strictly, responses leniently. A request
+// with a field written twice is refused (W1); in a response the last value
+// written counts, at the top and in every object inside it.
+#[test]
+fn given_a_response_with_a_field_written_twice_then_the_last_value_counts_at_every_depth() {
+    let mut outer = response_fields(r#"{"a":1,"inner":{"b":2,"b":3},"a":4}"#);
+    assert_eq!(outer.reading(), Reading::Response);
+    assert_eq!(outer.take_raw("a").expect("a is present").get(), "4");
+    let mut inner = outer
+        .optional_object("inner")
+        .expect("inner is an object")
+        .expect("inner is present");
+    assert_eq!(inner.reading(), Reading::Response);
+    assert_eq!(inner.take_raw("b").expect("b is present").get(), "3");
+    let raw = serde_json::from_str::<Box<serde_json::value::RawValue>>(r#"{"c":5,"c":6}"#)
+        .expect("it is JSON");
+    let mut element = Fields::of_value("list[0]", &raw, Reading::Response).expect("it is read");
+    assert_eq!(element.take_raw("c").expect("c is present").get(), "6");
+}
+
+#[test]
+fn given_a_request_with_a_field_written_twice_inside_an_object_then_it_is_refused_by_path() {
+    let mut outer = fields(r#"{"inner":{"b":2,"b":3}}"#);
+    assert_eq!(outer.reading(), Reading::Request);
+    assert_eq!(
+        outer.optional_object("inner").map(|_| ()),
+        Err("field `inner.b` is written twice".to_owned())
+    );
+    let refused = serde_json::from_str::<Body>(r#"{"a":1,"a":1}"#).map(|_| ());
+    assert_eq!(
+        refused.map_err(|error| error.to_string()),
+        Err("field `a` is written twice".to_owned())
     );
 }

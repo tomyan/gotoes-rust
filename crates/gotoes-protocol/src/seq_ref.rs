@@ -44,10 +44,11 @@ pub enum SeqRefProblem {
         /// The marker.
         marker: i64,
     },
-    /// `batch_index` names the event's own position or a later one.
+    /// `batch_index` is negative, or names the event's own position or a
+    /// later one.
     NotEarlier {
         /// The `batch_index` of the reference.
-        batch_index: usize,
+        batch_index: i64,
     },
 }
 
@@ -115,7 +116,7 @@ fn problem(seq_ref: SeqRef, position: usize, seen: &mut BTreeSet<i64>) -> Option
     if !seen.insert(marker) {
         return Some(SeqRefProblem::MarkerRepeated { marker });
     }
-    if batch_index >= position {
+    if usize::try_from(batch_index).map_or(true, |index| index >= position) {
         return Some(SeqRefProblem::NotEarlier { batch_index });
     }
     None
