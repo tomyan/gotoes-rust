@@ -1,110 +1,109 @@
-Commit: e1bf7e35055a4b807c5a5f3c63329e29fd77cef3
+Commit: cf8de7c3d69056320c7d95ce8b42f19e0b953561
 Verdict: fail
 
-Cold review of slice E2a (c68b533, e1bf7e3 on e1d4614), against Go
-gotoesdev/gotoes d9c89c7.
+Cold confirm review of slice E2a at cf8de7c (rework of e1bf7e3, on main
+e1d4614), against Go gotoesdev/gotoes d9c89c7 and lib/pq v1.10.9.
 
-Gate: `scripts/check full` exited 0 on the first run (858 tests passed in
-16.1 s; doc tests, docs and dependencies ok). No rerun was needed.
+Gate: `timeout 300 scripts/check full` exited 0 ("full gate passed"; 869
+tests started, including the new drop, drop-read and classify tests).
+
+## Round-1 finding 1 (named prepared statement left after a drop): fixed and tested
+
+- Every statement on the append path is now unnamed. `append.rs:178`
+  uses `query_typed`. `catalogue.rs:46` uses `query_typed_one` and `:73`
+  `query_typed_opt`. `failure.rs:50` uses `query_typed` and `notify.rs:40`
+  `execute_typed`. A grep of `src/append.rs` and `src/append/` (outside
+  the tests) finds no `prepare`, `query(`, `query_one(`, `query_opt(` or
+  `execute(` left.
+- tokio-postgres 0.7.18 `src/query.rs:62-118` (`query_typed`) and
+  `:120-173` (`execute_typed`) write Parse(""), Bind, Describe, Execute
+  and Sync into one buffer and send it as a single request. No named
+  statement is created, so a drop leaves none. The one named statement
+  `query_typed` can create is the typeinfo query in `get_type`, and only
+  for a column type that is not built in. Every column the append reads
+  is built in (int8, text, jsonb, name cast to text, and so on).
+- The parameters are now declared `text`. lib/pq declares none, and the
+  server infers them (`conn.go:836`, `b.int16(0)`). For these queries the
+  two give the same result: `pg_get_serial_sequence(text, text)`,
+  `to_regclass(text)` and `pg_notify(text, text)` take text, and the key
+  columns are `TEXT` in Go's schema (`apply_schema_test.go:78-83`).
+- Tests. `drop_tests.rs` and `drop_read_tests.rs` drop the future at
+  each statement the append sends, and each test checks
+  `pg_prepared_statements` through a simple query, which prepares
+  nothing. The statements covered are the identity sequence read, the
+  append statement waiting on a row lock and on ACCESS EXCLUSIVE, the
+  primary key read, the stored-event read for a repeated key and after a
+  duplicate key, and the notification. One test would have caught the
+  round-1 defect: `given_an_append_dropped_while_its_statement_waits_to_be_parsed_...`
+  (`drop_tests.rs:239`). There the parse itself waits on the table lock.
+  Under the old `prepare_typed` the named statement would be left and no
+  row stored, so both of its assertions would fail.
+- The two comments the round-1 report named are corrected:
+  `drop_tests.rs:1-15` and `drop_read_tests.rs:1-7`.
 
 ## Findings
 
-### 1. An append dropped while a statement is being prepared leaves a named prepared statement on the connection. Nothing records this, and two comments say a drop leaves nothing behind.
+### 1. The documentation says lib/pq sends parse, bind, execute and sync in one message. It does not. The behaviour that follows from the difference is recorded nowhere.
 
-- `crates/gotoes-postgres/src/append.rs:169` runs the append with
-  `self.client.prepare_typed(&text.sql, &types)`. In tokio-postgres 0.7.18
-  (`src/prepare.rs`, `prepare`), the client names the statement `s<N>` and
-  sends Parse, Describe and Sync on the first poll. Only after every reply
-  has arrived does it build the `Statement` whose `Drop` sends Close. If the
-  future is dropped between the send and the last reply, the server still
-  creates the statement and the client never closes it. It stays until
-  the connection ends.
-- The same happens for every other text query the append runs through the
-  driver's implicit prepare: `catalogue.rs:221` (`query_one`), `:248`
-  (`query_opt`), `failure.rs:49` (`query`) and `notify.rs:221`
-  (`execute`).
-- Go has no such leftover. lib/pq runs an unprepared query with arguments
-  through the unnamed statement (`prepareTo(query, "")`), and the next
-  Parse replaces it. Go's cached path (`append_statement_cache.go`) holds
-  prepared statements on purpose and bounds them at 32. Here a dropped
-  append adds one statement per drop and nothing bounds them. That matters
-  once slice E2b puts the append on long-lived pooled connections.
-- I checked this. In a scratch copy of the worktree (since deleted), I
-  ended
-  `given_an_append_dropped_while_its_statement_is_prepared_then_nothing_is_stored`
-  (`database_tests/append_tests/drop_tests.rs:141`) by reading
-  `pg_prepared_statements` on the append's own client. Apart from the
-  probe's own statement, it held `s5` with the text
-  `"\n\t\tWITH input(idx, id, owner, created..."`, which is the append
-  statement from the dropped prepare.
-- What the slice says instead:
-  - `drop_tests.rs:10-12`: "The reads change nothing, so a drop at one
-    leaves nothing to see".
-  - `drop_tests.rs:136-139`: "The driver had sent only the prepare, so
-    nothing ran".
-  - `append.rs:15-20` and the `Appender::append_batch` row of
-    `MAPPING.md`: "Dropping the future stops it at its next `await`".
+- `crates/gotoes-postgres/src/append.rs:15-17`: "its parse, bind,
+  execute and sync go to the server in one message, as lib/pq sends a
+  query with arguments". The same claim is at `append.rs:154-156`, on
+  `query_append_statement`.
+- lib/pq v1.10.9 sends a query with arguments in two round trips (Go's
+  DSN does not set `binary_parameters`; a grep of the Go repository finds
+  none):
+  - `conn.go:916-917`: `cn.query` calls `cn.prepareTo(query, "")`, then
+    `st.exec(args)`.
+  - `conn.go:830-849`: `prepareTo` sends Parse(""), Describe and Sync,
+    then waits for ParseComplete, the description and ReadyForQuery.
+  - Only after that does `exec` send Bind, Execute and Sync.
+  - `Exec`, which Go uses for `pg_notify` (`notification_channel.go:48`),
+    does the same.
+  
+  The unnamed statement and "no prepared statement left" do match lib/pq.
+  "In one message, as lib/pq" does not.
+- The difference changes behaviour, and the false comparison hides it.
+  - In Go, when an append's context ends while the parse waits on a lock
+    (for example on ACCESS EXCLUSIVE), lib/pq sends a cancel request
+    (`watchCancel`, `conn_go18.go`). The Bind and Execute were never sent,
+    so nothing runs.
+  - In Rust, a future dropped at that point leaves the whole statement
+    queued on the server. It runs and commits once the lock goes, and
+    `drop_tests.rs:239` asserts exactly that.
+  - Before the rework, the prepare-first path ran nothing in that window.
+    `PLAN.md` section 4 also describes `execute` as one that "prepares
+    first, so a drop after one poll runs nothing".
+  - The `Appender::append_batch` row of `MAPPING.md` (line 381) says only
+    that "the statement sent before that await runs to its end on the
+    server". It does not say that Go, cancelled at the same point, runs
+    nothing. `PLAN.md` section 4 does accept that a dropped append "can be
+    committed although its caller got no answer", but its stated reason
+    is a drop after the statement is sent whole. This window is a new
+    case that the rework adds.
+- Fix: correct the two comments to say what lib/pq does. Record in
+  `MAPPING.md` or `TIDY.md`, for the founder, that a drop while the parse
+  waits now runs the statement where Go's cancellation runs none.
+  `withContextError` and the store's cancellation are deferred to E2c,
+  and the record should say so. tokio-postgres 0.7.18 offers no unnamed
+  prepare-then-bind, so whether to keep this behaviour is not the port's
+  to settle silently.
 
-  None of them names this leftover. `PLAN.md` section 4 ("Cancellation")
-  requires "a test of what a drop at each await leaves behind". The test
-  for the prepare await checks rows and identity values but not this.
-- This is a behaviour difference from Go after a drop. The slice records
-  it nowhere: not in MAPPING, not in TIDY E2a item 6. Either remove the
-  leftover or record it as a difference for the founder, and correct the
-  two comments.
+## Rest of the rework (no finding)
 
-## Checked and found consistent with Go (no finding)
-
-- The retry: 5 attempts, a new `created` on each, and Go's exhaustion
-  text with the details joined by "; " (`append.go:44-56`;
-  `append.rs:85-98`).
-- `runAppendStatement`'s order: empty batch, prepare and repeat check,
-  sequence-name read, clock, statement (`append_statement.go:121-142`).
-- `prepareBatch` and `inBatchDuplicateError`. The earlier positions are
-  compared on the data with its markers. The repeat is compared with its
-  earlier copy on the as-written form, at sequence 0
-  (`append_statement.go:180-217`; `prepared.rs:234-274`;
-  `failure.rs:76-98`).
-- `readAppendResult`: range check before kind, the first `existing` row
-  gives the duplicate, and the inserted-count check.
-- `statementFailure`. A non-23505 error is "append statement". A 23505
-  reads the primary key; a failed read gives the classify text; a
-  violation on the primary key is a taken sequence, with the detail
-  parsed as Go's regular expression does; any other 23505 gives the
-  stored-row lookup in batch order, then "event key conflicted ..."
-  (`append_statement.go:272-293`, `sequence_taken.go:339-355`;
-  `failure.rs:105-182`).
-- Catalogue reads: Go's queries byte for byte. A NULL or empty name is
-  refused. A failed read is not kept; for the primary key, no rows gives
-  the `sql.ErrNoRows` text. The difference that Go holds a mutex across
-  the read is recorded (TIDY E2a 6.2).
-- `notifyCommitted`: nothing is sent for an empty batch, one
-  `pg_notify(channel, max)` is sent otherwise, and a failure leaves the
-  append standing and is returned with the fields Go's warning names.
-  The log is deferred to E2c, as recorded.
-- `pq_timestamp` against lib/pq v1.10.9 `FormatTimestamp`: the year-≤0
-  `AddDate` and " BC", 29 February, the zone sign from whole minutes,
-  the extra seconds, and the trimmed fraction. Each is consistent and is
-  checked against `golden/gen/pq_format_timestamp.go.txt`.
-- The recorded differences in TIDY E2a items 2 to 7 are true as stated.
-  I checked item 4 (the `isUniqueConstraintViolation` text fallback): the
-  fallback cannot be reached by a Go server error, and the slice reports
-  it rather than settling it silently. Item 7 is true too: Go compares
-  the prepared data with markers.
-- Public surface: no `pub` item added. `public-surface.txt` gains only
-  derive and impl lines of crate-private types. No new dependency; tokio
-  gains only its `sync` feature.
-- `#[expect(dead_code)]` on `mod append` under `not(test)`: the reason
-  holds, since only tests call it.
-- No test-only behaviour in library code: the `now` argument is the
-  recorded stand-in for the clock (design choice 6).
-- Waits in the tests are all bounded by `WAIT` (5 s), whose source is
-  stated (`append_tests.rs:31-36`). The race test's filler fails the
-  test on an error, as Go's does.
-
-## Notes (not findings)
-
-- `withContextError` (`context_error.go`) has no row in `MAPPING.md`. It
-  belongs with `AddEvent` and `AddEventBatch` (slice E2c), not this
-  slice, but no row says so yet. `PLAN.md` section 8 lists it among the
-  lib/pq workarounds whose guarantee needs restating.
+- MAPPING:
+  - The `query_append_statement` row and the test rows match the code.
+  - The rows for the three `append_get_by_seq_test.go` tests name the
+    Rust tests that cover them, and those tests' comments name the Go
+    tests.
+  - The `pg_stat_activity` correction matches `await_lock_wait_in`.
+  - The `withContextError` row defers it to E2c with a true reason: a
+    dropped future returns no error.
+  - The E8 row lists the drop points the tests actually cover.
+- `classify_tests.rs`:
+  - The closed-connection test, the 22P02 test on a table with no primary
+    key, the both-keys-stored test, the three tests of a reference sent
+    again and the renamed-primary-key test each follow the Go functions
+    named (`statementFailure`, `sequenceTaken`, `inBatchDuplicateError`).
+  - Every wait is bounded by `WAIT`.
+- No public item added. No new `#[expect]` and no new dependency. No
+  test-only behaviour in library code.

@@ -1,234 +1,209 @@
-Commit: e1bf7e35055a4b807c5a5f3c63329e29fd77cef3
-Verdict: fail
+Commit: cf8de7c3d69056320c7d95ce8b42f19e0b953561
+Verdict: capped
 
-# Test adversary, slice E2a, round 1
+# Test adversary, slice E2a, round 2
 
 Reviewed: the crate-private append in `crates/gotoes-postgres/src/append.rs`
-and `crates/gotoes-postgres/src/append/` (c68b533 and e1bf7e3), against Go's
-`postgresstore/append.go`, `append_statement.go`, `sequence_taken.go` and
-`notification_channel.go` at d9c89c7.
+and `crates/gotoes-postgres/src/append/` at cf8de7c. The review covers the
+rework since e1bf7e3: the unnamed statements (`query_typed`,
+`query_typed_one`, `query_typed_opt` and `execute_typed`), the new
+`classify_tests.rs`, `drop_read_tests.rs` and `drop_tests.rs`. The reference
+is Go's `postgresstore` at d9c89c7. This is round 2, the last round.
 
 Method: each wrong implementation was applied in a throwaway worktree at
-e1bf7e3. Then `cargo nextest run -p gotoes-postgres --no-fail-fast` was run
-under a timeout, against the run's PostgreSQL cluster. Unmodified, the suite
-passes 400 of 400. For each survivor, a probe test was written in the
-throwaway tree (not committed). It passes on e1bf7e3 and fails on the
-variant, which shows that the variant changes a result.
+cf8de7c. Then `cargo nextest run -p gotoes-postgres --no-fail-fast` was run
+under `timeout 600`, against the run's PostgreSQL cluster (the nextest
+setup script `scripts/test-postgres`). Unmodified, the suite passes 411 of
+411. For each survivor that a test can detect, a probe test was written in
+the throwaway tree and not committed. It passes on cf8de7c (416 of 416
+with the probes) and fails on the variant.
 
 ## Summary
 
-34 variants were run. 21 were refused. 13 passed:
+- All 8 round-1 survivors are now refused.
+- 27 new variants were run: 19 were refused and 8 passed.
+- Of the 8 that passed:
+  - 1 is class (a): n16.
+  - 4 are class (c): n15, n02, n03 and n04.
+  - 3 are equivalent: n10, n18 and n19.
 
-- 4 are class (a), two faults in two forms each: v01 and p01b, v02 and
-  p02b.
-- 3 are class (b), all from one mistake: v17, v28 and v29.
-- 1 is class (c): v18.
-- 5 are equivalent, meaning no input tells them apart from the code as
-  written: v11, v16, v23, v24 and v32.
+The verdict is capped, on n16.
 
-The verdict is fail, on the two class (a) faults and the class (b) one.
+## Round-1 survivors
 
-## Survivors of class (a)
+| Variant | Refused by |
+|---|---|
+| v01, primary key read before the code check, kept when the read succeeds | `classify_tests::given_a_closed_connection_when_the_statement_is_sent_then_it_fails_as_the_statement`, `classify_tests::given_data_that_is_not_json_on_a_table_with_no_primary_key_then_it_fails_as_the_statement` |
+| p01b, Go's shape: primary key read first, code checked after | the same two tests |
+| v02, after a conflict the loop runs in reverse | `classify_tests::given_both_keys_of_a_batch_stored_first_when_appended_then_the_first_position_is_reported` |
+| p02b, after a conflict the last stored position is kept | the same test |
+| v17, `existing` row compared with `as_written` | `classify_tests::given_a_stored_reference_sent_again_when_the_statement_finds_it_then_it_conflicts` |
+| v28, read after a conflict compared with `as_written` | `classify_tests::given_a_reference_stored_first_by_another_session_then_it_conflicts` |
+| v29, earlier in-batch position compared with `as_written` | `classify_tests::given_a_stored_reference_sent_again_before_a_repeated_key_then_it_conflicts` |
+| v18, `_pkey` suffix in place of the primary key's name | `classify_tests::given_a_renamed_primary_key_when_a_gap_marker_takes_the_sequence_then_the_retry_succeeds` |
 
-### p01b: the primary key is read before the SQLSTATE is checked
+## Survivor of class (a)
 
-This follows the shape of Go's `statementFailure`, which calls
-`sequenceTaken` before `isUniqueConstraintViolation`. Go's `sequenceTaken`
-returns before it reads the primary key when the code is not 23505. This
-version reads the key first for every failure.
-
-```diff
---- a/crates/gotoes-postgres/src/append/failure.rs
-+++ b/crates/gotoes-postgres/src/append/failure.rs
-@@ -108,12 +108,6 @@ impl Appender<'_> {
-         let unique_violation = statement.code() == Some(&SqlState::UNIQUE_VIOLATION);
--        if !unique_violation {
--            return AppendError::Driver {
--                step: DriverStep::Statement,
--                source: statement,
--            };
--        }
-         match self.sequence_taken(&statement).await {
-@@ -125,6 +119,12 @@ impl Appender<'_> {
-             Ok(None) => {}
-         }
-+        if !unique_violation {
-+            return AppendError::Driver {
-+                step: DriverStep::Statement,
-+                source: statement,
-+            };
-+        }
-         self.duplicate_after_conflict(batch, statement).await
-```
-
-v01 is an earlier form of the same fault. It reads the key before the check
-and keeps "append statement" only when that read succeeds. It also passed.
-
-No test caught it. The fault matters for any statement failure that is not
-a unique violation when the read of the primary key also fails. A lost
-connection is the realistic case. The primary key name is kept only after
-the first unique violation, so most stores do not have it. The append then
-returns `AppendError::Classify`, with the text "append statement: connection
-closed (classifying it failed: read primary key name of T: connection
-closed)". Go returns "append statement: connection closed". Every other
-failure that is not a unique violation also costs one more catalogue query.
-
-Test needed: keep the sequence name with a live client, then append on a
-closed client. Assert `AppendError::Driver { step: Statement, .. }` and the
-text "append statement: connection closed". A second test would refuse it
-too: data that is not JSON on a table with no primary key, asserting "append
-statement: invalid input syntax for type json". Both probes passed on
-e1bf7e3 and failed on p01b and on v01.
-
-### p02b: after a duplicate key, the last stored position is reported
+### n16: any integrity violation (class 23) is classified like a unique violation
 
 ```diff
 --- a/crates/gotoes-postgres/src/append/failure.rs
 +++ b/crates/gotoes-postgres/src/append/failure.rs
-@@ -160,6 +160,7 @@ impl Appender<'_> {
-     ) -> AppendError {
-+        let mut found = None;
-         for (position, batch_event) in batch.iter().enumerate() {
-@@ -170,14 +171,14 @@ impl Appender<'_> {
-                 Ok(Some(stored)) => {
--                    return duplicate_error(&event.schema_type, event.data.as_bytes(), &stored);
-+                    found = Some(duplicate_error(&event.schema_type, event.data.as_bytes(), &stored));
-                 }
-                 Ok(None) => {}
-             }
-         }
--        AppendError::Driver {
-+        found.unwrap_or(AppendError::Driver {
-             step: DriverStep::KeyConflictUnread,
-             source: statement,
--        }
-+        })
+-        let unique_violation = statement.code() == Some(&SqlState::UNIQUE_VIOLATION);
++        let unique_violation = statement.code().is_some_and(|code| code.code().starts_with("23"));
 ```
 
-v02, which runs the same loop in reverse (`.enumerate().rev()`), also passed.
+No test caught it. Two tests reach the code check, but neither uses a
+class-23 code other than 23505. The closed-connection test has no code,
+and the data that is not JSON fails with 22P02. A careless author can make
+this mistake by checking the class "integrity constraint violation" in
+place of Go's `pqErr.Code != "23505"`.
 
-No test caught it. The only tests that reach `duplicate_after_conflict`
-(`given_a_concurrent_append_of_the_same_event_key_...` and
-`given_a_duplicate_key_whose_stored_row_the_driver_cannot_read_...`) have
-just one stored key. The fault matters when a caller sends a multi-event
-batch again while the first send is still running. The module documentation
-describes this: an append that was dropped and then retried. The duplicate
-then carries the sequence of the last position, where Go reports the first.
-The in-batch path has a test for this ordering
-(`given_a_key_repeated_with_another_payload_...`). This path does not.
+The fault matters on a table where an operator has added a CHECK, foreign
+key or exclusion constraint. `schema_check.rs` admits such a constraint
+("operators may add their own", Go founder decision of 2026-10-12).
+`failure_tests` already uses an added unique index in the same way. When
+such a constraint refuses an event, Go returns "append statement: new row
+for relation "T" violates check constraint "C"". The variant reads the
+primary key and then reads every batch key. It returns
+`Driver { step: KeyConflictUnread }`, with the text "event key conflicted
+but no stored event under the batch's keys could be read: new row for
+relation ...". Where the primary key's name is not kept, a failed read
+turns this into `Classify`.
 
-Test needed: in one open transaction, hold inserts of two keys, "held-a" and
-"held-b". Append the batch [held-a, held-b], wait for its lock wait, and
-commit the held transaction. Assert
-`Duplicate::EventAlreadyExists { sequence }` with the sequence of held-a.
-The probe passed on e1bf7e3 and failed on p02b and v02.
+Probe, which passed on cf8de7c and failed on n16:
 
-## Survivors of class (b)
-
-### v17, v28 and v29: a stored row is compared with the data as written
-
-Go compares a stored row with the event's `Data`, which still holds the
-markers, in three places:
-
-- `readAppendResult`, ported as v17 in `result.rs`;
-- the end of `statementFailure`, ported as v28 in `failure.rs`;
-- the earlier-position loop of `inBatchDuplicateError`, ported as v29 in
-  `failure.rs`.
-
-The variant compares the as-written form instead. That form is used for the
-in-batch copy, and an author could easily confuse the two fields of
-`PreparedBatchEvent`.
-
-```diff
---- a/crates/gotoes-postgres/src/append/result.rs        (v17)
--                batch_event.event.data.as_bytes(),
-+                &batch_event.as_written,
---- a/crates/gotoes-postgres/src/append/failure.rs       (v28)
--                    return duplicate_error(&event.schema_type, event.data.as_bytes(), &stored);
-+                    return duplicate_error(&event.schema_type, &batch_event.as_written, &stored);
---- a/crates/gotoes-postgres/src/append/failure.rs       (v29)
--                    return duplicate_error(&event.schema_type, event.data.as_bytes(), &stored);
-+                    return duplicate_error(&event.schema_type, &earlier.as_written, &stored);
+```rust
+#[tokio::test]
+async fn probe_n16_check_violation_fails_as_the_statement() {
+    let table = AppendTable::new("probe_check_").await;
+    let name = &table.table;
+    table.client.batch_execute(&format!(
+        "ALTER TABLE {name} ADD CONSTRAINT {name}_no_withdrawn CHECK (schema_type <> 'quote_withdrawn_v1')"
+    )).await.expect("add the check");
+    let mut event = test_event("quote", "x");
+    event.schema_type = "quote_withdrawn_v1".to_owned();
+    let error = table.append(&[event]).await.expect_err("the check refuses it");
+    assert_eq!(error.to_string(), format!(
+        "append statement: new row for relation \"{name}\" violates check constraint \"{name}_no_withdrawn\""));
+    assert!(matches!(error, AppendError::Driver { .. }), "{error:?}");
+}
 ```
 
-No test caught any of the three. A marker never equals a stored sequence,
-so Go always reports a stored event with references that is sent again as
-an `IdempotencyConflict`. The variant reports `EventAlreadyExists` when the
-batch position a reference names equals the sequence that the stored row's
-reference holds. Take a fresh table and store [a, b → 0], at sequences 1
-and 2. Then append [c, d, b → 1]. Go reports a conflict at 2, and v17
-reports "already exists" at 2. This can only happen where stored sequences
-are as small as batch positions, so it is class (b).
-
-Tests needed, one for each site:
-
-- the case above, through the statement's `existing` rows. The probe passed
-  on e1bf7e3 and failed on v17.
-- the same case through the held-insert race, for `duplicate_after_conflict`
-  (v28).
-- the same case with a repeated key later in the batch, for
-  `in_batch_duplicate_error` (v29).
-
-The v28 and v29 cases follow from the same comparison. They were not run
-with a probe of their own.
+Test needed: an operator's CHECK constraint (or foreign key) refuses an
+event. Assert `AppendError::Driver { step: Statement, .. }` and the text
+"append statement: new row for relation ... violates check constraint ...".
 
 ## Class (c) variants that passed
 
-v18 hard-codes the primary key name. It reads the primary key, so that the
-no-primary-key test still sees `Classify`, and then ignores the name and
-tests `constraint.ends_with("_pkey")`. Writing it takes intent: the read's
-result is kept only to defeat
-`given_a_table_with_no_primary_key_when_a_sequence_is_taken_then_classifying_fails`.
+### n15: a unique violation with no constraint name is taken as the primary key's
 
 ```diff
--        if constraint != primary_key {
-+        if !constraint.ends_with("_pkey") || primary_key.is_empty() {
+-        let constraint = server.and_then(|error| error.constraint()).unwrap_or("");
++        let constraint = server.and_then(|error| error.constraint()).unwrap_or(primary_key.as_str());
 ```
 
-Test that would refuse it: rename the table's primary key, for example to
-`quotes_seq_key`, insert a gap marker at the next value, and assert that the
-append retries and succeeds.
+PostgreSQL names the constraint in every unique violation that an index
+raises. The only way to get 23505 with no constraint name is a function
+that raises it itself, such as an operator's trigger
+`RAISE EXCEPTION USING ERRCODE = 'unique_violation'`. That is an unusual
+setup. Go compares `""` with the primary key's name and reports the
+conflict unread. The variant retries five times and fails with
+`SequenceTakenOnEveryAttempt` ("sequence not named by PostgreSQL: " each
+time). Test that would refuse it: probe
+`probe_n15_unique_violation_with_no_constraint_is_not_a_taken_sequence`, a
+BEFORE INSERT trigger that raises 23505 with no constraint. Assert the
+"event key conflicted but no stored event ..." text. The probe passed on
+cf8de7c and failed on n15.
+
+### n02, n03 and n04: a read or the notification runs as a named statement
+
+```diff
+--- a/crates/gotoes-postgres/src/append/notify.rs          (n02)
+-            .execute_typed(
+-                NOTIFY_SQL,
+-                &[(&channel, Type::TEXT), (&payload, Type::TEXT)],
+-            )
++            .execute(NOTIFY_SQL, &[&channel, &payload])
+--- a/crates/gotoes-postgres/src/append/catalogue.rs       (n03)
+-            .query_typed_one(SEQUENCE_NAME_QUERY, &[(&table, Type::TEXT)])
++            .query_one(SEQUENCE_NAME_QUERY, &[&table])
+--- a/crates/gotoes-postgres/src/append/catalogue.rs       (n04)
+-            .query_typed_opt(PRIMARY_KEY_QUERY, &[(&table, Type::TEXT)])
++            .query_opt(PRIMARY_KEY_QUERY, &[&table])
+```
+
+Each is the pre-rework call. tokio-postgres prepares a named statement
+(`s0`, ...), runs it and closes it. No test caught them. The commit message
+and the doc of `drop_tests.rs` say that every drop test checks
+`pg_prepared_statements`. The check reads the table after the drop, and by
+then tokio-postgres has closed the statement. None of these three
+statements waits while it is parsed: two of them name no user table, and
+`pg_constraint` is never locked exclusively. So the drop always lands after
+the parse, and the drop tests cannot tell these statements from unnamed
+ones. Only `n01` (the append statement) and `n05` (the stored-event read)
+were refused. Their parse waits on the table lock.
+
+No result differs from Go. The differences are one more round trip per
+call, and a named statement on the session while the call runs. A named
+statement is left behind only if a drop lands in the parse round trip. The
+differences can be seen only through an unusual setup: a function on the
+server that reads `pg_prepared_statements`, or a pooler in transaction
+mode. Tests that would refuse them: probes `probe_n02_notification_is_unnamed`,
+`probe_n03_sequence_read_is_unnamed` and
+`probe_n04_primary_key_read_is_unnamed`. Each shadows the function the
+statement calls (`pg_notify`, `pg_get_serial_sequence` or `to_regclass`)
+with one that records the session's `pg_prepared_statements` in a log
+table before it calls `pg_catalog`'s. Each asserts that every recorded list
+is empty. Each probe passed on cf8de7c and failed on its variant (n03
+recorded `["s0"]`).
 
 ## Equivalent variants that passed (no input tells them apart)
 
-- v11, in `notify.rs`: `seqs.last()` in place of `max()`. The sequences are
-  strictly increasing in batch order. The order test asserts this.
-- v16, in `prepared.rs`: the repeat check is moved before the as-written
-  preparation, but both branches still prepare first. The probe with an
-  unwritable marker on a repeated key gave `Prepare { position: 1 }` as
-  before.
-- v23, in `notify.rs`: the channel name is lowercased. `validate_table_name`
-  admits only `[a-z_][a-z0-9_]*`.
-- v24, in `result.rs`: `kind != "inserted"` in place of
-  `kind == "existing"`. The statement writes only those two kinds.
-- v32, in `result.rs`: two struct fields are reordered in the scan. The
-  column indices are the same.
+- n10, in `append.rs`: the append statement's parameters are declared
+  `varchar`, not `text`. Every use casts them or assigns them to `text`
+  columns, and an unbounded `varchar` behaves as `text` there.
+- n19, in `catalogue.rs`: the sequence-name parameter is declared
+  `varchar`. `pg_get_serial_sequence(text, text)` takes it by an implicit
+  cast.
+- n18, in `failure.rs`: `rows.last()` in place of `rows.first()` in
+  `existing_event_content`. The event-key unique constraint allows at most
+  one row. Without that constraint the row order is unspecified, in Go too.
 
 ## Refused variants
 
 | Variant | Wrong implementation | Refused by |
 |---|---|---|
-| v03 | in-batch copy takes the repeat's schema type | `prepare_tests::given_a_key_repeated_twice_...` |
-| v04 | 4 attempts | `retry_tests::given_four_...`, `given_five_...`, `failure_tests::given_a_violation_detail_...` |
-| v05 | 6 attempts | `retry_tests::given_five_...`, `failure_tests::given_a_violation_detail_...` |
-| v06 | `Classify` retried like a taken sequence | `failure_tests::given_a_table_with_no_primary_key_...` |
-| v07 | only the last lost sequence kept | `retry_tests::given_five_...`, `failure_tests::given_a_violation_detail_...` |
-| v08 | sequence name never kept | `failure_tests::given_catalogue_reads_...` |
-| v09 | primary key name never kept | `failure_tests::given_catalogue_reads_...` |
-| v10 | notification carries the lowest sequence | `notify_tests` (ten events, both tests) |
-| v12 | `batch_size` fixed at 1 | `notify_tests::given_pg_notify_fails_when_ten_...` |
-| v13 | `(seq)=(N` matched without `)` | `text_tests::given_violation_details_...` |
-| v14 | offset sign from seconds | `parameter_tests::given_times_at_other_offsets_...` |
-| v15 | fraction not trimmed | `parameter_tests` (two tests) |
-| v19 | failed primary key read ignored | `failure_tests::given_a_table_with_no_primary_key_...` |
-| v20 | `inserted < len` | `result_tests::given_more_inserted_rows_...` |
-| v21 | failed read after duplicate skipped | `stored_failure_tests::given_a_duplicate_key_whose_stored_row_...` |
-| v22 | non-unique failure classified as an unread conflict | `failure_tests::given_data_that_is_not_json_...` |
-| v25 | origin actor and agent swapped | `parameter_tests::given_a_batch_...`, `order_tests::given_markers_...`, `duplicate_tests::...different_origin...` |
-| v26 | duplicate check context names position + 1 | `failure_tests::given_a_repeated_key_and_no_table_...`, `stored_failure_tests::given_a_repeated_key_...` |
-| v27 | position equal to the batch length accepted | `result_tests::given_a_row_naming_a_position_outside_...` |
-| v30 | last attempt returns its own result | `retry_tests::given_five_...`, the race test, `failure_tests::given_a_violation_detail_...` |
-| v31 | payload in hexadecimal | `notify_tests::...ten_events...highest_sequence` |
+| n01 | append statement prepared as a named statement (`prepare_typed` and `query`) | `drop_tests::given_an_append_dropped_while_its_statement_waits_to_be_parsed_...` |
+| n05 | stored-event read as a named statement | `drop_read_tests::given_an_append_dropped_while_it_reads_for_a_repeated_key_...`, `..._after_a_duplicate_key_...` |
+| n06 | stored-event read: owner and namespace swapped | 9 tests, among them `classify_tests::given_both_keys_...`, `duplicate_tests::given_a_key_repeated_...` |
+| n07 | stored-event read: aggregate type and id swapped | 9 tests, as n06 |
+| n08 | stored-event read: aggregate id in place of id | 9 tests, as n06 |
+| n09 | notification payload is the batch size | `notify_tests` (both listener tests) |
+| n11 | append parameters declared `unknown` | 38 tests |
+| n12 | no primary key read as an empty name | `failure_tests::given_a_table_with_no_primary_key_...` |
+| n13 | in-batch earlier positions read in reverse | `duplicate_tests::given_a_key_repeated_with_another_payload_...` |
+| n14 | after a conflict, only position 0 is read | `classify_tests::given_a_reference_stored_first_by_another_session_...`, `stored_failure_tests::given_a_duplicate_key_whose_stored_row_...` |
+| n17 | clock read once for all attempts | `retry_tests::given_four_...`, `order_tests::given_an_empty_batch_...` |
+| n20 | an empty batch notifies with payload 0 | `order_tests::given_an_empty_batch_...` |
+| n21 | taken-sequence text from the message, not the detail | `failure_tests::given_a_violation_detail_...`, `retry_tests::given_five_...` |
+| n22 | unread conflict reported as "append statement" | `failure_tests::given_a_unique_violation_on_no_event_key_...` |
+| n23 | kept sequence name ignored on a closed client | `classify_tests::given_a_closed_connection_...`, `failure_tests::given_catalogue_reads_...` |
+| n25 | erasure time never sent | `parameter_tests::given_a_batch_...`, two `order_tests` |
+| n26 | seconds of the offset dropped | `parameter_tests::given_times_at_other_offsets_...` |
+| n27 | year 0 written as AD | `parameter_tests::given_other_days_of_a_year_before_1_...`, `given_utc_times_...` |
+| n28 | fraction truncated to microseconds | `parameter_tests::given_utc_times_...`, `order_tests::given_a_creation_time_with_nanoseconds_...` |
 
-The runner, the variant lists, the diffs, the logs and the probe tests are in
-the session scratchpad, `adv-E2a-tools/`.
+The runner, the variant lists (`r1.py`, `new.py`, `probes.py`), the diffs,
+the logs and the probe file `zz_probe_tests.rs` are in the session
+scratchpad, `adv2-E2a-tools/`.
+
+## Entries for TIDY.md
+
+- `reviews/E2a/adversary.md`, n16, class (a): `statement_failure` treats
+  only 23505 as a unique violation, and no test asserts this for another
+  class-23 code. Test that would refuse it: an operator's CHECK constraint
+  refuses an event, and the append fails with
+  `AppendError::Driver { step: Statement, .. }` and "append statement: new
+  row for relation ... violates check constraint ..." (probe
+  `probe_n16_check_violation_fails_as_the_statement` above).
