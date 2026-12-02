@@ -10,13 +10,16 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::go_quote::go_quote;
-use super::go_quote_table::NOT_PRINTABLE;
 use super::queries::{
     COLUMNS_QUERY, CONSTRAINTS_QUERY, ColumnRow, ConstraintRow, INDEXES_QUERY, IndexRow,
     TABLE_EXISTS_QUERY,
 };
-use super::{ExpectedDefinition, ExpectedSchema, SchemaCheckError, TableCatalogue, check_schema};
+use super::{SchemaCheckError, TableCatalogue, check_schema};
+use crate::go_quote::quote;
+use crate::go_quote_table::NOT_PRINTABLE;
+use crate::schema::{
+    EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, RETIRED_COLUMNS, constraint_name, index_name,
+};
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_schema_check.json");
 
@@ -116,10 +119,9 @@ fn the_query_texts_are_the_ones_go_sends() {
     assert_eq!(golden().queries, expected);
 }
 
-fn columns_of(schema: &ExpectedSchema) -> Vec<Column> {
+fn columns() -> Vec<Column> {
     let text = str::to_owned;
-    schema
-        .columns
+    EVENT_COLUMNS
         .iter()
         .map(|c| {
             (
@@ -133,10 +135,22 @@ fn columns_of(schema: &ExpectedSchema) -> Vec<Column> {
         .collect()
 }
 
-fn names_of(definitions: &[ExpectedDefinition]) -> Vec<Named> {
-    definitions
+fn indexes(table_name: &str) -> Vec<Named> {
+    EVENT_INDEXES
         .iter()
-        .map(|d| (d.name.clone(), d.definition.to_owned()))
+        .map(|i| (index_name(table_name, i.suffix), i.definition.to_owned()))
+        .collect()
+}
+
+fn constraints(table_name: &str) -> Vec<Named> {
+    EVENT_CONSTRAINTS
+        .iter()
+        .map(|c| {
+            (
+                constraint_name(table_name, c.suffix),
+                c.definition.to_owned(),
+            )
+        })
         .collect()
 }
 
@@ -149,27 +163,27 @@ fn the_expected_schema_is_go_s_definition_for_every_table_name() {
         "the generator writes eleven table names"
     );
     for want in golden.expected {
-        let got = ExpectedSchema::for_table(&want.table);
         assert_eq!(
-            columns_of(&got),
+            columns(),
             want.columns,
             "columns for table {:?}",
             want.table
         );
         assert_eq!(
-            names_of(&got.indexes),
+            indexes(&want.table),
             want.indexes,
             "indexes for table {:?}",
             want.table
         );
         assert_eq!(
-            names_of(&got.constraints),
+            constraints(&want.table),
             want.constraints,
             "constraints for table {:?}",
             want.table
         );
         assert_eq!(
-            got.retired_columns, want.retired_columns,
+            RETIRED_COLUMNS.as_slice(),
+            want.retired_columns,
             "retired columns for table {:?}",
             want.table
         );
@@ -233,8 +247,8 @@ fn a_string_is_quoted_as_go_s_percent_q_quotes_it() {
         287,
         "every code point below U+0100 and the generator's 31 texts"
     );
-    for quote in quotes {
-        assert_eq!(go_quote(&quote.text), quote.quoted, "text {:?}", quote.text);
+    for case in quotes {
+        assert_eq!(quote(&case.text), case.quoted, "text {:?}", case.text);
     }
 }
 
@@ -288,7 +302,7 @@ fn every_boundary_of_the_table_is_quoted_as_the_table_says() {
         {
             let want = quoted_from_table(character, !escaped(u32::from(character)));
             assert_eq!(
-                go_quote(&character.to_string()),
+                quote(&character.to_string()),
                 want,
                 "U+{:04X}",
                 u32::from(character)

@@ -17,7 +17,7 @@
 //
 // (Write the output path as an absolute path: go test runs in the package
 // directory.) The file also records which code points Go's %q escapes;
-// crates/gotoes-postgres/src/schema_check/go_quote_table.rs holds the same
+// crates/gotoes-postgres/src/go_quote_table.rs holds the same
 // ranges and a test compares the two.
 package postgresstore
 

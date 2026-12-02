@@ -6,7 +6,8 @@
 //! with the store, in a later slice.
 
 use super::queries::{ColumnRow, ConstraintRow, IndexRow};
-use super::{ExpectedSchema, SchemaCheckError, TableCatalogue, check_schema};
+use super::{SchemaCheckError, TableCatalogue, check_schema};
+use crate::schema::{EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, index_name};
 
 /// The table name of these tests. Go's tests use a name unique to the run.
 pub(super) const TABLE: &str = "quotes";
@@ -54,22 +55,18 @@ fn constraint(name: &str, definition: &str) -> ConstraintRow {
 impl Rows {
     /// The rows of a table as `ApplySchema` leaves it.
     pub(super) fn applied(table: &str) -> Self {
-        let expected = ExpectedSchema::for_table(table);
         Self {
-            columns: expected
-                .columns
+            columns: EVENT_COLUMNS
                 .iter()
                 .map(|c| column(c.name, c.data_type, c.not_null, c.identity, c.default_sql))
                 .collect(),
-            indexes: expected
-                .indexes
+            indexes: EVENT_INDEXES
                 .iter()
-                .map(|i| index(&i.name, i.definition, false, true))
+                .map(|i| index(&index_name(table, i.suffix), i.definition, false, true))
                 .collect(),
-            constraints: expected
-                .constraints
+            constraints: EVENT_CONSTRAINTS
                 .iter()
-                .map(|c| constraint(&c.name, c.definition))
+                .map(|c| constraint(&constraint_name(table, c.suffix), c.definition))
                 .collect(),
         }
     }

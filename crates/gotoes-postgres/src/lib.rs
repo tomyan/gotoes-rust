@@ -83,6 +83,14 @@ mod go_quote;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
+mod go_quote_table;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod go_text;
 #[cfg_attr(
     not(test),

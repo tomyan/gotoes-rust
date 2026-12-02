@@ -8,7 +8,7 @@
 
 /// Inclusive ranges in ascending order: start, end, start, end. The
 /// surrogates are among them, though no `char` is one.
-pub(super) const NOT_PRINTABLE: [u32; 1422] = [
+pub(crate) const NOT_PRINTABLE: [u32; 1422] = [
     128, 160, 173, 173, 888, 889, 896, 899, 907, 907, 909, 909, 930, 930, 1_328, 1_328, 1_367,
     1_368, 1_419, 1_420, 1_424, 1_424, 1_480, 1_487, 1_515, 1_518, 1_525, 1_541, 1_564, 1_564,
     1_757, 1_757, 1_806, 1_807, 1_867, 1_868, 1_970, 1_983, 2_043, 2_044, 2_094, 2_095, 2_111,

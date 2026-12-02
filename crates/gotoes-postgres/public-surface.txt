@@ -77,10 +77,6 @@ src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 src/reader_failure.rs: impl ReaderProblem {
-src/schema_check/expected.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/schema_check/expected.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/schema_check/expected.rs: impl ExpectedSchema {
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]

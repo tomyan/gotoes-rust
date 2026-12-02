@@ -2,7 +2,8 @@
 //! the part of Go's `schema_check.go` that needs no connection. The store
 //! runs the four queries of [`queries`] with the table's name as their one argument
 //! and gives the rows to [`TableCatalogue::from_rows`]; [`check_schema`]
-//! compares them with [`ExpectedSchema`] and changes nothing.
+//! compares them with the table definition of [`crate::schema`] and changes
+//! nothing.
 //!
 //! A missing table, a missing column or a retired one, a column of another
 //! type, nullability, default or identity, a missing index or one with
@@ -13,9 +14,6 @@
 
 #[cfg(test)]
 mod catalogue_tests;
-mod expected;
-mod go_quote;
-mod go_quote_table;
 #[cfg(test)]
 mod golden_tests;
 pub(crate) mod queries;
@@ -25,9 +23,11 @@ mod tests;
 use std::collections::HashMap;
 use std::fmt;
 
-use expected::IDENTITY_ALWAYS;
-pub(crate) use expected::{ExpectedColumn, ExpectedDefinition, ExpectedSchema};
-use go_quote::go_quote;
+use crate::go_quote::quote;
+use crate::schema::{
+    EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, IDENTITY_ALWAYS, RETIRED_COLUMNS,
+    SchemaColumn, SchemaIndex, constraint_name, index_name,
+};
 use queries::{ColumnRow, ConstraintRow, IndexRow};
 
 /// A table's shape as the system catalogues report it, by name (Go's
@@ -48,7 +48,7 @@ pub(crate) enum SchemaCheckError {
         /// The table's name.
         table_name: String,
     },
-    /// The table exists and differs from [`ExpectedSchema`].
+    /// The table exists and differs from the definition in [`crate::schema`].
     Differs {
         /// The table's name.
         table_name: String,
@@ -132,29 +132,32 @@ impl TableCatalogue {
     /// How the catalogue differs from the schema required of the table
     /// named `table_name`, one sentence each, in the definition's order
     /// (Go's `differencesFrom`). Empty when they agree.
+    /// The table name is used as given: Go's `indexName` and
+    /// `constraintName` do not check it.
     pub(crate) fn differences_from(&self, table_name: &str) -> Vec<String> {
-        let expected = ExpectedSchema::for_table(table_name);
         let mut differences = Vec::new();
-        for want in expected.columns {
+        for want in &EVENT_COLUMNS {
             self.column_differences(want, &mut differences);
         }
-        for &name in expected.retired_columns {
+        for name in RETIRED_COLUMNS {
             if self.columns.contains_key(name) {
                 differences.push(format!(
                     "column {name} was retired and the table is outdated"
                 ));
             }
         }
-        for want in &expected.indexes {
-            self.index_differences(want, &mut differences);
+        for want in &EVENT_INDEXES {
+            let name = index_name(table_name, want.suffix);
+            self.index_differences(&name, want, &mut differences);
         }
-        for want in &expected.constraints {
-            self.constraint_difference(want, &mut differences);
+        for want in &EVENT_CONSTRAINTS {
+            let name = constraint_name(table_name, want.suffix);
+            self.constraint_difference(&name, want.definition, &mut differences);
         }
         differences
     }
 
-    fn column_differences(&self, want: &ExpectedColumn, differences: &mut Vec<String>) {
+    fn column_differences(&self, want: &SchemaColumn, differences: &mut Vec<String>) {
         let name = want.name;
         let Some(got) = self.columns.get(name) else {
             differences.push(format!("missing column {name}"));
@@ -171,7 +174,7 @@ impl TableCatalogue {
             differences.push(format!("column {name} is {got}, want {want}"));
         }
         if got.default_sql != want.default_sql {
-            let (got, want) = (go_quote(&got.default_sql), go_quote(want.default_sql));
+            let (got, want) = (quote(&got.default_sql), quote(want.default_sql));
             differences.push(format!("column {name} has default {got}, want {want}"));
         }
         if got.identity != want.identity {
@@ -180,8 +183,7 @@ impl TableCatalogue {
         }
     }
 
-    fn index_differences(&self, want: &ExpectedDefinition, differences: &mut Vec<String>) {
-        let name = &want.name;
+    fn index_differences(&self, name: &str, want: &SchemaIndex, differences: &mut Vec<String>) {
         let Some(got) = self.indexes.get(name) else {
             differences.push(format!("missing index {name}"));
             return;
@@ -200,15 +202,11 @@ impl TableCatalogue {
         }
     }
 
-    fn constraint_difference(&self, want: &ExpectedDefinition, differences: &mut Vec<String>) {
-        let name = &want.name;
+    fn constraint_difference(&self, name: &str, want: &str, differences: &mut Vec<String>) {
         match self.constraints.get(name) {
             None => differences.push(format!("missing constraint {name}")),
-            Some(got) if got != want.definition => {
-                differences.push(format!(
-                    "constraint {name} is {got}, want {}",
-                    want.definition
-                ));
+            Some(got) if got != want => {
+                differences.push(format!("constraint {name} is {got}, want {want}"));
             }
             Some(_) => {}
         }

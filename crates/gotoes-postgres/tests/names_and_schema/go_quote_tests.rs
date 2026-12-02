@@ -102,3 +102,13 @@ fn a_combining_mark_is_printed_wherever_it_stands() {
 fn the_replacement_character_is_printed() {
     assert_eq!(quote("ev\u{fffd}ents"), "\"ev\u{fffd}ents\"");
 }
+
+#[test]
+fn a_character_assigned_after_go_s_unicode_version_is_written_as_an_escape() {
+    // U+1C89 CYRILLIC CAPITAL LETTER TJE was assigned in Unicode 16. Go
+    // 1.24 has Unicode 15 and escapes it: strconv.Quote("ev\u1c89ents") is
+    // "ev\u1c89ents" and strconv.QuoteRune('\u1c89') is '\u1c89', checked
+    // with go1.24.7. Rust 1.97 has Unicode 17 and would print it.
+    assert_eq!(quote("ev\u{1c89}ents"), r#""ev\u1c89ents""#);
+    assert_eq!(quote_char('\u{1c89}'), r"'\u1c89'");
+}

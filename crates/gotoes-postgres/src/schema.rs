@@ -116,6 +116,12 @@ pub(crate) const EVENT_CONSTRAINTS: [SchemaConstraint; 2] = [
     },
 ];
 
+/// Columns GoToES once declared and no longer does (Go's `retiredColumns`,
+/// `retired_columns.go`). A table that still has one is refused by the
+/// schema check. `erasure_on_newer_aggregate_event` was the erase-on-newer
+/// feature, removed from Go on 2026-10-12.
+pub(crate) const RETIRED_COLUMNS: [&str; 1] = ["erasure_on_newer_aggregate_event"];
+
 /// The name of the index with this suffix on the table.
 pub(crate) fn index_name(table_name: &str, suffix: &str) -> String {
     format!("idx_{table_name}_{suffix}")

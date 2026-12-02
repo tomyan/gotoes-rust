@@ -3,7 +3,8 @@
 //! and these tests state the properties of that text one at a time.
 
 use crate::schema::{
-    EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, create_table_sql, index_name,
+    EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, RETIRED_COLUMNS, constraint_name,
+    create_table_sql, index_name,
 };
 
 /// The text for the default table, as Go's `createTableSQL("events")` writes it.
@@ -126,4 +127,17 @@ fn the_suffixes_are_gos_eight_indexes_and_two_constraints() {
         EVENT_CONSTRAINTS.map(|constraint| constraint.suffix),
         ["pkey", "unique_event"]
     );
+}
+
+#[test]
+fn a_retired_column_is_not_a_column_of_the_table_and_the_text_does_not_create_it() {
+    // Go's retired_columns.go: a column GoToES once declared and no longer
+    // does. The schema check refuses a table that still has one, so the
+    // text that creates the table must not create it.
+    assert_eq!(RETIRED_COLUMNS, ["erasure_on_newer_aggregate_event"]);
+    let sql = create_table_sql("quotes");
+    for retired in RETIRED_COLUMNS {
+        assert!(EVENT_COLUMNS.iter().all(|column| column.name != retired));
+        assert!(!sql.contains(retired), "{retired}");
+    }
 }
