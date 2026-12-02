@@ -1,73 +1,76 @@
-Commit: 3b57524dd9bb524a77bd19053495b83ea8230f8a
+Commit: 8c0e0262fac5e616cf42edc24df25139a2e82770
 Verdict: fail
 
-Cold review of slice W1 (`gotoes-protocol`), commits aec63b9 and 3b57524 on 3fa1939.
-References: `PROTOCOL.md` at gotoes-meta 0b2377b; Go `gotoesdev/gotoes` at d9c89c7.
+Confirm cold review of slice W1 (`gotoes-protocol`): the rework 8c0e026 on 3b57524, and the whole slice `git diff 3fa1939..8c0e026` outside `reviews/`.
+References: `PROTOCOL.md` at gotoes-meta 095fe02 (W17 and W18 added to section 12; sections 2 and 5 amended); Go `gotoesdev/gotoes` at d9c89c7.
 
-`scripts/check full` at 3b57524 exits 0 (759 tests, 99 of them in `gotoes-protocol`).
-Each behaviour below was confirmed by a probe binary built outside the worktree against the crate at this commit.
+`scripts/check full` at 8c0e026 exits 0: 767 tests run, 767 passed. `cargo nextest list -p gotoes-protocol` lists 107. Both match the commit message.
+The behaviours below were confirmed by a probe test, built in a copy of the tree outside the worktree.
 
-## Findings
+## Earlier findings
 
-### 1. Response decoders refuse a field written twice, including a field the protocol says to ignore
+1. **Response decoders refused a field written twice.** Fixed, as W18 decides.
+   - `Fields` now carries a `Reading` (`src/fields.rs:66-73`). `read_response` is used by `AppendResponse` (`src/append.rs:163`), `BatchResponse` (`src/batch.rs:117`), `HealthResponse` (`src/health.rs:50`) and `ErrorBody` (`src/error.rs:62`). Nested objects inherit the reading through `optional_object` (`src/fields.rs:194`) and the health `reasons` (`src/health.rs:60-61`).
+   - Requests still refuse a duplicate at every depth: the batch elements and references use `Reading::Request`, `src/batch.rs:69, 81`.
+   - Probe results:
+     - `{"seq":1,"x":1,"x":2}` gives seq 1.
+     - `{"seq":7,"seq":8}` gives 8.
+     - `{"seq":"x","seq":9}` gives 9.
+     - `{"seq":7,"seq":9}` gives 9.
+     - An error body whose `error` is written twice reads the last one, and that one alone decides whether the body is refused.
+     - `seq_refs[0].marker` and `erasure.expires_at` written twice in a batch request are refused, naming the path.
+   - The doc comments and the MAPPING rows for §4 response, §5 response, §9 and §10 now say this.
+2. **`marker` and `batch_index` out of range.** Fixed, as W17 decides.
+   - `SeqRef::batch_index` and `SeqRefProblem::NotEarlier::batch_index` are `i64`, matching the amended MAPPING rows and `public-surface.txt`.
+   - A value outside i64 is refused at decoding, naming the field and the range. Probe: `99999999999999999999` gives "field `events[0].seq_refs[0].marker` must be an integer from -9223372036854775808 to 9223372036854775807".
+   - A negative `batch_index` decodes and `validate_seq_refs` refuses it as `NotEarlier` (`src/seq_ref.rs:119`). This matches Go `internal/store/prepare_batch_event.go:27` (`batchIndex < 0 || batchIndex >= position`).
+   - With W17, the values left at decoding are exactly those section 5 now calls `invalid_request`. The W7 ordering point therefore no longer applies to any integer that fits.
+3. **Empty `state`, `condition` or `kind`.** Fixed.
+   - Health uses `required(.., "a string")` (`src/health.rs:55, 72`). Probe: `{"state":"",...}` decodes with `state: ""`.
+   - `ErrorBody::decode` reads `kind: ""` as `ErrorKind::Unknown { status, kind: "" }` (`src/error.rs:70`; probe confirmed).
+   - One doc comment was left behind; see new finding A.
+4. **Golden file lacks the section 6 query example.** Answered in the commit message: the query options are not this slice's types.
+   - The file's `source` text and `tests/examples.rs` already say truthfully which sections are covered.
+   - The examples did not change between 0b2377b and 095fe02: that commit changes prose lines only. So the file's "copied ... at 0b2377b" is still accurate.
+   - I accept the answer.
+5. **Go commit of the reasons.** Fixed. The LEDGER row and the MAPPING §10 row now name d9c89c7.
 
-- `crates/gotoes-protocol/src/fields.rs:72-76, 117-124`: `Fields::read` refuses any object with a field written twice.
-- `AppendResponse` (`src/append.rs:160-170`), `BatchResponse` (`src/batch.rs:105-116`), `HealthResponse` (`src/health.rs:45-50`) and `ErrorBody::decode` (`src/error.rs:48-73`, both the outer object and `error`) all decode through it.
-- Observed results:
-  - `{"seq":1,"x":1,"x":2}` as `AppendResponse` gives the error "field `x` is written twice".
-  - `BatchResponse`, `HealthResponse` and `ErrorBody::decode` refuse the same kind of body in the same way. For `ErrorBody` the message is "field `error.x` is written twice".
-- `PROTOCOL.md` section 2 says "A client must ignore a response field this document does not define". S7 says unknown fields are "ignored in responses", and W4 says the same. W1 refuses a field written twice "in a request" only.
-- So refusing a duplicated *undefined* field breaks section 2.
-- Refusing a duplicated *defined* field (`{"seq":7,"seq":8}`, tested in `src/append/response_tests.rs:60`, `src/health/tests.rs:162`, `src/error/decode_tests.rs:259-263`) is a rule the protocol does not set. The slice decided it on its own.
-- The documentation says otherwise:
-  - The doc comments on `AppendResponse` (`src/append.rs:146-153`), `BatchResponse` (`src/batch.rs:93-98`), `HealthResponse` (`src/health.rs:18-21`) and `ErrorBody::decode` (`src/error.rs:40-47`) list what decoding refuses. None of them lists a duplicated field, and each says an undefined field is ignored.
-  - The MAPPING area B rows for §4 response, §5 response, §9 health and §10 error body say the same.
+## New findings
 
-### 2. A malformed or out-of-range `marker` or `batch_index` is `invalid_request` where the protocol gives `invalid_seq_ref`
+### A. `ErrorBody::decode`'s `# Errors` section still says `kind` must be non-empty
 
-- `src/batch.rs:84-85` decodes `marker` as `i64` and `batch_index` as `usize`. A value outside those types fails decoding, and the server answers that with `invalid_request`.
-- Observed results:
-  - `"marker": 99999999999999999999` gives "field `events[1].seq_refs[0].marker` must be an integer".
-  - `"batch_index": -1` gives "... must be a non-negative integer".
-  - `"batch_index": 18446744073709551616` gives the same.
-- `PROTOCOL.md` section 5 reserves `invalid_request` for a value "that is not an integer in JSON number form". All three values are integers in JSON number form.
-- Section 5 also says the batch "must" be refused with `invalid_seq_ref` when a marker "is outside the range" or the index "names its own position or a later one". `99999999999999999999` and `18446744073709551616` fall under those rules.
-- The W7 order breaks as well. Decoding runs over the whole batch before `validate_seq_refs`, so a reference in event 5 with an over-large marker is reported (as `invalid_request`) ahead of a structural fault in event 0. Section 5 says the first reference in request order is the one reported.
-- For a negative `batch_index` the protocol text says nothing. Go refuses it in the same check as an index that is not earlier (`internal/store/prepare_batch_event.go:27`, `batchIndex < 0 || batchIndex >= position`), which is a sequence-reference refusal, not a shape refusal. Rust has decided this case itself.
-- The MAPPING §5 request row documents the decoding rule ("`marker` not an integer that fits 64 signed bits; `batch_index` not a non-negative integer"). That row still disagrees with section 5, so either the protocol should be asked to settle it or the type should carry these values to `validate_seq_refs`.
+- `crates/gotoes-protocol/src/error.rs:45-48` says decoding fails when the body is not an object "holding an `error` object with a non-empty string `kind`, ...".
+- The code no longer checks this: `src/error.rs:70` takes `kind` with `required(.., "a string")`.
+- The paragraph just above (`:40`) says the kind's text "may be empty". So does the MAPPING §10 row ("an empty one is a kind this crate does not know").
+- The probe confirms that `{"error":{"kind":"","message":"m"}}` decodes to `Unknown { status: 400, kind: "" }` and is not an error.
+- This is a public doc comment that states something the code does not do.
 
-### 3. An empty `state` or `condition` in a health response is refused, against W12
+### B. The test comment and the commit message claim escaped field names that the test does not contain
 
-- `src/health.rs:53` and `:67` use `required_text`, which refuses `""`. Observed: `{"state":"","since":...}` gives "field `state` must not be an empty string".
-- `PROTOCOL.md` section 9 says "`state` ... and `condition` ... are text, and a client must accept a value it does not know". W12 says "text and not checked by the client". An empty string is a value the client does not know, and refusing it is a check.
-- The MAPPING §9 row records the refusal, but the protocol does not allow it.
-- A related, smaller point: `ErrorBody::decode` refuses an empty `kind` (`src/error.rs:69`). Section 10 says "a kind it does not know ... [maps] to an error that carries the status, the kind if any". The result is `ErrorDecodeError` instead of `ErrorKind::Unknown { kind: "" }`. Both end in an untyped error, so the client's result differs only in shape. I list it for the author to decide.
+- The commit message says: "A public-API test decodes each type ... with escaped field names in the requests."
+- The test comment at `crates/gotoes-protocol/tests/public_api.rs:250-251` says "The field names in the request are written with JSON escapes, which name the same fields."
+- The `append` and `batch` strings in that test (`:254-255`) contain no escape: no `\` appears anywhere in the file.
+- No test in the crate uses a `\u` escape in a field name (`grep -rn '\\u00' crates/gotoes-protocol` finds nothing).
+- The behaviour is right. My probe shows that `"aggregate_type"` is read as `aggregate_type`, and as a duplicate of it in a request. But the statement in the comment and in the commit message is false, and the case it names is untested.
 
-### 4. The golden file does not hold every JSON example of `PROTOCOL.md`
+### C. A minor citation (does not change behaviour)
 
-- `PROTOCOL.md` at 0b2377b has 11 fenced `json` blocks. `golden/protocol_examples.json` holds 10 of them.
-- I compared each block with the golden file as a JSON value: all 10 match exactly.
-- The block not in the file is the section 6 query request (`{"filters": [...], "options": {...}}`).
-- The file's `source` text and the test (`tests/examples.rs:72-83`) say truthfully that only sections 4, 5, 8, 9 and 10 are covered, and W1 does not model the query. This finding does not change behaviour.
-- It is listed because the review brief requires the file to hold "the JSON examples of PROTOCOL.md exactly". Either the brief's scope or the file should say which applies.
-
-### 5. Which Go commit the reasons came from (does not change behaviour)
-
-- The slice commit records `Go: d9c89c7`, and `PROTOCOL.md` takes d9c89c7 as its reference.
-- The new LEDGER row and the MAPPING §10 row still name `internal/store/idempotency.go` at `9bdd029`.
-- The two constants are identical at d9c89c7 (`internal/store/idempotency.go:15-16`), so nothing is wrong in behaviour. The records should name one commit.
+- `src/batch.rs:88` and `src/batch/tests.rs:275` cite "section 5, W6" for the rule that a value must fit 64 signed bits.
+- That rule is W17. W6 only says a malformed value is `invalid_request`.
+- Section 5 at 095fe02 does state the rule, so the section citation is right and only the decision is wrong.
+- The MAPPING row cites "W6, W17" correctly.
 
 ## Checked and found as stated
 
-- Public surface: `public-items.txt` (28 names) and `public-surface.txt` match the area B rows: types, fields, derives, `name`, `status`, `decode`, `validate_seq_refs`, `wait_timeout_ms` and the constants. The `REASON_*` constants are named only in the Notes column of the §10 row, not in its Rust column.
-- The `#[expect(clippy::ref_option)]` at `src/append.rs:125` holds: `serialize_with` passes `&Option<ErasureConfig>`.
-- Request decoding works as the rows and section 2 describe:
-  - unknown fields, duplicates, required/empty/null fields, `data: null` and CR/LF in `schema_type` are refused (E3);
-  - `null` in an optional field is read as absent;
-  - an offset time is accepted and written in UTC (W3);
-  - `seq_refs: null` is read as no references;
-  - `data` is kept as the bytes sent.
-- `validate_seq_refs` follows the order range, repeat, index, in request order, and reports a repeat at its second use. The marker range is Go's `MinSeqRefMarker`/`MaxSeqRefMarker` (`internal/store/seq_ref_markers.go:33-36`).
-- Success-response sequences are range-checked (S5, W14). Error-body sequences are not, and 0 decodes.
-- The error kind table, its statuses (413 for `body_too_large`), and `position: Option` on both 409 kinds, left out when `None` (S4, W11), are as stated.
-- The commit messages' counts are right: 759 workspace tests and 99 in the crate.
+- **Public surface.** `public-surface.txt` changes only `batch_index: i64` in two places, plus the `Reading` derive, which is `pub(crate)`. Both `i64` changes match the amended MAPPING §5 rows. No new public item.
+- **Commit message.** Its other claims hold:
+  - the lenient reading and its nesting;
+  - empty state and condition kept, empty kind read as Unknown;
+  - MAPPING and LEDGER name d9c89c7 and 095fe02;
+  - the open-points note for point 14;
+  - the test counts.
+- **Tests.** The new public-API test does decode the five `Deserialize` types from a string, a slice, a reader and a `Value`, and compares the results.
+- **Section 5 ordering.** `validate_seq_refs` keeps the order range, repeat, index, in request order. A negative index is reported after the range and repeat checks of the same reference, which is the order section 5 sets (range, repeat, position).
+- **Gate.** No `#[allow]`, no new `#[expect]`, no change to `clippy.toml` or `scripts/`.
+
+Findings A and B are statements that the code and the tests do not bear out, so the verdict is fail. Both are fixed by changing text: drop "non-empty" at `src/error.rs:46`, and either add escaped names to the test or remove the claim from the comment (the commit message cannot be amended after review, so the next commit should correct the record).
