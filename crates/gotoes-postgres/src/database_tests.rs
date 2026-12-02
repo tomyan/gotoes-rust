@@ -8,6 +8,7 @@
 //! ([`fresh_table_name`]) and touches no other table. Tables are not
 //! dropped: the cluster and its directory are deleted after the run.
 
+mod append_tests;
 mod apply_schema_failure_tests;
 mod apply_schema_tests;
 mod check_table_failure_tests;

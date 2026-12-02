@@ -1,3 +1,30 @@
+src/append/catalogue.rs: #[derive(Debug, Default)]
+src/append/catalogue.rs: impl AppendCatalogue {
+src/append/error.rs: #[derive(Debug)]
+src/append/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/error.rs: #[derive(Debug)]
+src/append/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/error.rs: impl fmt::Display for AppendError {
+src/append/error.rs: impl fmt::Display for DriverStep {
+src/append/error.rs: impl fmt::Display for PrimaryKeyReadError {
+src/append/error.rs: impl fmt::Display for Duplicate {
+src/append/error.rs: impl std::error::Error for AppendError {
+src/append/failure.rs: impl Appender<'_> {
+src/append/notify.rs: #[derive(Debug)]
+src/append/notify.rs: impl Appender<'_> {
+src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/prepared.rs: #[derive(Debug)]
+src/append/prepared.rs: #[derive(Debug)]
+src/append/result.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/result.rs: impl<'a> FromSql<'a> for JsonbText {
+src/append/result.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/result.rs: impl ResultRow {
+src/append/result.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append.rs: #[derive(Debug, Clone, Copy)]
+src/append.rs: #[derive(Debug)]
+src/append.rs: impl Appender<'_> {
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]

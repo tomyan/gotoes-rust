@@ -1,0 +1,176 @@
+//! The one-statement append: a batch is appended by one autocommit
+//! statement, so no transaction holds an identity value between insert and
+//! commit (Go's `docs/design/event-storage.md`, section "Stream ordering
+//! invariant"). Ported from Go's `postgresstore` at commit d9c89c7:
+//! `appendBatch` (`append.go`), `appendBatchStatement`,
+//! `runAppendStatement`, `prepareBatch` and `readAppendResult`
+//! (`append_statement.go`), `sequenceTaken` and the two catalogue reads
+//! (`sequence_taken.go`), and `notifyCommitted` (`notification_channel.go`).
+//!
+//! This is slice E2a, which has no public item (`MAPPING.md`, Area E,
+//! "Append (slice E2a)"). It runs over one `tokio_postgres::Client`; the
+//! store, its connections, the statement cache, the clock and the Warn log
+//! of a failed notification come with slices E2b and E2c.
+//!
+//! Dropping the future of [`Appender::append_batch`] stops it at its next
+//! `await`. The statement is sent whole once the driver has prepared it,
+//! and then runs to its end on the server whether or not anyone waits for
+//! its answer: an append whose caller saw no answer may be stored, and an
+//! identical append made again reports it as a duplicate with its
+//! sequence (`PLAN.md`, section 4, "Dropped futures").
+
+mod catalogue;
+mod error;
+mod failure;
+mod notify;
+mod parameters;
+mod prepared;
+mod result;
+
+#[cfg(test)]
+mod tests;
+
+use time::OffsetDateTime;
+use tokio_postgres::Client;
+use tokio_postgres::types::{ToSql, Type};
+
+pub(crate) use catalogue::AppendCatalogue;
+pub(crate) use error::AppendError;
+#[cfg(test)]
+pub(crate) use error::Duplicate;
+pub(crate) use notify::NotifyFailure;
+#[cfg(test)]
+pub(crate) use prepared::EventKey;
+pub(crate) use prepared::PreparedEvent;
+
+use crate::append_statement_sql::append_statement_text;
+use prepared::{PrepareRefusal, PreparedBatchEvent, prepare_batch};
+use result::{ResultRow, read_append_result};
+
+/// How many times a batch is appended before a gap marker taking its
+/// sequence fails it. Go: `maxSequenceAttempts`, which Go says is chosen,
+/// not measured: five consecutive collisions mean something other than the
+/// race the retry exists for is inserting rows at sequences.
+pub(crate) const MAX_SEQUENCE_ATTEMPTS: usize = 5;
+
+/// What the append runs on: a client, the table and the names read from
+/// its catalogue. In Go these are fields of the `Store`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Appender<'a> {
+    /// The connection the statements run on. Go uses the write endpoint's
+    /// pool.
+    pub(crate) client: &'a Client,
+    /// The names read from the catalogue, kept across appends.
+    pub(crate) catalogue: &'a AppendCatalogue,
+    /// The table, checked by `validate_table_name` before it reaches here.
+    pub(crate) table: &'a str,
+}
+
+/// A committed append: the sequences in batch order, and the notification
+/// that failed after it committed, if one did.
+#[derive(Debug)]
+pub(crate) struct Appended {
+    /// The sequences of the batch's events, in batch order.
+    pub(crate) seqs: Vec<i64>,
+    /// The notification's failure; the append stands.
+    pub(crate) notify_failure: Option<NotifyFailure>,
+}
+
+impl Appender<'_> {
+    /// Appends `batch` in one statement, and runs the statement again, at
+    /// most [`MAX_SEQUENCE_ATTEMPTS`] times in all, while a gap marker takes
+    /// one of its sequences first. `now` gives the creation time and is
+    /// read once for each attempt, where Go reads `time.Now()`. Go:
+    /// `appendBatch`.
+    pub(crate) async fn append_batch(
+        &self,
+        batch: &[PreparedEvent],
+        now: &(dyn Fn() -> OffsetDateTime + Sync),
+    ) -> Result<Appended, AppendError> {
+        let mut lost = Vec::new();
+        for _ in 0..MAX_SEQUENCE_ATTEMPTS {
+            match self.append_batch_statement(batch, now).await {
+                Err(AppendError::SequenceTaken { detail }) => lost.push(detail),
+                outcome => return outcome,
+            }
+        }
+        Err(AppendError::SequenceTakenOnEveryAttempt { lost })
+    }
+
+    /// One attempt, and the notification after it commits. Go:
+    /// `appendBatchStatement`.
+    async fn append_batch_statement(
+        &self,
+        batch: &[PreparedEvent],
+        now: &(dyn Fn() -> OffsetDateTime + Sync),
+    ) -> Result<Appended, AppendError> {
+        let seqs = self.run_append_statement(batch, now).await?;
+        let notify_failure = self.notify_committed(&seqs).await;
+        Ok(Appended {
+            seqs,
+            notify_failure,
+        })
+    }
+
+    /// One attempt without the notification. An empty batch runs nothing.
+    /// Go: `runAppendStatement`.
+    async fn run_append_statement(
+        &self,
+        batch: &[PreparedEvent],
+        now: &(dyn Fn() -> OffsetDateTime + Sync),
+    ) -> Result<Vec<i64>, AppendError> {
+        if batch.is_empty() {
+            return Ok(Vec::new());
+        }
+        let prepared = match prepare_batch(batch) {
+            Ok(prepared) => prepared,
+            Err(PrepareRefusal::Error(error)) => return Err(error),
+            Err(PrepareRefusal::Repeated(repeated)) => {
+                return Err(self.in_batch_duplicate_error(&repeated).await);
+            }
+        };
+        let sequence_name = self
+            .catalogue
+            .identity_sequence_name(self.client, self.table)
+            .await?;
+        let rows = match self
+            .query_append_statement(&prepared, &sequence_name, now())
+            .await
+        {
+            Ok(rows) => rows,
+            Err(statement) => return Err(self.statement_failure(&prepared, statement).await),
+        };
+        let rows = rows
+            .iter()
+            .map(ResultRow::scan)
+            .collect::<Result<Vec<_>, _>>()?;
+        read_append_result(&rows, &prepared)
+    }
+
+    /// Runs the statement unprepared, every parameter declared `text`
+    /// (`parameters`). Go: `queryAppendStatement` when the statement's
+    /// shape is not cached; the cache is slice E2b.
+    async fn query_append_statement(
+        &self,
+        prepared: &[PreparedBatchEvent<'_>],
+        sequence_name: &str,
+        created: OffsetDateTime,
+    ) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
+        let references: Vec<Vec<usize>> = prepared
+            .iter()
+            .map(|batch_event| {
+                let markers = &batch_event.event.markers;
+                markers.iter().map(|marker| marker.batch_index).collect()
+            })
+            .collect();
+        let text = append_statement_text(self.table, sequence_name, &references);
+        let values = parameters::parameter_values(prepared, created);
+        let types = vec![Type::TEXT; values.len()];
+        let statement = self.client.prepare_typed(&text.sql, &types).await?;
+        let bound: Vec<&(dyn ToSql + Sync)> = values
+            .iter()
+            .map(|value| value as &(dyn ToSql + Sync))
+            .collect();
+        self.client.query(&statement, &bound).await
+    }
+}

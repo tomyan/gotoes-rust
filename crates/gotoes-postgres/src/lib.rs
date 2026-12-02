@@ -9,6 +9,14 @@
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
+mod append;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod append_statement_sql;
 mod apply_schema;
 #[cfg_attr(

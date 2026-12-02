@@ -1,0 +1,44 @@
+// Writes lib/pq v1.10.9's FormatTimestamp text for the times of
+// crates/gotoes-postgres/src/append/tests/parameter_tests.rs
+// (given_times_then_each_is_written_as_lib_pq_writes_it), one quoted text
+// per line, in the test's order. Run by hand; no reference file is kept:
+// the test holds the texts. With Go 1.24.7 and lib/pq v1.10.9 in the module
+// cache (slice E2a, 2026-12-02):
+//
+//   mkdir /tmp/pqts && cp golden/gen/pq_format_timestamp.go.txt /tmp/pqts/main.go
+//   cd /tmp/pqts && printf 'module pqts\n\ngo 1.24\n\nrequire github.com/lib/pq v1.10.9\n' > go.mod
+//   GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off go run .
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/lib/pq"
+)
+
+func main() {
+	cases := []time.Time{
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.UTC),
+		time.Date(2026, 12, 2, 10, 11, 12, 123456789, time.UTC),
+		time.Date(2026, 12, 2, 10, 11, 12, 120000000, time.UTC),
+		time.Date(2026, 12, 2, 10, 11, 12, 1, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(0, 3, 4, 5, 6, 7, 0, time.UTC),
+		time.Date(0, 2, 29, 5, 6, 7, 0, time.UTC),
+		time.Date(-4, 2, 29, 0, 0, 0, 500, time.UTC),
+		time.Date(-9999, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", 3600)),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", -(5*3600+30*60))),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", 3600+5)),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", -(3600+5))),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", -30)),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", 30)),
+		time.Date(2026, 12, 2, 10, 11, 12, 0, time.FixedZone("", 25*3600+59*60+59)),
+		time.Date(2026, 12, 1, 9, 11, 12, 0, time.FixedZone("", -25*3600)),
+	}
+	for _, c := range cases {
+		fmt.Printf("%q\n", string(pq.FormatTimestamp(c)))
+	}
+}
