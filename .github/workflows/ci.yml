@@ -13,7 +13,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The tests that need PostgreSQL start a throwaway cluster from these
-  # binaries (scripts/test-postgres). The ubuntu-latest image installs the
+  # binaries (scripts/test-postgres). The jobs run on ubuntu-24.04, not
+  # ubuntu-latest: ubuntu-latest became Ubuntu 26.04, which has no
+  # PostgreSQL 16, and the schema check compares catalogue text that
+  # differs between major versions, so CI runs the major version the
+  # development machine runs. The ubuntu-24.04 image installs the
   # apt package postgresql-16 with its service disabled
   # (actions/runner-images, images/ubuntu/Ubuntu2404-Readme.md, read
   # 2026-12-02), which puts them here. If the image moves to another
@@ -23,7 +27,7 @@ env:
 jobs:
   # Seconds to a first answer: format, structure, lints, tests.
   fast:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +40,7 @@ jobs:
   # Docs, dependencies, commit rules and the mutation gate.
   deep:
     needs: fast
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +56,7 @@ jobs:
   # Weekly: mutate the whole workspace, not only changed lines.
   weekly:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4

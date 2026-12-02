@@ -47,16 +47,22 @@ as_owner() {
 }
 if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
 
-# Deadlines: slice E0 measured initdb at 0.6-0.86 s and a start at 0.12 s
-# on a 4-core container (PLAN.md, section 4). 20 s and 10 s are far above
-# that, so reaching one means the cluster is not going to start.
-if ! as_owner "timeout 20 '$bin/initdb' -D '$dir/data' -U $user --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1"; then
+# Deadlines: slice E0 measured initdb at 0.6-0.86 s, a start at 0.12 s and
+# a stop at 0.11 s on a 4-core container (PLAN.md, section 4). 10 s for
+# initdb and 5 s for a start or a stop are far above that, so reaching one
+# means the cluster is not going to start or stop. Together they stay
+# under the 30 s after which nextest kills this script
+# (.config/nextest.toml), so the script itself always cleans up.
+if ! as_owner "timeout 10 '$bin/initdb' -D '$dir/data' -U $user --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1"; then
   cat "$dir/initdb.log" >&2
   rm -rf "$dir"
   exit 1
 fi
-if ! as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 10 -o \"-k '$dir' -p $port -c listen_addresses='' -c fsync=off\" start > /dev/null"; then
+if ! as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k '$dir' -p $port -c listen_addresses='' -c fsync=off\" start > /dev/null"; then
   cat "$dir/server.log" >&2
+  # pg_ctl gives up waiting after its deadline but leaves the server it
+  # launched running, so the server is stopped before its directory goes.
+  as_owner "'$bin/pg_ctl' -D '$dir/data' -m immediate -w -t 5 stop" > /dev/null 2>&1 || true
   rm -rf "$dir"
   exit 1
 fi
@@ -66,6 +72,9 @@ fi
 # session with no file of nextest's open, so nextest neither waits for it
 # nor stops it. Its own deadline is 2 hours, the longest CI job's limit
 # (.github/workflows/ci.yml, job weekly): no nextest run outlives that.
+# Its stop waits at most 10 s: E0 measured a stop at 0.11 s, and nothing
+# waits for the watcher, so a deadline well above the 5 s above costs
+# nothing.
 nextest_pid=$PPID
 setsid bash -c "
   $(declare -f as_owner)
