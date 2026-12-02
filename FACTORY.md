@@ -79,7 +79,9 @@ The agents are defined in `.claude/agents/`. Each writes a report under `reviews
 | `fidelity.md` | `fidelity-reviewer` | Does every Go test for this behaviour have a Rust equivalent that asserts as much? |
 | `adversary.md` | `test-adversary` | Can an incorrect implementation pass these tests? |
 
-`scripts/review-check ID` is the review gate. It refuses unless all three reports pass and the commit each one names is the code being merged: nothing outside `reviews/` may differ between that commit and `HEAD`. A fix made after a review therefore cannot be merged until the reviewer has looked again.
+The adversary has at most two rounds on a slice (founder decision, 2026-12-02): its first review and one confirm pass after the fixes. If a wrong implementation of class (a) or (b) still passes in the second round, its verdict is `capped`, not `fail`: each survivor becomes an entry in `TIDY.md` that names `reviews/<ID>/adversary.md`, its class and the test that would refuse it, and the slice may merge. Reason: on slices P4 and P5 each round closed one family of near inputs and the next round found another, at hours per round.
+
+`scripts/review-check ID` is the review gate. It refuses unless all three reports pass (the adversary's may be `capped` from its second round, when `TIDY.md` names the report) and the commit each one names is the code being merged: nothing outside `reviews/` may differ between that commit and `HEAD`. A fix made after a review therefore cannot be merged until the reviewer has looked again.
 
 ### Factoring review
 

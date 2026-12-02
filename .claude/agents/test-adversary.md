@@ -33,6 +33,14 @@ any realistic use; (c) one that needs a deliberate, contrived edit.
 Pass when no wrong implementation of class (a) or (b) passed. Fail when
 one did, and name the test that is needed for each.
 
+Adversary rounds are capped at two (founder decision, 2026-12-02). Your
+brief says which round this is. In round two or later, when a wrong
+implementation of class (a) or (b) still passes, write `Verdict: capped`
+in place of `Verdict: fail`, and end the report with a heading
+"Entries for TIDY.md": one entry per surviving variant, each naming
+`reviews/<ID>/adversary.md`, its class and the test that would refuse it.
+In round one, write `fail`.
+
 A class (c) variant that passed, a deliberate, contrived edit, does not
 fail the slice (founder decision, 2026-11-29). List every such variant in
 the report under its own heading, with the test that would refuse it where
