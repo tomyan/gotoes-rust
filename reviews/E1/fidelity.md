@@ -1,22 +1,22 @@
-Commit: f5fa306fcb672bfb8a4192d43353cc19a7d98123
+Commit: 1bbe6250a3df46dd21bbab188258865bd024fdc2
 Verdict: pass
 
-# Fidelity review, slice E1 (second round)
+# Fidelity review, slice E1 (third round, confirm)
 
-Go reference: gotoesdev/gotoes at `d9c89c7`. Rust: branch `slice-E1-main`, commit `f5fa306` (rework `8b1565c` factory, `f5fa306` slice), compared with the first review's commit `1c9a8c7` (`git diff 1c9a8c7..f5fa306 -- . ':!reviews'`).
+Go reference: gotoesdev/gotoes at `d9c89c7`. Rust: branch `slice-E1-main`, commit `1bbe625` (with factory commit `f4cf2c8`), compared with the second review's commit `f5fa306` (`git diff f5fa306..1bbe625 -- . ':!reviews'`).
 
-Test run: `timeout 500 cargo nextest run -p gotoes-postgres -E 'test(/database_tests|driver_error/)'`, exit 0, 27 passed (the 19 of the first round, the new boundary index test, and 7 new failure tests). `golden/postgres_schema.sql` is still byte for byte Go's `postgresstore/schema.sql` (`cmp`).
+Test run: `timeout 500 cargo nextest run -p gotoes-postgres -E 'test(/database_tests|driver_error/)'`, exit 0, 29 passed (the 27 of the second round and the 2 new `check_table` failure tests). `golden/postgres_schema.sql` is still byte for byte Go's `postgresstore/schema.sql` (`cmp`).
 
 Nothing is missing or weakened.
 
 ## Findings
 
-1. **Fixed:** `TestApplySchema_GivenARealisticScopeWhenTheBoundaryLookupIsExplainedThenTheOwnerSchemaSequenceIndexIsUsed` is ported as `apply_schema_tests::given_a_realistic_scope_when_the_boundary_lookup_is_explained_then_the_owner_schema_sequence_index_is_used`, with a comment naming the Go test. It matches Go's test: a table made by `apply_schema` (`applied_table`, as Go's `CreateTestTable`); 10,000 rows from `generate_series` with the same distribution (owner and schema type on `number % 100 = 0`, namespace on `number % 200 = 0`), renamed to the quote domain; `ANALYSE`; the same `EXPLAIN (COSTS OFF)` query text with three parameters; and the same three assertions: `Index Scan` present, `idx_<table>_owner_schema_type_seq_desc` present, `Seq Scan` absent. The MAPPING row "Go's tests" now lists it.
-2. Ported tests are unchanged. The diff touches `apply_schema_tests.rs` only by adding the new test and lengthening one comment; `schema_check_tests.rs`, `schema_sql_tests.rs`, `table_name_tests.rs`, `tests/` and the golden file are unchanged. No assertion was removed or loosened.
-3. Outside the slice, as in the first round: `TestPostgresTableFromEnv_GivenALongTestName_CreatesEveryIndexOfApplySchema` (`internal/testutil/postgres_env_test.go`) tests Go's test fixture and belongs with the `gotoes-testkit` port; no MAPPING row says so yet. Not counted against this slice.
-4. The seven new failure tests each begin with a "No Go test" comment and assert texts that are Go's format strings (`retired_columns.go:26,33,42,45`, `schema_check.go:22,29`) with the server's message as the cause, as the MAPPING `cause_text` row records. They assert nothing that Go's source contradicts.
-5. Documentation, not a fidelity failure: the MAPPING row for `dropRetiredColumns` (MAPPING.md line 335) still ends "No test can tell the lock from no lock." The commit message of `f5fa306` says this was untrue and the new lock test tells them apart. The row should be corrected.
-6. Error texts: unchanged from the first round (finding 3 there). The `# Errors` text of `apply_schema` now says the cause lacks lib/pq's `pq: `, which agrees with MAPPING.
+1. **No ported test weakened.** The diff touches Rust code in two files only. In `apply_schema_failure_tests.rs` one comment changes its citation (PLAN.md section 4 to FACTORY.md, "Tests that need PostgreSQL"); no code changes. `check_table_failure_tests.rs` only gains lines (a helper, an assertion function and two tests); no line is removed. `schema_check_tests.rs`, `schema_sql_tests.rs`, `table_name_tests.rs`, `apply_schema_tests.rs`, `tests/` and the golden file are unchanged.
+2. **The new tests say they have no Go test, and their texts follow Go's format strings.** `given_the_indexes_query_fails_then_the_error_names_the_catalogue_read` and `given_the_constraints_query_fails_then_the_error_names_the_catalogue_read` each begin with a "No Go test" comment. Both assert the whole text `postgresstore: reading the catalogue of table <t>: <server message>`, which is `schema_check.go:29` (`"postgresstore: reading the catalogue of table %s: %w"`) with the cause written as the MAPPING `cause_text` row records (server message without `pq: `). They also assert the `CatalogueQuery` variant and that `source()` is a `tokio_postgres::Error` holding a database error, which follows Go's `%w`. The way each test makes a query fail fits Go's queries. A `pg_index` table in the session schema breaks only the indexes query, which uses `pg_index i` and `i.indexrelid` (`schema_check.go:97-100`). A raising `pg_get_constraintdef` breaks only the constraints query (`schema_check.go:64`). Go's `readTableCatalogue` runs columns, then indexes, then constraints, so each failure comes after the earlier queries have passed, as the comments say. Nothing they assert goes against Go's source.
+3. **Note 1 of the second review (stale MAPPING sentence) is addressed.** The `dropRetiredColumns` row now says that a test tells the lock from no lock, and names `apply_schema_failure_tests.rs`. That matches `given_another_session_reading_the_table_when_applied_then_the_lock_step_times_out`. The new `lock_timeout` comment cites FACTORY.md, which now records the E0 measurement (1 ms timeout, refused after 1.97 ms).
+4. **Note 2 of the second review (testutil fixture test with no row) is addressed, by tracking.** `TIDY.md`, "2026-12-02, slice E1", note 1, says that `TestPostgresTableFromEnv_GivenALongTestName_CreatesEveryIndexOfApplySchema` tests Go's fixture, has no MAPPING row yet, and goes with the `gotoes-testkit` port (with A8). There is still no MAPPING row. It stays outside this slice and is not counted against it, but the testkit slice must add the row or port the test.
+5. Factory changes (`FACTORY.md`, `scripts/test-postgres`, `.config/nextest.toml`) change only comments and citations: the deadlines stated in `nextest.toml` now match the script (10 s initdb, 5 s start or stop). Test behaviour does not change.
+6. TIDY note 2 (no test of `check_table` with an empty table name, to come with the store's start) is not a Go test: Go has no test of `checkSchema` with an empty name. It is not a fidelity gap.
 
 ## Go tests and their status
 
@@ -80,10 +80,10 @@ Nothing is missing or weakened.
 
 | Go test | Status | Rust test / reason |
 |---|---|---|
-| `TestApplySchema_GivenARealisticScopeWhenTheBoundaryLookupIsExplainedThenTheOwnerSchemaSequenceIndexIsUsed` (`from_latest_schema_type_test.go`) | ported (at `f5fa306`) | `apply_schema_tests::given_a_realistic_scope_when_the_boundary_lookup_is_explained_then_the_owner_schema_sequence_index_is_used`. See finding 1. |
+| `TestApplySchema_GivenARealisticScopeWhenTheBoundaryLookupIsExplainedThenTheOwnerSchemaSequenceIndexIsUsed` (`from_latest_schema_type_test.go`) | ported (at `f5fa306`) | `apply_schema_tests::given_a_realistic_scope_when_the_boundary_lookup_is_explained_then_the_owner_schema_sequence_index_is_used`. Unchanged since the second round. |
 | `TestFromLatestSchemaTypeContract` (`from_latest_schema_type_test.go`) | not in this slice | A store contract test (reads with `FromLatestSchemaType`), not ApplySchema; it comes with the slice that ports that read. |
 | `TestPostgresOriginMigration_GivenALegacyRow_WhenMigrated_ThenOnlyTheLegacyRowGetsTheSentinel` (`origin_integration_test.go`) | not applicable | MAPPING row `migrateTimestamps ... migrateOrigin` (left out), which names it. |
-| `TestPostgresTableFromEnv_GivenALongTestName_CreatesEveryIndexOfApplySchema` (`internal/testutil/postgres_env_test.go`) | outside the slice | See finding 3. |
+| `TestPostgresTableFromEnv_GivenALongTestName_CreatesEveryIndexOfApplySchema` (`internal/testutil/postgres_env_test.go`) | outside the slice | Tracked in TIDY.md (finding 4). |
 | ApplySchema used only as set-up (`store_extended_test.go`, `notify_failure_test.go`, `origin_integration_test.go` round-trip and idempotency, `unreachable_recovery_test.go`, `replica_job_topology_test.go`, `at_least_sequence_internal_test.go`, `buffer_cost_test.go`, `append_statement_shapes_test.go`, `append_statement_bench_test.go`) | not in this slice | They test other behaviour and come with the slices that port it. |
 
 ## Rust tests with no Go test
@@ -102,5 +102,7 @@ Nothing is missing or weakened.
 | `check_table_failure_tests::given_a_table_in_a_schema_of_its_own_then_the_check_passes` | Go source `schema_check.go`: the queries take the unqualified name, so the table is found through `search_path`. "No Go test". |
 | `check_table_failure_tests::given_a_catalogue_query_that_fails_then_the_error_names_the_catalogue_read` | Go source `schema_check.go:29` (`postgresstore: reading the catalogue of table %s: %w`). "No Go test". |
 | `check_table_failure_tests::given_an_exists_query_that_fails_on_the_server_then_the_error_holds_the_server_message` | Go source `schema_check.go:22`. "No Go test". |
+| `check_table_failure_tests::given_the_indexes_query_fails_then_the_error_names_the_catalogue_read` | Go source `schema_check.go:29` and the indexes query `schema_check.go:97-100`. "No Go test". New at `1bbe625`. |
+| `check_table_failure_tests::given_the_constraints_query_fails_then_the_error_names_the_catalogue_read` | Go source `schema_check.go:29` and the constraints query `schema_check.go:64`. "No Go test". New at `1bbe625`. |
 
 The assertions that `source()` is the driver's error, or is none for a refusal, follow Go's `%w` wrapping and Go's unwrapped refusals, as MAPPING records.

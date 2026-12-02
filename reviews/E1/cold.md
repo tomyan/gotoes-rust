@@ -1,68 +1,46 @@
-Commit: f5fa306fcb672bfb8a4192d43353cc19a7d98123
-Verdict: fail
+Commit: 1bbe6250a3df46dd21bbab188258865bd024fdc2
+Verdict: pass
 
-Confirm cold review of slice E1. The rework is 8b1565c (factory) and f5fa306 (slice), on top of 1c9a8c7, which the first cold review (ddd9455) failed. I judged the whole slice, `git diff 70c947a..f5fa306` outside `reviews/`. Go reference: gotoesdev/gotoes at d9c89c7.
+Second confirm cold review of slice E1. The commits reviewed are f4cf2c8 (factory) and 1bbe625 (slice), on top of 3964b9f (reviews), which recorded the cold failure of f5fa306. I read `git diff f5fa306..1bbe625 -- . ':!reviews'`, which covers `.config/nextest.toml`, `FACTORY.md`, `MAPPING.md`, `TIDY.md`, `scripts/test-postgres` and two test files. Go reference: gotoesdev/gotoes at d9c89c7. I judged the whole slice again only where these commits touch it.
 
 ## Gate
 
-`scripts/check full` at f5fa306: exit 0. 797 tests passed, the setup script took 0.71 s, and the test stage took 16 s.
-
-An earlier run failed with exit 1: the 30 s bound killed 260 tests. A cargo-mutants run of another agent, on a copy of this worktree, was running at the same time, and the load average was 10 on 4 cores. Once that run had ended, the gate passed. No `/tmp/gotoes-test-pg.*` directory and no postmaster was left after the run.
+`scripts/check full` at 1bbe625 exited 0 on the first run: 799 tests passed (nextest summary 8.7 s) and the machine's load average was about 1. It was not rerun. No PostgreSQL directory from the run was left behind; a `/tmp/gotoes-test-pg.*` directory that appeared afterwards belonged to another agent's run and was gone a minute later.
 
 ## Earlier findings
 
-1. **`apply_schema` succeeds where Go's timestamp migration fails.** Recorded as a founder item; the behaviour is unchanged.
-   - TIDY.md, "2026-12-02, slice E1", item 1 states the difference correctly against `timestamp_migration.go:52-65`: the `default:` branch catches both a missing column (empty string) and any other type.
-   - The MAPPING row for `migrateTimestamps`, the module documentation (`apply_schema.rs:9-13`) and the test's comment (`apply_schema_tests.rs:86-89`) say the point is pending.
-   - I accept it as recorded, pending the founder, as the lead asks.
-2. **The catalogue value that is not UTF-8.** Recorded as founder item 2 in TIDY.md. The MAPPING row now points to it instead of to an open point that did not exist. Fixed.
-3. **`# Errors` of `apply_schema`.** `apply_schema.rs:44-49` now says the cause is the server's message without `pq: `, or the driver's own text. Fixed.
-4. **A failed start leaves a postmaster running.** Fixed. `scripts/test-postgres:65` stops the server (`-m immediate -w -t 5`) before the `rm -rf`. The deadlines are now 10 + 5 + 5 s, which is under nextest's 30 s.
-5. **The watcher's stop deadline has no stated source.** It now has a comment (`scripts/test-postgres:75-77`), but the measurement the comment cites is not recorded where the comment says it is: see finding C.
+### A. MAPPING said no test can tell the lock from no lock. Fixed.
+
+`MAPPING.md:335` (row `dropRetiredColumns`) now says a test tells the lock from no lock. That test reads the table from another session and sets a short `lock_timeout`, and the error names the lock step only when the lock is taken. That matches `apply_schema_failure_tests.rs:33-67`, which I checked in the previous review.
+
+### B. nextest.toml gave the setup script's old deadlines. Fixed.
+
+`.config/nextest.toml:21-23` now gives 10 s for initdb, and 5 s each for the start and for the stop after a failed start. These are the values at `scripts/test-postgres:57,62,66`.
+
+### C. Citations of PLAN.md section 4 for E0 timings it does not hold. Fixed.
+
+- `FACTORY.md:76` now records the stop at 0.11 s, fast or immediate, beside initdb (0.6 to 0.86 s) and the start (0.12 s).
+- `FACTORY.md:78` records the lock-timeout observation: `lock_timeout` set to 1 ms, refused with 55P03 after 1.97 ms.
+- I compared these with the E0 report (`e0-report.md`). The table at lines 158-160 gives initdb 0.6–0.86 s, `pg_ctl start` 0.12 s and `pg_ctl stop` (fast or immediate) 0.11 s. Lines 45 and 62 give `SET LOCAL lock_timeout = '1ms'` and the fill refused "after 1.97 ms with code=55P03". Every figure matches.
+- Both `scripts/test-postgres:50-52` and the test comment at `apply_schema_failure_tests.rs:44-47` now cite FACTORY.md, "Tests that need PostgreSQL", and that section holds every number they give. Both cite that section, including the watcher's 0.11 s at `scripts/test-postgres:75`. In the test comment, "2 ms" is a rounding of 1.97 ms, and "a 1 ms lock timeout" is the 1 ms setting.
+- No other file in the diff cites PLAN.md section 4. The citation at `Cargo.toml:16`, which these commits did not change, still holds: PLAN.md section 4 gives the versions.
+
+## New tests (1bbe625)
+
+The two new tests are at `check_table_failure_tests.rs:97-158`.
+
+- **The indexes test.** A table `pg_index (carrier int)` in the session's own schema, placed ahead of `pg_catalog`, leaves the exists query and the columns query untouched. `COLUMNS_QUERY` reads `pg_attribute` and `pg_attrdef`, at `queries.rs:12-17`. `INDEXES_QUERY` names `pg_index i` and selects `i.indexrelid`, at `queries.rs:21-25`, so it fails on the server with "column i.indexrelid does not exist".
+- **The constraints test.** A PL/pgSQL `pg_get_constraintdef(oid)` that raises an exception is resolved before `pg_catalog`'s function of the same signature. Only `CONSTRAINTS_QUERY` calls it (`queries.rs:29-30`). The table that `apply_schema` creates has constraints, so the function runs and the query fails with "quote constraints unavailable".
+- **The assertions.** Both tests assert the full `Display` text, the `CatalogueQuery` variant, and a `tokio_postgres::Error` source that holds a server error. `search_path` is changed only after `apply_schema`, so `apply_schema` is not affected.
+- **The mutant claim.** The commit message says n05 and n06 each fail one test. I checked this myself, on a copy of the worktree that I have since deleted; the worktree itself was not modified. I applied each diff from `reviews/E1/adversary.md` to `schema_check/database.rs`. Under n05 only the indexes test failed (8 of 9 `catalogue` tests passed). Under n06 only the constraints test failed. The claim is true.
+- **Rules.** Both tests say "No Go test" and are in a `*_tests.rs` file. No library code changed: the diff touches no file under `src/` except test files.
+
+## Commit messages and TIDY
+
+- **f4cf2c8.** Its message is accurate. The stop time and the lock-timeout observation are added to FACTORY.md, the script cites that section, and nextest.toml gives the deadlines that 8b1565c set. FACTORY.md:78 also adds a factory rule: a test that needs a lock wait to fail sets a short `lock_timeout`. That is the lead's to record and follows from the observation.
+- **1bbe625.** Its message is accurate. The count of 799 tests matches the gate. The MAPPING and comment changes are as described.
+- **TIDY.md:89-91.** Note 1 matches what the fidelity reviews say about Go's `internal/testutil` fixture test. "A8" is the LEDGER row for `internal/testutil` (`LEDGER.md:9`). Note 2 matches adversary round 2's m29, which is class (c).
 
 ## Findings
 
-### A. MAPPING still says no test can tell the lock from no lock (truth of a statement)
-
-- `MAPPING.md:335` (row `dropRetiredColumns`) ends: "No test can tell the lock from no lock."
-- Commit f5fa306 calls the same sentence in 1c9a8c7's message "untrue". It adds `apply_schema_failure_tests.rs:33-67`, which tells them apart: another session holds ACCESS SHARE and the lock times out at the lock step. The commit message reports that mutants m01 and m02 (LOCK removed, SHARE MODE) are now refused by that test.
-- The rework corrected the commit message but not the approved row.
-
-### B. The nextest configuration states the setup script's old deadlines (truth of a statement)
-
-- `.config/nextest.toml:21-22`: "The script's own deadlines are 20 s for initdb and 10 s for the start; nextest kills it after 30 s".
-- Commit 8b1565c changed them to 10 s for initdb, 5 s for the start and 5 s for the stop after a failed start (`scripts/test-postgres:56,61,65`). FACTORY.md was updated; this comment was not.
-- The comment's purpose is to show that the script's deadlines fit inside nextest's 30 s. It now gives numbers the script does not use, and it leaves out the new stop.
-
-### C. The deadlines' source names a document that does not hold the measurements (CLAUDE.md, "the code says where the number came from")
-
-- `scripts/test-postgres:50-51` says "slice E0 measured initdb at 0.6-0.86 s, a start at 0.12 s and a stop at 0.11 s on a 4-core container (PLAN.md, section 4)". Line 75 cites the 0.11 s stop again for the watcher's 10 s.
-- PLAN.md section 4 (lines 66-82) has only three timings: "about 2 ms" (the lock timeout), "about 0.9 s" and "about 0.75 s". The 0.6-0.86 s and 0.12 s figures are in FACTORY.md:76, not PLAN.md.
-- The 0.11 s stop is recorded nowhere in the repository. I searched every tracked `.md` file and the commit messages: the only other place it appears is 8b1565c's own message. E0's spike was not kept (1e0d8ef).
-- So the number behind the new 5 s stop deadline, and behind the watcher's 10 s, which was cold finding 5, has no source anyone can check.
-- A smaller instance of the same problem: `apply_schema_failure_tests.rs:44-46` says the E0 check "saw a 1 ms lock timeout reported" after 2 ms (PLAN.md, section 4). PLAN.md:76 gives "about 2 ms" and does not say which `lock_timeout` was set.
-
-## The rework checked and found as stated
-
-- **Library code.**
-  - The only change under `src/` outside the tests is documentation (`apply_schema.rs` module documentation and `# Errors`).
-  - No option, flag or timing knob was added for tests.
-  - `tokio`'s `net` feature is added under `[dev-dependencies]` only.
-  - `public-items.txt` is unchanged.
-- **Boundary index test** (`apply_schema_tests.rs:297-349`) matches Go's `from_latest_schema_type_test.go:22-62`:
-  - the same row distribution, 10000 rows, `ANALYSE`, the same `EXPLAIN` text and parameters, and the same three assertions;
-  - only the values are renamed into the quote domain.
-  - It runs `ANALYSE` in the same simple-query message as the `INSERT`, inside the implicit transaction, where Go uses two `Exec` calls. That is allowed and does not change the plan.
-- **The event trigger** (`apply_schema_failure_tests.rs:104-157`) applies to the whole database, as its comment says.
-  - While it exists, it fires on every `ALTER TABLE` of the concurrent tests: each `apply_schema` and the view test's `ADD COLUMN`. It inserts only when `object_identity` is `public.<this test's table>`, so for the other tests it reads `pg_event_trigger_ddl_commands()` and changes nothing.
-  - Its body names `{table}_guard` only inside the branch, and PL/pgSQL plans a branch only when it runs, so another session's `search_path` cannot make the trigger fail.
-  - The two tests that put `pg_catalog` after their own schema run no `ALTER TABLE` after doing so.
-  - It is dropped before the assertions. If the test is killed first, the trigger stays, but it still acts only on that table, and the cluster is deleted after the run.
-- **Waits in the new tests.**
-  - The lock test's wait is bounded by `lock_timeout = 100ms` on its own session.
-  - The socket test fails hard, not hangs, if the `START TRANSACTION` message is not found: the transaction then starts, and `expect_err` panics.
-  - Every test is still under nextest's 10 s kill. `connect_timeout` is 5 s.
-- **Commit messages.**
-  - 8b1565c: the CI pin to `ubuntu-24.04` is in all three jobs. FACTORY.md and PLAN.md now say why, and correct the earlier `ubuntu-latest` claim. The stop on a failed start is as described.
-  - f5fa306: 797 tests matches the gate. The founder items and the finding-by-finding account are as stated, apart from finding A above, which the message corrects for 1c9a8c7 but leaves in MAPPING.
-- **Whole slice.** My first review's "checked and found as stated" points still hold at f5fa306: the query texts, the golden schema file being byte-identical to Go's, the public surface, the lint relaxations, and no skipping without PostgreSQL. The parts they rest on are unchanged since 1c9a8c7, except documentation.
+None.
