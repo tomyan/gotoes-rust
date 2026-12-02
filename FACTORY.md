@@ -44,7 +44,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
   | Arguments | 5 | `too_many_arguments` |
 
   Clippy has no cyclomatic complexity lint. `cognitive_complexity` is its nearest measure: it counts branches and adds weight for nesting. Library code may not `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or print. `unsafe` is forbidden. Every public item has documentation. A lint is relaxed only with `#[expect(lint, reason = "...")]` on the item it applies to; `#[expect]` fails the build when the lint stops firing, so a relaxation cannot outlive its cause.
-- **Tests.** `cargo nextest`. A test still running after 10 s is killed. The whole run has 30 s after the build.
+- **Tests.** `cargo nextest`. A test still running after 10 s is killed. The whole run has 30 s after the build, which includes starting PostgreSQL for the tests that need it (below).
 - **Docs and doc tests.** Rustdoc warnings are errors. Examples in documentation are compiled and run.
 - **Dependencies.** `cargo deny`: licences from the list in `deny.toml`, no yanked crates, no unknown registries or git sources, security advisories.
 - **Commit rules** (`scripts/commit-check`).
@@ -61,6 +61,21 @@ The budgets are targets, not yet measured against a workspace of real size. When
   Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `deny.toml`, `rust-toolchain.toml`, a `clippy.toml` or `rustfmt.toml` in any directory, and the `[workspace.lints]` table of the root `Cargo.toml`. These are the ways found so far in which a commit of another kind could loosen the checks it runs under; the list is not proven complete.
 
 - **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace.
+
+### Tests that need PostgreSQL
+
+Decided by the lead on 2026-12-02, with slice E1, which brings the first such test; option 1 of the E0 driver check (`PLAN.md`, section 4).
+
+- **One throwaway cluster per test run.** `scripts/test-postgres` is a nextest setup script (`.config/nextest.toml`). It runs `initdb` and `pg_ctl start` from the PostgreSQL binaries in `PG_BIN` (default `/usr/lib/postgresql/16/bin`), in a new directory under `/tmp`, listening only on a Unix socket in that directory. It writes the socket directory, the port and the superuser to `$NEXTEST_ENV`, which nextest passes to the tests as `GOTOES_TEST_PGHOST`, `GOTOES_TEST_PGPORT` and `GOTOES_TEST_PGUSER`. A watcher stops the cluster and deletes the directory once the nextest process has exited.
+- **Only when needed.** The script runs only for a run that holds a test in a module named `database_tests` (the filter `test(/(^|::)database_tests::/)`). A run of a crate without such tests does not start PostgreSQL. A test that needs PostgreSQL and is placed outside such a module gets no address and fails.
+- **Fails, never skips.** Without the binaries the script exits 1, nextest reports the setup failure, runs no test, and the gate fails. A test whose address variables are missing fails.
+- **Tables.** Tests on the shared cluster use run-unique table names and drop only those (`PLAN.md`, section 6). A test that stops a server starts a cluster of its own.
+- **As root.** `initdb` refuses to run as root, so as root the cluster is made and run by the `postgres` user through `su`. That user must reach the directory, which is why it is under `/tmp` and not under a directory only root can enter. CI runners are not root and run `initdb` directly.
+- **CI.** The `ubuntu-latest` image installs the apt package `postgresql-16` with its service disabled (`actions/runner-images`, `images/ubuntu/Ubuntu2404-Readme.md`, read 2026-12-02). `.github/workflows/ci.yml` sets `PG_BIN` to its directory, so a change of version on the image fails the run. This has not yet run in CI: the first push of slice E1 is its first run.
+
+Reasons: the E0 check measured the start at about 0.9 s once per run (on a 4-core container: `initdb --no-sync` 0.6 to 0.86 s, start 0.12 s), against 0.85 to 1.1 s for every test under a cluster per test process, which nextest's process per test would make the cost of each database test. Nothing in library code exists for tests: the library takes a connection, and the address comes from the environment of the test. A service container in CI would need a second way of starting PostgreSQL for local runs.
+
+Caveat: setup scripts are experimental in cargo-nextest (0.9.152, `experimental = ["setup-scripts"]`). A nextest release can change or drop them; the gate then fails at once, because nextest refuses a configuration it does not understand, and this decision is taken again.
 
 ### Raising a limit
 

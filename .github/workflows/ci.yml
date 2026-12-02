@@ -12,6 +12,13 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The tests that need PostgreSQL start a throwaway cluster from these
+  # binaries (scripts/test-postgres). The ubuntu-latest image installs the
+  # apt package postgresql-16 with its service disabled
+  # (actions/runner-images, images/ubuntu/Ubuntu2404-Readme.md, read
+  # 2026-12-02), which puts them here. If the image moves to another
+  # version the run fails; it does not skip.
+  PG_BIN: /usr/lib/postgresql/16/bin
 
 jobs:
   # Seconds to a first answer: format, structure, lints, tests.

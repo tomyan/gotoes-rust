@@ -1,7 +1,27 @@
 # Every test has a deadline. A test still running after 10 s is killed and
 # the run fails. scripts/check also bounds the whole run.
+#
+# Setup scripts are an experimental nextest feature (FACTORY.md, "Tests that
+# need PostgreSQL"); nextest refuses this file if it drops them.
+experimental = ["setup-scripts"]
+
 [profile.default]
 slow-timeout = { period = "5s", terminate-after = 2 }
 fail-fast = true
 status-level = "fail"
 final-status-level = "fail"
+
+# One throwaway PostgreSQL cluster per run, started only when the run holds
+# a test that needs it: a test in a module named database_tests. Its
+# address reaches those tests as GOTOES_TEST_PGHOST, GOTOES_TEST_PGPORT and
+# GOTOES_TEST_PGUSER. Without PostgreSQL the script fails and so does the
+# run.
+[scripts.setup.postgres]
+command = "scripts/test-postgres"
+# The script's own deadlines are 20 s for initdb and 10 s for the start;
+# nextest kills it after 30 s, the run's whole budget (scripts/check).
+slow-timeout = { period = "10s", terminate-after = 3 }
+
+[[profile.default.scripts]]
+filter = "test(/(^|::)database_tests::/)"
+setup = "postgres"

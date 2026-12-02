@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# nextest setup script (.config/nextest.toml): starts one throwaway
+# PostgreSQL cluster for this test run and writes its address to
+# $NEXTEST_ENV, which nextest passes to the tests that need it:
+#   GOTOES_TEST_PGHOST  the cluster's Unix socket directory
+#   GOTOES_TEST_PGPORT  its port (it names the socket; no TCP is opened)
+#   GOTOES_TEST_PGUSER  its superuser
+# A watcher stops the cluster and deletes its directory once the nextest
+# process that ran this script has exited.
+#
+# Without PostgreSQL the script fails, and so the run fails; nothing is
+# skipped. PG_BIN names the directory of initdb and pg_ctl
+# (default /usr/lib/postgresql/16/bin).
+#
+# initdb refuses to run as root, so as root the cluster is made and run by
+# the postgres user. That user must reach the directory, so it is made
+# under /tmp and not under a directory only root can enter.
+set -euo pipefail
+
+bin="${PG_BIN:-/usr/lib/postgresql/16/bin}"
+for tool in initdb pg_ctl; do
+  if [ ! -x "$bin/$tool" ]; then
+    echo "test-postgres: $bin/$tool not found; install PostgreSQL 16 or set PG_BIN to the directory holding initdb and pg_ctl" >&2
+    exit 1
+  fi
+done
+if [ -z "${NEXTEST_ENV:-}" ]; then
+  echo "test-postgres: NEXTEST_ENV is not set; this script is run by cargo nextest as a setup script" >&2
+  exit 1
+fi
+if [ "$(id -u)" = 0 ] && ! id postgres > /dev/null 2>&1; then
+  echo "test-postgres: running as root and there is no postgres user to run initdb as" >&2
+  exit 1
+fi
+
+user=postgres
+port=5432
+dir=$(mktemp -d /tmp/gotoes-test-pg.XXXXXX)
+
+# as_owner COMMAND: runs COMMAND as the user who owns the cluster.
+as_owner() {
+  if [ "$(id -u)" = 0 ]; then
+    su postgres -s /bin/bash -c "$1"
+  else
+    bash -c "$1"
+  fi
+}
+if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
+
+# Deadlines: slice E0 measured initdb at 0.6-0.86 s and a start at 0.12 s
+# on a 4-core container (PLAN.md, section 4). 20 s and 10 s are far above
+# that, so reaching one means the cluster is not going to start.
+if ! as_owner "timeout 20 '$bin/initdb' -D '$dir/data' -U $user --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1"; then
+  cat "$dir/initdb.log" >&2
+  rm -rf "$dir"
+  exit 1
+fi
+if ! as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 10 -o \"-k '$dir' -p $port -c listen_addresses='' -c fsync=off\" start > /dev/null"; then
+  cat "$dir/server.log" >&2
+  rm -rf "$dir"
+  exit 1
+fi
+
+# The watcher polls for the nextest process every half second and, once it
+# has gone, stops the cluster and deletes the directory. It runs in its own
+# session with no file of nextest's open, so nextest neither waits for it
+# nor stops it. Its own deadline is 2 hours, the longest CI job's limit
+# (.github/workflows/ci.yml, job weekly): no nextest run outlives that.
+nextest_pid=$PPID
+setsid bash -c "
+  $(declare -f as_owner)
+  deadline=\$((SECONDS + 7200))
+  while kill -0 $nextest_pid 2> /dev/null && [ \$SECONDS -lt \$deadline ]; do sleep 0.5; done
+  as_owner \"'$bin/pg_ctl' -D '$dir/data' -m immediate -w -t 10 stop\"
+  rm -rf '$dir'
+" < /dev/null > /dev/null 2>&1 &
+
+{
+  echo "GOTOES_TEST_PGHOST=$dir"
+  echo "GOTOES_TEST_PGPORT=$port"
+  echo "GOTOES_TEST_PGUSER=$user"
+} >> "$NEXTEST_ENV"
