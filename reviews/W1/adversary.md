@@ -1,5 +1,17 @@
-Commit: 677519f4d20f5ff3b52ce8093a1ff6d85990687e
+Commit: 7103c526ed1169c4d174c8825164d581fead9720
 Verdict: pass
+
+# Slice W1: test adversary, confirm of 7103c52
+
+`7103c52` changes only `MAPPING.md`, `TIDY.md` and the reports under `reviews/W1/` since `677519f`. `git diff --name-only 677519f..7103c52 -- . ':!reviews' ':!MAPPING.md' ':!TIDY.md'` is empty, so no source, test or golden file changed. The `MAPPING.md` edits add slice B1 to the slices that check an event object's sequence (the §8 row and point 14), and the `TIDY.md` edit withdraws one W1 entry. Neither changes behaviour. The attempts below were run at `677519f`, and they still apply.
+
+At `7103c52`, `cargo nextest run -p gotoes-protocol --no-fail-fast` under a 300-second timeout runs 109 tests, and all 109 pass.
+
+No wrong implementation of class (a), (b) or (c) passed.
+
+---
+
+The report of `677519f` follows unchanged. All the attempts in it were run at `677519f`.
 
 # Slice W1: test adversary, round 2 confirm (the last)
 

@@ -1,64 +1,52 @@
-Commit: 677519f4d20f5ff3b52ce8093a1ff6d85990687e
-Verdict: fail
+Commit: 7103c526ed1169c4d174c8825164d581fead9720
+Verdict: pass
 
-Second confirm cold review of slice W1 (`gotoes-protocol`).
-- The fix: 677519f on 8c0e026.
-- The whole slice: `git diff 3fa1939..677519f`, outside `reviews/`.
-- References: `PROTOCOL.md` at gotoes-meta 095fe02; Go `gotoesdev/gotoes` at d9c89c7.
+Third confirm cold review of slice W1 (`gotoes-protocol`).
+- The fix: 7103c52 on 677519f. It changes only documentation.
+- The earlier cold review judged the whole slice at 677519f. This review repeats that only where 7103c52 touches it.
+- References: `PLAN.md` section 7 phase B; `PROTOCOL.md` at gotoes-meta 095fe02.
 
-`scripts/check full` at 677519f exits 0, with 769 tests run and 769 passed. `cargo nextest list -p gotoes-protocol` lists 109 tests. Both numbers match the commit message.
+`scripts/check full` at 7103c52 exits 0 ("full gate passed"), with 769 tests run and 769 passed. That is the same count as at 677519f.
 
-I confirmed the behaviours below with probe tests. I built them in a copy of the tree outside the worktree.
+## Scope of the change
+
+`git diff 677519f..7103c52 -- . ':!reviews'` touches only two files:
+- `MAPPING.md`: 2 lines.
+- `TIDY.md`: 7 lines.
+
+Nothing changes in the source, the tests, the golden files, `public-items.txt`, `public-surface.txt`, `clippy.toml` or `scripts/`. The only commit between the two is a5dad3e, and it touches only `reviews/`.
 
 ## Earlier findings
 
-### A. The `# Errors` doc of `ErrorBody::decode` asked for a non-empty `kind`
+### A, B, C
+
+These were fixed at 677519f. 7103c52 does not touch the code or the text they concern.
+
+### D. TIDY.md said that `gotoes::Event` accepts `metadata.seq` written twice
 
 Fixed.
-- `crates/gotoes-protocol/src/error.rs:46` now reads "a string `kind`".
-- A probe shows that `{"error":{"kind":"","message":"m"}}` with status 400 decodes to `Unknown { status: 400, kind: "" }`. The doc, the paragraph above it and the MAPPING §10 row all agree with this.
+- `TIDY.md:77` now lists two points and withdraws the third.
+- The withdrawal says the claim came from the fidelity review at `8c0e026`. That is true: it is N8 of `reviews/W1/fidelity.md` as added in 78b0af5, whose first line is `Commit: 8c0e0262...`.
+- It also says the cold review at `677519f` found the claim false, as area A says. That is also true: see finding D of that review, and the §8 row, "refuses a field written twice".
+- The two items that remain are unchanged in substance. The 677519f review checked both and found them true.
+- The commit message says that the message of 677519f repeated the claim and lost the backslashes of its escapes. Both statements are accurate.
 
-### B. The reader test claimed escaped field names that it did not have
+## Statements 7103c52 adds, checked
 
-Fixed.
-- In `crates/gotoes-protocol/tests/public_api.rs:254-255`, the request strings now write `id` for `id` and `seq_refs` for `seq_refs`. The test compares the result with the unescaped JSON value. It also asserts that no `\` is left in the encoding (`:276`).
-- The comment at `:250-251` ("The field names in the request are written with JSON escapes") is now true.
-- The commit message corrects the record of 8c0e026. One flaw remains in it. In the message as stored, the escapes have lost their backslashes, so it reads "(id for id, seq_refs for seq_refs)". This does not change behaviour, and a commit message cannot be amended after review.
+- **`MAPPING.md:372`, §8 row: "slice B1 for the event lines of a historical query (section 6)".** True.
+  - `PLAN.md` phase B.1 is "server append and historical query; client for both".
+  - `PROTOCOL.md` (095fe02) section 6 is the historical query. Its response lines `{"event":...}` are "an event object (section 8)".
+  - B4 (`GetEventBySeq` among others) and B3 (the stream route) are as phase B gives them.
+- **`MAPPING.md:398`, open point 14: "slices B1, B4 and B3 do".** Consistent with the §8 row, to which it refers.
+- **`MAPPING.md:398`: "A server answers `internal` rather than issue a sequence above 2^53 - 1 (section 2) from slice B1, the first server append, in every route that returns a sequence, the batch append of B4 among them".** True.
+  - `PROTOCOL.md` section 2, "Sequences", gives the rule for success responses generally, not for one route.
+  - B1 holds the first server append, and B4 holds the batch.
+- **Public surface.** No public item changes. Both rows keep their status as `proposed`.
 
-### C. W6 was cited for the 64-bit rule
+## Note, not a finding
 
-Fixed. `src/batch.rs:88` and `src/batch/tests.rs:275` now cite "W6 and W17".
+`MAPPING.md:398` opens with "The event object of `GET /v1/events/{seq}` and of a stream". It then names B1, which decodes event objects for neither, and points to the §8 row for which slice does what.
+- The historical query's response is itself a stream of lines: section 6 says "a client's `QueryEvents` ... returns a stream over this response".
+- The §8 row it points to is exact.
 
-## New finding
-
-### D. TIDY.md says that `gotoes::Event` accepts `metadata.seq` written twice. It refuses it.
-
-- The text is `TIDY.md:78`, which 677519f added. It reads: "`gotoes::Event` reads `metadata.seq` written twice without refusing it, although area A refuses a field written twice; probably the input buffered by `#[serde(remote = "Self")]`". The commit message repeats the claim.
-- I probed with an event that has every metadata field and `origin`.
-  - `{"metadata":{"seq":1,"seq":2,...},"data":1}` is refused with "duplicate field `seq`". The same happens with the repeat written last, with the repeat written as `"seq"`, and with `data` placed first.
-  - The section 8 example values (`"seq":12346,"seq":12347`) are refused the same way.
-  - All of these are refused whether decoded with `from_str`, `from_slice` or `from_reader`, and also as `Event<serde_json::Value>`.
-  - `owner`, `data` and `metadata` written twice are also refused.
-- `crates/gotoes/src/event.rs:20-175` buffers nothing. Each `Deserialize` impl calls the code that serde derived for `remote = "Self"` through `ObjectOnly`, and that code refuses a field it has already read. `crates/gotoes` is not changed by this slice.
-- The claim also contradicts the MAPPING §8 row that the same commit amended. That row says `gotoes::Event` "refuses a field written twice", which is what the code does.
-- The TIDY entry would send the owner of area A after a defect that does not exist. It is a statement that the code does not bear out, so the verdict is fail.
-- The fix is a text change: remove item 1 of that entry, or correct it. The claim comes from the fidelity review at 8c0e026 (N8). That review needs the same correction, which is for whoever runs the fidelity confirm.
-
-## The rest of the fix, checked
-
-- **New tests.**
-  - `src/seq_ref/tests.rs:248-270` checks a negative `batch_index` after the marker's range and after its repeat. This matches the order that section 5 sets (range, repeat, position). It also matches Go's refusal of `batchIndex < 0` (`internal/store/prepare_batch_event.go:27`).
-  - The test helper's index type is now `i64`, to match `SeqRef::batch_index`.
-  - `src/append/response_tests.rs:101` and `:107-116`, and `src/batch/tests.rs:454-457`, test a first `null` and a last `null` under W18.
-- **TIDY items 2 and 3** are true as stated.
-  - `{"seq":7.0}`, `{"seq":1e0}` and `{"seq":-0}` are refused by `AppendResponse`, and `{"seqs":[-0]}` by `BatchResponse`.
-  - Go's `encoding/json` leaves an `int64` unchanged on `null`.
-  - Both points are recorded for the founder, not settled silently. The slice's reading of a last `null` follows W18 together with section 2's `null`-as-absent. It does not follow Go's `encoding/json`, and TIDY says so.
-- **MAPPING.**
-  - The §8 row defers the range check and W18 for the event object to B4 (`GET /v1/events/{seq}`) and B3 (streams).
-  - Open point 14 names B1 for the server's `internal` answer.
-  - Each of these slices is the one `PLAN.md` section 7 phase B gives that work to. No public item changes.
-- **Golden file.** "unchanged at 095fe02" holds. The first confirm review established that 095fe02 changes no example.
-- **Public surface.** Neither `public-items.txt` nor `public-surface.txt` changes in 677519f. The whole slice's public items are the ones the first confirm review read against the MAPPING area B rows, and they still match them.
-- **Gate.** The slice adds no `#[allow]` and no `#[expect]`, and changes nothing in `clippy.toml` or `scripts/`.
-- **Minor point, not a finding.** The third case of `given_a_negative_batch_index_then_the_marker_is_checked_first` (`src/seq_ref/tests.rs:265-269`) does not assert the position. The first two cases do.
+So the sentence is loose but not false. Adding "of a historical query" to its subject would make it complete.
