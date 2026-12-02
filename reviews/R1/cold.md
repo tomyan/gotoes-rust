@@ -1,28 +1,34 @@
-Commit: 0834031da63b64110728dfaadc4dc210b25a14a1
-Verdict: fail
+Commit: b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd
+Verdict: pass
 
 Cold review of slice R1 against base c2b67a70ef64ab7d33f7e7753df8bdff149af770,
-Go reference 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514.
+Go reference 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514. This is the confirm
+pass. The first pass reviewed 0834031da63b64110728dfaadc4dc210b25a14a1 and
+failed it on one finding.
 
-Gate: `scripts/check full` exited 0 at this commit.
+Gate: `scripts/check full` exited 0 at b99b9ce (run in a detached worktree
+at that commit; last line "full gate passed").
+
+## Earlier finding, checked against b99b9ce
+
+1. Commit message gave the U+1C89 texts with the bare character. Fixed.
+   `git diff 0834031 b99b9ce` is empty, and both commits have tree
+   6b487a7c27428f625b399d7bec6fa5fef938c4e4 and parent c2b67a7. So only the
+   message changed. A diff of the two messages differs in line 30 alone. It
+   now reads `texts are "evᲉents" and 'Ᲊ'`, and `od -c` shows
+   ASCII backslash-u escapes, not bytes E1 B2 89. These are the texts Go
+   1.24.7 writes for `strconv.Quote` and `strconv.QuoteRune` (checked with
+   `go run` under go1.24.7 in the first pass). They are also the texts that
+   `crates/gotoes-postgres/tests/names_and_schema/go_quote_tests.rs:107-114`
+   asserts. The rest of the message is the same as before, and the first
+   pass found it true (see below).
 
 ## Findings
 
-1. The commit message gets the Go texts it quotes wrong. It says: "New tests
-   show this for quote and quote_char with U+1C89, whose Go 1.24.7 texts are
-   "ev<U+1C89>ents" and '<U+1C89>'". In the message, U+1C89 appears as the
-   bare character (bytes E1 B2 89, checked with `git show -s --format=%B |
-   od -c`), not as the escape `Ᲊ`. Go 1.24.7 writes
-   `strconv.Quote("evᲉents")` as `"evᲉents"` and
-   `strconv.QuoteRune('Ᲊ')` as `'Ᲊ'` (checked here with `go run`
-   under go1.24.7). The test in
-   `crates/gotoes-postgres/tests/names_and_schema/go_quote_tests.rs:107-114`
-   asserts these escaped texts. So the message describes the old behaviour,
-   where the character is printed as it is, while calling it the new one. It
-   says the opposite of the one behaviour change the slice makes. Fix: amend
-   the message to write the texts as `"evᲉents"` and `'Ᲊ'`.
+None.
 
-## Checked and found true
+## Checked and found true (carried forward from the first pass; the tree is unchanged)
+
 
 - Behaviour against Go. `TableCatalogue::differences_from`
   (`crates/gotoes-postgres/src/schema_check.rs:137-158`) has the same order

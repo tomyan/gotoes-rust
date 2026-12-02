@@ -1,7 +1,17 @@
-Commit: 0834031da63b64110728dfaadc4dc210b25a14a1
+Commit: b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd
 Verdict: pass
 
-# Test adversary, slice R1, round 1
+# Test adversary, slice R1, round 2
+
+Round 2 reviews b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd. It is the round-1
+commit 0834031da63b64110728dfaadc4dc210b25a14a1 with only the commit message
+amended: `git diff 0834031 b99b9ce` is empty, both commits have tree
+6b487a7c27428f625b399d7bec6fa5fef938c4e4, and both have parent
+c2b67a70ef64ab7d33f7e7753df8bdff149af770. The code and tests are the same, so
+the round-1 attempts and their results below apply to b99b9ce unchanged. I did
+not rerun them.
+
+## Round 1 findings (at 0834031, same tree)
 
 I worked in a separate detached worktree at 0834031. Each wrong
 implementation was applied by itself, then `cargo nextest run -p gotoes-postgres

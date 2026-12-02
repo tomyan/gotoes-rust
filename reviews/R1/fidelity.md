@@ -1,7 +1,23 @@
-Commit: 0834031da63b64110728dfaadc4dc210b25a14a1
+Commit: b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd
 Verdict: pass
 
 # Fidelity review of slice R1
+
+## Confirm at b99b9ce
+
+The first review was of `0834031da63b64110728dfaadc4dc210b25a14a1` (pass).
+The slice commit was amended to `b99b9ce` to correct its message.
+
+- `git diff 0834031 b99b9ce` is empty. Both commits have tree
+  `6b487a7c27428f625b399d7bec6fa5fef938c4e4` and parent `c2b67a7`, and the
+  same author time. Only the committer time and the message differ.
+- The two messages differ in one line only (line 30). It now gives the
+  Go 1.24.7 texts as `"ev\u1c89ents"` and `'\u1c89'`, with a literal
+  backslash, and these are what Go writes (see "The new U+1C89 test").
+  The rest of the message is unchanged and was checked against the diff in
+  the first review. The message is true.
+- The code and tests are the same as at 0834031, so every finding below
+  carries forward unchanged.
 
 Base: `c2b67a7` (origin/main). Go: `9bdd029850e897c1fc5c037eb7c7e7a2a98d2514`.
 
@@ -102,9 +118,14 @@ asserts `quote("ev\u{1c89}ents") == "\"ev\\u1c89ents\""` and
 `quote_char('\u{1c89}') == "'\\u1c89'"`. A throwaway program run with
 go1.24.7 (`unicode.Version` 15.0.0) gives:
 
-    fmt.Sprintf("%q", "evᲉents")  -> "evᲉents"
-    fmt.Sprintf("%q", 'Ᲊ')        -> 'Ᲊ'
-    strconv.IsPrint('Ᲊ')          -> false
+    fmt.Sprintf("%q", "ev\u1c89ents")  -> "ev\u1c89ents"
+    fmt.Sprintf("%q", '\u1c89')        -> '\u1c89'
+    strconv.IsPrint('\u1c89')          -> false
+
+(Go source literals; rerun at the confirm with go1.24.7, `unicode.Version`
+15.0.0, same output. At 0834031 this block in the report itself showed the
+outputs with the literal character, the same fault as the commit message;
+corrected here.)
 
 The test asserts exactly what Go 1.24 writes. Before R1 the crate-level writer
 would have printed the character. The same character falls within a
@@ -120,12 +141,11 @@ is supported by Go's source: `retired_columns.go` holds the one name, and
 
 ## Other findings (no effect on the verdict)
 
-1. The commit message's text on U+1C89 is wrong. It says the Go 1.24.7 texts
-   are `"evᲉents"` and `'Ᲊ'`, with the literal character U+1C89 in the
-   message bytes (`341 262 211`), which is the printed form Go does not
-   write. Go writes `"evᲉents"` and `'Ᲊ'`, as the test and its
-   comment say. It looks as if a shell expanded `Ᲊ` when the message was
-   written. Fix the message if the commit is amended.
+1. Fixed in b99b9ce. At 0834031 the commit message gave the Go 1.24.7 texts
+   with the literal character U+1C89 (bytes `341 262 211`), the printed form
+   Go does not write. The amended message gives `"ev\u1c89ents"` and
+   `'\u1c89'` (checked byte by byte: backslash, `u`, `1c89`), which is what
+   go1.24.7 writes and what the test asserts.
 2. `schema_check::tests::Rows::applied` and `differences_from` both read
    `crate::schema`, so the hand-written schema-check tests do not on their
    own check the definition against Go. That was already so with
