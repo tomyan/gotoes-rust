@@ -4,6 +4,9 @@ Go changes merged to `gotoesdev/gotoes` `main` after a package was ported here. 
 
 | Go commit | Go package | Change | Rust needs it | Slice | Done |
 |---|---|---|---|---|---|
+| `d9c89c7` | `postgresstore` | A live `FromNow`, `LatestN` or `FromLatestSchemaType` stream fixes a bound when it opens: the shared reader's watermark, or before a not-ready reader's startup the persisted watermark (`live_start.go`; `from_now.go` and the reconnect's tip removed). | Yes: not yet ported. | E5 | |
+| `d9c89c7` | `postgresstore` | `cachedPersistedWatermark` replaces two copies of the cached read in `watermark_checkpoint.go` and `shared_reader_buffer.go`. No behaviour change; every reference table regenerates unchanged at `d9c89c7`. | No: the parts ported (P4, P7) are unchanged. | E4 | |
+| `d9c89c7` | `internal/testutil` | `RunStartPositionContract` gains two live cases (`LatestN` and `FromLatestSchemaType` with appends before the first `Next`); `AwaitReaderCaughtUp`. | Yes: not yet ported. | A8 | |
 
 Ported from, by package:
 

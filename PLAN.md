@@ -1,6 +1,6 @@
 # Rust port of GoToES: plan
 
-Status: plan, rewritten 2026-11-29 after the founder's decisions of that day (section 1). Nothing is built. The Go code referred to is `gotoesdev/gotoes`, `main` at `9bdd029`; unless a path says otherwise, file and package paths are in that repository.
+Status: plan, rewritten 2026-11-29 after the founder's decisions of that day (section 1). Nothing is built. The Go code referred to is `gotoesdev/gotoes`, `main` at `9bdd029`, moved to `d9c89c7` on 2026-12-02 when `claude/live-start-rule` merged (`golden/SOURCE`; the changes are in `LEDGER.md`); unless a path says otherwise, file and package paths are in that repository.
 
 ## 1. Decisions taken (founder, 2026-11-29)
 
