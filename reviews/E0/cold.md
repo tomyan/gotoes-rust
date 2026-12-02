@@ -1,32 +1,34 @@
-Commit: ae047942ed7f055aa889ea6286f5ed6e2600eaad
-Verdict: fail
+Commit: 1e0d8efe10f69c6d4586d82ec72f73982942c6b7
+Verdict: pass
 
-# Slice E0: cold review, round 1
+# Slice E0: cold review, round 2 (confirm)
 
-Reviewed: `git diff 97b2588 ae04794` (commits d2d5384 and ae04794). Go: `git diff 9bdd029 d9c89c7` in gotoesdev/gotoes. Spike evidence: the E0 report and the spike tree in the scratchpad.
+Reviewed: `git diff ae04794 1e0d8ef` (LEDGER.md and PLAN.md, 6 lines each way) and the amended message of 1e0d8ef, against `git diff 9bdd029 d9c89c7` in gotoesdev/gotoes (read only; that checkout was not changed) and the E0 spike report.
 
-## What was checked and holds
+## Gate
 
-- `scripts/check full` at ae04794: exit 0 ("full gate passed").
-- Reference tables. In copies of the clean Go worktree at d9c89c7 and of the Rust tree at ae04794, `regen.sh` ran `scripts/gen-golden` and the ten hand-run generators; each Go test passed and the Go copy was clean afterwards. `git status` in the Rust copy showed one changed file: `golden/postgres_records.json`. A structural JSON comparison found 380 changed leaves, all under `gap_markers[0..37]`: exactly the 38 cases whose `kind` is `direct row` (19) or `direct message` (19). The 72 `composed` cases and every other key are identical. The header of `golden/gen/postgres_records_gen_test.go.txt` (lines 15-17) says that only the direct cases differ between runs. `golden/SOURCE` regenerates to d9c89c7. So the first commit message's claim about the tables is true.
-- LEDGER entry 2 (`cachedPersistedWatermark`): matches `persisted_watermark.go` (new function), `watermark_checkpoint.go` `observePersistedWatermark`, and `shared_reader_buffer.go` `reportCheckpointLag`. Neither changed function is ported (MAPPING.md:353 and :273 list them as "not yet mapped"), so "the parts ported (P4, P7) are unchanged" holds.
-- No other ported part of `postgresstore` changed. `query_builder.go`, `reader_error_class.go`, `endpoint_reachability.go`, `schema*.go`, `gap_fill.go`, `append_statement_sql.go`, `erase*.go`, `buffer*.go` and `notification_channel.go` are not in the diff. No `internal/store`, `internal/event`, `authorise` or `sse` file changed. MAPPING.md names no Go item or test that d9c89c7 removed (`from_now.go`, `highestVisibleSequence`, `withTip`, `fromNowStart`, the `TipRead` tests).
-- PLAN.md section 4, compared with the report and the spike tests: the versions, `cargo deny`, 55P03 after about 2 ms, 42601 from `execute`, the `poll_message` requirement, `timeout` as the read deadline, the first error as the end of the stream, 57P01 being unreliable, the SQLSTATE list, "db error" from `Display`, `source()` reaching `io::Error`, and the dropped-future behaviour all match. I checked the claim that a spawned `Connection` discards notifications against tokio-postgres 0.7.18 `src/connection.rs:348-355`: its `Future::poll` keeps only `Notice` (and logs it).
+`scripts/check full`: exit 0 ("full gate passed"). It ran in the worktree at ee836b1, whose only difference from 1e0d8ef is three files under `reviews/E0/` (`git diff --stat 1e0d8ef ee836b1`), plus an uncommitted change to `reviews/E0/adversary.md`. No code, script or golden file differs from 1e0d8ef.
 
-## Findings
+## Earlier findings
 
-1. **LEDGER.md:7 leaves out an observable change that E5 must port.** The entry says only that a live stream "fixes a bound when it opens". In d9c89c7, `store.go:203-207` returns a live stream before `resolveLatestSchemaBoundaries` runs. The boundaries of a live `FromLatestSchemaType` stream are now resolved at its first `Next` (`live_start.go:75-99`), so a failure to resolve them comes from `Next` instead of `QueryEvents`. Go's CHANGELOG states this as an upgrade note (CHANGELOG.md:13 at d9c89c7). A second change is also missing. When the reader is not ready and the bound endpoint is up, opening the stream now sends a query (`persistedWatermarkValue`, `live_start.go:58-63`), and `createLiveStream` (`store.go:274-277`) returns an error stream if that query fails. Before, opening a stream never failed this way. The entry also does not say that `LatestN` is resolved with `ToSequence` lowered to the bound (`live_start.go:91-94`, `ordered_reader.go` `startLive(ctx, selector)`). A ledger entry is how E5 learns what changed, and the entry is incomplete for a package already being ported. Fix: add the two changes in where errors surface and the `ToSequence` lowering to the entry.
+1. **LEDGER.md:7 incomplete: resolved.** The entry now names the following, and each matches Go at d9c89c7:
+   - The ready reader's watermark (`live_start.go` `fixOpenBound`, `s.shared.current()`).
+   - Before the reader is ready, the persisted watermark of the endpoint through the one-second cache. While the endpoint is up this sends a query whose failure fails the open (`persistedWatermarkValue`; `store.go` `createLiveStream` returns `NewErrorStream`).
+   - While the endpoint is down, the cached value. Go's comment in `live_start.go` argues this is 0, and `markDown` is called only at Start's check and in the reconnect loop (`endpoint_checks.go:125`, `endpoint_reconnect.go:37`). `boundEndpoint` and `readerEndpoint` are the same function at d9c89c7 (`endpoint.go:129`), so "its endpoint" is true.
+   - `ToSequence` lowered to the bound (`live_start.go` `startLive`, `ordered_reader.go` `startLive(ctx, selector)`).
+   - Boundaries resolved at the first `Next`, so their errors come from `Next` (`store.go:203-207`).
+   - The four test files named are all changed or added in the diff. Slices E5 and E8 fit PLAN.md phase E items 5 and 8 (E8 covers the unreachable-start and recovery fixtures).
+2. **LEDGER.md:8 slice: resolved.** The row now names E4 and E5, and says which function each slice ports. This matches MAPPING.md:353 (`observePersistedWatermark`, E4) and MAPPING.md:273 (`reportCheckpointLag`, E5). The diffs of `shared_reader_buffer.go`, `watermark_checkpoint.go` and `export_test.go` replace the inline locked read with `cachedPersistedWatermark()` and change nothing else.
+3. **PLAN.md:76 `simple_query`: resolved.** The line now says "the simple-query protocol (`simple_query`, or `batch_execute`, which sends the same message)". This agrees with the report and with tokio-postgres 0.7.18 `src/simple_query.rs`.
+4. **PLAN.md:80 proposal stated as settled: resolved.** The line now reads "as the check proposed and not yet settled", "would fail, not skip" and "It was not tried in CI". This agrees with the report's "Proposal" section (lines 152-174, "this was not checked from here"). Adopting the arrangement is left to slice E1 in FACTORY.md.
+5. **Commit message "24 tests against a PostgreSQL 16 cluster": resolved.** It now reads "(one cluster for the run, and their own for the two tests that stop a server)". "Compiling this repository's schema.rs and gap_marker.rs unchanged" matches report line 34: the spike compiled the files through `#[path]` without modifying them. They came from c2b67a7. `gap_marker.rs` is identical at 1e0d8ef. `schema.rs` only gains the `RETIRED_COLUMNS` constant, and `create_table_sql` is unchanged.
 
-2. **LEDGER.md:8 names slice E4 alone, but half of the change belongs to E5.** `reportCheckpointLag` (`shared_reader_buffer.go`) is assigned to "the shared reader, slice E5" in MAPPING.md:273. Only `observePersistedWatermark` is E4 (MAPPING.md:353). The Slice column should name both, or the entry should be split.
+Earlier notes:
+- The PLAN.md:3 status line now says "Slices are built and merged as `LEDGER.md` and `reviews/` record". That is true.
+- LEDGER.md:9 now names the extra `AwaitReaderCaughtUp` calls. They match `stream_ordering_live_cases.go` (`runLatestNOrderingCases`) and `start_position_contract.go`.
 
-3. **PLAN.md:76, "so the fill must use `simple_query`", is not true as written.** The report (section 1, `extended_protocol_refuses_the_two_statement_text`) says that "only `simple_query` and `batch_execute` can" carry the fill. tokio-postgres 0.7.18 `src/simple_query.rs:46-50` shows `batch_execute` sending the same simple-query message. What the evidence supports is that the fill must use the simple-query protocol (`simple_query` or `batch_execute`), not the extended protocol.
+## New findings
 
-4. **PLAN.md:80 records the spike's proposal as settled.** The report puts the test-cluster arrangement under "Proposal: PostgreSQL in the gate and CI", marks it "Recommended", and leaves CI unverified ("this was not checked from here" for the PostgreSQL binaries on ubuntu-latest). PLAN.md states it as how the tests "run", and the commit message says the plan records "how tests that need PostgreSQL will run". PLAN.md deals with this only by deferring the FACTORY.md change to E1. It should say that this is the arrangement proposed by E0 and that the CI side is unchecked, or name who approved it.
+None that change behaviour, public API or the truth of a statement.
 
-5. **Commit ae04794's message: "ran 24 tests against a PostgreSQL 16 cluster".** Two of the 24 (`server_stopped_fast_ends_the_listen_stream` and `server_stopped_immediate_ends_the_listen_stream`, through `Cluster::start` in `tests/listen.rs:104`) start a cluster of their own, as PLAN.md:80 itself says. The claim is minor, but it is not literally true. Also for traceability: the spike compiled `schema.rs` and the other files through `#[path]` from `/home/user/gotoes-rust` at c2b67a7, not from this branch. The only difference in `schema.rs` is the `RETIRED_COLUMNS` constant added since; `create_table_sql` is unchanged, so "the SQL sent was the port's own text" holds.
-
-## Notes (no change required by this slice)
-
-- PLAN.md:3: the status line this slice rewrote still says "Nothing is built.", which has been false since phase A. The sentence was there before this slice.
-- LEDGER.md:9: `AwaitReaderCaughtUp` is also added to the existing live `LatestN` case of `RunStartPositionContract` and to `runLatestNOrderingCases` in `stream_ordering_live_cases.go`. The entry names only the two new cases. `internal/testutil` is not ported yet (it is not in the "Ported from" table), so this is completeness beyond what the slice has to cover. A8 will port from Go.
-- LEDGER.md:8 is marked "No" with the Done column empty, so `postgresstore` stays out of step (PLAN.md:55) until E4 closes the entry. That is consistent if E4 is meant to port the new form, but the ledger does not say so.
+Minor, no change required: the message's last paragraph lists the E5 entry and the slices owed as the ledger corrections. It does not mention the A8 entry (LEDGER.md:9), which was also extended. That is an omission, not a false statement.

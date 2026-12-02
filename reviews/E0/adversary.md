@@ -1,7 +1,14 @@
-Commit: ae047942ed7f055aa889ea6286f5ed6e2600eaad
+Commit: 1e0d8efe10f69c6d4586d82ec72f73982942c6b7
 Verdict: pass
 
-# Slice E0: test adversary, round 1
+# Slice E0: test adversary, round 2
+
+## Round 2: the amended docs commit
+
+The `docs:` commit `ae04794` was amended to `1e0d8ef`, on the same parent `d2d5384`. `git diff ae04794 1e0d8ef` touches only `LEDGER.md` (the three `d9c89c7` rows reworded: the E5 entry's live-start detail, the slices named, `AwaitReaderCaughtUp`'s callers) and `PLAN.md` (the status line, the simple-query note naming `batch_execute`, and the PostgreSQL-test note marked as proposed and not settled). It changes no file under `crates/`, no reference table under `golden/`, no script and no `.config` file. `git diff --stat d2d5384 1e0d8ef` shows the same two files. The round-1 findings below therefore hold unchanged at `1e0d8ef`.
+
+## Round 1 findings (carried forward)
+
 
 Base `origin/main` (97b2588). Slice commits `d2d5384` (`golden/SOURCE`, `LEDGER.md`, `PLAN.md`) and `ae04794` (`PLAN.md` only). Go reference moves from `9bdd029` to `d9c89c728aa0e96ab0afc5de45ec6f3e6a159cf9`.
 
@@ -11,7 +18,7 @@ The slice changes no file under `crates/` and no reference table. No wrong imple
 
 ## Does anything read `golden/SOURCE` in a way the move weakens?
 
-No. The only reader is `scripts/gen-golden`, which writes the file and does not read it. The other mentions are comments: `crates/gotoes-postgres/src/schema_check/golden_tests.rs` line 3 and the headers of the `golden/gen/*_gen_test.go.txt` generators. No Rust test, `scripts/check` step, hook or `.config` file opens `golden/SOURCE`. `scripts/lib.sh` counts `golden/*` as test files. That only decides which commit types may touch the file, and the change is in the `slice(E0)` commit, where that is allowed. The `docs:` commit `ae04794` touches only `PLAN.md`.
+No. The only reader is `scripts/gen-golden`, which writes the file and does not read it. The other mentions are comments: `crates/gotoes-postgres/src/schema_check/golden_tests.rs` line 3 and the headers of the `golden/gen/*_gen_test.go.txt` generators. No Rust test, `scripts/check` step, hook or `.config` file opens `golden/SOURCE`. `scripts/lib.sh` counts `golden/*` as test files. That only decides which commit types may touch the file, and the change is in the `slice(E0)` commit, where that is allowed. The `docs:` commit (`ae04794`, amended to `1e0d8ef`) touches only `PLAN.md` and `LEDGER.md`.
 
 ## Was any reference table left stale?
 
