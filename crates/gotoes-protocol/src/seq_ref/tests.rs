@@ -6,8 +6,8 @@ use crate::BatchRequest;
 
 /// A batch with one event for each element of `refs`: the event's
 /// references as `(marker, batch_index)`.
-fn batch(refs: &[&[(i64, usize)]]) -> BatchRequest {
-    let event = |refs: &&[(i64, usize)]| {
+fn batch(refs: &[&[(i64, i64)]]) -> BatchRequest {
+    let event = |refs: &&[(i64, i64)]| {
         let seq_refs: Vec<String> = refs
             .iter()
             .map(|(marker, index)| format!(r#"{{"marker":{marker},"batch_index":{index}}}"#))
@@ -22,7 +22,7 @@ fn batch(refs: &[&[(i64, usize)]]) -> BatchRequest {
     serde_json::from_str(&json).expect("the batch decodes")
 }
 
-fn refused(refs: &[&[(i64, usize)]]) -> SeqRefError {
+fn refused(refs: &[&[(i64, i64)]]) -> SeqRefError {
     batch(refs)
         .validate_seq_refs()
         .expect_err("the batch is refused")
@@ -43,11 +43,11 @@ fn given_references_that_meet_every_rule_then_the_batch_passes() {
     assert_eq!(batch(&[]).validate_seq_refs(), Ok(()));
     assert_eq!(batch(&[&[], &[], &[]]).validate_seq_refs(), Ok(()));
     assert_eq!(batch(&[&[], &[(A, 0)]]).validate_seq_refs(), Ok(()));
-    let several: &[&[(i64, usize)]] = &[&[], &[(A, 0)], &[(B, 0), (C, 1)], &[], &[(MARKER_MIN, 3)]];
+    let several: &[&[(i64, i64)]] = &[&[], &[(A, 0)], &[(B, 0), (C, 1)], &[], &[(MARKER_MIN, 3)]];
     assert_eq!(batch(several).validate_seq_refs(), Ok(()));
-    let ends: &[&[(i64, usize)]] = &[&[], &[(MARKER_MIN, 0), (MARKER_MAX, 0)]];
+    let ends: &[&[(i64, i64)]] = &[&[], &[(MARKER_MIN, 0), (MARKER_MAX, 0)]];
     assert_eq!(batch(ends).validate_seq_refs(), Ok(()));
-    let same_event_twice: &[&[(i64, usize)]] = &[&[], &[(A, 0), (B, 0)]];
+    let same_event_twice: &[&[(i64, i64)]] = &[&[], &[(A, 0), (B, 0)]];
     assert_eq!(batch(same_event_twice).validate_seq_refs(), Ok(()));
 }
 
@@ -243,4 +243,28 @@ fn given_each_problem_then_the_message_names_the_position_and_the_value() {
         problem: SeqRefProblem::NotEarlier { batch_index: 0 },
     };
     assert!(error.source().is_none());
+}
+
+// Section 5 and decision W17: a negative `batch_index` is not earlier, and
+// is checked where any other `batch_index` is, after the marker's range and
+// its repeat.
+#[test]
+fn given_a_negative_batch_index_then_the_marker_is_checked_first() {
+    let out_of_range = refused(&[&[], &[(1, -1)]]);
+    assert_eq!(out_of_range.position, 1);
+    assert_eq!(
+        out_of_range.problem,
+        SeqRefProblem::MarkerOutOfRange { marker: 1 }
+    );
+    let repeated = refused(&[&[], &[(A, 0), (A, -1)]]);
+    assert_eq!(repeated.position, 1);
+    assert_eq!(
+        repeated.problem,
+        SeqRefProblem::MarkerRepeated { marker: A }
+    );
+    let negative = refused(&[&[], &[(A, 0), (B, -1)]]);
+    assert_eq!(
+        negative.problem,
+        SeqRefProblem::NotEarlier { batch_index: -1 }
+    );
 }

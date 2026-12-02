@@ -43,7 +43,7 @@ impl ErrorBody {
     /// # Errors
     ///
     /// An [`ErrorDecodeError`] when the body is not one JSON object holding
-    /// an `error` object with a non-empty string `kind`, a string
+    /// an `error` object with a string `kind`, a string
     /// `message` and, for a kind this crate knows, the kind's extra fields
     /// with the right JSON types.
     pub fn decode(status: u16, body: &[u8]) -> Result<Self, ErrorDecodeError> {

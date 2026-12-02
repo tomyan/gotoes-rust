@@ -1,5 +1,5 @@
 {
-  "source": "The JSON examples of PROTOCOL.md sections 4, 5, 8, 9 and 10, copied by hand from gotoesdev/gotoes-meta at 0b2377b (agreed for version 1 on 2026-12-02). `type` is the Rust type the example decodes to; `status` is the status of the response an error body came with.",
+  "source": "The JSON examples of PROTOCOL.md sections 4, 5, 8, 9 and 10, copied by hand from gotoesdev/gotoes-meta at 0b2377b (agreed for version 1 on 2026-12-02), and unchanged at 095fe02. `type` is the Rust type the example decodes to; `status` is the status of the response an error body came with.",
   "examples": [
     {
       "section": "4",

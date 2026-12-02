@@ -251,8 +251,8 @@ fn decoded_four_ways<T: serde::de::DeserializeOwned + serde::Serialize>(
 // escapes, which name the same fields.
 #[test]
 fn given_a_reader_or_a_value_then_each_type_decodes_as_from_a_string() {
-    let append = r#"{"id":"quote-event-1","aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{"price":12.5},"erasure":{"expires_at":"1970-01-01T00:00:00Z"}}"#;
-    let batch = r#"{"events":[{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{}},{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_accepted_v1","data":{"received":{"batch_index":1000000000000000}},"seq_refs":[{"marker":1000000000000000,"batch_index":0}]}]}"#;
+    let append = r#"{"\u0069d":"quote-event-1","aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{"price":12.5},"erasure":{"expires_at":"1970-01-01T00:00:00Z"}}"#;
+    let batch = r#"{"events":[{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_received_v1","data":{}},{"aggregate_type":"quote","aggregate_id":"quote-1","schema_type":"quote_accepted_v1","data":{"received":{"batch_index":1000000000000000}},"seq_r\u0065fs":[{"marker":1000000000000000,"batch_index":0}]}]}"#;
     let health = r#"{"state":"degraded","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"hole_open","since":"2026-11-29T10:00:00Z","detail":"d"}]}"#;
     let cases: [(&str, Result<[String; 4], serde_json::Error>); 5] = [
         (append, decoded_four_ways::<AppendRequest>(append)),
@@ -273,6 +273,7 @@ fn given_a_reader_or_a_value_then_each_type_decodes_as_from_a_string() {
         let wanted: serde_json::Value = serde_json::from_str(json).expect("it is JSON");
         let got: serde_json::Value = serde_json::from_str(&from_str).expect("it is JSON");
         assert_eq!(got, wanted, "{json}");
+        assert!(!from_str.contains('\\'), "{from_str}");
         assert_eq!(from_slice, from_str, "{json}");
         assert_eq!(from_reader, from_str, "{json}");
         assert_eq!(from_value, from_str, "{json}");

@@ -272,7 +272,7 @@ fn given_seq_refs_of_another_shape_then_the_batch_is_refused_by_name() {
 }
 
 /// The refusal of a `marker` or `batch_index` that is not a JSON integer
-/// fitting 64 signed bits (section 5, decision W6).
+/// fitting 64 signed bits (section 5, decisions W6 and W17).
 const INTEGER: &str = "must be an integer from -9223372036854775808 to 9223372036854775807";
 
 /// A reference, the field of it that is refused, and why.
@@ -451,6 +451,10 @@ fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
     let response: BatchResponse =
         serde_json::from_str(r#"{"seqs":[1],"x":1,"x":2,"seqs":[4,5]}"#).expect("it decodes");
     assert_eq!(response.seqs, [4, 5]);
+    assert_eq!(
+        refusal::<BatchResponse>(r#"{"seqs":[4],"seqs":null}"#),
+        "field `seqs` is required"
+    );
     assert_eq!(
         refusal::<BatchResponse>(r#"{"seqs":[4],"seqs":[0]}"#),
         "field `seqs[0]` must be an integer from 1 to 9007199254740991"

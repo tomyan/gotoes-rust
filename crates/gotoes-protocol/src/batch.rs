@@ -85,7 +85,7 @@ fn batch_event(mut fields: Fields) -> Result<BatchEvent, String> {
 }
 
 /// What `marker` and `batch_index` must be, in the words of a refusal: a
-/// JSON integer that fits 64 signed bits (`PROTOCOL.md` section 5, W6).
+/// JSON integer that fits 64 signed bits (`PROTOCOL.md` section 5, W6 and W17).
 const INTEGER: &str = "an integer from -9223372036854775808 to 9223372036854775807";
 
 /// Reads one element of `seq_refs`.

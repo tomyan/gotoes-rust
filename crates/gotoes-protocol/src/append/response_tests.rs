@@ -98,8 +98,19 @@ fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
         (r#"{"seq":0,"seq":8}"#, 8),
         (r#"{"seq":7,"x":1,"x":2}"#, 7),
         (r#"{"x":{"y":1,"y":2},"seq":7}"#, 7),
+        (r#"{"seq":null,"seq":7}"#, 7),
     ] {
         let response: AppendResponse = serde_json::from_str(json).expect("it decodes");
         assert_eq!(response.seq, seq, "{json}");
     }
+}
+
+// Decision W18 reads a field written twice as its last value, and section 2
+// reads `null` as absent, so a last `null` leaves the field absent.
+#[test]
+fn given_a_field_whose_last_value_is_null_then_it_is_absent() {
+    assert_eq!(
+        refusal::<AppendResponse>(r#"{"seq":7,"seq":null}"#),
+        "field `seq` is required"
+    );
 }
