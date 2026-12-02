@@ -14,6 +14,7 @@
 
 #[cfg(test)]
 mod catalogue_tests;
+pub(crate) mod database;
 #[cfg(test)]
 mod golden_tests;
 pub(crate) mod queries;

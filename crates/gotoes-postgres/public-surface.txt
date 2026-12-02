@@ -2,6 +2,12 @@ src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append_statement_sql.rs: impl Parameters {
+src/apply_schema.rs: pub async fn apply_schema(client: &mut Client, table_name: &str) -> Result<(), ApplySchemaError> {
+src/apply_schema.rs: #[derive(Debug)]
+src/apply_schema.rs: pub struct ApplySchemaError(Cause);
+src/apply_schema.rs: #[derive(Debug)]
+src/apply_schema.rs: impl fmt::Display for ApplySchemaError {
+src/apply_schema.rs: impl std::error::Error for ApplySchemaError {
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/buffer/event_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +45,7 @@ src/filter_sql.rs: impl QueryArgs {
 src/gap_marker.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/go_time.rs: #[derive(Debug, PartialEq, Eq)]
 src/go_time.rs: impl fmt::Display for YearOutOfRange {
+src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
 src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +84,9 @@ src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 src/reader_failure.rs: impl ReaderProblem {
+src/schema_check/database.rs: #[derive(Debug)]
+src/schema_check/database.rs: impl fmt::Display for CheckTableError {
+src/schema_check/database.rs: impl std::error::Error for CheckTableError {
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check/queries.rs: #[derive(Debug, Clone, PartialEq, Eq)]

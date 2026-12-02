@@ -1,4 +1,6 @@
+ApplySchemaError
 BufferStats
 ReaderError
 ReaderErrorCause
 ReaderStep
+apply_schema

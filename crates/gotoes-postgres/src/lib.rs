@@ -10,6 +10,7 @@
     )
 )]
 mod append_statement_sql;
+mod apply_schema;
 #[cfg_attr(
     not(test),
     expect(
@@ -42,6 +43,9 @@ mod checkpoint;
     )
 )]
 mod checkpoint_decode;
+#[cfg(test)]
+mod database_tests;
+mod driver_error;
 #[cfg_attr(
     not(test),
     expect(
@@ -131,7 +135,6 @@ mod reader_error;
 mod reader_error_log;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod reader_failure;
-#[expect(dead_code, reason = "used by the store, which later slices add")]
 mod schema;
 #[cfg_attr(
     not(test),
@@ -152,5 +155,6 @@ mod system;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod table_name;
 
+pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};

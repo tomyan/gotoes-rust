@@ -13,6 +13,10 @@ getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
+# The versions the E0 driver check ran against (PLAN.md, section 4), pinned
+# so that a change of driver is a change of this file.
+tokio = { version = "=1.54.1" }
+tokio-postgres = { version = "=0.7.18" }
 
 # Every lint below is an error in the gate: scripts/check runs clippy with
 # -D warnings. A lint is relaxed only where it applies, with

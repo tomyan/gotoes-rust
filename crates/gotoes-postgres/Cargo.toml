@@ -15,8 +15,12 @@ gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
+tokio-postgres = { workspace = true }
 
 [dev-dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
+getrandom = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tokio-postgres = { workspace = true }

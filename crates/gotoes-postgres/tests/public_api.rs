@@ -152,3 +152,68 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_step_type::<ReaderStep>();
     assert!(format!("{:?}", failed_run()).contains("quote_events"));
 }
+
+fn assert_error_type<T: std::error::Error + Send + Sync + 'static>() {}
+
+#[test]
+fn given_the_apply_schema_error_then_it_is_an_error_an_application_can_send_and_box() {
+    assert_error_type::<gotoes_postgres::ApplySchemaError>();
+}
+
+/// `apply_schema` through the public API, against the run's cluster
+/// (`FACTORY.md`, "Tests that need PostgreSQL").
+#[cfg(test)]
+mod database_tests {
+    use std::error::Error;
+
+    use gotoes_postgres::{ApplySchemaError, apply_schema};
+    use tokio_postgres::{Client, Config, NoTls};
+
+    fn env(name: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; run under cargo nextest"))
+    }
+
+    async fn connect() -> Client {
+        let mut config = Config::new();
+        config
+            .host(env("GOTOES_TEST_PGHOST"))
+            .port(env("GOTOES_TEST_PGPORT").parse().expect("a port number"))
+            .user(env("GOTOES_TEST_PGUSER"))
+            .dbname("postgres")
+            // As the crate's own database tests: far above the milliseconds
+            // a local cluster takes, below nextest's 10 s.
+            .connect_timeout(std::time::Duration::from_secs(5));
+        let (client, connection) = config.connect(NoTls).await.expect("connect");
+        tokio::spawn(connection);
+        client
+    }
+
+    fn assert_send<T: Send>(_: &T) {}
+
+    #[tokio::test]
+    async fn given_only_public_items_then_a_table_is_applied_and_a_refusal_read() {
+        // Given
+        let mut client = connect().await;
+        let suffix = std::process::id();
+        let table = format!("quote_events_{suffix}");
+
+        // When
+        let applying = apply_schema(&mut client, &table);
+        assert_send(&applying);
+        let applied: Result<(), ApplySchemaError> = applying.await;
+        let refused: Result<(), ApplySchemaError> = apply_schema(&mut client, "QuoteEvents").await;
+
+        // Then
+        applied.expect("applied");
+        let error = refused.expect_err("refused");
+        assert!(error.to_string().contains("'Q' at position 1"), "{error}");
+        assert!(error.source().is_none());
+        assert!(format!("{error:?}").contains("QuoteEvents"));
+        let exists: bool = client
+            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+            .await
+            .expect("query")
+            .get(0);
+        assert!(exists);
+    }
+}
