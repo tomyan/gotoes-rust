@@ -1,6 +1,8 @@
 //! The notification sent after a committed append. Go: `notifyCommitted`
 //! (`notification_channel.go`).
 
+use tokio_postgres::types::Type;
+
 use super::Appender;
 use crate::notification::NOTIFY_SQL;
 use crate::table_name::notification_channel;
@@ -35,7 +37,10 @@ impl Appender<'_> {
         let payload = sequence.to_string();
         let error = self
             .client
-            .execute(NOTIFY_SQL, &[&channel, &payload])
+            .execute_typed(
+                NOTIFY_SQL,
+                &[(&channel, Type::TEXT), (&payload, Type::TEXT)],
+            )
             .await
             .err()?;
         Some(NotifyFailure {

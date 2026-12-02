@@ -80,6 +80,8 @@ async fn given_five_sequences_taken_by_gap_markers_when_appending_then_it_fails_
 
 // Go: TestAppendRetry_GivenABatchWhoseSecondSequenceIsTaken_WhenAppended_ThenTheWholeBatchRetriesAndReferencesResolve
 // (append_sequence_retry_test.go). Go reads the rows with GetEventBySeq.
+// Go: also TestPostgresAddEventBatch_GivenAReferenceToAnEarlierEvent_WhenAppended_ThenResolvesItsSequence
+// (append_get_by_seq_test.go): the same batch, a reference to position 0.
 #[tokio::test]
 async fn given_a_batch_whose_second_sequence_is_taken_when_appended_then_the_whole_batch_retries_and_references_resolve()
  {

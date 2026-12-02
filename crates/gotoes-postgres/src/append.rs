@@ -12,12 +12,15 @@
 //! store, its connections, the statement cache, the clock and the Warn log
 //! of a failed notification come with slices E2b and E2c.
 //!
-//! Dropping the future of [`Appender::append_batch`] stops it at its next
-//! `await`. The statement is sent whole once the driver has prepared it,
-//! and then runs to its end on the server whether or not anyone waits for
-//! its answer: an append whose caller saw no answer may be stored, and an
-//! identical append made again reports it as a duplicate with its
-//! sequence (`PLAN.md`, section 4, "Dropped futures").
+//! Every statement the append runs is the unnamed statement: its parse,
+//! bind, execute and sync go to the server in one message, as lib/pq sends
+//! a query with arguments, so the connection is left with no prepared
+//! statement whatever happens to the future. Dropping the future of
+//! [`Appender::append_batch`] stops it at its next `await`; the statement
+//! sent before that await runs to its end on the server whether or not
+//! anyone waits for its answer. An append whose caller saw no answer may
+//! be stored, and an identical append made again reports it as a
+//! duplicate with its sequence (`PLAN.md`, section 4, "Dropped futures").
 
 mod catalogue;
 mod error;
@@ -148,8 +151,11 @@ impl Appender<'_> {
     }
 
     /// Runs the statement unprepared, every parameter declared `text`
-    /// (`parameters`). Go: `queryAppendStatement` when the statement's
-    /// shape is not cached; the cache is slice E2b.
+    /// (`parameters`), as the unnamed statement: parse, bind, execute and
+    /// sync go to the server in one message, as lib/pq sends a query with
+    /// arguments, and the next unnamed statement replaces it. Go:
+    /// `queryAppendStatement` when the statement's shape is not cached;
+    /// the cache is slice E2b.
     async fn query_append_statement(
         &self,
         prepared: &[PreparedBatchEvent<'_>],
@@ -165,12 +171,10 @@ impl Appender<'_> {
             .collect();
         let text = append_statement_text(self.table, sequence_name, &references);
         let values = parameters::parameter_values(prepared, created);
-        let types = vec![Type::TEXT; values.len()];
-        let statement = self.client.prepare_typed(&text.sql, &types).await?;
-        let bound: Vec<&(dyn ToSql + Sync)> = values
+        let bound: Vec<(&(dyn ToSql + Sync), Type)> = values
             .iter()
-            .map(|value| value as &(dyn ToSql + Sync))
+            .map(|value| (value as &(dyn ToSql + Sync), Type::TEXT))
             .collect();
-        self.client.query(&statement, &bound).await
+        self.client.query_typed(&text.sql, &bound).await
     }
 }

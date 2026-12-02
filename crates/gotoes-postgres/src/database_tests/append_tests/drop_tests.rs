@@ -4,17 +4,20 @@
 //! wait on a lock another session holds, drops the future there (by
 //! aborting its task), lets the lock go, and reads what is stored.
 //!
-//! The awaits of an append that reaches the server are: the identity
-//! sequence read (first append only), the statement's prepare, its run,
-//! the reads that classify a failure or report a repeated key, and the
-//! notification. The reads change nothing, so a drop at one leaves nothing
-//! to see; the three tests below drop at the prepare, the run and the
-//! notification.
+//! An append reaches the server at one await for each statement it runs:
+//! the identity sequence read (until the name is kept), the append
+//! statement, the primary key read and the stored-event reads that
+//! classify a failure or report a repeated key, and the notification. Each
+//! statement is sent whole as the unnamed statement, in one message, so it
+//! runs to its end on the server whether or not its future is still there.
+//! The tests here drop at the append statement and at the notification;
+//! `drop_read_tests.rs` drops at each of the reads. Every one of them also
+//! checks that the append's connection is left with no prepared statement.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio_postgres::{Client, Transaction};
+use tokio_postgres::{Client, GenericClient, SimpleQueryMessage, Transaction};
 
 use super::{AppendTable, WAIT, test_event};
 use crate::append::{AppendError, Duplicate};
@@ -29,16 +32,36 @@ pub(super) async fn hold_insert<'a>(
     id: &str,
 ) -> Transaction<'a> {
     let held = holder.transaction().await.expect("begin");
-    held.execute(
-        &format!(
-            "INSERT INTO {table} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-             VALUES ($1, 'default', NOW(), 'test_event_v1', 'order', 'order-1', 'batch-tests', $2::text::jsonb)"
-        ),
-        &[&id, &r#"{"message": "same payload"}"#],
+    insert_stored(
+        &held,
+        table,
+        id,
+        "test_event_v1",
+        r#"{"message": "same payload"}"#,
     )
-    .await
-    .expect("hold an insert");
+    .await;
     held
+}
+
+/// Inserts an event under `id`'s key of `test_event`'s aggregate, with
+/// `schema_type` and the JSON text `data`.
+pub(super) async fn insert_stored(
+    client: &impl GenericClient,
+    table: &str,
+    id: &str,
+    schema_type: &str,
+    data: &str,
+) {
+    client
+        .execute(
+            &format!(
+                "INSERT INTO {table} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                 VALUES ($1, 'default', NOW(), $2, 'order', 'order-1', 'batch-tests', $3::text::jsonb)"
+            ),
+            &[&id, &schema_type, &data],
+        )
+        .await
+        .expect("insert an event");
 }
 
 /// Waits, at most [`WAIT`], until a backend is waiting on a lock while
@@ -46,6 +69,13 @@ pub(super) async fn hold_insert<'a>(
 /// text. It looks on a connection of its own: the append's connection is
 /// busy with the statement that waits.
 pub(super) async fn await_lock_wait(table: &str) -> String {
+    await_lock_wait_in(table, table).await
+}
+
+/// As [`await_lock_wait`], for a statement that mentions both `table` and
+/// `text`: tests run at once on one cluster, so `text` alone may match
+/// another test's statement.
+pub(super) async fn await_lock_wait_in(table: &str, text: &str) -> String {
     let client = connect().await;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -53,8 +83,8 @@ pub(super) async fn await_lock_wait(table: &str) -> String {
             .query_opt(
                 "SELECT query FROM pg_stat_activity
                  WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()
-                 AND position($1 IN query) > 0",
-                &[&table],
+                 AND position($1 IN query) > 0 AND position($2 IN query) > 0",
+                &[&table, &text],
             )
             .await
             .expect("read pg_stat_activity");
@@ -69,8 +99,71 @@ pub(super) async fn await_lock_wait(table: &str) -> String {
     }
 }
 
+/// The prepared statements the server holds for `client`'s session, read
+/// by a simple query, which prepares none. The client sends its messages
+/// in order, so this runs after every statement sent before it has ended.
+pub(super) async fn prepared_statements(client: &Client) -> Vec<String> {
+    client
+        .simple_query("SELECT name || ': ' || statement FROM pg_prepared_statements")
+        .await
+        .expect("read pg_prepared_statements")
+        .into_iter()
+        .filter_map(|message| match message {
+            SimpleQueryMessage::Row(row) => row.get(0).map(str::to_owned),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A table whose client resolves `function`, through its search path, to
+/// a function of the same arguments that first waits on an advisory lock
+/// and then does what `pg_catalog`'s does. The returned client holds
+/// the lock until it is dropped.
+pub(super) async fn table_whose_function_waits(
+    prefix: &str,
+    function: &str,
+    arguments: &str,
+    returns: &str,
+) -> (AppendTable, tokio_postgres::Client) {
+    let table = AppendTable::new(prefix).await;
+    let key = getrandom::u64().expect("random bits") >> 1;
+    let schema = fresh_table_name(prefix);
+    let parameters: Vec<String> = (1..=arguments.split(',').count())
+        .map(|n| format!("${n}"))
+        .collect();
+    let call = format!("pg_catalog.{function}({})", parameters.join(", "));
+    let call = if returns == "void" {
+        format!("PERFORM {call}; RETURN;")
+    } else {
+        format!("RETURN {call};")
+    };
+    table
+        .client
+        .batch_execute(&format!(
+            "CREATE SCHEMA {schema};
+             CREATE FUNCTION {schema}.{function}({arguments}) RETURNS {returns}
+                 LANGUAGE plpgsql AS $$ BEGIN
+                     PERFORM pg_advisory_lock({key});
+                     PERFORM pg_advisory_unlock({key});
+                     {call}
+                 END $$;
+             SET search_path TO {schema}, public, pg_catalog"
+        ))
+        .await
+        .expect("shadow the function");
+    let locker = connect().await;
+    locker
+        .execute(
+            "SELECT pg_advisory_lock($1)",
+            &[&i64::try_from(key).expect("63 bits")],
+        )
+        .await
+        .expect("take the advisory lock");
+    (table, locker)
+}
+
 /// Spawns an append of `event` on `table`.
-fn spawn_append(
+pub(super) fn spawn_append(
     table: &Arc<AppendTable>,
     id: &str,
 ) -> tokio::task::JoinHandle<Result<crate::append::Appended, AppendError>> {
@@ -80,7 +173,7 @@ fn spawn_append(
 }
 
 /// Aborts `append` and checks it had not finished.
-async fn drop_append(
+pub(super) async fn drop_append(
     append: tokio::task::JoinHandle<Result<crate::append::Appended, AppendError>>,
 ) {
     append.abort();
@@ -110,6 +203,10 @@ async fn given_an_append_dropped_while_its_statement_runs_when_retried_then_the_
 
     // Then
     let stored = await_row(&table, "dropped").await;
+    assert_eq!(
+        prepared_statements(&table.client).await,
+        Vec::<String>::new()
+    );
     let retry = table.append(&[test_event("dropped", "same payload")]).await;
     assert!(
         matches!(
@@ -122,7 +219,7 @@ async fn given_an_append_dropped_while_its_statement_runs_when_retried_then_the_
 
 /// The sequence of the row stored under `id`, once it is there, waiting at
 /// most [`WAIT`].
-async fn await_row(table: &AppendTable, id: &str) -> i64 {
+pub(super) async fn await_row(table: &AppendTable, id: &str) -> i64 {
     let deadline = Instant::now() + WAIT;
     loop {
         if let Some(row) = table.rows().await.into_iter().find(|row| row.id == id) {
@@ -133,15 +230,17 @@ async fn await_row(table: &AppendTable, id: &str) -> i64 {
     }
 }
 
-// No Go test. The statement's prepare waits on another session's ACCESS
-// EXCLUSIVE lock on the table. The append is dropped there; the lock is
-// let go. The driver had sent only the prepare, so nothing ran: no row is
-// stored, no identity value is taken, and the client appends again.
+// No Go test. The statement waits, before it is parsed, on another
+// session's ACCESS EXCLUSIVE lock on the table. The append is dropped
+// there; the lock is let go. The whole statement had been sent, so it runs
+// then: the event is stored, with the identity value it takes then, and
+// no prepared statement is left on the connection.
 #[tokio::test]
-async fn given_an_append_dropped_while_its_statement_is_prepared_then_nothing_is_stored() {
-    // Given: the identity sequence's name already read, so the next await
-    // to reach the server is the prepare
-    let table = Arc::new(AppendTable::new("drop_prepare_").await);
+async fn given_an_append_dropped_while_its_statement_waits_to_be_parsed_then_it_is_stored_when_the_lock_goes()
+ {
+    // Given: the identity sequence's name already read, so the next
+    // statement the append sends is the append statement
+    let table = Arc::new(AppendTable::new("drop_parse_").await);
     table.append_seqs(&[test_event("first", "first")]).await;
     let next = table.next_identity_value().await;
     let mut locker = connect().await;
@@ -162,47 +261,24 @@ async fn given_an_append_dropped_while_its_statement_is_prepared_then_nothing_is
     locking.rollback().await.expect("let the lock go");
 
     // Then
-    let seqs = table.append_seqs(&[test_event("after", "after")]).await;
+    assert_eq!(await_row(&table, "dropped").await, next);
     assert_eq!(
-        seqs,
-        vec![next],
-        "the dropped append took no identity value"
+        prepared_statements(&table.client).await,
+        Vec::<String>::new()
     );
-    let ids: Vec<String> = table.rows().await.into_iter().map(|row| row.id).collect();
-    assert_eq!(ids, ["first", "after"]);
 }
 
-// No Go test. The statement committed and the notification waits: the
-// table's channel name resolves, through the search path, to a pg_notify
-// that waits on an advisory lock another session holds. The append is
+// No Go test. The statement committed and the notification waits:
+// `pg_notify` resolves, through the search path, to one that waits on an
+// advisory lock another session holds. The append is
 // dropped there. Its event stands, and an identical append made again
 // reports it with its sequence.
 #[tokio::test]
 async fn given_an_append_dropped_while_it_notifies_then_its_event_stands() {
     // Given
-    let mut table = AppendTable::new("drop_notify_").await;
-    let key = getrandom::u64().expect("random bits") >> 1;
-    let schema = fresh_table_name("notify_wait_");
-    table
-        .client
-        .batch_execute(&format!(
-            "CREATE SCHEMA {schema};
-             CREATE FUNCTION {schema}.pg_notify(channel text, payload text) RETURNS void
-                 LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_lock({key}); END $$;
-             SET search_path TO {schema}, public, pg_catalog"
-        ))
-        .await
-        .expect("shadow pg_notify");
-    table.catalogue = crate::append::AppendCatalogue::default();
+    let (table, locker) =
+        table_whose_function_waits("drop_notify_", "pg_notify", "text, text", "void").await;
     let table = Arc::new(table);
-    let locker = connect().await;
-    locker
-        .execute(
-            "SELECT pg_advisory_lock($1)",
-            &[&i64::try_from(key).expect("63 bits")],
-        )
-        .await
-        .expect("take the advisory lock");
     let append = spawn_append(&table, "notified");
     let waiting = await_lock_wait("pg_notify").await;
     assert_eq!(waiting, "SELECT pg_notify($1, $2)");
@@ -213,6 +289,10 @@ async fn given_an_append_dropped_while_it_notifies_then_its_event_stands() {
 
     // Then
     let stored = await_row(&table, "notified").await;
+    assert_eq!(
+        prepared_statements(&table.client).await,
+        Vec::<String>::new()
+    );
     let retry = table
         .append(&[test_event("notified", "same payload")])
         .await;

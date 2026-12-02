@@ -7,6 +7,7 @@
 use std::sync::OnceLock;
 
 use tokio_postgres::Client;
+use tokio_postgres::types::Type;
 
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
 
@@ -42,7 +43,7 @@ impl AppendCatalogue {
             return Ok(name.clone());
         }
         let row = client
-            .query_one(SEQUENCE_NAME_QUERY, &[&table])
+            .query_typed_one(SEQUENCE_NAME_QUERY, &[(&table, Type::TEXT)])
             .await
             .and_then(|row| row.try_get::<_, Option<String>>(0))
             .map_err(|source| AppendError::Driver {
@@ -69,7 +70,7 @@ impl AppendCatalogue {
             return Ok(name.clone());
         }
         let row = client
-            .query_opt(PRIMARY_KEY_QUERY, &[&table])
+            .query_typed_opt(PRIMARY_KEY_QUERY, &[(&table, Type::TEXT)])
             .await
             .map_err(PrimaryKeyReadError::Query)?
             .ok_or(PrimaryKeyReadError::NoRows)?;

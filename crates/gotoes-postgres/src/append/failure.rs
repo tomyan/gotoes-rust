@@ -4,6 +4,7 @@
 //! `sequenceTaken` (`sequence_taken.go`).
 
 use tokio_postgres::error::SqlState;
+use tokio_postgres::types::Type;
 
 use super::Appender;
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
@@ -46,14 +47,14 @@ impl Appender<'_> {
     ) -> Result<Option<StoredContent>, tokio_postgres::Error> {
         let rows = self
             .client
-            .query(
+            .query_typed(
                 &existing_event_query(self.table),
                 &[
-                    &key.owner,
-                    &key.namespace,
-                    &key.aggregate_type,
-                    &key.aggregate_id,
-                    &key.id,
+                    (&key.owner, Type::TEXT),
+                    (&key.namespace, Type::TEXT),
+                    (&key.aggregate_type, Type::TEXT),
+                    (&key.aggregate_id, Type::TEXT),
+                    (&key.id, Type::TEXT),
                 ],
             )
             .await?;

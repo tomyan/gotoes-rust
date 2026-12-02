@@ -94,9 +94,11 @@ async fn given_a_key_repeated_in_the_batch_and_nothing_stored_when_appended_then
     assert!(table.rows().await.is_empty());
 }
 
-// No Go test. A key repeated in the batch with another payload, nothing
-// stored: the repeat is compared with its earlier copy, so it is a
-// conflict with sequence 0. A key stored at an earlier position than the
+// Go: TestPostgresAddEventBatch_GivenConflictingDuplicateIDsWithinTheBatch_WhenAppended_ThenWritesNothing
+// (append_get_by_seq_test.go) is the first half, `unstored`: a key
+// repeated in the batch with another payload, nothing stored, is compared
+// with its earlier copy, so it is a conflict with sequence 0. The second
+// half has no Go test: a key stored at an earlier position than the
 // repeat's copy wins over the repeat, and the first earlier position
 // stored is the one reported, as the statement would report it.
 #[tokio::test]
@@ -254,6 +256,8 @@ async fn given_an_identical_event_key_with_different_content_when_retried_then_i
 
 // Go: TestPostgresAddEventBatch_GivenAConflictingStoredDuplicate_WhenAppended_ThenWritesNothingFromTheBatch
 // (idempotency_conflict_test.go).
+// Go: also TestPostgresAddEventBatch_GivenAConflictingIDAlreadyInTheStore_WhenAppended_ThenWritesNothing
+// (append_get_by_seq_test.go), which has the same shape.
 #[tokio::test]
 async fn given_a_conflicting_stored_duplicate_when_a_batch_is_appended_then_nothing_from_the_batch_is_written()
  {

@@ -7,6 +7,8 @@
 //! test's event, and read the table with SQL. Each test names the Go test
 //! it was ported from, or says that it has none.
 
+mod classify_tests;
+mod drop_read_tests;
 mod drop_tests;
 mod duplicate_tests;
 mod failure_tests;
