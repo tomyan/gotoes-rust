@@ -6,7 +6,11 @@
 //! `TIMESTAMPTZ` (`timestamp_migration.go`) and adds and backfills the
 //! origin columns (`origin_migration.go`). Those two migrations upgrade
 //! tables made by older Go versions and are left out of the port
-//! (`PLAN.md`, section 2); the start-up check refuses such a table.
+//! (`PLAN.md`, section 2); the start-up check refuses such a table. Where
+//! Go's timestamp migration fails (a `created` or `erasure_expires_at`
+//! column missing or of a type that is not a timestamp), `apply_schema`
+//! succeeds and leaves the table as it is; that difference waits for the
+//! founder's decision (`TIDY.md`, slice E1).
 
 use std::fmt;
 
@@ -37,9 +41,12 @@ use crate::table_name::{TableNameError, validate_table_name};
 ///
 /// # Errors
 ///
-/// [`ApplySchemaError`] when the name is refused or a statement fails. Its
-/// text is Go's; its source, when a statement failed, is the driver's
-/// error.
+/// [`ApplySchemaError`] when the name is refused or a statement fails. For
+/// a refused name its text is Go's word for word. For a failed statement it
+/// is Go's context for the step and the cause, where the cause is the
+/// server's message without the `pq: ` that Go's driver writes before it, or
+/// the driver's own text when the server sent no error; its source is then
+/// the driver's error.
 pub async fn apply_schema(client: &mut Client, table_name: &str) -> Result<(), ApplySchemaError> {
     validate_table_name(table_name).map_err(|error| ApplySchemaError(Cause::TableName(error)))?;
     client

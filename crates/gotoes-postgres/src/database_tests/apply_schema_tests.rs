@@ -83,7 +83,10 @@ async fn given_a_retired_column_when_applied_then_the_schema_check_passes() {
 // TestApplySchema_GivenTheShapesTheMigrationsHandle_WhenApplied_ThenStartSucceeds.
 // The timestamp and origin migrations are left out of the port (PLAN.md,
 // section 2): apply_schema succeeds and leaves such a table as it is, and
-// the check refuses it, naming each difference.
+// the check refuses it, naming each difference. That apply_schema reports
+// success here, where Go would have migrated the table (and where Go fails
+// for a timestamp column of another type or a missing one), is pending the
+// founder's decision (TIDY.md, slice E1, item 1).
 #[tokio::test]
 async fn given_a_table_with_naive_timestamps_and_no_origin_when_applied_then_the_check_still_refuses_it()
  {
@@ -288,6 +291,60 @@ async fn given_a_created_time_index_when_a_time_comparison_is_explained_then_the
     let plan: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
     let plan = plan.join("\n");
     assert!(plan.contains("created"), "{plan}");
+    assert!(!plan.contains("Seq Scan"), "{plan}");
+}
+
+// Go: TestApplySchema_GivenARealisticScopeWhenTheBoundaryLookupIsExplainedThenTheOwnerSchemaSequenceIndexIsUsed
+// (from_latest_schema_type_test.go). The rows are Go's, in the quote domain:
+// one in a hundred has the scope's owner and schema type, one in two
+// hundred its namespace.
+#[tokio::test]
+async fn given_a_realistic_scope_when_the_boundary_lookup_is_explained_then_the_owner_schema_sequence_index_is_used()
+ {
+    // Given
+    let mut client = connect().await;
+    let table = applied_table(&mut client, "boundary_").await;
+    client
+        .batch_execute(&format!(
+            "INSERT INTO {table} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+             SELECT
+                 'quote-' || number,
+                 CASE WHEN number % 100 = 0 THEN 'carrier-a' ELSE 'other-carrier-' || (number % 100) END,
+                 NOW(),
+                 CASE WHEN number % 100 = 0 THEN 'QuoteBoundary' ELSE 'QuoteReceived' END,
+                 'Quote',
+                 number::text,
+                 CASE WHEN number % 200 = 0 THEN 'quotes' ELSE 'other' END,
+                 '{{}}'::jsonb
+             FROM generate_series(1, 10000) AS number;
+             ANALYSE {table}"
+        ))
+        .await
+        .expect("load and analyse the rows");
+
+    // When
+    let rows = client
+        .query(
+            &format!(
+                "EXPLAIN (COSTS OFF)
+                 SELECT seq FROM {table}
+                 WHERE owner IN ($1) AND namespace = $2 AND schema_type = $3
+                 AND (erasure_expires_at IS NULL OR erasure_expires_at > NOW())
+                 ORDER BY seq DESC
+                 LIMIT 1"
+            ),
+            &[&"carrier-a", &"quotes", &"QuoteBoundary"],
+        )
+        .await
+        .expect("explain");
+
+    // Then the plan names the whole index: the table name is validated so
+    // that no index name is truncated
+    let plan: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+    let plan = plan.join("\n");
+    assert!(plan.contains("Index Scan"), "{plan}");
+    let index = format!("idx_{table}_owner_schema_type_seq_desc");
+    assert!(plan.contains(&index), "{plan}");
     assert!(!plan.contains("Seq Scan"), "{plan}");
 }
 
