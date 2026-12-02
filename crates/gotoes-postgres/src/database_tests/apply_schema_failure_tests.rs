@@ -43,7 +43,8 @@ async fn given_another_session_reading_the_table_when_applied_then_the_lock_step
         .expect("read the table");
     // The reader never lets go, so any timeout ends the wait at the lock;
     // 100 ms keeps the test short and is far above the 2 ms after which the
-    // E0 driver check saw a 1 ms lock timeout reported (PLAN.md, section 4).
+    // E0 driver check saw a 1 ms lock timeout reported (FACTORY.md, "Tests
+    // that need PostgreSQL").
     client
         .batch_execute("SET lock_timeout = '100ms'")
         .await

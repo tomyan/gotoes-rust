@@ -93,3 +93,66 @@ async fn given_an_exists_query_that_fails_on_the_server_then_the_error_holds_the
     );
     assert!(matches!(error, CheckTableError::ExistsQuery { .. }));
 }
+
+/// Applies the schema to a new table, runs `shadow` in the session's own
+/// schema, puts that schema ahead of `pg_catalog` in the search path, and
+/// gives the table's name and the error `check_table` returns.
+async fn catalogue_read_with(shadow: &str) -> (String, CheckTableError) {
+    let mut client = connect_in_new_schema().await;
+    let table = fresh_table_name("catalogue_");
+    apply_schema(&mut client, &table).await.expect("apply");
+    client
+        .batch_execute(&format!(
+            "{shadow}; SELECT set_config('search_path', current_schema() || ', pg_catalog', false)"
+        ))
+        .await
+        .expect("shadow a catalogue object");
+    let error = check_table(&client, &table)
+        .await
+        .expect_err("the read fails");
+    (table, error)
+}
+
+/// Asserts `error` is the catalogue read's, with `message` from the server
+/// and the driver's error as its source.
+fn assert_catalogue_read_failed(table: &str, error: &CheckTableError, message: &str) {
+    assert_eq!(
+        error.to_string(),
+        format!("postgresstore: reading the catalogue of table {table}: {message}")
+    );
+    assert!(matches!(error, CheckTableError::CatalogueQuery { .. }));
+    let wrapped = error
+        .source()
+        .and_then(|wrapped| wrapped.downcast_ref::<tokio_postgres::Error>())
+        .expect("the driver's error, as Go's %w wraps it");
+    assert!(wrapped.as_db_error().is_some());
+}
+
+// No Go test. A table named pg_index in the session's own schema makes the
+// second catalogue query, the indexes, fail on the server after the columns
+// query has passed (adversary round 2, n05).
+#[tokio::test]
+async fn given_the_indexes_query_fails_then_the_error_names_the_catalogue_read() {
+    // Given, When
+    let (table, error) = catalogue_read_with("CREATE TABLE pg_index (carrier int)").await;
+
+    // Then
+    assert_catalogue_read_failed(&table, &error, "column i.indexrelid does not exist");
+}
+
+// No Go test. A raising pg_get_constraintdef in the session's own schema
+// makes the third catalogue query, the constraints, fail on the server
+// after the columns and indexes queries have passed (adversary round 2,
+// n06).
+#[tokio::test]
+async fn given_the_constraints_query_fails_then_the_error_names_the_catalogue_read() {
+    // Given, When
+    let (table, error) = catalogue_read_with(
+        "CREATE FUNCTION pg_get_constraintdef(oid) RETURNS text LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'quote constraints unavailable'; END $$",
+    )
+    .await;
+
+    // Then
+    assert_catalogue_read_failed(&table, &error, "quote constraints unavailable");
+}
