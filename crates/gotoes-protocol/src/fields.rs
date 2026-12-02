@@ -177,6 +177,23 @@ impl Fields {
     }
 }
 
+/// A sequence a server may issue in a success response: from 1 to
+/// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE) (`PROTOCOL.md` section 2).
+/// Refuses any other, naming `path`.
+pub(crate) fn issued_sequence(path: &str, sequence: i64) -> Result<i64, String> {
+    if (1..=crate::MAX_SEQUENCE).contains(&sequence) {
+        Ok(sequence)
+    } else {
+        Err(must_be(path, &sequence_range()))
+    }
+}
+
+/// What a sequence of a success response must be, in the words of a
+/// refusal.
+pub(crate) fn sequence_range() -> String {
+    format!("an integer from 1 to {}", crate::MAX_SEQUENCE)
+}
+
 /// The refusal of a field that is absent or `null` and must be present.
 pub(crate) fn is_required(path: &str) -> String {
     format!("field `{path}` is required")

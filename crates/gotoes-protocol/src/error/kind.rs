@@ -58,14 +58,18 @@ pub enum ErrorKind {
         /// an append of one event.
         position: Option<usize>,
     },
-    /// `event_already_exists`: an event of a batch is already stored with
-    /// the same content.
+    /// `event_already_exists`: the key already holds an event with the
+    /// same schema type and data.
     EventAlreadyExists {
-        /// The stored event's sequence.
+        /// The stored event's sequence; in a batch, 0 when the key is
+        /// repeated inside the batch and nothing is stored under it.
         sequence: i64,
-        /// The zero-based position in the batch of the event.
-        position: usize,
+        /// In a batch, the zero-based position of the event; `None` for an
+        /// append of one event.
+        position: Option<usize>,
     },
+    /// `body_too_large`: the request body is over the server's limit.
+    BodyTooLarge,
     /// `sequence_not_committed`: the read asked for a sequence the store
     /// has not assigned.
     SequenceNotCommitted {
@@ -127,6 +131,7 @@ impl ErrorKind {
             Self::IdempotencyConflict { .. } => "idempotency_conflict",
             Self::EventAlreadyExists { .. } => "event_already_exists",
             Self::SequenceNotCommitted { .. } => "sequence_not_committed",
+            Self::BodyTooLarge => "body_too_large",
             Self::NotSupported { .. } => "not_supported",
             Self::StoreReadOnly => "store_read_only",
             Self::PrimaryUnavailable => "primary_unavailable",
@@ -151,6 +156,7 @@ impl ErrorKind {
             Self::Forbidden => 403,
             Self::NotFound | Self::EventNotFound { .. } => 404,
             Self::WaitTimeout => 408,
+            Self::BodyTooLarge => 413,
             Self::IdempotencyConflict { .. }
             | Self::EventAlreadyExists { .. }
             | Self::SequenceNotCommitted { .. } => 409,
@@ -183,10 +189,13 @@ impl ErrorKind {
             .into_iter()
             .flatten()
             .collect(),
-            Self::EventAlreadyExists { sequence, position } => vec![
-                ("sequence", Value::from(*sequence)),
-                ("position", Value::from(*position)),
-            ],
+            Self::EventAlreadyExists { sequence, position } => [
+                Some(("sequence", Value::from(*sequence))),
+                position.map(|position| ("position", Value::from(position))),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             other => other.more_extra_fields(),
         }
     }
@@ -236,7 +245,7 @@ impl ErrorKind {
             },
             "event_already_exists" => Self::EventAlreadyExists {
                 sequence: fields.required("sequence", INTEGER)?,
-                position: fields.required("position", POSITION)?,
+                position: fields.optional("position", POSITION)?,
             },
             "sequence_not_committed" => Self::SequenceNotCommitted {
                 wanted: fields.required("wanted", INTEGER)?,
@@ -267,6 +276,7 @@ impl ErrorKind {
             "forbidden" => Self::Forbidden,
             "not_found" => Self::NotFound,
             "wait_timeout" => Self::WaitTimeout,
+            "body_too_large" => Self::BodyTooLarge,
             "store_read_only" => Self::StoreReadOnly,
             "primary_unavailable" => Self::PrimaryUnavailable,
             "store_not_started" => Self::StoreNotStarted,

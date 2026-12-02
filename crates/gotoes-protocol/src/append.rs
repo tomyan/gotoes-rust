@@ -8,9 +8,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 use time::UtcOffset;
 
-use crate::fields::{Fields, is_required, must_be};
+use crate::fields::{Fields, is_required, issued_sequence, must_be, sequence_range};
 use crate::time_text;
 
+#[cfg(test)]
+mod response_tests;
 #[cfg(test)]
 mod tests;
 
@@ -19,8 +21,9 @@ mod tests;
 /// Decoding refuses a body that is not one JSON object, a field the
 /// protocol does not define (`origin` among them), a field written twice, a
 /// required field that is absent or `null`, an empty string in a required
-/// field, a value of the wrong JSON type, and `data` that is `null`; each
-/// refusal names the field. A `null` in an optional field is read as the
+/// field, a `schema_type` holding a carriage return or a line feed, a value
+/// of the wrong JSON type, and `data` that is `null`; each refusal names
+/// the field. A `null` in an optional field is read as the
 /// field being absent. Encoding leaves out a field that is `None`.
 #[derive(Debug, Clone, Serialize)]
 pub struct AppendRequest {
@@ -39,7 +42,8 @@ pub struct AppendRequest {
     pub aggregate_type: String,
     /// The aggregate instance; not empty.
     pub aggregate_id: String,
-    /// The payload's schema name; not empty.
+    /// The payload's schema name; not empty, and with no carriage return
+    /// or line feed.
     pub schema_type: String,
     /// The payload: any JSON value except `null`, as the bytes sent.
     pub data: Box<RawValue>,
@@ -60,7 +64,7 @@ impl AppendRequest {
             namespace: fields.optional("namespace", "a string")?,
             aggregate_type: fields.required_text("aggregate_type")?,
             aggregate_id: fields.required_text("aggregate_id")?,
-            schema_type: fields.required_text("schema_type")?,
+            schema_type: schema_type(fields)?,
             data: data(fields)?,
             erasure: erasure(fields)?,
         })
@@ -74,6 +78,20 @@ impl<'de> Deserialize<'de> for AppendRequest {
         fields.finish().map_err(D::Error::custom)?;
         Ok(request)
     }
+}
+
+/// Takes `schema_type`: required, not empty, and with no carriage return
+/// or line feed, which could not be written into a stream frame
+/// (`PROTOCOL.md` section 4, decision E3).
+fn schema_type(fields: &mut Fields) -> Result<String, String> {
+    let schema_type = fields.required_text("schema_type")?;
+    if schema_type.contains(['\r', '\n']) {
+        let path = fields.path("schema_type");
+        return Err(format!(
+            "field `{path}` must not hold a carriage return or a line feed"
+        ));
+    }
+    Ok(schema_type)
 }
 
 /// Takes `data`: required, and any JSON value except `null`.
@@ -128,36 +146,26 @@ fn erasure_in_utc<S: Serializer>(
 /// The body of a 200 response to `POST /v1/events`.
 ///
 /// Decoding refuses a body that is not one JSON object, and a `seq` that is
-/// absent, `null` or not an integer. It ignores a field the protocol does
-/// not define: section 2 has a server refuse one and says nothing of a
-/// client.
+/// absent, `null`, not an integer, or outside 1 to
+/// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE). It ignores a field the protocol
+/// does not define (`PROTOCOL.md` section 2). An append whose key already
+/// holds an event is not a 200: it is an error body of kind
+/// `event_already_exists` or `idempotency_conflict`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct AppendResponse {
     /// The sequence of the stored event.
     pub seq: i64,
-    /// True when the key already held an event with the same schema type
-    /// and the same data, and `seq` is that event's. Absent from JSON when
-    /// false.
-    #[serde(skip_serializing_if = "is_false")]
-    pub existing: bool,
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` calls this with a reference to the field"
-)]
-fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 impl<'de> Deserialize<'de> for AppendResponse {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut fields = Fields::read(deserializer)?;
-        let seq = fields.required("seq", "an integer");
-        let existing = fields.optional("existing", "true or false");
+        let path = fields.path("seq");
+        let seq = fields
+            .required("seq", &sequence_range())
+            .map_err(D::Error::custom)?;
         Ok(Self {
-            seq: seq.map_err(D::Error::custom)?,
-            existing: existing.map_err(D::Error::custom)?.unwrap_or(false),
+            seq: issued_sequence(&path, seq).map_err(D::Error::custom)?,
         })
     }
 }

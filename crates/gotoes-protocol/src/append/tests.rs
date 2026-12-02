@@ -5,7 +5,7 @@
 use gotoes::ErasureConfig;
 use serde_json::value::RawValue;
 
-use super::{AppendRequest, AppendResponse};
+use super::AppendRequest;
 use crate::support_tests::{refusal, time, with};
 
 /// A request with every field of section 4.
@@ -96,9 +96,9 @@ fn given_an_optional_string_then_absent_and_null_are_none_and_a_wrong_type_is_re
     }
 }
 
-// Section 2 refuses an empty string "where a non-empty one is required".
-// No optional field is said to require one, so an empty string in one is
-// kept as sent.
+// Section 2 and decision W2: an empty string in `id`, `owner` or
+// `namespace` means absent, as the Go store treats it. The store reads it
+// so; the request keeps it as sent and does not refuse it.
 #[test]
 fn given_an_empty_string_in_an_optional_field_then_it_is_kept() {
     let request = decode(&with(FULL, "id", Some("\"\"")));
@@ -107,6 +107,57 @@ fn given_an_empty_string_in_an_optional_field_then_it_is_kept() {
     assert_eq!(request.owner.as_deref(), Some(""));
     let request = decode(&with(FULL, "namespace", Some("\"\"")));
     assert_eq!(request.namespace.as_deref(), Some(""));
+}
+
+/// The refusal of a schema type that could not be written into a stream
+/// frame.
+const LINE_BREAK: &str = "field `schema_type` must not hold a carriage return or a line feed";
+
+// Section 4 and decision E3: a schema type that contains CR or LF is
+// refused with kind `invalid_request`.
+#[test]
+fn given_a_schema_type_holding_a_carriage_return_or_a_line_feed_then_it_is_refused_by_name() {
+    for value in [
+        "\r",
+        "\n",
+        "\r\n",
+        "quote\r",
+        "quote\n",
+        "\nquote_received_v1",
+        "quote\rreceived",
+        "quote\nreceived",
+        "quote_received_v1\r\n",
+    ] {
+        let json = serde_json::to_string(value).expect("a string encodes");
+        let body = with(FULL, "schema_type", Some(&json));
+        assert_eq!(refusal::<AppendRequest>(&body), LINE_BREAK, "{body}");
+    }
+}
+
+#[test]
+fn given_other_control_or_separator_characters_in_a_schema_type_then_they_are_kept() {
+    for value in [
+        "quote\treceived",
+        "quote\u{b}received",
+        "quote\u{c}received",
+        "quote\u{85}received",
+        "quote\u{2028}received",
+        "quote\u{2029}received",
+        "quote\\nreceived",
+    ] {
+        let json = serde_json::to_string(value).expect("a string encodes");
+        let request = decode(&with(FULL, "schema_type", Some(&json)));
+        assert_eq!(request.schema_type, value);
+    }
+}
+
+#[test]
+fn given_a_line_feed_in_a_field_other_than_the_schema_type_then_it_is_kept() {
+    for name in ["aggregate_type", "aggregate_id", "id", "owner", "namespace"] {
+        let request = decode(&with(FULL, name, Some(r#""quote\r\n1""#)));
+        let encoded = serde_json::to_string(&request).expect("it encodes");
+        assert!(encoded.contains(r#""quote\r\n1""#), "{name}: {encoded}");
+    }
 }
 
 #[test]
@@ -340,98 +391,6 @@ fn given_a_body_that_is_not_one_json_object_then_it_is_refused() {
     assert_eq!(
         refusal::<AppendRequest>(array_of_fields),
         "invalid type: sequence, expected a JSON object"
-    );
-}
-
-fn response(json: &str) -> AppendResponse {
-    serde_json::from_str(json).unwrap_or_else(|error| panic!("{json} does not decode: {error}"))
-}
-
-/// A response body and the `seq` and `existing` it decodes to.
-const RESPONSES: &[(&str, i64, bool)] = &[
-    (r#"{"seq":12345}"#, 12345, false),
-    (r#"{"seq":7,"existing":true}"#, 7, true),
-    (r#"{"existing":true,"seq":7}"#, 7, true),
-    (r#"{"seq":7,"existing":false}"#, 7, false),
-    (r#"{"seq":7,"existing":null}"#, 7, false),
-    (r#"{"seq":9007199254740991}"#, crate::MAX_SEQUENCE, false),
-    (r#"{"seq":0}"#, 0, false),
-    (r#"{"seq":-1}"#, -1, false),
-];
-
-#[test]
-fn given_a_response_then_seq_and_existing_decode() {
-    for &(json, seq, existing) in RESPONSES {
-        assert_eq!(response(json), AppendResponse { seq, existing }, "{json}");
-    }
-}
-
-#[test]
-fn given_a_response_then_existing_is_encoded_only_when_true() {
-    let plain = AppendResponse {
-        seq: 12345,
-        existing: false,
-    };
-    assert_eq!(
-        serde_json::to_string(&plain).expect("it encodes"),
-        r#"{"seq":12345}"#
-    );
-    let existing = AppendResponse {
-        seq: 7,
-        existing: true,
-    };
-    assert_eq!(
-        serde_json::to_string(&existing).expect("it encodes"),
-        r#"{"seq":7,"existing":true}"#
-    );
-}
-
-const RESPONSE_REFUSALS: &[(&str, &str)] = &[
-    ("{}", "field `seq` is required"),
-    (r#"{"seq":null}"#, "field `seq` is required"),
-    (r#"{"Seq":7}"#, "field `seq` is required"),
-    (r#"{"sequence":7}"#, "field `seq` is required"),
-    (r#"{"existing":true}"#, "field `seq` is required"),
-    (r#"{"seq":"7"}"#, "field `seq` must be an integer"),
-    (r#"{"seq":7.5}"#, "field `seq` must be an integer"),
-    (r#"{"seq":7.0}"#, "field `seq` must be an integer"),
-    (r#"{"seq":[7]}"#, "field `seq` must be an integer"),
-    (r#"{"seq":true}"#, "field `seq` must be an integer"),
-    (
-        r#"{"seq":7,"existing":"true"}"#,
-        "field `existing` must be true or false",
-    ),
-    (
-        r#"{"seq":7,"existing":1}"#,
-        "field `existing` must be true or false",
-    ),
-    (r#"{"seq":7,"seq":8}"#, "field `seq` is written twice"),
-    ("[12345]", "invalid type: sequence, expected a JSON object"),
-    (
-        "12345",
-        "invalid type: integer `12345`, expected a JSON object",
-    ),
-];
-
-#[test]
-fn given_a_response_of_another_shape_then_it_is_refused_by_field() {
-    for &(body, wanted) in RESPONSE_REFUSALS {
-        assert_eq!(refusal::<AppendResponse>(body), wanted, "{body}");
-    }
-}
-
-// Section 2 has a server refuse an undefined field; it does not say a
-// client does, so a response's is ignored.
-#[test]
-fn given_a_response_with_a_field_the_protocol_does_not_define_then_it_is_ignored() {
-    let decoded: AppendResponse =
-        serde_json::from_str(r#"{"seq":7,"served_by":"replica-1"}"#).expect("it decodes");
-    assert_eq!(
-        decoded,
-        AppendResponse {
-            seq: 7,
-            existing: false
-        }
     );
 }
 

@@ -42,10 +42,7 @@ fn given_only_public_items_then_an_append_is_built_encoded_and_decoded() {
     let decoded: AppendRequest = serde_json::from_str(&encoded).expect("it decodes");
     let cloned = decoded.clone();
     assert_eq!(format!("{cloned:?}"), format!("{decoded:?}"));
-    let response = AppendResponse {
-        seq: 7,
-        existing: true,
-    };
+    let response = AppendResponse { seq: 7 };
     let copied = response;
     let encoded = serde_json::to_string(&response).expect("it encodes");
     assert_eq!(
@@ -143,6 +140,7 @@ fn every_kind() -> Vec<ErrorKind> {
         ErrorKind::NotFound,
         ErrorKind::EventNotFound { sequence: 2 },
         ErrorKind::WaitTimeout,
+        ErrorKind::BodyTooLarge,
         ErrorKind::StoreReadOnly,
         ErrorKind::PrimaryUnavailable,
         ErrorKind::StoreNotStarted,
@@ -165,7 +163,11 @@ fn kinds_with_fields() -> Vec<ErrorKind> {
     vec![
         ErrorKind::EventAlreadyExists {
             sequence: 5,
-            position: 6,
+            position: Some(6),
+        },
+        ErrorKind::EventAlreadyExists {
+            sequence: 5,
+            position: None,
         },
         ErrorKind::SequenceNotCommitted {
             wanted: 7,

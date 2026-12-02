@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 use crate::append::AppendRequest;
-use crate::fields::{Fields, is_required};
+use crate::fields::{Fields, is_required, issued_sequence};
 
 #[cfg(test)]
 mod tests;
@@ -90,10 +90,12 @@ fn seq_ref(mut fields: Fields) -> Result<SeqRef, String> {
 
 /// The body of a 200 response to `POST /v1/events/batch`.
 ///
-/// Decoding refuses a body that is not one JSON object, and a `seqs` that
-/// is absent, `null` or not an array of integers. It ignores a field the
-/// protocol does not define, as [`AppendResponse`](crate::AppendResponse)
-/// does.
+/// Decoding refuses a body that is not one JSON object, a `seqs` that is
+/// absent, `null` or not an array of integers, and a sequence outside 1 to
+/// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE), naming its position
+/// (`seqs[1]`). An empty `seqs` answers an empty batch. It ignores a field
+/// the protocol does not define, as
+/// [`AppendResponse`](crate::AppendResponse) does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BatchResponse {
     /// The sequence of each event, in the order of the request.
@@ -103,9 +105,13 @@ pub struct BatchResponse {
 impl<'de> Deserialize<'de> for BatchResponse {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut fields = Fields::read(deserializer)?;
-        let seqs = fields.required("seqs", "an array of integers");
-        Ok(Self {
-            seqs: seqs.map_err(D::Error::custom)?,
-        })
+        let path = fields.path("seqs");
+        let seqs: Vec<i64> = fields
+            .required("seqs", "an array of integers")
+            .map_err(D::Error::custom)?;
+        for (index, &seq) in seqs.iter().enumerate() {
+            issued_sequence(&format!("{path}[{index}]"), seq).map_err(D::Error::custom)?;
+        }
+        Ok(Self { seqs })
     }
 }

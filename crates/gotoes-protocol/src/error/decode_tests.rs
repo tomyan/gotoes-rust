@@ -1,7 +1,7 @@
 //! Tests for the bodies `ErrorBody::decode` refuses (`PROTOCOL.md`
 //! section 10). The reference is the specification.
 
-use super::ErrorBody;
+use super::{ErrorBody, ErrorKind};
 
 fn body(name: &str, extra: &str) -> String {
     format!(r#"{{"error":{{"kind":"{name}","message":"a sentence for people"{extra}}}}}"#)
@@ -103,8 +103,13 @@ const EXTRA_FIELD_REFUSALS: &[(&str, &str, &str)] = &[
     ),
     (
         "event_already_exists",
-        r#","sequence":9"#,
-        "field `error.position` is required",
+        r#","sequence":9,"position":-1"#,
+        "field `error.position` must be a non-negative integer",
+    ),
+    (
+        "event_already_exists",
+        r#","sequence":9,"position":"4""#,
+        "field `error.position` must be a non-negative integer",
     ),
     (
         "event_already_exists",
@@ -280,5 +285,65 @@ fn given_a_body_without_the_stated_shape_then_it_is_refused() {
             format!("not an error body: {wanted}"),
             "{json}"
         );
+    }
+}
+
+// Section 2 and decision W14: sequences in error bodies are not bounded as
+// those of success responses are. Section 5 gives 0 for a key repeated
+// inside a batch; section 9 gives the sequence a request asked for.
+#[test]
+fn given_a_sequence_out_of_the_success_range_in_an_error_body_then_it_is_kept() {
+    for sequence in [0, -1, i64::MIN, 9_007_199_254_740_992, i64::MAX] {
+        let kinds = [
+            (
+                "event_not_found",
+                format!(r#","sequence":{sequence}"#),
+                ErrorKind::EventNotFound { sequence },
+            ),
+            (
+                "event_already_exists",
+                format!(r#","sequence":{sequence},"position":3"#),
+                ErrorKind::EventAlreadyExists {
+                    sequence,
+                    position: Some(3),
+                },
+            ),
+            (
+                "idempotency_conflict",
+                format!(r#","sequence":{sequence},"reason":"payload differs""#),
+                ErrorKind::IdempotencyConflict {
+                    sequence,
+                    reason: "payload differs".to_owned(),
+                    position: None,
+                },
+            ),
+        ];
+        for (name, extra, wanted) in kinds {
+            let json = body(name, &extra);
+            let decoded = ErrorBody::decode(409, json.as_bytes()).expect(&json);
+            assert_eq!(decoded.kind, wanted, "{json}");
+        }
+    }
+}
+
+// Section 10: a proxy may answer 413 with no error body; a client reads it
+// as a body that is not of the protocol's form, and keeps the status
+// itself.
+#[test]
+fn given_a_413_from_a_proxy_without_an_error_body_then_it_is_refused() {
+    for json in ["", "<html>413 Request Entity Too Large</html>", "{}"] {
+        assert!(ErrorBody::decode(413, json.as_bytes()).is_err(), "{json}");
+    }
+}
+
+// Section 10 and decisions W9 and W10: the status is a function of the
+// kind, and for a kind the table holds the kind decides.
+#[test]
+fn given_body_too_large_with_another_status_then_the_kind_decides() {
+    let json = body("body_too_large", "");
+    for status in [400, 413, 500] {
+        let decoded = ErrorBody::decode(status, json.as_bytes()).expect("it decodes");
+        assert_eq!(decoded.kind, ErrorKind::BodyTooLarge);
+        assert_eq!(decoded.kind.status(), 413);
     }
 }

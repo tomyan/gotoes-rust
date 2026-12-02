@@ -11,7 +11,7 @@ use super::{
 type Row = (ErrorKind, &'static str, u16, &'static str);
 
 /// The kinds with no extra field.
-const PLAIN: [Row; 12] = [
+const PLAIN: [Row; 13] = [
     (ErrorKind::InvalidRequest, "invalid_request", 400, ""),
     (
         ErrorKind::InvalidQueryOptions,
@@ -24,6 +24,7 @@ const PLAIN: [Row; 12] = [
     (ErrorKind::Forbidden, "forbidden", 403, ""),
     (ErrorKind::NotFound, "not_found", 404, ""),
     (ErrorKind::WaitTimeout, "wait_timeout", 408, ""),
+    (ErrorKind::BodyTooLarge, "body_too_large", 413, ""),
     (ErrorKind::StoreReadOnly, "store_read_only", 503, ""),
     (
         ErrorKind::PrimaryUnavailable,
@@ -46,10 +47,10 @@ fn append_kinds() -> Vec<Row> {
     let conflict_fields = r#","sequence":12,"reason":"payload differs""#;
     let in_batch = r#","sequence":12,"reason":"payload differs","position":2"#;
     let at_first = r#","sequence":12,"reason":"payload differs","position":0"#;
-    let exists = ErrorKind::EventAlreadyExists {
-        sequence: 9,
-        position: 4,
-    };
+    let exists = |sequence, position| ErrorKind::EventAlreadyExists { sequence, position };
+    let retried = r#","sequence":9"#;
+    let exists_in_batch = r#","sequence":9,"position":4"#;
+    let repeated_in_batch = r#","sequence":0,"position":0"#;
     let seq_ref = ErrorKind::InvalidSeqRef { position: 3 };
     let not_found = ErrorKind::EventNotFound { sequence: 41 };
     vec![
@@ -58,11 +59,18 @@ fn append_kinds() -> Vec<Row> {
         (conflict(None), "idempotency_conflict", 409, conflict_fields),
         (conflict(Some(2)), "idempotency_conflict", 409, in_batch),
         (conflict(Some(0)), "idempotency_conflict", 409, at_first),
+        (exists(9, None), "event_already_exists", 409, retried),
         (
-            exists,
+            exists(9, Some(4)),
             "event_already_exists",
             409,
-            r#","sequence":9,"position":4"#,
+            exists_in_batch,
+        ),
+        (
+            exists(0, Some(0)),
+            "event_already_exists",
+            409,
+            repeated_in_batch,
         ),
     ]
 }
@@ -115,7 +123,7 @@ fn body(name: &str, extra: &str) -> String {
 fn given_the_table_of_section_10_then_each_kind_has_its_name_and_status() {
     let table = table();
     let names: std::collections::BTreeSet<&str> = table.iter().map(|row| row.1).collect();
-    assert_eq!(names.len(), 19, "the table of section 10 has 19 kinds");
+    assert_eq!(names.len(), 20, "the table of section 10 has 20 kinds");
     for (kind, name, status, _) in table {
         assert_eq!(kind.name(), name);
         assert_eq!(kind.status(), status, "{name}");

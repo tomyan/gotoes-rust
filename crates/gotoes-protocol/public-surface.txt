@@ -20,8 +20,6 @@ src/append.rs: impl<'de> Deserialize<'de> for AppendRequest {
 src/append.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 src/append.rs: pub struct AppendResponse {
 src/append.rs: pub seq: i64,
-src/append.rs: #[serde(skip_serializing_if = "is_false")]
-src/append.rs: pub existing: bool,
 src/append.rs: impl<'de> Deserialize<'de> for AppendResponse {
 src/batch.rs: #[derive(Debug, Clone, Serialize)]
 src/batch.rs: pub struct BatchRequest {
@@ -65,8 +63,9 @@ src/error/kind.rs: position: Option<usize>,
 src/error/kind.rs: },
 src/error/kind.rs: EventAlreadyExists {
 src/error/kind.rs: sequence: i64,
-src/error/kind.rs: position: usize,
+src/error/kind.rs: position: Option<usize>,
 src/error/kind.rs: },
+src/error/kind.rs: BodyTooLarge,
 src/error/kind.rs: SequenceNotCommitted {
 src/error/kind.rs: wanted: i64,
 src/error/kind.rs: highest: i64,

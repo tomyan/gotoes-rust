@@ -1,5 +1,5 @@
 {
-  "source": "The JSON examples of PROTOCOL.md sections 4, 5, 8, 9 and 10, copied by hand from gotoesdev/gotoes-meta at 2cb2da4. `type` is the Rust type the example decodes to; `status` is the status of the response an error body came with.",
+  "source": "The JSON examples of PROTOCOL.md sections 4, 5, 8, 9 and 10, copied by hand from gotoesdev/gotoes-meta at 0b2377b (agreed for version 1 on 2026-12-02). `type` is the Rust type the example decodes to; `status` is the status of the response an error body came with.",
   "examples": [
     {
       "section": "4",
@@ -12,6 +12,13 @@
       "name": "response",
       "type": "AppendResponse",
       "json": {"seq": 12345}
+    },
+    {
+      "section": "4",
+      "name": "identical retry",
+      "type": "ErrorBody",
+      "status": 409,
+      "json": {"error": {"kind": "event_already_exists", "message": "event already exists at sequence 12345", "sequence": 12345}}
     },
     {
       "section": "5",
@@ -27,6 +34,19 @@
       "name": "response",
       "type": "BatchResponse",
       "json": {"seqs": [12346, 12347]}
+    },
+    {
+      "section": "5",
+      "name": "second event's data as stored",
+      "type": "StoredData",
+      "json": {"placed": {"batch_index": 12346}}
+    },
+    {
+      "section": "5",
+      "name": "idempotency conflict in a batch",
+      "type": "ErrorBody",
+      "status": 409,
+      "json": {"error": {"kind": "idempotency_conflict", "message": "idempotency key conflicts with event at sequence 12346: payload differs", "sequence": 12346, "reason": "payload differs", "position": 0}}
     },
     {
       "section": "8",

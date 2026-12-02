@@ -1,11 +1,14 @@
-//! The JSON examples of `PROTOCOL.md` sections 4, 5, 8, 9 and 10, held in
-//! `golden/protocol_examples.json`: each decodes to its type and encodes
-//! back to the same JSON value. There is no Go implementation of the
-//! protocol, so the specification's examples are the reference.
+//! The JSON examples of `PROTOCOL.md` sections 4, 5, 8, 9 and 10 at
+//! gotoes-meta `0b2377b`, held in `golden/protocol_examples.json`: each
+//! decodes to its type and encodes back to the same JSON value. There is no
+//! Go implementation of the protocol, so the specification's examples are
+//! the reference. Decision W15 of section 12 put the whole examples of
+//! sections 4 and 5 there.
 
 use gotoes::Event;
 use gotoes_protocol::{
-    AppendRequest, AppendResponse, BatchRequest, BatchResponse, ErrorBody, HealthResponse,
+    AppendRequest, AppendResponse, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
+    HealthResponse, REASON_PAYLOAD_DIFFERS,
 };
 use serde::Deserialize;
 use serde::Serialize;
@@ -59,17 +62,21 @@ fn encoded_again(example: &Example) -> Result<Value, Box<dyn std::error::Error>>
         "Event" => round_trip::<Event>(&example.json)?,
         "HealthResponse" => round_trip::<HealthResponse>(&example.json)?,
         "ErrorBody" => error_round_trip(example)?,
+        "StoredData" => round_trip::<Value>(&example.json)?,
         other => return Err(format!("no type named {other}").into()),
     })
 }
 
 /// The section and type of each example the golden file must hold, in
 /// order: one for each JSON example of sections 4, 5, 8, 9 and 10.
-const WANTED: [(&str, &str); 7] = [
+const WANTED: [(&str, &str); 10] = [
     ("4", "AppendRequest"),
     ("4", "AppendResponse"),
+    ("4", "ErrorBody"),
     ("5", "BatchRequest"),
     ("5", "BatchResponse"),
+    ("5", "StoredData"),
+    ("5", "ErrorBody"),
     ("8", "Event"),
     ("9", "HealthResponse"),
     ("10", "ErrorBody"),
@@ -102,4 +109,66 @@ fn given_the_batch_example_then_its_references_pass_the_checks_that_need_no_stor
     assert_eq!(batch.validate_seq_refs(), Ok(()));
     assert_eq!(batch.events[1].seq_refs[0].marker, 4_821_093_372_651_044);
     assert_eq!(batch.events[1].seq_refs[0].batch_index, 0);
+}
+
+/// The example of `section` with the type `type_name`, the first if there
+/// are several.
+fn example<'a>(examples: &'a [Example], section: &str, type_name: &str) -> Option<&'a Example> {
+    examples
+        .iter()
+        .find(|example| example.section == section && example.type_name == type_name)
+}
+
+// Section 5: the second event is stored with the marker replaced by the
+// first event's sequence.
+#[test]
+fn given_the_batch_examples_then_the_stored_data_is_the_data_sent_with_the_marker_replaced() {
+    let examples = examples().expect("the golden file has its shape");
+    let batch: BatchRequest = serde_json::from_str(
+        &example(&examples, "5", "BatchRequest")
+            .expect("section 5 has a request")
+            .json
+            .to_string(),
+    )
+    .expect("the request decodes");
+    let response: BatchResponse = serde_json::from_str(
+        &example(&examples, "5", "BatchResponse")
+            .expect("section 5 has a response")
+            .json
+            .to_string(),
+    )
+    .expect("the response decodes");
+    let seq_ref = batch.events[1].seq_refs[0];
+    let sent = batch.events[1].event.data.get();
+    let target = response.seqs[seq_ref.batch_index];
+    let stored = sent.replace(&seq_ref.marker.to_string(), &target.to_string());
+    let stored: Value = serde_json::from_str(&stored).expect("the stored data is JSON");
+    let wanted = example(&examples, "5", "StoredData").expect("section 5 has stored data");
+    assert_eq!(stored, wanted.json);
+}
+
+// Sections 4 and 5, decisions S4 and W11: `position` is present for a batch
+// only.
+#[test]
+fn given_the_conflict_examples_then_position_is_present_for_a_batch_only() {
+    let examples = examples().expect("the golden file has its shape");
+    let decode = |section| {
+        let example = example(&examples, section, "ErrorBody").expect("the section has one");
+        ErrorBody::decode(409, example.json.to_string().as_bytes()).expect("it decodes")
+    };
+    assert_eq!(
+        decode("4").kind,
+        ErrorKind::EventAlreadyExists {
+            sequence: 12_345,
+            position: None
+        }
+    );
+    assert_eq!(
+        decode("5").kind,
+        ErrorKind::IdempotencyConflict {
+            sequence: 12_346,
+            reason: REASON_PAYLOAD_DIFFERS.to_owned(),
+            position: Some(0)
+        }
+    );
 }
