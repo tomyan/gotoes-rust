@@ -48,7 +48,8 @@ as_owner() {
 if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
 
 # Deadlines: slice E0 measured initdb at 0.6-0.86 s, a start at 0.12 s and
-# a stop at 0.11 s on a 4-core container (PLAN.md, section 4). 10 s for
+# a stop at 0.11 s on a 4-core container (FACTORY.md, "Tests that need
+# PostgreSQL"). 10 s for
 # initdb and 5 s for a start or a stop are far above that, so reaching one
 # means the cluster is not going to start or stop. Together they stay
 # under the 30 s after which nextest kills this script

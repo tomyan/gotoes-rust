@@ -18,8 +18,9 @@ final-status-level = "fail"
 # run.
 [scripts.setup.postgres]
 command = "scripts/test-postgres"
-# The script's own deadlines are 20 s for initdb and 10 s for the start;
-# nextest kills it after 30 s, the run's whole budget (scripts/check).
+# The script's own deadlines are 10 s for initdb and 5 s each for the
+# start and for a stop after a failed start; nextest kills it after 30 s,
+# the run's whole budget (scripts/check).
 slow-timeout = { period = "10s", terminate-after = 3 }
 
 [[profile.default.scripts]]
