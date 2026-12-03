@@ -130,6 +130,7 @@ mod literal;
     )
 )]
 mod notification;
+mod pq_text;
 mod reader_error;
 #[expect(dead_code, reason = "used by the store, which later slices add")]
 mod reader_error_log;

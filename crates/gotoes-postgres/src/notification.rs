@@ -22,7 +22,7 @@ pub(crate) const NOTIFY_SQL: &str = "SELECT pg_notify($1, $2)";
 /// notification, not ten. `None` when `seqs` is empty: nothing is sent.
 /// The statement of Go's `notifyCommitted`.
 pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStatement> {
-    let highest = seqs.iter().max()?;
+    let highest = notified_sequence(seqs)?;
     Some(BoundStatement {
         sql: NOTIFY_SQL.to_owned(),
         parameters: vec![
@@ -30,6 +30,12 @@ pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStateme
             Parameter::Text(highest.to_string()),
         ],
     })
+}
+
+/// The sequence the notification of a committed append of `seqs` carries:
+/// the highest of them. `None` when `seqs` is empty.
+pub(crate) fn notified_sequence(seqs: &[i64]) -> Option<i64> {
+    seqs.iter().copied().max()
 }
 
 /// The statement that listens on `channel`: `LISTEN` and the channel as a

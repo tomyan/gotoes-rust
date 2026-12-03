@@ -37,6 +37,8 @@ src/apply_schema.rs: impl fmt::Display for ApplySchemaError {
 src/apply_schema.rs: impl std::error::Error for ApplySchemaError {
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/bound_statement.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/bound_statement.rs: impl Parameter {
+src/bound_statement.rs: impl BoundStatement {
 src/buffer/event_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/buffer/event_buffer.rs: #[derive(Debug)]
 src/buffer/event_buffer.rs: impl EventBuffer {

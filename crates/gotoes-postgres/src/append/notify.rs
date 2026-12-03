@@ -1,10 +1,8 @@
 //! The notification sent after a committed append. Go: `notifyCommitted`
 //! (`notification_channel.go`).
 
-use tokio_postgres::types::Type;
-
 use super::Appender;
-use crate::notification::NOTIFY_SQL;
+use crate::notification::{notified_sequence, notify_statement};
 use crate::table_name::notification_channel;
 
 /// A notification that failed after its append committed: what Go's Warn
@@ -28,25 +26,16 @@ impl Appender<'_> {
     /// Sends one notification on the table's channel carrying the highest
     /// of `seqs`, after the append that stored them has committed, as its
     /// own statement: a batch of ten sends one. Nothing is sent for no
-    /// sequences. The statement and its two text parameters are those of
-    /// [`notify_statement`](crate::notification::notify_statement). A
-    /// failure does not fail the append. Go: `notifyCommitted`.
+    /// sequences. It sends [`notify_statement`]'s statement, its two
+    /// parameters as text. A failure does not fail the append. Go:
+    /// `notifyCommitted`.
     pub(crate) async fn notify_committed(&self, seqs: &[i64]) -> Option<NotifyFailure> {
-        let sequence = seqs.iter().copied().max()?;
-        let channel = notification_channel(self.table);
-        let payload = sequence.to_string();
-        let error = self
-            .client
-            .execute_typed(
-                NOTIFY_SQL,
-                &[(&channel, Type::TEXT), (&payload, Type::TEXT)],
-            )
-            .await
-            .err()?;
+        let statement = notify_statement(self.table, seqs)?;
+        let error = statement.execute(self.client).await.err()?;
         Some(NotifyFailure {
             table: self.table.to_owned(),
-            channel: channel.to_owned(),
-            sequence,
+            channel: notification_channel(self.table).to_owned(),
+            sequence: notified_sequence(seqs)?,
             batch_size: seqs.len(),
             error,
         })
