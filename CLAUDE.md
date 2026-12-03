@@ -5,6 +5,7 @@ Rust port of GoToES. Read `PLAN.md` (what and in what order) and `FACTORY.md` (h
 ## Rules
 
 - **Go is the reference for behaviour.** The Go code is `gotoesdev/gotoes`. Port from merged `main` only, and record the Go commit in the slice's commit message. Where Go leaves a behaviour open, or looks wrong, stop and report it; do not settle it in Rust.
+- **Go is the reference for behaviour, not for API shape:** the public API follows Rust idiom.
 - **Public surface is approved before it is built.** A public item must match its row in `MAPPING.md`. Anything outside the approved rows stops and goes to the founder.
 - **Work in slices**, through the loop in `FACTORY.md`: red, green, refactor, commit, push, review, merge.
 - **The gate decides.** `scripts/check fast` before every commit, `scripts/check deep` before every push; the hooks do both once `scripts/install-hooks` has run. Judge a run by its exit code. Never pass `--no-verify`.

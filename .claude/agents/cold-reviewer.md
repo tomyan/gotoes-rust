@@ -21,10 +21,26 @@ Look for, in this order:
    not the port's to decide: report it.
 3. Public items that are not in the approved rows of `MAPPING.md`, or differ
    from them.
-4. Failures that are swallowed, defaulted or approximated; waits without a
+4. Each new or changed public row of `MAPPING.md`, and each new or changed
+   public item, that is not idiomatic Rust. Go is the reference for
+   behaviour, not for the shape of the API (founder decisions 0 and 16,
+   2026-12-03, `PLAN.md` section 10). An item shaped as Go shapes it is a
+   finding even when it matches Go's shape, and even when its row is
+   approved. Look for:
+   - Go-style names, or names that repeat their module or crate (stutter);
+   - constructor functions where `Default`, `From` or a builder fits;
+   - sentinel values, or a pair of a value and a `bool`, where `Option`,
+     `Result` or an enum fits;
+   - strings or integers where a newtype or an enum fits;
+   - standard traits left out: `Debug`, `Display`, `Error`, `Clone`,
+     `PartialEq`, `Default`, `From`;
+   - a public enum or struct that will grow, without `#[non_exhaustive]`;
+   - a signature that takes ownership where a borrow would do, or borrows
+     where it needs to own.
+5. Failures that are swallowed, defaulted or approximated; waits without a
    deadline; input accepted without being recognised.
-5. Lints relaxed with `#[expect]` whose reason does not hold.
-6. Names, comments or documentation that say something the code does not do.
+6. Lints relaxed with `#[expect]` whose reason does not hold.
+7. Names, comments or documentation that say something the code does not do.
 
 Do not report style the gate already enforces. Do not suggest features.
 
