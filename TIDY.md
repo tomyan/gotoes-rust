@@ -67,7 +67,7 @@ New entries:
 7. Rename `gotoes-postgres/src/reader_failure.rs` to `reader_problem.rs`; `ReaderFailure` is in `error_class.rs` (finding 39). Refactor now.
 8. Correct the test doc comments at `gotoes-postgres/tests/public_api.rs:2-3` and `tests/names_and_schema/golden_tests.rs:1` (finding 40). Tidy now.
 9. `validate_erase_scope` and `erase_aggregate_statement` take four scope strings in a row. Use a crate-private `AggregateScope` struct, which also lets the argument limit go to 4 in library code (finding 41). Founder for the rows; no public API.
-10. `ReaderError.err` should be `cause`. Decide, for the workspace, whether public structs with public fields that port growing Go structs (`ReaderError`, P7's `BufferStats`) are `#[non_exhaustive]` (finding 42). Founder.
+10. `ReaderError.err` should be `cause`. Decide, for the workspace, whether public structs with public fields that port growing Go structs (`ReaderError`, P7's `BufferStats`) are `#[non_exhaustive]` (finding 42). Founder. **Decided in part** (founder, 2026-12-03; `PLAN.md` section 10, decision 19): `#[non_exhaustive]` by default on types that will grow, a closed set or plain value type exhaustive with its reason in its row. The rename to `cause` is idiom finding E-3's work ("2026-12-03, idiom review b4b35f6", slice I5).
 11. Name the table parameter `table_name` throughout `gotoes-postgres`'s crate-private functions (`erasure`, `notification`) (finding 43). Tidy, low.
 
 ## Authors' notes
@@ -172,7 +172,64 @@ The founder's decisions of 2026-12-03 are in `PLAN.md` section 10; the items the
 7. Slice P9's records (decision 3). `reader_error_log`'s `LogRecord` is handed to the optional callback, and dropped when there is none; the row at `MAPPING.md:295` says the logging library is not decided. When: slice E6.
 8. Cancellation (decision 7). The cancel request when an append future is dropped; the `withContextError` row (`MAPPING.md:415`), `PLAN.md` section 8 ("Cancellation by drop") and the module documentation of `gotoes-postgres/src/append.rs` say what the store does, with "normally" as the note under the 2026-12-02 slice E2a item 10 says; the test `given_an_append_dropped_while_its_statement_waits_to_be_parsed_then_it_is_stored_when_the_lock_goes` changes with it. When: slice E2c.
 9. The commit rule of decision 15 lets a `refactor:` commit do the moves and renames of 2026-12-03 entries 1, 4 and 5 where their test files change only in `use` and `mod` declarations and `#[path]` attributes. Entry 1 does so only if `notification.rs` can be compiled in the `names_and_schema` test crate by a `#[path]` module; otherwise it waits as before. Entries 2, 3 and 6, the field rename of 2026-12-01 (ef601ae) entry 11, and the 2026-11-29 items that move tests between files or change their bodies (items 3 to 6, 8 and 14) change other lines of test files and still need a `slice(ID):` commit.
-10. The whole-API review for idiom (decisions 0 and 16) takes, as questions of API shape, 2026-11-29 item 9 (Go's shape for `SeqRefMarker`, `SeqRefMarkers`, `SeqRefError`), 2026-12-01 (edab7bf) items 10 and 11 (`ReadFilterError::SelectorLimit`'s strings, `Observation`'s shape) and 2026-12-01 (ef601ae) entry 10 (`#[non_exhaustive]` on structs that port growing Go structs). Those items stay open until it reports.
+10. The whole-API review for idiom (decisions 0 and 16) takes, as questions of API shape, 2026-11-29 item 9 (Go's shape for `SeqRefMarker`, `SeqRefMarkers`, `SeqRefError`), 2026-12-01 (edab7bf) items 10 and 11 (`ReadFilterError::SelectorLimit`'s strings, `Observation`'s shape) and 2026-12-01 (ef601ae) entry 10 (`#[non_exhaustive]` on structs that port growing Go structs). Those items stay open until it reports. It has reported: "2026-12-03, idiom review b4b35f6" below says where each goes.
+
+## 2026-12-03, idiom review b4b35f6
+
+From `reviews/idiom/2026-12-03-b4b35f6.md`, the review of the whole public API for Rust idiom (decision 16), of `main` at `b4b35f6`. The founder's decisions 17 to 22 (`PLAN.md` section 10) answer it: decisions 17 to 21 settle findings A-1, W-3, W-2, C-1 and E-1, and decision 22 adopts the other 28 as the review recommends. Every row the findings touch is proposed, none approved.
+
+The slice IDs `I1` to `I6` are proposed here; the lead confirms them when each slice starts. Each slice changes public items and their tests, so each is a `slice(ID):` commit with its `MAPPING.md` rows rewritten first. None of the code changes is made yet.
+
+Before any `MAPPING.md` row is approved, decision 22 and the review's priorities put seven changes first: A-1, W-3, W-2, C-1, E-1, S-1 and W-4. Grouped by crate, with what else changes the same rows:
+
+1. **`I1`, `gotoes`.** First, because every other crate builds on it.
+   - W-3 (decision 18): `Seq`, in `EventMetadata::seq` and the `QueryOptions` bounds. `QueryOptionsError::NegativeAtLeastSequence` goes when a negative bound cannot be written; a bound that may be 0 is an `Option<Seq>`.
+   - A-1 (decision 17): `Start`, `Delivery` and `to_seq`, which need `Seq`. `validate` keeps only what the types cannot rule out; `resolve_time_start` and `at_least_target` read the enums. The `TryFrom` from the flat wire form, with Go's error texts, comes with the first wire type for a query (slice B1); `gotoes-protocol` has none yet.
+   - W-2 (decision 19) for `gotoes`: each error enum, `HealthCondition`, `QueryOptions`, `Filter`, `EventMetadata`, `Health`, and a row reason for each type left exhaustive.
+   - W-4 (decision 4) for `gotoes`: the crate's `Error` enum, the shared trait with an `is_*` method per Go sentinel and a `kind()` returning a `#[non_exhaustive]` kind enum. A-9 folds into it (`UnknownHealthState` and `UnknownHealthCondition` become one parse error or two variants).
+   - A-8: `Copy` and `Hash` on `HealthState`, `HealthCondition` and `IdempotencyConflictReason`, since their rows are rewritten here.
+2. **`I2`, `gotoes-protocol`.** After `I1`.
+   - W-3: `AppendResponse::seq` and `BatchResponse::seqs` are `Seq`; the range check of `MAX_SEQUENCE` is `Seq`'s.
+   - W-2 and W-4 for the crate: `ErrorKind`, `SeqRefProblem` and both error types; the crate's `Error`.
+   - Finding 47 parts 1 and 3 and the protocol half of part 2 ("2026-12-03, founder decisions" items 1 to 3), which rewrite the same rows.
+   - B-1: the wait timeout as `Duration` (`DEFAULT_WAIT_TIMEOUT`, `MAX_WAIT_TIMEOUT`, `wait_timeout`). Under decision 13 the default may be a server default and move to `gotoes-server`; the lead decides that with the slice, and asks the founder if it is not clear.
+   - B-2: `HealthResponse` with a known-or-other state and condition, `From<&gotoes::Health>`, and the protocol's `HealthReason` renamed `HealthEntry`.
+   - B-3 and B-4: a checked batch type made by `TryFrom<BatchRequest>` (or `into_checked`), carrying `batch_index` as `usize`; the wire field stays `i64`, so a negative index is still refused as `NotEarlier`.
+   - B-5 (`http::StatusCode` in place of `u16`) adds the `http` crate to `gotoes-protocol`, which does not depend on it at `b4b35f6` (the review says both sides already do; neither `gotoes-protocol` nor `gotoes-server` does). A new dependency, so the lead asks the founder (decision 22) before the slice; with a yes it goes here and in `I3`, with a no the rows say why `u16` stays.
+3. **`I3`, `gotoes-server`.** After `I1`, with or after `I2`.
+   - S-1, with decision 13's `Default`: `StreamSettings::default()` holds the real defaults, the defaults become associated constants, `with_defaults` goes, and the struct is `#[non_exhaustive]`. A zero limit meaning "the default" is Go's behaviour for its configuration; the review moves it to the code that reads an outside configuration, and the library type refuses a zero limit. That changes what the library accepts, so the lead asks the founder (decision 22) before the slice. The heartbeat default is 15 s, which is the protocol's `HEARTBEAT_INTERVAL`; `gotoes-server` does not depend on `gotoes-protocol`, and "2026-12-03, founder decisions" item 2 already asks whether that default moves.
+   - S-3: `resume_after` becomes `options.start = Start::AfterSeq(seq)` and the function goes (follows A-1).
+   - W-3 for the server: the `Last-Event-ID` sequence is parsed by `Seq::from_str`.
+   - W-2 and W-4 for the crate: `StreamSettingsError`, `CloseReason`, `ObservationType`; the crate's `Error`.
+   - S-2 and S-4 apply only to items that stay public after 2026-12-01 (edab7bf) item 4, which is still the founder's. S-2's `http::StatusCode` waits on the same answer as B-5; S-4's `bytes::Bytes` would be another dependency, so `Vec<u8>` stays unless the founder adds it.
+4. **`I4`, `gotoes-authorise`.** After `I1` (for the shared error trait).
+   - C-1 (decision 20): `ReadGrant`, `ClientFilters`, `ReadGrant::filters` and `ReadGrant::narrow`, in place of `validate_read_grant`, `validate_client_filters` and `intersect_read_filters`; the rules, their order and Go's texts unchanged.
+   - C-2: the limits as associated constants of the new types.
+   - C-3, with 2026-12-01 (edab7bf) item 10, which it settles: `FilterSource` and `Selector` enums whose `Display` gives Go's words, one `BranchLimit` variant.
+   - W-2 and W-4 for the crate: `ReadFilterError` non-exhaustive and a variant of the crate's `Error`.
+5. **`I5`, `gotoes-postgres`.** After `I1`; before slice E2b, whose rows ("2026-12-03, founder decisions" item 6) take `TableName` in `PostgresStore::new`.
+   - E-1 (decision 21): a public `TableName`, `TableNameError` public, `apply_schema(&mut Client, &TableName)`, and every SQL builder and crate-private function taking `&TableName` in place of `&str`. This also does the parameter half of 2026-12-01 (ef601ae) entry 11 (`table` against `table_name`) for the functions; the struct fields follow with them.
+   - E-2: `ApplySchemaError` as an enum over the schema steps (it loses its name refusal with E-1), and a variant of the crate's `Error` (W-4).
+   - E-3, with the rename of `ReaderError.err` to `cause`: `Next`, `ErasureOverdue` and the erasure data in place of the zero values and flags; `table: TableName` (E-1) and `watermark: Seq` (W-3).
+   - E-5: `BufferStats` holds an `Option<RangeInclusive<Seq>>`, and the store's accessor (slice E5) returns `Option<BufferStats>`.
+   - E-6: `ReaderStep::as_str` as a `const fn`.
+   - W-2 for the crate: `ReaderStep`, `ReaderError`, `BufferStats`, the error types.
+   - E-4 (`ReaderErrorCause` keeping the error in an `Arc` and dropping `PartialEq`): the P9 row records keeping the text as a choice made then, so the lead asks the founder before changing it; at the least `sqlstate` becomes an `Option<SqlState>`. In `I5` with a yes, else as the row says.
+
+The rest:
+
+6. **`I6`, `gotoes`, second pass.** After `I1`, before area A's rows go for approval.
+   - A-2: `Filter::namespace` as `Option<String>`.
+   - A-3: `Owners { Any, Only(Vec<String>) }`; the wire form still carries `"*"` and the grant rules still refuse it, so `I4`'s rules read the enum.
+   - A-4: `Origin::agent` as `Option<String>`, and one form for "no erasure". Go's `ErasureConfig` is `ExpiresAt *time.Time` with `omitempty` (`internal/event/event.go` at `d9c89c7`), so `{"erasure":{}}` is a form Go writes and reads. The slice checks whether Go gives it a meaning before it makes `expires_at` required; if it does, the row says why both forms stay, and if removing it changes what Rust accepts, the lead asks the founder.
+   - A-5: `SeqRefMarkers::next` renamed `draw`, and its `#[expect(clippy::should_implement_trait)]` deleted. Settles the naming half of 2026-11-29 item 9.
+   - A-6: `SeqRefError::Draw` keeps the `getrandom::Error` as its `source()`, and drawing's error splits from finding and patching. `getrandom` is already a dependency of `gotoes`.
+   - A-7: `EventContent` in place of the four positional slices of `idempotency_conflict_reason`.
+   - A-10: `refuse_reserved_key` renamed `check_reserved_key`.
+7. **With slice E2b's rows.** A-11: `HealthReporter: Send + Sync`, decided with the store trait's own bounds.
+8. **W-1, examples in documentation.** Each of `I1` to `I6` adds an `# Examples` section to its crate root and main types, in the delivery-quote domain, as its rows settle. Doc tests run in the full gate's doc-test stage (120 s), not in the 30-second test run the review names; they are still kept few.
+
+Other entries this changes: 2026-11-29 item 9 is settled by A-5 and decision 12 (`I6`); 2026-12-01 (edab7bf) item 10 by C-3 (`I4`); 2026-12-01 (ef601ae) entry 10 by decision 19 and E-3 (`I5`). 2026-12-01 (edab7bf) item 11 (`Observation`'s shape) and item 4 (items made crate-private) are not covered by the review's findings and stay the founder's.
 
 ## Findings to report to Go
 
