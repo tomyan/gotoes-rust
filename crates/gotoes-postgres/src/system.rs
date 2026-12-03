@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use crate::go_text::json_string;
 use crate::go_time::{YearOutOfRange, format_utc};
 
+mod checkpoint_decode;
 #[cfg(test)]
 mod tests;
 

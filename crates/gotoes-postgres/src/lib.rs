@@ -43,14 +43,6 @@ mod buffer;
     )
 )]
 mod checkpoint;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
-mod checkpoint_decode;
 #[cfg(test)]
 mod database_tests;
 mod driver_error;
