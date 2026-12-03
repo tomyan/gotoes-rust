@@ -65,6 +65,39 @@ impl EventBuffer {
         }
     }
 
+    /// Every row above it and at or below the reader's watermark is an
+    /// entry.
+    pub(crate) fn floor(&self) -> i64 {
+        self.floor
+    }
+
+    /// Sets the floor, whatever it was. The prefill at start sets it below
+    /// the oldest row it read when older rows exist.
+    pub(crate) fn set_floor(&mut self, floor: i64) {
+        self.floor = floor;
+    }
+
+    /// The number of entries held.
+    pub(crate) fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// The first entry above `seq` that `matches`, with the number of
+    /// entries above it. `None` when no entry above `seq` matches.
+    pub(crate) fn first_matching_above(
+        &self,
+        seq: i64,
+        matches: impl Fn(&EventMetadata) -> bool,
+    ) -> Option<(&BufferEntry, usize)> {
+        let first = self.first_above(seq);
+        let (offset, entry) = self
+            .entries
+            .range(first..)
+            .enumerate()
+            .find(|(_, entry)| matches(&entry.metadata))?;
+        Some((entry, self.entries.len() - first - offset - 1))
+    }
+
     /// The index of the first entry above `seq`, or the number of entries.
     pub(crate) fn first_above(&self, seq: i64) -> usize {
         self.entries

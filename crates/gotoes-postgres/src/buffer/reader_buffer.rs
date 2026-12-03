@@ -98,7 +98,7 @@ impl ReaderBuffer {
     /// none, the floor is left as it is.
     pub(crate) fn prefill(&mut self, newest_first: Vec<BufferEntry>, stopped_early: bool) {
         if let (true, Some(oldest)) = (stopped_early, newest_first.last()) {
-            self.buffer.floor = oldest.metadata.seq.wrapping_sub(1);
+            self.buffer.set_floor(oldest.metadata.seq.wrapping_sub(1));
         }
         for entry in newest_first.into_iter().rev() {
             self.add_unless_erased(entry);
@@ -122,26 +122,18 @@ impl ReaderBuffer {
         position: i64,
         matches: impl Fn(&EventMetadata) -> bool,
     ) -> BufferRead {
-        let entries = &self.buffer.entries;
-        let (outcome, queued) = if position < self.buffer.floor {
-            (ReadOutcome::BelowFloor, entries.len())
+        let floor = self.buffer.floor();
+        let (outcome, queued) = if position < floor {
+            (ReadOutcome::BelowFloor, self.buffer.entry_count())
         } else {
-            let first = self.buffer.first_above(position);
-            let found = entries
-                .range(first..)
-                .enumerate()
-                .find(|(_, entry)| matches(&entry.metadata));
-            match found {
-                Some((offset, entry)) => (
-                    ReadOutcome::Found(Box::new(entry.clone())),
-                    entries.len() - first - offset - 1,
-                ),
+            match self.buffer.first_matching_above(position, matches) {
+                Some((entry, queued)) => (ReadOutcome::Found(Box::new(entry.clone())), queued),
                 None => (ReadOutcome::Nothing, 0),
             }
         };
         BufferRead {
             outcome,
-            floor: self.buffer.floor,
+            floor,
             queued,
             watermark: self.watermark,
         }
