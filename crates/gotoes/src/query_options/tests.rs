@@ -100,8 +100,6 @@ fn given_each_with_method_then_it_sets_its_field_and_keeps_the_others() {
     assert_eq!(replaced.to_seq, Some(seq(12)));
 }
 
-// Go: internal/store/query_options_test.go,
-// TestResolveTimeStart_GivenATimeSelector_WhenResolved_ThenItUsesOneUTCInstant, case FromTime.
 #[test]
 fn given_each_historical_read_method_then_it_sets_its_field_and_keeps_the_other() {
     let read = HistoricalRead::default()
@@ -124,6 +122,8 @@ fn given_each_historical_read_method_then_it_sets_its_field_and_keeps_the_other(
     );
 }
 
+// Go: internal/store/query_options_test.go,
+// TestResolveTimeStart_GivenATimeSelector_WhenResolved_ThenItUsesOneUTCInstant, case FromTime.
 #[test]
 fn given_a_start_by_time_when_resolved_then_it_is_the_same_instant_in_utc() {
     let options = QueryOptions::default().with_start(Start::Time(datetime!(2026-07-19 5:30 -7)));

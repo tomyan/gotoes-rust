@@ -50,18 +50,23 @@ fn given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_sam
     );
     let mut refused = Vec::new();
     for case in cases {
-        // Go decodes a `seq` below 1; `Seq` counts from 1 (slice I1).
-        if ["zero metadata", "negative sequence"].contains(&case.name.as_str()) {
-            let error = serde_json::from_str::<Event>(&case.json)
-                .expect_err("a sequence below 1 is refused");
-            assert!(error.to_string().contains("is below 1"), "{error}");
-            refused.push(case.name);
-            continue;
+        // Go decodes a `seq` below 1; `Seq` counts from 1 (slice I1). Such a
+        // case is refused, and its other fields are still compared with
+        // Go's bytes, with its `seq` written as 1.
+        let mut json = case.json.clone();
+        for below_one in [r#""seq":0,"#, r#""seq":-1,"#] {
+            if json.contains(below_one) {
+                let error = serde_json::from_str::<Event>(&json)
+                    .expect_err("a sequence below 1 is refused");
+                assert!(error.to_string().contains("is below 1"), "{error}");
+                refused.push(case.name.clone());
+                json = json.replacen(below_one, r#""seq":1,"#, 1);
+            }
         }
-        let event: Event = serde_json::from_str(&case.json)
+        let event: Event = serde_json::from_str(&json)
             .unwrap_or_else(|error| panic!("case {:?} does not decode: {error}", case.name));
         let encoded = serde_json::to_string(&event).expect("an event encodes");
-        assert_eq!(encoded, case.json, "case {:?}", case.name);
+        assert_eq!(encoded, json, "case {:?}", case.name);
     }
     assert_eq!(refused, ["zero metadata", "negative sequence"]);
 }

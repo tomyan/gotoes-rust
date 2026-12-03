@@ -9,12 +9,18 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use crate::error::{StoreError, StoreErrorKind};
 
 #[cfg(test)]
+mod data_model_tests;
+#[cfg(test)]
 mod tests;
 
 /// A sequence: the position a store assigns an event, from 1 to `i64::MAX`.
 /// Sequences count from 1 and increase; a store never assigns 0 or a
-/// negative one. Where Go uses 0 for "none", the Rust type is
-/// `Option<Seq>`.
+/// negative one. A value Go writes as 0 for "none" has the type
+/// `Option<Seq>` here; in this crate, [`QueryOptions::to_seq`] and
+/// [`HistoricalRead::at_least`].
+///
+/// [`QueryOptions::to_seq`]: crate::QueryOptions::to_seq
+/// [`HistoricalRead::at_least`]: crate::HistoricalRead::at_least
 ///
 /// # Examples
 ///
