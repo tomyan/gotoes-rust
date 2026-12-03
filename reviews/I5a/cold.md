@@ -1,5 +1,44 @@
-Commit: 67590438ed5bab08a4128918b481d655b387cd75
-Verdict: fail
+Commit: eee506c410452adeb9eee1c03ac45c045858d214
+Verdict: pass
+
+Confirm pass of the cold review of slice I5a, at `eee506c` (base `6fbc6a0`). I read `git diff 6759043 eee506c`, checked both earlier findings against it, and read the test changes made for the fidelity review. `scripts/check full` exit code: 0 ("full gate passed").
+
+## Earlier findings (review at `67590438ed5bab08a4128918b481d655b387cd75`)
+
+1. **`ReaderError` is named as an error but is not one. Recorded for the founder; it no longer fails the slice.** The code is unchanged: `reader_error.rs:64-66` still has no `Display` and no `std::error::Error`. The point is now `TIDY.md`, "2026-12-03, slice I5a", item 2. That item states the problem and both choices: rename the type, or implement `Display` and `Error` with a text Go does not have. The `ReaderError` row (`MAPPING.md:283`) now says the type has neither trait and names that item.
+   - Why it no longer fails: the slice cannot settle it. Each fix changes the public API outside the approved rows, and the second one also means choosing a text Go does not have. `CLAUDE.md` says to stop and report in that case, not to decide it in Rust, and the slice has now done that.
+   - The row is still `proposed`, so the name cannot be approved without the founder answering.
+   - This matches how the slice handles item 1 (`since` and `at`), which the rows review accepted on the same footing.
+   - So the finding no longer changes behaviour, public API or the truth of a statement in this slice. It stays open with the founder, and the type's name must not be taken as approved until item 2 is answered.
+2. **Untrue statement in the `ReaderError` row. Resolved.** `MAPPING.md:283` now says "it is the `TableName` the application made and gave the store (decision 21)". That agrees with `PLAN.md:207` and `TIDY.md:171,210`.
+
+## Changes since the first review
+
+- **`append_statement_sql/tests.rs:37-66`.** The two cases with refused table names are now built for `quote_events_in_place`. `with_table_in_place` puts that name into Go's text at the two places Go writes the table name (`JOIN <t> e ON`, `INSERT INTO <t> (seq,`) and asserts exactly one match at each. Their sequence names are compared again, and `checked.len() == 58` asserts that every case is compared.
+- **`schema_check/golden_tests.rs:113-160, 246-262`.** The 1,792 cases of the six refused names are checked for `quotes_in_place`. The name is replaced in four places:
+  - the index names (`idx_<t>_`);
+  - the primary key (`<t>_pkey`);
+  - the unique constraint (`<t>_unique_event`);
+  - Go's text (`table <t> `).
+
+  Rust's result comes from the catalogue after the replacement, and Go's text has had the same replacement. A replacement that missed or overreached would make the two disagree, so a passing test cannot hide a difference behind it. All 4,910 cases are now compared.
+- **The checkpoint row's new sentence (68 cases read from `quote_events`)** agrees with `checkpoint/tests.rs:138-208`, which was already at `6759043`.
+- **`reader_failure/tests.rs:264-266`** adds a check that `record` keeps the same error value (`ptr::addr_eq`). This is a stronger test, not a behaviour change.
+- **The `MAPPING.md` rows for the append builder, `checkSchema`'s errors, `noWaitFillMessage` and `watermark_of_checkpoint`** now describe these substitutions. Each matches its test.
+
+No finding remains that changes behaviour, the public API or the truth of a statement in this slice.
+
+## Notes (not findings)
+
+- `database_tests/table_name_tests.rs:21` is a plain test that needs no database, but it still sits under `database_tests`.
+- `append/error.rs:120` binds `table_name: table`, a leftover of the rename.
+
+---
+
+The first review follows unchanged, for the record.
+
+Commit (first review): 67590438ed5bab08a4128918b481d655b387cd75
+Verdict (first review): fail
 
 Cold review of the built slice I5a (`gotoes-postgres`), base `6fbc6a0`, Go reference `/home/user/gotoes` at `d9c89c7`. I read `CLAUDE.md`, the rows of `MAPPING.md` the slice changed (`git diff 6fbc6a0 6759043 -- MAPPING.md`), the `TIDY.md` and `PLAN.md` changes, `reviews/I5a/rows.md`, idiom findings E-1 to E-4, E-6, W-1, W-2 and W-4, and the whole diff of the crate. I compared it with Go's `table_name.go`, `apply_schema.go`, `retired_columns.go`, `notification_channel.go`, `reader_error.go`, `reader_error_class.go`, `shared_reader_failure.go`, `shared_reader_erasure.go`, `erase_expired.go`, `health_evaluate.go`, `sequence_taken.go` and `watermark_checkpoint.go`. As instructed, I did not look for E-5 or the `Seq` parts of E-3.
 

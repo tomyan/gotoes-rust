@@ -1,22 +1,37 @@
-Commit: 67590438ed5bab08a4128918b481d655b387cd75
-Verdict: fail
+Commit: eee506c410452adeb9eee1c03ac45c045858d214
+Verdict: pass
 
-Fidelity review of slice I5a (crate `gotoes-postgres`), base `6fbc6a026766dc5a8c6a51bdcf4f0d18c2e95f9c`, Go reference `/home/user/gotoes` at `d9c89c7`.
+Fidelity review of slice I5a (crate `gotoes-postgres`), base `6fbc6a026766dc5a8c6a51bdcf4f0d18c2e95f9c`, Go reference `/home/user/gotoes` at `d9c89c7`. This is the confirm pass on `eee506c`. The first pass reviewed `67590438ed5bab08a4128918b481d655b387cd75` and failed it on three findings. I read `git diff 6759043 eee506c` and checked each fix.
 
-`timeout 300 cargo nextest run -p gotoes-postgres`: 433 tests, 433 passed. The base has 416. I compared the list of test names at both commits. I diffed every moved or rewritten test file against its base version, and counted the reference-file cases each rewritten golden test now skips.
+`timeout 300 cargo nextest run -p gotoes-postgres`: 433 tests, 433 passed.
 
-## Summary
+## The findings of the first pass
 
-Two findings make the verdict fail. Both come from the same rewrite: a reference case whose table name `TableName` refuses is now skipped as a whole, even where the case's other inputs are checked nowhere else.
+1. **Schema-check reference cases with a refused table name: resolved.**
+   - In `schema_check/golden_tests.rs`, `Case::checked` now runs each of the 1,792 cases with a refused table against `quotes_in_place`. It puts that name where the refused name stood in three places:
+     - the catalogue's index names (`idx_<t>_`);
+     - the catalogue's constraint names (`<t>_pkey`, `<t>_unique_event`);
+     - Go's expected text (`table <t> ` and the same derived names).
+   - The column rows are unchanged, because no column name holds the table name.
+   - `every_catalogue_gets_go_s_result_or_go_s_error_text` compares all 4,910 cases, full text against full text. It asserts that 1,792 of them were substituted.
+   - `the_differences_are_the_sentences_of_go_s_error_in_its_order` no longer skips any case.
+   - The input and the expected text are rewritten by the same function, so the comparison is no looser. A substitution that missed a place would make the strings differ, and the test would fail.
+   - All 881 catalogues that appeared only with a refused name are compared again, including the 18 that Go accepts.
+2. **Append reference cases with sequence names that are not plain: resolved.**
+   - In `append_statement_sql/tests.rs`, `accepted_cases()` builds the two refused-table cases for `quote_events_in_place`.
+   - `with_table_in_place` rewrites Go's text at the two places Go writes the table: after `JOIN` and after `INSERT INTO`. It asserts that each occurs exactly once.
+   - All 58 cases are compared byte for byte (`assert_eq!(checked.len(), 58)`). The sequence names `"Delivery"."Quote_Events_seq_seq"` and ` sequence's {table} {sequence_name} ` are compared with Go's text again.
+3. **The cause's error value through `record`: resolved.** `given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them` now asserts with `std::ptr::addr_eq` that the recorded cause's source is the attempt's own error value. The record therefore carries the attempt's cause and its error values, and so its SQLSTATE, which is found from those values.
 
-1. **Weakened: `golden/postgres_schema_check.json`.** 1,792 of the 4,910 cases are now skipped. 881 of their catalogue inputs (distinct case names) appear only with a refused table name, so `check_schema` is no longer compared with Go on them at all. 18 of these are catalogues Go accepts. Whole families of cases are gone: for example, every "… named with public. in front" case (23), and many whitespace variants of column types and defaults.
-2. **Weakened: `golden/postgres_append.json`.** 2 of the 58 cases are skipped. They are the only reference cases with a sequence name that is not plain: `"Delivery"."Quote_Events_seq_seq"` and ` sequence's {table} {sequence_name} `. Go's recorded text for these sequence names is no longer compared. The hand test that remains checks the Rust builder only against itself.
+The `MAPPING.md` rows now say what the tests do:
+- row 189 (append);
+- row 322 (`SchemaCheckError`);
+- row 361 (gap marker);
+- row 365 (`watermark_of_checkpoint`, the 68 substituted cases).
 
-A third, minor finding:
+`git diff 6759043 eee506c` changes nothing else in the crate. It also changes the `ReaderError` row and adds `TIDY.md` item 2, which are outside this review: they concern naming and are a founder item.
 
-3. **Weakened: the `ReaderProblem` record tests.** They no longer assert that a cause's SQLSTATE comes through `record`. At the base they compared the whole cause, text and SQLSTATE. Now they compare the text only.
-
-Nothing is missing. Every other Go test and table case is ported, or owed to a later slice by a `MAPPING.md` row.
+Nothing is missing or weakened. The tables below are the first pass's, with the three rows updated.
 
 ## `postgresstore/table_name_test.go`
 
@@ -71,7 +86,7 @@ The bodies are unchanged from the base apart from types. The slice adds matches 
 | `…GivenNoOnReaderError_WhenItsQueriesFail_…` | owed (database) | `MAPPING.md` line 303 |
 | `…GivenAFailedRead_WhenTheRetryTakesRowsThenFailsAtAFill_…` (attempt 2, same Since, own step, watermark) | ported (the counts) | `reader_failure::tests::given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them` |
 | `…GivenAFailedFill_WhenTheRetryTakesRowsThenFailsAtAnotherFill_…` (attempt 2, same Since, RetryIn 1 s) | ported (the counts) | `reader_failure::tests::given_an_attempt_that_moved_the_watermark_then_the_problem_goes_on_and_the_delay_starts_again` |
-| `…GivenAFailedRead_WhenTheNextReadFailsWithAnotherCause_…` (attempt 2, same Since, its own cause: code 42501) | **weakened (minor)**, finding 3 | `reader_failure::tests::given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them` |
+| `…GivenAFailedRead_WhenTheNextReadFailsWithAnotherCause_…` (attempt 2, same Since, its own cause: code 42501) | ported (the counts; the cause is the attempt's own error value, checked with `std::ptr::addr_eq`) | `reader_failure::tests::given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them` |
 
 ## `postgresstore/health_log_agreement_internal_test.go` (the logging half)
 
@@ -107,41 +122,13 @@ Not changed by the slice beyond the public type. `buffer::tests::reader_buffer` 
 | same: channel and `createTableSQL` for the 87 accepted names (25 with SQL) | ported | `the_notification_channel_is_gos`, `the_schema_text_is_gos_byte_for_byte` |
 | same: channel and SQL for the 330 refused names (138 with SQL) | not applicable | These cases differ only in the table name, and a `TableName` cannot hold a refused name. `MAPPING.md` section intro (decision 21), rows "`createTableSQL`" and "`Store.notificationChannel`" (line 239). |
 | `postgres_erasure.json`: erase_expired, erasure_overdue, erase_aggregate, notify (15 refused names each), listen | ported for accepted names; not applicable for the refused ones | `erasure::golden_tests`, `notification::tests`. Each refused case has the same other inputs as an accepted case, so no input is lost. `MAPPING.md` "Erasure SQL and notifications" intro. |
-| `postgres_append.json`: 56 accepted | ported | `append_statement_sql::tests` |
-| same: `Quote_Events` / `"Delivery"."Quote_Events_seq_seq"` and ` quote's {data} {values} ` / ` sequence's {table} {sequence_name} ` | **weakened**, finding 2 | skipped by `accepted_cases()` |
+| `postgres_append.json`: 56 with accepted names | ported | `append_statement_sql::tests` |
+| same: `Quote_Events` / `"Delivery"."Quote_Events_seq_seq"` and ` quote's {data} {values} ` / ` sequence's {table} {sequence_name} ` | ported, with `quote_events_in_place` substituted in Go's text | `append_statement_sql::tests` via `accepted_cases()` |
 | `postgres_records.json`: checkpoint loads (68 with a refused table) | ported, with `quote_events` substituted and Go's text rewritten to match | `checkpoint::tests::every_golden_stored_checkpoint_is_read_as_go_reads_it` and `the_four_times_go_accepts_outside_rfc_3339_are_refused_as_not_decoding` |
 | same: gap-marker messages (`"Quote Events"`, `delivery.quote_events`) | ported, substituted as above | `gap_marker::tests::every_golden_message_is_the_text_go_builds` |
 | `postgres_schema_check.json`: 3,118 cases with accepted names | ported | `schema_check::golden_tests::every_catalogue_gets_go_s_result_or_go_s_error_text`, `the_differences_are_the_sentences_of_go_s_error_in_its_order` |
-| same: 1,792 cases with the six refused names | **weakened**, finding 1 | skipped (`refused == 1792`) |
+| same: 1,792 cases with the six refused names | ported, with `quotes_in_place` substituted in the catalogue's index and constraint names and in Go's text | the same two tests (`in_place == 1792`) |
 | `postgres_reader_error.json`: steps, retry_delays, runs (101 failures, 4 successes), levels (4·2·11·16·2), 15 records, constants | ported | `reader_error::tests`, `reader_failure::table_tests`, `reader_error_log::table_tests`, `database_tests::reader_error_tests::given_every_whole_record_then_a_sqlstate_in_the_cause_changes_nothing` (moved from `tests/internals/log_table.rs`) |
-
-## Findings
-
-### 1. Schema-check reference cases with a refused table name are dropped, together with catalogues checked nowhere else (weakened)
-
-`crates/gotoes-postgres/src/schema_check/golden_tests.rs`, `Case::table_name` / `rust_error`: a case whose table is one of `""`, `Quotes`, ` quotes `, `delivery.events` or the two names too long to derive from is skipped, and only the count is asserted (`assert_eq!(refused, 1792, …)`). At the base, all 4,910 cases were compared.
-
-The generator gives each catalogue variant to one or two tables. Grouping the cases by `name` shows 881 variants that appear only with a refused table, so this commit compares none of them with Go. They include 18 cases where Go's `checkSchema` accepts the catalogue. Two examples are `the retired column named with public. in front` and `column seq of the type with "\v" at the end`. Whole families appear only with refused names, such as every `… named with public. in front` case (23) and every `column <c> named with <quote> at the start/end` case.
-
-These catalogues reach `check_schema` with any accepted name. Only the name is a Go construct with no Rust form. So `MAPPING.md` row 322, which says these cases are "checked as refused", accounts for the table name but not for the catalogues dropped with it.
-
-Fix: do what the slice already does for checkpoint loads and gap markers. Run each refused-name case with an accepted name in its place, and rewrite the table name in Go's expected text (the prefix and the derived `idx_<table>_…` / `<table>_…` names). Or have the generator give those catalogues an accepted name.
-
-### 2. The two append reference cases with sequence names that are not plain are no longer compared with Go (weakened)
-
-`crates/gotoes-postgres/src/append_statement_sql/tests.rs`, `accepted_cases()`: the cases for `Quote_Events` and ` quote's {data} {values} ` are skipped. These are the only cases in `postgres_append.json` whose sequence name is not plain: `"Delivery"."Quote_Events_seq_seq"` and ` sequence's {table} {sequence_name} `. The 56 accepted cases have just two sequence names, both plain.
-
-The sequence name is not checked in either language, so it is reachable in Rust. Go's byte-for-byte text for these sequence names (for example `nextval('"Delivery"."Quote_Events_seq_seq"')`) is no longer compared. `given_a_sequence_name_that_is_not_a_plain_identifier_when_built_then_it_is_written_as_given` uses other names and compares the builder only with its own placeholder output, not with Go. `MAPPING.md` row 189 records the table half ("checked as refused"); the sequence half is lost.
-
-Fix: substitute an accepted table name and rewrite the two occurrences in Go's text, as is done for gap markers.
-
-### 3. `record` tests no longer show that a cause's SQLSTATE comes through (weakened, minor)
-
-`crates/gotoes-postgres/src/reader_failure/tests.rs`:
-- At the base, `given_a_first_failure_…` expected `sqlstate: Some("08006")`, and `given_a_second_failure_with_another_step_and_cause_…` asserted `recorded.err == fill.err` with `Some("25006")`. That was the port of the Go assertion that the second attempt carries its own cause, code 42501.
-- Now both use `cause()`, which has no SQLSTATE. The second test compares `recorded.cause.to_string()` only.
-
-The text still tells the two causes apart, so the "own cause" count holds. But no test now shows that `record` keeps the cause's error values. A database-free check is possible: build the attempt's cause around a distinct error value and assert that `recorded.cause.source()` is that value (`std::ptr::addr_eq`), as `given_a_cause_when_cloned_then_the_clone_shares_its_error_values` does.
 
 ## Rust tests with no Go support
 
@@ -152,9 +139,3 @@ None found. The new tests are of two kinds:
   - `given_a_failed_erasure_run_then_the_previous_age_is_written_as_go_writes_its_field`: `lastOverdue = overdue`, and `erasureOverdue` returns 0 on error.
   - `given_a_step_other_than_erase_then_the_overdue_rule_does_not_hold`: Go's erasure fields are zero off the erase step.
   - `given_a_joined_cause_then_its_sqlstate_is_the_first_found_in_gos_order`: `errors.Join` with `errors.As`.
-
-## Observations (not findings)
-
-- `MAPPING.md` row 361 (gap marker) says the refused-name cases "are checked as refused". The test does more: it substitutes `quote_events` and still checks the sequence, time and id. Row 365 (`watermark_of_checkpoint`) does not mention the 68 substituted checkpoint cases. The rows could say what the tests do.
-- `append_statement_sql::keyword_and_shape_tests`: key-word variants that are not lower case are no longer built as the table. They are still built as the sequence, and the table dimension is not applicable by type.
-- Moved files: `tests/internals/*` became `src/reader_error/golden_tests.rs`, `src/reader_failure/{tests,table_tests}.rs`, `src/reader_error_log/{tests,table_tests}.rs` and `src/reader_error/tests.rs`. `tests/names_and_schema/*` became `src/table_name/{tests,golden_tests}.rs`, `src/schema/tests.rs` and `src/go_quote/tests.rs`. Apart from findings 1–3, each keeps every assertion of its base version, adapted to the new types. The SQLSTATE log check moved to `database_tests::reader_error_tests`, where it now uses a real server error.
