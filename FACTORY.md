@@ -6,6 +6,8 @@ How a change gets from an idea to `main` in this repository. The aim is that a m
 
 Work is cut into slices: the smallest change that adds one behaviour a person could observe. Each slice has an ID from `PLAN.md` (`A2`, `A2b`).
 
+Before step 1, when a slice adds public rows to `MAPPING.md`, the rows come first (founder decision 24, 2026-12-03; `PLAN.md` section 10). The author commits the proposed rows in a `docs:` commit, and the cold reviewer reviews just those rows for Rust idiom (the checks under "Reviews") before any code is written. Its report is `reviews/<ID>/rows.md`, with the same first two lines as the other reports, naming the commit that holds the rows. Findings change the rows before building starts; a `fail` is answered by a confirm pass on the changed rows. The cold review of the built slice (step 5) checks idiom again, on the code. A slice that adds no public row has no `rows.md`. `scripts/review-check` does not require the report, because whether a slice adds a public row is not something the script can tell; when `reviews/<ID>/rows.md` exists it must say `Verdict: pass`.
+
 1. **Red.** Port the Go tests for the behaviour, and write the tests Go did not need (cancellation by drop). Run them and see them fail for the reason expected.
 2. **Green.** Write the least code that passes. `scripts/check fast` passes.
 3. **Refactor.** With the tests green, make the code say what it does. Each refactoring is its own `refactor:` commit, which the commit rules stop from changing a test: it may move or rename a test file and change its imports, nothing more.

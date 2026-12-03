@@ -44,6 +44,16 @@ for role in cold fidelity adversary; do
   [ -z "$changed" ] || fail "$report reviewed $(echo "$commit" | cut -c1-7), and these changed since: $(echo $changed)"
 done
 
+# The cold reviewer's review of a slice's proposed rows, made before the
+# slice is built (FACTORY.md, "The loop"). It is not required, because
+# whether a slice adds a public row cannot be told here; when it exists it
+# must pass.
+rows="reviews/$id/rows.md"
+if [ -f "$rows" ]; then
+  sed -n '1p' "$rows" | grep -qE '^Commit: [0-9a-f]{40}$' || fail "$rows: line 1 is not 'Commit: <40 hex digits>'"
+  [ "$(sed -n '2p' "$rows")" = "Verdict: pass" ] || fail "$rows: verdict is not 'pass'"
+fi
+
 # Factoring review cadence: at most five slices between two of them.
 # A factoring review counts when a commit added a report under
 # reviews/factoring whose first line names the commit reviewed.

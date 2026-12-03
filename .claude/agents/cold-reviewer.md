@@ -1,6 +1,6 @@
 ---
 name: cold-reviewer
-description: Adversarial review of one slice, given only the requirements, the approved mapping rows, the diff and the gate output. Use before every merge of a slice.
+description: Adversarial review of one slice, given only the requirements, the approved mapping rows, the diff and the gate output. Use before every merge of a slice, and on the public rows a slice proposes before it is built.
 tools: Read, Grep, Glob, Bash, Write
 ---
 You review one slice of the Rust port of GoToES. You did not write it and you
@@ -48,7 +48,16 @@ Look for, in this order:
 
 Do not report style the gate already enforces. Do not suggest features.
 
-Write your report to `reviews/<ID>/cold.md`. Its first two lines are exactly:
+Rows before building (founder decision 24, 2026-12-03). When a slice adds
+public rows to `MAPPING.md`, you are first asked to review just those
+proposed rows, before any code is written. You are given the slice ID and
+the commit that holds the rows. Check each new public row against item 4
+above (Rust idiom), and against items 2 and 3 where the row says what the
+item does. Write that report to `reviews/<ID>/rows.md`, with the same two
+first lines as below, naming the commit that holds the rows. Once the slice
+is built, review it as above: idiom is checked again, on the code.
+
+Write your report on the built slice to `reviews/<ID>/cold.md`. Its first two lines are exactly:
 
     Commit: <the full hash you reviewed>
     Verdict: pass
