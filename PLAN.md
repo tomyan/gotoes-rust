@@ -1,6 +1,6 @@
 # Rust port of GoToES: plan
 
-Status: plan, rewritten 2026-11-29 after the founder's decisions of that day (section 1). Slices are built and merged as `LEDGER.md` and `reviews/` record. The Go code referred to is `gotoesdev/gotoes`, `main` at `9bdd029`, moved to `d9c89c7` on 2026-12-02 when `claude/live-start-rule` merged (`golden/SOURCE`; the changes are in `LEDGER.md`); unless a path says otherwise, file and package paths are in that repository.
+Status: plan, rewritten 2026-11-29 after the founder's decisions of that day (section 1); the founder's decisions of 2026-12-03 are in section 10. Slices are built and merged as `LEDGER.md` and `reviews/` record. The Go code referred to is `gotoesdev/gotoes`, `main` at `9bdd029`, moved to `d9c89c7` on 2026-12-02 when `claude/live-start-rule` merged (`golden/SOURCE`; the changes are in `LEDGER.md`); unless a path says otherwise, file and package paths are in that repository.
 
 ## 1. Decisions taken (founder, 2026-11-29)
 
@@ -66,7 +66,7 @@ One Cargo workspace. Crates are split so that an application compiles only what 
 How Go constructs map:
 
 - **Payload typing.** A trait on the payload type carries its schema name and uses `serde` for encoding, so appending a type with no schema name does not compile. The stores hold the schema type and the stored JSON bytes and decode nothing. A registry exists for decoding streams of mixed types. The server needs no equivalent of `FlexibleStore`.
-- **Errors.** One error enum per crate, with a variant for each Go sentinel and error struct, under Go's names.
+- **Errors.** One error enum per crate, with a variant for each Go sentinel and error struct, under Go's names. A shared trait in `gotoes` sits over them (section 10, decision 4).
 - **Cancellation.** Dropping a future cancels the call. Deadlines are explicit where the Go API has them. A Rust future can be dropped at any `await`, which a Go call cannot, so every operation that relies on a statement being sent whole (the one-statement append, the simple-query gap fill, the checkpoint) needs a test of what a drop at each await leaves behind.
 - **Streams.** `next` returns the event with its `StreamState`, the end of the stream, or an error.
 - **Callbacks.** `OnReaderError` and `OnHealthChange` become channels or a watch value, with the ordering and close rules of `postgresstore/config.go` restated and tested.
@@ -179,3 +179,24 @@ Phases C and D can run beside B, and E beside C and D, once their prerequisites 
 
 - Founder: transfer the repository to `gotoesdev`.
 - Lead: the protocol specification, for agreement; mapping rows for `gotoes` and `gotoes-memorystore`, for approval; then phase A.
+
+## 10. Founder decisions, 2026-12-03
+
+The founder took these on 2026-12-03, one at a time, in answer to the founder items open in `TIDY.md`: slice E2a's items 1 and 10, slice W1's two points, slice E1's two differences, entry 9 of 2026-12-03 (finding 47), and in part 2026-11-29 item 1. `TIDY.md` marks each item answered and names what later slices change because of these decisions. Decision 15 is a rule of the factory and is stated in `FACTORY.md` ("Commit rules").
+
+0. **Rust idiom for the API.** Go stays the reference for behaviour, but the shape of the public API follows Rust idiom, not Go's. This refines decision 8 of section 1. A review of the API for idiom is added (decision 16).
+1. **Connections.** The lead's choice, as the founder asked: idiomatic, flexible, with a fast default. The store takes connections from an async trait, `ConnectionSource`, whose method returns a guard that dereferences to a `tokio_postgres::Client`. The store is `PostgresStore<S: ConnectionSource = deadpool_postgres::Pool>`, and the trait is implemented for deadpool's `Pool` behind a cargo feature that is on by default. The store is made with `PostgresStore::new(pool, listen_config)`; the `LISTEN` connection is made from a `tokio_postgres::Config`.
+2. **Statement cache.** A cache of 32 statement shapes that evicts the least recently used. Evicting a shape deallocates its statement on every connection that holds it. Go keeps the first 32 shapes for the life of the store and runs every later shape unprepared; this is an approved difference from Go, and is reported to Go as a finding.
+3. **Logging.** No logging facade. The store takes an optional callback that receives a typed warning record (table, channel, sequence, batch size, error); with no callback the warning is dropped. The reader-error records of slice P9 are delivered the same way.
+4. **Errors.** Each crate keeps its own error enum. `gotoes` adds a shared trait with an `is_*` method for each Go sentinel and a `kind()` method that returns a `#[non_exhaustive]` enum. The store trait's associated error type implements the trait.
+5. **Payloads.** Slice A2c is finished before slices E2b and E2c.
+6. **ULIDs.** Event ids are made with the `ulid` crate, with the time read from the store's clock trait.
+7. **Cancellation.** A dropped append is cancelled, as a Go call is when its context ends: slice E2c sends a cancel request, through the `tokio-postgres` cancel token, when an append future is dropped. Reported to Go as a finding.
+8. **Sequences written as `7.0`, `1e0` or `-0`.** `gotoes-protocol` refuses all three. `PROTOCOL.md` is to say so. Refusing `-0`, which Go's decoder reads as 0, is recorded as a difference from Go.
+9. **A field whose last value is `null`.** `gotoes-protocol` keeps refusing `{"seq":7,"seq":null}`: under W18 the last value counts, and a last `null` is absent. Recorded as a difference from Go, whose decoder leaves the 7.
+10. **`apply_schema` on a table it does not migrate.** Kept: `apply_schema` leaves the table as it is and returns success, and the start-up check refuses the table. Recorded as a difference from Go, whose `ApplySchema` migrates such a table or returns an error.
+11. **A catalogue value that is not UTF-8.** Kept: `check_table`'s read fails with `CheckTableError::CatalogueQuery`. Recorded as a difference from Go in the error text; Go prints the bytes in its refusal.
+12. **Finding 47, part 1.** `gotoes-protocol` drops its copies `MARKER_MIN`, `MARKER_MAX`, `REASON_SCHEMA_TYPE_DIFFERS` and `REASON_PAYLOAD_DIFFERS`. Callers use `gotoes::MIN_SEQ_REF_MARKER` and `gotoes::MAX_SEQ_REF_MARKER`, and `ErrorKind::IdempotencyConflict` carries a `gotoes::IdempotencyConflictReason`, not a string.
+13. **Finding 47, part 2.** `gotoes-server` owns the server's default limits. `MAX_LIVE_CONNECTION` and `FRAME_WRITE_TIMEOUT` are removed from `gotoes-protocol`, and the server's settings type implements `Default`.
+14. **Finding 47, part 3.** `gotoes-protocol::SeqRefError` is renamed `BatchSeqRefError`.
+16. **Review for idiom.** One review of the whole public API for Rust idiom now. After it, each slice's new and changed public rows and items are checked for idiom by the cold reviewer (`FACTORY.md`, "Reviews"); the founder asked for the check before they are built.
