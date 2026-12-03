@@ -86,15 +86,7 @@ mod filter_sql;
     )
 )]
 mod gap_marker;
-#[expect(dead_code, reason = "used by the store, which later slices add")]
 mod go_quote;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod go_quote_table;
 #[cfg_attr(
     not(test),
@@ -160,7 +152,6 @@ mod schema_check;
     )
 )]
 mod system;
-#[expect(dead_code, reason = "used by the store, which later slices add")]
 mod table_name;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
