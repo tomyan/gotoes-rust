@@ -7,12 +7,18 @@
 
 use std::collections::BTreeSet;
 
-use crate::golden::{Attribute, LevelCase, after, cause, golden, moment, nanoseconds, since, step};
+use std::num::NonZeroU32;
+
+use crate::reader_error::golden_tests::{
+    Attribute, LevelCase, NOT_DUE, after, cause, golden, moment, nanoseconds, next, report, since,
+    step_with,
+};
 use crate::reader_error_log::{
     ERASURE_OVERDUE_ALERT, LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level,
     default_log_record,
 };
-use gotoes_postgres::{ReaderError, ReaderErrorCause, ReaderStep};
+use crate::table_name::tests::table_name;
+use crate::{Next, ReaderError, ReaderStep};
 
 /// The name Go's `slog.Level.String` gives each level, matched with no
 /// wildcard.
@@ -27,18 +33,14 @@ fn go_name(level: LogLevel) -> &'static str {
 fn reader_error(case: &LevelCase) -> ReaderError {
     let (step_name, unrecoverable, lasted, overdue, previous, unknown, ..) = case;
     ReaderError {
-        table: "quote_events".to_owned(),
-        err: cause("carrier database refused the connection"),
+        table: table_name("quote_events"),
+        cause: cause("carrier database refused the connection"),
         watermark: 7,
         since: since(),
         at: after(*lasted),
-        attempt: 4,
-        retry_in: nanoseconds(8_000_000_000),
-        step: step(step_name),
-        erasure_overdue: nanoseconds(*overdue),
-        erasure_overdue_unknown: *unknown,
-        erasure_overdue_previous: nanoseconds(*previous),
-        unrecoverable: *unrecoverable,
+        attempt: NonZeroU32::new(4).expect("not zero"),
+        step: step_with(step_name, report(*overdue, *previous, *unknown)),
+        next: next(8_000_000_000, *unrecoverable),
     }
 }
 
@@ -69,7 +71,7 @@ fn given_every_case_of_the_level_table_then_the_level_message_and_keys_are_gos()
         );
         seen.insert((
             input.step.as_str(),
-            input.unrecoverable,
+            input.next == Next::Stopped,
             go_name(record.level),
         ));
     }
@@ -94,8 +96,10 @@ fn given_the_thresholds_then_they_are_gos() {
     );
 }
 
-/// The Rust value of an attribute the generator wrote.
-fn value(attribute: &Attribute) -> LogValue {
+/// The Rust value of an attribute the generator wrote, for a record of a
+/// failure at `step`. Go logs the step as its name; the Rust record holds
+/// the step, so a step attribute is `step` once its name is checked.
+fn value(attribute: &Attribute, step: ReaderStep) -> LogValue {
     let text = || attribute.value.as_str().expect("a string").to_owned();
     let number = || attribute.value.as_i64().expect("a whole number");
     match attribute.kind.as_str() {
@@ -103,21 +107,12 @@ fn value(attribute: &Attribute) -> LogValue {
         "int" => LogValue::Int(number()),
         "duration" => LogValue::Duration(nanoseconds(number())),
         "time" => LogValue::Time(moment(&text())),
-        "step" => LogValue::Step(step(&text())),
+        "step" => {
+            assert_eq!(text(), step.as_str());
+            LogValue::Step(step)
+        }
         "error" => LogValue::Error(text()),
         other => panic!("the generator wrote no such kind: {other}"),
-    }
-}
-
-/// `input` with a cause that also holds a SQLSTATE, as every failure the
-/// server reports does. Go logs the error's text, so the record is the same.
-fn with_sqlstate(input: &ReaderError) -> ReaderError {
-    ReaderError {
-        err: ReaderErrorCause {
-            sqlstate: Some("57P01".to_owned()),
-            ..input.err.clone()
-        },
-        ..input.clone()
     }
 }
 
@@ -132,7 +127,7 @@ fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_ord
         let expected: Vec<(&str, LogValue)> = record
             .attributes
             .iter()
-            .map(|attribute| (attribute.key.as_str(), value(attribute)))
+            .map(|attribute| (attribute.key.as_str(), value(attribute, input.step)))
             .collect();
 
         assert_eq!(go_name(logged.level), record.level, "{}", record.name);
@@ -145,16 +140,5 @@ fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_ord
         steps,
         BTreeSet::from(["read", "fill", "checkpoint", "erase"])
     );
-    assert_eq!(ReaderStep::Erase.as_str(), "erase");
-}
-
-// Go: logReaderError logs the error's text, so a cause that also holds a
-// SQLSTATE gives the record of the same cause without one.
-#[test]
-fn given_every_whole_record_then_a_sqlstate_in_the_cause_changes_nothing() {
-    for record in &golden().records {
-        let input = record.input.to_rust();
-        let logged = default_log_record(&with_sqlstate(&input));
-        assert_eq!(logged, default_log_record(&input), "{}", record.name);
-    }
+    assert_eq!(ReaderStep::Erase(NOT_DUE).as_str(), "erase");
 }

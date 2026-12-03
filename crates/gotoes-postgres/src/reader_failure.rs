@@ -4,11 +4,12 @@
 //! `readerProblem` (`postgresstore/shared_reader_failure.go`). Nothing here
 //! reads a clock or waits: the caller passes the time.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use time::OffsetDateTime;
 
-use crate::{ReaderError, ReaderErrorCause, ReaderStep};
+use crate::{Next, ReaderError, ReaderErrorCause, ReaderStep, TableName};
 
 /// The delay after a problem's first failed attempt: one second. Go's
 /// `readerRetryFirst` (`postgresstore/reader_error.go`), chosen, not
@@ -32,16 +33,31 @@ pub(crate) fn reader_retry_delay(attempt: u32) -> Duration {
 
 /// What one failed attempt carries into its [`ReaderError`] besides the
 /// problem's own counts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct FailedAttempt {
     /// The store's events table.
-    pub(crate) table: String,
+    pub(crate) table_name: TableName,
     /// The attempt's error.
-    pub(crate) err: ReaderErrorCause,
+    pub(crate) cause: ReaderErrorCause,
     /// The reader's watermark when the attempt failed.
     pub(crate) watermark: i64,
-    /// The step that failed.
+    /// The step that failed, with the erasure run's measurement for the
+    /// erase step.
     pub(crate) step: ReaderStep,
+    /// What the attempt's [`ReaderError::next`] is.
+    pub(crate) retry: Retry,
+}
+
+/// How a failed attempt's [`Next`] is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retry {
+    /// After the problem's retry delay, counted with this attempt
+    /// ([`ReaderProblem::retry_delay`]): the reader and the checkpoint.
+    /// Go: `readerRetryDelay(problem.backOff)`.
+    BackOff,
+    /// As given: the erasure's interval, or [`Next::Stopped`] for a failure
+    /// retrying cannot fix.
+    Then(Next),
 }
 
 /// One of the store's three problems (delivery, checkpoint or erasure):
@@ -50,17 +66,17 @@ pub(crate) struct FailedAttempt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ReaderProblem {
     since: Option<OffsetDateTime>,
-    attempts: u32,
+    attempts: Option<NonZeroU32>,
     back_off: u32,
 }
 
 impl ReaderProblem {
     /// Counts a failed attempt that ended at `now` and returns its
-    /// [`ReaderError`], with `retry_in` zero, no erasure measurement and
-    /// `unrecoverable` false: the caller sets those. `progressed` says the
-    /// attempt moved the watermark before it failed; the count the retry
-    /// delay is set from then starts again at this attempt. Go's
-    /// `readerProblem.record`.
+    /// [`ReaderError`]. `progressed` says the attempt moved the watermark
+    /// before it failed; the count the retry delay is set from then starts
+    /// again at this attempt. Go's `readerProblem.record`, after which Go's
+    /// caller sets `RetryIn`, `Unrecoverable` and the erasure fields; here
+    /// the attempt carries them, as `retry` and `step`.
     pub(crate) fn record(
         &mut self,
         attempt: FailedAttempt,
@@ -68,24 +84,27 @@ impl ReaderProblem {
         progressed: bool,
     ) -> ReaderError {
         let since = *self.since.get_or_insert(now);
-        self.attempts = self.attempts.saturating_add(1);
+        let count = self
+            .attempts
+            .map_or(NonZeroU32::MIN, |attempts| attempts.saturating_add(1));
+        self.attempts = Some(count);
         if progressed {
             self.back_off = 0;
         }
         self.back_off = self.back_off.saturating_add(1);
+        let next = match attempt.retry {
+            Retry::BackOff => Next::RetryIn(self.retry_delay()),
+            Retry::Then(next) => next,
+        };
         ReaderError {
-            table: attempt.table,
-            err: attempt.err,
+            table: attempt.table_name,
+            cause: attempt.cause,
             watermark: attempt.watermark,
             since,
             at: now,
-            attempt: self.attempts,
-            retry_in: Duration::ZERO,
+            attempt: count,
             step: attempt.step,
-            erasure_overdue: Duration::ZERO,
-            erasure_overdue_unknown: false,
-            erasure_overdue_previous: Duration::ZERO,
-            unrecoverable: false,
+            next,
         }
     }
 
@@ -104,3 +123,8 @@ impl ReaderProblem {
         *self = Self::default();
     }
 }
+
+#[cfg(test)]
+mod table_tests;
+#[cfg(test)]
+mod tests;

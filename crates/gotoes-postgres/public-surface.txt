@@ -67,6 +67,7 @@ src/buffer/reader_buffer.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/buffer/reader_buffer.rs: #[derive(Debug)]
 src/buffer/reader_buffer.rs: impl ReaderBuffer {
 src/buffer/stats.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/buffer/stats.rs: #[non_exhaustive]
 src/buffer/stats.rs: pub struct BufferStats {
 src/buffer/stats.rs: pub entries: usize,
 src/buffer/stats.rs: pub bytes: usize,
@@ -104,42 +105,66 @@ src/go_time.rs: impl fmt::Display for YearOutOfRange {
 src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use error::Error;
-src/lib.rs: pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
+src/lib.rs: pub use reader_error::{
+src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderError, ReaderErrorCause, ReaderStep,
+src/lib.rs: };
 src/lib.rs: pub use table_name::{TableName, TableNameError};
-src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_error.rs: #[derive(Debug, Clone)]
+src/reader_error.rs: #[non_exhaustive]
 src/reader_error.rs: pub struct ReaderError {
-src/reader_error.rs: pub table: String,
-src/reader_error.rs: pub err: ReaderErrorCause,
+src/reader_error.rs: pub table: TableName,
+src/reader_error.rs: pub cause: ReaderErrorCause,
 src/reader_error.rs: pub watermark: i64,
 src/reader_error.rs: pub since: OffsetDateTime,
 src/reader_error.rs: pub at: OffsetDateTime,
-src/reader_error.rs: pub attempt: u32,
-src/reader_error.rs: pub retry_in: Duration,
+src/reader_error.rs: pub attempt: NonZeroU32,
 src/reader_error.rs: pub step: ReaderStep,
-src/reader_error.rs: pub erasure_overdue: Duration,
-src/reader_error.rs: pub erasure_overdue_unknown: bool,
-src/reader_error.rs: pub erasure_overdue_previous: Duration,
-src/reader_error.rs: pub unrecoverable: bool,
-src/reader_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/reader_error.rs: pub struct ReaderErrorCause {
-src/reader_error.rs: pub text: String,
-src/reader_error.rs: pub sqlstate: Option<String>,
-src/reader_error.rs: impl fmt::Display for ReaderErrorCause {
-src/reader_error.rs: impl std::error::Error for ReaderErrorCause {}
+src/reader_error.rs: pub next: Next,
 src/reader_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/reader_error.rs: pub enum Next {
+src/reader_error.rs: RetryIn(Duration),
+src/reader_error.rs: Stopped,
+src/reader_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/reader_error.rs: #[non_exhaustive]
+src/reader_error.rs: pub struct ErasureReport {
+src/reader_error.rs: pub overdue: ErasureOverdue,
+src/reader_error.rs: pub previous: Option<ErasureOverdue>,
+src/reader_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/reader_error.rs: pub enum ErasureOverdue {
+src/reader_error.rs: NotDue,
+src/reader_error.rs: By(Duration),
+src/reader_error.rs: Unknown,
+src/reader_error.rs: #[derive(Debug, Clone)]
+src/reader_error.rs: pub struct ReaderErrorCause {
+src/reader_error.rs: #[cfg_attr(
+src/reader_error.rs: not(test),
+src/reader_error.rs: expect(
+src/reader_error.rs: dead_code,
+src/reader_error.rs: reason = "the store makes causes, which later slices add; until then only its tests do"
+src/reader_error.rs: )
+src/reader_error.rs: )]
+src/reader_error.rs: impl ReaderErrorCause {
+src/reader_error.rs: #[must_use]
+src/reader_error.rs: pub fn sqlstate(&self) -> Option<&SqlState> {
+src/reader_error.rs: pub fn errors(&self) -> impl Iterator<Item = &(dyn Error + Send + Sync + 'static)> {
+src/reader_error.rs: impl fmt::Display for ReaderErrorCause {
+src/reader_error.rs: impl Error for ReaderErrorCause {
+src/reader_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/reader_error.rs: #[non_exhaustive]
 src/reader_error.rs: pub enum ReaderStep {
 src/reader_error.rs: Read,
 src/reader_error.rs: Fill,
 src/reader_error.rs: Checkpoint,
-src/reader_error.rs: Erase,
+src/reader_error.rs: Erase(ErasureReport),
 src/reader_error.rs: impl ReaderStep {
 src/reader_error.rs: #[must_use]
-src/reader_error.rs: pub fn as_str(self) -> &'static str {
+src/reader_error.rs: pub const fn as_str(self) -> &'static str {
 src/reader_error.rs: impl fmt::Display for ReaderStep {
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/reader_failure.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reader_failure.rs: #[derive(Debug, Clone)]
+src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 src/reader_failure.rs: impl ReaderProblem {
 src/schema_check/database.rs: #[derive(Debug)]

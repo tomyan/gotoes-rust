@@ -5,15 +5,18 @@
 //! `ReaderProblem` here name the Go test whose assertion about the counts
 //! they make without one.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use time::OffsetDateTime;
 use time::macros::datetime;
 
+use crate::reader_error::golden_tests::{Fields, cause, fields};
 use crate::reader_failure::{
-    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, reader_retry_delay,
+    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, reader_retry_delay,
 };
-use gotoes_postgres::{ReaderError, ReaderErrorCause, ReaderStep};
+use crate::table_name::tests::table_name;
+use crate::{ErasureOverdue, ErasureReport, Next, ReaderError, ReaderStep};
 
 const SECOND: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_mins(1);
@@ -62,58 +65,90 @@ fn given_no_failed_attempt_then_the_delay_is_the_first() {
 #[test]
 fn given_an_attempt_on_another_table_then_the_error_names_that_table() {
     let attempt = FailedAttempt {
-        table: "carrier_quote_events".to_owned(),
+        table_name: table_name("carrier_quote_events"),
         ..quote_read_failure()
     };
 
     let recorded = ReaderProblem::default().record(attempt, START, false);
 
-    assert_eq!(recorded.table, "carrier_quote_events");
+    assert_eq!(recorded.table, table_name("carrier_quote_events"));
 }
 
 fn quote_read_failure() -> FailedAttempt {
     FailedAttempt {
-        table: "quote_events".to_owned(),
-        err: ReaderErrorCause {
-            text: "read quotes above sequence 7: connection refused".to_owned(),
-            sqlstate: Some("08006".to_owned()),
-        },
+        table_name: table_name("quote_events"),
+        cause: cause("read quotes above sequence 7: connection refused"),
         watermark: 7,
         step: ReaderStep::Read,
+        retry: Retry::BackOff,
     }
+}
+
+fn attempt(count: u32) -> NonZeroU32 {
+    NonZeroU32::new(count).expect("not zero")
 }
 
 fn fail(problem: &mut ReaderProblem, after: Duration, progressed: bool) -> ReaderError {
     problem.record(quote_read_failure(), START + after, progressed)
 }
 
-// Go: readerProblem.record returns the attempt's ReaderError without
-// RetryIn, the erasure fields or Unrecoverable, which its callers set.
+// Go: readerProblem.record returns the attempt's ReaderError, and the
+// reader then sets RetryIn to readerRetryDelay(problem.backOff)
+// (shared_reader_failure.go, handleReadFailure); here the attempt says so
+// with Retry::BackOff.
 #[test]
 fn given_a_first_failure_then_the_error_carries_the_attempt_and_the_problem_began_then() {
     let mut problem = ReaderProblem::default();
 
     let recorded = fail(&mut problem, 3 * SECOND, false);
 
-    let expected = ReaderError {
-        table: "quote_events".to_owned(),
-        err: ReaderErrorCause {
-            text: "read quotes above sequence 7: connection refused".to_owned(),
-            sqlstate: Some("08006".to_owned()),
-        },
-        watermark: 7,
-        since: START + 3 * SECOND,
-        at: START + 3 * SECOND,
-        attempt: 1,
-        retry_in: Duration::ZERO,
-        step: ReaderStep::Read,
-        erasure_overdue: Duration::ZERO,
-        erasure_overdue_unknown: false,
-        erasure_overdue_previous: Duration::ZERO,
-        unrecoverable: false,
-    };
-    assert_eq!(recorded, expected);
+    let expected: Fields = (
+        table_name("quote_events"),
+        "read quotes above sequence 7: connection refused".to_owned(),
+        None,
+        7,
+        START + 3 * SECOND,
+        START + 3 * SECOND,
+        attempt(1),
+        ReaderStep::Read,
+        Next::RetryIn(SECOND),
+    );
+    assert_eq!(fields(&recorded), expected);
     assert_eq!(problem.retry_delay(), SECOND);
+}
+
+// Go: eraseExpiredAndReport sets RetryIn to the erasure interval and the
+// three erasure fields after record (shared_reader_erasure.go); and
+// stopIfUnrecoverable sets Unrecoverable (shared_reader_failure.go). Here
+// the attempt carries them, and they are returned as given, whatever the
+// back-off.
+#[test]
+fn given_an_attempt_with_its_next_and_its_measurement_then_the_error_carries_them_as_given() {
+    let mut problem = ReaderProblem::default();
+    fail(&mut problem, Duration::ZERO, false);
+    let report = ErasureReport {
+        overdue: ErasureOverdue::By(90 * MINUTE),
+        previous: Some(ErasureOverdue::Unknown),
+    };
+    let erase = FailedAttempt {
+        step: ReaderStep::Erase(report),
+        retry: Retry::Then(Next::RetryIn(MINUTE)),
+        ..quote_read_failure()
+    };
+    let stop = FailedAttempt {
+        retry: Retry::Then(Next::Stopped),
+        ..quote_read_failure()
+    };
+
+    let erased = problem.record(erase, START + SECOND, false);
+    let stopped = problem.record(stop, START + 2 * SECOND, false);
+
+    assert_eq!(erased.step, ReaderStep::Erase(report));
+    assert_eq!(erased.next, Next::RetryIn(MINUTE));
+    assert_eq!((erased.attempt, erased.since), (attempt(2), START));
+    assert_eq!(stopped.next, Next::Stopped);
+    assert_eq!((stopped.attempt, stopped.since), (attempt(3), START));
+    assert_eq!(problem.retry_delay(), 4 * SECOND);
 }
 
 // Go: TestSharedReader_GivenItsQueriesFail_ThenOnReaderErrorSeesEachAttemptWithOneStartTimeAndTheBackOffBetweenThem
@@ -126,9 +161,10 @@ fn given_failures_in_a_row_then_each_has_the_first_ones_time_the_next_count_and_
     for after in [0, 1, 3] {
         let recorded = fail(&mut problem, after * SECOND, false);
         seen.push((
-            recorded.attempt,
+            recorded.attempt.get(),
             recorded.since,
             recorded.at,
+            recorded.next,
             problem.retry_delay(),
         ));
     }
@@ -136,9 +172,21 @@ fn given_failures_in_a_row_then_each_has_the_first_ones_time_the_next_count_and_
     assert_eq!(
         seen,
         [
-            (1, START, START, SECOND),
-            (2, START, START + SECOND, 2 * SECOND),
-            (3, START, START + 3 * SECOND, 4 * SECOND),
+            (1, START, START, Next::RetryIn(SECOND), SECOND),
+            (
+                2,
+                START,
+                START + SECOND,
+                Next::RetryIn(2 * SECOND),
+                2 * SECOND
+            ),
+            (
+                3,
+                START,
+                START + 3 * SECOND,
+                Next::RetryIn(4 * SECOND),
+                4 * SECOND
+            ),
         ]
     );
 }
@@ -155,10 +203,18 @@ fn given_an_attempt_that_moved_the_watermark_then_the_problem_goes_on_and_the_de
 
     let progressed = fail(&mut problem, 20 * SECOND, true);
 
-    assert_eq!((progressed.attempt, progressed.since), (5, START));
-    assert_eq!(problem.retry_delay(), SECOND);
+    let progressed_delay = problem.retry_delay();
     let next = fail(&mut problem, 21 * SECOND, false);
-    assert_eq!((next.attempt, next.since), (6, START));
+
+    assert_eq!(
+        (progressed.attempt.get(), progressed.since, progressed.next),
+        (5, START, Next::RetryIn(SECOND))
+    );
+    assert_eq!(progressed_delay, SECOND);
+    assert_eq!(
+        (next.attempt.get(), next.since, next.next),
+        (6, START, Next::RetryIn(2 * SECOND))
+    );
     assert_eq!(problem.retry_delay(), 2 * SECOND);
 }
 
@@ -175,7 +231,10 @@ fn given_the_problem_ended_then_the_next_failure_begins_a_new_one() {
 
     assert_eq!(problem, ReaderProblem::default());
     let recorded = fail(&mut problem, 90 * SECOND, false);
-    assert_eq!((recorded.attempt, recorded.since), (1, START + 90 * SECOND));
+    assert_eq!(
+        (recorded.attempt.get(), recorded.since),
+        (1, START + 90 * SECOND)
+    );
     assert_eq!(problem.retry_delay(), SECOND);
 }
 
@@ -189,20 +248,18 @@ fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_w
     let mut problem = ReaderProblem::default();
     fail(&mut problem, Duration::ZERO, false);
     let fill = FailedAttempt {
-        table: "quote_events".to_owned(),
-        err: ReaderErrorCause {
-            text: "fill gap at sequence 9: refused".to_owned(),
-            sqlstate: Some("25006".to_owned()),
-        },
+        table_name: table_name("quote_events"),
+        cause: cause("fill gap at sequence 9: refused"),
         watermark: 8,
         step: ReaderStep::Fill,
+        retry: Retry::BackOff,
     };
 
     let recorded = problem.record(fill.clone(), START + SECOND, false);
 
-    assert_eq!((recorded.attempt, recorded.since), (2, START));
+    assert_eq!((recorded.attempt.get(), recorded.since), (2, START));
     assert_eq!(recorded.step, fill.step);
-    assert_eq!(recorded.err, fill.err);
+    assert_eq!(recorded.cause.to_string(), fill.cause.to_string());
     assert_eq!(recorded.watermark, fill.watermark);
-    assert_eq!(recorded.table, fill.table);
+    assert_eq!(recorded.table, fill.table_name);
 }

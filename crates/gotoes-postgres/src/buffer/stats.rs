@@ -2,8 +2,10 @@
 
 /// The state of the store's shared reader and buffer, read as one.
 ///
-/// Every field is zero for a store that has not been started.
+/// Every field is zero for a store that has not been started. Only the
+/// store makes one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BufferStats {
     /// The number of rows the buffer holds.
     pub entries: usize,

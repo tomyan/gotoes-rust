@@ -1,6 +1,9 @@
 ApplySchemaError
 BufferStats
+ErasureOverdue
+ErasureReport
 Error
+Next
 ReaderError
 ReaderErrorCause
 ReaderStep

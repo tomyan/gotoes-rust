@@ -1,6 +1,26 @@
 //! GoToES event store on PostgreSQL. This crate is a port of the Go package
 //! `postgresstore`; `MAPPING.md` at the repository root lists each Go item
 //! and its form here.
+//!
+//! # Examples
+//!
+//! Creating the events table for carrier quotes, as a migration job does
+//! before the store starts:
+//!
+//! ```no_run
+//! use gotoes_postgres::{Error, TableName, apply_schema};
+//! use tokio_postgres::NoTls;
+//!
+//! # async fn migrate() -> Result<(), Box<dyn std::error::Error>> {
+//! let (mut client, connection) =
+//!     tokio_postgres::connect("host=localhost user=quotes dbname=quotes", NoTls).await?;
+//! tokio::spawn(connection);
+//!
+//! let table: TableName = "carrier_quotes".parse().map_err(Error::from)?;
+//! apply_schema(&mut client, &table).await.map_err(Error::from)?;
+//! # Ok(())
+//! # }
+//! ```
 
 #[cfg_attr(
     not(test),
@@ -125,9 +145,21 @@ mod literal;
 mod notification;
 mod pq_text;
 mod reader_error;
-#[expect(dead_code, reason = "used by the store, which later slices add")]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod reader_error_log;
-#[expect(dead_code, reason = "used by the store, which later slices add")]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store, which later slices add; until then only its tests use it"
+    )
+)]
 mod reader_failure;
 mod schema;
 #[cfg_attr(
@@ -151,5 +183,7 @@ mod table_name;
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use error::Error;
-pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
+pub use reader_error::{
+    ErasureOverdue, ErasureReport, Next, ReaderError, ReaderErrorCause, ReaderStep,
+};
 pub use table_name::{TableName, TableNameError};

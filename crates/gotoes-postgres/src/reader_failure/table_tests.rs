@@ -4,10 +4,14 @@
 //! `readerProblem.record` returns for each failed attempt of a run of
 //! failures and successes, with the delay the problem's owner then sets.
 
-use crate::golden::{after, cause, golden, nanoseconds, step};
-use crate::reader_failure::{
-    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, reader_retry_delay,
+use crate::reader_error::golden_tests::{
+    Event, NOT_DUE, after, cause, fields, golden, nanoseconds, step_with,
 };
+use crate::reader_failure::{
+    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, reader_retry_delay,
+};
+use crate::table_name::tests::table_name;
+use crate::{Next, ReaderError};
 
 // Go: readerRetryDelay, called by the generator.
 #[test]
@@ -51,6 +55,17 @@ fn given_the_bounds_then_they_are_gos() {
     );
 }
 
+/// The failed attempt of a run's event, on the generator's table.
+fn attempt(event: &Event) -> FailedAttempt {
+    FailedAttempt {
+        table_name: table_name("quote_events"),
+        cause: cause(&event.err),
+        watermark: event.watermark,
+        step: step_with(&event.step, NOT_DUE),
+        retry: Retry::BackOff,
+    }
+}
+
 // Go: readerProblem.record and readerRetryDelay of its back-off count,
 // called by the generator's zzRun.
 #[test]
@@ -65,19 +80,18 @@ fn given_every_run_then_each_failed_attempt_is_recorded_as_go_records_it() {
                 successes += 1;
                 continue;
             }
-            let attempt = FailedAttempt {
-                table: "quote_events".to_owned(),
-                err: cause(&event.err),
-                watermark: event.watermark,
-                step: step(&event.step),
-            };
-            let recorded = problem.record(attempt, after(event.after_ns), event.progressed);
+            let recorded = problem.record(attempt(event), after(event.after_ns), event.progressed);
             let expected = event
                 .recorded
                 .as_ref()
                 .expect("a failed attempt has a record");
 
-            assert_eq!(recorded, expected.to_rust(), "{}, event {index}", run.name);
+            assert_eq!(
+                fields(&recorded),
+                fields(&with_back_off(expected.to_rust(), event.retry_delay_ns)),
+                "{}, event {index}",
+                run.name
+            );
             assert_eq!(
                 problem.retry_delay(),
                 nanoseconds(event.retry_delay_ns),
@@ -91,4 +105,13 @@ fn given_every_run_then_each_failed_attempt_is_recorded_as_go_records_it() {
         (runs.len(), failures, successes),
         (5, 30 + 30 + 30 + 6 + 5, 1 + 3)
     );
+}
+
+/// Go's record of an attempt, which leaves `RetryIn` zero, with the delay
+/// its owner then sets from the back-off count: the generator writes that
+/// delay beside the record.
+fn with_back_off(mut recorded: ReaderError, delay_ns: i64) -> ReaderError {
+    assert_eq!(recorded.next, Next::RetryIn(nanoseconds(0)));
+    recorded.next = Next::RetryIn(nanoseconds(delay_ns));
+    recorded
 }

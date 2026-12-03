@@ -12,6 +12,7 @@ mod append_tests;
 mod apply_schema_failure_tests;
 mod apply_schema_tests;
 mod check_table_failure_tests;
+mod reader_error_tests;
 mod schema_check_tests;
 mod schema_sql_tests;
 mod table_name_tests;

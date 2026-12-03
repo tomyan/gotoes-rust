@@ -4,13 +4,19 @@
 //! its own; the table tests use it.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use serde::Deserialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use gotoes_postgres::{ReaderError, ReaderErrorCause, ReaderStep};
+use tokio_postgres::error::SqlState;
+
+use crate::table_name::tests::table_name;
+use crate::{
+    ErasureOverdue, ErasureReport, Next, ReaderError, ReaderErrorCause, ReaderStep, TableName,
+};
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_reader_error.json");
 
@@ -113,44 +119,125 @@ pub(crate) fn moment(text: &str) -> OffsetDateTime {
     OffsetDateTime::parse(text, &Rfc3339).expect("the time is RFC 3339")
 }
 
-/// The step Go writes as `name`.
-pub(crate) fn step(name: &str) -> ReaderStep {
-    let all = [
+/// The steps with no data, and the erase step with `report`, in Go's
+/// order.
+pub(crate) fn steps(report: ErasureReport) -> [ReaderStep; 4] {
+    [
         ReaderStep::Read,
         ReaderStep::Fill,
         ReaderStep::Checkpoint,
-        ReaderStep::Erase,
-    ];
-    let mut matching = all.into_iter().filter(|step| step.as_str() == name);
+        ReaderStep::Erase(report),
+    ]
+}
+
+/// A report of a run that found no row due, the first of its problem.
+pub(crate) const NOT_DUE: ErasureReport = ErasureReport {
+    overdue: ErasureOverdue::NotDue,
+    previous: None,
+};
+
+/// The step Go writes as `name`; the erase step carries `report`.
+pub(crate) fn step_with(name: &str, report: ErasureReport) -> ReaderStep {
+    let mut matching = steps(report)
+        .into_iter()
+        .filter(|step| step.as_str() == name);
     let found = matching.next();
     assert!(matching.next().is_none(), "two steps are named {name:?}");
     found.unwrap_or_else(|| panic!("no step is named {name:?}"))
 }
 
+/// The erasure report Go's three fields stand for: `unknown` for an
+/// overdue age that could not be measured, zero for none due; a previous
+/// age of zero is taken as no previous run, which the default log writes
+/// as Go writes zero.
+pub(crate) fn report(overdue_ns: i64, previous_ns: i64, unknown: bool) -> ErasureReport {
+    let measured = |age_ns: i64| {
+        if age_ns == 0 {
+            ErasureOverdue::NotDue
+        } else {
+            ErasureOverdue::By(nanoseconds(age_ns))
+        }
+    };
+    ErasureReport {
+        overdue: if unknown {
+            ErasureOverdue::Unknown
+        } else {
+            measured(overdue_ns)
+        },
+        previous: (previous_ns != 0).then(|| measured(previous_ns)),
+    }
+}
+
+/// What Go's `RetryIn` and `Unrecoverable` stand for.
+pub(crate) fn next(retry_in_ns: i64, unrecoverable: bool) -> Next {
+    if unrecoverable {
+        Next::Stopped
+    } else {
+        Next::RetryIn(nanoseconds(retry_in_ns))
+    }
+}
+
 /// A cause with the text Go's error has and no PostgreSQL error in it, as
 /// the generator's `errors.New` values have none.
 pub(crate) fn cause(text: &str) -> ReaderErrorCause {
-    ReaderErrorCause {
-        text: text.to_owned(),
-        sqlstate: None,
-    }
+    ReaderErrorCause::new(text.to_owned(), std::io::Error::other(text.to_owned()))
+}
+
+/// Every field of a reader error, with the cause as its text and SQLSTATE,
+/// so that two can be compared: the cause holds error values, which cannot
+/// be compared.
+pub(crate) type Fields = (
+    TableName,
+    String,
+    Option<SqlState>,
+    i64,
+    OffsetDateTime,
+    OffsetDateTime,
+    NonZeroU32,
+    ReaderStep,
+    Next,
+);
+
+pub(crate) fn fields(reader_error: &ReaderError) -> Fields {
+    let ReaderError {
+        table,
+        cause,
+        watermark,
+        since,
+        at,
+        attempt,
+        step,
+        next,
+    } = reader_error;
+    (
+        table.clone(),
+        cause.to_string(),
+        cause.sqlstate().cloned(),
+        *watermark,
+        *since,
+        *at,
+        *attempt,
+        *step,
+        *next,
+    )
 }
 
 impl GoReaderError {
     pub(crate) fn to_rust(&self) -> ReaderError {
+        let report = report(
+            self.erasure_overdue_ns,
+            self.erasure_overdue_previous_ns,
+            self.erasure_overdue_unknown,
+        );
         ReaderError {
-            table: self.table.clone(),
-            err: cause(&self.err),
+            table: table_name(&self.table),
+            cause: cause(&self.err),
             watermark: self.watermark,
             since: moment(&self.since),
             at: moment(&self.at),
-            attempt: self.attempt,
-            retry_in: nanoseconds(self.retry_in_ns),
-            step: step(&self.step),
-            erasure_overdue: nanoseconds(self.erasure_overdue_ns),
-            erasure_overdue_unknown: self.erasure_overdue_unknown,
-            erasure_overdue_previous: nanoseconds(self.erasure_overdue_previous_ns),
-            unrecoverable: self.unrecoverable,
+            attempt: NonZeroU32::new(self.attempt).expect("Go counts attempts from 1"),
+            step: step_with(&self.step, report),
+            next: next(self.retry_in_ns, self.unrecoverable),
         }
     }
 }
