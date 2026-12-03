@@ -4,8 +4,8 @@
 OLD and NEW are the file's contents before and after the commit; NAME is the
 path printed in a refusal. Exits 0 when, for a .rs file, the two differ only
 in `use` declarations (a declaration that runs over several lines is taken
-to its `;`), `mod name;` declarations, `#[path = "..."]` attributes and
-blank lines. Any other file must be unchanged. Otherwise prints the first
+to its `;`), `mod name;` declarations and `#[path = "..."]` attributes; a
+blank line added or removed is refused. Any other file must be unchanged. Otherwise prints the first
 other line that differs and exits 1 (founder decision 15, 2026-12-03;
 FACTORY.md, "Commit rules").
 """
@@ -31,7 +31,7 @@ def body(text):
             if rest and not rest.startswith("//"):
                 kept.append((number, rest))
             continue
-        if MOD.match(line) or PATH_ONLY.match(line) or not line.strip():
+        if MOD.match(line) or PATH_ONLY.match(line):
             continue
         kept.append((number, line))
     return kept
@@ -64,7 +64,7 @@ def main():
         where = f"{where} (before the commit)"
     print(
         f"{name}:{where}: a refactor commit may change only use and mod declarations "
-        f"and #[path] attributes in a test file; this line changed: {line.strip()}",
+        f"and #[path] attributes in a test file; this line changed: {line.strip() or '(a blank line)'}",
         file=sys.stderr,
     )
     return 1
