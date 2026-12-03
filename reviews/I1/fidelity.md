@@ -1,17 +1,32 @@
-Commit: 52b805e827af5e7c508e834d889f6c1a26346d73
-Verdict: fail
+Commit: 8a9e75f59dde84033df98a88e8c606e7b50e2dce
+Verdict: pass
 
-# Slice I1, test fidelity review
+# Slice I1, test fidelity review, confirm pass
 
-Base `6fbc6a0` (origin/main), commit `52b805e`, Go reference `gotoesdev/gotoes` at `d9c89c7` (`/home/user/gotoes`). Read: `git diff 6fbc6a0 52b805e`, the Go test files named in the brief, `MAPPING.md` and `TIDY.md` at `52b805e`, and the golden files the changed tests replay. Ran at `52b805e` with a timeout: `cargo test -p gotoes` (all pass), `cargo test -p gotoes-server` (all pass), `cargo test -p gotoes-postgres --lib buffer` (57 pass). The database tests of `gotoes-postgres` were not run: they need a database URL in the environment, and this slice does not change them.
+This round reviews `8a9e75f` against my first-round findings, which were raised against `52b805e` (verdict fail). I read `git diff 52b805e 8a9e75f`. Base `6fbc6a0` (origin/main); Go reference `gotoesdev/gotoes` at `d9c89c7` (`/home/user/gotoes`). Ran at `8a9e75f` with a timeout:
+- `cargo test -p gotoes -p gotoes-server`: all pass, including `event::tests::given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_same`.
+- `cargo nextest run -p gotoes-postgres`: 413 pass, 0 skipped. `scripts/test-postgres` started the cluster for the database tests. In the first round I did not run those tests because I wrongly thought they needed a URL set by hand.
 
-Checked by script against the golden files: every `golden/sse_internal.json` case that `table_tests.rs` skips as "no form" has a configuration mask that Go's `NewHandler` refuses in `golden/sse.json` for every heartbeat above zero. Every mask that has a form is accepted. So the 2040 stream cases and 959 resume cases skipped are configurations that Go refuses before any connection, as the `sse.streamOptions` row says.
+The scripted check from the first round still holds; this round changes no test it depends on. Every `golden/sse_internal.json` case that `table_tests.rs` skips as "no form" has a configuration mask that Go's `NewHandler` refuses in `golden/sse.json` for every heartbeat above zero.
 
-## Findings
+## First-round findings
 
-F-1, **weakened**: `golden/events.json` case "zero metadata". `crates/gotoes/src/event/tests.rs`, `given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_same`, now only asserts that this case is refused. At the base the test compared the case byte for byte with Go's encoding. The case holds `"seq":0`, and also every other zero value: empty `id`, `owner`, `schema_type`, `aggregate_type`, `aggregate_id` and `namespace`, `created` `0001-01-01T00:00:00Z`, `origin` `{"actor":""}` and `"data":null`. `Seq` accounts only for the `seq`. The other fields still have a Rust form, and no other test compares them with Go's bytes. Nothing in the crate checks the year-1 time or a raw `null` payload against Go any more. The `EventMetadata` row in `MAPPING.md` records that the case is refused. It does not record that the round trip of the other zero values is no longer checked. Fix: replay the case with its `seq` replaced by 1 (and compare with the case's bytes, `seq` replaced the same way), and keep the refusal check for `seq` 0. "negative sequence" differs from "minimal" only in its `seq`, so refusing it loses nothing more.
+F-1, `golden/events.json` case "zero metadata" (weakened at `52b805e`): **resolved**.
+- `event/tests.rs` still asserts that "zero metadata" and "negative sequence" are refused, with an error naming "is below 1".
+- It then writes each case's `"seq":0,` or `"seq":-1,` as `"seq":1,`, decodes the result, and asserts that it encodes to exactly those bytes. Every other field of "zero metadata" is compared with Go's bytes again: the empty strings, `created` `0001-01-01T00:00:00Z`, `origin` `{"actor":""}` and `"data":null`.
+- The substrings `"seq":0,` and `"seq":-1,` occur in no other case.
+- The test still asserts the list of refused cases: `["zero metadata", "negative sequence"]`.
+- The `EventMetadata` row in `MAPPING.md` now states this.
 
-F-2, **wrong Go reference**: the comment `// Go: internal/store/query_options_test.go, TestResolveTimeStart_GivenATimeSelector_WhenResolved_ThenItUsesOneUTCInstant, case FromTime.` in `crates/gotoes/src/query_options/tests.rs` sits above `given_each_historical_read_method_then_it_sets_its_field_and_keeps_the_other`, a Rust-only test of `HistoricalRead`. The test that ports the case, `given_a_start_by_time_when_resolved_then_it_is_the_same_instant_in_utc`, has no comment naming the Go test. `CLAUDE.md` requires each ported test to name its Go test. The assertions match Go, so this finding does not fail the verdict on its own. It needs fixing with F-1.
+F-2, wrong Go reference for `TestResolveTimeStart` case FromTime: **resolved**. The comment now sits on `given_a_start_by_time_when_resolved_then_it_is_the_same_instant_in_utc`, and `given_each_historical_read_method_then_it_sets_its_field_and_keeps_the_other` no longer carries it.
+
+Note from the first round (no change asked): the `stream_options` tests assert the difference that `MAPPING.md` (`sse.streamOptions`) records. They stay listed below because `TIDY.md` item 5 is open; the founder's answer will change them.
+
+## Changes since the first round
+
+- `seq/data_model_tests.rs` (new) asserts that `Seq` serialises as an `i64` in serde's data model and not as a `u64`. Go's sequence is `int64`, so this is consistent with Go. It adds a test and weakens none.
+- Doc comment changes in `error.rs` and `seq.rs`, and the `Seq` row of `MAPPING.md` (which now names `BufferStats` and the protocol as later slices), change no test.
+- `crates/` has no other changes.
 
 ## Go tests and their status
 
@@ -19,7 +34,7 @@ F-2, **wrong Go reference**: the comment `// Go: internal/store/query_options_te
 
 | Go test / case | Status | Rust |
 |---|---|---|
-| `TestResolveTimeStart_GivenATimeSelector_WhenResolved_ThenItUsesOneUTCInstant` / FromTime | ported (comment misplaced, F-2) | `query_options::tests::given_a_start_by_time_when_resolved_then_it_is_the_same_instant_in_utc`: same times (05:30 -7, query 12:00 +2), expects 12:30 UTC and asserts the UTC offset. Go's `FromInterval == nil` holds by type (one `Start`). |
+| `TestResolveTimeStart_GivenATimeSelector_WhenResolved_ThenItUsesOneUTCInstant` / FromTime | ported (F-2 resolved) | `query_options::tests::given_a_start_by_time_when_resolved_then_it_is_the_same_instant_in_utc`: same times (05:30 -7, query 12:00 +2), expects 12:30 UTC and asserts the UTC offset. Go's `FromInterval == nil` holds by type (one `Start`). |
 | same / FromInterval | ported | `query_options::tests::given_a_start_by_interval_when_resolved_then_it_is_the_query_start_less_the_interval_in_utc`: 45 minutes, expects 09:15 UTC with the UTC offset; the interval is replaced by the `Start::Time`. |
 
 ### internal/store/query_options_at_least_test.go
@@ -84,8 +99,8 @@ F-2, **wrong Go reference**: the comment `// Go: internal/store/query_options_te
 | Case | Status | Rust |
 |---|---|---|
 | 14 cases with `seq` 1 or above | ported, unchanged | `event::tests::given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_same` |
-| "negative sequence" | not applicable (`MAPPING.md` `EventMetadata` row; `TIDY.md` item 3) | refused, and the refusal is asserted; nothing else lost |
-| "zero metadata" | **weakened** (F-1) | refused. The round trip of its other zero values is no longer checked. |
+| "negative sequence" | ported, with `seq` 1 (`MAPPING.md` `EventMetadata` row; `TIDY.md` item 3) | refused; then compared byte for byte with Go with `seq` written as 1 |
+| "zero metadata" | ported (F-1 resolved) | refused; then compared byte for byte with Go with `seq` written as 1 |
 
 `given_a_sequence_when_decoded_then_it_is_a_64_bit_signed_integer` became `..._an_integer_from_one_to_the_largest_i64`. `i64::MIN` is now refused rather than decoded, as `Seq` and the row require. The test still refuses `i64::MAX + 1`.
 
@@ -105,4 +120,4 @@ The row names all four files and each type they test, so it covers them.
 - `gotoes-server` `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`: 120 cases, and `resume::tests::given_a_resume_then_the_start_changes_the_bound_is_kept_and_the_delivery_is_live`. These assert that `stream_options` drops a configured `from_primary`/`at_least`. Go keeps them beside `Stream`, and its store then refuses each connection. `MAPPING.md` (`sse.streamOptions`) records the difference and `TIDY.md` item 5 leaves it open for the founder. It is a recorded difference, not a fidelity loss, but these tests fix the Rust behaviour before the founder has answered.
 - `settings::tests::given_each_start_and_delivery_when_validated_then_it_is_accepted` accepts a historical read with `from_primary` and `at_least`. Go's `NewHandler` also accepts it, because it validates before `Stream` is set, so this matches Go at construction. It is noted here only because it belongs to the same open item 5.
 - `go_form_tests.rs` and `table_tests.rs` (server) map `SinceSequence` and `LatestN` of 0 or below to `Start::Beginning`. They rely on Go store source cited in the `Start` row (`memorystore/store.go`, `postgresstore/query_builder.go`, `live_start.go`, `ordered_reader.go`), not on a Go test.
-- `seq/tests.rs`, `error/tests.rs`, `tests/public_api_errors.rs` and the `HistoricalRead`/`with_*` tests test items with no Go counterpart. `MAPPING.md` rows marked "none" / "Not in Go" approve them. None of them claims a Go behaviour.
+- `seq/tests.rs`, `seq/data_model_tests.rs`, `error/tests.rs`, `tests/public_api_errors.rs` and the `HistoricalRead`/`with_*` tests test items with no Go counterpart. `MAPPING.md` rows marked "none" / "Not in Go" approve them. None of them claims a Go behaviour.
