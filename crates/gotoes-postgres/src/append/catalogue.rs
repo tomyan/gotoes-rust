@@ -12,10 +12,10 @@ use tokio_postgres::types::Type;
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
 
 /// Go's query for the identity sequence, byte for byte.
-pub(crate) const SEQUENCE_NAME_QUERY: &str = "SELECT pg_get_serial_sequence($1, 'seq')";
+pub(super) const SEQUENCE_NAME_QUERY: &str = "SELECT pg_get_serial_sequence($1, 'seq')";
 
 /// Go's query for the primary key, byte for byte.
-pub(crate) const PRIMARY_KEY_QUERY: &str =
+pub(super) const PRIMARY_KEY_QUERY: &str =
     "SELECT conname::text FROM pg_constraint WHERE conrelid = to_regclass($1) AND contype = 'p'";
 
 /// The two names, each kept once it has been read; a failed read is not

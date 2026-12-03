@@ -14,7 +14,7 @@ use super::prepared::PreparedBatchEvent;
 /// format, where a `jsonb` value is a version byte, 1, followed by the text
 /// the server writes for it; Go's lib/pq reads that text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct JsonbText(pub(crate) Vec<u8>);
+pub(super) struct JsonbText(pub(super) Vec<u8>);
 
 /// The only `jsonb` binary format version `PostgreSQL` writes.
 const JSONB_VERSION: u8 = 1;

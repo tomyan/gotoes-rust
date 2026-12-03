@@ -13,7 +13,7 @@ use super::result::{JsonbText, StoredContent, duplicate_error};
 
 /// Go's query for the event stored under a key, with the table name put in
 /// as Go's `fmt.Sprintf` puts it, byte for byte.
-pub(crate) fn existing_event_query(table: &str) -> String {
+pub(super) fn existing_event_query(table: &str) -> String {
     format!(
         "\n\t\tSELECT seq, schema_type, data FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tAND id = $5"
     )
@@ -23,7 +23,7 @@ pub(crate) fn existing_event_query(table: &str) -> String {
 /// (seq)=(42) already exists.`: the first `(seq)=(` followed by digits and
 /// `)`. Go: the regular expression `\(seq\)=\((\d+)\)`; `\d` is an ASCII
 /// digit.
-pub(crate) fn taken_sequence_in(detail: &str) -> Option<&str> {
+pub(super) fn taken_sequence_in(detail: &str) -> Option<&str> {
     const KEY: &str = "(seq)=(";
     let mut from = 0;
     while let Some(found) = detail.get(from..).and_then(|rest| rest.find(KEY)) {
