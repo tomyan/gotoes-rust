@@ -91,12 +91,18 @@ fn given_every_client_list_of_the_table_when_validated_then_the_result_is_gos() 
 }
 
 /// What Go's client does: the grant is made, then narrowed by the client's
-/// filters, which are made first. `None` when Go refuses the grant.
+/// filters, which are made first. `None` when Go refuses the grant. Each
+/// result is checked against the grant rules, as Go's client checks it
+/// again (authorise/client.go:74).
 fn narrowed(case: &Case) -> Option<Result<Vec<Filter>, ReadFilterError>> {
     let grant = ReadGrant::try_from(filters(&case.grant)).ok()?;
     let client = ClientFilters::try_from(filters(&case.narrowing));
     let narrowed = client.and_then(|client| grant.narrow(&client));
-    Some(narrowed.map(|narrowed| narrowed.filters().to_vec()))
+    Some(narrowed.map(|narrowed| {
+        let effective = narrowed.filters().to_vec();
+        assert_eq!(validate_read_grant(&effective), Ok(()), "{}", case.name);
+        effective
+    }))
 }
 
 #[test]

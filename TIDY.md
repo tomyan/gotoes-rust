@@ -41,7 +41,7 @@ New entries:
 7. Query options from a golden bit mask are written in `gotoes` and `gotoes-server` tests and in two Go generators; move to the test kit with the other `gotoes` fixtures (finding 24). With the test kit.
 8. Test helpers repeated across crates: decide whether a dev-only test-support crate (no `gotoes` dependency, usable by `gotoes`'s unit tests) and an early `gotoes-testkit` (fixtures of `gotoes` types) need `MAPPING.md` rows; then move the helpers listed in finding 25. Founder, then test-only.
 9. Golden files encode bytes in hex in two tables and as one character per byte in one; use hex throughout when `golden/gen/main.go` is split (finding 26). Test-only, with 2026-11-29 item 15.
-10. `ReadFilterError::SelectorLimit` carries `source` and `selector` as `&'static str`; use two enums whose `Display` gives Go's words, and rename `source` (finding 27). Founder.
+10. `ReadFilterError::SelectorLimit` carries `source` and `selector` as `&'static str`; use two enums whose `Display` gives Go's words, and rename `source` (finding 27). Founder. **Done** by slice I4 (2026-12-03): `FilterSource` and `Selector`, and the field renamed `from`.
 11. `Observation` keeps Go's struct shape, with fields that mean nothing for most kinds; make it an enum with data before the handler slice brings `Observer` (finding 28). Founder.
 12. `gotoes-server/src/observability/tests.rs` repeats by hand the strings `table_tests.rs` checks against Go; delete the two hand-written string tests (finding 29). Test-only.
 13. `idempotency` holds the classification and a Go-compatible JSON reader and comparison; move `equal_json` and its reader to `json_equality` (finding 30). Refactor now for the code, test-only for its tests; together with item 2.
@@ -202,7 +202,7 @@ Before any `MAPPING.md` row is approved, decision 22 and the review's priorities
    - W-3 for the server: the `Last-Event-ID` sequence is parsed by `Seq::from_str`.
    - W-2 and W-4 for the crate: `StreamSettingsError`, `CloseReason`, `ObservationType`; the crate's `Error`.
    - S-2 and S-4 apply to items that stay public after 2026-12-01 (edab7bf) item 4, which is still the founder's; the frame and body types change either way. S-2: `StreamRequestError` with `status() -> http::StatusCode` (decision 23 (a); `http` is a new dependency of `gotoes-server`). S-4: `HEARTBEAT_FRAME` as a constant, and frames and bodies as `bytes::Bytes` (decision 23 (d); `bytes` is a new dependency, approved).
-4. **`I4`, `gotoes-authorise`.** After `I1` (for the shared error trait).
+4. **`I4`, `gotoes-authorise`.** After `I1` (for the shared error trait). **Built** on branch `slice-I4` before `I1` merged, on the lead's instruction: the crate's `Error` does not yet implement the shared error trait, which is to be added when `I1` is on `main`. `ReadGrant::narrow` returns a `ReadGrant` (the rows review, `reviews/I4/rows.md`, finding F2); `Error` derives `Debug` only and writes `read filters refused`, with the refusal as its `source()` (F1, F3).
    - C-1 (decision 20): `ReadGrant`, `ClientFilters`, `ReadGrant::filters` and `ReadGrant::narrow`, in place of `validate_read_grant`, `validate_client_filters` and `intersect_read_filters`; the rules, their order and Go's texts unchanged.
    - C-2: the limits as associated constants of the new types.
    - C-3, with 2026-12-01 (edab7bf) item 10, which it settles: `FilterSource` and `Selector` enums whose `Display` gives Go's words, one `BranchLimit` variant.
@@ -237,3 +237,12 @@ Points to report to the Go repository. The list starts with the two the founder 
 
 1. The append statement cache (decision 2). Go's `appendStatementCache` (`postgresstore/append_statement_cache.go` at `d9c89c7`) keeps the first 32 statement shapes a store prepares for the life of the store, and runs every later shape unprepared, so a store whose first shapes are rare never prepares a shape that becomes common later. The Rust store keeps the 32 most recently used shapes and deallocates an evicted shape's statement on every connection that holds it.
 2. Cancellation (decision 7). lib/pq sends the cancel request from a second connection while the call returns (`watchCancel`), and the server cancels only a statement still running when the request arrives. So a Go append whose context ends while its statement runs normally stores nothing, but can be stored when the statement finishes first. `context_error_test.go` checks the error a cancelled call returns, not what it leaves stored. The Rust store sends a cancel request when an append future is dropped and has the same race. Go to say whether a cancelled append may be stored, and what its caller is told then.
+
+## 2026-12-03, slice I4 (`gotoes-authorise`)
+
+Points for the founder from slice I4; none blocks the merge.
+
+1. `Error::ReadFilter`'s `Display` text, `read filters refused`, is the port's own: Go has no such error. The later area C slice that ports `authorise.Client.QueryEventsWithError` needs Go's own texts, `read authorisation failed: ...` and `read authorisation failed: invalid effective scope: ...` (`authorise/client.go:65-75` at `d9c89c7`), and cannot take them from this `Display`.
+2. Go's client refuses the grant before the client's filters (`authorise/client.go:67`, then `:70`). In Rust the caller makes the two types itself, so the slice that ports `QueryEventsWithError` must make the `ReadGrant` first to keep Go's order of refusals.
+3. Go's client validates the intersection's result as a grant again (`authorise/client.go:74`); the check cannot fail (the reasoning is in the `ReadGrant::narrow` row of `MAPPING.md`). `narrow` returns a `ReadGrant`, so the Rust port has no such check. Go could drop its check, or keep it as a guard; reported for Go.
+4. The cases of `golden/read_filters.json` whose grant Go refuses (103 of 2512; 81 of them have an intersection in Go) are no longer compared for the intersection, because a `ReadGrant` cannot hold such a grant. Their grant and client refusals are still compared.

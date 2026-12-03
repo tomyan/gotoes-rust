@@ -76,10 +76,12 @@ pub(super) fn narrow(
 }
 
 /// What Go's client does before it queries: the grant is validated, then
-/// intersected with the client's filters, which are validated first.
+/// intersected with the client's filters, which are validated first; the
+/// result is validated as a grant again (authorise/client.go:74).
 fn effective_scope(grant: &[Filter], narrowing: &[Filter]) -> Result<Vec<Filter>, ReadFilterError> {
     let grant = ReadGrant::try_from(grant.to_vec())?;
     let narrowed = grant.narrow(&ClientFilters::try_from(narrowing.to_vec())?)?;
+    assert_eq!(validate_read_grant(narrowed.filters()), Ok(()));
     Ok(narrowed.filters().to_vec())
 }
 

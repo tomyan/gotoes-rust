@@ -51,6 +51,17 @@ mod value_tests;
 /// assert_eq!(refusal, ReadFilterError::GrantFilterNonConcreteOwner { branch: 0 });
 /// # Ok::<(), ReadFilterError>(())
 /// ```
+///
+/// A grant cannot be made any other way: it has no default, and its field
+/// is private.
+///
+/// ```compile_fail
+/// let grant = gotoes_authorise::ReadGrant::default();
+/// ```
+///
+/// ```compile_fail
+/// let grant = gotoes_authorise::ReadGrant(Vec::new());
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadGrant(Vec<Filter>);
 
