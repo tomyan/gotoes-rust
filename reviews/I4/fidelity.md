@@ -1,10 +1,32 @@
-Commit: 291bd5d1c83bbedf20815d424af5f345cf13969f
+Commit: f3a049aa1b93f89e827d0548574c5240edaa3371
 Verdict: pass
 
 # Fidelity review, slice I4 (`gotoes-authorise`)
 
-Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. `cargo test -p gotoes-authorise`
-passes at the reviewed commit: 59 unit tests, 9 public-API tests and 6 doc tests.
+Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. First reviewed at 291bd5d (pass).
+This report is for the fix commit f3a049a. `cargo test -p gotoes-authorise` passes there:
+59 unit tests, 9 public-API tests, 6 doc tests, and the 2 new `compile_fail` doc examples.
+
+## Changes from 291bd5d to f3a049a
+
+`git diff 291bd5d f3a049a -- crates/` adds checks and removes none:
+
+- `table_tests.rs` `narrowed`: each `Ok` result of `narrow` for the 2409 golden cases with a
+  valid grant is now also checked against the grant rules (`validate_read_grant`). This is
+  Go's second check at `client.go:74`. The comparison with Go's effective filters is
+  unchanged, and so are the asserted counts 2512 and 2409.
+- `tests.rs` `effective_scope`: the same check is added after `narrow`. Every ported
+  `client_test.go` and `sse` case goes through this helper.
+- `read_filters.rs`: two `compile_fail` doc examples. One shows `ReadGrant` has no
+  `Default`; the other shows its field is private, so `ReadGrant(Vec::new())` does not
+  compile. Each fails for the reason its comment gives, as no other error is possible in
+  one line, and both pass.
+- No test was removed, renamed or loosened, and no expected value changed. `MAPPING.md`
+  changes only the `intersectReadFilters` row's note, to describe these checks. `TIDY.md`
+  records the points for the founder. The library code is unchanged apart from the doc
+  examples.
+
+The tables below are unchanged from the first review. They hold at f3a049a.
 
 The Rust paths below are relative to `crates/gotoes-authorise/src/read_filters/`. `tests.rs`
 is the module's `tests.rs`. `effective_scope` is its helper. It runs `ReadGrant::try_from`,
@@ -76,8 +98,9 @@ Rust cannot put those intersections to the test. What was lost, and what replace
     "unchecked" half of `given_no_client_filter_..._unchecked_and_unshared` are removed. They
     asserted Go's private-function behaviour, which a `ReadGrant` cannot reach.
   - In their place, `given_the_largest_grant_and_client_list_then_the_narrowed_filters_are_a_valid_grant`
-    stands for Go's second validation of the result (`client.go:74`). The `tests::narrow`
-    helper also checks every result of `narrow` against the grant rules.
+    stands for Go's second validation of the result (`client.go:74`). Since f3a049a, three
+    helpers check every result of `narrow` against the grant rules: `tests::narrow`,
+    `tests::effective_scope` and `table_tests::narrowed`.
   - The intersection-limit case (65, 1) is replaced by (22, 3), which is 66 pairs.
   - "130 pairs, 65 possible" is replaced by 33 x 3, which is 66 possible.
   - "ten impossible pairs after 64" (a 74-branch grant) is replaced by 32+10 by 2, which
@@ -121,6 +144,8 @@ None of them is a failure.
   has no such type; the MAPPING row "(none: Go returns untyped errors)" records it.
 - `public_api.rs` trait and type checks (`assert_value_type`, `assert_word`). These cover
   API shape, not behaviour.
+- The two `compile_fail` examples on `ReadGrant` (f3a049a). They cover API shape (no
+  `Default`, a private field), which the `ReadGrant` and `narrow` rows of MAPPING record.
 - `given_the_largest_grant_and_client_list_then_the_narrowed_filters_are_a_valid_grant`. The
   Go source backs it (`client.go:74`, where the check cannot fail); the `narrow` row
   records it.
