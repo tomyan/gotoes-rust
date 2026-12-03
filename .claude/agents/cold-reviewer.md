@@ -34,7 +34,11 @@ Look for, in this order:
    - strings or integers where a newtype or an enum fits;
    - standard traits left out: `Debug`, `Display`, `Error`, `Clone`,
      `PartialEq`, `Default`, `From`;
-   - a public enum or struct that will grow, without `#[non_exhaustive]`;
+   - a public type without `#[non_exhaustive]` where decision 19 asks for
+     it: by default every public error type, options or settings type, and
+     kind or reason enum carries it. A closed set or a plain value type may
+     be exhaustive only when its `MAPPING.md` row states why; one that is
+     exhaustive with no reason in its row is a finding;
    - a signature that takes ownership where a borrow would do, or borrows
      where it needs to own.
 5. Failures that are swallowed, defaulted or approximated; waits without a
