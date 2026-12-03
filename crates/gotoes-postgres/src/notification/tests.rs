@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::{NOTIFY_SQL, listen_statement, notify_statement};
 use crate::bound_statement::Parameter;
 use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
-use crate::table_name::notification_channel;
+use crate::notification::notification_channel;
 use crate::table_name::tests::table_name;
 
 #[derive(Deserialize)]

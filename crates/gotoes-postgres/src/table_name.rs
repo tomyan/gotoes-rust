@@ -250,13 +250,6 @@ pub(crate) fn longest_derived_identifier(table_name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The `LISTEN`/`NOTIFY` channel for appends to the table: the table name,
-/// so a listener wakes only for its own table. Go's
-/// `Store.notificationChannel`.
-pub(crate) fn notification_channel(table_name: &TableName) -> &str {
-    table_name.as_str()
-}
-
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]

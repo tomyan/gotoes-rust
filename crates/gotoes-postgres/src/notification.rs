@@ -11,7 +11,13 @@
 
 use crate::TableName;
 use crate::bound_statement::{BoundStatement, Parameter};
-use crate::table_name::notification_channel;
+
+/// The `LISTEN`/`NOTIFY` channel for appends to the table: the table name,
+/// so a listener wakes only for its own table. Go's
+/// `Store.notificationChannel` (`notification_channel.go`).
+pub(crate) fn notification_channel(table_name: &TableName) -> &str {
+    table_name.as_str()
+}
 
 /// The statement that sends a notification. Parameters: `$1` the channel,
 /// `$2` the payload, both text. From Go's `notifyCommitted`.

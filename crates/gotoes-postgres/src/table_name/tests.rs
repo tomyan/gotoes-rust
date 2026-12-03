@@ -6,9 +6,10 @@
 
 use std::str::FromStr;
 
+use crate::notification::notification_channel;
 use crate::table_name::{
     MAX_IDENTIFIER_BYTES, TableName, TableNameError, derived_identifiers, describe_byte,
-    longest_derived_identifier, notification_channel,
+    longest_derived_identifier,
 };
 
 /// Go's `longestIndexSuffix`.

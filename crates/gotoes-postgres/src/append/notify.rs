@@ -3,8 +3,8 @@
 
 use super::Appender;
 use crate::TableName;
+use crate::notification::notification_channel;
 use crate::notification::{notified_sequence, notify_statement};
-use crate::table_name::notification_channel;
 
 /// A notification that failed after its append committed: what Go's Warn
 /// log names. Go logs it and the append's result stands; here it is

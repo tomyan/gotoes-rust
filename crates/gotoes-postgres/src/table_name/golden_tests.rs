@@ -10,10 +10,10 @@ use serde::Deserialize;
 
 use crate::TableName;
 use crate::go_quote::quote;
+use crate::notification::notification_channel;
 use crate::schema::create_table_sql;
 use crate::table_name::{
     MAX_IDENTIFIER_BYTES, derived_identifiers, describe_byte, longest_derived_identifier,
-    notification_channel,
 };
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_names.json");
