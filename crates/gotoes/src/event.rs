@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::Seq;
 use crate::object_only::ObjectOnly;
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
@@ -49,7 +50,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 #[serde(remote = "Self")]
 pub struct EventMetadata {
     /// The sequence the store assigned. Sequences count from 1 and increase.
-    pub seq: i64,
+    pub seq: Seq,
     /// The event ID: supplied by the caller, or a ULID the store generated.
     pub id: String,
     /// The owner: the scope the event belongs to.

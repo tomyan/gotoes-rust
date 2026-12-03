@@ -12,6 +12,8 @@
 
 use std::fmt;
 
+use crate::error::{StoreError, StoreErrorKind};
+
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +27,7 @@ const RESERVED_AGGREGATE_TYPES: [&str; 2] = ["system", "watermark"];
 /// An event key that is reserved for the store's own rows. It holds one of
 /// the reserved keys and no other value.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ReservedKeyError {
     namespace: &'static str,
     aggregate_type: &'static str,
@@ -58,6 +61,12 @@ impl fmt::Display for ReservedKeyError {
 }
 
 impl std::error::Error for ReservedKeyError {}
+
+impl StoreError for ReservedKeyError {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::ReservedKey
+    }
+}
 
 /// Refuses an event that would be written under one of the reserved keys,
 /// whatever its owner. The comparison is exact: no other spelling of a

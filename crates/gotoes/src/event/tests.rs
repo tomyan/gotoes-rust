@@ -6,6 +6,12 @@ use serde_json::value::RawValue;
 use time::macros::datetime;
 
 use super::{ErasureConfig, Event, EventMetadata, Origin};
+use crate::Seq;
+
+/// The sequence `value`, which the test knows is 1 or more.
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("a test's sequence is 1 or more")
+}
 
 const GOLDEN: &str = include_str!("../../../../golden/events.json");
 
@@ -21,7 +27,7 @@ fn golden_cases() -> Vec<GoldenCase> {
 
 fn metadata() -> EventMetadata {
     EventMetadata {
-        seq: 1,
+        seq: seq(1),
         id: "evt-123".to_owned(),
         owner: String::new(),
         created: datetime!(2024-01-01 12:00 UTC),
@@ -42,12 +48,22 @@ fn given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_sam
         16,
         "the number of cases golden/gen/main.go writes"
     );
+    let mut refused = Vec::new();
     for case in cases {
+        // Go decodes a `seq` below 1; `Seq` counts from 1 (slice I1).
+        if ["zero metadata", "negative sequence"].contains(&case.name.as_str()) {
+            let error = serde_json::from_str::<Event>(&case.json)
+                .expect_err("a sequence below 1 is refused");
+            assert!(error.to_string().contains("is below 1"), "{error}");
+            refused.push(case.name);
+            continue;
+        }
         let event: Event = serde_json::from_str(&case.json)
             .unwrap_or_else(|error| panic!("case {:?} does not decode: {error}", case.name));
         let encoded = serde_json::to_string(&event).expect("an event encodes");
         assert_eq!(encoded, case.json, "case {:?}", case.name);
     }
+    assert_eq!(refused, ["zero metadata", "negative sequence"]);
 }
 
 #[test]
@@ -59,7 +75,7 @@ fn given_go_json_when_decoded_then_each_metadata_field_has_its_value() {
         .expect("the case exists");
     let event: Event = serde_json::from_str(&case.json).expect("the case decodes");
     let expected = EventMetadata {
-        seq: 12346,
+        seq: seq(12346),
         id: "01JDX3ZK5T9Q8R7S6V5W4X3Y2Z".to_owned(),
         owner: "team:demo".to_owned(),
         created: datetime!(2026-11-29 10:15:30 UTC),
@@ -223,17 +239,25 @@ fn given_json_with_a_field_this_type_does_not_have_when_decoded_then_it_is_ignor
 }
 
 #[test]
-fn given_a_sequence_when_decoded_then_it_is_a_64_bit_signed_integer() {
+fn given_a_sequence_when_decoded_then_it_is_an_integer_from_one_to_the_largest_i64() {
     let with_seq = |seq: &str| full_event().to_string().replace("12346", seq);
     let largest: Event = serde_json::from_str(&with_seq("9223372036854775807")).expect("i64::MAX");
-    assert_eq!(largest.metadata.seq, i64::MAX);
-    let lowest: Event = serde_json::from_str(&with_seq("-9223372036854775808")).expect("i64::MIN");
-    assert_eq!(lowest.metadata.seq, i64::MIN);
-    let too_large: Result<Event, _> = serde_json::from_str(&with_seq("9223372036854775808"));
-    assert!(
-        too_large.is_err(),
-        "a sequence above i64::MAX must be refused"
-    );
+    assert_eq!(largest.metadata.seq, seq(i64::MAX));
+    let first: Event = serde_json::from_str(&with_seq("1")).expect("1");
+    assert_eq!(first.metadata.seq, seq(1));
+    // Go's decoder accepts these; no Go store assigns one (slice I1).
+    for below_one in ["0", "-1", "-9223372036854775808"] {
+        let refused: Result<Event, _> = serde_json::from_str(&with_seq(below_one));
+        let error = refused.expect_err("a sequence below 1 must be refused");
+        assert!(
+            error.to_string().contains("is below 1"),
+            "{below_one}: {error}"
+        );
+    }
+    for not_an_integer in ["9223372036854775808", "-0", "7.0", "1e0", r#""7""#, "null"] {
+        let refused: Result<Event, _> = serde_json::from_str(&with_seq(not_an_integer));
+        assert!(refused.is_err(), "{not_an_integer} must be refused");
+    }
 }
 
 #[test]

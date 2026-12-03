@@ -3,9 +3,10 @@
 //! `golden/sse_internal.json` records what its unexported functions return
 //! and is written by hand with `golden/gen/sse_gen_test.go.txt`.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
-use gotoes::QueryOptions;
+use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
 use serde::Deserialize;
 use time::OffsetDateTime;
 
@@ -13,6 +14,13 @@ use crate::{
     CloseReason, DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, ObservationType,
     RequestRefusal, StreamSettings, event_frame, heartbeat_frame, resume_after, stream_options,
 };
+
+/// Counts of the cases each table test runs and skips, from the tables.
+const REFUSED: usize = 576;
+const WITHOUT_FORM: usize = 2040;
+const HISTORICAL_KEPT: usize = 120;
+const RESUME_WITHOUT_FORM: usize = 959;
+const CONFIG_WITHOUT_FORM: usize = 2916;
 
 const EXPORTED: &str = include_str!("../../../golden/sse.json");
 const INTERNAL: &str = include_str!("../../../golden/sse_internal.json");
@@ -46,27 +54,61 @@ type Recorded = (
     Option<i64>,
 );
 
-fn from_recorded(recorded: Recorded) -> QueryOptions {
+/// The options of `gotoes` a store treats as Go's stores treat `recorded`,
+/// or `None` when they have no form there: more than one start selector,
+/// `FromPrimary` or `AtLeastSequence` with `Stream`, an `AtLeastSequence`
+/// below 1, or a `ToSequence` below 1. A `SinceSequence` or `LatestN`
+/// below 1 is no selector in Go's stores, so it is `Start::Beginning`.
+/// This stands in for slice B1's conversion from the wire form (`gotoes`'s
+/// `query_options/go_form_tests.rs` states the same rules).
+fn from_recorded(recorded: Recorded) -> Option<QueryOptions> {
     let at = |seconds| OffsetDateTime::from_unix_timestamp(seconds).expect("a time Go wrote");
-    QueryOptions {
-        since_sequence: recorded.0,
-        from_interval: recorded.1.map(Duration::from_nanos),
-        from_time: recorded.2.map(at),
-        from_now: recorded.3,
-        from_latest_schema_type: recorded.4,
-        stream: recorded.5,
-        latest_n: recorded.6,
-        to_sequence: recorded.7,
-        from_primary: recorded.8,
-        at_least_sequence: recorded.9,
-    }
+    let after = |since| Seq::try_from(since).map_or(Start::Beginning, Start::AfterSeq);
+    let mut starts: Vec<Start> = [
+        recorded.0.map(after),
+        recorded
+            .1
+            .map(|nanoseconds| Start::Interval(Duration::from_nanos(nanoseconds))),
+        recorded.2.map(|seconds| Start::Time(at(seconds))),
+        recorded.3.then_some(Start::Now),
+        recorded.4.map(Start::LatestOfSchemaType),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let latest = recorded
+        .6
+        .map(|n| NonZeroU32::new(n).map_or(Start::Beginning, Start::LatestN));
+    let start = match (starts.pop(), latest) {
+        (Some(_), _) if !starts.is_empty() => return None,
+        (Some(_), Some(_)) => return None,
+        (Some(start), None) | (None, Some(start)) => start,
+        (None, None) => Start::Beginning,
+    };
+    let delivery = if recorded.5 {
+        if recorded.8 || recorded.9.is_some() {
+            return None;
+        }
+        Delivery::Live
+    } else {
+        let mut read = HistoricalRead::default().with_from_primary(recorded.8);
+        if let Some(at_least) = recorded.9 {
+            read = read.with_at_least(Seq::try_from(at_least).ok()?);
+        }
+        Delivery::Historical(read)
+    };
+    let mut options = QueryOptions::default()
+        .with_start(start)
+        .with_delivery(delivery);
+    options.to_seq = recorded.7.map(Seq::try_from).transpose().ok()?;
+    Some(options)
 }
 
 /// The options whose bits are set in `mask`, with the generators'
-/// "typical" values.
-fn options_for(mask: u32) -> QueryOptions {
+/// "typical" values, in Go's form.
+fn recorded_for(mask: u32) -> Recorded {
     let set = |bit: u32| mask & (1 << bit) != 0;
-    let recorded: Recorded = (
+    (
         set(0).then_some(3),
         set(1).then_some(60_000_000_000),
         set(2).then_some(3600),
@@ -77,8 +119,13 @@ fn options_for(mask: u32) -> QueryOptions {
         set(7).then_some(9),
         set(8),
         set(9).then_some(7),
-    );
-    from_recorded(recorded)
+    )
+}
+
+/// The options `recorded_for(mask)` stands for, or `None` when they have
+/// no form in `gotoes`.
+fn options_for(mask: u32) -> Option<QueryOptions> {
+    from_recorded(recorded_for(mask))
 }
 
 fn bytes(hex: &str) -> Vec<u8> {
@@ -181,41 +228,66 @@ fn given_each_event_then_its_frame_is_gos() {
     }
 }
 
+/// Go's options for a connection with `FromPrimary` and `AtLeastSequence`
+/// taken out: what `stream_options` gives where Go keeps them beside
+/// `Stream` (`MAPPING.md`, `sse.streamOptions`).
+fn without_historical_options(mut recorded: Recorded) -> Recorded {
+    recorded.8 = false;
+    recorded.9 = None;
+    recorded
+}
+
 #[test]
 fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() {
-    let mut refused = 0;
+    let (mut refused, mut without_form, mut historical_kept) = (0, 0, 0);
     for case in internal().stream {
+        let Some(configured) = options_for(case.mask) else {
+            without_form += 1;
+            continue;
+        };
         let want = match case.options {
-            Some(recorded) => Ok(from_recorded(recorded)),
+            Some(recorded) => {
+                let differs = recorded.8 || recorded.9.is_some();
+                historical_kept += usize::from(differs);
+                let recorded = if differs {
+                    without_historical_options(recorded)
+                } else {
+                    recorded
+                };
+                Ok(from_recorded(recorded).expect("Go's options for a connection have a form"))
+            }
             None => Err(RequestRefusal {
                 status: case.status,
                 message: case.message,
             }),
         };
         refused += usize::from(want.is_err());
-        let configured = options_for(case.mask);
         let got = stream_options(&configured, case.last_event_id.as_deref());
         assert_eq!(got, want, "{configured:?} with {:?}", case.last_event_id);
     }
     assert_eq!(
-        refused,
-        21 * 32,
-        "the IDs Go refuses, for each of 21 configurations"
+        (refused, without_form, historical_kept),
+        (REFUSED, WITHOUT_FORM, HISTORICAL_KEPT),
+        "the IDs Go refuses; the cases whose configuration has no form; those where Go keeps FromPrimary or AtLeastSequence"
     );
 }
 
 #[test]
 fn given_each_configuration_and_sequence_then_the_resumed_options_are_gos() {
+    let mut without_form = 0;
     for case in internal().resume {
-        let configured = options_for(case.mask);
+        let Some(configured) = options_for(case.mask) else {
+            without_form += 1;
+            continue;
+        };
         let got = resume_after(configured.clone(), case.sequence);
-        assert_eq!(
-            got,
-            from_recorded(case.options),
-            "{configured:?} after {}",
-            case.sequence
-        );
+        let want = from_recorded(case.options).expect("Go's resumed options have a form");
+        assert_eq!(got, want, "{configured:?} after {}", case.sequence);
     }
+    assert_eq!(
+        without_form, RESUME_WITHOUT_FORM,
+        "the cases whose configuration has no form"
+    );
 }
 
 fn close_reason(go_name: &str) -> CloseReason {
@@ -280,16 +352,37 @@ fn given_the_default_limits_then_they_are_gos() {
     );
 }
 
-// Go's NewHandler takes the defaults and then validates; so does this.
+/// Checks that Go refused a configuration whose query options have no
+/// form: for its heartbeat when that is zero, and for its query options
+/// otherwise.
+fn assert_go_refused(heartbeat: u64, mask: u32, refusal: &str) {
+    let expected = if heartbeat == 0 {
+        "SSE heartbeat"
+    } else {
+        "SSE QueryOptions: "
+    };
+    assert!(refusal.starts_with(expected), "mask {mask}: {refusal:?}");
+}
+
+// Go's NewHandler takes the defaults and then validates; so does this. A
+// configuration whose query options have no form in `gotoes` cannot be
+// built; Go refuses each of them, for its heartbeat when that is zero and
+// for its query options otherwise.
 #[test]
 fn given_each_configuration_when_validated_then_the_result_is_gos() {
     let table = exported();
+    let mut without_form = 0;
     for &(heartbeat, maximum, write, mask, error) in &table.config {
+        let Some(query_options) = options_for(mask) else {
+            assert_go_refused(heartbeat, mask, &table.errors[error]);
+            without_form += 1;
+            continue;
+        };
         let settings = StreamSettings {
             heartbeat: Duration::from_nanos(heartbeat),
             max_connection_duration: Duration::from_nanos(maximum),
             write_timeout: Duration::from_nanos(write),
-            query_options: options_for(mask),
+            query_options,
         };
         let refusal = settings
             .clone()
@@ -306,4 +399,8 @@ fn given_each_configuration_when_validated_then_the_result_is_gos() {
             "{settings:?}"
         );
     }
+    assert_eq!(
+        without_form, CONFIG_WITHOUT_FORM,
+        "the configurations with no form"
+    );
 }

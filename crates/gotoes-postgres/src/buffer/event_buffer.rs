@@ -61,7 +61,7 @@ impl EventBuffer {
                 return;
             };
             self.bytes -= oldest.data.len();
-            self.floor = oldest.metadata.seq;
+            self.floor = oldest.metadata.seq.get();
         }
     }
 
@@ -101,7 +101,7 @@ impl EventBuffer {
     /// The index of the first entry above `seq`, or the number of entries.
     pub(crate) fn first_above(&self, seq: i64) -> usize {
         self.entries
-            .partition_point(|entry| entry.metadata.seq <= seq)
+            .partition_point(|entry| entry.metadata.seq.get() <= seq)
     }
 
     /// Removes the entries at the given sequences. The floor does not move:
@@ -110,7 +110,7 @@ impl EventBuffer {
     pub(crate) fn drop_erased(&mut self, erased: &HashSet<i64>) {
         let mut dropped = 0;
         self.entries.retain(|entry| {
-            let erased = erased.contains(&entry.metadata.seq);
+            let erased = erased.contains(&entry.metadata.seq.get());
             if erased {
                 dropped += entry.data.len();
             }
@@ -122,7 +122,7 @@ impl EventBuffer {
     /// The entries, bytes and sequence range held. The watermark is zero:
     /// the buffer does not know it.
     pub(crate) fn stats(&self) -> BufferStats {
-        let seq = |entry: Option<&BufferEntry>| entry.map_or(0, |entry| entry.metadata.seq);
+        let seq = |entry: Option<&BufferEntry>| entry.map_or(0, |entry| entry.metadata.seq.get());
         BufferStats {
             entries: self.entries.len(),
             bytes: self.bytes,

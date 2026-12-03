@@ -3,9 +3,10 @@
 //! The Go tests read the options the handler gave the store; these read
 //! what `stream_options` returns, which is what the handler will pass on.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
-use gotoes::QueryOptions;
+use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
 use super::{RequestRefusal, resume_after, stream_options};
@@ -14,68 +15,48 @@ fn options() -> QueryOptions {
     QueryOptions::default()
 }
 
+/// The sequence `value`, which the test knows is 1 or more.
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("a test's sequence is 1 or more")
+}
+
 /// Go's `initialSelectorCases(1000)`: the configured first-connection
-/// rewinds a `Last-Event-ID` must replace.
+/// rewinds a `Last-Event-ID` must replace. Go's `SinceSequence: 0` is
+/// `Start::Beginning` (slice I1).
 fn initial_selector_cases() -> Vec<(&'static str, QueryOptions)> {
     let an_hour = Duration::from_hours(1);
-    let since = QueryOptions {
-        since_sequence: Some(0),
-        ..options()
-    };
-    let now = QueryOptions {
-        from_now: true,
-        ..options()
-    };
-    let time = QueryOptions {
-        from_time: Some(OffsetDateTime::UNIX_EPOCH + an_hour),
-        ..options()
-    };
-    let interval = QueryOptions {
-        from_interval: Some(an_hour),
-        ..options()
-    };
-    let schema = QueryOptions {
-        from_latest_schema_type: Some("test_event_v1".to_owned()),
-        ..options()
-    };
-    let latest = QueryOptions {
-        latest_n: Some(2),
-        ..options()
-    };
-    let bounded = QueryOptions {
-        from_now: true,
-        to_sequence: Some(1000),
-        ..options()
-    };
+    let start = |start: Start| options().with_start(start);
+    let latest = NonZeroU32::new(2).expect("2 is not zero");
     vec![
-        ("SinceSequence", since),
-        ("FromNow", now),
-        ("FromTime", time),
-        ("FromInterval", interval),
-        ("FromLatestSchemaType", schema),
-        ("LatestN", latest),
-        ("FromNow with a ToSequence upper bound", bounded),
+        ("SinceSequence", start(Start::Beginning)),
+        ("FromNow", start(Start::Now)),
+        (
+            "FromTime",
+            start(Start::Time(OffsetDateTime::UNIX_EPOCH + an_hour)),
+        ),
+        ("FromInterval", start(Start::Interval(an_hour))),
+        (
+            "FromLatestSchemaType",
+            start(Start::LatestOfSchemaType("test_event_v1".to_owned())),
+        ),
+        ("LatestN", start(Start::LatestN(latest))),
+        (
+            "FromNow with a ToSequence upper bound",
+            start(Start::Now).with_to_seq(seq(1000)),
+        ),
     ]
 }
 
 /// Go's `assertResumeOptions`: the query starts from the cursor alone and
 /// keeps the configured upper bound.
-fn assert_resume_options(name: &str, got: &QueryOptions, cursor: i64, upper_bound: Option<i64>) {
-    assert_eq!(got.since_sequence, Some(cursor), "{name}");
-    let initial = (
-        got.from_now,
-        got.from_time,
-        got.from_interval,
-        got.from_latest_schema_type.as_deref(),
-        got.latest_n,
-    );
+fn assert_resume_options(name: &str, got: &QueryOptions, cursor: i64, upper_bound: Option<Seq>) {
+    assert_eq!(got.start, Start::AfterSeq(seq(cursor)), "{name}");
     assert_eq!(
-        initial,
-        (false, None, None, None, None),
-        "{name}: resume kept an initial selector"
+        got.delivery,
+        Delivery::Live,
+        "{name}: the query must be live"
     );
-    assert!(got.stream, "{name}: stream must be set");
-    assert_eq!(got.to_sequence, upper_bound, "{name}");
+    assert_eq!(got.to_seq, upper_bound, "{name}");
 }
 
 // Go: TestHandler_GivenAnyInitialStartSelector_WhenSubscriberReconnectsWithLastEventID_ThenStreamResumesStrictlyAfterIt
@@ -87,7 +68,7 @@ fn assert_resume_options(name: &str, got: &QueryOptions, cursor: i64, upper_boun
 fn given_any_initial_start_selector_when_resumed_then_the_cursor_is_the_only_start() {
     for (name, configured) in initial_selector_cases() {
         let got = stream_options(&configured, Some("5")).expect("a sequence is accepted");
-        assert_resume_options(name, &got, 5, configured.to_sequence);
+        assert_resume_options(name, &got, 5, configured.to_seq);
     }
 }
 
@@ -96,15 +77,15 @@ fn given_any_initial_start_selector_when_resumed_then_the_cursor_is_the_only_sta
 // each connection delivers, and that two queries are made.)
 #[test]
 fn given_an_initial_rewind_then_the_first_connection_uses_it_and_a_reconnect_uses_the_cursor() {
-    let configured = QueryOptions {
-        since_sequence: Some(1),
-        ..options()
-    };
+    let configured = options().with_start(Start::AfterSeq(seq(1)));
     let first = stream_options(&configured, None).expect("no header is accepted");
     let second = stream_options(&configured, Some("2")).expect("a sequence is accepted");
-    assert_eq!(first.since_sequence, Some(1));
-    assert_eq!(second.since_sequence, Some(2));
-    assert!(first.stream && second.stream);
+    assert_eq!(first.start, Start::AfterSeq(seq(1)));
+    assert_eq!(second.start, Start::AfterSeq(seq(2)));
+    assert_eq!(
+        (first.delivery, second.delivery),
+        (Delivery::Live, Delivery::Live)
+    );
 }
 
 // Go: TestHandler_GivenInvalidLastEventID_WhenSubscriberConnects_ThenRejectsBeforeQuery
@@ -120,45 +101,51 @@ fn given_an_invalid_last_event_id_then_the_request_is_refused_with_400() {
 }
 
 #[test]
-fn given_no_header_then_every_configured_option_is_kept_and_only_stream_is_set() {
+fn given_no_header_then_every_configured_option_is_kept_and_only_the_delivery_is_live() {
     for (name, configured) in initial_selector_cases() {
-        let want = QueryOptions {
-            stream: true,
-            ..configured.clone()
-        };
+        let want = configured.clone().with_delivery(Delivery::Live);
         assert_eq!(
             stream_options(&configured, None),
             Ok(want.clone()),
             "{name}"
         );
         assert_eq!(stream_options(&configured, Some("")), Ok(want), "{name}");
-        assert!(!configured.stream, "{name}: the configured options changed");
+        assert_eq!(
+            configured.delivery,
+            Delivery::default(),
+            "{name}: the configured options changed"
+        );
     }
 }
 
+// Go keeps FromPrimary and AtLeastSequence beside Stream, and the store
+// then refuses the query; the live delivery replaces the historical read
+// (`MAPPING.md`, `sse.streamOptions`; `TIDY.md`, "2026-12-03, slice I1",
+// item 5). The start and the upper bound are kept.
 #[test]
-fn given_a_resume_then_the_options_that_are_not_start_selectors_are_kept() {
-    let configured = QueryOptions {
-        from_now: true,
-        to_sequence: Some(9),
-        from_primary: true,
-        at_least_sequence: Some(7),
-        ..options()
-    };
-    let want = QueryOptions {
-        since_sequence: Some(12),
-        stream: true,
-        to_sequence: Some(9),
-        from_primary: true,
-        at_least_sequence: Some(7),
-        ..options()
-    };
+fn given_a_resume_then_the_start_changes_the_bound_is_kept_and_the_delivery_is_live() {
+    let read = HistoricalRead::default()
+        .with_from_primary(true)
+        .with_at_least(seq(7));
+    let configured = options()
+        .with_start(Start::Now)
+        .with_delivery(Delivery::Historical(read))
+        .with_to_seq(seq(9));
+    let want = options()
+        .with_start(Start::AfterSeq(seq(12)))
+        .with_delivery(Delivery::Live)
+        .with_to_seq(seq(9));
     assert_eq!(stream_options(&configured, Some("12")), Ok(want));
 }
 
-/// The sequence `stream_options` resumes after for a header value.
+/// The sequence `stream_options` resumes after for a header value: 0 for
+/// a resume from the beginning, which is Go's `SinceSequence: 0`.
 fn since(text: &str) -> Result<Option<i64>, RequestRefusal> {
-    stream_options(&options(), Some(text)).map(|options| options.since_sequence)
+    stream_options(&options(), Some(text)).map(|options| match options.start {
+        Start::AfterSeq(after) => Some(after.get()),
+        Start::Beginning => Some(0),
+        _ => None,
+    })
 }
 
 #[test]
@@ -263,30 +250,28 @@ fn given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused() {
 }
 
 #[test]
-fn given_resume_after_then_it_sets_the_sequence_it_is_given_and_does_not_set_stream() {
-    let configured = QueryOptions {
-        since_sequence: Some(3),
-        from_interval: Some(Duration::from_mins(1)),
-        from_time: Some(OffsetDateTime::UNIX_EPOCH),
-        from_now: true,
-        from_latest_schema_type: Some("quote_received".to_owned()),
-        latest_n: Some(2),
-        to_sequence: Some(9),
-        ..options()
-    };
-    for sequence in [0, 12, -5, i64::MAX, i64::MIN] {
-        let want = QueryOptions {
-            since_sequence: Some(sequence),
-            to_sequence: Some(9),
-            ..options()
-        };
-        assert_eq!(resume_after(configured.clone(), sequence), want);
+fn given_resume_after_then_it_sets_the_start_it_is_given_and_keeps_the_rest() {
+    let latest = NonZeroU32::new(2).expect("2 is not zero");
+    for configured_start in [Start::AfterSeq(seq(3)), Start::Now, Start::LatestN(latest)] {
+        let configured = options().with_start(configured_start).with_to_seq(seq(9));
+        for (sequence, start) in [
+            (12, Start::AfterSeq(seq(12))),
+            (1, Start::AfterSeq(seq(1))),
+            (i64::MAX, Start::AfterSeq(seq(i64::MAX))),
+            (0, Start::Beginning),
+            (-5, Start::Beginning),
+            (i64::MIN, Start::Beginning),
+        ] {
+            let want = options().with_start(start).with_to_seq(seq(9));
+            assert_eq!(
+                resume_after(configured.clone(), sequence),
+                want,
+                "{sequence}"
+            );
+        }
     }
-    let live = QueryOptions {
-        stream: true,
-        ..options()
-    };
-    assert!(resume_after(live, 1).stream);
+    let live = options().with_delivery(Delivery::Live);
+    assert_eq!(resume_after(live, 1).delivery, Delivery::Live);
 }
 
 #[test]

@@ -109,7 +109,9 @@ fn read_at(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -
         floor,
         queued,
         watermark,
-    } = reader.read(position, |metadata| metadata.seq % modulus == remainder);
+    } = reader.read(position, |metadata| {
+        metadata.seq.get() % modulus == remainder
+    });
     let mut read = Read {
         outcome: "nothing".to_owned(),
         seq: None,
@@ -121,7 +123,7 @@ fn read_at(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -
     };
     match outcome {
         ReadOutcome::Found(found) => {
-            let (seq, size) = (found.metadata.seq, found.data.len());
+            let (seq, size) = (found.metadata.seq.get(), found.data.len());
             assert_eq!(*found, entry(seq, size), "the entry found is the row given");
             let prefix = String::from_utf8(payload(seq, size.min(8))).expect("letters");
             "found".clone_into(&mut read.outcome);
@@ -198,17 +200,35 @@ fn check(reader: &mut ReaderBuffer, step: &Step, at: &str) {
     assert_eq!(drained, step.drained, "{at}");
 }
 
+/// Whether every entry the script takes or prefills is at sequence 1 or
+/// above.
+fn entries_from_one(script: &Script) -> bool {
+    script.steps.iter().all(|step| match &step.op {
+        Op::Take { seq, .. } => *seq >= 1,
+        Op::Prefill { rows, .. } => rows.iter().all(|row| row.seq >= 1),
+        _ => true,
+    })
+}
+
 #[test]
-fn every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step() {
+fn every_script_with_entries_from_one_gives_the_stats_floor_and_reads_go_recorded_after_each_step()
+{
     let golden: Golden = serde_json::from_str(GOLDEN).expect("golden/postgres_buffer.json decodes");
     assert_eq!(
         golden.scripts.len(),
         101,
         "the scripts the generator writes"
     );
-    let mut steps = 0;
+    let (mut scripts, mut steps) = (0, 0);
 
-    for script in &golden.scripts {
+    // An entry's sequence is a `gotoes::Seq`, from 1 (slice I1): a script
+    // that puts one at 0 or below has no Rust form.
+    for script in golden
+        .scripts
+        .iter()
+        .filter(|script| entries_from_one(script))
+    {
+        scripts += 1;
         let mut reader = ReaderBuffer::new(script.bound);
         for (index, step) in script.steps.iter().enumerate() {
             let at = format!("script {:?}, step {index}: {:?}", script.name, step.op);
@@ -217,5 +237,6 @@ fn every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step() {
         }
     }
 
-    assert_eq!(steps, 5043, "the steps the generator writes");
+    assert_eq!(scripts, 53, "the scripts whose entries are at 1 or above");
+    assert_eq!(steps, 1958, "the steps of those scripts");
 }

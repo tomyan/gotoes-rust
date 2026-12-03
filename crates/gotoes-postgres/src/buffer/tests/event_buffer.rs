@@ -9,7 +9,7 @@ fn seqs(buffer: &EventBuffer) -> Vec<i64> {
     buffer
         .entries
         .iter()
-        .map(|held| held.metadata.seq)
+        .map(|held| held.metadata.seq.get())
         .collect()
 }
 

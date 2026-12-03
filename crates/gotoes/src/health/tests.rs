@@ -7,10 +7,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use super::{
-    Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
-    UnknownHealthState,
-};
+use super::{Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError};
 
 const GOLDEN: &str = include_str!("../../../../golden/health.json");
 
@@ -277,7 +274,7 @@ fn given_a_string_near_a_state_when_parsed_then_it_is_refused_naming_it() {
             if known.contains(text.as_str()) {
                 continue;
             }
-            let expected = UnknownHealthState { name: text.clone() };
+            let expected = ParseHealthError::UnknownState(text.clone());
             assert_eq!(text.parse::<HealthState>(), Err(expected), "{text:?}");
             refused += 1;
         }
@@ -297,7 +294,7 @@ fn given_a_string_near_a_condition_when_parsed_then_it_is_refused_naming_it() {
             if known.contains(text.as_str()) {
                 continue;
             }
-            let expected = UnknownHealthCondition { name: text.clone() };
+            let expected = ParseHealthError::UnknownCondition(text.clone());
             assert_eq!(text.parse::<HealthCondition>(), Err(expected), "{text:?}");
             refused += 1;
         }
@@ -350,20 +347,16 @@ fn given_a_name_that_is_not_a_conditions_string_when_parsed_then_it_is_refused()
 #[test]
 fn given_an_unknown_state_then_the_error_names_the_string() {
     let error = "unwell".parse::<HealthState>().expect_err("not a state");
-    assert_eq!(error.name, "unwell");
+    assert_eq!(error, ParseHealthError::UnknownState("unwell".to_owned()));
     assert_eq!(error.to_string(), r#"unknown health state "unwell""#);
     let empty = ""
         .parse::<HealthState>()
         .expect_err("the empty string is not a state");
     assert_eq!(empty.to_string(), r#"unknown health state """#);
-    let quoted = UnknownHealthState {
-        name: "a\"b\n".to_owned(),
-    };
+    let quoted = ParseHealthError::UnknownState("a\"b\n".to_owned());
     assert_eq!(quoted.to_string(), r#"unknown health state "a\"b\n""#);
     // An apostrophe and a letter outside ASCII are written as they are.
-    let accented = UnknownHealthState {
-        name: "d'été".to_owned(),
-    };
+    let accented = ParseHealthError::UnknownState("d'été".to_owned());
     assert_eq!(accented.to_string(), r#"unknown health state "d'été""#);
     let parsed = "d'été".parse::<HealthState>();
     assert_eq!(parsed, Err(accented));
@@ -376,20 +369,19 @@ fn given_an_unknown_condition_then_the_error_names_the_string() {
     let error = "on_fire"
         .parse::<HealthCondition>()
         .expect_err("not a condition");
-    assert_eq!(error.name, "on_fire");
+    assert_eq!(
+        error,
+        ParseHealthError::UnknownCondition("on_fire".to_owned())
+    );
     assert_eq!(error.to_string(), r#"unknown health condition "on_fire""#);
     let empty = ""
         .parse::<HealthCondition>()
         .expect_err("the empty string is not a condition");
     assert_eq!(empty.to_string(), r#"unknown health condition """#);
-    let quoted = UnknownHealthCondition {
-        name: "a\"b\n".to_owned(),
-    };
+    let quoted = ParseHealthError::UnknownCondition("a\"b\n".to_owned());
     assert_eq!(quoted.to_string(), r#"unknown health condition "a\"b\n""#);
     // An apostrophe and a letter outside ASCII are written as they are.
-    let accented = UnknownHealthCondition {
-        name: "d'été".to_owned(),
-    };
+    let accented = ParseHealthError::UnknownCondition("d'été".to_owned());
     assert_eq!(accented.to_string(), r#"unknown health condition "d'été""#);
     let parsed = "d'été".parse::<HealthCondition>();
     assert_eq!(parsed, Err(accented));
@@ -472,4 +464,29 @@ fn given_two_healths_that_differ_in_one_field_then_they_are_not_equal() {
         ..health.clone()
     };
     assert_ne!(twice, health);
+}
+
+#[test]
+fn given_the_constructors_then_they_hold_the_values_given() {
+    let since = OffsetDateTime::UNIX_EPOCH;
+    let detail = "the shared reader of table quotes cannot read".to_owned();
+    let reason = HealthReason::new(HealthCondition::ReaderFailing, since, detail.clone());
+    assert_eq!(
+        reason,
+        HealthReason {
+            condition: HealthCondition::ReaderFailing,
+            since,
+            detail,
+        }
+    );
+    let health = Health::new(HealthState::Degraded, vec![reason.clone()], since);
+    assert_eq!(
+        health,
+        Health {
+            state: HealthState::Degraded,
+            reasons: vec![reason],
+            since,
+        }
+    );
+    assert_eq!(Health::new(HealthState::Ok, Vec::new(), since).reasons, []);
 }

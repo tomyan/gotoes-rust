@@ -10,9 +10,11 @@ use std::fmt;
 
 use super::markers::{MAX_SEQ_REF_MARKER, MAX_SEQ_REF_MARKER_DRAWS, MIN_SEQ_REF_MARKER};
 use super::quote::GoQuoted;
+use crate::error::{StoreError, StoreErrorKind};
 
 /// Why a sequence reference marker was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SeqRefError {
     /// The operating system's random source failed; the text is its error.
     Draw(String),
@@ -142,3 +144,15 @@ impl fmt::Display for SeqRefError {
 }
 
 impl std::error::Error for SeqRefError {}
+
+impl StoreError for SeqRefError {
+    /// [`StoreErrorKind::InvalidSeqRef`] for a reference refused, and
+    /// [`StoreErrorKind::Other`] for a failure of the marker source.
+    fn kind(&self) -> StoreErrorKind {
+        if self.batch_index().is_some() {
+            StoreErrorKind::InvalidSeqRef
+        } else {
+            StoreErrorKind::Other
+        }
+    }
+}

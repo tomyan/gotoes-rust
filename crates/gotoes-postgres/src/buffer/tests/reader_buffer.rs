@@ -50,7 +50,7 @@ fn below(floor: i64, queued: usize, watermark: i64) -> BufferRead {
 }
 
 fn even(metadata: &EventMetadata) -> bool {
-    metadata.seq % 2 == 0
+    metadata.seq.get() % 2 == 0
 }
 
 // Go: postgresstore/buffer_stats_test.go,
@@ -169,7 +169,7 @@ fn given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_on
     let ReadOutcome::Found(found) = buffer.read(i64::MAX - 1, every).outcome else {
         panic!("a read one below the highest sequence finds the entry there");
     };
-    assert_eq!(found.metadata.seq, i64::MAX);
+    assert_eq!(found.metadata.seq.get(), i64::MAX);
 }
 
 #[test]
@@ -215,8 +215,8 @@ fn the_filter_is_asked_only_about_entries_above_the_position() {
     let asked = std::cell::RefCell::new(Vec::new());
 
     let read = reader.read(3, |metadata| {
-        asked.borrow_mut().push(metadata.seq);
-        metadata.seq == 5
+        asked.borrow_mut().push(metadata.seq.get());
+        metadata.seq.get() == 5
     });
 
     assert_eq!(read, found(5, 3, 0, 1, 6));
@@ -296,39 +296,4 @@ fn take_sets_the_watermark_to_its_row_with_no_read_in_progress_and_when_the_wate
     reader.take(entry(7, 10));
     assert_eq!(reader.stats().watermark, 7);
     assert_eq!(reader.stats().entries, 2);
-}
-
-// Go: postgresstore/shared_reader_buffer.go, prefill (`Seq - 1`), take and
-// read (`position < r.buffer.floor`), and postgresstore/buffer.go,
-// evictToBound: int64 arithmetic and comparisons with no clamp at zero.
-// A PostgreSQL store's sequences start at 1; for the others the port does
-// what Go does.
-#[test]
-fn given_sequences_below_zero_then_the_floor_the_watermark_and_reads_are_not_clamped_at_zero() {
-    let mut reader = ReaderBuffer::new(20);
-    reader.cover(-4);
-    reader.begin_read();
-    reader.prefill(vec![entry(-6, 10), entry(-7, 10)], true);
-    reader.end_read();
-    assert_eq!(reader.buffer.floor, -8);
-
-    reader.begin_read();
-    reader.take(entry(-5, 10));
-    reader.take(entry(-3, 10));
-    reader.end_read();
-
-    assert_eq!(
-        reader.stats(),
-        BufferStats {
-            entries: 2,
-            bytes: 20,
-            oldest_seq: -5,
-            newest_seq: -3,
-            watermark: -3,
-        }
-    );
-    assert_eq!(reader.buffer.floor, -6);
-    assert_eq!(reader.read(-7, every), below(-6, 2, -3));
-    assert_eq!(reader.read(-6, every), found(-5, 10, -6, 1, -3));
-    assert_eq!(reader.read(-5, every), found(-3, 10, -6, 0, -3));
 }

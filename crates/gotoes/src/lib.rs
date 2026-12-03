@@ -1,9 +1,40 @@
-//! GoToES for Rust: the event model, filters, query options, idempotency
-//! classification, sequence reference markers, store health and the
-//! reserved-key rule so far. This
-//! crate is a port of the Go module `github.com/gotoesdev/gotoes`;
-//! `MAPPING.md` at the repository root lists each Go item and its form here.
+//! GoToES for Rust: the event model, sequences, filters, query options,
+//! idempotency classification, sequence reference markers, store health,
+//! the reserved-key rule and the errors so far. This crate is a port of the
+//! Go module `github.com/gotoesdev/gotoes`; `MAPPING.md` at the repository
+//! root lists each Go item and its form here.
+//!
+//! # Examples
+//!
+//! An event recording a carrier's quote, decoded from the JSON a store
+//! holds, and the query that reads the quotes stored after it:
+//!
+//! ```
+//! use gotoes::{Event, QueryOptions, Seq, Start};
+//!
+//! let stored = r#"{
+//!     "metadata": {
+//!         "seq": 7,
+//!         "id": "quote-event-7",
+//!         "owner": "team:demo",
+//!         "created": "2026-12-03T09:30:00Z",
+//!         "schema_type": "quote_received_v1",
+//!         "aggregate_type": "delivery",
+//!         "aggregate_id": "delivery-1",
+//!         "namespace": "quotes",
+//!         "origin": {"actor": "carrier:acme"}
+//!     },
+//!     "data": {"carrier": "acme", "price": "12.50"}
+//! }"#;
+//! let event: Event = serde_json::from_str(stored)?;
+//! assert_eq!(event.metadata.seq, Seq::try_from(7)?);
+//!
+//! let after_it = QueryOptions::default().with_start(Start::AfterSeq(event.metadata.seq));
+//! assert_eq!(after_it.start, Start::AfterSeq(Seq::try_from(7)?));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
+mod error;
 mod event;
 mod filter;
 #[cfg(test)]
@@ -14,17 +45,19 @@ mod object_only;
 mod query_options;
 mod reserved_key;
 mod rfc3339;
+mod seq;
 mod seq_ref;
 
+pub use error::{Error, StoreError, StoreErrorKind};
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
 pub use health::{
-    Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
-    UnknownHealthState,
+    Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 };
 pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
-pub use query_options::{QueryOptions, QueryOptionsError};
+pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
+pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 pub use seq_ref::{
     MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, SeqRefMarkers,
     find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,

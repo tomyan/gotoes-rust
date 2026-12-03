@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use gotoes::{QueryOptions, QueryOptionsError};
+use gotoes::{Delivery, QueryOptions, Seq, Start};
 use gotoes_server::{
     CloseReason, DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, Observation,
     ObservationType, RequestRefusal, StreamSettings, StreamSettingsError, event_frame,
@@ -26,27 +26,26 @@ fn given_only_public_items_then_frames_are_built() {
 }
 
 #[test]
-fn given_only_public_items_then_stream_options_are_resolved_and_resumed() {
-    let configured = QueryOptions {
-        from_now: true,
-        to_sequence: Some(9),
-        ..QueryOptions::default()
-    };
+fn given_only_public_items_then_stream_options_are_resolved_and_resumed()
+-> Result<(), gotoes::SeqOutOfRange> {
+    let configured = QueryOptions::default()
+        .with_start(Start::Now)
+        .with_to_seq(Seq::try_from(9)?);
     let header: Option<&str> = Some("7");
     let resumed: Result<QueryOptions, RequestRefusal> = stream_options(&configured, header);
-    let want = QueryOptions {
-        since_sequence: Some(7),
-        stream: true,
-        to_sequence: Some(9),
-        ..QueryOptions::default()
-    };
+    let want = QueryOptions::default()
+        .with_start(Start::AfterSeq(Seq::try_from(7)?))
+        .with_delivery(Delivery::Live)
+        .with_to_seq(Seq::try_from(9)?);
     assert_eq!(resumed, Ok(want));
-    let first: QueryOptions = stream_options(&configured, None).expect("no header is accepted");
-    assert!(first.from_now && first.stream);
+    let first: Result<QueryOptions, RequestRefusal> = stream_options(&configured, None);
+    let first = first.map(|options| (options.start, options.delivery));
+    assert_eq!(first, Ok((Start::Now, Delivery::Live)));
     let sequence: i64 = i64::MAX;
     let after: QueryOptions = resume_after(configured, sequence);
-    assert_eq!(after.since_sequence, Some(i64::MAX));
-    assert!(!after.from_now && !after.stream);
+    assert_eq!(after.start, Start::AfterSeq(Seq::try_from(i64::MAX)?));
+    assert_eq!(after.delivery, Delivery::default());
+    Ok(())
 }
 
 #[test]
@@ -175,8 +174,6 @@ fn given_only_public_items_then_settings_are_built_defaulted_and_validated() {
 fn describe(error: &StreamSettingsError) -> &'static str {
     match error {
         StreamSettingsError::HeartbeatNotPositive => "heartbeat",
-        StreamSettingsError::QueryOptions(QueryOptionsError::StartSelectorConflict) => "conflict",
-        StreamSettingsError::QueryOptions(_) => "query options",
     }
 }
 
@@ -186,11 +183,7 @@ fn given_a_settings_refusal_then_it_is_a_standard_error_and_each_variant_can_be_
         heartbeat: Duration::ZERO,
         max_connection_duration: Duration::ZERO,
         write_timeout: Duration::ZERO,
-        query_options: QueryOptions {
-            from_now: true,
-            latest_n: Some(2),
-            ..QueryOptions::default()
-        },
+        query_options: QueryOptions::default().with_start(Start::Now),
     };
     let error = settings
         .validate()
@@ -206,19 +199,7 @@ fn given_a_settings_refusal_then_it_is_a_standard_error_and_each_variant_can_be_
         heartbeat: Duration::from_secs(1),
         ..settings
     };
-    let error = settings.validate().expect_err("a conflict is refused");
-    assert_eq!(describe(&error), "conflict");
-    let inner: QueryOptionsError = QueryOptionsError::StartSelectorConflict;
-    assert_eq!(error, StreamSettingsError::QueryOptions(inner));
-    let as_standard: &dyn std::error::Error = &error;
-    assert_eq!(
-        as_standard.to_string(),
-        "SSE QueryOptions: start selectors cannot be combined"
-    );
-    let source = as_standard
-        .source()
-        .expect("the store's reason is the source");
-    assert_eq!(source.to_string(), "start selectors cannot be combined");
+    assert_eq!(settings.validate(), Ok(()));
 }
 
 fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}

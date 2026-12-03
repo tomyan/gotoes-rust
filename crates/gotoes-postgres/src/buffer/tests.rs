@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use gotoes::{EventMetadata, Origin};
+use gotoes::{EventMetadata, Origin, Seq};
 use time::OffsetDateTime;
 
 use super::event_buffer::BufferEntry;
@@ -28,7 +28,7 @@ fn payload(seq: i64, size: usize) -> Vec<u8> {
 fn entry(seq: i64, size: usize) -> BufferEntry {
     BufferEntry {
         metadata: EventMetadata {
-            seq,
+            seq: Seq::try_from(seq).expect("a buffer entry's sequence is 1 or more"),
             id: format!("quote-event-{seq}"),
             owner: "team:demo".to_owned(),
             created: OffsetDateTime::UNIX_EPOCH,

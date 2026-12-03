@@ -109,6 +109,7 @@ fn search_fields(error: &SeqRefError) -> String {
         SeqRefError::NoSequence { .. }
         | SeqRefError::SpanOutsideData { .. }
         | SeqRefError::SpanHoldsOtherBytes { .. } => String::new(),
+        _ => "a refusal this test does not name".to_owned(),
     }
 }
 
@@ -141,6 +142,7 @@ fn patch_fields(error: &SeqRefError) -> String {
         | SeqRefError::MarkerMissing { .. }
         | SeqRefError::MarkerRepeated { .. }
         | SeqRefError::MarkerInsideLongerToken { .. } => String::new(),
+        _ => "a refusal this test does not name".to_owned(),
     }
 }
 

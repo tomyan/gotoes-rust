@@ -9,9 +9,7 @@
 
 use std::collections::HashSet;
 
-use crate::{
-    HealthCondition, HealthState, UnknownHealthCondition, UnknownHealthState, refuse_reserved_key,
-};
+use crate::{HealthCondition, HealthState, ParseHealthError, refuse_reserved_key};
 
 /// The strings of Go's three states.
 const STATE_NAMES: [&str; 3] = ["ok", "degraded", "failed"];
@@ -189,13 +187,12 @@ fn given_a_generated_string_that_is_not_a_states_name_when_parsed_then_it_is_ref
                 assert_eq!(state.as_str(), text);
                 accepted += 1;
             }
-            Err(error) => assert_refused(
-                &text,
-                &STATE_NAMES,
-                &error.name,
-                &error.to_string(),
-                "state",
-            ),
+            Err(error) => {
+                let ParseHealthError::UnknownState(name) = &error else {
+                    panic!("{text:?} is refused as a state: {error:?}");
+                };
+                assert_refused(&text, &STATE_NAMES, name, &error.to_string(), "state");
+            }
         }
     }
     assert!(accepted >= STATE_NAMES.len(), "each real name was tried");
@@ -215,13 +212,18 @@ fn given_a_generated_string_that_is_not_a_conditions_name_when_parsed_then_it_is
                 assert_eq!(condition.as_str(), text);
                 accepted += 1;
             }
-            Err(error) => assert_refused(
-                &text,
-                &CONDITION_NAMES,
-                &error.name,
-                &error.to_string(),
-                "condition",
-            ),
+            Err(error) => {
+                let ParseHealthError::UnknownCondition(name) = &error else {
+                    panic!("{text:?} is refused as a condition: {error:?}");
+                };
+                assert_refused(
+                    &text,
+                    &CONDITION_NAMES,
+                    name,
+                    &error.to_string(),
+                    "condition",
+                );
+            }
         }
     }
     assert!(
@@ -304,9 +306,9 @@ fn names_in_range(index: usize) -> impl Iterator<Item = String> {
 fn assert_quoted_as_debug_in_range(index: usize) {
     let mut tried = 0;
     for name in names_in_range(index) {
-        let state = UnknownHealthState { name: name.clone() };
+        let state = ParseHealthError::UnknownState(name.clone());
         assert_eq!(state.to_string(), format!("unknown health state {name:?}"));
-        let condition = UnknownHealthCondition { name: name.clone() };
+        let condition = ParseHealthError::UnknownCondition(name.clone());
         assert_eq!(
             condition.to_string(),
             format!("unknown health condition {name:?}")

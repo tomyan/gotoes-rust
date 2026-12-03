@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use gotoes::{QueryOptions, QueryOptionsError};
+use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
 use super::{
@@ -38,71 +38,56 @@ fn given_a_heartbeat_of_zero_when_validated_then_it_is_refused() {
     assert!(error.source().is_none());
 }
 
-// Go: TestNewHandler_GivenConflictingStartSelectors_WhenConstructed_ThenReturnsTheStoresValidationError
-#[test]
-fn given_conflicting_start_selectors_when_validated_then_the_stores_refusal_is_returned() {
-    let cases = [
-        (
-            "FromNow and LatestN",
-            QueryOptions {
-                from_now: true,
-                latest_n: Some(2),
-                ..QueryOptions::default()
-            },
-        ),
-        (
-            "FromNow and SinceSequence",
-            QueryOptions {
-                from_now: true,
-                since_sequence: Some(1),
-                ..QueryOptions::default()
-            },
-        ),
-        (
-            "FromTime and FromInterval",
-            QueryOptions {
-                from_time: Some(OffsetDateTime::UNIX_EPOCH),
-                from_interval: Some(Duration::from_hours(1)),
-                ..QueryOptions::default()
-            },
-        ),
+/// The sequence `value`, which the test knows is 1 or more.
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("a test's sequence is 1 or more")
+}
+
+/// Query options with each start, each with each delivery.
+fn every_query_option() -> Vec<QueryOptions> {
+    let starts = [
+        Start::Beginning,
+        Start::AfterSeq(seq(1)),
+        Start::Time(OffsetDateTime::UNIX_EPOCH),
+        Start::Interval(Duration::from_hours(1)),
+        Start::Now,
+        Start::LatestOfSchemaType("quote_received".to_owned()),
     ];
-    for (name, query_options) in cases {
+    let read = HistoricalRead::default()
+        .with_from_primary(true)
+        .with_at_least(seq(7));
+    let deliveries = [
+        Delivery::default(),
+        Delivery::Historical(read),
+        Delivery::Live,
+    ];
+    starts
+        .iter()
+        .flat_map(|start| {
+            deliveries.map(|delivery| {
+                QueryOptions::default()
+                    .with_start(start.clone())
+                    .with_delivery(delivery)
+            })
+        })
+        .collect()
+}
+
+// Go: TestNewHandler_GivenConflictingStartSelectors_WhenConstructed_ThenReturnsTheStoresValidationError.
+// Go's three conflicting configurations ("FromNow and LatestN", "FromNow
+// and SinceSequence", "FromTime and FromInterval") cannot be written since
+// slice I1: `QueryOptions` holds one start. Every start, with every
+// delivery, is accepted; `table_tests.rs` checks that Go refuses each
+// configuration that has no form.
+#[test]
+fn given_each_start_and_delivery_when_validated_then_it_is_accepted() {
+    for query_options in every_query_option() {
         let settings = StreamSettings {
             query_options,
             ..valid()
         };
-        let error = settings.validate().expect_err("a conflict is refused");
-        let text = error.to_string();
-        assert!(text.contains("QueryOptions"), "{name}: {text}");
-        assert!(
-            text.contains("start selectors cannot be combined"),
-            "{name}: {text}"
-        );
-        assert_eq!(text, "SSE QueryOptions: start selectors cannot be combined");
+        assert_eq!(settings.validate(), Ok(()), "{settings:?}");
     }
-}
-
-#[test]
-fn given_refused_query_options_then_the_stores_reason_is_carried_and_is_the_source() {
-    let settings = StreamSettings {
-        query_options: QueryOptions {
-            at_least_sequence: Some(-3),
-            ..QueryOptions::default()
-        },
-        ..valid()
-    };
-    let error = settings
-        .validate()
-        .expect_err("a negative value is refused");
-    let inner = QueryOptionsError::NegativeAtLeastSequence(-3);
-    assert_eq!(error, StreamSettingsError::QueryOptions(inner.clone()));
-    assert_eq!(
-        error.to_string(),
-        "SSE QueryOptions: QueryOptions.AtLeastSequence must not be negative; it is -3"
-    );
-    let source = error.source().expect("the store's reason is the source");
-    assert_eq!(source.to_string(), inner.to_string());
 }
 
 #[test]
@@ -117,20 +102,18 @@ fn given_valid_settings_then_they_are_accepted_with_or_without_defaults() {
 }
 
 #[test]
-fn given_a_zero_heartbeat_and_refused_options_then_the_heartbeat_is_reported_first() {
-    let settings = StreamSettings {
-        heartbeat: Duration::ZERO,
-        query_options: QueryOptions {
-            from_now: true,
-            latest_n: Some(2),
-            ..QueryOptions::default()
-        },
-        ..valid()
-    };
-    assert_eq!(
-        settings.validate(),
-        Err(StreamSettingsError::HeartbeatNotPositive)
-    );
+fn given_a_zero_heartbeat_then_it_is_refused_whatever_the_query_options() {
+    for query_options in every_query_option() {
+        let settings = StreamSettings {
+            heartbeat: Duration::ZERO,
+            query_options,
+            ..valid()
+        };
+        assert_eq!(
+            settings.validate(),
+            Err(StreamSettingsError::HeartbeatNotPositive)
+        );
+    }
 }
 
 #[test]
@@ -141,11 +124,9 @@ fn given_the_defaults_then_they_are_five_minutes_and_fifteen_seconds() {
 
 #[test]
 fn given_limits_of_zero_then_each_takes_its_default_and_nothing_else_changes() {
-    let query_options = QueryOptions {
-        from_now: true,
-        to_sequence: Some(9),
-        ..QueryOptions::default()
-    };
+    let query_options = QueryOptions::default()
+        .with_start(Start::Now)
+        .with_to_seq(seq(9));
     let settings = StreamSettings {
         query_options: query_options.clone(),
         ..valid()

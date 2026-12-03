@@ -1,3 +1,53 @@
+src/error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum StoreErrorKind {
+src/error.rs: StreamClosed,
+src/error.rs: StoreNotStarted,
+src/error.rs: StoreClosed,
+src/error.rs: StoreReadOnly,
+src/error.rs: PrimaryUnavailable,
+src/error.rs: ReplicaBehind,
+src/error.rs: SequenceNotCommitted,
+src/error.rs: EventAlreadyExists,
+src/error.rs: IdempotencyConflict,
+src/error.rs: EventNotFound,
+src/error.rs: NotSupported,
+src/error.rs: EventEvicted,
+src/error.rs: ReservedKey,
+src/error.rs: InvalidSeqRef,
+src/error.rs: Other,
+src/error.rs: impl StoreErrorKind {
+src/error.rs: #[must_use]
+src/error.rs: pub const fn as_str(self) -> &'static str {
+src/error.rs: impl fmt::Display for StoreErrorKind {
+src/error.rs: pub trait StoreError: std::error::Error {
+src/error.rs: fn kind(&self) -> StoreErrorKind;
+src/error.rs: fn is_stream_closed(&self) -> bool {
+src/error.rs: fn is_store_not_started(&self) -> bool {
+src/error.rs: fn is_store_closed(&self) -> bool {
+src/error.rs: fn is_store_read_only(&self) -> bool {
+src/error.rs: fn is_primary_unavailable(&self) -> bool {
+src/error.rs: fn is_replica_behind(&self) -> bool {
+src/error.rs: fn is_sequence_not_committed(&self) -> bool {
+src/error.rs: fn is_event_already_exists(&self) -> bool {
+src/error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Seq(SeqOutOfRange),
+src/error.rs: ParseSeq(ParseSeqError),
+src/error.rs: ReservedKey(ReservedKeyError),
+src/error.rs: SeqRef(SeqRefError),
+src/error.rs: ParseHealth(ParseHealthError),
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<SeqOutOfRange> for Error {
+src/error.rs: impl From<ParseSeqError> for Error {
+src/error.rs: impl From<ReservedKeyError> for Error {
+src/error.rs: impl From<SeqRefError> for Error {
+src/error.rs: impl From<ParseHealthError> for Error {
 src/event.rs: #[derive(Debug, Clone, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 src/event.rs: pub struct Event<T = Box<RawValue>> {
@@ -7,7 +57,7 @@ src/event.rs: pub data: T,
 src/event.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct EventMetadata {
-src/event.rs: pub seq: i64,
+src/event.rs: pub seq: Seq,
 src/event.rs: pub id: String,
 src/event.rs: pub owner: String,
 src/event.rs: #[serde(with = "crate::rfc3339")]
@@ -56,11 +106,19 @@ src/filter.rs: pub fn matches(&self, metadata: &EventMetadata) -> bool {
 src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct Health {
 src/health.rs: pub state: HealthState,
 src/health.rs: pub reasons: Vec<HealthReason>,
 src/health.rs: pub since: OffsetDateTime,
-src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/health.rs: impl Health {
+src/health.rs: #[must_use]
+src/health.rs: pub const fn new(
+src/health.rs: state: HealthState,
+src/health.rs: reasons: Vec<HealthReason>,
+src/health.rs: since: OffsetDateTime,
+src/health.rs: ) -> Self {
+src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/health.rs: pub enum HealthState {
 src/health.rs: Ok,
 src/health.rs: Degraded,
@@ -71,16 +129,24 @@ src/health.rs: pub const fn as_str(self) -> &'static str {
 src/health.rs: impl fmt::Display for HealthState {
 src/health.rs: impl FromStr for HealthState {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/health.rs: pub struct UnknownHealthState {
-src/health.rs: pub name: String,
-src/health.rs: impl fmt::Display for UnknownHealthState {
-src/health.rs: impl std::error::Error for UnknownHealthState {}
+src/health.rs: #[non_exhaustive]
+src/health.rs: pub enum ParseHealthError {
+src/health.rs: UnknownState(String),
+src/health.rs: UnknownCondition(String),
+src/health.rs: impl fmt::Display for ParseHealthError {
+src/health.rs: impl std::error::Error for ParseHealthError {}
+src/health.rs: impl StoreError for ParseHealthError {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct HealthReason {
 src/health.rs: pub condition: HealthCondition,
 src/health.rs: pub since: OffsetDateTime,
 src/health.rs: pub detail: String,
-src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/health.rs: impl HealthReason {
+src/health.rs: #[must_use]
+src/health.rs: pub const fn new(condition: HealthCondition, since: OffsetDateTime, detail: String) -> Self {
+src/health.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/health.rs: #[non_exhaustive]
 src/health.rs: pub enum HealthCondition {
 src/health.rs: ErasureOverdue,
 src/health.rs: ReaderFailing,
@@ -101,17 +167,13 @@ src/health.rs: #[must_use]
 src/health.rs: pub const fn as_str(self) -> &'static str {
 src/health.rs: impl fmt::Display for HealthCondition {
 src/health.rs: impl FromStr for HealthCondition {
-src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/health.rs: pub struct UnknownHealthCondition {
-src/health.rs: pub name: String,
-src/health.rs: impl fmt::Display for UnknownHealthCondition {
-src/health.rs: impl std::error::Error for UnknownHealthCondition {}
 src/health.rs: pub trait HealthReporter {
 src/health.rs: fn health(&self) -> Health;
 src/idempotency/number.rs: #[derive(PartialEq, Eq)]
 src/idempotency/parse.rs: impl Open {
 src/idempotency/parse.rs: impl Reader<'_> {
-src/idempotency.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/idempotency.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/idempotency.rs: #[non_exhaustive]
 src/idempotency.rs: pub enum IdempotencyConflictReason {
 src/idempotency.rs: SchemaTypeDiffers,
 src/idempotency.rs: PayloadDiffers,
@@ -125,47 +187,67 @@ src/idempotency.rs: stored_data: &[u8],
 src/idempotency.rs: ) -> Option<IdempotencyConflictReason> {
 src/idempotency.rs: #[must_use]
 src/idempotency.rs: pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
+src/lib.rs: pub use error::{Error, StoreError, StoreErrorKind};
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
 src/lib.rs: pub use health::{
-src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, UnknownHealthCondition,
-src/lib.rs: UnknownHealthState,
+src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 src/lib.rs: };
 src/lib.rs: pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
-src/lib.rs: pub use query_options::{QueryOptions, QueryOptionsError};
+src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
+src/lib.rs: pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 src/lib.rs: pub use seq_ref::{
 src/lib.rs: MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, SeqRefMarkers,
 src/lib.rs: find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,
 src/lib.rs: };
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
-src/query_options.rs: pub struct QueryOptions {
-src/query_options.rs: pub since_sequence: Option<i64>,
-src/query_options.rs: pub from_interval: Option<Duration>,
-src/query_options.rs: pub from_time: Option<OffsetDateTime>,
-src/query_options.rs: pub from_now: bool,
-src/query_options.rs: pub from_latest_schema_type: Option<String>,
-src/query_options.rs: pub stream: bool,
-src/query_options.rs: pub latest_n: Option<u32>,
-src/query_options.rs: pub to_sequence: Option<i64>,
+src/query_options.rs: #[non_exhaustive]
+src/query_options.rs: pub enum Start {
+src/query_options.rs: #[default]
+src/query_options.rs: Beginning,
+src/query_options.rs: AfterSeq(Seq),
+src/query_options.rs: Time(OffsetDateTime),
+src/query_options.rs: Interval(Duration),
+src/query_options.rs: Now,
+src/query_options.rs: LatestOfSchemaType(String),
+src/query_options.rs: LatestN(NonZeroU32),
+src/query_options.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/query_options.rs: #[non_exhaustive]
+src/query_options.rs: pub enum Delivery {
+src/query_options.rs: Historical(HistoricalRead),
+src/query_options.rs: Live,
+src/query_options.rs: impl Default for Delivery {
+src/query_options.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/query_options.rs: #[non_exhaustive]
+src/query_options.rs: pub struct HistoricalRead {
 src/query_options.rs: pub from_primary: bool,
-src/query_options.rs: pub at_least_sequence: Option<i64>,
-src/query_options.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/query_options.rs: pub enum QueryOptionsError {
-src/query_options.rs: StartSelectorConflict,
-src/query_options.rs: FromPrimaryOnLiveQuery,
-src/query_options.rs: AtLeastSequenceOnLiveQuery,
-src/query_options.rs: NegativeAtLeastSequence(i64),
-src/query_options.rs: impl fmt::Display for QueryOptionsError {
-src/query_options.rs: impl std::error::Error for QueryOptionsError {}
+src/query_options.rs: pub at_least: Option<Seq>,
+src/query_options.rs: impl HistoricalRead {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub const fn with_from_primary(mut self, from_primary: bool) -> Self {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub const fn with_at_least(mut self, at_least: Seq) -> Self {
+src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/query_options.rs: #[non_exhaustive]
+src/query_options.rs: pub struct QueryOptions {
+src/query_options.rs: pub start: Start,
+src/query_options.rs: pub delivery: Delivery,
+src/query_options.rs: pub to_seq: Option<Seq>,
 src/query_options.rs: impl QueryOptions {
-src/query_options.rs: pub fn validate(&self) -> Result<(), QueryOptionsError> {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub fn with_start(mut self, start: Start) -> Self {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub const fn with_delivery(mut self, delivery: Delivery) -> Self {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub const fn with_to_seq(mut self, to_seq: Seq) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: #[must_use]
-src/query_options.rs: pub fn at_least_target(&self) -> Option<i64> {
+src/query_options.rs: pub fn at_least_target(&self) -> Option<Seq> {
 src/reserved_key.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/reserved_key.rs: #[non_exhaustive]
 src/reserved_key.rs: pub struct ReservedKeyError {
 src/reserved_key.rs: impl ReservedKeyError {
 src/reserved_key.rs: #[must_use]
@@ -174,8 +256,38 @@ src/reserved_key.rs: #[must_use]
 src/reserved_key.rs: pub const fn aggregate_type(&self) -> &str {
 src/reserved_key.rs: impl fmt::Display for ReservedKeyError {
 src/reserved_key.rs: impl std::error::Error for ReservedKeyError {}
+src/reserved_key.rs: impl StoreError for ReservedKeyError {
 src/reserved_key.rs: pub fn refuse_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
+src/seq.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+src/seq.rs: pub struct Seq(i64);
+src/seq.rs: impl Seq {
+src/seq.rs: #[must_use]
+src/seq.rs: pub const fn get(self) -> i64 {
+src/seq.rs: impl TryFrom<i64> for Seq {
+src/seq.rs: impl From<Seq> for i64 {
+src/seq.rs: impl FromStr for Seq {
+src/seq.rs: impl fmt::Display for Seq {
+src/seq.rs: impl Serialize for Seq {
+src/seq.rs: impl<'de> Deserialize<'de> for Seq {
+src/seq.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/seq.rs: #[non_exhaustive]
+src/seq.rs: pub struct SeqOutOfRange {
+src/seq.rs: impl SeqOutOfRange {
+src/seq.rs: #[must_use]
+src/seq.rs: pub const fn value(&self) -> i64 {
+src/seq.rs: impl fmt::Display for SeqOutOfRange {
+src/seq.rs: impl std::error::Error for SeqOutOfRange {}
+src/seq.rs: impl StoreError for SeqOutOfRange {
+src/seq.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/seq.rs: #[non_exhaustive]
+src/seq.rs: pub enum ParseSeqError {
+src/seq.rs: NotAnInteger(ParseIntError),
+src/seq.rs: OutOfRange(SeqOutOfRange),
+src/seq.rs: impl fmt::Display for ParseSeqError {
+src/seq.rs: impl std::error::Error for ParseSeqError {
+src/seq.rs: impl StoreError for ParseSeqError {
 src/seq_ref/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/seq_ref/error.rs: #[non_exhaustive]
 src/seq_ref/error.rs: pub enum SeqRefError {
 src/seq_ref/error.rs: Draw(String),
 src/seq_ref/error.rs: MarkerOutOfRange(i64),
@@ -212,6 +324,7 @@ src/seq_ref/error.rs: },
 src/seq_ref/error.rs: impl SeqRefError {
 src/seq_ref/error.rs: impl fmt::Display for SeqRefError {
 src/seq_ref/error.rs: impl std::error::Error for SeqRefError {}
+src/seq_ref/error.rs: impl StoreError for SeqRefError {
 src/seq_ref/find.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 src/seq_ref/find.rs: pub struct SeqRefMarker {
 src/seq_ref/find.rs: pub marker: i64,
