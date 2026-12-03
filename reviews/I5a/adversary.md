@@ -1,14 +1,56 @@
-Commit: 67590438ed5bab08a4128918b481d655b387cd75
+Commit: eee506c410452adeb9eee1c03ac45c045858d214
 Verdict: pass
 
-# Test-adversary review of slice I5a, round 1
+# Test-adversary review of slice I5a, round 2
+
+## Round 2 (eee506c410452adeb9eee1c03ac45c045858d214)
+
+Between round 1 (6759043) and this commit, only tests and records changed.
+`git diff 6759043 eee506c` shows no change outside test files and `.md`
+files. Three tests changed:
+- the append statement tests and the schema-check golden tests now check
+  the cases with a refused table name under an accepted name put in its
+  place;
+- `reader_failure::tests::given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them`
+  now checks by address that the cause's error value is the one given.
+
+The unchanged commit passes all 433 tests. Each round-1 diff below was
+applied again with `git apply` and run with
+`timeout 300 cargo nextest run -p gotoes-postgres --no-fail-fast`:
+- all 31 round-1 wrong implementations are still refused, each by the same
+  number of failing tests as in round 1;
+- E1 and E6 still pass, and are still equivalent.
+
+New attempts on the code the changed tests reach:
+
+F1. The schema check compares constraint names derived from a fixed table:
+```diff
+-            let name = constraint_name(table_name.as_str(), want.suffix);
++            let name = constraint_name("events", want.suffix);
+```
+Caught by `schema_check::catalogue_tests::given_the_rows_of_a_table_of_another_name_then_every_index_and_constraint_is_missing`,
+`schema_check::tests::given_a_table_that_differs_from_apply_schema_then_the_error_names_the_table_and_every_difference`
+and others.
+
+F2. The same for index names (`index_name("events", want.suffix)`). Caught
+by `schema_check::tests::given_a_column_the_operator_added_then_the_table_is_accepted`,
+`schema_check::catalogue_tests::given_the_rows_in_another_order_then_the_result_is_the_same`
+and others.
+
+`ReaderProblem::record` returning a new cause with the same text instead of
+the one given would be a deliberate edit. The new address check now refuses
+it.
+
+No class (a), (b) or (c) variant passed in round 2.
+
+## Round 1 (67590438ed5bab08a4128918b481d655b387cd75)
 
 Base 6fbc6a026766dc5a8c6a51bdcf4f0d18c2e95f9c. Every attempt was applied in a
 scratch worktree and run with
 `timeout 300 cargo nextest run -p gotoes-postgres --no-fail-fast` (433 tests,
 the database tests included). The unchanged commit passes all 433.
 
-29 wrong implementations were tried. Every one was refused by at least one
+31 wrong implementations were tried. Every one was refused by at least one
 test. Two further edits passed, and both are equivalent: no input gives a
 different result (see "Equivalent edits").
 
