@@ -31,7 +31,7 @@ while IFS= read -r file; do
     [ "$lines" -le 300 ] || fail "$file has $lines lines; a source file has at most 300"
     while IFS= read -r hit; do
       fail "$file:${hit%%:*}: a test outside a test file (move it to tests.rs, *_tests.rs or tests/)"
-    done < <(grep -nE '#!?\[.*\b(test|rstest|proptest|test_case|quickcheck)\b|\bproptest!' "$file" | grep -vE '^[0-9]+:\s*#\[cfg\(test\)\]\s*$' || true)
+    done < <(grep -nE "$TEST_ATTRIBUTE_PATTERN" "$file" | grep -vE '^[0-9]+:\s*#\[cfg\(test\)\]\s*$' || true)
   fi
   while IFS= read -r hit; do
     fail "$file:${hit%%:*}: #[macro_export] makes a macro public with no line in lib.rs; it is refused"

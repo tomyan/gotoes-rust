@@ -15,6 +15,11 @@ is_test_file() {
   esac
 }
 
+# TEST_ATTRIBUTE_PATTERN: an attribute or macro that makes a test, as the
+# structure check and the commit rules recognise it (grep -E). A line that is
+# only #[cfg(test)] matches and makes no test; each caller leaves it out.
+TEST_ATTRIBUTE_PATTERN='#!?\[.*\b(test|rstest|proptest|test_case|quickcheck)\b|\bproptest!'
+
 # is_factory_file PATH: the gate's own configuration. Only a factory: commit
 # may change it, so that a refactoring cannot loosen the checks it runs under.
 is_factory_file() {

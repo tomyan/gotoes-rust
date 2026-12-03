@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""test-lines-check NAME OLD NEW: what a refactor: commit may change in a test file.
+
+OLD and NEW are the file's contents before and after the commit; NAME is the
+path printed in a refusal. Exits 0 when, for a .rs file, the two differ only
+in `use` declarations (a declaration that runs over several lines is taken
+to its `;`), `mod name;` declarations, `#[path = "..."]` attributes and
+blank lines. Any other file must be unchanged. Otherwise prints the first
+other line that differs and exits 1 (founder decision 15, 2026-12-03;
+FACTORY.md, "Commit rules").
+"""
+import difflib
+import re
+import sys
+
+VISIBILITY = r"(pub(\([^)]*\))?\s+)?"
+USE = re.compile(r"\s*" + VISIBILITY + r"use\b")
+PATH = r'#\[path\s*=\s*"[^"]*"\]'
+MOD = re.compile(r"\s*(" + PATH + r"\s*)?" + VISIBILITY + r"mod\s+\w+\s*;\s*(//.*)?$")
+PATH_ONLY = re.compile(r"\s*" + PATH + r"\s*(//.*)?$")
+
+
+def body(text):
+    """The lines a refactor: commit may not change, with their line numbers."""
+    kept = []
+    in_use = False
+    for number, line in enumerate(text.split("\n"), 1):
+        if in_use or USE.match(line):
+            in_use = ";" not in line
+            rest = "" if in_use else line.split(";", 1)[1].strip()
+            if rest and not rest.startswith("//"):
+                kept.append((number, rest))
+            continue
+        if MOD.match(line) or PATH_ONLY.match(line) or not line.strip():
+            continue
+        kept.append((number, line))
+    return kept
+
+
+def read(path):
+    with open(path, "rb") as source:
+        return source.read().decode("utf-8", "surrogateescape")
+
+
+def main():
+    name, old_path, new_path = sys.argv[1:4]
+    old, new = read(old_path), read(new_path)
+    if not name.endswith(".rs"):
+        if old == new:
+            return 0
+        print(f"{name}: a refactor commit may rename or move this file but not change it", file=sys.stderr)
+        return 1
+    before, after = body(old), body(new)
+    old_lines = [line for _, line in before]
+    new_lines = [line for _, line in after]
+    if old_lines == new_lines:
+        return 0
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    tag, i1, _i2, j1, _j2 = next(op for op in matcher.get_opcodes() if op[0] != "equal")
+    if j1 < len(after) and tag != "delete":
+        where, line = after[j1]
+    else:
+        where, line = before[i1]
+        where = f"{where} (before the commit)"
+    print(
+        f"{name}:{where}: a refactor commit may change only use and mod declarations "
+        f"and #[path] attributes in a test file; this line changed: {line.strip()}",
+        file=sys.stderr,
+    )
+    return 1
+
+
+sys.exit(main())

@@ -8,7 +8,7 @@ Work is cut into slices: the smallest change that adds one behaviour a person co
 
 1. **Red.** Port the Go tests for the behaviour, and write the tests Go did not need (cancellation by drop). Run them and see them fail for the reason expected.
 2. **Green.** Write the least code that passes. `scripts/check fast` passes.
-3. **Refactor.** With the tests green, make the code say what it does. Each refactoring is its own `refactor:` commit, which the commit rules stop from touching a test.
+3. **Refactor.** With the tests green, make the code say what it does. Each refactoring is its own `refactor:` commit, which the commit rules stop from changing a test: it may move or rename a test file and change its imports, nothing more.
 4. **Commit and push.** The `slice(ID):` commit holds the tests and the code together. The pre-commit hook runs the fast gate; the pre-push hook runs the deep gate, including the mutation gate. CI runs the same script.
 5. **Review.** Three reviewers, started with no knowledge of the author's reasoning, each write a report (below). Findings are fixed; each reviewer makes a confirm pass on the fixed commit.
 6. **Merge.** `scripts/merge-slice ID` checks everything again and fast-forwards `main`.
@@ -52,11 +52,13 @@ The budgets are targets, not yet measured against a workspace of real size. When
   | Subject | Must |
   |---|---|
   | `slice(ID): ...` | add lines to a test file |
-  | `refactor: ...` | change no test file |
+  | `refactor: ...` | add or delete no test file; in a test file, which it may rename or move, change only `use` and `mod` declarations and `#[path]` attributes; leave the number of tests as it was |
   | `tidy: ...` | change no test file |
   | `factory: ...` | change nothing under `crates/` or `golden/`, except a crate's `public-surface.txt` or `public-items.txt` |
   | `docs: ...` | change nothing under `crates/` or `golden/` |
   | `merge: ...` | be a merge commit |
+
+  The rule for a `refactor:` commit is the founder's decision of 2026-12-03 (`PLAN.md` section 10, decision 15), made so that moving tests beside the code they test, or renaming a test file, does not need a `slice(ID):` commit. With rename detection (`git diff-tree -M`), each test file the commit touches must be renamed, moved or modified, never added or deleted, and must stay a test file. `scripts/test-lines-check` then compares the file before and after with every `use` declaration (to its `;`, over several lines if need be), every `mod name;` declaration, every `#[path = "..."]` attribute and every blank line taken out; what remains must be the same, line for line. A test file that is not Rust source, such as a reference file under `golden/`, must be unchanged. The number of tests is counted twice, before and after the commit, by text search over `crates/` with `git grep`, and both counts must be equal: the lines of test files that match the pattern the structure check uses to recognise a test attribute (`TEST_ATTRIBUTE_PATTERN` in `scripts/lib.sh`), less those that are only `#[cfg(test)]`; and the declarations `mod name;` that bring a test file into the build, which are those written in a test file and those of a module named `tests` or ending in `_tests`. The second count is there because the rule lets a `mod` line change, and removing one stops a test file being compiled while every test attribute stays in place. A `tidy:` commit still changes no test file.
 
   Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `deny.toml`, `rust-toolchain.toml`, a `clippy.toml` or `rustfmt.toml` in any directory, and the `[workspace.lints]` table of the root `Cargo.toml`. These are the ways found so far in which a commit of another kind could loosen the checks it runs under; the list is not proven complete.
 
@@ -118,6 +120,7 @@ A factoring review is also run at once when a slice had to work around the exist
 - That the files under `golden/` are what the generator writes. The reviewers regenerate them and compare; the gate does not, because it has no Go checkout.
 - That the ID given to `merge-slice` is the slice in the commits being merged.
 - That a public item matches its approved row in `MAPPING.md`. The cold reviewer checks it by reading. Each crate has an integration test under `tests/` that uses only its public items, naming every field and every error variant, so an item it uses cannot stop being public or change shape unnoticed; the sixth adversary review of slices A2 to A4 showed that without it five such changes passed every test. A name made public at the crate root is a new line in the crate's `public-items.txt`, which the structure check forces and the cold reviewer reads against `MAPPING.md`. The check is a text search over `lib.rs` and is not complete. `public-surface.txt` records each line that declares something `pub`, so a field or method made public, or a changed type on such a line, changes that file. Known forms neither check sees: a trait implemented by a macro; a re-export written by a macro that is handed `pub` as a visibility, so that the text `pub use` is never written, when the item re-exported was already a recorded `pub` line (a new item's declaration is a new line of `public-surface.txt` and is seen, as is a public module declared beside a function of the same name); and a macro exported under an attribute spelled another way than `macro_export`. There may be others. A recorded snapshot of each crate's public API, compared in the gate, would catch both; it is the next addition to the factory.
+- That a `refactor:` commit's change to a test file's imports leaves each test calling what it called before. A changed `use` line can bring in a different function or type of the same name, and the assertion then checks something else with no other line changed. The two counts of tests are text searches: a test module declared under another name from a source file (`#[path = "x_tests.rs"] mod checks;`), or a test made by an attribute the pattern does not recognise, is not counted.
 - Test coverage as a number. The mutation gate is the stronger check on changed lines; a coverage threshold is not enforced.
 
 ## Defects found in the factory

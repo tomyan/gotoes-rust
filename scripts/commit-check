@@ -2,7 +2,12 @@
 # Commit rules, over every commit this branch adds to main.
 #   slice(ID): ...   behaviour: tests and code together. Must add lines to a
 #                    test file.
-#   refactor: ...    no behaviour change. Must change no test file.
+#   refactor: ...    no behaviour change. May rename or move a test file and,
+#                    within a test file, change only use and mod declarations
+#                    and #[path] attributes (scripts/test-lines-check); may
+#                    not add or delete a test file; must leave the number of
+#                    tests and of test module declarations as they were
+#                    (founder decision 15, 2026-12-03).
 #   tidy: ...        formatting, renames, comments. Must change no test file.
 #   factory: ...     the gate, CI, review agents, tooling. Must change no file
 #                    under crates/ or golden/, except a crate's
@@ -32,6 +37,71 @@ if [ $# -eq 1 ]; then
   check_subject "$(head -n 1 "$1")"
   exit
 fi
+
+# test_count REV: the lines of REV's test files that the structure check
+# recognises as test attributes, less those that are only #[cfg(test)].
+# Tests may stand only in test files, so the count changes when a test is
+# added or deleted. It is a count of lines, not of tests: a comment that
+# matches is counted too (875 lines for 874 tests at b4b35f6).
+test_count() {
+  local rev=$1 count=0 hit path text
+  while IFS= read -r hit; do
+    hit=${hit#"$rev":}
+    path=${hit%%:*}
+    text=${hit#*:}
+    is_test_file "$path" || continue
+    [[ "$text" =~ ^[[:space:]]*#\[cfg\(test\)\][[:space:]]*$ ]] && continue
+    count=$((count + 1))
+  done < <(git grep -E "$TEST_ATTRIBUTE_PATTERN" "$rev" -- 'crates/*.rs' || true)
+  echo "$count"
+}
+
+# test_module_count REV: the declarations "mod name;" in REV that bring a
+# test file into the build: those written in a test file, and those of a
+# module named tests or ending in _tests. A refactor commit may change mod
+# lines, so without this count it could stop a test file being compiled.
+test_module_count() {
+  local rev=$1 count=0 hit path text
+  local pattern='^[[:space:]]*(#\[path[^]]*\][[:space:]]*)?(pub(\([^)]*\))?[[:space:]]+)?mod[[:space:]]+[A-Za-z0-9_]+[[:space:]]*;'
+  while IFS= read -r hit; do
+    hit=${hit#"$rev":}
+    path=${hit%%:*}
+    text=${hit#*:}
+    if is_test_file "$path" || [[ "$text" =~ mod[[:space:]]+(tests|[A-Za-z0-9_]*_tests)[[:space:]]*\; ]]; then
+      count=$((count + 1))
+    fi
+  done < <(git grep -E "$pattern" "$rev" -- 'crates/*.rs' || true)
+  echo "$count"
+}
+
+# refactor_tests COMMIT SHORT: the rule for test files in a refactor commit.
+# Prints each refusal and returns 1 when there is one.
+refactor_tests() {
+  local commit=$1 short=$2 problems=0 status old new before after
+  while IFS=$'\t' read -r status old new; do
+    new=${new:-$old}
+    is_test_file "$old" || is_test_file "$new" || continue
+    case "$status" in
+      R*|M) ;;
+      *) echo "commit $short: a refactor commit may rename, move or change the imports of a test file, not add or delete one ($status $old)" >&2; problems=$((problems + 1)); continue ;;
+    esac
+    if ! is_test_file "$old" || ! is_test_file "$new"; then
+      echo "commit $short: a refactor commit may not move a file between a test file name and another ($old -> $new)" >&2; problems=$((problems + 1)); continue
+    fi
+    if ! scripts/test-lines-check "$new" <(git show "$commit^:$old") <(git show "$commit:$new") 2> >(sed "s/^/commit $short: /" >&2); then
+      problems=$((problems + 1))
+    fi
+  done < <(git diff-tree --no-commit-id -r -M --name-status "$commit")
+  before=$(test_count "$commit^"); after=$(test_count "$commit")
+  if [ "$before" != "$after" ]; then
+    echo "commit $short: a refactor commit must not change the number of tests; $before before, $after after" >&2; problems=$((problems + 1))
+  fi
+  before=$(test_module_count "$commit^"); after=$(test_module_count "$commit")
+  if [ "$before" != "$after" ]; then
+    echo "commit $short: a refactor commit must not change the number of test module declarations; $before before, $after after" >&2; problems=$((problems + 1))
+  fi
+  [ "$problems" -eq 0 ]
+}
 
 base=$(base_commit)
 failures=0
@@ -69,7 +139,8 @@ for commit in $(git rev-list "$base..HEAD"); do
   fi
   case "$kind" in
     slice)    [ "$test_lines" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must add lines to a test file" >&2; failures=$((failures + 1)); } ;;
-    refactor|tidy) [ "$tests" -eq 0 ] || { echo "commit $short: a $kind commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
+    refactor) refactor_tests "$commit" "$short" || failures=$((failures + 1)) ;;
+    tidy)     [ "$tests" -eq 0 ] || { echo "commit $short: a tidy commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
     factory)  [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a factory commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
     docs)     [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
   esac
