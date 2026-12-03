@@ -8,7 +8,7 @@ use std::fmt;
 
 use time::OffsetDateTime;
 
-use crate::go_text::json_string;
+use crate::go_json_string::json_string;
 use crate::go_time::{YearOutOfRange, format_utc};
 
 mod checkpoint_decode;

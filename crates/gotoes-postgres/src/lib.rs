@@ -78,8 +78,6 @@ mod filter_sql;
     )
 )]
 mod gap_marker;
-mod go_quote;
-mod go_quote_table;
 #[cfg_attr(
     not(test),
     expect(
@@ -87,7 +85,9 @@ mod go_quote_table;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
-mod go_text;
+mod go_json_string;
+mod go_quote;
+mod go_quote_table;
 #[cfg_attr(
     not(test),
     expect(

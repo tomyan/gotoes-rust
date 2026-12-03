@@ -16,7 +16,7 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use time::macros::datetime;
 
-use crate::go_text::unquote;
+use crate::go_json_string::unquote;
 use crate::go_time::parse_rfc3339;
 use crate::system::GapFilledCheckpoint;
 
