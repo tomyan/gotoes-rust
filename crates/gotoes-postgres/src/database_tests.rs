@@ -21,7 +21,8 @@ use std::time::Duration;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Config, NoTls};
 
-use crate::table_name::{MAX_IDENTIFIER_BYTES, longest_derived_identifier, validate_table_name};
+use crate::TableName;
+use crate::table_name::{MAX_IDENTIFIER_BYTES, longest_derived_identifier};
 
 /// The deadline of a connection. The E0 driver check measured a local
 /// cluster answering in milliseconds (`PLAN.md`, section 4); 5 s is far
@@ -85,19 +86,19 @@ async fn connect_in_new_schema() -> Client {
 
 /// `prefix` followed by 16 random hexadecimal digits, which no other test
 /// of the run uses. Go: `internalTestTableName`, which takes the tail of a
-/// ULID; the tail is cut so that the name passes `validate_table_name`.
-fn fresh_table_name(prefix: &str) -> String {
+/// ULID; the tail is cut so that the name passes the check, which makes
+/// the `TableName`.
+fn fresh_table_name(prefix: &str) -> TableName {
     let random = getrandom::u64().expect("random bits for a table name");
     let tail = format!("{random:016x}");
     let room = MAX_IDENTIFIER_BYTES - longest_derived_identifier("").len() - prefix.len();
     let name = format!("{prefix}{}", &tail[tail.len() - room.min(tail.len())..]);
-    validate_table_name(&name).expect("a fresh table name is valid");
-    name
+    TableName::try_from(name).expect("a fresh table name is valid")
 }
 
 /// A new table made by `apply_schema`. Go: the table of
 /// `testutil.PostgresUnstartedStoreFromEnv`.
-async fn applied_table(client: &mut Client, prefix: &str) -> String {
+async fn applied_table(client: &mut Client, prefix: &str) -> TableName {
     let table = fresh_table_name(prefix);
     crate::apply_schema(client, &table)
         .await
@@ -139,7 +140,7 @@ const CATALOGUE_CONSTRAINTS: &str = "
     SELECT conname::text, pg_get_constraintdef(oid) FROM pg_constraint
     WHERE conrelid = $1::regclass ORDER BY conname";
 
-async fn read_catalogue(client: &Client, table: &str) -> Catalogue {
+async fn read_catalogue(client: &Client, table: &TableName) -> Catalogue {
     let columns = catalogue_rows(client, CATALOGUE_COLUMNS, table).await;
     let indexes = catalogue_rows(client, CATALOGUE_INDEXES, table).await;
     let constraints = catalogue_rows(client, CATALOGUE_CONSTRAINTS, table).await;
@@ -160,27 +161,31 @@ async fn read_catalogue(client: &Client, table: &str) -> Catalogue {
 }
 
 /// Runs a catalogue query with the table name as its one `text` parameter.
-async fn catalogue_rows(client: &Client, query: &str, table: &str) -> Vec<tokio_postgres::Row> {
+async fn catalogue_rows(
+    client: &Client,
+    query: &str,
+    table: &TableName,
+) -> Vec<tokio_postgres::Row> {
     let statement = client
         .prepare_typed(query, &[Type::TEXT])
         .await
         .expect("prepare a catalogue query");
     client
-        .query(&statement, &[&table])
+        .query(&statement, &[&table.as_str()])
         .await
         .expect("read the catalogue")
 }
 
 /// Whether the table has the column. Go: `columnExists`
 /// (`erase_on_newer_migration_test.go`).
-async fn column_exists(client: &Client, table: &str, column: &str) -> bool {
+async fn column_exists(client: &Client, table: &TableName, column: &str) -> bool {
     client
         .query_one(
             "SELECT EXISTS (
                 SELECT 1 FROM information_schema.columns
                 WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2
             )",
-            &[&table, &column],
+            &[&table.as_str(), &column],
         )
         .await
         .expect("ask whether the column exists")

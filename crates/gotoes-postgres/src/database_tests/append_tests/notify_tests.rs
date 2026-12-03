@@ -21,7 +21,7 @@ async fn given_a_listener_on_the_tables_channel_when_an_event_is_appended_then_i
  {
     // Given
     let table = AppendTable::new("notify_one_").await;
-    let (_listener, mut notifications) = listen_to(&table.table).await;
+    let (_listener, mut notifications) = listen_to(table.table.as_str()).await;
 
     // When
     let seq = table.append_seqs(&[test_event("one", "allowed")]).await[0];
@@ -43,7 +43,7 @@ async fn given_a_listener_on_the_tables_channel_when_ten_events_are_appended_the
  {
     // Given
     let table = AppendTable::new("notify_ten_").await;
-    let (_listener, mut notifications) = listen_to(&table.table).await;
+    let (_listener, mut notifications) = listen_to(table.table.as_str()).await;
 
     // When a batch of ten is appended, and then one event whose
     // notification marks the end of the batch's
@@ -99,8 +99,8 @@ async fn given_pg_notify_fails_when_appending_then_the_append_commits_and_the_fa
     // Then
     assert_eq!(table.rows().await.len(), 1);
     let failure = appended.notify_failure.expect("the notification failed");
-    assert_eq!(failure.table, table.table);
-    assert_eq!(failure.channel, table.table);
+    assert_eq!(failure.table_name, table.table);
+    assert_eq!(failure.channel, table.table.as_str());
     assert_eq!(failure.sequence, appended.seqs[0]);
     assert_eq!(failure.batch_size, 1);
     assert_eq!(cause_text(&failure.error), "simulated pg_notify failure");
@@ -126,7 +126,7 @@ async fn given_pg_notify_fails_when_ten_events_are_appended_then_the_append_comm
     let highest = *appended.seqs.iter().max().expect("ten sequences");
     assert_eq!(failure.sequence, highest);
     assert_eq!(failure.batch_size, 10);
-    assert_eq!(failure.table, table.table);
-    assert_eq!(failure.channel, table.table);
+    assert_eq!(failure.table_name, table.table);
+    assert_eq!(failure.channel, table.table.as_str());
     assert_eq!(cause_text(&failure.error), "simulated pg_notify failure");
 }

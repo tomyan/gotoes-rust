@@ -5,8 +5,9 @@ use serde::Deserialize;
 
 use super::{NOTIFY_SQL, listen_statement, notify_statement};
 use crate::bound_statement::Parameter;
-use crate::bound_statement::tests::{GOLDEN, Sent, sent};
+use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
 use crate::table_name::notification_channel;
+use crate::table_name::tests::table_name;
 
 #[derive(Deserialize)]
 struct Golden {
@@ -36,8 +37,12 @@ fn golden() -> Golden {
 fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_is_gos() {
     let cases = golden().notify;
     assert_eq!(cases.len(), 56, "the number of cases the generator writes");
+    let mut refused = 0;
     for case in cases {
-        let statement = notify_statement(&case.table, &case.seqs);
+        let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
+        let statement = notify_statement(&table, &case.seqs);
 
         assert_eq!(
             statement.as_ref().map(sent),
@@ -46,6 +51,7 @@ fn given_each_committed_batch_go_was_given_then_the_notification_or_its_absence_
             case.seqs
         );
     }
+    assert_eq!(refused, 15);
 }
 
 #[test]
@@ -74,9 +80,14 @@ fn given_each_table_go_was_given_then_its_channel_is_gos() {
         19,
         "the tables the generator made stores on, less the empty name"
     );
+    let mut refused = 0;
     for case in cases {
-        assert_eq!(notification_channel(&case.table), case.channel);
+        let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
+        assert_eq!(notification_channel(&table), case.channel);
     }
+    assert_eq!(refused, 14);
 }
 
 // Go: TestAddEvent_GivenAStoreOnItsOwnTable_WhenAnEventIsAppended_ThenTheTablesChannelIsNotified
@@ -87,7 +98,8 @@ fn given_each_table_go_was_given_then_its_channel_is_gos() {
 #[test]
 fn given_a_store_on_its_own_table_when_one_event_is_appended_then_the_tables_channel_is_notified_with_its_sequence()
  {
-    let statement = notify_statement("carrier_quotes", &[12346]).expect("one sequence notifies");
+    let statement =
+        notify_statement(&table_name("carrier_quotes"), &[12346]).expect("one sequence notifies");
 
     assert_eq!(statement.sql, NOTIFY_SQL);
     assert_eq!(
@@ -106,7 +118,7 @@ fn given_a_store_on_its_own_table_when_one_event_is_appended_then_the_tables_cha
 fn given_ten_events_are_appended_then_one_notification_carries_the_highest_sequence() {
     let seqs: Vec<i64> = (501..=510).collect();
 
-    let statement = notify_statement("quotes", &seqs).expect("ten sequences notify");
+    let statement = notify_statement(&table_name("quotes"), &seqs).expect("ten sequences notify");
 
     assert_eq!(
         statement.parameters,
@@ -122,7 +134,7 @@ fn given_ten_events_are_appended_then_one_notification_carries_the_highest_seque
 // "events" (notification_channel.go).
 #[test]
 fn given_the_default_table_then_its_channel_is_events() {
-    assert_eq!(notification_channel("events"), "events");
+    assert_eq!(notification_channel(&table_name("events")), "events");
 }
 
 // Go: awaitListenOn (postgresstore/notification_channel_test.go) states the
@@ -138,31 +150,25 @@ fn given_the_notify_statement_then_its_text_is_gos() {
 }
 
 // The channel is the table name as given: Go's notificationChannel returns
-// it unchanged. No store is on a table named with a capital (the table-name
-// check refuses one), so this pins the function, not a store.
+// it unchanged, and so does `notification_channel`. Go's functions take any
+// string, and the reference file records a name with capitals and the empty
+// name, which Go's table-name check refuses before a store exists; here the
+// functions take a `TableName`, which cannot hold either.
 #[test]
-fn given_a_table_name_with_capitals_then_the_channel_and_the_notification_keep_them() {
-    let statement = notify_statement("Quotes", &[1]).expect("one sequence notifies");
+fn given_a_table_name_then_the_channel_and_the_notification_are_its_text_and_no_refused_name_reaches_them()
+ {
+    let table = table_name("carrier_quotes_2026");
 
-    assert_eq!(notification_channel("Quotes"), "Quotes");
-    assert_eq!(
-        statement.parameters[0],
-        Parameter::Text("Quotes".to_owned())
-    );
-}
+    let statement = notify_statement(&table, &[1]).expect("one sequence notifies");
 
-// No store is on a table with an empty name (the table-name check refuses
-// it). Go's notifyCommitted does not look at the name: it sends on the
-// channel it is given, as the reference file records for the empty name.
-#[test]
-fn given_an_empty_table_name_then_the_notification_is_still_built() {
-    let statement = notify_statement("", &[1]).expect("one sequence notifies");
-
+    assert_eq!(notification_channel(&table), "carrier_quotes_2026");
     assert_eq!(
         statement.parameters,
         [
-            Parameter::Text(String::new()),
+            Parameter::Text("carrier_quotes_2026".to_owned()),
             Parameter::Text("1".to_owned())
         ]
     );
+    assert!(crate::TableName::try_from("Quotes").is_err());
+    assert!(crate::TableName::try_from("").is_err());
 }

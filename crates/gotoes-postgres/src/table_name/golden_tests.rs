@@ -8,11 +8,12 @@
 
 use serde::Deserialize;
 
+use crate::TableName;
 use crate::go_quote::quote;
 use crate::schema::create_table_sql;
 use crate::table_name::{
     MAX_IDENTIFIER_BYTES, derived_identifiers, describe_byte, longest_derived_identifier,
-    notification_channel, validate_table_name,
+    notification_channel,
 };
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_names.json");
@@ -63,10 +64,31 @@ fn the_identifier_limit_is_gos() {
 #[test]
 fn validation_accepts_what_go_accepts_and_refuses_with_gos_text() {
     for case in table().cases {
-        let result = validate_table_name(&case.table_name).map_err(|error| error.to_string());
+        let result = TableName::try_from(case.table_name.as_str());
 
-        assert_eq!(result.err(), case.error, "table name {:?}", case.table_name);
+        let held = result.as_ref().map(TableName::as_str).ok();
+        let refusal = result.as_ref().err().map(ToString::to_string);
+        assert_eq!(refusal, case.error, "table name {:?}", case.table_name);
+        if case.error.is_none() {
+            assert_eq!(held, Some(case.table_name.as_str()));
+        }
     }
+}
+
+/// Each case's table name as a [`TableName`], with the case, for the names
+/// Go accepts; each name Go refuses is checked to be refused by
+/// `TableName` too, so that no function that takes a `TableName` can be
+/// given it. Go's functions write a refused name as given.
+fn accepted_cases() -> Vec<(TableName, Case)> {
+    let mut accepted = Vec::new();
+    for case in table().cases {
+        match TableName::try_from(case.table_name.as_str()) {
+            Ok(table_name) => accepted.push((table_name, case)),
+            Err(error) => assert!(case.error.is_some(), "{error}"),
+        }
+    }
+    assert_eq!(accepted.len(), 87);
+    accepted
 }
 
 #[test]
@@ -89,23 +111,26 @@ fn derived_identifiers_are_gos_in_gos_order() {
 
 #[test]
 fn the_notification_channel_is_gos() {
-    for case in table().cases {
-        assert_eq!(notification_channel(&case.table_name), case.channel);
+    for (table_name, case) in accepted_cases() {
+        assert_eq!(notification_channel(&table_name), case.channel);
     }
 }
 
 #[test]
 fn the_schema_text_is_gos_byte_for_byte() {
-    for case in table().cases {
+    let mut compared = 0;
+    for (table_name, case) in accepted_cases() {
         let Some(sql) = case.sql else { continue };
+        compared += 1;
 
         assert_eq!(
-            create_table_sql(&case.table_name),
+            create_table_sql(&table_name),
             sql,
             "table name {:?}",
             case.table_name
         );
     }
+    assert!(compared > 0);
 }
 
 #[test]

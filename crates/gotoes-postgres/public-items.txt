@@ -1,6 +1,9 @@
 ApplySchemaError
 BufferStats
+Error
 ReaderError
 ReaderErrorCause
 ReaderStep
+TableName
+TableNameError
 apply_schema

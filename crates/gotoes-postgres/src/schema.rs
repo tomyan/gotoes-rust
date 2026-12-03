@@ -7,6 +7,8 @@
 //! constraints. `PostgreSQL` accepts that spelling as input, so the text
 //! that creates the table is written from this definition.
 
+use crate::TableName;
+
 /// One column of the events table.
 pub(crate) struct SchemaColumn {
     pub(crate) name: &'static str,
@@ -136,9 +138,9 @@ pub(crate) fn constraint_name(table_name: &str, suffix: &str) -> String {
 /// `createTableSQL`. One text of nine statements, each ended by `;` and a
 /// line feed: `CREATE TABLE IF NOT EXISTS` with the columns and the
 /// constraints, then one `CREATE INDEX IF NOT EXISTS` per index in the order
-/// of [`EVENT_INDEXES`]. The table name is written as given, unquoted and
-/// unchecked; the caller validates it first.
-pub(crate) fn create_table_sql(table_name: &str) -> String {
+/// of [`EVENT_INDEXES`]. The table name is written unquoted.
+pub(crate) fn create_table_sql(table_name: &TableName) -> String {
+    let table_name = table_name.as_str();
     let columns = EVENT_COLUMNS.iter().map(column_ddl);
     let constraints = EVENT_CONSTRAINTS.iter().map(|constraint| {
         let name = constraint_name(table_name, constraint.suffix);
@@ -171,3 +173,6 @@ fn column_ddl(column: &SchemaColumn) -> String {
     }
     clauses.join(" ")
 }
+
+#[cfg(test)]
+mod tests;

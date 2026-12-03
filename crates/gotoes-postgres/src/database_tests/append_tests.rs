@@ -28,6 +28,7 @@ use tokio::sync::mpsc;
 use tokio_postgres::{AsyncMessage, Client, NoTls};
 
 use super::{applied_table, cluster_config, connect};
+use crate::TableName;
 use crate::append::{AppendCatalogue, AppendError, Appended, Appender, EventKey, PreparedEvent};
 use crate::notification::listen_statement;
 
@@ -52,7 +53,7 @@ fn fixed_now() -> OffsetDateTime {
 struct AppendTable {
     client: Client,
     catalogue: AppendCatalogue,
-    table: String,
+    table: TableName,
 }
 
 impl AppendTable {
@@ -70,7 +71,7 @@ impl AppendTable {
         Appender {
             client: &self.client,
             catalogue: &self.catalogue,
-            table: &self.table,
+            table_name: &self.table,
         }
     }
 
@@ -146,7 +147,7 @@ impl AppendTable {
 
 /// The next value of `table`'s identity sequence, without taking it, read
 /// on `client`. Go: `postgresSequenceControl.NextIdentityValue`.
-async fn next_identity_value(client: &Client, table: &str) -> i64 {
+async fn next_identity_value(client: &Client, table: &TableName) -> i64 {
     let sequence = sequence_of(client, table).await;
     let row = client
         .query_one(
@@ -160,9 +161,12 @@ async fn next_identity_value(client: &Client, table: &str) -> i64 {
 }
 
 /// The name of the identity sequence behind `table`'s `seq` column.
-async fn sequence_of(client: &Client, table: &str) -> String {
+async fn sequence_of(client: &Client, table: &TableName) -> String {
     client
-        .query_one("SELECT pg_get_serial_sequence($1, 'seq')", &[&table])
+        .query_one(
+            "SELECT pg_get_serial_sequence($1, 'seq')",
+            &[&table.as_str()],
+        )
         .await
         .expect("read the sequence name")
         .get(0)

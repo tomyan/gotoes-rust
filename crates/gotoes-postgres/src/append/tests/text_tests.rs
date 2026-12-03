@@ -9,13 +9,14 @@ use crate::append::MAX_SEQUENCE_ATTEMPTS;
 use crate::append::catalogue::{PRIMARY_KEY_QUERY, SEQUENCE_NAME_QUERY};
 use crate::append::error::{AppendError, DriverStep, Duplicate, PrimaryKeyReadError};
 use crate::append::failure::{existing_event_query, taken_sequence_in};
+use crate::table_name::tests::table_name;
 
 // No Go test: Go's query texts, copied from append.go and
 // sequence_taken.go at d9c89c7, white space included.
 #[test]
 fn given_the_queries_then_each_is_gos_text() {
     assert_eq!(
-        existing_event_query("quotes"),
+        existing_event_query(&table_name("quotes")),
         "\n\t\tSELECT seq, schema_type, data FROM quotes\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tAND id = $5"
     );
     assert_eq!(
@@ -64,7 +65,7 @@ fn given_each_error_then_its_text_is_gos() {
     let cases = [
         (
             AppendError::NoIdentitySequence {
-                table: "quotes".to_owned(),
+                table_name: table_name("quotes"),
             },
             "table quotes has no identity sequence on seq",
         ),
@@ -152,7 +153,7 @@ fn given_each_driver_step_then_its_context_is_gos() {
         ),
         (
             DriverStep::SequenceNameRead {
-                table: "quotes".to_owned(),
+                table_name: table_name("quotes"),
             },
             "read identity sequence of quotes",
         ),

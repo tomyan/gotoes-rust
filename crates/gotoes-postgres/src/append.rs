@@ -52,6 +52,7 @@ pub(crate) use notify::NotifyFailure;
 pub(crate) use prepared::EventKey;
 pub(crate) use prepared::PreparedEvent;
 
+use crate::TableName;
 use crate::append_statement_sql::append_statement_text;
 use prepared::{PrepareRefusal, PreparedBatchEvent, prepare_batch};
 use result::{ResultRow, read_append_result};
@@ -71,8 +72,8 @@ pub(crate) struct Appender<'a> {
     pub(crate) client: &'a Client,
     /// The names read from the catalogue, kept across appends.
     pub(crate) catalogue: &'a AppendCatalogue,
-    /// The table, checked by `validate_table_name` before it reaches here.
-    pub(crate) table: &'a str,
+    /// The table.
+    pub(crate) table_name: &'a TableName,
 }
 
 /// A committed append: the sequences in batch order, and the notification
@@ -140,7 +141,7 @@ impl Appender<'_> {
         };
         let sequence_name = self
             .catalogue
-            .identity_sequence_name(self.client, self.table)
+            .identity_sequence_name(self.client, self.table_name)
             .await?;
         let rows = match self
             .query_append_statement(&prepared, &sequence_name, now())
@@ -176,7 +177,7 @@ impl Appender<'_> {
                 markers.iter().map(|marker| marker.batch_index).collect()
             })
             .collect();
-        let text = append_statement_text(self.table, sequence_name, &references);
+        let text = append_statement_text(self.table_name, sequence_name, &references);
         let values = parameters::parameter_values(prepared, created);
         let bound: Vec<(&(dyn ToSql + Sync), Type)> = values
             .iter()

@@ -9,7 +9,7 @@ use super::aggregate::erase_aggregate_statement;
 use super::expired::{ERASURE_BATCH_SIZE, erase_expired_statement, erasure_overdue_statement};
 use super::expiry::{EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_MARGIN, erasable_before};
 use super::scope::validate_erase_scope;
-use crate::bound_statement::tests::{GOLDEN, Sent, sent};
+use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
 
 #[derive(Deserialize)]
 struct Golden {
@@ -146,17 +146,17 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
         57,
         "the number of cases the generator writes"
     );
+    let mut refused = 0;
     for case in &golden.erase_expired {
+        let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
         // Go's store reads the clock itself, so the generator recorded its
         // first argument as "now less the margin". Every clock reading of
         // the erasable_before table stands in for it.
         for clock in &golden.erasable_before {
-            let result = erase_expired_statement(
-                &case.table,
-                time(&clock.now),
-                case.watermark,
-                case.batch_size,
-            );
+            let result =
+                erase_expired_statement(&table, time(&clock.now), case.watermark, case.batch_size);
 
             let expected = case.sent.as_ref().map(|sent| Sent {
                 sql: sent.sql.clone(),
@@ -171,6 +171,7 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
             assert_eq!(error_text(&result), case.error);
         }
     }
+    assert_eq!(refused, 15);
 }
 
 fn expected_args(recorded: &[String], erasable_before: &str) -> Vec<String> {
@@ -184,8 +185,12 @@ fn expected_args(recorded: &[String], erasable_before: &str) -> Vec<String> {
 fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
     let cases = golden().erasure_overdue;
     assert_eq!(cases.len(), 40, "the number of cases the generator writes");
+    let mut refused = 0;
     for case in cases {
-        let statement = erasure_overdue_statement(&case.table, time(&case.now), case.bound);
+        let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
+        let statement = erasure_overdue_statement(&table, time(&case.now), case.bound);
 
         assert_eq!(
             sent(&statement),
@@ -195,15 +200,20 @@ fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
             case.now
         );
     }
+    assert_eq!(refused, 15);
 }
 
 #[test]
 fn given_each_erase_aggregate_call_go_was_given_then_the_statement_or_refusal_is_gos() {
     let cases = golden().erase_aggregate;
     assert_eq!(cases.len(), 116, "the number of cases the generator writes");
+    let mut refused = 0;
     for case in cases {
+        let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
         let result = erase_aggregate_statement(
-            &case.table,
+            &table,
             &case.owner,
             &case.namespace,
             &case.aggregate_type,
@@ -218,6 +228,7 @@ fn given_each_erase_aggregate_call_go_was_given_then_the_statement_or_refusal_is
         );
         assert_eq!(error_text(&result), case.error);
     }
+    assert_eq!(refused, 15);
 }
 
 #[test]

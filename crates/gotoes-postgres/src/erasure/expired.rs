@@ -5,6 +5,7 @@ use std::fmt;
 use time::OffsetDateTime;
 
 use super::expiry::erasable_before;
+use crate::TableName;
 use crate::bound_statement::{BoundStatement, Parameter};
 
 /// The most rows one `DELETE` of an erasure run removes: 1,000. Go's
@@ -27,7 +28,7 @@ impl fmt::Display for BatchSizeBelowOne {
 
 impl std::error::Error for BatchSizeBelowOne {}
 
-/// The statement that deletes up to `batch_size` events of `table`, lowest
+/// The statement that deletes up to `batch_size` events of `table_name`, lowest
 /// sequence first, whose expiry is before [`erasable_before`]`(now)` and
 /// whose sequence is at or below `watermark`, and returns the sequences it
 /// deleted. Parameters: `$1` that instant, `$2` `watermark`, `$3`
@@ -37,7 +38,7 @@ impl std::error::Error for BatchSizeBelowOne {}
 ///
 /// [`erasable_before`]: super::expiry::erasable_before
 pub(crate) fn erase_expired_statement(
-    table: &str,
+    table_name: &TableName,
     now: OffsetDateTime,
     watermark: i64,
     batch_size: i64,
@@ -47,7 +48,7 @@ pub(crate) fn erase_expired_statement(
     }
     Ok(BoundStatement {
         sql: format!(
-            "\n\t\tDELETE FROM {table}\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM {table}\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at < $1\n\t\t\tAND seq <= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq"
+            "\n\t\tDELETE FROM {table_name}\n\t\tWHERE seq IN (\n\t\t\tSELECT seq FROM {table_name}\n\t\t\tWHERE erasure_expires_at IS NOT NULL\n\t\t\tAND erasure_expires_at < $1\n\t\t\tAND seq <= $2\n\t\t\tORDER BY seq\n\t\t\tLIMIT $3\n\t\t)\n\t\tRETURNING seq"
         ),
         parameters: vec![
             Parameter::Timestamp(erasable_before(now)),
@@ -57,7 +58,7 @@ pub(crate) fn erase_expired_statement(
     })
 }
 
-/// The statement that reads the earliest expiry in `table` that a run at
+/// The statement that reads the earliest expiry in `table_name` that a run at
 /// `now` should already have erased: before [`erasable_before`]`(now)`, at a
 /// sequence at or below `bound`. It returns one row, holding `NULL` when no
 /// row is due. Parameters: `$1` that instant, `$2` `bound`. The statement of
@@ -65,13 +66,13 @@ pub(crate) fn erase_expired_statement(
 ///
 /// [`erasable_before`]: super::expiry::erasable_before
 pub(crate) fn erasure_overdue_statement(
-    table: &str,
+    table_name: &TableName,
     now: OffsetDateTime,
     bound: i64,
 ) -> BoundStatement {
     BoundStatement {
         sql: format!(
-            "\n\t\tSELECT min(erasure_expires_at) FROM {table}\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at < $1\n\t\tAND seq <= $2"
+            "\n\t\tSELECT min(erasure_expires_at) FROM {table_name}\n\t\tWHERE erasure_expires_at IS NOT NULL\n\t\tAND erasure_expires_at < $1\n\t\tAND seq <= $2"
         ),
         parameters: vec![
             Parameter::Timestamp(erasable_before(now)),

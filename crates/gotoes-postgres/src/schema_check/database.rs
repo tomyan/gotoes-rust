@@ -21,6 +21,7 @@ use super::queries::{
     TABLE_EXISTS_QUERY,
 };
 use super::{SchemaCheckError, TableCatalogue, check_schema};
+use crate::TableName;
 use crate::driver_error::cause_text;
 
 /// Why [`check_table`] refused a table or could not check it. `Display`
@@ -30,13 +31,13 @@ pub(crate) enum CheckTableError {
     /// The query whether the table exists failed. Go: "checking whether
     /// table %s exists: %w".
     ExistsQuery {
-        table_name: String,
+        table_name: TableName,
         source: tokio_postgres::Error,
     },
     /// A catalogue query failed, or one of its rows did not scan. Go:
     /// "reading the catalogue of table %s: %w".
     CatalogueQuery {
-        table_name: String,
+        table_name: TableName,
         source: tokio_postgres::Error,
     },
     /// The table is missing or differs from the definition.
@@ -75,19 +76,22 @@ impl std::error::Error for CheckTableError {
 /// Compares the table `table_name` with the definition in
 /// [`crate::schema`], through `client`, and changes nothing. Go:
 /// `checkSchema`.
-pub(crate) async fn check_table(client: &Client, table_name: &str) -> Result<(), CheckTableError> {
+pub(crate) async fn check_table(
+    client: &Client,
+    table_name: &TableName,
+) -> Result<(), CheckTableError> {
     let exists =
         table_exists(client, table_name)
             .await
             .map_err(|source| CheckTableError::ExistsQuery {
-                table_name: table_name.to_owned(),
+                table_name: table_name.clone(),
                 source,
             })?;
     let catalogue = if exists {
         let catalogue = read_table_catalogue(client, table_name)
             .await
             .map_err(|source| CheckTableError::CatalogueQuery {
-                table_name: table_name.to_owned(),
+                table_name: table_name.clone(),
                 source,
             })?;
         Some(catalogue)
@@ -97,8 +101,13 @@ pub(crate) async fn check_table(client: &Client, table_name: &str) -> Result<(),
     check_schema(table_name, catalogue.as_ref()).map_err(CheckTableError::Refused)
 }
 
-async fn table_exists(client: &Client, table_name: &str) -> Result<bool, tokio_postgres::Error> {
-    let row = client.query_one(TABLE_EXISTS_QUERY, &[&table_name]).await?;
+async fn table_exists(
+    client: &Client,
+    table_name: &TableName,
+) -> Result<bool, tokio_postgres::Error> {
+    let row = client
+        .query_one(TABLE_EXISTS_QUERY, &[&table_name.as_str()])
+        .await?;
     row.try_get(0)
 }
 
@@ -106,7 +115,7 @@ async fn table_exists(client: &Client, table_name: &str) -> Result<bool, tokio_p
 /// is read among them, fails the read, as Go's `Scan` fails it.
 async fn read_table_catalogue(
     client: &Client,
-    table_name: &str,
+    table_name: &TableName,
 ) -> Result<TableCatalogue, tokio_postgres::Error> {
     let columns = read_rows(client, COLUMNS_QUERY, table_name, |row| {
         Ok(ColumnRow {
@@ -142,10 +151,10 @@ async fn read_table_catalogue(
 async fn read_rows<T>(
     client: &Client,
     query: &str,
-    table_name: &str,
+    table_name: &TableName,
     scan: impl Fn(&Row) -> Result<T, tokio_postgres::Error>,
 ) -> Result<Vec<T>, tokio_postgres::Error> {
     let statement = client.prepare_typed(query, &[Type::TEXT]).await?;
-    let rows = client.query(&statement, &[&table_name]).await?;
+    let rows = client.query(&statement, &[&table_name.as_str()]).await?;
     rows.iter().map(scan).collect()
 }

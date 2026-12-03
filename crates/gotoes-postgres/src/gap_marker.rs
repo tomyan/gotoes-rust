@@ -7,6 +7,7 @@
 
 use time::OffsetDateTime;
 
+use crate::TableName;
 use crate::go_time::{format_utc, in_utc};
 use crate::literal::quote_literal;
 use crate::system::{EncodeError, GapMarker, NAMESPACE, OWNER};
@@ -65,9 +66,9 @@ pub(crate) fn new_gap_marker_row(
 /// and the marker's insert, to be sent as one simple-query message, which
 /// PostgreSQL runs as one transaction and commits at its end. A
 /// simple-query message takes no bind parameters, so every value is a
-/// quoted literal. The table name is written as it is given.
+/// quoted literal. The table name is written unquoted.
 pub(crate) fn no_wait_fill_message(
-    table_name: &str,
+    table_name: &TableName,
     seq: i64,
     now: OffsetDateTime,
     ulid: &str,

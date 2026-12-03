@@ -121,7 +121,7 @@ async fn given_a_duplicate_key_whose_stored_row_the_driver_cannot_read_then_the_
             .append(&[test_event("new", "x"), test_event("held", "x")])
             .await
     });
-    super::drop_tests::await_lock_wait(&table.table).await;
+    super::drop_tests::await_lock_wait(table.table.as_str()).await;
 
     // When the held insert commits first
     held.commit().await.expect("commit the held insert");

@@ -15,7 +15,7 @@ use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
 use super::{applied_table, cluster_config, connect, required_env};
-use crate::{ApplySchemaError, apply_schema};
+use crate::{ApplySchemaError, TableName, apply_schema};
 
 /// The driver's error under `error`, which must be there.
 fn driver_error(error: &ApplySchemaError) -> &tokio_postgres::Error {
@@ -60,6 +60,13 @@ async fn given_another_session_reading_the_table_when_applied_then_the_lock_step
         error.to_string(),
         "lock events table for retired column migration: canceling statement due to lock timeout"
     );
+    assert!(
+        matches!(
+            error,
+            ApplySchemaError::LockForRetiredColumnMigration { .. }
+        ),
+        "{error:?}"
+    );
     assert_eq!(
         driver_error(&error).code(),
         Some(&SqlState::LOCK_NOT_AVAILABLE)
@@ -96,6 +103,10 @@ async fn given_a_view_on_the_retired_column_when_applied_then_the_drop_step_fail
              of table {table} because other objects depend on it"
         )
     );
+    assert!(
+        matches!(error, ApplySchemaError::DropRetiredColumns { .. }),
+        "{error:?}"
+    );
     assert_eq!(
         driver_error(&error).code(),
         Some(&SqlState::DEPENDENT_OBJECTS_STILL_EXIST)
@@ -105,7 +116,7 @@ async fn given_a_view_on_the_retired_column_when_applied_then_the_drop_step_fail
 /// An event trigger that, when the test's table is altered, inserts into a
 /// guard table whose deferred constraint trigger refuses the row, so the
 /// transaction fails at COMMIT. The trigger acts only on `table`.
-fn commit_refusal(table: &str) -> String {
+fn commit_refusal(table: &TableName) -> String {
     format!(
         "CREATE TABLE {table}_guard (id int);
          CREATE FUNCTION {table}_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -150,6 +161,10 @@ async fn given_a_commit_the_database_refuses_when_applied_then_the_commit_step_f
     assert_eq!(
         error.to_string(),
         "commit retired column migration: quote guard refused"
+    );
+    assert!(
+        matches!(error, ApplySchemaError::CommitRetiredColumnMigration { .. }),
+        "{error:?}"
     );
     assert_eq!(
         driver_error(&error).code(),
@@ -233,6 +248,10 @@ async fn given_a_connection_lost_before_the_migration_begins_when_applied_then_t
     assert_eq!(
         error.to_string(),
         "start retired column migration: connection closed"
+    );
+    assert!(
+        matches!(error, ApplySchemaError::StartRetiredColumnMigration { .. }),
+        "{error:?}"
     );
     assert!(driver_error(&error).is_closed());
 }

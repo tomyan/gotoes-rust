@@ -6,8 +6,9 @@
 use std::error::Error;
 
 use super::{connect_in_new_schema, fresh_table_name};
-use crate::apply_schema;
 use crate::schema_check::database::{CheckTableError, check_table};
+use crate::table_name::tests::table_name;
+use crate::{TableName, apply_schema};
 
 // No Go test. The table is found through the connection's search_path, as
 // Go's queries find it, so a table in a schema of its own passes.
@@ -82,7 +83,7 @@ async fn given_an_exists_query_that_fails_on_the_server_then_the_error_holds_the
         .expect("shadow to_regclass");
 
     // When
-    let error = check_table(&client, "quote_events")
+    let error = check_table(&client, &table_name("quote_events"))
         .await
         .expect_err("the query fails");
 
@@ -97,7 +98,7 @@ async fn given_an_exists_query_that_fails_on_the_server_then_the_error_holds_the
 /// Applies the schema to a new table, runs `shadow` in the session's own
 /// schema, puts that schema ahead of `pg_catalog` in the search path, and
 /// gives the table's name and the error `check_table` returns.
-async fn catalogue_read_with(shadow: &str) -> (String, CheckTableError) {
+async fn catalogue_read_with(shadow: &str) -> (TableName, CheckTableError) {
     let mut client = connect_in_new_schema().await;
     let table = fresh_table_name("catalogue_");
     apply_schema(&mut client, &table).await.expect("apply");
@@ -115,7 +116,7 @@ async fn catalogue_read_with(shadow: &str) -> (String, CheckTableError) {
 
 /// Asserts `error` is the catalogue read's, with `message` from the server
 /// and the driver's error as its source.
-fn assert_catalogue_read_failed(table: &str, error: &CheckTableError, message: &str) {
+fn assert_catalogue_read_failed(table: &TableName, error: &CheckTableError, message: &str) {
     assert_eq!(
         error.to_string(),
         format!("postgresstore: reading the catalogue of table {table}: {message}")

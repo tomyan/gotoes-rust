@@ -11,8 +11,10 @@
 use time::macros::datetime;
 
 use super::{AGGREGATE_TYPE, NO_WAIT_LOCK_TIMEOUT, new_gap_marker_row, no_wait_fill_message};
+use crate::TableName;
 use crate::golden_tests::{MarkerCase, golden};
 use crate::system::EncodeError;
+use crate::table_name::tests::table_name;
 
 const ULID: &str = "01JDX3ZK5T9Q8R7S6V5W4X3Y2Z";
 
@@ -37,6 +39,30 @@ fn every_golden_row_has_the_fields_go_builds() {
     }
 }
 
+/// The table a case's message is built for, and Go's message for that
+/// table. Go's generator gives two table names that Go's store refuses when
+/// it is built (`"Quote Events"` and `delivery.quote_events`), and the
+/// check refuses them here, so no `TableName` holds them; such a case is
+/// built for `quote_events` in their place, with the name put in Go's text
+/// in their place, so its sequence, time and id are still checked.
+fn table_and_message(table: &str, message: &str) -> (TableName, String) {
+    if let Ok(accepted) = TableName::try_from(table) {
+        return (accepted, message.to_owned());
+    }
+    assert!(
+        ["\"Quote Events\"", "delivery.quote_events"].contains(&table),
+        "{table}"
+    );
+    let from = format!("INSERT INTO {table} (");
+    // A case Go refuses has no message.
+    let expected = usize::from(!message.is_empty());
+    assert_eq!(message.matches(&from).count(), expected, "{message}");
+    (
+        table_name("quote_events"),
+        message.replace(&from, "INSERT INTO quote_events ("),
+    )
+}
+
 #[test]
 fn every_golden_message_is_the_text_go_builds() {
     let mut compared = 0;
@@ -44,9 +70,10 @@ fn every_golden_message_is_the_text_go_builds() {
         if case.processor != "reader" {
             continue;
         }
-        let message = no_wait_fill_message(&case.table, case.seq, case.now.time(), &case.ulid);
+        let (table, expected) = table_and_message(&case.table, &case.message);
+        let message = no_wait_fill_message(&table, case.seq, case.now.time(), &case.ulid);
         match &case.error {
-            None => assert_eq!(message.as_ref(), Ok(&case.message), "sequence {}", case.seq),
+            None => assert_eq!(message.as_ref(), Ok(&expected), "sequence {}", case.seq),
             Some(error) => assert_eq!(&message.expect_err("Go refuses").to_string(), error),
         }
         compared += 1;
@@ -83,7 +110,7 @@ fn the_row_for_a_sequence_is_made_of_the_sequence_the_ulid_and_the_time() {
 #[test]
 fn the_message_is_set_local_then_the_insert_with_every_value_a_literal() {
     let now = datetime!(2026-11-29 10:15:30 UTC);
-    let message = no_wait_fill_message("quote_events", 7, now, ULID).expect("encodes");
+    let message = no_wait_fill_message(&table_name("quote_events"), 7, now, ULID).expect("encodes");
 
     assert_eq!(
         message,
@@ -103,13 +130,15 @@ fn the_message_is_set_local_then_the_insert_with_every_value_a_literal() {
 fn a_value_holding_a_quote_or_a_backslash_is_quoted_in_the_message() {
     let now = datetime!(2026-11-29 10:15:30 UTC);
 
-    let quoted = no_wait_fill_message("quote_events", 7, now, "it's").expect("encodes");
+    let quoted =
+        no_wait_fill_message(&table_name("quote_events"), 7, now, "it's").expect("encodes");
     assert!(
         quoted.contains("VALUES (7, 'gap-7-it''s', 'system',"),
         "{quoted}"
     );
 
-    let escaped = no_wait_fill_message("quote_events", 7, now, r"back\slash").expect("encodes");
+    let escaped =
+        no_wait_fill_message(&table_name("quote_events"), 7, now, r"back\slash").expect("encodes");
     assert!(
         escaped.contains(r"VALUES (7,  E'gap-7-back\\slash', 'system',"),
         "{escaped}"
@@ -134,7 +163,8 @@ fn a_time_go_cannot_encode_is_refused_naming_the_sequence() {
         matches!(error, EncodeError::GapMarker { seq: 7, .. }),
         "{error:?}"
     );
-    let error = no_wait_fill_message("quote_events", 8, now, ULID).expect_err("year -1");
+    let error =
+        no_wait_fill_message(&table_name("quote_events"), 8, now, ULID).expect_err("year -1");
     assert!(
         matches!(error, EncodeError::GapMarker { seq: 8, .. }),
         "{error:?}"

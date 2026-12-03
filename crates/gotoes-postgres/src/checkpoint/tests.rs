@@ -14,8 +14,10 @@ use super::{
     AGGREGATE_ID, AGGREGATE_TYPE, ID_PREFIX, checkpoint_data, checkpoint_id,
     watermark_of_checkpoint,
 };
+use crate::TableName;
 use crate::golden_tests::{LoadCase, REFUSED_THOUGH_GO_ACCEPTS, golden};
 use crate::system::{EncodeError, NAMESPACE, OWNER};
+use crate::table_name::tests::table_name;
 
 const FIVE: &str = "contiguous-00000000000000000005";
 
@@ -131,17 +133,47 @@ fn a_time_go_cannot_encode_is_refused_naming_the_watermark() {
     );
 }
 
-fn check_load(case: &LoadCase) {
-    let read = watermark_of_checkpoint(&case.id, case.seq, &case.table, &case.data);
+/// The table a case is read from, and the case with its texts as Go would
+/// write them for that table. Go's generator gives two table names that
+/// Go's store refuses when it is built (`"Quote Events"` and
+/// `delivery.quote_events`), and the check refuses them here, so no
+/// `TableName` holds them; such a case is read from `quote_events` in their
+/// place, with the name put in Go's texts in their place, so its id and
+/// payload are still checked.
+fn table_for(case: &LoadCase) -> (TableName, LoadCase) {
+    if let Ok(table) = TableName::try_from(case.table.as_str()) {
+        return (table, case.clone());
+    }
+    assert!(
+        ["\"Quote Events\"", "delivery.quote_events"].contains(&case.table.as_str()),
+        "{}",
+        case.table
+    );
+    let in_place =
+        |text: &String| text.replace(&format!(" in {} ", case.table), " in quote_events ");
+    let mut substituted = case.clone();
+    substituted.table = "quote_events".to_owned();
+    substituted.error = case.error.as_ref().map(in_place);
+    substituted.error_before_cause = case.error_before_cause.as_ref().map(in_place);
+    (table_name("quote_events"), substituted)
+}
+
+/// Checks one case, and says whether its table name was put in another's
+/// place ([`table_for`]).
+fn check_load(case: &LoadCase) -> bool {
+    let (table, substituted) = table_for(case);
+    let in_place = substituted.table != case.table;
+    let case = &substituted;
+    let read = watermark_of_checkpoint(&case.id, case.seq, &table, &case.data);
     let Some(go_error) = &case.error else {
         assert_eq!(read.ok(), case.watermark, "{}", case.name);
-        return;
+        return in_place;
     };
     let error = read.expect_err(&case.name);
     let Some(before_cause) = &case.error_before_cause else {
         assert_eq!(&error.to_string(), go_error, "{}", case.name);
         assert!(error.source().is_none(), "{}", case.name);
-        return;
+        return in_place;
     };
     let source = error
         .source()
@@ -152,23 +184,29 @@ fn check_load(case: &LoadCase) {
         "{}",
         case.name
     );
+    in_place
 }
 
 #[test]
 fn every_golden_stored_checkpoint_is_read_as_go_reads_it() {
-    let (mut read, mut mismatched, mut undecodable) = (0, 0, 0);
+    let (mut read, mut mismatched, mut undecodable, mut refused_table) = (0, 0, 0, 0);
     for case in golden().checkpoint_loads {
         if REFUSED_THOUGH_GO_ACCEPTS.contains(&case.name.as_str()) {
             continue;
         }
-        check_load(&case);
+        if check_load(&case) {
+            refused_table += 1;
+        }
         match (&case.error, &case.error_before_cause) {
             (None, _) => read += 1,
             (Some(_), None) => mismatched += 1,
             (Some(_), Some(_)) => undecodable += 1,
         }
     }
-    assert_eq!((read, mismatched, undecodable), (52, 21, 65));
+    assert_eq!(
+        (read, mismatched, undecodable, refused_table),
+        (52, 21, 65, 68)
+    );
 }
 
 #[test]
@@ -179,8 +217,9 @@ fn the_four_times_go_accepts_outside_rfc_3339_are_refused_as_not_decoding() {
             continue;
         }
         assert_eq!(case.watermark, Some(5), "Go reads {}", case.name);
-        let error = watermark_of_checkpoint(&case.id, case.seq, &case.table, &case.data)
-            .expect_err(&case.name);
+        let (table, case) = table_for(&case);
+        let error =
+            watermark_of_checkpoint(&case.id, case.seq, &table, &case.data).expect_err(&case.name);
         let start = format!(
             "watermark checkpoint \"{}\" at sequence {} in {} does not decode: ",
             case.id, case.seq, case.table
@@ -195,7 +234,7 @@ fn the_four_times_go_accepts_outside_rfc_3339_are_refused_as_not_decoding() {
 #[test]
 fn a_payload_that_does_not_decode_fails_the_read_naming_the_row() {
     let data = r#"{"checkpoint_seq":"not a number"}"#;
-    let error = watermark_of_checkpoint("contiguous-bad", 3, "quote_events", data)
+    let error = watermark_of_checkpoint("contiguous-bad", 3, &table_name("quote_events"), data)
         .expect_err("a string is not a sequence");
 
     let text = error.to_string();
@@ -209,8 +248,13 @@ fn a_payload_that_does_not_decode_fails_the_read_naming_the_row() {
 /// Go: `TestWatermark_GivenACheckpointWhoseIdAndPayloadDisagree_WhenRead_ThenTheReadFailsNamingTheRow`.
 #[test]
 fn an_id_and_a_payload_that_disagree_fail_the_read_naming_the_row() {
-    let error = watermark_of_checkpoint(FIVE, 3, "quote_events", r#"{"checkpoint_seq":99999}"#)
-        .expect_err("the id is of 5");
+    let error = watermark_of_checkpoint(
+        FIVE,
+        3,
+        &table_name("quote_events"),
+        r#"{"checkpoint_seq":99999}"#,
+    )
+    .expect_err("the id is of 5");
 
     assert_eq!(
         error.to_string(),
@@ -222,7 +266,7 @@ fn an_id_and_a_payload_that_disagree_fail_the_read_naming_the_row() {
 #[test]
 fn only_the_exact_id_of_the_claimed_sequence_agrees() {
     let data = r#"{"checkpoint_seq":5}"#;
-    let read = |id: &str| watermark_of_checkpoint(id, 3, "quote_events", data).ok();
+    let read = |id: &str| watermark_of_checkpoint(id, 3, &table_name("quote_events"), data).ok();
     assert_eq!(read(FIVE), Some(5));
     for id in [
         "contiguous-0000000000000000005",
@@ -242,7 +286,7 @@ fn only_the_exact_id_of_the_claimed_sequence_agrees() {
 
 #[test]
 fn the_id_in_an_error_is_quoted_as_go_quotes_it() {
-    let error = watermark_of_checkpoint("a\"b\\c\n\u{a0}", 3, "quote_events", "{}")
+    let error = watermark_of_checkpoint("a\"b\\c\n\u{a0}", 3, &table_name("quote_events"), "{}")
         .expect_err("not the id of 0");
     assert_eq!(
         error.to_string(),

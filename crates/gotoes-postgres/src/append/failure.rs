@@ -10,12 +10,13 @@ use super::Appender;
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
 use super::prepared::{EventKey, PreparedBatchEvent, RepeatedKey};
 use super::result::{JsonbText, StoredContent, duplicate_error};
+use crate::TableName;
 
 /// Go's query for the event stored under a key, with the table name put in
 /// as Go's `fmt.Sprintf` puts it, byte for byte.
-pub(super) fn existing_event_query(table: &str) -> String {
+pub(super) fn existing_event_query(table_name: &TableName) -> String {
     format!(
-        "\n\t\tSELECT seq, schema_type, data FROM {table}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tAND id = $5"
+        "\n\t\tSELECT seq, schema_type, data FROM {table_name}\n\t\tWHERE owner = $1\n\t\tAND namespace = $2\n\t\tAND aggregate_type = $3\n\t\tAND aggregate_id = $4\n\t\tAND id = $5"
     )
 }
 
@@ -48,7 +49,7 @@ impl Appender<'_> {
         let rows = self
             .client
             .query_typed(
-                &existing_event_query(self.table),
+                &existing_event_query(self.table_name),
                 &[
                     (&key.owner, Type::TEXT),
                     (&key.namespace, Type::TEXT),
@@ -119,7 +120,7 @@ impl Appender<'_> {
             Err(cause) => {
                 return AppendError::Classify {
                     statement,
-                    table: self.table.to_owned(),
+                    table_name: self.table_name.clone(),
                     cause,
                 };
             }
@@ -139,7 +140,7 @@ impl Appender<'_> {
     ) -> Result<Option<String>, PrimaryKeyReadError> {
         let primary_key = self
             .catalogue
-            .primary_key_name(self.client, self.table)
+            .primary_key_name(self.client, self.table_name)
             .await?;
         let server = statement.as_db_error();
         let constraint = server.and_then(|error| error.constraint()).unwrap_or("");

@@ -1,12 +1,14 @@
 //! Tests for table name validation and the derived names. The Go tests are
 //! in `postgresstore/table_name_test.go` and `table_name_internal_test.go`.
 //! Go's tests reach `validateTableName` through `NewWithTable` and
-//! `ApplySchema`; the store and schema application are later slices, so
-//! these call `validate_table_name`, the one check both run.
+//! `ApplySchema`; here the one check is making a `TableName`, which both
+//! `apply_schema` and the store take.
+
+use std::str::FromStr;
 
 use crate::table_name::{
-    MAX_IDENTIFIER_BYTES, TableNameError, derived_identifiers, describe_byte,
-    longest_derived_identifier, notification_channel, validate_table_name,
+    MAX_IDENTIFIER_BYTES, TableName, TableNameError, derived_identifiers, describe_byte,
+    longest_derived_identifier, notification_channel,
 };
 
 /// Go's `longestIndexSuffix`.
@@ -15,11 +17,23 @@ const LONGEST_INDEX_SUFFIX: &str = "_owner_schema_type_seq_desc";
 /// Go's `longestAcceptedTableName`.
 const LONGEST_ACCEPTED_TABLE_NAME: usize = 32;
 
+/// Makes a `TableName` from `table_name`; when it is made, checks that it
+/// holds the name given.
+fn check(table_name: &str) -> Result<(), TableNameError> {
+    TableName::try_from(table_name).map(|held| assert_eq!(held.as_str(), table_name))
+}
+
 fn refusal(table_name: &str) -> String {
-    match validate_table_name(table_name) {
+    match check(table_name) {
         Ok(()) => panic!("table name {table_name:?} was accepted"),
         Err(error) => error.to_string(),
     }
+}
+
+/// `text` as a [`TableName`], for a test that needs one; it must be a name
+/// the check accepts.
+pub(crate) fn table_name(text: &str) -> TableName {
+    TableName::try_from(text).expect("an accepted table name")
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -41,7 +55,7 @@ fn an_unquoted_identifier_that_fits_is_accepted() {
     ];
 
     for (case, table_name) in accepted {
-        assert_eq!(validate_table_name(table_name), Ok(()), "{case}");
+        assert_eq!(check(table_name), Ok(()), "{case}");
     }
 }
 
@@ -189,9 +203,9 @@ fn the_error_texts_are_gos_word_for_word() {
 
 #[test]
 fn each_refusal_is_its_own_error_value() {
-    assert_eq!(validate_table_name(""), Err(TableNameError::Empty));
+    assert_eq!(check(""), Err(TableNameError::Empty));
     assert_eq!(
-        validate_table_name("Quotes"),
+        check("Quotes"),
         Err(TableNameError::InvalidByte {
             table_name: "Quotes".to_owned(),
             byte: b'Q',
@@ -199,7 +213,7 @@ fn each_refusal_is_its_own_error_value() {
         })
     );
     assert_eq!(
-        validate_table_name("quotes!"),
+        check("quotes!"),
         Err(TableNameError::InvalidByte {
             table_name: "quotes!".to_owned(),
             byte: b'!',
@@ -208,7 +222,7 @@ fn each_refusal_is_its_own_error_value() {
     );
     let too_long = "q".repeat(33);
     assert_eq!(
-        validate_table_name(&too_long),
+        check(&too_long),
         Err(TableNameError::DerivedNameTooLong {
             longest: format!("idx_{too_long}_owner_schema_type_seq_desc"),
             table_name: too_long,
@@ -230,16 +244,16 @@ fn the_first_byte_that_is_not_allowed_is_the_one_reported() {
 fn a_digit_is_refused_first_and_accepted_anywhere_after() {
     for digit in '0'..='9' {
         assert!(refusal(&format!("{digit}q")).contains(&format!("'{digit}' at position 1")));
-        assert_eq!(validate_table_name(&format!("q{digit}")), Ok(()));
-        assert_eq!(validate_table_name(&format!("_{digit}{digit}")), Ok(()));
+        assert_eq!(check(&format!("q{digit}")), Ok(()));
+        assert_eq!(check(&format!("_{digit}{digit}")), Ok(()));
     }
 }
 
 #[test]
 fn every_lower_case_letter_and_the_underscore_is_accepted_first_and_after() {
     for letter in ('a'..='z').chain(['_']) {
-        assert_eq!(validate_table_name(&letter.to_string()), Ok(()));
-        assert_eq!(validate_table_name(&format!("q{letter}")), Ok(()));
+        assert_eq!(check(&letter.to_string()), Ok(()));
+        assert_eq!(check(&format!("q{letter}")), Ok(()));
     }
 }
 
@@ -249,18 +263,9 @@ fn every_other_ascii_character_is_refused_first_and_after() {
 
     for byte in (0..0x80_u8).filter(|&byte| !allowed(byte)) {
         let character = char::from(byte);
-        assert!(
-            validate_table_name(&character.to_string()).is_err(),
-            "{byte:#04x}"
-        );
-        assert!(
-            validate_table_name(&format!("q{character}")).is_err(),
-            "{byte:#04x}"
-        );
-        assert!(
-            validate_table_name(&format!("q{character}q")).is_err(),
-            "{byte:#04x}"
-        );
+        assert!(check(&character.to_string()).is_err(), "{byte:#04x}");
+        assert!(check(&format!("q{character}")).is_err(), "{byte:#04x}");
+        assert!(check(&format!("q{character}q")).is_err(), "{byte:#04x}");
     }
 }
 
@@ -278,7 +283,7 @@ fn a_name_of_32_bytes_is_the_longest_accepted_whatever_its_characters() {
         let at_limit: String = filler.repeat(32).chars().take(32).collect();
         let over_limit = format!("{at_limit}_");
 
-        assert_eq!(validate_table_name(&at_limit), Ok(()));
+        assert_eq!(check(&at_limit), Ok(()));
         assert!(refusal(&over_limit).contains("is 33 bytes"));
     }
 }
@@ -302,7 +307,7 @@ fn every_name_derived_from_the_longest_accepted_name_fits_the_limit_and_one_is_a
             .count(),
         1
     );
-    assert!(notification_channel(&table_name).len() <= MAX_IDENTIFIER_BYTES);
+    assert!(notification_channel(&self::table_name(&table_name)).len() <= MAX_IDENTIFIER_BYTES);
 }
 
 #[test]
@@ -313,8 +318,11 @@ fn the_limit_is_63_bytes() {
 #[test]
 fn the_notification_channel_is_the_table_name() {
     // Go: Store.notificationChannel returns the table name.
-    assert_eq!(notification_channel("events"), "events");
-    assert_eq!(notification_channel("carrier_quotes"), "carrier_quotes");
+    assert_eq!(notification_channel(&table_name("events")), "events");
+    assert_eq!(
+        notification_channel(&table_name("carrier_quotes")),
+        "carrier_quotes"
+    );
 }
 
 #[test]
@@ -326,4 +334,45 @@ fn an_ascii_byte_is_described_as_its_character_and_any_other_as_its_hex_value() 
     assert_eq!(describe_byte(0x80), "the byte 0x80");
     assert_eq!(describe_byte(0xc3), "the byte 0xc3");
     assert_eq!(describe_byte(0xff), "the byte 0xff");
+}
+
+#[test]
+fn a_table_name_is_made_from_a_str_a_string_or_by_parsing_and_each_way_checks_it() {
+    let from_str = TableName::try_from("carrier_quotes");
+    let from_string = TableName::try_from("carrier_quotes".to_owned());
+    let parsed = TableName::from_str("carrier_quotes");
+    let parsed_by_method: Result<TableName, _> = "carrier_quotes".parse();
+
+    assert_eq!(from_str, Ok(table_name("carrier_quotes")));
+    assert_eq!(from_string, Ok(table_name("carrier_quotes")));
+    assert_eq!(parsed, Ok(table_name("carrier_quotes")));
+    assert_eq!(parsed_by_method, Ok(table_name("carrier_quotes")));
+}
+
+#[test]
+fn a_refused_table_name_is_refused_the_same_way_whichever_way_it_is_made() {
+    for refused in ["Quotes", "", "carrier-quotes", &"q".repeat(33)] {
+        let expected = TableName::try_from(refused).expect_err("refused");
+        assert_eq!(
+            TableName::try_from(refused.to_owned()),
+            Err(expected.clone())
+        );
+        assert_eq!(TableName::from_str(refused), Err(expected.clone()));
+        assert_eq!(refused.parse::<TableName>(), Err(expected));
+    }
+}
+
+#[test]
+fn a_table_name_is_written_read_and_compared_as_the_name_it_holds() {
+    let quotes = table_name("carrier_quotes");
+    let other = table_name("carrier_quotes_2026");
+
+    let as_ref: &str = quotes.as_ref();
+    assert_eq!(quotes.as_str(), "carrier_quotes");
+    assert_eq!(as_ref, "carrier_quotes");
+    assert_eq!(quotes.to_string(), "carrier_quotes");
+    assert_eq!(format!("{quotes:>16}|"), "  carrier_quotes|");
+    assert_eq!(quotes.clone(), quotes);
+    assert_ne!(quotes, other);
+    assert!(quotes < other);
 }

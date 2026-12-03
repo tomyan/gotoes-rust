@@ -10,6 +10,7 @@ use super::{
     test_event,
 };
 use crate::append::EventKey;
+use crate::table_name::tests::table_name;
 
 /// Go: `orderedBatchSize`, chosen there as a batch large enough for a
 /// planner to evaluate `nextval` out of order.
@@ -201,7 +202,7 @@ async fn given_an_empty_batch_when_appended_then_no_sequences_and_nothing_runs()
     let empty_batch_store = crate::append::Appender {
         client: &client,
         catalogue: &catalogue,
-        table: "quotes",
+        table_name: &table_name("quotes"),
     };
 
     // When

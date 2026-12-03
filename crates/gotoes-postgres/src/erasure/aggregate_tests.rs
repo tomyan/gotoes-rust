@@ -3,6 +3,7 @@
 
 use super::aggregate::erase_aggregate_statement;
 use super::scope::{EraseScopeError, validate_erase_scope};
+use crate::table_name::tests::table_name;
 
 // Go: TestPostgresEraseAggregateEventsRejectsEmptyParametersWithoutDeleting
 // (postgresstore/erase_aggregate_test.go) and
@@ -36,8 +37,13 @@ fn given_one_parameter_empty_then_the_erase_is_refused_and_there_is_no_statement
     ];
     for (name, [owner, namespace, aggregate_type, aggregate_id], expected) in cases {
         let checked = validate_erase_scope(owner, namespace, aggregate_type, aggregate_id);
-        let statement =
-            erase_aggregate_statement("events", owner, namespace, aggregate_type, aggregate_id);
+        let statement = erase_aggregate_statement(
+            &table_name("events"),
+            owner,
+            namespace,
+            aggregate_type,
+            aggregate_id,
+        );
 
         assert_eq!(checked, Err(expected), "{name}");
         assert_eq!(statement, Err(expected), "{name}");

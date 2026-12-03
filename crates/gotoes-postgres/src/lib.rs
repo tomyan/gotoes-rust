@@ -54,6 +54,7 @@ mod driver_error;
     )
 )]
 mod erasure;
+mod error;
 #[cfg_attr(
     not(test),
     expect(
@@ -149,4 +150,6 @@ mod table_name;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
+pub use error::Error;
 pub use reader_error::{ReaderError, ReaderErrorCause, ReaderStep};
+pub use table_name::{TableName, TableNameError};

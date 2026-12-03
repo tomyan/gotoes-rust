@@ -5,6 +5,7 @@ use std::error::Error;
 
 use super::tests::{REFUSED, Rows, TABLE, column, refusal};
 use super::{SchemaCheckError, check_schema};
+use crate::table_name::tests::table_name;
 
 // From Go's source: where two rows have one name, the map keeps the later.
 #[test]
@@ -41,7 +42,8 @@ fn given_the_rows_in_another_order_then_the_result_is_the_same() {
 
 #[test]
 fn the_refusal_is_an_error_with_no_source() {
-    let error: Box<dyn Error> = Box::new(check_schema(TABLE, None).expect_err("there is no table"));
+    let error: Box<dyn Error> =
+        Box::new(check_schema(&table_name(TABLE), None).expect_err("there is no table"));
 
     assert!(error.source().is_none());
 }
@@ -61,7 +63,7 @@ fn given_the_rows_of_a_table_of_another_name_then_every_index_and_constraint_is_
     else {
         panic!("the table exists, so the refusal lists differences");
     };
-    assert_eq!(table_name, TABLE);
+    assert_eq!(table_name.as_str(), TABLE);
     let wanted: Vec<String> = [
         "index idx_quotes_owner",
         "index idx_quotes_owner_namespace",

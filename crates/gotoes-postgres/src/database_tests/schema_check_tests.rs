@@ -9,6 +9,7 @@ use super::{applied_table, closed_client, connect, fresh_table_name, read_catalo
 use crate::apply_schema;
 use crate::schema_check::SchemaCheckError;
 use crate::schema_check::database::{CheckTableError, check_table};
+use crate::table_name::tests::table_name;
 
 // Go: TestStart_GivenNoTable_ThenTheErrorNamesTheTable.
 #[tokio::test]
@@ -129,10 +130,16 @@ const SCHEMA_BREAKS: [SchemaBreak; 9] = [
 ];
 
 /// Runs the break's statements, each in its own message. Go: `applyBreak`.
-async fn apply_break(client: &tokio_postgres::Client, table: &str, case: &SchemaBreak) {
+async fn apply_break(
+    client: &tokio_postgres::Client,
+    table: &crate::TableName,
+    case: &SchemaBreak,
+) {
     let last = case.alter.len() - 1;
     for (index, statement) in case.alter.iter().enumerate() {
-        let result = client.batch_execute(&statement.replace("{t}", table)).await;
+        let result = client
+            .batch_execute(&statement.replace("{t}", table.as_str()))
+            .await;
         match case.alter_fails.filter(|_| index == last) {
             Some(want) => {
                 let error = result.expect_err("the last statement fails by design");
@@ -162,9 +169,9 @@ async fn given_a_table_that_differs_from_apply_schema_then_the_error_names_the_t
 
         // Then
         let text = error.to_string();
-        assert!(text.contains(&table), "{}: {text}", case.name);
+        assert!(text.contains(table.as_str()), "{}: {text}", case.name);
         for want in case.wanted {
-            let want = want.replace("{t}", &table);
+            let want = want.replace("{t}", table.as_str());
             assert!(
                 text.contains(&want),
                 "{}: {text:?} lacks {want:?}",
@@ -238,7 +245,7 @@ async fn given_a_closed_connection_then_the_error_says_which_query_failed() {
     let client = closed_client().await;
 
     // When
-    let error = check_table(&client, "quote_events")
+    let error = check_table(&client, &table_name("quote_events"))
         .await
         .expect_err("refused");
 

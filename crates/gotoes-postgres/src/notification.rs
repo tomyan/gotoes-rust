@@ -9,6 +9,7 @@
 //! A reader treats a notification as a wake-up only and does not read its
 //! payload, so there is no function here that reads one: Go has none.
 
+use crate::TableName;
 use crate::bound_statement::{BoundStatement, Parameter};
 use crate::table_name::notification_channel;
 
@@ -17,16 +18,16 @@ use crate::table_name::notification_channel;
 pub(crate) const NOTIFY_SQL: &str = "SELECT pg_notify($1, $2)";
 
 /// The one notification a committed append of the sequences `seqs` sends on
-/// `table`'s channel ([`notification_channel`]): [`NOTIFY_SQL`] with the channel and, as the payload,
+/// `table_name`'s channel ([`notification_channel`]): [`NOTIFY_SQL`] with the channel and, as the payload,
 /// the highest of `seqs` in decimal. A batch of ten events sends one
 /// notification, not ten. `None` when `seqs` is empty: nothing is sent.
 /// The statement of Go's `notifyCommitted`.
-pub(crate) fn notify_statement(table: &str, seqs: &[i64]) -> Option<BoundStatement> {
+pub(crate) fn notify_statement(table_name: &TableName, seqs: &[i64]) -> Option<BoundStatement> {
     let highest = notified_sequence(seqs)?;
     Some(BoundStatement {
         sql: NOTIFY_SQL.to_owned(),
         parameters: vec![
-            Parameter::Text(notification_channel(table).to_owned()),
+            Parameter::Text(notification_channel(table_name).to_owned()),
             Parameter::Text(highest.to_string()),
         ],
     })

@@ -1,47 +1,44 @@
-//! The `apply_schema` half of Go's `TestTableName_*` (`table_name_test.go`):
-//! a name `validate_table_name` refuses is refused by `apply_schema` with
-//! the same error, before the database is touched. The constructor half
-//! comes with the store (`MAPPING.md`, Area E).
+//! The `apply_schema` half of Go's `TestTableName_*` (`table_name_test.go`).
+//! Go's `ApplySchema` refuses a name `validateTableName` refuses before it
+//! touches the database. Here `apply_schema` takes a `TableName`, so the
+//! refusal is making the `TableName`, with the same error; and a valid name
+//! reaches the database. The constructor half comes with the store
+//! (`MAPPING.md`, Area E).
 
 use std::error::Error;
 
 use super::closed_client;
-use crate::apply_schema;
-use crate::table_name::validate_table_name;
+use crate::table_name::tests::table_name;
+use crate::{ApplySchemaError, TableName, apply_schema};
 
 // Go: TestTableName_GivenANameThatIsNotAnUnquotedIdentifier_IsRefusedByTheConstructorAndApplySchema,
 // the ApplySchema half. Go's client cannot connect, so a call that touched
-// the database would fail another way; here the client's connection is
-// closed. Go's case "not UTF-8" has no Rust form: a &str is UTF-8
-// (MAPPING.md, Area E, "a table name that is not UTF-8").
-#[tokio::test]
-async fn given_a_name_that_is_not_an_unquoted_identifier_then_apply_schema_refuses_it_with_the_validation_error()
- {
-    let mut client = closed_client().await;
-    for (name, table_name, want) in refused_names() {
+// the database would fail another way; here no client is needed, because
+// the name is refused before `apply_schema` can be called. Go's case "not
+// UTF-8" has no Rust form: a &str is UTF-8 (MAPPING.md, Area E, "a table
+// name that is not UTF-8").
+#[test]
+fn given_a_name_that_is_not_an_unquoted_identifier_then_no_table_name_is_made_for_apply_schema() {
+    for (name, text, want) in refused_names() {
         // When
-        let error = apply_schema(&mut client, &table_name)
-            .await
-            .expect_err(name);
+        let refused = TableName::try_from(text.as_str()).expect_err(name);
 
         // Then
-        let refused = validate_table_name(&table_name).expect_err(name);
-        assert_eq!(error.to_string(), refused.to_string(), "{name}");
-        assert!(error.to_string().contains(want), "{name}: {error}");
-        assert!(error.source().is_none(), "{name}: {error:?}");
+        assert!(refused.to_string().contains(want), "{name}: {refused}");
+        assert!(refused.source().is_none(), "{name}: {refused:?}");
     }
 }
 
-// No Go test: the control for the test above. A valid name on the same
-// closed client reaches the database and fails there, so the refusals
-// above were made before the database was touched.
+// No Go test: a valid name on a closed client reaches the database and
+// fails there, naming the statement.
 #[tokio::test]
 async fn given_a_valid_name_and_a_closed_connection_then_apply_schema_fails_creating_the_table() {
     // Given
     let mut client = closed_client().await;
+    let quotes = table_name("quote_events");
 
     // When
-    let error = apply_schema(&mut client, "quote_events")
+    let error = apply_schema(&mut client, &quotes)
         .await
         .expect_err("the connection is closed");
 
@@ -49,6 +46,10 @@ async fn given_a_valid_name_and_a_closed_connection_then_apply_schema_fails_crea
     assert_eq!(
         error.to_string(),
         "create table quote_events: connection closed"
+    );
+    assert!(
+        matches!(&error, ApplySchemaError::CreateTable { table_name, source } if *table_name == quotes && source.is_closed()),
+        "{error:?}"
     );
     let source = error.source().expect("the driver's error");
     let driver = source

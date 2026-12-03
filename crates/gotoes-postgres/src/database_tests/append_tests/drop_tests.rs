@@ -25,6 +25,7 @@ use std::time::Instant;
 use tokio_postgres::{Client, GenericClient, SimpleQueryMessage, Transaction};
 
 use super::{AppendTable, WAIT, test_event};
+use crate::TableName;
 use crate::append::{AppendError, Duplicate};
 use crate::database_tests::{connect, fresh_table_name};
 
@@ -33,7 +34,7 @@ use crate::database_tests::{connect, fresh_table_name};
 /// on it.
 pub(super) async fn hold_insert<'a>(
     holder: &'a mut Client,
-    table: &str,
+    table: &TableName,
     id: &str,
 ) -> Transaction<'a> {
     let held = holder.transaction().await.expect("begin");
@@ -52,7 +53,7 @@ pub(super) async fn hold_insert<'a>(
 /// `schema_type` and the JSON text `data`.
 pub(super) async fn insert_stored(
     client: &impl GenericClient,
-    table: &str,
+    table: &TableName,
     id: &str,
     schema_type: &str,
     data: &str,
@@ -199,7 +200,7 @@ async fn given_an_append_dropped_while_its_statement_runs_when_retried_then_the_
     let mut holder = connect().await;
     let held = hold_insert(&mut holder, &table.table, "dropped").await;
     let append = spawn_append(&table, "dropped");
-    let waiting = await_lock_wait(&table.table).await;
+    let waiting = await_lock_wait(table.table.as_str()).await;
     assert!(waiting.starts_with("\n\t\tWITH input"), "{waiting:?}");
 
     // When
@@ -263,7 +264,7 @@ async fn given_an_append_dropped_while_its_statement_waits_to_be_parsed_then_it_
         .await
         .expect("lock the table");
     let append = spawn_append(&table, "dropped");
-    let waiting = await_lock_wait(&table.table).await;
+    let waiting = await_lock_wait(table.table.as_str()).await;
     assert!(waiting.starts_with("\n\t\tWITH input"), "{waiting:?}");
 
     // When

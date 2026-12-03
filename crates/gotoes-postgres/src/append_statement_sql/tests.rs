@@ -6,6 +6,8 @@
 use serde::Deserialize;
 
 use super::{AppendColumn, AppendParameter, AppendStatementText, append_statement_text};
+use crate::TableName;
+use crate::table_name::tests::table_name;
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_append.json");
 
@@ -23,6 +25,27 @@ struct GoldenCase {
 
 fn golden_cases() -> Vec<GoldenCase> {
     serde_json::from_str(GOLDEN).expect("golden/postgres_append.json is a list of cases")
+}
+
+/// The golden cases whose table name the check accepts, each with its
+/// [`TableName`]. Go's builder writes any name it is given, and the
+/// generator gives it two that Go's store refuses when it is built
+/// (`Quote_Events` and one with spaces and braces); each is checked here to
+/// be refused, so no statement can be built for it.
+fn accepted_cases() -> Vec<(TableName, GoldenCase)> {
+    let mut accepted = Vec::new();
+    let mut refused = Vec::new();
+    for case in golden_cases() {
+        match TableName::try_from(case.table.as_str()) {
+            Ok(table) => accepted.push((table, case)),
+            Err(_) => refused.push(case.table),
+        }
+    }
+    refused.sort();
+    refused.dedup();
+    assert_eq!(refused, [" quote's {data} {values} ", "Quote_Events"]);
+    assert!(accepted.len() > 50, "{}", accepted.len());
+    accepted
 }
 
 fn column_name(column: AppendColumn) -> &'static str {
@@ -78,7 +101,7 @@ fn shape(events: usize, references: &[(usize, &[usize])]) -> Vec<Vec<usize>> {
 }
 
 fn text(references: &[Vec<usize>]) -> AppendStatementText {
-    append_statement_text("events", "public.events_seq_seq", references)
+    append_statement_text(&table_name("events"), "public.events_seq_seq", references)
 }
 
 // Go: the table is generated from buildAppendStatement itself
@@ -86,18 +109,22 @@ fn text(references: &[Vec<usize>]) -> AppendStatementText {
 // golden/gen/postgres_append_gen_test.go.txt.
 #[test]
 fn given_each_golden_shape_when_built_then_the_text_is_gos_byte_for_byte() {
-    let cases = golden_cases();
-    assert_eq!(cases.len(), 58, "the number of cases the generator writes");
-    for case in cases {
-        let statement = append_statement_text(&case.table, &case.sequence_name, &case.references);
+    assert_eq!(
+        golden_cases().len(),
+        58,
+        "the number of cases the generator writes"
+    );
+    let cases = accepted_cases();
+    for (table, case) in cases {
+        let statement = append_statement_text(&table, &case.sequence_name, &case.references);
         assert_eq!(statement.sql, case.sql, "{}", case.name);
     }
 }
 
 #[test]
 fn given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order() {
-    for case in golden_cases() {
-        let statement = append_statement_text(&case.table, &case.sequence_name, &case.references);
+    for (table, case) in accepted_cases() {
+        let statement = append_statement_text(&table, &case.sequence_name, &case.references);
         assert_eq!(labels(&statement), case.parameters, "{}", case.name);
     }
 }
@@ -108,8 +135,8 @@ fn given_each_golden_shape_when_built_then_the_parameters_are_in_gos_order() {
 fn given_a_golden_shape_without_erasure_expiry_when_built_then_gos_null_arguments_are_the_erasure_parameters()
  {
     let mut without_expiry = 0;
-    for case in golden_cases() {
-        let statement = append_statement_text(&case.table, &case.sequence_name, &case.references);
+    for (table, case) in accepted_cases() {
+        let statement = append_statement_text(&table, &case.sequence_name, &case.references);
         if case.erasure_expiry {
             assert_eq!(case.null_parameters, Vec::<usize>::new(), "{}", case.name);
         } else {
@@ -264,7 +291,7 @@ fn given_references_in_several_events_when_built_then_each_event_has_its_own_whe
 #[test]
 fn given_a_table_and_sequence_name_when_built_then_each_is_written_where_go_writes_it() {
     let statement = append_statement_text(
-        "quote_events",
+        &table_name("quote_events"),
         "delivery.quotes_seq",
         &shape(2, &[(1, &[0])]),
     );
@@ -335,13 +362,13 @@ fn given_positions_at_and_past_the_events_own_when_built_then_each_is_written_as
 /// The text for `table` and `sequence`, worked out from the text for two
 /// plain names by putting the given names where the plain ones are.
 fn text_with_names_substituted(table: &str, sequence: &str, references: &[Vec<usize>]) -> String {
-    let plain = append_statement_text("TABLE", "SEQUENCE", references);
-    assert_eq!(plain.sql.matches("TABLE").count(), 2);
+    let plain = append_statement_text(&table_name("zq_table"), "SEQUENCE", references);
+    assert_eq!(plain.sql.matches("zq_table").count(), 2);
     assert_eq!(plain.sql.matches("SEQUENCE").count(), 1);
     plain
         .sql
         .replace("SEQUENCE", sequence)
-        .replace("TABLE", table)
+        .replace("zq_table", table)
 }
 
 /// Every character from U+0000 to U+007F, then some outside ASCII.
@@ -350,10 +377,12 @@ fn every_ascii_character_and_more() -> String {
     ascii + "\u{80}\u{e9}\u{df}\u{3a9}\u{5f15}\u{1f4e6}\u{feff}\u{2028}"
 }
 
-// Go checks the table name when the store is built (validateTableName);
-// its builder, like this one, writes both names as given.
+// Go checks the table name when the store is built (validateTableName),
+// and here making the `TableName` checks it, so neither builder is given a
+// table name that is not a plain identifier. The sequence name is read from
+// the catalogue and not checked; both builders write it as given.
 #[test]
-fn given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as_given() {
+fn given_a_sequence_name_that_is_not_a_plain_identifier_when_built_then_it_is_written_as_given() {
     let tokens = "{values} {table} {sequence_name} {data} {} {0} %s %d $1 {{values}}";
     let awkward = every_ascii_character_and_more();
     let names = [
@@ -366,43 +395,31 @@ fn given_names_that_are_not_plain_identifiers_when_built_then_each_is_written_as
     ];
     for (table, sequence) in names {
         let references = shape(2, &[(1, &[0])]);
-        let statement = append_statement_text(&table, &sequence, &references);
+        let statement = append_statement_text(&table_name("quote_events"), &sequence, &references);
 
+        assert!(TableName::try_from(table.as_str()).is_err(), "{table:?}");
         assert_eq!(
             statement.sql,
-            text_with_names_substituted(&table, &sequence, &references),
-            "table {table:?}, sequence {sequence:?}"
+            text_with_names_substituted("quote_events", &sequence, &references),
+            "sequence {sequence:?}"
         );
     }
 }
 
 #[test]
-fn given_an_empty_table_or_sequence_name_when_built_then_nothing_is_written_in_its_place() {
+fn given_an_empty_sequence_name_when_built_then_nothing_is_written_in_its_place() {
     let references = shape(2, &[(1, &[0])]);
-    for (table, sequence) in [("", ""), ("", "public.events_seq_seq"), ("events", "")] {
-        let statement = append_statement_text(table, sequence, &references);
+    let statement = append_statement_text(&table_name("events"), "", &references);
 
-        assert_eq!(
-            statement.sql,
-            text_with_names_substituted(table, sequence, &references),
-            "table {table:?}, sequence {sequence:?}"
-        );
-    }
-    let neither = append_statement_text("", "", &references);
-    assert!(
-        neither.sql.contains("FROM input i JOIN  e ON e.owner"),
-        "{}",
-        neither.sql
+    assert!(TableName::try_from("").is_err());
+    assert_eq!(
+        statement.sql,
+        text_with_names_substituted("events", "", &references)
     );
     assert!(
-        neither.sql.contains("INSERT INTO  (seq, id,"),
+        statement.sql.contains("SELECT nextval('') AS seq"),
         "{}",
-        neither.sql
-    );
-    assert!(
-        neither.sql.contains("SELECT nextval('') AS seq"),
-        "{}",
-        neither.sql
+        statement.sql
     );
 }
 
@@ -436,8 +453,8 @@ fn given_positions_past_its_own_in_a_later_event_when_built_then_each_is_written
 fn given_one_sequence_name_and_shape_with_two_tables_when_built_then_each_text_has_its_own() {
     let references = shape(2, &[(1, &[0])]);
 
-    let first = append_statement_text("events", "public.seq", &references);
-    let second = append_statement_text("quotes", "public.seq", &references);
+    let first = append_statement_text(&table_name("events"), "public.seq", &references);
+    let second = append_statement_text(&table_name("quotes"), "public.seq", &references);
 
     assert_eq!(first.sql.matches("events").count(), 2);
     assert_eq!(second.sql.matches("quotes").count(), 2);
@@ -448,8 +465,12 @@ fn given_one_sequence_name_and_shape_with_two_tables_when_built_then_each_text_h
 fn given_one_table_and_shape_with_two_sequence_names_when_built_then_each_text_has_its_own() {
     let references = shape(2, &[(1, &[0])]);
 
-    let first = append_statement_text("events", "public.events_seq_seq", &references);
-    let second = append_statement_text("events", "delivery.events_seq_seq", &references);
+    let first = append_statement_text(&table_name("events"), "public.events_seq_seq", &references);
+    let second = append_statement_text(
+        &table_name("events"),
+        "delivery.events_seq_seq",
+        &references,
+    );
 
     assert!(first.sql.contains("nextval('public.events_seq_seq')"));
     assert!(second.sql.contains("nextval('delivery.events_seq_seq')"));

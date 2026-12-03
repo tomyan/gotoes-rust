@@ -8,6 +8,7 @@ use std::fmt;
 use gotoes::{IdempotencyConflictReason, SeqRefError};
 
 use super::MAX_SEQUENCE_ATTEMPTS;
+use crate::TableName;
 use crate::driver_error::cause_text;
 
 /// Why an append failed.
@@ -27,14 +28,14 @@ pub(crate) enum AppendError {
     },
     /// The `seq` column has no identity sequence. Go: "table %s has no
     /// identity sequence on seq".
-    NoIdentitySequence { table: String },
+    NoIdentitySequence { table_name: TableName },
     /// The statement failed with a unique violation and reading the
     /// primary key's name, to classify it, failed. Go: "append statement:
     /// %w (classifying it failed: %w)", the second error being "read
     /// primary key name of %s: %w".
     Classify {
         statement: tokio_postgres::Error,
-        table: String,
+        table_name: TableName,
         cause: PrimaryKeyReadError,
     },
     /// A gap marker took one of the statement's sequences. `detail` is Go's
@@ -65,7 +66,7 @@ pub(crate) enum DriverStep {
     InBatchDuplicateCheck { position: usize },
     /// Reading the name of the identity sequence. Go: "read identity
     /// sequence of %s".
-    SequenceNameRead { table: String },
+    SequenceNameRead { table_name: TableName },
     /// The append statement, when its failure is neither a taken sequence
     /// nor a duplicate key. Go: "append statement".
     Statement,
@@ -116,16 +117,16 @@ impl fmt::Display for AppendError {
                 write!(formatter, "prepare event {position}: {source}")
             }
             Self::Driver { step, source } => write!(formatter, "{step}: {}", cause_text(source)),
-            Self::NoIdentitySequence { table } => {
+            Self::NoIdentitySequence { table_name: table } => {
                 write!(formatter, "table {table} has no identity sequence on seq")
             }
             Self::Classify {
                 statement,
-                table,
+                table_name,
                 cause,
             } => write!(
                 formatter,
-                "append statement: {} (classifying it failed: read primary key name of {table}: {cause})",
+                "append statement: {} (classifying it failed: read primary key name of {table_name}: {cause})",
                 cause_text(statement)
             ),
             Self::SequenceTaken { detail } => formatter.write_str(detail),
@@ -159,8 +160,8 @@ impl fmt::Display for DriverStep {
             Self::InBatchDuplicateCheck { position } => {
                 write!(formatter, "check event {position} for duplicates")
             }
-            Self::SequenceNameRead { table } => {
-                write!(formatter, "read identity sequence of {table}")
+            Self::SequenceNameRead { table_name } => {
+                write!(formatter, "read identity sequence of {table_name}")
             }
             Self::Statement => formatter.write_str("append statement"),
             Self::ReadAfterDuplicate { position } => {

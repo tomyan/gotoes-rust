@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use super::{
     applied_table, column_exists, connect, fresh_table_name, index_exists, read_catalogue,
 };
+use crate::TableName;
 use crate::apply_schema;
 use crate::schema_check::database::check_table;
 
@@ -160,7 +161,7 @@ async fn given_a_table_of_the_old_sql_file_shape_when_applied_then_it_fails_nami
         .await
         .expect_err("refused")
         .to_string();
-    assert!(refused.contains(&table), "{refused}");
+    assert!(refused.contains(table.as_str()), "{refused}");
     for want in [
         "missing column owner".to_owned(),
         "missing column origin_actor".to_owned(),
@@ -247,7 +248,7 @@ async fn given_a_new_table_when_inspected_then_time_columns_store_instants() {
              WHERE table_schema = current_schema() AND table_name = $1
              AND column_name IN ('created', 'erasure_expires_at')
              ORDER BY column_name",
-            &[&table],
+            &[&table.as_str()],
         )
         .await
         .expect("read the column types");
@@ -350,7 +351,7 @@ async fn given_a_realistic_scope_when_the_boundary_lookup_is_explained_then_the_
 
 /// The table Go's deleted `migrations/001_create_events_table.sql` made:
 /// `BIGSERIAL`, no owner, no origin columns, the old unique key.
-fn old_sql_file_shape(table: &str) -> String {
+fn old_sql_file_shape(table: &TableName) -> String {
     format!(
         "CREATE TABLE {table} (
             seq                BIGSERIAL PRIMARY KEY,

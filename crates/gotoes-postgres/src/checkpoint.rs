@@ -8,6 +8,7 @@ use std::fmt;
 
 use time::OffsetDateTime;
 
+use crate::TableName;
 use crate::go_quote::quote;
 use crate::system::{EncodeError, GapFilledCheckpoint};
 
@@ -63,57 +64,57 @@ impl Error for MalformedCheckpointError {
     }
 }
 
-/// The error for checkpoint row `id` at `seq` in `table` whose payload
+/// The error for checkpoint row `id` at `seq` in `table_name` whose payload
 /// does not decode.
 fn malformed_checkpoint(
     id: &str,
     seq: i64,
-    table: &str,
+    table_name: &TableName,
     cause: serde_json::Error,
 ) -> MalformedCheckpointError {
     let id = quote(id);
     MalformedCheckpointError {
         message: format!(
-            "watermark checkpoint {id} at sequence {seq} in {table} does not decode: {cause}"
+            "watermark checkpoint {id} at sequence {seq} in {table_name} does not decode: {cause}"
         ),
         cause: Some(cause),
     }
 }
 
-/// The error for checkpoint row `id` at `seq` in `table` whose payload
+/// The error for checkpoint row `id` at `seq` in `table_name` whose payload
 /// names another sequence than its id.
 fn mismatched_checkpoint(
     id: &str,
     seq: i64,
-    table: &str,
+    table_name: &TableName,
     claimed: i64,
 ) -> MalformedCheckpointError {
     let id = quote(id);
     MalformedCheckpointError {
         message: format!(
-            "watermark checkpoint {id} at sequence {seq} in {table} claims sequence {claimed}"
+            "watermark checkpoint {id} at sequence {seq} in {table_name} claims sequence {claimed}"
         ),
         cause: None,
     }
 }
 
-/// The watermark that the stored checkpoint row `id`, at `seq` in `table`
+/// The watermark that the stored checkpoint row `id`, at `seq` in `table_name`
 /// with payload `data`, records. A payload that does not decode, or an id
 /// that is not the id of the sequence the payload claims, is an error
 /// naming the row.
 pub(crate) fn watermark_of_checkpoint(
     id: &str,
     seq: i64,
-    table: &str,
+    table_name: &TableName,
     data: &str,
 ) -> Result<i64, MalformedCheckpointError> {
     let checkpoint = GapFilledCheckpoint::from_json(data)
-        .map_err(|cause| malformed_checkpoint(id, seq, table, cause))?;
+        .map_err(|cause| malformed_checkpoint(id, seq, table_name, cause))?;
     if id != checkpoint_id(checkpoint.checkpoint_seq) {
         return Err(mismatched_checkpoint(
             id,
             seq,
-            table,
+            table_name,
             checkpoint.checkpoint_seq,
         ));
     }

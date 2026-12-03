@@ -33,7 +33,7 @@ pub(crate) struct TextCase {
 }
 
 /// A time as calendar fields in its own zone.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Instant {
     year: i32,
     month: u8,
@@ -91,7 +91,7 @@ pub(crate) struct CheckpointCase {
 }
 
 /// A stored checkpoint row and what Go's read makes of it.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct LoadCase {
     pub(crate) name: String,
     pub(crate) id: String,

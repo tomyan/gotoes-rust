@@ -13,6 +13,7 @@ use super::drop_tests::{
     spawn_append, table_whose_function_waits,
 };
 use super::{AppendTable, test_event};
+use crate::TableName;
 use crate::database_tests::connect;
 
 // No Go test. The first append's identity sequence read waits; the append
@@ -80,7 +81,7 @@ async fn given_an_append_dropped_while_it_reads_the_primary_key_then_nothing_is_
 /// A transaction on `locker` holding `table` in ACCESS EXCLUSIVE mode.
 async fn lock_table<'a>(
     locker: &'a mut tokio_postgres::Client,
-    table: &str,
+    table: &TableName,
 ) -> tokio_postgres::Transaction<'a> {
     let locking = locker.transaction().await.expect("begin");
     locking
@@ -105,7 +106,7 @@ async fn given_an_append_dropped_while_it_reads_for_a_repeated_key_then_nothing_
             .append(&[test_event("twice", "x"), test_event("twice", "x")])
             .await
     });
-    let waiting = await_lock_wait_in(&table.table, "SELECT seq, schema_type, data").await;
+    let waiting = await_lock_wait_in(table.table.as_str(), "SELECT seq, schema_type, data").await;
     assert!(waiting.starts_with("\n\t\tSELECT seq"), "{waiting:?}");
 
     // When
@@ -138,16 +139,16 @@ async fn given_an_append_dropped_while_it_reads_after_a_duplicate_key_then_nothi
     let mut holder = connect().await;
     let held = hold_insert(&mut holder, &table.table, "held").await;
     let append = spawn_append(&table, "held");
-    await_lock_wait(&table.table).await;
+    await_lock_wait(table.table.as_str()).await;
     let locker = connect().await;
     let lock = format!("BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE", table.table);
     let locking = tokio::spawn(async move {
         locker.batch_execute(&lock).await.expect("lock the table");
         locker
     });
-    await_lock_wait_in(&table.table, "ACCESS EXCLUSIVE").await;
+    await_lock_wait_in(table.table.as_str(), "ACCESS EXCLUSIVE").await;
     held.commit().await.expect("commit the held insert");
-    let waiting = await_lock_wait_in(&table.table, "SELECT seq, schema_type, data").await;
+    let waiting = await_lock_wait_in(table.table.as_str(), "SELECT seq, schema_type, data").await;
     assert!(waiting.starts_with("\n\t\tSELECT seq"), "{waiting:?}");
 
     // When

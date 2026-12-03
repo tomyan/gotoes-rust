@@ -8,6 +8,7 @@ use super::quote_event;
 use crate::append::parameters::{parameter_values, pq_timestamp};
 use crate::append::prepared::prepare_batch;
 use crate::append_statement_sql::{AppendColumn, AppendParameter, append_statement_text};
+use crate::table_name::tests::table_name;
 
 // No Go test: lib/pq's FormatTimestamp (encode.go, v1.10.9), run on each
 // time by `golden/gen/pq_format_timestamp.go.txt`, wrote each text. The
@@ -155,7 +156,7 @@ fn given_a_batch_then_each_value_is_the_one_its_parameter_describes() {
     let values = parameter_values(&batch, created);
 
     // Then
-    let text = append_statement_text("quotes", "public.quotes_seq_seq", &[vec![], vec![0, 0]]);
+    let text = append_statement_text(&table_name("quotes"), "seq", &[vec![], vec![0, 0]]);
     assert_eq!(values.len(), text.parameters.len());
     for (value, parameter) in values.iter().zip(&text.parameters) {
         let expected = match *parameter {

@@ -7,6 +7,8 @@
 //! rules to every shape in the range.
 
 use super::{AppendParameter, ROW_COLUMNS, append_statement_text};
+use crate::TableName;
+use crate::table_name::tests::table_name;
 
 /// Every key word of PostgreSQL 16, 471 of them: unreserved, reserved,
 /// those that cannot be a function or type name, and those that can only
@@ -56,13 +58,18 @@ const KEY_WORDS: &str = "\
     wrapper write xml xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces \
     xmlparse xmlpi xmlroot xmlserialize xmltable year yes zone";
 
+/// The table name the statement is built with before the names are put in
+/// its place: a name the check accepts that is in no key word and in no
+/// other part of the statement's text.
+const TABLE_PLACEHOLDER: &str = "zq_table_placeholder";
+
 /// The statement for `references` with `table` and `sequence` written where
-/// the placeholder names were. The placeholders are control characters, so
-/// no name can be mistaken for one.
+/// the placeholder names were. The sequence's placeholder is a control
+/// character, so no name can be mistaken for it.
 fn with_names(table: &str, sequence: &str, references: &[Vec<usize>]) -> String {
-    append_statement_text("\u{1}", "\u{2}", references)
-        .sql
-        .replace('\u{1}', table)
+    let text = append_statement_text(&table_name(TABLE_PLACEHOLDER), "\u{2}", references).sql;
+    assert_eq!(text.matches(TABLE_PLACEHOLDER).count(), 2);
+    text.replace(TABLE_PLACEHOLDER, table)
         .replace('\u{2}', sequence)
 }
 
@@ -83,11 +90,18 @@ fn names_from(word: &str) -> Vec<String> {
     names
 }
 
-/// Checks that `table` and `sequence` are written as given.
-fn assert_written_as_given(table: &str, sequence: &str, references: &[Vec<usize>]) {
-    let built = append_statement_text(table, sequence, references).sql;
+/// Checks that `table` and `sequence` are written as given, and says
+/// whether the statement was built: a table name the check refuses (upper
+/// case, or a dot) cannot be given to the builder, as Go's store refuses it
+/// before it builds a statement.
+fn assert_written_as_given(table: &str, sequence: &str, references: &[Vec<usize>]) -> bool {
+    let Ok(checked) = TableName::try_from(table) else {
+        return false;
+    };
+    let built = append_statement_text(&checked, sequence, references).sql;
     let expected = with_names(table, sequence, references);
     assert_eq!(built, expected, "table {table:?}, sequence {sequence:?}");
+    true
 }
 
 #[test]
@@ -95,13 +109,18 @@ fn given_every_postgresql_16_key_word_in_a_name_when_built_then_it_is_written_as
     let references = vec![Vec::new(), vec![0]];
     let words: Vec<&str> = KEY_WORDS.split_whitespace().collect();
     assert_eq!(words.len(), 471, "every key word of PostgreSQL 16");
+    let mut built_with_the_word_as_table = 0;
     for word in words {
         for name in names_from(word) {
-            assert_written_as_given(&name, &name, &references);
-            assert_written_as_given(&name, "events_seq_id_seq", &references);
-            assert_written_as_given("events", &name, &references);
+            let both = assert_written_as_given(&name, &name, &references);
+            let table = assert_written_as_given(&name, "events_seq_id_seq", &references);
+            assert!(assert_written_as_given("events", &name, &references));
+            assert_eq!(both, table);
+            built_with_the_word_as_table += usize::from(table);
         }
     }
+    // Each key word alone, in lower case, is a name the check accepts.
+    assert_eq!(built_with_the_word_as_table, 471);
 }
 
 /// The parameters Go binds for `references`, in order: the creation time,
@@ -149,7 +168,7 @@ fn reference_lists() -> Vec<Vec<usize>> {
 }
 
 fn assert_built_as_go_builds(references: &[Vec<usize>]) {
-    let built = append_statement_text("events", "events_seq_id_seq", references);
+    let built = append_statement_text(&table_name("events"), "events_seq_id_seq", references);
     let data = format!("\n\t\t\t\t{},\n", expected_data(references));
     assert!(built.sql.contains(&data), "{references:?}: {}", built.sql);
     assert_eq!(

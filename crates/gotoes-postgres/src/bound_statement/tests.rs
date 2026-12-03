@@ -66,3 +66,15 @@ fn given_a_statement_when_written_in_the_generators_form_then_each_parameter_has
         }
     );
 }
+
+/// The [`TableName`] for a table name the erasure generator gave Go, or
+/// `None` for one the check refuses, which is counted in `refused`. The
+/// generator sets on a built store fifteen names Go's constructor refuses
+/// (`MAPPING.md`, "Erasure SQL and notifications"), to record that Go
+/// writes them as given; a `TableName` cannot hold them, so no statement
+/// can be built for them.
+pub(crate) fn accepted_table(table: &str, refused: &mut usize) -> Option<crate::TableName> {
+    let accepted = crate::TableName::try_from(table).ok();
+    *refused += usize::from(accepted.is_none());
+    accepted
+}

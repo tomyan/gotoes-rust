@@ -70,3 +70,6 @@ fn is_print(code: u32) -> bool {
             .any(|range| matches!(range, &[start, end] if start <= code && code <= end)),
     }
 }
+
+#[cfg(test)]
+mod tests;

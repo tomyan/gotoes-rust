@@ -8,6 +8,7 @@
 use super::queries::{ColumnRow, ConstraintRow, IndexRow};
 use super::{SchemaCheckError, TableCatalogue, check_schema};
 use crate::schema::{EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, index_name};
+use crate::table_name::tests::table_name;
 
 /// The table name of these tests. Go's tests use a name unique to the run.
 pub(super) const TABLE: &str = "quotes";
@@ -120,7 +121,7 @@ impl Rows {
 
     pub(super) fn check(self, table: &str) -> Result<(), SchemaCheckError> {
         let catalogue = TableCatalogue::from_rows(self.columns, self.indexes, self.constraints);
-        check_schema(table, Some(&catalogue))
+        check_schema(&table_name(table), Some(&catalogue))
     }
 }
 
@@ -139,7 +140,7 @@ pub(super) const REFUSED: &str = "postgresstore: table quotes does not match the
 // Go: TestStart_GivenNoTable_ThenTheErrorNamesTheTable
 #[test]
 fn given_no_table_then_the_error_names_the_table() {
-    let error = check_schema(TABLE, None).expect_err("there is no table");
+    let error = check_schema(&table_name(TABLE), None).expect_err("there is no table");
 
     let text = error.to_string();
     for wanted in [TABLE, "does not exist", "ApplySchema"] {
@@ -152,7 +153,7 @@ fn given_no_table_then_the_error_names_the_table() {
     assert_eq!(
         error,
         SchemaCheckError::TableMissing {
-            table_name: TABLE.to_owned()
+            table_name: table_name(TABLE)
         }
     );
 }

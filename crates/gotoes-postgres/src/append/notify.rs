@@ -2,6 +2,7 @@
 //! (`notification_channel.go`).
 
 use super::Appender;
+use crate::TableName;
 use crate::notification::{notified_sequence, notify_statement};
 use crate::table_name::notification_channel;
 
@@ -11,7 +12,7 @@ use crate::table_name::notification_channel;
 #[derive(Debug)]
 pub(crate) struct NotifyFailure {
     /// The store's table.
-    pub(crate) table: String,
+    pub(crate) table_name: TableName,
     /// The channel the notification was sent on.
     pub(crate) channel: String,
     /// The batch's highest sequence, the notification's payload.
@@ -30,11 +31,11 @@ impl Appender<'_> {
     /// parameters as text. A failure does not fail the append. Go:
     /// `notifyCommitted`.
     pub(crate) async fn notify_committed(&self, seqs: &[i64]) -> Option<NotifyFailure> {
-        let statement = notify_statement(self.table, seqs)?;
+        let statement = notify_statement(self.table_name, seqs)?;
         let error = statement.execute(self.client).await.err()?;
         Some(NotifyFailure {
-            table: self.table.to_owned(),
-            channel: notification_channel(self.table).to_owned(),
+            table_name: self.table_name.clone(),
+            channel: notification_channel(self.table_name).to_owned(),
             sequence: notified_sequence(seqs)?,
             batch_size: seqs.len(),
             error,

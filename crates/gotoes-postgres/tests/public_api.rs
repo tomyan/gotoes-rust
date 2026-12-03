@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use gotoes_postgres::{ReaderError, ReaderErrorCause, ReaderStep};
+use gotoes_postgres::{
+    ApplySchemaError, Error, ReaderError, ReaderErrorCause, ReaderStep, TableName, TableNameError,
+};
 use time::OffsetDateTime;
 
 /// A failed erasure run on a carrier-quote table, every field named and
@@ -156,8 +158,103 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
 fn assert_error_type<T: std::error::Error + Send + Sync + 'static>() {}
 
 #[test]
-fn given_the_apply_schema_error_then_it_is_an_error_an_application_can_send_and_box() {
+fn given_the_error_types_then_each_is_an_error_an_application_can_send_and_box() {
     assert_error_type::<gotoes_postgres::ApplySchemaError>();
+    assert_error_type::<gotoes_postgres::TableNameError>();
+    assert_error_type::<gotoes_postgres::Error>();
+}
+
+fn assert_name_type<
+    T: Clone
+        + std::fmt::Debug
+        + std::fmt::Display
+        + Eq
+        + Ord
+        + std::hash::Hash
+        + AsRef<str>
+        + std::str::FromStr<Err = TableNameError>
+        + for<'a> TryFrom<&'a str, Error = TableNameError>
+        + TryFrom<String, Error = TableNameError>
+        + Send
+        + Sync,
+>() {
+}
+
+#[test]
+fn given_only_public_items_then_a_table_name_is_made_read_and_refused() {
+    assert_name_type::<TableName>();
+    let table: TableName = "carrier_quotes".parse().expect("accepted");
+    let as_text: &str = table.as_str();
+    assert_eq!(as_text, "carrier_quotes");
+    assert_eq!(table.to_string(), "carrier_quotes");
+    assert_eq!(
+        TableName::try_from("carrier_quotes".to_owned()),
+        Ok(table.clone())
+    );
+}
+
+/// What each refusal holds, reached by naming every variant and field.
+fn describe(refusal: &TableNameError) -> String {
+    match refusal {
+        TableNameError::Empty => "empty".to_owned(),
+        TableNameError::InvalidByte {
+            table_name,
+            byte,
+            position,
+        } => {
+            let (table_name, byte, position): (&String, &u8, &usize) = (table_name, byte, position);
+            format!("{table_name} {byte} {position}")
+        }
+        TableNameError::DerivedNameTooLong {
+            table_name,
+            longest,
+        } => {
+            let (table_name, longest): (&String, &String) = (table_name, longest);
+            format!("{} {}", table_name.len(), longest.len())
+        }
+        _ => "another refusal".to_owned(),
+    }
+}
+
+#[test]
+fn given_only_public_items_then_each_table_name_refusal_is_matched_and_converted() {
+    let refusals =
+        ["", "Quotes", &"q".repeat(33)].map(|text| TableName::try_from(text).expect_err("refused"));
+
+    let described = refusals.each_ref().map(describe);
+    let converted = refusals.clone().map(Error::from);
+
+    assert_eq!(described, ["empty", "Quotes 81 1", "33 64"]);
+    for (error, refusal) in converted.iter().zip(&refusals) {
+        assert!(matches!(error, Error::TableName(held) if held == refusal));
+        assert_eq!(error_kind(error), "table name");
+        assert_eq!(error.to_string(), refusal.to_string());
+    }
+}
+
+/// The driver's error of each statement, reached by naming every variant
+/// and field.
+fn statement_source(error: &ApplySchemaError) -> Option<&tokio_postgres::Error> {
+    match error {
+        ApplySchemaError::CreateTable { table_name, source } => {
+            let _: &TableName = table_name;
+            Some(source)
+        }
+        ApplySchemaError::StartRetiredColumnMigration { source }
+        | ApplySchemaError::LockForRetiredColumnMigration { source }
+        | ApplySchemaError::DropRetiredColumns { source }
+        | ApplySchemaError::CommitRetiredColumnMigration { source } => Some(source),
+        _ => None,
+    }
+}
+
+/// Each variant of the crate's error, named.
+fn error_kind(error: &Error) -> &'static str {
+    match error {
+        Error::TableName(_) => "table name",
+        Error::ApplySchema(_) => "apply schema",
+        _ => "another error",
+    }
 }
 
 /// `apply_schema` through the public API, against the run's cluster
@@ -166,7 +263,9 @@ fn given_the_apply_schema_error_then_it_is_an_error_an_application_can_send_and_
 mod database_tests {
     use std::error::Error;
 
-    use gotoes_postgres::{ApplySchemaError, apply_schema};
+    use gotoes_postgres::{ApplySchemaError, TableName, apply_schema};
+
+    use super::{error_kind, statement_source};
     use tokio_postgres::{Client, Config, NoTls};
 
     fn env(name: &str) -> String {
@@ -191,29 +290,60 @@ mod database_tests {
     fn assert_send<T: Send>(_: &T) {}
 
     #[tokio::test]
-    async fn given_only_public_items_then_a_table_is_applied_and_a_refusal_read() {
+    async fn given_only_public_items_then_a_table_is_applied() {
         // Given
         let mut client = connect().await;
         let suffix = std::process::id();
-        let table = format!("quote_events_{suffix}");
+        let table: TableName = format!("quote_events_{suffix}").parse().expect("accepted");
 
         // When
         let applying = apply_schema(&mut client, &table);
         assert_send(&applying);
         let applied: Result<(), ApplySchemaError> = applying.await;
-        let refused: Result<(), ApplySchemaError> = apply_schema(&mut client, "QuoteEvents").await;
 
         // Then
         applied.expect("applied");
-        let error = refused.expect_err("refused");
-        assert!(error.to_string().contains("'Q' at position 1"), "{error}");
-        assert!(error.source().is_none());
-        assert!(format!("{error:?}").contains("QuoteEvents"));
         let exists: bool = client
-            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table.as_str()])
             .await
             .expect("query")
             .get(0);
         assert!(exists);
+    }
+
+    #[tokio::test]
+    async fn given_only_public_items_then_a_failed_statement_is_matched_and_converted() {
+        // Given
+        let mut client = connect().await;
+        client
+            .batch_execute("SET default_transaction_read_only = on")
+            .await
+            .expect("make the session read-only");
+        let table: TableName = "quote_events_read_only".parse().expect("accepted");
+
+        // When
+        let failed = apply_schema(&mut client, &table)
+            .await
+            .expect_err("a read-only session cannot create a table");
+
+        // Then
+        let driver = statement_source(&failed).expect("the driver's error");
+        assert_eq!(
+            driver.code(),
+            Some(&tokio_postgres::error::SqlState::READ_ONLY_SQL_TRANSACTION)
+        );
+        assert!(
+            matches!(&failed, ApplySchemaError::CreateTable { table_name, .. } if *table_name == table)
+        );
+        assert!(failed.source().is_some());
+        let text = failed.to_string();
+        let error = gotoes_postgres::Error::from(failed);
+        assert_eq!(error_kind(&error), "apply schema");
+        assert_eq!(error.to_string(), text);
+        assert!(
+            error
+                .source()
+                .is_some_and(<dyn std::error::Error>::is::<tokio_postgres::Error>)
+        );
     }
 }

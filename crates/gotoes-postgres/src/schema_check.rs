@@ -24,6 +24,7 @@ mod tests;
 use std::collections::HashMap;
 use std::fmt;
 
+use crate::TableName;
 use crate::go_quote::quote;
 use crate::schema::{
     EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, IDENTITY_ALWAYS, RETIRED_COLUMNS,
@@ -47,12 +48,12 @@ pub(crate) enum SchemaCheckError {
     /// The table does not exist.
     TableMissing {
         /// The table's name.
-        table_name: String,
+        table_name: TableName,
     },
     /// The table exists and differs from the definition in [`crate::schema`].
     Differs {
         /// The table's name.
-        table_name: String,
+        table_name: TableName,
         /// One sentence for each difference, in the definition's order:
         /// columns, retired columns, indexes, constraints. Never empty.
         differences: Vec<String>,
@@ -87,10 +88,10 @@ impl std::error::Error for SchemaCheckError {}
 /// after its queries). `catalogue` is `None` when [`queries::TABLE_EXISTS_QUERY`]
 /// answered false, and otherwise what the other three queries returned.
 pub(crate) fn check_schema(
-    table_name: &str,
+    table_name: &TableName,
     catalogue: Option<&TableCatalogue>,
 ) -> Result<(), SchemaCheckError> {
-    let table_name = table_name.to_owned();
+    let table_name = table_name.clone();
     let Some(catalogue) = catalogue else {
         return Err(SchemaCheckError::TableMissing { table_name });
     };
@@ -133,9 +134,7 @@ impl TableCatalogue {
     /// How the catalogue differs from the schema required of the table
     /// named `table_name`, one sentence each, in the definition's order
     /// (Go's `differencesFrom`). Empty when they agree.
-    /// The table name is used as given: Go's `indexName` and
-    /// `constraintName` do not check it.
-    pub(crate) fn differences_from(&self, table_name: &str) -> Vec<String> {
+    pub(crate) fn differences_from(&self, table_name: &TableName) -> Vec<String> {
         let mut differences = Vec::new();
         for want in &EVENT_COLUMNS {
             self.column_differences(want, &mut differences);
@@ -148,11 +147,11 @@ impl TableCatalogue {
             }
         }
         for want in &EVENT_INDEXES {
-            let name = index_name(table_name, want.suffix);
+            let name = index_name(table_name.as_str(), want.suffix);
             self.index_differences(&name, want, &mut differences);
         }
         for want in &EVENT_CONSTRAINTS {
-            let name = constraint_name(table_name, want.suffix);
+            let name = constraint_name(table_name.as_str(), want.suffix);
             self.constraint_difference(&name, want.definition, &mut differences);
         }
         differences

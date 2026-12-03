@@ -12,6 +12,7 @@ use tokio_postgres::error::SqlState;
 use super::{AppendTable, fixed_now, test_event};
 use crate::append::{AppendCatalogue, AppendError, Appender};
 use crate::database_tests::{closed_client, connect, fresh_table_name};
+use crate::table_name::tests::table_name;
 
 /// The SQLSTATE of the driver's error under `error`, which must be there.
 fn source_code(error: &AppendError) -> SqlState {
@@ -34,7 +35,7 @@ async fn given_no_table_when_appended_then_the_sequence_read_fails() {
     let appender = Appender {
         client: &client,
         catalogue: &catalogue,
-        table: &table,
+        table_name: &table,
     };
 
     // When
@@ -133,7 +134,7 @@ async fn given_a_repeated_key_and_no_table_when_appended_then_the_duplicate_chec
     let appender = Appender {
         client: &client,
         catalogue: &catalogue,
-        table: &table,
+        table_name: &table,
     };
 
     // When
@@ -320,7 +321,7 @@ async fn given_a_marker_that_cannot_be_written_as_a_position_when_appended_then_
     let appender = Appender {
         client: &client,
         catalogue: &catalogue,
-        table: "quotes",
+        table_name: &table_name("quotes"),
     };
     let mut event = test_event("own", "own");
     event.data = r#"{"event_seq":1234567890123456}"#.to_owned();

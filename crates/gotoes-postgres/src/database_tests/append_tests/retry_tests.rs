@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use super::{AppendTable, WAIT, fixed_now, reference_event, referenced_seq, row_at, test_event};
+use crate::TableName;
 use crate::append::{AppendError, Duplicate};
 use crate::database_tests::connect;
 
@@ -129,7 +130,7 @@ async fn given_a_concurrent_append_of_the_same_event_key_when_it_commits_first_t
             .append(&[test_event("same-key", "same payload")])
             .await
     });
-    super::drop_tests::await_lock_wait(&table.table).await;
+    super::drop_tests::await_lock_wait(table.table.as_str()).await;
     // The append's connection waits; the sequence is read on another.
     let observer = connect().await;
     let after_blocked_insert = super::next_identity_value(&observer, &table.table).await;
@@ -244,7 +245,7 @@ async fn append_racing_batch(table: &AppendTable, i: usize) -> bool {
 /// over, counting the rows inserted, until the task is aborted. Go:
 /// `startGapFiller`. An insert that fails fails the test: Go collects the
 /// filler's errors and requires none.
-async fn fill_gaps(table: String, markers: Arc<AtomicI64>) {
+async fn fill_gaps(table: TableName, markers: Arc<AtomicI64>) {
     let client = connect().await;
     let sequence = super::sequence_of(&client, &table).await;
     let next = format!(

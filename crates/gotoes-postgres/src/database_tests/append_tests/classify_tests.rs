@@ -38,7 +38,7 @@ async fn given_a_closed_connection_when_the_statement_is_sent_then_it_fails_as_t
     let appender = Appender {
         client: &closed,
         catalogue: &table.catalogue,
-        table: &table.table,
+        table_name: &table.table,
     };
 
     // When
@@ -170,7 +170,7 @@ async fn given_both_keys_of_a_batch_stored_first_when_appended_then_the_first_po
             ])
             .await
     });
-    await_lock_wait(&table.table).await;
+    await_lock_wait(table.table.as_str()).await;
 
     // When
     held.commit().await.expect("commit the held inserts");
@@ -273,7 +273,7 @@ async fn given_a_reference_stored_first_by_another_session_then_it_conflicts() {
             ])
             .await
     });
-    await_lock_wait(&table.table).await;
+    await_lock_wait(table.table.as_str()).await;
 
     // When
     held.commit().await.expect("commit the held insert");

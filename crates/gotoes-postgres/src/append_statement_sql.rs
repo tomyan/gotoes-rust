@@ -4,6 +4,8 @@
 //! statement is described in Go's `docs/design/event-storage.md`, section
 //! "Appends are one statement".
 
+use crate::TableName;
+
 #[cfg(test)]
 mod keyword_and_shape_tests;
 #[cfg(test)]
@@ -81,7 +83,7 @@ const ROW_COLUMNS: [AppendColumn; 10] = [
     AppendColumn::OriginAgent,
 ];
 
-/// Writes the statement that appends a batch to `table`, taking the batch's
+/// Writes the statement that appends a batch to `table_name`, taking the batch's
 /// sequences from the sequence `sequence_name`. Both names are written into
 /// the text as given. `sequence_name` is the name of the identity sequence
 /// of the table's `seq` column, which Go reads from the database with
@@ -97,7 +99,7 @@ const ROW_COLUMNS: [AppendColumn; 10] = [
 /// erasure expiry or an origin agent. The statement's common table
 /// expressions are described on Go's `buildAppendStatement`.
 pub(crate) fn append_statement_text(
-    table: &str,
+    table_name: &TableName,
     sequence_name: &str,
     references: &[Vec<usize>],
 ) -> AppendStatementText {
@@ -113,7 +115,7 @@ pub(crate) fn append_statement_text(
     }
     let data = data_expression(&patched);
     AppendStatementText {
-        sql: statement_sql(&rows.join(",\n"), table, sequence_name, &data),
+        sql: statement_sql(&rows.join(",\n"), table_name, sequence_name, &data),
         parameters: parameters.0,
     }
 }
@@ -176,7 +178,7 @@ fn data_expression(patched: &[String]) -> String {
 
 /// The statement's text around the input rows, the two names and the data
 /// expression. The white space is Go's, tabs included.
-fn statement_sql(values: &str, table: &str, sequence_name: &str, data: &str) -> String {
+fn statement_sql(values: &str, table: &TableName, sequence_name: &str, data: &str) -> String {
     format!(
         "\n\
          \t\tWITH input(idx, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data, erasure_expires_at, origin_actor, origin_agent) AS (\n\

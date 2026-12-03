@@ -2,10 +2,12 @@
 //! runs without a database; `golden/postgres_names.json` records its output,
 //! and these tests state the properties of that text one at a time.
 
+use crate::TableName;
 use crate::schema::{
     EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, RETIRED_COLUMNS, constraint_name,
     create_table_sql, index_name,
 };
+use crate::table_name::tests::table_name;
 
 /// The text for the default table, as Go's `createTableSQL("events")` writes it.
 const EVENTS_SQL: &str = "CREATE TABLE IF NOT EXISTS events (
@@ -36,12 +38,12 @@ CREATE INDEX IF NOT EXISTS idx_events_erasure_expires ON events USING btree (era
 
 #[test]
 fn the_text_for_the_default_table_is_gos() {
-    assert_eq!(create_table_sql("events"), EVENTS_SQL);
+    assert_eq!(create_table_sql(&table_name("events")), EVENTS_SQL);
 }
 
 #[test]
 fn the_text_is_the_table_statement_then_one_statement_per_index_in_gos_order() {
-    let sql = create_table_sql("quotes");
+    let sql = create_table_sql(&table_name("quotes"));
     let statements: Vec<&str> = sql.split_inclusive(";\n").collect();
 
     assert_eq!(statements.len(), 9);
@@ -63,7 +65,7 @@ fn the_text_is_the_table_statement_then_one_statement_per_index_in_gos_order() {
 fn the_table_name_is_written_in_every_place_and_the_default_name_in_none() {
     // The table statement names the table once and in each of two
     // constraints; each of eight index statements names it twice.
-    let sql = create_table_sql("carrier_quotes");
+    let sql = create_table_sql(&table_name("carrier_quotes"));
 
     assert_eq!(sql.matches("carrier_quotes").count(), 3 + 8 * 2);
     assert_eq!(sql, EVENTS_SQL.replace("events", "carrier_quotes"));
@@ -75,7 +77,7 @@ fn a_table_name_that_is_part_of_a_column_name_changes_no_column() {
     // "owner" and "id" are column names. Only the places that hold the table
     // name differ from the text for "events".
     for table_name in ["owner", "id", "seq", "created"] {
-        let sql = create_table_sql(table_name);
+        let sql = create_table_sql(&self::table_name(table_name));
         let events_lines = EVENTS_SQL.lines();
 
         for (line, events_line) in sql.lines().zip(events_lines) {
@@ -94,10 +96,12 @@ fn a_table_name_that_is_part_of_a_column_name_changes_no_column() {
 }
 
 #[test]
-fn the_function_does_not_check_the_name_it_is_given() {
-    // As Go's createTableSQL: the caller validates first.
-    assert!(create_table_sql("").starts_with("CREATE TABLE IF NOT EXISTS  (\n"));
-    assert!(create_table_sql("My Quotes").contains(" ON My Quotes USING btree (owner);\n"));
+fn a_name_the_check_refuses_cannot_reach_the_function() {
+    // Go's createTableSQL writes any name it is given; its callers check
+    // the name first. Here the function takes a `TableName`, which cannot
+    // hold these names.
+    assert!(TableName::try_from("").is_err());
+    assert!(TableName::try_from("My Quotes").is_err());
 }
 
 #[test]
@@ -135,7 +139,7 @@ fn a_retired_column_is_not_a_column_of_the_table_and_the_text_does_not_create_it
     // does. The schema check refuses a table that still has one, so the
     // text that creates the table must not create it.
     assert_eq!(RETIRED_COLUMNS, ["erasure_on_newer_aggregate_event"]);
-    let sql = create_table_sql("quotes");
+    let sql = create_table_sql(&table_name("quotes"));
     for retired in RETIRED_COLUMNS {
         assert!(EVENT_COLUMNS.iter().all(|column| column.name != retired));
         assert!(!sql.contains(retired), "{retired}");

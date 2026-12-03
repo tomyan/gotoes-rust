@@ -4,6 +4,7 @@
 
 use super::{connect_in_new_schema, read_catalogue};
 use crate::apply_schema;
+use crate::table_name::tests::table_name;
 
 const SCHEMA_SQL: &str = include_str!("../../../../golden/postgres_schema.sql");
 
@@ -18,7 +19,7 @@ async fn given_a_fresh_schema_when_applied_then_go_schema_sql_matches_apply_sche
     let from_file = connect_in_new_schema().await;
 
     // When
-    apply_schema(&mut from_apply, "events")
+    apply_schema(&mut from_apply, &table_name("events"))
         .await
         .expect("apply");
     from_file
@@ -27,8 +28,11 @@ async fn given_a_fresh_schema_when_applied_then_go_schema_sql_matches_apply_sche
         .expect("run Go's schema.sql");
 
     // Then
-    let want = read_catalogue(&from_apply, "events").await;
+    let want = read_catalogue(&from_apply, &table_name("events")).await;
     assert!(!want.columns.is_empty());
     assert!(!want.indexes.is_empty());
-    assert_eq!(read_catalogue(&from_file, "events").await, want);
+    assert_eq!(
+        read_catalogue(&from_file, &table_name("events")).await,
+        want
+    );
 }

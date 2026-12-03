@@ -15,6 +15,7 @@ use super::queries::{
     TABLE_EXISTS_QUERY,
 };
 use super::{SchemaCheckError, TableCatalogue, check_schema};
+use crate::TableName;
 use crate::go_quote::quote;
 use crate::go_quote_table::NOT_PRINTABLE;
 use crate::schema::{
@@ -98,13 +99,27 @@ impl Case {
         )
     }
 
-    /// What Rust returns for the case, as Go's generator records a result.
-    fn rust_error(&self) -> String {
+    /// The case's table name, or `None` when the check refuses it. The
+    /// generator gives six table names that Go's store refuses when it is
+    /// built (the empty name, `Quotes`, ` quotes `, `delivery.events` and
+    /// two whose derived names are too long), to record what Go's
+    /// `checkSchema` writes for them; a `TableName` cannot hold them, so
+    /// those cases cannot reach the check.
+    fn table_name(&self) -> Option<TableName> {
+        TableName::try_from(self.table.as_str()).ok()
+    }
+
+    /// What Rust returns for the case, as Go's generator records a result,
+    /// or `None` when its table name is refused.
+    fn rust_error(&self) -> Option<String> {
+        let table = self.table_name()?;
         let catalogue = self.catalogue();
-        match check_schema(&self.table, self.exists.then_some(&catalogue)) {
-            Ok(()) => String::new(),
-            Err(error) => error.to_string(),
-        }
+        Some(
+            match check_schema(&table, self.exists.then_some(&catalogue)) {
+                Ok(()) => String::new(),
+                Err(error) => error.to_string(),
+            },
+        )
     }
 }
 
@@ -196,15 +211,19 @@ fn every_catalogue_gets_go_s_result_or_go_s_error_text() {
     assert_eq!(cases.len(), 4910, "the generator writes 4910 cases");
     let agreeing = cases.iter().filter(|case| case.error.is_empty()).count();
     assert_eq!(agreeing, 94, "cases Go accepts");
+    let mut refused = 0;
     for (number, case) in cases.iter().enumerate() {
+        let Some(rust_error) = case.rust_error() else {
+            refused += 1;
+            continue;
+        };
         assert_eq!(
-            case.rust_error(),
-            case.error,
+            rust_error, case.error,
             "case {number}: {} on table {:?}",
-            case.name,
-            case.table
+            case.name, case.table
         );
     }
+    assert_eq!(refused, 1792, "the cases of the six refused names");
 }
 
 #[test]
@@ -215,7 +234,10 @@ fn the_differences_are_the_sentences_of_go_s_error_in_its_order() {
         .enumerate()
         .filter(|(_, case)| case.exists)
     {
-        let differences = case.catalogue().differences_from(&case.table);
+        let Some(table) = case.table_name() else {
+            continue;
+        };
+        let differences = case.catalogue().differences_from(&table);
         let prefix = format!(
             "postgresstore: table {} does not match the schema ApplySchema produces (run ApplySchema): ",
             case.table
@@ -226,12 +248,12 @@ fn the_differences_are_the_sentences_of_go_s_error_in_its_order() {
             format!("{prefix}{}", differences.join("; "))
         };
         assert_eq!(want, case.error, "case {number}: {}", case.name);
-        let result = check_schema(&case.table, Some(&case.catalogue()));
+        let result = check_schema(&table, Some(&case.catalogue()));
         let want = if differences.is_empty() {
             Ok(())
         } else {
             Err(SchemaCheckError::Differs {
-                table_name: case.table.clone(),
+                table_name: table.clone(),
                 differences,
             })
         };

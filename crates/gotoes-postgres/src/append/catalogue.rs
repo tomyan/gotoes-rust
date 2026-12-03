@@ -10,6 +10,7 @@ use tokio_postgres::Client;
 use tokio_postgres::types::Type;
 
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
+use crate::TableName;
 
 /// Go's query for the identity sequence, byte for byte.
 pub(super) const SEQUENCE_NAME_QUERY: &str = "SELECT pg_get_serial_sequence($1, 'seq')";
@@ -37,25 +38,25 @@ impl AppendCatalogue {
     pub(crate) async fn identity_sequence_name(
         &self,
         client: &Client,
-        table: &str,
+        table_name: &TableName,
     ) -> Result<String, AppendError> {
         if let Some(name) = self.sequence_name.get() {
             return Ok(name.clone());
         }
         let row = client
-            .query_typed_one(SEQUENCE_NAME_QUERY, &[(&table, Type::TEXT)])
+            .query_typed_one(SEQUENCE_NAME_QUERY, &[(&table_name.as_str(), Type::TEXT)])
             .await
             .and_then(|row| row.try_get::<_, Option<String>>(0))
             .map_err(|source| AppendError::Driver {
                 step: DriverStep::SequenceNameRead {
-                    table: table.to_owned(),
+                    table_name: table_name.clone(),
                 },
                 source,
             })?;
         match row {
             Some(name) if !name.is_empty() => Ok(self.sequence_name.get_or_init(|| name).clone()),
             _ => Err(AppendError::NoIdentitySequence {
-                table: table.to_owned(),
+                table_name: table_name.clone(),
             }),
         }
     }
@@ -64,13 +65,13 @@ impl AppendCatalogue {
     pub(crate) async fn primary_key_name(
         &self,
         client: &Client,
-        table: &str,
+        table_name: &TableName,
     ) -> Result<String, PrimaryKeyReadError> {
         if let Some(name) = self.primary_key.get() {
             return Ok(name.clone());
         }
         let row = client
-            .query_typed_opt(PRIMARY_KEY_QUERY, &[(&table, Type::TEXT)])
+            .query_typed_opt(PRIMARY_KEY_QUERY, &[(&table_name.as_str(), Type::TEXT)])
             .await
             .map_err(PrimaryKeyReadError::Query)?
             .ok_or(PrimaryKeyReadError::NoRows)?;

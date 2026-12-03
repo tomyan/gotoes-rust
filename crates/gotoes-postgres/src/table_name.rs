@@ -1,5 +1,6 @@
-//! The one check on a table name, and the names derived from a table name.
-//! A port of Go's `postgresstore/table_name.go`.
+//! The one check on a table name, the type that holds a checked name, and
+//! the names derived from a table name. A port of Go's
+//! `postgresstore/table_name.go`.
 //!
 //! Every statement of the store writes the table name into SQL unquoted, as
 //! are the notification channel and the index and constraint names derived
@@ -9,6 +10,7 @@
 //! different table from the one the caller wrote.
 
 use std::fmt;
+use std::str::FromStr;
 
 use crate::go_quote::{quote, quote_char};
 use crate::schema::{EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, index_name};
@@ -18,22 +20,111 @@ use crate::schema::{EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, index_nam
 /// names another object.
 pub(crate) const MAX_IDENTIFIER_BYTES: usize = 63;
 
+/// The name of a store's events table, checked once when it is made.
+///
+/// Every statement of the store writes the table name into SQL unquoted, so
+/// the name must be an unquoted identifier: a lower-case ASCII letter or
+/// `_`, then lower-case ASCII letters, digits and `_`. Each index and
+/// constraint name derived from it must also fit `PostgreSQL`'s 63 bytes.
+/// Any other name is refused with a [`TableNameError`] whose text is Go's.
+/// A function that takes a `TableName` does not check it again.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes_postgres::{TableName, TableNameError};
+///
+/// let table: TableName = "carrier_quotes".parse()?;
+/// assert_eq!(table.as_str(), "carrier_quotes");
+/// assert_eq!(table.to_string(), "carrier_quotes");
+///
+/// let refused = TableName::try_from("CarrierQuotes");
+/// assert!(matches!(
+///     refused,
+///     Err(TableNameError::InvalidByte { byte: b'C', position: 1, .. })
+/// ));
+/// # Ok::<(), TableNameError>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TableName(String);
+
+impl TableName {
+    /// The name as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<&str> for TableName {
+    type Error = TableNameError;
+
+    /// Checks `table_name` with Go's rules (`validateTableName`) and holds
+    /// it when it passes.
+    fn try_from(table_name: &str) -> Result<Self, Self::Error> {
+        validate_table_name(table_name)?;
+        Ok(Self(table_name.to_owned()))
+    }
+}
+
+impl TryFrom<String> for TableName {
+    type Error = TableNameError;
+
+    /// Checks `table_name` with Go's rules (`validateTableName`) and holds
+    /// it when it passes, without copying it.
+    fn try_from(table_name: String) -> Result<Self, Self::Error> {
+        validate_table_name(&table_name)?;
+        Ok(Self(table_name))
+    }
+}
+
+impl FromStr for TableName {
+    type Err = TableNameError;
+
+    /// As [`TableName::try_from`].
+    fn from_str(table_name: &str) -> Result<Self, Self::Err> {
+        Self::try_from(table_name)
+    }
+}
+
+impl AsRef<str> for TableName {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for TableName {
+    /// Writes the name as it is, as every statement writes it, padded to
+    /// the width the format asks for.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.pad(&self.0)
+    }
+}
+
 /// Why a table name was refused. `Display` gives Go's error text word for
-/// word, including its `postgresstore:` prefix.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum TableNameError {
+/// word, including its `postgresstore:` prefix, which names the Go package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TableNameError {
     /// The name is empty.
     Empty,
-    /// The first byte outside `[a-z_][a-z0-9_]*`, at its 1-based byte
-    /// position.
+    /// The name holds a byte outside `[a-z_][a-z0-9_]*`.
     InvalidByte {
+        /// The refused name.
         table_name: String,
+        /// The first byte that is refused.
         byte: u8,
+        /// The byte's position in the name, counted in bytes from 1.
         position: usize,
     },
     /// The longest index or constraint name derived from the table name is
-    /// over [`MAX_IDENTIFIER_BYTES`].
-    DerivedNameTooLong { table_name: String, longest: String },
+    /// over `PostgreSQL`'s 63 bytes.
+    DerivedNameTooLong {
+        /// The refused name.
+        table_name: String,
+        /// The longest derived name.
+        longest: String,
+    },
 }
 
 impl fmt::Display for TableNameError {
@@ -81,7 +172,7 @@ impl std::error::Error for TableNameError {}
 /// `validateTableName`. Only the longest derived name is measured: it is the
 /// table name and more, so it is over the limit whenever the table name or
 /// the notification channel would be. Positions and lengths are in bytes.
-pub(crate) fn validate_table_name(table_name: &str) -> Result<(), TableNameError> {
+fn validate_table_name(table_name: &str) -> Result<(), TableNameError> {
     if table_name.is_empty() {
         return Err(TableNameError::Empty);
     }
@@ -162,6 +253,11 @@ pub(crate) fn longest_derived_identifier(table_name: &str) -> String {
 /// The `LISTEN`/`NOTIFY` channel for appends to the table: the table name,
 /// so a listener wakes only for its own table. Go's
 /// `Store.notificationChannel`.
-pub(crate) fn notification_channel(table_name: &str) -> &str {
-    table_name
+pub(crate) fn notification_channel(table_name: &TableName) -> &str {
+    table_name.as_str()
 }
+
+#[cfg(test)]
+mod golden_tests;
+#[cfg(test)]
+pub(crate) mod tests;
