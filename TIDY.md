@@ -235,6 +235,8 @@ Other entries this changes: 2026-11-29 item 9 is settled by A-5 and decision 12 
 
 1. `ReaderError.since` and `at` are wall-clock times; Go measures how long a problem has lasted on the monotonic clock, which decides Warn or Error in the default log and `reader_failing` in health (`MAPPING.md`, slice P9, the `ReaderError.Since` row; first raised by slice P9's cold review). The choices the row names: accept the difference; add an elapsed time to `ReaderError`; or have the store pass times from a clock that cannot go back. Founder, before the `ReaderError` row is approved and before the shared reader is built. Slice I5a reshaped `ReaderError` and left these two fields as they were (`reviews/I5a/rows.md`, finding 4).
 
+2. `ReaderError` keeps Go's name but is not an error: it has neither `Display` nor `std::error::Error`, as Go's type has no `Error()`, so a caller who goes by the name and uses `?`, `Box<dyn Error>` or `{}` on it gets code that does not compile (`reviews/I5a/cold.md`, finding 1). The choices: rename it after what it is (for example `ReaderFailure`, beside `ReaderErrorCause` and `ReaderStep`), or implement `Display` and `Error`, which needs a text Go does not have. Founder; slice I5a kept the name, which decision 22 adopted with idiom finding E-3.
+
 ## Findings to report to Go
 
 Points to report to the Go repository. The list starts with the two the founder named on 2026-12-03; Go findings recorded earlier stay where they were found (the `MAPPING.md` rows that say "Reported as a Go finding", and items 2 to 8 of 2026-12-02 slice E2a).

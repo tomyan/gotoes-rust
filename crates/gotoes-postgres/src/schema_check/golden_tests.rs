@@ -21,6 +21,7 @@ use crate::go_quote_table::NOT_PRINTABLE;
 use crate::schema::{
     EVENT_COLUMNS, EVENT_CONSTRAINTS, EVENT_INDEXES, RETIRED_COLUMNS, constraint_name, index_name,
 };
+use crate::table_name::tests::table_name;
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_schema_check.json");
 
@@ -55,7 +56,7 @@ struct Quote {
     quoted: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Case {
     name: String,
     table: String,
@@ -99,29 +100,63 @@ impl Case {
         )
     }
 
-    /// The case's table name, or `None` when the check refuses it. The
+    /// The case to check, with the table name it is checked for. The
     /// generator gives six table names that Go's store refuses when it is
     /// built (the empty name, `Quotes`, ` quotes `, `delivery.events` and
     /// two whose derived names are too long), to record what Go's
-    /// `checkSchema` writes for them; a `TableName` cannot hold them, so
-    /// those cases cannot reach the check.
-    fn table_name(&self) -> Option<TableName> {
-        TableName::try_from(self.table.as_str()).ok()
+    /// `checkSchema` writes for them; a `TableName` cannot hold them. Such
+    /// a case is checked for [`IN_PLACE`] in their place, with the name put
+    /// where Go's text and the catalogue's names hold it, so its catalogue
+    /// is still compared. The second value says whether the name was put
+    /// in place.
+    fn checked(&self) -> (TableName, Self, bool) {
+        if let Ok(table) = TableName::try_from(self.table.as_str()) {
+            return (table, self.clone(), false);
+        }
+        let from = &self.table;
+        let in_place = |text: &String| {
+            text.replace(&format!("idx_{from}_"), &format!("idx_{IN_PLACE}_"))
+                .replace(&format!("{from}_pkey"), &format!("{IN_PLACE}_pkey"))
+                .replace(
+                    &format!("{from}_unique_event"),
+                    &format!("{IN_PLACE}_unique_event"),
+                )
+                .replace(&format!("table {from} "), &format!("table {IN_PLACE} "))
+        };
+        let case = Self {
+            name: self.name.clone(),
+            table: IN_PLACE.to_owned(),
+            exists: self.exists,
+            columns: self.columns.clone(),
+            indexes: self
+                .indexes
+                .iter()
+                .map(|(name, definition, unique, valid)| {
+                    (in_place(name), definition.clone(), *unique, *valid)
+                })
+                .collect(),
+            constraints: self
+                .constraints
+                .iter()
+                .map(|(name, definition)| (in_place(name), definition.clone()))
+                .collect(),
+            error: in_place(&self.error),
+        };
+        (table_name(IN_PLACE), case, true)
     }
 
-    /// What Rust returns for the case, as Go's generator records a result,
-    /// or `None` when its table name is refused.
-    fn rust_error(&self) -> Option<String> {
-        let table = self.table_name()?;
+    /// What Rust returns for the case, as Go's generator records a result.
+    fn rust_error(&self, table: &TableName) -> String {
         let catalogue = self.catalogue();
-        Some(
-            match check_schema(&table, self.exists.then_some(&catalogue)) {
-                Ok(()) => String::new(),
-                Err(error) => error.to_string(),
-            },
-        )
+        match check_schema(table, self.exists.then_some(&catalogue)) {
+            Ok(()) => String::new(),
+            Err(error) => error.to_string(),
+        }
     }
 }
+
+/// The table name checked in place of a name the check refuses.
+const IN_PLACE: &str = "quotes_in_place";
 
 #[test]
 fn the_query_texts_are_the_ones_go_sends() {
@@ -211,19 +246,19 @@ fn every_catalogue_gets_go_s_result_or_go_s_error_text() {
     assert_eq!(cases.len(), 4910, "the generator writes 4910 cases");
     let agreeing = cases.iter().filter(|case| case.error.is_empty()).count();
     assert_eq!(agreeing, 94, "cases Go accepts");
-    let mut refused = 0;
-    for (number, case) in cases.iter().enumerate() {
-        let Some(rust_error) = case.rust_error() else {
-            refused += 1;
-            continue;
-        };
+    let mut in_place = 0;
+    for (number, original) in cases.iter().enumerate() {
+        let (table, case, substituted) = original.checked();
+        in_place += usize::from(substituted);
         assert_eq!(
-            rust_error, case.error,
+            case.rust_error(&table),
+            case.error,
             "case {number}: {} on table {:?}",
-            case.name, case.table
+            case.name,
+            original.table
         );
     }
-    assert_eq!(refused, 1792, "the cases of the six refused names");
+    assert_eq!(in_place, 1792, "the cases of the six refused names");
 }
 
 #[test]
@@ -234,9 +269,7 @@ fn the_differences_are_the_sentences_of_go_s_error_in_its_order() {
         .enumerate()
         .filter(|(_, case)| case.exists)
     {
-        let Some(table) = case.table_name() else {
-            continue;
-        };
+        let (table, case, _) = case.checked();
         let differences = case.catalogue().differences_from(&table);
         let prefix = format!(
             "postgresstore: table {} does not match the schema ApplySchema produces (run ApplySchema): ",

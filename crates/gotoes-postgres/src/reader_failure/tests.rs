@@ -5,6 +5,7 @@
 //! `ReaderProblem` here name the Go test whose assertion about the counts
 //! they make without one.
 
+use std::error::Error as _;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -260,6 +261,9 @@ fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_w
     assert_eq!((recorded.attempt.get(), recorded.since), (2, START));
     assert_eq!(recorded.step, fill.step);
     assert_eq!(recorded.cause.to_string(), fill.cause.to_string());
+    let held = recorded.cause.source().expect("the cause's error");
+    let given = fill.cause.source().expect("the cause's error");
+    assert!(std::ptr::addr_eq(held, given), "the same error value");
     assert_eq!(recorded.watermark, fill.watermark);
     assert_eq!(recorded.table, fill.table_name);
 }

@@ -27,25 +27,42 @@ fn golden_cases() -> Vec<GoldenCase> {
     serde_json::from_str(GOLDEN).expect("golden/postgres_append.json is a list of cases")
 }
 
-/// The golden cases whose table name the check accepts, each with its
-/// [`TableName`]. Go's builder writes any name it is given, and the
-/// generator gives it two that Go's store refuses when it is built
-/// (`Quote_Events` and one with spaces and braces); each is checked here to
-/// be refused, so no statement can be built for it.
+/// The golden cases, each with the [`TableName`] it is built for. Go's
+/// builder writes any name it is given, and the generator gives it two that
+/// Go's store refuses when it is built (`Quote_Events` and one with spaces
+/// and braces); the check refuses them here, so no `TableName` holds them.
+/// Those cases are built for `quote_events_in_place` in their place, with
+/// that name put in Go's text where Go writes the table name, so their
+/// sequence names, which are not plain identifiers, are still compared.
 fn accepted_cases() -> Vec<(TableName, GoldenCase)> {
-    let mut accepted = Vec::new();
+    let mut checked = Vec::new();
     let mut refused = Vec::new();
-    for case in golden_cases() {
-        match TableName::try_from(case.table.as_str()) {
-            Ok(table) => accepted.push((table, case)),
-            Err(_) => refused.push(case.table),
+    for mut case in golden_cases() {
+        if let Ok(table) = TableName::try_from(case.table.as_str()) {
+            checked.push((table, case));
+            continue;
         }
+        case.sql = with_table_in_place(&case.sql, &case.table);
+        refused.push(case.table.clone());
+        checked.push((table_name("quote_events_in_place"), case));
     }
     refused.sort();
     refused.dedup();
     assert_eq!(refused, [" quote's {data} {values} ", "Quote_Events"]);
-    assert!(accepted.len() > 50, "{}", accepted.len());
-    accepted
+    assert_eq!(checked.len(), 58);
+    checked
+}
+
+/// Go's text with `quote_events_in_place` where Go writes the table name
+/// `table`: after `JOIN` and after `INSERT INTO`, once each.
+fn with_table_in_place(sql: &str, table: &str) -> String {
+    let mut text = sql.to_owned();
+    for (before, after) in [("JOIN ", " e ON"), ("INSERT INTO ", " (seq,")] {
+        let from = format!("{before}{table}{after}");
+        assert_eq!(text.matches(&from).count(), 1, "{from:?} in {sql}");
+        text = text.replace(&from, &format!("{before}quote_events_in_place{after}"));
+    }
+    text
 }
 
 fn column_name(column: AppendColumn) -> &'static str {
