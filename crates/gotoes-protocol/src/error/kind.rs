@@ -181,29 +181,16 @@ impl ErrorKind {
                 sequence,
                 reason,
                 position,
-            } => [
-                Some(("sequence", Value::from(*sequence))),
-                Some(("reason", Value::from(reason.as_str()))),
-                position.map(|position| ("position", Value::from(position))),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-            Self::EventAlreadyExists { sequence, position } => [
-                Some(("sequence", Value::from(*sequence))),
-                position.map(|position| ("position", Value::from(position))),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-            other => other.more_extra_fields(),
-        }
-    }
-
-    /// [`ErrorKind::extra_fields`] for the kinds below
-    /// `event_already_exists` in the table.
-    fn more_extra_fields(&self) -> Vec<(&'static str, Value)> {
-        match self {
+            } => with_position(
+                vec![
+                    ("sequence", Value::from(*sequence)),
+                    ("reason", Value::from(reason.as_str())),
+                ],
+                *position,
+            ),
+            Self::EventAlreadyExists { sequence, position } => {
+                with_position(vec![("sequence", Value::from(*sequence))], *position)
+            }
             Self::SequenceNotCommitted { wanted, highest } => vec![
                 ("wanted", Value::from(*wanted)),
                 ("highest", Value::from(*highest)),
@@ -268,21 +255,36 @@ impl ErrorKind {
 
     /// The kind named `name` when it is one with no extra field.
     fn without_fields(name: &str) -> Option<Self> {
-        Some(match name {
-            "invalid_request" => Self::InvalidRequest,
-            "invalid_query_options" => Self::InvalidQueryOptions,
-            "reserved_key" => Self::ReservedKey,
-            "unauthenticated" => Self::Unauthenticated,
-            "forbidden" => Self::Forbidden,
-            "not_found" => Self::NotFound,
-            "wait_timeout" => Self::WaitTimeout,
-            "body_too_large" => Self::BodyTooLarge,
-            "store_read_only" => Self::StoreReadOnly,
-            "primary_unavailable" => Self::PrimaryUnavailable,
-            "store_not_started" => Self::StoreNotStarted,
-            "store_closed" => Self::StoreClosed,
-            "internal" => Self::Internal,
-            _ => return None,
-        })
+        WITHOUT_FIELDS
+            .iter()
+            .find(|kind| kind.name() == name)
+            .cloned()
     }
+}
+
+/// The kinds with no extra field, each named once, by [`ErrorKind::name`].
+const WITHOUT_FIELDS: [ErrorKind; 13] = [
+    ErrorKind::InvalidRequest,
+    ErrorKind::InvalidQueryOptions,
+    ErrorKind::ReservedKey,
+    ErrorKind::Unauthenticated,
+    ErrorKind::Forbidden,
+    ErrorKind::NotFound,
+    ErrorKind::WaitTimeout,
+    ErrorKind::BodyTooLarge,
+    ErrorKind::StoreReadOnly,
+    ErrorKind::PrimaryUnavailable,
+    ErrorKind::StoreNotStarted,
+    ErrorKind::StoreClosed,
+    ErrorKind::Internal,
+];
+
+/// `fields`, then `position` when there is one: the extra fields of a
+/// conflict, which carries a position only in a batch.
+fn with_position(
+    mut fields: Vec<(&'static str, Value)>,
+    position: Option<usize>,
+) -> Vec<(&'static str, Value)> {
+    fields.extend(position.map(|position| ("position", Value::from(position))));
+    fields
 }
