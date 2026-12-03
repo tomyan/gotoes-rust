@@ -231,6 +231,10 @@ The rest:
 
 Other entries this changes: 2026-11-29 item 9 is settled by A-5 and decision 12 (`I6`); 2026-12-01 (edab7bf) item 10 by C-3 (`I4`); 2026-12-01 (ef601ae) entry 10 by decision 19 and E-3 (`I5`). 2026-12-01 (edab7bf) item 11 (`Observation`'s shape) and item 4 (items made crate-private) are not covered by the review's findings and stay the founder's.
 
+## 2026-12-03, slice I5a
+
+1. `ReaderError.since` and `at` are wall-clock times; Go measures how long a problem has lasted on the monotonic clock, which decides Warn or Error in the default log and `reader_failing` in health (`MAPPING.md`, slice P9, the `ReaderError.Since` row; first raised by slice P9's cold review). The choices the row names: accept the difference; add an elapsed time to `ReaderError`; or have the store pass times from a clock that cannot go back. Founder, before the `ReaderError` row is approved and before the shared reader is built. Slice I5a reshaped `ReaderError` and left these two fields as they were (`reviews/I5a/rows.md`, finding 4).
+
 ## Findings to report to Go
 
 Points to report to the Go repository. The list starts with the two the founder named on 2026-12-03; Go findings recorded earlier stay where they were found (the `MAPPING.md` rows that say "Reported as a Go finding", and items 2 to 8 of 2026-12-02 slice E2a).
