@@ -1,16 +1,20 @@
-//! The three functions against Go. `golden/read_filters.json` records, for
-//! each of its grants and client filter lists, what Go's
-//! `validateReadGrant`, `validateClientFilters` and `intersectReadFilters`
-//! return: the error text, or the effective filters. The file is written
-//! by `golden/gen/read_filters_gen_test.go.txt`.
+//! The two validated types and the intersection against Go.
+//! `golden/read_filters.json` records, for each of its grants and client
+//! filter lists, what Go's `validateReadGrant`, `validateClientFilters` and
+//! `intersectReadFilters` return: the error text, or the effective filters.
+//! The file is written by `golden/gen/read_filters_gen_test.go.txt`.
+//! Go's `intersectReadFilters` does not check the grant; a `ReadGrant` is
+//! checked when it is made, so only the cases whose grant Go accepts have an
+//! intersection to compare, as in Go's client, which validates the grant
+//! first.
 
 use std::collections::BTreeSet;
 
 use gotoes::Filter;
 use serde::Deserialize;
 
-use super::{intersect_read_filters, validate_client_filters, validate_read_grant};
-use crate::ReadFilterError;
+use super::tests::{validate_client_filters, validate_read_grant};
+use crate::{ClientFilters, ReadFilterError, ReadGrant};
 
 const GOLDEN: &str = include_str!("../../../../golden/read_filters.json");
 
@@ -86,10 +90,24 @@ fn given_every_client_list_of_the_table_when_validated_then_the_result_is_gos() 
     }
 }
 
+/// What Go's client does: the grant is made, then narrowed by the client's
+/// filters, which are made first. `None` when Go refuses the grant.
+fn narrowed(case: &Case) -> Option<Result<Vec<Filter>, ReadFilterError>> {
+    let grant = ReadGrant::try_from(filters(&case.grant)).ok()?;
+    let client = ClientFilters::try_from(filters(&case.narrowing));
+    let narrowed = client.and_then(|client| grant.narrow(&client));
+    Some(narrowed.map(|narrowed| narrowed.filters().to_vec()))
+}
+
 #[test]
-fn given_every_case_of_the_table_when_intersected_then_the_result_is_gos() {
+fn given_every_case_of_the_table_with_a_valid_grant_when_narrowed_then_the_result_is_gos() {
+    let mut compared = 0;
     for case in cases() {
-        let result = intersect_read_filters(&filters(&case.grant), &filters(&case.narrowing));
+        let Some(result) = narrowed(&case) else {
+            assert_ne!(case.grant_error, "", "{}", case.name);
+            continue;
+        };
+        compared += 1;
         let wanted = match &case.effective {
             Some(effective) => Ok(filters(effective)),
             None => Err(case.intersect_error.clone()),
@@ -101,6 +119,7 @@ fn given_every_case_of_the_table_when_intersected_then_the_result_is_gos() {
             case.name
         );
     }
+    assert_eq!(compared, 2409, "cases whose grant is accepted");
 }
 
 #[test]

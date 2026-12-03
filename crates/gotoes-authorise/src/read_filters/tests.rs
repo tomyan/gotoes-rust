@@ -5,10 +5,7 @@
 
 use gotoes::Filter;
 
-use super::{
-    MAX_FILTER_BRANCHES, MAX_SELECTOR_VALUES, intersect_read_filters, validate_read_grant,
-};
-use crate::ReadFilterError;
+use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 
 pub(super) fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|&value| value.to_owned()).collect()
@@ -48,11 +45,42 @@ pub(super) fn numbered(count: usize, prefix: &str) -> Vec<String> {
         .collect()
 }
 
+/// `ReadGrant::try_from` with a copy of `filters`, and on success a check
+/// that the grant holds them as they were given.
+pub(super) fn validate_read_grant(filters: &[Filter]) -> Result<(), ReadFilterError> {
+    let grant = ReadGrant::try_from(filters.to_vec())?;
+    assert_eq!(grant.filters(), filters);
+    Ok(())
+}
+
+/// `ClientFilters::try_from` with a copy of `filters`, and on success a
+/// check that the list holds them as they were given.
+pub(super) fn validate_client_filters(filters: &[Filter]) -> Result<(), ReadFilterError> {
+    let client = ClientFilters::try_from(filters.to_vec())?;
+    assert_eq!(client.filters(), filters);
+    Ok(())
+}
+
+/// What Go's `intersectReadFilters` does with a grant Go's client has
+/// already validated: the client's filters are validated, then the two are
+/// intersected. A grant that is not valid fails the test. Every result is
+/// checked against the grant rules, as Go's client checks it again.
+pub(super) fn narrow(
+    grant: &[Filter],
+    narrowing: &[Filter],
+) -> Result<Vec<Filter>, ReadFilterError> {
+    let grant = ReadGrant::try_from(grant.to_vec()).expect("the test's grant is valid");
+    let narrowed = grant.narrow(&ClientFilters::try_from(narrowing.to_vec())?)?;
+    assert_eq!(validate_read_grant(narrowed.filters()), Ok(()));
+    Ok(narrowed.filters().to_vec())
+}
+
 /// What Go's client does before it queries: the grant is validated, then
-/// intersected with the client's filters.
+/// intersected with the client's filters, which are validated first.
 fn effective_scope(grant: &[Filter], narrowing: &[Filter]) -> Result<Vec<Filter>, ReadFilterError> {
-    validate_read_grant(grant)?;
-    intersect_read_filters(grant, narrowing)
+    let grant = ReadGrant::try_from(grant.to_vec())?;
+    let narrowed = grant.narrow(&ClientFilters::try_from(narrowing.to_vec())?)?;
+    Ok(narrowed.filters().to_vec())
 }
 
 // Go: TestClient_GivenGrantAndClientFilters_WhenQuerying_ThenIntersectsEveryORBranch,
@@ -195,10 +223,10 @@ fn given_an_invalid_grant_then_it_is_refused() {
 // "grant branch cap" and "client branch cap".
 #[test]
 fn given_more_branches_than_the_limit_then_the_refusal_reports_the_limit() {
-    let grant = vec![owned_by(&["owner-a"]); MAX_FILTER_BRANCHES + 1];
+    let grant = vec![owned_by(&["owner-a"]); ReadGrant::MAX_BRANCHES + 1];
     let error = effective_scope(&grant, &[]).expect_err("65 granted branches are refused");
     assert_eq!(error.to_string(), "read grant has 65 branches; limit is 64");
-    let narrowing = vec![of_schema_types(&["schema_v1"]); MAX_FILTER_BRANCHES + 1];
+    let narrowing = vec![of_schema_types(&["schema_v1"]); ClientFilters::MAX_BRANCHES + 1];
     let error = effective_scope(&[owned_by(&["owner-a"])], &narrowing)
         .expect_err("65 requested branches are refused");
     assert_eq!(
@@ -211,7 +239,7 @@ fn given_more_branches_than_the_limit_then_the_refusal_reports_the_limit() {
 #[test]
 fn given_more_selector_values_than_the_limit_then_the_refusal_reports_the_limit() {
     let grant = [Filter {
-        owners: numbered(MAX_SELECTOR_VALUES + 1, "owner"),
+        owners: numbered(ReadGrant::MAX_SELECTOR_VALUES + 1, "owner"),
         ..Filter::default()
     }];
     let error = effective_scope(&grant, &[]).expect_err("101 owners are refused");
@@ -220,7 +248,7 @@ fn given_more_selector_values_than_the_limit_then_the_refusal_reports_the_limit(
         "read grant filter 0 owners has 101 values; limit is 100"
     );
     let narrowing = [Filter {
-        schema_types: numbered(MAX_SELECTOR_VALUES + 1, "schema"),
+        schema_types: numbered(ClientFilters::MAX_SELECTOR_VALUES + 1, "schema"),
         ..Filter::default()
     }];
     let error = effective_scope(&[owned_by(&["owner-a"])], &narrowing)
@@ -246,16 +274,16 @@ fn given_nine_granted_and_eight_requested_branches_then_the_intersection_is_refu
 /// 101 times the same schema type, as Go's `repeatedHardeningStrings`.
 fn repeated_schema_types() -> Filter {
     Filter {
-        schema_types: vec!["schema".to_owned(); MAX_SELECTOR_VALUES + 1],
+        schema_types: vec!["schema".to_owned(); ReadGrant::MAX_SELECTOR_VALUES + 1],
         ..Filter::default()
     }
 }
 
-fn schema_types_limit(source: &'static str) -> ReadFilterError {
+fn schema_types_limit(from: FilterSource) -> ReadFilterError {
     ReadFilterError::SelectorLimit {
-        source,
+        from,
         branch: 0,
-        selector: "schema types",
+        selector: Selector::SchemaTypes,
         values: 101,
         limit: 100,
     }
@@ -266,9 +294,10 @@ fn schema_types_limit(source: &'static str) -> ReadFilterError {
 // each; the refusals are these rules'.
 #[test]
 fn given_a_grant_over_a_limit_then_it_is_refused() {
-    let branches = MAX_FILTER_BRANCHES + 1;
+    let branches = ReadGrant::MAX_BRANCHES + 1;
     let grant = vec![owned_by(&["owner-a"]); branches];
-    let wanted = ReadFilterError::GrantBranchLimit {
+    let wanted = ReadFilterError::BranchLimit {
+        from: FilterSource::Grant,
         branches,
         limit: 64,
     };
@@ -277,7 +306,7 @@ fn given_a_grant_over_a_limit_then_it_is_refused() {
         owners: strings(&["owner-a"]),
         ..repeated_schema_types()
     }];
-    let wanted = schema_types_limit("read grant");
+    let wanted = schema_types_limit(FilterSource::Grant);
     assert_eq!(effective_scope(&grant, &[]), Err(wanted));
 }
 
@@ -285,14 +314,15 @@ fn given_a_grant_over_a_limit_then_it_is_refused() {
 #[test]
 fn given_a_narrowing_over_a_limit_then_it_is_refused() {
     let grant = [owned_by(&["owner-a"])];
-    let branches = MAX_FILTER_BRANCHES + 1;
+    let branches = ClientFilters::MAX_BRANCHES + 1;
     let narrowing = vec![of_schema_types(&["schema"]); branches];
-    let wanted = ReadFilterError::ClientBranchLimit {
+    let wanted = ReadFilterError::BranchLimit {
+        from: FilterSource::Client,
         branches,
         limit: 64,
     };
     assert_eq!(effective_scope(&grant, &narrowing), Err(wanted));
-    let wanted = schema_types_limit("client");
+    let wanted = schema_types_limit(FilterSource::Client);
     assert_eq!(
         effective_scope(&grant, &[repeated_schema_types()]),
         Err(wanted)

@@ -1,6 +1,6 @@
-MAX_FILTER_BRANCHES
-MAX_SELECTOR_VALUES
+ClientFilters
+Error
+FilterSource
 ReadFilterError
-intersect_read_filters
-validate_client_filters
-validate_read_grant
+ReadGrant
+Selector
