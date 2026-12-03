@@ -1,31 +1,39 @@
-Commit: 44daeab9b905eb898e69136d1999602a2e9e63a3
+Commit: db46fcc5e1a86dae333a6e7985e9de7d0da5d1cb
 Verdict: fail
 
-Rows review (founder decision 24) of slice I4's proposed rows, `gotoes-authorise`, `MAPPING.md` Area C "Read-filter rules" as changed by 44daeab (diff against 44daeab^). Go reference: gotoesdev/gotoes d9c89c7, `authorise/filters.go` and `authorise/client.go:55-84`. No code exists yet, so the gate was not run.
+Confirm pass, rows review (founder decision 24) of slice I4's rows, `gotoes-authorise`, `MAPPING.md` Area C "Read-filter rules", at db46fcc (diff against 44daeab, the commit of the first pass). Go reference: gotoesdev/gotoes d9c89c7, `authorise/filters.go` and `authorise/client.go`. No code exists yet, so the gate was not run.
 
-Rows checked: `MAPPING.md:103` (MAX_BRANCHES), `:104` (MAX_SELECTOR_VALUES), `:105` (ReadGrant), `:106` (ClientFilters), `:107` (ReadGrant::narrow), `:110` (ReadFilterError), `:111` (FilterSource), `:112` (Selector), `:113` (Error).
+## Earlier findings, checked against db46fcc
 
-The rules and their order, as the rows state them, match Go: grant count (none, then more than 64), then per filter the selector limits, an owner present, no owner empty or `*` (`filters.go:19-41`); client count, then per filter no owners, then selector limits (`filters.go:43-56`); selector order owners, schema types, aggregate IDs (`filters.go:63-65`); intersection order, the `> 64` check after each append, and the empty refusal (`filters.go:83-98`). The Display texts stated for `BranchLimit` match `filters.go:24` and `:45`. Private fields with no `#[non_exhaustive]` on `ReadGrant` and `ClientFilters` is correctly reasoned. `ClientFilters: Default` and no `Default` on `ReadGrant` match what each accepts.
+### F1 (`Error` derives): resolved
 
-## Findings
+`MAPPING.md:113` now derives only `Debug` on `gotoes_authorise::Error` and gives the reason: the later slices wrap the resolvers' errors (`client.go:63-66`, checked: line 65 wraps the resolver's error with `%w`). `ReadFilterError` keeps `Clone, PartialEq, Eq`, which is sound because it holds only values the crate makes.
 
-### F1. `gotoes_authorise::Error` commits to `Clone, PartialEq, Eq` although it will have to hold foreign errors (`MAPPING.md:113`)
+### F2 (`narrow`'s result): resolved
 
-The row says the later slices of area C return `Error`. What those slices port includes errors the crate does not own: `client.go:63-66` wraps the read-scope resolver's error with `%w` (`read authorisation failed: %w`), and the write path wraps resolver errors the same way. A Rust variant that keeps such an error as its `source()` holds a `Box<dyn Error + Send + Sync>` or `Arc<dyn Error + Send + Sync>`, and neither has `PartialEq`/`Eq` (and `Box` has no `Clone`). `#[non_exhaustive]` lets a variant be added, but it does not let a derived trait be removed: dropping `PartialEq`, `Eq` or `Clone` later breaks every caller that compares or clones the error. The workspace has already met this: decision 23 (c) took `PartialEq` off `ReaderErrorCause` so that it could keep the driver's error as `source()`. Either derive only `Debug` on `Error` (with `Clone` only if the row decides on an `Arc` for foreign causes, as 23 (c) did), or the row states why `Error` will never hold a foreign error. `ReadFilterError` itself can keep its derives: it holds only values the crate makes.
+`MAPPING.md:107` now returns `Result<ReadGrant, ReadFilterError>`. The row cites Go's second check at `client.go:74` (checked: line 74 is `validateReadGrant(effective)`, and line 75 wraps it as `invalid effective scope`. My first pass cited 71-73, which was wrong). The row's argument that the check cannot fail holds against `filters.go`:
+- the result is not empty (`:96`) and has at most 64 filters (`:91`);
+- its owners are the granted filter's (`:121`), which `ReadGrant` has already checked;
+- each schema-type and aggregate-ID list is the requested list when the granted one is empty, which `ClientFilters` limits to 100, or else the granted list, or a de-duplicated part of the granted list (`:155-179`).
 
-### F2. `ReadGrant::narrow` returns `Vec<Filter>`, not a `ReadGrant`, and the row leaves out Go's check of the result (`MAPPING.md:107`)
+The row also says tests check every result against the grant rules, which the cold review of the built code can confirm.
 
-Go's one caller validates the intersection as a read grant: `client.go:71-73`, `validateReadGrant(effective)`, refused as `read authorisation failed: invalid effective scope: %w`. The row cites `client.go:67` for the check of the grant and says nothing about this second check, so the next slice has no record of it. The result of `narrow` is always a valid grant under the rows' own rules: it is non-empty (`filters.go:96`), has at most 64 filters (`:91`), each filter's owners are the granted filter's (`:121`, already non-empty, concrete and at most 100), and each of its schema types and aggregate IDs is the granted list, the requested list (at most 100, `ClientFilters` being validated) or a de-duplicated subset of the granted list (`:155-179`). Returning `Vec<Filter>` throws away what decision 20 exists to carry: the effective scope is a grant, and the type should say so (it is also what the authorised client passes on as its scope, in place of re-running `ReadGrant::try_from`). Either return `ReadGrant` and state in the row that this holds Go's `client.go:71-73` check by construction (with the argument above, so the cold review can test it), or keep `Vec<Filter>` and state that the caller validates the result as Go's does, with Go's `invalid effective scope` context.
+### F3 (`Error`'s `Display` and `source()`): resolved
 
-### F3. `Error`'s `Display`/`source()` arrangement departs from idiom finding W-4 as adopted, without the founder (`MAPPING.md:113`)
+`MAPPING.md:113` now follows W-4: `source()` returns the wrapped `ReadFilterError`, and `Display` writes its own text, `read filters refused`, so each text appears once in the chain. This is also the shape of Go's caller, which adds its own context and wraps the inner error (`client.go:68,72`).
 
-W-4's replacement (`reviews/idiom/2026-12-03-b4b35f6.md:19`) is variants that wrap the per-operation types "and return them from `source()`". Decision 22 adopts each finding "as the review recommends", and has the lead ask the founder where the lead disagrees. The row does the opposite: `Display` writes the wrapped error's text and `source()` skips the wrapped error and returns its source (a transparent wrapper). That is a defensible Rust shape, and the row gives a reason, but it is a departure from an adopted finding that the row settles by itself. Go itself is not transparent here: its caller adds context (`read authorisation failed: %w`, `client.go:66,70`), which is the shape W-4 describes (own text, inner error as `source()`). Follow W-4, or record the departure as an item for the founder and keep the row `proposed` until it is answered.
+### F4 (`FilterSource` against the field's name): resolved in substance, but the row's reason is untrue
 
-### F4. `FilterSource` names a field called `list` (`MAPPING.md:110`, `:111`)
+The field is now `from: FilterSource` in `BranchLimit` and `SelectorLimit` (`MAPPING.md:110`). It reads naturally and no longer clashes with `Error::source`, so I withdraw the naming point. New finding F5 below concerns the reason the row gives for keeping the name.
 
-The row renames C-3's field `source` to `list` so that it does not read as `Error::source`, but keeps the enum name `FilterSource`, so the field and its type now name the same thing two ways (`list: FilterSource`). The reason given for the field applies equally to the type's name. Name the enum for what the row says it is ("whose list a refusal is about"), e.g. `FilterList { Grant, Client }`, so the field and its type agree.
+## Finding
+
+### F5. The row says decision 20 names `FilterSource`, but decision 20 does not (`MAPPING.md:110`)
+
+The note says "the enum keeps the name `FilterSource` that decision 20's plan gives it". Decision 20 (`PLAN.md` section 10) covers idiom finding C-1 only: `ReadGrant`, `ClientFilters` and `narrow`. It does not mention `FilterSource`, and neither does any other part of `PLAN.md` (I searched it at db46fcc). The name comes from idiom finding C-3 (`reviews/idiom/2026-12-03-b4b35f6.md:72`), which decision 22 adopts. `TIDY.md` ("2026-12-03, idiom review b4b35f6", item 4) plans it into slice I4 as a separate point from decision 20 (`TIDY.md:208` at db46fcc). The fix is a wording change only: "the name `FilterSource` that idiom finding C-3 and `TIDY.md`'s plan for slice I4 give it".
 
 ## Observations (no change asked)
 
-- `TIDY.md` ("2026-12-03, idiom review b4b35f6", item 4) orders I4 after I1, for the shared error trait. The brief says I1 is not on `main` and the `Error` row says it implements the trait "when it is". That trait has a `kind()` returning a kind enum (decision 4), so `Error` will change again in I1 or later; building I4 first is the lead's sequencing choice, recorded here so the cold review of the built slice does not mistake it for an omission.
-- The section introduction (`MAPPING.md:99`) says slice I4 "replaced" the three functions; the rows are proposed and nothing is built. Correct it to the present state when the slice lands, if the code differs.
+- `Error`'s `Display` text `read filters refused` is new; Go has no matching type. When a later area C slice ports `QueryEventsWithError`, Go's texts are `read authorisation failed: ...` and `read authorisation failed: invalid effective scope: ...` (`client.go:65-75`). That slice must give those texts, and the authorised client's error, their own form. It cannot rely on this variant's `Display`.
+- The sequencing point from the first pass still stands: `TIDY.md` orders I4 after I1, and the `Error` row says it implements the shared trait when the trait lands.
+- The section introduction (`MAPPING.md:99`) now says "replaces"; resolved.
