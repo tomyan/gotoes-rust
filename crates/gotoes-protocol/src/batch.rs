@@ -3,10 +3,9 @@
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::value::RawValue;
 
 use crate::append::AppendRequest;
-use crate::fields::{Fields, Reading, is_required, issued_sequence};
+use crate::fields::{Fields, is_required, issued_sequence};
 
 #[cfg(test)]
 mod tests;
@@ -64,23 +63,22 @@ impl<'de> Deserialize<'de> for BatchRequest {
 /// Takes `events`: required, an array of objects.
 fn events(fields: &mut Fields) -> Result<Vec<BatchEvent>, String> {
     let path = fields.path("events");
-    let elements = fields.list("events")?.ok_or_else(|| is_required(&path))?;
-    let event = |(path, raw): &(String, Box<RawValue>)| {
-        batch_event(Fields::of_value(path, raw, Reading::Request)?)
-    };
-    elements.iter().map(event).collect()
+    let objects = fields
+        .objects("events")?
+        .ok_or_else(|| is_required(&path))?;
+    objects.map(|object| batch_event(object?)).collect()
 }
 
 /// Reads one element of `events`: the fields of an append request and
 /// `seq_refs`.
 fn batch_event(mut fields: Fields) -> Result<BatchEvent, String> {
     let event = AppendRequest::take_from(&mut fields)?;
-    let elements = fields.list("seq_refs")?.unwrap_or_default();
+    let objects = fields.objects("seq_refs")?;
     fields.finish()?;
-    let seq_ref = |(path, raw): &(String, Box<RawValue>)| {
-        seq_ref(Fields::of_value(path, raw, Reading::Request)?)
-    };
-    let seq_refs = elements.iter().map(seq_ref).collect::<Result<_, _>>()?;
+    let seq_refs = objects.into_iter().flatten();
+    let seq_refs = seq_refs
+        .map(|object| seq_ref(object?))
+        .collect::<Result<_, _>>()?;
     Ok(BatchEvent { event, seq_refs })
 }
 

@@ -2,7 +2,6 @@
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
 use crate::fields::{Fields, must_be};
@@ -55,11 +54,10 @@ impl<'de> Deserialize<'de> for HealthResponse {
 fn response(fields: &mut Fields) -> Result<HealthResponse, String> {
     let state = fields.required("state", "a string")?;
     let since = time(fields, "since")?;
-    let elements = fields.list("reasons")?.unwrap_or_default();
-    let reading = fields.reading();
-    let reason =
-        |(path, raw): &(String, Box<RawValue>)| reason(Fields::of_value(path, raw, reading)?);
-    let reasons = elements.iter().map(reason).collect::<Result<_, _>>()?;
+    let reasons = fields.objects("reasons")?.into_iter().flatten();
+    let reasons = reasons
+        .map(|object| reason(object?))
+        .collect::<Result<_, _>>()?;
     Ok(HealthResponse {
         state,
         since,

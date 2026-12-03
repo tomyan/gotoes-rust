@@ -61,7 +61,7 @@ impl<'de> Deserialize<'de> for Object {
 }
 
 /// The elements of a JSON array, each with its path and the text sent.
-pub(crate) type Elements = Vec<(String, Box<RawValue>)>;
+type Elements = Vec<(String, Box<RawValue>)>;
 
 /// How a message is read: a request strictly, a response leniently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,9 +196,26 @@ impl Fields {
         }
     }
 
+    /// Takes an optional field that must be an array of objects: `None` when
+    /// it is absent or `null`. Each element is read as an object, as this
+    /// object is read ([`Fields::reading`]), when the iteration reaches it,
+    /// so the refusal returned is that of the first element refused, in
+    /// order, by this or by what the caller does with the elements before
+    /// it.
+    pub(crate) fn objects(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<impl Iterator<Item = Result<Self, String>> + use<>>, String> {
+        let reading = self.reading();
+        let read = move |(path, raw): (String, Box<RawValue>)| Self::of_value(&path, &raw, reading);
+        Ok(self
+            .list(name)?
+            .map(|elements| elements.into_iter().map(read)))
+    }
+
     /// Takes an optional field that must be an array, as its elements with
     /// the path of each: `None` when it is absent or `null`.
-    pub(crate) fn list(&mut self, name: &str) -> Result<Option<Elements>, String> {
+    fn list(&mut self, name: &str) -> Result<Option<Elements>, String> {
         let path = self.path(name);
         let elements: Option<Vec<Box<RawValue>>> = self.optional(name, "an array")?;
         Ok(elements.map(|elements| {
