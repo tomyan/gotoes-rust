@@ -32,11 +32,22 @@ pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
         .expires_at
 }
 
+/// The refusal of a time that cannot be written as RFC 3339 in UTC.
+const NOT_IN_UTC: &str = "the time cannot be written as RFC 3339 in UTC";
+
+/// `value` converted to UTC. Refuses, with [`NOT_IN_UTC`], a time whose
+/// date in UTC is outside the dates `time` holds.
+pub(crate) fn in_utc(value: OffsetDateTime) -> Result<OffsetDateTime, String> {
+    value
+        .checked_to_offset(UtcOffset::UTC)
+        .ok_or_else(|| NOT_IN_UTC.to_owned())
+}
+
 /// The time as an RFC 3339 string in UTC. `None` for a time the encoding
 /// cannot hold: a year above 9999.
 pub(crate) fn format(value: OffsetDateTime) -> Option<String> {
     let erasure = ErasureConfig {
-        expires_at: Some(value.checked_to_offset(UtcOffset::UTC)?),
+        expires_at: Some(in_utc(value).ok()?),
     };
     let encoded = serde_json::to_value(&erasure).ok()?;
     Some(encoded.get(FIELD)?.as_str()?.to_owned())
@@ -49,8 +60,6 @@ pub(crate) fn serialize<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     match format(*value) {
         Some(text) => serializer.serialize_str(&text),
-        None => Err(S::Error::custom(
-            "the time cannot be written as RFC 3339 in UTC",
-        )),
+        None => Err(S::Error::custom(NOT_IN_UTC)),
     }
 }

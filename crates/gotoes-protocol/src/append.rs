@@ -6,7 +6,6 @@ use serde::de::Error as _;
 use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
-use time::UtcOffset;
 
 use crate::fields::{Fields, is_required, issued_sequence, must_be, sequence_range};
 use crate::time_text;
@@ -134,10 +133,7 @@ fn erasure_in_utc<S: Serializer>(
         return serializer.serialize_none();
     };
     let expires_at = match erasure.expires_at {
-        Some(time) => Some(
-            time.checked_to_offset(UtcOffset::UTC)
-                .ok_or_else(|| S::Error::custom("the time cannot be written as RFC 3339 in UTC"))?,
-        ),
+        Some(time) => Some(time_text::in_utc(time).map_err(S::Error::custom)?),
         None => None,
     };
     ErasureConfig { expires_at }.serialize(serializer)
