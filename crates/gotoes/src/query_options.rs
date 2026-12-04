@@ -1,10 +1,14 @@
 //! Query options: where a query starts and ends, and how it is served.
 
-use std::fmt;
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use time::{OffsetDateTime, PrimitiveDateTime};
 
+use crate::Seq;
+
+#[cfg(test)]
+mod go_form_tests;
 #[cfg(test)]
 mod resolve_tests;
 #[cfg(test)]
@@ -34,129 +38,165 @@ fn nanoseconds(interval: Duration) -> i128 {
     i128::try_from(interval.as_nanos()).unwrap_or(i128::MAX)
 }
 
-/// Configures a query. At most one start selector may be set:
-/// `since_sequence`, `from_time`, `from_interval`, `from_now` or
-/// `from_latest_schema_type`; and none of them with `latest_n`.
+/// Where a query starts. A query has one start, so two cannot be asked for
+/// together.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct QueryOptions {
-    /// Start after this sequence (exclusive).
-    pub since_sequence: Option<i64>,
-    /// Start from this long before the query begins.
-    pub from_interval: Option<Duration>,
-    /// Start from this time (inclusive).
-    pub from_time: Option<OffsetDateTime>,
-    /// Start after the store's contiguous reader position when the query
-    /// begins.
-    pub from_now: bool,
-    /// Include the newest matching event of this schema type, then continue
-    /// with the matching tail. A rewind boundary, not a delivery filter.
-    pub from_latest_schema_type: Option<String>,
-    /// Continue with new events as they are appended: a live query.
-    pub stream: bool,
-    /// Start with the N most recent matching events.
-    pub latest_n: Option<u32>,
-    /// The upper bound of the read, historical or live: events up to and
-    /// including this sequence.
-    pub to_sequence: Option<i64>,
-    /// Serve the query from the primary, so that it includes every event
-    /// committed before it began. For historical queries only.
+#[non_exhaustive]
+pub enum Start {
+    /// From the first event the store holds.
+    #[default]
+    Beginning,
+    /// After this sequence (exclusive).
+    AfterSeq(Seq),
+    /// From this time (inclusive).
+    Time(OffsetDateTime),
+    /// From this long before the query begins.
+    Interval(Duration),
+    /// After the store's contiguous reader position when the query begins.
+    Now,
+    /// From the newest matching event of this schema type, then the
+    /// matching events after it. A rewind boundary, not a delivery filter.
+    LatestOfSchemaType(String),
+    /// From the N most recent matching events.
+    LatestN(NonZeroU32),
+}
+
+/// How a query is served: as a read of what is stored, or as a stream that
+/// goes on with each event appended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Delivery {
+    /// A read of what is stored when the query runs.
+    Historical(HistoricalRead),
+    /// The events stored, then each event appended after: a live query.
+    Live,
+}
+
+impl Default for Delivery {
+    /// A historical read with the default [`HistoricalRead`].
+    fn default() -> Self {
+        Self::Historical(HistoricalRead::default())
+    }
+}
+
+/// The options of a historical read, which a live query does not take.
+///
+/// The default is a read from wherever the store chooses, with no sequence
+/// it must include.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HistoricalRead {
+    /// Serve the read from the primary, so that it includes every event
+    /// committed before it began.
     pub from_primary: bool,
     /// The read includes every matching event at or below this sequence.
-    /// For historical queries only; must not be negative.
-    pub at_least_sequence: Option<i64>,
+    pub at_least: Option<Seq>,
 }
 
-/// Why [`QueryOptions::validate`] refused a set of options.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryOptionsError {
-    /// More than one start selector is set, or one is set with `latest_n`.
-    StartSelectorConflict,
-    /// `from_primary` is set on a live query.
-    FromPrimaryOnLiveQuery,
-    /// `at_least_sequence` is set on a live query.
-    AtLeastSequenceOnLiveQuery,
-    /// `at_least_sequence` is negative; the value is carried.
-    NegativeAtLeastSequence(i64),
-}
-
-impl fmt::Display for QueryOptionsError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::StartSelectorConflict => formatter.write_str("start selectors cannot be combined"),
-            Self::FromPrimaryOnLiveQuery => formatter.write_str(
-                "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the store's shared reader",
-            ),
-            Self::AtLeastSequenceOnLiveQuery => formatter.write_str(
-                "QueryOptions.AtLeastSequence applies to historical queries only; a live query (Stream) with it is refused",
-            ),
-            Self::NegativeAtLeastSequence(value) => write!(
-                formatter,
-                "QueryOptions.AtLeastSequence must not be negative; it is {value}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for QueryOptionsError {}
-
-impl QueryOptions {
-    /// Refuses invalid combinations: conflicting start selectors,
-    /// `from_primary` or `at_least_sequence` on a live query, and a negative
-    /// `at_least_sequence`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first rule the options break, in the order above.
-    pub fn validate(&self) -> Result<(), QueryOptionsError> {
-        let starts = self.start_selector_count();
-        if starts > 1 || (starts == 1 && self.latest_n.is_some()) {
-            return Err(QueryOptionsError::StartSelectorConflict);
-        }
-        if self.from_primary && self.stream {
-            return Err(QueryOptionsError::FromPrimaryOnLiveQuery);
-        }
-        match self.at_least_sequence {
-            Some(_) if self.stream => Err(QueryOptionsError::AtLeastSequenceOnLiveQuery),
-            Some(value) if value < 0 => Err(QueryOptionsError::NegativeAtLeastSequence(value)),
-            _ => Ok(()),
-        }
-    }
-
-    /// How many of the five start selectors are set.
-    fn start_selector_count(&self) -> usize {
-        [
-            self.since_sequence.is_some(),
-            self.from_time.is_some(),
-            self.from_interval.is_some(),
-            self.from_now,
-            self.from_latest_schema_type.is_some(),
-        ]
-        .into_iter()
-        .filter(|&set| set)
-        .count()
-    }
-
-    /// Converts the time selectors to one fixed UTC instant in `from_time`.
-    /// The caller supplies the time the query started, so that
-    /// `from_interval` cannot slide during a stream. A start outside the
-    /// years this crate's time type holds becomes the nearest time it holds.
+impl HistoricalRead {
+    /// This read with `from_primary` set as given.
     #[must_use]
-    pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
-        if let Some(interval) = self.from_interval.take() {
-            let start = query_started_at.unix_timestamp_nanos() - nanoseconds(interval);
-            self.from_time = Some(utc_at(start));
-        } else if let Some(from_time) = self.from_time {
-            self.from_time = Some(utc_at(from_time.unix_timestamp_nanos()));
-        }
+    pub const fn with_from_primary(mut self, from_primary: bool) -> Self {
+        self.from_primary = from_primary;
         self
     }
 
-    /// The sequence a read with `at_least_sequence` waits for and checks:
-    /// `at_least_sequence`, or `to_sequence` when that is lower, since the
-    /// read returns nothing above it. `None` for a read without the option.
+    /// This read including every matching event at or below `at_least`.
     #[must_use]
-    pub fn at_least_target(&self) -> Option<i64> {
-        let at_least = self.at_least_sequence?;
-        Some(self.to_sequence.map_or(at_least, |to| to.min(at_least)))
+    pub const fn with_at_least(mut self, at_least: Seq) -> Self {
+        self.at_least = Some(at_least);
+        self
+    }
+}
+
+/// Configures a query: where it starts, how it is served, and the highest
+/// sequence it reads.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
+///
+/// // Every quote received after sequence 41, up to and including 90, read
+/// // from the primary.
+/// let from_primary = HistoricalRead::default().with_from_primary(true);
+/// let options = QueryOptions::default()
+///     .with_start(Start::AfterSeq(Seq::try_from(41)?))
+///     .with_delivery(Delivery::Historical(from_primary))
+///     .with_to_seq(Seq::try_from(90)?);
+/// assert_eq!(options.to_seq.map(Seq::get), Some(90));
+///
+/// // A live stream of the quotes received from now on.
+/// let live = QueryOptions::default().with_start(Start::Now).with_delivery(Delivery::Live);
+/// assert_eq!(live.at_least_target(), None);
+/// # Ok::<(), gotoes::SeqOutOfRange>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct QueryOptions {
+    /// Where the query starts.
+    pub start: Start,
+    /// How the query is served.
+    pub delivery: Delivery,
+    /// The upper bound of the read, historical or live: events up to and
+    /// including this sequence. `None` reads with no upper bound.
+    pub to_seq: Option<Seq>,
+}
+
+impl QueryOptions {
+    /// These options with `start` in place of their start.
+    #[must_use]
+    pub fn with_start(mut self, start: Start) -> Self {
+        self.start = start;
+        self
+    }
+
+    /// These options with `delivery` in place of their delivery.
+    #[must_use]
+    pub const fn with_delivery(mut self, delivery: Delivery) -> Self {
+        self.delivery = delivery;
+        self
+    }
+
+    /// These options with `to_seq` as their upper bound.
+    #[must_use]
+    pub const fn with_to_seq(mut self, to_seq: Seq) -> Self {
+        self.to_seq = Some(to_seq);
+        self
+    }
+
+    /// Converts a start by time to one fixed instant in UTC: a
+    /// [`Start::Interval`] becomes the [`Start::Time`] that long before
+    /// `query_started_at`, so that it cannot slide during a stream, and a
+    /// [`Start::Time`] is converted to UTC. Every other start, and every
+    /// other field, is kept. A start outside the years this crate's time
+    /// type holds becomes the nearest time it holds.
+    #[must_use]
+    pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
+        let instant = match self.start {
+            Start::Interval(interval) => {
+                query_started_at.unix_timestamp_nanos() - nanoseconds(interval)
+            }
+            Start::Time(time) => time.unix_timestamp_nanos(),
+            _ => return self,
+        };
+        self.start = Start::Time(utc_at(instant));
+        self
+    }
+
+    /// The sequence a historical read with `at_least` waits for and checks:
+    /// `at_least`, or `to_seq` when that is lower, since the read returns
+    /// nothing above it. `None` for a live query and for a historical one
+    /// without `at_least`.
+    #[must_use]
+    pub fn at_least_target(&self) -> Option<Seq> {
+        let Delivery::Historical(HistoricalRead {
+            at_least: Some(at_least),
+            ..
+        }) = self.delivery
+        else {
+            return None;
+        };
+        Some(self.to_seq.map_or(at_least, |to| to.min(at_least)))
     }
 }

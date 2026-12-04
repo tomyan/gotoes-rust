@@ -3,8 +3,8 @@
 //! pass if an item here stopped being public.
 
 use gotoes::{
-    Health, HealthCondition, HealthReason, HealthReporter, HealthState, ReservedKeyError,
-    UnknownHealthCondition, UnknownHealthState, refuse_reserved_key,
+    Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
+    ReservedKeyError, refuse_reserved_key,
 };
 use time::OffsetDateTime;
 
@@ -34,6 +34,7 @@ fn condition_name(condition: HealthCondition) -> &'static str {
         HealthCondition::NotStreamingFromPrimary => "not_streaming_from_primary",
         HealthCondition::NotStarted => "not_started",
         HealthCondition::Closed => "closed",
+        _ => "a condition this test does not name",
     }
 }
 
@@ -44,7 +45,7 @@ fn given_each_health_state_then_its_string_is_gos_and_parses_back() {
         let name: &'static str = state.as_str();
         assert_eq!(name, state_name(state));
         assert_eq!(state.to_string(), state_name(state));
-        let parsed: Result<HealthState, UnknownHealthState> = name.parse();
+        let parsed: Result<HealthState, ParseHealthError> = name.parse();
         assert_eq!(parsed, Ok(state));
     }
 }
@@ -71,7 +72,7 @@ fn given_each_health_condition_then_its_string_is_gos_and_parses_back() {
         let name: &'static str = condition.as_str();
         assert_eq!(name, condition_name(condition));
         assert_eq!(condition.to_string(), condition_name(condition));
-        let parsed: Result<HealthCondition, UnknownHealthCondition> = name.parse();
+        let parsed: Result<HealthCondition, ParseHealthError> = name.parse();
         assert_eq!(parsed, Ok(condition));
     }
 }
@@ -79,7 +80,7 @@ fn given_each_health_condition_then_its_string_is_gos_and_parses_back() {
 #[test]
 fn given_an_unknown_health_name_then_the_refusal_is_a_standard_error_naming_it() {
     let name: String = "Degraded".to_owned();
-    let state = UnknownHealthState { name: name.clone() };
+    let state = ParseHealthError::UnknownState(name.clone());
     assert_eq!("Degraded".parse::<HealthState>(), Err(state.clone()));
     let as_standard: &dyn std::error::Error = &state;
     assert_eq!(
@@ -87,7 +88,7 @@ fn given_an_unknown_health_name_then_the_refusal_is_a_standard_error_naming_it()
         r#"unknown health state "Degraded""#
     );
     assert!(as_standard.source().is_none());
-    let condition = UnknownHealthCondition { name };
+    let condition = ParseHealthError::UnknownCondition(name);
     assert_eq!(
         "Degraded".parse::<HealthCondition>(),
         Err(condition.clone())
@@ -109,16 +110,8 @@ impl HealthReporter for StoreWithHole {
         let condition: HealthCondition = HealthCondition::HoleOpen;
         let since: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
         let detail: String = "sequence 41 is missing below 42".to_owned();
-        let reasons: Vec<HealthReason> = vec![HealthReason {
-            condition,
-            since,
-            detail,
-        }];
-        Health {
-            state,
-            reasons,
-            since,
-        }
+        let reasons: Vec<HealthReason> = vec![HealthReason::new(condition, since, detail)];
+        Health::new(state, reasons, since)
     }
 }
 

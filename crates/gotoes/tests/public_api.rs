@@ -2,19 +2,22 @@
 //! Every other test is inside the crate and would still pass if an item
 //! here stopped being public.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{
-    ErasureConfig, Event, EventMetadata, Filter, Health, HealthCondition, HealthReason,
-    HealthState, IdempotencyConflictReason, OWNER_WILDCARD, Origin, QueryOptions,
-    QueryOptionsError, ReservedKeyError, SeqRefError, SeqRefMarker, SeqRefMarkers,
-    UnknownHealthCondition, UnknownHealthState, matches_filters,
+    Delivery, ErasureConfig, Error, Event, EventMetadata, Filter, Health, HealthCondition,
+    HealthReason, HealthState, HistoricalRead, IdempotencyConflictReason, OWNER_WILDCARD, Origin,
+    ParseHealthError, ParseSeqError, QueryOptions, ReservedKeyError, Seq, SeqOutOfRange,
+    SeqRefError, SeqRefMarker, SeqRefMarkers, Start, StoreErrorKind, matches_filters,
 };
 use time::OffsetDateTime;
 
-fn metadata() -> EventMetadata {
-    EventMetadata {
-        seq: 7,
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn metadata() -> Result<EventMetadata, SeqOutOfRange> {
+    Ok(EventMetadata {
+        seq: Seq::try_from(7)?,
         id: "quote-event-1".to_owned(),
         owner: "team:demo".to_owned(),
         created: OffsetDateTime::UNIX_EPOCH,
@@ -29,25 +32,26 @@ fn metadata() -> EventMetadata {
             actor: "user:42".to_owned(),
             agent: "cli/1.2".to_owned(),
         },
-    }
+    })
 }
 
 #[test]
-fn given_only_public_items_then_an_event_is_built_encoded_and_decoded() {
+fn given_only_public_items_then_an_event_is_built_encoded_and_decoded() -> TestResult {
     let event = Event {
-        metadata: metadata(),
+        metadata: metadata()?,
         data: 12.5_f64,
     };
     let encoded = serde_json::to_string(&event).expect("an event encodes");
     let decoded: Event<f64> = serde_json::from_str(&encoded).expect("it decodes");
-    assert_eq!(decoded.metadata, metadata());
+    assert_eq!(decoded.metadata, metadata()?);
     assert!((decoded.data - 12.5).abs() < f64::EPSILON);
     let raw: Event = serde_json::from_str(&encoded).expect("it decodes with a raw payload");
     assert_eq!(raw.data.get(), "12.5");
+    Ok(())
 }
 
 #[test]
-fn given_only_public_items_then_a_filter_is_built_and_matched() {
+fn given_only_public_items_then_a_filter_is_built_and_matched() -> TestResult {
     let filter = Filter {
         owners: vec![OWNER_WILDCARD.to_owned()],
         namespace: "delivery".to_owned(),
@@ -56,62 +60,100 @@ fn given_only_public_items_then_a_filter_is_built_and_matched() {
         aggregate_ids: vec!["quote-1".to_owned()],
     };
     assert_eq!(OWNER_WILDCARD, "*");
-    assert!(filter.matches(&metadata()));
-    assert!(matches_filters(&metadata(), std::slice::from_ref(&filter)));
+    assert!(filter.matches(&metadata()?));
+    assert!(matches_filters(&metadata()?, std::slice::from_ref(&filter)));
     let other = Filter {
         namespace: "billing".to_owned(),
         ..filter
     };
-    assert!(!matches_filters(&metadata(), &[other]));
+    assert!(!matches_filters(&metadata()?, &[other]));
+    Ok(())
 }
 
 #[test]
-fn given_only_public_items_then_query_options_are_built_validated_and_resolved() {
-    let options = QueryOptions {
-        since_sequence: None,
-        from_interval: Some(Duration::from_mins(1)),
-        from_time: None,
-        from_now: false,
-        from_latest_schema_type: None,
-        stream: false,
-        latest_n: None,
-        to_sequence: Some(9),
-        from_primary: false,
-        at_least_sequence: Some(12),
-    };
-    assert_eq!(options.validate(), Ok(()));
-    assert_eq!(options.at_least_target(), Some(9));
+fn given_only_public_items_then_query_options_are_built_and_resolved() {
+    let to_seq: Seq = Seq::try_from(9).expect("9 is a sequence");
+    let at_least: Seq = Seq::try_from(12).expect("12 is a sequence");
+    let read = HistoricalRead::default().with_at_least(at_least);
+    let options = QueryOptions::default()
+        .with_start(Start::Interval(Duration::from_mins(1)))
+        .with_delivery(Delivery::Historical(read))
+        .with_to_seq(to_seq);
+    assert_eq!(options.at_least_target(), Some(to_seq));
     let resolved = options.resolve_time_start(OffsetDateTime::UNIX_EPOCH);
     assert_eq!(
-        resolved.from_time,
-        Some(OffsetDateTime::UNIX_EPOCH - Duration::from_mins(1))
+        resolved.start,
+        Start::Time(OffsetDateTime::UNIX_EPOCH - Duration::from_mins(1))
     );
+    let mut assigned = QueryOptions::default();
+    assigned.start = Start::Now;
+    assigned.delivery = Delivery::Live;
+    assigned.to_seq = None;
+    assert_eq!(assigned.at_least_target(), None);
 }
 
-/// The text of each refusal, reached by naming every variant.
-fn describe(error: &QueryOptionsError) -> &'static str {
-    match error {
-        QueryOptionsError::StartSelectorConflict => "conflict",
-        QueryOptionsError::FromPrimaryOnLiveQuery => "from primary",
-        QueryOptionsError::AtLeastSequenceOnLiveQuery => "at least, live",
-        QueryOptionsError::NegativeAtLeastSequence(_) => "at least, negative",
+/// A name for each start, reached by naming every variant.
+fn describe_start(start: &Start) -> String {
+    match start {
+        Start::Beginning => "beginning".to_owned(),
+        Start::AfterSeq(seq) => format!("after {seq}"),
+        Start::Time(time) => format!("at {}", time.unix_timestamp()),
+        Start::Interval(interval) => format!("{} s before", interval.as_secs()),
+        Start::Now => "now".to_owned(),
+        Start::LatestOfSchemaType(schema_type) => format!("latest {schema_type}"),
+        Start::LatestN(count) => format!("latest {count}"),
+        _ => "a start this test does not name".to_owned(),
+    }
+}
+
+/// A name for each delivery, reached by naming every variant and field.
+fn describe_delivery(delivery: Delivery) -> String {
+    match delivery {
+        Delivery::Historical(HistoricalRead {
+            from_primary,
+            at_least,
+            ..
+        }) => {
+            let from_primary: bool = from_primary;
+            let at_least: Option<Seq> = at_least;
+            format!("historical {from_primary} {at_least:?}")
+        }
+        Delivery::Live => "live".to_owned(),
+        _ => "a delivery this test does not name".to_owned(),
     }
 }
 
 #[test]
-fn given_a_refusal_then_it_is_a_standard_error_and_each_variant_can_be_matched() {
-    let options = QueryOptions {
-        at_least_sequence: Some(-3),
-        ..QueryOptions::default()
-    };
-    let error = options.validate().expect_err("a negative value is refused");
-    assert_eq!(describe(&error), "at least, negative");
-    let as_standard: &dyn std::error::Error = &error;
+fn given_each_start_and_delivery_then_it_can_be_built_and_matched() {
+    let seq = Seq::try_from(3).expect("3 is a sequence");
+    let count = NonZeroU32::new(2).expect("2 is not zero");
+    let starts = [
+        (Start::Beginning, "beginning"),
+        (Start::AfterSeq(seq), "after 3"),
+        (Start::Time(OffsetDateTime::UNIX_EPOCH), "at 0"),
+        (Start::Interval(Duration::from_mins(1)), "60 s before"),
+        (Start::Now, "now"),
+        (
+            Start::LatestOfSchemaType("quote_received".to_owned()),
+            "latest quote_received",
+        ),
+        (Start::LatestN(count), "latest 2"),
+    ];
+    for (start, name) in starts {
+        assert_eq!(describe_start(&start), name);
+    }
+    assert_eq!(describe_delivery(Delivery::Live), "live");
+    let read = HistoricalRead::default()
+        .with_from_primary(true)
+        .with_at_least(seq);
     assert_eq!(
-        as_standard.to_string(),
-        "QueryOptions.AtLeastSequence must not be negative; it is -3"
+        describe_delivery(Delivery::Historical(read)),
+        "historical true Some(Seq(3))"
     );
-    assert!(as_standard.source().is_none());
+    assert_eq!(
+        describe_delivery(Delivery::default()),
+        "historical false None"
+    );
 }
 
 #[test]
@@ -132,19 +174,19 @@ fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
         aggregate_ids: Vec::new(),
     };
     assert_eq!(Filter::default(), filter);
-    let options = QueryOptions {
-        since_sequence: None,
-        from_interval: None,
-        from_time: None,
-        from_now: false,
-        from_latest_schema_type: None,
-        stream: false,
-        latest_n: None,
-        to_sequence: None,
-        from_primary: false,
-        at_least_sequence: None,
-    };
-    assert_eq!(QueryOptions::default(), options);
+}
+
+#[test]
+fn given_the_default_query_options_then_they_read_from_the_beginning_with_no_bound() {
+    let options = QueryOptions::default();
+    assert_eq!(options.start, Start::Beginning);
+    assert_eq!(
+        options.delivery,
+        Delivery::Historical(HistoricalRead::default())
+    );
+    assert_eq!(options.to_seq, None);
+    assert_eq!(Start::default(), Start::Beginning);
+    assert_eq!(Delivery::default(), options.delivery);
 }
 
 fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
@@ -164,7 +206,19 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<ErasureConfig>();
     assert_value_type::<Filter>();
     assert_value_type::<QueryOptions>();
-    assert_value_type::<QueryOptionsError>();
+    assert_value_type::<Start>();
+    assert_value_type::<Delivery>();
+    assert_value_type::<HistoricalRead>();
+    assert_copied_default::<HistoricalRead>();
+    assert_copy_type::<Delivery>();
+    assert_value_type::<Seq>();
+    assert_copy_type::<Seq>();
+    assert_value_type::<SeqOutOfRange>();
+    assert_copy_type::<SeqOutOfRange>();
+    assert_value_type::<ParseSeqError>();
+    assert_value_type::<Error>();
+    assert_value_type::<StoreErrorKind>();
+    assert_copy_type::<StoreErrorKind>();
     assert_value_type::<IdempotencyConflictReason>();
     assert_value_type::<SeqRefError>();
     assert_value_type::<SeqRefMarker>();
@@ -174,49 +228,51 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<HealthReason>();
     assert_value_type::<HealthState>();
     assert_value_type::<HealthCondition>();
-    assert_value_type::<UnknownHealthState>();
-    assert_value_type::<UnknownHealthCondition>();
+    assert_value_type::<ParseHealthError>();
     assert_value_type::<ReservedKeyError>();
     assert_copy_type::<HealthState>();
     assert_copy_type::<HealthCondition>();
+    assert_copy_type::<IdempotencyConflictReason>();
     assert_event_type::<Event>();
     assert_event_type::<Event<String>>();
+}
+
+#[test]
+fn given_an_event_then_its_clone_holds_the_same_values() -> TestResult {
     let event = Event {
-        metadata: metadata(),
+        metadata: metadata()?,
         data: "payload".to_owned(),
     };
     let copy = event.clone();
     assert_eq!(copy.metadata, event.metadata);
     assert_eq!(copy.data, event.data);
+    Ok(())
 }
 
 #[test]
-fn given_values_of_the_documented_types_then_each_field_takes_them() {
-    let sequence: i64 = i64::MAX;
-    let latest: u32 = u32::MAX;
+fn given_values_of_the_documented_types_then_each_field_takes_them() -> TestResult {
+    let sequence: Seq = Seq::try_from(i64::MAX).expect("i64::MAX is a sequence");
+    let latest: NonZeroU32 = NonZeroU32::MAX;
     let interval: Duration = Duration::MAX;
-    let options = QueryOptions {
-        since_sequence: Some(sequence),
-        to_sequence: Some(sequence),
-        at_least_sequence: Some(sequence),
-        latest_n: Some(latest),
-        from_interval: Some(interval),
-        ..QueryOptions::default()
-    };
-    assert_eq!(options.since_sequence, Some(i64::MAX));
-    assert_eq!(options.latest_n, Some(u32::MAX));
-    let target: Option<i64> = options.at_least_target();
-    assert_eq!(target, Some(i64::MAX));
+    let options = QueryOptions::default()
+        .with_start(Start::AfterSeq(sequence))
+        .with_to_seq(sequence);
+    assert_eq!(options.start, Start::AfterSeq(sequence));
+    let target: Option<Seq> = options
+        .with_delivery(Delivery::Historical(
+            HistoricalRead::default().with_at_least(sequence),
+        ))
+        .at_least_target();
+    assert_eq!(target.map(Seq::get), Some(i64::MAX));
+    assert_eq!(Start::LatestN(latest), Start::LatestN(NonZeroU32::MAX));
+    assert_eq!(Start::Interval(interval), Start::Interval(Duration::MAX));
     let stored = EventMetadata {
         seq: sequence,
-        ..metadata()
+        ..metadata()?
     };
-    assert_eq!(stored.seq, i64::MAX);
-    let refused: QueryOptionsError = QueryOptionsError::NegativeAtLeastSequence(i64::MIN);
-    assert_eq!(
-        refused,
-        QueryOptionsError::NegativeAtLeastSequence(i64::MIN)
-    );
+    let raw: i64 = stored.seq.into();
+    assert_eq!(raw, i64::MAX);
+    Ok(())
 }
 
 #[test]
@@ -226,7 +282,7 @@ fn given_text_that_outlives_the_event_then_a_payload_can_borrow_from_it() {
     assert_eq!(raw.data.get(), r#""north""#);
     let borrowed: Event<&str> = serde_json::from_str(text).expect("it decodes");
     assert_eq!(borrowed.data, "north");
-    assert_eq!(borrowed.metadata.seq, 1);
+    assert_eq!(borrowed.metadata.seq.get(), 1);
 }
 
 /// A payload that can be encoded and not decoded.
@@ -236,9 +292,9 @@ struct EncodeOnly {
 }
 
 #[test]
-fn given_a_payload_that_can_only_be_encoded_or_is_borrowed_then_the_event_encodes() {
+fn given_a_payload_that_can_only_be_encoded_or_is_borrowed_then_the_event_encodes() -> TestResult {
     let event = Event {
-        metadata: metadata(),
+        metadata: metadata()?,
         data: EncodeOnly { carrier: "north" },
     };
     let encoded = serde_json::to_string(&event).expect("an encode-only payload encodes");
@@ -250,4 +306,5 @@ fn given_a_payload_that_can_only_be_encoded_or_is_borrowed_then_the_event_encode
         serde_json::from_str(&encoded).expect("it decodes with a borrowed payload");
     let again = serde_json::to_string(&borrowed).expect("a borrowed payload encodes");
     assert_eq!(again, encoded);
+    Ok(())
 }

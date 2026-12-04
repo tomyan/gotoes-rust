@@ -40,7 +40,7 @@ fn stats(
 
 fn outcome_seq(read: &BufferRead) -> Option<i64> {
     match &read.outcome {
-        ReadOutcome::Found(found) => Some(found.metadata.seq),
+        ReadOutcome::Found(found) => Some(found.metadata.seq.get()),
         ReadOutcome::BelowFloor | ReadOutcome::Nothing => None,
     }
 }
@@ -163,18 +163,6 @@ fn given_the_oldest_row_of_an_early_stop_erased_then_the_floor_is_still_just_bel
     assert_eq!(reader.buffer.floor, 6);
 }
 
-// Go: postgresstore/shared_reader_buffer.go, prefill: `Seq - 1` on an int64
-// wraps. No table holds this sequence; the port does what Go does.
-#[test]
-fn given_an_early_stop_at_the_lowest_sequence_then_the_floor_wraps_to_the_highest() {
-    let reader = prefilled(100, 3, &[i64::MIN], 0, true);
-
-    assert_eq!(reader.buffer.floor, i64::MAX);
-    assert_eq!(reader.stats(), stats(1, 0, i64::MIN, i64::MIN, 3));
-    assert_eq!(reader.read(0, every).outcome, ReadOutcome::BelowFloor);
-    assert_eq!(reader.read(i64::MAX, every).outcome, ReadOutcome::Nothing);
-}
-
 #[test]
 fn given_a_read_of_every_row_whose_oldest_is_above_the_first_sequence_then_the_floor_is_zero() {
     let reader = prefilled(100, 9, &[9, 8, 5], 10, false);
@@ -226,21 +214,4 @@ fn given_entries_held_and_a_floor_above_zero_then_a_prefill_of_every_row_keeps_b
 
     assert_eq!(reader.buffer.floor, 5);
     assert_eq!(reader.stats(), stats(1, 10, 6, 6, 6));
-}
-
-// Go: postgresstore/buffer.go, evictToBound: `b.floor = ...Seq` sets the
-// floor to the evicted sequence, also when that is below the floor held.
-#[test]
-fn given_a_floor_wrapped_to_the_highest_then_an_eviction_lowers_it_to_the_evicted_sequence() {
-    let mut reader = prefilled(0, 3, &[i64::MIN], 0, true);
-    assert_eq!(reader.buffer.floor, i64::MAX);
-
-    reader.take(entry(i64::MIN + 1, 1));
-
-    assert_eq!(reader.buffer.floor, i64::MIN);
-    assert_eq!(
-        reader.stats(),
-        stats(1, 1, i64::MIN + 1, i64::MIN + 1, i64::MIN + 1)
-    );
-    assert_eq!(reader.read(0, every).outcome, ReadOutcome::Nothing);
 }

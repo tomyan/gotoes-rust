@@ -6,7 +6,7 @@ use serde::Deserialize;
 use time::macros::datetime;
 
 use super::{Filter, OWNER_WILDCARD, matches_filters};
-use crate::{EventMetadata, Origin};
+use crate::{EventMetadata, Origin, Seq};
 
 const GOLDEN: &str = include_str!("../../../../golden/filter_contract.json");
 
@@ -74,7 +74,7 @@ fn given_the_filter_contract_when_each_fixture_is_tested_then_it_selects_the_con
 
 pub(super) fn quote_event() -> EventMetadata {
     EventMetadata {
-        seq: 1,
+        seq: Seq::try_from(1).expect("1 is a sequence"),
         id: "test-1".to_owned(),
         owner: "team:demo".to_owned(),
         created: datetime!(2026-10-11 0:00 UTC),

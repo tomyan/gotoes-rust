@@ -2,7 +2,7 @@
 //! in `golden/postgres_records.json`, and the rows of the fixture in Go's
 //! `query_match_test.go`.
 
-use gotoes::{EventMetadata, Origin};
+use gotoes::{EventMetadata, Origin, Seq};
 use time::macros::datetime;
 
 use super::is_internal_row;
@@ -10,7 +10,7 @@ use crate::golden_tests::golden;
 
 fn row(owner: &str, namespace: &str, aggregate_type: &str, schema_type: &str) -> EventMetadata {
     EventMetadata {
-        seq: 7,
+        seq: Seq::try_from(7).expect("7 is a sequence"),
         id: "row-7".to_owned(),
         owner: owner.to_owned(),
         created: datetime!(2026-11-29 10:15:30 UTC),

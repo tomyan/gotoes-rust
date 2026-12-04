@@ -1,15 +1,18 @@
-//! `validate` and `at_least_target` against Go, for every combination of the
-//! ten options being set or not. `golden/query_options.json` records what
-//! Go's `ValidateQueryOptions` and `AtLeastTarget` return for each of the
-//! 1024 combinations with typical values, with zeros, and with negative
-//! sequences.
+//! The types against Go's validation, for every combination of the ten
+//! options being set or not. `golden/query_options.json` records what Go's
+//! `ValidateQueryOptions` and `AtLeastTarget` return for each of the 1024
+//! combinations with typical values, with zeros, and with negative
+//! sequences. Each combination is converted to this crate's form as Go's
+//! stores read it (`go_form_tests.rs`): every combination Go refuses must
+//! have no form, and every one Go accepts must have one, except those whose
+//! `ToSequence` is 0 or below or whose `AtLeastSequence` is 0.
 
 use std::time::Duration;
 
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use super::QueryOptions;
+use super::go_form_tests::GoOptions;
 
 const GOLDEN: &str = include_str!("../../../../golden/query_options.json");
 
@@ -26,6 +29,10 @@ const OPTIONS: [&str; 10] = [
     "from_primary",
     "at_least_sequence",
 ];
+
+/// The bits of `to_sequence` and `at_least_sequence` in a mask.
+const TO_SEQUENCE: u32 = 1 << 7;
+const AT_LEAST_SEQUENCE: u32 = 1 << 9;
 
 #[derive(Deserialize)]
 struct Table {
@@ -71,9 +78,9 @@ fn value_sets() -> [Values; 3] {
     [typical(3, 9, 7), zero, typical(-1, -2, -3)]
 }
 
-fn options_for(mask: u32, values: &Values) -> QueryOptions {
+fn options_for(mask: u32, values: &Values) -> GoOptions {
     let set = |bit: u32| mask & (1 << bit) != 0;
-    QueryOptions {
+    GoOptions {
         since_sequence: set(0).then_some(values.since),
         from_interval: set(1).then_some(values.interval),
         from_time: set(2).then_some(values.from_time),
@@ -104,35 +111,51 @@ fn table() -> Table {
     table
 }
 
+// Go: internal/store/query_options_test.go and
+// query_options_at_least_test.go, every test of ValidateQueryOptions: each
+// rule they check is a combination of this table.
 #[test]
-fn given_every_combination_of_options_when_validated_then_the_result_is_gos() {
+fn given_every_combination_of_options_then_go_refuses_exactly_those_with_no_form() {
     let table = table();
     let sets = value_sets();
+    let mut without_form_but_accepted = 0;
     for &(set, mask, error, _) in &table.cases {
-        let options = options_for(mask, &sets[set]);
-        let refusal = options
-            .validate()
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default();
-        assert_eq!(
-            refusal, table.errors[error],
-            "{} values, {options:?}",
-            table.values[set]
-        );
+        let values = &sets[set];
+        let go = options_for(mask, values);
+        let accepted = table.errors[error].is_empty();
+        let has_form = go.rust_form().is_some();
+        let bound_below_one = (mask & TO_SEQUENCE != 0 && values.to < 1)
+            || (mask & AT_LEAST_SEQUENCE != 0 && values.at_least == 0);
+        let context = format!("{} values, {go:?}", table.values[set]);
+        if accepted && !has_form {
+            assert!(
+                bound_below_one,
+                "Go accepts it and it has no form: {context}"
+            );
+            without_form_but_accepted += 1;
+        } else {
+            assert_eq!(has_form, accepted, "{context}");
+        }
     }
+    assert_eq!(
+        without_form_but_accepted, 70,
+        "the combinations Go accepts with a ToSequence of 0 or below or an AtLeastSequence of 0"
+    );
 }
 
 #[test]
-fn given_every_combination_of_options_when_the_target_is_asked_then_it_is_gos() {
+fn given_every_combination_with_a_form_when_the_target_is_asked_then_it_is_gos() {
     let table = table();
     let sets = value_sets();
     for &(set, mask, _, target) in &table.cases {
-        let options = options_for(mask, &sets[set]);
+        let go = options_for(mask, &sets[set]);
+        let Some(options) = go.rust_form() else {
+            continue;
+        };
         assert_eq!(
-            options.at_least_target(),
+            options.at_least_target().map(i64::from),
             target,
-            "{} values, {options:?}",
+            "{} values, {go:?}",
             table.values[set]
         );
     }
