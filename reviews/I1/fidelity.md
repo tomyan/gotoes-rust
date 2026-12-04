@@ -1,7 +1,11 @@
-Commit: 8a9e75f59dde84033df98a88e8c606e7b50e2dce
+Commit: 34f288f5e59cd0ae4de9cc7ad719d2d3324f2ef9
 Verdict: pass
 
 # Slice I1, test fidelity review, confirm pass
+
+Fourth round, at `34f288f`, documentation only. Outside `reviews/`, `git diff 647199c 34f288f -- . ':!reviews'` adds only `handover/I1.md`, a new note. `git diff --quiet 647199c 34f288f` over `crates`, `scripts`, `golden`, `MAPPING.md`, `TIDY.md`, `PLAN.md`, `FACTORY.md`, `Cargo.toml` and `Cargo.lock` reports no change. The note's account of this review (fail at `52b805e` with F-1 and F-2, pass at `8a9e75f`) and of the test counts agrees with this report. The verdict stands for `34f288f`.
+
+Third round, at `647199c`, documentation only. `git diff 8a9e75f 647199c -- . ':!reviews'` changes only `TIDY.md`: it adds item 8 to "2026-12-03, slice I1" (the adversary's capped survivors on `Seq` decoding, with the test to add in a later slice) and names that item in the section's opening line. No test, code, golden file or `MAPPING.md` row changed, so the verdict and everything below, checked at `8a9e75f`, stand for `647199c`.
 
 This round reviews `8a9e75f` against my first-round findings, which were raised against `52b805e` (verdict fail). I read `git diff 52b805e 8a9e75f`. Base `6fbc6a0` (origin/main); Go reference `gotoesdev/gotoes` at `d9c89c7` (`/home/user/gotoes`). Ran at `8a9e75f` with a timeout:
 - `cargo test -p gotoes -p gotoes-server`: all pass, including `event::tests::given_the_json_go_encodes_when_decoded_and_encoded_then_the_bytes_are_the_same`.

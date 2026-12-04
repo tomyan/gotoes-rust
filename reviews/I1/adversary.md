@@ -1,5 +1,9 @@
-Commit: 8a9e75f59dde84033df98a88e8c606e7b50e2dce
+Commit: 34f288f5e59cd0ae4de9cc7ad719d2d3324f2ef9
 Verdict: capped
+
+This restates round 2 on 647199ca367dad0082311678c8fa5e8d410510ff. Outside reviews/, that commit changes only TIDY.md: it adds item 8 of "2026-12-03, slice I1", which records survivors S1 to S3 below. Code and tests are the same as at 8a9e75f59dde84033df98a88e8c606e7b50e2dce, which round 2 tested (`git diff 8a9e75f 647199c -- . ':!reviews'`), so no attempt was run again.
+
+Restated again on 34f288f5e59cd0ae4de9cc7ad719d2d3324f2ef9. I checked that outside reviews/ that commit adds only handover/I1.md (`git diff 647199c 34f288f -- . ':!reviews'`), so code and tests are still those of 8a9e75f. I also checked that the note's adversary entry is correct: round 1 failed on one class (a) survivor, the encoding through `serialize_u64`, which the test serializer now refuses; round 2 is capped with three class (a) survivors in `Seq`'s decoding (`deserialize_u64`, `deserialize_any`, `i128::deserialize`), recorded in TIDY.md "2026-12-03, slice I1" item 8 with the `deserialize_i64`-only test `Deserializer` that would refuse them. No attempt was run again.
 
 # Test adversary, slice I1, round 2 of 2
 

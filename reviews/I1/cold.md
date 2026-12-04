@@ -1,5 +1,9 @@
-Commit: 8a9e75f59dde84033df98a88e8c606e7b50e2dce
+Commit: 34f288f5e59cd0ae4de9cc7ad719d2d3324f2ef9
 Verdict: pass
+
+Re-confirmed on 34f288f5e59cd0ae4de9cc7ad719d2d3324f2ef9 (2026-12-04). Outside `reviews/`, `git diff 647199c 34f288f` adds only `handover/I1.md`, and no code changes. I checked its statements about the slice against the repository: the commit list matches `git log 6fbc6a0..34f288f`, only `TIDY.md` and the note change outside `reviews/` after `8a9e75f`, and the counts match the tests (2040, 959, 2916 and 120 in `gotoes-server/src/table_tests.rs`; 53 scripts and 1958 steps; 70 in `query_options/table_tests.rs:141`). Its account of the reviews and of founder points 1 to 5 agrees with the reports and with `TIDY.md`. I did not re-measure the deep-gate figures it reports for `6d37f3f`. It says nothing untrue that I found.
+
+Re-confirmed on 647199ca367dad0082311678c8fa5e8d410510ff (2026-12-04). Outside `reviews/`, `git diff 8a9e75f 647199c` changes only `TIDY.md`: the lead-in of "2026-12-03, slice I1" and a new item 8, which records the adversary's three capped round-2 survivors S1 to S3. The diff changes no code. Item 8 agrees with `reviews/I1/adversary.md` (round 2, verdict `capped`, S1 to S3, all class (a)) and with the code: `Deserialize for Seq` decodes through `i64::deserialize` (`crates/gotoes/src/seq.rs:91-97`), and no test pins the decode to the data model's `i64`. The review below, made at 8a9e75f, applies unchanged.
 
 # Slice I1, cold review of the built slice, confirm pass
 
