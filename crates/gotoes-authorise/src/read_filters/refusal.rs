@@ -10,8 +10,9 @@ mod tests;
 /// Why a read grant, a client's filters or their intersection was refused.
 ///
 /// `Display` gives the text of the Go error word for word. A `branch` is
-/// the position of a filter in its list, counted from 0. Go returns an
-/// untyped error, so its [`StoreError`] kind is [`StoreErrorKind::Other`].
+/// the position of a filter in its list, counted from 0. No value of Go's
+/// `errors.go` stands for a refusal, so its [`StoreError`] kind is
+/// [`StoreErrorKind::Other`].
 ///
 /// # Examples
 ///
