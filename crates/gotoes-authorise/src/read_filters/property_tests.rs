@@ -8,14 +8,15 @@
 
 use gotoes::{EventMetadata, Filter, matches_filters};
 
-use super::intersect_read_filters;
+use super::tests::narrow;
 use crate::ReadFilterError;
 
 /// Values for namespaces, schema types, aggregate types and aggregate IDs.
 const VALUES: [&str; 10] = ["a", "b", "A", " ", "\t", "a ", " a", "a/", "*", ""];
 
-/// Owners. The grant is not validated here, so `"*"` and `""` are tried.
-const OWNERS: [&str; 6] = ["owner-a", "owner-b", "Owner-A", "owner-a ", "*", ""];
+/// Owners. A grant names only concrete owners (`ReadGrant`), so `"*"` and
+/// `""` are not drawn: they are refused before any intersection.
+const OWNERS: [&str; 4] = ["owner-a", "owner-b", "Owner-A", "owner-a "];
 
 /// A xorshift generator: the same numbers on every run.
 struct Numbers(u64);
@@ -63,10 +64,11 @@ impl Numbers {
         }
     }
 
+    /// One to four filters, each with one to three owners: a valid grant.
     fn grant(&mut self) -> Vec<Filter> {
-        (0..self.below(4))
+        (0..=self.below(4))
             .map(|_| {
-                let owners = self.list(&OWNERS);
+                let owners = (0..=self.below(3)).map(|_| self.pick(&OWNERS)).collect();
                 self.filter(owners)
             })
             .collect()
@@ -81,7 +83,7 @@ impl Numbers {
     fn probe(&mut self) -> EventMetadata {
         let text = serde_json::json!({
             "seq": 1, "id": "event-1", "created": "2026-11-29T10:15:30Z",
-            "owner": self.pick(&OWNERS[..4]),
+            "owner": self.pick(&OWNERS),
             "namespace": self.pick(&VALUES),
             "schema_type": self.pick(&VALUES),
             "aggregate_type": self.pick(&VALUES),
@@ -123,7 +125,7 @@ fn assert_owners_are_granted(effective: &[Filter], grant: &[Filter], requested: 
 }
 
 fn check(grant: &[Filter], client: &[Filter], probes: &[EventMetadata], seen: &mut Seen) {
-    let effective = match intersect_read_filters(grant, client) {
+    let effective = match narrow(grant, client) {
         Ok(effective) => effective,
         Err(ReadFilterError::EmptyIntersection) => Vec::new(),
         Err(other) => panic!("{other} for {grant:?} and {client:?}"),

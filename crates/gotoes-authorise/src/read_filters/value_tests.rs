@@ -6,9 +6,8 @@
 
 use gotoes::Filter;
 
-use super::intersect_read_filters;
 use super::intersection_tests::{of_aggregate_ids, of_aggregate_type, with_owner};
-use super::tests::{in_namespace, of_schema_types, owned_in, strings};
+use super::tests::{in_namespace, narrow, of_schema_types, owned_in, strings};
 use crate::ReadFilterError;
 
 type Values = &'static [&'static str];
@@ -19,7 +18,7 @@ type Values = &'static [&'static str];
 fn assert_lists(cases: &[(Values, Values, Option<Values>)]) {
     for &(granted, requested, wanted) in cases {
         let grant = [with_owner(of_schema_types(granted))];
-        let result = intersect_read_filters(&grant, &[of_schema_types(requested)]);
+        let result = narrow(&grant, &[of_schema_types(requested)]);
         let wanted_types = wanted
             .map(|values| vec![with_owner(of_schema_types(values))])
             .ok_or(ReadFilterError::EmptyIntersection);
@@ -28,7 +27,7 @@ fn assert_lists(cases: &[(Values, Values, Option<Values>)]) {
             "schema types {granted:?} {requested:?}"
         );
         let grant = [with_owner(of_aggregate_ids(strings(granted)))];
-        let result = intersect_read_filters(&grant, &[of_aggregate_ids(strings(requested))]);
+        let result = narrow(&grant, &[of_aggregate_ids(strings(requested))]);
         let wanted_ids = wanted
             .map(|values| vec![with_owner(of_aggregate_ids(strings(values)))])
             .ok_or(ReadFilterError::EmptyIntersection);
@@ -106,18 +105,13 @@ fn given_long_list_values_that_differ_in_the_last_byte_then_they_do_not_meet() {
     let first: Values = &["quote-0123456789-0123456789-01234-a"];
     let second: Values = &["quote-0123456789-0123456789-01234-b"];
     assert_lists(&[(first, second, None), (first, first, Some(first))]);
-    let granted: Vec<String> = (0..200).map(|index| format!("quote-{index}")).collect();
+    let granted: Vec<String> = (0..100).map(|index| format!("quote-{index}")).collect();
     let grant = [with_owner(of_aggregate_ids(granted))];
-    let requested = of_aggregate_ids(strings(&["quote-199", "quote-150", "quote-0"]));
+    let requested = of_aggregate_ids(strings(&["quote-99", "quote-50", "quote-0"]));
     let wanted = with_owner(of_aggregate_ids(strings(&[
-        "quote-0",
-        "quote-150",
-        "quote-199",
+        "quote-0", "quote-50", "quote-99",
     ])));
-    assert_eq!(
-        intersect_read_filters(&grant, &[requested]),
-        Ok(vec![wanted])
-    );
+    assert_eq!(narrow(&grant, &[requested]), Ok(vec![wanted]));
 }
 
 /// Each row: the granted namespace, the requested one, and the namespace
@@ -125,7 +119,7 @@ fn given_long_list_values_that_differ_in_the_last_byte_then_they_do_not_meet() {
 fn assert_namespaces(cases: &[(&str, &str, Option<&str>)]) {
     for &(granted, requested, wanted) in cases {
         let grant = [owned_in(&["owner-a"], granted)];
-        let result = intersect_read_filters(&grant, &[in_namespace(requested)]);
+        let result = narrow(&grant, &[in_namespace(requested)]);
         let wanted = wanted
             .map(|namespace| vec![owned_in(&["owner-a"], namespace)])
             .ok_or(ReadFilterError::EmptyIntersection);
@@ -182,7 +176,7 @@ fn assert_aggregate_types(cases: &[(Optional, Optional, Option<Optional>)]) {
     let filter =
         |aggregate_type: Optional| aggregate_type.map_or_else(Filter::default, of_aggregate_type);
     for &(granted, requested, wanted) in cases {
-        let result = intersect_read_filters(&[with_owner(filter(granted))], &[filter(requested)]);
+        let result = narrow(&[with_owner(filter(granted))], &[filter(requested)]);
         let wanted = wanted
             .map(|aggregate_type| vec![with_owner(filter(aggregate_type))])
             .ok_or(ReadFilterError::EmptyIntersection);

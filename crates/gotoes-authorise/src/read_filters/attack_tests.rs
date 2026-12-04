@@ -6,12 +6,11 @@
 
 use gotoes::Filter;
 
-use super::tests::{in_namespace, numbered, of_schema_types, owned_by, strings};
-use super::{
-    MAX_FILTER_BRANCHES, MAX_SELECTOR_VALUES, intersect_read_filters, validate_client_filters,
+use super::tests::{
+    in_namespace, narrow, numbered, of_schema_types, owned_by, strings, validate_client_filters,
     validate_read_grant,
 };
-use crate::ReadFilterError;
+use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 
 /// Builds a filter that holds the given values in one selector.
 type Build = fn(Vec<String>) -> Filter;
@@ -30,9 +29,9 @@ fn with_owner(filter: Filter) -> Filter {
     }
 }
 
-fn selector_limit(source: &'static str, branch: usize, selector: &'static str) -> ReadFilterError {
+fn selector_limit(from: FilterSource, branch: usize, selector: Selector) -> ReadFilterError {
     ReadFilterError::SelectorLimit {
-        source,
+        from,
         branch,
         selector,
         values: 101,
@@ -42,8 +41,10 @@ fn selector_limit(source: &'static str, branch: usize, selector: &'static str) -
 
 #[test]
 fn given_the_limits_then_they_are_gos() {
-    assert_eq!(MAX_FILTER_BRANCHES, 64);
-    assert_eq!(MAX_SELECTOR_VALUES, 100);
+    assert_eq!(ReadGrant::MAX_BRANCHES, 64);
+    assert_eq!(ReadGrant::MAX_SELECTOR_VALUES, 100);
+    assert_eq!(ClientFilters::MAX_BRANCHES, 64);
+    assert_eq!(ClientFilters::MAX_SELECTOR_VALUES, 100);
 }
 
 #[test]
@@ -54,7 +55,8 @@ fn given_a_grant_at_the_branch_limit_then_it_is_accepted_and_one_more_is_refused
     }
     for branches in [65, 66, 200] {
         let grant = vec![owned_by(&["owner-a"]); branches];
-        let wanted = ReadFilterError::GrantBranchLimit {
+        let wanted = ReadFilterError::BranchLimit {
+            from: FilterSource::Grant,
             branches,
             limit: 64,
         };
@@ -64,27 +66,29 @@ fn given_a_grant_at_the_branch_limit_then_it_is_accepted_and_one_more_is_refused
 
 #[test]
 fn given_a_grant_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refused() {
-    let build: [(&'static str, Build); 3] = [
-        ("owners", |owners| Filter {
+    let build: [(Selector, Build); 3] = [
+        (Selector::Owners, |owners| Filter {
             owners,
             ..Filter::default()
         }),
-        ("schema types", |schema_types| {
+        (Selector::SchemaTypes, |schema_types| {
             with_owner(Filter {
                 schema_types,
                 ..Filter::default()
             })
         }),
-        ("aggregate IDs", |ids| with_owner(of_aggregate_ids(ids))),
+        (Selector::AggregateIds, |ids| {
+            with_owner(of_aggregate_ids(ids))
+        }),
     ];
     for (selector, filter) in build {
         let at_limit = [filter(numbered(100, "value"))];
         assert_eq!(validate_read_grant(&at_limit), Ok(()), "{selector}");
         let over = [owned_by(&["owner-a"]), filter(numbered(101, "value"))];
-        let wanted = selector_limit("read grant", 1, selector);
+        let wanted = selector_limit(FilterSource::Grant, 1, selector);
         assert_eq!(validate_read_grant(&over), Err(wanted));
         let repeated = [filter(vec!["value".to_owned(); 101])];
-        let wanted = selector_limit("read grant", 0, selector);
+        let wanted = selector_limit(FilterSource::Grant, 0, selector);
         assert_eq!(
             validate_read_grant(&repeated),
             Err(wanted),
@@ -102,7 +106,8 @@ fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first(
     };
     // The number of branches is checked before any branch.
     let mut grant = vec![no_owner.clone(); 65];
-    let wanted = ReadFilterError::GrantBranchLimit {
+    let wanted = ReadFilterError::BranchLimit {
+        from: FilterSource::Grant,
         branches: 65,
         limit: 64,
     };
@@ -112,7 +117,7 @@ fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first(
     let wanted = ReadFilterError::GrantFilterWithoutOwner { branch: 0 };
     assert_eq!(validate_read_grant(&grant), Err(wanted));
     grant = vec![too_many_owners, no_owner];
-    let wanted = selector_limit("read grant", 0, "owners");
+    let wanted = selector_limit(FilterSource::Grant, 0, Selector::Owners);
     assert_eq!(validate_read_grant(&grant), Err(wanted));
     // In one branch, the selector limit comes before the owner checks.
     let unowned = of_schema_types(&[]);
@@ -120,7 +125,7 @@ fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first(
         schema_types: numbered(101, "schema"),
         ..unowned
     }];
-    let wanted = selector_limit("read grant", 0, "schema types");
+    let wanted = selector_limit(FilterSource::Grant, 0, Selector::SchemaTypes);
     assert_eq!(validate_read_grant(&grant), Err(wanted));
     let mut owners = numbered(100, "owner");
     owners.push("*".to_owned());
@@ -128,7 +133,7 @@ fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first(
         owners,
         ..Filter::default()
     }];
-    let wanted = selector_limit("read grant", 0, "owners");
+    let wanted = selector_limit(FilterSource::Grant, 0, Selector::Owners);
     assert_eq!(validate_read_grant(&grant), Err(wanted));
 }
 
@@ -147,14 +152,14 @@ fn given_several_selectors_over_the_limit_then_the_first_in_gos_order_is_named()
         }) => (selector, values),
         other => panic!("not a selector refusal: {other:?}"),
     };
-    assert_eq!(named(&filter), ("owners", 103));
+    assert_eq!(named(&filter), (Selector::Owners, 103));
     let filter = with_owner(filter);
-    assert_eq!(named(&filter), ("schema types", 102));
+    assert_eq!(named(&filter), (Selector::SchemaTypes, 102));
     let filter = Filter {
         schema_types: Vec::new(),
         ..filter
     };
-    assert_eq!(named(&filter), ("aggregate IDs", 101));
+    assert_eq!(named(&filter), (Selector::AggregateIds, 101));
 }
 
 #[test]
@@ -213,7 +218,8 @@ fn given_a_client_list_at_the_branch_limit_then_it_is_accepted_and_one_more_is_r
     for branches in [65, 66] {
         // The number of filters is checked before any filter.
         let narrowing = vec![owned_by(&["owner-b"]); branches];
-        let wanted = ReadFilterError::ClientBranchLimit {
+        let wanted = ReadFilterError::BranchLimit {
+            from: FilterSource::Client,
             branches,
             limit: 64,
         };
@@ -223,21 +229,21 @@ fn given_a_client_list_at_the_branch_limit_then_it_is_accepted_and_one_more_is_r
 
 #[test]
 fn given_a_client_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refused() {
-    let build: [(&'static str, Build); 2] = [
-        ("schema types", |schema_types| Filter {
+    let build: [(Selector, Build); 2] = [
+        (Selector::SchemaTypes, |schema_types| Filter {
             schema_types,
             ..Filter::default()
         }),
-        ("aggregate IDs", of_aggregate_ids),
+        (Selector::AggregateIds, of_aggregate_ids),
     ];
     for (selector, filter) in build {
         let at_limit = [filter(numbered(100, "value"))];
         assert_eq!(validate_client_filters(&at_limit), Ok(()), "{selector}");
         let over = [Filter::default(), filter(numbered(101, "value"))];
-        let wanted = selector_limit("client", 1, selector);
+        let wanted = selector_limit(FilterSource::Client, 1, selector);
         assert_eq!(validate_client_filters(&over), Err(wanted.clone()));
         let granted = [owned_by(&["owner-a"])];
-        assert_eq!(intersect_read_filters(&granted, &over), Err(wanted));
+        assert_eq!(narrow(&granted, &over), Err(wanted));
     }
 }
 
@@ -267,13 +273,12 @@ fn given_client_owners_then_they_are_refused_whatever_else_the_filter_holds() {
         let narrowing = [of_schema_types(&["a"]), Filter::default(), filter];
         let wanted = ReadFilterError::ClientFilterWithOwners { branch: 2 };
         assert_eq!(validate_client_filters(&narrowing), Err(wanted.clone()));
-        // Naming the granted owner is refused too, and so is any grant.
+        // Naming the granted owner is refused too, and so is naming it
+        // against any other grant.
         let granted = [owned_by(&["owner-a"])];
-        assert_eq!(
-            intersect_read_filters(&granted, &narrowing),
-            Err(wanted.clone())
-        );
-        assert_eq!(intersect_read_filters(&[], &narrowing), Err(wanted));
+        assert_eq!(narrow(&granted, &narrowing), Err(wanted.clone()));
+        let other = [owned_by(&["owner-b"]), owned_by(&["owner-c"])];
+        assert_eq!(narrow(&other, &narrowing), Err(wanted));
     }
 }
 
@@ -281,7 +286,7 @@ fn given_client_owners_then_they_are_refused_whatever_else_the_filter_holds() {
 fn given_two_faulty_client_filters_then_the_earlier_one_is_reported() {
     let over = of_aggregate_ids(numbered(101, "quote"));
     let narrowing = [over.clone(), owned_by(&["owner-b"])];
-    let wanted = selector_limit("client", 0, "aggregate IDs");
+    let wanted = selector_limit(FilterSource::Client, 0, Selector::AggregateIds);
     assert_eq!(validate_client_filters(&narrowing), Err(wanted));
     let narrowing = [owned_by(&["owner-b"]), over];
     let wanted = ReadFilterError::ClientFilterWithOwners { branch: 0 };

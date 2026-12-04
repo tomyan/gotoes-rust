@@ -1,46 +1,73 @@
-src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error.rs: pub enum ReadFilterError {
-src/error.rs: EmptyGrant,
-src/error.rs: GrantBranchLimit {
-src/error.rs: branches: usize,
-src/error.rs: limit: usize,
-src/error.rs: },
-src/error.rs: GrantFilterWithoutOwner {
-src/error.rs: branch: usize,
-src/error.rs: },
-src/error.rs: GrantFilterNonConcreteOwner {
-src/error.rs: branch: usize,
-src/error.rs: },
-src/error.rs: ClientBranchLimit {
-src/error.rs: branches: usize,
-src/error.rs: limit: usize,
-src/error.rs: },
-src/error.rs: ClientFilterWithOwners {
-src/error.rs: branch: usize,
-src/error.rs: },
-src/error.rs: SelectorLimit {
-src/error.rs: source: &'static str,
-src/error.rs: branch: usize,
-src/error.rs: selector: &'static str,
-src/error.rs: values: usize,
-src/error.rs: limit: usize,
-src/error.rs: },
-src/error.rs: IntersectionBranchLimit {
-src/error.rs: limit: usize,
-src/error.rs: },
-src/error.rs: EmptyIntersection,
-src/error.rs: impl fmt::Display for ReadFilterError {
-src/error.rs: impl std::error::Error for ReadFilterError {}
-src/lib.rs: pub use error::ReadFilterError;
-src/lib.rs: pub use read_filters::{
-src/lib.rs: MAX_FILTER_BRANCHES, MAX_SELECTOR_VALUES, intersect_read_filters, validate_client_filters,
-src/lib.rs: validate_read_grant,
-src/lib.rs: };
-src/read_filters.rs: pub const MAX_FILTER_BRANCHES: usize = 64;
+src/error.rs: #[non_exhaustive]
+src/error.rs: #[derive(Debug)]
+src/error.rs: pub enum Error {
+src/error.rs: ReadFilter(ReadFilterError),
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<ReadFilterError> for Error {
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use read_filters::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
+src/read_filters/refusal.rs: #[non_exhaustive]
+src/read_filters/refusal.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/read_filters/refusal.rs: pub enum ReadFilterError {
+src/read_filters/refusal.rs: EmptyGrant,
+src/read_filters/refusal.rs: BranchLimit {
+src/read_filters/refusal.rs: from: FilterSource,
+src/read_filters/refusal.rs: branches: usize,
+src/read_filters/refusal.rs: limit: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: GrantFilterWithoutOwner {
+src/read_filters/refusal.rs: branch: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: GrantFilterNonConcreteOwner {
+src/read_filters/refusal.rs: branch: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: ClientFilterWithOwners {
+src/read_filters/refusal.rs: branch: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: SelectorLimit {
+src/read_filters/refusal.rs: from: FilterSource,
+src/read_filters/refusal.rs: branch: usize,
+src/read_filters/refusal.rs: selector: Selector,
+src/read_filters/refusal.rs: values: usize,
+src/read_filters/refusal.rs: limit: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: IntersectionBranchLimit {
+src/read_filters/refusal.rs: limit: usize,
+src/read_filters/refusal.rs: },
+src/read_filters/refusal.rs: EmptyIntersection,
+src/read_filters/refusal.rs: impl fmt::Display for ReadFilterError {
+src/read_filters/refusal.rs: impl std::error::Error for ReadFilterError {}
+src/read_filters/refusal.rs: impl StoreError for ReadFilterError {
+src/read_filters/refusal.rs: #[non_exhaustive]
+src/read_filters/refusal.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/read_filters/refusal.rs: pub enum FilterSource {
+src/read_filters/refusal.rs: Grant,
+src/read_filters/refusal.rs: Client,
+src/read_filters/refusal.rs: impl fmt::Display for FilterSource {
+src/read_filters/refusal.rs: #[non_exhaustive]
+src/read_filters/refusal.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/read_filters/refusal.rs: pub enum Selector {
+src/read_filters/refusal.rs: Owners,
+src/read_filters/refusal.rs: SchemaTypes,
+src/read_filters/refusal.rs: AggregateIds,
+src/read_filters/refusal.rs: impl fmt::Display for Selector {
+src/read_filters.rs: pub use refusal::{FilterSource, ReadFilterError, Selector};
+src/read_filters.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/read_filters.rs: pub struct ReadGrant(Vec<Filter>);
+src/read_filters.rs: impl ReadGrant {
+src/read_filters.rs: pub const MAX_BRANCHES: usize = 64;
 src/read_filters.rs: pub const MAX_SELECTOR_VALUES: usize = 100;
-src/read_filters.rs: pub fn validate_read_grant(filters: &[Filter]) -> Result<(), ReadFilterError> {
-src/read_filters.rs: pub fn validate_client_filters(filters: &[Filter]) -> Result<(), ReadFilterError> {
-src/read_filters.rs: pub fn intersect_read_filters(
-src/read_filters.rs: grant: &[Filter],
-src/read_filters.rs: narrowing: &[Filter],
-src/read_filters.rs: ) -> Result<Vec<Filter>, ReadFilterError> {
+src/read_filters.rs: #[must_use]
+src/read_filters.rs: pub fn filters(&self) -> &[Filter] {
+src/read_filters.rs: pub fn narrow(&self, by: &ClientFilters) -> Result<Self, ReadFilterError> {
+src/read_filters.rs: impl TryFrom<Vec<Filter>> for ReadGrant {
+src/read_filters.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/read_filters.rs: pub struct ClientFilters(Vec<Filter>);
+src/read_filters.rs: impl ClientFilters {
+src/read_filters.rs: pub const MAX_BRANCHES: usize = ReadGrant::MAX_BRANCHES;
+src/read_filters.rs: pub const MAX_SELECTOR_VALUES: usize = ReadGrant::MAX_SELECTOR_VALUES;
+src/read_filters.rs: #[must_use]
+src/read_filters.rs: pub fn filters(&self) -> &[Filter] {
+src/read_filters.rs: impl TryFrom<Vec<Filter>> for ClientFilters {

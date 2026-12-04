@@ -1,110 +1,67 @@
-//! The refusals of the read-filter rules.
+//! The crate's error enum.
 
 use std::fmt;
+
+use gotoes::{StoreError, StoreErrorKind};
+
+use crate::ReadFilterError;
 
 #[cfg(test)]
 mod tests;
 
-/// Why a read grant, a client's filters or their intersection was refused.
+/// Every way an operation of this crate can fail. An operation that can
+/// fail in one way only returns that variant's type, which converts into
+/// this enum with `From`.
 ///
-/// `Display` gives the text of the Go error word for word. A `branch` is
-/// the position of a filter in its list, counted from 0.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReadFilterError {
-    /// The read grant has no filter.
-    EmptyGrant,
-    /// The read grant has more filters than the limit.
-    GrantBranchLimit {
-        /// The number of filters in the grant.
-        branches: usize,
-        /// The most filters a grant may have.
-        limit: usize,
-    },
-    /// A filter of the read grant names no owner.
-    GrantFilterWithoutOwner {
-        /// The position of the filter in the grant.
-        branch: usize,
-    },
-    /// A filter of the read grant names an owner that is empty or the
-    /// wildcard.
-    GrantFilterNonConcreteOwner {
-        /// The position of the filter in the grant.
-        branch: usize,
-    },
-    /// The client sent more filters than the limit.
-    ClientBranchLimit {
-        /// The number of filters the client sent.
-        branches: usize,
-        /// The most filters a client may send.
-        limit: usize,
-    },
-    /// A client filter names owners. Owners come from the grant only.
-    ClientFilterWithOwners {
-        /// The position of the filter in the client's list.
-        branch: usize,
-    },
-    /// One selector of a filter has more values than the limit.
-    SelectorLimit {
-        /// Whose filter it is: `"read grant"` or `"client"`.
-        source: &'static str,
-        /// The position of the filter in its list.
-        branch: usize,
-        /// The selector: `"owners"`, `"schema types"` or `"aggregate IDs"`.
-        selector: &'static str,
-        /// The number of values the selector holds.
-        values: usize,
-        /// The most values a selector may hold.
-        limit: usize,
-    },
-    /// The grant and the client's filters select more filters together
-    /// than the limit.
-    IntersectionBranchLimit {
-        /// The most filters the intersection may have.
-        limit: usize,
-    },
-    /// No granted filter can be met together with any filter the client
-    /// sent.
-    EmptyIntersection,
+/// `source()` returns the variant's error, whose text is Go's. `Display`
+/// writes what failed, without that text, so a report that walks the chain
+/// of sources writes each text once. Its [`StoreError`] kind is that of the
+/// variant's error.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes_authorise::{Error, ReadGrant};
+///
+/// let refusal = ReadGrant::try_from(Vec::new()).unwrap_err();
+/// let error = Error::from(refusal);
+/// assert_eq!(error.to_string(), "read filters refused");
+/// let source = std::error::Error::source(&error).map(ToString::to_string);
+/// assert_eq!(source.as_deref(), Some("read grant must contain at least one filter"));
+/// ```
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum Error {
+    /// A read grant, a client's filters or their intersection was refused.
+    ReadFilter(ReadFilterError),
 }
 
-impl fmt::Display for ReadFilterError {
+impl fmt::Display for Error {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyGrant => write!(out, "read grant must contain at least one filter"),
-            Self::GrantBranchLimit { branches, limit } => {
-                write!(out, "read grant has {branches} branches; limit is {limit}")
-            }
-            Self::GrantFilterWithoutOwner { branch } => write!(
-                out,
-                "read grant filter {branch} must contain at least one concrete owner"
-            ),
-            Self::GrantFilterNonConcreteOwner { branch } => write!(
-                out,
-                "read grant filter {branch} contains a non-concrete owner"
-            ),
-            Self::ClientBranchLimit { branches, limit } => {
-                write!(out, "client read has {branches} branches; limit is {limit}")
-            }
-            Self::ClientFilterWithOwners { branch } => {
-                write!(out, "client filter {branch} must not contain owners")
-            }
-            Self::SelectorLimit {
-                source,
-                branch,
-                selector,
-                values,
-                limit,
-            } => write!(
-                out,
-                "{source} filter {branch} {selector} has {values} values; limit is {limit}"
-            ),
-            Self::IntersectionBranchLimit { limit } => write!(
-                out,
-                "read filter intersection exceeds the {limit}-branch limit"
-            ),
-            Self::EmptyIntersection => write!(out, "read filter intersection is empty"),
+            Self::ReadFilter(_) => out.write_str("read filters refused"),
         }
     }
 }
 
-impl std::error::Error for ReadFilterError {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ReadFilter(refusal) => Some(refusal),
+        }
+    }
+}
+
+impl StoreError for Error {
+    fn kind(&self) -> StoreErrorKind {
+        match self {
+            Self::ReadFilter(refusal) => refusal.kind(),
+        }
+    }
+}
+
+impl From<ReadFilterError> for Error {
+    fn from(refusal: ReadFilterError) -> Self {
+        Self::ReadFilter(refusal)
+    }
+}
