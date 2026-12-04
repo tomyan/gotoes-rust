@@ -1,7 +1,32 @@
-Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
+Commit: bc6b2cfb97250b8014abb6ea8fc063f72349a46f
 Verdict: pass
 
-# Test-adversary review of slice I5a, round 2, confirmed after the merge of main
+The code is identical to 5314fc19a16de88665df1fbb40ae04ea930a4ac5, checked
+with git. `git diff 5314fc1 bc6b2cf` touches only `MAPPING.md`, `TIDY.md`,
+`reviews/I5a/cold.md` and `reviews/I5a/fidelity.md`. Nothing changed under
+`crates/`, `golden/` or `scripts/`, or in `Cargo.toml` or `Cargo.lock`. The
+confirmation at 5314fc1 below therefore holds for this commit, and no tests
+were run again.
+
+# Test-adversary review of slice I5a, round 2, confirmed after the merges of main
+
+## Confirmation at 5314fc19a16de88665df1fbb40ae04ea930a4ac5
+
+5314fc1 merges main at 74053de (slice I4) into slice-I5a. I4 changes
+`gotoes-authorise`, `MAPPING.md` and `TIDY.md`.
+`git diff 90e1e75 5314fc1 -- crates/gotoes-postgres` is empty. No new
+variants were tried.
+
+Unchanged, the commit passes all 430 tests. All round-1 and round-2 diffs
+applied cleanly with `git apply`. Each attempt was run with
+`timeout 300 cargo nextest run -p gotoes-postgres --no-fail-fast`:
+- all 31 round-1 wrong implementations are still refused, each by as many
+  failing tests as at 90e1e75;
+- F1 and F2 are still refused, each by 17 tests;
+- E1 and E6 still pass, and still give the same result for every input.
+
+No class (a), (b) or (c) variant passes.
+
 
 ## Confirmation at 90e1e754e3670bf951ac8b1cc286fc2febaba201
 
