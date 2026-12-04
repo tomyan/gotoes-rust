@@ -1,5 +1,46 @@
-Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
-Verdict: pass
+Commit: 5314fc19a16de88665df1fbb40ae04ea930a4ac5
+Verdict: fail
+
+Confirm pass of the cold review of slice I5a after its merge with `main` at `74053de` (slice I4). I reviewed it against base `74053de` and compared it with `90e1e75`, my last pass. `scripts/check full` exit code: 0 ("full gate passed").
+
+## The merge lost nothing of the slice
+
+- **Merge base and slice side.** The merge base of `90e1e75` and `74053de` is `f3bf678`. On the slice side, the commits after `90e1e75` (`c204a25`, `f10a5cd`) change only `reviews/I5a/*`.
+- **Code and test files.** Every file `main` changed between `f3bf678` and `74053de`, other than `MAPPING.md` and `TIDY.md`, is the same at `5314fc1` as at `74053de`. Apart from `main`'s changes, nothing differs between `f10a5cd` and `5314fc1`.
+- **`MAPPING.md` and `TIDY.md`** at `5314fc1` are byte for byte the clean three-way merge (`git merge-file`, base `f3bf678`, slice `f10a5cd`, main `74053de`), with no conflict.
+- **Slice I4 and the slice's rows.** I4's own rows and its `TIDY.md` entry (item 4 of "2026-12-03, idiom review b4b35f6") concern `gotoes-authorise` and change no row of the slice.
+
+## Finding
+
+1. **The crate's `Error` row says something that is no longer true, and the crate's errors do not implement the shared error trait that `main` now has (items 3, 4 and 7).**
+   - **The row is stale.** The slice's row for `gotoes_postgres::Error` (`MAPPING.md:366`) says: "The shared trait of decision 4, with an `is_*` method for each Go sentinel and `kind()`, is to be added to `gotoes` by slice I1; implementing it for this enum is for the slice after that which touches this crate."
+     - Slice I1 has added it: `gotoes::StoreError` with `kind()` (`MAPPING.md:78-79`, `crates/gotoes/src/error.rs`). It has been on this branch since the merge at `9921f3a`.
+     - So the first half of the sentence is out of date. Read literally, the second half now names this slice, which touches the crate after I1.
+   - **The errors do not implement it.** `gotoes_postgres::Error`, `TableNameError` and `ApplySchemaError` do not implement `StoreError` (`grep StoreError crates/gotoes-postgres` finds nothing).
+   - **Every other crate's errors on `main` do.** `gotoes::Error` and its per-operation errors implement it (`MAPPING.md:69-70,80,120`). So do `gotoes_authorise::Error` and `ReadFilterError`, with kind `Other` (`MAPPING.md:137,140`). Slice I4 was built before I1 merged and added the trait when it merged `main` (`TIDY.md` item 4 of "2026-12-03, idiom review b4b35f6"). That is the same position this slice is in now.
+   - **The fix is one of two.**
+     - Implement `StoreError` for the three types, with kind `Other`: no Go sentinel is returned by them, as the row itself says. That needs the rows changed and reviewed first (decision 24).
+     - Or rewrite the sentence to name the slice that will implement it (for example I5b) and say why it is not done here.
+   - **I missed this at `90e1e75`,** where `StoreError` was already on the branch. My earlier statement that slice I1's changes sat consistently with the slice's rows was wrong on this point.
+
+## Earlier conclusions
+
+- Finding 1 of the first review (`ReaderError` is not an error) stays open with the founder, as `TIDY.md`, "2026-12-03, slice I5a", item 2. It does not fail the slice.
+- Finding 2 of the first review is still resolved.
+- Go's one `errors.Join` is still made only by `ReaderErrorCause::joined`.
+- The slice's code is unchanged since `eee506c`.
+
+## Notes (not findings)
+
+- `database_tests/table_name_tests.rs:21` is a plain test that needs no database, but it still sits under `database_tests`.
+- `append/error.rs:120` binds `table_name: table`, a leftover of the rename.
+
+---
+
+The earlier passes follow unchanged, for the record.
+
+Commit (confirm pass after the I1 merge): 90e1e754e3670bf951ac8b1cc286fc2febaba201
+Verdict (confirm pass after the I1 merge): pass
 
 Confirm pass of the cold review of slice I5a after its merge with `main`. `9921f3a` merges `origin/main` at `f3bf678` (slice I1), and `90e1e75` removes `handover/I5a.md`. I reviewed it against base `f3bf678`. `scripts/check full` exit code: 0 ("full gate passed").
 

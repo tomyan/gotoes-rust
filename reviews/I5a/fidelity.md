@@ -1,7 +1,7 @@
-Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
+Commit: 5314fc19a16de88665df1fbb40ae04ea930a4ac5
 Verdict: pass
 
-Fidelity review of slice I5a (crate `gotoes-postgres`) after it was brought up to main. The base is `f3bf678` (main after slice I1). `9921f3a` merges main into the slice, and `90e1e754e3670bf951ac8b1cc286fc2febaba201` removes `handover/I5a.md`. The Go reference is `/home/user/gotoes` at `d9c89c7`. This pass checks that every test the confirm pass on `eee506c` accounted for is still present and asserts as much. Slice I1's own buffer test changes were reviewed in slice I1 and are not reviewed again here.
+Fidelity review of slice I5a (crate `gotoes-postgres`) after it was brought up to main a second time. The base is `74053de` (main after slice I4). `5314fc19a16de88665df1fbb40ae04ea930a4ac5` merges main into the slice with no conflicts. The Go reference is `/home/user/gotoes` at `d9c89c7`. This pass checks that every test the `90e1e754` pass accounted for is still present and asserts as much.
 
 `timeout 300 cargo nextest run -p gotoes-postgres`: 430 tests, 430 passed.
 
@@ -9,19 +9,17 @@ Fidelity review of slice I5a (crate `gotoes-postgres`) after it was brought up t
 
 Nothing.
 
-- **Same changes as before the merge.** The slice changes the crate in exactly the same way on both sides of the merge:
-  - `git diff 6fbc6a0 eee506c -- crates` (the slice against its old base): 78 files, +2,427 −987.
-  - `git diff f3bf678 90e1e754 -- crates` (the slice against the new base): 78 files, +2,427 −987.
-  - Comparing the added and removed lines of the two diffs finds no difference.
-- **No file overlap.** No file that slice I1 changed between `6fbc6a0` and `f3bf678` (eight files under `src/buffer/` and `src/internal_row/tests.rs`) is changed by this slice. No reference file this slice reads changed: `postgres_names`, `postgres_erasure`, `postgres_append`, `postgres_records`, `postgres_schema_check` and `postgres_reader_error`.
-- **Test names.** I compared the test list at `90e1e754` with the list at `67590438`; `eee506c` added and removed no tests. 4 names are gone and 1 is new, all in `buffer::tests` and all from slice I1:
-  - gone: `golden::every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step`, `prefill::given_a_floor_wrapped_to_the_highest_…`, `prefill::given_an_early_stop_at_the_lowest_sequence_…` and `reader_buffer::given_sequences_below_zero_…`;
-  - new: `golden::every_script_with_entries_from_one_gives_the_stats_floor_and_reads_go_recorded_after_each_step`.
+- **Slice I4 touches no file of this crate.** Between `f3bf678` and `74053de` it changes only:
+  - `crates/gotoes-authorise/` (16 files);
+  - `MAPPING.md` and `TIDY.md`;
+  - `reviews/I4/`.
 
-  None of them is a test this slice's review accounted for.
-- **The `buffer_stats_test.go` ports.** The tests in `buffer::tests::reader_buffer` (lines 57 and 67) and `buffer::tests::event_buffer` (line 42) are still present. Slice I1 changed them only by reading `metadata.seq.get()`. `tests/buffer_stats_api.rs` is unchanged.
+  It touches nothing under `crates/gotoes-postgres/` and nothing under `golden/`.
+- **Same changes as at `90e1e754`.** The slice's added and removed lines in `crates` and `golden` against its base are identical before the merge (`git diff f3bf678 90e1e754`) and after it (`git diff 74053de 5314fc19`).
+- **`MAPPING.md`.** Between `90e1e754` and `5314fc19` only the `gotoes-authorise` rows changed. Every row this review cites as a reason is unchanged: the table name that is not UTF-8, the owed constructor half, the `ApplySchema` half, the left-out migrations, line 303 for `shared_reader_retry_test.go`, the live-stream rows, and the append, schema-check, gap-marker and checkpoint rows that describe the substituted names.
+- **Test names.** The list of `gotoes-postgres` test names is the one the `90e1e754` pass reviewed: 430 tests. Against `67590438` the only differences are still slice I1's four removed buffer tests and its one renamed buffer test.
 
-Nothing is missing or weakened. The tables below are the `eee506c` pass's, and they still hold.
+Nothing is missing or weakened. The tables below are the earlier passes', and they still hold.
 
 ## The findings of the first pass (on `67590438`)
 
