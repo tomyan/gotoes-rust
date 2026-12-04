@@ -1,5 +1,48 @@
-Commit: eee506c410452adeb9eee1c03ac45c045858d214
+Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
 Verdict: pass
+
+Confirm pass of the cold review of slice I5a after its merge with `main`. `9921f3a` merges `origin/main` at `f3bf678` (slice I1), and `90e1e75` removes `handover/I5a.md`. I reviewed it against base `f3bf678`. `scripts/check full` exit code: 0 ("full gate passed").
+
+## The merge lost nothing of the slice
+
+- **One merge base.** `git merge-base 531cb9e f3bf678` is `6fbc6a0`, the slice's base.
+- **Code and test files.** The two sides changed no file in common except `MAPPING.md` and `TIDY.md`.
+  - Every file only the slice changed is the same at `90e1e75` as at the slice's tip `531cb9e`, except `handover/I5a.md`, which `90e1e75` removes.
+  - Every file only `main` changed is the same at `90e1e75` as at `f3bf678`. That includes I1's changes to `gotoes-postgres`: the `buffer/` modules and their tests, and `internal_row/tests.rs`.
+  - No other file differs.
+- **`MAPPING.md`** at `90e1e75` is byte for byte the clean three-way merge (`git merge-file`, base `6fbc6a0`, slice `531cb9e`, main `f3bf678`), with no conflict.
+- **`TIDY.md`** is that merge with its one conflict settled by keeping both sides. Main's "2026-12-03, slice I1" section comes first, then the slice's "2026-12-03, slice I5a" section with items 1 and 2 word for word.
+- **Since `eee506c`, the commit of my last confirm pass,** the slice changed only documents (`reviews/I5a/*`, `handover/I5a.md`). `reader_error.rs`, `table_name.rs`, `error.rs` and `apply_schema.rs` are unchanged.
+
+## Slice I1's changes sit consistently with the slice
+
+- **I1 changes no row the slice added or changed.**
+  - I1's `gotoes-postgres` rows are the new row "Go's buffer driven with sequences of 0 and below". It says positions, floors and watermarks stay `i64` "until slice I5", which agrees with the slice leaving `Seq` to I5b.
+  - The slice's `BufferStats` and `ReaderError` rows say the `Seq` work is slice I5b's "after `gotoes::Seq` exists (slice I1)". `Seq` now exists, so those rows are still true, and I1's work is the prerequisite they name.
+- **The buffer code I1 changed** (it reads `metadata.seq.get()`) does not touch anything the slice changed. The slice changed only `BufferStats`'s attributes (`#[non_exhaustive]`), and the merged crate builds and passes the full gate.
+- **I1's `TIDY.md` item 7** says the append path of `gotoes-postgres` "another slice is changing now". That agrees with this slice.
+- **No stale references in the slice's areas of `MAPPING.md`.** It has no reference left to `table_name::notification_channel`, a public `validate_table_name`, or `go_text`. The one `go_text/tests.rs:11` in `TIDY.md:129` was there at the base, in an older dated section.
+
+## Earlier conclusions
+
+They still hold, because the slice's code and rows are unchanged since `eee506c`:
+- Finding 1 (`ReaderError` is not an error) stays open with the founder as `TIDY.md`, "2026-12-03, slice I5a", item 2. The `ReaderError` row names it, and the row is still `proposed`. As at `eee506c`, it does not fail the slice. The name must not be taken as approved until the founder answers.
+- Finding 2 (untrue sentence in the `ReaderError` row) is still resolved.
+- Go's one `errors.Join` is still made only by `ReaderErrorCause::joined`.
+
+No finding remains that changes behaviour, the public API or the truth of a statement in this slice. The `Seq` work in `gotoes-postgres` is slice I5b's; I did not look for it.
+
+## Notes (not findings)
+
+- `database_tests/table_name_tests.rs:21` is a plain test that needs no database, but it still sits under `database_tests`.
+- `append/error.rs:120` binds `table_name: table`, a leftover of the rename.
+
+---
+
+The earlier passes follow unchanged, for the record.
+
+Commit (confirm pass): eee506c410452adeb9eee1c03ac45c045858d214
+Verdict (confirm pass): pass
 
 Confirm pass of the cold review of slice I5a, at `eee506c` (base `6fbc6a0`). I read `git diff 6759043 eee506c`, checked both earlier findings against it, and read the test changes made for the fidelity review. `scripts/check full` exit code: 0 ("full gate passed").
 

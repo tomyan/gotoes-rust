@@ -1,37 +1,34 @@
-Commit: eee506c410452adeb9eee1c03ac45c045858d214
+Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
 Verdict: pass
 
-Fidelity review of slice I5a (crate `gotoes-postgres`), base `6fbc6a026766dc5a8c6a51bdcf4f0d18c2e95f9c`, Go reference `/home/user/gotoes` at `d9c89c7`. This is the confirm pass on `eee506c`. The first pass reviewed `67590438ed5bab08a4128918b481d655b387cd75` and failed it on three findings. I read `git diff 6759043 eee506c` and checked each fix.
+Fidelity review of slice I5a (crate `gotoes-postgres`) after it was brought up to main. The base is `f3bf678` (main after slice I1). `9921f3a` merges main into the slice, and `90e1e754e3670bf951ac8b1cc286fc2febaba201` removes `handover/I5a.md`. The Go reference is `/home/user/gotoes` at `d9c89c7`. This pass checks that every test the confirm pass on `eee506c` accounted for is still present and asserts as much. Slice I1's own buffer test changes were reviewed in slice I1 and are not reviewed again here.
 
-`timeout 300 cargo nextest run -p gotoes-postgres`: 433 tests, 433 passed.
+`timeout 300 cargo nextest run -p gotoes-postgres`: 430 tests, 430 passed.
 
-## The findings of the first pass
+## What the merge changed in this slice's tests
 
-1. **Schema-check reference cases with a refused table name: resolved.**
-   - In `schema_check/golden_tests.rs`, `Case::checked` now runs each of the 1,792 cases with a refused table against `quotes_in_place`. It puts that name where the refused name stood in three places:
-     - the catalogue's index names (`idx_<t>_`);
-     - the catalogue's constraint names (`<t>_pkey`, `<t>_unique_event`);
-     - Go's expected text (`table <t> ` and the same derived names).
-   - The column rows are unchanged, because no column name holds the table name.
-   - `every_catalogue_gets_go_s_result_or_go_s_error_text` compares all 4,910 cases, full text against full text. It asserts that 1,792 of them were substituted.
-   - `the_differences_are_the_sentences_of_go_s_error_in_its_order` no longer skips any case.
-   - The input and the expected text are rewritten by the same function, so the comparison is no looser. A substitution that missed a place would make the strings differ, and the test would fail.
-   - All 881 catalogues that appeared only with a refused name are compared again, including the 18 that Go accepts.
-2. **Append reference cases with sequence names that are not plain: resolved.**
-   - In `append_statement_sql/tests.rs`, `accepted_cases()` builds the two refused-table cases for `quote_events_in_place`.
-   - `with_table_in_place` rewrites Go's text at the two places Go writes the table: after `JOIN` and after `INSERT INTO`. It asserts that each occurs exactly once.
-   - All 58 cases are compared byte for byte (`assert_eq!(checked.len(), 58)`). The sequence names `"Delivery"."Quote_Events_seq_seq"` and ` sequence's {table} {sequence_name} ` are compared with Go's text again.
-3. **The cause's error value through `record`: resolved.** `given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_with_them` now asserts with `std::ptr::addr_eq` that the recorded cause's source is the attempt's own error value. The record therefore carries the attempt's cause and its error values, and so its SQLSTATE, which is found from those values.
+Nothing.
 
-The `MAPPING.md` rows now say what the tests do:
-- row 189 (append);
-- row 322 (`SchemaCheckError`);
-- row 361 (gap marker);
-- row 365 (`watermark_of_checkpoint`, the 68 substituted cases).
+- **Same changes as before the merge.** The slice changes the crate in exactly the same way on both sides of the merge:
+  - `git diff 6fbc6a0 eee506c -- crates` (the slice against its old base): 78 files, +2,427 −987.
+  - `git diff f3bf678 90e1e754 -- crates` (the slice against the new base): 78 files, +2,427 −987.
+  - Comparing the added and removed lines of the two diffs finds no difference.
+- **No file overlap.** No file that slice I1 changed between `6fbc6a0` and `f3bf678` (eight files under `src/buffer/` and `src/internal_row/tests.rs`) is changed by this slice. No reference file this slice reads changed: `postgres_names`, `postgres_erasure`, `postgres_append`, `postgres_records`, `postgres_schema_check` and `postgres_reader_error`.
+- **Test names.** I compared the test list at `90e1e754` with the list at `67590438`; `eee506c` added and removed no tests. 4 names are gone and 1 is new, all in `buffer::tests` and all from slice I1:
+  - gone: `golden::every_script_gives_the_stats_floor_and_reads_go_recorded_after_each_step`, `prefill::given_a_floor_wrapped_to_the_highest_…`, `prefill::given_an_early_stop_at_the_lowest_sequence_…` and `reader_buffer::given_sequences_below_zero_…`;
+  - new: `golden::every_script_with_entries_from_one_gives_the_stats_floor_and_reads_go_recorded_after_each_step`.
 
-`git diff 6759043 eee506c` changes nothing else in the crate. It also changes the `ReaderError` row and adds `TIDY.md` item 2, which are outside this review: they concern naming and are a founder item.
+  None of them is a test this slice's review accounted for.
+- **The `buffer_stats_test.go` ports.** The tests in `buffer::tests::reader_buffer` (lines 57 and 67) and `buffer::tests::event_buffer` (line 42) are still present. Slice I1 changed them only by reading `metadata.seq.get()`. `tests/buffer_stats_api.rs` is unchanged.
 
-Nothing is missing or weakened. The tables below are the first pass's, with the three rows updated.
+Nothing is missing or weakened. The tables below are the `eee506c` pass's, and they still hold.
+
+## The findings of the first pass (on `67590438`)
+
+All three stay resolved, with the same code as at `eee506c`:
+1. The schema-check cases with a refused table name are checked for `quotes_in_place`, and all 4,910 cases are compared.
+2. The append cases with a refused table name are built for `quote_events_in_place`, and all 58 are compared.
+3. The cause's error value through `record` is checked with `std::ptr::addr_eq`.
 
 ## `postgresstore/table_name_test.go`
 
