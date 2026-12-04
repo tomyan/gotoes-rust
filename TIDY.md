@@ -250,6 +250,8 @@ Points slice I1 (`Seq`, `Start`, `Delivery`, the error trait; founder decisions 
 
 2. `ReaderError` keeps Go's name but is not an error: it has neither `Display` nor `std::error::Error`, as Go's type has no `Error()`, so a caller who goes by the name and uses `?`, `Box<dyn Error>` or `{}` on it gets code that does not compile (`reviews/I5a/cold.md`, finding 1). The choices: rename it after what it is (for example `ReaderFailure`, beside `ReaderErrorCause` and `ReaderStep`), or implement `Display` and `Error`, which needs a text Go does not have. Founder; slice I5a kept the name, which decision 22 adopted with idiom finding E-3.
 
+3. `gotoes::StoreError` (decision 4, slice I1) is not implemented for `gotoes_postgres::Error`, `TableNameError` or `ApplySchemaError`. Slice I5a was built before slice I1 merged and brought main in without changing code (`reviews/I5a/cold.md`, the confirm pass at `5314fc1`). Lead: slice I5b implements it for the three, with `StoreErrorKind::Other` (none returns a Go sentinel), changing their rows first under decision 24.
+
 ## Findings to report to Go
 
 Points to report to the Go repository. The list starts with the two the founder named on 2026-12-03; Go findings recorded earlier stay where they were found (the `MAPPING.md` rows that say "Reported as a Go finding", and items 2 to 8 of 2026-12-02 slice E2a).
