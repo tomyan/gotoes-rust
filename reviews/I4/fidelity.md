@@ -1,11 +1,52 @@
-Commit: f3a049aa1b93f89e827d0548574c5240edaa3371
+Commit: 5a5e2400cf6d34630781141da8d52c6c2af4ac39
 Verdict: pass
 
 # Fidelity review, slice I4 (`gotoes-authorise`)
 
-Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. First reviewed at 291bd5d (pass).
-This report is for the fix commit f3a049a. `cargo test -p gotoes-authorise` passes there:
-59 unit tests, 9 public-API tests, 6 doc tests, and the 2 new `compile_fail` doc examples.
+Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. Reviewed first at 291bd5d
+(pass), then at the fix commit f3a049a (pass). This report is for 5a5e240: the slice with
+`main` at f3bf678 (slice I1) merged in (17a658d), then 5a5e240, which implements
+`gotoes::StoreError` for the crate's errors. `cargo test -p gotoes-authorise` passes at
+5a5e240: 60 unit tests, 10 public-API tests, 6 doc tests and 2 `compile_fail` doc examples.
+
+## Changes from f3a049a to 5a5e240
+
+- **The merge.** `main` did not touch this crate or its golden table:
+  `git diff 6fbc6a0 f3bf678 -- crates/gotoes-authorise golden/read_filters.json golden/gen/read_filters_gen_test.go.txt`
+  is empty. The only change to `crates/gotoes-authorise` between f3a049a and 5a5e240 is
+  commit 5a5e240. Every test file under `src/read_filters/` (`tests.rs`, `table_tests.rs`,
+  `intersection_tests.rs`, `attack_tests.rs`, `value_tests.rs`, `property_tests.rs`,
+  `refusal/tests.rs`) is byte for byte as at f3a049a. No ported test was lost or weakened.
+- **Commit 5a5e240.** It implements `StoreError` for `ReadFilterError` (kind `Other`) and
+  for `Error` (the kind of the error it wraps). It only adds tests:
+  - `error/tests.rs` `given_a_read_filter_refusal_then_its_kind_is_other_and_no_go_value_matches`
+    runs for all 8 variants (`refusals()`). For each, as a `ReadFilterError` and wrapped in
+    `Error`, it checks that the kind is `Other` and that all nine `is_*` methods return
+    false.
+  - `tests/public_api.rs` `given_a_refusal_then_its_kind_as_a_store_error_is_other` makes
+    the same check through the public items.
+  - No existing assertion changed.
+- **Go tests on the new kinds.** No Go test bears on them. In Go, every read-filter refusal
+  is untyped. `authorise/filters.go` builds each one with `errors.New` or `fmt.Errorf` and
+  `%w` wraps nothing. `client.go:65-75` wraps them with `%w` in `read authorisation failed:`,
+  which wraps no sentinel from `errors.go` and none of its error types either. So
+  `errors.Is` or `errors.As` finds no `gotoes` error value in them. This is what kind `Other`
+  with every `is_*` false says. The Go tests on read-filter errors only check that there is
+  an error, or that its text contains a string:
+  - `TestClient_GivenGrantAndClientFilters_...`
+  - `TestClient_GivenInvalidGrant_...`
+  - `TestClient_GivenQueryLimitExceeded_...`
+  - the `sse` handler tests
+
+  The `errors.Is` and `errors.As` checks in `authorise/*_test.go` are about other errors:
+  - the resolver's error (`client_test.go:179`), owed by the `authorise.Client` row;
+  - `ErrEventNotFound` (`client_test.go:294`) and `ErrEventAlreadyExists`
+    (`client_write_test.go:155`), which are the client's reads and writes, owed by the same
+    row;
+  - the filter-map callback's error (`filter_map_test.go:119`), owed by the same row.
+
+  The new tests therefore assert a behaviour that Go's source supports: no Go error value
+  matches. MAPPING rows `ReadFilterError` and `gotoes_authorise::Error` record the kind.
 
 ## Changes from 291bd5d to f3a049a
 
@@ -26,7 +67,7 @@ This report is for the fix commit f3a049a. `cargo test -p gotoes-authorise` pass
   records the points for the founder. The library code is unchanged apart from the doc
   examples.
 
-The tables below are unchanged from the first review. They hold at f3a049a.
+The tables below are unchanged from the first review. They hold at f3a049a and at 5a5e240.
 
 The Rust paths below are relative to `crates/gotoes-authorise/src/read_filters/`. `tests.rs`
 is the module's `tests.rs`. `effective_scope` is its helper. It runs `ReadGrant::try_from`,
@@ -144,6 +185,10 @@ None of them is a failure.
   has no such type; the MAPPING row "(none: Go returns untyped errors)" records it.
 - `public_api.rs` trait and type checks (`assert_value_type`, `assert_word`). These cover
   API shape, not behaviour.
+- `given_a_read_filter_refusal_then_its_kind_is_other_and_no_go_value_matches` and
+  `given_a_refusal_then_its_kind_as_a_store_error_is_other` (5a5e240). No Go test checks this
+  kind. The Go source supports it, because no read-filter error wraps a Go error value (see
+  above). MAPPING records it.
 - The two `compile_fail` examples on `ReadGrant` (f3a049a). They cover API shape (no
   `Default`, a private field), which the `ReadGrant` and `narrow` rows of MAPPING record.
 - `given_the_largest_grant_and_client_list_then_the_narrowed_filters_are_a_valid_grant`. The

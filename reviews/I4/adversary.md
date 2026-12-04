@@ -1,7 +1,40 @@
-Commit: f3a049aa1b93f89e827d0548574c5240edaa3371
+Commit: 5a5e2400cf6d34630781141da8d52c6c2af4ac39
 Verdict: pass
 
-# Test adversary, slice I4, round 2 (confirm pass)
+# Test adversary, slice I4: confirm-only re-run after the merge
+
+This is a confirm-only re-run at the lead's request. I wrote no new
+variants. Since f3a049a, main (f3bf678, slice I1) has been merged in, and
+`gotoes::StoreError` has been implemented for `ReadFilterError` (kind
+`Other`) and for `Error` (the kind of its variant). The round 2 report
+below covers what I looked at.
+
+I re-ran the round 2 attempts in a fresh worktree at 5a5e240 with
+`timeout 120 cargo nextest run -p gotoes-authorise --all-targets` and
+`timeout 120 cargo test -p gotoes-authorise --doc`. These were the 19
+behavioural attempts (1 to 19) and the two `ReadGrant` surface attempts (21
+and 22). On the unchanged head, 70 tests and 8 doc tests pass; the two new
+tests are the `StoreError` kind tests. Every attempt applied unchanged, and
+every attempt is still refused:
+
+- Attempts 1 to 19 each fail the same tests as in round 2. The number that
+  fails is the same for each, and attempts 6, 7, 8 and 12 also fail the same
+  doc test as before. The line numbers of the doc tests have moved because
+  of the new doc text.
+- Attempt 21, `#[derive(Default)]` on `ReadGrant`, fails the doc test
+  `read_filters::ReadGrant (line 58) - compile fail`.
+- Attempt 22, `pub` on `ReadGrant`'s field, fails
+  `read_filters::ReadGrant (line 62) - compile fail`.
+
+No class (a), (b) or (c) survivor. Attempt 23 (`ClientFilters`' field made
+public) was not part of this re-run. As round 2 records, it is a change to
+the public surface that `scripts/structure-check` refuses, and it is not
+given a class.
+
+---
+
+
+# Round 2 report (at f3a049a), kept for reference
 
 Round 1 reviewed 291bd5d and passed it. This round reviews f3a049a, which
 adds three things:
