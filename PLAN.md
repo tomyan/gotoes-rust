@@ -208,3 +208,14 @@ The founder took these on 2026-12-03, one at a time, in answer to the founder it
 22. **The other 28 findings of the review.** Each is adopted as the review recommends and planned into slices. The lead asks the founder only where a finding departs from Go's behaviour, adds a dependency, or the lead disagrees with it.
 23. **The points decision 22 sent back.** (a) Idiom findings B-5 and S-2: `gotoes-protocol` and `gotoes-server` take the `http` crate, and their public signatures use its typed `Method`, `StatusCode` and `HeaderMap`. (b) S-1: `StreamSettings` refuses a zero limit; `StreamSettings::default()` holds Go's defaults; the limit fields have types that cannot be zero; "zero means the default" is kept only where settings are read from outside the program. (c) E-4: the choice recorded in slice P9's row is reversed; `ReaderErrorCause` holds the driver's error in an `Arc`, so `source()` returns it and the cause can still be cloned, and its SQLSTATE is a typed `SqlState`; tests compare causes by text and code. (d) S-4: frames and bodies are `bytes::Bytes`.
 24. **When idiom is checked.** When a slice adds public rows to `MAPPING.md`, the cold reviewer reviews just those rows for idiom before building starts, and checks again on the built code (`FACTORY.md`, "The loop").
+
+## 11. Founder decisions, 2026-12-04
+
+On the points slices I1 and I5a raised (`TIDY.md`, "2026-12-03, slice I1" and "2026-12-03, slice I5a"). Numbered on from section 10.
+
+25. **Sequences start at 1 (slice I1, point 3).** `Seq` runs from 1 to `i64::MAX`, and decoding refuses a `seq` of 0 or below, which Go accepts. Recorded as a difference from Go. Where Go uses 0 for "no sequence", Rust uses `Option<Seq>`.
+26. **The stream route refuses a historical read (slice I1, point 5).** A stream request whose options ask for a historical read (`from_primary` or `at_least_sequence`) is refused before streaming, as Go's stores refuse it; it is not turned into a live stream. Slice I3 makes the change.
+27. **`EventMetadata` (slice I1, point 4).** `#[non_exhaustive]`, with a builder taking the required fields up front and setters for the optional ones. Slice I6 makes the change.
+28. **A capped adversary's `TIDY.md` entry (slice I1, point 6; the lead's decision).** When the adversary's verdict is `capped`, a change to `TIDY.md` alone after the reviewed commit does not make the reviews stale. `scripts/review-check` is to allow it.
+29. **The reader failure report's clock (slice I5a, item 1).** It keeps wall-clock `since` and `at` for display, and measures the problem's age and the back-off on a monotonic `Instant` held beside them, as Go measures on the monotonic clock. Slice I5b makes the change.
+30. **`ReaderError`'s name (slice I5a, item 2).** Renamed `ReaderFailure`: it is a report handed to a callback, not an error type. Its `MAPPING.md` row records Go's name. Slice I5b makes the change.
