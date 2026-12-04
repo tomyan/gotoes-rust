@@ -1,5 +1,43 @@
-Commit: 5314fc19a16de88665df1fbb40ae04ea930a4ac5
-Verdict: fail
+Commit: bc6b2cfb97250b8014abb6ea8fc063f72349a46f
+Verdict: pass
+
+Confirm pass of the cold review of slice I5a at `bc6b2cf` (base `74053de`). `git diff 5314fc1 bc6b2cf` changes only documents: `MAPPING.md`, `TIDY.md` and `reviews/I5a/*`, and no file under `crates/`. `scripts/check full` exit code: 0 ("full gate passed").
+
+## The finding of the pass at `5314fc1`
+
+1. **The crate's `Error` row and the shared error trait. Resolved, by the second of the two ways the report gave.**
+   - The row (`MAPPING.md:366`) now says:
+     - the shared trait of decision 4 is `gotoes::StoreError` (slice I1);
+     - `Error`, `TableNameError` and `ApplySchemaError` do not implement it yet, because slice I5a was built before I1 merged and its merge changed no code;
+     - slice I5b implements it for the three, with `StoreErrorKind::Other`, as `gotoes-authorise` does.
+   - Each part is true at this commit:
+     - `StoreError` is in `crates/gotoes/src/error.rs`.
+     - Nothing in `crates/gotoes-postgres` implements it.
+     - `gotoes-authorise`'s errors use kind `Other` (`MAPPING.md:137,140`).
+     - The slice's code has not changed since `eee506c`.
+   - `TIDY.md`, "2026-12-03, slice I5a", item 3 records it for the lead. It says the rows change first, under decision 24, before I5b builds the impls.
+   - Leaving the impls to I5b is consistent with `CLAUDE.md`: a new public impl is outside the approved rows, and the rows need review before anything is built.
+
+## Earlier conclusions
+
+- The merge at `5314fc1` lost nothing of the slice (the pass at `5314fc1`, below). `bc6b2cf` changes no code.
+- Finding 1 of the first review (`ReaderError` is not an error) stays open with the founder, as `TIDY.md`, "2026-12-03, slice I5a", item 2. It does not fail the slice.
+- Finding 2 of the first review is still resolved.
+- Go's one `errors.Join` is still made only by `ReaderErrorCause::joined`.
+
+No finding remains that changes behaviour, the public API or the truth of a statement in this slice.
+
+## Notes (not findings)
+
+- `database_tests/table_name_tests.rs:21` is a plain test that needs no database, but it still sits under `database_tests`.
+- `append/error.rs:120` binds `table_name: table`, a leftover of the rename.
+
+---
+
+The earlier passes follow unchanged, for the record.
+
+Commit (confirm pass after the I4 merge): 5314fc19a16de88665df1fbb40ae04ea930a4ac5
+Verdict (confirm pass after the I4 merge): fail
 
 Confirm pass of the cold review of slice I5a after its merge with `main` at `74053de` (slice I4). I reviewed it against base `74053de` and compared it with `90e1e75`, my last pass. `scripts/check full` exit code: 0 ("full gate passed").
 

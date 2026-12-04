@@ -1,11 +1,20 @@
-Commit: 5314fc19a16de88665df1fbb40ae04ea930a4ac5
+Commit: bc6b2cfb97250b8014abb6ea8fc063f72349a46f
 Verdict: pass
 
-Fidelity review of slice I5a (crate `gotoes-postgres`) after it was brought up to main a second time. The base is `74053de` (main after slice I4). `5314fc19a16de88665df1fbb40ae04ea930a4ac5` merges main into the slice with no conflicts. The Go reference is `/home/user/gotoes` at `d9c89c7`. This pass checks that every test the `90e1e754` pass accounted for is still present and asserts as much.
+Fidelity review of slice I5a (crate `gotoes-postgres`) at `bc6b2cfb97250b8014abb6ea8fc063f72349a46f`. The base is `74053de` (main after slice I4). The Go reference is `/home/user/gotoes` at `d9c89c7`.
+
+`bc6b2cf` follows `5314fc19a16de88665df1fbb40ae04ea930a4ac5`, which the previous pass reviewed. `git diff 5314fc1 bc6b2cf` touches nothing under `crates/` or `golden/`. It changes four files:
+- `MAPPING.md`: one sentence of the `gotoes_postgres::Error` row, which now names the shared error trait for slice I5b. This report does not cite that row as a reason for any status.
+- `TIDY.md`: adds item 3 under "2026-12-03, slice I5a".
+- `reviews/I5a/cold.md` and this report.
+
+Nothing the report relies on changed.
 
 `timeout 300 cargo nextest run -p gotoes-postgres`: 430 tests, 430 passed.
 
-## What the merge changed in this slice's tests
+The sections below are the `5314fc19` pass's, and they still hold.
+
+## What the merge of slice I4 changed in this slice's tests (the `5314fc19` pass)
 
 Nothing.
 
