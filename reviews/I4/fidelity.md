@@ -1,4 +1,4 @@
-Commit: 5a5e2400cf6d34630781141da8d52c6c2af4ac39
+Commit: d7c532f5d0f996d488a4e46b17903b71a8bf1060
 Verdict: pass
 
 # Fidelity review, slice I4 (`gotoes-authorise`)
@@ -8,6 +8,21 @@ Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. Reviewed first at 291
 `main` at f3bf678 (slice I1) merged in (17a658d), then 5a5e240, which implements
 `gotoes::StoreError` for the crate's errors. `cargo test -p gotoes-authorise` passes at
 5a5e240: 60 unit tests, 10 public-API tests, 6 doc tests and 2 `compile_fail` doc examples.
+
+## Changes from 5a5e240 to d7c532f
+
+`git diff 5a5e240 d7c532f -- . ':!reviews'` changes two things, and both are wording:
+
+- the doc comment of `ReadFilterError` in `read_filters/refusal.rs`;
+- the note in the `ReadFilterError` row of `MAPPING.md`.
+
+The reason for kind `Other` is now that no value of Go's `errors.go` stands for a refusal.
+The row also names `gotoes::SeqOutOfRange` and `gotoes::ParseHealthError` as the
+comparison. This is accurate: `authorise/filters.go` and `client.go:65-75` wrap no
+`errors.go` value. No code, test, golden file or generator changed, and the kind and the
+tests that check it are as at 5a5e240. `cargo test -p gotoes-authorise` passes at
+d7c532f: 60 unit tests, 10 public-API tests, 6 doc tests and 2 `compile_fail` examples.
+Nothing that bears on test fidelity changed. The rest of this report holds at d7c532f.
 
 ## Changes from f3a049a to 5a5e240
 
@@ -67,7 +82,7 @@ Base 6fbc6a0. Go reference `/home/user/gotoes` at d9c89c7. Reviewed first at 291
   records the points for the founder. The library code is unchanged apart from the doc
   examples.
 
-The tables below are unchanged from the first review. They hold at f3a049a and at 5a5e240.
+The tables below are unchanged from the first review. They hold at f3a049a, 5a5e240 and d7c532f.
 
 The Rust paths below are relative to `crates/gotoes-authorise/src/read_filters/`. `tests.rs`
 is the module's `tests.rs`. `effective_scope` is its helper. It runs `ReadGrant::try_from`,

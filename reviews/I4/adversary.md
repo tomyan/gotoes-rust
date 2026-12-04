@@ -1,5 +1,7 @@
-Commit: 5a5e2400cf6d34630781141da8d52c6c2af4ac39
+Commit: d7c532f5d0f996d488a4e46b17903b71a8bf1060
 Verdict: pass
+
+The results at 5a5e240 below still hold at d7c532f. `git diff 5a5e240 d7c532f -- . ':!reviews'` changes only two things: the doc comment on `ReadFilterError` in `crates/gotoes-authorise/src/read_filters/refusal.rs` (prose that is not a doc test) and one row of `MAPPING.md`. No code and no test changed. I ran the suite once at d7c532f: 70 tests and 8 doc tests (6 examples and 2 `compile_fail`) all passed, the same as at 5a5e240. I wrote no new variants and did not re-apply the attempts.
 
 # Test adversary, slice I4: confirm-only re-run after the merge
 
