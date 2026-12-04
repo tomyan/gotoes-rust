@@ -17,7 +17,8 @@ mod tests;
 /// How an append that repeats a stored event's key differs from the stored
 /// event. `Display` gives the text Go carries in `ErrIdempotencyConflict`,
 /// which crosses the event server's HTTP boundary.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum IdempotencyConflictReason {
     /// The schema types are not the same text: "schema type differs".
     SchemaTypeDiffers,

@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use gotoes::QueryOptions;
+use gotoes::{Delivery, QueryOptions, Seq, Start};
 
 #[cfg(test)]
 mod tests;
@@ -29,17 +29,18 @@ impl fmt::Display for RequestRefusal {
 
 impl std::error::Error for RequestRefusal {}
 
-/// The query options for one connection: `configured` with `stream` set,
-/// and with a resume in place of every start selector when the request
-/// carries a `Last-Event-ID` header.
+/// The query options for one connection: `configured` as a live query
+/// (`delivery` is [`Delivery::Live`], which replaces a configured
+/// historical read), and with a resume in place of its start when the
+/// request carries a `Last-Event-ID` header.
 ///
 /// `last_event_id` is the header's value, or `None` when the request has no
 /// such header. An empty value is treated as no header, as Go does. A value
 /// is a sequence when it is decimal digits with at most one sign before
 /// them, and is not negative and not above the largest `i64`.
 ///
-/// The result is not validated again. `stream` is not a start selector and
-/// [`resume_after`] leaves `since_sequence` as the only one.
+/// The result is not checked again: [`resume_after`] changes only the
+/// start.
 ///
 /// # Errors
 ///
@@ -49,10 +50,7 @@ pub fn stream_options(
     configured: &QueryOptions,
     last_event_id: Option<&str>,
 ) -> Result<QueryOptions, RequestRefusal> {
-    let options = QueryOptions {
-        stream: true,
-        ..configured.clone()
-    };
+    let options = configured.clone().with_delivery(Delivery::Live);
     let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
         return Ok(options);
     };
@@ -65,16 +63,11 @@ pub fn stream_options(
     }
 }
 
-/// Replaces every start selector, and `latest_n`, with `since_sequence` set
-/// to `sequence`. `to_sequence` and the options that are not start
-/// selectors are kept.
+/// Replaces the start with a start after `sequence`, or with
+/// [`Start::Beginning`] for a sequence below 1, which Go's stores treat the
+/// same as no start. The delivery and `to_seq` are kept.
 #[must_use]
-pub fn resume_after(mut options: QueryOptions, sequence: i64) -> QueryOptions {
-    options.since_sequence = Some(sequence);
-    options.from_now = false;
-    options.from_time = None;
-    options.from_interval = None;
-    options.from_latest_schema_type = None;
-    options.latest_n = None;
-    options
+pub fn resume_after(options: QueryOptions, sequence: i64) -> QueryOptions {
+    let start = Seq::try_from(sequence).map_or(Start::Beginning, Start::AfterSeq);
+    options.with_start(start)
 }

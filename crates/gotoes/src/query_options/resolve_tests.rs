@@ -1,30 +1,43 @@
 //! More tests for `resolve_time_start`: values at the edge of the years the
-//! time type holds, and that resolving changes only the time selectors.
+//! time type holds, and that resolving changes only a start by time.
 
 use std::time::Duration;
 
 use time::macros::datetime;
 use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::tests::with;
-use super::{QueryOptions, QueryOptionsError};
+use super::tests::seq;
+use super::{Delivery, HistoricalRead, QueryOptions, Start};
 
 const QUERY_START: OffsetDateTime = datetime!(2026-07-19 12:00 +2);
 
-fn resolved_from_time(time: OffsetDateTime) -> OffsetDateTime {
-    let options = with(|options| options.from_time = Some(time));
-    options
-        .resolve_time_start(QUERY_START)
-        .from_time
-        .expect("from_time is kept")
+/// The start `start` resolves to at `query_start`.
+fn resolved_at(start: Start, query_start: OffsetDateTime) -> Start {
+    QueryOptions::default()
+        .with_start(start)
+        .resolve_time_start(query_start)
+        .start
+}
+
+/// The time a start by `interval` resolves to at `query_start`.
+fn interval_at(interval: Duration, query_start: OffsetDateTime) -> Start {
+    resolved_at(Start::Interval(interval), query_start)
+}
+
+/// The time a start at `time` resolves to.
+fn resolved_time(time: OffsetDateTime) -> OffsetDateTime {
+    match resolved_at(Start::Time(time), QUERY_START) {
+        Start::Time(resolved) => resolved,
+        other => panic!("a start by time resolves to a time, not {other:?}"),
+    }
 }
 
 #[test]
 fn given_a_time_in_the_last_or_first_year_held_whose_utc_form_is_in_range_then_it_is_converted() {
-    let last_year = resolved_from_time(datetime!(9999-01-01 0:00 +1));
+    let last_year = resolved_time(datetime!(9999-01-01 0:00 +1));
     assert_eq!(last_year, datetime!(9998-12-31 23:00 UTC));
     assert_eq!(last_year.offset(), UtcOffset::UTC);
-    let first_year = resolved_from_time(datetime!(-9999-06-01 0:00 -1));
+    let first_year = resolved_time(datetime!(-9999-06-01 0:00 -1));
     assert_eq!(first_year, datetime!(-9999-06-01 1:00 UTC));
     assert_eq!(first_year.offset(), UtcOffset::UTC);
 }
@@ -33,185 +46,154 @@ fn given_a_time_in_the_last_or_first_year_held_whose_utc_form_is_in_range_then_i
 fn given_an_interval_of_centuries_whose_start_is_in_range_then_the_exact_time_is_given() {
     for years in [300_u32, 11_000] {
         let days = u64::from(years) * 365;
-        let options = with(|options| options.from_interval = Some(Duration::from_hours(days * 24)));
-        let resolved = options.resolve_time_start(QUERY_START);
+        let resolved = interval_at(Duration::from_hours(days * 24), QUERY_START);
         let expected =
             datetime!(2026-07-19 10:00 UTC) - time::Duration::days(i64::from(years) * 365);
-        assert_eq!(resolved.from_time, Some(expected), "{years} years");
+        assert_eq!(resolved, Start::Time(expected), "{years} years");
     }
 }
 
 #[test]
 fn given_a_query_start_before_the_earliest_time_in_utc_then_an_interval_resolves_to_the_earliest() {
-    let options = with(|options| options.from_interval = Some(Duration::from_secs(1)));
-    let resolved = options.resolve_time_start(datetime!(-9999-01-01 0:00 +1));
-    assert_eq!(
-        resolved.from_time,
-        Some(PrimitiveDateTime::MIN.assume_utc())
-    );
+    let resolved = interval_at(Duration::from_secs(1), datetime!(-9999-01-01 0:00 +1));
+    assert_eq!(resolved, Start::Time(PrimitiveDateTime::MIN.assume_utc()));
 }
 
-/// Options with every field set that is not a time selector.
-fn every_other_field() -> QueryOptions {
-    QueryOptions {
-        since_sequence: Some(4),
-        from_now: true,
-        from_latest_schema_type: Some("quote_received".to_owned()),
-        stream: true,
-        latest_n: Some(3),
-        to_sequence: Some(90),
-        from_primary: true,
-        at_least_sequence: Some(7),
-        ..QueryOptions::default()
-    }
+/// Options with every field set that is not the start.
+fn every_other_field(start: Start) -> QueryOptions {
+    QueryOptions::default()
+        .with_start(start)
+        .with_delivery(Delivery::Historical(HistoricalRead {
+            from_primary: true,
+            at_least: Some(seq(7)),
+        }))
+        .with_to_seq(seq(90))
 }
 
 #[test]
-fn given_every_other_field_set_when_an_interval_is_resolved_then_only_the_time_selectors_change() {
-    let options = QueryOptions {
-        from_interval: Some(Duration::from_mins(45)),
-        ..every_other_field()
-    };
-    let expected = QueryOptions {
-        from_time: Some(datetime!(2026-07-19 9:15 UTC)),
-        ..every_other_field()
-    };
+fn given_every_other_field_set_when_an_interval_is_resolved_then_only_the_start_changes() {
+    let options = every_other_field(Start::Interval(Duration::from_mins(45)));
+    let expected = every_other_field(Start::Time(datetime!(2026-07-19 9:15 UTC)));
     assert_eq!(options.resolve_time_start(QUERY_START), expected);
 }
 
 #[test]
-fn given_every_other_field_set_when_from_time_is_resolved_then_only_from_time_changes() {
-    let options = QueryOptions {
-        from_time: Some(datetime!(2026-07-19 5:30 -7)),
-        ..every_other_field()
-    };
+fn given_every_other_field_set_when_a_time_is_resolved_then_only_the_start_changes() {
+    let options = every_other_field(Start::Time(datetime!(2026-07-19 5:30 -7)));
     let resolved = options.resolve_time_start(QUERY_START);
-    let expected = QueryOptions {
-        from_time: Some(datetime!(2026-07-19 12:30 UTC)),
-        ..every_other_field()
-    };
+    let expected = every_other_field(Start::Time(datetime!(2026-07-19 12:30 UTC)));
     assert_eq!(resolved, expected);
-    assert_eq!(
-        resolved.from_time.map(OffsetDateTime::offset),
-        Some(UtcOffset::UTC)
-    );
+    let Start::Time(time) = resolved.start else {
+        panic!("the start stays a time");
+    };
+    assert_eq!(time.offset(), UtcOffset::UTC);
+}
+
+#[test]
+fn given_a_live_query_when_an_interval_is_resolved_then_it_stays_live() {
+    let options = QueryOptions::default()
+        .with_start(Start::Interval(Duration::from_mins(45)))
+        .with_delivery(Delivery::Live);
+    let resolved = options.resolve_time_start(QUERY_START);
+    assert_eq!(resolved.delivery, Delivery::Live);
+    assert_eq!(resolved.start, Start::Time(datetime!(2026-07-19 9:15 UTC)));
 }
 
 #[test]
 fn given_a_query_start_after_the_latest_time_in_utc_then_the_interval_is_taken_off_before_clamping()
 {
-    let options = with(|options| options.from_interval = Some(Duration::from_hours(1)));
-    let resolved = options.resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
-    assert_eq!(resolved.from_time, Some(datetime!(9999-12-31 23:59:59 UTC)));
+    let resolved = interval_at(Duration::from_hours(1), datetime!(9999-12-31 23:59:59 -1));
+    assert_eq!(resolved, Start::Time(datetime!(9999-12-31 23:59:59 UTC)));
 }
 
 #[test]
 fn given_an_interval_whose_result_is_just_out_of_range_then_it_is_the_nearest_time_held() {
-    let second = with(|options| options.from_interval = Some(Duration::from_secs(1)));
-    let after_latest = second
-        .clone()
-        .resolve_time_start(datetime!(9999-12-31 23:59:59 -1));
+    let second = Duration::from_secs(1);
+    let after_latest = interval_at(second, datetime!(9999-12-31 23:59:59 -1));
     assert_eq!(
-        after_latest.from_time,
-        Some(PrimitiveDateTime::MAX.assume_utc())
+        after_latest,
+        Start::Time(PrimitiveDateTime::MAX.assume_utc())
     );
-    let before_earliest = second.resolve_time_start(datetime!(-9999-01-01 0:30 +1));
+    let before_earliest = interval_at(second, datetime!(-9999-01-01 0:30 +1));
     assert_eq!(
-        before_earliest.from_time,
-        Some(PrimitiveDateTime::MIN.assume_utc())
+        before_earliest,
+        Start::Time(PrimitiveDateTime::MIN.assume_utc())
     );
 }
 
 #[test]
 fn given_a_start_whose_local_time_less_the_interval_is_out_of_range_but_whose_utc_result_is_not_then_it_is_exact()
  {
-    let hour = with(|options| options.from_interval = Some(Duration::from_hours(1)));
-    let resolved = hour.resolve_time_start(datetime!(-9999-01-01 0:30 -1));
-    assert_eq!(resolved.from_time, Some(datetime!(-9999-01-01 0:30 UTC)));
+    let resolved = interval_at(Duration::from_hours(1), datetime!(-9999-01-01 0:30 -1));
+    assert_eq!(resolved, Start::Time(datetime!(-9999-01-01 0:30 UTC)));
 }
 
 #[test]
 fn given_a_query_start_with_nanoseconds_when_an_interval_is_resolved_then_they_are_kept() {
-    let options = with(|options| options.from_interval = Some(Duration::from_mins(45)));
-    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00:00.123456789 +2));
+    let resolved = interval_at(
+        Duration::from_mins(45),
+        datetime!(2026-07-19 12:00:00.123456789 +2),
+    );
     assert_eq!(
-        resolved.from_time,
-        Some(datetime!(2026-07-19 9:15:00.123456789 UTC))
+        resolved,
+        Start::Time(datetime!(2026-07-19 9:15:00.123456789 UTC))
     );
 }
 
 #[test]
-fn given_a_from_time_with_nanoseconds_when_resolved_then_they_are_kept() {
-    let resolved = resolved_from_time(datetime!(2026-07-19 5:30:00.987654321 -7));
+fn given_a_time_with_nanoseconds_when_resolved_then_they_are_kept() {
+    let resolved = resolved_time(datetime!(2026-07-19 5:30:00.987654321 -7));
     assert_eq!(resolved, datetime!(2026-07-19 12:30:00.987654321 UTC));
 }
 
 #[test]
 fn given_an_interval_with_nanoseconds_when_resolved_then_they_are_taken_off_exactly() {
-    let options = with(|options| options.from_interval = Some(Duration::new(1, 1)));
-    let resolved = options.resolve_time_start(datetime!(2026-07-19 12:00 +2));
+    let resolved = interval_at(Duration::new(1, 1), QUERY_START);
     assert_eq!(
-        resolved.from_time,
-        Some(datetime!(2026-07-19 9:59:58.999999999 UTC))
+        resolved,
+        Start::Time(datetime!(2026-07-19 9:59:58.999999999 UTC))
     );
 }
 
-// A validation case, kept here because the validation test file is at the
-// size limit: Go counts start selectors, and latest_n is not one of them.
+// Zero is a value, not "not set".
 #[test]
-fn given_latest_n_of_zero_alone_then_it_is_accepted_historical_and_live() {
-    for stream in [false, true] {
-        let options = QueryOptions {
-            latest_n: Some(0),
-            stream,
-            ..QueryOptions::default()
-        };
-        assert_eq!(options.validate(), Ok(()), "stream {stream}");
+fn given_an_interval_of_zero_when_resolved_then_the_start_is_the_query_start() {
+    let resolved = interval_at(Duration::ZERO, QUERY_START);
+    assert_eq!(resolved, Start::Time(datetime!(2026-07-19 10:00 UTC)));
+}
+
+#[test]
+fn given_a_time_at_the_unix_epoch_when_resolved_then_it_is_converted_to_utc() {
+    let resolved = resolved_time(datetime!(1970-01-01 1:00 +1));
+    assert_eq!(resolved, OffsetDateTime::UNIX_EPOCH);
+    assert_eq!(resolved.offset(), UtcOffset::UTC);
+}
+
+#[test]
+fn given_an_interval_with_a_fraction_of_a_second_when_resolved_then_the_fraction_is_kept() {
+    let resolved = interval_at(Duration::from_millis(1500), QUERY_START);
+    assert_eq!(resolved, Start::Time(datetime!(2026-07-19 9:59:58.5 UTC)));
+}
+
+#[test]
+fn given_an_interval_reaching_before_the_earliest_time_when_resolved_then_it_is_the_earliest() {
+    let earliest = PrimitiveDateTime::MIN.assume_utc();
+    for interval in [Duration::from_hours(20_000 * 366 * 24), Duration::MAX] {
+        let resolved = interval_at(interval, QUERY_START);
+        assert_eq!(resolved, Start::Time(earliest), "interval {interval:?}");
     }
 }
 
-// Zero is a value, not "not set", for every option that holds a number.
 #[test]
-fn given_an_interval_of_zero_when_resolved_then_the_start_is_the_query_start() {
-    let options = with(|options| options.from_interval = Some(Duration::ZERO));
-    let resolved = options.resolve_time_start(QUERY_START);
-    assert_eq!(resolved.from_time, Some(datetime!(2026-07-19 10:00 UTC)));
-    assert_eq!(resolved.from_interval, None);
-}
-
-#[test]
-fn given_an_at_least_sequence_of_zero_on_a_live_query_then_it_is_refused() {
-    let options = QueryOptions {
-        at_least_sequence: Some(0),
-        stream: true,
-        ..QueryOptions::default()
-    };
+fn given_a_time_whose_utc_form_is_out_of_range_when_resolved_then_it_is_the_nearest_time_held() {
+    let after_latest = datetime!(9999-12-31 23:59:59 -1);
     assert_eq!(
-        options.validate(),
-        Err(QueryOptionsError::AtLeastSequenceOnLiveQuery)
+        resolved_time(after_latest),
+        PrimitiveDateTime::MAX.assume_utc()
     );
-}
-
-#[test]
-fn given_zero_or_negative_sequences_when_the_target_is_asked_then_they_count_as_values() {
-    let target = |at_least, to| {
-        QueryOptions {
-            at_least_sequence: at_least,
-            to_sequence: to,
-            ..QueryOptions::default()
-        }
-        .at_least_target()
-    };
-    assert_eq!(target(Some(0), None), Some(0));
-    assert_eq!(target(Some(5), Some(0)), Some(0));
-    assert_eq!(target(Some(0), Some(5)), Some(0));
-    assert_eq!(target(Some(5), Some(-5)), Some(-5));
-    assert_eq!(target(None, Some(0)), None);
-}
-
-#[test]
-fn given_a_from_time_at_the_unix_epoch_when_resolved_then_it_is_converted_to_utc() {
-    let resolved = resolved_from_time(datetime!(1970-01-01 1:00 +1));
-    assert_eq!(resolved, OffsetDateTime::UNIX_EPOCH);
-    assert_eq!(resolved.offset(), UtcOffset::UTC);
+    let before_earliest = datetime!(-9999-01-01 0:00 +1);
+    assert_eq!(
+        resolved_time(before_earliest),
+        PrimitiveDateTime::MIN.assume_utc()
+    );
 }

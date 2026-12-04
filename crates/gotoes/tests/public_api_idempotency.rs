@@ -6,10 +6,11 @@
 use gotoes::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
 
 /// The Go constant for each reason, reached by naming every variant.
-fn go_constant(reason: &IdempotencyConflictReason) -> &'static str {
+fn go_constant(reason: IdempotencyConflictReason) -> &'static str {
     match reason {
         IdempotencyConflictReason::SchemaTypeDiffers => "IdempotencySchemaTypeReason",
         IdempotencyConflictReason::PayloadDiffers => "IdempotencyPayloadReason",
+        _ => "a reason this test does not name",
     }
 }
 
@@ -37,7 +38,7 @@ fn given_only_public_items_then_a_different_payload_is_classified() {
     let reason = idempotency_conflict_reason(schema_type, DEARER_QUOTE, schema_type, STORED_QUOTE);
     let reason = reason.expect("a different price is a conflict");
     assert_eq!(reason, IdempotencyConflictReason::PayloadDiffers);
-    assert_eq!(go_constant(&reason), "IdempotencyPayloadReason");
+    assert_eq!(go_constant(reason), "IdempotencyPayloadReason");
     assert_eq!(reason.to_string(), "payload differs");
 }
 
@@ -51,7 +52,7 @@ fn given_only_public_items_then_a_different_schema_type_is_classified() {
     );
     let reason = reason.expect("a different schema type is a conflict");
     assert_eq!(reason, IdempotencyConflictReason::SchemaTypeDiffers);
-    assert_eq!(go_constant(&reason), "IdempotencySchemaTypeReason");
+    assert_eq!(go_constant(reason), "IdempotencySchemaTypeReason");
     assert_eq!(reason.to_string(), "schema type differs");
     assert_eq!(reason.clone(), reason);
     assert_eq!(format!("{reason:?}"), "SchemaTypeDiffers");

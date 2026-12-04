@@ -4,7 +4,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use gotoes::{QueryOptions, QueryOptionsError};
+use gotoes::QueryOptions;
 
 #[cfg(test)]
 mod tests;
@@ -31,9 +31,9 @@ pub struct StreamSettings {
     /// The limit on each write and flush. Zero means
     /// [`DEFAULT_WRITE_TIMEOUT`].
     pub write_timeout: Duration,
-    /// The first connection's rewind options. `stream` is always set for a
-    /// connection, and a valid `Last-Event-ID` replaces every start
-    /// selector (see [`crate::stream_options`]).
+    /// The first connection's rewind options. Each connection's query is
+    /// live, and a valid `Last-Event-ID` replaces the start (see
+    /// [`crate::stream_options`]).
     pub query_options: QueryOptions,
 }
 
@@ -42,9 +42,6 @@ pub struct StreamSettings {
 pub enum StreamSettingsError {
     /// The heartbeat interval is zero.
     HeartbeatNotPositive,
-    /// The query options are ones a store refuses; the store's reason is
-    /// carried and is the error's source.
-    QueryOptions(QueryOptionsError),
 }
 
 impl fmt::Display for StreamSettingsError {
@@ -53,19 +50,11 @@ impl fmt::Display for StreamSettingsError {
             Self::HeartbeatNotPositive => {
                 formatter.write_str("SSE heartbeat must be greater than zero")
             }
-            Self::QueryOptions(reason) => write!(formatter, "SSE QueryOptions: {reason}"),
         }
     }
 }
 
-impl std::error::Error for StreamSettingsError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::HeartbeatNotPositive => None,
-            Self::QueryOptions(reason) => Some(reason),
-        }
-    }
-}
+impl std::error::Error for StreamSettingsError {}
 
 impl StreamSettings {
     /// The settings with each limit that is zero replaced by its default.
@@ -80,19 +69,17 @@ impl StreamSettings {
         self
     }
 
-    /// Refuses a heartbeat interval of zero, and query options a store
-    /// would refuse, so that the conflict is reported when the handler is
-    /// built and not after a connection's 200.
+    /// Refuses a heartbeat interval of zero. The query options Go's rule
+    /// refuses cannot be written ([`gotoes::QueryOptions`]).
     ///
     /// # Errors
     ///
-    /// Returns the first rule the settings break, in the order above.
-    pub fn validate(&self) -> Result<(), StreamSettingsError> {
+    /// Returns [`StreamSettingsError::HeartbeatNotPositive`] for a heartbeat
+    /// of zero.
+    pub const fn validate(&self) -> Result<(), StreamSettingsError> {
         if self.heartbeat.is_zero() {
             return Err(StreamSettingsError::HeartbeatNotPositive);
         }
-        self.query_options
-            .validate()
-            .map_err(StreamSettingsError::QueryOptions)
+        Ok(())
     }
 }

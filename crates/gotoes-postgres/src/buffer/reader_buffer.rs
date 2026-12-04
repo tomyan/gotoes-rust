@@ -76,7 +76,7 @@ impl ReaderBuffer {
     /// Adds one row of a newly proven range, unless it was erased during
     /// the read in progress, and raises the watermark to it either way.
     pub(crate) fn take(&mut self, entry: BufferEntry) {
-        let seq = entry.metadata.seq;
+        let seq = entry.metadata.seq.get();
         self.add_unless_erased(entry);
         self.watermark = seq;
     }
@@ -98,7 +98,8 @@ impl ReaderBuffer {
     /// none, the floor is left as it is.
     pub(crate) fn prefill(&mut self, newest_first: Vec<BufferEntry>, stopped_early: bool) {
         if let (true, Some(oldest)) = (stopped_early, newest_first.last()) {
-            self.buffer.set_floor(oldest.metadata.seq.wrapping_sub(1));
+            self.buffer
+                .set_floor(oldest.metadata.seq.get().wrapping_sub(1));
         }
         for entry in newest_first.into_iter().rev() {
             self.add_unless_erased(entry);
@@ -149,7 +150,10 @@ impl ReaderBuffer {
 
     /// Adds the entry unless it was erased during the read in progress.
     fn add_unless_erased(&mut self, entry: BufferEntry) {
-        if !self.erased_while_reading.contains(&entry.metadata.seq) {
+        if !self
+            .erased_while_reading
+            .contains(&entry.metadata.seq.get())
+        {
             self.buffer.add(entry);
         }
     }

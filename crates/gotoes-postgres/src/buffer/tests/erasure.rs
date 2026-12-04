@@ -9,7 +9,7 @@ fn held(reader: &ReaderBuffer) -> Vec<i64> {
     let mut seqs = Vec::new();
     let mut position = reader.buffer.floor;
     while let ReadOutcome::Found(found) = reader.read(position, every).outcome {
-        let seq = found.metadata.seq;
+        let seq = found.metadata.seq.get();
         assert!(seq > position, "a read from {position} found {seq}");
         position = seq;
         seqs.push(seq);
