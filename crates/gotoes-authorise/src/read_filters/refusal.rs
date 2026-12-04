@@ -2,13 +2,16 @@
 
 use std::fmt;
 
+use gotoes::{StoreError, StoreErrorKind};
+
 #[cfg(test)]
 mod tests;
 
 /// Why a read grant, a client's filters or their intersection was refused.
 ///
 /// `Display` gives the text of the Go error word for word. A `branch` is
-/// the position of a filter in its list, counted from 0.
+/// the position of a filter in its list, counted from 0. Go returns an
+/// untyped error, so its [`StoreError`] kind is [`StoreErrorKind::Other`].
 ///
 /// # Examples
 ///
@@ -136,6 +139,14 @@ impl fmt::Display for ReadFilterError {
 }
 
 impl std::error::Error for ReadFilterError {}
+
+impl StoreError for ReadFilterError {
+    /// [`StoreErrorKind::Other`]: none of Go's error values stands for a
+    /// refusal of the read-filter rules.
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::Other
+    }
+}
 
 /// Whose list of filters a refusal is about.
 ///

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use gotoes::{StoreError, StoreErrorKind};
+
 use crate::ReadFilterError;
 
 #[cfg(test)]
@@ -13,7 +15,8 @@ mod tests;
 ///
 /// `source()` returns the variant's error, whose text is Go's. `Display`
 /// writes what failed, without that text, so a report that walks the chain
-/// of sources writes each text once.
+/// of sources writes each text once. Its [`StoreError`] kind is that of the
+/// variant's error.
 ///
 /// # Examples
 ///
@@ -45,6 +48,14 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::ReadFilter(refusal) => Some(refusal),
+        }
+    }
+}
+
+impl StoreError for Error {
+    fn kind(&self) -> StoreErrorKind {
+        match self {
+            Self::ReadFilter(refusal) => refusal.kind(),
         }
     }
 }

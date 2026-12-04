@@ -4,6 +4,7 @@ src/error.rs: pub enum Error {
 src/error.rs: ReadFilter(ReadFilterError),
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ReadFilterError> for Error {
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use read_filters::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
@@ -38,6 +39,7 @@ src/read_filters/refusal.rs: },
 src/read_filters/refusal.rs: EmptyIntersection,
 src/read_filters/refusal.rs: impl fmt::Display for ReadFilterError {
 src/read_filters/refusal.rs: impl std::error::Error for ReadFilterError {}
+src/read_filters/refusal.rs: impl StoreError for ReadFilterError {
 src/read_filters/refusal.rs: #[non_exhaustive]
 src/read_filters/refusal.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/read_filters/refusal.rs: pub enum FilterSource {

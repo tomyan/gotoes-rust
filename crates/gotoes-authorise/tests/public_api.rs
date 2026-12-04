@@ -2,7 +2,7 @@
 //! through its public items. Every other test is inside the crate and
 //! would still pass if an item here stopped being public.
 
-use gotoes::Filter;
+use gotoes::{Filter, StoreError, StoreErrorKind};
 use gotoes_authorise::{ClientFilters, Error, FilterSource, ReadFilterError, ReadGrant, Selector};
 
 fn owned_by(owner: &str) -> Filter {
@@ -248,6 +248,17 @@ fn given_a_refusal_then_the_crate_error_holds_it_as_its_source() {
 }
 
 fn assert_error<T: std::error::Error + Send + Sync + 'static>() {}
+
+#[test]
+fn given_a_refusal_then_its_kind_as_a_store_error_is_other() {
+    let refusal = ReadFilterError::EmptyGrant;
+    let kind: StoreErrorKind = StoreError::kind(&refusal);
+    assert_eq!(kind, StoreErrorKind::Other);
+    let error = Error::from(refusal);
+    let as_store: &dyn StoreError = &error;
+    assert_eq!(as_store.kind(), StoreErrorKind::Other);
+    assert!(!as_store.is_idempotency_conflict());
+}
 
 fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync + 'static>() {}
 
