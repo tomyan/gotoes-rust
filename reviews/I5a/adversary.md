@@ -1,7 +1,30 @@
-Commit: eee506c410452adeb9eee1c03ac45c045858d214
+Commit: 90e1e754e3670bf951ac8b1cc286fc2febaba201
 Verdict: pass
 
-# Test-adversary review of slice I5a, round 2
+# Test-adversary review of slice I5a, round 2, confirmed after the merge of main
+
+## Confirmation at 90e1e754e3670bf951ac8b1cc286fc2febaba201
+
+The slice was brought up to the new main: merge commit 9921f3a of
+origin/main at f3bf678 (slice I1), then 90e1e75, which removes
+`handover/I5a.md`. No new variants were tried at this commit.
+
+Unchanged, the commit passes all 430 tests. Round 2 counted 433. All the
+merged changes inside the crate are in `buffer/` and `internal_row/` (slice
+I1): its buffer tests were reduced, and none of those tests covers a
+behaviour of this slice.
+
+Each attempt was run with
+`timeout 300 cargo nextest run -p gotoes-postgres --no-fail-fast`. The
+round-1 and round-2 diffs all applied cleanly with `git apply`, and none had
+to be redone by hand.
+- All 31 round-1 wrong implementations are still refused, each by the same
+  number of failing tests as before.
+- Round 2's F1 and F2 (the schema check deriving constraint or index names
+  from a fixed table) are still refused, each by 17 tests.
+- E1 and E6 still pass, and they still give the same result for every input.
+
+No class (a), (b) or (c) variant passes.
 
 ## Round 2 (eee506c410452adeb9eee1c03ac45c045858d214)
 
