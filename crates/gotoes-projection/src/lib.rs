@@ -100,7 +100,6 @@ mod reducer;
 mod rollup;
 mod rollup_id;
 mod scope;
-mod sha256;
 mod writer;
 
 pub use error::Error;

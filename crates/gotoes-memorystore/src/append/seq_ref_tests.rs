@@ -105,10 +105,12 @@ fn given_a_stored_referencing_event_when_retried_with_another_target_then_it_con
 
     assert_eq!(
         retry,
-        Err(Error::IdempotencyConflict {
-            seq: Some(seqs[1]),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(seqs[1]),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
 }
 
@@ -136,7 +138,12 @@ fn given_a_repeat_of_a_stored_referencing_event_whose_literal_equals_its_stored_
         .with_id("repeated"),
     );
 
-    assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(seqs[1]) }));
+    assert_eq!(
+        retry,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(seqs[1])
+        )))
+    );
 }
 
 #[test]
@@ -162,10 +169,12 @@ fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored
 
     assert_eq!(
         retry,
-        Err(Error::IdempotencyConflict {
-            seq: Some(seq(2)),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(seq(2)),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
     assert_eq!(all_events(&store).len(), 2);
 }

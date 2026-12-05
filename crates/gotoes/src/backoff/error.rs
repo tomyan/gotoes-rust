@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{Seq, StoreError, StoreErrorKind};
+use crate::{StoreError, StoreErrorKind};
 
 /// An error an [`ErrorBackoff`](super::ErrorBackoff) yields: an error of
 /// the stream it wraps, passed on, or the end of its retries.
@@ -47,25 +47,10 @@ impl<E: StoreError> StoreError for BackoffError<E> {
         }
     }
 
-    fn existing_seq(&self) -> Option<Seq> {
+    /// The store error, for `Stream`; `None` otherwise.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
         match self {
-            Self::Stream(error) => error.existing_seq(),
-            Self::RetriesExceeded => None,
-        }
-    }
-
-    /// The store error's.
-    fn conflict_reason(&self) -> Option<crate::IdempotencyConflictReason> {
-        match self {
-            Self::Stream(error) => error.conflict_reason(),
-            Self::RetriesExceeded => None,
-        }
-    }
-
-    /// The store error's.
-    fn batch_position(&self) -> Option<usize> {
-        match self {
-            Self::Stream(error) => error.batch_position(),
+            Self::Stream(error) => Some(error),
             Self::RetriesExceeded => None,
         }
     }

@@ -2,12 +2,13 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::Seq;
 use crate::non_empty::non_empty;
 use crate::object_only::ObjectOnly;
-use crate::{EventKey, Seq};
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
+mod builder;
 #[cfg(test)]
 mod builder_tests;
 #[cfg(test)]
@@ -72,8 +73,8 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 ///     key,
 ///     datetime!(2026-12-03 9:30 UTC),
 ///     "quote_received_v1",
-///     Origin::new("carrier:acme").with_agent("quote-gateway"),
 /// )
+/// .with_origin(Origin::new("carrier:acme").with_agent("quote-gateway"))
 /// .with_erasure(ErasureConfig::at(datetime!(2027-03-03 0:00 UTC)));
 /// assert_eq!(metadata.aggregate_id, "delivery-1");
 /// assert_eq!(metadata.origin.agent.as_deref(), Some("quote-gateway"));
@@ -109,47 +110,6 @@ pub struct EventMetadata {
     pub erasure: Option<ErasureConfig>,
     /// The provenance of the event.
     pub origin: Origin,
-}
-
-impl EventMetadata {
-    /// The metadata of the event stored at `seq` under `key`, created at
-    /// `created`, whose payload's schema name is `schema_type`, with no
-    /// erasure.
-    #[must_use]
-    pub fn new(
-        seq: Seq,
-        key: EventKey,
-        created: OffsetDateTime,
-        schema_type: impl Into<String>,
-        origin: Origin,
-    ) -> Self {
-        let EventKey {
-            owner,
-            namespace,
-            aggregate_type,
-            aggregate_id,
-            id,
-        } = key;
-        Self {
-            seq,
-            id,
-            owner,
-            created,
-            schema_type: schema_type.into(),
-            aggregate_type,
-            aggregate_id,
-            namespace,
-            erasure: None,
-            origin,
-        }
-    }
-
-    /// This metadata with `erasure`.
-    #[must_use]
-    pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
-        self.erasure = Some(erasure);
-        self
-    }
 }
 
 /// The principal responsible for creating an event and, optionally, the

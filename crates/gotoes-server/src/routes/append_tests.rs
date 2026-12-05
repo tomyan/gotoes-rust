@@ -6,15 +6,11 @@
 
 use std::num::NonZeroUsize;
 
-use gotoes::{EventStore, Seq};
+use gotoes::EventStore;
 use http::{Method, StatusCode};
 
-use super::support_tests::{post, quote, send, serve, serve_with};
+use super::support_tests::{post, quote, send, seq, serve, serve_with};
 use crate::RequestLimits;
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
-}
 
 // Go: TestMemoryStore_BasicOperations (the append and its sequence).
 #[tokio::test]

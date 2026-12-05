@@ -5,6 +5,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{HeaderMap, Method};
 
+use crate::TransportError;
+use crate::transport_error::Failure;
+
 /// After which failures a request is sent again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Retry {
@@ -14,6 +17,20 @@ pub(crate) enum Retry {
     /// Only after a failure in which no connection was made, so the
     /// request was not sent.
     BeforeSending,
+}
+
+impl Retry {
+    /// Whether another attempt may be made after `error`, for a request
+    /// sent again after the failures `self` names.
+    pub(crate) const fn allows(self, error: &TransportError) -> bool {
+        match error.failure() {
+            Failure::Build(_) => false,
+            Failure::Connect(_) => true,
+            Failure::Exchange(_) | Failure::TimedOut(_) | Failure::Closed => {
+                matches!(self, Self::AfterAnyFailure)
+            }
+        }
+    }
 }
 
 /// A request to send.

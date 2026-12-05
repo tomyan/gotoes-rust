@@ -17,7 +17,7 @@ use super::body::read_json;
 use super::error_body::{
     Request, error_response, json_response, may_issue, sequence_too_large, store_error_body,
 };
-use crate::server::Shared;
+use crate::routes::Shared;
 
 /// Appends one event: a batch of one, since `EventStore::add_event` takes a
 /// typed payload only (Go's memory store's `AddEvent` is that batch of

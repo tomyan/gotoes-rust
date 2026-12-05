@@ -27,6 +27,13 @@ pub(crate) fn refusal(route: &str, answer: &Answer) -> Error {
     }
 }
 
+/// The refusal an error body sent in a stream stands for, with the status
+/// of the response that carried it, 200.
+pub(crate) fn in_stream_error(body: &[u8]) -> Option<Error> {
+    let body = ErrorBody::decode(StatusCode::OK, body).ok()?;
+    Some(Refusal::new(StatusCode::OK, body).into())
+}
+
 /// Checks that `answer` has the status `success`, the one the route
 /// answers with when it succeeds.
 ///

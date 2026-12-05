@@ -2,7 +2,7 @@
 //! becomes a wire kind, and the response that carries a body.
 
 use axum::response::{IntoResponse, Response};
-use gotoes::{StoreError, StoreErrorKind};
+use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind};
 use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, WireName};
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
@@ -17,9 +17,10 @@ pub(super) enum Request {
     Batch,
 }
 
-/// The error body for a store's error, by its kind. A kind section 10 has
-/// no row for, and a kind whose extra fields the error does not give, is
-/// `internal`: no value is made up. The message is the error's text.
+/// The error body for a store's error, by its kind, with the extra fields
+/// from its details. A kind section 10 has no row for, and a kind whose
+/// extra fields the error does not give, is `internal`: no value is made
+/// up. The message is the error's text.
 pub(super) fn store_error_body<E: StoreError>(error: &E, request: Request) -> ErrorBody {
     let kind = wire_kind(error, request).unwrap_or(ErrorKind::Internal);
     ErrorBody::new(kind, error.to_string())
@@ -46,6 +47,12 @@ fn wire_kind<E: StoreError>(error: &E, request: Request) -> Option<ErrorKind> {
             reason: WireName::from(error.conflict_reason()?),
             position,
         },
+        StoreErrorKind::EventNotFound
+        | StoreErrorKind::SequenceNotCommitted
+        | StoreErrorKind::ReplicaBehind
+        | StoreErrorKind::NotSupported => {
+            read_kind(error.detail()?).filter(|kind| kind.store_error_kind() == error.kind())?
+        }
         StoreErrorKind::InvalidSeqRef => ErrorKind::InvalidSeqRef {
             position: if batch { position? } else { 0 },
         },
@@ -54,6 +61,31 @@ fn wire_kind<E: StoreError>(error: &E, request: Request) -> Option<ErrorKind> {
         StoreErrorKind::PrimaryUnavailable => ErrorKind::PrimaryUnavailable,
         StoreErrorKind::StoreNotStarted => ErrorKind::StoreNotStarted,
         StoreErrorKind::StoreClosed => ErrorKind::StoreClosed,
+        _ => return None,
+    })
+}
+
+/// The wire kind of one of Go's read errors and `ErrNotSupported`, with its
+/// fields; a sequence Go writes as 0 for none is written 0. `None` for any
+/// other detail, which is answered as its kind decides.
+fn read_kind(detail: StoreErrorDetail<'_>) -> Option<ErrorKind> {
+    let go_seq = |seq: Option<Seq>| seq.map_or(0, Seq::get);
+    Some(match detail {
+        StoreErrorDetail::EventNotFound(error) => ErrorKind::EventNotFound {
+            sequence: error.seq.get(),
+        },
+        StoreErrorDetail::SequenceNotCommitted(error) => ErrorKind::SequenceNotCommitted {
+            wanted: error.wanted.get(),
+            highest: go_seq(error.highest),
+        },
+        StoreErrorDetail::ReplicaBehind(error) => ErrorKind::ReplicaBehind {
+            endpoint: error.endpoint.clone(),
+            wanted: error.wanted.get(),
+            reached: go_seq(error.reached),
+        },
+        StoreErrorDetail::NotSupported(error) => ErrorKind::NotSupported {
+            operation: error.operation.clone(),
+        },
         _ => return None,
     })
 }

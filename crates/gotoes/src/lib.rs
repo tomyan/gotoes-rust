@@ -67,7 +67,10 @@ pub use batch::EventBatch;
 pub use clock::{Clock, SystemClock};
 pub use encoded_payload::EncodedPayload;
 pub use erase_scope::{EraseScope, EraseScopeError};
-pub use error::{Error, StoreError, StoreErrorKind};
+pub use error::{
+    Error, EventAlreadyExists, EventEvicted, EventNotFound, IdempotencyConflict, NotSupported,
+    ReplicaBehind, SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
+};
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 pub use filter::{Filter, Owners, matches_filters};
 pub use health::{

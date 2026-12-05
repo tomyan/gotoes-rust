@@ -41,8 +41,8 @@ fn metadata() -> Result<EventMetadata, SeqOutOfRange> {
         key,
         OffsetDateTime::UNIX_EPOCH,
         "quote_received_v1",
-        origin,
-    );
+    )
+    .with_origin(origin);
     Ok(metadata.with_erasure(erasure))
 }
 
@@ -100,8 +100,8 @@ fn given_metadata_built_without_an_erasure_then_it_has_none() -> TestResult {
         },
         OffsetDateTime::UNIX_EPOCH,
         "",
-        Origin::new("user:42"),
-    );
+    )
+    .with_origin(Origin::new("user:42"));
     assert_eq!(unerased.erasure, None);
     assert_eq!(unerased.origin.agent, None);
     Ok(())

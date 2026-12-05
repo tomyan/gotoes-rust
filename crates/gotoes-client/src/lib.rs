@@ -72,6 +72,7 @@ mod query;
 mod read;
 mod reconnect_waits;
 mod refusal;
+mod refusal_detail;
 mod response;
 mod response_error;
 mod settings;

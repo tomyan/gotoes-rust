@@ -31,7 +31,10 @@ fn given_an_identical_key_and_content_when_retried_then_it_already_exists_at_the
 
     let retry = store.add_event_now(params()).expect_err("a retry");
 
-    assert_eq!(retry, Error::EventAlreadyExists { seq: Some(first) });
+    assert_eq!(
+        retry,
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(first)))
+    );
     assert!(retry.is_event_already_exists());
     assert_eq!(retry.to_string(), "event already exists at sequence 1");
     let events = all_events(&store);
@@ -58,7 +61,12 @@ fn given_an_identical_key_and_payload_with_another_origin_when_retried_then_the_
         Origin::new("user:2").with_agent("device:2"),
     ));
 
-    assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(first) }));
+    assert_eq!(
+        retry,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(first)
+        )))
+    );
     let events = all_events(&store);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].metadata.origin, first_origin);
@@ -80,10 +88,10 @@ fn given_an_identical_key_with_another_payload_when_retried_then_it_conflicts_an
 
     assert_eq!(
         conflict,
-        Error::IdempotencyConflict {
-            seq: Some(first),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        }
+        Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+            Some(first),
+            IdempotencyConflictReason::PayloadDiffers
+        ))
     );
     assert!(conflict.is_idempotency_conflict());
     assert_eq!(
@@ -117,10 +125,12 @@ fn given_an_identical_key_with_another_schema_type_when_retried_then_it_conflict
 
     assert_eq!(
         conflict,
-        Err(Error::IdempotencyConflict {
-            seq: Some(first),
-            reason: IdempotencyConflictReason::SchemaTypeDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(first),
+                IdempotencyConflictReason::SchemaTypeDiffers
+            )
+        ))
     );
     let events = all_events(&store);
     assert_eq!(events.len(), 1);
@@ -158,7 +168,12 @@ fn given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_whe
         Origin::default(),
     ));
 
-    assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(first) }));
+    assert_eq!(
+        retry,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(first)
+        )))
+    );
     assert_eq!(
         all_events(&store)[0].data.get(),
         r#"{"carrier":"acme","price":12.5}"#
@@ -181,10 +196,12 @@ fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_fro
 
     assert_eq!(
         conflict,
-        Err(Error::IdempotencyConflict {
-            seq: Some(first),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(first),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
     let events = all_events(&store);
     assert_eq!(events.len(), 1);

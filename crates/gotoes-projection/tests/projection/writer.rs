@@ -1,22 +1,20 @@
-//! The writer tests of Go's `rollup_test.go` (`projection/` at d9c89c7).
+//! The writer tests of Go's `rollup_test.go` (`projection/` at d9c89c7),
+//! and that a write carries its configured version, which the first
+//! adversary review of slice D1 asked for.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use gotoes::{EventMetadata, EventStore, Origin, Seq};
-use gotoes_projection::rollup_id;
+use gotoes::{EventMetadata, EventStore, Origin};
+use gotoes_projection::{Writer, WriterConfig, rollup_id};
 
 use crate::counter::{CounterReducer, ROLLUP_SCHEMA};
 use crate::support::{
     BlockingReducer, CountingReducer, DEADLINE, append_counter_delta, collect_projection_events,
-    counter_params, full_counter_fold, load_counter_updates, new_counter_loader,
-    new_counter_writer, new_rollup_store, scope_filter,
+    counter_params, counter_scope, full_counter_fold, load_counter_updates, new_counter_loader,
+    new_counter_writer, new_rollup_store, scope_filter, seq,
 };
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 /// The rollup event of the first write of scope-a's counter-a, through 2:
 /// the scope's identity, the writer's origin and the deterministic ID.
@@ -149,5 +147,44 @@ async fn an_append_between_snapshot_and_rollup_still_matches_a_full_replay() {
     let mut loader = new_counter_loader(&store, CounterReducer, "scope-a", "counter-a").await;
     let got = load_counter_updates(&mut loader, 2).await;
     assert_eq!(got, want);
+    store.close();
+}
+
+/// Asked for by the first adversary review of slice D1
+/// (`reviews/D1/adversary.md`, round 1).
+///
+/// The rollup and its ID carry the configured version (Go: `Writer.Write`
+/// and `RollupID`), so a new version is a new event, not a retry.
+#[tokio::test]
+async fn a_write_carries_the_configured_version() {
+    let store = new_rollup_store();
+    append_counter_delta(&store, "scope-a", "counter-a", "source-1", 2).await;
+    let two = NonZeroU32::new(2).expect("a version");
+    let config = WriterConfig::new(
+        "counter_projection",
+        two,
+        counter_scope("scope-a", "counter-a"),
+        Origin::new("server:projection-runner"),
+    )
+    .expect("a configuration");
+    let first = new_counter_writer(&store, "scope-a", "counter-a", CounterReducer)
+        .write()
+        .await
+        .expect("version 1 written");
+
+    let written = Writer::new(store.clone(), CounterReducer, config)
+        .write()
+        .await
+        .expect("version 2 written");
+
+    assert_ne!(written.seq, first.seq);
+    assert_eq!(written.rollup.version, two);
+    let stored = store.event_by_seq(written.seq).await.expect("the rollup");
+    assert_eq!(
+        stored.metadata.id,
+        rollup_id("counter_projection", two, "scope-a", Some(seq(1)))
+    );
+    let json: serde_json::Value = serde_json::from_str(stored.data.get()).expect("JSON");
+    assert_eq!(json["version"], 2);
     store.close();
 }

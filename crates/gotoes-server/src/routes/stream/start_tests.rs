@@ -3,12 +3,13 @@
 
 use std::num::NonZeroU32;
 
-use gotoes::{Delivery, EventParams, EventStore, Seq, Start, StoreErrorKind};
+use gotoes::{Delivery, EventParams, EventStore, Start, StoreErrorKind};
 use gotoes_protocol::ErrorKind;
 use http::StatusCode;
 use serde::Serialize;
 
 use super::super::scripted_tests::{refused, scripted};
+use super::super::support_tests::seq;
 use super::support_tests::{Spy, router, stream};
 use crate::StreamSettings;
 
@@ -20,10 +21,6 @@ struct Booked {
 
 impl gotoes::Payload for Booked {
     const SCHEMA_TYPE: &'static str = "delivery_booked_v1";
-}
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
 }
 
 /// The start frame of a stream of `query` over `spy`, and the event frame

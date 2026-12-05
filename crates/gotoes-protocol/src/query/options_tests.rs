@@ -10,14 +10,11 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start, StoreError, StoreErrorKind};
+use gotoes::{Delivery, HistoricalRead, QueryOptions, Start, StoreError, StoreErrorKind};
 use time::macros::datetime;
 
 use super::{QueryOptionsError, QueryRequestOptions};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
-}
+use crate::support_tests::seq;
 
 fn convert(wire: QueryRequestOptions) -> Result<QueryOptions, QueryOptionsError> {
     QueryOptions::try_from(wire)

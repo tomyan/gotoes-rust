@@ -23,7 +23,8 @@ fn given_the_required_parts_when_built_then_each_field_holds_its_part_and_there_
     let created = datetime!(2026-12-03 9:30 UTC);
     let origin = Origin::new("carrier:acme").with_agent("quote-gateway");
 
-    let metadata = EventMetadata::new(seq, key(), created, "quote_received_v1", origin.clone());
+    let metadata =
+        EventMetadata::new(seq, key(), created, "quote_received_v1").with_origin(origin.clone());
 
     assert_eq!(
         metadata,
@@ -46,7 +47,8 @@ fn given_the_required_parts_when_built_then_each_field_holds_its_part_and_there_
 fn given_an_erasure_when_set_then_it_is_held_and_nothing_else_changes() {
     let seq = Seq::try_from(7).expect("a sequence");
     let created = datetime!(2026-12-03 9:30 UTC);
-    let plain = EventMetadata::new(seq, key(), created, "quote_received_v1", Origin::new("a"));
+    let plain =
+        EventMetadata::new(seq, key(), created, "quote_received_v1").with_origin(Origin::new("a"));
     let expiry = ErasureConfig {
         expires_at: Some(datetime!(2027-03-03 0:00 UTC)),
     };
@@ -63,6 +65,32 @@ fn given_an_erasure_when_set_then_it_is_held_and_nothing_else_changes() {
     );
     let no_time = plain.with_erasure(ErasureConfig::default());
     assert_eq!(no_time.erasure, Some(ErasureConfig { expires_at: None }));
+}
+
+// Decision 50: the origin is set by `with_origin`, and is the default
+// origin (no actor, no agent, Go's zero `Origin`) when it is not set.
+#[test]
+fn given_no_origin_then_it_is_the_default_and_with_origin_sets_it_and_nothing_else() {
+    let seq = Seq::try_from(7).expect("a sequence");
+    let created = datetime!(2026-12-03 9:30 UTC);
+    let plain = EventMetadata::new(seq, key(), created, "quote_received_v1");
+    assert_eq!(plain.origin, Origin::default());
+    assert_eq!(plain.origin.actor, "");
+    assert_eq!(plain.erasure, None);
+
+    let origin = Origin::new("carrier:acme").with_agent("quote-gateway");
+    let set = plain.clone().with_origin(origin.clone());
+
+    assert_eq!(set.origin, origin);
+    assert_eq!(
+        EventMetadata {
+            origin: Origin::default(),
+            ..set.clone()
+        },
+        plain
+    );
+    let replaced = set.with_origin(Origin::new("carrier:other"));
+    assert_eq!(replaced.origin, Origin::new("carrier:other"));
 }
 
 // Slice I7 (decision 19): `ErasureConfig` is `#[non_exhaustive]`, so a

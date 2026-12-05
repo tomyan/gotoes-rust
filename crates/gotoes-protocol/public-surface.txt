@@ -158,6 +158,8 @@ src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
 src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 src/limits.rs: #[must_use]
 src/limits.rs: pub fn wait_timeout(requested: Option<Duration>, cap: Duration) -> Duration {
+src/query/decode.rs: impl<'de> Deserialize<'de> for QueryRequest {
+src/query/filter.rs: impl From<QueryFilter> for Filter {
 src/query/options.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/query/options.rs: #[non_exhaustive]
 src/query/options.rs: pub enum QueryOptionsError {
@@ -219,8 +221,6 @@ src/query.rs: #[serde(skip_serializing_if = "is_false")]
 src/query.rs: pub from_primary: bool,
 src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
 src/query.rs: pub at_least_sequence: Option<i64>,
-src/query.rs: impl From<QueryFilter> for Filter {
-src/query.rs: impl<'de> Deserialize<'de> for QueryRequest {
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/seq_ref.rs: #[non_exhaustive]
 src/seq_ref.rs: pub struct BatchSeqRefError {

@@ -69,10 +69,10 @@ impl StoreError for Error {
         self.held().kind()
     }
 
-    /// The held error's: the position of a [`BatchSeqRefError`], `None`
-    /// for every other error.
-    fn batch_position(&self) -> Option<usize> {
-        self.held().batch_position()
+    /// The error held, whose details are this error's: the position of a
+    /// [`BatchSeqRefError`].
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
+        Some(self.held())
     }
 }
 

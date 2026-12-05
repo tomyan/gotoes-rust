@@ -256,16 +256,18 @@ impl EventStore for FaultyStore {
 
     async fn event_by_seq(&self, seq: Seq) -> Result<Event, FaultyError> {
         let read = match self.fault {
-            Fault::NotFoundBySeq => Err(gotoes_memorystore::Error::EventNotFound { seq }),
+            Fault::NotFoundBySeq => Err(gotoes_memorystore::Error::EventNotFound(
+                gotoes::EventNotFound::new(seq),
+            )),
             _ => self.inner.event_by_seq(seq).await,
         };
         let read = match read {
-            Err(gotoes_memorystore::Error::EventNotFound { .. })
+            Err(gotoes_memorystore::Error::EventNotFound(_))
                 if self.fault == Fault::OtherSeqNotFound =>
             {
-                Err(gotoes_memorystore::Error::EventNotFound {
-                    seq: crate::seq(seq.get() + 10),
-                })
+                Err(gotoes_memorystore::Error::EventNotFound(
+                    gotoes::EventNotFound::new(crate::seq(seq.get() + 10)),
+                ))
             }
             other => other,
         };

@@ -271,9 +271,9 @@ async fn given_a_snapshot_built_event_already_stored_when_appended_then_the_refu
 
     assert_eq!(
         refused,
-        Err(SnapshotError::Store(Error::EventAlreadyExists {
-            seq: Some(stored)
-        }))
+        Err(SnapshotError::Store(Error::EventAlreadyExists(
+            gotoes::EventAlreadyExists::new(Some(stored))
+        )))
     );
     let refused = refused.unwrap_err();
     assert_eq!(refused.existing_seq(), Some(stored));
@@ -307,7 +307,7 @@ async fn given_a_store_on_its_own_clock_when_read_by_sequence_then_expiry_is_jud
 
     assert_eq!(
         store.event_by_seq(seq(1)).await.map(|_| ()),
-        Err(Error::EventNotFound { seq: seq(1) })
+        Err(Error::EventNotFound(gotoes::EventNotFound::new(seq(1))))
     );
     let kept = store.event_by_seq(seq(2)).await.expect("not expired here");
     assert_eq!(kept.metadata.id, "expired-on-the-system-only");
