@@ -1,51 +1,67 @@
-Commit: 1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646
+Commit: 67e72f8bce488d0779f505c8da1ecb86b6c20464
 Verdict: fail
 
-Cold review of slice B4 (`GET /v1/events/{seq}`, `GET /v1/events/wait/{seq}`, `GET /v1/health`), diff `9eca694..1cc2a8d`, against Go `d9c89c7` (`/home/user/gotoes`), `MAPPING.md` area S "Reads by sequence, the wait and health (slice B4)", B1's Server row, and `TIDY.md` "2026-12-05, slice B4".
+Cold review of slice B4 (`GET /v1/events/{seq}`, `GET /v1/events/wait/{seq}`, `GET /v1/health`) against Go `d9c89c7` (`/home/user/gotoes`), `MAPPING.md` area S "Reads by sequence, the wait and health (slice B4)", B1's Server row, and `TIDY.md` "2026-12-05, slice B4".
 
-Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at this commit exited 0 ("full gate passed").
+- Round 1 reviewed `1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646` (diff `9eca694..1cc2a8d`) and failed with four findings.
+- This is the confirm pass on `67e72f8bce488d0779f505c8da1ecb86b6c20464`. It reviews the fixes (`git diff 1cc2a8d 67e72f8`) and everything new in that diff.
 
-## Findings
+Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at `67e72f8` exited 0 ("full gate passed"; 1956 tests passed). Round 1's gate at `1cc2a8d` also exited 0.
 
-### 1. A store error that is ready once the time limit has passed is answered 500, where Go answers 408 (behaviour differs from Go; not recorded)
+## Round-1 findings
 
-`crates/gotoes-server/src/routes/read.rs:81-82`:
+### 1. A store error that is ready once the time limit has passed was answered 500, where Go answers 408. Status: fixed.
 
-    match tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await {
-        Ok(waited) => waited.map_err(|error| store_error_body(&error, Request::Single)),
+- `crates/gotoes-server/src/routes/read.rs:87-95` now waits with `timeout_at(deadline, …)`. It answers a store error by its kind only when `Instant::now() < deadline`; otherwise it answers 408 `wait_timeout`.
+- This matches Go's prototype (`internal/eventserver/server.go:341-344`, `ctx.Err() == DeadlineExceeded` checked after the store's error). Go's context counts as expired from the deadline onwards, so the boundary agrees.
+- Tests:
+  - `wait_tests.rs`, `given_a_timeout_of_zero_and_a_sequence_the_memory_store_has_not_assigned_then_it_is_wait_timeout` covers the memory store at 0.
+  - `given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it` covers 249/250 ms, 0/0 and 0/1 on the paused clock.
+- The `MAPPING.md` wait row and `TIDY.md` B4 item 3 now state this. The fix brings in new finding 5.
 
-Go's prototype, which the `MAPPING.md` row names as the reference for the 408 and the 500 (`internal/eventserver/server.go:340-347`), decides by the deadline and not by which future finished first:
+### 2. `TIDY.md` B4 item 5 misstated what Go's prototype does with a negative timeout. Status: fixed.
 
-    err = s.store.WaitForSequence(ctx, seq)
-    if err != nil {
-        if ctx.Err() == context.DeadlineExceeded {
-            w.WriteHeader(http.StatusRequestTimeout)
+- A negative `timeout_ms`, and one below `i64::MIN`, is now read as 0 (`read.rs:150-156`), as Go's `time.ParseDuration` accepts a negative duration and its context has then already expired.
+- With the memory store this gives the same answers as Go: 204 for an assigned sequence, which the store returns whatever its context, and 408 for an unassigned one (finding 1).
+- `-0` is still refused under decision 33.
+- `TIDY.md` item 5 and the `MAPPING.md` row now say so. `wait_tests.rs`, `given_a_negative_timeout_then_the_wait_is_checked_once`, covers both answers.
 
-So in Go, a store error that comes back after the deadline has passed is 408. Tokio's `timeout` polls the inner future before it checks the timer, so in Rust that same error is answered by its kind, 500 `internal` for the memory store. The plainest case is `timeout_ms=0` for a sequence the memory store has not assigned:
-- Go: `GET /events/wait/999999?timeout=0s` gives a context that has already expired. `memorystore/store.go:151-161` ignores the context and returns `sequence 999999 not yet available`. `ctx.Err()` is `DeadlineExceeded`, so the answer is 408.
-- Rust: `GET /v1/events/wait/999999?timeout_ms=0` gets 500 `internal`. This is the path `wait_tests.rs` `given_a_sequence_the_memory_store_has_not_assigned_then_it_is_its_refusal` covers with 100 ms; with 0 the inner future is still polled first and returns `Err` at once.
+### 3. The doc comment of `event` overstated the Go stores' answer for a sequence below 1. Status: fixed.
 
-The same happens for any store whose error is ready on the poll after the deadline. Section 9 says 408 "when `timeout_ms` passes first". With 0 the time has passed before the store answers, so the protocol wording points to Go's answer too.
+`read.rs:26-31` now names the PostgreSQL store's `ErrPrimaryUnavailable` case (`postgresstore/store.go:157-160`).
 
-The `MAPPING.md` row (line 433) says `timeout_ms=0` "checks once and answers", and `TIDY.md` B4 item 3 covers only a store's own deadline. Neither records this difference from the prototype, and no test pins either answer for a store error at limit 0. Either match Go (after a store error, answer 408 when the limit has elapsed, for example when `limit` is zero), or record the difference as a `TIDY.md` item for the founder with both choices.
+### 4. The health tests named a Go test whose three states they did not cover. Status: fixed.
 
-### 2. `TIDY.md` B4 item 5 misstates what Go's prototype does with a negative timeout (minor; truth of a statement)
+- `health_tests.rs:51-71` and `tests/reads/health.rs:12-29` now read the health before `start`, while started and after `close`, through the route and through `Client`. This is what Go's `TestHealth_ThenItIsOKWithNoReasonsBeforeStartWhileStartedAndAfterClose` does (`memorystore/health_test.go:18-35`).
+- The `MAPPING.md` Go-tests row says so.
 
-`TIDY.md:751` says a value below 0 is "refused with 400 `invalid_request`, as slice B3 refuses a second `query`". It names Go only for the repeated parameter. Go's prototype accepts a negative timeout: `time.ParseDuration("-1s")` succeeds (`server.go:333-338`), and the expired context then gives 204 or 408 (finding 1). The refusal is therefore a choice that differs from Go, not one Go is silent on. The item should say so, so that the lead decides with the Go behaviour in view.
+## New findings
 
-### 3. The doc comment of `event` overstates the Go stores' answer for a sequence below 1 (minor; truth of a statement)
+### 5. A configured cap near `Duration::MAX` and a `timeout_ms` above `i64::MAX` make the wait route panic (behaviour; a regression from round 1)
 
-`crates/gotoes-server/src/routes/read.rs:25-27` says a sequence below 1 is not found "as both Go stores answer it". `postgresstore/store.go:157-160` answers first with an error wrapping `ErrPrimaryUnavailable` when no primary is reachable. `TIDY.md` B4 item 4 and the `MAPPING.md` row both state this exception; the doc comment does not. It should say "as both Go stores answer it when they can be read" or point to the TIDY item.
+`crates/gotoes-server/src/routes/read.rs:87`:
 
-### 4. The health tests name a Go test whose three states they do not cover (minor)
+    let deadline = Instant::now() + limit;
 
-`crates/gotoes-server/src/routes/health_tests.rs:49-51` and `crates/gotoes-server/tests/reads/health.rs:11-13` name `TestHealth_ThenItIsOKWithNoReasonsBeforeStartWhileStartedAndAfterClose`. Both read the health of one store in one state, with no `start` and no `close`. The full port is `crates/gotoes-memorystore/src/lifecycle/tests.rs:315`. The comments should say they port only the reading of `ok` with no reasons through the route. The `MAPPING.md` row makes only that claim.
+`tokio::time::Instant + Duration` is `std::time::Instant + Duration`, which panics with "overflow when adding duration to instant" when the sum does not fit. I confirmed this with a scratch program: `Instant::now() + Duration::MAX` panics.
 
-## Checked and found as stated
+How a request reaches it:
+1. `requested_timeout` reads a positive `timeout_ms` above `i64::MAX` as `Duration::MAX` (`read.rs:152`).
+2. `wait_timeout` lowers that only to the cap.
+3. `RequestLimits::max_wait_timeout` is a public field that takes any `NonZeroDuration`, `Duration::MAX` included (`limits.rs:43`, `with_max_wait_timeout`, `limits.rs:72`).
 
-- Public surface: the only change is the split `impl<S: EventStore + HealthReporter + 'static>` block for `into_router` (`server.rs:99`, `public-surface.txt`). It matches the approved B4 row and B1's amended row. `new`, `with_limits`, `limits`, `with_stream_settings` and `stream_settings` keep `S: EventStore + 'static`; `tests/public_api_routes.rs` builds a `Server` over a `Client`. No other new public item. Idiom: the bound sits where it is used, and `TIDY.md` B4 item 1 puts the alternatives to the founder.
-- `GET /v1/events/{seq}`: integer reading (`i64::from_str`, `-0` refused); below 1 gives 404 `event_not_found` with the sequence and Go's text (`errors.go:128`); a store error goes through B2's `store_error_body`; above `MAX_SEQUENCE` gives 500; `Content-Type: application/json`. Static paths take priority over `{seq}`, and `HEAD` and other methods give 404 `not_found`; tests cover each.
-- Wait: `wait_timeout(requested, max_wait_timeout)`, with the default `DEFAULT_WAIT_TIMEOUT`, empty treated as the default, positive overflow read as the cap, and a repeated parameter, `;` or a bad escape refused. `ErrorKind::WaitTimeout` is 408 (`gotoes-protocol/src/error_body/kind.rs:180`). The paused-clock tests measure the limit exactly. The client side (`gotoes-client/src/read.rs:50-59`) sends `timeout_ms` as an `i64` and expects 204, which the route answers.
-- Health: `HealthResponse::from(&health)` gives `reasons` `[]` when empty; 200 for `ok` and `degraded`, 503 for `failed`; the request is not read. `HealthState` is exhaustive in `gotoes`, so the `match` is total.
-- Snapshot append end to end through `Client` over the routes (`tests/reads/snapshot.rs`): the summary is appended at 4 from the queried quotes, and the builder's error appends nothing.
-- No `#[allow]` or `#[expect]` added. The `parameter` module moved from `stream/` to `routes/`, and B3's refusal text for a missing `query` is unchanged.
+So on a server whose cap is about 2^63 seconds or more (for example an application that writes "no cap" as `Duration::MAX`), `GET /v1/events/wait/1?timeout_ms=99999999999999999999` panics in the handler. The connection is dropped with no response, where the route should answer 408 at the cap or 204.
+
+Round 1's `tokio::time::timeout(limit, …)` did not panic, because Tokio computes its deadline with `checked_add` and falls back to a far-future instant. No test covers a cap this large.
+
+Fix: compute the deadline with `Instant::now().checked_add(limit)` and a fallback (as Tokio's `timeout` does), or keep `timeout` and compare the elapsed time with `limit` after a store error.
+
+## Checked in the new diff and found as stated
+
+- `TIDY.md` items 8 (the route's own texts are this port's; Go's prototype answers with its own texts in a body of another shape) and 9 (`FlexibleStore` tests have no Rust form, to add to the A2c row) are true:
+  - item 8: `server.go:327-350`;
+  - item 9: `internal/eventserver` has `TestFlexibleStore_WaitForSequence`.
+- The test stand-in's `Wait::FailsAfter` and its `Mutex<Health>` are test-only code (`read_support_tests.rs`, under `#[cfg(test)]`).
+- `tests/reads/read.rs` now also ports the second half of `TestClient_WaitForSequence` (a wait for the sequence plus 1000 fails with the store's text).
+- No public item changed (`public-surface.txt` is unchanged from round 1), and no `#[allow]` or `#[expect]` was added.
+- Round 1's other checks (public surface and idiom, `{seq}` reading, 404 `event_not_found`, the default and cap of `timeout_ms`, health statuses and `reasons: []`, the snapshot append end to end) still hold at `67e72f8`.
