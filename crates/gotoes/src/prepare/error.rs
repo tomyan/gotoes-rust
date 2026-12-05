@@ -91,7 +91,9 @@ pub enum PrepareCause {
         /// name.
         sequences: usize,
     },
-    /// The marker source failed; this is its error.
+    /// No marker could be drawn: the source's own error, or the
+    /// refusal of a value it returned (out of the marker range, or already
+    /// handed out eight times in a row), in the source's error type.
     MarkerSource(Arc<dyn StdError + Send + Sync>),
     /// A marker could not be located in the encoded payload.
     Markers(SeqRefError),
