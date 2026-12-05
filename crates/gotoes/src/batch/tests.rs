@@ -10,8 +10,8 @@ use time::macros::datetime;
 use super::EventBatch;
 use crate::fixture_tests::TransitionCompleted;
 use crate::{
-    DrawMarkerError, EventParams, EventSeqRef, MIN_SEQ_REF_MARKER, Payload, PrepareCause,
-    PrepareError, PreparedEvent, SeqRefMarkers,
+    BatchContext, DrawMarkerError, EventParams, EventSeqRef, MIN_SEQ_REF_MARKER, Payload,
+    PrepareCause, PrepareError, PreparedEvent,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 10:15:00.5 UTC);
@@ -56,8 +56,8 @@ fn counting(draws: &mut i64) -> impl FnMut() -> Result<i64, DrawMarkerError> + '
 }
 
 fn prepare_batch(batch: EventBatch, draws: &mut i64) -> Result<Vec<PreparedEvent>, PrepareError> {
-    let mut markers = SeqRefMarkers::new(counting(draws));
-    batch.prepare("shipper-1", NOW, &mut markers).collect()
+    let mut context = BatchContext::new("shipper-1", NOW, counting(draws));
+    batch.prepare(&mut context).collect()
 }
 
 #[test]
@@ -72,18 +72,11 @@ fn given_events_of_two_payload_types_when_prepared_then_each_is_prepared_at_its_
     let prepared = prepare_batch(batch, &mut batch_draws).unwrap();
 
     let mut draws = 0;
-    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+    let mut context = BatchContext::new("shipper-1", NOW, counting(&mut draws));
     let one_by_one = vec![
-        PreparedEvent::prepare(0, request("request-1"), "shipper-1", NOW, &mut markers).unwrap(),
-        PreparedEvent::prepare(
-            1,
-            transition("transition-1", 0),
-            "shipper-1",
-            NOW,
-            &mut markers,
-        )
-        .unwrap(),
-        PreparedEvent::prepare(2, request("request-2"), "shipper-1", NOW, &mut markers).unwrap(),
+        PreparedEvent::prepare(0, request("request-1"), &mut context).unwrap(),
+        PreparedEvent::prepare(1, transition("transition-1", 0), &mut context).unwrap(),
+        PreparedEvent::prepare(2, request("request-2"), &mut context).unwrap(),
     ];
     assert_eq!(prepared, one_by_one);
     assert_eq!(batch_draws, 1);
@@ -207,13 +200,13 @@ fn given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterato
     batch.push(transition("transition-1", 0));
     batch.push(transition("transition-2", 0));
     let mut draws = 0;
-    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+    let mut context = BatchContext::new("shipper-1", NOW, counting(&mut draws));
 
-    let mut prepared = batch.prepare("shipper-1", NOW, &mut markers);
+    let mut prepared = batch.prepare(&mut context);
     let first = prepared.next();
     let second = prepared.next();
     drop(prepared);
-    drop(markers);
+    drop(context);
 
     assert_eq!(
         first.map(|event| event.map(|event| event.key.id)),
@@ -239,9 +232,9 @@ fn given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended() {
     ));
     batch.push(request("request-1"));
     let mut draws = 0;
-    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+    let mut context = BatchContext::new("shipper-1", NOW, counting(&mut draws));
 
-    let items: Vec<_> = batch.prepare("shipper-1", NOW, &mut markers).collect();
+    let items: Vec<_> = batch.prepare(&mut context).collect();
 
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].as_ref().map_err(PrepareError::position), Err(0));
@@ -273,9 +266,8 @@ fn given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_val
     let prepared = prepare_batch(batch, &mut 0).unwrap();
 
     let mut draws = 0;
-    let mut markers = SeqRefMarkers::new(counting(&mut draws));
-    let alone = PreparedEvent::prepare(1, fully_given("request-2"), "shipper-1", NOW, &mut markers)
-        .unwrap();
+    let mut context = BatchContext::new("shipper-1", NOW, counting(&mut draws));
+    let alone = PreparedEvent::prepare(1, fully_given("request-2"), &mut context).unwrap();
     assert_eq!(prepared[1], alone);
     assert_eq!(prepared[1].key.owner, "team:quotes");
     assert_eq!(prepared[1].key.namespace, "carriers");

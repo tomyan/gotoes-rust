@@ -40,7 +40,7 @@ pub(super) fn taken_sequence_in(detail: &str) -> Option<&str> {
     None
 }
 
-impl Appender<'_> {
+impl<R> Appender<'_, R> {
     /// The event stored under `key`, if there is one. Go:
     /// `existingEventContent`, which reads the first row.
     async fn existing_event_content(

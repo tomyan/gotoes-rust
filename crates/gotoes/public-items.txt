@@ -1,5 +1,6 @@
 BackoffError
 BackoffOptions
+BatchContext
 Clock
 ConsistentSnapshotStore
 DecodeError

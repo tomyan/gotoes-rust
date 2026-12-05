@@ -7,9 +7,9 @@
 use std::error::Error as _;
 
 use gotoes::{
-    DecodeError, Decoded, DrawMarkerError, ErasureConfig, Error, Event, EventKey, EventParams,
-    EventSeqRef, Origin, Payload, PrepareCause, PrepareError, PreparedEvent, RegisterError,
-    Registry, SeqRefMarker, SeqRefMarkers, StoreError, StoreErrorKind,
+    BatchContext, DecodeError, Decoded, DrawMarkerError, ErasureConfig, Error, Event, EventKey,
+    EventParams, EventSeqRef, Origin, Payload, PrepareCause, PrepareError, PreparedEvent,
+    RegisterError, Registry, SeqRefMarker, StoreError, StoreErrorKind,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -92,9 +92,7 @@ fn every_field() -> EventParams<QuoteReceived> {
         .with_owner("team:demo")
         .with_namespace("quotes")
         .with_id("quote-event-2")
-        .with_erasure(ErasureConfig {
-            expires_at: Some(datetime!(2027-01-01 00:00:00 UTC)),
-        })
+        .with_erasure(ErasureConfig::at(datetime!(2027-01-01 00:00:00 UTC)))
         .with_origin(Origin {
             actor: "carrier:acme".to_owned(),
             agent: Some("agent:portal".to_owned()),
@@ -139,9 +137,7 @@ fn given_typed_parameters_with_every_field_when_prepared_then_every_field_of_the
     let prepared = PreparedEvent::prepare(
         1,
         every_field(),
-        "default",
-        NOW,
-        &mut SeqRefMarkers::new(one_marker()),
+        &mut BatchContext::new("default", NOW, one_marker()),
     )
     .expect("prepare");
 
@@ -201,9 +197,7 @@ fn prepare(
     PreparedEvent::prepare(
         position,
         params,
-        "default",
-        now,
-        &mut SeqRefMarkers::new(one_marker()),
+        &mut BatchContext::new("default", now, one_marker()),
     )
 }
 

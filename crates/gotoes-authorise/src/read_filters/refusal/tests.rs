@@ -154,23 +154,33 @@ fn given_every_list_and_selector_then_the_selector_refusal_writes_both_words() {
     }
 }
 
+// Finding 63: each word is written as a string is, with the width,
+// fill, alignment and precision of the format applied.
 #[test]
-fn given_a_width_and_a_precision_then_each_word_is_written_whole_and_unpadded() {
-    let words = [
-        FilterSource::Grant.to_string(),
-        FilterSource::Client.to_string(),
-        Selector::Owners.to_string(),
-        Selector::SchemaTypes.to_string(),
-        Selector::AggregateIds.to_string(),
-    ];
-    let shown = [
-        format!("{:>20.2}", FilterSource::Grant),
-        format!("{:>20.2}", FilterSource::Client),
-        format!("{:>20.2}", Selector::Owners),
-        format!("{:>20.2}", Selector::SchemaTypes),
-        format!("{:>20.2}", Selector::AggregateIds),
-    ];
-    assert_eq!(shown, words);
+fn given_a_width_then_each_filter_source_is_padded() {
+    assert_eq!(format!("[{:>12}]", FilterSource::Grant), "[  read grant]");
+    assert_eq!(format!("[{:<8}]", FilterSource::Client), "[client  ]");
+    assert_eq!(format!("[{:^8}]", FilterSource::Client), "[ client ]");
+    assert_eq!(
+        format!("[{:*>12.4}]", FilterSource::Grant),
+        "[********read]"
+    );
+    assert_eq!(format!("[{:3}]", FilterSource::Grant), "[read grant]");
+}
+
+#[test]
+fn given_a_width_then_each_selector_is_padded() {
+    assert_eq!(format!("[{:>8}]", Selector::Owners), "[  owners]");
+    assert_eq!(
+        format!("[{:<14}]", Selector::SchemaTypes),
+        "[schema types  ]"
+    );
+    assert_eq!(
+        format!("[{:-^15}]", Selector::AggregateIds),
+        "[-aggregate IDs-]"
+    );
+    assert_eq!(format!("[{:.6}]", Selector::SchemaTypes), "[schema]");
+    assert_eq!(format!("[{:2}]", Selector::Owners), "[owners]");
 }
 
 #[test]

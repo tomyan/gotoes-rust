@@ -39,6 +39,7 @@ async fn given_a_closed_connection_when_the_statement_is_sent_then_it_fails_as_t
         client: &closed,
         catalogue: &table.catalogue,
         table_name: &table.table,
+        statements: crate::append::Unprepared,
     };
 
     // When

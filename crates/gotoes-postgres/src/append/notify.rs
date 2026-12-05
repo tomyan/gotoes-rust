@@ -23,7 +23,7 @@ pub(crate) struct NotifyFailure {
     pub(crate) error: tokio_postgres::Error,
 }
 
-impl Appender<'_> {
+impl<R> Appender<'_, R> {
     /// Sends one notification on the table's channel carrying the highest
     /// of `seqs`, after the append that stored them has committed, as its
     /// own statement: a batch of ten sends one. Nothing is sent for no

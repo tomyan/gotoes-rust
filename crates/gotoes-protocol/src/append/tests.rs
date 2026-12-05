@@ -33,8 +33,8 @@ fn given_every_field_when_decoded_then_each_field_has_its_value() {
 fn given_every_field_when_decoded_then_data_and_erasure_have_their_values() {
     let request = decode(FULL);
     assert_eq!(request.data.get(), r#"{"carrier":"north","price":12.5}"#);
-    let expires_at = Some(time("2027-02-27T00:00:00Z"));
-    assert_eq!(request.erasure, Some(ErasureConfig { expires_at }));
+    let expires_at = time("2027-02-27T00:00:00Z");
+    assert_eq!(request.erasure, Some(ErasureConfig::at(expires_at)));
 }
 
 #[test]
@@ -243,7 +243,7 @@ const ERASURE_REFUSALS: &[(&str, &str)] = &[
 fn given_erasure_then_absent_null_and_empty_decode_and_wrong_shapes_are_refused() {
     assert_eq!(decode(&with(FULL, "erasure", None)).erasure, None);
     assert_eq!(decode(&with(FULL, "erasure", Some("null"))).erasure, None);
-    let no_time = Some(ErasureConfig { expires_at: None });
+    let no_time = Some(ErasureConfig::default());
     assert_eq!(decode(&with(FULL, "erasure", Some("{}"))).erasure, no_time);
     let null_time = with(FULL, "erasure", Some(r#"{"expires_at":null}"#));
     assert_eq!(decode(&null_time).erasure, no_time);
@@ -261,8 +261,17 @@ fn given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encode
         Some(r#"{"expires_at":"2027-02-27T01:30:00.5+01:30"}"#),
     );
     let request = decode(&offset);
-    let expires_at = Some(time("2027-02-27T00:00:00.5Z"));
-    assert_eq!(request.erasure, Some(ErasureConfig { expires_at }));
+    let expires_at = time("2027-02-27T00:00:00.5Z");
+    assert_eq!(request.erasure, Some(ErasureConfig::at(expires_at)));
+    // Decoding keeps the offset sent, as `gotoes` and Go do; only encoding
+    // converts to UTC (`reviews/I7/adversary.md`, survivor m12).
+    let decoded_offset = request
+        .erasure
+        .as_ref()
+        .and_then(|erasure| erasure.expires_at)
+        .map(time::OffsetDateTime::offset);
+    let sent_offset = time::UtcOffset::from_hms(1, 30, 0).expect("an offset");
+    assert_eq!(decoded_offset, Some(sent_offset));
     let encoded = serde_json::to_string(&request).expect("a request encodes");
     assert!(
         encoded.ends_with(r#""erasure":{"expires_at":"2027-02-27T00:00:00.5Z"}}"#),
@@ -279,11 +288,17 @@ fn given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encode
 #[test]
 fn given_an_erasure_time_past_year_9999_in_utc_then_encoding_fails() {
     let request = AppendRequest {
-        erasure: Some(ErasureConfig {
-            expires_at: Some(time("9999-12-31T23:59:59-01:00")),
-        }),
+        erasure: Some(ErasureConfig::at(time("9999-12-31T23:59:59-01:00"))),
         ..decode(LEAST)
     };
+    // Such a time decodes, with its offset; only encoding refuses it
+    // (`reviews/I7/adversary.md`, survivor m12).
+    let sent = with(
+        FULL,
+        "erasure",
+        Some(r#"{"expires_at":"9999-12-31T23:59:59-01:00"}"#),
+    );
+    assert_eq!(decode(&sent).erasure, request.erasure);
     let error = serde_json::to_string(&request).expect_err("the time has no UTC form");
     assert_eq!(
         error.to_string(),

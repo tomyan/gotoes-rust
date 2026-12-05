@@ -77,7 +77,7 @@ pub use idempotency::{
     idempotency_conflict_reason,
 };
 pub use payload::{EventSeqRef, Payload};
-pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
+pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 pub use reserved_key::{ReservedKeyError, check_reserved_key};

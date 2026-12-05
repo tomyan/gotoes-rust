@@ -400,3 +400,23 @@ fn given_an_invalid_last_event_id_then_the_reason_is_seq_s_and_is_the_source() {
         assert_eq!(source, Some(reason.to_string()), "{text}");
     }
 }
+
+// TIDY "2026-12-05, slice I3" item 6 (the adversary's survivor m22): a tab
+// is text to `HeaderValue::to_str`, so a value holding one is refused by
+// the sequence's parser, as `InvalidLastEventId`, with the parser's reason
+// as its source, and not as `LastEventIdNotText`.
+#[test]
+fn given_a_last_event_id_holding_a_tab_then_it_is_refused_as_not_a_sequence_with_a_source() {
+    for text in ["\t", "\t7", "7\t8", "7\t"] {
+        let refusal = stream_options(&options(), Some(text)).expect_err("a tab is refused");
+        let reason = text.parse::<Seq>().expect_err("not a sequence");
+        assert_eq!(
+            refusal,
+            StreamRequestError::InvalidLastEventId(reason.clone()),
+            "{text:?}"
+        );
+        let as_standard: &dyn std::error::Error = &refusal;
+        let source = as_standard.source().map(ToString::to_string);
+        assert_eq!(source, Some(reason.to_string()), "{text:?}");
+    }
+}

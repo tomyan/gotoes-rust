@@ -73,7 +73,7 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 ///     "quote_received_v1",
 ///     Origin::new("carrier:acme").with_agent("quote-gateway"),
 /// )
-/// .with_erasure(ErasureConfig { expires_at: Some(datetime!(2027-03-03 0:00 UTC)) });
+/// .with_erasure(ErasureConfig::at(datetime!(2027-03-03 0:00 UTC)));
 /// assert_eq!(metadata.aggregate_id, "delivery-1");
 /// assert_eq!(metadata.origin.agent.as_deref(), Some("quote-gateway"));
 /// # Ok::<(), gotoes::SeqOutOfRange>(())
@@ -201,12 +201,26 @@ fn no_agent(agent: &Option<String>) -> bool {
 
 /// When an event is automatically deleted.
 ///
-/// `EventMetadata::erasure` `None` and `Some(ErasureConfig { expires_at:
-/// None })` both mean no erasure. Both stay because Go writes and reads
-/// each: the second is Go's `"erasure":{}`, which no Go store makes and
-/// every Go store reads as no erasure.
+/// Made with [`ErasureConfig::at`] for an erasure at a time, or with
+/// [`Default`] for the form without a time. `EventMetadata::erasure` `None`
+/// and `Some(ErasureConfig::default())` both mean no erasure. Both stay
+/// because Go writes and reads each: the second is Go's `"erasure":{}`,
+/// which no Go store makes and every Go store reads as no erasure.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::ErasureConfig;
+/// use time::macros::datetime;
+///
+/// // A carrier's quote that may be erased once it has expired.
+/// let erasure = ErasureConfig::at(datetime!(2027-03-03 0:00 UTC));
+/// assert_eq!(erasure.expires_at, Some(datetime!(2027-03-03 0:00 UTC)));
+/// assert_eq!(ErasureConfig::default().expires_at, None);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
+#[non_exhaustive]
 pub struct ErasureConfig {
     /// The time after which the store may erase the event.
     #[serde(
@@ -215,6 +229,16 @@ pub struct ErasureConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub expires_at: Option<OffsetDateTime>,
+}
+
+impl ErasureConfig {
+    /// An erasure after `expires_at`.
+    #[must_use]
+    pub const fn at(expires_at: OffsetDateTime) -> Self {
+        Self {
+            expires_at: Some(expires_at),
+        }
+    }
 }
 
 /// Gives a type the `Serialize` and `Deserialize` traits from the functions

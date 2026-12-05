@@ -1,11 +1,13 @@
 ApplySchemaError
 BufferStats
+ConnectionSource
 ErasureOverdue
 ErasureReport
 Error
 Next
-ReaderErrorCause
+PostgresStore
 ReaderFailure
+ReaderFailureCause
 ReaderStep
 TableName
 TableNameError

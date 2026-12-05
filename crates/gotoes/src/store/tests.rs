@@ -19,9 +19,9 @@ use time::macros::datetime;
 
 use super::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 use crate::{
-    EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter, MIN_SEQ_REF_MARKER, Payload,
-    QueryOptions, Seq, SeqRefMarkers, StoreError, StoreErrorKind, StreamEvent, StreamPosition,
-    StreamState,
+    BatchContext, EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter,
+    MIN_SEQ_REF_MARKER, Payload, QueryOptions, Seq, StoreError, StoreErrorKind, StreamEvent,
+    StreamPosition, StreamState,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 10:15 UTC);
@@ -137,12 +137,12 @@ impl EventStore for QuoteStore {
 
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, QuoteStoreError> {
         let mut draws = 0;
-        let mut markers = SeqRefMarkers::new(|| {
+        let mut context = BatchContext::new("team:demo", NOW, || {
             draws += 1;
             Ok::<_, crate::DrawMarkerError>(MIN_SEQ_REF_MARKER + draws)
         });
         let prepared = batch
-            .prepare("team:demo", NOW, &mut markers)
+            .prepare(&mut context)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| QuoteStoreError::other())?;
         let mut events = self.events.lock().unwrap();

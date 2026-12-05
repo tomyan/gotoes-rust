@@ -18,7 +18,7 @@ use tokio_postgres::error::SqlState;
 use crate::reader_problem::Timestamp;
 use crate::table_name::tests::table_name;
 use crate::{
-    ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep, TableName,
+    ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep, TableName,
 };
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_reader_error.json");
@@ -210,8 +210,8 @@ pub(crate) fn next(retry_in_ns: i64, unrecoverable: bool) -> Next {
 
 /// A cause with the text Go's error has and no PostgreSQL error in it, as
 /// the generator's `errors.New` values have none.
-pub(crate) fn cause(text: &str) -> ReaderErrorCause {
-    ReaderErrorCause::new(text.to_owned(), std::io::Error::other(text.to_owned()))
+pub(crate) fn cause(text: &str) -> ReaderFailureCause {
+    ReaderFailureCause::new(text.to_owned(), std::io::Error::other(text.to_owned()))
 }
 
 /// Every field of a reader error, with the cause as its text and SQLSTATE,

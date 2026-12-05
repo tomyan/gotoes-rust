@@ -159,8 +159,10 @@ pub enum FilterSource {
 }
 
 impl fmt::Display for FilterSource {
+    /// Writes the words, with a width, fill, alignment or precision in the
+    /// format applied as for a string.
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str(match self {
+        out.pad(match self {
             Self::Grant => "read grant",
             Self::Client => "client",
         })
@@ -183,8 +185,10 @@ pub enum Selector {
 }
 
 impl fmt::Display for Selector {
+    /// Writes the words, with a width, fill, alignment or precision in the
+    /// format applied as for a string.
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str(match self {
+        out.pad(match self {
             Self::Owners => "owners",
             Self::SchemaTypes => "schema types",
             Self::AggregateIds => "aggregate IDs",

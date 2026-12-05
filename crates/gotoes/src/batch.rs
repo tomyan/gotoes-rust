@@ -6,11 +6,9 @@
 use std::error::Error as StdError;
 use std::fmt;
 
-use time::OffsetDateTime;
-
 use crate::prepare::encode::{EncodePayload, ErasedPayload};
 use crate::prepare::prepare_at;
-use crate::{DrawMarkerError, EventParams, Payload, PrepareError, PreparedEvent, SeqRefMarkers};
+use crate::{BatchContext, DrawMarkerError, EventParams, Payload, PrepareError, PreparedEvent};
 
 #[cfg(test)]
 mod tests;
@@ -123,9 +121,7 @@ impl EventBatch {
     /// position and its cause.
     pub fn prepare<'a, S, E>(
         self,
-        default_owner: &'a str,
-        now: OffsetDateTime,
-        markers: &'a mut SeqRefMarkers<S>,
+        batch: &'a mut BatchContext<'_, S>,
     ) -> impl Iterator<Item = Result<PreparedEvent, PrepareError>> + 'a
     where
         S: FnMut() -> Result<i64, E> + 'a,
@@ -138,7 +134,7 @@ impl EventBatch {
                 return None;
             }
             let (position, params) = events.next()?;
-            let prepared = prepare_at(position, params, default_owner, now, markers)
+            let prepared = prepare_at(position, params, batch)
                 .map_err(|cause| PrepareError::new(position, cause));
             refused = prepared.is_err();
             Some(prepared)

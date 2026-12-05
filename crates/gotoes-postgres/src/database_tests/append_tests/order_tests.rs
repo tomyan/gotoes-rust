@@ -2,7 +2,7 @@
 //! position, references resolved to the sequences they name, and each
 //! column as bound.
 
-use gotoes::{EventKey, Origin, SeqRefMarker, find_seq_ref_markers};
+use gotoes::{ErasureConfig, EventParams, Origin, Payload, SeqRefMarker, find_seq_ref_markers};
 use time::macros::datetime;
 
 use super::{
@@ -134,23 +134,34 @@ fn quote_row(seq: i64, id: &str, carrier: &str) -> StoredRow {
 
 /// A quote request whose every column differs from the other events'.
 fn quote_event(id: &str, carrier: &str, expires: Option<time::OffsetDateTime>) -> PreparedEvent {
-    PreparedEvent {
-        key: EventKey {
-            owner: "shipper-1".to_owned(),
-            namespace: "quotes".to_owned(),
-            aggregate_type: "quote".to_owned(),
-            aggregate_id: carrier.to_owned(),
-            id: id.to_owned(),
-        },
-        schema_type: "quote_requested_v1".to_owned(),
-        data: format!(r#"{{"carrier":"{carrier}","price":"12.50"}}"#),
-        erasure_expires_at: expires,
-        origin: Origin {
-            actor: format!("user:{carrier}"),
-            agent: expires.map(|_| format!("agent:{carrier}")),
-        },
-        markers: Vec::new(),
+    let payload = QuoteRequested {
+        carrier: carrier.to_owned(),
+        price: "12.50".to_owned(),
+    };
+    let origin = Origin::new(format!("user:{carrier}"));
+    let mut params = EventParams::new("quote", carrier, payload)
+        .with_owner("shipper-1")
+        .with_namespace("quotes")
+        .with_id(id);
+    if let Some(expires_at) = expires {
+        params = params
+            .with_erasure(ErasureConfig::at(expires_at))
+            .with_origin(origin.with_agent(format!("agent:{carrier}")));
+    } else {
+        params = params.with_origin(origin);
     }
+    super::prepared(0, params)
+}
+
+/// A carrier's quote request.
+#[derive(serde::Serialize)]
+struct QuoteRequested {
+    carrier: String,
+    price: String,
+}
+
+impl Payload for QuoteRequested {
+    const SCHEMA_TYPE: &'static str = "quote_requested_v1";
 }
 
 // No Go test: Go's time.Now() has nanoseconds, lib/pq sends them as text
@@ -198,6 +209,7 @@ async fn given_an_empty_batch_when_appended_then_no_sequences_and_nothing_runs()
         client: &client,
         catalogue: &catalogue,
         table_name: &table_name("quotes"),
+        statements: crate::append::Unprepared,
     };
 
     // When

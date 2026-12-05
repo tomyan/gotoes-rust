@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use gotoes::{
-    BackoffError, BackoffOptions, Clock, ConsistentSnapshotStore, DrawMarkerError, EraseScope,
-    EraseScopeError, EraserStore, ErrorBackoff, Event, EventBatch, EventMetadata, EventParams,
-    EventStore, Filter, HealthReporter, Payload, QueryOptions, Seq, SeqRefMarkers, SnapshotError,
+    BackoffError, BackoffOptions, BatchContext, Clock, ConsistentSnapshotStore, DrawMarkerError,
+    EraseScope, EraseScopeError, EraserStore, ErrorBackoff, Event, EventBatch, EventMetadata,
+    EventParams, EventStore, Filter, HealthReporter, Payload, QueryOptions, Seq, SnapshotError,
     StoreError, StoreErrorKind, StreamEvent, StreamPosition, StreamState, SystemClock,
 };
 use serde::Serialize;
@@ -95,9 +95,9 @@ impl<C: Clock> EventStore for CarrierStore<C> {
 
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, CarrierStoreError> {
         let now = self.clock.now();
-        let mut markers = SeqRefMarkers::new(gotoes::random_seq_ref_marker);
+        let mut context = BatchContext::new("team:demo", now, gotoes::random_seq_ref_marker);
         let prepared = batch
-            .prepare("team:demo", now, &mut markers)
+            .prepare(&mut context)
             .collect::<Result<Vec<_>, _>>()
             .map_err(other)?;
         let mut events = self.events.lock().map_err(other)?;

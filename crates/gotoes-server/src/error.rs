@@ -13,10 +13,10 @@ mod tests;
 /// fail in one way only returns that variant's type, which converts into
 /// this enum with `From`.
 ///
-/// `source()` returns the variant's error, whose text says why. `Display`
-/// writes what failed, without that text, so a report that walks the
-/// chain of sources writes each text once. Its [`StoreError`] kind is that
-/// of the variant's error.
+/// Its text, its source and its [`StoreError`] kind are those of the error
+/// it holds (founder decision 43), as for `gotoes::Error`: `Display` writes
+/// the held error's text with the formatter passed on, and `source()` is
+/// the held error's source.
 ///
 /// # Examples
 ///
@@ -28,9 +28,9 @@ mod tests;
 /// let header = http::HeaderValue::from_static("-7");
 /// let refusal = stream_options(&QueryOptions::default(), Some(&header)).unwrap_err();
 /// let error = Error::from(refusal);
-/// assert_eq!(error.to_string(), "stream request refused");
+/// assert_eq!(error.to_string(), "invalid Last-Event-ID");
 /// let source = std::error::Error::source(&error).map(ToString::to_string);
-/// assert_eq!(source.as_deref(), Some("invalid Last-Event-ID"));
+/// assert_eq!(source.as_deref(), Some("sequence -7 is below 1"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -41,30 +41,31 @@ pub enum Error {
     ZeroDuration(ZeroDurationError),
 }
 
+impl Error {
+    /// The error held, as a standard error, and its kind.
+    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+        match self {
+            Self::StreamRequest(error) => (error, error.kind()),
+            Self::ZeroDuration(error) => (error, StoreErrorKind::Other),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::StreamRequest(_) => "stream request refused",
-            Self::ZeroDuration(_) => "duration refused",
-        })
+        fmt::Display::fmt(self.held().0, formatter)
     }
 }
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::StreamRequest(refusal) => Some(refusal),
-            Self::ZeroDuration(refusal) => Some(refusal),
-        }
+        self.held().0.source()
     }
 }
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        match self {
-            Self::StreamRequest(refusal) => refusal.kind(),
-            Self::ZeroDuration(_) => StoreErrorKind::Other,
-        }
+        self.held().1
     }
 }
 
