@@ -1,9 +1,11 @@
 DecodeError
 Decoded
 Delivery
+DrawMarkerError
 ErasureConfig
 Error
 Event
+EventContent
 EventKey
 EventMetadata
 EventParams
@@ -18,8 +20,9 @@ HistoricalRead
 IdempotencyConflictReason
 MAX_SEQ_REF_MARKER
 MIN_SEQ_REF_MARKER
-OWNER_WILDCARD
 Origin
+Owners
+ParseConflictReasonError
 ParseHealthError
 ParseSeqError
 Payload
@@ -27,6 +30,7 @@ PrepareCause
 PrepareError
 PreparedEvent
 QueryOptions
+RandomSourceError
 RegisterError
 Registry
 ReservedKeyError
@@ -38,10 +42,11 @@ SeqRefMarkers
 Start
 StoreError
 StoreErrorKind
+check_reserved_key
 equal_json
 find_seq_ref_markers
 idempotency_conflict_reason
 matches_filters
 patch_seq_ref_markers
 random_seq_ref_marker
-refuse_reserved_key
+seq_refs_as_written

@@ -168,3 +168,52 @@ fn given_the_test_serializer_then_it_refuses_a_u64() {
     let refused = 42_u64.serialize(OnlyI64).expect_err("a u64 is refused");
     assert_eq!(refused.to_string(), "serialize_u64");
 }
+
+impl serde::de::Error for NotAnI64 {
+    fn custom<T: fmt::Display>(message: T) -> Self {
+        Self(message.to_string())
+    }
+}
+
+/// A deserializer that holds one `i64` and gives it only to a type that
+/// asks for an `i64`: every other hint, `deserialize_any` included, is
+/// refused. `TIDY.md`, "2026-12-03, slice I1", item 8.
+struct I64Source(i64);
+
+impl<'de> serde::Deserializer<'de> for I64Source {
+    type Error = NotAnI64;
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, _: V) -> Result<V::Value, NotAnI64> {
+        Err(NotAnI64("not the i64 hint".to_owned()))
+    }
+
+    fn deserialize_i64<V: serde::de::Visitor<'de>>(self, visitor: V) -> Result<V::Value, NotAnI64> {
+        visitor.visit_i64(self.0)
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct map struct enum identifier ignored_any
+    }
+}
+
+#[test]
+fn given_an_i64_of_the_data_model_when_decoded_then_it_is_the_sequence() {
+    use serde::Deserialize;
+    for value in [1, 42, i64::MAX] {
+        let seq = Seq::deserialize(I64Source(value)).expect("an i64 is a sequence");
+        assert_eq!(seq.get(), value);
+    }
+    let refused = Seq::deserialize(I64Source(0)).expect_err("0 is not a sequence");
+    assert!(!refused.0.is_empty());
+}
+
+#[test]
+fn given_the_test_deserializer_then_it_refuses_every_hint_but_an_i64() {
+    use serde::Deserialize;
+    assert!(u64::deserialize(I64Source(1)).is_err());
+    assert!(i128::deserialize(I64Source(1)).is_err());
+    assert!(serde_json::Value::deserialize(I64Source(1)).is_err());
+    assert_eq!(i64::deserialize(I64Source(7)).ok(), Some(7));
+}

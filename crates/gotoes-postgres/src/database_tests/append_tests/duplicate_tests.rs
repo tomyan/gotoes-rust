@@ -150,10 +150,7 @@ fn idempotency_event(message: &str, origin: Origin) -> PreparedEvent {
 }
 
 fn origin(actor: &str, agent: &str) -> Origin {
-    Origin {
-        actor: actor.to_owned(),
-        agent: agent.to_owned(),
-    }
+    Origin::new(actor).with_agent(agent)
 }
 
 // Go: TestPostgresAppend_GivenAnIdenticalEventKeyAndContent_WhenRetried_ThenReturnsTheOriginalSequenceAndKeepsOneEvent

@@ -4,6 +4,7 @@
 
 use std::error::Error;
 
+use gotoes::EventContent;
 use tokio_postgres::Row;
 use tokio_postgres::types::{FromSql, Type};
 
@@ -133,10 +134,11 @@ pub(crate) fn duplicate_error(
     let sequence = stored.seq;
     AppendError::Duplicate(
         match gotoes::idempotency_conflict_reason(
-            schema_type,
-            data,
-            &stored.schema_type,
-            &stored.data,
+            EventContent { schema_type, data },
+            EventContent {
+                schema_type: &stored.schema_type,
+                data: &stored.data,
+            },
         ) {
             Some(reason) => Duplicate::IdempotencyConflict { sequence, reason },
             None => Duplicate::EventAlreadyExists { sequence },

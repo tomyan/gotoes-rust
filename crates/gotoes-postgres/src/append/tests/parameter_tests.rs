@@ -136,7 +136,7 @@ fn given_a_batch_then_each_value_is_the_one_its_parameter_describes() {
     let mut first = quote_event("quote-1", r#"{"price":"12.50"}"#, &[]);
     first.erasure_expires_at = Some(datetime!(2030-01-02 03:04:05 UTC));
     first.origin.actor = "user:1".to_owned();
-    first.origin.agent = "device:1".to_owned();
+    first.origin.agent = Some("device:1".to_owned());
     let mut second = quote_event(
         "quote-2",
         r#"{"accepted":1111111111111111,"of":"2222222222222222"}"#,
@@ -188,6 +188,6 @@ fn column_value(event: &crate::append::PreparedEvent, column: AppendColumn) -> O
         AppendColumn::Data => Some(event.data.clone()),
         AppendColumn::ErasureExpiresAt => event.erasure_expires_at.map(pq_timestamp),
         AppendColumn::OriginActor => Some(event.origin.actor.clone()),
-        AppendColumn::OriginAgent => Some(event.origin.agent.clone()),
+        AppendColumn::OriginAgent => Some(event.origin.agent.clone().unwrap_or_default()),
     }
 }

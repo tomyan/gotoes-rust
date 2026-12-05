@@ -1,8 +1,10 @@
 //! Replacing located markers with sequences.
 
 use std::borrow::Cow;
+use std::fmt::Display;
 
 use super::{SeqRefError, SeqRefMarker};
+use crate::Seq;
 
 /// Replaces each marker in `data` with the sequence of the batch position
 /// it names, `seqs[marker.batch_index]`, written in decimal. It is the form
@@ -26,7 +28,38 @@ use super::{SeqRefError, SeqRefMarker};
 pub fn patch_seq_ref_markers<'a>(
     data: &'a [u8],
     markers: &[SeqRefMarker],
-    seqs: &[i64],
+    seqs: &[Seq],
+) -> Result<Cow<'a, [u8]>, SeqRefError> {
+    patch(data, markers, seqs)
+}
+
+/// The payload as the caller encoded it: `data` with each marker replaced
+/// by the batch position it names, written in decimal, for the event at
+/// batch position `position`. Two copies of one event in a batch carry
+/// different markers, so a store compares in-batch duplicates on this
+/// form. Go: `store.SeqRefsAsWritten`.
+///
+/// # Errors
+///
+/// As [`patch_seq_ref_markers`], with the positions `0` to `position - 1`
+/// standing for the sequences: a reference to `position` or later has no
+/// sequence.
+pub fn seq_refs_as_written<'a>(
+    data: &'a [u8],
+    markers: &[SeqRefMarker],
+    position: usize,
+) -> Result<Cow<'a, [u8]>, SeqRefError> {
+    let positions: Vec<usize> = (0..position).collect();
+    patch(data, markers, &positions)
+}
+
+/// Replaces each marker in `data` with `values[marker.batch_index]`,
+/// written as its `Display` writes it: [`patch_seq_ref_markers`] with any
+/// value standing for the sequences.
+pub(super) fn patch<'a, V: Display>(
+    data: &'a [u8],
+    markers: &[SeqRefMarker],
+    values: &[V],
 ) -> Result<Cow<'a, [u8]>, SeqRefError> {
     if markers.is_empty() {
         return Ok(Cow::Borrowed(data));
@@ -40,13 +73,13 @@ pub fn patch_seq_ref_markers<'a>(
         let unchanged;
         (unchanged, after) = bytes_around_marker(data, marker, copied)?;
         let batch_index = marker.batch_index;
-        let assigned = seqs.len();
-        let seq = seqs.get(batch_index).ok_or(SeqRefError::NoSequence {
+        let assigned = values.len();
+        let value = values.get(batch_index).ok_or(SeqRefError::NoSequence {
             batch_index,
             assigned,
         })?;
         patched.extend_from_slice(unchanged);
-        patched.extend_from_slice(seq.to_string().as_bytes());
+        patched.extend_from_slice(value.to_string().as_bytes());
         copied = marker.end;
     }
     patched.extend_from_slice(after);

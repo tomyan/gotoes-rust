@@ -4,7 +4,7 @@
 
 use gotoes::{
     Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
-    ReservedKeyError, refuse_reserved_key,
+    ReservedKeyError, check_reserved_key,
 };
 use time::OffsetDateTime;
 
@@ -136,10 +136,10 @@ fn given_a_local_health_reporter_then_its_health_is_read_field_by_field() {
 
 #[test]
 fn given_a_reserved_key_then_it_is_refused_with_a_standard_error_naming_the_key() {
-    let accepted: Result<(), ReservedKeyError> = refuse_reserved_key("delivery", "quote");
+    let accepted: Result<(), ReservedKeyError> = check_reserved_key("delivery", "quote");
     assert_eq!(accepted, Ok(()));
     let error: ReservedKeyError =
-        refuse_reserved_key("system", "watermark").expect_err("the key is reserved");
+        check_reserved_key("system", "watermark").expect_err("the key is reserved");
     let namespace: &str = error.namespace();
     let aggregate_type: &str = error.aggregate_type();
     assert_eq!((namespace, aggregate_type), ("system", "watermark"));
@@ -149,7 +149,7 @@ fn given_a_reserved_key_then_it_is_refused_with_a_standard_error_naming_the_key(
         r#"event key namespace "system", aggregate type "watermark" is reserved for the store's gap markers and watermark checkpoints"#
     );
     assert!(as_standard.source().is_none());
-    let gap_markers = refuse_reserved_key("system", "system").expect_err("the key is reserved");
+    let gap_markers = check_reserved_key("system", "system").expect_err("the key is reserved");
     assert_eq!(
         gap_markers.to_string(),
         r#"event key namespace "system", aggregate type "system" is reserved for the store's gap markers and watermark checkpoints"#

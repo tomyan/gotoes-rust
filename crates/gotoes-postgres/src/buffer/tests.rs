@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use gotoes::{EventMetadata, Origin, Seq};
+use gotoes::{EventKey, EventMetadata, Origin, Seq};
 use time::OffsetDateTime;
 
 use super::event_buffer::BufferEntry;
@@ -29,18 +29,19 @@ fn payload(seq: i64, size: usize) -> Vec<u8> {
 /// A quote event's row at `seq` with a payload of `size` bytes.
 fn entry(seq: i64, size: usize) -> BufferEntry {
     BufferEntry {
-        metadata: EventMetadata {
-            seq: Seq::try_from(seq).expect("a buffer entry's sequence is 1 or more"),
-            id: format!("quote-event-{seq}"),
-            owner: "team:demo".to_owned(),
-            created: OffsetDateTime::UNIX_EPOCH,
-            schema_type: "quote_received_v1".to_owned(),
-            aggregate_type: "quote".to_owned(),
-            aggregate_id: format!("quote-{seq}"),
-            namespace: "delivery".to_owned(),
-            erasure: None,
-            origin: Origin::default(),
-        },
+        metadata: EventMetadata::new(
+            Seq::try_from(seq).expect("a buffer entry's sequence is 1 or more"),
+            EventKey {
+                owner: "team:demo".to_owned(),
+                namespace: "delivery".to_owned(),
+                aggregate_type: "quote".to_owned(),
+                aggregate_id: format!("quote-{seq}"),
+                id: format!("quote-event-{seq}"),
+            },
+            OffsetDateTime::UNIX_EPOCH,
+            "quote_received_v1",
+            Origin::default(),
+        ),
         data: payload(seq, size),
     }
 }

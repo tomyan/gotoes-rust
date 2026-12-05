@@ -11,8 +11,8 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::error::{StoreError, StoreErrorKind};
 use crate::{
-    ErasureConfig, EventKey, EventParams, Origin, Payload, PrepareCause, PrepareError,
-    PreparedEvent, SeqRefError, SeqRefMarkers,
+    DrawMarkerError, ErasureConfig, EventKey, EventParams, Origin, Payload, PrepareCause,
+    PrepareError, PreparedEvent, SeqRefMarkers,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-04 09:30:00.123456789 UTC);
@@ -38,11 +38,10 @@ fn params() -> EventParams<QuoteRequested> {
     EventParams::new("delivery", "delivery-1", quote())
 }
 
-/// A marker source that must not be drawn from.
-fn no_draws() -> Result<i64, SeqRefError> {
-    Err(SeqRefError::Draw(
-        "no marker is drawn for a payload without references".to_owned(),
-    ))
+/// A marker source that must not be drawn from: no marker is drawn for a
+/// payload without references.
+fn no_draws() -> Result<i64, DrawMarkerError> {
+    Err(DrawMarkerError::MarkerSourceRepeats)
 }
 
 fn prepare<P: Payload>(
@@ -113,10 +112,7 @@ fn given_empty_optional_values_when_prepared_then_they_take_the_defaults() {
 fn given_every_value_when_prepared_then_each_is_kept_and_the_expiry_is_in_utc() {
     // Given
     let expires_at = datetime!(2027-01-01 12:00:00 +02:00);
-    let origin = Origin {
-        actor: "user:dispatcher".to_owned(),
-        agent: "agent:portal".to_owned(),
-    };
+    let origin = Origin::new("user:dispatcher").with_agent("agent:portal");
     let params = params()
         .with_owner("team:demo")
         .with_namespace("quotes")

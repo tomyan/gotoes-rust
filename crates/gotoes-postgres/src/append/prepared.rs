@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use gotoes::patch_seq_ref_markers;
+use gotoes::seq_refs_as_written;
 
 use super::error::AppendError;
 use super::result::StoredContent;
@@ -86,10 +86,7 @@ fn prepare_batch_event(
     position: usize,
     event: &PreparedEvent,
 ) -> Result<PreparedBatchEvent<'_>, AppendError> {
-    // Go's store.SeqRefsAsWritten: the "sequence" of each earlier
-    // position is the position itself.
-    let positions: Vec<i64> = (0_i64..).take(position).collect();
-    let as_written = patch_seq_ref_markers(event.data.as_bytes(), &event.markers, &positions)
+    let as_written = seq_refs_as_written(event.data.as_bytes(), &event.markers, position)
         .map_err(|source| AppendError::Prepare { position, source })?
         .into_owned();
     Ok(PreparedBatchEvent { event, as_written })

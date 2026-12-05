@@ -24,8 +24,8 @@ use time::{OffsetDateTime, UtcOffset};
 
 use crate::payload::encoding::{encode_collecting, encode_replacing};
 use crate::{
-    ErasureConfig, Origin, Payload, SeqRefError, SeqRefMarker, SeqRefMarkers, find_seq_ref_markers,
-    refuse_reserved_key,
+    DrawMarkerError, ErasureConfig, Origin, Payload, SeqRefMarker, SeqRefMarkers,
+    check_reserved_key, find_seq_ref_markers,
 };
 pub use error::{PrepareCause, PrepareError};
 pub use params::EventParams;
@@ -104,7 +104,7 @@ impl PreparedEvent {
     where
         P: Payload,
         S: FnMut() -> Result<i64, E>,
-        E: From<SeqRefError> + Into<Box<dyn StdError + Send + Sync>>,
+        E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
     {
         prepare_at(position, params, default_owner, now, markers)
             .map_err(|cause| PrepareError::new(position, cause))
@@ -122,9 +122,9 @@ fn prepare_at<P, S, E>(
 where
     P: Payload,
     S: FnMut() -> Result<i64, E>,
-    E: From<SeqRefError> + Into<Box<dyn StdError + Send + Sync>>,
+    E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
 {
-    refuse_reserved_key(
+    check_reserved_key(
         params.namespace.as_deref().unwrap_or_default(),
         &params.aggregate_type,
     )
@@ -195,7 +195,7 @@ fn resolve<S, E>(
 ) -> Result<(Vec<i64>, Vec<SeqRefMarker>), PrepareCause>
 where
     S: FnMut() -> Result<i64, E>,
-    E: From<SeqRefError> + Into<Box<dyn StdError + Send + Sync>>,
+    E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
 {
     let mut replacements = Vec::with_capacity(written.len());
     let mut references = Vec::with_capacity(written.len());
@@ -208,7 +208,7 @@ where
                 sequences: position,
             })?;
         let marker = markers
-            .next()
+            .draw()
             .map_err(|error| PrepareCause::MarkerSource(Arc::from(error.into())))?;
         replacements.push(marker);
         references.push(SeqRefMarker {

@@ -6,9 +6,10 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{
-    Delivery, ErasureConfig, Error, Event, EventMetadata, Filter, Health, HealthCondition,
-    HealthReason, HealthState, HistoricalRead, IdempotencyConflictReason, OWNER_WILDCARD, Origin,
-    ParseHealthError, ParseSeqError, QueryOptions, ReservedKeyError, Seq, SeqOutOfRange,
+    Delivery, DrawMarkerError, ErasureConfig, Error, Event, EventContent, EventKey, EventMetadata,
+    Filter, Health, HealthCondition, HealthReason, HealthState, HistoricalRead,
+    IdempotencyConflictReason, Origin, Owners, ParseConflictReasonError, ParseHealthError,
+    ParseSeqError, QueryOptions, RandomSourceError, ReservedKeyError, Seq, SeqOutOfRange,
     SeqRefError, SeqRefMarker, SeqRefMarkers, Start, StoreErrorKind, matches_filters,
 };
 use time::OffsetDateTime;
@@ -16,23 +17,89 @@ use time::OffsetDateTime;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn metadata() -> Result<EventMetadata, SeqOutOfRange> {
-    Ok(EventMetadata {
-        seq: Seq::try_from(7)?,
-        id: "quote-event-1".to_owned(),
+    let key = EventKey {
         owner: "team:demo".to_owned(),
-        created: OffsetDateTime::UNIX_EPOCH,
-        schema_type: "quote_received_v1".to_owned(),
+        namespace: "delivery".to_owned(),
         aggregate_type: "quote".to_owned(),
         aggregate_id: "quote-1".to_owned(),
-        namespace: "delivery".to_owned(),
-        erasure: Some(ErasureConfig {
-            expires_at: Some(OffsetDateTime::UNIX_EPOCH),
-        }),
-        origin: Origin {
-            actor: "user:42".to_owned(),
-            agent: "cli/1.2".to_owned(),
+        id: "quote-event-1".to_owned(),
+    };
+    let origin = Origin {
+        actor: "user:42".to_owned(),
+        agent: Some("cli/1.2".to_owned()),
+    };
+    let erasure = ErasureConfig {
+        expires_at: Some(OffsetDateTime::UNIX_EPOCH),
+    };
+    let metadata = EventMetadata::new(
+        Seq::try_from(7)?,
+        key,
+        OffsetDateTime::UNIX_EPOCH,
+        "quote_received_v1",
+        origin,
+    );
+    Ok(metadata.with_erasure(erasure))
+}
+
+#[test]
+fn given_metadata_built_from_its_parts_then_every_field_holds_its_part() -> TestResult {
+    let EventMetadata {
+        seq,
+        id,
+        owner,
+        created,
+        schema_type,
+        aggregate_type,
+        aggregate_id,
+        namespace,
+        erasure,
+        origin,
+        ..
+    } = metadata()?;
+    let (seq, created): (Seq, OffsetDateTime) = (seq, created);
+    let erasure: Option<ErasureConfig> = erasure;
+    let Origin { actor, agent } = origin;
+    let agent: Option<String> = agent;
+    assert_eq!(seq.get(), 7);
+    assert_eq!(created, OffsetDateTime::UNIX_EPOCH);
+    let texts: [String; 7] = [
+        id,
+        owner,
+        schema_type,
+        aggregate_type,
+        aggregate_id,
+        namespace,
+        actor,
+    ];
+    let wanted = ["quote-event-1", "team:demo", "quote_received_v1", "quote"];
+    assert_eq!(texts[..4], wanted);
+    assert_eq!(texts[4..], ["quote-1", "delivery", "user:42"]);
+    assert_eq!(agent.as_deref(), Some("cli/1.2"));
+    assert_eq!(
+        erasure.and_then(|erasure| erasure.expires_at),
+        Some(OffsetDateTime::UNIX_EPOCH)
+    );
+    Ok(())
+}
+
+#[test]
+fn given_metadata_built_without_an_erasure_then_it_has_none() -> TestResult {
+    let unerased = EventMetadata::new(
+        Seq::try_from(7)?,
+        EventKey {
+            owner: String::new(),
+            namespace: String::new(),
+            aggregate_type: String::new(),
+            aggregate_id: String::new(),
+            id: String::new(),
         },
-    })
+        OffsetDateTime::UNIX_EPOCH,
+        "",
+        Origin::new("user:42"),
+    );
+    assert_eq!(unerased.erasure, None);
+    assert_eq!(unerased.origin.agent, None);
+    Ok(())
 }
 
 #[test]
@@ -52,22 +119,70 @@ fn given_only_public_items_then_an_event_is_built_encoded_and_decoded() -> TestR
 
 #[test]
 fn given_only_public_items_then_a_filter_is_built_and_matched() -> TestResult {
-    let filter = Filter {
-        owners: vec![OWNER_WILDCARD.to_owned()],
-        namespace: "delivery".to_owned(),
-        schema_types: vec!["quote_received_v1".to_owned()],
-        aggregate_type: Some("quote".to_owned()),
-        aggregate_ids: vec!["quote-1".to_owned()],
-    };
-    assert_eq!(OWNER_WILDCARD, "*");
+    let filter = Filter::default()
+        .with_owners(Owners::Only(vec![Owners::WILDCARD.to_owned()]))
+        .with_namespace("delivery")
+        .with_schema_types(["quote_received_v1"])
+        .with_aggregate_type("quote")
+        .with_aggregate_ids(vec!["quote-1".to_owned()]);
+    let wildcard: &str = Owners::WILDCARD;
+    assert_eq!(wildcard, "*");
     assert!(filter.matches(&metadata()?));
     assert!(matches_filters(&metadata()?, std::slice::from_ref(&filter)));
-    let other = Filter {
-        namespace: "billing".to_owned(),
-        ..filter
-    };
-    assert!(!matches_filters(&metadata()?, &[other]));
+    let mut other = filter.clone().with_namespace("billing");
+    assert!(!matches_filters(&metadata()?, &[other.clone()]));
+    other.namespace = None;
+    assert!(matches_filters(&metadata()?, &[other]));
     Ok(())
+}
+
+#[test]
+fn given_a_filter_built_with_every_setter_then_every_field_holds_its_value() {
+    let filter = Filter::default()
+        .with_owners(Owners::Only(vec![Owners::WILDCARD.to_owned()]))
+        .with_namespace("delivery")
+        .with_schema_types(["quote_received_v1"])
+        .with_aggregate_type("quote")
+        .with_aggregate_ids(vec!["quote-1".to_owned()]);
+    let Filter {
+        owners,
+        namespace,
+        schema_types,
+        aggregate_type,
+        aggregate_ids,
+        ..
+    } = filter;
+    let namespace: Option<String> = namespace;
+    let lists: [Vec<String>; 2] = [schema_types, aggregate_ids];
+    assert_eq!(namespace.as_deref(), Some("delivery"));
+    assert_eq!(aggregate_type.as_deref(), Some("quote"));
+    assert_eq!(lists, [vec!["quote_received_v1"], vec!["quote-1"]]);
+    assert_eq!(describe_owners(&owners), "only [\"*\"]");
+    assert_eq!(owners.listed(), None);
+}
+
+/// The owners, reached by naming every variant.
+fn describe_owners(owners: &Owners) -> String {
+    match owners {
+        Owners::Any => "any".to_owned(),
+        Owners::Only(listed) => {
+            let listed: &Vec<String> = listed;
+            format!("only {listed:?}")
+        }
+    }
+}
+
+#[test]
+fn given_only_public_items_then_owners_are_matched() {
+    let carrier = Owners::Only(vec!["carrier:acme".to_owned()]);
+    assert!(carrier.matches("carrier:acme"));
+    assert!(!carrier.matches("carrier:other"));
+    let listed: Option<&[String]> = carrier.listed();
+    assert_eq!(listed, Some(&["carrier:acme".to_owned()][..]));
+    assert!(Owners::Any.matches("carrier:other"));
+    assert_eq!(Owners::Any.listed(), None);
+    assert!(!Owners::Only(Vec::new()).matches("carrier:acme"));
+    assert_eq!(describe_owners(&Owners::default()), "any");
 }
 
 #[test]
@@ -162,18 +277,16 @@ fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
         Origin::default(),
         Origin {
             actor: String::new(),
-            agent: String::new()
+            agent: None
         }
     );
     assert_eq!(ErasureConfig::default(), ErasureConfig { expires_at: None });
-    let filter = Filter {
-        owners: Vec::new(),
-        namespace: String::new(),
-        schema_types: Vec::new(),
-        aggregate_type: None,
-        aggregate_ids: Vec::new(),
-    };
-    assert_eq!(Filter::default(), filter);
+    let filter = Filter::default();
+    assert_eq!(filter.owners, Owners::Any);
+    assert_eq!(filter.namespace, None);
+    assert_eq!(filter.schema_types, Vec::<String>::new());
+    assert_eq!(filter.aggregate_type, None);
+    assert_eq!(filter.aggregate_ids, Vec::<String>::new());
 }
 
 #[test]
@@ -223,7 +336,13 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<SeqRefError>();
     assert_value_type::<SeqRefMarker>();
     assert_copied_default::<SeqRefMarker>();
-    assert_shared_debug::<SeqRefMarkers<fn() -> Result<i64, SeqRefError>>>();
+    assert_shared_debug::<SeqRefMarkers<fn() -> Result<i64, DrawMarkerError>>>();
+    assert_value_type::<DrawMarkerError>();
+    assert_value_type::<RandomSourceError>();
+    assert_copy_type::<RandomSourceError>();
+    assert_value_type::<Owners>();
+    assert_value_type::<ParseConflictReasonError>();
+    assert_copy_type::<EventContent<'static>>();
     assert_value_type::<Health>();
     assert_value_type::<HealthReason>();
     assert_value_type::<HealthState>();
@@ -266,10 +385,8 @@ fn given_values_of_the_documented_types_then_each_field_takes_them() -> TestResu
     assert_eq!(target.map(Seq::get), Some(i64::MAX));
     assert_eq!(Start::LatestN(latest), Start::LatestN(NonZeroU32::MAX));
     assert_eq!(Start::Interval(interval), Start::Interval(Duration::MAX));
-    let stored = EventMetadata {
-        seq: sequence,
-        ..metadata()?
-    };
+    let mut stored = metadata()?;
+    stored.seq = sequence;
     let raw: i64 = stored.seq.into();
     assert_eq!(raw, i64::MAX);
     Ok(())

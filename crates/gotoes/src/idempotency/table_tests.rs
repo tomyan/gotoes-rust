@@ -12,7 +12,7 @@
 
 use serde::Deserialize;
 
-use super::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+use super::{EventContent, IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
 
 const PAIRS: &str = include_str!("../../../../golden/json_equality.json");
 const DEEP_PAIRS: &str = include_str!("../../../../golden/json_equality_deep.json");
@@ -249,12 +249,15 @@ fn given_each_case_of_the_table_when_classified_then_the_reason_is_gos() {
         assert!(cases.count() >= 3, "cases with the reason {expected:?}");
     }
     for case in &table.cases {
-        let reason = idempotency_conflict_reason(
-            &case.prepared_schema_type,
-            case.prepared_data.as_bytes(),
-            &case.stored_schema_type,
-            case.stored_data.as_bytes(),
-        );
+        let prepared = EventContent {
+            schema_type: &case.prepared_schema_type,
+            data: case.prepared_data.as_bytes(),
+        };
+        let stored = EventContent {
+            schema_type: &case.stored_schema_type,
+            data: case.stored_data.as_bytes(),
+        };
+        let reason = idempotency_conflict_reason(prepared, stored);
         let text = reason.map(|reason| reason.to_string()).unwrap_or_default();
         assert_eq!(text, case.reason, "{}", case.name);
     }

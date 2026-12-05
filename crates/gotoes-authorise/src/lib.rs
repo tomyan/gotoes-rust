@@ -12,25 +12,21 @@
 //! has received:
 //!
 //! ```
-//! use gotoes::Filter;
+//! use gotoes::{Filter, Owners};
 //! use gotoes_authorise::{ClientFilters, ReadGrant};
 //!
-//! let grant = ReadGrant::try_from(vec![Filter {
-//!     owners: vec!["carrier:north".to_owned()],
-//!     namespace: "quotes".to_owned(),
-//!     ..Filter::default()
-//! }])?;
-//! let asked = ClientFilters::try_from(vec![Filter {
-//!     schema_types: vec!["quote_received_v1".to_owned()],
-//!     ..Filter::default()
-//! }])?;
+//! let north = Owners::Only(vec!["carrier:north".to_owned()]);
+//! let grant = ReadGrant::try_from(vec![
+//!     Filter::default().with_owners(north.clone()).with_namespace("quotes"),
+//! ])?;
+//! let asked = ClientFilters::try_from(vec![
+//!     Filter::default().with_schema_types(["quote_received_v1"]),
+//! ])?;
 //! let effective = grant.narrow(&asked)?;
-//! assert_eq!(effective.filters(), [Filter {
-//!     owners: vec!["carrier:north".to_owned()],
-//!     namespace: "quotes".to_owned(),
-//!     schema_types: vec!["quote_received_v1".to_owned()],
-//!     ..Filter::default()
-//! }]);
+//! assert_eq!(effective.filters(), [Filter::default()
+//!     .with_owners(north)
+//!     .with_namespace("quotes")
+//!     .with_schema_types(["quote_received_v1"])]);
 //! # Ok::<(), gotoes_authorise::ReadFilterError>(())
 //! ```
 

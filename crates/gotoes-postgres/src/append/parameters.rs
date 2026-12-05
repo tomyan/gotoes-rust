@@ -40,7 +40,7 @@ pub(crate) fn parameter_values(
             Some(event.data.clone()),
             event.erasure_expires_at.map(pq_timestamp),
             Some(event.origin.actor.clone()),
-            Some(event.origin.agent.clone()),
+            Some(event.origin.agent.clone().unwrap_or_default()),
         ]);
         values.extend(
             event

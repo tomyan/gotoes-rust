@@ -8,7 +8,7 @@
 
 use gotoes::{EventMetadata, Filter, matches_filters};
 
-use super::tests::narrow;
+use super::tests::{go_owners, narrow};
 use crate::ReadFilterError;
 
 /// Values for namespaces, schema types, aggregate types and aggregate IDs.
@@ -55,12 +55,14 @@ impl Numbers {
             self.pick(&VALUES)
         };
         let aggregate_type = (self.below(2) == 0).then(|| self.pick(&VALUES));
-        Filter {
-            owners,
-            namespace,
-            schema_types: self.list(&VALUES),
-            aggregate_type,
-            aggregate_ids: self.list(&VALUES),
+        {
+            let mut filter = Filter::default()
+                .with_owners(go_owners(owners))
+                .with_namespace(namespace)
+                .with_schema_types(self.list(&VALUES))
+                .with_aggregate_ids(self.list(&VALUES));
+            filter.aggregate_type = aggregate_type;
+            filter
         }
     }
 

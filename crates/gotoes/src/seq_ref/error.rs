@@ -1,5 +1,5 @@
-//! The refusals of the sequence reference marker functions. Go returns
-//! untyped errors. Each text here is Go's, word for word, with one
+//! The refusals of finding and patching sequence reference markers. Go
+//! returns untyped errors. Each text here is Go's, word for word, with one
 //! exception: [`SeqRefError::SpanHoldsOtherBytes`] quotes bytes of the
 //! encoded data, and a UTF-8 character past ASCII that Go's
 //! `unicode.IsPrint` calls unprintable (U+00A0 and U+2028 are two) is
@@ -8,23 +8,15 @@
 
 use std::fmt;
 
-use super::markers::{MAX_SEQ_REF_MARKER, MAX_SEQ_REF_MARKER_DRAWS, MIN_SEQ_REF_MARKER};
 use crate::error::{StoreError, StoreErrorKind};
 use crate::go_quote::GoQuoted;
 
-/// Why a sequence reference marker was refused.
+/// Why a sequence reference was refused when its marker was found in the
+/// encoded data or patched there. Each refusal names the batch position
+/// the reference names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SeqRefError {
-    /// The operating system's random source failed; the text is its error.
-    Draw(String),
-    /// A marker source returned this value, which is outside
-    /// [`MIN_SEQ_REF_MARKER`](super::MIN_SEQ_REF_MARKER) to
-    /// [`MAX_SEQ_REF_MARKER`](super::MAX_SEQ_REF_MARKER).
-    MarkerOutOfRange(i64),
-    /// A marker source returned a marker already handed out, eight times in
-    /// a row.
-    MarkerSourceRepeats,
     /// The marker's digits do not occur in the encoded data.
     MarkerMissing {
         /// The batch position the reference names.
@@ -81,32 +73,21 @@ pub enum SeqRefError {
 }
 
 impl SeqRefError {
-    /// The batch position the refused reference names, for the refusals of
-    /// one reference.
-    fn batch_index(&self) -> Option<usize> {
+    /// The batch position the refused reference names.
+    const fn batch_index(&self) -> usize {
         match self {
-            Self::Draw(_) | Self::MarkerOutOfRange(_) | Self::MarkerSourceRepeats => None,
             Self::MarkerMissing { batch_index, .. }
             | Self::MarkerRepeated { batch_index, .. }
             | Self::MarkerInsideLongerToken { batch_index, .. }
             | Self::NoSequence { batch_index, .. }
             | Self::SpanOutsideData { batch_index, .. }
-            | Self::SpanHoldsOtherBytes { batch_index, .. } => Some(*batch_index),
+            | Self::SpanHoldsOtherBytes { batch_index, .. } => *batch_index,
         }
     }
 
     /// Go's text, less the words that name the batch position.
     fn detail(&self) -> String {
-        let (min, max) = (MIN_SEQ_REF_MARKER, MAX_SEQ_REF_MARKER);
-        let draws = MAX_SEQ_REF_MARKER_DRAWS;
         match self {
-            Self::Draw(cause) => format!("draw a sequence reference marker: {cause}"),
-            Self::MarkerOutOfRange(marker) => {
-                format!("sequence reference marker {marker} is outside [{min}, {max}]")
-            }
-            Self::MarkerSourceRepeats => format!(
-                "the sequence reference marker source returned a marker already in use {draws} times in a row"
-            ),
             Self::MarkerMissing { marker, .. } => {
                 format!("its marker {marker} is missing from the encoded data")
             }
@@ -136,9 +117,8 @@ impl SeqRefError {
 
 impl fmt::Display for SeqRefError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(batch_index) = self.batch_index() {
-            write!(formatter, "reference to batch position {batch_index}: ")?;
-        }
+        let batch_index = self.batch_index();
+        write!(formatter, "reference to batch position {batch_index}: ")?;
         formatter.write_str(&self.detail())
     }
 }
@@ -146,13 +126,8 @@ impl fmt::Display for SeqRefError {
 impl std::error::Error for SeqRefError {}
 
 impl StoreError for SeqRefError {
-    /// [`StoreErrorKind::InvalidSeqRef`] for a reference refused, and
-    /// [`StoreErrorKind::Other`] for a failure of the marker source.
+    /// [`StoreErrorKind::InvalidSeqRef`]: every variant refuses a reference.
     fn kind(&self) -> StoreErrorKind {
-        if self.batch_index().is_some() {
-            StoreErrorKind::InvalidSeqRef
-        } else {
-            StoreErrorKind::Other
-        }
+        StoreErrorKind::InvalidSeqRef
     }
 }

@@ -7,8 +7,8 @@
 use gotoes::Filter;
 
 use super::tests::{
-    in_namespace, narrow, numbered, of_schema_types, owned_by, strings, validate_client_filters,
-    validate_read_grant,
+    go_owners, in_namespace, narrow, numbered, of_schema_types, owned_by, strings,
+    validate_client_filters, validate_read_grant,
 };
 use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 
@@ -16,17 +16,11 @@ use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 type Build = fn(Vec<String>) -> Filter;
 
 fn of_aggregate_ids(aggregate_ids: Vec<String>) -> Filter {
-    Filter {
-        aggregate_ids,
-        ..Filter::default()
-    }
+    Filter::default().with_aggregate_ids(aggregate_ids)
 }
 
 fn with_owner(filter: Filter) -> Filter {
-    Filter {
-        owners: strings(&["owner-a"]),
-        ..filter
-    }
+    filter.with_owners(go_owners(strings(&["owner-a"])))
 }
 
 fn selector_limit(from: FilterSource, branch: usize, selector: Selector) -> ReadFilterError {
@@ -67,15 +61,11 @@ fn given_a_grant_at_the_branch_limit_then_it_is_accepted_and_one_more_is_refused
 #[test]
 fn given_a_grant_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refused() {
     let build: [(Selector, Build); 3] = [
-        (Selector::Owners, |owners| Filter {
-            owners,
-            ..Filter::default()
+        (Selector::Owners, |owners| {
+            Filter::default().with_owners(go_owners(owners))
         }),
         (Selector::SchemaTypes, |schema_types| {
-            with_owner(Filter {
-                schema_types,
-                ..Filter::default()
-            })
+            with_owner(Filter::default().with_schema_types(schema_types))
         }),
         (Selector::AggregateIds, |ids| {
             with_owner(of_aggregate_ids(ids))
@@ -100,10 +90,7 @@ fn given_a_grant_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refus
 #[test]
 fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first() {
     let no_owner = in_namespace("orders");
-    let too_many_owners = Filter {
-        owners: numbered(101, "owner"),
-        ..Filter::default()
-    };
+    let too_many_owners = Filter::default().with_owners(go_owners(numbered(101, "owner")));
     // The number of branches is checked before any branch.
     let mut grant = vec![no_owner.clone(); 65];
     let wanted = ReadFilterError::BranchLimit {
@@ -121,31 +108,23 @@ fn given_several_faults_in_a_grant_then_the_refusal_is_the_one_go_reaches_first(
     assert_eq!(validate_read_grant(&grant), Err(wanted));
     // In one branch, the selector limit comes before the owner checks.
     let unowned = of_schema_types(&[]);
-    grant = vec![Filter {
-        schema_types: numbered(101, "schema"),
-        ..unowned
-    }];
+    grant = vec![unowned.with_schema_types(numbered(101, "schema"))];
     let wanted = selector_limit(FilterSource::Grant, 0, Selector::SchemaTypes);
     assert_eq!(validate_read_grant(&grant), Err(wanted));
     let mut owners = numbered(100, "owner");
     owners.push("*".to_owned());
-    grant = vec![Filter {
-        owners,
-        ..Filter::default()
-    }];
+    grant = vec![Filter::default().with_owners(go_owners(owners))];
     let wanted = selector_limit(FilterSource::Grant, 0, Selector::Owners);
     assert_eq!(validate_read_grant(&grant), Err(wanted));
 }
 
 #[test]
 fn given_several_selectors_over_the_limit_then_the_first_in_gos_order_is_named() {
-    let filter = Filter {
-        owners: numbered(103, "owner"),
-        namespace: String::new(),
-        schema_types: numbered(102, "schema"),
-        aggregate_type: None,
-        aggregate_ids: numbered(101, "quote"),
-    };
+    let filter = Filter::default()
+        .with_owners(go_owners(numbered(103, "owner")))
+        .with_namespace(String::new())
+        .with_schema_types(numbered(102, "schema"))
+        .with_aggregate_ids(numbered(101, "quote"));
     let named = |filter: &Filter| match validate_read_grant(std::slice::from_ref(filter)) {
         Err(ReadFilterError::SelectorLimit {
             selector, values, ..
@@ -155,10 +134,7 @@ fn given_several_selectors_over_the_limit_then_the_first_in_gos_order_is_named()
     assert_eq!(named(&filter), (Selector::Owners, 103));
     let filter = with_owner(filter);
     assert_eq!(named(&filter), (Selector::SchemaTypes, 102));
-    let filter = Filter {
-        schema_types: Vec::new(),
-        ..filter
-    };
+    let filter = filter.with_schema_types(Vec::<String>::new());
     assert_eq!(named(&filter), (Selector::AggregateIds, 101));
 }
 
@@ -194,13 +170,12 @@ fn given_an_owner_that_only_resembles_the_wildcard_then_the_grant_is_accepted() 
 
 #[test]
 fn given_a_grant_filter_without_owners_then_no_other_field_makes_it_acceptable() {
-    let full = Filter {
-        owners: Vec::new(),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["created_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-1"]),
-    };
+    let full = Filter::default()
+        .with_owners(go_owners(Vec::new()))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["created_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-1"]));
     for filter in [Filter::default(), full.clone()] {
         let grant = [owned_by(&["owner-a"]), owned_by(&["owner-b"]), filter];
         let wanted = ReadFilterError::GrantFilterWithoutOwner { branch: 2 };
@@ -230,9 +205,8 @@ fn given_a_client_list_at_the_branch_limit_then_it_is_accepted_and_one_more_is_r
 #[test]
 fn given_a_client_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refused() {
     let build: [(Selector, Build); 2] = [
-        (Selector::SchemaTypes, |schema_types| Filter {
-            schema_types,
-            ..Filter::default()
+        (Selector::SchemaTypes, |schema_types| {
+            Filter::default().with_schema_types(schema_types)
         }),
         (Selector::AggregateIds, of_aggregate_ids),
     ];
@@ -249,18 +223,15 @@ fn given_a_client_selector_at_the_limit_then_it_is_accepted_and_one_more_is_refu
 
 #[test]
 fn given_client_owners_then_they_are_refused_whatever_else_the_filter_holds() {
-    let full = Filter {
-        owners: strings(&["owner-a"]),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["created_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-1"]),
-    };
-    let many = Filter {
-        owners: numbered(101, "owner"),
-        schema_types: numbered(101, "schema"),
-        ..Filter::default()
-    };
+    let full = Filter::default()
+        .with_owners(go_owners(strings(&["owner-a"])))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["created_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-1"]));
+    let many = Filter::default()
+        .with_owners(go_owners(numbered(101, "owner")))
+        .with_schema_types(numbered(101, "schema"));
     for filter in [
         owned_by(&["owner-a"]),
         owned_by(&[""]),

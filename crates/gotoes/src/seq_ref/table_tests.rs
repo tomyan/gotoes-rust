@@ -6,10 +6,12 @@
 
 use serde::Deserialize;
 
+use super::patch::patch;
 use super::{
     MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarker, find_seq_ref_markers,
     patch_seq_ref_markers,
 };
+use crate::Seq;
 
 const GOLDEN: &str = include_str!("../../../../golden/seq_ref.json");
 
@@ -172,10 +174,22 @@ fn given_each_byte_before_or_after_a_negative_marker_when_found_then_the_result_
     assert_edges_are_gos(&table.negative_edges);
 }
 
+/// A patch's result as the table writes it: the bytes, or the refusal's
+/// text.
+fn outcome(
+    result: Result<std::borrow::Cow<'_, [u8]>, crate::SeqRefError>,
+) -> (Option<Vec<u8>>, String) {
+    match result {
+        Ok(patched) => (Some(patched.into_owned()), String::new()),
+        Err(error) => (None, error.to_string()),
+    }
+}
+
 #[test]
 fn given_each_patch_case_when_patched_then_the_result_is_gos() {
     let table = table();
     let mut refused = 0;
+    let mut with_seqs = 0;
     for case in &table.patch {
         let markers: Vec<SeqRefMarker> = case.markers.iter().copied().map(located).collect();
         let data = bytes(&case.data);
@@ -183,14 +197,21 @@ fn given_each_patch_case_when_patched_then_the_result_is_gos() {
         refused += usize::from(expected.is_none());
         assert_eq!(expected.is_none(), !case.error.is_empty(), "{}", case.name);
 
-        let result = match patch_seq_ref_markers(&data, &markers, &case.seqs) {
-            Ok(patched) => (Some(patched.into_owned()), String::new()),
-            Err(error) => (None, error.to_string()),
-        };
-
+        // Every case through the patch the public functions share, which
+        // writes any i64; a case whose sequences are all 1 or more also
+        // through `patch_seq_ref_markers`.
+        let result = outcome(patch(&data, &markers, &case.seqs));
         assert_eq!(result, (expected, case.error.clone()), "{}", case.name);
+
+        let as_seqs: Result<Vec<Seq>, _> = case.seqs.iter().copied().map(Seq::try_from).collect();
+        if let Ok(seqs) = as_seqs {
+            with_seqs += 1;
+            let public = outcome(patch_seq_ref_markers(&data, &markers, &seqs));
+            assert_eq!(public, result, "{}", case.name);
+        }
     }
     assert_eq!(refused, 54, "the cases Go refuses");
+    assert_eq!(with_seqs, 76, "the cases whose sequences are all 1 or more");
 }
 
 #[test]
@@ -202,7 +223,10 @@ fn given_each_byte_in_a_span_when_patched_then_the_refusal_quotes_it_as_go_does(
         let data = bytes(byte);
         assert_eq!(data, [u8::try_from(value).expect("256 rows")]);
 
-        let refusal = patch_seq_ref_markers(&data, &[marker], &[1, 2, 3, 4, 5])
+        let seqs: Vec<Seq> = (1..=5)
+            .map(|seq| Seq::try_from(seq).expect("a sequence"))
+            .collect();
+        let refusal = patch_seq_ref_markers(&data, &[marker], &seqs)
             .expect_err("one byte is not the marker")
             .to_string();
 

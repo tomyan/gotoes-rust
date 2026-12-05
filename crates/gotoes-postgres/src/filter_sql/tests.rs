@@ -5,7 +5,7 @@
 //! database (Go: `filter_contract_test.go`), which a later slice has; here
 //! the text and the parameters are held to Go's.
 
-use gotoes::Filter;
+use gotoes::{Filter, Owners};
 use serde::Deserialize;
 
 use super::{QueryArgs, filter_conditions, filters_condition};
@@ -48,14 +48,26 @@ struct GoFilter {
 }
 
 impl From<GoFilter> for Filter {
+    /// The filter as Go reads it: an empty owner list is every owner, an
+    /// empty namespace every namespace.
     fn from(filter: GoFilter) -> Self {
-        Self {
-            owners: filter.owners.unwrap_or_default(),
-            namespace: filter.namespace,
-            schema_types: filter.schema_types.unwrap_or_default(),
-            aggregate_type: filter.aggregate_type,
-            aggregate_ids: filter.aggregate_ids.unwrap_or_default(),
-        }
+        let mut converted = Self::default()
+            .with_owners(go_owners(filter.owners.unwrap_or_default()))
+            .with_namespace(filter.namespace)
+            .with_schema_types(filter.schema_types.unwrap_or_default())
+            .with_aggregate_ids(filter.aggregate_ids.unwrap_or_default());
+        converted.aggregate_type = filter.aggregate_type;
+        converted
+    }
+}
+
+/// The owners of a Go filter's list, as Go reads it: an empty list is
+/// every owner.
+fn go_owners(owners: Vec<String>) -> Owners {
+    if owners.is_empty() {
+        Owners::Any
+    } else {
+        Owners::Only(owners)
     }
 }
 
@@ -177,15 +189,10 @@ fn given_no_filters_then_there_is_no_condition_and_an_empty_filter_is_true() {
 
 #[test]
 fn given_two_filters_then_they_are_joined_with_or_in_one_pair_of_parentheses() {
-    let review = Filter {
-        owners: vec!["review".to_owned()],
-        ..Filter::default()
-    };
-    let payment = Filter {
-        namespace: "payments".to_owned(),
-        aggregate_ids: vec!["p-2".to_owned()],
-        ..Filter::default()
-    };
+    let review = Filter::default().with_owners(go_owners(vec!["review".to_owned()]));
+    let payment = Filter::default()
+        .with_namespace("payments".to_owned())
+        .with_aggregate_ids(vec!["p-2".to_owned()]);
 
     let (condition, args) = filters_condition(&[review, payment]);
 
@@ -198,17 +205,59 @@ fn given_two_filters_then_they_are_joined_with_or_in_one_pair_of_parentheses() {
 
 #[test]
 fn given_the_wildcard_among_owners_then_no_owner_condition_and_no_owner_parameter() {
-    let filter = Filter {
-        owners: vec!["a".to_owned(), "*".to_owned(), "b".to_owned()],
-        namespace: "delivery".to_owned(),
-        ..Filter::default()
-    };
+    let filter = Filter::default()
+        .with_owners(go_owners(vec![
+            "a".to_owned(),
+            "*".to_owned(),
+            "b".to_owned(),
+        ]))
+        .with_namespace("delivery".to_owned());
     let mut args = QueryArgs::default();
 
     let conditions = filter_conditions(&filter, true, &mut args);
 
     assert_eq!(conditions, ["namespace = $1"]);
     assert_eq!(args.values(), ["delivery"]);
+}
+
+// No Go test: Go cannot write an empty list of owners that matches no
+// owner, or a namespace that is set and empty (slice I6).
+#[test]
+fn given_an_empty_list_of_owners_then_the_owner_condition_is_false_with_no_parameter() {
+    let filter = Filter::default()
+        .with_owners(Owners::Only(Vec::new()))
+        .with_namespace("delivery")
+        .with_aggregate_ids(["quote-1"]);
+    let mut args = QueryArgs::default();
+    args.add("earlier");
+
+    let conditions = filter_conditions(&filter, true, &mut args);
+
+    assert_eq!(
+        conditions,
+        ["FALSE", "namespace = $2", "aggregate_id IN ($3)"]
+    );
+    assert_eq!(args.values(), ["earlier", "delivery", "quote-1"]);
+    let (condition, _) =
+        filters_condition(&[Filter::default().with_owners(Owners::Only(Vec::new()))]);
+    assert_eq!(condition.as_deref(), Some("(FALSE)"));
+}
+
+#[test]
+fn given_an_empty_namespace_value_then_it_is_a_namespace_condition_with_an_empty_parameter() {
+    let mut filter = Filter::default().with_owners(Owners::Only(vec!["team:demo".to_owned()]));
+    filter.namespace = Some(String::new());
+    let mut args = QueryArgs::default();
+
+    let conditions = filter_conditions(&filter, true, &mut args);
+
+    assert_eq!(conditions, ["owner IN ($1)", "namespace = $2"]);
+    assert_eq!(args.values(), ["team:demo", ""]);
+    let no_namespace = Filter::default().with_namespace("");
+    assert_eq!(
+        filter_conditions(&no_namespace, true, &mut QueryArgs::default()),
+        Vec::<String>::new()
+    );
 }
 
 /// A linear congruential sequence with a fixed seed (the multiplier and
@@ -280,13 +329,18 @@ fn generated_list(sequence: &mut Sequence) -> Vec<String> {
     values
 }
 
-fn generated_filter(sequence: &mut Sequence) -> Filter {
-    Filter {
-        owners: generated_list(sequence),
-        namespace: generated_value(sequence),
-        schema_types: generated_list(sequence),
-        aggregate_type: (sequence.below(3) != 0).then(|| generated_value(sequence)),
-        aggregate_ids: generated_list(sequence),
+fn generated_filter(sequence: &mut Sequence) -> GoFilter {
+    let owners = Some(generated_list(sequence));
+    let namespace = generated_value(sequence);
+    let schema_types = Some(generated_list(sequence));
+    let aggregate_type = (sequence.below(3) != 0).then(|| generated_value(sequence));
+    let aggregate_ids = Some(generated_list(sequence));
+    GoFilter {
+        owners,
+        namespace,
+        schema_types,
+        aggregate_type,
+        aggregate_ids,
     }
 }
 
@@ -296,10 +350,13 @@ fn generated_filter(sequence: &mut Sequence) -> Filter {
 /// them is exactly `*`; the namespace unless empty; the aggregate type
 /// whenever it is set; the aggregate IDs and schema types unless empty, and
 /// schema types only when included.
-fn gos_fields(filter: &Filter, include_schema_types: bool) -> Vec<(&str, bool, Vec<String>)> {
+fn gos_fields(filter: &GoFilter, include_schema_types: bool) -> Vec<(&str, bool, Vec<String>)> {
+    let owners = filter.owners.clone().unwrap_or_default();
+    let aggregate_ids = filter.aggregate_ids.clone().unwrap_or_default();
+    let schema_types = filter.schema_types.clone().unwrap_or_default();
     let mut fields = Vec::new();
-    if !filter.owners.is_empty() && !filter.owners.iter().any(|owner| owner == "*") {
-        fields.push(("owner", true, filter.owners.clone()));
+    if !owners.is_empty() && !owners.iter().any(|owner| owner == "*") {
+        fields.push(("owner", true, owners));
     }
     if !filter.namespace.is_empty() {
         fields.push(("namespace", false, vec![filter.namespace.clone()]));
@@ -307,11 +364,11 @@ fn gos_fields(filter: &Filter, include_schema_types: bool) -> Vec<(&str, bool, V
     if let Some(aggregate_type) = &filter.aggregate_type {
         fields.push(("aggregate_type", false, vec![aggregate_type.clone()]));
     }
-    if !filter.aggregate_ids.is_empty() {
-        fields.push(("aggregate_id", true, filter.aggregate_ids.clone()));
+    if !aggregate_ids.is_empty() {
+        fields.push(("aggregate_id", true, aggregate_ids));
     }
-    if include_schema_types && !filter.schema_types.is_empty() {
-        fields.push(("schema_type", true, filter.schema_types.clone()));
+    if include_schema_types && !schema_types.is_empty() {
+        fields.push(("schema_type", true, schema_types));
     }
     fields
 }
@@ -319,7 +376,7 @@ fn gos_fields(filter: &Filter, include_schema_types: bool) -> Vec<(&str, bool, V
 /// The conditions and parameters Go writes for `filter` after `preceding`
 /// parameters.
 fn gos_conditions(
-    filter: &Filter,
+    filter: &GoFilter,
     include_schema_types: bool,
     preceding: usize,
 ) -> (Vec<String>, Vec<String>) {
@@ -350,7 +407,8 @@ fn gos_conditions(
 fn given_generated_filters_then_the_parameters_are_the_field_values_unchanged_in_gos_order() {
     let mut sequence = Sequence(29);
     for case in 0..3000 {
-        let filter = generated_filter(&mut sequence);
+        let go_filter = generated_filter(&mut sequence);
+        let filter = Filter::from(go_filter.clone());
         let include_schema_types = sequence.below(2) == 0;
         let preceding = sequence.below(4);
         let mut args = QueryArgs::default();
@@ -361,7 +419,7 @@ fn given_generated_filters_then_the_parameters_are_the_field_values_unchanged_in
         let conditions = filter_conditions(&filter, include_schema_types, &mut args);
 
         let (wanted_conditions, wanted_values) =
-            gos_conditions(&filter, include_schema_types, preceding);
+            gos_conditions(&go_filter, include_schema_types, preceding);
         let label = format!("case {case}: {filter:?}, schema types {include_schema_types}");
         assert_eq!(conditions, wanted_conditions, "{label}");
         assert_eq!(args.values()[preceding..], wanted_values, "{label}");

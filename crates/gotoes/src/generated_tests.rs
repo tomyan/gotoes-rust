@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use crate::{HealthCondition, HealthState, ParseHealthError, refuse_reserved_key};
+use crate::{HealthCondition, HealthState, ParseHealthError, check_reserved_key};
 
 /// The strings of Go's three states.
 const STATE_NAMES: [&str; 3] = ["ok", "degraded", "failed"];
@@ -240,7 +240,7 @@ fn is_reserved(namespace: &str, aggregate_type: &str) -> bool {
 
 /// Checks one key and returns whether it was refused.
 fn check_key(namespace: &str, aggregate_type: &str) -> bool {
-    let result = refuse_reserved_key(namespace, aggregate_type);
+    let result = check_reserved_key(namespace, aggregate_type);
     assert_eq!(
         result.is_err(),
         is_reserved(namespace, aggregate_type),

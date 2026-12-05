@@ -1,7 +1,7 @@
 //! The read-filter rules: what a read grant must be, what a client may ask
 //! for, and the intersection of the two.
 
-use gotoes::{Filter, OWNER_WILDCARD};
+use gotoes::{Filter, Owners};
 
 mod intersection;
 mod refusal;
@@ -12,6 +12,8 @@ pub use refusal::{FilterSource, ReadFilterError, Selector};
 mod attack_tests;
 #[cfg(test)]
 mod intersection_tests;
+#[cfg(test)]
+mod owners_tests;
 #[cfg(test)]
 mod property_tests;
 #[cfg(test)]
@@ -33,20 +35,15 @@ mod value_tests;
 /// # Examples
 ///
 /// ```
-/// use gotoes::Filter;
+/// use gotoes::{Filter, Owners};
 /// use gotoes_authorise::{ReadFilterError, ReadGrant};
 ///
-/// let carrier = Filter {
-///     owners: vec!["carrier:north".to_owned()],
-///     ..Filter::default()
-/// };
+/// let carrier =
+///     Filter::default().with_owners(Owners::Only(vec!["carrier:north".to_owned()]));
 /// let grant = ReadGrant::try_from(vec![carrier.clone()])?;
 /// assert_eq!(grant.filters(), &[carrier]);
 ///
-/// let anyone = Filter {
-///     owners: vec!["*".to_owned()],
-///     ..Filter::default()
-/// };
+/// let anyone = Filter::default().with_owners(Owners::Only(vec![Owners::WILDCARD.to_owned()]));
 /// let refusal = ReadGrant::try_from(vec![anyone]).unwrap_err();
 /// assert_eq!(refusal, ReadFilterError::GrantFilterNonConcreteOwner { branch: 0 });
 /// # Ok::<(), ReadFilterError>(())
@@ -101,18 +98,13 @@ impl ReadGrant {
     /// # Examples
     ///
     /// ```
-    /// use gotoes::Filter;
+    /// use gotoes::{Filter, Owners};
     /// use gotoes_authorise::{ClientFilters, ReadFilterError, ReadGrant};
     ///
-    /// let grant = ReadGrant::try_from(vec![Filter {
-    ///     owners: vec!["carrier:north".to_owned()],
-    ///     namespace: "quotes".to_owned(),
-    ///     ..Filter::default()
-    /// }])?;
-    /// let billing = ClientFilters::try_from(vec![Filter {
-    ///     namespace: "billing".to_owned(),
-    ///     ..Filter::default()
-    /// }])?;
+    /// let north = Owners::Only(vec!["carrier:north".to_owned()]);
+    /// let grant =
+    ///     ReadGrant::try_from(vec![Filter::default().with_owners(north).with_namespace("quotes")])?;
+    /// let billing = ClientFilters::try_from(vec![Filter::default().with_namespace("billing")])?;
     /// assert_eq!(grant.narrow(&billing), Err(ReadFilterError::EmptyIntersection));
     /// assert_eq!(grant.narrow(&ClientFilters::default())?, grant);
     /// # Ok::<(), ReadFilterError>(())
@@ -150,20 +142,15 @@ impl TryFrom<Vec<Filter>> for ReadGrant {
 /// # Examples
 ///
 /// ```
-/// use gotoes::Filter;
+/// use gotoes::{Filter, Owners};
 /// use gotoes_authorise::{ClientFilters, ReadFilterError};
 ///
-/// let received = Filter {
-///     schema_types: vec!["quote_received_v1".to_owned()],
-///     ..Filter::default()
-/// };
+/// let received = Filter::default().with_schema_types(["quote_received_v1"]);
 /// let asked = ClientFilters::try_from(vec![received.clone()])?;
 /// assert_eq!(asked.filters(), &[received]);
 ///
-/// let widened = Filter {
-///     owners: vec!["carrier:south".to_owned()],
-///     ..Filter::default()
-/// };
+/// let widened =
+///     Filter::default().with_owners(Owners::Only(vec!["carrier:south".to_owned()]));
 /// let refusal = ClientFilters::try_from(vec![widened]).unwrap_err();
 /// assert_eq!(refusal, ReadFilterError::ClientFilterWithOwners { branch: 0 });
 /// # Ok::<(), ReadFilterError>(())
@@ -216,19 +203,31 @@ fn validate_read_grant(filters: &[Filter]) -> Result<(), ReadFilterError> {
     }
     for (branch, filter) in filters.iter().enumerate() {
         validate_selector_cardinality(FilterSource::Grant, branch, filter)?;
-        if filter.owners.is_empty() {
-            return Err(ReadFilterError::GrantFilterWithoutOwner { branch });
-        }
-        if !filter.owners.iter().all(|owner| is_concrete(owner)) {
+        let owners = match &filter.owners {
+            Owners::Only(owners) if !owners.is_empty() => owners,
+            Owners::Any | Owners::Only(_) => {
+                return Err(ReadFilterError::GrantFilterWithoutOwner { branch });
+            }
+        };
+        if !owners.iter().all(|owner| is_concrete(owner)) {
             return Err(ReadFilterError::GrantFilterNonConcreteOwner { branch });
         }
     }
     Ok(())
 }
 
+/// How many owners `owners` lists: none for [`Owners::Any`], which is Go's
+/// empty list.
+const fn owner_count(owners: &Owners) -> usize {
+    match owners {
+        Owners::Any => 0,
+        Owners::Only(owners) => owners.len(),
+    }
+}
+
 /// True for an owner that names one owner: not empty and not the wildcard.
 fn is_concrete(owner: &str) -> bool {
-    !owner.is_empty() && owner != OWNER_WILDCARD
+    !owner.is_empty() && owner != Owners::WILDCARD
 }
 
 /// Go's `validateClientFilters`.
@@ -241,7 +240,7 @@ fn validate_client_filters(filters: &[Filter]) -> Result<(), ReadFilterError> {
         });
     }
     for (branch, filter) in filters.iter().enumerate() {
-        if !filter.owners.is_empty() {
+        if filter.owners != Owners::Any {
             return Err(ReadFilterError::ClientFilterWithOwners { branch });
         }
         validate_selector_cardinality(FilterSource::Client, branch, filter)?;
@@ -258,7 +257,7 @@ fn validate_selector_cardinality(
     filter: &Filter,
 ) -> Result<(), ReadFilterError> {
     let selectors = [
-        (Selector::Owners, filter.owners.len()),
+        (Selector::Owners, owner_count(&filter.owners)),
         (Selector::SchemaTypes, filter.schema_types.len()),
         (Selector::AggregateIds, filter.aggregate_ids.len()),
     ];

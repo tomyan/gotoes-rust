@@ -22,7 +22,7 @@ fn boxed(text: &str) -> Arc<dyn StdError + Send + Sync> {
 fn causes() -> Vec<PrepareCause> {
     vec![
         PrepareCause::ReservedKey(
-            crate::refuse_reserved_key("system", "system").expect_err("reserved"),
+            crate::check_reserved_key("system", "system").expect_err("reserved"),
         ),
         PrepareCause::AggregateTypeRequired,
         PrepareCause::AggregateIdRequired,
@@ -34,9 +34,20 @@ fn causes() -> Vec<PrepareCause> {
             sequences: 2,
         },
         PrepareCause::MarkerSource(boxed("no entropy")),
-        PrepareCause::Markers(SeqRefError::MarkerSourceRepeats),
+        PrepareCause::Markers(SeqRefError::MarkerMissing {
+            batch_index: 0,
+            marker: 1,
+        }),
         PrepareCause::ExpiryOutOfRange(datetime!(1969-12-31 00:00:00 UTC)),
     ]
+}
+
+/// The refusal of `marker`, missing from the data.
+const fn missing(marker: i64) -> SeqRefError {
+    SeqRefError::MarkerMissing {
+        batch_index: 0,
+        marker,
+    }
 }
 
 // No Go test: Go's errors are compared by text.
@@ -91,8 +102,8 @@ fn different_pairs() -> Vec<(PrepareCause, PrepareCause)> {
             },
         ),
         (
-            PrepareCause::Markers(SeqRefError::MarkerSourceRepeats),
-            PrepareCause::Markers(SeqRefError::MarkerOutOfRange(7)),
+            PrepareCause::Markers(missing(1)),
+            PrepareCause::Markers(missing(2)),
         ),
     ]
 }

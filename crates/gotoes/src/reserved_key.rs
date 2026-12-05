@@ -68,15 +68,25 @@ impl StoreError for ReservedKeyError {
     }
 }
 
-/// Refuses an event that would be written under one of the reserved keys,
-/// whatever its owner. The comparison is exact: no other spelling of a
-/// reserved value is refused.
+/// Checks that an event would not be written under one of the reserved
+/// keys, whatever its owner. The comparison is exact: no other spelling of
+/// a reserved value is refused. Go: `store.RefuseReservedKey`.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::check_reserved_key;
+///
+/// assert!(check_reserved_key("quotes", "delivery").is_ok());
+/// let refused = check_reserved_key("system", "watermark").unwrap_err();
+/// assert_eq!(refused.aggregate_type(), "watermark");
+/// ```
 ///
 /// # Errors
 ///
 /// Returns an error naming the key when `namespace` is `system` and
 /// `aggregate_type` is `system` or `watermark`.
-pub fn refuse_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
+pub fn check_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
     if namespace != RESERVED_NAMESPACE {
         return Ok(());
     }

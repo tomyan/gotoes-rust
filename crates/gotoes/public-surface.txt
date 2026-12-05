@@ -38,7 +38,9 @@ src/error.rs: Seq(SeqOutOfRange),
 src/error.rs: ParseSeq(ParseSeqError),
 src/error.rs: ReservedKey(ReservedKeyError),
 src/error.rs: SeqRef(SeqRefError),
+src/error.rs: DrawMarker(DrawMarkerError),
 src/error.rs: ParseHealth(ParseHealthError),
+src/error.rs: ParseConflictReason(ParseConflictReasonError),
 src/error.rs: Prepare(PrepareError),
 src/error.rs: Register(RegisterError),
 src/error.rs: Decode(DecodeError),
@@ -50,6 +52,8 @@ src/error.rs: impl From<SeqOutOfRange> for Error {
 src/error.rs: impl From<ParseSeqError> for Error {
 src/error.rs: impl From<ReservedKeyError> for Error {
 src/error.rs: impl From<SeqRefError> for Error {
+src/error.rs: impl From<DrawMarkerError> for Error {
+src/error.rs: impl From<ParseConflictReasonError> for Error {
 src/error.rs: impl From<ParseHealthError> for Error {
 src/error.rs: impl From<PrepareError> for Error {
 src/error.rs: impl From<RegisterError> for Error {
@@ -62,6 +66,7 @@ src/event.rs: #[serde(deserialize_with = "present")]
 src/event.rs: pub data: T,
 src/event.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
+src/event.rs: #[non_exhaustive]
 src/event.rs: pub struct EventMetadata {
 src/event.rs: pub seq: Seq,
 src/event.rs: pub id: String,
@@ -79,12 +84,28 @@ src/event.rs: skip_serializing_if = "Option::is_none"
 src/event.rs: )]
 src/event.rs: pub erasure: Option<ErasureConfig>,
 src/event.rs: pub origin: Origin,
+src/event.rs: impl EventMetadata {
+src/event.rs: #[must_use]
+src/event.rs: pub fn new(
+src/event.rs: seq: Seq,
+src/event.rs: key: EventKey,
+src/event.rs: created: OffsetDateTime,
+src/event.rs: schema_type: impl Into<String>,
+src/event.rs: origin: Origin,
+src/event.rs: ) -> Self {
+src/event.rs: #[must_use]
+src/event.rs: pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct Origin {
 src/event.rs: pub actor: String,
-src/event.rs: #[serde(default, skip_serializing_if = "String::is_empty")]
-src/event.rs: pub agent: String,
+src/event.rs: #[serde(default, deserialize_with = "agent", skip_serializing_if = "no_agent")]
+src/event.rs: pub agent: Option<String>,
+src/event.rs: impl Origin {
+src/event.rs: #[must_use]
+src/event.rs: pub fn new(actor: impl Into<String>) -> Self {
+src/event.rs: #[must_use]
+src/event.rs: pub fn with_agent(mut self, agent: impl Into<String>) -> Self {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct ErasureConfig {
@@ -98,17 +119,44 @@ src/event.rs: impl Serialize for $name {
 src/event.rs: impl<'de> Deserialize<'de> for $name {
 src/event.rs: impl<T: Serialize> Serialize for Event<T> {
 src/event.rs: impl<'de, T: Deserialize<'de>> Deserialize<'de> for Event<T> {
-src/filter.rs: pub const OWNER_WILDCARD: &str = "*";
 src/filter.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/filter.rs: #[non_exhaustive]
 src/filter.rs: pub struct Filter {
-src/filter.rs: pub owners: Vec<String>,
-src/filter.rs: pub namespace: String,
+src/filter.rs: pub owners: Owners,
+src/filter.rs: pub namespace: Option<String>,
 src/filter.rs: pub schema_types: Vec<String>,
 src/filter.rs: pub aggregate_type: Option<String>,
 src/filter.rs: pub aggregate_ids: Vec<String>,
 src/filter.rs: impl Filter {
 src/filter.rs: #[must_use]
+src/filter.rs: pub fn with_owners(mut self, owners: Owners) -> Self {
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn with_schema_types(
+src/filter.rs: mut self,
+src/filter.rs: schema_types: impl IntoIterator<Item = impl Into<String>>,
+src/filter.rs: ) -> Self {
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn with_aggregate_type(mut self, aggregate_type: impl Into<String>) -> Self {
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn with_aggregate_ids(
+src/filter.rs: mut self,
+src/filter.rs: aggregate_ids: impl IntoIterator<Item = impl Into<String>>,
+src/filter.rs: ) -> Self {
+src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches(&self, metadata: &EventMetadata) -> bool {
+src/filter.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/filter.rs: pub enum Owners {
+src/filter.rs: #[default]
+src/filter.rs: Any,
+src/filter.rs: Only(Vec<String>),
+src/filter.rs: impl Owners {
+src/filter.rs: pub const WILDCARD: &str = "*";
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn matches(&self, owner: &str) -> bool {
+src/filter.rs: #[must_use]
+src/filter.rs: pub fn listed(&self) -> Option<&[String]> {
 src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
 src/go_quote.rs: impl fmt::Display for GoQuoted<'_> {
@@ -184,32 +232,47 @@ src/idempotency.rs: #[non_exhaustive]
 src/idempotency.rs: pub enum IdempotencyConflictReason {
 src/idempotency.rs: SchemaTypeDiffers,
 src/idempotency.rs: PayloadDiffers,
+src/idempotency.rs: impl IdempotencyConflictReason {
+src/idempotency.rs: #[must_use]
+src/idempotency.rs: pub const fn as_str(self) -> &'static str {
 src/idempotency.rs: impl fmt::Display for IdempotencyConflictReason {
+src/idempotency.rs: impl FromStr for IdempotencyConflictReason {
+src/idempotency.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/idempotency.rs: pub struct ParseConflictReasonError(String);
+src/idempotency.rs: impl fmt::Display for ParseConflictReasonError {
+src/idempotency.rs: impl std::error::Error for ParseConflictReasonError {}
+src/idempotency.rs: impl StoreError for ParseConflictReasonError {
+src/idempotency.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/idempotency.rs: pub struct EventContent<'a> {
+src/idempotency.rs: pub schema_type: &'a str,
+src/idempotency.rs: pub data: &'a [u8],
 src/idempotency.rs: #[must_use]
 src/idempotency.rs: pub fn idempotency_conflict_reason(
-src/idempotency.rs: prepared_schema_type: &str,
-src/idempotency.rs: prepared_data: &[u8],
-src/idempotency.rs: stored_schema_type: &str,
-src/idempotency.rs: stored_data: &[u8],
+src/idempotency.rs: prepared: EventContent<'_>,
+src/idempotency.rs: stored: EventContent<'_>,
 src/idempotency.rs: ) -> Option<IdempotencyConflictReason> {
 src/idempotency.rs: #[must_use]
 src/idempotency.rs: pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
 src/lib.rs: pub use error::{Error, StoreError, StoreErrorKind};
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
-src/lib.rs: pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
+src/lib.rs: pub use filter::{Filter, Owners, matches_filters};
 src/lib.rs: pub use health::{
 src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 src/lib.rs: };
-src/lib.rs: pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+src/lib.rs: pub use idempotency::{
+src/lib.rs: EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
+src/lib.rs: idempotency_conflict_reason,
+src/lib.rs: };
 src/lib.rs: pub use payload::{EventSeqRef, Payload};
 src/lib.rs: pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 src/lib.rs: pub use registry::{DecodeError, Decoded, RegisterError, Registry};
-src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
+src/lib.rs: pub use reserved_key::{ReservedKeyError, check_reserved_key};
 src/lib.rs: pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 src/lib.rs: pub use seq_ref::{
-src/lib.rs: MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, SeqRefMarkers,
-src/lib.rs: find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,
+src/lib.rs: DrawMarkerError, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, RandomSourceError, SeqRefError,
+src/lib.rs: SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
+src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/payload/encoding.rs: impl ModeGuard {
@@ -315,7 +378,7 @@ src/prepare.rs: ) -> Result<Self, PrepareError>
 src/prepare.rs: where
 src/prepare.rs: P: Payload,
 src/prepare.rs: S: FnMut() -> Result<i64, E>,
-src/prepare.rs: E: From<SeqRefError> + Into<Box<dyn StdError + Send + Sync>>,
+src/prepare.rs: E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
 src/prepare.rs: {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
 src/query_options.rs: #[non_exhaustive]
@@ -424,7 +487,7 @@ src/reserved_key.rs: pub const fn aggregate_type(&self) -> &str {
 src/reserved_key.rs: impl fmt::Display for ReservedKeyError {
 src/reserved_key.rs: impl std::error::Error for ReservedKeyError {}
 src/reserved_key.rs: impl StoreError for ReservedKeyError {
-src/reserved_key.rs: pub fn refuse_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
+src/reserved_key.rs: pub fn check_reserved_key(namespace: &str, aggregate_type: &str) -> Result<(), ReservedKeyError> {
 src/seq.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 src/seq.rs: pub struct Seq(i64);
 src/seq.rs: impl Seq {
@@ -453,12 +516,23 @@ src/seq.rs: OutOfRange(SeqOutOfRange),
 src/seq.rs: impl fmt::Display for ParseSeqError {
 src/seq.rs: impl std::error::Error for ParseSeqError {
 src/seq.rs: impl StoreError for ParseSeqError {
+src/seq_ref/draw_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/seq_ref/draw_error.rs: #[non_exhaustive]
+src/seq_ref/draw_error.rs: pub enum DrawMarkerError {
+src/seq_ref/draw_error.rs: RandomSource(RandomSourceError),
+src/seq_ref/draw_error.rs: MarkerOutOfRange(i64),
+src/seq_ref/draw_error.rs: MarkerSourceRepeats,
+src/seq_ref/draw_error.rs: impl fmt::Display for DrawMarkerError {
+src/seq_ref/draw_error.rs: impl std::error::Error for DrawMarkerError {
+src/seq_ref/draw_error.rs: impl StoreError for DrawMarkerError {
+src/seq_ref/draw_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/seq_ref/draw_error.rs: pub struct RandomSourceError(getrandom::Error);
+src/seq_ref/draw_error.rs: impl RandomSourceError {
+src/seq_ref/draw_error.rs: impl fmt::Display for RandomSourceError {
+src/seq_ref/draw_error.rs: impl std::error::Error for RandomSourceError {}
 src/seq_ref/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/seq_ref/error.rs: #[non_exhaustive]
 src/seq_ref/error.rs: pub enum SeqRefError {
-src/seq_ref/error.rs: Draw(String),
-src/seq_ref/error.rs: MarkerOutOfRange(i64),
-src/seq_ref/error.rs: MarkerSourceRepeats,
 src/seq_ref/error.rs: MarkerMissing {
 src/seq_ref/error.rs: batch_index: usize,
 src/seq_ref/error.rs: marker: i64,
@@ -504,23 +578,25 @@ src/seq_ref/find.rs: markers: &[SeqRefMarker],
 src/seq_ref/find.rs: ) -> Result<Vec<SeqRefMarker>, SeqRefError> {
 src/seq_ref/markers.rs: pub const MIN_SEQ_REF_MARKER: i64 = 1_000_000_000_000_000;
 src/seq_ref/markers.rs: pub const MAX_SEQ_REF_MARKER: i64 = (1 << 53) - 1;
-src/seq_ref/markers.rs: pub fn random_seq_ref_marker() -> Result<i64, SeqRefError> {
+src/seq_ref/markers.rs: pub fn random_seq_ref_marker() -> Result<i64, DrawMarkerError> {
 src/seq_ref/markers.rs: #[derive(Debug)]
 src/seq_ref/markers.rs: pub struct SeqRefMarkers<S> {
-src/seq_ref/markers.rs: impl<S: FnMut() -> Result<i64, E>, E: From<SeqRefError>> SeqRefMarkers<S> {
+src/seq_ref/markers.rs: impl<S: FnMut() -> Result<i64, E>, E: From<DrawMarkerError>> SeqRefMarkers<S> {
 src/seq_ref/markers.rs: #[must_use]
 src/seq_ref/markers.rs: pub fn new(source: S) -> Self {
-src/seq_ref/markers.rs: #[expect(
-src/seq_ref/markers.rs: clippy::should_implement_trait,
-src/seq_ref/markers.rs: reason = "Go's name. It is not an iterator's next: it returns a refusal and never ends"
-src/seq_ref/markers.rs: )]
-src/seq_ref/markers.rs: pub fn next(&mut self) -> Result<i64, E> {
+src/seq_ref/markers.rs: pub fn draw(&mut self) -> Result<i64, E> {
 src/seq_ref/patch.rs: pub fn patch_seq_ref_markers<'a>(
 src/seq_ref/patch.rs: data: &'a [u8],
 src/seq_ref/patch.rs: markers: &[SeqRefMarker],
-src/seq_ref/patch.rs: seqs: &[i64],
+src/seq_ref/patch.rs: seqs: &[Seq],
 src/seq_ref/patch.rs: ) -> Result<Cow<'a, [u8]>, SeqRefError> {
+src/seq_ref/patch.rs: pub fn seq_refs_as_written<'a>(
+src/seq_ref/patch.rs: data: &'a [u8],
+src/seq_ref/patch.rs: markers: &[SeqRefMarker],
+src/seq_ref/patch.rs: position: usize,
+src/seq_ref/patch.rs: ) -> Result<Cow<'a, [u8]>, SeqRefError> {
+src/seq_ref.rs: pub use draw_error::{DrawMarkerError, RandomSourceError};
 src/seq_ref.rs: pub use error::SeqRefError;
 src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
 src/seq_ref.rs: pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
-src/seq_ref.rs: pub use patch::patch_seq_ref_markers;
+src/seq_ref.rs: pub use patch::{patch_seq_ref_markers, seq_refs_as_written};

@@ -12,26 +12,27 @@ use time::macros::datetime;
 
 use crate::error::{StoreError, StoreErrorKind};
 use crate::{
-    EventParams, EventSeqRef, Payload, PrepareCause, PrepareError, PreparedEvent, SeqRefError,
-    SeqRefMarker, SeqRefMarkers,
+    DrawMarkerError, EventParams, EventSeqRef, Payload, PrepareCause, PrepareError, PreparedEvent,
+    SeqRefError, SeqRefMarker, SeqRefMarkers,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-04 09:30:00 UTC);
 pub(super) const MARKER_A: i64 = 1_234_567_890_123_456;
 pub(super) const MARKER_B: i64 = 6_543_210_987_654_321;
 
-/// A source handing out `values` in order, counting its draws.
-fn fixed_markers<'a>(
+/// A source handing out `values` in order, counting its draws, and failing
+/// once they are spent.
+fn spent_markers<'a>(
     values: &'a [i64],
     draws: &'a Cell<usize>,
-) -> impl FnMut() -> Result<i64, SeqRefError> + 'a {
+) -> impl FnMut() -> Result<i64, DrawMarkerError> + 'a {
     move || {
         let index = draws.get();
         draws.set(index + 1);
         values
             .get(index)
             .copied()
-            .ok_or_else(|| SeqRefError::Draw("the fixed markers are spent".to_owned()))
+            .ok_or(DrawMarkerError::MarkerSourceRepeats)
     }
 }
 
@@ -47,7 +48,7 @@ pub(super) fn prepare_with<P: Payload>(
         params,
         "default",
         NOW,
-        &mut SeqRefMarkers::new(fixed_markers(values, draws)),
+        &mut SeqRefMarkers::new(spent_markers(values, draws)),
     )
 }
 
@@ -193,11 +194,11 @@ impl std::error::Error for EntropyUnavailable {}
 #[derive(Debug)]
 enum SourceError {
     Entropy(EntropyUnavailable),
-    Markers(SeqRefError),
+    Markers(DrawMarkerError),
 }
 
-impl From<SeqRefError> for SourceError {
-    fn from(error: SeqRefError) -> Self {
+impl From<DrawMarkerError> for SourceError {
+    fn from(error: DrawMarkerError) -> Self {
         Self::Markers(error)
     }
 }

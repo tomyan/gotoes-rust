@@ -17,7 +17,7 @@ use crate::{ErasureConfig, Origin};
 ///
 /// let params = EventParams::new("delivery", "delivery-1", "a payload")
 ///     .with_namespace("quotes")
-///     .with_origin(Origin { actor: "carrier:acme".to_owned(), agent: String::new() });
+///     .with_origin(Origin::new("carrier:acme"));
 /// assert_eq!(params.namespace.as_deref(), Some("quotes"));
 /// assert_eq!(params.owner, None);
 /// ```

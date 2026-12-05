@@ -2,11 +2,13 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::Seq;
 use crate::object_only::ObjectOnly;
+use crate::{EventKey, Seq};
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
+#[cfg(test)]
+mod builder_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
@@ -45,9 +47,40 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 /// The metadata of an event.
 ///
 /// Decoding refuses JSON in which a field other than `erasure` or
-/// `origin.agent` is absent, naming the field.
+/// `origin.agent` is absent, naming the field. Outside this crate one is
+/// made with [`EventMetadata::new`] or decoded.
+///
+/// # Examples
+///
+/// The metadata a store gives a carrier's quote it has stored at
+/// sequence 7:
+///
+/// ```
+/// use gotoes::{ErasureConfig, EventKey, EventMetadata, Origin, Seq};
+/// use time::macros::datetime;
+///
+/// let key = EventKey {
+///     owner: "team:demo".to_owned(),
+///     namespace: "quotes".to_owned(),
+///     aggregate_type: "delivery".to_owned(),
+///     aggregate_id: "delivery-1".to_owned(),
+///     id: "quote-event-7".to_owned(),
+/// };
+/// let metadata = EventMetadata::new(
+///     Seq::try_from(7)?,
+///     key,
+///     datetime!(2026-12-03 9:30 UTC),
+///     "quote_received_v1",
+///     Origin::new("carrier:acme").with_agent("quote-gateway"),
+/// )
+/// .with_erasure(ErasureConfig { expires_at: Some(datetime!(2027-03-03 0:00 UTC)) });
+/// assert_eq!(metadata.aggregate_id, "delivery-1");
+/// assert_eq!(metadata.origin.agent.as_deref(), Some("quote-gateway"));
+/// # Ok::<(), gotoes::SeqOutOfRange>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
+#[non_exhaustive]
 pub struct EventMetadata {
     /// The sequence the store assigned. Sequences count from 1 and increase.
     pub seq: Seq,
@@ -77,19 +110,101 @@ pub struct EventMetadata {
     pub origin: Origin,
 }
 
+impl EventMetadata {
+    /// The metadata of the event stored at `seq` under `key`, created at
+    /// `created`, whose payload's schema name is `schema_type`, with no
+    /// erasure.
+    #[must_use]
+    pub fn new(
+        seq: Seq,
+        key: EventKey,
+        created: OffsetDateTime,
+        schema_type: impl Into<String>,
+        origin: Origin,
+    ) -> Self {
+        let EventKey {
+            owner,
+            namespace,
+            aggregate_type,
+            aggregate_id,
+            id,
+        } = key;
+        Self {
+            seq,
+            id,
+            owner,
+            created,
+            schema_type: schema_type.into(),
+            aggregate_type,
+            aggregate_id,
+            namespace,
+            erasure: None,
+            origin,
+        }
+    }
+
+    /// This metadata with `erasure`.
+    #[must_use]
+    pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
+        self.erasure = Some(erasure);
+        self
+    }
+}
+
 /// The principal responsible for creating an event and, optionally, the
 /// software or device acting for it.
+///
+/// In JSON, `agent` is left out when there is none, and an empty `agent`
+/// is read as none, as Go writes and reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct Origin {
     /// The principal responsible for the event.
     pub actor: String,
-    /// The software or device acting for the principal; empty when none.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub agent: String,
+    /// The software or device acting for the principal. `Some("")` is
+    /// written to JSON as `None` is.
+    #[serde(default, deserialize_with = "agent", skip_serializing_if = "no_agent")]
+    pub agent: Option<String>,
+}
+
+impl Origin {
+    /// The origin of an event `actor` created with no agent.
+    #[must_use]
+    pub fn new(actor: impl Into<String>) -> Self {
+        let actor = actor.into();
+        Self { actor, agent: None }
+    }
+
+    /// This origin with `agent` acting for the actor; `None` when `agent`
+    /// is empty.
+    #[must_use]
+    pub fn with_agent(mut self, agent: impl Into<String>) -> Self {
+        self.agent = Some(agent.into()).filter(|agent| !agent.is_empty());
+        self
+    }
+}
+
+/// Decodes `origin.agent`: a string, the empty string being no agent.
+/// `null` is refused.
+fn agent<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(|agent| Some(agent).filter(|agent| !agent.is_empty()))
+}
+
+/// True for an agent JSON leaves out: none, or empty.
+#[expect(
+    clippy::ref_option,
+    reason = "serde's skip_serializing_if passes a reference to the field"
+)]
+fn no_agent(agent: &Option<String>) -> bool {
+    agent.as_deref().is_none_or(str::is_empty)
 }
 
 /// When an event is automatically deleted.
+///
+/// `EventMetadata::erasure` `None` and `Some(ErasureConfig { expires_at:
+/// None })` both mean no erasure. Both stay because Go writes and reads
+/// each: the second is Go's `"erasure":{}`, which no Go store makes and
+/// every Go store reads as no erasure.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct ErasureConfig {

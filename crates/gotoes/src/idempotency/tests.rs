@@ -2,7 +2,7 @@
 //! `equal_json` that a reader of the Go code has to work out. The tables
 //! in `table_tests.rs` hold Go's answers for many more texts.
 
-use super::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+use super::{EventContent, IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
 
 /// Asserts the answer for a pair in both argument orders.
 fn assert_equal_json(left: &str, right: &str, equal: bool) {
@@ -24,12 +24,15 @@ fn reason(
     stored_schema_type: &str,
     stored_data: &str,
 ) -> Option<IdempotencyConflictReason> {
-    idempotency_conflict_reason(
-        prepared_schema_type,
-        prepared_data.as_bytes(),
-        stored_schema_type,
-        stored_data.as_bytes(),
-    )
+    let prepared = EventContent {
+        schema_type: prepared_schema_type,
+        data: prepared_data.as_bytes(),
+    };
+    let stored = EventContent {
+        schema_type: stored_schema_type,
+        data: stored_data.as_bytes(),
+    };
+    idempotency_conflict_reason(prepared, stored)
 }
 
 // Go: TestIdempotencyConflictReason_GivenStoredAndPreparedContent_WhenCompared_ThenClassifiesTheDuplicate,

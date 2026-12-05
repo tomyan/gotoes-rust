@@ -42,28 +42,16 @@ struct Impossible;
 /// The filter met by exactly the events that meet `granted` and
 /// `requested`. Its owners are the granted ones.
 fn intersect_read_filter(granted: &Filter, requested: &Filter) -> Result<Filter, Impossible> {
-    Ok(Filter {
-        owners: granted.owners.clone(),
-        namespace: intersect_value(&granted.namespace, &requested.namespace)?,
-        schema_types: intersect_values(&granted.schema_types, &requested.schema_types)?,
-        aggregate_type: intersect_optional_value(
-            granted.aggregate_type.as_ref(),
-            requested.aggregate_type.as_ref(),
-        )?,
-        aggregate_ids: intersect_values(&granted.aggregate_ids, &requested.aggregate_ids)?,
-    })
-}
-
-/// Two values of which an empty one matches everything: the one that is
-/// set, or the value both are.
-fn intersect_value(granted: &str, requested: &str) -> Result<String, Impossible> {
-    if granted.is_empty() {
-        Ok(requested.to_owned())
-    } else if requested.is_empty() || granted == requested {
-        Ok(granted.to_owned())
-    } else {
-        Err(Impossible)
-    }
+    let mut filter = Filter::default().with_owners(granted.owners.clone());
+    filter.namespace =
+        intersect_optional_value(granted.namespace.as_ref(), requested.namespace.as_ref())?;
+    filter.schema_types = intersect_values(&granted.schema_types, &requested.schema_types)?;
+    filter.aggregate_type = intersect_optional_value(
+        granted.aggregate_type.as_ref(),
+        requested.aggregate_type.as_ref(),
+    )?;
+    filter.aggregate_ids = intersect_values(&granted.aggregate_ids, &requested.aggregate_ids)?;
+    Ok(filter)
 }
 
 /// Two values of which an absent one matches everything: the one that is

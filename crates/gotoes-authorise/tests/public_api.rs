@@ -2,21 +2,15 @@
 //! through its public items. Every other test is inside the crate and
 //! would still pass if an item here stopped being public.
 
-use gotoes::{Filter, StoreError, StoreErrorKind};
+use gotoes::{Filter, Owners, StoreError, StoreErrorKind};
 use gotoes_authorise::{ClientFilters, Error, FilterSource, ReadFilterError, ReadGrant, Selector};
 
 fn owned_by(owner: &str) -> Filter {
-    Filter {
-        owners: vec![owner.to_owned()],
-        ..Filter::default()
-    }
+    Filter::default().with_owners(Owners::Only(vec![owner.to_owned()]))
 }
 
 fn in_namespace(namespace: &str) -> Filter {
-    Filter {
-        namespace: namespace.to_owned(),
-        ..Filter::default()
-    }
+    Filter::default().with_namespace(namespace.to_owned())
 }
 
 #[test]
@@ -43,10 +37,7 @@ fn given_only_public_items_then_a_grant_and_a_client_list_are_made_and_narrowed(
     let client_filters: &[Filter] = client.filters();
     assert_eq!(client_filters, requested.as_slice());
     let effective: Result<ReadGrant, ReadFilterError> = grant.narrow(&client);
-    let wanted = Filter {
-        namespace: "quotes".to_owned(),
-        ..owned_by("carrier:north")
-    };
+    let wanted = owned_by("carrier:north").with_namespace("quotes".to_owned());
     let effective = effective.expect("the namespace is within the grant");
     assert_eq!(effective.filters(), [wanted]);
     let unnarrowed = grant.narrow(&ClientFilters::default());
@@ -116,10 +107,8 @@ fn client(filters: Vec<Filter>) -> Option<ReadFilterError> {
 
 #[test]
 fn given_each_refusal_of_a_grant_then_its_variant_and_fields_can_be_matched() {
-    let many_owners = Filter {
-        owners: vec!["carrier:north".to_owned(); 102],
-        ..Filter::default()
-    };
+    let many_owners =
+        Filter::default().with_owners(Owners::Only(vec!["carrier:north".to_owned(); 102]));
     assert_refusals(vec![
         (grant(vec![]), "empty grant", vec![]),
         (
@@ -143,14 +132,8 @@ fn given_each_refusal_of_a_grant_then_its_variant_and_fields_can_be_matched() {
 
 #[test]
 fn given_each_refusal_of_a_client_list_then_its_variant_and_fields_can_be_matched() {
-    let many_types = Filter {
-        schema_types: vec!["quote_received_v1".to_owned(); 101],
-        ..Filter::default()
-    };
-    let many_ids = Filter {
-        aggregate_ids: vec!["delivery-1".to_owned(); 103],
-        ..Filter::default()
-    };
+    let many_types = Filter::default().with_schema_types(vec!["quote_received_v1".to_owned(); 101]);
+    let many_ids = Filter::default().with_aggregate_ids(vec!["delivery-1".to_owned(); 103]);
     assert_refusals(vec![
         (
             client(vec![in_namespace("quotes"); 66]),
@@ -184,10 +167,9 @@ fn given_each_refusal_of_a_narrowing_then_its_variant_and_fields_can_be_matched(
         describe(&too_many),
         ("intersection branches".to_owned(), vec![64])
     );
-    let grant = ReadGrant::try_from(vec![Filter {
-        namespace: "quotes".to_owned(),
-        ..owned_by("carrier:north")
-    }])
+    let grant = ReadGrant::try_from(vec![
+        owned_by("carrier:north").with_namespace("quotes".to_owned()),
+    ])
     .expect("an owned filter");
     let billing = ClientFilters::try_from(vec![in_namespace("billing")]).expect("a namespace");
     let outside = grant.narrow(&billing).expect_err("another namespace");

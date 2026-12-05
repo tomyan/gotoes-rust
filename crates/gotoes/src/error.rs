@@ -4,8 +4,8 @@
 use std::fmt;
 
 use crate::{
-    DecodeError, ParseHealthError, ParseSeqError, PrepareError, RegisterError, ReservedKeyError,
-    SeqOutOfRange, SeqRefError,
+    DecodeError, DrawMarkerError, ParseConflictReasonError, ParseHealthError, ParseSeqError,
+    PrepareError, RegisterError, ReservedKeyError, SeqOutOfRange, SeqRefError,
 };
 
 #[cfg(test)]
@@ -105,10 +105,10 @@ impl fmt::Display for StoreErrorKind {
 /// # Examples
 ///
 /// ```
-/// use gotoes::{StoreError, StoreErrorKind, refuse_reserved_key};
+/// use gotoes::{StoreError, StoreErrorKind, check_reserved_key};
 ///
 /// // A carrier's quote may not be written under the store's own key.
-/// let refused = refuse_reserved_key("system", "watermark").unwrap_err();
+/// let refused = check_reserved_key("system", "watermark").unwrap_err();
 /// assert_eq!(refused.kind(), StoreErrorKind::ReservedKey);
 /// assert!(!refused.is_store_closed());
 /// ```
@@ -162,9 +162,8 @@ pub trait StoreError: std::error::Error {
     }
 }
 
-/// An error of this crate: one of the errors its functions return.
-///
-/// Its text, its source and its kind are those of the error it holds.
+/// An error of this crate: one of the errors its functions return. Its
+/// text, its source and its kind are those of the error it holds.
 ///
 /// # Examples
 ///
@@ -188,10 +187,14 @@ pub enum Error {
     ParseSeq(ParseSeqError),
     /// An event key reserved for the store's own rows.
     ReservedKey(ReservedKeyError),
-    /// A sequence reference marker that is refused.
+    /// A sequence reference refused when its marker was found or patched.
     SeqRef(SeqRefError),
+    /// A sequence reference marker that could not be drawn.
+    DrawMarker(DrawMarkerError),
     /// A string that is not the name of a health state or condition.
     ParseHealth(ParseHealthError),
+    /// A string that is not the text of an idempotency conflict reason.
+    ParseConflictReason(ParseConflictReasonError),
     /// An event of a batch that could not be prepared.
     Prepare(PrepareError),
     /// A payload type refused by a registry.
@@ -208,7 +211,9 @@ impl Error {
             Self::ParseSeq(error) => (error, error.kind()),
             Self::ReservedKey(error) => (error, error.kind()),
             Self::SeqRef(error) => (error, error.kind()),
+            Self::DrawMarker(error) => (error, error.kind()),
             Self::ParseHealth(error) => (error, error.kind()),
+            Self::ParseConflictReason(error) => (error, error.kind()),
             Self::Prepare(error) => (error, error.kind()),
             Self::Register(error) => (error, error.kind()),
             Self::Decode(error) => (error, error.kind()),
@@ -255,6 +260,18 @@ impl From<ReservedKeyError> for Error {
 impl From<SeqRefError> for Error {
     fn from(error: SeqRefError) -> Self {
         Self::SeqRef(error)
+    }
+}
+
+impl From<DrawMarkerError> for Error {
+    fn from(error: DrawMarkerError) -> Self {
+        Self::DrawMarker(error)
+    }
+}
+
+impl From<ParseConflictReasonError> for Error {
+    fn from(error: ParseConflictReasonError) -> Self {
+        Self::ParseConflictReason(error)
     }
 }
 

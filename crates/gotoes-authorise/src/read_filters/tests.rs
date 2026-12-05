@@ -3,9 +3,19 @@
 //! intersects it with the client's filters; `effective_scope` does those
 //! two steps in that order.
 
-use gotoes::Filter;
+use gotoes::{Filter, Owners};
 
 use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
+
+/// The owners of a Go filter's list, as Go reads it: an empty list is
+/// every owner.
+pub(super) fn go_owners(owners: Vec<String>) -> Owners {
+    if owners.is_empty() {
+        Owners::Any
+    } else {
+        Owners::Only(owners)
+    }
+}
 
 pub(super) fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|&value| value.to_owned()).collect()
@@ -13,18 +23,12 @@ pub(super) fn strings(values: &[&str]) -> Vec<String> {
 
 /// A filter that names only owners.
 pub(super) fn owned_by(owners: &[&str]) -> Filter {
-    Filter {
-        owners: strings(owners),
-        ..Filter::default()
-    }
+    Filter::default().with_owners(go_owners(strings(owners)))
 }
 
 /// A filter that names owners and a namespace.
 pub(super) fn owned_in(owners: &[&str], namespace: &str) -> Filter {
-    Filter {
-        namespace: namespace.to_owned(),
-        ..owned_by(owners)
-    }
+    owned_by(owners).with_namespace(namespace.to_owned())
 }
 
 pub(super) fn in_namespace(namespace: &str) -> Filter {
@@ -32,10 +36,7 @@ pub(super) fn in_namespace(namespace: &str) -> Filter {
 }
 
 pub(super) fn of_schema_types(schema_types: &[&str]) -> Filter {
-    Filter {
-        schema_types: strings(schema_types),
-        ..Filter::default()
-    }
+    Filter::default().with_schema_types(strings(schema_types))
 }
 
 /// `count` distinct values: `prefix-0`, `prefix-1` and so on.
@@ -106,27 +107,24 @@ fn given_a_grant_of_two_branches_and_no_client_filter_then_both_are_the_scope() 
 // Go: the same test, "namespace schema and aggregate selectors narrow a grant".
 #[test]
 fn given_selectors_on_both_sides_then_each_is_narrowed_to_what_both_hold() {
-    let grant = [Filter {
-        owners: strings(&["owner-a", "owner-b"]),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["order_created_v1", "order_updated_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-1", "order-2"]),
-    }];
-    let narrowing = [Filter {
-        owners: Vec::new(),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["order_updated_v1", "order_cancelled_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-2", "order-3"]),
-    }];
-    let wanted = Filter {
-        owners: strings(&["owner-a", "owner-b"]),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["order_updated_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-2"]),
-    };
+    let grant = [Filter::default()
+        .with_owners(go_owners(strings(&["owner-a", "owner-b"])))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["order_created_v1", "order_updated_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-1", "order-2"]))];
+    let narrowing = [Filter::default()
+        .with_owners(go_owners(Vec::new()))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["order_updated_v1", "order_cancelled_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-2", "order-3"]))];
+    let wanted = Filter::default()
+        .with_owners(go_owners(strings(&["owner-a", "owner-b"])))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["order_updated_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-2"]));
     assert_eq!(effective_scope(&grant, &narrowing), Ok(vec![wanted]));
 }
 
@@ -137,23 +135,16 @@ fn given_two_branches_on_each_side_then_only_the_possible_conjunctions_remain() 
         owned_in(&["owner-a"], "orders"),
         owned_in(&["owner-b"], "billing"),
     ];
-    let request = |namespace: &str, schema_type: &str| Filter {
-        namespace: namespace.to_owned(),
-        ..of_schema_types(&[schema_type])
+    let request = |namespace: &str, schema_type: &str| {
+        of_schema_types(&[schema_type]).with_namespace(namespace.to_owned())
     };
     let narrowing = [
         request("orders", "created_v1"),
         request("billing", "charged_v1"),
     ];
     let wanted = vec![
-        Filter {
-            owners: strings(&["owner-a"]),
-            ..request("orders", "created_v1")
-        },
-        Filter {
-            owners: strings(&["owner-b"]),
-            ..request("billing", "charged_v1")
-        },
+        request("orders", "created_v1").with_owners(go_owners(strings(&["owner-a"]))),
+        request("billing", "charged_v1").with_owners(go_owners(strings(&["owner-b"]))),
     ];
     assert_eq!(effective_scope(&grant, &narrowing), Ok(wanted));
 }
@@ -240,19 +231,17 @@ fn given_more_branches_than_the_limit_then_the_refusal_reports_the_limit() {
 // Go: the same test, "grant selector cap" and "client selector cap".
 #[test]
 fn given_more_selector_values_than_the_limit_then_the_refusal_reports_the_limit() {
-    let grant = [Filter {
-        owners: numbered(ReadGrant::MAX_SELECTOR_VALUES + 1, "owner"),
-        ..Filter::default()
-    }];
+    let grant = [Filter::default().with_owners(go_owners(numbered(
+        ReadGrant::MAX_SELECTOR_VALUES + 1,
+        "owner",
+    )))];
     let error = effective_scope(&grant, &[]).expect_err("101 owners are refused");
     assert_eq!(
         error.to_string(),
         "read grant filter 0 owners has 101 values; limit is 100"
     );
-    let narrowing = [Filter {
-        schema_types: numbered(ClientFilters::MAX_SELECTOR_VALUES + 1, "schema"),
-        ..Filter::default()
-    }];
+    let narrowing = [Filter::default()
+        .with_schema_types(numbered(ClientFilters::MAX_SELECTOR_VALUES + 1, "schema"))];
     let error = effective_scope(&[owned_by(&["owner-a"])], &narrowing)
         .expect_err("101 schema types are refused");
     assert_eq!(
@@ -275,10 +264,10 @@ fn given_nine_granted_and_eight_requested_branches_then_the_intersection_is_refu
 
 /// 101 times the same schema type, as Go's `repeatedHardeningStrings`.
 fn repeated_schema_types() -> Filter {
-    Filter {
-        schema_types: vec!["schema".to_owned(); ReadGrant::MAX_SELECTOR_VALUES + 1],
-        ..Filter::default()
-    }
+    Filter::default().with_schema_types(vec![
+        "schema".to_owned();
+        ReadGrant::MAX_SELECTOR_VALUES + 1
+    ])
 }
 
 fn schema_types_limit(from: FilterSource) -> ReadFilterError {
@@ -304,10 +293,7 @@ fn given_a_grant_over_a_limit_then_it_is_refused() {
         limit: 64,
     };
     assert_eq!(effective_scope(&grant, &[]), Err(wanted));
-    let grant = [Filter {
-        owners: strings(&["owner-a"]),
-        ..repeated_schema_types()
-    }];
+    let grant = [repeated_schema_types().with_owners(go_owners(strings(&["owner-a"])))];
     let wanted = schema_types_limit(FilterSource::Grant);
     assert_eq!(effective_scope(&grant, &[]), Err(wanted));
 }

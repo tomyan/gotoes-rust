@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use super::{ReservedKeyError, refuse_reserved_key};
+use super::{ReservedKeyError, check_reserved_key};
 
 const GOLDEN: &str = include_str!("../../../../golden/reserved_keys.json");
 
@@ -29,7 +29,7 @@ fn table() -> Table {
 }
 
 fn refusal(namespace: &str, aggregate_type: &str) -> ReservedKeyError {
-    refuse_reserved_key(namespace, aggregate_type).expect_err("the key is reserved")
+    check_reserved_key(namespace, aggregate_type).expect_err("the key is reserved")
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn given_every_pair_of_gos_values_when_checked_then_the_result_is_gos() {
     let mut checked = 0;
     for (namespace_index, namespace) in table.values.iter().enumerate() {
         for (type_index, aggregate_type) in table.values.iter().enumerate() {
-            let text = refuse_reserved_key(namespace, aggregate_type)
+            let text = check_reserved_key(namespace, aggregate_type)
                 .err()
                 .map(|error| error.to_string());
             let go = refused
@@ -122,20 +122,20 @@ fn given_a_refusal_then_it_is_a_standard_error_compared_by_its_key() {
 
 #[test]
 fn given_the_reserved_values_the_other_way_round_then_the_key_is_accepted() {
-    assert_eq!(refuse_reserved_key("watermark", "system"), Ok(()));
-    assert_eq!(refuse_reserved_key("watermark", "watermark"), Ok(()));
-    assert_eq!(refuse_reserved_key("delivery", "system"), Ok(()));
-    assert_eq!(refuse_reserved_key("delivery", "watermark"), Ok(()));
-    assert_eq!(refuse_reserved_key("system", "quote"), Ok(()));
-    assert_eq!(refuse_reserved_key("delivery", "quote"), Ok(()));
+    assert_eq!(check_reserved_key("watermark", "system"), Ok(()));
+    assert_eq!(check_reserved_key("watermark", "watermark"), Ok(()));
+    assert_eq!(check_reserved_key("delivery", "system"), Ok(()));
+    assert_eq!(check_reserved_key("delivery", "watermark"), Ok(()));
+    assert_eq!(check_reserved_key("system", "quote"), Ok(()));
+    assert_eq!(check_reserved_key("delivery", "quote"), Ok(()));
 }
 
 #[test]
 fn given_an_empty_value_then_the_key_is_accepted() {
-    assert_eq!(refuse_reserved_key("", ""), Ok(()));
-    assert_eq!(refuse_reserved_key("system", ""), Ok(()));
-    assert_eq!(refuse_reserved_key("", "system"), Ok(()));
-    assert_eq!(refuse_reserved_key("", "watermark"), Ok(()));
+    assert_eq!(check_reserved_key("", ""), Ok(()));
+    assert_eq!(check_reserved_key("system", ""), Ok(()));
+    assert_eq!(check_reserved_key("", "system"), Ok(()));
+    assert_eq!(check_reserved_key("", "watermark"), Ok(()));
 }
 
 /// Strings near `value` that are not it.
@@ -174,7 +174,7 @@ fn given_a_value_near_a_reserved_one_then_the_key_is_accepted() {
     for near in near_misses("system") {
         for aggregate_type in ["system", "watermark"] {
             assert_eq!(
-                refuse_reserved_key(&near, aggregate_type),
+                check_reserved_key(&near, aggregate_type),
                 Ok(()),
                 "namespace {near:?}"
             );
@@ -185,7 +185,7 @@ fn given_a_value_near_a_reserved_one_then_the_key_is_accepted() {
         assert!(near_types.len() >= 18, "the near misses were tried");
         for near in near_types {
             assert_eq!(
-                refuse_reserved_key("system", &near),
+                check_reserved_key("system", &near),
                 Ok(()),
                 "aggregate type {near:?}"
             );

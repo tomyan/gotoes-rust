@@ -7,9 +7,9 @@
 use std::error::Error as _;
 
 use gotoes::{
-    DecodeError, Decoded, ErasureConfig, Error, Event, EventKey, EventParams, EventSeqRef, Origin,
-    Payload, PrepareCause, PrepareError, PreparedEvent, RegisterError, Registry, SeqRefError,
-    SeqRefMarker, SeqRefMarkers, StoreError, StoreErrorKind,
+    DecodeError, Decoded, DrawMarkerError, ErasureConfig, Error, Event, EventKey, EventParams,
+    EventSeqRef, Origin, Payload, PrepareCause, PrepareError, PreparedEvent, RegisterError,
+    Registry, SeqRefMarker, SeqRefMarkers, StoreError, StoreErrorKind,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -72,11 +72,11 @@ impl From<QuoteReceivedAgain> for Quotes {
 
 const MARKER: i64 = 1_234_567_890_123_456;
 
-fn one_marker() -> impl FnMut() -> Result<i64, SeqRefError> {
+fn one_marker() -> impl FnMut() -> Result<i64, DrawMarkerError> {
     let mut drawn = false;
     move || {
         if drawn {
-            return Err(SeqRefError::MarkerSourceRepeats);
+            return Err(DrawMarkerError::MarkerSourceRepeats);
         }
         drawn = true;
         Ok(MARKER)
@@ -97,7 +97,7 @@ fn every_field() -> EventParams<QuoteReceived> {
         })
         .with_origin(Origin {
             actor: "carrier:acme".to_owned(),
-            agent: "agent:portal".to_owned(),
+            agent: Some("agent:portal".to_owned()),
         });
     "delivery-2".clone_into(&mut params.aggregate_id);
     params
@@ -161,7 +161,7 @@ fn given_typed_parameters_with_every_field_when_prepared_then_every_field_of_the
             erasure_expires_at: Some(datetime!(2027-01-01 00:00:00 UTC)),
             origin: Origin {
                 actor: "carrier:acme".to_owned(),
-                agent: "agent:portal".to_owned(),
+                agent: Some("agent:portal".to_owned()),
             },
             markers: vec![SeqRefMarker {
                 marker: MARKER,

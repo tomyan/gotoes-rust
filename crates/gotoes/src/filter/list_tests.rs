@@ -2,7 +2,7 @@
 //! of every length up to eight, and an event with each field empty.
 
 use super::tests::{aggregate_ids, aggregate_type, namespace, owners, quote_event, schema_types};
-use super::{Filter, matches_filters};
+use super::{Filter, Owners, matches_filters};
 use crate::EventMetadata;
 
 /// A list of `length` values that match nothing, with `value` at `position`.
@@ -25,11 +25,11 @@ fn given_the_matching_value_at_each_position_of_lists_up_to_eight_then_the_filte
             let list = |value| list_with(value, position, length);
             let cases = [
                 Filter {
-                    owners: list("team:demo"),
+                    owners: Owners::Only(list("team:demo")),
                     ..Filter::default()
                 },
                 Filter {
-                    owners: list("*"),
+                    owners: Owners::Only(list("*")),
                     ..Filter::default()
                 },
                 Filter {
@@ -49,7 +49,7 @@ fn given_the_matching_value_at_each_position_of_lists_up_to_eight_then_the_filte
             }
         }
         let none = Filter {
-            owners: list_with("unused", length, length),
+            owners: Owners::Only(list_with("unused", length, length)),
             ..Filter::default()
         };
         assert!(

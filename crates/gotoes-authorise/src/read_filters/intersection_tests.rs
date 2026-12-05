@@ -5,33 +5,24 @@
 //! limit checked on the number of pairs. What each asserts is what Go
 //! returns; the same cases are in `golden/read_filters.json`.
 
-use gotoes::Filter;
+use gotoes::{Filter, Owners};
 
 use super::tests::{
-    in_namespace, narrow, numbered, of_schema_types, owned_by, owned_in, strings,
+    go_owners, in_namespace, narrow, numbered, of_schema_types, owned_by, owned_in, strings,
     validate_read_grant,
 };
 use crate::{ClientFilters, ReadFilterError, ReadGrant};
 
 pub(super) fn of_aggregate_ids(aggregate_ids: Vec<String>) -> Filter {
-    Filter {
-        aggregate_ids,
-        ..Filter::default()
-    }
+    Filter::default().with_aggregate_ids(aggregate_ids)
 }
 
 pub(super) fn of_aggregate_type(aggregate_type: &str) -> Filter {
-    Filter {
-        aggregate_type: Some(aggregate_type.to_owned()),
-        ..Filter::default()
-    }
+    Filter::default().with_aggregate_type(aggregate_type.to_owned())
 }
 
 pub(super) fn with_owner(filter: Filter) -> Filter {
-    Filter {
-        owners: strings(&["owner-a"]),
-        ..filter
-    }
+    filter.with_owners(go_owners(strings(&["owner-a"])))
 }
 
 #[test]
@@ -42,18 +33,21 @@ fn given_no_client_filter_then_the_result_is_the_grant_unshared() {
         .expect("64 owned filters are a grant")
         .narrow(&ClientFilters::default());
     assert_eq!(default.map(|grant| grant.filters().to_vec()), Ok(largest));
-    let grant = vec![Filter {
-        owners: strings(&["owner-b", "owner-a", "owner-b"]),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["b", "a", "b"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["2", "1", "2"]),
-    }];
+    let grant = vec![
+        Filter::default()
+            .with_owners(go_owners(strings(&["owner-b", "owner-a", "owner-b"])))
+            .with_namespace("orders".to_owned())
+            .with_schema_types(strings(&["b", "a", "b"]))
+            .with_aggregate_type("order".to_owned())
+            .with_aggregate_ids(strings(&["2", "1", "2"])),
+    ];
     let mut copy = narrow(&grant, &[]).expect("a grant is its own scope");
     assert_eq!(copy, grant, "every field, in order, duplicates kept");
-    copy[0].owners.push("owner-c".to_owned());
+    if let Owners::Only(owners) = &mut copy[0].owners {
+        owners.push("owner-c".to_owned());
+    }
     copy[0].aggregate_type = None;
-    assert_eq!(grant[0].owners.len(), 3);
+    assert_eq!(grant[0].owners.listed().map(<[String]>::len), Some(3));
     assert_eq!(grant[0].aggregate_type.as_deref(), Some("order"));
 }
 
@@ -64,17 +58,14 @@ fn given_no_client_filter_then_the_result_is_the_grant_unshared() {
 fn given_the_largest_grant_and_client_list_then_the_narrowed_filters_are_a_valid_grant() {
     let owners = numbered(ReadGrant::MAX_SELECTOR_VALUES, "owner");
     let grant = vec![
-        Filter {
-            owners,
-            schema_types: numbered(ReadGrant::MAX_SELECTOR_VALUES, "schema"),
-            ..Filter::default()
-        };
+        Filter::default()
+            .with_owners(go_owners(owners))
+            .with_schema_types(numbered(ReadGrant::MAX_SELECTOR_VALUES, "schema"));
         ReadGrant::MAX_BRANCHES
     ];
-    let narrowing = [Filter {
-        aggregate_ids: numbered(ClientFilters::MAX_SELECTOR_VALUES, "quote"),
-        ..Filter::default()
-    }];
+    let narrowing =
+        [Filter::default()
+            .with_aggregate_ids(numbered(ClientFilters::MAX_SELECTOR_VALUES, "quote"))];
     let effective = narrow(&grant, &narrowing).expect("64 conjunctions are possible");
     assert_eq!(effective.len(), ReadGrant::MAX_BRANCHES);
     assert_eq!(validate_read_grant(&effective), Ok(()));
@@ -86,13 +77,12 @@ fn given_the_largest_grant_and_client_list_then_the_narrowed_filters_are_a_valid
 /// A filter with every selector set, which one selector of a request can
 /// contradict while the others agree.
 fn full() -> Filter {
-    Filter {
-        owners: Vec::new(),
-        namespace: "orders".to_owned(),
-        schema_types: strings(&["created_v1"]),
-        aggregate_type: Some("order".to_owned()),
-        aggregate_ids: strings(&["order-1"]),
-    }
+    Filter::default()
+        .with_owners(go_owners(Vec::new()))
+        .with_namespace("orders".to_owned())
+        .with_schema_types(strings(&["created_v1"]))
+        .with_aggregate_type("order".to_owned())
+        .with_aggregate_ids(strings(&["order-1"]))
 }
 
 #[test]
@@ -100,22 +90,10 @@ fn given_one_selector_that_cannot_be_met_then_the_others_do_not_save_the_conjunc
     let grant = [with_owner(full())];
     assert_eq!(narrow(&grant, &[full()]), Ok(grant.to_vec()));
     let contradictions = [
-        Filter {
-            namespace: "billing".to_owned(),
-            ..full()
-        },
-        Filter {
-            schema_types: strings(&["charged_v1"]),
-            ..full()
-        },
-        Filter {
-            aggregate_type: Some("quote".to_owned()),
-            ..full()
-        },
-        Filter {
-            aggregate_ids: strings(&["order-2"]),
-            ..full()
-        },
+        full().with_namespace("billing".to_owned()),
+        full().with_schema_types(strings(&["charged_v1"])),
+        full().with_aggregate_type("quote".to_owned()),
+        full().with_aggregate_ids(strings(&["order-2"])),
     ];
     for requested in contradictions {
         let result = narrow(&grant, std::slice::from_ref(&requested));
@@ -139,9 +117,8 @@ fn given_several_filters_on_each_side_then_the_result_is_in_order_of_grant_then_
         in_namespace("orders"),
         of_schema_types(&["x"]),
     ];
-    let pair = |owner: &str, namespace: &str, schema_types: &[&str]| Filter {
-        schema_types: strings(schema_types),
-        ..owned_in(&[owner], namespace)
+    let pair = |owner: &str, namespace: &str, schema_types: &[&str]| {
+        owned_in(&[owner], namespace).with_schema_types(strings(schema_types))
     };
     let wanted = vec![
         pair("owner-a", "", &["x"]),
@@ -163,17 +140,11 @@ fn given_the_same_granted_filter_twice_then_its_conjunctions_are_in_the_result_t
     let shared = owned_in(&["owner-a", "owner-b"], "orders");
     let grant = [shared.clone(), owned_by(&["owner-c"]), shared.clone()];
     let narrowing = [of_schema_types(&["x"]), in_namespace("orders")];
-    let narrowed = Filter {
-        schema_types: strings(&["x"]),
-        ..shared.clone()
-    };
+    let narrowed = shared.clone().with_schema_types(strings(&["x"]));
     let wanted = vec![
         narrowed.clone(),
         shared.clone(),
-        Filter {
-            schema_types: strings(&["x"]),
-            ..owned_by(&["owner-c"])
-        },
+        owned_by(&["owner-c"]).with_schema_types(strings(&["x"])),
         owned_in(&["owner-c"], "orders"),
         narrowed,
         shared.clone(),

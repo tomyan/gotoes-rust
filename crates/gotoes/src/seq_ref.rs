@@ -2,7 +2,7 @@
 //! its payload, to the sequence of an earlier event of the same batch. No
 //! sequence exists until the batch is stored, so each reference is written
 //! as a marker: an integer put where the sequence goes
-//! ([`SeqRefMarkers::next`]), found again in the encoded JSON as a whole
+//! ([`SeqRefMarkers::draw`]), found again in the encoded JSON as a whole
 //! number token ([`find_seq_ref_markers`]), and replaced with the assigned
 //! sequence ([`patch_seq_ref_markers`]). Nothing about the JSON around the
 //! marker is assumed.
@@ -17,6 +17,7 @@
 //! the encoding hides is not detected when its marker's digits happen to
 //! occur once in the data, and that integer is replaced by the sequence.
 
+mod draw_error;
 mod error;
 mod find;
 mod markers;
@@ -33,7 +34,8 @@ mod patch_tests;
 #[cfg(test)]
 mod table_tests;
 
+pub use draw_error::{DrawMarkerError, RandomSourceError};
 pub use error::SeqRefError;
 pub use find::{SeqRefMarker, find_seq_ref_markers};
 pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
-pub use patch::patch_seq_ref_markers;
+pub use patch::{patch_seq_ref_markers, seq_refs_as_written};

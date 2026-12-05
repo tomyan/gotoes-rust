@@ -20,10 +20,7 @@ mod tests;
 /// use gotoes::Filter;
 /// use gotoes_authorise::{ClientFilters, FilterSource, ReadFilterError, Selector};
 ///
-/// let asked = vec![Filter {
-///     schema_types: vec!["quote_received_v1".to_owned(); 101],
-///     ..Filter::default()
-/// }];
+/// let asked = vec![Filter::default().with_schema_types(vec!["quote_received_v1"; 101])];
 /// let refusal = ClientFilters::try_from(asked).unwrap_err();
 /// assert_eq!(
 ///     refusal,

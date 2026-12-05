@@ -8,7 +8,8 @@ use std::fmt;
 
 use super::{Error, StoreError, StoreErrorKind};
 use crate::{
-    HealthState, ParseSeqError, Seq, SeqRefError, find_seq_ref_markers, refuse_reserved_key,
+    DrawMarkerError, HealthState, IdempotencyConflictReason, ParseConflictReasonError,
+    ParseSeqError, RandomSourceError, Seq, SeqRefError, check_reserved_key, find_seq_ref_markers,
 };
 
 /// Every kind, in declaration order, with its name.
@@ -94,7 +95,7 @@ fn given_each_kind_then_its_name_is_the_variant_in_snake_case() {
 
 #[test]
 fn given_a_reserved_key_then_its_error_is_of_kind_reserved_key() {
-    let refused = refuse_reserved_key("system", "system").expect_err("reserved");
+    let refused = check_reserved_key("system", "system").expect_err("reserved");
     assert_eq!(refused.kind(), StoreErrorKind::ReservedKey);
     let wrapped = Error::from(refused.clone());
     assert_eq!(wrapped, Error::ReservedKey(refused.clone()));
@@ -155,12 +156,17 @@ fn given_a_refused_reference_then_its_kind_is_invalid_seq_ref() {
     assert_eq!(missing.kind(), StoreErrorKind::InvalidSeqRef);
 }
 
+/// The refusal of a random source that failed.
+fn random_source_failed() -> DrawMarkerError {
+    DrawMarkerError::RandomSource(RandomSourceError::new(getrandom::Error::UNSUPPORTED))
+}
+
 #[test]
 fn given_a_failure_of_the_marker_source_then_its_kind_is_other() {
     let source_failures = [
-        SeqRefError::Draw("no entropy".to_owned()),
-        SeqRefError::MarkerOutOfRange(7),
-        SeqRefError::MarkerSourceRepeats,
+        random_source_failed(),
+        DrawMarkerError::MarkerOutOfRange(7),
+        DrawMarkerError::MarkerSourceRepeats,
     ];
     for error in source_failures {
         assert_eq!(error.kind(), StoreErrorKind::Other, "{error:?}");
@@ -180,6 +186,14 @@ fn given_each_wrapped_error_then_it_converts_and_its_kind_is_its_own() {
             Error::ParseSeq(not_an_integer),
         ),
         (Error::from(unknown.clone()), Error::ParseHealth(unknown)),
+        (
+            Error::from(random_source_failed()),
+            Error::DrawMarker(random_source_failed()),
+        ),
+        (
+            Error::from(unknown_reason()),
+            Error::ParseConflictReason(unknown_reason()),
+        ),
     ];
     for (converted, built) in &wrapped {
         assert_eq!(converted, built);
@@ -212,11 +226,43 @@ fn given_a_wrapped_error_then_its_text_and_source_are_the_wrapped_errors() {
 }
 
 #[test]
+fn given_a_wrapped_reason_refusal_then_its_text_is_the_refusals() {
+    let reason = Error::from(unknown_reason());
+    assert_eq!(
+        reason.to_string(),
+        r#"unknown idempotency conflict reason "price differs""#
+    );
+    assert!(reason.source().is_none());
+    assert_eq!(reason.kind(), StoreErrorKind::Other);
+}
+
+/// The refusal of a text that is not a conflict reason.
+fn unknown_reason() -> ParseConflictReasonError {
+    "price differs"
+        .parse::<IdempotencyConflictReason>()
+        .expect_err("not a reason")
+}
+
+#[test]
+fn given_a_wrapped_draw_failure_then_its_text_and_source_are_the_draw_failures() {
+    let drawn = Error::from(random_source_failed());
+    assert_eq!(drawn.to_string(), random_source_failed().to_string());
+    let source = drawn.source().expect("the random source's error");
+    assert_eq!(
+        source.downcast_ref::<RandomSourceError>(),
+        Some(&RandomSourceError::new(getrandom::Error::UNSUPPORTED))
+    );
+    assert_eq!(drawn.kind(), StoreErrorKind::Other);
+    let repeats = Error::from(DrawMarkerError::MarkerSourceRepeats);
+    assert!(repeats.source().is_none());
+}
+
+#[test]
 fn given_errors_of_this_crate_then_each_is_a_store_error_behind_a_reference() {
     let errors: Vec<Box<dyn StoreError>> = vec![
         Box::new(Error::from(Seq::try_from(-1).expect_err("below 1"))),
-        Box::new(refuse_reserved_key("system", "watermark").expect_err("reserved")),
-        Box::new(SeqRefError::MarkerSourceRepeats),
+        Box::new(check_reserved_key("system", "watermark").expect_err("reserved")),
+        Box::new(DrawMarkerError::MarkerSourceRepeats),
     ];
     let kinds: Vec<StoreErrorKind> = errors.iter().map(|error| error.kind()).collect();
     assert_eq!(

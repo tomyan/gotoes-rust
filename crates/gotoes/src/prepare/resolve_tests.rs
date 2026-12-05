@@ -257,7 +257,7 @@ fn given_a_marker_source_that_refuses_when_prepared_then_the_walk_stops_at_its_f
     let error = prepare_with(2, payload, &[], &draws).expect_err("refused");
     assert_eq!(
         error.to_string(),
-        "prepare event 2: failed to resolve sequence references: draw a sequence reference marker: the fixed markers are spent"
+        "prepare event 2: failed to resolve sequence references: the sequence reference marker source returned a marker already in use 8 times in a row"
     );
     assert_eq!(draws.get(), 1);
 }

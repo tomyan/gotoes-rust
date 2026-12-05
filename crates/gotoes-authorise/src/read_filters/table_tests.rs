@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use gotoes::Filter;
 use serde::Deserialize;
 
-use super::tests::{validate_client_filters, validate_read_grant};
+use super::tests::{go_owners, validate_client_filters, validate_read_grant};
 use crate::{ClientFilters, ReadFilterError, ReadGrant};
 
 const GOLDEN: &str = include_str!("../../../../golden/read_filters.json");
@@ -47,12 +47,14 @@ struct Case {
 fn filters(golden: &[GoldenFilter]) -> Vec<Filter> {
     golden
         .iter()
-        .map(|filter| Filter {
-            owners: filter.owners.clone(),
-            namespace: filter.namespace.clone(),
-            schema_types: filter.schema_types.clone(),
-            aggregate_type: filter.aggregate_type.clone(),
-            aggregate_ids: filter.aggregate_ids.clone(),
+        .map(|golden| {
+            let mut filter = Filter::default()
+                .with_owners(go_owners(golden.owners.clone()))
+                .with_namespace(golden.namespace.clone())
+                .with_schema_types(golden.schema_types.clone())
+                .with_aggregate_ids(golden.aggregate_ids.clone());
+            filter.aggregate_type = golden.aggregate_type.clone();
+            filter
         })
         .collect()
 }

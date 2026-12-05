@@ -91,7 +91,7 @@ fn given_go_json_when_decoded_then_each_metadata_field_has_its_value() {
         erasure: None,
         origin: Origin {
             actor: "user:42".to_owned(),
-            agent: "cli/1.2".to_owned(),
+            agent: Some("cli/1.2".to_owned()),
         },
     };
     assert_eq!(event.metadata, expected);
@@ -154,13 +154,50 @@ fn given_no_erasure_when_encoded_then_the_erasure_field_is_absent() {
 }
 
 #[test]
-fn given_an_empty_agent_when_encoded_then_the_agent_field_is_absent() {
-    let encoded = serde_json::to_string(&Origin {
-        actor: "user:42".to_owned(),
-        agent: String::new(),
-    })
-    .expect("an origin encodes");
-    assert_eq!(encoded, r#"{"actor":"user:42"}"#);
+fn given_no_agent_or_an_empty_one_when_encoded_then_the_agent_field_is_absent() {
+    for agent in [None, Some(String::new())] {
+        let origin = Origin {
+            actor: "user:42".to_owned(),
+            agent,
+        };
+        let encoded = serde_json::to_string(&origin).expect("an origin encodes");
+        assert_eq!(encoded, r#"{"actor":"user:42"}"#, "{origin:?}");
+    }
+    let with_agent = Origin::new("user:42").with_agent("cli/1.2");
+    let encoded = serde_json::to_string(&with_agent).expect("an origin encodes");
+    assert_eq!(encoded, r#"{"actor":"user:42","agent":"cli/1.2"}"#);
+}
+
+#[test]
+fn given_an_empty_agent_or_none_when_decoded_then_there_is_no_agent() {
+    for json in [
+        r#"{"actor":"user:42","agent":""}"#,
+        r#"{"actor":"user:42"}"#,
+    ] {
+        let origin: Origin = serde_json::from_str(json).expect("an origin decodes");
+        assert_eq!(origin, Origin::new("user:42"), "{json}");
+        assert_eq!(origin.agent, None, "{json}");
+    }
+    let origin: Origin =
+        serde_json::from_str(r#"{"actor":"user:42","agent":"cli/1.2"}"#).expect("it decodes");
+    assert_eq!(origin.agent.as_deref(), Some("cli/1.2"));
+    assert!(
+        serde_json::from_str::<Origin>(r#"{"actor":"user:42","agent":null}"#).is_err(),
+        "null for agent must be refused"
+    );
+}
+
+#[test]
+fn given_an_origin_built_with_an_agent_then_an_empty_agent_is_none() {
+    assert_eq!(Origin::new("user:42").with_agent("").agent, None);
+    assert_eq!(
+        Origin::new("user:42").with_agent("cli/1.2"),
+        Origin {
+            actor: "user:42".to_owned(),
+            agent: Some("cli/1.2".to_owned()),
+        }
+    );
+    assert_eq!(Origin::new("user:42").actor, "user:42");
 }
 
 #[test]
@@ -240,7 +277,7 @@ fn given_json_with_a_field_this_type_does_not_have_when_decoded_then_it_is_ignor
         decoded.metadata.erasure,
         Some(ErasureConfig { expires_at: None })
     );
-    assert_eq!(decoded.metadata.origin.agent, "cli/1.2");
+    assert_eq!(decoded.metadata.origin.agent.as_deref(), Some("cli/1.2"));
 }
 
 #[test]

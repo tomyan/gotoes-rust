@@ -54,18 +54,22 @@ mod seq_ref;
 
 pub use error::{Error, StoreError, StoreErrorKind};
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
-pub use filter::{Filter, OWNER_WILDCARD, matches_filters};
+pub use filter::{Filter, Owners, matches_filters};
 pub use health::{
     Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 };
-pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+pub use idempotency::{
+    EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
+    idempotency_conflict_reason,
+};
 pub use payload::{EventSeqRef, Payload};
 pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 pub use registry::{DecodeError, Decoded, RegisterError, Registry};
-pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
+pub use reserved_key::{ReservedKeyError, check_reserved_key};
 pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 pub use seq_ref::{
-    MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, SeqRefMarkers,
-    find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,
+    DrawMarkerError, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, RandomSourceError, SeqRefError,
+    SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
+    random_seq_ref_marker, seq_refs_as_written,
 };

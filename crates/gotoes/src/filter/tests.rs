@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use time::macros::datetime;
 
-use super::{Filter, OWNER_WILDCARD, matches_filters};
+use super::{Filter, Owners, matches_filters};
 use crate::{EventMetadata, Origin, Seq};
 
 const GOLDEN: &str = include_str!("../../../../golden/filter_contract.json");
@@ -36,8 +36,8 @@ struct ContractFilter {
 impl From<ContractFilter> for Filter {
     fn from(filter: ContractFilter) -> Self {
         Self {
-            owners: filter.owners.unwrap_or_default(),
-            namespace: filter.namespace,
+            owners: go_owners(filter.owners.unwrap_or_default()),
+            namespace: Some(filter.namespace).filter(|namespace| !namespace.is_empty()),
             schema_types: filter.schema_types.unwrap_or_default(),
             aggregate_type: filter.aggregate_type,
             aggregate_ids: filter.aggregate_ids.unwrap_or_default(),
@@ -87,6 +87,21 @@ pub(super) fn quote_event() -> EventMetadata {
     }
 }
 
+/// The owners of a Go filter's list, as Go reads it: an empty list is
+/// every owner.
+pub(super) fn go_owners(owners: Vec<String>) -> Owners {
+    if owners.is_empty() {
+        Owners::Any
+    } else {
+        Owners::Only(owners)
+    }
+}
+
+/// `Owners::Only` holding `values`.
+pub(super) fn only(values: &[&str]) -> Owners {
+    Owners::Only(strings(values))
+}
+
 pub(super) fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|&value| value.to_owned()).collect()
 }
@@ -100,7 +115,7 @@ pub(super) fn assert_matches(cases: &[(&str, Filter, bool)]) {
 
 pub(super) fn namespace(name: &str) -> Filter {
     Filter {
-        namespace: name.to_owned(),
+        namespace: Some(name.to_owned()),
         ..Filter::default()
     }
 }
@@ -181,8 +196,8 @@ fn given_aggregate_ids_when_matched_then_the_events_must_be_listed() {
 #[test]
 fn given_several_fields_in_one_filter_when_matched_then_all_must_match() {
     let all_match = Filter {
-        owners: Vec::new(),
-        namespace: "delivery".to_owned(),
+        owners: Owners::Any,
+        namespace: Some("delivery".to_owned()),
         schema_types: strings(&["quote_received_v1"]),
         aggregate_type: Some("quote".to_owned()),
         aggregate_ids: strings(&["quote-123"]),
@@ -235,13 +250,13 @@ fn given_several_filters_when_matched_then_any_one_matching_is_enough() {
 #[test]
 fn given_owners_when_matched_then_the_wildcard_or_a_listed_owner_matches() {
     let owners = |values: &[&str]| Filter {
-        owners: strings(values),
+        owners: only(values),
         ..Filter::default()
     };
     let cases = [
         ("the event's owner", owners(&["team:demo"]), true),
         ("another owner", owners(&["team:other"]), false),
-        ("the wildcard", owners(&[OWNER_WILDCARD]), true),
+        ("the wildcard", owners(&[Owners::WILDCARD]), true),
         (
             "another owner and the wildcard",
             owners(&["team:other", "*"]),
@@ -261,8 +276,8 @@ fn given_owners_when_matched_then_the_wildcard_or_a_listed_owner_matches() {
 /// A filter with every field set to the quote event's own values.
 fn exact_filter() -> Filter {
     Filter {
-        owners: strings(&["team:demo"]),
-        namespace: "delivery".to_owned(),
+        owners: only(&["team:demo"]),
+        namespace: Some("delivery".to_owned()),
         schema_types: strings(&["quote_received_v1"]),
         aggregate_type: Some("quote".to_owned()),
         aggregate_ids: strings(&["quote-123"]),
@@ -271,7 +286,7 @@ fn exact_filter() -> Filter {
 
 pub(super) fn owners(values: &[&str]) -> Filter {
     Filter {
-        owners: strings(values),
+        owners: go_owners(strings(values)),
         ..Filter::default()
     }
 }
@@ -289,12 +304,12 @@ fn given_every_field_set_when_one_field_alone_differs_then_the_filter_does_not_m
         ("every field equal", exact_filter(), true),
         (
             "owner differs",
-            exact_but(|f| f.owners = strings(&["team:other"])),
+            exact_but(|f| f.owners = only(&["team:other"])),
             false,
         ),
         (
             "namespace differs",
-            exact_but(|f| f.namespace = "billing".to_owned()),
+            exact_but(|f| f.namespace = Some("billing".to_owned())),
             false,
         ),
         (

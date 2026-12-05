@@ -148,11 +148,7 @@ fn quote_event(id: &str, carrier: &str, expires: Option<time::OffsetDateTime>) -
         erasure_expires_at: expires,
         origin: Origin {
             actor: format!("user:{carrier}"),
-            agent: if expires.is_some() {
-                format!("agent:{carrier}")
-            } else {
-                String::new()
-            },
+            agent: expires.map(|_| format!("agent:{carrier}")),
         },
         markers: Vec::new(),
     }

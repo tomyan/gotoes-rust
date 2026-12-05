@@ -130,16 +130,22 @@ fn given_each_duplicate_then_its_text_is_gotoes() {
 fn given_a_marker_error_then_the_prepare_text_wraps_it() {
     let prepare = AppendError::Prepare {
         position: 2,
-        source: SeqRefError::MarkerSourceRepeats,
+        source: SeqRefError::MarkerMissing {
+            batch_index: 1,
+            marker: 77,
+        },
     };
     assert_eq!(
         prepare.to_string(),
-        format!("prepare event 2: {}", SeqRefError::MarkerSourceRepeats)
+        "prepare event 2: reference to batch position 1: its marker 77 is missing from the encoded data"
     );
     let source = prepare.source().expect("the marker error");
     assert_eq!(
         source.downcast_ref::<SeqRefError>(),
-        Some(&SeqRefError::MarkerSourceRepeats)
+        Some(&SeqRefError::MarkerMissing {
+            batch_index: 1,
+            marker: 77,
+        })
     );
 }
 

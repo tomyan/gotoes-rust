@@ -2,7 +2,7 @@
 //! list of filters matches: the SQL form of `gotoes::matches_filters`. Go:
 //! the filter part of `postgresstore/query_builder.go`.
 
-use gotoes::{Filter, OWNER_WILDCARD};
+use gotoes::Filter;
 
 #[cfg(test)]
 mod tests;
@@ -30,17 +30,17 @@ impl QueryArgs {
 
 /// The conditions one filter sets, in Go's order: owners, namespace,
 /// aggregate type, aggregate IDs, schema types. A field that matches every
-/// event has no condition: owners that are empty or hold the wildcard, an
-/// empty namespace, no aggregate type, an empty list. Schema types are left
+/// event has no condition: owners that `Owners::listed` does not list
+/// (every owner, or a list holding the wildcard), no namespace, no
+/// aggregate type, an empty list. An empty list of owners, which Go cannot
+/// write and which matches no owner, is `FALSE`. Schema types are left
 /// out unless `include_schema_types`. Go: `filterConditions`.
 pub(crate) fn filter_conditions(
     filter: &Filter,
     include_schema_types: bool,
     args: &mut QueryArgs,
 ) -> Vec<String> {
-    let every_owner = filter.owners.iter().any(|owner| owner == OWNER_WILDCARD);
-    let owners: &[String] = if every_owner { &[] } else { &filter.owners };
-    let namespace = Some(filter.namespace.as_str()).filter(|namespace| !namespace.is_empty());
+    let owners = filter.owners.listed();
     let schema_types: &[String] = if include_schema_types {
         &filter.schema_types
     } else {
@@ -49,8 +49,8 @@ pub(crate) fn filter_conditions(
     // The array's elements are evaluated in order, which is the order of
     // the parameters.
     [
-        is_one_of("owner", owners, args),
-        equals("namespace", namespace, args),
+        owners.map(|owners| is_one_of("owner", owners, args).unwrap_or_else(|| "FALSE".to_owned())),
+        equals("namespace", filter.namespace.as_deref(), args),
         equals("aggregate_type", filter.aggregate_type.as_deref(), args),
         is_one_of("aggregate_id", &filter.aggregate_ids, args),
         is_one_of("schema_type", schema_types, args),

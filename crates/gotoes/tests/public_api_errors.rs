@@ -8,9 +8,9 @@ use std::collections::HashSet;
 use std::fmt;
 
 use gotoes::{
-    Error, HealthCondition, HealthState, IdempotencyConflictReason, ParseHealthError,
-    ParseSeqError, ReservedKeyError, Seq, SeqOutOfRange, SeqRefError, StoreError, StoreErrorKind,
-    refuse_reserved_key,
+    DrawMarkerError, Error, HealthCondition, HealthState, IdempotencyConflictReason,
+    ParseConflictReasonError, ParseHealthError, ParseSeqError, ReservedKeyError, Seq,
+    SeqOutOfRange, SeqRefError, StoreError, StoreErrorKind, check_reserved_key,
 };
 
 /// The name of each kind, reached by naming every variant.
@@ -58,6 +58,14 @@ fn held(error: &Error) -> String {
         Error::SeqRef(refused) => {
             let refused: &SeqRefError = refused;
             format!("seq ref {refused}")
+        }
+        Error::DrawMarker(failed) => {
+            let failed: &DrawMarkerError = failed;
+            format!("draw {failed}")
+        }
+        Error::ParseConflictReason(refused) => {
+            let refused: &ParseConflictReasonError = refused;
+            format!("reason {refused}")
         }
         Error::ParseHealth(refused) => match refused {
             ParseHealthError::UnknownState(name) => format!("state {name}"),
@@ -124,11 +132,27 @@ fn given_each_sequence_refusal_then_it_converts_to_the_crate_error_and_keeps_its
 
 #[test]
 fn given_each_other_error_of_the_crate_then_it_converts_to_the_crate_error_and_keeps_its_kind() {
-    let reserved = refuse_reserved_key("system", "system").expect_err("reserved");
+    let reserved = check_reserved_key("system", "system").expect_err("reserved");
     assert_converts(reserved, "reserved system", StoreErrorKind::ReservedKey);
     assert_converts(
-        SeqRefError::MarkerSourceRepeats,
-        "seq ref the sequence reference marker source returned a marker already in use 8 times in a row",
+        DrawMarkerError::MarkerSourceRepeats,
+        "draw the sequence reference marker source returned a marker already in use 8 times in a row",
+        StoreErrorKind::Other,
+    );
+    assert_converts(
+        SeqRefError::MarkerMissing {
+            batch_index: 2,
+            marker: 77,
+        },
+        "seq ref reference to batch position 2: its marker 77 is missing from the encoded data",
+        StoreErrorKind::InvalidSeqRef,
+    );
+    let reason = "price differs"
+        .parse::<IdempotencyConflictReason>()
+        .expect_err("not a reason");
+    assert_converts(
+        reason,
+        r#"reason unknown idempotency conflict reason "price differs""#,
         StoreErrorKind::Other,
     );
     let state = "Ok".parse::<HealthState>().expect_err("not a state");

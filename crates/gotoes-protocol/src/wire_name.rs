@@ -104,14 +104,8 @@ impl KnownName for HealthCondition {
 }
 
 impl KnownName for IdempotencyConflictReason {
-    /// The reason whose `Display` is `name`, of the two Go defines,
-    /// `store.IdempotencySchemaTypeReason` and
-    /// `store.IdempotencyPayloadReason`. `IdempotencyConflictReason` has no
-    /// `FromStr`, so the two are listed here (`TIDY.md`, slice I2).
     fn from_name(name: &str) -> Option<Self> {
-        [Self::SchemaTypeDiffers, Self::PayloadDiffers]
-            .into_iter()
-            .find(|reason| reason.to_string() == name)
+        name.parse().ok()
     }
 }
 
