@@ -1,0 +1,100 @@
+Commit: f6b5d70bdd7f75b72766ce6bbed9980dd39ce444
+Verdict: fail
+
+Cold review of slice M2 (`gotoes-memorystore`: the live half, `start` and
+`close` with the erasure loop, the snapshot append, `Health`, and slice A8's
+traits on the store). Base e162f16; Go reference `/home/user/gotoes` at
+d9c89c7. I read `CLAUDE.md`, `FACTORY.md`, Area M of `MAPPING.md` (the M1 rows
+"Reshaped by slice M2" and "The live half and the store traits (slice M2)"),
+`reviews/M2/rows.md`, `TIDY.md` "2026-12-05, slice M2", and
+`git diff e162f16 f6b5d70`. I compared the code with Go's
+`memorystore/store.go`, `live_stream.go`, `subscription.go`, `from_now.go`,
+`latest_schema.go`, `lifecycle.go`, `erase_expired.go`, `delivery.go`,
+`snapshot_append.go`, `health.go`, and `internal/store/lifecycle.go` and
+`erase_expired.go`.
+
+`CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full gate passed").
+
+The public items (`public-items.txt`: `Error`, `MemoryStore`, `QueryStream`,
+`StartError`) are those of the approved rows. These match Go: the live cursor,
+its start positions (`liveStartCursor`, `cursorBeforeLatestN`, `FromNow`,
+`createLatestSchemaLiveStream`), `online` (`Seq >= liveFrom`), one predicate
+for the scan and the wake-up, `close` before `start`, the lifecycle's lock
+held while a live stream is registered (Go's `Track` check), the erasure
+loop's ticker arithmetic (`next_due`), `WaitForSequence`, the snapshot copy
+(`eventMatchesFilters` with empty options) and `Health`. I found no new
+`#[expect]` or `#[allow]`.
+
+## Findings
+
+1. **A runtime without timers stops the erasure with no report.**
+   `crates/gotoes-memorystore/src/lifecycle.rs:116-129` (`start`) checks only
+   that a Tokio runtime is present (`Handle::try_current`), then spawns the
+   loop, whose first step calls `SystemClock::sleep` (`lifecycle.rs:166-168`),
+   that is `tokio::time::sleep`. On a runtime built without `enable_time`,
+   that call panics ("A Tokio 1.x context was found, but timers are
+   disabled", `crates/gotoes/src/clock.rs:76`). The panic is caught by the
+   task, and its `JoinHandle` is only ever aborted (`lifecycle.rs:145-147`),
+   never read, so the failure is swallowed: `start` has returned `Ok(())`,
+   the store serves live queries, `Health` is `Ok`, and no expired event is
+   ever erased. I confirmed it with a scratch test in a separate worktree (a
+   `new_multi_thread()` runtime with no `enable_time`): `start` returned
+   `Ok(())`, the worker thread printed that panic, and `health().state` was
+   `Ok` afterwards. Go's `Start` has no such case (`memorystore/lifecycle.go:107-115`,
+   `internal/store/erase_expired.go:173-184`: a goroutine with a ticker
+   cannot fail to start). `StartError::NoRuntime` and `TIDY.md` "2026-12-05,
+   slice M2" item 2 cover a missing runtime and a runtime that shuts down,
+   not this. For `SystemClock`, `start` can find out (for example, by making
+   the first sleep in `start` itself, before it returns, and refusing when
+   that fails), or the case goes to the founder beside item 2. As it stands,
+   this is input accepted without being recognised (agent item 5).
+
+2. **The `query_events` documentation says a refusal is the stream's only
+   item.** `crates/gotoes-memorystore/src/traits.rs:284` ("The stream's first
+   item is the refusal, and its only one"). The stream yields the refusal on
+   every poll (`src/stream.rs:388`, `Inner::Refused(refusal) =>
+   Some(Err(refusal.clone()))`), as the approved `QueryStream` row and Go's
+   `ErrorStream` say, and as `lifecycle/tests.rs` (`assert_live_refused`,
+   two reads) tests. This is public documentation of a trait method that
+   says something the code does not do.
+
+3. **`QueryStream::refused` is documented as "A stream whose only item is
+   `refusal`".** `crates/gotoes-memorystore/src/stream.rs:353` (private).
+   As finding 2: the refusal is yielded on every poll, and the stream never
+   ends (`is_terminated` is false for it, `stream.rs:377-379`).
+
+4. **"Each future completes the first time it is polled" is stated without
+   the snapshot append's exception.** `crates/gotoes-memorystore/src/store.rs:112-113`
+   (public documentation of `MemoryStore`: "None of its futures waits on
+   anything else, so each completes the first time it is polled") and
+   `src/traits.rs:207-208` (module documentation: "No method awaits
+   anything ... so each future completes the first time it is polled").
+   `append_event_from_snapshot` (`traits.rs:347-351`) awaits the caller's
+   builder, so its future can be pending on any poll. The approved rows
+   (`MemoryStore` row and the trait-implementation row) state this exception;
+   the documentation drops it.
+
+5. **`time`'s `macros` feature is a library dependency, not the development
+   dependency the approved row names.** `crates/gotoes-memorystore/Cargo.toml`
+   `[dependencies]`: `time = { workspace = true, features = ["macros"] }`.
+   The "new dependencies" row of `MAPPING.md` (slice M2) lists "As
+   development dependencies: ... `time` with `macros`". The library needs it:
+   `src/traits.rs:15` and `:186` use `time::macros::datetime!` for `Health`'s
+   `since`. Either the row is wrong, or the library should build the time
+   without the macro. The row and `Cargo.toml` disagree on what the crate's
+   users compile.
+
+## Checked and not findings
+
+- `cursorBeforeLatestN` returns the sequence of the stored event before the
+  first of the last `n`; Rust uses that event's sequence minus 1
+  (`live.rs:114-120`). Only erased sequences lie between the two, and new
+  sequences are above both, so the next event delivered is the same.
+- The wake-up uses the batch's time for expiry (`append.rs`, `wake(..., now)`)
+  where Go's `notifySubscribers` reads `time.Now()` per event; an event
+  expired at the batch's time is not delivered by the poll either, so no
+  wake is missed.
+- Lock order (lifecycle, state, subscribers, waker) is the same in `live`,
+  `close`, the erasure run, appends and `LiveRead::drop`; I found no cycle.
+- `TIDY.md` "2026-12-05, slice M2" items 1 to 3 are open founder or lead
+  items the rows review accepted; they are not counted here.
