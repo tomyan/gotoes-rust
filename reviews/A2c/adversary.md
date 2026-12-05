@@ -1,116 +1,75 @@
-Commit: fb3c261b1208d98e8cc25ebd7075746b9eb65678
+Commit: 231ec8112173349500fd95b5a40dbb20f8e2b6d8
 Verdict: capped
 
-# Adversary review, slice A2c (payload typing), round 2 of 2
+# Adversary review, slice A2c (payload typing): confirm of round 2 on the merged head
 
-Changes since round 1 (`10c72f7`):
-`git diff 10c72f7 fb3c261 -- . ':!reviews'`. Each wrong implementation was
-applied to a scratch worktree at `fb3c261` and run with
-`timeout 300 cargo nextest run -p gotoes --no-fail-fast` (332 tests, all
-passing before each edit). I checked each survivor with a probe test written
-in the scratch worktree (not committed). Each probe passes on `fb3c261` and
-fails on the variant. Paths are relative to `crates/gotoes/src/`.
+Round 2 (of 2) was run on `fb3c261` and ended `capped` with two survivors,
+R1 and R2. This pass confirms those findings on the merged head `231ec81`.
+It is not a new round of searching.
 
-## Round-1 findings, rechecked
+## What changed since fb3c261
 
-All six round-1 survivors are now refused:
+`git diff fb3c261 231ec81 -- crates/gotoes` contains one change: a test
+added at the end of `crates/gotoes/src/prepare/tests.rs`. The merge of
+`origin/main` at `458d056` (slice I5b) changed `gotoes-postgres`, the I5b
+rows of `MAPPING.md` (sequences in the PostgreSQL buffer) and `TIDY.md`. It
+changed nothing in `crates/gotoes`.
 
-| Round 1 | Variant | Refused by |
-|---|---|---|
-| S1 | first encoding's error ignored | `given_a_payload_that_fails_to_encode_after_a_reference_when_prepared_then_it_is_refused_as_an_encoding_error` |
-| S2 | `last.timestamp_ms() >= millis` | `id::tests::given_a_last_id_of_a_later_millisecond_then_the_id_has_the_time_given_and_new_random_bits` |
-| S3 | random part from `bytes[10..]` | five `id::tests` tests, among them `given_ids_of_many_milliseconds_when_made_then_their_random_parts_are_drawn` |
-| S4 | `RegisterError` quoted with `{:?}` | `given_a_schema_type_with_a_control_character_when_refused_then_it_is_quoted_as_go_quotes_it` |
-| S5 | `DecodeError` quoted with `{:?}` | `given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_it` |
-| S6 | `Drop` restores after `finish` (unconditional `Drop`; `finish` not marking `restored`) | `given_a_payload_that_prepares_an_event_while_encoded_when_prepared_then_its_own_references_are_kept` |
-| C1 | `seq()` clamped with `.max(1)` | `given_numbers_held_when_read_as_a_sequence_then_only_those_from_one_are` |
-| Debug order | sort removed | `given_many_types_registered_out_of_order_when_printed_then_they_are_in_order` (every run) |
+At `231ec81`, `timeout 300 cargo nextest run -p gotoes` runs 333 tests, all
+passing. I re-applied all 49 variants from rounds 1 and 2 that still apply,
+plus one new form of R2. Every variant is refused except R1's two forms. The
+result is the same as at `fb3c261`, apart from R2, which is now refused, so
+the merge changed nothing in the slice's behaviour.
 
-I re-ran the 29 other round-1 variants that still apply to the code. Each
-is still refused, except the variant listed below as R2.
+## R2 (class (b)): refused
 
-## Survivors of class (a) or (b)
+Two forms were tried:
 
-### R1 (a). The process-wide last ULID is not used (`prepare/id.rs`)
+- the round-2 variant: the ULID made before both aggregate checks;
+- a new form: the ULID made between the aggregate-type check and the
+  aggregate-id check.
+
+`prepare/tests.rs`,
+`given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then_the_aggregate_type_is_refused`,
+refuses both. It covers an empty aggregate type and an empty aggregate id at
+a time before 1970.
+
+## R1 (class (a)): still survives, as recorded
+
+`prepare/id.rs`: `new_ulid` can pass `None` for the process-wide last ULID,
+or not store it, and every test still passes:
 
 ```diff
 -    let next = next_ulid(*last, millis, &mut fill_random)?;
 +    let next = next_ulid(None, millis, &mut fill_random)?;
 ```
 
-and the variant that forgets to store it:
-
 ```diff
 -    *last = Some(next);
 +    let _ = &mut last;
 ```
 
-Both pass every test. Every id then gets a fresh random part, so ids made in
-one millisecond (the events of one batch, for example) no longer increase,
-against MAPPING's "ids made in one process in the same millisecond
-increase". `next_ulid` is tested well in `id/tests.rs`, given its `last`.
-But this round replaced the end-to-end check
-(`first.increment() == second`) in
-`given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given` with
-`assert_ne!(first, second)`, and no test now checks that `new_ulid` passes
-in and keeps the process-wide last id. Forgetting to store it is an easy
-mistake, and it changes every batch's ids: class (a).
+Ids made in one millisecond then do not increase. `TIDY.md`, "2026-12-05,
+slice A2c", item 8, records it with the reason its test is not added.
 
-Test that refuses it (written and run as a probe): prepare three events
-without an id at `NOW`. Their ids share a millisecond, and each is greater
-than the one before (`second > first`, `third > second`). Ids from other
-threads in the same process cannot break this ordering, because any id made
-later in the same millisecond is greater.
+The reason is sound, and it corrects my round-2 report. In round 2 I wrote
+that ids made by other threads cannot break the proposed test, because any
+id made later in the same millisecond is greater. That is wrong. Under
+`cargo test`, other tests in the same process make ids at other times
+(`UNIX_EPOCH`, the year 9999, later milliseconds). Such an id replaces the
+last id, and the next id at the test's time then starts from a new random
+part. So `second > first` can fail through no fault of the code. The test
+holds under `cargo nextest`, which runs each test in its own process, but
+not under every runner.
 
-### R2 (b). The ULID is made before the aggregate checks (`prepare.rs`)
-
-```diff
--    if params.aggregate_type.is_empty() {
--        return Err(PrepareCause::AggregateTypeRequired);
--    }
--    if params.aggregate_id.is_empty() {
--        return Err(PrepareCause::AggregateIdRequired);
--    }
-     let id = match given(params.id.as_deref()) {
-         Some(id) => id.to_owned(),
-         None => id::new_ulid(now)?,
-     };
-+    if params.aggregate_type.is_empty() {
-+        return Err(PrepareCause::AggregateTypeRequired);
-+    }
-+    if params.aggregate_id.is_empty() {
-+        return Err(PrepareCause::AggregateIdRequired);
-+    }
-```
-
-Passes every test. Round 1's form of this variant was caught only by the
-removed monotonic check. Go's order, as MAPPING states, is aggregate type,
-then aggregate id, then the ULID. With the order swapped, an event that
-lacks an aggregate type or id and also has no ULID gets the wrong refusal:
-`IdTimeOutOfRange` or `IdRandom` in place of `AggregateTypeRequired` or
-`AggregateIdRequired`. An event has no ULID only when the time is before
-1970 or the random source fails. Neither is realistic, so class (b).
-
-Test that refuses it (written and run as a probe): prepare an event with an
-empty aggregate type and no id at `UNIX_EPOCH - 1ns`. The cause is
-`AggregateTypeRequired`.
+A reliable test needs one of two things: a lock that every test making an id
+shares, or the last id passed in by the caller. The second is a design
+choice, and item 8 leaves it to slice E2b. Until then the survivor stands,
+so the verdict stays `capped`.
 
 ## Class (c) survivors
 
 None.
-
-## New ULID code: wrong implementations caught
-
-| Variant | Refused by |
-|---|---|
-| step `% STEPS` (step 0 possible) | `id::tests::given_the_same_millisecond_then_the_last_random_part_is_stepped_by_one_to_two_to_the_thirty_two_less_one`, `given_a_step_past_eighty_bits_then_a_new_random_part_is_drawn` |
-| step `% (STEPS + 1) + 1` (up to 2^32) | `given_the_same_millisecond_..._less_one` |
-| step from 32 random bits | the same two |
-| step always 1 | the same two, `given_a_random_source_that_fails_then_its_error_is_returned` |
-| overflow bound `<` for `<=` | `given_a_step_past_eighty_bits_then_a_new_random_part_is_drawn` |
-| overflow returned as an error, not a new random part | the same |
-| step drawn in every millisecond | five `id::tests` tests |
-| milliseconds by `/` for `div_euclid` | `prepare::tests::given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_refused` |
 
 ## Entries for TIDY.md
 
@@ -118,9 +77,11 @@ None.
   the process-wide last ULID, or not store it, and every test still passes.
   Ids of one millisecond then do not increase. The test that would refuse
   it: prepare three events without an id at one time and assert that their
-  ids increase (`second > first`, `third > second`).
-- `reviews/A2c/adversary.md`, R2, class (b): the ULID can be made before the
-  aggregate-type and aggregate-id checks, and every test still passes. This
-  goes against Go's order. The test that would refuse it: an event with an
-  empty aggregate type and no id, prepared at `UNIX_EPOCH - 1ns`, is refused
-  with `AggregateTypeRequired`.
+  ids increase. It is reliable only when no other test in the process makes
+  an id at another time in between: under `cargo nextest`, under a lock the
+  tests share, or once the caller passes in the last id. Already recorded as
+  `TIDY.md`, "2026-12-05, slice A2c", item 8.
+- `reviews/A2c/adversary.md`, R2, class (b): the ULID could be made before
+  the aggregate checks. Closed at `231ec81` by `prepare/tests.rs`,
+  `given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then_the_aggregate_type_is_refused`.
+  Recorded as closed in `TIDY.md`, "2026-12-05, slice A2c", item 8.
