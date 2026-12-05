@@ -2,6 +2,8 @@
 //! `memorystore/latest_schema.go` (`resolveLatestSchemaBoundaries`,
 //! `eventMatchesQuery`).
 
+use std::cmp::Ordering;
+
 use gotoes::{Event, Filter, Seq};
 use time::OffsetDateTime;
 
@@ -59,13 +61,13 @@ impl LatestSchemaBoundaries {
     /// and accepts it. Go: `eventMatchesQuery`.
     pub(crate) fn selects(&self, event: &Event) -> bool {
         let seq = event.metadata.seq;
-        self.branches
-            .iter()
-            .any(|(filter, boundary)| match boundary {
-                None => filter.matches(&event.metadata),
-                Some(boundary) => {
-                    seq == *boundary || (seq > *boundary && filter.matches(&event.metadata))
-                }
-            })
+        self.branches.iter().any(|(filter, boundary)| {
+            let order = boundary.map_or(Ordering::Greater, |boundary| seq.cmp(&boundary));
+            match order {
+                Ordering::Less => false,
+                Ordering::Equal => true,
+                Ordering::Greater => filter.matches(&event.metadata),
+            }
+        })
     }
 }

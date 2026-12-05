@@ -158,7 +158,14 @@ impl std::error::Error for Error {
             Self::Prepare(error) => error.source(),
             Self::EraseScope(error) => error.source(),
             Self::SeqRef { source, .. } => Some(source),
-            _ => None,
+            Self::PatchedData { .. }
+            | Self::EventAlreadyExists { .. }
+            | Self::IdempotencyConflict { .. }
+            | Self::EventNotFound { .. }
+            | Self::SequenceNotCommitted { .. }
+            | Self::SequencesExhausted
+            | Self::StoreNotStarted
+            | Self::NotSupported { .. } => None,
         }
     }
 }
