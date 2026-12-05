@@ -68,6 +68,11 @@ fn a_stream_error_passes_on_its_source_and_sequence() {
     );
     assert_eq!(error.existing_seq(), Some(Seq::try_from(7).expect("seq")));
 
+    let write: WriteError<ScriptedError, Refused> = WriteError::Fold(error);
+    assert_eq!(write.existing_seq(), Some(Seq::try_from(7).expect("seq")));
+    let write: WriteError<ScriptedError, Refused> = WriteError::Store(duplicate_at(6));
+    assert_eq!(write.existing_seq(), Some(Seq::try_from(6).expect("seq")));
+
     let load = FastLoadError::ReadRollup(duplicate_at(8));
     assert_eq!(load.existing_seq(), Some(Seq::try_from(8).expect("seq")));
     assert_eq!(load.kind(), StoreErrorKind::EventAlreadyExists);

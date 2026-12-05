@@ -106,3 +106,21 @@ fn an_array_of_the_fields_is_refused() {
     let refused = serde_json::from_str::<Rollup<u32>>(r#"["p",1,0,3]"#);
     assert!(refused.is_err());
 }
+
+/// `Rollup::deserialize` named on the type, not through `serde_json`'s
+/// functions, refuses an array too: the type has no inherent `deserialize`
+/// that would skip the check.
+#[test]
+fn deserialize_named_on_the_type_refuses_an_array() {
+    let mut array = serde_json::Deserializer::from_str(r#"["p",1,0,3]"#);
+    assert!(Rollup::<u32>::deserialize(&mut array).is_err());
+    let mut object = serde_json::Deserializer::from_str(
+        r#"{"projection":"p","version":1,"through_sequence":0,"state":3}"#,
+    );
+    assert_eq!(
+        Rollup::<u32>::deserialize(&mut object)
+            .map(|rollup| rollup.state)
+            .ok(),
+        Some(3)
+    );
+}

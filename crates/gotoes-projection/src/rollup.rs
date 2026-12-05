@@ -42,11 +42,7 @@ use crate::object_only::ObjectOnly;
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    remote = "Self",
-    bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>")
-)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rollup<S> {
     /// The projection's name.
     pub projection: String,
@@ -54,17 +50,33 @@ pub struct Rollup<S> {
     pub version: NonZeroU32,
     /// The sequence of the last source event folded into `state`; `None`
     /// when none was.
-    #[serde(rename = "through_sequence", with = "through_seq")]
     pub through_seq: Option<Seq>,
     /// The projection's state after that event. It must be present in
     /// the JSON; whether it may be `null` is `S`'s to decide.
-    #[serde(deserialize_with = "present")]
     pub state: S,
+}
+
+/// The JSON form of [`Rollup`]: the functions serde derives for it are
+/// written on this private type, so that `Rollup` has only the trait
+/// implementations below, and no inherent `deserialize` that would skip
+/// the refusal of an array.
+#[derive(Serialize, Deserialize)]
+#[serde(
+    remote = "Rollup",
+    bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>")
+)]
+struct RollupJson<S> {
+    projection: String,
+    version: NonZeroU32,
+    #[serde(rename = "through_sequence", with = "through_seq")]
+    through_seq: Option<Seq>,
+    #[serde(deserialize_with = "present")]
+    state: S,
 }
 
 impl<S: Serialize> Serialize for Rollup<S> {
     fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
-        Self::serialize(self, serializer)
+        RollupJson::serialize(self, serializer)
     }
 }
 
@@ -72,7 +84,7 @@ impl<'de, S: Deserialize<'de>> Deserialize<'de> for Rollup<S> {
     /// Decodes from a JSON object only, as Go's decoder does; a derived
     /// decoder would also read an array of the fields in order.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::deserialize(ObjectOnly(deserializer))
+        RollupJson::deserialize(ObjectOnly(deserializer))
     }
 }
 

@@ -118,17 +118,11 @@ src/reducer.rs: type Error;
 src/reducer.rs: fn initial(&self) -> Self::State;
 src/reducer.rs: fn reduce(&self, state: &Self::State, event: &Event) -> Result<Self::State, Self::Error>;
 src/reducer.rs: impl<R: Reducer + ?Sized> Reducer for &R {
-src/rollup.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-src/rollup.rs: #[serde(
-src/rollup.rs: remote = "Self",
-src/rollup.rs: bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>")
-src/rollup.rs: )]
+src/rollup.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/rollup.rs: pub struct Rollup<S> {
 src/rollup.rs: pub projection: String,
 src/rollup.rs: pub version: NonZeroU32,
-src/rollup.rs: #[serde(rename = "through_sequence", with = "through_seq")]
 src/rollup.rs: pub through_seq: Option<Seq>,
-src/rollup.rs: #[serde(deserialize_with = "present")]
 src/rollup.rs: pub state: S,
 src/rollup.rs: impl<S: Serialize> Serialize for Rollup<S> {
 src/rollup.rs: impl<'de, S: Deserialize<'de>> Deserialize<'de> for Rollup<S> {
