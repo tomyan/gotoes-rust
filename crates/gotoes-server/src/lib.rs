@@ -1,20 +1,45 @@
 //! GoToES HTTP server: the event store boundary. This crate is a port of the Go package `sse` and of the server the wire protocol specifies; `MAPPING.md` at the repository root lists each Go item and its form here.
 //!
 //! So far it holds only the parts of `sse` that need no HTTP: the frames,
-//! the query options a connection uses, the observation values, and the
-//! settings that can be checked without a store. The handler and the rest
-//! of the server come in later slices.
+//! the query options a connection uses, the observation values and the
+//! settings, with the limits of `PROTOCOL.md` section 11. The handler and
+//! the rest of the server come in later slices.
+//!
+//! # Examples
+//!
+//! A stream of carriers' quotes, resumed after the last quote a client
+//! received:
+//!
+//! ```
+//! use gotoes::{Seq, Start};
+//! use gotoes_server::{StreamSettings, event_frame, stream_options};
+//!
+//! let settings = StreamSettings::default();
+//! let header = http::HeaderValue::from_static("41");
+//! let options = stream_options(&settings.query_options, Some(&header))?;
+//! assert_eq!(options.start, Start::AfterSeq(Seq::try_from(41)?));
+//!
+//! let frame = event_frame(Seq::try_from(42)?, "quote_received_v1", br#"{"carrier":"north"}"#);
+//! assert!(frame.starts_with(b"id: 42\n"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
+mod error;
 mod frame;
+mod limits;
+mod non_zero_duration;
 mod observability;
+mod request_error;
 mod resume;
 mod settings;
 #[cfg(test)]
 mod table_tests;
 
-pub use frame::{event_frame, heartbeat_frame};
-pub use observability::{CloseReason, Observation, ObservationType};
-pub use resume::{RequestRefusal, resume_after, stream_options};
-pub use settings::{
-    DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, StreamSettings, StreamSettingsError,
-};
+pub use error::Error;
+pub use frame::{HEARTBEAT_FRAME, event_frame};
+pub use limits::RequestLimits;
+pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
+pub use observability::{CloseReason, Observation, ObservationKind};
+pub use request_error::StreamRequestError;
+pub use resume::stream_options;
+pub use settings::StreamSettings;

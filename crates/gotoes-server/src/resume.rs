@@ -1,73 +1,88 @@
-//! The query options one stream connection uses: the configured options, or
-//! a resume after the sequence the client names in `Last-Event-ID`.
+//! The query options one stream connection uses: the configured options as
+//! a live query, resumed after the sequence the client names in
+//! `Last-Event-ID`.
 
-use std::fmt;
+use gotoes::{Delivery, ParseSeqError, QueryOptions, Seq, Start};
+use http::HeaderValue;
 
-use gotoes::{Delivery, QueryOptions, Seq, Start};
+use crate::StreamRequestError;
 
 #[cfg(test)]
 mod tests;
 
-/// The HTTP status 400 Bad Request.
-const BAD_REQUEST: u16 = 400;
-
-/// An HTTP status and message to answer a request with, written before any
-/// stream headers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RequestRefusal {
-    /// The HTTP status code.
-    pub status: u16,
-    /// The text of the response.
-    pub message: String,
-}
-
-impl fmt::Display for RequestRefusal {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for RequestRefusal {}
-
 /// The query options for one connection: `configured` as a live query
-/// (`delivery` is [`Delivery::Live`], which replaces a configured
-/// historical read), and with a resume in place of its start when the
-/// request carries a `Last-Event-ID` header.
+/// (its delivery is [`Delivery::Live`]), with the start replaced by
+/// [`Start::AfterSeq`] when the request names a sequence in its
+/// `Last-Event-ID` header. Every other option is kept.
 ///
-/// `last_event_id` is the header's value, or `None` when the request has no
-/// such header. An empty value is treated as no header, as Go does. A value
-/// is a sequence when it is decimal digits with at most one sign before
-/// them, and is not negative and not above the largest `i64`.
+/// `last_event_id` is the header's value, or `None` when the request has
+/// no such header. An empty value is treated as no header, as Go does. A
+/// value that is not visible ASCII is refused. A value is read by [`Seq::from_str`](std::str::FromStr), which reads
+/// decimal digits with at most one sign before them; a value of 0, which
+/// Go reads as a resume from the beginning, gives [`Start::Beginning`].
 ///
-/// The result is not checked again: [`resume_after`] changes only the
-/// start.
+/// A configured [`Delivery::Historical`] read that sets `from_primary` or
+/// `at_least` is refused, as Go's stores refuse it on a live query; one
+/// that sets neither, which is the default, becomes live. The header is
+/// read first, as in Go. The result is not checked again.
 ///
 /// # Errors
 ///
-/// A value that is not a sequence is refused with status 400 and the
-/// message `invalid Last-Event-ID`.
+/// [`StreamRequestError::LastEventIdNotText`] for a value that is not
+/// visible ASCII, and [`StreamRequestError::InvalidLastEventId`] for one
+/// that is not a sequence and not 0. [`StreamRequestError::FromPrimaryOnLiveQuery`] for a
+/// configured read from the primary, and otherwise
+/// [`StreamRequestError::AtLeastSequenceOnLiveQuery`] for a configured read
+/// that waits for a sequence.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::{Delivery, QueryOptions, Seq, Start};
+/// use gotoes_server::stream_options;
+///
+/// // A client reconnects to a stream of carriers' quotes after quote 41.
+/// let configured = QueryOptions::default().with_start(Start::Now);
+/// let header = http::HeaderValue::from_static("41");
+/// let options = stream_options(&configured, Some(&header))?;
+/// assert_eq!(options.start, Start::AfterSeq(Seq::try_from(41)?));
+/// assert_eq!(options.delivery, Delivery::Live);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn stream_options(
     configured: &QueryOptions,
-    last_event_id: Option<&str>,
-) -> Result<QueryOptions, RequestRefusal> {
-    let options = configured.clone().with_delivery(Delivery::Live);
-    let Some(last_event_id) = last_event_id.filter(|value| !value.is_empty()) else {
-        return Ok(options);
-    };
-    match last_event_id.parse::<i64>() {
-        Ok(sequence) if sequence >= 0 => Ok(resume_after(options, sequence)),
-        _ => Err(RequestRefusal {
-            status: BAD_REQUEST,
-            message: "invalid Last-Event-ID".to_owned(),
-        }),
+    last_event_id: Option<&HeaderValue>,
+) -> Result<QueryOptions, StreamRequestError> {
+    let start = resume_start(last_event_id)?;
+    if let Delivery::Historical(read) = &configured.delivery {
+        if read.from_primary {
+            return Err(StreamRequestError::FromPrimaryOnLiveQuery);
+        }
+        if read.at_least.is_some() {
+            return Err(StreamRequestError::AtLeastSequenceOnLiveQuery);
+        }
     }
+    let options = configured.clone().with_delivery(Delivery::Live);
+    Ok(match start {
+        Some(start) => options.with_start(start),
+        None => options,
+    })
 }
 
-/// Replaces the start with a start after `sequence`, or with
-/// [`Start::Beginning`] for a sequence below 1, which Go's stores treat the
-/// same as no start. The delivery and `to_seq` are kept.
-#[must_use]
-pub fn resume_after(options: QueryOptions, sequence: i64) -> QueryOptions {
-    let start = Seq::try_from(sequence).map_or(Start::Beginning, Start::AfterSeq);
-    options.with_start(start)
+/// The start a `Last-Event-ID` value names, or `None` when there is no
+/// value.
+fn resume_start(last_event_id: Option<&HeaderValue>) -> Result<Option<Start>, StreamRequestError> {
+    let Some(value) = last_event_id.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let text = value
+        .to_str()
+        .map_err(|_| StreamRequestError::LastEventIdNotText)?;
+    match text.parse::<Seq>() {
+        Ok(seq) => Ok(Some(Start::AfterSeq(seq))),
+        Err(ParseSeqError::OutOfRange(below_one)) if below_one.value() == 0 => {
+            Ok(Some(Start::Beginning))
+        }
+        Err(reason) => Err(StreamRequestError::InvalidLastEventId(reason)),
+    }
 }

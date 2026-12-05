@@ -10,17 +10,23 @@ use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
 use serde::Deserialize;
 use time::OffsetDateTime;
 
+use http::HeaderValue;
+
 use crate::{
-    CloseReason, DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, ObservationType,
-    RequestRefusal, StreamSettings, event_frame, heartbeat_frame, resume_after, stream_options,
+    CloseReason, HEARTBEAT_FRAME, NonZeroDuration, ObservationKind, StreamRequestError,
+    StreamSettings, event_frame, stream_options,
 };
 
 /// Counts of the cases each table test runs and skips, from the tables.
-const REFUSED: usize = 576;
+const REFUSED: usize = 486;
 const WITHOUT_FORM: usize = 2040;
-const HISTORICAL_KEPT: usize = 120;
+const HISTORICAL_REFUSED: usize = 120;
+const NOT_A_HEADER: usize = 90;
 const RESUME_WITHOUT_FORM: usize = 959;
+const RESUME_BELOW_ONE: usize = 9;
+const FRAME_BELOW_ONE: usize = 3;
 const CONFIG_WITHOUT_FORM: usize = 2916;
+const CONFIG_ZERO_HEARTBEAT: usize = 73;
 
 const EXPORTED: &str = include_str!("../../../golden/sse.json");
 const INTERNAL: &str = include_str!("../../../golden/sse_internal.json");
@@ -210,13 +216,18 @@ fn exported() -> Exported {
 
 #[test]
 fn given_the_heartbeat_frame_then_it_is_gos() {
-    assert_eq!(heartbeat_frame(), bytes(&internal().heartbeat_hex));
+    assert_eq!(HEARTBEAT_FRAME, bytes(&internal().heartbeat_hex));
 }
 
 #[test]
 fn given_each_event_then_its_frame_is_gos() {
+    let mut below_one = 0;
     for case in internal().frames {
-        let frame = event_frame(case.sequence, &case.schema_type, &bytes(&case.data_hex));
+        let Ok(seq) = Seq::try_from(case.sequence) else {
+            below_one += 1;
+            continue;
+        };
+        let frame = event_frame(seq, &case.schema_type, &bytes(&case.data_hex));
         assert_eq!(
             frame,
             bytes(&case.frame_hex),
@@ -226,67 +237,106 @@ fn given_each_event_then_its_frame_is_gos() {
             case.data_hex
         );
     }
+    assert_eq!(
+        below_one, FRAME_BELOW_ONE,
+        "the frames Go writes for a sequence below 1"
+    );
 }
 
-/// Go's options for a connection with `FromPrimary` and `AtLeastSequence`
-/// taken out: what `stream_options` gives where Go keeps them beside
-/// `Stream` (`MAPPING.md`, `sse.streamOptions`).
-fn without_historical_options(mut recorded: Recorded) -> Recorded {
-    recorded.8 = false;
-    recorded.9 = None;
-    recorded
+/// What `stream_options` gives where Go hands the store `recorded`: the
+/// refusal Go's store makes when `Stream` has `FromPrimary` (checked
+/// first) or `AtLeastSequence` beside it (decision 26), and otherwise the
+/// options.
+fn want_for(recorded: Recorded) -> Result<QueryOptions, StreamRequestError> {
+    if recorded.8 {
+        return Err(StreamRequestError::FromPrimaryOnLiveQuery);
+    }
+    if recorded.9.is_some() {
+        return Err(StreamRequestError::AtLeastSequenceOnLiveQuery);
+    }
+    Ok(from_recorded(recorded).expect("Go's options for a connection have a form"))
+}
+
+/// Compares a result with Go's: options as they are, a refusal by its
+/// status and text.
+fn same_as_go(
+    got: &Result<QueryOptions, StreamRequestError>,
+    case: &StreamCase,
+) -> Result<(), String> {
+    let as_go = |result: &Result<QueryOptions, StreamRequestError>| match result {
+        Ok(options) => Ok(options.clone()),
+        Err(refusal) => Err((refusal.status().as_u16(), refusal.to_string())),
+    };
+    let want = match case.options.clone() {
+        Some(recorded) => as_go(&want_for(recorded)),
+        None => Err((case.status, case.message.clone())),
+    };
+    if as_go(got) == want {
+        Ok(())
+    } else {
+        Err(format!("{got:?}, Go: {want:?}"))
+    }
 }
 
 #[test]
 fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() {
-    let (mut refused, mut without_form, mut historical_kept) = (0, 0, 0);
+    let (mut refused, mut without_form, mut historical, mut not_a_header) = (0, 0, 0, 0);
     for case in internal().stream {
         let Some(configured) = options_for(case.mask) else {
             without_form += 1;
             continue;
         };
-        let want = match case.options {
-            Some(recorded) => {
-                let differs = recorded.8 || recorded.9.is_some();
-                historical_kept += usize::from(differs);
-                let recorded = if differs {
-                    without_historical_options(recorded)
-                } else {
-                    recorded
-                };
-                Ok(from_recorded(recorded).expect("Go's options for a connection have a form"))
+        let header = match case.last_event_id.as_deref().map(HeaderValue::from_str) {
+            Some(Err(_)) => {
+                assert!(
+                    case.options.is_none(),
+                    "Go accepted {:?}",
+                    case.last_event_id
+                );
+                not_a_header += 1;
+                continue;
             }
-            None => Err(RequestRefusal {
-                status: case.status,
-                message: case.message,
-            }),
+            Some(Ok(value)) => Some(value),
+            None => None,
         };
-        refused += usize::from(want.is_err());
-        let got = stream_options(&configured, case.last_event_id.as_deref());
-        assert_eq!(got, want, "{configured:?} with {:?}", case.last_event_id);
+        let got = stream_options(&configured, header.as_ref());
+        refused += usize::from(case.options.is_none());
+        historical += usize::from(
+            case.options
+                .as_ref()
+                .is_some_and(|go| go.8 || go.9.is_some()),
+        );
+        if let Err(problem) = same_as_go(&got, &case) {
+            panic!("{configured:?} with {:?}: {problem}", case.last_event_id);
+        }
     }
     assert_eq!(
-        (refused, without_form, historical_kept),
-        (REFUSED, WITHOUT_FORM, HISTORICAL_KEPT),
-        "the IDs Go refuses; the cases whose configuration has no form; those where Go keeps FromPrimary or AtLeastSequence"
+        (refused, without_form, historical, not_a_header),
+        (REFUSED, WITHOUT_FORM, HISTORICAL_REFUSED, NOT_A_HEADER),
+        "the IDs Go refuses; the configurations with no form; those Go's store refuses; the IDs no header holds"
     );
 }
 
 #[test]
 fn given_each_configuration_and_sequence_then_the_resumed_options_are_gos() {
-    let mut without_form = 0;
+    let (mut without_form, mut below_one) = (0, 0);
     for case in internal().resume {
         let Some(configured) = options_for(case.mask) else {
             without_form += 1;
             continue;
         };
-        let got = resume_after(configured.clone(), case.sequence);
+        let Ok(seq) = Seq::try_from(case.sequence) else {
+            below_one += 1;
+            continue;
+        };
+        let got = configured.clone().with_start(Start::AfterSeq(seq));
         let want = from_recorded(case.options).expect("Go's resumed options have a form");
         assert_eq!(got, want, "{configured:?} after {}", case.sequence);
     }
     assert_eq!(
-        without_form, RESUME_WITHOUT_FORM,
-        "the cases whose configuration has no form"
+        (without_form, below_one),
+        (RESUME_WITHOUT_FORM, RESUME_BELOW_ONE),
+        "the cases whose configuration has no form; those below 1"
     );
 }
 
@@ -303,12 +353,12 @@ fn close_reason(go_name: &str) -> CloseReason {
     }
 }
 
-fn observation_type(go_name: &str) -> ObservationType {
+fn observation_type(go_name: &str) -> ObservationKind {
     match go_name {
-        "ObservationConnectionOpened" => ObservationType::ConnectionOpened,
-        "ObservationConnectionClosed" => ObservationType::ConnectionClosed,
-        "ObservationEventSent" => ObservationType::EventSent,
-        "ObservationHeartbeatSent" => ObservationType::HeartbeatSent,
+        "ObservationConnectionOpened" => ObservationKind::ConnectionOpened,
+        "ObservationConnectionClosed" => ObservationKind::ConnectionClosed,
+        "ObservationEventSent" => ObservationKind::EventSent,
+        "ObservationHeartbeatSent" => ObservationKind::HeartbeatSent,
         other => panic!("Go has an observation type Rust does not: {other}"),
     }
 }
@@ -343,11 +393,11 @@ fn given_each_observation_type_then_its_text_is_gos() {
 fn given_the_default_limits_then_they_are_gos() {
     let table = exported();
     assert_eq!(
-        DEFAULT_MAX_CONNECTION_DURATION,
+        StreamSettings::DEFAULT_MAX_CONNECTION_DURATION.get(),
         Duration::from_nanos(table.default_max_connection_duration_ns)
     );
     assert_eq!(
-        DEFAULT_WRITE_TIMEOUT,
+        StreamSettings::DEFAULT_WRITE_TIMEOUT.get(),
         Duration::from_nanos(table.default_write_timeout_ns)
     );
 }
@@ -364,43 +414,71 @@ fn assert_go_refused(heartbeat: u64, mask: u32, refusal: &str) {
     assert!(refusal.starts_with(expected), "mask {mask}: {refusal:?}");
 }
 
-// Go's NewHandler takes the defaults and then validates; so does this. A
-// configuration whose query options have no form in `gotoes` cannot be
-// built; Go refuses each of them, for its heartbeat when that is zero and
-// for its query options otherwise.
+/// A limit read as code that reads settings from outside the program
+/// reads it: zero is the default, as in Go.
+fn limit_or(nanoseconds: u64, default: NonZeroDuration) -> NonZeroDuration {
+    NonZeroDuration::new(Duration::from_nanos(nanoseconds)).unwrap_or(default)
+}
+
+/// Builds the settings for a configuration Go accepts, with each zero
+/// limit read as its default, and checks that only a zero limit changed.
+fn assert_limits_read_as_go(
+    heartbeat: NonZeroDuration,
+    maximum: u64,
+    write: u64,
+    query_options: QueryOptions,
+) {
+    let settings = StreamSettings::default()
+        .with_heartbeat(heartbeat)
+        .with_max_connection_duration(limit_or(
+            maximum,
+            StreamSettings::DEFAULT_MAX_CONNECTION_DURATION,
+        ))
+        .with_write_timeout(limit_or(write, StreamSettings::DEFAULT_WRITE_TIMEOUT))
+        .with_query_options(query_options);
+    assert_eq!(
+        settings.max_connection_duration.get().as_nanos() == u128::from(maximum),
+        maximum != 0
+    );
+    assert_eq!(
+        settings.write_timeout.get().as_nanos() == u128::from(write),
+        write != 0
+    );
+}
+
+// Go's NewHandler takes the defaults and then validates. Every rule that
+// needs no store is ruled out by a type here: a configuration Go accepts
+// can be built, with a zero limit read as its default, and Go refuses
+// each configuration that cannot be, for its heartbeat when that is zero
+// and for its query options otherwise.
 #[test]
-fn given_each_configuration_when_validated_then_the_result_is_gos() {
+fn given_each_configuration_then_go_accepts_exactly_those_that_can_be_built() {
     let table = exported();
-    let mut without_form = 0;
+    let (mut without_form, mut zero_heartbeat) = (0, 0);
     for &(heartbeat, maximum, write, mask, error) in &table.config {
+        let refusal = &table.errors[error];
         let Some(query_options) = options_for(mask) else {
-            assert_go_refused(heartbeat, mask, &table.errors[error]);
+            assert_go_refused(heartbeat, mask, refusal);
             without_form += 1;
             continue;
         };
-        let settings = StreamSettings {
-            heartbeat: Duration::from_nanos(heartbeat),
-            max_connection_duration: Duration::from_nanos(maximum),
-            write_timeout: Duration::from_nanos(write),
-            query_options,
+        let Some(heartbeat) = NonZeroDuration::new(Duration::from_nanos(heartbeat)) else {
+            assert!(
+                refusal.starts_with("SSE heartbeat"),
+                "mask {mask}: {refusal:?}"
+            );
+            zero_heartbeat += 1;
+            continue;
         };
-        let refusal = settings
-            .clone()
-            .with_defaults()
-            .validate()
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default();
-        assert_eq!(refusal, table.errors[error], "{settings:?}");
-        let unchanged = settings.validate().err().map(|error| error.to_string());
         assert_eq!(
-            unchanged.unwrap_or_default(),
-            table.errors[error],
-            "{settings:?}"
+            refusal, "",
+            "mask {mask}: Go refused a configuration Rust can build"
         );
+        assert_limits_read_as_go(heartbeat, maximum, write, query_options);
     }
     assert_eq!(
-        without_form, CONFIG_WITHOUT_FORM,
-        "the configurations with no form"
+        (without_form, zero_heartbeat),
+        (CONFIG_WITHOUT_FORM, CONFIG_ZERO_HEARTBEAT),
+        "the configurations with no form; those with a zero heartbeat"
     );
 }

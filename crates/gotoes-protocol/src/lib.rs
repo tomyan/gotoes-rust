@@ -52,9 +52,6 @@ pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
 pub use crate_error::Error;
 pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
 pub use health::{HealthEntry, HealthResponse};
-pub use limits::{
-    DEFAULT_WAIT_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS, MAX_FILTER_VALUES,
-    MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT, wait_timeout,
-};
+pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
 pub use wire_name::WireName;

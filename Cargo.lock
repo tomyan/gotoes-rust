@@ -245,7 +245,9 @@ dependencies = [
 name = "gotoes-server"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "gotoes",
+ "http",
  "serde",
  "serde_json",
  "time",

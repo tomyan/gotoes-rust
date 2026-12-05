@@ -11,9 +11,8 @@ use gotoes::{
 use gotoes_protocol::{
     AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse, BatchSeqRefError,
     CheckedBatch, CheckedEvent, DEFAULT_WAIT_TIMEOUT, Error, ErrorBody, ErrorDecodeError,
-    ErrorKind, HEARTBEAT_INTERVAL, HealthEntry, HealthResponse, MAX_BATCH_EVENTS,
-    MAX_FILTER_VALUES, MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT,
-    SeqRef, SeqRefProblem, WireName, wait_timeout,
+    ErrorKind, HealthEntry, HealthResponse, MAX_SEQUENCE, SeqRef, SeqRefProblem, WireName,
+    wait_timeout,
 };
 use http::StatusCode;
 use serde_json::value::RawValue;
@@ -282,17 +281,13 @@ fn given_only_public_items_then_a_refused_error_body_is_read() {
 #[test]
 fn given_only_public_items_then_the_limits_are_read() {
     assert_eq!(MAX_SEQUENCE, MAX_SEQ_REF_MARKER);
-    assert_eq!(MAX_REQUEST_BODY_BYTES, 16 * 1024 * 1024);
-    assert_eq!(MAX_BATCH_EVENTS, 1_000);
-    assert_eq!(MAX_QUERY_FILTERS, 64);
-    assert_eq!(MAX_FILTER_VALUES, 100);
 }
 
 #[test]
 fn given_only_public_items_then_the_time_limits_are_read() {
-    assert_eq!(wait_timeout(None), DEFAULT_WAIT_TIMEOUT);
-    assert_eq!(wait_timeout(Some(Duration::MAX)), MAX_WAIT_TIMEOUT);
-    assert_eq!(HEARTBEAT_INTERVAL, Duration::from_secs(15));
+    let cap: Duration = Duration::from_mins(1);
+    assert_eq!(wait_timeout(None, cap), DEFAULT_WAIT_TIMEOUT);
+    assert_eq!(wait_timeout(Some(Duration::MAX), cap), cap);
 }
 
 /// Decodes `json` as `T` from a string, a byte slice, a reader and a

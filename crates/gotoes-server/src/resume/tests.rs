@@ -6,10 +6,22 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use gotoes::{Delivery, HistoricalRead, QueryOptions, Seq, Start};
+use gotoes::{Delivery, HistoricalRead, ParseSeqError, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
-use super::{RequestRefusal, resume_after, stream_options};
+use http::HeaderValue;
+
+use crate::StreamRequestError;
+
+/// `super::stream_options` with the header value `text`, which the test
+/// knows `HeaderValue` can hold.
+fn stream_options(
+    configured: &QueryOptions,
+    text: Option<&str>,
+) -> Result<QueryOptions, StreamRequestError> {
+    let value = text.map(|text| HeaderValue::from_str(text).expect("a header value"));
+    super::stream_options(configured, value.as_ref())
+}
 
 fn options() -> QueryOptions {
     QueryOptions::default()
@@ -95,8 +107,16 @@ fn given_an_invalid_last_event_id_then_the_request_is_refused_with_400() {
     for last_event_id in ["not-a-sequence", "-1"] {
         let refusal = stream_options(&options(), Some(last_event_id))
             .expect_err("an invalid Last-Event-ID is refused");
-        assert_eq!(refusal.status, 400, "{last_event_id}");
-        assert_eq!(refusal.message, "invalid Last-Event-ID", "{last_event_id}");
+        assert!(
+            matches!(refusal, StreamRequestError::InvalidLastEventId(_)),
+            "{last_event_id}"
+        );
+        assert_eq!(refusal.status().as_u16(), 400, "{last_event_id}");
+        assert_eq!(
+            refusal.to_string(),
+            "invalid Last-Event-ID",
+            "{last_event_id}"
+        );
     }
 }
 
@@ -118,29 +138,84 @@ fn given_no_header_then_every_configured_option_is_kept_and_only_the_delivery_is
     }
 }
 
-// Go keeps FromPrimary and AtLeastSequence beside Stream, and the store
-// then refuses the query; the live delivery replaces the historical read
-// (`MAPPING.md`, `sse.streamOptions`; `TIDY.md`, "2026-12-03, slice I1",
-// item 5). The start and the upper bound are kept.
+// Decision 26: Go keeps FromPrimary and AtLeastSequence beside Stream,
+// and its stores refuse the query (`internal/store/query_options.go:38-43`,
+// FromPrimary first); Rust refuses the request before streaming.
 #[test]
-fn given_a_resume_then_the_start_changes_the_bound_is_kept_and_the_delivery_is_live() {
+fn given_a_configured_historical_read_then_the_request_is_refused_with_go_s_store_text() {
+    let primary = HistoricalRead::default().with_from_primary(true);
+    let at_least = HistoricalRead::default().with_at_least(seq(7));
+    let both = primary.with_at_least(seq(7));
+    let from_primary = "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the store's shared reader";
+    let at_least_text = "QueryOptions.AtLeastSequence applies to historical queries only; a live query (Stream) with it is refused";
+    for (read, want, text) in [
+        (
+            primary,
+            StreamRequestError::FromPrimaryOnLiveQuery,
+            from_primary,
+        ),
+        (
+            both,
+            StreamRequestError::FromPrimaryOnLiveQuery,
+            from_primary,
+        ),
+        (
+            at_least,
+            StreamRequestError::AtLeastSequenceOnLiveQuery,
+            at_least_text,
+        ),
+    ] {
+        for (name, configured) in initial_selector_cases() {
+            let configured = configured.with_delivery(Delivery::Historical(read));
+            for last_event_id in [None, Some(""), Some("0"), Some("12")] {
+                let refusal = stream_options(&configured, last_event_id)
+                    .expect_err("a historical read is refused on a live query");
+                assert_eq!(refusal, want, "{name} with {last_event_id:?}");
+                assert_eq!(refusal.to_string(), text, "{name}");
+                assert_eq!(refusal.status().as_u16(), 500, "{name}");
+            }
+        }
+    }
+}
+
+// Go reads the header before the store sees the query, so an invalid
+// header is refused with 400 whatever the configured read.
+#[test]
+fn given_a_historical_read_and_an_invalid_last_event_id_then_the_header_is_refused_first() {
     let read = HistoricalRead::default()
         .with_from_primary(true)
         .with_at_least(seq(7));
+    let configured = options().with_delivery(Delivery::Historical(read));
+    for last_event_id in ["abc", "-1", "7.0"] {
+        let refusal = stream_options(&configured, Some(last_event_id))
+            .expect_err("an invalid Last-Event-ID is refused");
+        assert!(
+            matches!(refusal, StreamRequestError::InvalidLastEventId(_)),
+            "{last_event_id}"
+        );
+    }
+}
+
+// The default historical read sets neither option, so it becomes live.
+#[test]
+fn given_a_resume_then_the_start_changes_the_bound_is_kept_and_the_delivery_is_live() {
     let configured = options()
         .with_start(Start::Now)
-        .with_delivery(Delivery::Historical(read))
+        .with_delivery(Delivery::Historical(HistoricalRead::default()))
         .with_to_seq(seq(9));
     let want = options()
         .with_start(Start::AfterSeq(seq(12)))
         .with_delivery(Delivery::Live)
         .with_to_seq(seq(9));
     assert_eq!(stream_options(&configured, Some("12")), Ok(want));
+    let live = options().with_delivery(Delivery::Live).with_to_seq(seq(9));
+    let want = live.clone().with_start(Start::AfterSeq(seq(1)));
+    assert_eq!(stream_options(&live, Some("1")), Ok(want));
 }
 
 /// The sequence `stream_options` resumes after for a header value: 0 for
 /// a resume from the beginning, which is Go's `SinceSequence: 0`.
-fn since(text: &str) -> Result<Option<i64>, RequestRefusal> {
+fn since(text: &str) -> Result<Option<i64>, StreamRequestError> {
     stream_options(&options(), Some(text)).map(|options| match options.start {
         Start::AfterSeq(after) => Some(after.get()),
         Start::Beginning => Some(0),
@@ -153,6 +228,10 @@ fn given_the_edges_of_a_sequence_then_zero_and_the_largest_are_accepted() {
     let accepted = [
         ("0", 0),
         ("-0", 0),
+        ("+0", 0),
+        ("000", 0),
+        ("1", 1),
+        ("+1", 1),
         ("+7", 7),
         ("07", 7),
         ("9223372036854775807", i64::MAX),
@@ -175,12 +254,37 @@ fn given_text_that_is_not_a_sequence_then_it_is_refused() {
         "0x7",
         " ",
         "\t",
-        "\n",
-        "\0",
+        "\t7",
+        "  ",
     ];
     for text in refused {
         assert!(since(text).is_err(), "{text:?} must be refused");
     }
+}
+
+// Go's ParseInt refuses each byte that is not an ASCII digit or sign,
+// with the same 400; a value `to_str` refuses is not text.
+#[test]
+fn given_a_value_that_is_not_visible_ascii_then_it_is_refused_as_not_text() {
+    let values: [&[u8]; 5] = [
+        b"\xff",
+        b"7\x80",
+        "\u{667}".as_bytes(),
+        "\u{ff17}".as_bytes(),
+        b"\x7f7",
+    ];
+    for bytes in values.into_iter().take(4) {
+        let value = HeaderValue::from_bytes(bytes).expect("a header value");
+        let refusal = super::stream_options(&options(), Some(&value))
+            .expect_err("a value that is not text is refused");
+        assert_eq!(refusal, StreamRequestError::LastEventIdNotText, "{bytes:?}");
+        assert_eq!(refusal.status().as_u16(), 400);
+        assert_eq!(refusal.to_string(), "invalid Last-Event-ID");
+    }
+    assert!(
+        HeaderValue::from_bytes(values[4]).is_err(),
+        "DEL cannot be sent"
+    );
 }
 
 /// The decimal digits of 2^power + 7, built by doubling a decimal string, so
@@ -249,42 +353,50 @@ fn given_a_number_past_the_largest_sequence_at_any_size_then_it_is_refused() {
     }
 }
 
+// Go: resumeAfter replaces every start selector and keeps ToSequence and
+// the options that are not start selectors.
 #[test]
-fn given_resume_after_then_it_sets_the_start_it_is_given_and_keeps_the_rest() {
+fn given_a_resume_then_it_sets_the_start_it_is_given_and_keeps_the_rest() {
     let latest = NonZeroU32::new(2).expect("2 is not zero");
     for configured_start in [Start::AfterSeq(seq(3)), Start::Now, Start::LatestN(latest)] {
         let configured = options().with_start(configured_start).with_to_seq(seq(9));
-        for (sequence, start) in [
-            (12, Start::AfterSeq(seq(12))),
-            (1, Start::AfterSeq(seq(1))),
-            (i64::MAX, Start::AfterSeq(seq(i64::MAX))),
-            (0, Start::Beginning),
-            (-5, Start::Beginning),
-            (i64::MIN, Start::Beginning),
+        for (header, start) in [
+            ("12", Start::AfterSeq(seq(12))),
+            ("1", Start::AfterSeq(seq(1))),
+            ("9223372036854775807", Start::AfterSeq(seq(i64::MAX))),
+            ("0", Start::Beginning),
         ] {
-            let want = options().with_start(start).with_to_seq(seq(9));
+            let want = options()
+                .with_start(start)
+                .with_delivery(Delivery::Live)
+                .with_to_seq(seq(9));
             assert_eq!(
-                resume_after(configured.clone(), sequence),
-                want,
-                "{sequence}"
+                stream_options(&configured, Some(header)),
+                Ok(want),
+                "{header}"
             );
         }
     }
-    let live = options().with_delivery(Delivery::Live);
-    assert_eq!(resume_after(live, 1).delivery, Delivery::Live);
 }
 
 #[test]
-fn given_a_refusal_then_it_is_an_error_whose_text_is_the_message() {
-    let refusal = RequestRefusal {
-        status: 400,
-        message: "invalid Last-Event-ID".to_owned(),
-    };
-    assert_eq!(
-        stream_options(&options(), Some("abc")),
-        Err(refusal.clone())
-    );
-    let as_standard: &dyn std::error::Error = &refusal;
-    assert_eq!(as_standard.to_string(), "invalid Last-Event-ID");
-    assert!(as_standard.source().is_none());
+fn given_an_invalid_last_event_id_then_the_reason_is_seq_s_and_is_the_source() {
+    for (text, below_one) in [("-1", true), ("-9223372036854775808", true), ("abc", false)] {
+        let Err(refusal) = stream_options(&options(), Some(text)) else {
+            panic!("{text:?} must be refused");
+        };
+        let reason = text.parse::<Seq>().expect_err("not a sequence");
+        assert_eq!(
+            refusal,
+            StreamRequestError::InvalidLastEventId(reason.clone())
+        );
+        assert_eq!(
+            matches!(reason, ParseSeqError::OutOfRange(_)),
+            below_one,
+            "{text}"
+        );
+        let as_standard: &dyn std::error::Error = &refusal;
+        let source = as_standard.source().map(ToString::to_string);
+        assert_eq!(source, Some(reason.to_string()), "{text}");
+    }
 }

@@ -151,22 +151,13 @@ src/lib.rs: pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
 src/lib.rs: pub use crate_error::Error;
 src/lib.rs: pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
 src/lib.rs: pub use health::{HealthEntry, HealthResponse};
-src/lib.rs: pub use limits::{
-src/lib.rs: DEFAULT_WAIT_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS, MAX_FILTER_VALUES,
-src/lib.rs: MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT, wait_timeout,
-src/lib.rs: };
+src/lib.rs: pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 src/lib.rs: pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
 src/lib.rs: pub use wire_name::WireName;
 src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
-src/limits.rs: pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024 * 1024;
-src/limits.rs: pub const MAX_BATCH_EVENTS: usize = 1_000;
-src/limits.rs: pub const MAX_QUERY_FILTERS: usize = 64;
-src/limits.rs: pub const MAX_FILTER_VALUES: usize = 100;
 src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
-src/limits.rs: pub const MAX_WAIT_TIMEOUT: Duration = Duration::from_mins(1);
-src/limits.rs: pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 src/limits.rs: #[must_use]
-src/limits.rs: pub fn wait_timeout(requested: Option<Duration>) -> Duration {
+src/limits.rs: pub fn wait_timeout(requested: Option<Duration>, cap: Duration) -> Duration {
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/seq_ref.rs: #[non_exhaustive]
 src/seq_ref.rs: pub struct BatchSeqRefError {
