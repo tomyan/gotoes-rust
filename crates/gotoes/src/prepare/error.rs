@@ -25,7 +25,7 @@ pub struct PrepareError {
 }
 
 impl PrepareError {
-    pub(super) const fn new(position: usize, cause: PrepareCause) -> Self {
+    pub(crate) const fn new(position: usize, cause: PrepareCause) -> Self {
         Self { position, cause }
     }
 

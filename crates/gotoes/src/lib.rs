@@ -1,7 +1,7 @@
 //! GoToES for Rust: the event model, sequences, filters, query options,
 //! idempotency classification, sequence reference markers, store health,
-//! the reserved-key rule and the errors so far. This crate is a port of the
-//! Go module `github.com/gotoesdev/gotoes`; `MAPPING.md` at the repository
+//! the reserved-key rule, the errors, the store and stream traits, and the
+//! clock. This crate is a port of the Go module `github.com/gotoesdev/gotoes`; `MAPPING.md` at the repository
 //! root lists each Go item and its form here.
 //!
 //! # Examples
@@ -34,6 +34,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod backoff;
+mod batch;
+mod clock;
+mod erase_scope;
 mod error;
 mod event;
 mod filter;
@@ -44,6 +48,8 @@ mod generated_tests;
 mod go_quote;
 mod health;
 mod idempotency;
+#[cfg(test)]
+mod manual_clock_tests;
 mod object_only;
 mod payload;
 mod prepare;
@@ -53,7 +59,13 @@ mod reserved_key;
 mod rfc3339;
 mod seq;
 mod seq_ref;
+mod store;
+mod stream_state;
 
+pub use backoff::{BackoffError, BackoffOptions, ErrorBackoff, ZeroBackoff};
+pub use batch::EventBatch;
+pub use clock::{Clock, SystemClock};
+pub use erase_scope::{EraseScope, EraseScopeError};
 pub use error::{Error, StoreError, StoreErrorKind};
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 pub use filter::{Filter, Owners, matches_filters};
@@ -75,3 +87,5 @@ pub use seq_ref::{
     SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
     random_seq_ref_marker, seq_refs_as_written,
 };
+pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
+pub use stream_state::{StreamEvent, StreamPosition, StreamState};

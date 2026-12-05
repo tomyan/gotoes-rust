@@ -8,9 +8,10 @@ use std::collections::HashSet;
 use std::fmt;
 
 use gotoes::{
-    DrawMarkerError, Error, HealthCondition, HealthState, IdempotencyConflictReason,
-    ParseConflictReasonError, ParseHealthError, ParseSeqError, ReservedKeyError, Seq,
-    SeqOutOfRange, SeqRefError, StoreError, StoreErrorKind, check_reserved_key,
+    DrawMarkerError, EraseScopeError, Error, HealthCondition, HealthState,
+    IdempotencyConflictReason, ParseConflictReasonError, ParseHealthError, ParseSeqError,
+    ReservedKeyError, Seq, SeqOutOfRange, SeqRefError, StoreError, StoreErrorKind, ZeroBackoff,
+    check_reserved_key,
 };
 
 /// The name of each kind, reached by naming every variant.
@@ -72,6 +73,21 @@ fn held(error: &Error) -> String {
             ParseHealthError::UnknownCondition(name) => format!("condition {name}"),
             _ => "a refusal this test does not name".to_owned(),
         },
+        _ => held_by_store_types(error),
+    }
+}
+
+/// What each error of the store types (slice A8) holds.
+fn held_by_store_types(error: &Error) -> String {
+    match error {
+        Error::EraseScope(refused) => {
+            let refused: &EraseScopeError = refused;
+            format!("scope {refused}")
+        }
+        Error::ZeroBackoff(refused) => {
+            let refused: &ZeroBackoff = refused;
+            format!("backoff {refused}")
+        }
         _ => "an error this test does not name".to_owned(),
     }
 }
@@ -161,6 +177,25 @@ fn given_each_other_error_of_the_crate_then_it_converts_to_the_crate_error_and_k
         .parse::<HealthCondition>()
         .expect_err("not a condition");
     assert_converts(condition, "condition open", StoreErrorKind::Other);
+}
+
+#[test]
+fn given_each_refusal_of_the_store_types_then_it_converts_to_the_crate_error_and_keeps_its_kind() {
+    let scope = gotoes::EraseScope::new("team:demo", "quotes", "", "delivery-1")
+        .expect_err("an empty aggregate type");
+    assert_converts(
+        scope,
+        "scope erase aggregate type is required",
+        StoreErrorKind::Other,
+    );
+    let zero = gotoes::BackoffOptions::default()
+        .with_max_backoff(std::time::Duration::ZERO)
+        .expect_err("a zero back-off");
+    assert_converts(
+        zero,
+        "backoff a back-off must be longer than zero",
+        StoreErrorKind::Other,
+    );
 }
 
 #[test]
