@@ -1,7 +1,58 @@
-Commit: 912c5d91a6bf63e80f7ae2f558f803b1fd7d9bb1
+Commit: 3dfe0b8d2be0995fb913ba80f6f13c774c1641f7
 Verdict: pass
 
-# Fidelity review, slice TK1 (round two)
+# Fidelity review, slice TK1 (round three)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit 3dfe0b8. Kit paths are under `crates/gotoes-testkit/src/`.
+At 3dfe0b8, `cargo test -p gotoes-testkit` passes (131 unit, 10 and 4
+integration). The rest of the workspace was not run this round; between
+912c5d9 and 3dfe0b8 nothing under `crates/gotoes-memorystore` or
+`crates/gotoes` changed (`git diff 912c5d9 3dfe0b8 -- crates/gotoes-memorystore
+crates/gotoes` is empty), so their round-two results stand.
+
+## Earlier rounds
+
+- Round one (cba1aa8): fail. The time-erasure case checked the sequence's
+  digits anywhere in the error text where Go compares `notFound.Sequence`.
+- Round two (912c5d9): pass. Time erasure fixed in 387d85a; the record of
+  that round follows below, unchanged except where round three notes a change.
+
+## Round three: what changed between 912c5d9 and 3dfe0b8
+
+Commits 2256a0c, bc9ebc6, the merge 3714a05 of main eb5ccb4 (no change under
+the three crates checked), c1a7e61 (docs) and 3dfe0b8. Each change to a
+ported case, checked against Go:
+
+| Case | Change | Against Go | Status |
+|---|---|---|---|
+| seq-ref `shown`, `embedded` | the stored data is decoded to `serde_json::Value` and compared to the expected JSON value, where it was compared as text | Go's `requireSecondReadsBack` compares the decoded payload (`require.Equal(t, want(seqs[0]), stored.Data)`, `seq_ref_encoding_contract.go:149`), so text form is not part of Go's check. A `Value` comparison is at least as strict as Go's struct comparison (an extra field fails it) | ported, not weakened |
+| seq-ref `random_batch` floats | each float is parsed from the stored JSON number and compared to the written `f64`, where the array's text was compared to Rust's encoding | Go decodes to `[]float64` and compares with `require.Equal` (`seq_ref_random.go:95`); a correctly rounded parse of the stored number is the same comparison | ported, not weakened |
+| seq-ref `random_batch` counts (3dfe0b8) | `below(4).min(3)`, `below(20).min(19)` | `below(n)` is `next() % n`, so the `min` never changes a count; Go's `random.Intn(4)`, `Intn(20)` ranges are kept | ported, unchanged |
+| snapshot append | the append inside the builder runs on its own task; the case requires the append to return `Ok` within 2 s | Go's `callWithin` runs it on a goroutine and requires `NoError` within `snapshotWaitBound` (2 s) | ported, closer to Go |
+| `blocked_read_woken` | the second read after the close is allowed `DEADLINE` (5 s), where it was allowed the wake bound (1 s) | Go: the first read within `closeWakeBound`, the second through `requireEndedWithin` (5 s). The first read keeps the wake bound | ported, now as Go |
+| `live_from_now_racing_appends` | the writer task signals that it has started before the stream opens; the racing append's refusal is reported with its text | Go's `writerStarted` channel and `require.NoError(t, <-writerDone)` (`start_position_contract.go:103-113`) | ported, now as Go |
+| lifecycle `delivered_while_started` (`append_and_read`) | the delivered event is checked by ID and sequence, where only the sequence was | Go reads the appended event; the ID adds to the check | ported, stronger |
+| behind-consumer helpers | `HAS_BUFFER` plus `buffered() -> Option<Range>` replaced by `buffer() -> Buffer { Unbuffered, Empty, Holding }` (MAPPING row `BehindConsumerBackend.Buffered`); the call is under a 5 s deadline | Same three outcomes as before: `Unbuffered` skips the buffer checks as `HAS_BUFFER = false` did (Go's `nil` `Buffered`); `Empty` waits in `buffered_to` and fails in `fallen_behind` and `boundary`, as `None` did; `Holding` compares the same ends. The memory-store factories are unchanged and report `Unbuffered` by default, as before | ported, unchanged |
+| `ManualClock::set` renamed `advance_to` | name only (MAPPING row `Mock.Set(t)`); `advance`, `sleep` and `now` saturate instead of overflowing | Go's `Set` and `Advance` behaviour on every input Go's tests use is unchanged; the clock tests keep their assertions | ported, unchanged |
+
+No Go case changed status. No assertion was removed from a ported case: the
+test names of the kit at 912c5d9 are all present at 3dfe0b8, and five are new.
+
+### New Rust tests with no Go test (round three)
+
+- `clock/tests.rs`: `given_the_longest_sleep_then_it_is_pending_and_the_clock_can_still_be_moved`,
+  `given_a_sleep_polled_by_two_tasks_when_it_ends_then_the_last_task_is_woken`,
+  `given_an_ended_sleep_then_its_debug_form_says_it_ended`. These test the kit's
+  clock (saturation, Rust's `Future` waker rule, the `Debug` form); they assert
+  no store behaviour.
+- `contract/fault_tests.rs`: 35 new `refused!` cases and
+  `refused_before_start_refuses_another_kind`, `refused_before_start_reads_twice`,
+  with the fault store moved to `faulty_store_tests.rs`. Each shows a kit case
+  fails on a store that breaks what that case checks; they test the kit and
+  assert no store behaviour beyond the Go case they guard.
+
+## Round two record (912c5d9)
 
 Base 760c806; Go reference /home/user/gotoes at d9c89c7. Reviewed commit
 912c5d9 (fix commit 387d85a; 912c5d9 changes `TIDY.md` only). Kit paths are
@@ -26,6 +77,10 @@ Between cba1aa8 and 912c5d9 the only changes to tests are in
 I re-checked each row below against that diff. No row other than time erasure
 changes status.
 
+## The Go tests and their status at 3dfe0b8
+
+The tables below are the round-two tables brought up to 3dfe0b8.
+
 ## timeprovider
 
 | Go test / case | Status | Rust |
@@ -48,7 +103,7 @@ changes status.
 | authorised events, no selector, scope from the beginning | ported | `from_the_beginning` |
 | sequence boundary, since that sequence | ported | `after_a_sequence` |
 | live from now, later event delivered once | ported | `live_from_now` (the 300 ms check also fails on an error or an end of stream) |
-| concurrent appends around query setup (20 iterations) | ported | `live_from_now_racing_appends` / `start_race::race_once`, `check_seen` |
+| concurrent appends around query setup (20 iterations) | ported | `live_from_now_racing_appends` / `start_race::race_once` (writer start handshake, as Go's `writerStarted`), `check_seen` |
 | historical from now, empty | ported | `historical_from_now` |
 | LatestN window retained | ported | `live_latest_window` |
 | live LatestN, appended before first Next | ported | `live_latest_then_appends` |
@@ -93,7 +148,7 @@ changes status.
 
 | Go case | Status | Rust |
 |---|---|---|
-| append to the snapshot's scope completes before the builder returns | ported | `assert_snapshot_append` (2 s bound, builder result Ok) |
+| append to the snapshot's scope completes before the builder returns | ported | `assert_snapshot_append` (the append on its own task, `Ok` within 2 s; builder result Ok) |
 
 ## seq_ref_encoding_contract.go + seq_ref_random.go (`contract/seq_ref.rs`, `seq_ref_random.rs`)
 
@@ -102,8 +157,8 @@ changes status.
 | hides a reference by `json:"-"` tag | not applicable | MAPPING row `testutil.RunSeqRefEncodingContract` (founder decision 34, slice A2c) |
 | hides a reference by MarshalJSON | not applicable | same row |
 | marker's digits in another field | not applicable to the kit | same row; kept in `crates/gotoes-memorystore/src/append/seq_ref_tests.rs` `given_a_marker_whose_digits_are_in_another_field_when_appended_then_it_is_refused...` |
-| shown reference reads back with first's sequence | ported | `shown` (exact JSON) |
-| embedded reference reads back | ported | `embedded` (exact JSON) |
+| shown reference reads back with first's sequence | ported | `shown` (decoded JSON equal to Go's expected value; since 2256a0c) |
+| embedded reference reads back | ported | `embedded` (decoded JSON equal to Go's expected value; since 2256a0c) |
 | batch appended twice is an identical retry at seqs[0] | ported | `batch_retried` (kind plus `existing_seq`) |
 | repeated key, same payload: duplicate at 0 | ported | `repeat_kinds` / `repeated` |
 | repeated key, different payload: conflict {0, payload differs} | ported | same |
@@ -117,9 +172,9 @@ changes status.
 |---|---|---|
 | unstarted, live {plain, SinceSequence, LatestN, FromNow, FromTime, FromLatestSchemaType}: ErrStoreNotStarted (6) | ported | `refused_before_start` over `live_selectors` (adds `Interval`; `AfterSeq(1)` for Go's `SinceSequence: 0`) |
 | closed, live x the same 6: ErrStoreClosed | ported | `refused_after_close` |
-| started store delivers appended events | ported | `delivered_while_started` |
+| started store delivers appended events | ported | `delivered_while_started` (by ID and sequence since 2256a0c) |
 | unstarted, invalid options: Next reports the options | not applicable | MAPPING row `testutil.RunStoreLifecycleContract` (no option is invalid, slice M2) |
-| blocked Next woken by close within the wake bound, next read too | ported | `blocked_read_woken` (both reads within 1 s; Go allows 5 s for the second) |
+| blocked Next woken by close within the wake bound, next read too | ported | `blocked_read_woken` (first read within the 1 s wake bound, second within 5 s, as Go; since 2256a0c) |
 | idle stream with unread events: ErrStreamClosed | ported | `idle_stream_ended` |
 | several streams, one closed by its reader | ported (reader-closed stream left out) | `every_stream_ended`; the dropped stream cannot be read, as the MAPPING row records |
 | unstarted: append and historical read work | ported | `historical_without_start` |
