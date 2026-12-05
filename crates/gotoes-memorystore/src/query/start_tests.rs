@@ -13,7 +13,7 @@ use time::UtcOffset;
 use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
-use crate::manual_clock_tests::ManualClock;
+use gotoes_testkit::ManualClock;
 
 /// The window of the interval tests: Go's `intervalCaseWindow`. The store
 /// reads a clock the test moves, so nothing passes but what the test moves
@@ -137,7 +137,7 @@ fn given_only_an_upper_bound_when_read_then_events_up_to_it_are_returned() {
 #[test]
 fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_and_later_events_are_returned()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append(&store, "earlier", "scope-a");
     clock.advance(BETWEEN_APPENDS);
@@ -161,7 +161,7 @@ fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_an
 // its wait 150 ms (intervalCaseWindow, intervalCaseSleep), on a clock the test moves.
 #[test]
 fn given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append(&store, "outside", "scope-a");
     clock.advance(INTERVAL_WAIT);
@@ -255,7 +255,7 @@ fn given_a_start_after_a_sequence_and_a_filter_when_read_then_only_later_events_
 #[test]
 fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append(&store, "a-earlier", "scope-a");
     clock.advance(BETWEEN_APPENDS);
@@ -277,7 +277,7 @@ fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_a
 #[test]
 fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append(&store, "a-outside", "scope-a");
     clock.advance(INTERVAL_WAIT);

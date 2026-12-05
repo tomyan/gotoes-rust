@@ -10,7 +10,7 @@ use time::{Duration, OffsetDateTime};
 use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
 use crate::fixture_tests::ids;
-use crate::manual_clock_tests::ManualClock;
+use gotoes_testkit::ManualClock;
 
 /// Go's `LatestSchemaBoundaryEvent`: the rollup a read starts from.
 #[derive(Serialize)]
@@ -249,7 +249,7 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
 #[test]
 fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_clock_only_then_the_read_starts_from_it()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     let expires_at = clock.now() + Duration::hours(1);
     store

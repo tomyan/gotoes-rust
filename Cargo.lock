@@ -342,6 +342,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "gotoes",
+ "gotoes-testkit",
  "serde",
  "serde_json",
  "time",

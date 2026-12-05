@@ -72,8 +72,6 @@ mod fixture_tests;
 mod latest_schema;
 mod lifecycle;
 mod live;
-#[cfg(test)]
-mod manual_clock_tests;
 mod query;
 mod selection;
 mod store;

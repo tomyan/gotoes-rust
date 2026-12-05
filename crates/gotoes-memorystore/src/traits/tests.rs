@@ -369,9 +369,9 @@ async fn given_a_snapshot_built_event_already_stored_when_appended_then_the_refu
 
 /// A store on a clock two days before the system's, holding an event
 /// expired on that clock and one expired on the system's clock only.
-fn store_on_its_own_clock() -> MemoryStore<crate::manual_clock_tests::ManualClock> {
+fn store_on_its_own_clock() -> MemoryStore<gotoes_testkit::ManualClock> {
     use gotoes::Clock;
-    let clock = crate::manual_clock_tests::ManualClock::new();
+    let clock = gotoes_testkit::ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     let expiring = |id: &str, at| ordering(id, "a").with_erasure(gotoes::ErasureConfig::at(at));
     let hour = Duration::from_hours(1);

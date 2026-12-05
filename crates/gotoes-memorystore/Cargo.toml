@@ -19,5 +19,6 @@ tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

@@ -82,10 +82,8 @@ pub(crate) fn accepting(note: &str, position: usize) -> DeliveryStep {
     }
 }
 
-/// The sequence `value`.
-pub(crate) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
+/// The sequence `value`: the kit's, which the tests of several crates use.
+pub(crate) use gotoes_testkit::seq;
 
 /// Every event a historical read from the beginning returns. Go:
 /// `collectMemoryEvents`.

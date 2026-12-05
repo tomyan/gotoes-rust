@@ -18,8 +18,8 @@ use crate::fixture_tests::{
     Blocking, Now, live_from, next, next_seqs, ordering, quote_received, ready, seq, started,
     stored_ids,
 };
-use crate::manual_clock_tests::ManualClock;
 use crate::{Error, MemoryStore, StartError};
+use gotoes_testkit::ManualClock;
 
 /// Go's `liveSelectors` (`internal/testutil/store_lifecycle_contract.go`),
 /// with `Interval` beside `Time`.
@@ -235,7 +235,7 @@ async fn let_the_loop_run() {
 #[tokio::test]
 async fn given_an_event_expired_past_the_margin_when_a_minute_passes_after_start_then_it_is_removed()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append_expiring(&store, "expired", clock.now() - Duration::from_mins(10));
     store.start().expect("started");
@@ -248,7 +248,7 @@ async fn given_an_event_expired_past_the_margin_when_a_minute_passes_after_start
     clock.advance(Duration::from_nanos(1));
     let_the_loop_run().await;
     assert!(stored_ids(&store).is_empty(), "not removed at the minute");
-    assert_eq!(clock.requested()[0], EXPIRED_ERASURE_INTERVAL);
+    assert_eq!(clock.requested_sleeps()[0], EXPIRED_ERASURE_INTERVAL);
     store.close();
 }
 
@@ -256,7 +256,7 @@ async fn given_an_event_expired_past_the_margin_when_a_minute_passes_after_start
 #[tokio::test]
 async fn given_a_started_store_when_minutes_pass_then_each_minute_removes_what_has_expired_by_then()
 {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     append_expiring(&store, "second", clock.now() - Duration::from_mins(4));
@@ -279,7 +279,7 @@ async fn given_a_started_store_when_minutes_pass_then_each_minute_removes_what_h
 // Go: TestErasureLoop_GivenAStoreClosedStraightAfterStart_WhenAMinutePasses_ThenNothingIsRemoved
 #[tokio::test]
 async fn given_a_store_closed_straight_after_start_when_a_minute_passes_then_nothing_is_removed() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append_expiring(&store, "expired", clock.now() - Duration::from_mins(10));
     store.start().expect("started");
@@ -335,7 +335,7 @@ async fn given_a_store_before_start_while_started_and_after_close_then_its_healt
 #[tokio::test]
 async fn given_the_first_run_wakes_half_a_minute_late_then_the_next_wait_ends_at_the_second_minute()
 {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     let_the_loop_run().await;
@@ -344,7 +344,7 @@ async fn given_the_first_run_wakes_half_a_minute_late_then_the_next_wait_ends_at
     let_the_loop_run().await;
 
     assert_eq!(
-        clock.requested(),
+        clock.requested_sleeps(),
         [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL / 2]
     );
     store.close();
@@ -355,7 +355,7 @@ async fn given_the_first_run_wakes_half_a_minute_late_then_the_next_wait_ends_at
 // nothing. The test closes the store as `close` does while the loop waits for the lifecycle lock.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn given_a_run_waking_as_the_store_is_closed_then_it_removes_nothing() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     append_expiring(&store, "expired", clock.now() - Duration::from_mins(10));
     store.start().expect("started");
@@ -399,7 +399,11 @@ fn given_a_started_and_then_a_closed_store_when_started_outside_a_runtime_then_t
 #[tokio::test]
 async fn given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute()
 {
-    let clock = ManualClock::behind(Duration::from_mins(10));
+    let clock = ManualClock::default().with_start_instant(
+        std::time::Instant::now()
+            .checked_sub(Duration::from_mins(10))
+            .expect("an instant before the system's"),
+    );
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     let_the_loop_run().await;
@@ -408,7 +412,7 @@ async fn given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next
     let_the_loop_run().await;
 
     assert_eq!(
-        clock.requested(),
+        clock.requested_sleeps(),
         [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL]
     );
     store.close();

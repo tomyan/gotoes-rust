@@ -16,7 +16,7 @@ use crate::MemoryStore;
 use crate::fixture_tests::{
     Now, QuoteReceived, QuoteRevised, live_from, next, next_ids, quote_received, ready, started,
 };
-use crate::manual_clock_tests::ManualClock;
+use gotoes_testkit::ManualClock;
 
 /// Go's `appendContractEvent`, with a payload of type `P`.
 fn append_as<C: Clock + 'static, P: Payload + Send + 'static>(
@@ -145,7 +145,7 @@ async fn given_a_live_read_from_the_latest_schema_type_when_events_of_it_are_app
 #[tokio::test]
 async fn given_a_live_read_from_an_events_creation_time_then_it_delivers_it_and_then_a_later_append()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     append(&store, "earlier");
@@ -171,7 +171,7 @@ async fn given_a_live_read_from_an_events_creation_time_then_it_delivers_it_and_
 #[tokio::test]
 async fn given_an_event_in_the_interval_when_the_live_read_is_made_later_then_the_cut_off_does_not_slide()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     append(&store, "in-window-at-query-start");
@@ -286,7 +286,7 @@ fn append_owned<C: Clock + 'static>(
 #[tokio::test]
 async fn given_events_the_query_leaves_out_among_the_latest_when_read_live_latest_two_then_the_two_it_selects_come()
  {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     let soon = clock.now() + Duration::from_secs(1);
@@ -310,7 +310,7 @@ async fn given_events_the_query_leaves_out_among_the_latest_when_read_live_lates
 // clock, which the test sets two days before the system's time
 #[tokio::test]
 async fn given_a_store_on_its_own_clock_when_read_live_then_expiry_is_judged_on_that_clock() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     append_owned(
@@ -357,7 +357,7 @@ fn append_expiring<C: Clock + 'static, P: Payload + Send + 'static>(
 /// A started store on a clock two days before the system's, as the
 /// clock stands still at 2026-12-03 09:30 UTC.
 fn started_on_its_own_clock() -> (MemoryStore<ManualClock>, ManualClock) {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let store = MemoryStore::with_clock(clock.clone());
     store.start().expect("started");
     (store, clock)
