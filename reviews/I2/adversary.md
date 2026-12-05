@@ -1,6 +1,85 @@
-Commit: 57f94e3c8dc8c69d2268bbbb13f3f3ffbd0aec4f
-Verdict: pass
+Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
+Verdict: capped
 
+# Test adversary, slice I2, round 2
+
+Changes since 57f94e3: `ErrorKind` implements `Display` (`formatter.pad(self.name())`,
+src/error.rs), `WireName` pads text it does not know (`formatter.pad(text)`,
+src/wire_name.rs), and tests for the round-1 notes (ek1, wn5, hr3). Each
+attempt was applied to a scratch worktree at d8e4044 and run with
+`timeout 300 cargo nextest run -p gotoes-protocol --no-fail-fast` (127
+tests). I re-ran all 30 round-1 attempts and 6 new ones aimed at the new code.
+
+## Round-1 attempts re-run
+
+- Every attempt caught in round 1 is still caught.
+- hr2 and hr3 (times converted to UTC in `From<&Health>`) are now caught by
+  `health::tests::given_a_store_s_health_with_offsets_then_the_response_keeps_them`.
+- ek1 (an unknown kind with a 2xx status given as 500) is now caught by
+  `error::tests::given_a_kind_the_table_does_not_hold_then_it_decodes_to_unknown_with_status_kind_and_message`.
+- wn5 (`-` read as `_` in condition names) is now caught by
+  `wire_name::tests::given_any_other_text_then_it_is_kept_as_other`.
+- wn4 (`write!(formatter, "{value}")` for a known name) used to pass because
+  it gave the same result. It now loses padding, and
+  `wire_name::tests::given_a_width_then_known_and_other_names_are_padded_alike`
+  catches it.
+- sr2 and sr10 still pass. They give the same result for every input (see
+  round 1).
+- br2 still does not compile.
+
+## New attempts
+
+| # | File | Wrong implementation | Result |
+|---|------|----------------------|--------|
+| wn6 | wire_name.rs | `-Name::Other(text) => formatter.pad(text),` / `+Name::Other(text) => formatter.write_str(text),` | caught: `given_a_width_then_known_and_other_names_are_padded_alike` |
+| ek2 | error.rs | `-formatter.pad(self.name())` / `+formatter.write_str(self.name())` | caught: `error::tests::given_a_width_then_the_kind_s_name_is_padded` |
+| ek3 | error.rs | applies width and alignment by `write!`, ignores precision | caught: `given_a_width_then_the_kind_s_name_is_padded` |
+| wn7 | wire_name.rs | `-Name::Known(value) => fmt::Display::fmt(value, formatter),` / `+Name::Known(value) => formatter.pad(&value.to_string()),` | **passed** |
+| ek4 | error.rs | `+match self { ErrorKind::Unknown { status, kind } if formatter.width().is_none() => write!(formatter, "{kind} ({status})"), _ => formatter.pad(self.name()) }` | **passed** |
+
+## Class (a) and (b) variants that passed
+
+- **wn7, class (b).** A known name is padded through `to_string()` and does
+  not go through its own `Display`. For `HealthState` and `HealthCondition`,
+  whose `Display` already pads, this gives the same result. For
+  `WireName<IdempotencyConflictReason>` it does not: `IdempotencyConflictReason`'s
+  `Display` (crates/gotoes/src/idempotency.rs) uses `write_str` and ignores
+  width and precision. So at the commit, `format!("{:>20}", known_reason)`
+  is `payload differs` with no padding, while an unknown reason gets padded;
+  under wn7 both get padded. An author could write this edit without meaning
+  to. It changes results only when an application formats a conflict reason
+  with a width or precision, which is rare. The test that would refuse it:
+  in `wire_name/tests.rs`,
+  `assert_eq!(format!("[{:>17}]", WireName::from(IdempotencyConflictReason::PayloadDiffers)), "[payload differs]")`.
+  Note for the founder: that test would pin the mismatch where known and
+  unknown reasons are formatted differently. The other fix is to make
+  `IdempotencyConflictReason`'s `Display` use `formatter.pad`, as
+  `HealthState` does (a change in the `gotoes` crate). wn7 would then give
+  the same result as the commit and need no test. Either way, the founder
+  should decide which formatting is intended.
+
+## Class (c) variants that passed
+
+- **ek4.** `ErrorKind::Unknown` writes `rate_limited (429 Too Many Requests)`
+  when no width is given. It hides behind a format the new test does not use:
+  the table test's `to_string()` check covers only the 20 known kinds, and the
+  test of `Unknown` always passes a width. The test that would refuse it: in
+  `given_a_width_then_the_kind_s_name_is_padded`, also
+  `assert_eq!(unknown.to_string(), "rate_limited")`.
+
+## Entries for TIDY.md
+
+- `reviews/I2/adversary.md`, wn7, class (b): `WireName<IdempotencyConflictReason>`
+  formats a known reason with `Display`, which ignores width and precision,
+  but pads an unknown one. Needed: either a test
+  `format!("[{:>17}]", WireName::from(IdempotencyConflictReason::PayloadDiffers)) == "[payload differs]"`
+  in `crates/gotoes-protocol/src/wire_name/tests.rs`, or (founder's choice)
+  `IdempotencyConflictReason`'s `Display` changed to `formatter.pad` with a
+  width test in `gotoes`.
+
+---
+
+# Round 1 (commit 57f94e3c8dc8c69d2268bbbb13f3f3ffbd0aec4f, verdict pass)
 # Test adversary, slice I2, round 1
 
 Base ba372f0dd2378da7ec338eddfee3d8a3195bb373. Each attempt was applied to a

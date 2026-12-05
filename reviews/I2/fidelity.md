@@ -1,7 +1,20 @@
-Commit: 57f94e3c8dc8c69d2268bbbb13f3f3ffbd0aec4f
+Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
 Verdict: pass
 
 # Fidelity review, slice I2 (`gotoes-protocol`, the idiom pass)
+
+## Confirm pass at `d8e4044`
+
+Reviewed `git diff 57f94e3 d8e4044` (commits `984b5b2`, `2a61660`, `98541e3`, `d8e4044`). In `crates/gotoes-protocol` the diff only adds lines to test files: no test, case or assertion was removed or loosened. `cargo test -p gotoes-protocol` at `d8e4044`: 127 tests and 6 doctests pass.
+
+| Change | Status | Test |
+|---|---|---|
+| `impl Display for ErrorKind` (writes `name()` through `Formatter::pad`; MAPPING row "§10 table of kinds") | tested | `error::tests::given_the_table_of_section_10_then_each_kind_has_its_name_and_status` (now also `to_string() == name` for all 20 kinds); `error::tests::given_a_width_then_the_kind_s_name_is_padded` (width, fill/alignment and precision, known and `Unknown`) |
+| `WireName` writes unknown text through `Formatter::pad` (MAPPING row for `WireName`) | tested | `wire_name::tests::given_a_width_then_known_and_other_names_are_padded_alike`; the unformatted text is unchanged (`[starting]`), and every earlier `to_string()` assertion still passes |
+| Added cases | asserts more | `given_a_kind_the_table_does_not_hold...` adds statuses 200, 204 and 302; `given_any_other_text_then_it_is_kept_as_other` adds `hole-open`, `reader-failing` and `Hole_Open`; `health::tests::given_a_store_s_health_with_offsets_then_the_response_keeps_them` (the conversion copies the times with their offsets, and the existing test checks that encoding writes UTC) |
+
+None of the new assertions goes beyond Go, PROTOCOL.md or an approved MAPPING row. Padding comes from the MAPPING rows above. Keeping the offset follows from `From<&Health>` copying the time, which the "§9 health" row says it does. Sections 1 to 4 below are from the first round at `57f94e3` and still hold at `d8e4044`.
+
 
 Base `ba372f0`, reviewed commit `57f94e3`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `095fe02`.
 
@@ -80,5 +93,5 @@ None of the new assertions goes beyond what Go, PROTOCOL.md, a founder decision 
 
 ## Observations (do not affect the verdict)
 
-1. With `MAX_LIVE_CONNECTION` and `FRAME_WRITE_TIMEOUT` removed (decision 13), no test anywhere in the workspace at `57f94e3` asserts §11's 5-minute live-connection limit or 15-second frame-write timeout. `gotoes-server` does not define them yet (PLAN.md decision 13 gives them to its settings type). The slice that adds them there should port the two assertions.
+1. Resolved at the confirm pass. The first round said that no test checked the 5-minute live-connection limit or the 15-second frame-write timeout of section 11. That was wrong: `crates/gotoes-server/src/settings/tests.rs`, `given_the_defaults_then_they_are_five_minutes_and_fifteen_seconds` (lines 121-122), asserts `DEFAULT_MAX_CONNECTION_DURATION` = 300 s and `DEFAULT_WRITE_TIMEOUT` = 15 s. The two assertions removed from `gotoes-protocol` therefore have their equivalent in `gotoes-server`.
 2. TIDY.md "2026-12-04, slice I2" item 4 records an existing difference from Go: `-0` in a request's `marker`/`batch_index` is refused, where Go reads 0. Slice W1 introduced it and this slice does not change it. It is listed here for the founder's wording of decision 8. It is not a test gap.

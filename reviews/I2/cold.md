@@ -1,31 +1,40 @@
-Commit: 57f94e3c8dc8c69d2268bbbb13f3f3ffbd0aec4f
-Verdict: fail
+Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
+Verdict: pass
 
 # Cold review of slice I2 (`gotoes-protocol`, the idiom pass)
 
-Base `ba372f0`. Go reference gotoesdev/gotoes `d9c89c7` (`internal/store/idempotency.go`); protocol reference `PROTOCOL.md` at gotoes-meta `095fe02`.
+This is the confirm pass at `d8e4044`. The first round was at `57f94e3`, base `ba372f0`. Go reference gotoesdev/gotoes `d9c89c7` (`internal/store/idempotency.go`); protocol reference `PROTOCOL.md` at gotoes-meta `095fe02`.
 
-`scripts/check full` at `57f94e3` (working tree clean, HEAD at the commit): exit 0, "full gate passed".
+`scripts/check full` at `d8e4044` (working tree clean, HEAD at the commit): exit 0, "full gate passed". The first round's run at `57f94e3` also exited 0.
 
-What was checked: the diff against the Area B rows of `MAPPING.md`, which are the same at `57f94e3` as at the rows review's commit `177025c` (`git diff 177025c 57f94e3 -- MAPPING.md` is empty). Also checked: `public-surface.txt` against the rows; findings B-1 to B-5, W-2, W-3 and W-4 of `reviews/idiom/2026-12-03-b4b35f6.md`; decisions 12, 13, 14, 18, 19 and 23 (a); and the reason texts against Go (`idempotency.go:15-16`, "schema type differs", "payload differs", which match `gotoes::IdempotencyConflictReason`'s `Display`). Every public item matches its row. `CheckedBatch::try_from` checks in the order the row gives: event order, then `seq_refs` order, then range, repeat, `batch_index`. It uses `gotoes::MIN_SEQ_REF_MARKER` and `gotoes::MAX_SEQ_REF_MARKER`, and refuses a negative `batch_index` as `NotEarlier`. `issued_sequence` keeps the protocol's narrower range on top of `Seq::try_from`. `wait_timeout` follows section 9 (default 5000 ms, cap 60000 ms). The removed tests were rewritten for the new types, not dropped.
+What the confirm pass checked: `git diff 57f94e3 d8e4044`, which is commits `984b5b2` (rows), `2a61660` (code), `98541e3` (the first-round reports) and `d8e4044` (tests). Each first-round finding is checked against it below, and the changes were checked for new findings.
 
-## Findings
+## First-round findings
 
-### 1. `MAPPING.md` names public variants that do not exist (truth of a statement)
+### 1. `MAPPING.md` named public variants that do not exist. Status: resolved.
 
-`MAPPING.md` line 495, item 12 of "Open points of `PROTOCOL.md` (slice W1)", which this slice changed: "from slice I2 a value it knows is held as `WireName::Known` and any other as `WireName::Other`". `WireName` is a struct with one private field (`crates/gotoes-protocol/src/wire_name.rs:42`). `Known` and `Other` are variants of the private enum `Name<T>` (`wire_name.rs:46-51`), and a reader of the crate cannot name either. The `WireName` row (line 475) and the §9 row (line 470) describe the type correctly: a private field, and `known()` gives `Option<&T>`. The text should say what the type does instead, for example "held as a `WireName` whose `known()` is `Some`, and any other as the text sent".
+Open point 12 (`MAPPING.md` line 495) now reads: "each is a `WireName`, which holds a value the crate knows as that value and any other as the text sent". It no longer names `WireName::Known` or `WireName::Other`. That matches `crates/gotoes-protocol/src/wire_name.rs`.
 
-### 2. `WireName`'s `Display` applies width and fill to a known name but not to other text (behaviour)
+### 2. `WireName`'s `Display` applied width and fill to a known name but not to other text. Status: resolved.
 
-`crates/gotoes-protocol/src/wire_name.rs:70-78`. For `Name::Known` it calls `fmt::Display::fmt(value, formatter)`. `HealthState` and `HealthCondition` write their names with `formatter.pad` (`crates/gotoes/src/health.rs:99` and `:269`), so width, fill, alignment and precision are applied. For `Name::Other` it calls `formatter.write_str(text)`, which ignores all four. So `format!("{:>12}", name)` pads `degraded` but not a state a newer server sends, though both are a `WireName<HealthState>`. The type exists so that a caller handles both cases alike. Go has no such type, so this is a choice the port made, not one it ported. `formatter.pad(text)` for `Other` makes the two agree with the `HealthState` and `HealthCondition` rule. `IdempotencyConflictReason`'s own `Display` uses `write_str` (`crates/gotoes/src/idempotency.rs:31`), so for that `T` both paths ignore width either way. No test covers a format spec on a `WireName` (`src/wire_name/tests.rs`).
+`wire_name.rs:77` now writes other text with `formatter.pad(text)`. The doc comment (`wire_name.rs:71-73`) and the `WireName` row say so. `src/wire_name/tests.rs` (`given_a_width_then_known_and_other_names_are_padded_alike`) checks width, fill, alignment and precision on unknown text, and width on a known `HealthState`. `Serialize` still goes through `collect_str`, which formats with no width, so the JSON form is unchanged.
 
-### 3. `ErrorKind` has `name()` but no `Display` (Rust idiom, item 4)
+Observation, not a finding: for `T = IdempotencyConflictReason`, a known reason is still written without padding, because `gotoes::IdempotencyConflictReason`'s `Display` uses `write_str` (`crates/gotoes/src/idempotency.rs:31`). The row and the doc comment say that a known value is written as its own `Display` writes it, which is true. The difference belongs to the `gotoes` crate, not to this slice.
 
-`crates/gotoes-protocol/src/error/kind.rs:116-143`, row "§10 table of kinds". `name()` gives the kind's text on the wire. Neither `ErrorKind` nor `ErrorBody` implements `Display`. The workspace's other enums with names on the wire, `gotoes::HealthState` and `gotoes::HealthCondition`, have both `as_str` and `Display`. `WireName` itself is written through `Display`. A client that logs or reports a refused request's kind must call `name()` where `{}` would be expected. The row is approved and was carried over from slice W1, but item 4 applies to approved rows too. A `Display` writing `name()` (padded, as in `gotoes`) would need the row changed first, under decision 24.
+### 3. `ErrorKind` had `name()` but no `Display`. Status: resolved.
 
-## Not findings (recorded)
+`impl fmt::Display for ErrorKind` (`crates/gotoes-protocol/src/error.rs:115-121`) writes `name()` with `formatter.pad`. It is in `error.rs` because `kind.rs` is at the 300-line limit. The §10 table-of-kinds row gained the `Display` before the code (`984b5b2`, then `2a61660`), as decision 24 asks. `public-surface.txt` lists it. Tests: `error/tests.rs` checks `to_string()` against each name in the table of section 10, and `given_a_width_then_the_kind_s_name_is_padded` checks padding on `Unknown`, on `Internal` and with a precision.
 
-- `Error` (`src/crate_error.rs:60`) implements `std::error::Error` with no `source`. `gotoes::Error` forwards `held().0.source()` (`crates/gotoes/src/error.rs:213-217`) instead. The row says "no source: neither error held has one", and that is true at this commit: neither `ErrorDecodeError` nor `BatchSeqRefError` has a source.
-- The sequences of `ErrorKind` stay `i64`, against decision 18. That is recorded for the founder in `TIDY.md` "2026-12-04, slice I2" item 1, with the conflict with W14 stated.
+## New in this pass
+
+No new finding.
+
+- The test-only additions in `d8e4044` add cases and do not loosen any. They add statuses 200, 204 and 302 to the unknown-kind decoding test, three near-miss names to `WireName`'s unknown-text test, and a test that `From<&Health>` keeps the times' offsets. The offset test matches the code (`health.rs`, `From<&Health>` copies `since` as it is) and the row ("Times are written in UTC" applies when encoding).
+- The rows that changed (§10 table of kinds, `WireName`) add only what the code does. No other public item changed.
+
+## Not findings (recorded in the first round, unchanged)
+
+- `Error` (`src/crate_error.rs`) implements `std::error::Error` with no `source`, as its row says. That is true at this commit: neither error it holds has a source.
+- The sequences of `ErrorKind` stay `i64`, against decision 18. That is recorded for the founder in `TIDY.md` "2026-12-04, slice I2" item 1.
 - `-0` in a request's `marker` or `batch_index` is refused, where Go reads 0. That is unchanged from slice W1 and sent to the founder in `TIDY.md` item 4.
 - The equality of `WireName<IdempotencyConflictReason>` depends on the crate's list of variants being complete. The row states it, and `TIDY.md` item 2 sends it to slice I6.
