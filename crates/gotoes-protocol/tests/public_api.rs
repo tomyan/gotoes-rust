@@ -4,15 +4,18 @@
 
 use std::time::Duration;
 
-use gotoes::ErasureConfig;
-use gotoes_protocol::{
-    AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse,
-    DEFAULT_WAIT_TIMEOUT_MS, ErrorBody, ErrorDecodeError, ErrorKind, FRAME_WRITE_TIMEOUT,
-    HEARTBEAT_INTERVAL, HealthReason, HealthResponse, MARKER_MAX, MARKER_MIN, MAX_BATCH_EVENTS,
-    MAX_FILTER_VALUES, MAX_LIVE_CONNECTION, MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES,
-    MAX_SEQUENCE, MAX_WAIT_TIMEOUT_MS, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS, SeqRef,
-    SeqRefError, SeqRefProblem, wait_timeout_ms,
+use gotoes::{
+    ErasureConfig, Health, HealthCondition, HealthReason, HealthState, IdempotencyConflictReason,
+    MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, Seq, SeqRefMarker, StoreError, StoreErrorKind,
 };
+use gotoes_protocol::{
+    AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse, BatchSeqRefError,
+    CheckedBatch, CheckedEvent, DEFAULT_WAIT_TIMEOUT, Error, ErrorBody, ErrorDecodeError,
+    ErrorKind, HEARTBEAT_INTERVAL, HealthEntry, HealthResponse, MAX_BATCH_EVENTS,
+    MAX_FILTER_VALUES, MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT,
+    SeqRef, SeqRefProblem, WireName, wait_timeout,
+};
+use http::StatusCode;
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
@@ -42,7 +45,9 @@ fn given_only_public_items_then_an_append_is_built_encoded_and_decoded() {
     let decoded: AppendRequest = serde_json::from_str(&encoded).expect("it decodes");
     let cloned = decoded.clone();
     assert_eq!(format!("{cloned:?}"), format!("{decoded:?}"));
-    let response = AppendResponse { seq: 7 };
+    let seven = Seq::try_from(7).expect("7 is a sequence");
+    let response = AppendResponse::from(seven);
+    assert_eq!(response.seq, seven);
     let copied = response;
     let encoded = serde_json::to_string(&response).expect("it encodes");
     assert_eq!(
@@ -51,34 +56,66 @@ fn given_only_public_items_then_an_append_is_built_encoded_and_decoded() {
     );
 }
 
-#[test]
-fn given_only_public_items_then_a_batch_is_built_checked_encoded_and_decoded() {
-    let seq_ref = SeqRef {
-        marker: MARKER_MIN,
-        batch_index: 0,
-    };
-    let batch = BatchRequest {
+/// A batch of two events, the second referring to the first.
+fn two_events() -> Result<BatchRequest, serde_json::Error> {
+    Ok(BatchRequest {
         events: vec![
             BatchEvent {
-                event: request("1").expect("the data is JSON"),
+                event: request("1")?,
                 seq_refs: Vec::new(),
             },
             BatchEvent {
-                event: request("1000000000000000").expect("the data is JSON"),
-                seq_refs: vec![seq_ref],
+                event: request("1000000000000000")?,
+                seq_refs: vec![SeqRef {
+                    marker: MIN_SEQ_REF_MARKER,
+                    batch_index: 0,
+                }],
             },
         ],
-    };
-    assert_eq!(batch.validate_seq_refs(), Ok(()));
+    })
+}
+
+#[test]
+fn given_only_public_items_then_a_batch_is_built_encoded_and_decoded() {
+    let batch = two_events().expect("the data is JSON");
     let encoded = serde_json::to_string(&batch.clone()).expect("it encodes");
     let decoded: BatchRequest = serde_json::from_str(&encoded).expect("it decodes");
-    assert_eq!(decoded.events[1].seq_refs, [seq_ref]);
+    assert_eq!(decoded.events[1].seq_refs, batch.events[1].seq_refs);
+    assert_eq!(decoded.events[1].seq_refs[0].marker, MIN_SEQ_REF_MARKER);
     assert!(format!("{decoded:?}").contains("BatchEvent"));
-    let response = BatchResponse { seqs: vec![8, 9] };
+    let seqs = vec![Seq::try_from(8), Seq::try_from(9)];
+    let seqs: Vec<Seq> = seqs
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .expect("sequences");
+    let response = BatchResponse::from(seqs.clone());
+    assert_eq!(response.seqs, seqs);
     let encoded = serde_json::to_string(&response).expect("it encodes");
     assert_eq!(
         serde_json::from_str::<BatchResponse>(&encoded).ok(),
         Some(response.clone())
+    );
+}
+
+#[test]
+fn given_only_public_items_then_a_batch_is_checked_and_taken_apart() {
+    let checked = CheckedBatch::try_from(two_events().expect("the data is JSON"))
+        .expect("the references pass");
+    assert_eq!((checked.len(), checked.is_empty()), (2, false));
+    assert!(format!("{:?}", checked.clone()).contains("CheckedBatch"));
+    let marker = SeqRefMarker {
+        marker: MIN_SEQ_REF_MARKER,
+        batch_index: 0,
+        start: 0,
+        end: 0,
+    };
+    assert_eq!(checked.events()[1].seq_refs(), [marker]);
+    assert_eq!(checked.events()[1].event().aggregate_id, "quote-1");
+    let events: Vec<CheckedEvent> = checked.into_events();
+    let (event, seq_refs) = events[1].clone().into_parts();
+    assert_eq!(
+        (event.data.get(), seq_refs),
+        ("1000000000000000", vec![marker])
     );
 }
 
@@ -88,45 +125,71 @@ fn given_only_public_items_then_a_refused_reference_is_read() {
         events: vec![BatchEvent {
             event: request("1").expect("the data is JSON"),
             seq_refs: vec![SeqRef {
-                marker: MARKER_MAX + 1,
+                marker: MAX_SEQ_REF_MARKER + 1,
                 batch_index: 0,
             }],
         }],
     };
-    let error: SeqRefError = batch.validate_seq_refs().expect_err("it is refused");
+    let error: BatchSeqRefError = CheckedBatch::try_from(batch.clone()).expect_err("it is refused");
     assert_eq!(error.position, 0);
-    let marker = MARKER_MAX + 1;
+    let marker = MAX_SEQ_REF_MARKER + 1;
     assert_eq!(error.problem, SeqRefProblem::MarkerOutOfRange { marker });
     assert!(error.to_string().starts_with("event 0: marker "));
-    batch.events[0].seq_refs[0].marker = MARKER_MAX;
-    let error = batch.validate_seq_refs().expect_err("it is refused");
+    assert_eq!(error.kind(), StoreErrorKind::InvalidSeqRef);
+    batch.events[0].seq_refs[0].marker = MAX_SEQ_REF_MARKER;
+    let error = CheckedBatch::try_from(batch).expect_err("it is refused");
     assert_eq!(error.problem, SeqRefProblem::NotEarlier { batch_index: 0 });
-    let repeated = SeqRefProblem::MarkerRepeated { marker: MARKER_MAX };
-    let copied = SeqRefError {
-        position: 1,
-        problem: repeated,
+}
+
+#[test]
+fn given_only_public_items_then_a_repeated_marker_is_read_through_the_crate_error() {
+    let mut batch = two_events().expect("the data is JSON");
+    batch.events.push(batch.events[1].clone());
+    let repeated = CheckedBatch::try_from(batch).expect_err("it is refused");
+    let problem = SeqRefProblem::MarkerRepeated {
+        marker: MIN_SEQ_REF_MARKER,
     };
-    assert_eq!(copied, copied.clone());
-    assert!(format!("{copied:?}").contains("MarkerRepeated"));
-    let as_error: &dyn std::error::Error = &copied;
+    assert_eq!((repeated.position, repeated.problem), (2, problem));
+    assert_eq!(repeated, repeated.clone());
+    assert!(format!("{repeated:?}").contains("MarkerRepeated"));
+    let as_error: &dyn std::error::Error = &repeated;
     assert!(as_error.source().is_none());
+    let crate_error = Error::from(repeated);
+    assert_eq!(crate_error, Error::SeqRef(repeated));
+    assert_eq!(crate_error.kind(), StoreErrorKind::InvalidSeqRef);
 }
 
 #[test]
 fn given_only_public_items_then_a_health_body_is_built_encoded_and_decoded() {
-    let health = HealthResponse {
-        state: "degraded".to_owned(),
-        since: OffsetDateTime::UNIX_EPOCH,
-        reasons: vec![HealthReason {
-            condition: "hole_open".to_owned(),
-            since: OffsetDateTime::UNIX_EPOCH,
-            detail: "a sentence".to_owned(),
-        }],
-    };
+    let since = OffsetDateTime::UNIX_EPOCH;
+    let reason = HealthReason::new(HealthCondition::HoleOpen, since, "a sentence".to_owned());
+    let health = HealthResponse::from(&Health::new(
+        HealthState::Degraded,
+        vec![reason.clone()],
+        since,
+    ));
+    assert_eq!(health.state, WireName::from(HealthState::Degraded));
+    assert_eq!(health.since, since);
+    let entry: &HealthEntry = &health.reasons[0];
+    assert_eq!(*entry, HealthEntry::from(&reason));
+    assert_eq!(entry.condition.known(), Some(&HealthCondition::HoleOpen));
+    assert_eq!((entry.since, entry.detail.as_str()), (since, "a sentence"));
     let encoded = serde_json::to_string(&health).expect("it encodes");
     let decoded: HealthResponse = serde_json::from_str(&encoded).expect("it decodes");
     assert_eq!(decoded, health.clone());
-    assert!(format!("{decoded:?}").contains("HealthReason"));
+    assert!(format!("{decoded:?}").contains("HealthEntry"));
+}
+
+#[test]
+fn given_only_public_items_then_a_condition_this_crate_does_not_know_is_kept() {
+    let encoded = r#"{"state":"degraded","since":"1970-01-01T00:00:00Z","reasons":[{"condition":"hole_open","since":"1970-01-01T00:00:00Z","detail":"a sentence"}]}"#;
+    let newer = encoded.replace("hole_open", "quotes_stale");
+    let decoded: HealthResponse = serde_json::from_str(&newer).expect("it decodes");
+    let condition: &WireName<HealthCondition> = &decoded.reasons[0].condition;
+    assert_eq!(
+        (condition.known(), condition.to_string()),
+        (None, "quotes_stale".to_owned())
+    );
 }
 
 fn every_kind() -> Vec<ErrorKind> {
@@ -148,12 +211,12 @@ fn every_kind() -> Vec<ErrorKind> {
         ErrorKind::Internal,
         ErrorKind::IdempotencyConflict {
             sequence: 3,
-            reason: REASON_PAYLOAD_DIFFERS.to_owned(),
+            reason: WireName::from(IdempotencyConflictReason::PayloadDiffers),
             position: Some(4),
         },
         ErrorKind::IdempotencyConflict {
             sequence: 3,
-            reason: REASON_SCHEMA_TYPE_DIFFERS.to_owned(),
+            reason: WireName::from(IdempotencyConflictReason::SchemaTypeDiffers),
             position: None,
         },
     ]
@@ -182,7 +245,7 @@ fn kinds_with_fields() -> Vec<ErrorKind> {
             reached: 10,
         },
         ErrorKind::Unknown {
-            status: 429,
+            status: StatusCode::TOO_MANY_REQUESTS,
             kind: "rate_limited".to_owned(),
         },
     ]
@@ -191,10 +254,8 @@ fn kinds_with_fields() -> Vec<ErrorKind> {
 #[test]
 fn given_only_public_items_then_every_error_kind_is_built_encoded_and_decoded() {
     for kind in every_kind().into_iter().chain(kinds_with_fields()) {
-        let error = ErrorBody {
-            kind: kind.clone(),
-            message: "a sentence".to_owned(),
-        };
+        let error = ErrorBody::new(kind.clone(), "a sentence");
+        assert_eq!((&error.kind, error.message.as_str()), (&kind, "a sentence"));
         let encoded = serde_json::to_vec(&error).expect("it encodes");
         let decoded = ErrorBody::decode(kind.status(), &encoded).expect("it decodes");
         assert_eq!(decoded, error.clone());
@@ -205,7 +266,12 @@ fn given_only_public_items_then_every_error_kind_is_built_encoded_and_decoded() 
 
 #[test]
 fn given_only_public_items_then_a_refused_error_body_is_read() {
-    let refused: ErrorDecodeError = ErrorBody::decode(500, b"[]").expect_err("it is refused");
+    let status = StatusCode::INTERNAL_SERVER_ERROR;
+    let refused: ErrorDecodeError = ErrorBody::decode(status, b"[]").expect_err("it is refused");
+    assert_eq!(refused.kind(), StoreErrorKind::Other);
+    let crate_error = Error::from(refused.clone());
+    assert_eq!(crate_error, Error::MalformedErrorBody(refused.clone()));
+    assert_eq!(crate_error.to_string(), refused.to_string());
     assert!(refused.to_string().starts_with("not an error body: "));
     assert_eq!(refused.clone(), refused);
     assert!(format!("{refused:?}").contains("ErrorDecodeError"));
@@ -215,7 +281,7 @@ fn given_only_public_items_then_a_refused_error_body_is_read() {
 
 #[test]
 fn given_only_public_items_then_the_limits_are_read() {
-    assert_eq!(MAX_SEQUENCE, MARKER_MAX);
+    assert_eq!(MAX_SEQUENCE, MAX_SEQ_REF_MARKER);
     assert_eq!(MAX_REQUEST_BODY_BYTES, 16 * 1024 * 1024);
     assert_eq!(MAX_BATCH_EVENTS, 1_000);
     assert_eq!(MAX_QUERY_FILTERS, 64);
@@ -224,10 +290,9 @@ fn given_only_public_items_then_the_limits_are_read() {
 
 #[test]
 fn given_only_public_items_then_the_time_limits_are_read() {
-    assert_eq!(wait_timeout_ms(None), DEFAULT_WAIT_TIMEOUT_MS);
-    assert_eq!(wait_timeout_ms(Some(u64::MAX)), MAX_WAIT_TIMEOUT_MS);
-    assert_eq!(MAX_LIVE_CONNECTION, Duration::from_mins(5));
-    assert_eq!(HEARTBEAT_INTERVAL, FRAME_WRITE_TIMEOUT);
+    assert_eq!(wait_timeout(None), DEFAULT_WAIT_TIMEOUT);
+    assert_eq!(wait_timeout(Some(Duration::MAX)), MAX_WAIT_TIMEOUT);
+    assert_eq!(HEARTBEAT_INTERVAL, Duration::from_secs(15));
 }
 
 /// Decodes `json` as `T` from a string, a byte slice, a reader and a

@@ -1,6 +1,8 @@
 //! Tests for the batch request and response (`PROTOCOL.md` sections 2 and
 //! 5). The reference is the specification.
 
+use gotoes::Seq;
+
 use super::{BatchRequest, BatchResponse, SeqRef};
 use crate::support_tests::{refusal, with};
 
@@ -370,13 +372,15 @@ fn given_an_undefined_field_in_a_reference_then_it_is_refused_with_its_path() {
 fn given_a_response_then_seqs_decode_and_encode_in_order() {
     let json = r#"{"seqs":[12346,12347,3,1,9007199254740991]}"#;
     let response: BatchResponse = serde_json::from_str(json).expect("it decodes");
-    assert_eq!(response.seqs, [12346, 12347, 3, 1, crate::MAX_SEQUENCE]);
+    let seqs: Vec<i64> = response.seqs.iter().map(|seq| seq.get()).collect();
+    assert_eq!(seqs, [12346, 12347, 3, 1, crate::MAX_SEQUENCE]);
+    assert_eq!(BatchResponse::from(response.seqs.clone()), response);
     assert_eq!(serde_json::to_string(&response).expect("it encodes"), json);
     let empty: BatchResponse = serde_json::from_str(r#"{"seqs":[]}"#).expect("it decodes");
-    assert_eq!(empty.seqs, [0_i64; 0]);
+    assert_eq!(empty.seqs, Vec::<Seq>::new());
     let extra: BatchResponse =
         serde_json::from_str(r#"{"seqs":[1],"served_by":"a"}"#).expect("it decodes");
-    assert_eq!(extra.seqs, [1]);
+    assert_eq!(extra.seqs, [Seq::try_from(1).expect("a sequence")]);
 }
 
 /// The refusal of a `seqs` that is not an array of integers.
@@ -395,6 +399,8 @@ const RESPONSE_REFUSALS: &[(&str, &str)] = &[
     (r#"{"seqs":[null]}"#, NOT_INTEGERS),
     (r#"{"seqs":[18446744073709551616]}"#, NOT_INTEGERS),
     (r#"{"seqs":[-0]}"#, NOT_INTEGERS),
+    (r#"{"seqs":[7.0]}"#, NOT_INTEGERS),
+    (r#"{"seqs":[1,1e0]}"#, NOT_INTEGERS),
     ("[1]", "invalid type: sequence, expected a JSON object"),
 ];
 
@@ -450,7 +456,8 @@ fn given_two_sequences_out_of_range_then_the_first_is_named() {
 fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
     let response: BatchResponse =
         serde_json::from_str(r#"{"seqs":[1],"x":1,"x":2,"seqs":[4,5]}"#).expect("it decodes");
-    assert_eq!(response.seqs, [4, 5]);
+    let seqs: Vec<i64> = response.seqs.into_iter().map(i64::from).collect();
+    assert_eq!(seqs, [4, 5]);
     assert_eq!(
         refusal::<BatchResponse>(r#"{"seqs":[4],"seqs":null}"#),
         "field `seqs` is required"
@@ -459,27 +466,4 @@ fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
         refusal::<BatchResponse>(r#"{"seqs":[4],"seqs":[0]}"#),
         "field `seqs[0]` must be an integer from 1 to 9007199254740991"
     );
-}
-
-// Section 5: a `batch_index` that is an integer but not an earlier position
-// is `invalid_seq_ref`, not `invalid_request`. A negative one decodes, and
-// the check refuses it, as Go's `PrepareBatchEvent` refuses it as out of
-// bounds.
-#[test]
-fn given_a_negative_batch_index_then_it_decodes_and_is_refused_as_not_earlier() {
-    for index in [-1_i64, i64::MIN] {
-        let body = with_seq_ref(&format!(
-            r#"{{"marker":1000000000000000,"batch_index":{index}}}"#
-        ));
-        let request: BatchRequest = serde_json::from_str(&body).expect("it decodes");
-        assert_eq!(request.events[1].seq_refs[0].batch_index, index);
-        let refused = request
-            .validate_seq_refs()
-            .expect_err("the index is not earlier");
-        assert_eq!(refused.position, 1);
-        assert_eq!(
-            refused.problem,
-            crate::SeqRefProblem::NotEarlier { batch_index: index }
-        );
-    }
 }

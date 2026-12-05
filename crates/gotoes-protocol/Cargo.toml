@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 gotoes = { path = "../gotoes", version = "0.0.0" }
+# For `StatusCode` (founder decision 23 (a)).
+http = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }

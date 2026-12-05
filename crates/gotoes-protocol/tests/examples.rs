@@ -5,11 +5,12 @@
 //! the reference. Decision W15 of section 12 put the whole examples of
 //! sections 4 and 5 there.
 
-use gotoes::Event;
+use gotoes::{Event, IdempotencyConflictReason};
 use gotoes_protocol::{
-    AppendRequest, AppendResponse, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
-    HealthResponse, REASON_PAYLOAD_DIFFERS,
+    AppendRequest, AppendResponse, BatchRequest, BatchResponse, CheckedBatch, ErrorBody, ErrorKind,
+    HealthResponse, WireName,
 };
+use http::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -45,6 +46,7 @@ fn round_trip<T: DeserializeOwned + Serialize>(json: &Value) -> Result<Value, se
 /// The same for an error body, which decodes with the response's status.
 fn error_round_trip(example: &Example) -> Result<Value, Box<dyn std::error::Error>> {
     let status = example.status.ok_or("an error example has a status")?;
+    let status = StatusCode::from_u16(status)?;
     let decoded = ErrorBody::decode(status, example.json.to_string().as_bytes())?;
     if decoded.kind.status() != status {
         return Err("the kind's status is not the example's".into());
@@ -106,9 +108,14 @@ fn given_the_batch_example_then_its_references_pass_the_checks_that_need_no_stor
         .expect("the example exists");
     let batch: BatchRequest =
         serde_json::from_str(&example.json.to_string()).expect("the example decodes");
-    assert_eq!(batch.validate_seq_refs(), Ok(()));
     assert_eq!(batch.events[1].seq_refs[0].marker, 4_821_093_372_651_044);
     assert_eq!(batch.events[1].seq_refs[0].batch_index, 0);
+    let checked = CheckedBatch::try_from(batch).expect("the references pass");
+    let seq_ref = checked.events()[1].seq_refs()[0];
+    assert_eq!(
+        (seq_ref.marker, seq_ref.batch_index),
+        (4_821_093_372_651_044, 0)
+    );
 }
 
 /// The example of `section` with the type `type_name`, the first if there
@@ -155,7 +162,8 @@ fn given_the_conflict_examples_then_position_is_present_for_a_batch_only() {
     let examples = examples().expect("the golden file has its shape");
     let decode = |section| {
         let example = example(&examples, section, "ErrorBody").expect("the section has one");
-        ErrorBody::decode(409, example.json.to_string().as_bytes()).expect("it decodes")
+        ErrorBody::decode(StatusCode::CONFLICT, example.json.to_string().as_bytes())
+            .expect("it decodes")
     };
     assert_eq!(
         decode("4").kind,
@@ -168,7 +176,7 @@ fn given_the_conflict_examples_then_position_is_present_for_a_batch_only() {
         decode("5").kind,
         ErrorKind::IdempotencyConflict {
             sequence: 12_346,
-            reason: REASON_PAYLOAD_DIFFERS.to_owned(),
+            reason: WireName::from(IdempotencyConflictReason::PayloadDiffers),
             position: Some(0)
         }
     );

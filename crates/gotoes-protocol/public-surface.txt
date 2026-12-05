@@ -18,8 +18,10 @@ src/append.rs: pub erasure: Option<ErasureConfig>,
 src/append.rs: impl AppendRequest {
 src/append.rs: impl<'de> Deserialize<'de> for AppendRequest {
 src/append.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+src/append.rs: #[non_exhaustive]
 src/append.rs: pub struct AppendResponse {
-src/append.rs: pub seq: i64,
+src/append.rs: pub seq: Seq,
+src/append.rs: impl From<Seq> for AppendResponse {
 src/append.rs: impl<'de> Deserialize<'de> for AppendResponse {
 src/batch.rs: #[derive(Debug, Clone, Serialize)]
 src/batch.rs: pub struct BatchRequest {
@@ -36,12 +38,24 @@ src/batch.rs: pub marker: i64,
 src/batch.rs: pub batch_index: i64,
 src/batch.rs: impl<'de> Deserialize<'de> for BatchRequest {
 src/batch.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+src/batch.rs: #[non_exhaustive]
 src/batch.rs: pub struct BatchResponse {
-src/batch.rs: pub seqs: Vec<i64>,
+src/batch.rs: pub seqs: Vec<Seq>,
+src/batch.rs: impl From<Vec<Seq>> for BatchResponse {
 src/batch.rs: impl<'de> Deserialize<'de> for BatchResponse {
-src/error/kind.rs: pub const REASON_SCHEMA_TYPE_DIFFERS: &str = "schema type differs";
-src/error/kind.rs: pub const REASON_PAYLOAD_DIFFERS: &str = "payload differs";
+src/crate_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/crate_error.rs: #[non_exhaustive]
+src/crate_error.rs: pub enum Error {
+src/crate_error.rs: MalformedErrorBody(ErrorDecodeError),
+src/crate_error.rs: SeqRef(BatchSeqRefError),
+src/crate_error.rs: impl Error {
+src/crate_error.rs: impl fmt::Display for Error {
+src/crate_error.rs: impl std::error::Error for Error {}
+src/crate_error.rs: impl StoreError for Error {
+src/crate_error.rs: impl From<ErrorDecodeError> for Error {
+src/crate_error.rs: impl From<BatchSeqRefError> for Error {
 src/error/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/kind.rs: #[non_exhaustive]
 src/error/kind.rs: pub enum ErrorKind {
 src/error/kind.rs: InvalidRequest,
 src/error/kind.rs: InvalidQueryOptions,
@@ -58,7 +72,7 @@ src/error/kind.rs: },
 src/error/kind.rs: WaitTimeout,
 src/error/kind.rs: IdempotencyConflict {
 src/error/kind.rs: sequence: i64,
-src/error/kind.rs: reason: String,
+src/error/kind.rs: reason: WireName<IdempotencyConflictReason>,
 src/error/kind.rs: position: Option<usize>,
 src/error/kind.rs: },
 src/error/kind.rs: EventAlreadyExists {
@@ -84,21 +98,24 @@ src/error/kind.rs: StoreNotStarted,
 src/error/kind.rs: StoreClosed,
 src/error/kind.rs: Internal,
 src/error/kind.rs: Unknown {
-src/error/kind.rs: status: u16,
+src/error/kind.rs: status: StatusCode,
 src/error/kind.rs: kind: String,
 src/error/kind.rs: },
 src/error/kind.rs: impl ErrorKind {
 src/error/kind.rs: #[must_use]
 src/error/kind.rs: pub fn name(&self) -> &str {
 src/error/kind.rs: #[must_use]
-src/error/kind.rs: pub fn status(&self) -> u16 {
-src/error.rs: pub use kind::{ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS};
+src/error/kind.rs: pub fn status(&self) -> StatusCode {
+src/error.rs: pub use kind::ErrorKind;
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
 src/error.rs: pub struct ErrorBody {
 src/error.rs: pub kind: ErrorKind,
 src/error.rs: pub message: String,
 src/error.rs: impl ErrorBody {
-src/error.rs: pub fn decode(status: u16, body: &[u8]) -> Result<Self, ErrorDecodeError> {
+src/error.rs: #[must_use]
+src/error.rs: pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+src/error.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
 src/error.rs: impl<'de> Deserialize<'de> for Body {
 src/error.rs: impl Serialize for ErrorBody {
 src/error.rs: impl Serialize for Detail<'_> {
@@ -106,54 +123,56 @@ src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: pub struct ErrorDecodeError {
 src/error.rs: impl fmt::Display for ErrorDecodeError {
 src/error.rs: impl std::error::Error for ErrorDecodeError {}
+src/error.rs: impl StoreError for ErrorDecodeError {
 src/fields.rs: impl<'de> Visitor<'de> for ObjectVisitor {
 src/fields.rs: impl<'de> Deserialize<'de> for Object {
 src/fields.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/fields.rs: impl Fields {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct HealthResponse {
-src/health.rs: pub state: String,
+src/health.rs: pub state: WireName<HealthState>,
 src/health.rs: #[serde(serialize_with = "time_text::serialize")]
 src/health.rs: pub since: OffsetDateTime,
-src/health.rs: pub reasons: Vec<HealthReason>,
+src/health.rs: pub reasons: Vec<HealthEntry>,
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-src/health.rs: pub struct HealthReason {
-src/health.rs: pub condition: String,
+src/health.rs: #[non_exhaustive]
+src/health.rs: pub struct HealthEntry {
+src/health.rs: pub condition: WireName<HealthCondition>,
 src/health.rs: #[serde(serialize_with = "time_text::serialize")]
 src/health.rs: pub since: OffsetDateTime,
 src/health.rs: pub detail: String,
+src/health.rs: impl From<&Health> for HealthResponse {
+src/health.rs: impl From<&HealthReason> for HealthEntry {
 src/health.rs: impl<'de> Deserialize<'de> for HealthResponse {
 src/lib.rs: pub use append::{AppendRequest, AppendResponse};
 src/lib.rs: pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-src/lib.rs: pub use error::{
-src/lib.rs: ErrorBody, ErrorDecodeError, ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS,
-src/lib.rs: };
-src/lib.rs: pub use health::{HealthReason, HealthResponse};
+src/lib.rs: pub use crate_error::Error;
+src/lib.rs: pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
+src/lib.rs: pub use health::{HealthEntry, HealthResponse};
 src/lib.rs: pub use limits::{
-src/lib.rs: DEFAULT_WAIT_TIMEOUT_MS, FRAME_WRITE_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS,
-src/lib.rs: MAX_FILTER_VALUES, MAX_LIVE_CONNECTION, MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES,
-src/lib.rs: MAX_SEQUENCE, MAX_WAIT_TIMEOUT_MS, wait_timeout_ms,
+src/lib.rs: DEFAULT_WAIT_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS, MAX_FILTER_VALUES,
+src/lib.rs: MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT, wait_timeout,
 src/lib.rs: };
-src/lib.rs: pub use seq_ref::{MARKER_MAX, MARKER_MIN, SeqRefError, SeqRefProblem};
+src/lib.rs: pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
+src/lib.rs: pub use wire_name::WireName;
 src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
 src/limits.rs: pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024 * 1024;
 src/limits.rs: pub const MAX_BATCH_EVENTS: usize = 1_000;
 src/limits.rs: pub const MAX_QUERY_FILTERS: usize = 64;
 src/limits.rs: pub const MAX_FILTER_VALUES: usize = 100;
-src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT_MS: u64 = 5_000;
-src/limits.rs: pub const MAX_WAIT_TIMEOUT_MS: u64 = 60_000;
-src/limits.rs: pub const MAX_LIVE_CONNECTION: Duration = Duration::from_mins(5);
+src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
+src/limits.rs: pub const MAX_WAIT_TIMEOUT: Duration = Duration::from_mins(1);
 src/limits.rs: pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
-src/limits.rs: pub const FRAME_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 src/limits.rs: #[must_use]
-src/limits.rs: pub fn wait_timeout_ms(requested: Option<u64>) -> u64 {
-src/seq_ref.rs: pub const MARKER_MIN: i64 = 1_000_000_000_000_000;
-src/seq_ref.rs: pub const MARKER_MAX: i64 = (1 << 53) - 1;
+src/limits.rs: pub fn wait_timeout(requested: Option<Duration>) -> Duration {
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/seq_ref.rs: pub struct SeqRefError {
+src/seq_ref.rs: #[non_exhaustive]
+src/seq_ref.rs: pub struct BatchSeqRefError {
 src/seq_ref.rs: pub position: usize,
 src/seq_ref.rs: pub problem: SeqRefProblem,
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/seq_ref.rs: #[non_exhaustive]
 src/seq_ref.rs: pub enum SeqRefProblem {
 src/seq_ref.rs: MarkerOutOfRange {
 src/seq_ref.rs: marker: i64,
@@ -164,7 +183,39 @@ src/seq_ref.rs: },
 src/seq_ref.rs: NotEarlier {
 src/seq_ref.rs: batch_index: i64,
 src/seq_ref.rs: },
-src/seq_ref.rs: impl fmt::Display for SeqRefError {
-src/seq_ref.rs: impl std::error::Error for SeqRefError {}
-src/seq_ref.rs: impl BatchRequest {
-src/seq_ref.rs: pub fn validate_seq_refs(&self) -> Result<(), SeqRefError> {
+src/seq_ref.rs: impl fmt::Display for BatchSeqRefError {
+src/seq_ref.rs: impl std::error::Error for BatchSeqRefError {}
+src/seq_ref.rs: impl StoreError for BatchSeqRefError {
+src/seq_ref.rs: #[derive(Debug, Clone)]
+src/seq_ref.rs: pub struct CheckedBatch {
+src/seq_ref.rs: #[derive(Debug, Clone)]
+src/seq_ref.rs: pub struct CheckedEvent {
+src/seq_ref.rs: impl CheckedBatch {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn events(&self) -> &[CheckedEvent] {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn into_events(self) -> Vec<CheckedEvent> {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn len(&self) -> usize {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn is_empty(&self) -> bool {
+src/seq_ref.rs: impl CheckedEvent {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn event(&self) -> &AppendRequest {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn seq_refs(&self) -> &[SeqRefMarker] {
+src/seq_ref.rs: #[must_use]
+src/seq_ref.rs: pub fn into_parts(self) -> (AppendRequest, Vec<SeqRefMarker>) {
+src/seq_ref.rs: impl TryFrom<BatchRequest> for CheckedBatch {
+src/wire_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+src/wire_name.rs: pub struct WireName<T>(Name<T>);
+src/wire_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+src/wire_name.rs: impl<T> WireName<T> {
+src/wire_name.rs: #[must_use]
+src/wire_name.rs: pub const fn known(&self) -> Option<&T> {
+src/wire_name.rs: impl<T> From<T> for WireName<T> {
+src/wire_name.rs: impl<T: fmt::Display> fmt::Display for WireName<T> {
+src/wire_name.rs: impl<T: fmt::Display> Serialize for WireName<T> {
+src/wire_name.rs: impl KnownName for HealthState {
+src/wire_name.rs: impl KnownName for HealthCondition {
+src/wire_name.rs: impl KnownName for IdempotencyConflictReason {
