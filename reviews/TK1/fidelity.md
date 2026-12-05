@@ -1,19 +1,30 @@
-Commit: cba1aa8b270c13523c0b9e9b28de250aa9bd40a1
-Verdict: fail
+Commit: 912c5d91a6bf63e80f7ae2f558f803b1fd7d9bb1
+Verdict: pass
 
-# Fidelity review, slice TK1
+# Fidelity review, slice TK1 (round two)
 
-Base 760c806; Go reference /home/user/gotoes at d9c89c7. Kit paths are under
-`crates/gotoes-testkit/src/`. Every contract suite is run by
+Base 760c806; Go reference /home/user/gotoes at d9c89c7. Reviewed commit
+912c5d9 (fix commit 387d85a; 912c5d9 changes `TIDY.md` only). Kit paths are
+under `crates/gotoes-testkit/src/`. Every contract suite is run by
 `crates/gotoes-testkit/tests/memory_store.rs` and
-`crates/gotoes-memorystore/tests/contracts.rs`. Both pass at the reviewed commit
-(`cargo test -p gotoes-testkit -p gotoes-memorystore --test contracts --test memory_store`).
+`crates/gotoes-memorystore/tests/contracts.rs`. At 912c5d9,
+`cargo test -p gotoes-testkit -p gotoes-memorystore` passes, and so do
+`cargo test -p gotoes --test clock --test backoff` and the unit tests of `gotoes`'s `clock`.
 
-The fail has one cause: Go's time-erasure case checks the not-found error's
-sequence exactly, and the kit only checks that the sequence's digits appear
-somewhere in the error text (see "Weakened" below). The 81c7fb8 deletions
-also lose some assertions beyond Go. They are listed in the last section and
-do not count towards the verdict.
+## Round one (cba1aa8, fail)
+
+- Weakened: the time-erasure case checked only that the sequence's digits
+  appeared somewhere in the not-found error's text, where Go compares
+  `notFound.Sequence` exactly. Fixed in 387d85a (see the time_erasure table).
+- Outside the verdict: eight assertions that the copies deleted in 81c7fb8
+  made beyond Go's contracts. Their state at 912c5d9 is in the last section.
+
+Between cba1aa8 and 912c5d9 the only changes to tests are in
+`contract/appends.rs`, `contract/fault_tests.rs`, `contract/faulty_tests.rs`,
+`gotoes-memorystore/src/lifecycle/tests.rs` and
+`gotoes-memorystore/src/query/tests.rs`. The Go checkout is the same commit.
+I re-checked each row below against that diff. No row other than time erasure
+changes status.
 
 ## timeprovider
 
@@ -68,7 +79,7 @@ do not count towards the verdict.
 
 | Go case | Status | Rust |
 |---|---|---|
-| expired event at a non-UTC offset hidden by sequence and query | **weakened** | `assert_time_erasure`. Go: `require.Equal(t, seq, notFound.Sequence)`, an exact check of the sequence. Kit: kind `EventNotFound` and `error.to_string().contains(&seq.to_string())`. On a new store `seq` is 1, so any text with a "1" in it passes, including a not-found for sequence 10, 11 or 21. The MAPPING row approves "its sequence in the text", but the check as written is a looser comparison than Go's. A whole-token match of the number would keep to the approved row (split the text on non-digits and require a token equal to `seq`, or append events first so that `seq` is not a single digit and match `" {seq} "`). The other option is a sequence accessor on `StoreError`, which needs a MAPPING row. The memory store's own exact check survives only for UTC expiry (`query/tests.rs` `given_an_expired_event_when_read_by_sequence_then_it_is_not_found`). |
+| expired event at a non-UTC offset hidden by sequence and query | ported | `assert_time_erasure`: kind `EventNotFound`, the sequence as a whole number in the text (`names_seq` splits on non-digits and requires a token equal to `seq`), and an empty query. Go compares `notFound.Sequence` exactly; the MAPPING row (`testutil.RunTimeErasureContract`) approves the sequence in the text, and a whole-number match tells sequence 1 from 10, 11 or 21. `fault_tests.rs` `time_erasure_refuses_another_sequence_named` shows a store that names sequence 11 for 1 now fails the case (it passed the round-one check). The memory store's exact value at +09:00 is checked again in `query/tests.rs` `given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query`. |
 
 ## reserved_key_contract.go (`contract/appends.rs`)
 
@@ -162,70 +173,45 @@ by a MAPPING row of Area T or tests the kit itself:
 - `contract/seq_ref_random_tests.rs`, `support_tests.rs`: the generator and the checks.
 - `tests/memory_store.rs` `given_a_runtime_of_one_thread_then_the_start_position_suite_fails_at_once`: from the MAPPING shape note.
 
+- `gotoes-memorystore/src/lifecycle/tests.rs` (new in 387d85a): the refusals
+  with `Error::StoreNotStarted` / `Error::StoreClosed` for each live selector;
+  the close that ends kept streams with `Error::StreamClosed` on two reads and
+  leaves no subscriber; `StartError::AlreadyStarted` / `Closed` with their
+  texts, and a store closed unstarted refusing `start()`. Each is marked "Not in
+  Go's contract". Go's sources support them: `internal/store/lifecycle.go`
+  (`ErrStoreNotStarted`, `ErrStoreClosed`, "store already started", "store
+  closed; a closed store cannot be started") and `internal/stream/errors.go`
+  (`ErrStreamClosed`). They restore tests that existed before 81c7fb8.
+- `gotoes-memorystore/src/query/tests.rs` (new in 387d85a): the exact
+  `Error::EventNotFound { seq }` for an expiry at +09:00. This is Go's
+  time-erasure case, checked by value.
+
 The backoff tests moved from `crates/gotoes/src/backoff/tests.rs` to
 `crates/gotoes/tests/backoff.rs` keep every test name and assertion. The only
 change is `requested()` to `requested_sleeps()`.
 
-## The 81c7fb8 deletions from gotoes-memorystore compared with the kit
+## The 81c7fb8 deletions (outside the verdict)
 
-The commit deleted 46 tests. Each one's Go case is covered by a kit case listed
-above. These copies asserted no more than the kit does: the latest-schema
-historical cases (7), the historical start cases (from the beginning, after a
-sequence, historical from now, upper bound, FromTime, FromInterval), the live
-start cases (window, LatestN then appends, latest schema type then appends,
-live FromTime, live interval, live rewind), shown and embedded references, the
-repeat cases (the copies compared the store's `Error` value; the kit compares
-`kind()`, `existing_seq()` and `conflict_reason()`, which carry the same
-information), reserved keys (alone, batch, snapshot), the behind-consumer
-cases, the LatestN burst, the 250-event page, the filtered case (the kit adds
-Go's 1 s bound), started-store delivery and live from now (the kit waits 300 ms
-where the copy polled once).
+These eight items assert more than Go's contracts. They do not count towards
+the verdict. Their state at 912c5d9:
 
-The kit asserts less than the deleted copy in the places below. None of them
-is in Go's contract, so they do not change the verdict. Each is a loss to
-`gotoes-memorystore`'s own tests:
+1. Lifecycle refusals by value and the text "store closed": restored
+   (`lifecycle/tests.rs` `given_an_unstarted_or_a_closed_store_when_a_live_read_is_made_with_each_start_then_every_read_is_refused`).
+2. Close: empty subscriber list, two reads per stream, the text "stream
+   closed": restored (`given_live_streams_with_unread_events_and_one_dropped_when_the_store_is_closed_then_each_reads_stream_closed`).
+3. Transitions: `StartError` values and full texts, and a store closed
+   unstarted refusing `start()`: restored
+   (`given_each_state_when_started_or_closed_then_go_s_transitions_hold`).
+4. Historical read after close, by ID: not restored. The kit checks sequences,
+   as Go does.
+5. Time erasure, exact `EventNotFound { seq }` at a non-UTC offset: restored
+   (`query/tests.rs`, above).
+6. Batch retried: the store holding exactly 2 events after the refused retry
+   is still not asserted.
+7. Snapshot append: the result `Ok(seq(3))` and the stored order
+   `["before", "during", "built"]` are still not asserted.
+8. Racing appends from now: the order (`[after]` or `[racing, after]`) is
+   still not asserted. The kit counts deliveries, as Go does.
 
-1. Lifecycle refusals (`lifecycle/tests.rs`
-   `given_an_unstarted_or_a_closed_store_when_a_live_read_is_made_with_each_start...`,
-   `query/tests.rs` `given_an_unstarted_store_when_a_live_query_is_read_with_each_start...`).
-   The copies compared `Error::StoreNotStarted` and `Error::StoreClosed`, and the
-   texts "store not started" and "store closed". The kit compares
-   `StoreErrorKind` only. "store not started" is still checked in
-   `error/tests.rs`. "store closed" is no longer asserted anywhere in the crate.
-2. Close (`given_live_streams_with_unread_events_and_one_dropped...`). The copy
-   checked that the store's subscriber list is empty after close
-   (`store.shared().subscribers().len() == 0`), read twice from each stream, and
-   compared the text "stream closed". The kit reads once per stream, by kind, in
-   `every_stream_ended` and `idle_stream_ended`. "stream closed" is no longer
-   asserted in the crate, and nothing checks the subscriber list any more.
-3. Transitions (`given_each_state_when_started_or_closed_then_go_s_transitions_hold`).
-   The copy compared `StartError::AlreadyStarted` and `StartError::Closed`
-   exactly, with their full texts. It also checked that a store closed without
-   being started then refuses `start()` with `StartError::Closed`. The kit
-   checks Go's substrings only. The `AlreadyStarted` text survives in the doc
-   test in `src/lifecycle.rs`. The text "memorystore: store closed; a closed
-   store cannot be started" and the closed-unstarted-then-start refusal are no
-   longer asserted. `lifecycle/tests.rs:236` covers only a store that was
-   started before it was closed.
-4. Historical read after close (`given_a_closed_store_when_events_are_appended_and_read_historically...`).
-   The copy checked the IDs read and the ID of the event read by sequence. The
-   kit checks sequences only, as Go does.
-5. Time erasure (`given_an_expired_event_written_in_another_zone...`). The copy
-   compared `Err(Error::EventNotFound { seq })` exactly. The kit compares the
-   kind and checks the text by substring (see "Weakened" above).
-6. Batch retried (`given_a_batch_with_a_reference_appended_twice...`). The copy
-   also checked that the store still holds exactly 2 events after the refused
-   retry. The kit does not check this.
-7. Snapshot append (`given_a_snapshot_builder_running_when_another_writer_appends...`).
-   The copy checked that the snapshot held the one earlier event, that the
-   append returned `Ok(seq(3))`, and that the stored order was
-   `["before", "during", "built"]`. The kit checks only that the append made
-   during the build finished within 2 s and that the build returned `Ok`, as
-   Go does. The snapshot's contents are still covered by `traits/tests.rs`
-   `given_filters_when_a_snapshot_is_built_then_it_holds_the_visible_events`.
-   The result sequence and the stored order are not.
-8. Racing appends from now (`given_appends_racing_the_making_of_a_live_read_from_now...`).
-   The copy required the delivered list to be exactly `[after]` or
-   `[racing, after]`, which also checks the order. The kit counts deliveries
-   (before 0, racing at most 1, after 1, nothing from earlier iterations), as
-   Go does, and does not check the order.
+Items 4, 6, 7 and 8 are open losses to `gotoes-memorystore`'s own tests, for
+the founder or a later slice. Go's contracts do not ask for any of them.
