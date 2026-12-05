@@ -30,4 +30,4 @@ tokio-postgres = { workspace = true }
 
 [dev-dependencies]
 getrandom = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "time", "net", "sync"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net", "sync", "io-util"] }

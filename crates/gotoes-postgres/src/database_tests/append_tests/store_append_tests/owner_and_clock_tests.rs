@@ -3,6 +3,7 @@
 //! the statement: a batch refused or empty takes no connection, and a
 //! sequence below 1 is refused.
 
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use gotoes::{Clock, EventBatch, EventParams, StoreError, StoreErrorKind};
@@ -177,5 +178,57 @@ async fn given_an_identity_that_gives_a_sequence_below_one_when_appended_then_it
         assert!(matches!(error, Error::Append(_)));
     }
     assert_eq!(table.rows().await.len(), 1);
-    let _ = seq(1);
+}
+
+/// A clock that reads one second later each time it is read, from `start`.
+#[derive(Debug)]
+struct SteppingClock {
+    start: OffsetDateTime,
+    reads: AtomicI64,
+}
+
+impl Clock for SteppingClock {
+    type Sleep = tokio::time::Sleep;
+
+    fn now(&self) -> OffsetDateTime {
+        self.start + time::Duration::seconds(self.reads.fetch_add(1, Ordering::SeqCst))
+    }
+
+    fn instant(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, duration: Duration) -> Self::Sleep {
+        tokio::time::sleep(duration)
+    }
+}
+
+// Go: appendBatch reads time.Now() on each attempt of its retry, so an
+// event whose first sequence a gap marker took is stored with the time
+// of the attempt that stored it. Here the clock is read once for the
+// batch's preparation and once for each attempt.
+#[tokio::test]
+async fn given_a_sequence_taken_by_a_gap_marker_when_appended_then_the_retry_stores_the_clock_s_reading_for_it()
+ {
+    // Given
+    let table = AppendTable::new("store_clock_retry_").await;
+    let (store, _) = store_on(&table);
+    let start = datetime!(2026-12-05 10:00:00 UTC);
+    let store = store.with_clock(SteppingClock {
+        start,
+        reads: AtomicI64::new(0),
+    });
+    let next = table.next_identity_value().await;
+    table.insert_gap_marker(next).await;
+
+    // When
+    let stored = store
+        .add_event(batch_params("retried", "after a gap marker"))
+        .await
+        .expect("appended on the second attempt");
+
+    // Then: read 0 prepared the batch, read 1 was the lost attempt
+    assert_eq!(stored, seq(next + 1));
+    let row = table.row(stored.get()).await;
+    assert_eq!(row.created, "2026-12-05 10:00:02");
 }

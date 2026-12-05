@@ -3,11 +3,11 @@
 use std::future::Future;
 
 use deadpool_postgres::{Manager, Pool};
-use gotoes::{EventBatch, EventParams, Payload, SystemClock};
+use gotoes::{EventBatch, EventParams, Payload, StoreError, StoreErrorKind, SystemClock};
 use serde::Serialize;
 use tokio_postgres::NoTls;
 
-use crate::{DefaultOwner, PostgresStore, TableName};
+use crate::{DefaultOwner, Error, PostgresStore, TableName};
 
 /// A pool that has not connected: building a store connects nothing. Go:
 /// `unconnectedDB` (`validate_test.go`).
@@ -106,4 +106,28 @@ fn given_the_two_appends_then_their_futures_can_be_sent_to_another_task() {
 /// cancelled, and no runtime is needed.
 fn drop_unpolled<F: Future>(future: F) {
     drop(future);
+}
+
+// Go: an event under a reserved key is refused before anything is sent
+// (store.PrepareBatchEvent's CheckReservedKey); errors.Is finds
+// ErrReservedKey through the wrapping. Here the crate error keeps the
+// refusal's kind, and its source is the reserved key's own error. The
+// store needs no connection for it.
+#[tokio::test]
+async fn given_an_event_under_a_reserved_key_when_appended_then_the_error_keeps_the_refusal_s_kind_and_cause()
+ {
+    let store = store_on("carrier_quotes");
+    let quote = QuoteReceived {
+        price: "12.50".to_owned(),
+    };
+    let reserved = EventParams::new("watermark", "contiguous", quote).with_namespace("system");
+    let expected = gotoes::check_reserved_key("system", "watermark").expect_err("reserved");
+
+    let error = store.add_event(reserved).await.expect_err("refused");
+
+    assert!(matches!(&error, Error::Prepare(refusal) if refusal.position() == 0));
+    assert_eq!(error.kind(), StoreErrorKind::ReservedKey);
+    assert_eq!(error.to_string(), format!("event 0: {expected}"));
+    let source = std::error::Error::source(&error).expect("the reserved key's error");
+    assert_eq!(source.to_string(), expected.to_string());
 }

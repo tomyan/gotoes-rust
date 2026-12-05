@@ -17,9 +17,9 @@ use deadpool_postgres::Pool;
 use gotoes::EventBatch;
 use tokio_postgres::Client;
 
-use super::{AppendTable, WAIT, batch_params, store_on};
+use super::{AppendTable, WAIT, batch_params, pool_from, store_on};
 use crate::database_tests::append_tests::drop_tests::await_lock_wait;
-use crate::database_tests::connect;
+use crate::database_tests::{cluster_config, connect};
 use crate::{Error, PostgresStore};
 
 /// The two calls Go's test cases name.
@@ -49,8 +49,17 @@ impl Call {
 /// EXCLUSIVE` mode: the store's next append statement waits on it. Go:
 /// `lockedStore`.
 async fn locked_store(prefix: &str) -> (AppendTable, PostgresStore, Pool, Client) {
+    locked_store_through(prefix, cluster_config()).await
+}
+
+/// As [`locked_store`], with the store's connections made from `config`.
+async fn locked_store_through(
+    prefix: &str,
+    config: tokio_postgres::Config,
+) -> (AppendTable, PostgresStore, Pool, Client) {
     let table = AppendTable::new(prefix).await;
-    let (store, pool) = store_on(&table);
+    let pool = pool_from(config, 1);
+    let store = PostgresStore::new(pool.clone(), cluster_config(), table.table.clone());
     store
         .add_event(batch_params("before", "stored"))
         .await
@@ -108,9 +117,12 @@ async fn await_no_statement_on(table: &str) {
     }
 }
 
-/// Lets the lock go, then checks that only the first event is stored and
-/// that the store appends again.
+/// Waits until the dropped call's statement has stopped while the lock is
+/// still held, which only a cancel makes it do; then lets the lock go,
+/// checks that only the first event is stored, and that the store
+/// appends again.
 async fn after_the_lock(table: &AppendTable, store: &PostgresStore, holder: &Client, call: Call) {
+    await_no_statement_on(table.table.as_str()).await;
     holder
         .batch_execute("ROLLBACK")
         .await
@@ -246,4 +258,100 @@ fn given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_
         0,
         "the connection went back to the pool"
     );
+}
+
+/// A TCP port on the loopback interface that relays each connection to
+/// the run's cluster, which listens only on a Unix socket, opening the
+/// way to the server only after `delay`: each new connection, the cancel
+/// request's among them, takes that long to reach the server, as it can
+/// on a network.
+async fn delaying_relay(delay: Duration) -> u16 {
+    let config = cluster_config();
+    let socket = match (config.get_hosts(), config.get_ports()) {
+        ([tokio_postgres::config::Host::Unix(directory), ..], [port, ..]) => {
+            directory.join(format!(".s.PGSQL.{port}"))
+        }
+        other => panic!("the run's cluster is on a Unix socket, not {other:?}"),
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let port = listener.local_addr().expect("its address").port();
+    tokio::spawn(async move {
+        while let Ok((inbound, _)) = listener.accept().await {
+            tokio::spawn(relay(inbound, socket.clone(), delay));
+        }
+    });
+    port
+}
+
+/// Relays `inbound` to the Unix socket `socket` after `delay`.
+async fn relay(mut inbound: tokio::net::TcpStream, socket: std::path::PathBuf, delay: Duration) {
+    tokio::time::sleep(delay).await;
+    if let Ok(mut outbound) = tokio::net::UnixStream::connect(&socket).await {
+        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+    }
+}
+
+// No Go test: the store's connections, and so its cancel request, go to
+// a server over TCP through a relay that takes 200 ms to open each
+// connection to the server, where the other tests use a Unix socket. The
+// request still reaches the server, and the statement is cancelled. The
+// request is written as soon as the TCP connection is open, which the
+// relay does not delay, so this does not measure the request's deadline
+// (`TIDY.md`, "2026-12-05, slice E2c").
+#[tokio::test]
+async fn given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server()
+ {
+    // Given
+    let port = delaying_relay(Duration::from_millis(200)).await;
+    let mut config = cluster_config();
+    config.host("127.0.0.1").port(port);
+    let (table, store, pool, holder) = locked_store_through("store_slow_cancel_", config).await;
+    let mut running = Box::pin(Call::AddEvent.run(&store, "dropped"));
+
+    // When
+    tokio::select! {
+        result = &mut running => panic!("returned while the table was locked: {result:?}"),
+        _ = await_lock_wait(table.table.as_str()) => {}
+    }
+    drop(running);
+
+    // Then
+    await_connection_discarded(&pool).await;
+    after_the_lock(&table, &store, &holder, Call::AddEvent).await;
+}
+
+// No Go test: a future dropped where no Tokio runtime runs has no task to
+// send the cancel request from; the connection is discarded at once, so
+// the pool never gives it out again.
+#[tokio::test]
+async fn given_a_call_dropped_on_a_lock_outside_a_runtime_then_its_connection_is_discarded_at_once()
+{
+    // Given
+    let (table, store, pool, holder) = locked_store("store_no_runtime_").await;
+    let mut running = Box::pin(Call::AddEvent.run(&store, "dropped"));
+    tokio::select! {
+        result = &mut running => panic!("returned while the table was locked: {result:?}"),
+        _ = await_lock_wait(table.table.as_str()) => {}
+    }
+
+    // When the future is dropped on a thread with no runtime
+    std::thread::scope(|scope| {
+        scope
+            .spawn(move || drop(running))
+            .join()
+            .expect("the drop does not panic");
+    });
+
+    // Then
+    assert_eq!(
+        pool.status().size,
+        0,
+        "the connection went back to the pool"
+    );
+    holder
+        .batch_execute("ROLLBACK")
+        .await
+        .expect("let the lock go");
 }

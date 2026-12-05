@@ -10,7 +10,7 @@ use super::{DefaultOwner, EmptyOwner};
 #[test]
 fn given_an_owner_or_none_when_made_then_any_text_but_the_empty_string_is_accepted() {
     let accepted = ["tenant-1", " ", "parcel co"].map(DefaultOwner::try_from);
-    let parsed = "tenant-1".parse::<DefaultOwner>();
+    let parsed = ["tenant-1", " ", " parcel co "].map(str::parse::<DefaultOwner>);
     let refused = [
         DefaultOwner::try_from("").err(),
         DefaultOwner::try_from(String::new()).err(),
@@ -19,7 +19,8 @@ fn given_an_owner_or_none_when_made_then_any_text_but_the_empty_string_is_accept
 
     let texts = accepted.map(|owner| owner.expect("accepted").to_string());
     assert_eq!(texts, ["tenant-1", " ", "parcel co"]);
-    assert_eq!(parsed.expect("accepted").as_ref(), "tenant-1");
+    let parsed = parsed.map(|owner| owner.expect("accepted").as_ref().to_owned());
+    assert_eq!(parsed, ["tenant-1", " ", " parcel co "]);
     assert_eq!(refused, [Some(EmptyOwner); 3]);
     assert_eq!(DefaultOwner::default().as_str(), "default");
     assert_eq!(format!("{:>9}", DefaultOwner::default()), "  default");
