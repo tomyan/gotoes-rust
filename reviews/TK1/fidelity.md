@@ -1,22 +1,60 @@
-Commit: 3dfe0b8d2be0995fb913ba80f6f13c774c1641f7
+Commit: 7de5239b1d174999edc72f31a684a3f103d9f50f
 Verdict: pass
 
-# Fidelity review, slice TK1 (round three)
+# Fidelity review, slice TK1 (round four, confirm pass)
 
 Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
-Reviewed commit 3dfe0b8. Kit paths are under `crates/gotoes-testkit/src/`.
-At 3dfe0b8, `cargo test -p gotoes-testkit` passes (131 unit, 10 and 4
-integration). The rest of the workspace was not run this round; between
-912c5d9 and 3dfe0b8 nothing under `crates/gotoes-memorystore` or
-`crates/gotoes` changed (`git diff 912c5d9 3dfe0b8 -- crates/gotoes-memorystore
+Reviewed commit 7de5239. Kit paths are under `crates/gotoes-testkit/src/`.
+At 7de5239, `CARGO_BUILD_JOBS=2 cargo test -p gotoes-testkit` passes (148
+unit, 10 and 4 integration). Only that command was run this round. Between
+3dfe0b8 and 7de5239 nothing under `crates/gotoes-memorystore` or
+`crates/gotoes` changed (`git diff --stat 3dfe0b8 7de5239 -- crates/gotoes-memorystore
 crates/gotoes` is empty), so their round-two results stand.
+
+No Go case is missing or weakened. Every Go case keeps the status it had at
+3dfe0b8; the tables further down give each one, updated for 7de5239.
 
 ## Earlier rounds
 
-- Round one (cba1aa8): fail. The time-erasure case checked the sequence's
-  digits anywhere in the error text where Go compares `notFound.Sequence`.
-- Round two (912c5d9): pass. Time erasure fixed in 387d85a; the record of
-  that round follows below, unchanged except where round three notes a change.
+- Round one (cba1aa8): fail. The time-erasure case looked for the sequence's
+  digits anywhere in the error text, where Go compares `notFound.Sequence`.
+- Round two (912c5d9): pass. Time erasure was fixed in 387d85a.
+- Round three (3dfe0b8): pass. Changes to seq-ref, snapshot, lifecycle,
+  start-race and behind-consumer cases; none weakened. Its record follows,
+  unchanged.
+
+## Round four: what changed between 3dfe0b8 and 7de5239
+
+Commits a055c1d, a11355c and 7de5239 (26aef40 is docs only). Each change to
+a ported case, checked against Go:
+
+| Case | Change | Against Go | Status |
+|---|---|---|---|
+| snapshot append (`appends.rs` `assert_snapshot_append`) | the append task gives `Result<(), String>`. The case fails with the append's error text, or "did not return within 2 s", or "the builder was not called", where before it compared `Some(true)` | Go: `appended = callWithin(snapshotWaitBound, ...)` and `require.NoError(t, appended, ...)` (`snapshot_append_contract.go:31-39`). It still requires `Ok` within 2 s and the builder's result `Ok`; only the failure message is richer | ported, not weakened |
+| lifecycle `delivered_while_started` | the first event is appended before the live stream from the beginning opens, then read by ID and sequence (`next_is`); the second is appended after and read the same way | Go (`store_lifecycle_cases.go:31-41`): `startStore`, `appendOrdering("first")`, `openStream`, `requireNext("first", first)`, `appendOrdering("second")`, `requireNext("second", second)`. The order and both checks now match Go | ported, now as Go |
+| behind-consumer `buffered_to`, `fallen_behind`, `boundary` | `buffered_to` returns the `Buffer` it saw when it held `last`. `fallen_behind` and `boundary` check that state and do not ask the factory again | Go's `requireFallenBehind` and `boundarySequence` call `Buffered` again after `requireBufferedTo`. No append happens between the two calls, and the buffer's oldest entry only moves up as entries are evicted. So the state the wait saw has an oldest entry no higher than a later call would give, and `oldest > seq` (and `oldest > seqs[2]` in `boundary`) is at least as strict. `Unbuffered` still skips both checks, as Go's `nil` `Buffered` does. `Empty` cannot end the wait; `boundary` still fails on it | ported, not weakened |
+| `stopped_reading`, `catching_up_while_evicted`, `since_below_the_buffer`, `since_at_the_boundary` | use the helpers above; their reads and expected sequences are unchanged | same Go cases | ported, unchanged |
+
+The kit's function names at 3dfe0b8 are all present at 7de5239, except the
+helpers whose signatures changed (above). The only test removed is
+`fault_tests.rs` `stopped_reading_waits_for_the_buffer_to_reach_the_last`
+(fault `BufferNeverCatchesUp`). That is a test of the kit, not of a Go case,
+and it waited 5 s. a11355c gives the reason: a wait that ends early would now
+leave stale state for `fallen_behind`, and the kit's own buffered run would
+reject it at once. No Go case loses an assertion because of it.
+
+### New Rust tests with no Go test (round four)
+
+- `clock/tests.rs`: four tests of the kit's clock. They cover a move past the
+  longest duration, the `Debug` form with a dropped sleep, `advance_to` by part
+  of a second, and two sleeps ending together. They assert no store behaviour.
+- `contract/fault_tests.rs`: 15 new `refused!` cases. Each shows a kit case
+  failing on a store that breaks what that case checks: a key-less
+  reserved-key text, a failed or refused snapshot append, a second close that
+  panics, offsets read as UTC, a live hand-off read as historical, and reads
+  that stop early. The faults are in `faulty_tests.rs`,
+  `faulty_store_tests.rs` and `faulty_stream_tests.rs`. They test the kit and
+  assert nothing beyond the Go cases they guard.
 
 ## Round three: what changed between 912c5d9 and 3dfe0b8
 
@@ -77,9 +115,9 @@ Between cba1aa8 and 912c5d9 the only changes to tests are in
 I re-checked each row below against that diff. No row other than time erasure
 changes status.
 
-## The Go tests and their status at 3dfe0b8
+## The Go tests and their status at 7de5239
 
-The tables below are the round-two tables brought up to 3dfe0b8.
+The tables below are the round-two tables, updated to 7de5239.
 
 ## timeprovider
 
@@ -148,7 +186,7 @@ The tables below are the round-two tables brought up to 3dfe0b8.
 
 | Go case | Status | Rust |
 |---|---|---|
-| append to the snapshot's scope completes before the builder returns | ported | `assert_snapshot_append` (the append on its own task, `Ok` within 2 s; builder result Ok) |
+| append to the snapshot's scope completes before the builder returns | ported | `assert_snapshot_append` (the append on its own task, `Ok` within 2 s, otherwise its error text; builder result Ok) |
 
 ## seq_ref_encoding_contract.go + seq_ref_random.go (`contract/seq_ref.rs`, `seq_ref_random.rs`)
 
@@ -172,7 +210,7 @@ The tables below are the round-two tables brought up to 3dfe0b8.
 |---|---|---|
 | unstarted, live {plain, SinceSequence, LatestN, FromNow, FromTime, FromLatestSchemaType}: ErrStoreNotStarted (6) | ported | `refused_before_start` over `live_selectors` (adds `Interval`; `AfterSeq(1)` for Go's `SinceSequence: 0`) |
 | closed, live x the same 6: ErrStoreClosed | ported | `refused_after_close` |
-| started store delivers appended events | ported | `delivered_while_started` (by ID and sequence since 2256a0c) |
+| started store delivers appended events | ported | `delivered_while_started` (by ID and sequence since 2256a0c; first appended before the open, as Go, since a055c1d) |
 | unstarted, invalid options: Next reports the options | not applicable | MAPPING row `testutil.RunStoreLifecycleContract` (no option is invalid, slice M2) |
 | blocked Next woken by close within the wake bound, next read too | ported | `blocked_read_woken` (first read within the 1 s wake bound, second within 5 s, as Go; since 2256a0c) |
 | idle stream with unread events: ErrStreamClosed | ported | `idle_stream_ended` |
@@ -191,7 +229,7 @@ The tables below are the round-two tables brought up to 3dfe0b8.
 | stopped reading past the bound, delivers all once and the next append | ported | `stopped_reading` |
 | catching up while more is appended and evicted | ported | `catching_up_while_evicted` |
 | SinceSequence below the buffer's oldest entry | ported | `since_below_the_buffer` |
-| SinceSequence at the table/buffer boundary (offsets -2, -1, 0) | ported | `since_at_the_boundary` |
+| SinceSequence at the table/buffer boundary (offsets -2, -1, 0) | ported | `since_at_the_boundary` (the boundary from the buffer state `buffered_to` saw, since a11355c) |
 
 ## stream_ordering_* (`contract/ordering.rs`)
 
