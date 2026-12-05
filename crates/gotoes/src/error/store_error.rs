@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::Seq;
+use crate::{IdempotencyConflictReason, Seq};
 
 /// Which of Go's error values an error stands for. Go's callers test for
 /// these with `errors.Is` and `errors.As`.
@@ -163,6 +163,27 @@ pub trait StoreError: std::error::Error {
     /// event repeated inside one batch). Provided as `None`; a store's
     /// error returns the sequence for those two kinds.
     fn existing_seq(&self) -> Option<Seq> {
+        None
+    }
+
+    /// How the stored event of an
+    /// [`IdempotencyConflict`](StoreErrorKind::IdempotencyConflict) error
+    /// differs: Go's `Reason` of `ErrIdempotencyConflict`, which an error
+    /// body of the wire protocol carries. `None` for every other error.
+    /// Provided as `None`; a store's error returns the reason for that
+    /// kind.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        None
+    }
+
+    /// The position in a batch of the event the error is about, for an
+    /// error that refuses one event of a batch: the `position` an error
+    /// body of the wire protocol carries. Go has no such value; its stores
+    /// name the position only in the text of a preparing error. `None` when
+    /// the error is not about one event, or the store does not know which.
+    /// Provided as `None`; a store's error returns the position where it
+    /// knows it.
+    fn batch_position(&self) -> Option<usize> {
         None
     }
 }

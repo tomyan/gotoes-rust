@@ -19,6 +19,7 @@ src/lib.rs: pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 src/lib.rs: pub use observability::{CloseReason, Observation, ObservationKind};
 src/lib.rs: pub use request_error::StreamRequestError;
 src/lib.rs: pub use resume::stream_options;
+src/lib.rs: pub use server::Server;
 src/lib.rs: pub use settings::StreamSettings;
 src/limits.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/limits.rs: #[non_exhaustive]
@@ -98,6 +99,17 @@ src/resume.rs: pub fn stream_options(
 src/resume.rs: configured: &QueryOptions,
 src/resume.rs: last_event_id: Option<&HeaderValue>,
 src/resume.rs: ) -> Result<QueryOptions, StreamRequestError> {
+src/server.rs: pub struct Server<S> {
+src/server.rs: impl<S: EventStore + 'static> Server<S> {
+src/server.rs: #[must_use]
+src/server.rs: pub fn new(store: Arc<S>) -> Self {
+src/server.rs: #[must_use]
+src/server.rs: pub fn with_limits(self, limits: RequestLimits) -> Self {
+src/server.rs: #[must_use]
+src/server.rs: pub fn limits(&self) -> RequestLimits {
+src/server.rs: pub fn into_router(self) -> Router {
+src/server.rs: impl<S> Clone for Server<S> {
+src/server.rs: impl<S> fmt::Debug for Server<S> {
 src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/settings.rs: #[non_exhaustive]
 src/settings.rs: pub struct StreamSettings {

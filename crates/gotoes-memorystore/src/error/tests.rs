@@ -127,3 +127,54 @@ fn given_a_refused_reference_then_the_text_names_the_position_and_the_source_is_
         Some(refusal.to_string())
     );
 }
+
+// Slice B1: the details an error body carries (`PROTOCOL.md` section 10).
+#[test]
+fn given_a_duplicate_or_a_refused_reference_then_its_conflict_reason_and_batch_position_are_those_it_holds()
+ {
+    let conflict = Error::IdempotencyConflict {
+        seq: Some(seq(4)),
+        reason: IdempotencyConflictReason::SchemaTypeDiffers,
+    };
+    assert_eq!(
+        conflict.conflict_reason(),
+        Some(IdempotencyConflictReason::SchemaTypeDiffers)
+    );
+    assert_eq!(conflict.batch_position(), None);
+    let exists = Error::EventAlreadyExists { seq: Some(seq(4)) };
+    assert_eq!(exists.conflict_reason(), None);
+    assert_eq!(exists.batch_position(), None);
+    let refused = Error::SeqRef {
+        position: 3,
+        source: SeqRefError::MarkerMissing {
+            batch_index: 0,
+            marker: 1_234_567_890_123_456,
+        },
+    };
+    assert_eq!(refused.batch_position(), Some(3));
+    assert_eq!(refused.conflict_reason(), None);
+}
+
+// Slice B1: the position a preparing error names.
+#[test]
+fn given_a_preparing_error_then_its_batch_position_is_the_events() {
+    let unprepared = gotoes::PreparedEvent::prepare(
+        2,
+        gotoes::EventParams::new("", "delivery-1", Empty),
+        &mut gotoes::BatchContext::new("", time::OffsetDateTime::UNIX_EPOCH, no_marker),
+    )
+    .unwrap_err();
+    assert_eq!(Error::Prepare(unprepared).batch_position(), Some(2));
+    assert_eq!(Error::StoreClosed.batch_position(), None);
+}
+
+#[derive(serde::Serialize)]
+struct Empty;
+
+impl gotoes::Payload for Empty {
+    const SCHEMA_TYPE: &'static str = "quote_requested_v1";
+}
+
+fn no_marker() -> Result<i64, gotoes::DrawMarkerError> {
+    Err(gotoes::DrawMarkerError::MarkerSourceRepeats)
+}

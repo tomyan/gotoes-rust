@@ -352,3 +352,76 @@ fn given_a_width_then_the_kind_s_name_is_padded() {
     assert_eq!(format!("[{:<10}]", ErrorKind::Internal), "[internal  ]");
     assert_eq!(format!("[{:.3}]", ErrorKind::NotFound), "[not]");
 }
+
+/// The kinds of section 10 whose Go error `gotoes` has a kind for, under
+/// the same name.
+fn paired_kinds() -> Vec<ErrorKind> {
+    let reason = crate::WireName::from(gotoes::IdempotencyConflictReason::PayloadDiffers);
+    let operation = "append".to_owned();
+    let endpoint = "replica-1".to_owned();
+    let (sequence, wanted, highest, reached) = (1, 2, 1, 1);
+    vec![
+        ErrorKind::InvalidSeqRef { position: 0 },
+        ErrorKind::ReservedKey,
+        ErrorKind::EventNotFound { sequence },
+        ErrorKind::IdempotencyConflict {
+            sequence,
+            reason,
+            position: None,
+        },
+        ErrorKind::EventAlreadyExists {
+            sequence,
+            position: None,
+        },
+        ErrorKind::SequenceNotCommitted { wanted, highest },
+        ErrorKind::NotSupported { operation },
+        ErrorKind::StoreReadOnly,
+        ErrorKind::PrimaryUnavailable,
+        ErrorKind::ReplicaBehind {
+            endpoint,
+            wanted,
+            reached,
+        },
+        ErrorKind::StoreNotStarted,
+        ErrorKind::StoreClosed,
+    ]
+}
+
+/// The kinds of section 10 that stand for no Go error of `gotoes`, and a
+/// kind this crate does not know that is written as a known one.
+fn other_kinds() -> Vec<ErrorKind> {
+    vec![
+        ErrorKind::InvalidRequest,
+        ErrorKind::InvalidQueryOptions,
+        ErrorKind::Unauthenticated,
+        ErrorKind::Forbidden,
+        ErrorKind::NotFound,
+        ErrorKind::WaitTimeout,
+        ErrorKind::BodyTooLarge,
+        ErrorKind::Internal,
+        ErrorKind::Unknown {
+            status: http::StatusCode::IM_A_TEAPOT,
+            kind: "store_closed".to_owned(),
+        },
+    ]
+}
+
+// Finding 86: the pairing of a wire kind with a Go sentinel, written once;
+// and finding 64: where both are paired, the two names are the same.
+#[test]
+fn given_each_kind_then_its_store_kind_is_the_go_error_section_10_names() {
+    let paired = paired_kinds();
+    assert_eq!(paired.len(), 12);
+    for kind in paired {
+        let store = kind.store_error_kind();
+        assert_ne!(store, gotoes::StoreErrorKind::Other, "{kind}");
+        assert_eq!(store.as_str(), kind.name(), "{kind}");
+    }
+    for kind in other_kinds() {
+        assert_eq!(
+            kind.store_error_kind(),
+            gotoes::StoreErrorKind::Other,
+            "{kind}"
+        );
+    }
+}

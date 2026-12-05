@@ -98,6 +98,14 @@ impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
         self.held().kind()
     }
+
+    /// The position of a [`PrepareError`]; `None` for every other error.
+    fn batch_position(&self) -> Option<usize> {
+        match self {
+            Self::Prepare(error) => error.batch_position(),
+            _ => None,
+        }
+    }
 }
 
 impl From<SeqOutOfRange> for Error {

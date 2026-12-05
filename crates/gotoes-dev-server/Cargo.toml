@@ -1,0 +1,21 @@
+[package]
+name = "gotoes-dev-server"
+version = "0.0.0"
+description = "GoToES development server: the routes over a memory store, on loopback only."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "gotoes-dev-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
+gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }

@@ -80,6 +80,11 @@ impl StoreError for BatchSeqRefError {
     fn kind(&self) -> StoreErrorKind {
         StoreErrorKind::InvalidSeqRef
     }
+
+    /// The position of the event whose reference is refused.
+    fn batch_position(&self) -> Option<usize> {
+        Some(self.position)
+    }
 }
 
 /// A batch whose sequence references passed the checks that need no store:

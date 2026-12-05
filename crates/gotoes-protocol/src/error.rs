@@ -5,7 +5,7 @@ use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
 
-use crate::{BatchSeqRefError, ErrorDecodeError};
+use crate::{BatchSeqRefError, ErrorDecodeError, QueryOptionsError};
 
 #[cfg(test)]
 mod tests;
@@ -40,6 +40,8 @@ pub enum Error {
     MalformedErrorBody(ErrorDecodeError),
     /// A batch refused for one of its sequence references.
     SeqRef(BatchSeqRefError),
+    /// A query's options refused.
+    QueryOptions(QueryOptionsError),
 }
 
 impl Error {
@@ -49,6 +51,7 @@ impl Error {
         match self {
             Self::MalformedErrorBody(error) => error,
             Self::SeqRef(error) => error,
+            Self::QueryOptions(error) => error,
         }
     }
 }
@@ -65,6 +68,12 @@ impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
         self.held().kind()
     }
+
+    /// The held error's: the position of a [`BatchSeqRefError`], `None`
+    /// for every other error.
+    fn batch_position(&self) -> Option<usize> {
+        self.held().batch_position()
+    }
 }
 
 impl From<ErrorDecodeError> for Error {
@@ -76,5 +85,11 @@ impl From<ErrorDecodeError> for Error {
 impl From<BatchSeqRefError> for Error {
     fn from(error: BatchSeqRefError) -> Self {
         Self::SeqRef(error)
+    }
+}
+
+impl From<QueryOptionsError> for Error {
+    fn from(error: QueryOptionsError) -> Self {
+        Self::QueryOptions(error)
     }
 }

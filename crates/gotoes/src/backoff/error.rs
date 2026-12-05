@@ -53,4 +53,20 @@ impl<E: StoreError> StoreError for BackoffError<E> {
             Self::RetriesExceeded => None,
         }
     }
+
+    /// The store error's.
+    fn conflict_reason(&self) -> Option<crate::IdempotencyConflictReason> {
+        match self {
+            Self::Stream(error) => error.conflict_reason(),
+            Self::RetriesExceeded => None,
+        }
+    }
+
+    /// The store error's.
+    fn batch_position(&self) -> Option<usize> {
+        match self {
+            Self::Stream(error) => error.batch_position(),
+            Self::RetriesExceeded => None,
+        }
+    }
 }

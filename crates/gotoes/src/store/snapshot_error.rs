@@ -61,4 +61,20 @@ where
             Self::Build(_) => None,
         }
     }
+
+    /// The store error's.
+    fn conflict_reason(&self) -> Option<crate::IdempotencyConflictReason> {
+        match self {
+            Self::Store(error) => error.conflict_reason(),
+            Self::Build(_) => None,
+        }
+    }
+
+    /// The store error's.
+    fn batch_position(&self) -> Option<usize> {
+        match self {
+            Self::Store(error) => error.batch_position(),
+            Self::Build(_) => None,
+        }
+    }
 }
