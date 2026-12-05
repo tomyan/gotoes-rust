@@ -101,9 +101,7 @@ fn given_parameters_with_every_field_when_appended_then_each_is_stored() {
         .add_event(
             quote("quote-1", "acme")
                 .with_owner("team:demo")
-                .with_erasure(ErasureConfig {
-                    expires_at: Some(expires_at),
-                })
+                .with_erasure(ErasureConfig::at(expires_at))
                 .with_origin(origin.clone()),
         )
         .expect("appended");
@@ -112,12 +110,7 @@ fn given_parameters_with_every_field_when_appended_then_each_is_stored() {
     assert_eq!(metadata.owner, "team:demo");
     assert_eq!(metadata.namespace, "quotes");
     assert_eq!(metadata.id, "quote-1");
-    assert_eq!(
-        metadata.erasure,
-        Some(ErasureConfig {
-            expires_at: Some(expires_at)
-        })
-    );
+    assert_eq!(metadata.erasure, Some(ErasureConfig::at(expires_at)));
     assert_eq!(metadata.origin, origin);
 }
 

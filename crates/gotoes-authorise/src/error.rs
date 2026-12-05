@@ -13,21 +13,21 @@ mod tests;
 /// fail in one way only returns that variant's type, which converts into
 /// this enum with `From`.
 ///
-/// `source()` returns the variant's error, whose text is Go's. `Display`
-/// writes what failed, without that text, so a report that walks the chain
-/// of sources writes each text once. Its [`StoreError`] kind is that of the
-/// variant's error.
+/// Its text, its source and its [`StoreError`] kind are those of the error
+/// it holds (founder decision 43), as for `gotoes::Error`: `Display` writes
+/// the refusal's text, which is Go's, with the formatter passed on. It has
+/// no source: no [`ReadFilterError`] has one.
 ///
 /// # Examples
 ///
 /// ```
 /// use gotoes_authorise::{Error, ReadGrant};
 ///
+/// // A quote service's grant of carriers' quotes that names no filter.
 /// let refusal = ReadGrant::try_from(Vec::new()).unwrap_err();
 /// let error = Error::from(refusal);
-/// assert_eq!(error.to_string(), "read filters refused");
-/// let source = std::error::Error::source(&error).map(ToString::to_string);
-/// assert_eq!(source.as_deref(), Some("read grant must contain at least one filter"));
+/// assert_eq!(error.to_string(), "read grant must contain at least one filter");
+/// assert!(std::error::Error::source(&error).is_none());
 /// ```
 #[non_exhaustive]
 #[derive(Debug)]
@@ -37,20 +37,15 @@ pub enum Error {
 }
 
 impl fmt::Display for Error {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ReadFilter(_) => out.write_str("read filters refused"),
+            Self::ReadFilter(refusal) => fmt::Display::fmt(refusal, formatter),
         }
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ReadFilter(refusal) => Some(refusal),
-        }
-    }
-}
+/// No `source`: the one error it holds, a [`ReadFilterError`], has none.
+impl std::error::Error for Error {}
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {

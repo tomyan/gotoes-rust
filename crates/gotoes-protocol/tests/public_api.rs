@@ -27,9 +27,7 @@ fn request(data: &str) -> Result<AppendRequest, serde_json::Error> {
         aggregate_id: "quote-1".to_owned(),
         schema_type: "quote_received_v1".to_owned(),
         data: RawValue::from_string(data.to_owned())?,
-        erasure: Some(ErasureConfig {
-            expires_at: Some(OffsetDateTime::UNIX_EPOCH),
-        }),
+        erasure: Some(ErasureConfig::at(OffsetDateTime::UNIX_EPOCH)),
     })
 }
 

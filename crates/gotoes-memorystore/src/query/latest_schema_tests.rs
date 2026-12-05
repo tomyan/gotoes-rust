@@ -225,9 +225,7 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
     store
         .add_event(
             params("expired-boundary", "scope-a", "rollup", Boundary {}).with_erasure(
-                ErasureConfig {
-                    expires_at: Some(OffsetDateTime::now_utc() - Duration::minutes(1)),
-                },
+                ErasureConfig::at(OffsetDateTime::now_utc() - Duration::minutes(1)),
             ),
         )
         .expect("appended");

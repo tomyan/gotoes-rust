@@ -12,9 +12,7 @@ fn expiring_params(id: &str, expires_at: OffsetDateTime) -> EventParams<QuoteRec
         .with_owner("o")
         .with_namespace("n")
         .with_id(id)
-        .with_erasure(ErasureConfig {
-            expires_at: Some(expires_at),
-        })
+        .with_erasure(ErasureConfig::at(expires_at))
 }
 
 /// Go's `appendExpiring`.

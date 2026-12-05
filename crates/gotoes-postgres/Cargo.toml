@@ -10,7 +10,14 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The default connection source: `deadpool_postgres::Pool` (founder
+# decision 1).
+default = ["deadpool"]
+deadpool = ["dep:deadpool-postgres"]
+
 [dependencies]
+deadpool-postgres = { workspace = true, optional = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }

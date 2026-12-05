@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use gotoes::{
-    ErasureConfig, Event, EventContent, EventKey, EventMetadata, EventParams, Payload,
-    PreparedEvent, Seq, SeqRefMarkers, idempotency_conflict_reason, patch_seq_ref_markers,
+    BatchContext, ErasureConfig, Event, EventContent, EventKey, EventMetadata, EventParams,
+    Payload, PreparedEvent, Seq, idempotency_conflict_reason, patch_seq_ref_markers,
     seq_refs_as_written,
 };
 use serde_json::value::RawValue;
@@ -100,11 +100,10 @@ impl MemoryStore {
         // The caller collected `events` before it took the lock, or passes
         // an array: no code of the caller's runs here but a payload's
         // `Serialize`.
-        let mut markers = SeqRefMarkers::new(self.markers());
         let mut batch = Batch::new(state, OffsetDateTime::now_utc());
+        let mut context = BatchContext::new(DEFAULT_OWNER, batch.now, self.markers());
         for (position, params) in events.into_iter().enumerate() {
-            let prepared =
-                PreparedEvent::prepare(position, params, DEFAULT_OWNER, batch.now, &mut markers)?;
+            let prepared = PreparedEvent::prepare(position, params, &mut context)?;
             batch.accept(prepared, position)?;
         }
         let accepted = batch.accepted;
@@ -223,9 +222,7 @@ fn stored_event(
         prepared.origin.clone(),
     );
     if let Some(expires_at) = prepared.erasure_expires_at {
-        metadata = metadata.with_erasure(ErasureConfig {
-            expires_at: Some(expires_at),
-        });
+        metadata = metadata.with_erasure(ErasureConfig::at(expires_at));
     }
     Ok(Event { metadata, data })
 }

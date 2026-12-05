@@ -362,9 +362,7 @@ fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it
         store
     })
     .remove(0);
-    event.metadata.erasure = Some(ErasureConfig {
-        expires_at: Some(at),
-    });
+    event.metadata.erasure = Some(ErasureConfig::at(at));
 
     assert!(super::expired(&event, at));
     assert!(super::expired(&event, at + Duration::nanoseconds(1)));
@@ -420,9 +418,7 @@ fn expiring(
     id: &str,
     expires_at: OffsetDateTime,
 ) -> EventParams<crate::fixture_tests::QuoteReceived> {
-    quote(id, "acme").with_erasure(ErasureConfig {
-        expires_at: Some(expires_at),
-    })
+    quote(id, "acme").with_erasure(ErasureConfig::at(expires_at))
 }
 
 // Go: TestGetEventBySeq_GivenAnExpiredEvent_WhenRead_ThenReturnsTypedNotFound (memorystore/get_by_seq_test.go)

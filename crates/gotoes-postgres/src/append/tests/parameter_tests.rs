@@ -7,7 +7,7 @@ use time::{OffsetDateTime, PrimitiveDateTime};
 use super::quote_event;
 use crate::append::parameters::{parameter_values, pq_timestamp};
 use crate::append::prepared::prepare_batch;
-use crate::append_statement_sql::{AppendColumn, AppendParameter, append_statement_text};
+use crate::append_statement_sql::append_statement_text;
 use crate::table_name::tests::table_name;
 
 // No Go test: lib/pq's FormatTimestamp (encode.go, v1.10.9), run on each
@@ -153,41 +153,43 @@ fn given_a_batch_then_each_value_is_the_one_its_parameter_describes() {
     let created = datetime!(2026-12-02 10:11:12.5 +01:00);
 
     // When
-    let values = parameter_values(&batch, created);
+    let text = append_statement_text(&table_name("quotes"), "seq", &[vec![], vec![0, 0]]);
+    let values = parameter_values(&text.parameters, &batch, created);
 
     // Then
-    let text = append_statement_text(&table_name("quotes"), "seq", &[vec![], vec![0, 0]]);
-    assert_eq!(values.len(), text.parameters.len());
-    for (value, parameter) in values.iter().zip(&text.parameters) {
-        let expected = match *parameter {
-            AppendParameter::Created => Some("2026-12-02 10:11:12.5+01:00".to_owned()),
-            AppendParameter::Marker { event, marker } => {
-                Some(events[event].markers[marker].marker.to_string())
-            }
-            AppendParameter::Column { column, event } => column_value(&events[event], column),
-        };
-        assert_eq!(value, &expected, "{parameter:?}");
-    }
-    assert_eq!(values[18], None, "the second event's expiry is NULL");
-    assert_eq!(
-        values[20],
-        Some(String::new()),
-        "the second event's agent is empty"
-    );
+    let expected: Vec<Option<String>> = BATCH_VALUES
+        .into_iter()
+        .map(|value| value.map(str::to_owned))
+        .collect();
+    assert_eq!(values, expected);
 }
 
-fn column_value(event: &crate::append::PreparedEvent, column: AppendColumn) -> Option<String> {
-    let key = &event.key;
-    match column {
-        AppendColumn::Id => Some(key.id.clone()),
-        AppendColumn::Owner => Some(key.owner.clone()),
-        AppendColumn::SchemaType => Some(event.schema_type.clone()),
-        AppendColumn::AggregateType => Some(key.aggregate_type.clone()),
-        AppendColumn::AggregateId => Some(key.aggregate_id.clone()),
-        AppendColumn::Namespace => Some(key.namespace.clone()),
-        AppendColumn::Data => Some(event.data.clone()),
-        AppendColumn::ErasureExpiresAt => event.erasure_expires_at.map(pq_timestamp),
-        AppendColumn::OriginActor => Some(event.origin.actor.clone()),
-        AppendColumn::OriginAgent => Some(event.origin.agent.clone().unwrap_or_default()),
-    }
-}
+/// The values of the batch of
+/// `given_a_batch_then_each_value_is_the_one_its_parameter_describes`, in
+/// the order of the statement's parameters: the creation time, the first
+/// event's ten columns, the second's ten and its two markers.
+const BATCH_VALUES: [Option<&str>; 23] = [
+    Some("2026-12-02 10:11:12.5+01:00"),
+    Some("quote-1"),
+    Some("shipper-1"),
+    Some("quote_requested_v1"),
+    Some("quote"),
+    Some("quote-1"),
+    Some("quotes"),
+    Some(r#"{"price":"12.50"}"#),
+    Some("2030-01-02 03:04:05Z"),
+    Some("user:1"),
+    Some("device:1"),
+    Some("quote-2"),
+    Some("shipper-2"),
+    Some("quote_accepted_v1"),
+    Some("quote-2"),
+    Some("carrier-2"),
+    Some("quotes-2"),
+    Some(r#"{"accepted":1111111111111111,"of":"2222222222222222"}"#),
+    None,
+    Some("user:2"),
+    Some(""),
+    Some("1111111111111111"),
+    Some("2222222222222222"),
+];

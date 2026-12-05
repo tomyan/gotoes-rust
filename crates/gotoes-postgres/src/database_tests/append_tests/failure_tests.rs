@@ -36,6 +36,7 @@ async fn given_no_table_when_appended_then_the_sequence_read_fails() {
         client: &client,
         catalogue: &catalogue,
         table_name: &table,
+        statements: crate::append::Unprepared,
     };
 
     // When
@@ -135,6 +136,7 @@ async fn given_a_repeated_key_and_no_table_when_appended_then_the_duplicate_chec
         client: &client,
         catalogue: &catalogue,
         table_name: &table,
+        statements: crate::append::Unprepared,
     };
 
     // When
@@ -322,6 +324,7 @@ async fn given_a_marker_that_cannot_be_written_as_a_position_when_appended_then_
         client: &client,
         catalogue: &catalogue,
         table_name: &table_name("quotes"),
+        statements: crate::append::Unprepared,
     };
     let mut event = test_event("own", "own");
     event.data = r#"{"event_seq":1234567890123456}"#.to_owned();
