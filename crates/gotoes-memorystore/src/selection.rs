@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use crate::Error;
 use crate::latest_schema::LatestSchemaBoundaries;
 use crate::store::State;
+use crate::visibility::within;
 
 /// The events a query selects, apart from a `LatestN` cut and where a
 /// live stream starts.
@@ -102,21 +103,4 @@ impl Selection {
     ) -> impl Iterator<Item = &'a Event> + 'a {
         events.iter().filter(move |event| self.accepts(event, now))
     }
-}
-
-/// Whether `event` is visible at `now` and not above `to_seq`. Go:
-/// `eventMatchesRange` with only `ToSequence` set.
-pub(crate) fn within(event: &Event, to_seq: Option<Seq>, now: OffsetDateTime) -> bool {
-    !expired(event, now) && to_seq.is_none_or(|to_seq| event.metadata.seq <= to_seq)
-}
-
-/// Whether `event`'s expiry is not after `now`: an expired event is not
-/// returned by any read.
-pub(crate) fn expired(event: &Event, now: OffsetDateTime) -> bool {
-    event
-        .metadata
-        .erasure
-        .as_ref()
-        .and_then(|erasure| erasure.expires_at)
-        .is_some_and(|expires_at| expires_at <= now)
 }

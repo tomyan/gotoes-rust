@@ -79,6 +79,7 @@ mod selection;
 mod store;
 mod stream;
 mod traits;
+mod visibility;
 
 pub use error::Error;
 pub use lifecycle::StartError;

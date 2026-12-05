@@ -9,7 +9,7 @@ use gotoes::{
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
-use crate::store::State;
+use crate::store::{State, key_of};
 use crate::{Error, MemoryStore};
 
 #[cfg(test)]
@@ -208,15 +208,4 @@ fn commit(state: &mut State, accepted: Vec<Event>) -> Vec<Seq> {
         seqs.push(seq);
     }
     seqs
-}
-
-/// The key `metadata` is stored under. Go: `eventKey`.
-pub(crate) fn key_of(metadata: &EventMetadata) -> EventKey {
-    EventKey {
-        owner: metadata.owner.clone(),
-        namespace: metadata.namespace.clone(),
-        aggregate_type: metadata.aggregate_type.clone(),
-        aggregate_id: metadata.aggregate_id.clone(),
-        id: metadata.id.clone(),
-    }
 }

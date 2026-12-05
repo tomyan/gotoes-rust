@@ -7,8 +7,8 @@ use std::cmp::Ordering;
 use gotoes::{Event, Filter, Seq};
 use time::OffsetDateTime;
 
-use crate::selection::within;
 use crate::store::State;
+use crate::visibility::within;
 
 /// Each filter's boundary: the sequence of its last event of the schema
 /// type, or `None` when it has none. A read without filters has one empty

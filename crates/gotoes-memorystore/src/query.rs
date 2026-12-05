@@ -5,8 +5,9 @@
 use gotoes::{Clock, Delivery, Event, Filter, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
-use crate::selection::{Selection, expired};
+use crate::selection::Selection;
 use crate::store::State;
+use crate::visibility::expired;
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
