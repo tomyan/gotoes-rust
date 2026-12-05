@@ -1,0 +1,88 @@
+src/append.rs: impl MemoryStore {
+src/append.rs: pub fn add_event<P: Payload>(&self, params: EventParams<P>) -> Result<Seq, Error> {
+src/append.rs: pub fn add_event_batch<P: Payload>(
+src/append.rs: &self,
+src/append.rs: events: impl IntoIterator<Item = EventParams<P>>,
+src/append.rs: ) -> Result<Vec<Seq>, Error> {
+src/append.rs: impl<'s> Batch<'s> {
+src/append.rs: impl Written {
+src/erasure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/erasure.rs: #[non_exhaustive]
+src/erasure.rs: pub enum EraseScopeError {
+src/erasure.rs: OwnerRequired,
+src/erasure.rs: NamespaceRequired,
+src/erasure.rs: AggregateTypeRequired,
+src/erasure.rs: AggregateIdRequired,
+src/erasure.rs: impl fmt::Display for EraseScopeError {
+src/erasure.rs: impl std::error::Error for EraseScopeError {}
+src/erasure.rs: impl StoreError for EraseScopeError {
+src/erasure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/erasure.rs: pub struct AggregateScope<'a> {
+src/erasure.rs: pub owner: &'a str,
+src/erasure.rs: pub namespace: &'a str,
+src/erasure.rs: pub aggregate_type: &'a str,
+src/erasure.rs: pub aggregate_id: &'a str,
+src/erasure.rs: impl MemoryStore {
+src/erasure.rs: pub fn erase_aggregate_events(&self, scope: AggregateScope<'_>) -> Result<u64, Error> {
+src/erasure.rs: #[expect(
+src/erasure.rs: clippy::must_use_candidate,
+src/erasure.rs: reason = "the call is made to erase; a caller may ignore the count"
+src/erasure.rs: )]
+src/erasure.rs: pub fn erase_expired_events(&self) -> u64 {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Prepare(PrepareError),
+src/error.rs: SeqRef {
+src/error.rs: position: usize,
+src/error.rs: source: SeqRefError,
+src/error.rs: },
+src/error.rs: PatchedData {
+src/error.rs: position: usize,
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: EventAlreadyExists {
+src/error.rs: seq: Option<Seq>,
+src/error.rs: },
+src/error.rs: IdempotencyConflict {
+src/error.rs: seq: Option<Seq>,
+src/error.rs: reason: IdempotencyConflictReason,
+src/error.rs: },
+src/error.rs: EventNotFound {
+src/error.rs: seq: Seq,
+src/error.rs: },
+src/error.rs: SequenceNotCommitted {
+src/error.rs: wanted: Seq,
+src/error.rs: highest: Option<Seq>,
+src/error.rs: },
+src/error.rs: SequencesExhausted,
+src/error.rs: StoreNotStarted,
+src/error.rs: NotSupported {
+src/error.rs: operation: &'static str,
+src/error.rs: },
+src/error.rs: EraseScope(EraseScopeError),
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<PrepareError> for Error {
+src/error.rs: impl From<EraseScopeError> for Error {
+src/latest_schema.rs: impl LatestSchemaBoundaries {
+src/lib.rs: pub use erasure::{AggregateScope, EraseScopeError};
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use store::MemoryStore;
+src/query.rs: impl MemoryStore {
+src/query.rs: pub fn query_events(
+src/query.rs: &self,
+src/query.rs: filters: &[Filter],
+src/query.rs: options: &QueryOptions,
+src/query.rs: ) -> Result<Vec<Event>, Error> {
+src/query.rs: pub fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
+src/store.rs: #[derive(Clone)]
+src/store.rs: pub struct MemoryStore {
+src/store.rs: #[derive(Default)]
+src/store.rs: impl State {
+src/store.rs: impl MemoryStore {
+src/store.rs: #[must_use]
+src/store.rs: pub fn new() -> Self {
+src/store.rs: impl Default for MemoryStore {
+src/store.rs: impl fmt::Debug for MemoryStore {
