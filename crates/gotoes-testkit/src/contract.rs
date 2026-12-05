@@ -7,6 +7,8 @@ mod behind;
 #[cfg(test)]
 mod fault_tests;
 #[cfg(test)]
+mod faulty_store_tests;
+#[cfg(test)]
 mod faulty_stream_tests;
 #[cfg(test)]
 mod faulty_tests;

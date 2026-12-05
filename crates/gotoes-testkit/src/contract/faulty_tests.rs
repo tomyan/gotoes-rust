@@ -1,23 +1,27 @@
 //! A store that breaks the contracts in one chosen way, so that the kit's
 //! tests can show that each case of each suite refuses a store that breaks
-//! what the case checks. It wraps the memory store and changes what goes in
-//! or what comes out.
+//! what the case checks: the faults and the factory. The store is in
+//! `faulty_store_tests.rs`, its stream in `faulty_stream_tests.rs`.
 
 use std::fmt;
-use std::num::NonZeroU32;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_core::Stream;
-use gotoes::{
-    ConsistentSnapshotStore, Delivery, Event, EventBatch, EventParams, EventStore, Filter,
-    IdempotencyConflictReason, Payload, QueryOptions, Seq, SnapshotError, Start, StoreError,
-    StoreErrorKind,
-};
-use gotoes_memorystore::{MemoryStore, QueryStream};
-use serde_json::value::RawValue;
+use gotoes::Seq;
+use gotoes_memorystore::{MemoryStore, StartError};
 
+pub(super) use super::faulty_store_tests::FaultyStore;
 use crate::{Buffer, LifecycleFactory, ManualClock, NowStart, StoreFactory};
+
+/// A field of the random sequence-reference case's payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
+    Refs,
+    Nested,
+    Ints,
+    Floats,
+    Strings,
+}
 
 /// The one way a [`Faulty`] store breaks the contracts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +40,16 @@ pub(super) enum Fault {
     IgnoreToSeq,
     /// Each stream yields its first event twice.
     DuplicateFirst,
+    /// Each stream yields its second event twice.
+    DuplicateSecond,
+    /// Each stream yields its last event again before it ends.
+    DuplicateLast,
+    /// Each stream yields its second event before its first.
+    SwapFirstTwo,
     /// Each stream ends after the number of events given.
     StopAfter(usize),
+    /// Each stream ends after its first error.
+    EndAfterError,
     /// Live queries are read as historical ones.
     LiveAsHistorical,
     /// Live queries from now are read as historical ones.
@@ -46,40 +58,78 @@ pub(super) enum Fault {
     FirstNowFromBeginning,
     /// A live query from now also delivers the newest event before it.
     NowWithTheNewest,
+    /// A live query from now also delivers the newest event before it, and
+    /// each stream yields an event whose ID begins `racing` twice.
+    RacingTwice,
+    /// A live query from now also delivers the three newest events before it.
+    NowFromEarlier,
     /// A live query from below the buffer's oldest entry yields its first
     /// event twice.
     BelowBufferTwice,
     /// A stream does not end when the store is closed.
     StreamsOutliveClose,
+    /// Once a stream has been dropped, a close does nothing.
+    DroppedStreamBlocksClose,
     /// Appends report success and store nothing.
     AppendsNothing,
+    /// An append of aggregate type `system` reports success and stores
+    /// nothing.
+    AcceptsSystemType,
+    /// An append of an event whose ID begins `racing` is refused.
+    RefuseRacing,
+    /// A refused append writes another event.
+    RefusalWritesAnEvent,
+    /// An append with an expiry also writes an event without one.
+    ErasureWritesAnother,
     /// A read of an event that is not found names a sequence ten above.
     OtherSeqNotFound,
+    /// A read by sequence finds nothing.
+    NotFoundBySeq,
     /// Appends drop the event's expiry.
     DropErasure,
     /// Errors are of kind `Other` and carry no details.
     ErrorsAsOther,
+    /// Errors carry no existing sequence.
+    NoExistingSeq,
+    /// Errors with no existing sequence carry the sequence 1.
+    InventedExistingSeq,
+    /// Errors carry no conflict reason.
+    NoConflictReason,
+    /// Errors read `the store refused`.
+    ErrorTextReplaced,
     /// The data read is `{}`.
     DataReplaced,
+    /// Every reference read holds the sequence 1.
+    RefsAsFirstSeq,
+    /// The field of the random payload read is changed, in the first event
+    /// whose field holds something.
+    Changed(Field),
     /// The snapshot append holds a lock that ordinary appends wait for.
     SnapshotLocks,
     /// The factory's unstarted store has been started.
     StartedAtFirst,
     /// A start's refusal is reported as success.
     StartIgnoresRefusal,
+    /// A start's refusal reads `refused`.
+    StartRefusalText,
     /// A close does nothing.
     CloseNothing,
     /// The factory's `caught_up` panics.
     CaughtUpPanics,
     /// The buffer evicts nothing.
     NoEviction,
+    /// The buffer's newest entry stays one below the newest event.
+    BufferNeverCatchesUp,
+    /// The buffer's oldest entry is the first of the 300 events the
+    /// behind-consumer case appends.
+    BufferFromFirstBehind,
 }
 
 /// A factory of [`FaultyStore`]s, with a buffer when `BUFFERED` and
 /// streams from now that start at the reader's position when `READER`.
 pub(super) struct Faulty<const BUFFERED: bool = false, const READER: bool = false> {
     fault: Fault,
-    /// The highest sequence `buffered` last saw, and how often it has been
+    /// The highest sequence `buffer` last saw, and how often it has been
     /// asked since: after an append, a buffer reads as empty the first
     /// time it is asked and as lagging the second.
     last_seen: Mutex<(Option<Seq>, usize)>,
@@ -92,10 +142,39 @@ impl<const BUFFERED: bool, const READER: bool> Faulty<BUFFERED, READER> {
             last_seen: Mutex::new((None, 0)),
         }
     }
+
+    /// What the fake buffer holds when `highest` is the newest event.
+    fn held(&self, highest: Seq) -> Buffer {
+        let mut last_seen = self
+            .last_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last_seen.0 != Some(highest) {
+            *last_seen = (Some(highest), 0);
+        }
+        last_seen.1 += 1;
+        match (last_seen.1, self.fault) {
+            (_, Fault::NoEviction) => Buffer::Holding(crate::seq(1)..=highest),
+            (_, Fault::BufferNeverCatchesUp) => {
+                Buffer::Holding(oldest_buffered(highest)..=crate::seq(highest.get() - 1))
+            }
+            (1, _) => Buffer::Empty,
+            (2, _) => Buffer::Holding(crate::seq(1)..=crate::seq(1.max(highest.get() - 1))),
+            (_, Fault::BufferFromFirstBehind) => {
+                Buffer::Holding(crate::seq(1.max(highest.get() - 299))..=highest)
+            }
+            _ => Buffer::Holding(oldest_buffered(highest)..=highest),
+        }
+    }
 }
 
 /// How many of the behind-consumer suite's events the fake buffer holds.
 const BUFFERED_EVENTS: i64 = 64;
+
+/// The oldest entry of the fake buffer when `highest` is the newest.
+pub(super) fn oldest_buffered(highest: Seq) -> Seq {
+    crate::seq(1.max(highest.get() - BUFFERED_EVENTS + 1))
+}
 
 impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED, READER> {
     type Store = FaultyStore;
@@ -108,7 +187,7 @@ impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED,
 
     async fn store(&self, clock: ManualClock) -> FaultyStore {
         let store = self.unstarted(clock).await;
-        assert!(store.inner.start().is_ok(), "a new store starts");
+        assert!(store.inner().start().is_ok(), "a new store starts");
         store
     }
 
@@ -120,280 +199,52 @@ impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED,
         if !BUFFERED {
             return Buffer::Unbuffered;
         }
-        let Some(highest) = store.highest().await else {
-            return Buffer::Empty;
-        };
-        let mut last_seen = self
-            .last_seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.fault == Fault::NoEviction {
-            return Buffer::Holding(crate::seq(1)..=highest);
+        match store.highest().await {
+            Some(highest) => self.held(highest),
+            None => Buffer::Empty,
         }
-        if last_seen.0 != Some(highest) {
-            *last_seen = (Some(highest), 0);
-        }
-        last_seen.1 += 1;
-        if last_seen.1 == 1 {
-            return Buffer::Empty;
-        }
-        if last_seen.1 == 2 {
-            return Buffer::Holding(crate::seq(1)..=crate::seq(1.max(highest.get() - 1)));
-        }
-        Buffer::Holding(oldest_buffered(highest)..=highest)
     }
 }
 
-/// The oldest entry of the fake buffer when `highest` is the newest.
-fn oldest_buffered(highest: Seq) -> Seq {
-    crate::seq(1.max(highest.get() - BUFFERED_EVENTS + 1))
+/// A refused start of a [`FaultyStore`]: the memory store's, or `refused`
+/// under [`Fault::StartRefusalText`].
+#[derive(Debug)]
+pub(super) struct FaultyStartError(String);
+
+impl fmt::Display for FaultyStartError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
 }
 
 impl<const BUFFERED: bool, const READER: bool> LifecycleFactory for Faulty<BUFFERED, READER> {
-    type StartError = gotoes_memorystore::StartError;
+    type StartError = FaultyStartError;
 
     async fn unstarted(&self, clock: ManualClock) -> FaultyStore {
-        let store = FaultyStore {
-            inner: MemoryStore::with_clock(clock),
-            fault: self.fault,
-            lock: tokio::sync::Mutex::new(()),
-            first_now: AtomicBool::new(true),
-        };
+        let store = FaultyStore::new(MemoryStore::with_clock(clock), self.fault);
         if self.fault == Fault::StartedAtFirst {
-            assert!(store.inner.start().is_ok(), "a new store starts");
+            assert!(store.inner().start().is_ok(), "a new store starts");
         }
         store
     }
 
-    async fn start(&self, store: &FaultyStore) -> Result<(), Self::StartError> {
-        let started = store.inner.start();
-        if self.fault == Fault::StartIgnoresRefusal {
-            return Ok(());
+    async fn start(&self, store: &FaultyStore) -> Result<(), FaultyStartError> {
+        let started: Result<(), StartError> = store.inner().start();
+        match (started, self.fault) {
+            (_, Fault::StartIgnoresRefusal) | (Ok(()), _) => Ok(()),
+            (Err(_), Fault::StartRefusalText) => Err(FaultyStartError("refused".to_owned())),
+            (Err(error), _) => Err(FaultyStartError(error.to_string())),
         }
-        started
     }
 
     async fn close(&self, store: &FaultyStore) {
-        if self.fault != Fault::CloseNothing {
-            store.inner.close();
+        let blocked =
+            self.fault == Fault::DroppedStreamBlocksClose && store.dropped().load(Ordering::SeqCst);
+        if self.fault != Fault::CloseNothing && !blocked {
+            store.inner().close();
         }
     }
 }
 
-/// The memory store, broken by one [`Fault`].
-pub(super) struct FaultyStore {
-    inner: MemoryStore<ManualClock>,
-    fault: Fault,
-    lock: tokio::sync::Mutex<()>,
-    first_now: AtomicBool,
-}
-
-impl FaultyStore {
-    async fn highest(&self) -> Option<Seq> {
-        let latest = QueryOptions::default().with_start(Start::LatestN(NonZeroU32::MIN));
-        let mut events = Box::pin(self.inner.query_events(Vec::new(), latest).await);
-        let item = std::future::poll_fn(|context| events.as_mut().poll_next(context)).await;
-        item.and_then(Result::ok)
-            .map(|item| item.event.metadata.seq)
-    }
-
-    /// The options a query is made with under the store's fault.
-    async fn options(&self, mut options: QueryOptions) -> QueryOptions {
-        let live = options.delivery == Delivery::Live;
-        let now = live && options.start == Start::Now;
-        match self.fault {
-            Fault::IgnoreToSeq => options.to_seq = None,
-            Fault::LiveAsHistorical if live => options.delivery = Delivery::default(),
-            Fault::NowAsHistorical if now => options.delivery = Delivery::default(),
-            Fault::NowWithTheNewest if now => options.start = self.newest_before().await,
-            _ => options.start = self.start(options.start, now),
-        }
-        options
-    }
-
-    /// A start from just before the newest event.
-    async fn newest_before(&self) -> Start {
-        let newest = self
-            .highest()
-            .await
-            .map(|seq| seq.get() - 1)
-            .filter(|seq| *seq > 0);
-        newest.map_or(Start::Beginning, |seq| Start::AfterSeq(crate::seq(seq)))
-    }
-
-    /// The start a query with `start` is made with under the store's
-    /// fault; `now` when it is a live query from now.
-    fn start(&self, start: Start, now: bool) -> Start {
-        let time = matches!(start, Start::Time(_) | Start::Interval(_));
-        let first_now = now && self.first_now.swap(false, Ordering::SeqCst);
-        match self.fault {
-            Fault::IgnoreStart => Start::Beginning,
-            Fault::IgnoreTimeStart if time => Start::Beginning,
-            Fault::FirstNowFromBeginning if first_now => Start::Beginning,
-            _ => start,
-        }
-    }
-
-    /// Whether a query with `options` yields its first event twice under
-    /// the store's fault: a live query from below the fake buffer's oldest
-    /// entry.
-    async fn twice(&self, options: &QueryOptions) -> bool {
-        let Start::AfterSeq(after) = options.start else {
-            return false;
-        };
-        let below = match self.highest().await {
-            Some(highest) => after < oldest_buffered(highest),
-            None => false,
-        };
-        self.fault == Fault::BelowBufferTwice && below
-    }
-}
-
-/// An error of a [`FaultyStore`]: the memory store's, of kind `Other`
-/// with no details under [`Fault::ErrorsAsOther`].
-#[derive(Debug)]
-pub(super) struct FaultyError {
-    inner: gotoes_memorystore::Error,
-    as_other: bool,
-}
-
-impl fmt::Display for FaultyError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.inner.fmt(formatter)
-    }
-}
-
-impl std::error::Error for FaultyError {}
-
-impl StoreError for FaultyError {
-    fn kind(&self) -> StoreErrorKind {
-        if self.as_other {
-            StoreErrorKind::Other
-        } else {
-            self.inner.kind()
-        }
-    }
-
-    fn existing_seq(&self) -> Option<Seq> {
-        self.inner.existing_seq().filter(|_| !self.as_other)
-    }
-
-    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
-        self.inner.conflict_reason().filter(|_| !self.as_other)
-    }
-}
-
-impl FaultyError {
-    pub(super) fn new(inner: gotoes_memorystore::Error, fault: Fault) -> Self {
-        Self {
-            inner,
-            as_other: fault == Fault::ErrorsAsOther,
-        }
-    }
-}
-
-impl FaultyStore {
-    fn error(&self, inner: gotoes_memorystore::Error) -> FaultyError {
-        FaultyError::new(inner, self.fault)
-    }
-
-    fn event(&self, mut event: Event) -> Event {
-        if self.fault == Fault::DataReplaced {
-            event.data = RawValue::from_string("{}".to_owned()).expect("JSON");
-        }
-        event
-    }
-}
-
-pub(super) use super::faulty_stream_tests::FaultyStream;
-
-impl EventStore for FaultyStore {
-    type Error = FaultyError;
-    type EventStream = FaultyStream;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        mut params: EventParams<P>,
-    ) -> Result<Seq, FaultyError> {
-        let _waited = self.lock.lock().await;
-        match self.fault {
-            Fault::AppendsNothing => return Ok(crate::seq(1)),
-            Fault::DropErasure => params.erasure = None,
-            _ => {}
-        }
-        self.inner
-            .add_event(params)
-            .await
-            .map_err(|error| self.error(error))
-    }
-
-    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, FaultyError> {
-        if self.fault == Fault::AppendsNothing {
-            return Ok(Vec::new());
-        }
-        self.inner
-            .add_event_batch(batch)
-            .await
-            .map_err(|error| self.error(error))
-    }
-
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> FaultyStream {
-        let single = self.fault == Fault::IgnoreSingleFilter && filters.len() == 1;
-        let filters = if self.fault == Fault::IgnoreFilters || single {
-            Vec::new()
-        } else {
-            filters
-        };
-        let twice = self.twice(&options).await;
-        let options = self.options(options).await;
-        let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
-        FaultyStream::new(inner, self.fault, twice)
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, FaultyError> {
-        let read = self.inner.event_by_seq(seq).await;
-        let read = match read {
-            Err(gotoes_memorystore::Error::EventNotFound { .. })
-                if self.fault == Fault::OtherSeqNotFound =>
-            {
-                Err(gotoes_memorystore::Error::EventNotFound {
-                    seq: crate::seq(seq.get() + 10),
-                })
-            }
-            other => other,
-        };
-        let event = read.map_err(|error| self.error(error))?;
-        Ok(self.event(event))
-    }
-
-    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), FaultyError> {
-        self.inner
-            .wait_for_sequence(seq)
-            .await
-            .map_err(|error| self.error(error))
-    }
-}
-
-impl ConsistentSnapshotStore for FaultyStore {
-    async fn append_event_from_snapshot<B, F, P, E>(
-        &self,
-        filters: Vec<Filter>,
-        mut build: B,
-    ) -> Result<Seq, SnapshotError<FaultyError, E>>
-    where
-        B: FnMut(FaultyStream) -> F + Send,
-        F: Future<Output = Result<EventParams<P>, E>> + Send,
-        P: Payload + Send + 'static,
-        E: Send,
-    {
-        let held = if self.fault == Fault::SnapshotLocks {
-            Some(self.lock.lock().await)
-        } else {
-            None
-        };
-        let snapshot = self.query_events(filters, QueryOptions::default()).await;
-        let params = build(snapshot).await.map_err(SnapshotError::Build)?;
-        drop(held);
-        self.add_event(params).await.map_err(SnapshotError::Store)
-    }
-}
+/// A flag a stream sets when it is dropped.
+pub(super) type Dropped = std::sync::Arc<AtomicBool>;

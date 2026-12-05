@@ -326,3 +326,31 @@ fn given_the_longest_sleep_then_it_is_pending_and_the_clock_can_still_be_moved()
         ManualClock::DEFAULT_START + Duration::from_secs(3601)
     );
 }
+
+#[test]
+fn given_a_sleep_polled_by_two_tasks_when_it_ends_then_the_last_task_is_woken() {
+    let clock = ManualClock::default();
+    let first = Arc::new(Counted::default());
+    let second = Arc::new(Counted::default());
+    let mut sleep = pin!(clock.sleep(Duration::from_secs(1)));
+    let _ = poll_with(sleep.as_mut(), &Waker::from(Arc::clone(&first)));
+    let _ = poll_with(sleep.as_mut(), &Waker::from(Arc::clone(&second)));
+
+    clock.advance(Duration::from_secs(1));
+
+    assert_eq!((first.count(), second.count()), (0, 1));
+}
+
+#[test]
+fn given_an_ended_sleep_then_its_debug_form_says_it_ended() {
+    let clock = ManualClock::default();
+    let mut sleep = pin!(clock.sleep(Duration::from_secs(2)));
+    clock.advance(Duration::from_secs(2));
+
+    assert_eq!(poll_with(sleep.as_mut(), Waker::noop()), Poll::Ready(()));
+
+    assert_eq!(
+        format!("{sleep:?}"),
+        "ManualSleep { end: 2s, ended: true, .. }"
+    );
+}

@@ -1,0 +1,277 @@
+//! The store of `faulty_tests.rs`: the memory store, broken by one fault.
+
+use std::fmt;
+use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use futures_core::Stream;
+use gotoes::{
+    ConsistentSnapshotStore, Delivery, Event, EventBatch, EventParams, EventStore, Filter,
+    IdempotencyConflictReason, Payload, QueryOptions, Seq, SnapshotError, Start, StoreError,
+    StoreErrorKind,
+};
+use gotoes_memorystore::{MemoryStore, QueryStream};
+
+use super::faulty_stream_tests::{FaultyStream, changed_data};
+use super::faulty_tests::{Dropped, Fault, oldest_buffered};
+use super::support::ordering;
+use crate::ManualClock;
+
+/// The memory store, broken by one [`Fault`].
+pub(in crate::contract) struct FaultyStore {
+    inner: MemoryStore<ManualClock>,
+    fault: Fault,
+    lock: tokio::sync::Mutex<()>,
+    first_now: AtomicBool,
+    dropped: Dropped,
+}
+
+impl FaultyStore {
+    pub(super) fn new(inner: MemoryStore<ManualClock>, fault: Fault) -> Self {
+        Self {
+            inner,
+            fault,
+            lock: tokio::sync::Mutex::new(()),
+            first_now: AtomicBool::new(true),
+            dropped: Dropped::default(),
+        }
+    }
+
+    pub(super) const fn inner(&self) -> &MemoryStore<ManualClock> {
+        &self.inner
+    }
+
+    /// Whether a stream of the store has been dropped.
+    pub(super) fn dropped(&self) -> &AtomicBool {
+        &self.dropped
+    }
+
+    pub(super) async fn highest(&self) -> Option<Seq> {
+        let latest = QueryOptions::default().with_start(Start::LatestN(NonZeroU32::MIN));
+        let mut events = Box::pin(self.inner.query_events(Vec::new(), latest).await);
+        let item = std::future::poll_fn(|context| events.as_mut().poll_next(context)).await;
+        item.and_then(Result::ok)
+            .map(|item| item.event.metadata.seq)
+    }
+
+    /// The options a query is made with under the store's fault.
+    async fn options(&self, mut options: QueryOptions) -> QueryOptions {
+        let live = options.delivery == Delivery::Live;
+        let now = live && options.start == Start::Now;
+        match self.fault {
+            Fault::IgnoreToSeq => options.to_seq = None,
+            Fault::LiveAsHistorical if live => options.delivery = Delivery::default(),
+            Fault::NowAsHistorical if now => options.delivery = Delivery::default(),
+            Fault::NowWithTheNewest | Fault::RacingTwice if now => {
+                options.start = self.before_newest(1).await;
+            }
+            Fault::NowFromEarlier if now => options.start = self.before_newest(3).await,
+            _ => options.start = self.start(options.start, now),
+        }
+        options
+    }
+
+    /// A start from `back` events before the newest.
+    async fn before_newest(&self, back: i64) -> Start {
+        let newest = self
+            .highest()
+            .await
+            .map(|seq| seq.get() - back)
+            .filter(|seq| *seq > 0);
+        newest.map_or(Start::Beginning, |seq| Start::AfterSeq(crate::seq(seq)))
+    }
+
+    /// The start a query with `start` is made with under the store's
+    /// fault; `now` when it is a live query from now.
+    fn start(&self, start: Start, now: bool) -> Start {
+        let time = matches!(start, Start::Time(_) | Start::Interval(_));
+        let first_now = now && self.first_now.swap(false, Ordering::SeqCst);
+        match self.fault {
+            Fault::IgnoreStart => Start::Beginning,
+            Fault::IgnoreTimeStart if time => Start::Beginning,
+            Fault::FirstNowFromBeginning if first_now => Start::Beginning,
+            _ => start,
+        }
+    }
+
+    /// Whether a query with `options` yields its first event twice under
+    /// the store's fault: a live query from below the fake buffer's oldest
+    /// entry.
+    async fn twice(&self, options: &QueryOptions) -> bool {
+        let Start::AfterSeq(after) = options.start else {
+            return false;
+        };
+        let below = match self.highest().await {
+            Some(highest) => after < oldest_buffered(highest),
+            None => false,
+        };
+        self.fault == Fault::BelowBufferTwice && below
+    }
+
+    fn error(&self, inner: gotoes_memorystore::Error) -> FaultyError {
+        FaultyError::new(inner, self.fault)
+    }
+
+    /// `refused`, after writing another event under
+    /// [`Fault::RefusalWritesAnEvent`].
+    async fn refused<T>(
+        &self,
+        refused: Result<T, gotoes_memorystore::Error>,
+    ) -> Result<T, FaultyError> {
+        if refused.is_err() && self.fault == Fault::RefusalWritesAnEvent {
+            let _ = self.inner.add_event(ordering("written", "junk")).await;
+        }
+        refused.map_err(|error| self.error(error))
+    }
+}
+
+/// An error of a [`FaultyStore`]: the memory store's, changed by the
+/// store's fault.
+#[derive(Debug)]
+pub(in crate::contract) struct FaultyError {
+    inner: gotoes_memorystore::Error,
+    fault: Fault,
+}
+
+impl FaultyError {
+    pub(super) const fn new(inner: gotoes_memorystore::Error, fault: Fault) -> Self {
+        Self { inner, fault }
+    }
+}
+
+impl fmt::Display for FaultyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.fault == Fault::ErrorTextReplaced {
+            return formatter.write_str("the store refused");
+        }
+        self.inner.fmt(formatter)
+    }
+}
+
+impl std::error::Error for FaultyError {}
+
+impl StoreError for FaultyError {
+    fn kind(&self) -> StoreErrorKind {
+        if self.fault == Fault::ErrorsAsOther {
+            StoreErrorKind::Other
+        } else {
+            self.inner.kind()
+        }
+    }
+
+    fn existing_seq(&self) -> Option<Seq> {
+        match self.fault {
+            Fault::ErrorsAsOther | Fault::NoExistingSeq => None,
+            Fault::InventedExistingSeq => Some(self.inner.existing_seq().unwrap_or(crate::seq(1))),
+            _ => self.inner.existing_seq(),
+        }
+    }
+
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        let dropped = matches!(self.fault, Fault::ErrorsAsOther | Fault::NoConflictReason);
+        self.inner.conflict_reason().filter(|_| !dropped)
+    }
+}
+
+impl EventStore for FaultyStore {
+    type Error = FaultyError;
+    type EventStream = FaultyStream;
+
+    async fn add_event<P: Payload + Send + 'static>(
+        &self,
+        mut params: EventParams<P>,
+    ) -> Result<Seq, FaultyError> {
+        let _waited = self.lock.lock().await;
+        let system = params.aggregate_type == "system";
+        let racing = params
+            .id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("racing"));
+        if self.fault == Fault::RefuseRacing && racing {
+            return Err(self.error(gotoes_memorystore::Error::StoreClosed));
+        }
+        match self.fault {
+            Fault::AppendsNothing => return Ok(crate::seq(1)),
+            Fault::AcceptsSystemType if system => return Ok(crate::seq(1)),
+            Fault::DropErasure => params.erasure = None,
+            Fault::ErasureWritesAnother if params.erasure.is_some() => {
+                let _ = self.inner.add_event(ordering("visible", "a")).await;
+            }
+            _ => {}
+        }
+        let appended = self.inner.add_event(params).await;
+        self.refused(appended).await
+    }
+
+    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, FaultyError> {
+        if self.fault == Fault::AppendsNothing {
+            return Ok(Vec::new());
+        }
+        let appended = self.inner.add_event_batch(batch).await;
+        self.refused(appended).await
+    }
+
+    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> FaultyStream {
+        let single = self.fault == Fault::IgnoreSingleFilter && filters.len() == 1;
+        let filters = if self.fault == Fault::IgnoreFilters || single {
+            Vec::new()
+        } else {
+            filters
+        };
+        let twice = self.twice(&options).await;
+        let options = self.options(options).await;
+        let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
+        FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped))
+    }
+
+    async fn event_by_seq(&self, seq: Seq) -> Result<Event, FaultyError> {
+        let read = match self.fault {
+            Fault::NotFoundBySeq => Err(gotoes_memorystore::Error::EventNotFound { seq }),
+            _ => self.inner.event_by_seq(seq).await,
+        };
+        let read = match read {
+            Err(gotoes_memorystore::Error::EventNotFound { .. })
+                if self.fault == Fault::OtherSeqNotFound =>
+            {
+                Err(gotoes_memorystore::Error::EventNotFound {
+                    seq: crate::seq(seq.get() + 10),
+                })
+            }
+            other => other,
+        };
+        let mut event = read.map_err(|error| self.error(error))?;
+        event.data = changed_data(event.data, self.fault);
+        Ok(event)
+    }
+
+    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), FaultyError> {
+        self.inner
+            .wait_for_sequence(seq)
+            .await
+            .map_err(|error| self.error(error))
+    }
+}
+
+impl ConsistentSnapshotStore for FaultyStore {
+    async fn append_event_from_snapshot<B, F, P, E>(
+        &self,
+        filters: Vec<Filter>,
+        mut build: B,
+    ) -> Result<Seq, SnapshotError<FaultyError, E>>
+    where
+        B: FnMut(FaultyStream) -> F + Send,
+        F: Future<Output = Result<EventParams<P>, E>> + Send,
+        P: Payload + Send + 'static,
+        E: Send,
+    {
+        let held = if self.fault == Fault::SnapshotLocks {
+            Some(self.lock.lock().await)
+        } else {
+            None
+        };
+        let snapshot = self.query_events(filters, QueryOptions::default()).await;
+        let params = build(snapshot).await.map_err(SnapshotError::Build)?;
+        drop(held);
+        self.add_event(params).await.map_err(SnapshotError::Store)
+    }
+}

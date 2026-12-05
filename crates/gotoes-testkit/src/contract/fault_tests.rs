@@ -8,7 +8,7 @@ use std::pin::Pin;
 
 use gotoes::Start;
 
-use super::faulty_tests::{Fault, Faulty};
+use super::faulty_tests::{Fault, Faulty, Field};
 use super::{
     behind, latest_schema, lifecycle, lifecycle_close, ordering, seq_ref, seq_ref_random,
     start_position, start_race, start_time,
@@ -156,6 +156,60 @@ refused!(embedded_refuses_replaced_data: Plain(Fault::DataReplaced), seq_ref::em
 refused!(batch_retried_refuses_errors_without_details: Plain(Fault::ErrorsAsOther), seq_ref::batch_retried);
 refused!(repeats_refuse_errors_without_details: Plain(Fault::ErrorsAsOther), seq_ref::repeat_kinds);
 refused!(random_batch_refuses_replaced_data: Plain(Fault::DataReplaced), seq_ref_random::random_batch);
+
+// The faults of the first adversary review (reviews/TK1/adversary.md), one for each check it could
+// take out with every test still passing.
+refused!(from_the_beginning_refuses_another_order: Plain(Fault::SwapFirstTwo), start_position::from_the_beginning);
+refused!(more_than_a_page_refuses_another_order: Plain(Fault::SwapFirstTwo), ordering::more_than_a_page);
+refused!(idle_stream_refuses_another_kind: Plain(Fault::ErrorsAsOther), lifecycle_close::idle_stream_ended);
+refused!(every_stream_refuses_another_kind: Plain(Fault::ErrorsAsOther), lifecycle_close::every_stream_ended);
+refused!(every_stream_drops_one_stream_first: Plain(Fault::DroppedStreamBlocksClose), lifecycle_close::every_stream_ended);
+refused!(blocked_read_reads_again_after_the_close: Plain(Fault::EndAfterError), lifecycle_close::blocked_read_woken);
+refused!(started_twice_refuses_another_text: Plain(Fault::StartRefusalText), lifecycle_close::started_twice);
+refused!(started_after_close_refuses_another_text: Plain(Fault::StartRefusalText), lifecycle_close::started_after_close);
+refused!(time_erasure_refuses_an_expired_event_a_query_shows: Plain(Fault::ErasureWritesAnother), super::assert_time_erasure);
+refused!(time_erasure_refuses_another_kind: Plain(Fault::ErrorsAsOther), super::assert_time_erasure);
+refused!(reserved_keys_refuse_a_refusal_that_writes: Plain(Fault::RefusalWritesAnEvent), super::assert_reserved_keys);
+refused!(reserved_keys_refuse_another_text: Plain(Fault::ErrorTextReplaced), super::assert_reserved_keys);
+refused!(reserved_keys_refuse_another_kind: Plain(Fault::ErrorsAsOther), super::assert_reserved_keys);
+refused!(reserved_keys_try_the_aggregate_type_system: Plain(Fault::AcceptsSystemType), super::assert_reserved_keys);
+refused!(random_batch_reads_the_list_of_references: Plain(Fault::Changed(Field::Refs)), seq_ref_random::random_batch);
+refused!(random_batch_reads_the_map_of_references: Plain(Fault::Changed(Field::Nested)), seq_ref_random::random_batch);
+refused!(random_batch_reads_the_integers: Plain(Fault::Changed(Field::Ints)), seq_ref_random::random_batch);
+refused!(random_batch_reads_the_floats: Plain(Fault::Changed(Field::Floats)), seq_ref_random::random_batch);
+refused!(random_batch_reads_the_strings: Plain(Fault::Changed(Field::Strings)), seq_ref_random::random_batch);
+refused!(repeats_refuse_an_existing_sequence: Plain(Fault::InventedExistingSeq), seq_ref::repeat_kinds);
+refused!(repeats_refuse_no_conflict_reason: Plain(Fault::NoConflictReason), seq_ref::repeat_kinds);
+refused!(repeats_refuse_a_refusal_that_writes: Plain(Fault::RefusalWritesAnEvent), seq_ref::repeat_kinds);
+refused!(batch_retried_refuses_no_existing_sequence: Plain(Fault::NoExistingSeq), seq_ref::batch_retried);
+refused!(shown_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::shown);
+refused!(embedded_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::embedded);
+refused!(racing_appends_refuse_an_earlier_iterations_event: Reader(Fault::NowFromEarlier), start_position::live_from_now_racing_appends);
+refused!(racing_appends_refuse_the_racing_event_twice: Reader(Fault::RacingTwice), start_position::live_from_now_racing_appends);
+refused!(racing_appends_refuse_a_refused_racing_append: Plain(Fault::RefuseRacing), start_position::live_from_now_racing_appends);
+refused!(live_latest_waits_for_the_reader: Plain(Fault::CaughtUpPanics), start_position::live_latest_then_appends);
+refused!(stopped_reading_refuses_a_buffer_holding_the_first_behind: Buffered(Fault::BufferFromFirstBehind), behind::stopped_reading);
+refused!(since_below_the_buffer_refuses_a_buffer_that_evicts_nothing: Buffered(Fault::NoEviction), behind::since_below_the_buffer);
+refused!(stopped_reading_waits_for_the_buffer_to_reach_the_last: Buffered(Fault::BufferNeverCatchesUp), behind::stopped_reading);
+refused!(live_rewind_refuses_a_second_delivery: Plain(Fault::DuplicateSecond), latest_schema::live_rewind);
+refused!(historical_without_start_refuses_an_event_after_the_last: Plain(Fault::DuplicateLast), lifecycle::historical_without_start);
+refused!(historical_without_start_reads_by_sequence: Plain(Fault::NotFoundBySeq), lifecycle::historical_without_start);
+
+#[test]
+fn refused_before_start_refuses_another_kind() {
+    let failure = failure(Plain::new(Fault::ErrorsAsOther), |factory| {
+        Box::pin(lifecycle::refused_before_start(factory, &Start::Beginning))
+    });
+    assert!(failure.is_some());
+}
+
+#[test]
+fn refused_before_start_reads_twice() {
+    let failure = failure(Plain::new(Fault::EndAfterError), |factory| {
+        Box::pin(lifecycle::refused_before_start(factory, &Start::Beginning))
+    });
+    assert!(failure.is_some());
+}
 
 #[test]
 fn a_failed_case_names_itself_before_the_failure() {
