@@ -1,13 +1,14 @@
-Commit: 8d57895b3292bed0a11b3251fcb3156aa2b07727
+Commit: 4316c06b74a901399f04f0e06564cd59c05d9a17
 Verdict: pass
 
 # Fidelity review, slice E2b
 
 Base 795ec5c. Go reference `/home/user/gotoes` at d9c89c7. First reviewed
-at ffa127d (pass); this is the re-review at 8d57895, which adds commits
-f7aa6ce and 8d57895 (section "Changes since ffa127d" below). Run at the
-reviewed commit (working tree clean):
-`cargo nextest run -p gotoes-postgres -p gotoes`, 825 tests run, 825
+at ffa127d (pass) and confirmed at 8d57895 (pass); this is the confirm at
+the merge commit 4316c06 (origin/main 8fa936d, slice I7, merged into
+8d57895's line). See "Changes since ffa127d" below. Run at the reviewed
+commit (working tree clean):
+`cargo nextest run -p gotoes-postgres -p gotoes`, 826 tests run, 826
 passed, 0 skipped (the database tests ran against PostgreSQL 16).
 
 Founder decision 2 (the cache keeps the 32 shapes used last, not the first
@@ -105,6 +106,16 @@ behaviour that contradicts Go outside an approved difference.
   prepared statement is the one run) and two tests added (listed under
   "Rust tests with no Go test"). No assertion removed or loosened; the rest
   of the diff is documentation and review files.
+
+- 4316c06 (merge of slice I7): the only change to slice E2b's tests is
+  `order_tests.rs`'s `quote_event`, which builds its erasure with
+  `ErasureConfig::at(expires_at)` in place of the struct literal
+  `ErasureConfig { expires_at: Some(expires_at) }`, because slice I7 made
+  the type `#[non_exhaustive]`. `ErasureConfig::at` (`crates/gotoes/src/event.rs:237`)
+  sets `expires_at: Some(expires_at)` and nothing else, so the event and
+  every expected row are unchanged. No other file under
+  `crates/gotoes-postgres` or `crates/gotoes/src/prepare` changed in the
+  merge.
 
 ## Result
 
