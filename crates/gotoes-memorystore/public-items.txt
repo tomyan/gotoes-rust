@@ -1,0 +1,4 @@
+AggregateScope
+EraseScopeError
+Error
+MemoryStore
