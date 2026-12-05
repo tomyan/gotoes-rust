@@ -1,14 +1,21 @@
 //! What Go's tests do not reach: each error of a write and of a fast load,
 //! the loader's steps after an error and after its stream ends, and the
 //! rollup event's payload when the store refuses a duplicate without its
-//! sequence. Go's behaviour is in `projection/loader.go` and `writer.go`
-//! at d9c89c7.
+//! sequence; the configuration's checks in Go's order, and the refusal of
+//! a stored rollup without its `state`. Go's behaviour is in
+//! `projection/loader.go` and `writer.go` at d9c89c7.
 
+use std::convert::Infallible;
 use std::error::Error as _;
+use std::num::NonZeroU32;
 
-use gotoes::{Payload, StoreError, StoreErrorKind, StreamEvent, StreamState};
-use gotoes_projection::{FastLoadError, FoldError, Loader, WriteError};
-use serde::Serialize;
+use gotoes::{Event, Origin, Payload, StoreError, StoreErrorKind, StreamEvent, StreamState};
+use gotoes_memorystore::MemoryStore;
+use gotoes_projection::{
+    FastLoadError, FoldError, Loader, Reducer, RollupState, WriteError, WriterConfig,
+    WriterConfigError,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::counter::{CounterReducer, ROLLUP_SCHEMA, counter_event};
 use crate::scripted::{ScriptedError, ScriptedStore, ending};
@@ -288,4 +295,72 @@ fn writer_config() -> gotoes_projection::WriterConfig {
         gotoes::Origin::new("server:projection-runner"),
     )
     .expect("a configuration")
+}
+
+/// Asked for by the first adversary review of slice D1
+/// (`reviews/D1/adversary.md`, round 1).
+///
+/// Go's `NewWriter` checks the projection, then the origin's actor.
+#[test]
+fn the_configuration_checks_the_projection_then_the_actor() {
+    let config = |projection: &str, origin: Origin| {
+        WriterConfig::new(
+            projection,
+            NonZeroU32::MIN,
+            counter_scope("scope-a", "a"),
+            origin,
+        )
+    };
+    assert_eq!(
+        config("p", Origin::default()),
+        Err(WriterConfigError::EmptyOriginActor)
+    );
+    assert_eq!(
+        config("", Origin::default()),
+        Err(WriterConfigError::EmptyProjection)
+    );
+    assert!(config("p", Origin::new("a")).is_ok());
+}
+
+/// A state that may be absent from JSON, as an `Option` may.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+struct MaybeTotal(Option<i64>);
+
+impl RollupState for MaybeTotal {
+    const ROLLUP_SCHEMA_TYPE: &'static str = crate::counter::ROLLUP_SCHEMA;
+}
+
+struct MaybeReducer;
+
+impl Reducer for MaybeReducer {
+    type State = MaybeTotal;
+    type Error = Infallible;
+
+    fn initial(&self) -> MaybeTotal {
+        MaybeTotal(None)
+    }
+
+    fn reduce(&self, state: &MaybeTotal, _event: &Event) -> Result<MaybeTotal, Infallible> {
+        Ok(state.clone())
+    }
+}
+
+/// Asked for by the first adversary review of slice D1
+/// (`reviews/D1/adversary.md`, round 1).
+///
+/// The loader row: `state` must be present, even for a state type that
+/// may be absent from JSON.
+#[tokio::test]
+async fn a_stored_rollup_without_its_state_is_refused() {
+    let store: MemoryStore = new_rollup_store();
+    append_counter_delta(&store, "scope-a", "counter-a", "source-1", 2).await;
+    let payload = serde_json::json!({"projection": "p", "version": 1, "through_sequence": 1});
+    crate::errors::append_rollup_payload(&store, payload).await;
+
+    let refused =
+        Loader::fast_load(&store, MaybeReducer, &counter_scope("scope-a", "counter-a")).await;
+
+    assert!(matches!(refused, Err(FastLoadError::DecodeRollup(_))));
+    store.close();
 }

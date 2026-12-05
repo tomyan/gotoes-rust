@@ -1,5 +1,6 @@
 //! The fast-load tests of Go's `rollup_test.go` (`projection/` at
-//! d9c89c7).
+//! d9c89c7), and that the loader's stream is live, which the first
+//! adversary review of slice D1 asked for.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -119,5 +120,28 @@ async fn positions_never_go_backwards_after_an_append_between_snapshot_and_rollu
     assert_eq!(first.position.seq, Some(seq(2)));
     assert_eq!(second.position.seq, Some(seq(3)));
     assert!(second.position.seq > first.position.seq);
+    store.close();
+}
+
+/// Asked for by the first adversary review of slice D1
+/// (`reviews/D1/adversary.md`, round 1).
+///
+/// Go's `FastLoad` opens a live stream (`Stream: true`): an event appended
+/// after the stored ones have been read is delivered.
+#[tokio::test]
+async fn the_loader_delivers_an_event_appended_after_it_opened() {
+    let store = new_rollup_store();
+    append_counter_delta(&store, "scope-a", "counter-a", "source-1", 2).await;
+    let mut loader = new_counter_loader(&store, CounterReducer, "scope-a", "counter-a").await;
+    next_step(&mut loader).await;
+
+    store
+        .add_event(counter_params("scope-a", "counter-a", "later", 5))
+        .await
+        .expect("appended");
+    let state = next_step(&mut loader).await;
+
+    assert!(state.online);
+    assert_eq!((loader.state().total, loader.position()), (7, Some(seq(2))));
     store.close();
 }

@@ -3,8 +3,6 @@
 //! `#[cfg(test)]` so that clippy reads its helpers as test code.
 
 #[cfg(test)]
-mod adversary;
-#[cfg(test)]
 mod counter;
 #[cfg(test)]
 mod errors;
