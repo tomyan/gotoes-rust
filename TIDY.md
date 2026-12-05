@@ -580,7 +580,7 @@ New entries:
 10. `scripts/public-surface`: leave out derives on items it does not record, and impls whose type or trait is declared in the crate only without `pub`; `gotoes-postgres`'s file would go from 271 to 158 lines and the workspace's from 1910 to 1764, with no public line dropped; say so in `FACTORY.md` (finding 92). Factory.
 11. `gotoes-client`: section 7's waits and their doubling (`exchange.rs:16-22,40`) in a crate-private `reconnect_waits` module that K2's stream reconnect also uses; `LAST_RETRY_DELAY` named for the longest wait (finding 93). Refactor now, low, before K2 merges.
 12. `gotoes-client` prepares an append with a default owner of `""` and filters it out (`append.rs:118,135`), and tests an ID given with `!id.is_empty()` (`:48`): with the slice part of "2026-12-05, factoring review 7c6238d" entry 8 the latter goes; the former wants `BatchContext` without a default owner (finding 94). Founder, low, with "2026-12-05, slice K1" item 8.
-13. Lower the source-file limit (`scripts/structure-check:31`) from 300 to 280, with `FACTORY.md`; the largest source file is 277 lines; preferably after M2 merges, measured again, and fitting no file to it (finding 95). Factory.
+13. Lower the source-file limit (`scripts/structure-check:31`) from 300 to 280, with `FACTORY.md`; the largest source file is 277 lines; preferably after M2 merges, measured again, and fitting no file to it (finding 95). Factory. **Done** (2026-12-05, lead, factory commit after slice E2c and tidy-T8 merged): the limit is 280.
 
 ## 2026-12-05, branch tidy-T8
 
