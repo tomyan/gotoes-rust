@@ -278,3 +278,63 @@ impl EventStore for Stalled {
         std::future::pending().await
     }
 }
+
+/// A store whose live query answers after `delay`, with a stream that
+/// always has an event ready when `ready` and never has one otherwise.
+pub(super) struct Paced {
+    pub(super) delay: Duration,
+    pub(super) ready: bool,
+}
+
+/// The stream of a [`Paced`] store.
+pub(super) struct PacedStream {
+    ready: bool,
+    next: i64,
+}
+
+impl Stream for PacedStream {
+    type Item = Result<StreamEvent, Error>;
+
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if !this.ready {
+            return Poll::Pending;
+        }
+        this.next += 1;
+        let mut event = super::super::scripted_tests::stream_event(this.next);
+        event.state = gotoes::StreamState::default();
+        Poll::Ready(Some(Ok(event)))
+    }
+}
+
+impl EventStore for Paced {
+    type Error = Error;
+    type EventStream = PacedStream;
+
+    async fn add_event<P: Payload + Send + 'static>(
+        &self,
+        _: EventParams<P>,
+    ) -> Result<Seq, Error> {
+        std::future::pending().await
+    }
+
+    async fn add_event_batch(&self, _: EventBatch) -> Result<Vec<Seq>, Error> {
+        std::future::pending().await
+    }
+
+    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> PacedStream {
+        tokio::time::sleep(self.delay).await;
+        PacedStream {
+            ready: self.ready,
+            next: 0,
+        }
+    }
+
+    async fn event_by_seq(&self, _: Seq) -> Result<Event, Error> {
+        std::future::pending().await
+    }
+
+    async fn wait_for_sequence(&self, _: Seq) -> Result<(), Error> {
+        std::future::pending().await
+    }
+}

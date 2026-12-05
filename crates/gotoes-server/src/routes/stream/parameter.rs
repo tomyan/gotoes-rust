@@ -10,13 +10,14 @@ const QUERY: &[u8] = b"query";
 /// The bytes of the one `query` parameter of `query_string`.
 ///
 /// The string is split at `&` into parameters, each split at its first `=`
-/// into a name and a value, and each name and value unescaped: `+` is a
+/// into a name and a value, and every name and value unescaped: `+` is a
 /// space and `%` with two hexadecimal digits is that byte. An empty
-/// parameter is skipped. Other parameters are ignored.
+/// parameter is skipped. Parameters other than `query` are read and then
+/// ignored.
 ///
 /// # Errors
 ///
-/// `invalid_request` when a parameter holds `;` or an escape that is not
+/// `invalid_request` when any parameter holds `;` or an escape that is not
 /// `%` and two hexadecimal digits, as Go's `ParseQuery` refuses them, and
 /// when there is no `query` parameter or more than one.
 pub(super) fn query_parameter(query_string: Option<&str>) -> Result<Vec<u8>, ErrorBody> {
@@ -31,10 +32,11 @@ pub(super) fn query_parameter(query_string: Option<&str>) -> Result<Vec<u8>, Err
             continue;
         }
         let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
-        if unescape(name)? != QUERY {
+        let (name, value) = (unescape(name)?, unescape(value)?);
+        if name != QUERY {
             continue;
         }
-        if found.replace(unescape(value)?).is_some() {
+        if found.replace(value).is_some() {
             return Err(refused("the request has more than one `query` parameter"));
         }
     }

@@ -161,6 +161,11 @@ async fn given_a_query_string_that_cannot_be_read_then_it_is_refused_before_any_
         "/v1/events/stream?queries=%7B%7D".to_owned(),
         format!("/v1/events/stream?query={empty}&query={empty}"),
         format!("/v1/events/stream?query={empty};x=1"),
+        format!("/v1/events/stream?query={empty}&x=a;b"),
+        format!("/v1/events/stream?query={empty}&x=%zz"),
+        format!("/v1/events/stream?query={empty}&x=%+9"),
+        format!("/v1/events/stream?%zz=1&query={empty}"),
+        "/v1/events/stream?query=%7B%+9%7D".to_owned(),
         "/v1/events/stream?query=%7B%7D%zz".to_owned(),
         "/v1/events/stream?query=%7B%7D%4".to_owned(),
         "/v1/events/stream?query=%7B%7D%".to_owned(),
@@ -241,23 +246,25 @@ async fn given_a_query_parameter_then_it_is_read_as_go_reads_a_query_string() {
         format!("/v1/events/stream?other=1&&query={plus}&other=2"),
         "/v1/events/stream?query=%7b%22filters%22:[%7B%22namespace%22:%22a+b%22%7D]%7D".to_owned(),
         "/v1/events/stream?%71uery=+%7B+%7D+".to_owned(),
+        format!(
+            "/v1/events/stream?query={}",
+            encoded(r#"{"filters": [{"namespace": "a=b"}]}"#).replace("%3D", "=")
+        ),
         "/v1/events/stream?query".to_owned(),
     ];
     let mut statuses = Vec::new();
     for path in &paths {
         statuses.push(open(&router, path, None).await.status);
     }
-    assert_eq!(statuses[..3], [StatusCode::OK; 3]);
-    assert_eq!(statuses[3], StatusCode::BAD_REQUEST);
+    assert_eq!(statuses[..4], [StatusCode::OK; 4]);
+    assert_eq!(statuses[4], StatusCode::BAD_REQUEST);
     let namespaces: Vec<Option<String>> = spy
         .filters()
         .into_iter()
         .map(|filters| filters.first().and_then(|filter| filter.namespace.clone()))
         .collect();
-    assert_eq!(
-        namespaces,
-        [Some("a+b".to_owned()), Some("a b".to_owned()), None]
-    );
+    let want = [Some("a+b"), Some("a b"), None, Some("a=b")].map(|name| name.map(str::to_owned));
+    assert_eq!(namespaces, want);
 }
 
 #[tokio::test]

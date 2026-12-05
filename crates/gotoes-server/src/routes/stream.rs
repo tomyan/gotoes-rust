@@ -14,6 +14,8 @@ mod request_tests;
 mod start_tests;
 #[cfg(test)]
 mod support_tests;
+#[cfg(test)]
+mod timing_tests;
 
 use std::sync::Arc;
 
@@ -24,6 +26,8 @@ use gotoes::{EventStore, Filter, QueryOptions, Start};
 use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, QueryRequest, QueryRequestOptions};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use http::{HeaderMap, HeaderName, HeaderValue, Uri};
+use std::time::Duration;
+
 use tokio::time::Instant;
 
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
@@ -53,7 +57,7 @@ pub(crate) async fn stream<S: EventStore>(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let closes_at = Instant::now() + shared.stream.max_connection_duration.get();
+    let closes_at = after(shared.stream.max_connection_duration.get());
     let last_event_id = headers.get(LAST_EVENT_ID);
     match open(&shared, uri.query(), last_event_id, closes_at).await {
         Ok(frames) => event_stream(frames, shared.stream.heartbeat),
@@ -174,9 +178,19 @@ fn without_start(mut options: QueryRequestOptions) -> QueryRequestOptions {
     options
 }
 
+/// The longest time a timer of the route waits: 30 years, as `tokio` caps
+/// a sleep it cannot otherwise reach. A longer setting is read as this, so
+/// that no instant overflows; no connection lasts as long.
+pub(super) const LONGEST_WAIT: Duration = Duration::from_hours(24 * 365 * 30);
+
+/// The instant `duration` from now, at most [`LONGEST_WAIT`] from now.
+pub(super) fn after(duration: Duration) -> Instant {
+    Instant::now() + duration.min(LONGEST_WAIT)
+}
+
 /// The heartbeat interval in whole milliseconds, rounded up.
 fn heartbeat_ms(heartbeat: NonZeroDuration) -> HeaderValue {
-    let duration = heartbeat.get();
+    let duration = heartbeat.get().min(LONGEST_WAIT);
     let whole = duration.as_millis();
     let millis = if duration.subsec_nanos().is_multiple_of(1_000_000) {
         whole

@@ -111,7 +111,7 @@ impl<S: EventStore + 'static> Server<S> {
             .route("/v1/events", post(append::<S>))
             .route("/v1/events/batch", post(append_batch::<S>))
             .route("/v1/events/query", post(query::<S>))
-            .route("/v1/events/stream", get(stream::<S>))
+            .route("/v1/events/stream", get(stream::<S>).head(not_found))
             .fallback(not_found)
             .method_not_allowed_fallback(not_found)
             .with_state(self.shared)

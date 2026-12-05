@@ -23,6 +23,7 @@ use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
 use super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use super::super::one_line::one_line;
+use super::{LONGEST_WAIT, after};
 use crate::{HEARTBEAT_FRAME, NonZeroDuration, event_frame};
 
 /// The control frame sent when the store's stream ends.
@@ -34,8 +35,13 @@ pub(super) struct Frames<St> {
     start: Option<Bytes>,
     events: Pin<Box<St>>,
     heartbeat: Interval,
-    /// When the connection has been open for its maximum duration.
-    closes_at: Pin<Box<Sleep>>,
+    /// When the connection has been open for its maximum duration: the
+    /// instant, read on each poll, and a timer that wakes an idle body
+    /// then. The instant is needed as well because a store's stream that
+    /// is always ready keeps the body from yielding, and a timer is only
+    /// fired when its task yields.
+    closes_at: Instant,
+    closing: Pin<Box<Sleep>>,
     /// The query's `to_sequence`.
     to_seq: Option<Seq>,
     /// Whether the stream has reached `to_seq`, so that its next frame is
@@ -57,14 +63,15 @@ impl<St> Frames<St> {
         heartbeat: NonZeroDuration,
         closes_at: Instant,
     ) -> Self {
-        let interval = heartbeat.get();
-        let mut heartbeat = tokio::time::interval_at(Instant::now() + interval, interval);
+        let interval = heartbeat.get().min(LONGEST_WAIT);
+        let mut heartbeat = tokio::time::interval_at(after(interval), interval);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Skip);
         Self {
             start: Some(start_frame(start)),
             events: Box::pin(events),
             heartbeat,
-            closes_at: Box::pin(tokio::time::sleep_until(closes_at)),
+            closes_at,
+            closing: Box::pin(tokio::time::sleep_until(closes_at)),
             to_seq,
             reached: reaches(start, to_seq),
             ended: false,
@@ -91,7 +98,7 @@ where
         if let Some(start) = this.start.take() {
             return Poll::Ready(Some(Ok(start)));
         }
-        if this.closes_at.as_mut().poll(context).is_ready() {
+        if Instant::now() >= this.closes_at || this.closing.as_mut().poll(context).is_ready() {
             this.ended = true;
             return Poll::Ready(None);
         }

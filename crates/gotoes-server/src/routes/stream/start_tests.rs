@@ -202,11 +202,39 @@ async fn given_a_last_event_id_then_the_stream_starts_after_it_whatever_the_quer
 
 #[tokio::test]
 async fn given_a_read_for_the_start_that_fails_then_the_error_is_the_response() {
-    let router = scripted(vec![refused(StoreErrorKind::StoreClosed)]);
-    let opened = stream(&router, r#"{"options": {"from_now": true}}"#, None).await;
+    let queries = [
+        r#"{"options": {"from_now": true}}"#,
+        r#"{"options": {"from_time": "2999-01-01T00:00:00Z"}}"#,
+        r#"{"options": {"latest_n": 2}}"#,
+    ];
+    for query in queries {
+        // The scripted store gives its items to the first query, the
+        // read of the newest event; the second read finds nothing.
+        let router = scripted(vec![refused(StoreErrorKind::StoreClosed)]);
+        let opened = stream(&router, query, None).await;
 
-    assert_eq!(opened.status, ErrorKind::StoreClosed.status());
-    assert_eq!(opened.headers["content-type"], "application/json");
-    let body = opened.error_body().await;
-    assert_eq!(body["error"]["kind"], "store_closed", "{body}");
+        assert_eq!(opened.status, ErrorKind::StoreClosed.status(), "{query}");
+        assert_eq!(opened.headers["content-type"], "application/json");
+        let body = opened.error_body().await;
+        assert_eq!(body["error"]["kind"], "store_closed", "{body}");
+    }
+}
+
+#[tokio::test]
+async fn given_from_now_and_a_to_sequence_below_the_newest_match_then_the_stream_ends_at_once() {
+    let spy = Spy::started();
+    spy.quote("owner-a", "acme").await;
+    spy.quote("owner-b", "west").await;
+    spy.quote("owner-a", "north").await;
+    let query = format!(r#"{{{OWNER_A}, "options": {{"from_now": true, "to_sequence": 2}}}}"#);
+
+    let mut opened = stream(&router(&spy, StreamSettings::default()), &query, None).await;
+
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 3\n\n"));
+    let end = opened.frame().await;
+    assert_eq!(
+        end.as_deref(),
+        Some("event: gotoes.stream_end\ndata: {}\n\n")
+    );
+    assert_eq!(spy.queries()[0].to_seq, None);
 }
