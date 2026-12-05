@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use gotoes::{EventStore, Seq, Start};
+use time::macros::offset;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::start_position::{from, live};
@@ -22,8 +23,8 @@ const INTERVAL_WAIT: Duration = Duration::from_millis(150);
 
 /// The offsets the time cases write their boundary at: Go's +09:00 and
 /// -07:00.
-const EAST_OF_UTC: i8 = 9;
-const WEST_OF_UTC: i8 = -7;
+const EAST_OF_UTC: UtcOffset = offset!(+9);
+const WEST_OF_UTC: UtcOffset = offset!(-7);
 
 pub(crate) async fn time_cases<F: StoreFactory>(factory: &F) {
     from_a_time(factory).await;
@@ -54,14 +55,10 @@ async fn created<S: EventStore>(store: &S, seq: Seq) -> OffsetDateTime {
     }
 }
 
-fn offset(hours: i8) -> UtcOffset {
-    UtcOffset::from_hms(hours, 0, 0).expect("an offset")
-}
-
 pub(super) async fn from_a_time<F: StoreFactory>(factory: &F) {
     let name = "Given events around a time boundary when queried FromTime then the boundary is inclusive and earlier events are excluded";
     named(name, async {
-        let (store, boundary) = earlier_and_boundary(factory, offset(EAST_OF_UTC)).await;
+        let (store, boundary) = earlier_and_boundary(factory, EAST_OF_UTC).await;
         append(&store, tail("later")).await;
 
         let read = read_ids(&store, Vec::new(), from(Start::Time(boundary))).await;
@@ -74,7 +71,7 @@ pub(super) async fn from_a_time<F: StoreFactory>(factory: &F) {
 pub(super) async fn live_from_a_time<F: StoreFactory>(factory: &F) {
     let name = "Given a time boundary when a live query catches up then it hands off from matching history to later events";
     named(name, async {
-        let (store, boundary) = earlier_and_boundary(factory, offset(WEST_OF_UTC)).await;
+        let (store, boundary) = earlier_and_boundary(factory, WEST_OF_UTC).await;
         let mut events = open(&store, Vec::new(), live(Start::Time(boundary))).await;
 
         same_ids(
