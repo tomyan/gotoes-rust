@@ -7,7 +7,7 @@ src/clock.rs: pub fn new(start: OffsetDateTime) -> Self {
 src/clock.rs: #[must_use]
 src/clock.rs: pub fn with_start_instant(mut self, instant: Instant) -> Self {
 src/clock.rs: pub fn advance(&self, duration: Duration) {
-src/clock.rs: pub fn set(&self, time: OffsetDateTime) {
+src/clock.rs: pub fn advance_to(&self, time: OffsetDateTime) {
 src/clock.rs: #[must_use]
 src/clock.rs: pub fn pending_sleeps(&self) -> usize {
 src/clock.rs: #[must_use]
@@ -49,9 +49,13 @@ src/factory.rs: pub trait StoreFactory {
 src/factory.rs: type Store: EventStore + 'static;
 src/factory.rs: fn store(&self, clock: ManualClock) -> impl Future<Output = Self::Store>;
 src/factory.rs: fn caught_up(&self, store: &Self::Store) -> impl Future<Output = ()> {
-src/factory.rs: const HAS_BUFFER: bool = false;
 src/factory.rs: const NOW_START: NowStart = NowStart::AfterNewest;
-src/factory.rs: fn buffered(&self, store: &Self::Store) -> impl Future<Output = Option<RangeInclusive<Seq>>> {
+src/factory.rs: fn buffer(&self, store: &Self::Store) -> impl Future<Output = Buffer> {
+src/factory.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/factory.rs: pub enum Buffer {
+src/factory.rs: Unbuffered,
+src/factory.rs: Empty,
+src/factory.rs: Holding(RangeInclusive<Seq>),
 src/factory.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/factory.rs: #[non_exhaustive]
 src/factory.rs: pub enum NowStart {
@@ -71,5 +75,5 @@ src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer, assert_latest_s
 src/lib.rs: assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
 src/lib.rs: assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
 src/lib.rs: };
-src/lib.rs: pub use factory::{LifecycleFactory, NowStart, StoreFactory};
+src/lib.rs: pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 src/lib.rs: pub use helpers::{assert_value_type, seq};

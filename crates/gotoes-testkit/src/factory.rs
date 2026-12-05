@@ -57,26 +57,35 @@ pub trait StoreFactory {
         async {}
     }
 
-    /// Whether the store keeps a buffer of recent events, which
-    /// [`buffered`](Self::buffered) reads. Go: whether
-    /// `BehindConsumerBackend.Buffered` is set. `false` unless a factory
-    /// says otherwise.
-    const HAS_BUFFER: bool = false;
-
     /// What the store's live [`Start::Now`](gotoes::Start::Now) streams
     /// start after. Go: the `fromNow` argument of
     /// `RunStartPositionContract`. [`NowStart::AfterNewest`] unless a
     /// factory says otherwise.
     const NOW_START: NowStart = NowStart::AfterNewest;
 
-    /// The lowest and highest sequences `store`'s buffer of recent events
-    /// holds, or `None` while it holds none. Go:
-    /// `BehindConsumerBackend.Buffered`. Called only when
-    /// [`HAS_BUFFER`](Self::HAS_BUFFER) is true; returns `None`.
-    fn buffered(&self, store: &Self::Store) -> impl Future<Output = Option<RangeInclusive<Seq>>> {
+    /// What `store`'s buffer of recent events holds. Go:
+    /// `BehindConsumerBackend.Buffered`, or that it is `nil`. Returns
+    /// [`Buffer::Unbuffered`]: right for a store that keeps no buffer.
+    fn buffer(&self, store: &Self::Store) -> impl Future<Output = Buffer> {
         let _ = store;
-        async { None }
+        async { Buffer::Unbuffered }
     }
+}
+
+/// What a store's buffer of recent events holds, as
+/// [`StoreFactory::buffer`] reports it. Go: the two sequences
+/// `BehindConsumerBackend.Buffered` returns, or that it is `nil`.
+///
+/// Exhaustive: a store keeps no buffer, or keeps one that is empty or
+/// holds a range, and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Buffer {
+    /// The store keeps no buffer.
+    Unbuffered,
+    /// The store keeps a buffer, which holds nothing yet.
+    Empty,
+    /// The buffer holds the events from the lower sequence to the higher.
+    Holding(RangeInclusive<Seq>),
 }
 
 /// What a store's live [`Start::Now`](gotoes::Start::Now) stream starts

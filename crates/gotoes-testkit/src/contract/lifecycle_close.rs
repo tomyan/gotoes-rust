@@ -53,7 +53,7 @@ pub(super) async fn blocked_read_woken<F: LifecycleFactory>(factory: &F) {
             "the blocked read",
         );
         same(
-            &refusal::<F::Store>(&mut events, WAKE).await,
+            &refusal::<F::Store>(&mut events, DEADLINE).await,
             &StoreErrorKind::StreamClosed,
             "the next read",
         );

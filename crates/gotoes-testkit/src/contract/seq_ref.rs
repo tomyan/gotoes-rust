@@ -100,10 +100,11 @@ fn batch<P: Payload + Send + 'static>(second: EventParams<P>) -> EventBatch {
     batch
 }
 
-/// The data stored for the second event of `batch` and the first event's
-/// sequence. An earlier event is appended first, so that the sequence is
+/// The data stored for the second event of `batch`, decoded, as Go
+/// compares it (a store may write its JSON in another form), and the first
+/// event's sequence. An earlier event is appended first, so that the sequence is
 /// not the position.
-async fn second_stored<S: EventStore>(store: &S, batch: EventBatch) -> (String, i64) {
+async fn second_stored<S: EventStore>(store: &S, batch: EventBatch) -> (serde_json::Value, i64) {
     append(store, tail("earlier")).await;
     let seqs = store
         .add_event_batch(batch)
@@ -114,7 +115,8 @@ async fn second_stored<S: EventStore>(store: &S, batch: EventBatch) -> (String, 
         .event_by_seq(seqs[1])
         .await
         .unwrap_or_else(|error| panic!("reading the second: {error}"));
-    (stored.data.get().to_owned(), seqs[0].get())
+    let data = serde_json::from_str(stored.data.get()).expect("the stored data is JSON");
+    (data, seqs[0].get())
 }
 
 pub(super) async fn shown<F: StoreFactory>(factory: &F) {
@@ -124,11 +126,8 @@ pub(super) async fn shown<F: StoreFactory>(factory: &F) {
 
         let (stored, first) = second_stored(&store, batch(params(to_first(None)))).await;
 
-        same(
-            stored.as_str(),
-            format!(r#"{{"ref":{{"batch_index":{first}}}}}"#).as_str(),
-            "the second event's data",
-        );
+        let want = serde_json::json!({"ref": {"batch_index": first}});
+        same(&stored, &want, "the second event's data");
     })
     .await;
 }
@@ -144,8 +143,8 @@ pub(super) async fn embedded<F: StoreFactory>(factory: &F) {
 
         let (stored, first) = second_stored(&store, batch(params(second))).await;
 
-        let want = format!(r#"{{"batch_index":{first},"note":"second"}}"#);
-        same(stored.as_str(), want.as_str(), "the second event's data");
+        let want = serde_json::json!({"batch_index": first, "note": "second"});
+        same(&stored, &want, "the second event's data");
     })
     .await;
 }

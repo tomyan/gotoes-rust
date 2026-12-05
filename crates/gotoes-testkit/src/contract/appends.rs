@@ -5,7 +5,7 @@
 //! (`snapshot_append_contract.go`).
 
 use std::convert::Infallible;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gotoes::{
@@ -179,6 +179,12 @@ where
         .unwrap_or_else(|| panic!("{path:?}: the reserved key was appended"))
 }
 
+/// Appends the event `during` on a task of its own; the task gives whether
+/// the append was accepted.
+fn append_on_its_own_task<S: EventStore + 'static>(store: Arc<S>) -> tokio::task::JoinHandle<bool> {
+    tokio::spawn(async move { store.add_event(ordering("during", "a")).await.is_ok() })
+}
+
 /// Runs Go's snapshot-append contract on a store from `factory`: the
 /// snapshot append takes no lock that ordinary appends wait for. Go:
 /// `testutil.RunSnapshotAppendContract`.
@@ -194,21 +200,23 @@ where
 {
     let name = "Given a snapshot append whose builder is running, when another writer appends to the snapshot's scope, then that append completes before the builder returns";
     named(name, async {
-        let store = factory.store(ManualClock::default()).await;
-        append(&store, ordering("before", "a")).await;
+        let store = Arc::new(factory.store(ManualClock::default()).await);
+        append(store.as_ref(), ordering("before", "a")).await;
         let appended: Mutex<Option<bool>> = Mutex::new(None);
         let scope = vec![Filter::default().with_aggregate_ids(["a"])];
 
         let built = store
             .append_event_from_snapshot(scope, |_| {
-                let (store, appended) = (&store, &appended);
+                let (writer, appended) = (Arc::clone(&store), &appended);
                 async move {
-                    let during = store.add_event(ordering("during", "a"));
+                    // On a task of its own, as Go's callWithin runs it on a goroutine, so
+                    // that the bound holds even when the append blocks its thread.
+                    let during = append_on_its_own_task(writer);
                     let finished = tokio::time::timeout(SNAPSHOT_WAIT_BOUND, during).await;
                     *appended
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        Some(matches!(finished, Ok(Ok(_))));
+                        Some(matches!(finished, Ok(Ok(true))));
                     Ok::<_, Infallible>(ordering("built", "rollup"))
                 }
             })

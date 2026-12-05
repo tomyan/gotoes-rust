@@ -36,15 +36,16 @@ impl Payload for RandomContent {
     const SCHEMA_TYPE: &'static str = "seq_ref_random_v1";
 }
 
-/// `RandomContent` as read back, its floats as the JSON text stored, so
-/// that they are compared exactly and not through a float parser.
+/// `RandomContent` as read back, each float as the JSON text stored, which
+/// the standard library's parser reads exactly, whatever form the store
+/// writes the number in.
 #[derive(Deserialize)]
 struct RandomRead {
     refs: Vec<EventSeqRef>,
     #[serde(rename = "Nested")]
     nested: BTreeMap<String, EventSeqRef>,
     ints: Vec<i64>,
-    floats: Box<RawValue>,
+    floats: Vec<Box<RawValue>>,
     strings: Vec<String>,
 }
 
@@ -124,8 +125,12 @@ fn check_read_back(written: &RandomContent, stored: &str, seqs: &[Seq], context:
     let read: RandomRead = serde_json::from_str(stored).expect("random content");
     same(&read.ints, &written.ints, context);
     same(&read.strings, &written.strings, context);
-    let floats = serde_json::to_string(&written.floats).expect("encodes");
-    same(read.floats.get(), floats.as_str(), context);
+    let floats: Vec<f64> = read
+        .floats
+        .iter()
+        .map(|float| float.get().parse().expect("a float"))
+        .collect();
+    same(&floats, &written.floats, context);
     let named =
         |reference: &EventSeqRef| seqs[usize::try_from(reference.get()).expect("a position")];
     let refs: Vec<Option<Seq>> = read.refs.iter().map(|reference| reference.seq()).collect();

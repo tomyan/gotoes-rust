@@ -31,5 +31,5 @@ pub use contract::{
     assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
     assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
 };
-pub use factory::{LifecycleFactory, NowStart, StoreFactory};
+pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 pub use helpers::{assert_value_type, seq};

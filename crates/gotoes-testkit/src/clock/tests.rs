@@ -43,7 +43,7 @@ fn given_a_clock_at_a_start_when_advanced_and_set_then_it_reads_each_time() {
     clock.advance(Duration::from_mins(30));
     assert_eq!(clock.now(), datetime!(2024-01-01 12:30 UTC));
 
-    clock.set(datetime!(2024-02-01 12:00 UTC));
+    clock.advance_to(datetime!(2024-02-01 12:00 UTC));
     assert_eq!(clock.now(), datetime!(2024-02-01 12:00 UTC));
 }
 
@@ -52,8 +52,8 @@ fn given_a_clock_when_set_to_an_earlier_or_the_same_time_then_it_stays_where_it_
     let clock = ManualClock::new(datetime!(2024-01-01 12:00 UTC));
     let instant = clock.instant();
 
-    clock.set(datetime!(2024-01-01 11:00 UTC));
-    clock.set(datetime!(2024-01-01 12:00 UTC));
+    clock.advance_to(datetime!(2024-01-01 11:00 UTC));
+    clock.advance_to(datetime!(2024-01-01 12:00 UTC));
 
     assert_eq!(clock.now(), datetime!(2024-01-01 12:00 UTC));
     assert_eq!(clock.instant(), instant);
@@ -64,7 +64,7 @@ fn given_a_clock_when_set_ahead_then_its_instant_moves_by_the_same_time() {
     let clock = ManualClock::new(datetime!(2024-01-01 12:00 UTC));
     let instant = clock.instant();
 
-    clock.set(datetime!(2024-01-01 12:00:07 UTC));
+    clock.advance_to(datetime!(2024-01-01 12:00:07 UTC));
 
     assert_eq!(clock.instant(), instant + Duration::from_secs(7));
 }
@@ -309,4 +309,20 @@ fn given_a_start_instant_then_the_clock_and_its_later_clones_count_from_it_and_m
     assert_eq!(clock.clone().instant(), clock.instant());
     assert_eq!(before.now(), clock.now());
     assert_ne!(before.instant(), clock.instant());
+}
+
+#[test]
+fn given_the_longest_sleep_then_it_is_pending_and_the_clock_can_still_be_moved() {
+    let clock = ManualClock::default();
+    clock.advance(Duration::from_secs(1));
+    let mut sleep = pin!(clock.sleep(Duration::MAX));
+
+    clock.advance(Duration::from_hours(1));
+
+    assert_eq!(poll_with(sleep.as_mut(), Waker::noop()), Poll::Pending);
+    assert_eq!(clock.pending_sleeps(), 1);
+    assert_eq!(
+        clock.now(),
+        ManualClock::DEFAULT_START + Duration::from_secs(3601)
+    );
 }

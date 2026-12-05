@@ -5,7 +5,6 @@
 
 use std::fmt;
 use std::num::NonZeroU32;
-use std::ops::RangeInclusive;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,7 +17,7 @@ use gotoes::{
 use gotoes_memorystore::{MemoryStore, QueryStream};
 use serde_json::value::RawValue;
 
-use crate::{LifecycleFactory, ManualClock, NowStart, StoreFactory};
+use crate::{Buffer, LifecycleFactory, ManualClock, NowStart, StoreFactory};
 
 /// The one way a [`Faulty`] store breaks the contracts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,8 +80,8 @@ pub(super) enum Fault {
 pub(super) struct Faulty<const BUFFERED: bool = false, const READER: bool = false> {
     fault: Fault,
     /// The highest sequence `buffered` last saw, and how often it has been
-    /// asked since: a buffer reads as lagging the first two times it is
-    /// asked after an append.
+    /// asked since: after an append, a buffer reads as empty the first
+    /// time it is asked and as lagging the second.
     last_seen: Mutex<(Option<Seq>, usize)>,
 }
 
@@ -101,7 +100,6 @@ const BUFFERED_EVENTS: i64 = 64;
 impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED, READER> {
     type Store = FaultyStore;
 
-    const HAS_BUFFER: bool = BUFFERED;
     const NOW_START: NowStart = if READER {
         NowStart::AfterReaderPosition
     } else {
@@ -118,23 +116,31 @@ impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED,
         assert!(self.fault != Fault::CaughtUpPanics, "caught_up was called");
     }
 
-    async fn buffered(&self, store: &FaultyStore) -> Option<RangeInclusive<Seq>> {
-        let highest = store.highest().await?;
+    async fn buffer(&self, store: &FaultyStore) -> Buffer {
+        if !BUFFERED {
+            return Buffer::Unbuffered;
+        }
+        let Some(highest) = store.highest().await else {
+            return Buffer::Empty;
+        };
         let mut last_seen = self
             .last_seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.fault == Fault::NoEviction {
-            return Some(crate::seq(1)..=highest);
+            return Buffer::Holding(crate::seq(1)..=highest);
         }
         if last_seen.0 != Some(highest) {
             *last_seen = (Some(highest), 0);
         }
         last_seen.1 += 1;
-        if last_seen.1 <= 2 {
-            return Some(crate::seq(1)..=crate::seq(1.max(highest.get() - 1)));
+        if last_seen.1 == 1 {
+            return Buffer::Empty;
         }
-        Some(oldest_buffered(highest)..=highest)
+        if last_seen.1 == 2 {
+            return Buffer::Holding(crate::seq(1)..=crate::seq(1.max(highest.get() - 1)));
+        }
+        Buffer::Holding(oldest_buffered(highest)..=highest)
     }
 }
 

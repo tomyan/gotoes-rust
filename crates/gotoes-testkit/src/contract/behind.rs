@@ -7,7 +7,7 @@ use gotoes::{EventBatch, EventParams, EventStore, Seq, Start};
 
 use super::start_position::live;
 use super::support::{DEADLINE, Events, Tail, named, next_seqs, open, ordering, same};
-use crate::{ManualClock, StoreFactory};
+use crate::{Buffer, ManualClock, StoreFactory};
 
 /// The bound of its buffer of recent events that a store with a buffer is
 /// built with for [`assert_behind_consumer`]: about 64 of the suite's
@@ -37,7 +37,8 @@ const BUFFER_POLL: Duration = Duration::from_millis(10);
 /// `factory`: a live stream whose position is below what the store's
 /// buffer holds delivers every event once, in sequence order. Go:
 /// `testutil.RunBehindConsumerContract`. A store with a buffer
-/// ([`StoreFactory::HAS_BUFFER`]) is to be built with a bound of
+/// (one whose [`StoreFactory::buffer`] does not say
+/// [`Buffer::Unbuffered`]) is to be built with a bound of
 /// [`BEHIND_CONSUMER_BOUND_BYTES`]; on a store without one the same cases
 /// pin the same delivery.
 ///
@@ -79,18 +80,24 @@ fn behind(id: &str) -> EventParams<Tail> {
     params
 }
 
+/// What `factory` says `store`'s buffer holds, within [`DEADLINE`].
+async fn buffer<F: StoreFactory>(factory: &F, store: &F::Store) -> Buffer {
+    tokio::time::timeout(DEADLINE, factory.buffer(store))
+        .await
+        .unwrap_or_else(|_| {
+            panic!("the factory did not say what the buffer holds within {DEADLINE:?}")
+        })
+}
+
 /// Go's `requireBufferedTo`: waits until the buffer holds `last`.
 async fn buffered_to<F: StoreFactory>(factory: &F, store: &F::Store, last: Seq) {
-    if !F::HAS_BUFFER {
-        return;
-    }
     let waited = tokio::time::timeout(DEADLINE, async {
-        while factory
-            .buffered(store)
-            .await
-            .is_none_or(|held| *held.end() < last)
-        {
-            tokio::time::sleep(BUFFER_POLL).await;
+        loop {
+            match buffer(factory, store).await {
+                Buffer::Unbuffered => return,
+                Buffer::Holding(held) if *held.end() >= last => return,
+                Buffer::Empty | Buffer::Holding(_) => tokio::time::sleep(BUFFER_POLL).await,
+            }
         }
     });
     waited
@@ -100,14 +107,11 @@ async fn buffered_to<F: StoreFactory>(factory: &F, store: &F::Store, last: Seq) 
 
 /// Go's `requireFallenBehind`: the buffer's oldest entry is above `seq`.
 async fn fallen_behind<F: StoreFactory>(factory: &F, store: &F::Store, seq: Seq) {
-    if !F::HAS_BUFFER {
-        return;
+    match buffer(factory, store).await {
+        Buffer::Unbuffered => {}
+        Buffer::Holding(held) if *held.start() > seq => {}
+        held => panic!("the buffer still holds {seq}: {held:?}"),
     }
-    let held = factory.buffered(store).await;
-    assert!(
-        held.as_ref().is_some_and(|held| *held.start() > seq),
-        "the buffer still holds {seq}: {held:?}"
-    );
 }
 
 /// A store holding `APPENDS` events, buffered and evicted below the first.
@@ -236,11 +240,11 @@ pub(super) async fn since_at_the_boundary<F: StoreFactory>(factory: &F) {
 /// Go's `boundarySequence`: the buffer's oldest entry, or the middle of
 /// `seqs` for a store with no buffer.
 async fn boundary<F: StoreFactory>(factory: &F, store: &F::Store, seqs: &[Seq]) -> Seq {
-    if !F::HAS_BUFFER {
-        return seqs[seqs.len() / 2];
-    }
-    let oldest = factory.buffered(store).await.map(|held| *held.start());
-    let oldest = oldest.unwrap_or_else(|| panic!("the buffer holds nothing"));
+    let oldest = match buffer(factory, store).await {
+        Buffer::Unbuffered => return seqs[seqs.len() / 2],
+        Buffer::Holding(held) => *held.start(),
+        Buffer::Empty => panic!("the buffer holds nothing"),
+    };
     assert!(
         oldest > seqs[2],
         "the bound did not evict: the buffer starts at {oldest}"

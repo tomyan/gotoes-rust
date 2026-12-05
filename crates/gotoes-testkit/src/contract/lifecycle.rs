@@ -128,7 +128,12 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
 /// Appends the event `id` and reads it from `events`.
 async fn append_and_read<S: EventStore>(store: &S, events: &mut Events<S>, id: &str) {
     let seq = append(store, ordering(id, "a")).await;
-    next_at::<S>(events, seq).await;
+    let event = next_event::<S>(events, DEADLINE).await;
+    same(
+        &(event.metadata.id.as_str(), event.metadata.seq),
+        &(id, seq),
+        "the event delivered",
+    );
 }
 
 /// Reads the next event of `events`, which must be the one at `seq`.

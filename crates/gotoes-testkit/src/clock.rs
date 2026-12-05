@@ -103,7 +103,7 @@ impl ManualClock {
     pub fn advance(&self, duration: Duration) {
         let woken: Vec<Waker> = {
             let mut shared = self.lock();
-            shared.elapsed += duration;
+            shared.elapsed = shared.elapsed.saturating_add(duration);
             let elapsed = shared.elapsed;
             let ended: Vec<u64> = shared
                 .pending
@@ -123,7 +123,7 @@ impl ManualClock {
     /// Moves the clock on to `time`; a `time` at or before the clock's
     /// time leaves it where it is, so the clock never goes back. Go:
     /// `Mock.Set`.
-    pub fn set(&self, time: OffsetDateTime) {
+    pub fn advance_to(&self, time: OffsetDateTime) {
         let ahead = time - self.now();
         if let Ok(duration) = Duration::try_from(ahead) {
             self.advance(duration);
@@ -180,7 +180,8 @@ impl Clock for ManualClock {
     type Sleep = ManualSleep;
 
     fn now(&self) -> OffsetDateTime {
-        self.start + self.elapsed()
+        let elapsed = time::Duration::try_from(self.elapsed()).unwrap_or(time::Duration::MAX);
+        self.start.saturating_add(elapsed)
     }
 
     fn instant(&self) -> Instant {
@@ -190,7 +191,7 @@ impl Clock for ManualClock {
     fn sleep(&self, duration: Duration) -> ManualSleep {
         let mut shared = self.lock();
         shared.requested.push(duration);
-        let end = shared.elapsed + duration;
+        let end = shared.elapsed.saturating_add(duration);
         let number = (!duration.is_zero()).then(|| {
             let number = shared.next_number;
             shared.next_number += 1;

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gotoes::{EventParams, EventStore, Start};
+use tokio::task::{JoinError, JoinHandle};
 
 use super::start_position::live;
 use super::support::{
@@ -19,6 +20,39 @@ fn own(id: &str) -> EventParams<Tail> {
     contract_event(id, "scope-a", "domain", id, Tail::default())
 }
 
+/// Starts the append of `racing` on a task of its own and returns once the
+/// task has begun: Go's `writerStarted`. The task gives the append's
+/// refusal as text.
+async fn racing_writer<S: EventStore + 'static>(
+    store: &Arc<S>,
+    racing: EventParams<Tail>,
+) -> JoinHandle<Result<(), String>> {
+    let writer = Arc::clone(store);
+    let (started, writer_started) = tokio::sync::oneshot::channel();
+    let writing = tokio::spawn(async move {
+        let _ = started.send(());
+        writer
+            .add_event(racing)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    });
+    assert!(
+        writer_started.await.is_ok(),
+        "the racing writer did not start"
+    );
+    writing
+}
+
+/// Fails, saying why, unless the racing writer's append was accepted.
+fn finished(writing: Result<Result<(), String>, JoinError>) {
+    match writing {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => panic!("the racing append failed: {error}"),
+        Err(error) => panic!("the racing writer failed: {error}"),
+    }
+}
+
 /// One iteration of the race: an event before, one appended by a task
 /// while the stream opens, and one after.
 pub(crate) async fn race_once<F: StoreFactory>(store: &Arc<F::Store>, iteration: usize) {
@@ -28,11 +62,10 @@ pub(crate) async fn race_once<F: StoreFactory>(store: &Arc<F::Store>, iteration:
         format!("after-{iteration}"),
     ];
     append(store.as_ref(), own(&ids[0])).await;
-    let (writer, racing) = (Arc::clone(store), own(&ids[1]));
-    let writing = tokio::spawn(async move { writer.add_event(racing).await.is_ok() });
+    let writing = racing_writer(store, own(&ids[1])).await;
 
     let mut events = open(store.as_ref(), Vec::new(), live(Start::Now)).await;
-    assert!(writing.await.unwrap_or(false), "the racing append failed");
+    finished(writing.await);
     append(store.as_ref(), own(&ids[2])).await;
 
     let seen = seen_until::<F>(&mut events, &ids[2]).await;
