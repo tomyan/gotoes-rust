@@ -109,7 +109,7 @@ src/filter_map.rs: #[cfg_attr(
 src/filter_map.rs: not(test),
 src/filter_map.rs: expect(
 src/filter_map.rs: dead_code,
-src/filter_map.rs: reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+src/filter_map.rs: reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
 src/filter_map.rs: )
 src/filter_map.rs: )]
 src/filter_map.rs: pub(crate) async fn filter_map_event<C, M>(

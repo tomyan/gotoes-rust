@@ -157,7 +157,7 @@ impl<C: ?Sized + Sync> EventFilterMap<C> for NoFilterMap {
     not(test),
     expect(
         dead_code,
-        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
     )
 )]
 pub(crate) async fn filter_map_event<C, M>(
