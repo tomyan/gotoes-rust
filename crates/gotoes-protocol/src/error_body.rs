@@ -112,14 +112,6 @@ impl Serialize for Detail<'_> {
     }
 }
 
-impl fmt::Display for ErrorKind {
-    /// Writes [`ErrorKind::name`] as a string is written: a width, fill,
-    /// alignment or precision in the format is applied.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.pad(self.name())
-    }
-}
-
 /// A response body that is not an error body of the protocol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorDecodeError {
