@@ -72,8 +72,7 @@ pub(super) fn marker_from_random_bits<E>(
 ///
 /// The source is any function returning a marker in [[`MIN_SEQ_REF_MARKER`],
 /// [`MAX_SEQ_REF_MARKER`]], or its own error. [`random_seq_ref_marker`] is
-/// such a function, and the one Go's stores pass; this repository has no
-/// store yet.
+/// such a function, and the one Go's stores pass.
 ///
 /// # Examples
 ///
