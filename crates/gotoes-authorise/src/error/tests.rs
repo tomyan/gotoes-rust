@@ -6,7 +6,7 @@ use std::error::Error as _;
 use gotoes::{StoreError, StoreErrorKind};
 
 use super::Error;
-use crate::{FilterSource, ReadFilterError, Selector};
+use crate::{EmptyScope, FilterSource, ReadFilterError, Selector, WriteGrant};
 
 fn refusals() -> [ReadFilterError; 8] {
     [
@@ -34,7 +34,9 @@ fn refusals() -> [ReadFilterError; 8] {
 #[test]
 fn given_a_read_filter_refusal_then_the_error_holds_it_unchanged() {
     for refusal in refusals() {
-        let Error::ReadFilter(held) = Error::from(refusal.clone());
+        let Error::ReadFilter(held) = Error::from(refusal.clone()) else {
+            panic!("a read-filter refusal is held as one");
+        };
         assert_eq!(held, refusal);
     }
 }
@@ -88,4 +90,26 @@ fn given_a_read_filter_refusal_then_its_kind_is_other_and_no_go_value_matches() 
         assert_eq!(error.kind(), StoreErrorKind::Other, "{error:?}");
         assert_eq!(answers(&error), [false; 9], "{error:?}");
     }
+}
+
+// Go: "write authorisation failed: scope is required" (authorise/client.go:106),
+// without the prefix the client writes.
+#[test]
+fn given_an_empty_scope_then_the_error_holds_it_with_its_text_kind_and_no_source() {
+    let refusal = WriteGrant::new("").expect_err("an empty scope is refused");
+    let error = Error::from(refusal);
+    assert!(matches!(error, Error::EmptyScope(EmptyScope)), "{error:?}");
+    assert_eq!(error.to_string(), "scope is required");
+    assert_eq!(format!("{error:>40}"), format!("{refusal:>40}"));
+    assert!(format!("{error:?}").contains("EmptyScope"));
+}
+
+#[test]
+fn given_an_empty_scope_then_the_error_has_no_source_and_kind_other() {
+    let refusal = WriteGrant::new("").expect_err("an empty scope is refused");
+    let error = Error::from(refusal);
+    assert!(error.source().is_none());
+    assert_eq!(error.kind(), StoreErrorKind::Other);
+    assert_eq!(answers(&error), [false; 9]);
+    assert_eq!(answers(&refusal), [false; 9]);
 }

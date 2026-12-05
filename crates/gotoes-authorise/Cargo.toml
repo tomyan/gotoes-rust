@@ -1,7 +1,7 @@
 [package]
 name = "gotoes-authorise"
 version = "0.0.0"
-description = "Event sourcing: the authorised boundary. So far, the read-filter rules."
+description = "Event sourcing: the authorised boundary. So far, the read-filter rules, the resolvers and the filter/map."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -12,7 +12,8 @@ workspace = true
 
 [dependencies]
 gotoes = { path = "../gotoes", version = "0.0.0" }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 serde = { workspace = true }
-serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
