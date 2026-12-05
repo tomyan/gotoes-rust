@@ -1,4 +1,4 @@
-Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
+Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
 Verdict: pass
 
 # Fidelity review, slice I6
@@ -78,3 +78,14 @@ Each of these has a MAPPING.md row that records it, so none counts against the v
 ## Second round (dd367a71cb905a682e12074e5eb43e6ca8a9ee83)
 
 Change since a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf, outside `reviews/`: the doc comment of `PrepareCause::MarkerSource` in `crates/gotoes/src/prepare/error.rs`, and the `DrawMarkerError` and `ParseConflictReasonError` rows of `MAPPING.md` (each now says why the type is not `#[non_exhaustive]`). No test file, golden file or library behaviour changed, and no `MAPPING.md` row used above as a reason for "not applicable" changed in substance. Every status in the table above stands; nothing is missing or weakened.
+
+## Third round (64c0d22ceee2228b22c7fa30af8cf8f57d3ed463)
+
+This commit merges origin/main at e2e18a6 (slices I3 and tidy T5) into slice-I6 at dd367a7. Two files conflicted: `TIDY.md` and `crates/gotoes-postgres/src/append/prepared.rs`.
+
+- **Main's tests are unchanged.** I compared `git diff dd367a7 64c0d22 -- crates golden` with `git diff a2189b5 e2e18a6 -- crates golden`. Both cover the same 67 files with the same line counts. Apart from blob hashes and hunk offsets, they differ in one line, the import in `prepared.rs`: the merge has `use gotoes::{EventKey, PreparedEvent, seq_refs_as_written};` where main has `use gotoes::{EventKey, PreparedEvent, patch_seq_ref_markers};`. That line combines I6's rename with main's import list. The call at line 87 is I6's `seq_refs_as_written(…, position)`. No test file main brought was changed by the merge.
+- **No slice-I6 test was lost or weakened.** I compared `git diff a2189b5 dd367a7 -- crates golden` with `git diff e2e18a6 64c0d22 -- crates golden`. Both cover the same 70 files, with 2289 insertions and 936 deletions. They differ only in blob hashes, the context of that one import line, and hunk offsets in `prepared.rs` and `database_tests/append_tests/order_tests.rs`, which both sides edit. The edits themselves are the same, so every test I6 added or changed is in the merge byte for byte.
+- **Main's tests still hold against I6's changes.** `cargo nextest run --workspace` at 64c0d22, with the PostgreSQL setup script, ran 1069 tests and all passed, including the database tests and the gotoes-protocol, gotoes-server and gotoes-postgres tests brought by I3 and T5.
+- **The reasons for "not applicable" are still in place.** Each `MAPPING.md` row cited above is still present at 64c0d22 (`StreamState.BufferedEvents`, `EventMetadata.Clone`, `authorise.Client`, `query_builder.go`, `matchesQuery`, `store.PatchSeqRefMarkers`), and the merge did not change any of them.
+
+Every status in the table above stands. Nothing is missing or weakened.
