@@ -1,13 +1,20 @@
-Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
-Verdict: fail
+Commit: d20d1be49fe804d9d1fe414d5720042cb372240e
+Verdict: pass
 
 # Cold review of slice I2 (`gotoes-protocol`, the idiom pass)
 
-## Third pass, at `1f23ccc`
+## Fourth pass, at `d20d1be`
+
+What this pass checked: `git diff --stat 1f23ccc d20d1be` changes only `TIDY.md` (one line, item 6 of "2026-12-04, slice I2") and `reviews/I2/`. No code, row or test changed since `d8e4044`, whose `scripts/check full` exited 0, so I did not run the gate again. I read the new item 6 against `reviews/I2/adversary.md` and the tests at `d20d1be`.
+
+Finding 4: resolved. Item 6 now says that both tests are not written. The wn7 test "would pin today's mismatch rather than remove it". ek4 is a survivor "which no test refuses", and the test that would refuse it is named as not written. Both statements match the code: neither assertion is in `crates/gotoes-protocol/src/wire_name/tests.rs` or `src/error/tests.rs`. They also match the adversary's report. The rest of item 6, and item 7, are unchanged and were checked in the third pass. No new finding.
+
+
+## Third pass, at `1f23ccc` (verdict was fail)
 
 What this pass checked: `git diff --stat d8e4044 1f23ccc` changes only `TIDY.md` (two lines, items 6 and 7 of "2026-12-04, slice I2") and `reviews/I2/` (`adversary.md`, `cold.md`, `fidelity.md`). No code, row or test changed, so the second pass's conclusions on the code still hold. I did not run `scripts/check full` again, because no code changed. I read items 6 and 7 against `reviews/I2/adversary.md`, `scripts/review-check`, decision 28 (`PLAN.md` line 219) and the tests at `1f23ccc`.
 
-### 4. `TIDY.md` item 6 says tests refuse wn7 and ek4, and neither test exists (truth of a statement). Status: open.
+### 4. `TIDY.md` item 6 says tests refuse wn7 and ek4, and neither test exists (truth of a statement). Status: resolved at `d20d1be` (see the fourth pass).
 
 - `TIDY.md` (2026-12-04, slice I2, item 6) says: "The report also lists one class (c) survivor, ek4 [...], refused by `assert_eq!(unknown.to_string(), "rate_limited")` in `error::tests::given_a_width_then_the_kind_s_name_is_padded`." That test, at `crates/gotoes-protocol/src/error/tests.rs:343-351`, has no such assertion. Its only assertion on `unknown` is `format!("[{unknown:>14}]")`, which gives a width, so ek4 passes it. No test in the crate compares `unknown.to_string()` with `"rate_limited"` (I searched for it). The adversary's report (`reviews/I2/adversary.md`, "Class (c) variants that passed", ek4) calls it "The test that would refuse it", a test not yet written. So the `TIDY.md` text says ek4 is caught when it survives.
 - The same item says of wn7: "The other test that refuses it, `format!("[{:>17}]", ...) == "[payload differs]"` in `crates/gotoes-protocol/src/wire_name/tests.rs`, would fix the mismatch in place." No such assertion is in that file (no width 17 and no padded `PayloadDiffers` at `1f23ccc`). "Refuses", in the present tense, says the test exists. "Fix the mismatch in place" can be read as "correct the mismatch", but the adversary's report says the test "would pin the mismatch", that is, it would keep the current behaviour.

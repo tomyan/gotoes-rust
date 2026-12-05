@@ -1,7 +1,9 @@
-Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
+Commit: d20d1be49fe804d9d1fe414d5720042cb372240e
 Verdict: pass
 
 # Fidelity review, slice I2 (`gotoes-protocol`, the idiom pass)
+
+Confirm pass at `d20d1be`: `git diff --stat 1f23ccc d20d1be` changes only `TIDY.md` (one line, the wording of item 6) and `reviews/I2/`. No code or test changed, so the verdict holds.
 
 ## Confirm pass at `1f23ccc`
 

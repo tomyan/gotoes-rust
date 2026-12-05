@@ -1,7 +1,9 @@
-Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
+Commit: d20d1be49fe804d9d1fe414d5720042cb372240e
 Verdict: capped
 
 # Test adversary, slice I2, round 2
+
+Re-stamped again on d20d1be49fe804d9d1fe414d5720042cb372240e: it differs from 1f23ccc only in `TIDY.md` and `reviews/`; item 6 still states wn7 (class (b)) and ek4 (class (c)) correctly, now saying their tests are not written and the wn7 test would pin the mismatch.
 
 Re-stamp: this is round 2 confirmed again on 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622, a commit
 with no code change. `git diff --stat d8e4044 1f23ccc` shows only `TIDY.md` and `reviews/`. Item 6 of
