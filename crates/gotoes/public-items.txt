@@ -1,8 +1,13 @@
+DecodeError
+Decoded
 Delivery
 ErasureConfig
 Error
 Event
+EventKey
 EventMetadata
+EventParams
+EventSeqRef
 Filter
 Health
 HealthCondition
@@ -17,7 +22,13 @@ OWNER_WILDCARD
 Origin
 ParseHealthError
 ParseSeqError
+Payload
+PrepareCause
+PrepareError
+PreparedEvent
 QueryOptions
+RegisterError
+Registry
 ReservedKeyError
 Seq
 SeqOutOfRange

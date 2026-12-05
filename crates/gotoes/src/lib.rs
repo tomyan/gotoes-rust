@@ -42,7 +42,10 @@ mod generated_tests;
 mod health;
 mod idempotency;
 mod object_only;
+mod payload;
+mod prepare;
 mod query_options;
+mod registry;
 mod reserved_key;
 mod rfc3339;
 mod seq;
@@ -55,7 +58,10 @@ pub use health::{
     Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 };
 pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+pub use payload::{EventSeqRef, Payload};
+pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
+pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 pub use seq_ref::{

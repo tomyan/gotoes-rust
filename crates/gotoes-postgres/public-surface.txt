@@ -12,8 +12,6 @@ src/append/error.rs: impl std::error::Error for AppendError {
 src/append/failure.rs: impl Appender<'_> {
 src/append/notify.rs: #[derive(Debug)]
 src/append/notify.rs: impl Appender<'_> {
-src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/prepared.rs: #[derive(Debug)]
 src/append/prepared.rs: #[derive(Debug)]

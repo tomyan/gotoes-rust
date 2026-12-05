@@ -1,52 +1,19 @@
 //! The events of a batch as the append statement takes them.
 //!
-//! [`PreparedEvent`] is a stand-in. It holds what Go's
-//! `store.PrepareBatchEvent` returns for one event: the `store.PreparedEvent`
-//! and the located markers. That function, with `store.EventParams`, the
-//! default owner, the type registry and `EventSeqRef`, comes with payload
-//! typing (slice A2c), which replaces this type (`MAPPING.md`, Area E,
-//! "Append (slice E2a)"). What Go's `prepareBatch` does after it, the
-//! as-written form and the search for a key repeated in the batch, is here.
+//! [`PreparedEvent`] is `gotoes::PreparedEvent`: what Go's
+//! `store.PrepareBatchEvent` returns for one event, the `store.PreparedEvent`
+//! and the located markers, which `gotoes::PreparedEvent::prepare` makes
+//! (slice A2c). What Go's `prepareBatch` does after it, the as-written form
+//! and the search for a key repeated in the batch, is here.
 
 use std::collections::HashMap;
 
-use gotoes::{Origin, SeqRefMarker, patch_seq_ref_markers};
-use time::OffsetDateTime;
+use gotoes::patch_seq_ref_markers;
 
 use super::error::AppendError;
 use super::result::StoredContent;
 
-/// The key an event is stored under once. Go: `store.EventKey`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct EventKey {
-    pub(crate) owner: String,
-    pub(crate) namespace: String,
-    pub(crate) aggregate_type: String,
-    pub(crate) aggregate_id: String,
-    pub(crate) id: String,
-}
-
-/// One event, prepared: Go's `store.PreparedEvent` without its decoded
-/// `Payload`, which the append does not read, and with the markers
-/// `store.PrepareBatchEvent` returns beside it. A stand-in until slice A2c
-/// (module documentation).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PreparedEvent {
-    /// The key, with the default owner and namespace already applied.
-    pub(crate) key: EventKey,
-    /// The schema type the registry gave the payload.
-    pub(crate) schema_type: String,
-    /// The encoded payload, with a marker where each reference's sequence
-    /// goes. Go's `Data` is bytes and is bound as a string; JSON written in
-    /// Rust is UTF-8, so it is a `String` here.
-    pub(crate) data: String,
-    /// When erasure is due, in UTC, as Go's `PrepareEvent` converts it.
-    pub(crate) erasure_expires_at: Option<OffsetDateTime>,
-    /// The event's origin.
-    pub(crate) origin: Origin,
-    /// The references in `data`, located by `find_seq_ref_markers`.
-    pub(crate) markers: Vec<SeqRefMarker>,
-}
+pub(crate) use gotoes::{EventKey, PreparedEvent};
 
 /// One event of the batch and its data as the caller wrote it. Go:
 /// `preparedBatchEvent`.

@@ -39,6 +39,9 @@ src/error.rs: ParseSeq(ParseSeqError),
 src/error.rs: ReservedKey(ReservedKeyError),
 src/error.rs: SeqRef(SeqRefError),
 src/error.rs: ParseHealth(ParseHealthError),
+src/error.rs: Prepare(PrepareError),
+src/error.rs: Register(RegisterError),
+src/error.rs: Decode(DecodeError),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
@@ -48,6 +51,9 @@ src/error.rs: impl From<ParseSeqError> for Error {
 src/error.rs: impl From<ReservedKeyError> for Error {
 src/error.rs: impl From<SeqRefError> for Error {
 src/error.rs: impl From<ParseHealthError> for Error {
+src/error.rs: impl From<PrepareError> for Error {
+src/error.rs: impl From<RegisterError> for Error {
+src/error.rs: impl From<DecodeError> for Error {
 src/event.rs: #[derive(Debug, Clone, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 src/event.rs: pub struct Event<T = Box<RawValue>> {
@@ -194,7 +200,10 @@ src/lib.rs: pub use health::{
 src/lib.rs: Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
 src/lib.rs: };
 src/lib.rs: pub use idempotency::{IdempotencyConflictReason, equal_json, idempotency_conflict_reason};
+src/lib.rs: pub use payload::{EventSeqRef, Payload};
+src/lib.rs: pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
+src/lib.rs: pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, refuse_reserved_key};
 src/lib.rs: pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
 src/lib.rs: pub use seq_ref::{
@@ -202,6 +211,111 @@ src/lib.rs: MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefError, SeqRefMarker, S
 src/lib.rs: find_seq_ref_markers, patch_seq_ref_markers, random_seq_ref_marker,
 src/lib.rs: };
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
+src/payload/encoding.rs: impl ModeGuard {
+src/payload/encoding.rs: impl Drop for ModeGuard {
+src/payload.rs: pub trait Payload: Serialize {
+src/payload.rs: const SCHEMA_TYPE: &'static str;
+src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
+src/payload.rs: #[serde(remote = "Self")]
+src/payload.rs: pub struct EventSeqRef {
+src/payload.rs: impl EventSeqRef {
+src/payload.rs: #[must_use]
+src/payload.rs: pub fn new(batch_index: usize) -> Self {
+src/payload.rs: #[must_use]
+src/payload.rs: pub const fn get(self) -> i64 {
+src/payload.rs: #[must_use]
+src/payload.rs: pub fn seq(self) -> Option<Seq> {
+src/payload.rs: impl Serialize for EventSeqRef {
+src/payload.rs: impl<'de> Deserialize<'de> for EventSeqRef {
+src/prepare/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/prepare/error.rs: #[non_exhaustive]
+src/prepare/error.rs: pub struct PrepareError {
+src/prepare/error.rs: impl PrepareError {
+src/prepare/error.rs: #[must_use]
+src/prepare/error.rs: pub const fn position(&self) -> usize {
+src/prepare/error.rs: #[must_use]
+src/prepare/error.rs: pub const fn cause(&self) -> &PrepareCause {
+src/prepare/error.rs: impl fmt::Display for PrepareError {
+src/prepare/error.rs: impl StdError for PrepareError {
+src/prepare/error.rs: impl StoreError for PrepareError {
+src/prepare/error.rs: #[derive(Debug, Clone)]
+src/prepare/error.rs: #[non_exhaustive]
+src/prepare/error.rs: pub enum PrepareCause {
+src/prepare/error.rs: ReservedKey(ReservedKeyError),
+src/prepare/error.rs: AggregateTypeRequired,
+src/prepare/error.rs: AggregateIdRequired,
+src/prepare/error.rs: IdTimeOutOfRange(OffsetDateTime),
+src/prepare/error.rs: IdRandom(Arc<dyn StdError + Send + Sync>),
+src/prepare/error.rs: Encode(Arc<serde_json::Error>),
+src/prepare/error.rs: BatchIndexOutOfBounds {
+src/prepare/error.rs: batch_index: i64,
+src/prepare/error.rs: sequences: usize,
+src/prepare/error.rs: },
+src/prepare/error.rs: MarkerSource(Arc<dyn StdError + Send + Sync>),
+src/prepare/error.rs: Markers(SeqRefError),
+src/prepare/error.rs: ExpiryOutOfRange(OffsetDateTime),
+src/prepare/error.rs: impl PrepareCause {
+src/prepare/error.rs: impl fmt::Display for PrepareCause {
+src/prepare/error.rs: impl PartialEq for PrepareCause {
+src/prepare/error.rs: impl Eq for PrepareCause {}
+src/prepare/params.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/prepare/params.rs: #[non_exhaustive]
+src/prepare/params.rs: pub struct EventParams<P> {
+src/prepare/params.rs: pub owner: Option<String>,
+src/prepare/params.rs: pub namespace: Option<String>,
+src/prepare/params.rs: pub aggregate_type: String,
+src/prepare/params.rs: pub aggregate_id: String,
+src/prepare/params.rs: pub payload: P,
+src/prepare/params.rs: pub id: Option<String>,
+src/prepare/params.rs: pub erasure: Option<ErasureConfig>,
+src/prepare/params.rs: pub origin: Origin,
+src/prepare/params.rs: impl<P> EventParams<P> {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn new(
+src/prepare/params.rs: aggregate_type: impl Into<String>,
+src/prepare/params.rs: aggregate_id: impl Into<String>,
+src/prepare/params.rs: payload: P,
+src/prepare/params.rs: ) -> Self {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn with_owner(mut self, owner: impl Into<String>) -> Self {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn with_id(mut self, id: impl Into<String>) -> Self {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
+src/prepare/params.rs: #[must_use]
+src/prepare/params.rs: pub fn with_origin(mut self, origin: Origin) -> Self {
+src/prepare.rs: pub use error::{PrepareCause, PrepareError};
+src/prepare.rs: pub use params::EventParams;
+src/prepare.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+src/prepare.rs: pub struct EventKey {
+src/prepare.rs: pub owner: String,
+src/prepare.rs: pub namespace: String,
+src/prepare.rs: pub aggregate_type: String,
+src/prepare.rs: pub aggregate_id: String,
+src/prepare.rs: pub id: String,
+src/prepare.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/prepare.rs: pub struct PreparedEvent {
+src/prepare.rs: pub key: EventKey,
+src/prepare.rs: pub schema_type: String,
+src/prepare.rs: pub data: String,
+src/prepare.rs: pub erasure_expires_at: Option<OffsetDateTime>,
+src/prepare.rs: pub origin: Origin,
+src/prepare.rs: pub markers: Vec<SeqRefMarker>,
+src/prepare.rs: impl PreparedEvent {
+src/prepare.rs: pub fn prepare<P, S, E>(
+src/prepare.rs: position: usize,
+src/prepare.rs: params: EventParams<P>,
+src/prepare.rs: default_owner: &str,
+src/prepare.rs: now: OffsetDateTime,
+src/prepare.rs: markers: &mut SeqRefMarkers<S>,
+src/prepare.rs: ) -> Result<Self, PrepareError>
+src/prepare.rs: where
+src/prepare.rs: P: Payload,
+src/prepare.rs: S: FnMut() -> Result<i64, E>,
+src/prepare.rs: E: From<SeqRefError> + Into<Box<dyn StdError + Send + Sync>>,
+src/prepare.rs: {
 src/query_options.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
 src/query_options.rs: #[non_exhaustive]
 src/query_options.rs: pub enum Start {
@@ -246,6 +360,58 @@ src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn at_least_target(&self) -> Option<Seq> {
+src/registry/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/registry/error.rs: #[non_exhaustive]
+src/registry/error.rs: pub struct RegisterError {
+src/registry/error.rs: impl RegisterError {
+src/registry/error.rs: #[must_use]
+src/registry/error.rs: pub const fn schema_type(&self) -> &str {
+src/registry/error.rs: #[must_use]
+src/registry/error.rs: pub const fn registered(&self) -> &str {
+src/registry/error.rs: #[must_use]
+src/registry/error.rs: pub const fn refused(&self) -> &str {
+src/registry/error.rs: impl fmt::Display for RegisterError {
+src/registry/error.rs: impl StdError for RegisterError {}
+src/registry/error.rs: impl StoreError for RegisterError {
+src/registry/error.rs: #[derive(Debug, Clone)]
+src/registry/error.rs: #[non_exhaustive]
+src/registry/error.rs: pub struct DecodeError {
+src/registry/error.rs: impl DecodeError {
+src/registry/error.rs: #[must_use]
+src/registry/error.rs: pub const fn seq(&self) -> Seq {
+src/registry/error.rs: #[must_use]
+src/registry/error.rs: pub fn schema_type(&self) -> &str {
+src/registry/error.rs: impl PartialEq for DecodeError {
+src/registry/error.rs: impl Eq for DecodeError {}
+src/registry/error.rs: impl fmt::Display for DecodeError {
+src/registry/error.rs: impl StdError for DecodeError {
+src/registry/error.rs: impl StoreError for DecodeError {
+src/registry.rs: pub use error::{DecodeError, RegisterError};
+src/registry.rs: impl<T> Clone for Entry<T> {
+src/registry.rs: pub struct Registry<T> {
+src/registry.rs: #[derive(Debug, Clone)]
+src/registry.rs: pub enum Decoded<T> {
+src/registry.rs: Known(Event<T>),
+src/registry.rs: Unknown(Event),
+src/registry.rs: impl<T> Registry<T> {
+src/registry.rs: #[must_use]
+src/registry.rs: pub fn new() -> Self {
+src/registry.rs: pub fn register<P>(&mut self) -> Result<(), RegisterError>
+src/registry.rs: where
+src/registry.rs: P: Payload + DeserializeOwned + 'static,
+src/registry.rs: T: From<P>,
+src/registry.rs: {
+src/registry.rs: #[must_use]
+src/registry.rs: pub fn contains(&self, schema_type: &str) -> bool {
+src/registry.rs: pub fn decode(&self, event: Event) -> Result<Decoded<T>, DecodeError> {
+src/registry.rs: pub fn decode_borrowed(
+src/registry.rs: &self,
+src/registry.rs: metadata: &EventMetadata,
+src/registry.rs: data: &RawValue,
+src/registry.rs: ) -> Result<Decoded<T>, DecodeError> {
+src/registry.rs: impl<T> Default for Registry<T> {
+src/registry.rs: impl<T> Clone for Registry<T> {
+src/registry.rs: impl<T> fmt::Debug for Registry<T> {
 src/reserved_key.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reserved_key.rs: #[non_exhaustive]
 src/reserved_key.rs: pub struct ReservedKeyError {

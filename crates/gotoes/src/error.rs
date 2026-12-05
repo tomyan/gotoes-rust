@@ -3,7 +3,10 @@
 
 use std::fmt;
 
-use crate::{ParseHealthError, ParseSeqError, ReservedKeyError, SeqOutOfRange, SeqRefError};
+use crate::{
+    DecodeError, ParseHealthError, ParseSeqError, PrepareError, RegisterError, ReservedKeyError,
+    SeqOutOfRange, SeqRefError,
+};
 
 #[cfg(test)]
 mod tests;
@@ -189,6 +192,12 @@ pub enum Error {
     SeqRef(SeqRefError),
     /// A string that is not the name of a health state or condition.
     ParseHealth(ParseHealthError),
+    /// An event of a batch that could not be prepared.
+    Prepare(PrepareError),
+    /// A payload type refused by a registry.
+    Register(RegisterError),
+    /// A stored payload that does not decode as its registered type.
+    Decode(DecodeError),
 }
 
 impl Error {
@@ -200,6 +209,9 @@ impl Error {
             Self::ReservedKey(error) => (error, error.kind()),
             Self::SeqRef(error) => (error, error.kind()),
             Self::ParseHealth(error) => (error, error.kind()),
+            Self::Prepare(error) => (error, error.kind()),
+            Self::Register(error) => (error, error.kind()),
+            Self::Decode(error) => (error, error.kind()),
         }
     }
 }
@@ -249,5 +261,23 @@ impl From<SeqRefError> for Error {
 impl From<ParseHealthError> for Error {
     fn from(error: ParseHealthError) -> Self {
         Self::ParseHealth(error)
+    }
+}
+
+impl From<PrepareError> for Error {
+    fn from(error: PrepareError) -> Self {
+        Self::Prepare(error)
+    }
+}
+
+impl From<RegisterError> for Error {
+    fn from(error: RegisterError) -> Self {
+        Self::Register(error)
+    }
+}
+
+impl From<DecodeError> for Error {
+    fn from(error: DecodeError) -> Self {
+        Self::Decode(error)
     }
 }

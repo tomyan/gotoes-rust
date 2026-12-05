@@ -14,7 +14,7 @@ use std::fmt::{self, Write};
 /// the others (U+00A0 and U+2028 are two) as `\u` and four digits or `\U`
 /// and eight. That table is not held here, so for those characters the text
 /// differs from Go's.
-pub(super) struct GoQuoted<'a>(pub(super) &'a [u8]);
+pub(crate) struct GoQuoted<'a>(pub(crate) &'a [u8]);
 
 impl fmt::Display for GoQuoted<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

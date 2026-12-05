@@ -38,3 +38,4 @@ pub use error::SeqRefError;
 pub use find::{SeqRefMarker, find_seq_ref_markers};
 pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
 pub use patch::patch_seq_ref_markers;
+pub(crate) use quote::GoQuoted;
