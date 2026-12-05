@@ -96,7 +96,7 @@ impl Client {
                 Ok(received) => return Ok((received, number)),
                 Err(failure) => TransportError::new(&request.route(), failure),
             };
-            if !failure.may_retry(request.retry)
+            if !request.retry.allows(&failure)
                 || !may_start(started.elapsed(), delay, self.settings.retry_deadline)
             {
                 return Err(failure);

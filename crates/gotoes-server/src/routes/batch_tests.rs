@@ -4,18 +4,14 @@
 
 use std::num::NonZeroUsize;
 
-use gotoes::{EventStore, Seq};
+use gotoes::EventStore;
 use http::StatusCode;
 use serde_json::json;
 
-use super::support_tests::{post, serve, serve_with};
+use super::support_tests::{post, seq, serve, serve_with};
 use crate::RequestLimits;
 
 const MARKER: i64 = 1_000_000_000_000_000;
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
-}
 
 fn event(id: &str, data: &str) -> String {
     format!(

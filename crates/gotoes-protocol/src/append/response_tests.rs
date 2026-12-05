@@ -2,15 +2,8 @@
 //! decisions S4, S5, W4 and W14 of section 12). There is no Go
 //! implementation of the protocol: the reference is the specification.
 
-use gotoes::Seq;
-
 use super::AppendResponse;
-use crate::support_tests::refusal;
-
-/// The sequence `value`. Panics when it is below 1.
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
+use crate::support_tests::{refusal, seq};
 
 fn response(json: &str) -> AppendResponse {
     serde_json::from_str(json).unwrap_or_else(|error| panic!("{json} does not decode: {error}"))

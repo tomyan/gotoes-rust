@@ -124,3 +124,16 @@ fn deserialize_named_on_the_type_refuses_an_array() {
         Some(3)
     );
 }
+
+/// A field the rollup does not have is ignored, as Go's decoder ignores
+/// it (`MAPPING.md`, Area A). Asked for by the confirm of the second
+/// adversary round of slice D1 (`reviews/D1/adversary.md`, survivor C-8):
+/// `deny_unknown_fields` on the rollup's decoder passed every other test.
+#[test]
+fn a_field_the_rollup_does_not_have_is_ignored() {
+    let decoded = serde_json::from_str::<Rollup<u32>>(
+        r#"{"projection":"p","version":1,"through_sequence":0,"state":3,"extra":1}"#,
+    )
+    .expect("decoded");
+    assert_eq!(decoded.state, 3);
+}

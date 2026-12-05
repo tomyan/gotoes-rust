@@ -7,8 +7,6 @@ use std::time::Duration;
 
 use gotoes::{StoreError, StoreErrorKind};
 
-use crate::exchange::Retry;
-
 /// A request that was not answered: the connection failed or broke, or
 /// the attempt passed its deadline. After the last attempt
 /// ([`Client`](crate::Client), "Retries") this is the error returned.
@@ -50,16 +48,9 @@ impl TransportError {
         matches!(self.failure, Failure::TimedOut(_))
     }
 
-    /// Whether another attempt may be made after this failure, for a
-    /// request sent again after the failures `retry` names.
-    pub(crate) fn may_retry(&self, retry: Retry) -> bool {
-        match self.failure {
-            Failure::Build(_) => false,
-            Failure::Connect(_) => true,
-            Failure::Exchange(_) | Failure::TimedOut(_) | Failure::Closed => {
-                retry == Retry::AfterAnyFailure
-            }
-        }
+    /// Why the attempt got no answer.
+    pub(crate) const fn failure(&self) -> &Failure {
+        &self.failure
     }
 }
 

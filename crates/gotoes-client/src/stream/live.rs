@@ -14,13 +14,12 @@ use tokio::time::Instant;
 use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
 use super::frame::{Frame, parse_id};
-use super::historical::in_stream_error;
 use super::lines::LineTooLong;
 use super::{Item, Reader, stream_event};
 use crate::event_object::decode_event;
 use crate::exchange::{Outgoing, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
-use crate::response::refusal;
+use crate::response::{in_stream_error, refusal};
 use crate::transport_error::Failure;
 use crate::{Client, Error, ResponseError, TransportError};
 
