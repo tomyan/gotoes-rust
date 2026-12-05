@@ -1,9 +1,9 @@
-Commit: 199ef833921799b8921c8cb32d7cb1b2caa6c0f2
+Commit: 13d347dc129bbef17bba84b12181579c8d1637bf
 Verdict: pass
 
 # Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
 
-Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac`, `3358f31`, `af9a761` and `199ef83`. `3358f31` merges origin/main `ea462d8` (slice M1); `af9a761` merges origin/main `7d85a78` (tidy-T6); `199ef83` merges main's `9dfc22e`, which changes only `FACTORY.md`, `TIDY.md` and `scripts/check` (a clippy stage for `gotoes-postgres` without its default features). None of these merges changes `crates/gotoes-client`, `crates/gotoes` or `Cargo.toml`.
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac`, `3358f31`, `af9a761`, `199ef83` and `13d347d`. `3358f31` merges origin/main `ea462d8` (slice M1); `af9a761` merges origin/main `7d85a78` (tidy-T6); `199ef83` merges main's `9dfc22e`, which changes only `FACTORY.md`, `TIDY.md` and `scripts/check` (a clippy stage for `gotoes-postgres` without its default features). None of those three merges changes `crates/gotoes-client`, `crates/gotoes` or `Cargo.toml`. `2522af8` merges main's `e162f16` (slice A8, the store traits of `gotoes`). `13d347d` renames `Client::get_event_by_seq` to `event_by_seq`, A8's name; the rename is the only change in `crates/gotoes-client` (code, doc example, `public-surface.txt`, and four calls in `tests/client/read.rs`). The MAPPING §9 row changes only the name and adds why. The K1 section's intro changes only in tense. The Go-tests row is unchanged. `gotoes-protocol` is unchanged, and `Cargo.toml` adds only the workspace dependency `futures-core`.
 
 `af9a761` changes `gotoes-protocol`, whose decoder tests some rows below rely on. I checked each change:
 - The batch response tests moved from `src/batch/tests.rs` to `src/batch/tests/response_tests.rs`. Every removed line reappears there verbatim, apart from the module header and an import.
@@ -12,7 +12,7 @@ Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference
 - `wire_name::read` now uses `FromStr` in place of the private `KnownName` trait, whose implementations each called `parse`, so its behaviour is the same.
 - The test files for error bodies, health and the append response are unchanged. Every `gotoes-protocol` test this report cites exists at `af9a761` and passes.
 
-`cargo test -p gotoes-client -p gotoes-protocol` was run at `af9a761` in the clean tree (CARGO_BUILD_JOBS=4, timeout 900 s), and `cargo test -p gotoes-client` again at `199ef83`. All pass. `gotoes-client` has 79 tests: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests. `gotoes-protocol` has 137, in four suites of 115, 4, 12 and 6.
+`cargo test -p gotoes-client -p gotoes-protocol` was run at `af9a761` in the clean tree (CARGO_BUILD_JOBS=4, timeout 900 s), and `cargo test -p gotoes-client` again at `199ef83` and at `13d347d`. All pass. `gotoes-client` has 79 tests: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests. `gotoes-protocol` has 137, in four suites of 115, 4, 12 and 6.
 
 ## Changes since `4099a5f` (`a79809e`, and the merge `b5feaac`)
 
