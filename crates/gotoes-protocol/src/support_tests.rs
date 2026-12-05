@@ -2,9 +2,15 @@
 
 use std::fmt::Debug;
 
+use gotoes::Seq;
 use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+
+/// The sequence `value`, which the test knows is 1 or more.
+pub(crate) fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("a test's sequence is 1 or more")
+}
 
 /// The sentence `T`'s decoder refuses `json` with, without the line and
 /// column `serde_json` adds. Panics when `json` decodes.
