@@ -1,9 +1,9 @@
-Commit: 38e23a13b6387bde5712df5ce1b44bfde10e7570
+Commit: a7bc1700b6054d0796b8aac27e0c2be6fe1fbab0
 Verdict: pass
 
 # Fidelity review, slice E4 (persisted watermark)
 
-Confirm pass on `38e23a1`, base `9dfc22e` (the first pass was on `b8c26fa`, base `ea462d8`). Go reference `/home/user/gotoes` at `d9c89c7`.
+Re-confirmed on the merge `a7bc170`, which brings origin/main `e162f16` (slice A8) into slice-E4. Between `38e23a1` and `a7bc170`, `crates/gotoes-postgres` is unchanged. `MAPPING.md` changes only outside the section "Persisted watermark (slice E4)", which is byte for byte the same (slice A8's traits and clock rows). The phase E slice 7 row for `Store.EraseAggregateEvents`, cited below, is still there. The earlier confirm pass was on `38e23a1`, base `9dfc22e`; the first pass was on `b8c26fa`, base `ea462d8`. Go reference `/home/user/gotoes` at `d9c89c7`.
 `timeout 580 cargo nextest run -p gotoes-postgres` (CARGO_BUILD_JOBS=4): 513 tests run, 513 passed, database tests included.
 
 Paths below are shortened: `pw/tests.rs` is `crates/gotoes-postgres/src/persisted_watermark/tests.rs`, and `wt/` is `crates/gotoes-postgres/src/database_tests/watermark_tests/`.

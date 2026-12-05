@@ -1,50 +1,31 @@
-Commit: 38e23a13b6387bde5712df5ce1b44bfde10e7570
+Commit: a7bc1700b6054d0796b8aac27e0c2be6fe1fbab0
 Verdict: pass
 
-Confirm pass of the cold review of slice E4 (`gotoes-postgres`: the persisted watermark, and founder decision 36), of `38e23a13b6387bde5712df5ce1b44bfde10e7570`. Base: origin/main at `9dfc22e` (`git diff 9dfc22e 38e23a1`). Go reference: `/home/user/gotoes` at `d9c89c7`.
+Second confirm pass of the cold review of slice E4 (`gotoes-postgres`: the persisted watermark, and founder decision 36), of `a7bc1700b6054d0796b8aac27e0c2be6fe1fbab0`. That commit merges origin/main `e162f16` (slice A8: the store and stream traits and the clock in `gotoes`) into slice-E4. Go reference: `/home/user/gotoes` at `d9c89c7`.
 
-The first round was of `b8c26fa59b8e4c80df95e7ec6d1050aef49e9671`: verdict fail, with 1 finding and 4 notes. Its report is the previous version of this file (committed in `f64b885`).
+## Rounds so far
 
-## What changed since b8c26fa
+- **First round**, of `b8c26fa59b8e4c80df95e7ec6d1050aef49e9671`: verdict fail, with 1 finding (`Error::source` against `MAPPING.md` rows 602 and 607) and 4 notes.
+- **First confirm pass**, of `38e23a13b6387bde5712df5ce1b44bfde10e7570`: pass. The finding was resolved by `4e53f89`, which rewords both rows to say that `Malformed`, `Load` and `Encode` give their held error's own source. The previous versions of this file hold both reports.
 
-- **`4e53f89`, `slice(E4)`:**
-  - rewords `MAPPING.md` rows 602 and 607;
-  - adds a check in `refusal_tests.rs`;
-  - names slice E7 in a deferred test row;
-  - rewraps the doc comment in `erasure/expired.rs`;
-  - gives `deadpool_postgres::Pool` in `connection_source.rs` a docs.rs link. The link is pinned to 0.14.2, the version in `Cargo.lock`.
-- **`ed23381`:** merges main `9dfc22e`. Its library changes are in `gotoes-authorise` and `gotoes-protocol`, outside this slice. It also adds the gate's "feature forms" stage.
-- **`9c6910b`:** the adversary's report, under `reviews/` only.
-- **`38e23a1`, `test:`:** changes four test files of this crate and nothing else.
+## What the merge changes
 
-`git diff --stat b8c26fa 38e23a1 -- crates/ ':!*tests*'` shows the slice's library code unchanged, apart from the two doc comments above. So the "Checked, no finding" list of the first round still holds:
-- `persisted_watermark.rs`, `persisted_watermark/error.rs`, `store/watermark.rs`, `checkpoint.rs`, `gap_marker.rs`, `system.rs`, `pq_text.rs`, `append/failure.rs` and `store.rs` are as reviewed.
+- `git diff 38e23a1 a7bc170 -- crates/gotoes-postgres` is empty, so the slice's code, tests, rows and public surface are as confirmed at `38e23a1`.
+- The merge changes `gotoes`. I checked that it changes nothing the slice relies on:
+  - **`gotoes::Seq`:** `crates/gotoes/src/seq.rs` is unchanged. Every `Seq` the slice uses (decision 36, the watermark cache, the checkpoint and gap marker functions, the erasure bounds) is as reviewed.
+  - **`PreparedEvent`:** A8 changes how `prepare.rs` encodes a payload. The private `prepare_at` now takes an `EncodePayload` bound, through `prepare/encode.rs`. The public `PreparedEvent::prepare` keeps its signature (`P: Payload`). The slice does not touch the append, and `append/failure.rs`'s `sequence_taken`, which the slice shares, uses no `gotoes` item that A8 changes.
+  - **`gotoes::StoreError` and `StoreErrorKind`:** moved to `gotoes/src/error/store_error.rs`. None of the slice's files uses them; only earlier slices' `error.rs`, `apply_schema.rs` and `table_name.rs` do, and they build and pass.
+  - **The clock seam:** `TIDY.md` "2026-12-05, slice E4" item 1 says that slice E2c moves the watermark's `now: &(dyn Fn() -> Timestamp + Sync)`, and the append's `now`, to `gotoes::Clock`, reading `Timestamp { wall: clock.now(), monotonic: clock.instant() }`. A8's trait has those two methods (`crates/gotoes/src/clock.rs:40-53`: `fn now(&self) -> OffsetDateTime`, `fn instant(&self) -> Instant`, and `sleep`). So the item holds as written, and the seam has the trait it names to move to.
+  - **`HealthReporter`** now requires `Send + Sync`. The slice does not implement it.
 
-Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at `38e23a1` exits 0 ("full gate passed"):
-- the tests stage ran 1309 tests, with PostgreSQL set up: 1309 passed, 0 skipped;
-- the new "feature forms" stage passes.
+Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at `a7bc170` exits 0 ("full gate passed"). Every stage passes, including "feature forms". The tests stage ran 1369 tests, with PostgreSQL set up: 1369 passed, 0 skipped.
 
-## First-round finding
+## Findings
 
-1. **`Error::source` against rows 602 and 607: resolved.**
-   - Row 602 now says `source` is the held error, except for `Malformed`, whose `source` is that error's own (the decoder's error, or none). `error.rs:54` does that, returning `malformed.source()`.
-   - Row 607 now says `source` is the held error, except for `Load` and `Encode`, whose `source` is that error's own, none for `Encode`; and for `Insert`, the driver's error. `error.rs:156-157` does that: `EncodeError` has no source (`system.rs`), so `Encode` gives `None`.
-   - Both rows now describe the code.
-   - `38e23a1` adds tests of these sources. `load_tests.rs` expects the decoder's error from a malformed load, and `cadence_tests.rs` downcasts the source of a failed load.
+None. The first-round finding stays resolved: `error.rs:54,156-157` and rows 602 and 607 are as confirmed at `38e23a1`.
 
-## First-round notes
+## Notes (do not change the verdict)
 
-1. `store/watermark.rs:236`, the `created` time with no UTC form sent with its own offset: unchanged. Still a note; it gives the same instant, and only a test clock can reach it.
-2. `cadence_tests.rs`, the "highest stored checkpoint never moves down" check that cannot fail: unchanged. Still a note.
-3. `refusal_tests.rs`, the login role created and never dropped: unchanged. Still a note.
-4. `erasure/expired.rs:36-37`: partly addressed. The new sentence now ends its own line. The next line, `A batch_size below 1 is refused ... The statement of Go's EraseExpiredEvents, which reads the`, is still longer than the lines around it. It is the same doc text otherwise, and style only.
-
-## New code since the first round
-
-- The tests in `38e23a1` are reviewed for the rules only.
-- Each new test names the Go code it checks in a comment. They are on the Go functions (`recordWatermarkIfDue`, `observePersistedWatermark`, `loadAndCache` and others), not Go tests, since the adversary added them.
-- They add no wait without a deadline: no new `sleep` or polling loop. They move the test clocks.
-- The commit changes no library code, as a `test:` commit must not (decision 47).
-- The `connection_source.rs` link changes only the rustdoc target; the text around it still says what the code does.
-
-No finding remains that changes behaviour, public API or the truth of a statement.
+1. The first round's notes 1 to 3 are unchanged, since the crate's code is: the `created` time with no UTC form, the "never moves down" check that cannot fail, and the test role that is never dropped. Note 4 is still partly addressed: one line of the `erasure/expired.rs` doc comment is long.
+2. The tests stage took 27.2 s of the 30 s the suite is allowed (`CLAUDE.md`); it took 18.9 s at `38e23a1`. Most of the rise comes from A8's tests; nextest reported 5 as slow. This is not for this slice to settle, but the next slice that adds database tests will reach the limit.
+3. Outside this slice: A8 adds `gotoes::EraseScope` and `gotoes::EraseScopeError`. `gotoes-postgres` still has its own `erasure::scope::validate_erase_scope` and `EraseScopeError` (slice P8). The overlap is for the slice that wires the store's erasure to the `gotoes` traits, not for E4.

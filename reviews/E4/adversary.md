@@ -1,7 +1,15 @@
-Commit: 38e23a13b6387bde5712df5ce1b44bfde10e7570
+Commit: a7bc1700b6054d0796b8aac27e0c2be6fe1fbab0
 Verdict: capped
 
 # Slice E4, test adversary, round 2 (the last)
+
+Re-stamped on a7bc1700b6054d0796b8aac27e0c2be6fe1fbab0, the merge of
+origin/main e162f16 (slice A8). This is not a third round.
+`git diff 38e23a1 a7bc170 -- crates/gotoes-postgres` is empty, and no file
+that defines `Seq` changed. On a7bc170, `cargo nextest run -p
+gotoes-postgres` passes all 513 tests. C01, C03, C06 and C09 were applied
+again to a7bc170 and each still passes all 513 tests. The findings below,
+made on 38e23a1, therefore hold for a7bc170 unchanged.
 
 Base origin/main 9dfc22e. Go reference d9c89c7. Round 1 reviewed b8c26fa
 and failed with eleven survivors. The library code under review is the same
