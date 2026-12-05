@@ -258,6 +258,7 @@ async fn given_an_identical_retry_then_the_error_carries_the_original_sequence()
         .expect_err("already exists");
 
     assert!(error.is_event_already_exists());
+    assert_eq!(error.existing_seq(), Some(first));
     let Error::Refused(refusal) = error else {
         panic!("not a refusal: {error:?}")
     };
@@ -289,6 +290,7 @@ async fn given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_s
         .expect_err("a conflict");
 
     assert!(error.is_idempotency_conflict());
+    assert_eq!(error.existing_seq(), Some(seq(12345)));
     let Error::Refused(refusal) = &error else {
         panic!("not a refusal: {error:?}")
     };

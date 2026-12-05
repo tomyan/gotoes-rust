@@ -17,25 +17,27 @@ use http::StatusCode;
 ///
 /// # Examples
 ///
-/// A carrier's quote appended twice with other content:
+/// A carrier's quote appended twice with other content: the stored
+/// sequence through [`StoreError::existing_seq`], and the reason from the
+/// body.
 ///
 /// ```
-/// use gotoes::{Seq, StoreError, StoreErrorKind};
+/// use gotoes::{Seq, StoreError};
 /// use gotoes_client::Error;
 /// use gotoes_protocol::ErrorKind;
 ///
-/// fn stored_sequence(error: &Error) -> Option<i64> {
-///     match error {
-///         Error::Refused(refusal) if refusal.is_idempotency_conflict() => {
-///             match refusal.body().kind {
-///                 ErrorKind::IdempotencyConflict { sequence, .. } => Some(sequence),
-///                 _ => None,
-///             }
+/// fn conflict(error: &Error) -> Option<(Seq, String)> {
+///     let Error::Refused(refusal) = error else {
+///         return None;
+///     };
+///     match &refusal.body().kind {
+///         ErrorKind::IdempotencyConflict { reason, .. } => {
+///             Some((refusal.existing_seq()?, reason.to_string()))
 ///         }
 ///         _ => None,
 ///     }
 /// }
-/// # let _ = stored_sequence;
+/// # let _ = conflict;
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
