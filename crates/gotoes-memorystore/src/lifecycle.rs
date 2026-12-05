@@ -180,16 +180,13 @@ async fn erase_expired_every_interval<C: Clock>(shared: Weak<Shared<C>>, started
 }
 
 /// When the run after the one due at `due` is due, at `now`: the next
-/// whole interval, or, when that has passed, the last whole interval
-/// before `now`, which is then run at once.
+/// whole interval after `due`, or, when that has passed, the last whole
+/// interval at or before `now`, which is then run at once.
 fn next_due(due: Instant, now: Instant) -> Instant {
-    let next = due + EXPIRED_ERASURE_INTERVAL;
-    if next > now {
-        return next;
-    }
-    let late = now.saturating_duration_since(next).as_nanos();
-    let passed = late / EXPIRED_ERASURE_INTERVAL.as_nanos();
-    next + EXPIRED_ERASURE_INTERVAL.saturating_mul(u32::try_from(passed).unwrap_or(u32::MAX))
+    let passed =
+        now.saturating_duration_since(due).as_nanos() / EXPIRED_ERASURE_INTERVAL.as_nanos();
+    let passed = u32::try_from(passed.max(1)).unwrap_or(u32::MAX);
+    due + EXPIRED_ERASURE_INTERVAL.saturating_mul(passed)
 }
 
 /// One run of the erasure, if the store is still started; whether it was.

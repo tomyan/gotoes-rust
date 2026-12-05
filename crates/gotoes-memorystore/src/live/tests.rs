@@ -13,8 +13,7 @@ use futures_core::Stream;
 use gotoes::{EraserStore, EventStore, Filter, Start};
 
 use crate::fixture_tests::{
-    DEADLINE, Now, QuoteReceived, live_from, next, next_seqs, quote_received, ready, scope, seqs,
-    started,
+    Now, QuoteReceived, live_from, next, next_seqs, quote_received, ready, scope, seqs, started,
 };
 use crate::{Error, MemoryStore};
 
@@ -155,6 +154,13 @@ fn append_or_open(store: &MemoryStore, appends: bool, rounds: usize) {
     }
 }
 
+/// How long the deadlock test's two threads may take. Go's is 60 s. The
+/// whole test took 0.6 s on the development machine in a debug build,
+/// beside the crate's other tests
+/// (2026-12-05), so 8 s leaves room for a much slower host and stays
+/// inside the test runner's 10 s.
+const DEADLOCK_BOUND: Duration = Duration::from_secs(8);
+
 // Go: TestAppendsConcurrentWithLatestNStreamCreationDoNotDeadlock
 #[test]
 fn given_appends_on_one_thread_when_latest_n_streams_are_made_on_another_then_both_finish() {
@@ -178,7 +184,7 @@ fn given_appends_on_one_thread_when_latest_n_streams_are_made_on_another_then_bo
     }
 
     for _ in 0..2 {
-        done.recv_timeout(DEADLINE)
+        done.recv_timeout(DEADLOCK_BOUND)
             .expect("appends and the making of LatestN streams finished: no deadlock");
     }
 }

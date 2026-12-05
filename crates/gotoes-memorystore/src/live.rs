@@ -101,7 +101,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
 
 /// Where a live stream starts: the sequence before its first event. Go:
 /// `liveStartCursor`, and the cursors of `createFromNowLiveStream` and
-/// `createLatestSchemaLiveStream`.
+/// `createLatestSchemaLiveStream`. An `AfterSeq` start reads from the
+/// first event, whose selection refuses every event up to the sequence.
 fn start_position(
     state: &State,
     selection: &Selection,
@@ -109,7 +110,6 @@ fn start_position(
     now: OffsetDateTime,
 ) -> Option<Seq> {
     match start {
-        Start::AfterSeq(after) => Some(*after),
         Start::Now => state.highest,
         Start::LatestN(latest) => {
             let selected: Vec<&Event> = selection.select(&state.events, now).collect();

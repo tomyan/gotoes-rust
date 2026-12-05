@@ -111,3 +111,21 @@ fn given_events_expired_long_ago_when_erased_on_demand_then_they_are_removed_and
         0
     );
 }
+
+// Go: TestEraseExpired_GivenALiveStreamBehindTheRemovedEvents_ThenItDeliversTheRestInOrder
+#[tokio::test]
+async fn given_a_live_stream_behind_a_removed_event_then_it_delivers_the_rest_in_order() {
+    let now = OffsetDateTime::now_utc();
+    let store = crate::fixture_tests::started();
+    let mut live = crate::fixture_tests::live_from(&store, Vec::new(), gotoes::Start::Beginning);
+    append_expiring(&store, "before", now + Duration::hours(1));
+    append_expiring(&store, "expired", now - Duration::minutes(10));
+    append_expiring(&store, "after", now + Duration::hours(1));
+
+    erase_expired_at(&mut store.write(), now);
+
+    assert_eq!(
+        crate::fixture_tests::next_ids(&mut live, 2).await,
+        ["before", "after"]
+    );
+}

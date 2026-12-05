@@ -210,11 +210,13 @@ impl<C: Clock + 'static> Blocking for MemoryStore<C> {
     }
 }
 
-/// How long a test waits for a stream's item that must come. Go's
-/// `deliveryDeadline`, which it says was chosen, not measured: a memory
-/// stream delivers in microseconds, and a read still waiting after it has
-/// failed.
-pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a test waits for a stream's item that must come. Chosen, not
+/// measured: a memory stream delivers in microseconds once the event is
+/// appended, and a read still waiting after a second has failed. Go's
+/// `deliveryDeadline` is 5 s, for PostgreSQL as well; at 5 s a broken
+/// store that never delivers keeps the many live tests waiting past the
+/// mutation gate's 20 s for the run.
+pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The next item of `stream`, which must come within [`DEADLINE`].
 pub(crate) async fn next<C: Clock>(stream: &mut QueryStream<C>) -> Result<StreamEvent, Error> {
