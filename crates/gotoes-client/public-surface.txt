@@ -64,8 +64,6 @@ src/error.rs: impl From<TransportError> for Error {
 src/error.rs: impl From<PrepareError> for Error {
 src/error.rs: impl From<EncodeError> for Error {
 src/error.rs: impl From<BaseUrlError> for Error {
-src/exchange.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/exchange.rs: impl Outgoing {
 src/exchange.rs: impl Client {
 src/lib.rs: pub use base_url::{BaseUrlError, BaseUrlReason};
 src/lib.rs: pub use client::Client;
@@ -123,7 +121,6 @@ src/settings.rs: pub const fn with_max_response_bytes(mut self, max_response_byt
 src/settings.rs: impl Default for Settings {
 src/transport_error.rs: #[derive(Debug, Clone)]
 src/transport_error.rs: pub struct TransportError {
-src/transport_error.rs: #[derive(Debug, Clone)]
 src/transport_error.rs: impl TransportError {
 src/transport_error.rs: #[must_use]
 src/transport_error.rs: pub const fn is_timeout(&self) -> bool {
