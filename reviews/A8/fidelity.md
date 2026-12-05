@@ -1,9 +1,17 @@
-Commit: 6d59a5426236f6efcbcce7f0141cafffe6124869
+Commit: fba54fa1a7ea205d27a68cd4c154be4d048eba34
 Verdict: pass
 
 # Slice A8: test fidelity review
 
-Base `795ec5c`. This review is of `6d59a54`, which fixes the finding from the review of `d22b6c8` (committed at `164be11`). Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (377 unit tests plus the integration test binaries).
+Base `795ec5c`. This review is of the merge commit `fba54fa`, which merges `origin/main` at `2b013f6` (slices E2b and I7) into slice-A8. The previous pass, on `6d59a54`, is committed at `1a7334f`; that commit fixed the finding from the review of `d22b6c8`. Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (379 unit tests plus the integration test binaries).
+
+A8's part of the merge (`git diff 6d59a54 fba54fa -- crates/gotoes`) only changes how `EventBatch::prepare` is called:
+- It takes E2b's `&mut BatchContext` in place of the separate default owner, time and `SeqRefMarkers`.
+- `batch/tests.rs`, `store/tests.rs` and `tests/public_api_store.rs` build a `BatchContext` from the same values they passed before.
+- Each of those files has the same number of tests as at `6d59a54` (10, 10 and 5), and no assertion was changed or removed.
+- The back-off, clock, erase scope, stream state and manual clock files are unchanged.
+- The `MAPPING.md` row for `EventBatch::prepare` now gives the `BatchContext` signature.
+- The line references below were checked again at `fba54fa`.
 
 No Go test is missing or weakened, and no Rust test asserts behaviour against Go's source.
 

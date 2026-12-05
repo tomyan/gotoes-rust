@@ -1,116 +1,90 @@
-Commit: 6d59a5426236f6efcbcce7f0141cafffe6124869
+Commit: fba54fa1a7ea205d27a68cd4c154be4d048eba34
 Verdict: capped
 
-# Slice A8: test adversary, round 2
+# Slice A8: test adversary, confirming pass on the merge commit
 
-Round 2 of 2 (the cap). Reviewed 6d59a5426236f6efcbcce7f0141cafffe6124869
-against the round-1 report's commit 164be11 (`git diff 164be11 6d59a54`).
-Each attempt was applied to a scratch worktree at the commit and run with
-`timeout 580 cargo nextest run -p gotoes --no-fail-fast` (424 tests;
-all pass at the commit). Paths are under `crates/gotoes/`.
+This pass stays within the two-round cap. It reviews the merge commit
+fba54fa1a7ea205d27a68cd4c154be4d048eba34 (origin/main 2b013f6, with slices
+E2b and I7, merged into slice-A8). Round 2 was capped on
+6d59a5426236f6efcbcce7f0141cafffe6124869; that report was committed at
+789a3a1, with d5 entered in TIDY.md. A8's change in the merge
+(`git diff 6d59a54 fba54fa -- crates/gotoes`):
+- `EventBatch::prepare` and `PreparedEvent::prepare` take E2b's
+  `&mut BatchContext` in place of `default_owner`, `now` and `markers`;
+- `prepare_at` reads the owner, time and markers from the context, and
+  keeps A8's `EncodePayload` encoding;
+- the batch tests build a `BatchContext` in place of `SeqRefMarkers`;
+- the back-off code and tests did not change.
+
+Each attempt was applied to a scratch worktree at the merge commit and
+run with `timeout 580 cargo nextest run -p gotoes --no-fail-fast` (426
+tests; all pass at the commit). Paths are under `crates/gotoes/`.
 
 ## Summary
 
-The four round-1 survivors (P1 to P4, `EventBatch::push` dropping the
-owner, erasure or origin) are now caught by
-`batch::tests::given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept`.
-The lazy `EventBatch::prepare` iterator and its end after a refusal held
-against every variant tried. One variant of the new doubling loop
-passed: plain `*=` in place of `saturating_mul`, which panics only when
-`max_backoff` is above half of `Duration::MAX` and only after a wait of
-more than 2^62 seconds. That is class (b). Round 2 is the last round, so
-the verdict is `capped`.
+The merge weakened nothing the earlier variants depended on. Every
+variant caught in rounds 1 and 2 that touches the merged code is still
+caught. Two new variants check how `prepare_at` was resolved (the
+batch's time and the batch's default owner), and both are caught. The
+round-2 class (b) survivor d5 still passes, so the verdict stays
+`capped`.
 
-## Round-1 survivors, retried
+## Earlier variants, rerun on the merge commit
 
-| # | Wrong implementation (round-1 diff, unchanged) | Caught by |
+| # | Wrong implementation | Caught by |
 |---|---|---|
 | P1 | `push` rebuilds the params with `EventParams::new` and copies only owner, namespace and id | `batch::tests::given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept` |
 | P2 | `push` sets `erasure: None` | the same test |
 | P3 | `push` sets `origin: Default::default()` | the same test |
 | P4 | `push` sets `owner: None` | the same test |
+| i1 | the iterator does not end after a refusal (`refused` never set) | `batch::tests::given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended` |
+| i2 | every event prepared on the first advance (eager loop into a `Vec`, stopping at the first refusal, through `&mut *batch`) | `batch::tests::given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterator_reaches_it` |
+| i3 | the refusal is not yielded (`prepared.is_ok().then_some(prepared)`) | `batch::tests::given_a_refusal_when_the_iterator_...`, `given_a_reference_to_its_own_position_...`, `given_a_batch_from_one_event_an_iterator_or_an_extension_...`, `given_a_refusal_at_one_position_...` |
+| d5 | `wait *= 2` in place of `wait.saturating_mul(2)` in `BackoffOptions::backoff` | none: passes (see below) |
 
-## New behaviours: attempts that were caught
+The diffs are the ones in the round-1 and round-2 reports. For i1, i2
+and i3, the round-2 diffs were reapplied by hand, because
+`prepare_at(position, params, batch)` changed the context lines. The
+round-1 variants that ran through the eager `collect` (m7, m8) and the
+back-off variants (b1 to b4, d1, d2) run through code the merge did not
+change, apart from the signature, so I did not run them again.
 
-### i1. The iterator does not end after a refusal
+## Resolution of `prepare_at`
 
-```diff
--            refused = prepared.is_err();
-+            let _ = &mut refused;
-             Some(prepared)
-```
-
-Caught by `batch::tests::given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended`.
-
-### i2. Every event is prepared on the first advance (eager, stopping at the first refusal)
-
-```diff
--        let mut events = self.events.into_iter().enumerate();
--        let mut refused = false;
--        std::iter::from_fn(move || {
--            if refused {
--                return None;
--            }
--            let (position, params) = events.next()?;
-+        let mut all = Vec::new();
-+        for (position, params) in self.events.into_iter().enumerate() {
-             let prepared = prepare_at(position, params, default_owner, now, markers)
-                 .map_err(|cause| PrepareError::new(position, cause));
--            refused = prepared.is_err();
--            Some(prepared)
--        })
-+            let refused = prepared.is_err();
-+            all.push(prepared);
-+            if refused {
-+                break;
-+            }
-+        }
-+        all.into_iter()
-```
-
-Caught by `batch::tests::given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterator_reaches_it`.
-
-### i3. The refusal is not yielded; the iterator just ends
+### r1. The ULID time is read from the wall clock, not from the batch
 
 ```diff
-             refused = prepared.is_err();
--            Some(prepared)
-+            prepared.is_ok().then_some(prepared)
+--- a/crates/gotoes/src/prepare.rs
++++ b/crates/gotoes/src/prepare.rs
+-    let key = event_key(&params, batch.default_owner(), batch.now())?;
++    let key = event_key(&params, batch.default_owner(), OffsetDateTime::now_utc())?;
 ```
 
-Caught by `batch::tests::given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended`,
-`given_a_refusal_at_one_position_...`, `given_a_reference_to_its_own_position_...`
-and `given_a_batch_from_one_event_an_iterator_or_an_extension_...`.
+Caught by `prepare::tests::given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given`,
+`given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_refused`,
+`given_times_at_the_ends_of_a_ulids_range_when_prepared_then_each_is_its_time_part`
+and `public_api_payload::given_refused_parameters_when_prepared_then_each_refusal_is_a_store_error_with_its_position`.
 
-### d1. The doubling loop has no early stop at `max_backoff`
+### r2. The batch's default owner is not applied
 
 ```diff
-         for _ in 1..count {
--            if wait >= self.max_backoff {
--                break;
--            }
-             wait = wait.saturating_mul(2);
-         }
+-    let key = event_key(&params, batch.default_owner(), batch.now())?;
++    let key = event_key(&params, "", batch.now())?;
 ```
 
-Caught (by nextest's 10 s timeout) by
-`backoff::tests::given_a_long_run_of_errors_then_the_doubling_saturates_at_the_longest`
-and `given_a_longest_wait_far_above_the_first_then_the_wait_doubles_past_32_doublings_as_gos_does`,
-which call `backoff(u32::MAX)`.
+Caught by six tests, among them
+`batch::tests::given_events_of_two_payload_types_when_prepared_then_each_is_prepared_at_its_position_in_order`
+(which asserts `prepared[0].key.owner == "shipper-1"`),
+`prepare::context_tests::given_one_context_for_a_batch_when_two_events_are_prepared_then_a_marker_is_not_handed_out_twice`
+and `prepare::tests::given_parameters_with_only_the_required_values_when_prepared_then_the_defaults_are_applied`.
 
-### d2. One doubling too many
-
-```diff
--        for _ in 1..count {
-+        for _ in 0..count {
-```
-
-Caught by eight `backoff::tests` tests, among them
-`given_consecutive_errors_then_each_wait_doubles_up_to_the_longest`.
-
-The round-1 back-off variants (limit `>=`, cap before doubling, limit
-checked before `StreamClosed`, count reset after each error) test the
-code that this round did not change, and I did not run them again.
+The markers cannot be resolved wrongly in the same way: `BatchContext`
+owns its `SeqRefMarkers`, and the marker source is not `Clone`, so
+`EventBatch::prepare` cannot make a fresh context for each event. A
+marker handed out twice in one batch is caught by
+`prepare::context_tests::given_one_context_for_a_batch_when_two_events_are_prepared_then_a_marker_is_not_handed_out_twice`
+and by the `batch_draws == 1` assertion in
+`batch::tests::given_events_of_two_payload_types_...`.
 
 ## Attempts that passed
 
@@ -126,24 +100,19 @@ code that this round did not change, and I did not run them again.
 +            wait *= 2;
 ```
 
-Caught by: none (424 passed). `Duration`'s `*=` panics on overflow. The
-early stop keeps `wait` below `max_backoff` before each doubling, so an
-overflow needs `max_backoff` above `Duration::MAX / 2` and a wait above
-`Duration::MAX / 2` (for example `initial_backoff` of
-`Duration::MAX / 2 + 1 ns` with `max_backoff` of `Duration::MAX`, at the
-second consecutive error). The only test with a huge maximum, `huge` in
-`given_a_long_run_of_errors_...`, sets `initial_backoff` to
-`Duration::MAX` too, so it stops before doubling; `options(1, u64::MAX)`
-sets a maximum of `u64::MAX` ms, far below `Duration::MAX / 2`. Under
-the system clock the panic comes only after the previous wait, which is
-longer than 2^62 s, so no application reaches it; on a clock an
-application controls, it does. The variant is a plain mistake, made
+Caught by: none (426 passed). The finding has not changed since round 2.
+`Duration`'s `*=` panics on overflow. The early stop keeps `wait` below
+`max_backoff` before each doubling, so the panic needs `max_backoff`
+above `Duration::MAX / 2` and a wait above `Duration::MAX / 2` (for
+example `initial_backoff` of `Duration::MAX / 2 + 1 ns` with
+`max_backoff` of `Duration::MAX`, at the second consecutive error).
+Under the system clock the panic comes only after a wait longer than
+2^62 s, so no application reaches it. It is a plain mistake, made
 without intent, on inputs outside any realistic use: class (b).
 
-Test needed: in `src/backoff/tests.rs`, with `max_backoff` set to
-`Duration::MAX` and `initial_backoff` set to `Duration::MAX / 2` plus one
-nanosecond (or a small `initial_backoff` and a count past 100), assert
-that `backoff(2)` (or `backoff(200)`) is `Duration::MAX`.
+Test needed: in `src/backoff/tests.rs`, options with `max_backoff` of
+`Duration::MAX` and `initial_backoff` of `Duration::MAX / 2` plus one
+nanosecond, asserting `backoff(2) == Duration::MAX`.
 
 ## Class (c) variants that passed
 
@@ -157,4 +126,5 @@ None.
   passes `Duration::MAX / 2`. Test that would refuse it: in
   `crates/gotoes/src/backoff/tests.rs`, options with `max_backoff` of
   `Duration::MAX` and `initial_backoff` of `Duration::MAX / 2 + 1 ns`,
-  asserting `backoff(2) == Duration::MAX`.
+  asserting `backoff(2) == Duration::MAX`. (Already entered in TIDY.md
+  at 789a3a1.)
