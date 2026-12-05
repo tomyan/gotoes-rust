@@ -1,7 +1,36 @@
-Commit: a2bc2b6d50291f378da02ed35d230f94ab878a3d
+Commit: 4aa7abc569491332c19ab48ba66ae1115188361a
 Verdict: capped
 
-# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6
+# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6 and at 4aa7abc
+
+## Confirmed at 4aa7abc (not a third round)
+
+A confirm-only pass over `git diff a2bc2b6 4aa7abc`, which answers the fidelity review. The kit's library code changes in two places: `assert_time_erasure` (`contract/appends.rs`) now requires `detail()` to be `StoreErrorDetail::EventNotFound` carrying the expired event's sequence, in place of the text check `names_seq` (removed); and `seq_ref::repeated` (`contract/seq_ref.rs`) requires `detail()` to be `EventAlreadyExists` or `IdempotencyConflict` with `seq == None`. On the test side, `FaultyError::detail` passes the memory store's detail through and drops it under `ErrorsAsOther` and the new fault `NoDetail`, and two `refused!` tests use `NoDetail` (`time_erasure_refuses_no_detail`, `repeats_refuse_no_detail`).
+
+Worktree under the scratch directory at 4aa7abc, own target directory, removed afterwards. Every run was `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run --no-fail-fast -p gotoes-testkit -p gotoes-memorystore`; the unchanged commit passes all 325 tests. Only the changed lines were weakened.
+
+| Variant | Edit | Result |
+|---|---|---|
+| TE1 | `assert_time_erasure`: detail check deleted | caught: `time_erasure_refuses_no_detail`, `time_erasure_refuses_another_sequence_named` |
+| TE2 | `Some(EventNotFound(_)) => Some(seq)` (sequence not compared) | caught: `time_erasure_refuses_another_sequence_named` |
+| TE3 | `_ => None` becomes `Some(_) => Some(seq), None => None` (any other variant accepted) | **passes**, class (c) |
+| TE4 | `_ => Some(seq)` (no detail accepted) | caught: `time_erasure_refuses_no_detail` |
+| TE5 | `assert!(error.detail().is_some())` | caught: `time_erasure_refuses_another_sequence_named` |
+| DR1 | `repeated`: detail check deleted | caught: `repeats_refuse_no_detail` |
+| DR2 | `Some(EventAlreadyExists(_)) => Some(None)`, same for `IdempotencyConflict` (sequence not compared) | **passes**, class (b) |
+| DR3 | `EventAlreadyExists` arm dropped | caught: `memory_store::the_memory_store_keeps_the_seq_ref_encoding_contract`, memory store `contracts::given_the_seq_ref_encoding_contract_then_the_store_keeps_it` |
+| DR4 | `IdempotencyConflict` arm dropped | caught: the same two |
+| DR5 | `_ => None` becomes `Some(_) => Some(None), None => None` (any other variant accepted) | **passes**, class (c) |
+| DR6 | `_ => Some(None)` (no detail accepted) | caught: `repeats_refuse_no_detail` |
+| DR7 | `assert!(refusal.detail().is_some())` | **passes**, class (b) |
+
+**DR2 and DR7, class (b).** No fault gives an in-batch repeat a detail whose `seq` is `Some` (`InventedExistingSeq` changes `existing_seq()` only and passes the detail through with `seq: None`), so the new sequence comparison in `repeated` is reached by no test. The store it would show is one whose detail names a sequence for an event repeated in its batch while its `existing_seq()` says `None`. The provided `existing_seq` reads the held error's or the detail's sequence, so the two disagree only in a store that overrides `existing_seq` on its own: an unusual store, hence (b) and not (a). DR7 is the natural lazy form of the check (it also accepts a detail of another variant). One test refuses both: a fault whose in-batch repeats carry a detail with `seq: Some(..)` while kind, `existing_seq()` (`None`) and `conflict_reason()` stay as the memory store gives them, refused by `seq_ref::repeat_kinds`.
+
+**TE3 and DR5, class (c).** Each keeps the wanted arm and adds a catch-all arm that returns the very value the test wants (`Some(seq)`, `Some(None)`) for any other variant: it defeats the check by knowing its value, and an author does not write it by accident. The lazy forms of "accept any detail" (TE4, TE5, DR6) are caught, and DR7 is listed above. Listed under "Class (c) variants that passed" with the tests that would refuse them.
+
+**No existing survivor becomes worse.** `names_seq` is gone, but no survivor edited it (A1, the only earlier variant in `assert_time_erasure`, edits the expiry and stays caught by `time_erasure_writes_its_expiry_away_from_utc`; it is not affected by the change). SR10, the one survivor in `seq_ref::repeat_kinds`, applies as written and still passes (325 passed); with it the two literal repeats skip the new detail check along with the others, which is what SR10 already drops, so its reach and class (a) are unchanged. No other survivor touches the changed lines, and `FaultyError` overrides `kind`, `existing_seq` and `conflict_reason` as before, so every fault that refused a variant still breaks the store in the same way.
+
+The verdict stays `capped`: 26 variants of class (a) or (b) pass (14 of class (a), 12 of class (b)): the 24 of a2bc2b6, and DR2 and DR7. Both are added to "Entries for TIDY.md".
 
 ## Confirmed at a2bc2b6 (not a third round)
 
@@ -605,9 +634,81 @@ A store whose `append_event_from_snapshot` reports success without calling the b
 
 Test needed: a fault whose `append_event_from_snapshot` returns a sequence without calling the builder, refused by `assert_snapshot_append`.
 
+### DR2 (confirm at 4aa7abc): `repeated` does not compare the sequence its refusal's detail carries
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/seq_ref.rs
++++ b/crates/gotoes-testkit/src/contract/seq_ref.rs
+@@ -257,8 +257,8 @@ async fn repeated<F: StoreFactory>(factory: &F, repeat: Repeat) {
+         let carried = match refusal.detail() {
+-            Some(StoreErrorDetail::EventAlreadyExists(error)) => Some(error.seq),
+-            Some(StoreErrorDetail::IdempotencyConflict(error)) => Some(error.seq),
++            Some(StoreErrorDetail::EventAlreadyExists(_)) => Some(None::<gotoes::Seq>),
++            Some(StoreErrorDetail::IdempotencyConflict(_)) => Some(None),
+             _ => None,
+         };
+```
+
+Result: no test failed. Class (b).
+
+A store whose detail names a sequence for an event repeated within its batch (Go's `Sequence` is 0 there) passes `assert_seq_ref_encoding`, provided its `existing_seq()` still says `None`, which the case checks separately. With the provided `existing_seq` the two agree, so only a store that overrides `existing_seq` apart from its detail shows it. No fault sets the detail's sequence: `InventedExistingSeq` changes `existing_seq()` only.
+
+Test needed: a fault whose in-batch repeats carry a detail with `seq: Some(..)` while kind, `existing_seq()` and `conflict_reason()` stay as the memory store gives them, refused by `seq_ref::repeat_kinds`.
+
+### DR7 (confirm at 4aa7abc): `repeated` checks only that a detail is present
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/seq_ref.rs
++++ b/crates/gotoes-testkit/src/contract/seq_ref.rs
+@@ -256,12 +256,7 @@ async fn repeated<F: StoreFactory>(factory: &F, repeat: Repeat) {
+-        let carried = match refusal.detail() {
+-            Some(StoreErrorDetail::EventAlreadyExists(error)) => Some(error.seq),
+-            Some(StoreErrorDetail::IdempotencyConflict(error)) => Some(error.seq),
+-            _ => None,
+-        };
+-        same(&carried, &Some(None), "the sequence the refusal carries");
++        assert!(refusal.detail().is_some());
+```
+
+Result: no test failed. Class (b). The natural lazy form of the check; it lets through DR2's store and also one whose detail is of a variant that disagrees with its kind. The test named under DR2 refuses it (as does the one named under DR5 for the second store).
+
 ## Class (c) variants that passed
 
-None. Each variant is one deleted, loosened or moved line, or a smaller number, that an author could write without meaning to.
+Rounds 1 and 2: none. Each variant there is one deleted, loosened or moved line, or a smaller number, that an author could write without meaning to.
+
+Confirm at 4aa7abc: two.
+
+### TE3 (confirm at 4aa7abc): `assert_time_erasure` accepts a detail of any other variant
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/appends.rs
++++ b/crates/gotoes-testkit/src/contract/appends.rs
+@@ -55,7 +55,8 @@ pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
+                 let found = match error.detail() {
+                     Some(StoreErrorDetail::EventNotFound(found)) => Some(found.seq),
+-                    _ => None,
++                    Some(_) => Some(seq),
++                    None => None,
+                 };
+```
+
+Result: no test failed. Class (c): the catch-all returns the value the test wants. It lets through a store whose refusal has kind `EventNotFound` and a detail of another variant (for example `SequenceNotCommitted`). Test that would refuse it: a fault whose not-found read keeps kind `EventNotFound` and carries a `SequenceNotCommitted` detail for the same sequence, refused by `assert_time_erasure`.
+
+### DR5 (confirm at 4aa7abc): `repeated` accepts a detail of any other variant
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/seq_ref.rs
++++ b/crates/gotoes-testkit/src/contract/seq_ref.rs
+@@ -259,7 +259,8 @@ async fn repeated<F: StoreFactory>(factory: &F, repeat: Repeat) {
+             Some(StoreErrorDetail::EventAlreadyExists(error)) => Some(error.seq),
+             Some(StoreErrorDetail::IdempotencyConflict(error)) => Some(error.seq),
+-            _ => None,
++            Some(_) => Some(None),
++            None => None,
+         };
+```
+
+Result: no test failed. Class (c), for the same reason as TE3. Test that would refuse it: a fault whose in-batch repeat keeps its kind, `existing_seq()` and `conflict_reason()` and carries a detail of another variant (for example `EventNotFound`), refused by `seq_ref::repeat_kinds`. The same test refuses DR7's acceptance of another variant; DR7's and DR2's acceptance of a sequence needs the test named under DR2.
 
 ## Round-2 survivors now caught
 
@@ -1154,7 +1255,7 @@ A sixth, D4 (the snapshot case ignores a refused append), is A6b above, caught b
 
 ## Entries for TIDY.md
 
-One entry per variant that still passes at a2bc2b6 (round 2, re-checked at 7de5239, confirmed at a2bc2b6), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6 and its entry is removed; the other 24 are as at 7de5239:
+One entry per variant that still passes at 4aa7abc (round 2, re-checked at 7de5239, confirmed at a2bc2b6 and at 4aa7abc), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6 and its entry is removed; the 24 that follow it are as at 7de5239, and DR2 and DR7 are new at 4aa7abc:
 
 - `reviews/TK1/adversary.md`, N5, class (a): `historical_read` reads as many events as appended, without comparing their sequences. Test needed: a fault that yields a historical query's events newest first, refused by `lifecycle::historical_without_start` and `historical_after_close`.
 - `reviews/TK1/adversary.md`, N6, class (a): `historical_after_close` appends both events before the close. Test needed: a fault under which `add_event` is refused after a close, refused by `lifecycle::historical_after_close`.
@@ -1180,3 +1281,5 @@ One entry per variant that still passes at a2bc2b6 (round 2, re-checked at 7de52
 - `reviews/TK1/adversary.md`, SR4, class (b): the random case's batch holds 20 events, not 200. Test needed: the test of SR3.
 - `reviews/TK1/adversary.md`, D2, class (b): the snapshot case counts an appending task that panicked as an append that finished. Test needed: a fault whose `add_event` panics for the event `during`, refused by `assert_snapshot_append` (for example `refused!(snapshot_append_refuses_a_panicking_append: Plain(Fault::PanicOn("during")), super::assert_snapshot_append)`).
 - `reviews/TK1/adversary.md`, D8, class (b): the snapshot case passes when the builder was never called. Test needed: a fault whose `append_event_from_snapshot` returns a sequence without calling the builder, refused by `assert_snapshot_append`.
+- `reviews/TK1/adversary.md`, DR2, class (b): `seq_ref::repeated` does not compare the sequence its refusal's detail carries. Test needed: a fault whose in-batch repeats carry a detail with `seq: Some(..)` while kind, `existing_seq()` (`None`) and `conflict_reason()` are kept, refused by `seq_ref::repeat_kinds`.
+- `reviews/TK1/adversary.md`, DR7, class (b): `seq_ref::repeated` checks only that a detail is present. Test needed: the test of DR2.

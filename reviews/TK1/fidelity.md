@@ -1,5 +1,81 @@
-Commit: a2bc2b6d50291f378da02ed35d230f94ab878a3d
+Commit: 4aa7abc569491332c19ab48ba66ae1115188361a
 Verdict: fail
+
+# Fidelity review, slice TK1 (round six, re-confirm at 4aa7abc)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit 4aa7abc against round five's a2bc2b6 (`git diff a2bc2b6
+4aa7abc`). Kit paths are under `crates/gotoes-testkit/src/`.
+
+At 4aa7abc, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory
+(`/tmp/claude-0/s/462971707729/scratchpad/tk1-target`): kit 150 unit
+(148 + the two new `refused!` tests), 10 and 4 integration; memory store 155
+unit, 9, 1 and 4 integration.
+
+## Round six: verdict
+
+Fail, on one narrow point. Two of round five's three findings are answered
+as Go has them; the third (the duplicate-at-0 repeats) is answered with a
+check looser than the Rust form of Go's `IsEventAlreadyExists`, and the same
+looseness now applies to the two conflict repeats.
+
+| Round-five finding | Go asserts | Kit asserts at 4aa7abc | Status |
+|---|---|---|---|
+| `time_erasure_contract.go`: expired event at +09:00 hidden by sequence and query | `errors.As(err, &notFound)`; `notFound.Sequence == seq` (lines 33-36); empty query | `assert_time_erasure`: `kind() == EventNotFound`; `detail()` is `Some(StoreErrorDetail::EventNotFound(found))` with `found.seq == seq`; empty query | **ported**. This is the MAPPING form of `errors.As` (B2 row). The text check is gone, which Go never made. New fault `NoDetail` (kind, text, `existing_seq`, `conflict_reason` kept, `detail` `None`) is refused (`time_erasure_refuses_no_detail`); `OtherSeqNotFound` and `ErrorsAsOther` still refuse it. MAPPING row `testutil.RunTimeErasureContract` now says the same |
+| `seq_ref_encoding_contract.go`: repeated key, same payload: duplicate at 0 | `duplicate, ok := gotoes.IsEventAlreadyExists(err); require.True(ok); duplicate.Sequence == 0` (lines 230-232) | `repeated`: `kind() == EventAlreadyExists`; `existing_seq() == None`; `detail()` is **either** `EventAlreadyExists(e)` **or** `IdempotencyConflict(e)` with `e.seq == None`; `conflict_reason() == None`; nothing stored | **weakened** (narrowly). Go's `ok` is true only for the type `ErrEventAlreadyExists`; its Rust form is `detail()` being the `EventAlreadyExists` variant. The kit accepts the other variant too. A store error with kind `EventAlreadyExists`, `detail()` `IdempotencyConflict { seq: None, .. }` and its own `conflict_reason` giving `None` passes the kit, and Go's check would refuse the equivalent. The trait says the variant "agrees with kind" (`crates/gotoes/src/error/store_error.rs`, doc of `detail`), but the kit is where a store's conformance is checked, and nothing else in the case checks that agreement. Round five's prescribed fix was the `EventAlreadyExists` variant alone |
+| same: literal equal to the reference as written: duplicate at 0 | as above (lines 256-258) | as above | **weakened**, same point |
+| same: different payload: conflict | `require.ErrorAs(err, &conflict)` with `ErrIdempotencyConflict`; `conflict == {Sequence: 0, Reason: "payload differs"}` (lines 242-244) | kind `IdempotencyConflict`; `existing_seq() == None`; `detail()` either variant with `seq == None`; `conflict_reason() == Some(PayloadDiffers)` | ported in round five, and not made weaker here: the new check only adds. Same gap as above when read as the Rust form of `ErrorAs` (an `EventAlreadyExists { seq: None }` detail passes if `conflict_reason` is overridden), so the one fix covers it |
+| same: literal equal to the sequence it would take: conflict | as above (lines 270-272) | as above | as the row above |
+| memory store test `given_an_expired_event_written_in_another_zone_...` mislabelled | — | comment now: "Go: RunTimeErasureContract (internal/testutil/time_erasure_contract.go), which the kit's assert_time_erasure also runs: here the memory store's refusal is compared by value." Inputs are Go's (a minute before now, +09:00, id `expired-non-UTC`); it compares `Err(Error::EventNotFound(EventNotFound::new(seq)))` and an empty query | **answered**; names its Go test as CLAUDE.md requires |
+
+Fix for the remaining point, in `contract/seq_ref.rs` `repeated`: pair the
+variant with `repeat.kind`, for example
+
+```rust
+let carried = match (repeat.kind, refusal.detail()) {
+    (StoreErrorKind::EventAlreadyExists, Some(StoreErrorDetail::EventAlreadyExists(error))) => Some(error.seq),
+    (StoreErrorKind::IdempotencyConflict, Some(StoreErrorDetail::IdempotencyConflict(error))) => Some(error.seq),
+    _ => None,
+};
+```
+
+(and, for the conflicts, optionally `error.reason == PayloadDiffers` from the
+detail, which is the field Go's `require.Equal` reads), with a `refused!`
+fault whose `detail` gives the other repeat variant with `seq: None` while
+`kind` and `conflict_reason` are the memory store's.
+
+`TIDY.md` item 16 says the kit requires "`EventAlreadyExists` or
+`IdempotencyConflict` with no sequence for each repeat", which describes the
+code as it is; the MAPPING seq-ref row ("its `detail` Go's typed error with
+no sequence, as Go's `IsEventAlreadyExists` and `IsIdempotencyConflict` read
+it") describes the fix, not the code.
+
+## Round six: nothing else regressed
+
+- `faulty_store_tests.rs`: `FaultyError::detail` passes the memory store's
+  detail through, dropped under `ErrorsAsOther` and `NoDetail`. Before
+  4aa7abc it gave the trait's provided `detail` (`held_store_error` is
+  `None`), so `None` for every fault; the existing faults that test details
+  (`NoExistingSeq`, `InventedExistingSeq`, `NoConflictReason`,
+  `NotFoundBySeq`, `OtherSeqNotFound`) override `existing_seq` and
+  `conflict_reason` themselves and are unaffected. All `refused!` tests pass.
+- `batch_retried` is unchanged (`existing_seq() == Some(seqs[0])`); round
+  five's status (ported) stands.
+- `names_seq` is removed with its only caller.
+- No other kit case, Go case or MAPPING row changed. Every other Go case
+  keeps its round-four status (tables in the earlier record below).
+
+### New Rust tests with no Go test (round six)
+
+`time_erasure_refuses_no_detail` and `repeats_refuse_no_detail` are tests
+of the kit (fault tests), not of a store; each checks that a Go-mapped case
+fails a store that breaks it. Not unsupported behaviour.
+
+---
+
+# Earlier record (round five, at a2bc2b6, verdict fail)
+
 
 # Fidelity review, slice TK1 (round five, re-confirm after the B2 merge)
 

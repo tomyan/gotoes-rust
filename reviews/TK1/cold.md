@@ -1,5 +1,103 @@
-Commit: a2bc2b6d50291f378da02ed35d230f94ab878a3d
+Commit: 4aa7abc569491332c19ab48ba66ae1115188361a
 Verdict: fail
+
+# Cold review, slice TK1: fourth confirm pass (TIDY item 14, the kit reads `detail`)
+
+Checked `git diff a2bc2b6 4aa7abc`. d3be2a6 changes only `reviews/TK1/`.
+Outside `reviews/`, 4aa7abc changes `MAPPING.md` (two area T rows),
+`TIDY.md` (items 14 and 16), one comment in
+`crates/gotoes-memorystore/src/query/tests.rs`, and five files under
+`crates/gotoes-testkit/src/contract/`. Go reference: `/home/user/gotoes` at
+d9c89c7.
+
+I ran `scripts/check full` at 4aa7abc (own target directory,
+CARGO_BUILD_JOBS=4). It exited 0 with "full gate passed".
+
+## The earlier finding (a2bc2b6): resolved
+
+- `TIDY.md:769`, item 14, now says that until a2bc2b6 the fault test
+  swapped the query for a historical one, and that the fault now keeps the
+  query live and the test refuses D6. This matches
+  `contract/faulty_store_tests.rs` and the D6 bullet marked **Done**.
+
+## Finding at 4aa7abc
+
+1. `crates/gotoes-testkit/src/contract/seq_ref.rs:259-264` (`repeated`)
+   accepts either detail variant for every repeat, whatever the expected
+   kind. Go does not.
+   - What Go checks:
+     - The two duplicate-at-0 cases (`internal/testutil/seq_ref_encoding_contract.go:230-232`
+       and `:256-258`) call `gotoes.IsEventAlreadyExists(err)`. That
+       returns `ok` only when `errors.As` finds an `ErrEventAlreadyExists`
+       (`errors.go:85-95`).
+     - The two conflict cases (`:242-244`, `:270-272`) call
+       `require.ErrorAs` with an `ErrIdempotencyConflict` target.
+   - What the kit checks: `kind() == repeat.kind`, and then that
+     `detail()` is `EventAlreadyExists` *or* `IdempotencyConflict` with
+     `seq == None`. Nothing ties the detail's variant to `repeat.kind`.
+     `StoreError::detail` documents that "the variant agrees with `kind`"
+     (`crates/gotoes/src/error/store_error.rs:163`), but no check in the
+     kit enforces it.
+   - How I know: in a scratch worktree of 4aa7abc I changed
+     `FaultyError::detail` so that, under `Fault::NoDetail`, an
+     `EventAlreadyExists` detail is returned as
+     `StoreErrorDetail::IdempotencyConflict(&IdempotencyConflict::new(None, PayloadDiffers))`.
+     The kind stays `EventAlreadyExists`. The test
+     `repeats_refuse_no_detail` then failed with "the case passed on a
+     store that breaks it". So `seq_ref::repeat_kinds` passes a store whose
+     duplicate refusal Go's `IsEventAlreadyExists` reads as `ok == false`.
+   - This changes which stores the kit accepts, so the verdict is fail.
+   - The text describes the code accurately but is weaker than Go:
+     - `TIDY.md` item 16 says "`EventAlreadyExists` or `IdempotencyConflict`
+       with no sequence for each repeat", which is what the code does.
+     - The `MAPPING.md` row for `RunSeqRefEncodingContract` says "its
+       `detail` Go's typed error with no sequence, as Go's
+       `IsEventAlreadyExists` and `IsIdempotencyConflict` read it". Go
+       reads the one typed error that the case expects.
+   - Fix: make the case require the variant that matches the expected
+     kind:
+     - `StoreErrorDetail::EventAlreadyExists` with `seq == None` when
+       `repeat.kind` is `EventAlreadyExists`;
+     - `StoreErrorDetail::IdempotencyConflict` with `seq == None` when it
+       is `IdempotencyConflict`. For a conflict, Go compares the whole
+       struct (`{Sequence: 0, Reason: "payload differs"}`), so the case
+       could also read `reason` from the detail.
+     - Add a `refused!` fault test whose detail has the wrong variant, as
+       above, and update the row and item 16 to match.
+
+## Checked and correct
+
+- `assert_time_erasure` (`contract/appends.rs:56-60`) requires
+  `detail()` to be `StoreErrorDetail::EventNotFound` and the found `seq`
+  to equal the appended sequence. This is Go's `errors.As(err, &notFound)`
+  and `notFound.Sequence == seq` (`time_erasure_contract.go:34-36`). The
+  `names_seq` helper and the `Seq` import are removed, and the helper has
+  no other caller.
+- `FaultyError::detail` (`faulty_store_tests.rs:175-178`) passes the
+  memory store's detail through, and drops it under `ErrorsAsOther` (which
+  also turns the kind into `Other`) and under the new `NoDetail`. `NoDetail`
+  leaves the kind, the text, `existing_seq` and `conflict_reason`
+  unchanged, as its doc comment (`faulty_tests.rs:99`) says.
+- The two new tests, `time_erasure_refuses_no_detail` and
+  `repeats_refuse_no_detail`, test what their names say. Before 4aa7abc,
+  both cases checked only things `NoDetail` keeps (the kind, the sequence
+  in the text, `existing_seq`), so these tests show the detail check is
+  what refuses the fault.
+- `MAPPING.md`: of the two changed rows, only the third column (the
+  description of the behaviour) changed. The Rust signatures and statuses
+  are as before. The `RunTimeErasureContract` row matches the code.
+- Public surface: no `pub` item is added, removed or changed. Every
+  changed file is a private contract module or a test file, and
+  `assert_time_erasure`'s signature is unchanged.
+- `crates/gotoes-memorystore/src/query/tests.rs:316-317`: the comment now
+  names `RunTimeErasureContract` in
+  `internal/testutil/time_erasure_contract.go`, which exists and holds
+  this case (same inputs: a +09:00 expiry a minute in the past). The test
+  body is unchanged.
+- `TIDY.md` item 16's statement about Postgres and projection errors
+  matches the B2 rows it cites. No other line changed.
+- No `#[expect]`, `#[allow]`, limit or test was relaxed.
+
 
 # Cold review, slice TK1: third confirm pass (merge of B2, two fixes)
 
