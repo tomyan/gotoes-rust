@@ -163,6 +163,7 @@ fn given_each_driver_step_then_its_context_is_gos() {
             },
             "read identity sequence of quotes",
         ),
+        (DriverStep::PrepareStatement, "prepare append statement"),
         (DriverStep::Statement, "append statement"),
         (
             DriverStep::ReadAfterDuplicate { position: 4 },
@@ -180,5 +181,29 @@ fn given_each_driver_step_then_its_context_is_gos() {
     assert_eq!(
         PrimaryKeyReadError::NoRows.to_string(),
         "sql: no rows in result set"
+    );
+}
+
+// No Go test, and no Go text: database/sql takes a connection inside each
+// statement, so Go reports a failed connection in the text of the statement
+// that needed it. The source's error is the source and is in the text.
+#[test]
+fn given_no_connection_then_the_text_names_taking_one_and_the_source_is_the_sources_error() {
+    // Given
+    let refused = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
+
+    // When
+    let error = AppendError::Connection {
+        source: Box::new(refused),
+    };
+
+    // Then
+    assert_eq!(error.to_string(), "take a connection: connection refused");
+    let source = error.source().expect("the source's error");
+    assert_eq!(
+        source
+            .downcast_ref::<std::io::Error>()
+            .map(std::io::Error::kind),
+        Some(std::io::ErrorKind::ConnectionRefused)
     );
 }

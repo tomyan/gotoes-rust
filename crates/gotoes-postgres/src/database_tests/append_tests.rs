@@ -15,6 +15,8 @@ mod failure_tests;
 mod notify_tests;
 mod order_tests;
 mod retry_tests;
+mod statement_cache_tests;
+mod store_tests;
 mod stored_failure_tests;
 mod unnamed_tests;
 
@@ -74,6 +76,7 @@ impl AppendTable {
             client: &self.client,
             catalogue: &self.catalogue,
             table_name: &self.table,
+            statements: crate::append::Unprepared,
         }
     }
 

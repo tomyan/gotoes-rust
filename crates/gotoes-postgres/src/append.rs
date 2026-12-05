@@ -35,6 +35,7 @@ mod notify;
 mod parameters;
 mod prepared;
 mod result;
+mod sending;
 
 #[cfg(test)]
 mod tests;
@@ -42,13 +43,13 @@ mod tests;
 use gotoes::PreparedEvent;
 use time::OffsetDateTime;
 use tokio_postgres::Client;
-use tokio_postgres::types::{ToSql, Type};
 
 pub(crate) use catalogue::AppendCatalogue;
 pub(crate) use error::AppendError;
 #[cfg(test)]
 pub(crate) use error::Duplicate;
 pub(crate) use notify::NotifyFailure;
+pub(crate) use sending::{Cached, SendStatement, StatementFailure, Unprepared};
 
 use crate::TableName;
 use crate::append_statement_sql::append_statement_text;
@@ -61,10 +62,11 @@ use result::{ResultRow, read_append_result};
 /// race the retry exists for is inserting rows at sequences.
 pub(crate) const MAX_SEQUENCE_ATTEMPTS: usize = 5;
 
-/// What the append runs on: a client, the table and the names read from
-/// its catalogue. In Go these are fields of the `Store`.
+/// What the append runs on: a client, the table, the names read from its
+/// catalogue, and the way the append statement is sent. In Go these are
+/// fields of the `Store`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Appender<'a> {
+pub(crate) struct Appender<'a, R = Unprepared> {
     /// The connection the statements run on. Go uses the write endpoint's
     /// pool.
     pub(crate) client: &'a Client,
@@ -72,6 +74,9 @@ pub(crate) struct Appender<'a> {
     pub(crate) catalogue: &'a AppendCatalogue,
     /// The table.
     pub(crate) table_name: &'a TableName,
+    /// How the append statement is sent: [`Unprepared`], or [`Cached`]
+    /// through the store's statement cache.
+    pub(crate) statements: R,
 }
 
 /// A committed append: the sequences in batch order, and the notification
@@ -84,7 +89,7 @@ pub(crate) struct Appended {
     pub(crate) notify_failure: Option<NotifyFailure>,
 }
 
-impl Appender<'_> {
+impl<R: SendStatement> Appender<'_, R> {
     /// Appends `batch` in one statement, and runs the statement again, at
     /// most [`MAX_SEQUENCE_ATTEMPTS`] times in all, while a gap marker takes
     /// one of its sequences first. `now` gives the creation time and is
@@ -146,7 +151,15 @@ impl Appender<'_> {
             .await
         {
             Ok(rows) => rows,
-            Err(statement) => return Err(self.statement_failure(&prepared, statement).await),
+            Err(StatementFailure::Prepare(source)) => {
+                return Err(AppendError::Driver {
+                    step: error::DriverStep::PrepareStatement,
+                    source,
+                });
+            }
+            Err(StatementFailure::Run(statement)) => {
+                return Err(self.statement_failure(&prepared, statement).await);
+            }
         };
         let rows = rows
             .iter()
@@ -155,19 +168,15 @@ impl Appender<'_> {
         read_append_result(&rows, &prepared)
     }
 
-    /// Runs the statement unprepared, every parameter declared `text`
-    /// (`parameters`), as the unnamed statement, as lib/pq does; the next
-    /// unnamed statement replaces it. Parse, bind, execute and sync are
-    /// sent in one message, where lib/pq waits for the parse's reply before
-    /// it sends the bind and execute (see the module documentation). Go:
-    /// `queryAppendStatement` when the statement's shape is not cached;
-    /// the cache is slice E2b.
+    /// Builds the statement for the batch's shape and sends it as
+    /// `statements` sends it, every parameter declared `text`
+    /// (`parameters`). Go: `queryAppendStatement`.
     async fn query_append_statement(
         &self,
         prepared: &[PreparedBatchEvent<'_>],
         sequence_name: &str,
         created: OffsetDateTime,
-    ) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
+    ) -> Result<Vec<tokio_postgres::Row>, StatementFailure> {
         let references: Vec<Vec<usize>> = prepared
             .iter()
             .map(|batch_event| {
@@ -177,10 +186,6 @@ impl Appender<'_> {
             .collect();
         let text = append_statement_text(self.table_name, sequence_name, &references);
         let values = parameters::parameter_values(&text.parameters, prepared, created);
-        let bound: Vec<(&(dyn ToSql + Sync), Type)> = values
-            .iter()
-            .map(|value| (value as &(dyn ToSql + Sync), Type::TEXT))
-            .collect();
-        self.client.query_typed(&text.sql, &bound).await
+        self.statements.query(self.client, &text.sql, &values).await
     }
 }

@@ -198,6 +198,7 @@ async fn given_an_empty_batch_when_appended_then_no_sequences_and_nothing_runs()
         client: &client,
         catalogue: &catalogue,
         table_name: &table_name("quotes"),
+        statements: crate::append::Unprepared,
     };
 
     // When

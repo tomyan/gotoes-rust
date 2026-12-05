@@ -9,9 +9,9 @@ src/append/error.rs: impl fmt::Display for DriverStep {
 src/append/error.rs: impl fmt::Display for PrimaryKeyReadError {
 src/append/error.rs: impl fmt::Display for Duplicate {
 src/append/error.rs: impl std::error::Error for AppendError {
-src/append/failure.rs: impl Appender<'_> {
+src/append/failure.rs: impl<R> Appender<'_, R> {
 src/append/notify.rs: #[derive(Debug)]
-src/append/notify.rs: impl Appender<'_> {
+src/append/notify.rs: impl<R> Appender<'_, R> {
 src/append/prepared.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/prepared.rs: #[derive(Debug)]
 src/append/prepared.rs: #[derive(Debug)]
@@ -20,9 +20,16 @@ src/append/result.rs: impl<'a> FromSql<'a> for JsonbText {
 src/append/result.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/result.rs: impl ResultRow {
 src/append/result.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append/sending.rs: #[derive(Debug)]
+src/append/sending.rs: #[derive(Debug, Clone, Copy, Default)]
+src/append/sending.rs: impl SendStatement for Unprepared {
+src/append/sending.rs: #[derive(Debug)]
+src/append/sending.rs: impl<S: ConnectionSource> Clone for Cached<'_, S> {
+src/append/sending.rs: impl<S: ConnectionSource> Copy for Cached<'_, S> {}
+src/append/sending.rs: impl<S: ConnectionSource> SendStatement for Cached<'_, S> {
 src/append.rs: #[derive(Debug, Clone, Copy)]
 src/append.rs: #[derive(Debug)]
-src/append.rs: impl Appender<'_> {
+src/append.rs: impl<R: SendStatement> Appender<'_, R> {
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/append_statement_sql.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +82,19 @@ src/buffer/stats.rs: pub watermark: Option<Seq>,
 src/checkpoint.rs: #[derive(Debug)]
 src/checkpoint.rs: impl fmt::Display for MalformedCheckpointError {
 src/checkpoint.rs: impl Error for MalformedCheckpointError {
+src/connection_source/deadpool.rs: impl ConnectionSource for Pool {
+src/connection_source.rs: pub trait ConnectionSource: Send + Sync {
+src/connection_source.rs: type Connection: Send + Sync;
+src/connection_source.rs: type Error: std::error::Error + Send + Sync + 'static;
+src/connection_source.rs: fn connection(&self) -> impl Future<Output = Result<Self::Connection, Self::Error>> + Send;
+src/connection_source.rs: fn client(connection: &Self::Connection) -> &Client;
+src/connection_source.rs: fn prepare_cached(
+src/connection_source.rs: &self,
+src/connection_source.rs: connection: &Self::Connection,
+src/connection_source.rs: text: &str,
+src/connection_source.rs: types: &[Type],
+src/connection_source.rs: ) -> impl Future<Output = Result<Statement, tokio_postgres::Error>> + Send;
+src/connection_source.rs: fn remove_cached(&self, text: &str, types: &[Type]);
 src/erasure/expired.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/erasure/expired.rs: impl fmt::Display for BatchSizeBelowOne {
 src/erasure/expired.rs: impl std::error::Error for BatchSizeBelowOne {}
@@ -104,10 +124,12 @@ src/go_time.rs: #[derive(Debug, PartialEq, Eq)]
 src/go_time.rs: impl fmt::Display for YearOutOfRange {
 src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
+src/lib.rs: pub use connection_source::ConnectionSource;
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
+src/lib.rs: pub use store::PostgresStore;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +206,19 @@ src/schema_check.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/schema_check.rs: impl fmt::Display for SchemaCheckError {
 src/schema_check.rs: impl std::error::Error for SchemaCheckError {}
 src/schema_check.rs: impl TableCatalogue {
+src/statement_cache.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/statement_cache.rs: #[derive(Debug, Default)]
+src/statement_cache.rs: impl AppendStatementCache {
+src/store.rs: #[cfg(feature = "deadpool")]
+src/store.rs: #[derive(Debug)]
+src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool> {
+src/store.rs: #[cfg(not(feature = "deadpool"))]
+src/store.rs: #[derive(Debug)]
+src/store.rs: pub struct PostgresStore<S> {
+src/store.rs: #[derive(Debug)]
+src/store.rs: impl<S: ConnectionSource> PostgresStore<S> {
+src/store.rs: #[must_use]
+src/store.rs: pub fn new(source: S, listen_config: tokio_postgres::Config, table_name: TableName) -> Self {
 src/system/checkpoint_decode.rs: impl GapFilledCheckpoint {
 src/system/checkpoint_decode.rs: impl<'de> Visitor<'de> for CheckpointVisitor {
 src/system.rs: #[derive(Debug, PartialEq, Eq)]

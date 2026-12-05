@@ -1,9 +1,11 @@
 ApplySchemaError
 BufferStats
+ConnectionSource
 ErasureOverdue
 ErasureReport
 Error
 Next
+PostgresStore
 ReaderFailure
 ReaderFailureCause
 ReaderStep
