@@ -266,25 +266,28 @@ async fn drain(mut events: crate::QueryStream) -> Vec<gotoes::Event> {
     drained
 }
 
+/// `call`'s output, which must come within [`WAIT`].
+async fn in_time<F: Future>(call: F) -> F::Output {
+    tokio::time::timeout(WAIT, call).await.expect("in time")
+}
+
 /// The ids of the snapshot a snapshot append hands its builder, which
 /// builds a quote.
 async fn snapshot_ids(store: &PostgresStore) -> Vec<String> {
     use gotoes::ConsistentSnapshotStore as _;
     let snapshot = Arc::new(Mutex::new(Vec::new()));
-    store
-        .append_event_from_snapshot(Vec::new(), |events| {
-            let snapshot = Arc::clone(&snapshot);
-            async move {
-                let ids = drain(events)
-                    .await
-                    .into_iter()
-                    .map(|event| event.metadata.id);
-                snapshot.lock().expect("lock").extend(ids);
-                Ok::<_, std::convert::Infallible>(quote("from-snapshot", "delivery-1"))
-            }
-        })
-        .await
-        .expect("the snapshot append");
+    let snapshot_append = store.append_event_from_snapshot(Vec::new(), |events| {
+        let snapshot = Arc::clone(&snapshot);
+        async move {
+            let ids = drain(events)
+                .await
+                .into_iter()
+                .map(|event| event.metadata.id);
+            snapshot.lock().expect("lock").extend(ids);
+            Ok::<_, std::convert::Infallible>(quote("from-snapshot", "delivery-1"))
+        }
+    });
+    in_time(snapshot_append).await.expect("the snapshot append");
     snapshot.lock().expect("lock").clone()
 }
 

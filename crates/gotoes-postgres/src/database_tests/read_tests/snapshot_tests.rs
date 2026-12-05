@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gotoes::{ConsistentSnapshotStore, Filter, QueryOptions, SnapshotError, StoreError};
 
-use super::{ReadTable, drain, quote};
+use super::{ReadTable, drain, in_time, quote};
 use crate::Error;
 
 /// The next identity value, read without taking it. Go's contract:
@@ -49,18 +49,20 @@ async fn given_a_gap_filler_took_the_built_events_sequence_then_it_rebuilds_and_
     let builds = AtomicUsize::new(0);
     let taken = Mutex::new(0);
     let (on, counted, lost) = (&table, &builds, &taken);
-    let stored = table
-        .store
-        .append_event_from_snapshot(Vec::new(), move |_| {
-            let build = counted.fetch_add(1, Ordering::SeqCst) + 1;
-            let (table, taken) = (on, lost);
-            async move {
-                take_the_next_sequence_once(build, table, taken).await;
-                Ok::<_, std::convert::Infallible>(quote("built", "delivery-2"))
-            }
-        })
-        .await
-        .expect("appended");
+    let stored = in_time(
+        table
+            .store
+            .append_event_from_snapshot(Vec::new(), move |_| {
+                let build = counted.fetch_add(1, Ordering::SeqCst) + 1;
+                let (table, taken) = (on, lost);
+                async move {
+                    take_the_next_sequence_once(build, table, taken).await;
+                    Ok::<_, std::convert::Infallible>(quote("built", "delivery-2"))
+                }
+            }),
+    )
+    .await
+    .expect("appended");
     assert_eq!(
         builds.load(Ordering::SeqCst),
         2,
@@ -76,20 +78,22 @@ async fn given_a_gap_filler_takes_the_sequence_on_every_attempt_then_the_append_
     let table = ReadTable::new().await;
     let builds = AtomicUsize::new(0);
     let (on, counted) = (&table, &builds);
-    let failed = table
-        .store
-        .append_event_from_snapshot(Vec::new(), move |_| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            let table = on;
-            async move {
-                table
-                    .insert_gap_marker(next_identity_value(table).await)
-                    .await;
-                Ok::<_, std::convert::Infallible>(quote("built", "delivery-2"))
-            }
-        })
-        .await
-        .expect_err("every sequence taken");
+    let failed = in_time(
+        table
+            .store
+            .append_event_from_snapshot(Vec::new(), move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let table = on;
+                async move {
+                    table
+                        .insert_gap_marker(next_identity_value(table).await)
+                        .await;
+                    Ok::<_, std::convert::Infallible>(quote("built", "delivery-2"))
+                }
+            }),
+    )
+    .await
+    .expect_err("every sequence taken");
     assert_eq!(builds.load(Ordering::SeqCst), 5);
     let SnapshotError::Store(Error::Append(error)) = failed else {
         panic!("{failed:?}");
@@ -103,13 +107,15 @@ async fn given_a_gap_filler_takes_the_sequence_on_every_attempt_then_the_append_
 #[tokio::test]
 async fn given_a_builder_that_fails_then_its_error_is_returned_and_nothing_is_stored() {
     let table = ReadTable::new().await;
-    let failed = table
-        .store
-        .append_event_from_snapshot(Vec::new(), |_| async {
-            Err::<gotoes::EventParams<super::Quote>, _>("no rate card")
-        })
-        .await
-        .expect_err("the builder failed");
+    let failed = in_time(
+        table
+            .store
+            .append_event_from_snapshot(Vec::new(), |_| async {
+                Err::<gotoes::EventParams<super::Quote>, _>("no rate card")
+            }),
+    )
+    .await
+    .expect_err("the builder failed");
     assert!(matches!(failed, SnapshotError::Build("no rate card")));
     assert_eq!(table.count("TRUE").await, 0);
 }
@@ -119,13 +125,15 @@ async fn given_a_builder_that_fails_then_its_error_is_returned_and_nothing_is_st
 async fn given_the_snapshot_cannot_be_read_then_the_error_names_the_read() {
     let table = ReadTable::new().await;
     table.execute("DROP TABLE {table}").await;
-    let failed = table
-        .store
-        .append_event_from_snapshot(Vec::new(), |_| async {
-            Ok::<_, std::convert::Infallible>(quote("built", "d"))
-        })
-        .await
-        .expect_err("no table");
+    let failed = in_time(
+        table
+            .store
+            .append_event_from_snapshot(Vec::new(), |_| async {
+                Ok::<_, std::convert::Infallible>(quote("built", "d"))
+            }),
+    )
+    .await
+    .expect_err("no table");
     let SnapshotError::Store(error @ Error::Read(_)) = failed else {
         panic!("{failed:?}");
     };
@@ -150,32 +158,34 @@ async fn given_an_append_while_the_builder_runs_then_it_does_not_wait_and_falls_
     let scope = vec![Filter::default().with_aggregate_ids(vec!["delivery-1".to_owned()])];
     let between = Arc::new(Mutex::new(None));
     let through = Arc::new(Mutex::new(Vec::new()));
-    let built = table
-        .store
-        .append_event_from_snapshot(scope.clone(), |events| {
-            let (store, between, through) = (
-                table.store.handle(),
-                Arc::clone(&between),
-                Arc::clone(&through),
-            );
-            async move {
-                let read = drain(events)
-                    .await
-                    .into_iter()
-                    .map(|event| event.metadata.seq.get());
-                through.lock().expect("lock").extend(read);
-                let appended = tokio::time::timeout(
-                    Duration::from_secs(2),
-                    store.add_event(quote("between", "delivery-1")),
-                )
-                .await;
-                *between.lock().expect("lock") =
-                    Some(appended.expect("did not wait").expect("appended"));
-                Ok::<_, std::convert::Infallible>(quote("rollup", "delivery-rollups"))
-            }
-        })
-        .await
-        .expect("appended");
+    let built = in_time(
+        table
+            .store
+            .append_event_from_snapshot(scope.clone(), |events| {
+                let (store, between, through) = (
+                    table.store.handle(),
+                    Arc::clone(&between),
+                    Arc::clone(&through),
+                );
+                async move {
+                    let read = drain(events)
+                        .await
+                        .into_iter()
+                        .map(|event| event.metadata.seq.get());
+                    through.lock().expect("lock").extend(read);
+                    let appended = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        store.add_event(quote("between", "delivery-1")),
+                    )
+                    .await;
+                    *between.lock().expect("lock") =
+                        Some(appended.expect("did not wait").expect("appended"));
+                    Ok::<_, std::convert::Infallible>(quote("rollup", "delivery-rollups"))
+                }
+            }),
+    )
+    .await
+    .expect("appended");
     let between = between.lock().expect("lock").expect("the append ran");
     assert_eq!(*through.lock().expect("lock"), [1, 2]);
     assert!(between < built);

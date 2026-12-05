@@ -187,12 +187,13 @@ async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_sta
 async fn snapshot_append(store: &PostgresStore, id: &str) -> Result<Seq, crate::Error> {
     use gotoes::ConsistentSnapshotStore as _;
     let id = id.to_owned();
-    store
-        .append_event_from_snapshot(Vec::new(), move |_| {
-            let params = owned_event(&id);
-            async move { Ok::<_, std::convert::Infallible>(params) }
-        })
+    let appended = store.append_event_from_snapshot(Vec::new(), move |_| {
+        let params = owned_event(&id);
+        async move { Ok::<_, std::convert::Infallible>(params) }
+    });
+    tokio::time::timeout(super::WAIT, appended)
         .await
+        .expect("in time")
         .map_err(|error| match error {
             gotoes::SnapshotError::Store(error) => error,
             gotoes::SnapshotError::Build(never) => match never {},
