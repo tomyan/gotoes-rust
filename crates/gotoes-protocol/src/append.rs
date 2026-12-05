@@ -7,7 +7,7 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
-use crate::fields::{Fields, is_required, issued_sequence, must_be, sequence_range};
+use crate::fields::{Fields, is_required, issued_sequence, sequence_range};
 use crate::time_text;
 
 #[cfg(test)]
@@ -109,14 +109,11 @@ fn erasure(fields: &mut Fields) -> Result<Option<ErasureConfig>, String> {
         return Ok(None);
     };
     let path = inner.path("expires_at");
-    let text: Option<String> = inner.optional("expires_at", "an RFC 3339 time")?;
+    let text: Option<String> = inner.optional("expires_at", time_text::EXPECTED)?;
+    // The unknown fields are refused before the text is parsed, so the
+    // field is taken as a string here and parsed after `finish`.
     inner.finish()?;
-    let expires_at = match text {
-        Some(text) => {
-            Some(time_text::parse(&text).ok_or_else(|| must_be(&path, "an RFC 3339 time"))?)
-        }
-        None => None,
-    };
+    let expires_at = text.map(|text| time_text::read(&path, &text)).transpose()?;
     Ok(Some(ErasureConfig { expires_at }))
 }
 
