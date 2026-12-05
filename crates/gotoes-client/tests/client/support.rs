@@ -164,3 +164,16 @@ async fn answer(
     }
     Ok(response)
 }
+
+/// A future with a deadline of 5 s, so that a client that retries without
+/// end fails its test rather than holding it until the test runner's
+/// deadline. 5 s is longer than any retry deadline a test sets.
+pub trait Within: std::future::Future + Sized {
+    async fn within(self) -> Self::Output {
+        tokio::time::timeout(std::time::Duration::from_secs(5), self)
+            .await
+            .expect("the call ended within 5 s")
+    }
+}
+
+impl<F: std::future::Future> Within for F {}

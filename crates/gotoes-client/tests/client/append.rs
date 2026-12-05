@@ -166,7 +166,7 @@ async fn given_an_authorization_value_then_it_is_sent_and_without_one_none_is() 
 #[tokio::test]
 async fn given_a_base_url_with_a_path_then_the_route_is_under_it() {
     let server = Server::start(vec![STORED]).await;
-    for base in ["quote-store", "quote-store/"] {
+    for base in ["quote-store", "quote-store/", "quote-store//"] {
         let url = format!("http://{}/{base}", server.address)
             .parse()
             .expect("a URL");
@@ -177,10 +177,7 @@ async fn given_a_base_url_with_a_path_then_the_route_is_under_it() {
             .expect("appended");
     }
     let targets: Vec<_> = server.received().into_iter().map(|r| r.target).collect();
-    assert_eq!(
-        targets,
-        ["/quote-store/v1/events", "/quote-store/v1/events"]
-    );
+    assert_eq!(targets, ["/quote-store/v1/events"; 3]);
 }
 
 /// Appends `params` to a server that would store it, and returns the

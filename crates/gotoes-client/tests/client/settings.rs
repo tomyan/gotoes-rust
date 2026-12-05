@@ -62,38 +62,74 @@ fn given_each_with_method_then_it_sets_its_field() {
     );
 }
 
+/// URLs a client cannot use, the rule each breaks, and the URL as its
+/// error writes it.
+const REFUSED_URLS: &[(&str, BaseUrlReason, &str)] = &[
+    (
+        "https://quotes.internal",
+        BaseUrlReason::SchemeNotHttp,
+        "https://quotes.internal/",
+    ),
+    (
+        "ws://quotes.internal",
+        BaseUrlReason::SchemeNotHttp,
+        "ws://quotes.internal/",
+    ),
+    (
+        "ftp://quotes.internal",
+        BaseUrlReason::SchemeNotHttp,
+        "ftp://quotes.internal/",
+    ),
+    ("/v1", BaseUrlReason::SchemeNotHttp, "/v1"),
+    ("http://:8080", BaseUrlReason::NoHost, "http://:8080/"),
+    (
+        "http://user:secret@quotes.internal",
+        BaseUrlReason::UserInformation,
+        "http://<user information>@quotes.internal/",
+    ),
+    (
+        "http://secret-token@quotes.internal:8080/quote-store",
+        BaseUrlReason::UserInformation,
+        "http://<user information>@quotes.internal:8080/quote-store",
+    ),
+    (
+        "http://quotes.internal/?carrier=acme",
+        BaseUrlReason::Query,
+        "http://quotes.internal/?carrier=acme",
+    ),
+    (
+        "http://quotes.internal/?",
+        BaseUrlReason::Query,
+        "http://quotes.internal/?",
+    ),
+];
+
+fn rule(reason: BaseUrlReason) -> &'static str {
+    match reason {
+        BaseUrlReason::SchemeNotHttp => "the scheme must be http",
+        BaseUrlReason::NoHost => "a host is required",
+        BaseUrlReason::UserInformation => {
+            "user information is not allowed; send it with Client::with_authorization"
+        }
+        BaseUrlReason::Query => "a query is not allowed",
+        _ => "a rule this test does not know",
+    }
+}
+
 #[test]
 fn given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named() {
-    for (url, reason, text) in [
-        (
-            "https://quotes.internal",
-            BaseUrlReason::SchemeNotHttp,
-            "the scheme must be http",
-        ),
-        (
-            "/v1",
-            BaseUrlReason::SchemeNotHttp,
-            "the scheme must be http",
-        ),
-        (
-            "http://user:secret@quotes.internal",
-            BaseUrlReason::UserInformation,
-            "user information is not allowed; send it with Client::with_authorization",
-        ),
-        (
-            "http://quotes.internal/?carrier=acme",
-            BaseUrlReason::Query,
-            "a query is not allowed",
-        ),
-    ] {
-        let url = Uri::from_static(url);
-        let error = Client::new(url.clone()).expect_err("refused");
+    for &(url, reason, shown) in REFUSED_URLS {
+        let error = Client::new(Uri::from_static(url)).expect_err(url);
         assert_eq!(error.reason(), reason, "{url}");
-        assert_eq!(error.to_string(), format!("base URL {url}: {text}"));
+        let text = format!("base URL {shown}: {}", rule(reason));
+        assert_eq!(error.to_string(), text, "{url}");
+        assert!(!format!("{error:?}").contains("secret"), "{error:?}");
         assert_eq!(error.kind(), StoreErrorKind::Other);
         let error = Error::from(error);
-        assert!(matches!(error, Error::BaseUrl(_)), "{url}");
-        assert_eq!(error.to_string(), format!("base URL {url}: {text}"));
+        assert!(
+            matches!(&error, Error::BaseUrl(_)) && error.to_string() == text,
+            "{url}: {error:?}"
+        );
     }
 }
 

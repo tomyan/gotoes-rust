@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-use crate::support::{Server, Step};
+use crate::support::{Server, Step, Within};
 
 fn event(id: &str, schema_type: &str, data: &str) -> AppendRequest {
     AppendRequest {
@@ -66,7 +66,8 @@ async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_i
 
     let stored = server
         .client()
-        .append_batch(request_and_answer())
+        .append_batch(&request_and_answer())
+        .within()
         .await
         .expect("appended");
 
@@ -99,7 +100,8 @@ async fn given_an_empty_batch_then_it_is_sent_and_no_sequence_is_returned() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[]}"#)]).await;
     let stored = server
         .client()
-        .append_batch(BatchRequest { events: Vec::new() })
+        .append_batch(&BatchRequest { events: Vec::new() })
+        .within()
         .await
         .expect("appended");
     assert!(stored.is_empty());
@@ -116,7 +118,8 @@ async fn given_another_number_of_sequences_than_events_then_it_is_a_response_err
         let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
         let error = server
             .client()
-            .append_batch(request_and_answer())
+            .append_batch(&request_and_answer())
+            .within()
             .await
             .expect_err(body);
         let Error::Response(response) = &error else {
@@ -143,7 +146,8 @@ async fn given_a_batch_answered_with_a_sequence_section_2_refuses_then_it_is_a_r
         let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
         let error = server
             .client()
-            .append_batch(request_and_answer())
+            .append_batch(&request_and_answer())
+            .within()
             .await
             .expect_err(body);
         assert!(matches!(error, Error::Response(_)), "{body}: {error:?}");
@@ -159,7 +163,8 @@ async fn given_a_batch_refused_at_a_position_then_the_refusal_names_it() {
     .await;
     let error = server
         .client()
-        .append_batch(request_and_answer())
+        .append_batch(&request_and_answer())
+        .within()
         .await
         .expect_err("a conflict");
     assert_eq!(error.kind(), StoreErrorKind::IdempotencyConflict);
@@ -185,7 +190,8 @@ async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_ag
     .await;
     let error = server
         .client()
-        .append_batch(request_and_answer())
+        .append_batch(&request_and_answer())
+        .within()
         .await
         .expect_err("not sent again");
     assert!(matches!(error, Error::Transport(_)), "{error:?}");
@@ -194,7 +200,10 @@ async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_ag
 
 #[tokio::test]
 async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .within()
+        .await
+        .expect("a port");
     let address = listener.local_addr().expect("an address");
     drop(listener);
     let client = Client::new(format!("http://{address}").parse().expect("a URL"))
@@ -202,7 +211,10 @@ async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
         .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let listener = TcpListener::bind(address).await.expect("the same port");
+        let listener = TcpListener::bind(address)
+            .within()
+            .await
+            .expect("the same port");
         Server::serve(
             listener,
             vec![Step::Reply(StatusCode::OK, r#"{"seqs":[12346,12347]}"#)],
@@ -210,10 +222,36 @@ async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
     });
 
     let stored = client
-        .append_batch(request_and_answer())
+        .append_batch(&request_and_answer())
+        .within()
         .await
         .expect("appended");
 
     assert_eq!(stored, seqs(&[12346, 12347]));
-    assert_eq!(later.await.expect("started").received().len(), 1);
+    assert_eq!(later.within().await.expect("started").received().len(), 1);
+}
+
+#[tokio::test]
+async fn given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again() {
+    let late = Step::Late(
+        Duration::from_millis(400),
+        StatusCode::OK,
+        r#"{"seqs":[12346,12347]}"#,
+    );
+    let server = Server::start(vec![late]).await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(100))
+        .with_retry_deadline(Duration::from_secs(1));
+    let error = server
+        .client()
+        .with_settings(settings)
+        .append_batch(&request_and_answer())
+        .within()
+        .await
+        .expect_err("timed out");
+    assert!(
+        matches!(&error, Error::Transport(transport) if transport.is_timeout()),
+        "{error:?}"
+    );
+    assert_eq!(server.received().len(), 1);
 }

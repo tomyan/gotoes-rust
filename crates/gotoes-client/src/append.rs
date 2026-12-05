@@ -64,7 +64,8 @@ impl Client {
     /// their sequences in the same order: `POST /v1/events/batch`. Go:
     /// `EventStore.AddEventBatch`, with the events already encoded.
     ///
-    /// The request is sent as given, and the server checks it. It is sent
+    /// The request is encoded before the future is made, and sent as
+    /// given; the server checks it. It is sent
     /// again only when no connection was made ([`Client`], "Retries").
     ///
     /// # Errors
@@ -74,16 +75,12 @@ impl Client {
     /// position among them); [`Error::Response`] when the response holds
     /// another number of sequences than the request has events; and the
     /// errors every request can have.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the batch is taken as slice A8's EventStore::add_event_batch takes its batch, by value"
-    )]
     pub fn append_batch(
         &self,
-        request: BatchRequest,
+        request: &BatchRequest,
     ) -> impl Future<Output = Result<Vec<Seq>, Error>> + Send {
         let events = request.events.len();
-        let body = encode(&request);
+        let body = encode(request);
         async move {
             let request =
                 Outgoing::post("/v1/events/batch".to_owned(), body?, Retry::BeforeSending);
@@ -140,12 +137,14 @@ fn wire_event(prepared: PreparedEvent) -> Result<AppendRequest, EncodeError> {
         aggregate_type: key.aggregate_type,
         aggregate_id: key.aggregate_id,
         schema_type: prepared.schema_type,
-        data: RawValue::from_string(prepared.data)?,
+        data: RawValue::from_string(prepared.data).map_err(EncodeError::new)?,
         erasure: prepared.erasure_expires_at.map(ErasureConfig::at),
     })
 }
 
 /// A request body as JSON.
 fn encode<T: serde::Serialize>(request: &T) -> Result<Bytes, EncodeError> {
-    Ok(Bytes::from(serde_json::to_vec(request)?))
+    serde_json::to_vec(request)
+        .map(Bytes::from)
+        .map_err(EncodeError::new)
 }

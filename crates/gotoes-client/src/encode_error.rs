@@ -14,8 +14,9 @@ pub struct EncodeError {
     error: Arc<serde_json::Error>,
 }
 
-impl From<serde_json::Error> for EncodeError {
-    fn from(error: serde_json::Error) -> Self {
+impl EncodeError {
+    /// The error of writing a request with `serde_json`.
+    pub(crate) fn new(error: serde_json::Error) -> Self {
         Self {
             error: Arc::new(error),
         }

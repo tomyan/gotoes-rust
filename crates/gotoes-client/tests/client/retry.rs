@@ -1,7 +1,11 @@
 //! Attempts made again after a failure with no answer, and the deadlines
 //! of each attempt and of the retries (`Client`, "Retries").
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
 use gotoes_client::{Client, Error, Settings};
@@ -10,7 +14,7 @@ use tokio::net::TcpListener;
 use tokio::time::Instant;
 
 use crate::acme_quote;
-use crate::support::{Server, Step};
+use crate::support::{Server, Step, Within};
 
 fn seq(value: i64) -> Seq {
     Seq::try_from(value).expect("the test's sequence is 1 or above")
@@ -29,6 +33,7 @@ async fn given_a_read_whose_connection_closes_unanswered_then_it_is_sent_again()
     server
         .client()
         .wait_for_sequence(seq(7))
+        .within()
         .await
         .expect("answered on the third attempt");
     assert_eq!(server.received().len(), 3);
@@ -44,6 +49,7 @@ async fn given_an_append_whose_connection_closes_unanswered_then_the_same_reques
     let appended = server
         .client()
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect("appended on the second attempt");
     assert_eq!(appended, seq(7));
@@ -68,6 +74,7 @@ async fn given_a_response_of_any_status_then_it_is_not_sent_again() {
     let error = server
         .client()
         .wait_for_sequence(seq(7))
+        .within()
         .await
         .expect_err("refused");
     assert_eq!(error.kind(), StoreErrorKind::StoreNotStarted);
@@ -81,6 +88,7 @@ async fn attempts_within(deadline: Duration) -> (usize, Error) {
     let client = with_retry_deadline(server.client(), deadline);
     let error = client
         .wait_for_sequence(seq(7))
+        .within()
         .await
         .expect_err("never answered");
     (server.received().len(), error)
@@ -122,7 +130,11 @@ async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_aga
         .with_retry_deadline(Duration::ZERO);
     let client = server.client().with_settings(settings);
 
-    let error = client.health().await.expect_err("no answer within 100 ms");
+    let error = client
+        .health()
+        .within()
+        .await
+        .expect_err("no answer within 100 ms");
     let Error::Transport(transport) = &error else {
         panic!("not a transport error: {error:?}")
     };
@@ -136,6 +148,7 @@ async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_aga
     let retried = client.with_settings(settings.with_retry_deadline(Duration::from_secs(1)));
     let appended = retried
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect("answered on the second attempt of the append");
     assert_eq!(appended, seq(7));
@@ -144,7 +157,10 @@ async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_aga
 
 #[tokio::test]
 async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .within()
+        .await
+        .expect("a port");
     let address = listener.local_addr().expect("an address");
     drop(listener);
     let client = Client::new(format!("http://{address}").parse().expect("a URL"))
@@ -153,30 +169,37 @@ async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() 
     let started = Instant::now();
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let listener = TcpListener::bind(address).await.expect("the same port");
+        let listener = TcpListener::bind(address)
+            .within()
+            .await
+            .expect("the same port");
         Server::serve(listener, vec![Step::Reply(StatusCode::OK, r#"{"seq":7}"#)])
     });
 
     let appended = client
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect("appended once the server listens");
 
     assert_eq!(appended, seq(7));
     assert!(started.elapsed() >= Duration::from_millis(250));
-    let server = later.await.expect("the server started");
+    let server = later.within().await.expect("the server started");
     assert_eq!(server.received().len(), 1);
 }
 
 #[tokio::test]
 async fn given_no_server_then_the_error_says_no_connection_was_made() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .within()
+        .await
+        .expect("a port");
     let address = listener.local_addr().expect("an address");
     drop(listener);
     let client = Client::new(format!("http://{address}/").parse().expect("a URL"))
         .expect("a client")
         .with_settings(Settings::default().with_retry_deadline(Duration::ZERO));
-    let error = client.health().await.expect_err("no server");
+    let error = client.health().within().await.expect_err("no server");
     assert!(
         error
             .to_string()
@@ -197,6 +220,7 @@ async fn given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_t
     let appended = server
         .client()
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect("stored by the first attempt");
     assert_eq!(appended, seq(12345));
@@ -210,6 +234,7 @@ async fn given_an_append_whose_id_the_caller_gave_answered_already_exists_on_a_l
     let error = server
         .client()
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id("quote-1"))
+        .within()
         .await
         .expect_err("the caller's ID");
     assert!(error.is_event_already_exists(), "{error:?}");
@@ -222,11 +247,13 @@ async fn given_an_append_whose_id_the_client_made_answered_already_exists_on_its
     let client = server.client();
     let error = client
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect_err("first attempt");
     assert!(error.is_event_already_exists(), "{error:?}");
     let error = client
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id(""))
+        .within()
         .await
         .expect_err("an empty ID is no ID, and this is the first attempt");
     assert!(error.is_event_already_exists(), "{error:?}");
@@ -246,6 +273,7 @@ async fn given_an_append_whose_id_the_client_made_answered_a_conflict_on_a_later
     let error = server
         .client()
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .within()
         .await
         .expect_err("a conflict");
     assert!(error.is_idempotency_conflict(), "{error:?}");
@@ -258,30 +286,54 @@ async fn given_an_empty_id_stored_by_an_earlier_attempt_then_the_client_made_the
     let appended = server
         .client()
         .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id(""))
+        .within()
         .await
         .expect("stored by the first attempt");
     assert_eq!(appended, seq(12345));
 }
 
-#[tokio::test]
-async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+/// A server on a loopback port that answers every request with the head
+/// of a 200 and `partial` of its body, then closes the connection, or
+/// holds it open when `hold` is set; and the number of requests it got.
+async fn cut_off(partial: &'static str, hold: bool) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .within()
+        .await
+        .expect("a port");
     let address = listener.local_addr().expect("an address");
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&requests);
     tokio::spawn(async move {
+        let mut open_streams = Vec::new();
         while let Ok((mut stream, _)) = listener.accept().await {
             let mut request = [0; 1024];
             let _read = stream.read(&mut request).await;
-            let head = "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"state\"";
+            counted.fetch_add(1, Ordering::SeqCst);
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{partial}");
             let _written = stream.write_all(head.as_bytes()).await;
+            if hold {
+                open_streams.push(stream);
+            }
         }
     });
-    let client = Client::new(format!("http://{address}").parse().expect("a URL"))
-        .expect("a client")
-        .with_settings(Settings::default().with_retry_deadline(Duration::from_millis(150)));
+    (address, requests)
+}
 
-    let error = client.health().await.expect_err("cut off");
+fn client_of(address: std::net::SocketAddr, settings: Settings) -> Client {
+    Client::new(format!("http://{address}").parse().expect("a URL"))
+        .expect("a client")
+        .with_settings(settings)
+}
+
+#[tokio::test]
+async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again() {
+    let (address, requests) = cut_off("{\"state\"", false).await;
+    let client = client_of(
+        address,
+        Settings::default().with_retry_deadline(Duration::from_millis(150)),
+    );
+
+    let error = client.health().within().await.expect_err("cut off");
 
     let Error::Transport(transport) = &error else {
         panic!("not a transport error: {error:?}")
@@ -293,4 +345,52 @@ async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_ma
             .starts_with("no answer to GET /v1/health: "),
         "{error}"
     );
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        2,
+        "attempts at 0 and 100 ms"
+    );
+}
+
+#[tokio::test]
+async fn given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_ends_it() {
+    let (address, requests) = cut_off("{\"state\"", true).await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(200))
+        .with_retry_deadline(Duration::ZERO);
+    let started = Instant::now();
+
+    let error = client_of(address, settings)
+        .health()
+        .within()
+        .await
+        .expect_err("stalled");
+
+    let Error::Transport(transport) = &error else {
+        panic!("not a transport error: {error:?}")
+    };
+    assert!(transport.is_timeout());
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn given_a_first_attempt_longer_than_the_retry_deadline_then_no_other_attempt_is_made() {
+    let late = Step::Late(Duration::from_millis(600), StatusCode::NO_CONTENT, "");
+    let server = Server::start(vec![late]).await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(300))
+        .with_retry_deadline(Duration::from_millis(200));
+    let error = server
+        .client()
+        .with_settings(settings)
+        .health()
+        .within()
+        .await
+        .expect_err("timed out");
+    assert!(
+        matches!(&error, Error::Transport(transport) if transport.is_timeout()),
+        "{error:?}"
+    );
+    assert_eq!(server.received().len(), 1);
 }

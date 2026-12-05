@@ -67,11 +67,24 @@ impl StoreError for BaseUrlError {
     }
 }
 
+/// `url` as text, with any user information written `<user information>`,
+/// so that a password in it is not written into an error.
+fn without_user_information(url: &Uri) -> String {
+    let text = url.to_string();
+    let Some(authority) = url.authority().map(http::uri::Authority::as_str) else {
+        return text;
+    };
+    match authority.rsplit_once('@') {
+        Some((_, host)) => text.replacen(authority, &format!("<user information>@{host}"), 1),
+        None => text,
+    }
+}
+
 /// Checks `url`, in the order of [`BaseUrlReason`], and returns the path
 /// prefix the routes are appended to: its path without trailing `/`.
 pub(crate) fn path_prefix(url: &Uri) -> Result<String, BaseUrlError> {
     let refuse = |reason| BaseUrlError {
-        url: url.to_string(),
+        url: without_user_information(url),
         reason,
     };
     if url.scheme() != Some(&Scheme::HTTP) {

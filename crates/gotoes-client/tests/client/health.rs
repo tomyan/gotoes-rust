@@ -156,3 +156,36 @@ async fn given_an_authorization_value_then_health_sends_it_too() {
         "Bearer quote-service"
     );
 }
+
+#[tokio::test]
+async fn given_a_state_that_disagrees_with_the_status_then_the_health_is_returned_as_sent() {
+    for (status, body, state) in [
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"state":"ok","since":"2026-11-29T10:00:00Z","reasons":[]}"#,
+            HealthState::Ok,
+        ),
+        (
+            StatusCode::OK,
+            r#"{"state":"failed","since":"2026-11-29T10:00:00Z","reasons":[]}"#,
+            HealthState::Failed,
+        ),
+    ] {
+        let (result, _) = health(status, body).await;
+        assert_eq!(result.expect(body).state, WireName::from(state), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn given_a_400_with_an_error_body_then_it_is_a_refusal() {
+    let (result, _) = health(
+        StatusCode::BAD_REQUEST,
+        r#"{"error":{"kind":"invalid_request","message":"no body expected"}}"#,
+    )
+    .await;
+    let error = result.expect_err("refused");
+    let Error::Refused(refusal) = &error else {
+        panic!("not a refusal: {error:?}")
+    };
+    assert_eq!(refusal.status(), StatusCode::BAD_REQUEST);
+}

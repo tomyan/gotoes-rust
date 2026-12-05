@@ -88,8 +88,9 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// A [`BaseUrlError`] when the scheme is not `http` (the client has no
-    /// TLS), when there is no host, or when the URL has a query.
+    /// A [`BaseUrlError`], whose [`reason`](BaseUrlError::reason) names
+    /// the rule: the scheme is not `http` (the client has no TLS), there is
+    /// no host, the URL holds user information, or it has a query.
     pub fn new(base_url: Uri) -> Result<Self, BaseUrlError> {
         let prefix = path_prefix(&base_url)?;
         let origin = format!(

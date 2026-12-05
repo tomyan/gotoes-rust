@@ -6,13 +6,9 @@ src/append.rs: ) -> impl Future<Output = Result<Seq, Error>> + Send
 src/append.rs: where
 src/append.rs: P: Payload + Send + 'static,
 src/append.rs: {
-src/append.rs: #[expect(
-src/append.rs: clippy::needless_pass_by_value,
-src/append.rs: reason = "the batch is taken as slice A8's EventStore::add_event_batch takes its batch, by value"
-src/append.rs: )]
 src/append.rs: pub fn append_batch(
 src/append.rs: &self,
-src/append.rs: request: BatchRequest,
+src/append.rs: request: &BatchRequest,
 src/append.rs: ) -> impl Future<Output = Result<Vec<Seq>, Error>> + Send {
 src/base_url.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/base_url.rs: #[non_exhaustive]
@@ -45,7 +41,7 @@ src/client.rs: pub const fn settings(&self) -> &Settings {
 src/client.rs: impl fmt::Debug for Client {
 src/encode_error.rs: #[derive(Debug, Clone)]
 src/encode_error.rs: pub struct EncodeError {
-src/encode_error.rs: impl From<serde_json::Error> for EncodeError {
+src/encode_error.rs: impl EncodeError {
 src/encode_error.rs: impl fmt::Display for EncodeError {
 src/encode_error.rs: impl StdError for EncodeError {
 src/encode_error.rs: impl StoreError for EncodeError {
