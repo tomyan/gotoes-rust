@@ -1,5 +1,20 @@
-Commit: e42abaf2fdc63d2a2785e0c4593da171311c82c1
-Verdict: fail
+Commit: a7e68fc13fd58a26f7a30cd99f2f53b035678ec1
+Verdict: pass
+
+Second confirm pass (founder decision 24) on slice D1's proposed rows at a7e68fc. I read `git diff e42abaf a7e68fc -- MAPPING.md TIDY.md` and checked the two findings of the first confirm pass. No code exists yet, so the gate was not run. The earlier rounds are kept below as history.
+
+## First confirm pass findings, checked at a7e68fc
+
+A. Absent or `null` rollup fields in the loader: resolved. The `Loader` row (MAPPING.md:857) now says each case. `projection`, `version`, `through_sequence` and `state` must be present. The first three must not be `null`, under the Area A rule (MAPPING.md:19). Whether `state` may be `null` is left to `R::State`. This now agrees with `Rollup`'s own `Deserialize` (row 844). The difference from Go, which reads each of these as its zero value, is recorded in `TIDY.md` "2026-12-05, slice D1" item 6, with its reason.
+
+B. `Copy` on the crate error: resolved. `gotoes_projection::Error` (MAPPING.md:850) now derives `Debug, Clone, PartialEq, Eq`, and the row states why it is not `Copy`.
+
+No new finding. The diff changes nothing else in the rows.
+
+---
+
+# First confirm pass (e42abaf, verdict fail), kept as history
+
 
 Confirm pass (founder decision 24) on slice D1's proposed rows at e42abaf: `MAPPING.md` lines 832-861 and `TIDY.md` "2026-12-05, slice D1" (`git diff b9743e4 e42abaf -- MAPPING.md TIDY.md`). Go reference `gotoesdev/gotoes` at d9c89c7, `projection/`. No code exists; the gate was not run. Round 1 (b9743e4) is kept below as history.
 
@@ -27,7 +42,7 @@ B. **`gotoes_projection::Error` derives `Copy`** (MAPPING.md:850, the new crate-
 
 ---
 
-# Round 1 (b9743e4), kept as history
+# Round 1 (b9743e4, verdict fail), kept as history
 
 
 Rows-first review (founder decision 24) of slice D1's proposed rows: `MAPPING.md` lines 830-859 at b9743e4 (section "Area D: projection (`gotoes-projection` crate)"), the only change of `git diff b9743e4^ b9743e4`. Go reference `gotoesdev/gotoes` at d9c89c7, package `projection/`. No code exists; the gate was not run. Each row was checked for Rust idiom (item 4) and, where it states behaviour, against Go (items 1 to 3), and against the A8 traits in `crates/gotoes/src/store.rs`.
