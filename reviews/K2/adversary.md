@@ -1,7 +1,25 @@
-Commit: a089d04008374beb79de61610bfdc8792cab4bb1
+Commit: 6929e5fb8d1b64cec3cc1788cc1dfefc91506957
 Verdict: pass
 
-# Adversary review, slice K2, round 2 (the last), re-stamped on a089d04
+# Adversary review, slice K2, round 2 (the last), re-stamped on 6929e5f
+
+6929e5f is a089d04 with two merges of origin/main: e3a6183 (6a5cd28,
+tidy-T8) and 6929e5f (f891219, T9).
+
+- **Client code and tests:** across both merges, the only file changed in
+  `crates/gotoes-client` is `public-surface.txt`, which loses 27 lines.
+- **Outside the client:** e3a6183 changes `gotoes-memorystore`, the
+  scripts, TIDY and reviews, and in `gotoes` only tests and test support.
+  6929e5f changes `scripts/public-surface`, FACTORY.md and the other
+  crates' `public-surface.txt`.
+
+No code that the attempts below replace, or that the client depends on,
+has changed. At both e3a6183 and 6929e5f,
+`CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client`
+passes all 153 tests (exit 0). The result below, recorded at a089d04,
+stands.
+
+## Result at a089d04
 
 This round was reviewed at abd87e8 with the verdict `capped`: one class (a)
 survivor, n03. a089d04 is the final commit. It changes no library code in

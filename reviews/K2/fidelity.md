@@ -1,7 +1,7 @@
-Commit: a089d04008374beb79de61610bfdc8792cab4bb1
+Commit: 6929e5fb8d1b64cec3cc1788cc1dfefc91506957
 Verdict: pass
 
-# Fidelity review, slice K2 (`gotoes-client`, the streams and the store traits), second confirm pass
+# Fidelity review, slice K2 (`gotoes-client`, the streams and the store traits), second confirm pass, re-confirmed on the merges e3a6183 and 6929e5f
 
 Base `ad52644`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Earlier rounds:
 - `8496193`: first review, fail (F1, F2, F3).
@@ -15,6 +15,25 @@ This pass reviews `a089d04`. Since `abd87e8` it adds:
 `git diff abd87e8 a089d04 -- crates/gotoes-client` touches only `tests/client/live_errors.rs` (+45), `tests/client/main.rs` (+2) and `tests/client/reserved_key.rs` (new). It removes no line, so no test was removed or loosened. The merge changes nothing in `gotoes-client`.
 
 `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client` at `a089d04`: 153 tests run, 153 passed, 0 skipped (3.7 s).
+
+## Re-confirmation at `e3a6183`
+
+`e3a6183` merges origin/main `6a5cd28` (tidy-T8 and a factory commit) into `a089d04`.
+- `git diff a089d04 e3a6183 -- crates/gotoes-client MAPPING.md` is empty.
+- Every change it makes in `crates`, `TIDY.md`, `FACTORY.md` and `scripts` is main's. I compared `git diff 8cea228 6a5cd28` with `git diff a089d04 e3a6183` over those paths: they differ only in blob hashes and in the diff context around the K2 section of `TIDY.md`, which exists only on this branch.
+- In `gotoes` it changes only test files. Its other crate changes are in `gotoes-memorystore`, which `gotoes-client` does not use.
+- In `TIDY.md`, main edits some existing items and adds sections. The K1 and K2 sections are unchanged.
+- No `Cargo.toml` or `Cargo.lock` change.
+
+`gotoes-client` at `e3a6183`: 153 tests passed.
+
+## Re-confirmation at `6929e5f`
+
+`6929e5f` merges origin/main `f891219` (T9: `scripts/public-surface`, every crate's `public-surface.txt`, and `FACTORY.md`) into `e3a6183`.
+- `git diff e3a6183 6929e5f -- crates/gotoes-client` changes only `public-surface.txt`, and only by removing 27 lines. All 27 are `#[derive]` and `impl` lines of private types (`Outgoing`, the private query types, `Body`, `Connection`, `Frame`, `Fields`, `Historical`, `Lines`, `Live`, `Reader`), which T9's script no longer records.
+- No test file and no source file of any crate changes. Outside `crates/gotoes-client`, the merge's changes match main's (`git diff 6a5cd28 f891219`).
+
+`CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client` at `6929e5f`: 153 tests run, 153 passed, 0 skipped (3.6 s). The verdict of `a089d04` stands, and the table below holds at `6929e5f`.
 
 ## F4 (resolved at `8d7f388`)
 
