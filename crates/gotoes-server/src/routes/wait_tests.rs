@@ -278,7 +278,13 @@ async fn given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeo
 
         let answer = send_within(&router, Method::GET, &path, "", Duration::from_hours(1)).await;
 
-        answer.error(kind, status);
+        let error = answer.error(kind, status);
+        let message = if kind == "wait_timeout" {
+            format!("sequence 7 was not visible to queries within {limit} ms")
+        } else {
+            "the quote store refused: None".to_owned()
+        };
+        assert_eq!(error["message"], message.as_str(), "{path}");
         assert_eq!(store.asked(), vec![7], "{path}");
     }
 }
