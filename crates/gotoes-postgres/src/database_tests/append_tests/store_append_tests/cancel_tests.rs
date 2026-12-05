@@ -210,3 +210,40 @@ async fn given_appends_that_return_when_the_pool_is_used_again_then_their_connec
         2
     );
 }
+
+// No Go test: a Go call's cancel runs on a goroutine of its own, which
+// nothing stops. Here the cancel task can be dropped before it runs, with
+// the runtime that holds it. The connection must still not go back to the
+// pool, where another append could be given it while its backend still
+// runs the dropped append's statement.
+#[test]
+fn given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_runs_then_the_connection_is_discarded()
+ {
+    // Given: a runtime that runs only while a future is blocked on
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let pool = runtime.block_on(async {
+        let (table, store, pool, holder) = locked_store("store_shutdown_").await;
+        let mut running = Box::pin(Call::AddEvent.run(&store, "dropped"));
+
+        // When the future is dropped while its statement waits on the lock,
+        // and the runtime stops before its spawned task is polled
+        tokio::select! {
+            result = &mut running => panic!("returned while the table was locked: {result:?}"),
+            _ = await_lock_wait(table.table.as_str()) => {}
+        }
+        drop(running);
+        drop((store, holder));
+        pool
+    });
+    drop(runtime);
+
+    // Then
+    assert_eq!(
+        pool.status().size,
+        0,
+        "the connection went back to the pool"
+    );
+}

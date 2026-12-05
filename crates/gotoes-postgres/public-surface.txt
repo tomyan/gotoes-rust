@@ -270,6 +270,7 @@ src/store/append.rs: {
 src/store/append.rs: pub async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
 src/store/cancel.rs: impl<C: Send + Sync + 'static> CancelOnDrop<C> {
 src/store/cancel.rs: impl<C: Send + Sync + 'static> Drop for CancelOnDrop<C> {
+src/store/cancel.rs: impl<C> Drop for Discarding<C> {
 src/store/watermark.rs: impl<S: ConnectionSource, C> PostgresStore<S, C> {
 src/store/watermark.rs: impl CheckpointInsert<'_> {
 src/store.rs: #[cfg(feature = "deadpool")]
