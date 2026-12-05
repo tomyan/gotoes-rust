@@ -1,12 +1,27 @@
-Commit: 67eebaed142a74490e158b36ef0d48fada9125a3
+Commit: 6ebf3908d033772d46d237878818c6a9d87df086
 Verdict: pass
 
-# Slice B4 fidelity review, round 3
+# Slice B4 fidelity review, round 4
 
 History:
 - Round 1 reviewed `1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646`: fail. Three Go tests were ported weaker than Go checks them and one was missing.
 - Round 2 reviewed `67e72f8bce488d0779f505c8da1ecb86b6c20464`: pass. Every round-1 finding was resolved.
-- Round 3 reviews `67eebaed142a74490e158b36ef0d48fada9125a3`: pass. The change since round 2 is in `git diff 67e72f8 67eebae -- crates`, and the section "Round 3" below reviews it. The round-2 text that follows still holds at 67eebae.
+- Round 3 reviewed `67eebaed142a74490e158b36ef0d48fada9125a3`: pass. The change since round 2 is in `git diff 67e72f8 67eebae -- crates`, reviewed in "Round 3" below.
+- Round 4 reviews `6ebf3908d033772d46d237878818c6a9d87df086`: pass. The change since round 3 is in `git diff 67eebae 6ebf390 -- . ':!reviews'`, reviewed in "Round 4" below. The round-2 text still holds at 6ebf390; one of its sentences is corrected (see Round 4).
+
+## Round 4
+
+- No library code changed since 67eebae.
+- MAPPING.md's wait row: `timeout_at` became `timeout`, matching the code since 67eebae. The behaviour it describes is unchanged.
+- New `wait_tests.rs::given_a_store_error_then_it_is_measured_against_the_limit_the_route_waits`, on the paused clock. It checks a store error against the limit the route actually uses:
+  - an error at the 5 s default with no `timeout_ms` is 408, with the message naming 5000 ms;
+  - with `timeout_ms=5000` and a 1 s cap, an error at 1 s is 408 naming 1000 ms;
+  - with `timeout_ms=10000`, an error at 6 s, before the limit, is 500 `internal`.
+
+  This follows the rule reviewed in rounds 2 and 3, as in Go's prototype (`server.go:340-347`): an error once the deadline has passed is 408, and before it the error's own kind. The first case is the one TIDY.md B4 item 3 describes: a store deadline equal to the route's own limit. No Go test covers it, and nothing in it goes against Go.
+- No test was removed and no assertion loosened. `crates/gotoes-server/tests` and TIDY.md are unchanged.
+- `cargo test -p gotoes-server` passes at 6ebf390 (235 tests, under 1 s, run with a timeout and 4 build jobs).
+- Correction to the round-2 text: the route measures the time with `tokio::time::timeout(limit, ...)` and compares `started.elapsed()` with `limit` (since 67eebae). It no longer uses `timeout_at` with a deadline. The sentence below is changed to say so.
 
 ## Round 3
 
@@ -21,7 +36,7 @@ History:
 - No test was removed and no assertion loosened: the diff under `crates` only adds assertions and a test. `crates/gotoes-server/tests`, MAPPING.md and TIDY.md are unchanged since 67e72f8.
 - `cargo test -p gotoes-server` passes at 67eebae (234 tests, under 1 s, run with a timeout and 4 build jobs).
 
-# Round 2 (67e72f8; still holds at 67eebae)
+# Round 2 (67e72f8; still holds at 6ebf390, with the correction above)
 
 Base `9eca694`; Go reference `gotoesdev/gotoes` `d9c89c7`. Round 1 reviewed
 `1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646` and failed it. This round reviews
@@ -57,7 +72,7 @@ at `67e72f8` (233 tests, under 1 s, run with a timeout and 4 build jobs).
 I checked both changes against `internal/eventserver/server.go:324-351` and
 `memorystore/store.go:150-161`:
 
-- **A store error after the time limit has passed is 408.** Go builds `context.WithTimeout`, calls the store, and on any error answers 408 when `ctx.Err() == context.DeadlineExceeded`, and 500 otherwise. The route now keeps a deadline (`timeout_at`) and answers 408 for an error once `Instant::now() >= deadline`, and the store's kind before it. Tests:
+- **A store error after the time limit has passed is 408.** Go builds `context.WithTimeout`, calls the store, and on any error answers 408 when `ctx.Err() == context.DeadlineExceeded`, and 500 otherwise. The route now answers 408 for an error once the limit has passed, and the store's kind before it. At 67e72f8 it checked this with `timeout_at` and `Instant::now() >= deadline`; since 67eebae it uses `timeout(limit, ...)` and `started.elapsed() >= limit`, with the same behaviour. Tests:
   - `given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it` checks errors at 249/250 ms with a 250 ms limit, at 0/0 and at 0/1, on the paused clock.
   - `given_a_timeout_of_zero_and_a_sequence_the_memory_store_has_not_assigned_then_it_is_wait_timeout` checks the memory store with a limit of 0.
 
