@@ -1,3 +1,20 @@
+Commit: 4b5bb082d1c740fcd052d37cedac252567aadafc
+Verdict: pass
+
+# Slice E2c: test fidelity review, round 3 (confirm after merge)
+
+`4b5bb08` merges origin/main `ad52644` into slice-E2c. That brings in M2, tidy-T6/T7, K1 and the seventh factoring report. Its first parent is `5cd9a6f`. Between `9beae30` and `5cd9a6f` there are only review documents (`2c647f9`, `5cd9a6f`).
+
+- `git diff 9beae30 4b5bb08 -- crates/gotoes-postgres` is empty. No E2c test and no E2c source file was lost or changed by the merge.
+- The MAPPING.md section "The store's append (slice E2c)", including its table of Go tests, is byte-identical at `9beae30` and `4b5bb08`.
+- The merge changes the crates `gotoes`, `gotoes-memorystore` and `gotoes-client`. `gotoes-postgres` depends on `gotoes`, so I ran its tests against the merged tree. `cargo nextest run -p gotoes-postgres`, run under `timeout 580` at `4b5bb08` with a clean working tree: 550 tests run, 550 passed, 0 skipped (11.2 s), the same count as round 2.
+
+The status of each Go test is unchanged from round 2 (below). Missing: none. Weakened: none.
+
+---
+
+# Round 2
+
 Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
 Verdict: pass
 

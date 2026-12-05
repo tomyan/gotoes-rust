@@ -1,7 +1,42 @@
-Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
+Commit: 4b5bb082d1c740fcd052d37cedac252567aadafc
 Verdict: capped
 
-# Test adversary, slice E2c, round 2
+# Test adversary, slice E2c, re-stamp after a merge (no new round)
+
+4b5bb08 merges origin/main (ad52644: M2, tidy-T7, K1 and the seventh
+factoring report) into slice-E2c after round 2 on 9beae30. This is not a
+third round; the cap of two rounds holds.
+
+- **No change in the crate.** `git diff 9beae30 4b5bb08 -- crates/gotoes-postgres`
+  is empty. The merge does change `crates/gotoes`, which this crate
+  depends on, so the tests were run again.
+- **The tests pass.** In a scratch worktree on 4b5bb08 (since removed),
+  `cargo nextest run -p gotoes-postgres` passed 550 of 550.
+- **The round-2 refusals still hold.** Each round-2 attempt was applied
+  again, alone, to 4b5bb08 and run against the whole suite. Each is
+  refused by the same test as on 9beae30: A1, A2, A3, A4, A6, A7, N1, N3,
+  no cancel request, and `disarm` removed.
+- **A5 still passes.** `CANCEL_DEADLINE` = `from_millis(10)` passed all
+  550 tests. It remains the one survivor, class (a), so the verdict stays
+  `capped`.
+- **TIDY.md still holds A5's entry.** On 4b5bb08, `TIDY.md`
+  "2026-12-05, slice E2c" item 13 records it: it names this report, the
+  survivor A5, class (a) and verdict `capped`, and describes the test
+  that would refuse it (the relay with a full listen backlog).
+
+## Entries for TIDY.md
+
+- `reviews/E2c/adversary.md`, A5, class (a): `CANCEL_DEADLINE` written as
+  `Duration::from_millis(10)` passes every test. The test that would
+  refuse it is a cancel test in `store_append_tests/cancel_tests.rs`
+  whose relay stops accepting and fills its listen backlog after the
+  store's first connection, then resumes accepting after about 300 ms.
+  It then checks that the statement stops while the lock is held.
+  `TIDY.md` already records this as item 13 of "2026-12-05, slice E2c".
+
+---
+
+# Round 2 (9beae30caeaa1e15afc8c08086b90e3e1bd3f35d, verdict capped)
 
 Reviewed 9beae30 in a fresh detached worktree, which has since been
 removed. Each attempt was applied alone and run with

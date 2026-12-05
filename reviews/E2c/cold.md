@@ -1,5 +1,55 @@
-Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
+Commit: 4b5bb082d1c740fcd052d37cedac252567aadafc
 Verdict: pass
+
+# Round 3 (re-confirm after a merge) on 4b5bb08
+
+4b5bb08 merges origin/main (ad52644: slice M2, tidy-T7, K1's
+`gotoes-client` and the seventh factoring review) into slice-E2c. The
+branch's own parent is 5cd9a6f. Since 9beae30 that parent adds only review
+documents and a one-line TIDY.md change.
+
+`scripts/check full` (CARGO_BUILD_JOBS=4), run on this commit: exit 0
+("full gate passed"; 1553 tests run, 1553 passed, 0 skipped; the
+PostgreSQL setup passed).
+
+## E2c's own files are unchanged by the merge
+
+- **`crates/gotoes-postgres`.** `git diff 9beae30 4b5bb08 -- crates/gotoes-postgres`
+  is empty: no change to E2c's code, tests, `Cargo.toml`,
+  `public-items.txt` or `public-surface.txt`.
+- **`MAPPING.md`.** Every hunk of `git diff 9beae30 4b5bb08 -- MAPPING.md`
+  is in Area M, lines 173-230: M1's rows reshaped by M2, and M2's new
+  section "The live half and the store traits". Area E, including "The
+  store's append (slice E2c)", is unchanged.
+- **`TIDY.md`.** This was the only conflict. The section "2026-12-05,
+  slice E2c" in 4b5bb08 is identical to the one in 5cd9a6f, items 1 to
+  13. M2's section follows it.
+
+## Nothing merged conflicts with E2c's code or rows
+
+The merge changes these library files in `gotoes`:
+- `non_empty.rs` is new. The `given` helper moved there from
+  `prepare.rs` unchanged, and `Origin::with_agent`,
+  `Filter::with_namespace` and the agent decoder now call `non_empty`,
+  which does the same as before.
+- `seq_ref/markers.rs`: `draw_marker` and `marker_from_random_bits` become
+  private, and their tests moved under the module. `random_seq_ref_marker`,
+  which E2c's store passes to `BatchContext`, is unchanged.
+- `health.rs` and `health/go_name.rs`: a private `GoName` trait.
+- Doc comments only in `store_error.rs` and `markers.rs`.
+
+The store traits, `EventBatch`, `PreparedEvent`, `BatchContext`, `Clock`,
+`Seq`, `PrepareError` and `IdempotencyConflictReason` are not in the diff.
+The only change to `gotoes`'s `public-surface.txt` is the two `GoName`
+impl lines. M2 implements `EventStore` for `MemoryStore`, with
+`add_event_batch(&self, batch: EventBatch)`. That is the shape E2c's
+inherent methods copy, so the trait E2c's rows refer to still has that
+shape.
+
+## Findings
+
+None.
+
 
 # Round 2 (confirm pass) on 9beae30
 
