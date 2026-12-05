@@ -134,8 +134,13 @@ impl fmt::Display for ReadError {
             Failure::Statement { context, source } => {
                 with_context(formatter, context, &cause_text(source))
             }
-            Failure::Scan { context, source } | Failure::Connection { context, source } => {
+            // A driver's error leaves its cause out of its text.
+            Failure::Scan { context, source } => {
                 with_context(formatter, context, &chain_text(&**source))
+            }
+            // A source's error writes its cause itself, as deadpool's does.
+            Failure::Connection { context, source } => {
+                with_context(formatter, context, &source.to_string())
             }
             Failure::Fill(error) => fmt::Display::fmt(error, formatter),
             Failure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),

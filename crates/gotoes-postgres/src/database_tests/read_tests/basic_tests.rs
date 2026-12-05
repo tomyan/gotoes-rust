@@ -356,3 +356,31 @@ async fn given_no_table_when_read_by_sequence_then_the_error_names_the_read_and_
     );
     assert_eq!(failed.kind(), StoreErrorKind::Other);
 }
+
+// Go: GetEventBySeq's "get event by sequence: %w" (store.go), when
+// database/sql cannot connect: the source's failure, its cause once.
+#[tokio::test]
+async fn given_a_source_that_cannot_connect_then_the_read_names_the_call_and_the_cause_once() {
+    let table = ReadTable::new().await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let port = listener.local_addr().expect("its address").port();
+    drop(listener);
+    let mut config = tokio_postgres::Config::new();
+    config
+        .host("127.0.0.1")
+        .port(port)
+        .user("quotes")
+        .dbname("quotes");
+    let store = table.store_with(config);
+    let failed = store.event_by_seq(seq(1)).await.expect_err("no server");
+    let text = failed.to_string();
+    assert!(
+        text.starts_with("get event by sequence: Error occurred while creating a new object: error connecting to server"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("error connecting to server").count(),
+        1,
+        "{text}"
+    );
+}
