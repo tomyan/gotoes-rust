@@ -1,5 +1,7 @@
-Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
+Commit: 25a54d4916b992845c30e7624afaa1c149362700
 Verdict: pass
+
+Confirm at 25a54d4 (2026-12-05): the `test:` commit swaps wall-time checks for a held monotonic clock in two fill tests and the c03 seam test; c03 (`Arc::default()` in `StoreParts::handle`) still fails the seam test (first 4, second 4), `missing < bound` in pass_or_fill fails `given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_watermark_then_it_is_passed`, and `persisted_watermark_value` in place of the reload fails both cached-watermark fill tests; the verdict stands.
 
 Confirm at 9798fe0 (2026-12-05): `git diff --stat f8e375e 9798fe0` touches only TIDY.md and reviews/E3/; TIDY.md slice E3 item 11 records c03 as refused, as below; the verdict at f8e375e stands.
 

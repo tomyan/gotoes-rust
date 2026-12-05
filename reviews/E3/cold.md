@@ -1,5 +1,22 @@
-Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
+Commit: 25a54d4916b992845c30e7624afaa1c149362700
 Verdict: pass
+
+Confirm at 25a54d4 (2026-12-05). `git diff --stat 9798fe0 25a54d4`
+touches, besides `reviews/E3/` (commit 7bb76f7), only three test files:
+`read_tests.rs`, `read_tests/fill_tests.rs` and `read_tests/seam_tests.rs`
+under `crates/gotoes-postgres/src/database_tests/`. No library code
+changed. The two cached-watermark fill tests now read through a store
+whose clock (`HeldInstant`) holds its monotonic time still, and the seam
+test for c03 takes `StepClock::new(Duration::ZERO)`; each wall-time check
+against `WATERMARK_REFRESH`, which refused a slow run, is gone. Every
+assertion on results is kept, and the reads that need the cache go through
+the store that holds it, so a slow setup no longer fails the tests. The
+held clock removes no deadline: the reads go through `read_all` within `READ_DEADLINE`, and `event_by_seq` does not
+wait (`store/read.rs` `read_event_by_seq`). The comments are plain,
+literal and in British spelling. The three tests pass
+(`cargo nextest run -p gotoes-postgres`, filtered to them); the full and
+deep gates were not run on this confirm, as instructed; the commit's hook
+ran the fast gate. The review below stands.
 
 Confirm at 9798fe0 (2026-12-05). `git diff --stat f8e375e 9798fe0`
 touches only `TIDY.md` and `reviews/E3/`, so no code or test changed.

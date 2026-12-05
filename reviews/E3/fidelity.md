@@ -1,7 +1,9 @@
-Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
+Commit: 25a54d4916b992845c30e7624afaa1c149362700
 Verdict: pass
 
 # Slice E3: test fidelity review, round 4
+
+Confirmed at 25a54d4: the `test:` commit gives the two cached-watermark fill tests and the seam cache test a store clock whose monotonic time does not move, in place of the wall-time check Go keeps (`require.Less(time.Since(loaded), cacheRefresh)`); the two fill tests still read through the store that loaded the watermark first and assert the same events and no row at the erased sequence, the seam test still asserts one load fewer on the second read, and each names its Go source (TestAdvanceWatermark_GivenAReaderWhoseCachedPersistedWatermarkIsBelowAnErasedSequence_ThenItPassesOverItWithoutAGapMarker; persistedBound.covers; persistedWatermarkValue); all three pass; the verdict stands.
 
 Confirmed at 9798fe0: `git diff --stat f8e375e 9798fe0` touches only TIDY.md (E3 item 11) and `reviews/`, so no test or code changed since round 4; the verdict stands.
 
