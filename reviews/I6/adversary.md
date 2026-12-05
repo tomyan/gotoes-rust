@@ -1,5 +1,57 @@
-Commit: a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf
+Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
 Verdict: pass
+
+# Test adversary, slice I6, round 2 of 2 (confirm pass)
+
+Reviewed dd367a71cb905a682e12074e5eb43e6ca8a9ee83 (branch `slice-I6`).
+Base a2189b5cd3c24ec212f88ced9d5c78c834421989. Go reference
+`/home/user/gotoes` at d9c89c7. Round 1 was at
+a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf; its report is kept in full below.
+
+## Round-1 conclusions at dd367a7
+
+`git diff a0e5fe7 dd367a7 -- . ':!reviews'` changes the doc comment of
+`PrepareCause::MarkerSource` (`crates/gotoes/src/prepare/error.rs`) and the
+reason column of two `MAPPING.md` rows (`DrawMarkerError` /
+`RandomSourceError`, and `ParseConflictReasonError`: why neither is
+`#[non_exhaustive]`). No code and no test changed, so every round-1 attempt
+meets the same code and the same tests: the 65 refusals, the 3 equivalent
+attempts and the absence of any class (a), (b) or (c) survivor still hold.
+The unmutated commit passes all 1055 tests
+(`cargo nextest run --workspace --all-targets --no-fail-fast`,
+CARGO_BUILD_JOBS=4, PostgreSQL set-up included).
+
+## Further attempts in round 2
+
+Ten wrong implementations that round 1 did not list, each applied to a
+clean checkout of dd367a7, run as above, and the file restored afterwards.
+All ten were refused.
+
+| Attempt | Diff (in short) | Refused by |
+|---|---|---|
+| `seq_refs_as_written` gives one position too few | `patch.rs`: `(0..position)` to `(0..position.saturating_sub(1))` | `seq_ref::patch_tests::given_each_earlier_position_of_batches_up_to_twelve_when_written_then_it_is_that_position`, `public_api_seq_ref::given_only_public_items_then_markers_are_written_as_batch_positions` +14 |
+| `EventMetadata::new` swaps owner and ID | `event.rs`: `id: owner, owner: id` | `event::builder_tests::given_the_required_parts_when_built_then_each_field_holds_its_part_and_there_is_no_erasure`, `public_api::given_metadata_built_from_its_parts_then_every_field_holds_its_part` +5 |
+| SQL namespace condition before the owner condition (parameter order changes) | `filter_sql.rs`: the first two array elements swapped | `filter_sql::tests::given_each_filter_when_its_conditions_are_built_then_text_and_parameters_are_gos` +4 |
+| Intersection takes the requested filter's owners | `intersection.rs`: `with_owners(requested.owners.clone())` | `read_filters::intersection_tests::given_one_selector_that_cannot_be_met_then_the_others_do_not_save_the_conjunction` +21 |
+| `FromStr` knows only the first reason | `idempotency.rs`: `const ALL: [Self; 1] = [Self::SchemaTypeDiffers];` | `idempotency::reason_tests::given_each_reason_then_its_text_is_gos_and_reads_back`, `public_api_idempotency::given_only_public_items_then_a_reason_is_read_from_its_text`, `gotoes-protocol` `error::tests::given_each_kind_when_decoded_then_it_is_the_typed_kind_whatever_the_status` +6 |
+| Absent `origin.agent` refused on decode | `event.rs`: `default` removed from the `agent` field's `#[serde(...)]` | `event::tests::given_an_empty_agent_or_none_when_decoded_then_there_is_no_agent` +20 |
+| `Filter::matches` compares the aggregate type with the namespace | `filter.rs`: `matches_optional(self.aggregate_type.as_ref(), &metadata.namespace)` | `filter::tests::given_an_aggregate_type_when_matched_then_it_must_equal_the_events` +8 |
+| Empty `Only` gives no SQL owner condition (by a filter on emptiness) | `filter_sql.rs`: `owners.and_then(\|o\| Some(..).filter(\|_\| !o.is_empty()))` | `filter_sql::tests::given_an_empty_list_of_owners_then_the_owner_condition_is_false_with_no_parameter` |
+| `with_owners(Owners::Any)` keeps the earlier owners | `filter.rs`: `if owners != Owners::Any { self.owners = owners; }` | `filter::owners_tests::given_a_setter_called_twice_then_the_second_value_replaces_the_first` |
+| `Owners::matches` accepts an owner the list names a prefix of | `filter.rs`: `owner.starts_with(listed.as_str())` | `filter::tests::given_a_value_that_is_a_prefix_of_the_events_then_it_does_not_match` +1 |
+
+## Class (c) variants that passed (round 2)
+
+None.
+
+## Survivors of class (a) or (b)
+
+None, in either round, so the verdict is `pass` and there are no entries
+for `TIDY.md`.
+
+---
+
+# Round 1 report (at a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf, verdict pass), kept as written
 
 # Test adversary, slice I6, round 1 of 2
 
