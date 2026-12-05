@@ -1,7 +1,27 @@
-Commit: 67e72f8bce488d0779f505c8da1ecb86b6c20464
+Commit: 67eebaed142a74490e158b36ef0d48fada9125a3
 Verdict: pass
 
-# Slice B4 fidelity review, round 2
+# Slice B4 fidelity review, round 3
+
+History:
+- Round 1 reviewed `1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646`: fail. Three Go tests were ported weaker than Go checks them and one was missing.
+- Round 2 reviewed `67e72f8bce488d0779f505c8da1ecb86b6c20464`: pass. Every round-1 finding was resolved.
+- Round 3 reviews `67eebaed142a74490e158b36ef0d48fada9125a3`: pass. The change since round 2 is in `git diff 67e72f8 67eebae -- crates`, and the section "Round 3" below reviews it. The round-2 text that follows still holds at 67eebae.
+
+## Round 3
+
+- `crates/gotoes-server/src/routes/read.rs`: the wait no longer computes `Instant::now() + limit`. It awaits `tokio::time::timeout(limit, ...)` and compares `started.elapsed() < limit` to decide between the store's error and 408. The behaviour is the same as at 67e72f8:
+  - an error strictly before the limit is answered by its kind;
+  - an error at or after the limit is 408, as Go's prototype answers once `ctx.Err() == context.DeadlineExceeded` (`server.go:340-347`);
+  - a limit of 0 polls once and answers 408 on an error (`0 < 0` is false).
+  
+  The change removes an overflow when the cap is `Duration::MAX`.
+- `wait_tests.rs::given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it` now also asserts each message exactly: `sequence 7 was not visible to queries within N ms` for 408, and the stand-in's text for 500. That is stronger than before.
+- New `wait_tests.rs::given_the_longest_cap_and_timeout_then_the_wait_answers`: with a `Duration::MAX` cap and a `timeout_ms` above `i64::MAX`, a wait that returns `Ok` is 204 and an immediate store error is 500 `internal`. This is new behaviour covered by MAPPING.md's wait row (above `i64::MAX` read as the cap) and section 11's cap. No Go test covers it, and nothing contradicts Go.
+- No test was removed and no assertion loosened: the diff under `crates` only adds assertions and a test. `crates/gotoes-server/tests`, MAPPING.md and TIDY.md are unchanged since 67e72f8.
+- `cargo test -p gotoes-server` passes at 67eebae (234 tests, under 1 s, run with a timeout and 4 build jobs).
+
+# Round 2 (67e72f8; still holds at 67eebae)
 
 Base `9eca694`; Go reference `gotoesdev/gotoes` `d9c89c7`. Round 1 reviewed
 `1cc2a8d6b3e3b9a37fabed3dec60d954a7ba6646` and failed it. This round reviews
