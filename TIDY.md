@@ -449,3 +449,9 @@ New entries:
 12. `AppendError`'s `Display` (`append/error.rs:127`) is 40 lines; when slice E2c adds a variant, split it along the statement-failure and result-refusal seam (finding 80). Slice E2c.
 13. The gate never builds `gotoes-postgres` without its default feature: add `cargo clippy -p gotoes-postgres --no-default-features --lib -- -D warnings` (and its doc build) to the full gate (factory). Write `PostgresStore`'s doc once for its two cfg forms (`store.rs:13-55`) (refactor now, low) (finding 81).
 14. `EventMetadata::new` (`gotoes/src/event.rs:118`) takes five arguments; take the origin by `with_origin`, or record that the library's argument limit stays 5 for it (finding 82). Founder, low.
+
+## 2026-12-05, branch tidy-T6
+
+The branch `tidy-T6` took, from "2026-12-05, factoring review 7c6238d", entries 2, 3 and 9, the refactor part of entry 10 and the `gotoes-authorise` part of entry 6, and the test-only entries that lie wholly in `gotoes-protocol`, `gotoes-authorise` or `gotoes-server`: 2026-12-01 (edab7bf) items 12 and 14, the `ready` duplicate of 2026-11-29 item 7, and the `gotoes-protocol` file of 2026-11-29 item 14. What it did is marked on each entry. It changed no public item and no behaviour. Left, because they change `gotoes`, `gotoes-postgres` or the client crates, which other sessions were changing at the time:
+- test-only: 2026-11-29 items 3 to 6 and 8, and the `gotoes` files of item 14; 2026-12-01 (edab7bf) items 2 and 6; 2026-12-01 (ef601ae) entry 6; 2026-12-03 (a0fbc58) entries 3 and 8; 2026-12-01 (edab7bf) item 7 (`gotoes` and `gotoes-server` together, with the test kit);
+- refactor: "2026-12-05, factoring review 7c6238d" entries 1, 4, 5, 7, 8, 11 and the `gotoes-postgres` part of 6 and 13.
