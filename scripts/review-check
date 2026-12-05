@@ -5,7 +5,8 @@
 #     Verdict: pass
 # (the adversary's may be "capped" from its second round; see below).
 # The reviewed commit must be the code being merged: nothing outside
-# reviews/ may differ between it and HEAD. A fix after a review therefore
+# reviews/ may differ between it and HEAD (and TIDY.md, when the
+# adversary's verdict is capped). A fix after a review therefore
 # needs the reviewer's confirm pass, which rewrites the two lines.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,6 +29,14 @@ capped_adversary() {
   grep -qF "reviews/$id/adversary.md" TIDY.md || fail "$report: verdict 'capped', and TIDY.md does not name reviews/$id/adversary.md"
 }
 
+# A capped adversary's survivors are TIDY.md entries, which may be written
+# after the commit reviewed without making the reviews stale (founder
+# decision 28, 2026-12-04).
+excluded=(':!reviews')
+if [ "$(sed -n '2s/^Verdict: \(.*\)$/\1/p' "reviews/$id/adversary.md" 2>/dev/null)" = capped ]; then
+  excluded+=(':!TIDY.md')
+fi
+
 for role in cold fidelity adversary; do
   report="reviews/$id/$role.md"
   [ -f "$report" ] || { fail "$report is missing"; continue; }
@@ -40,7 +49,7 @@ for role in cold fidelity adversary; do
     [ "$verdict" = pass ] || fail "$report: verdict is '${verdict:-absent}', not 'pass'"
   fi
   git cat-file -e "$commit^{commit}" 2>/dev/null || { fail "$report: commit $commit is not in this repository"; continue; }
-  changed=$(git diff --name-only "$commit" HEAD -- . ':!reviews' | head -n 5)
+  changed=$(git diff --name-only "$commit" HEAD -- . "${excluded[@]}" | head -n 5)
   [ -z "$changed" ] || fail "$report reviewed $(echo "$commit" | cut -c1-7), and these changed since: $(echo $changed)"
 done
 

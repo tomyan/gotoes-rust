@@ -4,8 +4,8 @@
 OLD and NEW are the file's contents before and after the commit; NAME is the
 path printed in a refusal. Exits 0 when, for a .rs file, the two differ only
 in `use` declarations (a declaration that runs over several lines is taken
-to its `;`), `mod name;` declarations and `#[path = "..."]` attributes; a
-blank line added or removed is refused. Any other file must be unchanged. Otherwise prints the first
+to its `;`), `mod name;` declarations and `#[path = "..."]` attributes, and blank
+lines beside them; any other blank line added or removed is refused. Any other file must be unchanged. Otherwise prints the first
 other line that differs and exits 1 (founder decision 15, 2026-12-03;
 FACTORY.md, "Commit rules").
 """
@@ -21,19 +21,44 @@ PATH_ONLY = re.compile(r"\s*" + PATH + r"\s*(//.*)?$")
 
 
 def body(text):
-    """The lines a refactor: commit may not change, with their line numbers."""
-    kept = []
+    """The lines a refactor: commit may not change, with their line numbers.
+
+    Declarations are left out, and so is a blank line beside one (or beside
+    a run of blank lines that touches one), so that adding or removing a
+    declaration may add or remove the blank line that separates it.
+    """
+    lines = text.split("\n")
+    declaration = [False] * len(lines)
+    rests = {}
     in_use = False
-    for number, line in enumerate(text.split("\n"), 1):
+    for index, line in enumerate(lines):
         if in_use or USE.match(line):
             in_use = ";" not in line
             rest = "" if in_use else line.split(";", 1)[1].strip()
             if rest and not rest.startswith("//"):
-                kept.append((number, rest))
+                rests[index] = rest
+            declaration[index] = True
+        elif MOD.match(line) or PATH_ONLY.match(line):
+            declaration[index] = True
+    beside = [False] * len(lines)
+    index = 0
+    while index < len(lines):
+        if lines[index].strip():
+            index += 1
             continue
-        if MOD.match(line) or PATH_ONLY.match(line):
-            continue
-        kept.append((number, line))
+        end = index
+        while end < len(lines) and not lines[end].strip():
+            end += 1
+        touches = (index > 0 and declaration[index - 1]) or (end < len(lines) and declaration[end])
+        for blank in range(index, end):
+            beside[blank] = touches
+        index = end
+    kept = []
+    for index, line in enumerate(lines):
+        if index in rests:
+            kept.append((index + 1, rests[index]))
+        elif not declaration[index] and not beside[index]:
+            kept.append((index + 1, line))
     return kept
 
 

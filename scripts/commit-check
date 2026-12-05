@@ -9,6 +9,9 @@
 #                    tests and of test module declarations as they were
 #                    (founder decision 15, 2026-12-03).
 #   tidy: ...        formatting, renames, comments. Must change no test file.
+#   test: ...        test files only: every file it changes under crates/
+#                    is a test file, and it changes nothing under golden/
+#                    (founder decision 47, 2026-12-05).
 #   factory: ...     the gate, CI, review agents, tooling. Must change no file
 #                    under crates/ or golden/, except a crate's
 #                    public-surface.txt or public-items.txt.
@@ -24,11 +27,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|factory|docs|merge): [^ ].*[^.]$'
+subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|test|factory|docs|merge): [^ ].*[^.]$'
 
 check_subject() {
   if ! [[ "$1" =~ $subject_pattern ]]; then
-    echo "commit: subject \"$1\" must be 'slice(ID): ', 'refactor: ', 'tidy: ', 'factory: ', 'docs: ' or 'merge: ' followed by a sentence with no final full stop" >&2
+    echo "commit: subject \"$1\" must be 'slice(ID): ', 'refactor: ', 'tidy: ', 'test: ', 'factory: ', 'docs: ' or 'merge: ' followed by a sentence with no final full stop" >&2
     return 1
   fi
 }
@@ -118,7 +121,7 @@ for commit in $(git rev-list "$base..HEAD"); do
     [ "$parents" -gt 2 ] || { echo "commit $short: 'merge: ' is for merge commits only" >&2; failures=$((failures + 1)); }
     continue
   fi
-  tests=0; test_lines=0; crates=0; golden=0; factory=0
+  tests=0; test_lines=0; crates=0; golden=0; factory=0; other=0
   while IFS=$'\t' read -r added _removed file; do
     if is_test_file "$file"; then
       tests=$((tests + 1))
@@ -128,6 +131,7 @@ for commit in $(git rev-list "$base..HEAD"); do
     # commit that changes how it is written must be able to rewrite it.
     case "$kind:$file" in factory:crates/*/public-surface.txt|factory:crates/*/public-items.txt) continue ;; esac
     [[ "$file" == crates/* ]] && crates=$((crates + 1))
+    [[ "$file" == crates/* ]] && ! is_test_file "$file" && other=$((other + 1))
     [[ "$file" == golden/* ]] && golden=$((golden + 1))
     is_factory_file "$file" && factory=$((factory + 1))
   done < <(git diff-tree --no-commit-id --numstat -r "$commit")
@@ -141,6 +145,7 @@ for commit in $(git rev-list "$base..HEAD"); do
     slice)    [ "$test_lines" -gt 0 ] || { echo "commit $short: a slice changes behaviour, so it must add lines to a test file" >&2; failures=$((failures + 1)); } ;;
     refactor) refactor_tests "$commit" "$short" || failures=$((failures + 1)) ;;
     tidy)     [ "$tests" -eq 0 ] || { echo "commit $short: a tidy commit must change no test file; it changed $tests" >&2; failures=$((failures + 1)); } ;;
+    test)     [ "$tests" -gt 0 ] && [ "$((other + golden))" -eq 0 ] || { echo "commit $short: a test commit must change test files and no other file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
     factory)  [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a factory commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
     docs)     [ "$((crates + golden))" -eq 0 ] || { echo "commit $short: a docs commit must change no file under crates/ or golden/" >&2; failures=$((failures + 1)); } ;;
   esac
