@@ -1,186 +1,106 @@
-Commit: 5206b5cbdaa89dbff1f44f454cd000acd538e286
-Verdict: fail
+Commit: 86b90ea9ff706664404eebe946ed2ad5a8a927f9
+Verdict: pass
 
-Rows-first review (founder decision 24) of slice M2's proposed rows in
-`MAPPING.md`: the M1 rows marked "Reshaped by slice M2" and the section "The
-live half and the store traits (slice M2)". Base e162f16. Go reference
-`/home/user/gotoes` at d9c89c7. No code exists yet, so `scripts/check` was not
-run for this review. Checked against slice A8's rows and
-`crates/gotoes/src/store.rs` and `clock.rs`.
+Second confirm pass of slice M2's rows (founder decision 24). I checked the
+rows at 86b90ea against the findings of the two earlier rounds, reading
+`git diff 934ceef 86b90ea`, which changes only two rows of `MAPPING.md`. Go
+reference: `/home/user/gotoes` at d9c89c7. No code exists yet, so
+`scripts/check` was not run. No finding is open.
 
-Findings 1 to 5 change behaviour or the truth of a statement, and decide the
-verdict. Findings 6 to 9 are about API and wording, and are lower.
+## Round 3 (86b90ea): findings of round 2, checked
 
-## 1. A refusal, and `StreamClosed`, are yielded once and then the stream ends; in Go they repeat (behaviour differs from Go; Go's behaviour is replaced, not reported)
+10. **Resolved.** The `close` row now says a live stream "yields
+    `Err(Error::StreamClosed)` on every poll from then on, before any event it
+    has not delivered". This agrees with the live row and the `QueryStream`
+    row, and with Go's `memorystore/live_stream.go`, `ended`. No other row
+    still says "then the end" or "the stream's only item".
+11. **Resolved.** The `start` row now follows Go's `time.NewTicker`
+    (`internal/store/erase_expired.go:35-46`):
+    - a run at each whole minute after `start`, on the clock's `instant`;
+    - a late run does not move the later ones;
+    - after a run that lasts past one or more whole minutes, one run follows
+      at once and the loop goes back to the whole minutes, since the ticker
+      keeps one tick for a late receiver and drops the rest.
 
-Row of `QueryStream` (MAPPING.md, slice M2 section, the `deliveringStream` row),
-and the live row ("Refused, as the stream's only item"), and the reshaped
-`QueryEvents` row ("A refusal is the stream's only item").
+    When the wake is late rather than the run, the row gives one run and then
+    the grid, which is what Go gives as well.
 
-Go: `internal/stream/error_stream.go`, `ErrorStream.Next` returns `s.err` on
-every call and never sets `Done`. The memory store returns it for every
-refusal (`memorystore/store.go:84,91,107`, `lifecycle.go:136`). A closed live
-stream also returns `stream.ErrStreamClosed` on every later `Next`
-(`memorystore/live_stream.go`, `ended` and `stopped`), and never `Done`.
+## Round 2 (934ceef): earlier findings, as checked then
 
-The row has the Rust stream yield the error once and then `None`. It gives
-slice A8's row as the reason ("leaves to each store whether a stream yields
-more after an error"). A8's row leaves the trait open. It does not settle what
-this store does, and Go does settle that for the memory store. CLAUDE.md says
-that where Go is left open or looks wrong, the port stops and reports it. This
-is not recorded in `TIDY.md`; a search for `ErrorStream` or "after an error"
-finds nothing.
+1. **Errors end the stream: resolved.** A refusal, and `StreamClosed` after
+   `close`, are now yielded on every poll, as Go's `ErrorStream` and
+   `liveEventStream` return them. The founder question is in `TIDY.md`,
+   "2026-12-05, slice M2", item 1.
+2. **"First poll" wording: resolved.** It now excepts
+   `append_event_from_snapshot`, which awaits the builder.
+3. **The `close` row: resolved.**
+   - `close` before `start` closes the store (live queries `StoreClosed`,
+     `start` refused), as in `internal/store/lifecycle.go:112-138`.
+   - The wait for a run in progress is stated to be a wait for a lock held
+     only for work in memory.
+4. **The erasure loop's timing: resolved in part.** The row gave a fixed rate,
+   but its statement about missed ticks was not exact (finding 11, resolved in
+   round 3).
+5. **The loop stopping with no report: resolved.** The row states that the
+   loop ends at its next wake once the store is dropped, and that a runtime
+   shutdown stops the erasure with no report. This is in `TIDY.md`
+   "2026-12-05, slice M2" item 2.
+6. **`FusedStream`: resolved.** It is terminated only after a historical
+   stream's last event.
+7. **The Send wording: resolved.**
+8. **`Default`: resolved.** It is `impl<C: Clock + Default> Default for MemoryStore<C>`.
+9. **`erase_expired_events` public: resolved.** It is private again, as Go's
+   `eraseExpired` is. `TIDY.md` "slice M1" item 4 is marked answered.
 
-A caller can see the difference through `gotoes::ErrorBackoff`, Go's channel.
-In Go, a refused live query read through `GetChannelWithOptions` with
-`MaxErrorRetries: n` gives `n` refusals, each after a back-off, and then
-`max error retries exceeded`. Under this row, Rust gives one refusal and then
-the end. A `StoreNotStarted` refusal is not terminal in Go's `isTerminalError`
-(`internal/stream/channel.go:98`), so a Go consumer retries it.
+Round 2's new findings:
 
-Ending the stream may well be the better Rust shape (a fused stream). It is
-still a change of behaviour, so it goes to the founder with the options. It
-should not be written into the row as settled.
+10. The `close` row said a live stream's next item after `close` is
+    `StreamClosed` "then the end", which contradicted the live and
+    `QueryStream` rows (every poll, no end).
+11. The `start` row said "a minute missed while a run was late is not made up,
+    as a Go ticker drops ticks". Go's ticker keeps one pending tick for a late
+    receiver, so one run follows at once after a run that outlasts a minute.
 
-## 2. "Each future completes the first time it is polled" is false for `append_event_from_snapshot`
+Also checked in round 2:
 
-- The `MemoryStore` row says "Their futures do not wait on anything but the
-  lock ... so each future completes the first time it is polled".
-- The trait-impl row says "Each method is written `async fn`; none awaits, so
-  each future completes the first time it is polled".
-- The `AppendEventFromSnapshot` row says the store "calls the builder once
-  with a historical `QueryStream` over the copy and awaits it".
+- **`existing_seq`:** the `Error` row's note on `StoreError::existing_seq`
+  agrees with slice A8's row and `TIDY.md` "slice A8" item 5.
+- **Dev dependency:** `futures-util` as a dev dependency adds no public
+  surface.
 
-The builder is the caller's future, bounded by `F: Future + Send`
-(`crates/gotoes/src/store.rs:132-141`). It can be pending, so this method's
-future does await and can take many polls. The two general statements need
-to exclude it, and the `MemoryStore` row's list ("no call into the caller's
-code but a payload's `Serialize`") needs to name the builder, which runs
-outside the lock.
+## Round 1 (5206b5c): findings, as first reported
 
-## 3. The `close` row: "close before start does nothing more" is misleading, and the wait it adds has no stated deadline
+1. A refusal, and `StreamClosed`, were yielded once and then the stream ended.
+   Go repeats them on every `Next` (`internal/stream/error_stream.go`,
+   `memorystore/live_stream.go`). The row decided this itself where it should
+   have reported it.
+2. "Each future completes the first time it is polled" was false for
+   `append_event_from_snapshot`, which awaits the caller's builder.
+3. The `close` row:
+   - "close before start does nothing more" hid that Go's `Close` on an
+     unstarted store marks it closed (`internal/store/lifecycle.go:112-138`,
+     `internal/testutil/store_lifecycle_cases.go:150-155`);
+   - the blocking wait for a run in progress had no deadline stated.
+4. The erasure loop's timing was not stated against Go's fixed-rate ticker
+   (`internal/store/erase_expired.go:35-46`).
+5. The loop, spawned on the caller's runtime, could stop with no report while
+   the store stayed started and `Health` said `Ok`. "Ends by itself once every
+   handle is dropped" was also not exact.
+6. `QueryStream` did not implement `FusedStream`.
+7. "Send and Sync when `C` is" stated a condition that always holds
+   (`Clock: Send + Sync`).
+8. `Default` was only for `MemoryStore<SystemClock>`.
+9. `erase_expired_events` stayed public, on a reason (`TIDY.md` M1 item 4, "no
+   Start") that slice M2 removes. Go's `eraseExpired` is private.
 
-Row of `Store.Close`.
+Checked and consistent with Go in round 1:
 
-(a) Go's `Close` on an unstarted store moves the lifecycle to closed
-(`internal/store/lifecycle.go:112-138`). After it, live reads are refused with
-`ErrStoreClosed` and `Start` is refused with "store closed; a closed store
-cannot be started". Go's contract tests this:
-`internal/testutil/store_lifecycle_cases.go:150-155`, "Given an unstarted
-store, when Close is called, then it returns nil and live reads report
-ErrStoreClosed". The row groups "close before start" with a second `close`
-under "does nothing more". A second `close` does nothing; a `close` before
-`start` changes the state. The row should say what `close` before `start`
-does: no loop to stop, no streams to end, and the store is closed.
-
-(b) "`close` waits for it (a run in progress)": `close(&self)` is not
-`async`, so this is a blocking wait. CLAUDE.md asks that every wait have a
-deadline, with its source stated. The `MemoryStore` row gives that argument
-for the lock: it is held only for work in memory. The `close` row should say
-the same for this wait, or give its deadline.
-
-## 4. The erasure loop's timing is not Go's ticker, and the row does not say which it is
-
-Row of `Store.Start`: "every minute on the store's clock, the first a minute
-after `start`".
-
-Go: `internal/store/erase_expired.go:35-46`, `RunExpiredErasure` uses
-`time.NewTicker(ExpiredErasureInterval)`. Runs are fixed-rate, measured from
-`Start`, and "a run that outlasts the interval delays the next rather than
-overlapping it" (a missed tick is dropped).
-
-`gotoes::Clock` has only `sleep` (`crates/gotoes/src/clock.rs:39-53`), so a
-loop built on it will most likely sleep one minute after each run ends. Then
-the times drift by each run's duration, and a test that moves the clock sees
-different instants from Go's. The row should state which rule applies. If it
-is not Go's, the difference goes to the founder (item 2 of the review brief),
-for example by sleeping until the next multiple of the interval after
-`start`.
-
-## 5. The erasure loop can stop without any report while the store says it is started and healthy
-
-Row of `Store.Start`: "The loop is a task spawned on the Tokio runtime of the
-caller (`tokio::runtime::Handle::try_current`) ...".
-
-The task lives only as long as the caller's runtime. Take a store that
-outlives the runtime it was started on: for example, `start` called inside a
-short-lived runtime's `block_on`, or a test runtime that shuts down while
-another holds the store. Its erasure stops, and nothing reports it:
-
-- the store stays started;
-- `close` finds no run to wait for;
-- `Health` reports `Ok` (the `Store.Health` row);
-- expired events are never removed.
-
-Go's goroutine cannot end this way. This is a failure swallowed with no
-report (item 5 of the review brief). The row should state this limit, or the
-design should take it into account, for example by naming the runtime in
-`start`'s documentation as the one the store must live on.
-
-The same row says the loop "ends by itself once every handle and stream of
-the store has been dropped". That is not exact either: the loop ends at its
-next wake after the last handle is dropped. On a clock that is never moved,
-it never ends.
-
-## 6. `QueryStream` does not implement `FusedStream`
-
-Row of `QueryStream`. Every form of the stream yields `None` from then on once
-it has ended: a refusal after its item, a historical stream after its last
-event, and a live stream after `StreamClosed`. That is
-`futures_core::stream::FusedStream`, which is in the dependency the row
-already takes (`futures-core`). Implementing it (`is_terminated`) lets
-`select!` and the combinators of `futures` use the stream without `.fuse()`.
-This is a standard trait left out (item 4). If finding 1 is decided the Go
-way (the error repeats), the refusal form is not fused, and the row should
-say so.
-
-## 7. "Send and Sync when `C` is" and "Send when `C` is `Send + Sync`" state a condition that always holds
-
-Row of `MemoryStore` and row of `QueryStream`. `gotoes::Clock: Send + Sync`
-is a supertrait (`crates/gotoes/src/clock.rs:39`), so every `C: Clock` is both.
-`QueryStream<C>` must also be `Send` for every `C: Clock + 'static` to meet
-`EventStore::EventStream: Send + 'static` (`store.rs:74`). The wording implies
-a `C` for which the types are not `Send`, and no such `C` exists. The rows
-should say "`Send` and `Sync`" with no condition.
-
-## 8. `Default` only for `MemoryStore<SystemClock>`
-
-Row of `MemoryStore`: "`impl Default for MemoryStore`". A store over any
-clock that is `Default` can be made the same way:
-`impl<C: Clock + Default> Default for MemoryStore<C>` (`with_clock(C::default())`).
-That covers `SystemClock` and lets generic code write `MemoryStore::<C>::default()`.
-`new()` stays for `SystemClock`, so that a store written `MemoryStore::new()`
-needs no type annotation. Low.
-
-## 9. `erase_expired_events` stays public, and the reason the row cites no longer holds
-
-Row of `Store.eraseExpired`. Go's `eraseExpired` is private
-(`memorystore/erase_expired.go:47`), called only by the loop. The open founder
-question the row cites, `TIDY.md` "2026-12-05, slice M1" item 4, rests on
-"This slice has no `Start`, so the removal is public ... and the loop will call
-it". Slice M2 builds the loop, so that premise is gone. The remaining reason
-is the PostgreSQL store's public `EraseExpiredEvents`. The row, and the
-`TIDY.md` item, should be brought up to date, so that the founder decides on
-the reason that still holds. This is public API with no Go form in this store.
-
-## Checked and found consistent with Go
-
-- Live start positions: `liveStartCursor`, `cursorBeforeLatestN` (the `len <= n`
-  case is equivalent to "before the first event"), `createFromNowLiveStream`,
-  and `createLatestSchemaLiveStream` (cursor 0, boundaries fixed at creation).
-- `online` as `seq >= liveFrom`, `queued` 0, and the position's sequence. The
-  historical state is offline with the position's sequence, as
-  `SliceStreamOptions{IncludePosition, AlwaysOffline}` gives it.
-- `WaitForSequence` (`store.go:151-162`) and its text.
-- `ErrStoreClosed` and `ErrStreamClosed` texts.
-- `startRefusal` texts with the `memorystore: ` wrap.
-- `Health` (`health.OK()`) with the zero time as 0001-01-01, as `gotoes-postgres`
-  writes it.
-- Snapshot append: copied under the read lock with `eventMatchesFilters` and
-  empty options; built without the lock; appended as a batch of one; errors
-  passed through.
-- Erasure stepping over removed events (cursor by sequence).
-- Erasure scope moved to `gotoes::EraseScope`.
-- Kinds of the new error variants. `StartError` is `#[non_exhaustive]` and its
-  own type; it is not `StoreError`, which is consistent with Go's untyped
-  start errors.
+- live start positions, and `online`, `queued` and the position;
+- `WaitForSequence`;
+- the error texts and kinds;
+- the start-refusal texts;
+- `Health`;
+- the snapshot append;
+- erasure stepping over removed events;
+- the move to `gotoes::EraseScope`;
+- `StartError` being its own `#[non_exhaustive]` type.
