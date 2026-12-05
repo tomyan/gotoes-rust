@@ -1,11 +1,11 @@
-Commit: b5feaac7c7abf240f52641f2e62148367d82a5d8
+Commit: 3358f31e7060570e83380053f6850389550f3c55
 Verdict: pass
 
 # Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
 
-Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), now confirmed at `b5feaac`.
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac` and at `3358f31`. `3358f31` merges origin/main `ea462d8` (slice M1). `git diff b5feaac 3358f31` is empty for `crates/gotoes-client`, `crates/gotoes`, `crates/gotoes-protocol` and `Cargo.toml`.
 
-`cargo test -p gotoes-client` was run on an export of `b5feaac` (`git archive`; CARGO_BUILD_JOBS=4, timeout 900 s) because the working tree is in the middle of another merge. All 79 tests pass: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests.
+`cargo test -p gotoes-client` was run on an export of `3358f31` (`git archive`; CARGO_BUILD_JOBS=4, timeout 900 s), so that the run is of that commit exactly. All 79 tests pass: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests.
 
 ## Changes since `4099a5f` (`a79809e`, and the merge `b5feaac`)
 
