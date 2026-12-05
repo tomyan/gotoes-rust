@@ -1,5 +1,62 @@
-Commit: 50874b4cb4fb5a98d9014e25d3d1efdb9d50af81
+Commit: 596178ddd11e5f4e4726533228f31957cf0d7221
 Verdict: pass
+
+# Adversary review, slice I5b, round 2 (confirm pass)
+
+Commit 596178ddd11e5f4e4726533228f31957cf0d7221, reviewed in a fresh
+scratch worktree. Since round 1 (50874b4) the library code has changed only
+in a doc comment: `ReaderFailure::age` in `reader_error.rs` (3b511d6). The
+tests gained
+`reader_error_log::table_tests::given_the_whole_records_with_a_watermark_below_zero_then_every_other_attribute_is_gos`,
+along with the test helper `GoReaderError::to_rust_with_watermark`
+(596178d). Baseline: 439 tests, all pass.
+
+All 16 round-1 attempts were applied again to this commit and run with
+`timeout 300 cargo nextest run -p gotoes-postgres --no-fail-fast`. Each
+was caught; the number of failing tests is in brackets:
+
+1. prefill floor one too high (7 failed);
+2. prefill floor at sequence 1 is the row itself, not `None` (1 failed);
+3. `held` built from the oldest entry at both ends (24 failed);
+4. `first_above` compares with `<` instead of `<=` (25 failed, 3 timed out);
+5. a `None` position is never below the floor (3 failed);
+6. `age()` measured on the wall clock (3 failed);
+7. `problem_escalated` compares with `>` instead of `>=` (5 failed);
+8. unknown overdue age alerts with `>=` (4 failed);
+9. `record` takes the monotonic start from this attempt (2 failed);
+10. `record` takes the wall-clock start from this attempt (6 failed);
+11. the level passes the instants in the wrong order (5 failed);
+12. `ReaderBuffer::stats` drops the watermark (23 failed);
+13. `age()` with its operands swapped (8 failed);
+14. unknown overdue age judged by the five-minute rule (4 failed);
+15. eviction sets the floor to the next remaining entry (14 failed);
+16. a single-row early stop leaves the prefill floor at `None` (1 failed).
+
+New in round 2:
+
+### 17. A watermark of `None` logged as -1, not Go's 0
+
+```diff
+-    LogValue::Int(failure.watermark.map_or(0, Seq::get))
++    LogValue::Int(failure.watermark.map_or(-1, Seq::get))
+```
+(`reader_error_log.rs`) Caught (1 failed):
+`reader_error_log::tests::clock_tests::given_no_watermark_then_the_record_writes_gos_zero`.
+The new test leaves out the watermark attribute on purpose, so this
+attempt is refused by the older test, as intended.
+
+The new test makes the 3 golden records whose Go watermark is -3 compare
+every other attribute and the level. Before this test those records were
+not compared at all. No library code changed, so the round-1 diffs
+still apply as written below.
+
+## Class (c) variants that passed (round 2)
+
+None.
+
+---
+
+# Round 1, at 50874b4cb4fb5a98d9014e25d3d1efdb9d50af81 (verdict: pass)
 
 # Adversary review, slice I5b, round 1
 
