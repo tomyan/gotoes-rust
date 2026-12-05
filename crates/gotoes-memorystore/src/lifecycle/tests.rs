@@ -329,3 +329,65 @@ async fn given_a_store_before_start_while_started_and_after_close_then_its_healt
         assert_eq!(health.since, datetime!(0001-01-01 00:00 UTC));
     }
 }
+
+// Go's time.Ticker keeps its rate: a run that wakes late does not move the later ones. A wake
+// 90 s after start, at the first run, is followed by a wait of 30 s, not a minute.
+#[tokio::test]
+async fn given_the_first_run_wakes_half_a_minute_late_then_the_next_wait_ends_at_the_second_minute()
+{
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    store.start().expect("started");
+    let_the_loop_run().await;
+
+    clock.advance(EXPIRED_ERASURE_INTERVAL + EXPIRED_ERASURE_INTERVAL / 2);
+    let_the_loop_run().await;
+
+    assert_eq!(
+        clock.requested(),
+        [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL / 2]
+    );
+    store.close();
+}
+
+// Go: Close waits for a run in progress and none starts after it (memorystore/lifecycle.go,
+// expiredErasure.stop): a run that woke as the store was closed finds it closed and removes
+// nothing. The test closes the store as `close` does while the loop waits for the lifecycle lock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_run_waking_as_the_store_is_closed_then_it_removes_nothing() {
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    append_expiring(&store, "expired", clock.now() - Duration::from_mins(10));
+    store.start().expect("started");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let erasure = {
+        let mut lifecycle = store.shared().lifecycle();
+        clock.advance(EXPIRED_ERASURE_INTERVAL);
+        // Time for the woken loop to reach the lifecycle lock this test holds.
+        std::thread::sleep(Duration::from_millis(50));
+        lifecycle.phase = super::Phase::Closed;
+        lifecycle.erasure.take().expect("the loop's task")
+    };
+    let ended = tokio::time::timeout(crate::fixture_tests::DEADLINE, erasure).await;
+
+    assert!(ended.is_ok(), "the loop did not end");
+    assert_eq!(stored_ids(&store), ["expired"]);
+}
+
+// Go's Start checks the state first (internal/store/lifecycle.go, Start): a second start, or a
+// start after close, outside a runtime names the state, not the missing runtime
+#[test]
+fn given_a_started_and_then_a_closed_store_when_started_outside_a_runtime_then_the_state_is_named()
+{
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime");
+    let store = MemoryStore::new();
+    runtime.block_on(async { store.start().expect("started") });
+
+    assert_eq!(store.start(), Err(StartError::AlreadyStarted));
+    store.close();
+    assert_eq!(store.start(), Err(StartError::Closed));
+}

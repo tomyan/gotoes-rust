@@ -29,6 +29,8 @@ use crate::{Error, MemoryStore, QueryStream};
 #[cfg(test)]
 mod contract_tests;
 #[cfg(test)]
+mod race_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod tests;

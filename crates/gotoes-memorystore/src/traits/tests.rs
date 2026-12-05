@@ -366,3 +366,60 @@ async fn given_a_snapshot_built_event_already_stored_when_appended_then_the_refu
     assert_eq!(refused.existing_seq(), Some(stored));
     assert_eq!(Error::StreamClosed.existing_seq(), None);
 }
+
+/// A store on a clock two days before the system's, holding an event
+/// expired on that clock and one expired on the system's clock only.
+fn store_on_its_own_clock() -> MemoryStore<crate::manual_clock_tests::ManualClock> {
+    use gotoes::Clock;
+    let clock = crate::manual_clock_tests::ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    let expiring = |id: &str, at| ordering(id, "a").with_erasure(gotoes::ErasureConfig::at(at));
+    let hour = Duration::from_hours(1);
+    store
+        .add_event(expiring("expired-here", clock.now() - hour))
+        .now()
+        .expect("appended");
+    store
+        .add_event(expiring("expired-on-the-system-only", clock.now() + hour))
+        .now()
+        .expect("appended");
+    store
+}
+
+// Go reads time.Now() where this store reads its clock: a read by sequence judges expiry on it
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_when_read_by_sequence_then_expiry_is_judged_on_that_clock()
+{
+    let store = store_on_its_own_clock();
+
+    assert_eq!(
+        store.event_by_seq(seq(1)).await.map(|_| ()),
+        Err(Error::EventNotFound { seq: seq(1) })
+    );
+    let kept = store.event_by_seq(seq(2)).await.expect("not expired here");
+    assert_eq!(kept.metadata.id, "expired-on-the-system-only");
+}
+
+// Go reads time.Now() where this store reads its clock: a snapshot judges expiry on it
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_when_a_snapshot_is_built_then_expiry_is_judged_on_that_clock()
+ {
+    let store = store_on_its_own_clock();
+
+    let held = store
+        .append_event_from_snapshot(Vec::new(), |snapshot| async move {
+            let held: Vec<String> = snapshot
+                .map(|item| item.expect("an event").event.metadata.id)
+                .collect()
+                .await;
+            Err::<gotoes::EventParams<crate::fixture_tests::QuoteReceived>, _>(held)
+        })
+        .await;
+
+    assert_eq!(
+        held,
+        Err(SnapshotError::Build(vec![
+            "expired-on-the-system-only".to_owned()
+        ]))
+    );
+}

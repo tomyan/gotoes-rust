@@ -247,3 +247,89 @@ async fn given_a_live_read_with_an_upper_bound_then_events_above_it_are_not_deli
         "the third is above the bound"
     );
 }
+
+// Go: cursorBeforeLatestN returns 0 when no more than n events match, so every matching event
+// comes (memorystore/store.go)
+#[tokio::test]
+async fn given_fewer_events_than_the_latest_window_when_read_live_then_each_comes_and_then_a_later_one()
+ {
+    let store = started();
+    append(&store, "first");
+    append(&store, "second");
+    let three = NonZeroU32::new(3).expect("not zero");
+
+    let mut stream = live_from(&store, Vec::new(), Start::LatestN(three));
+    append(&store, "later");
+
+    assert_eq!(next_ids(&mut stream, 3).await, ["first", "second", "later"]);
+}
+
+/// Appends `id` under `owner`, expiring at `expires_at` when given.
+fn append_owned<C: Clock + 'static>(
+    store: &MemoryStore<C>,
+    id: &str,
+    owner: &str,
+    expires_at: Option<time::OffsetDateTime>,
+) {
+    let mut params = EventParams::new("contract", "a", quote_received("acme", "1"))
+        .with_id(id)
+        .with_owner(owner)
+        .with_namespace("domain");
+    if let Some(expires_at) = expires_at {
+        params = params.with_erasure(gotoes::ErasureConfig::at(expires_at));
+    }
+    store.add_event(params).now().expect("appended");
+}
+
+// Go: cursorBeforeLatestN counts the events the query selects (eventMatchesFilters), not every
+// stored one: another owner's events and an expired event among the latest are not counted
+#[tokio::test]
+async fn given_events_the_query_leaves_out_among_the_latest_when_read_live_latest_two_then_the_two_it_selects_come()
+ {
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    store.start().expect("started");
+    let soon = clock.now() + Duration::from_secs(1);
+    append_owned(&store, "a-1", "scope-a", None);
+    append_owned(&store, "a-2", "scope-a", None);
+    append_owned(&store, "b-1", "scope-b", None);
+    append_owned(&store, "a-3", "scope-a", None);
+    append_owned(&store, "a-expiring", "scope-a", Some(soon));
+    append_owned(&store, "b-2", "scope-b", None);
+    clock.advance(Duration::from_secs(2));
+    let scope_a = Filter::default().with_owners(Owners::Only(vec!["scope-a".to_owned()]));
+    let two = NonZeroU32::new(2).expect("not zero");
+
+    let mut stream = live_from(&store, vec![scope_a], Start::LatestN(two));
+    append_owned(&store, "a-later", "scope-a", None);
+
+    assert_eq!(next_ids(&mut stream, 3).await, ["a-2", "a-3", "a-later"]);
+}
+
+// Go reads time.Now() where this store reads its clock: a live read judges expiry on the store's
+// clock, which the test sets two days before the system's time
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_when_read_live_then_expiry_is_judged_on_that_clock() {
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    store.start().expect("started");
+    append_owned(
+        &store,
+        "expired-here",
+        "scope-a",
+        Some(clock.now() - Duration::from_secs(1)),
+    );
+    append_owned(
+        &store,
+        "expired-on-the-system-only",
+        "scope-a",
+        Some(clock.now() + Duration::from_hours(1)),
+    );
+
+    let mut stream = live_from(&store, Vec::new(), Start::Beginning);
+
+    assert_eq!(
+        next_ids(&mut stream, 1).await,
+        ["expired-on-the-system-only"]
+    );
+}
