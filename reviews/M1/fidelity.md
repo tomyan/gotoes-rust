@@ -1,121 +1,124 @@
-Commit: a5995525df700b938b8bbc894e0ab73cc0495539
+Commit: f365067235189ae5ce45b1a3e6c00ea81936fd75
 Verdict: fail
 
-# Fidelity review, slice M1 (`crates/gotoes-memorystore`)
+# Fidelity review, slice M1 (`crates/gotoes-memorystore`), second round
 
-Base 795ec5c. Go reference `/home/user/gotoes` at d9c89c7. The tests
-were run with
-`CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`:
-108 run, 108 passed.
+This is the confirm pass of commit f365067. The first-round report was
+committed at cc6738f, against a599552. I read the changes with
+`git diff a599552 f365067`. The Go reference is `/home/user/gotoes` at
+d9c89c7.
+
+Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
+ran 118 tests and all passed.
 
 Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 
-The verdict is fail because two ported tests check less than their Go
-originals (items W1 and W2). There are also three gaps in `MAPPING.md`
-(M-a to M-c) and two test-quality notes (Q1, Q2).
+Every first-round finding is fixed. The verdict is fail because one test
+added in this round, porting a case I asked for in M-c, checks less than
+its Go case (W3).
 
-## Weakened
+## Still weakened
 
-**W1. `RunSeqRefEncodingContract`, "Given a long batch of random payloads
-with random references when appended with random markers then nothing is
-refused and every reference reads back".**
-Rust: `append/seq_ref_tests.rs`,
-`given_a_long_batch_with_references_to_random_earlier_events_then_every_reference_reads_back`.
-Go's payload (`internal/testutil/seq_ref_random.go`, `SeqRefRandom`)
-holds:
-- 0 to 3 references in a list, and a reference nested in a map;
-- up to 19 each of integers, floats and digit strings, made by
-  `randomMarkerLikeInt`: a number in the marker range, a 15- to 17-digit
-  number near it, or any `int64`;
-- markers drawn from the same seeded generator over the production range.
+**W3. `RunStoreLifecycleContract`, "Given an unstarted store, when events
+are appended and read historically, then both work"**
+(`internal/testutil/store_lifecycle_cases.go` l.101).
+Rust: `query/tests.rs`
+`given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work`.
 
-Go then checks that every reference reads back as its target's sequence,
-and that the integers, floats and strings read back unchanged.
+Go checks the read with `requireHistoricalRead`
+(`store_lifecycle_contract.go`), which does three things:
+1. checks the historical query returns exactly the events at the
+   sequences;
+2. checks the query then ends;
+3. calls `GetEventBySeq(seqs[0])` and checks it returns the first event.
 
-The Rust payload holds one reference per event in a flat field, and a note
-`"event N"`. It has no number or digit string that looks like a marker, no
-second or nested reference, and it does not check that the other fields
-are unchanged. So the property Go tests is not tested: data that looks
-like a marker is neither refused as a repeat nor patched. Go's single
-fixed-marker case (repeated digits) is ported. The random case that
-checks no false refusal or false patch happens is not.
+The Rust test checks 1 and 2, through `all_events`. It never calls
+`event_by_seq`. To fix it, add
+`assert_eq!(store.event_by_seq(first).map(|event| event.metadata.seq), Ok(first));`.
 
-**W2. `TestMemoryStore_BasicOperations` (`memorystore/store_test.go`).**
-Rust: `append/tests.rs`,
-`given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back`.
-Go reads the event back with the filter `{Namespace: "test"}`. Rust reads
-with no filter (`all_events`). The namespace filter is tested elsewhere
-(`TestStore_EventMatchesSingleFilter`, the filter contract), but this test
-no longer uses the same input. This is minor; the fix is to read with
-`Filter::default().with_namespace("quotes")`.
+## First-round findings: checked
 
-## Gaps in `MAPPING.md`
+- **W1, fixed.** `append/random_seq_ref_tests.rs` ports the random case
+  whole:
+  - Go's `SeqRefRandom` shape: `refs`, `Nested` (Go has no tag, so the
+    key is `Nested`), `ints`, `floats`, `strings`.
+  - Go's `randomSeqRefPayload` draws: 0 to 3 references from position 1,
+    one nested in half the events, and up to 19 each of integers, floats
+    and strings.
+  - `randomMarkerLikeInt`'s three branches: the marker range, below
+    10^17, and a non-negative `i64` (Go's `Int63`).
+  - Markers drawn over `MIN_SEQ_REF_MARKER..=MAX_SEQ_REF_MARKER` from a
+    generator seeded from the clock, with the seed in every failure
+    message.
+  - A batch of 200.
+  - Every field checked as Go's `requireRandomReferencesReadBack` checks
+    it. Floats are compared as stored JSON text, which is stricter.
 
-**M-a.** `RunReservedKeyContract` has three append paths. The "ported"
-row names its `AddEvent` and `AddEventBatch` cases. The two
-`AppendEventFromSnapshot` cases (aggregate types `watermark` and `system`)
-are not named in the "not yet mapped" row. That row names only
-`TestSnapshotAppendContract` and "the snapshot append" in general. It
-should name `TestReservedKeyContract`'s `AppendEventFromSnapshot` cases.
+  One difference has no effect on what is tested: an empty list is
+  written `[]`, where Go writes a nil slice as `null`.
+- **W2, fixed.** The basic test reads with
+  `Filter::default().with_namespace("quotes")`.
+- **M-a, fixed.** The "not yet mapped" row names the two
+  `AppendEventFromSnapshot` cases of `TestReservedKeyContract`.
+- **M-b, fixed.** The error-text row gives the reason the wrapped,
+  joined, nil, typed-nil and `assert.Same` cases have no Rust form.
+- **M-c, fixed in `MAPPING.md`.** The contract row lists the
+  unstarted-store cases as ported. The invalid-options case is stated to
+  have no form, which is correct: Go's case combines `FromNow` with
+  `SinceSequence`, and `Start` cannot hold both. The "not yet mapped" row
+  keeps the started- and closed-store cases. The live-refusal test covers
+  every one of Go's `liveSelectors`. The historical-read test is W3.
+- **Q1, fixed.** The Go comment is on the test with Go's inputs.
+- **Q2, fixed.** The test now uses `Box<RawValue>`. The two texts,
+  `{"carrier":"acme","price":12.5}` and
+  `{"price":1.250e1, "carrier":"acme"}`, differ in bytes, key order and
+  number spelling, and the test checks the stored text is the first.
+  This is Go's `EqualJSON` behaviour (decoded values, numbers compared as
+  `big.Rat`).
 
-**M-b.** The row "`ErrEventAlreadyExists.Error`, …" cites
-`errors_classify_test.go`, but it does not say why most of its table
-cases have no Rust form:
-- wrapped value, wrapped pointer, twice wrapped, joined with an unrelated
-  error;
-- nil error, typed nil pointer, wrapped typed nil pointer;
-- `TestIsEventAlreadyExists_GivenAWrappedPointer_WhenClassified_ThenReturnsThatSamePointer`;
-- the `assert.Same` and nil-error subtests of `TestIsEventAlreadyExists`.
+## Library changes in this round
 
-These Go constructs have no Rust form: no `error` interface, no nil, no
-`errors.Join` or `%w` chain on this enum. The row needs to say so, so
-that each case has a row giving its reason.
+`add_event` now returns the single sequence that `append_locked` gives.
+Before, it checked for exhaustion before preparing the event. So an
+event that cannot be prepared, or whose key is already stored, is now
+refused for that reason even when no sequence is left. This is the order
+of Go's `AddEvent`, a batch of one through `appendBatchLocked`:
+1. prepare the event;
+2. compare its key;
+3. give it a sequence.
 
-**M-c.** The "not yet mapped" row puts all of "the lifecycle ...
-contracts" in a later slice. But `RunStoreLifecycleContract`
-(`internal/testutil/store_lifecycle_cases.go`) has cases that need no
-`Start`, and this slice implements and tests them:
-- "Given an unstarted store, when a live *selector* stream is read, then
-  Next returns ErrStoreNotStarted";
-- "Given an unstarted store, when events are appended and read
-  historically, then both work".
+Two new tests in `append/tests.rs` check this. The other changes in
+`error.rs`, `store.rs` and `lib.rs` are to documentation only.
 
-`query/tests.rs` `given_a_live_query_then_it_is_refused_as_the_store_is_not_started`
-tests the first for the plain selector, but has no Go comment. The row
-should either list these cases as ported (and the test should name them),
-or say they wait for `Start`.
+## New Rust tests with no Go test
 
-## Test-quality notes (no effect on the verdict)
+Each was checked against the Go source and is supported by it:
 
-**Q1. Missing Go comment.** The Go case of `RunFromLatestSchemaTypeContract`
-"Given the boundary type is absent from the tail filter … then the
-boundary and later tail types are returned" is ported, with Go's inputs
-and result, by `query/latest_schema_tests.rs`
-`given_a_filter_whose_schema_types_leave_out_the_boundarys_then_later_tails_are_returned`.
-That test has no Go comment. The Go comment is instead on
-`..._then_the_boundary_and_tail_are_returned`, which adds a fourth event
-(`b-boundary`) and expects `["b-boundary"]`. Go's `eventMatchesQuery`
-supports that result (a filter's boundary is selected whatever its schema
-types), but it is not the Go case. Move the comment to the test that
-ports the case.
+- `append/tests.rs`: a retry at the highest sequence already exists, and
+  a refused event at the highest sequence returns its preparation error.
+  Both follow `appendBatchLocked`'s order.
+- `append/seq_ref_tests.rs`:
+  `given_a_stored_referencing_event_retried_where_its_position_equals_its_stored_reference_then_it_conflicts`.
+  A stored key is compared on the data patched with the batch's
+  sequences so far (`appendBatchLocked`, MAPPING `AddEventBatch` row).
+- `query/latest_schema_tests.rs`: an event of one filter between another
+  filter's boundary and its own boundary is not returned. Go's
+  `eventMatchesQuery` checks each filter against its own boundary.
+- `query/start_tests.rs`: `AfterSeq`, `Time`, `Interval` and `LatestN`
+  starts, each combined with a filter. The `LatestN` window is taken over
+  the events the filter accepts (`store.go` l.112-125).
+- `query/tests.rs`: expiry boundary: an event is hidden from its expiry
+  instant on, and an erasure without an expiry hides nothing. Go's
+  `eventMatchesRange` uses `!ExpiresAt.After(now)`.
 
-**Q2. A test that does not test what its name says.**
-`append/idempotency_tests.rs`
-`given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_when_retried_then_it_already_exists`
-builds both payloads through `serde_json::Value`. The workspace enables
-neither `preserve_order` nor `arbitrary_precision`. So both payloads
-serialise to the same bytes, `{"carrier":"acme","price":12.5}`, and the
-key order and number spelling never reach the store's comparison. The
-behaviour is Go's (`store.EqualJSON` compares decoded values, and numbers
-as `big.Rat`), but this test does not exercise it. Use a payload that
-writes raw JSON, for example a `Box<RawValue>` field, or test the
-comparison in `gotoes`.
+No Rust test asserts behaviour that Go contradicts. The first-round list
+of Rust tests with no Go test still holds.
 
 ## Go tests and their status
 
 | Go test / case | Status | Rust test / reason |
 |---|---|---|
-| `store_test.go` `TestMemoryStore_BasicOperations` | weakened (W2) | `append/tests.rs` `given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back` |
+| `store_test.go` `TestMemoryStore_BasicOperations` | ported (W2 fixed: reads with the namespace filter) | `append/tests.rs` `given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back` |
 | `store_test.go` `TestMemoryStore_Idempotency` | ported | `append/tests.rs` `given_an_event_with_an_id_when_appended_twice_then_the_second_reports_the_first_sequence` |
 | `store_test.go` `TestMemoryStore_LiveStreaming` | not yet mapped (live) | MAPPING "not yet mapped" row |
 | `batch_test.go` `TestAddEventBatch_GivenAnEmptyBatch_*` | ported | `append/batch_tests.rs` `given_an_empty_batch_when_appended_then_it_returns_no_sequences` |
@@ -176,7 +179,7 @@ comparison in `gotoes`.
 | same: "another owner's events after the boundary …" | ported | `given_another_owners_events_after_the_boundary_...` |
 | same: "scopes with different boundaries …" | ported | `given_scopes_with_different_boundaries_...` |
 | same: "overlapping branches …" | ported | `given_overlapping_filters_...` |
-| same: "boundary type is absent from the tail filter …" | ported (comment misplaced, Q1) | `given_a_filter_whose_schema_types_leave_out_the_boundarys_then_later_tails_are_returned` |
+| same: "boundary type is absent from the tail filter …" | ported (Q1 fixed: the comment is on this test) | `given_a_filter_whose_schema_types_leave_out_the_boundarys_then_later_tails_are_returned` |
 | same: "live rewind query …" | not yet mapped (live) | MAPPING row |
 | same: 4 rejection cases with `FromLatestSchemaType` | not applicable | MAPPING row: `Start` holds one selector |
 | `seq_ref_encoding_test.go` `RunSeqRefEncodingContract`: hidden by `json:"-"`, hidden by `MarshalJSON` | not applicable | MAPPING row, decision 34 (`PLAN.md`) |
@@ -188,10 +191,10 @@ comparison in `gotoes`.
 | same: "… with a different payload …" | ported | `given_a_referencing_events_key_repeated_with_another_payload_...` |
 | same: "… literal equal to the reference as written …" | ported | `given_a_repeat_whose_literal_equals_the_reference_as_written_...` |
 | same: "… literal equal to the sequence it would take …" | ported | `given_a_repeat_whose_literal_equals_the_sequence_it_would_take_...` |
-| same: "long batch of random payloads with random references …" | **weakened (W1)** | `given_a_long_batch_with_references_to_random_earlier_events_...` |
+| same: "long batch of random payloads with random references …" | ported (W1 fixed) | `append/random_seq_ref_tests.rs` `given_a_long_batch_of_random_content_and_references_with_random_markers_then_nothing_is_refused_and_every_reference_reads_back` |
 | `stream_ordering_test.go` `TestReservedKeyContract`, `AddEvent` × {watermark, system} | ported | `append/seq_ref_tests.rs` `given_an_event_under_a_reserved_key_...` |
 | same, `AddEventBatch` × {watermark, system} | ported | same test |
-| same, `AppendEventFromSnapshot` × {watermark, system} | not yet mapped, but not named in the row (M-a) | snapshot append |
+| same, `AppendEventFromSnapshot` × {watermark, system} | not yet mapped | MAPPING "not yet mapped" row names them (M-a fixed) |
 | `stream_ordering_test.go` `TestStreamOrderingContract`, `TestSnapshotAppendContract` | not yet mapped | MAPPING row |
 | `payload_isolation_test.go` `TestPayloadIsolationContract`, `TestPayloadDecodeContract`, `TestExternalRegistryContract` | not applicable | MAPPING row: the store decodes nothing; returned events are owned copies (`query/tests.rs` `given_a_read_then_each_event_returned_is_a_copy_...`) |
 | `payload_unregistered_test.go` `TestGetEventBySeq_GivenASchemaTypeTheRegistryCannotDecode_*` | not applicable | MAPPING row |
@@ -199,78 +202,23 @@ comparison in `gotoes`.
 | `append_cost_test.go` `TestAddEvent_GivenSixteenTimesTheHistory_*` | not applicable | MAPPING row |
 | `errors_test.go` `TestErrEventAlreadyExists` "error message" (42), "zero sequence" | ported | `error/tests.rs` `given_an_event_that_already_exists_then_the_text_names_its_sequence_or_0` |
 | same, "negative sequence" | not applicable | MAPPING row: no negative `Seq` |
-| `errors_test.go` `TestIsEventAlreadyExists` "with ErrEventAlreadyExists" | ported | `given_each_error_then_exactly_its_own_classification_answers_true` (`assert.Same`: no Rust form, not stated, M-b) |
+| `errors_test.go` `TestIsEventAlreadyExists` "with ErrEventAlreadyExists" | ported | `given_each_error_then_exactly_its_own_classification_answers_true` (`assert.Same`: no Rust form, MAPPING error-text row) |
 | same, "with different error type" | ported | same test (`EventNotFound` is not `is_event_already_exists`) |
-| same, "with nil error" | not applicable, not stated (M-b) | no nil error in Rust |
+| same, "with nil error" | not applicable | MAPPING error-text row: there is no `nil` error |
 | `errors_test.go` `TestErrIdempotencyConflict_GivenASequenceAndReason_*` | ported | `given_a_conflict_then_the_text_names_its_sequence_and_reason` |
 | `errors_test.go` `TestIsIdempotencyConflict_GivenAConflict_*` | ported | `given_each_error_then_exactly_its_own_classification_answers_true` |
 | `errors_test.go` `TestErrEventEvicted`, `TestErrorConstants` | out of slice | MAPPING row "error types of `errors.go`" (not this store's errors) |
 | `errors_classify_test.go` `TestIsEventAlreadyExists_GivenDirectWrappedOrUnrelatedErrors_*`: direct value / direct pointer | ported | `given_each_error_then_exactly_its_own_classification_answers_true` |
 | same: "the other idempotency error", "unrelated error" | ported | same test |
-| same: wrapped value, wrapped pointer, twice wrapped, joined, nil, typed nil, wrapped typed nil | not applicable, reason not stated (M-b) | Go error wrapping and nil |
+| same: wrapped value, wrapped pointer, twice wrapped, joined, nil, typed nil, wrapped typed nil | not applicable | MAPPING error-text row (M-b fixed) |
 | `errors_classify_test.go` `TestIsIdempotencyConflict_GivenDirectWrappedOrUnrelatedErrors_*` | as the row above | as the row above |
-| `errors_classify_test.go` `TestIsEventAlreadyExists_GivenAWrappedPointer_*` | not applicable, reason not stated (M-b) | pointer identity |
-| `store_lifecycle_test.go` "unstarted store, live *selector* read → ErrStoreNotStarted"; "unstarted store, append and historical read work" | not yet mapped, but tested here without a Go comment (M-c) | `query/tests.rs` `given_a_live_query_then_it_is_refused_as_the_store_is_not_started` |
-| `live_stream_test.go`, `stream_test.go`, `subscription_test.go`, `behind_consumer_test.go`, `erase_expired_sweep_test.go`, `health_test.go`, `stream_lifecycle_test.go`, the rest of `store_lifecycle_test.go`, `read_bench_test.go` | not yet mapped | MAPPING row |
-
-## Rust tests with no Go test
-
-Each of these was checked against the Go source. All are supported by Go
-behaviour, or by a `MAPPING.md` row that records a deliberate difference:
-
-- `append/tests.rs`: sequential sequences; defaults (`default` owner and
-  namespace, a ULID, a UTC `created`): `PrepareBatchEvent`. Every field
-  stored; an erasure without expiry stored as none (`append.go` l.128);
-  the preparation error passed through.
-- `append/tests.rs`: `SequencesExhausted` (2 tests) and `PatchedData` in
-  `error/tests.rs`. These have no Go form and are recorded in the MAPPING
-  error row.
-- `append/tests.rs`: sequences after erasure follow the highest assigned.
-  This is Go's `nextSeq`, which erasure does not lower, and is the same
-  rule as `TestAtLeastSequence_GivenTheTipsEventErased`.
-- `append/tests.rs`: clone and `Debug`; default store (MAPPING store row).
-- `append/batch_tests.rs`: an in-batch repeat with the same payload is
-  `EventAlreadyExists` at 0, as Go's `appendBatchLocked` and the
-  seq-ref contract's duplicate case. Also: references to each earlier
-  event; one `created` per batch (Go reads the time once per batch); a
-  lazy iterator.
-- `append/idempotency_tests.rs`: a key that differs in any one part is a
-  new event (`eventKey`). The keys-reordered test is Go's `EqualJSON`
-  behaviour, but see Q2.
-- `append/seq_ref_tests.rs`: a stored referencing event retried with
-  another target conflicts; a repeat whose literal equals the stored
-  sequence already exists. Both are Go's comparison on patched stored data.
-- `query/tests.rs`: live query refused with `StoreNotStarted` (Go's
-  lifecycle contract, M-c); events returned are copies; an expiry later
-  than now is still read.
-- `query/start_tests.rs`: an `AfterSeq` at the highest sequence;
-  `to_seq` alone; `LatestN` with fewer events, with `to_seq`, and above
-  100 (not capped, MAPPING `query_events` row). Go's `store.go`
-  `QueryEvents` and `eventMatchesRange` support these.
-- `query/latest_schema_tests.rs`: two boundaries; an upper bound below the
-  last boundary; an expired last boundary. These are
-  `resolveLatestSchemaBoundaries` with `eventMatchesRange`, which checks
-  expiry and `ToSequence`.
-- `query/at_least_tests.rs`: an empty store refused with no highest (Go's
-  0); a `Now` start answered before the at-least check (`store.go` l.95
-  before l.106).
-- `erasure/aggregate_tests.rs`: reads by sequence after erasure in the
-  middle of the store.
-- `erasure/expired_tests.rs`: exactly at the margin is kept (`Before`,
-  strict); `erase_expired_events` on demand (MAPPING row).
-- `erasure/tests.rs`: margin edge cases at the limits of `OffsetDateTime`,
-  and the empty-scope order. These are private copies of the P8 rule, and
-  the order is Go's `ValidateEraseScope`.
-
-No Rust test asserts behaviour that Go contradicts.
+| `errors_classify_test.go` `TestIsEventAlreadyExists_GivenAWrappedPointer_*` | not applicable | MAPPING error-text row (`assert.Same`) |
+| `store_lifecycle_test.go` "Given an unstarted store, when a live *selector* stream is read, then Next returns ErrStoreNotStarted" (6 selectors) | ported | `query/tests.rs` `given_an_unstarted_store_when_a_live_query_is_read_with_each_start_then_it_is_refused_as_not_started` (all 6 of Go's `liveSelectors`, plus `Interval`; Go reads `Next` twice to show the refusal persists, which has no form: `query_events` returns once) |
+| `store_lifecycle_test.go` "Given an unstarted store, when events are appended and read historically, then both work" | **weakened (W3)** | `query/tests.rs` `given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work` |
+| `store_lifecycle_test.go` "Given an unstarted store, when a live query carries invalid options, then Next reports the options, not the lifecycle" | not applicable | MAPPING row: `Start` holds one selector, so the options cannot be invalid |
+| `live_stream_test.go`, `stream_test.go`, `subscription_test.go`, `behind_consumer_test.go`, `erase_expired_sweep_test.go`, `health_test.go`, `stream_lifecycle_test.go`, the started- and closed-store cases of `store_lifecycle_test.go`, `read_bench_test.go` | not yet mapped | MAPPING row |
 
 ## To pass
 
-1. W1: port the random property as Go writes it. Each event has 0 to 3
-   references plus one nested in a map, and integers, floats and digit
-   strings that look like markers. Markers come from a seeded source over
-   the production range, through `store_with_marker`'s private
-   constructor. Check that the non-reference fields read back unchanged.
-2. W2: read with the namespace filter, as Go does.
-3. M-a, M-b, M-c: complete the `MAPPING.md` rows as described above.
-4. Q1 and Q2 are recommended.
+Add the `event_by_seq` check to the unstarted-store historical-read test
+(W3).
