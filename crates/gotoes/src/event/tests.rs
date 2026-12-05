@@ -7,6 +7,7 @@ use time::macros::datetime;
 
 use super::{ErasureConfig, Event, EventMetadata, Origin};
 use crate::Seq;
+use crate::fixture_tests::quote_event;
 
 /// The sequence `value`, which the test knows is 1 or more.
 fn seq(value: i64) -> Seq {
@@ -23,21 +24,6 @@ struct GoldenCase {
 
 fn golden_cases() -> Vec<GoldenCase> {
     serde_json::from_str(GOLDEN).expect("golden/events.json is a list of cases")
-}
-
-fn metadata() -> EventMetadata {
-    EventMetadata {
-        seq: seq(1),
-        id: "evt-123".to_owned(),
-        owner: String::new(),
-        created: datetime!(2024-01-01 12:00 UTC),
-        schema_type: "quote_received".to_owned(),
-        aggregate_type: "quote".to_owned(),
-        aggregate_id: "quote-123".to_owned(),
-        namespace: "delivery".to_owned(),
-        erasure: None,
-        origin: Origin::default(),
-    }
 }
 
 #[test]
@@ -109,7 +95,7 @@ struct QuoteReceived {
 #[test]
 fn given_a_typed_event_when_encoded_and_decoded_then_metadata_and_payload_are_kept() {
     let event = Event {
-        metadata: metadata(),
+        metadata: quote_event(),
         data: QuoteReceived {
             id: "quote-123".to_owned(),
             carrier: "north".to_owned(),
@@ -127,7 +113,7 @@ fn given_a_typed_event_when_encoded_and_decoded_then_metadata_and_payload_are_ke
 #[test]
 fn given_an_erasure_expiry_when_encoded_and_decoded_then_the_expiry_is_kept() {
     let expires_at = datetime!(2027-02-27 08:30:00.5 UTC);
-    let mut with_erasure = metadata();
+    let mut with_erasure = quote_event();
     with_erasure.erasure = Some(ErasureConfig {
         expires_at: Some(expires_at),
     });
@@ -145,7 +131,7 @@ fn given_an_erasure_expiry_when_encoded_and_decoded_then_the_expiry_is_kept() {
 // "should omit erasure field when nil".
 #[test]
 fn given_no_erasure_when_encoded_then_the_erasure_field_is_absent() {
-    let encoded = serde_json::to_value(metadata()).expect("metadata encodes");
+    let encoded = serde_json::to_value(quote_event()).expect("metadata encodes");
     let object = encoded.as_object().expect("metadata encodes to an object");
     assert!(
         !object.contains_key("erasure"),

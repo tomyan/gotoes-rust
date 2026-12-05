@@ -85,3 +85,14 @@ fn given_only_public_items_then_a_reason_is_read_from_its_text() {
     );
     assert_eq!(refused.clone(), refused);
 }
+
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+
+fn assert_copy_type<T: Copy>() {}
+
+#[test]
+fn given_each_idempotency_type_then_it_has_the_traits_an_application_relies_on() {
+    assert_value_type::<IdempotencyConflictReason>();
+    assert_value_type::<ParseConflictReasonError>();
+    assert_copy_type::<IdempotencyConflictReason>();
+}

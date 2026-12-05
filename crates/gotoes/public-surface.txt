@@ -284,6 +284,8 @@ src/filter.rs: pub fn listed(&self) -> Option<&[String]> {
 src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
 src/go_quote.rs: impl fmt::Display for GoQuoted<'_> {
+src/health/go_name.rs: impl GoName for HealthState {
+src/health/go_name.rs: impl GoName for HealthCondition {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct Health {

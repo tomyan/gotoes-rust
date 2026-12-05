@@ -87,8 +87,7 @@ impl fmt::Display for StoreErrorKind {
 }
 
 /// An error of any GoToES crate, asked which of Go's error values it stands
-/// for. Each crate's error type is to implement it: the error types of
-/// this crate do, and those of the other crates follow in their own slices.
+/// for. The error types of every GoToES crate implement it.
 ///
 /// [`kind`](Self::kind) is the one method to write; each `is_*` method
 /// compares it with one kind. There is one `is_*` method for each of Go's

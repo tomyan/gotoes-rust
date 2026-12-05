@@ -5,6 +5,9 @@ use std::collections::HashSet;
 use super::DrawMarkerError;
 use super::draw_error::RandomSourceError;
 
+#[cfg(test)]
+mod tests;
+
 /// The lowest marker, 10^15. It keeps every marker at 16 digits, above any
 /// sequence a store assigns (they count from 1) and above most integers
 /// that event data carries.
@@ -43,7 +46,7 @@ pub fn random_seq_ref_marker() -> Result<i64, DrawMarkerError> {
 /// Draws a marker from `random_bits`, a source of 64 random bits at a time.
 /// A failure of the source is [`DrawMarkerError::RandomSource`] holding the
 /// source's error.
-pub(super) fn draw_marker(
+fn draw_marker(
     random_bits: impl FnMut() -> Result<u64, getrandom::Error>,
 ) -> Result<i64, DrawMarkerError> {
     marker_from_random_bits(random_bits)
@@ -55,9 +58,7 @@ pub(super) fn draw_marker(
 /// away and another is drawn, so that every marker is equally likely. About
 /// one draw in nine is thrown away. Go's `crypto/rand.Int` draws the same
 /// way, with no bound on the number of draws.
-pub(super) fn marker_from_random_bits<E>(
-    mut random_bits: impl FnMut() -> Result<u64, E>,
-) -> Result<i64, E> {
+fn marker_from_random_bits<E>(mut random_bits: impl FnMut() -> Result<u64, E>) -> Result<i64, E> {
     loop {
         let offset = random_bits()? & OFFSET_BITS;
         if offset < SPAN {
@@ -72,8 +73,7 @@ pub(super) fn marker_from_random_bits<E>(
 ///
 /// The source is any function returning a marker in [[`MIN_SEQ_REF_MARKER`],
 /// [`MAX_SEQ_REF_MARKER`]], or its own error. [`random_seq_ref_marker`] is
-/// such a function, and the one Go's stores pass; this repository has no
-/// store yet.
+/// such a function, and the one Go's stores pass.
 ///
 /// # Examples
 ///

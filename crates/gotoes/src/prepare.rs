@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use time::{OffsetDateTime, UtcOffset};
 
+use crate::non_empty::given;
 use crate::{
     DrawMarkerError, ErasureConfig, Origin, Payload, SeqRefMarker, SeqRefMarkers,
     check_reserved_key, find_seq_ref_markers,
@@ -179,12 +180,6 @@ fn event_key<P>(
         aggregate_id: params.aggregate_id.clone(),
         id,
     })
-}
-
-/// A value that was given: present and not empty. Go cannot tell an
-/// absent string from an empty one.
-fn given(value: Option<&str>) -> Option<&str> {
-    value.filter(|value| !value.is_empty())
 }
 
 fn encode_failure(error: serde_json::Error) -> PrepareCause {

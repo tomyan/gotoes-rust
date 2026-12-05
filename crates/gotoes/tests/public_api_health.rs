@@ -1,6 +1,6 @@
 //! Uses the crate as an application does: only through its public items,
-//! here store health and the reserved-key rule. Every other test is inside the crate and would still
-//! pass if an item here stopped being public.
+//! here store health and the reserved-key rule. Every other test is inside
+//! the crate and would still pass if an item here stopped being public.
 
 use gotoes::{
     Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError,
@@ -155,4 +155,20 @@ fn given_a_reserved_key_then_it_is_refused_with_a_standard_error_naming_the_key(
         r#"event key namespace "system", aggregate type "system" is reserved for the store's gap markers and watermark checkpoints"#
     );
     assert_ne!(gap_markers, error);
+}
+
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+
+fn assert_copy_type<T: Copy>() {}
+
+#[test]
+fn given_each_health_type_then_it_has_the_traits_an_application_relies_on() {
+    assert_value_type::<Health>();
+    assert_value_type::<HealthReason>();
+    assert_value_type::<HealthState>();
+    assert_value_type::<HealthCondition>();
+    assert_value_type::<ParseHealthError>();
+    assert_value_type::<ReservedKeyError>();
+    assert_copy_type::<HealthState>();
+    assert_copy_type::<HealthCondition>();
 }

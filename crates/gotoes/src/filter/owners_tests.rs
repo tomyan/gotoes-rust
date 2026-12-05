@@ -2,8 +2,9 @@
 //! (`internal/store/filter_match.go`, `matchesOwner`); these tests check the
 //! Rust form against that rule, and the forms Go cannot write.
 
-use super::tests::{only, quote_event};
+use super::tests::only;
 use super::{Filter, Owners};
+use crate::fixture_tests::quote_event;
 
 #[test]
 fn given_any_owners_then_every_owner_matches_and_none_is_listed() {

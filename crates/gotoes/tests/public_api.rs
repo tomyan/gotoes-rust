@@ -1,16 +1,14 @@
-//! Uses the crate as an application does: only through its public items.
-//! Every other test is inside the crate and would still pass if an item
-//! here stopped being public.
+//! Uses the crate as an application does: only through its public items,
+//! here the event model, filters and query options; each other area has
+//! its own `public_api_*.rs`. Every other test is inside the crate and
+//! would still pass if an item here stopped being public.
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{
-    Delivery, DrawMarkerError, ErasureConfig, Error, Event, EventContent, EventKey, EventMetadata,
-    Filter, Health, HealthCondition, HealthReason, HealthState, HistoricalRead,
-    IdempotencyConflictReason, Origin, Owners, ParseConflictReasonError, ParseHealthError,
-    ParseSeqError, QueryOptions, RandomSourceError, ReservedKeyError, Seq, SeqOutOfRange,
-    SeqRefError, SeqRefMarker, SeqRefMarkers, Start, StoreErrorKind, matches_filters,
+    Delivery, ErasureConfig, Event, EventContent, EventKey, EventMetadata, Filter, HistoricalRead,
+    Origin, Owners, ParseSeqError, QueryOptions, Seq, SeqOutOfRange, Start, matches_filters,
 };
 use time::OffsetDateTime;
 
@@ -308,8 +306,6 @@ fn assert_event_type<T: Clone + std::fmt::Debug + Send + Sync>() {}
 
 fn assert_copied_default<T: Copy + Default>() {}
 
-fn assert_shared_debug<T: std::fmt::Debug + Send + Sync>() {}
-
 #[test]
 fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<EventMetadata>();
@@ -327,29 +323,8 @@ fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<SeqOutOfRange>();
     assert_copy_type::<SeqOutOfRange>();
     assert_value_type::<ParseSeqError>();
-    assert_value_type::<Error>();
-    assert_value_type::<StoreErrorKind>();
-    assert_copy_type::<StoreErrorKind>();
-    assert_value_type::<IdempotencyConflictReason>();
-    assert_value_type::<SeqRefError>();
-    assert_value_type::<SeqRefMarker>();
-    assert_copied_default::<SeqRefMarker>();
-    assert_shared_debug::<SeqRefMarkers<fn() -> Result<i64, DrawMarkerError>>>();
-    assert_value_type::<DrawMarkerError>();
-    assert_value_type::<RandomSourceError>();
-    assert_copy_type::<RandomSourceError>();
     assert_value_type::<Owners>();
-    assert_value_type::<ParseConflictReasonError>();
     assert_copy_type::<EventContent<'static>>();
-    assert_value_type::<Health>();
-    assert_value_type::<HealthReason>();
-    assert_value_type::<HealthState>();
-    assert_value_type::<HealthCondition>();
-    assert_value_type::<ParseHealthError>();
-    assert_value_type::<ReservedKeyError>();
-    assert_copy_type::<HealthState>();
-    assert_copy_type::<HealthCondition>();
-    assert_copy_type::<IdempotencyConflictReason>();
     assert_event_type::<Event>();
     assert_event_type::<Event<String>>();
 }

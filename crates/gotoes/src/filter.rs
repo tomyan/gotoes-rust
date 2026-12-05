@@ -1,6 +1,7 @@
 //! Filters: which events a query selects.
 
 use crate::EventMetadata;
+use crate::non_empty::non_empty;
 
 #[cfg(test)]
 mod list_tests;
@@ -58,7 +59,7 @@ impl Filter {
     /// is empty, as Go reads an empty namespace.
     #[must_use]
     pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
-        self.namespace = Some(namespace.into()).filter(|namespace| !namespace.is_empty());
+        self.namespace = non_empty(namespace.into());
         self
     }
 
