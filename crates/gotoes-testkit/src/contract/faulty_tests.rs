@@ -27,6 +27,8 @@ pub(super) enum Fault {
     Nothing,
     /// Queries leave out their filters.
     IgnoreFilters,
+    /// Queries of one filter leave it out.
+    IgnoreSingleFilter,
     /// Queries start at the beginning, whatever their start.
     IgnoreStart,
     /// Queries that start at a time or an interval start at the beginning.
@@ -328,7 +330,8 @@ impl EventStore for FaultyStore {
     }
 
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> FaultyStream {
-        let filters = if self.fault == Fault::IgnoreFilters {
+        let single = self.fault == Fault::IgnoreSingleFilter && filters.len() == 1;
+        let filters = if self.fault == Fault::IgnoreFilters || single {
             Vec::new()
         } else {
             filters

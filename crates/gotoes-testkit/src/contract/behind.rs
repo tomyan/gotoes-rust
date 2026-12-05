@@ -55,11 +55,12 @@ pub async fn assert_behind_consumer<F: StoreFactory>(factory: &F) {
 /// Go's `appendBehind`: `count` events of about 1 KiB named `prefix-0`,
 /// `prefix-1`, ..., in batches of 50.
 async fn append_behind<S: EventStore>(store: &S, prefix: &str, count: usize) -> Vec<Seq> {
+    let ids: Vec<String> = (0..count)
+        .map(|index| format!("{prefix}-{index}"))
+        .collect();
     let mut seqs = Vec::with_capacity(count);
-    while seqs.len() < count {
-        let batch: EventBatch = (seqs.len()..count.min(seqs.len() + BATCH_SIZE))
-            .map(|index| behind(&format!("{prefix}-{index}")))
-            .collect();
+    for chunk in ids.chunks(BATCH_SIZE) {
+        let batch: EventBatch = chunk.iter().map(|id| behind(id)).collect();
         let appended = store
             .add_event_batch(batch)
             .await

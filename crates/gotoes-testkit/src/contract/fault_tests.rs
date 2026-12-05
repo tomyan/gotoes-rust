@@ -97,12 +97,13 @@ refused!(each_branch_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest
 refused!(overlapping_branches_refuse_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::overlapping_branches);
 refused!(boundary_type_not_in_the_filter_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::boundary_type_not_in_the_filter);
 refused!(live_rewind_refuses_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::live_rewind);
-refused!(latest_schema_type_runs_its_one_branch_cases: Plain(Fault::IgnoreFilters), super::assert_latest_schema_type);
+refused!(latest_schema_type_runs_its_one_branch_cases: Plain(Fault::IgnoreSingleFilter), super::assert_latest_schema_type);
 
 refused!(time_erasure_refuses_a_dropped_expiry: Plain(Fault::DropErasure), super::assert_time_erasure);
 refused!(reserved_keys_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), super::assert_reserved_keys);
 refused!(snapshot_append_refuses_a_lock: Plain(Fault::SnapshotLocks), super::assert_snapshot_append);
 
+refused!(behind_consumer_refuses_a_duplicate: Plain(Fault::DuplicateFirst), super::assert_behind_consumer);
 kept!(behind_consumer_keeps_a_buffered_store: Buffered(Fault::Nothing), super::assert_behind_consumer);
 refused!(stopped_reading_refuses_a_buffer_that_evicts_nothing: Buffered(Fault::NoEviction), behind::stopped_reading);
 refused!(stopped_reading_refuses_a_duplicate: Plain(Fault::DuplicateFirst), behind::stopped_reading);
