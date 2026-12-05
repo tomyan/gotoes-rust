@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use gotoes::{PrepareError, StoreError, StoreErrorKind};
+use gotoes::{PrepareError, Seq, StoreError, StoreErrorKind};
 
 use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError};
 
@@ -72,6 +72,18 @@ impl std::error::Error for Error {
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
         self.held().1
+    }
+
+    /// The stored sequence the error held names.
+    fn existing_seq(&self) -> Option<Seq> {
+        match self {
+            Self::Refused(error) => error.existing_seq(),
+            Self::Response(error) => error.existing_seq(),
+            Self::Transport(error) => error.existing_seq(),
+            Self::Prepare(error) => error.existing_seq(),
+            Self::Encode(error) => error.existing_seq(),
+            Self::BaseUrl(error) => error.existing_seq(),
+        }
     }
 }
 

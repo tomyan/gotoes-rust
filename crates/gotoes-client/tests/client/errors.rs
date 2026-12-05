@@ -1,7 +1,7 @@
 //! Error bodies read into the client's errors (`PROTOCOL.md` section 10,
 //! W10), and responses the protocol does not allow (sections 2 and 10).
 
-use gotoes::{EventParams, StoreError, StoreErrorKind};
+use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 use gotoes_protocol::ErrorKind;
 use http::StatusCode;
@@ -107,6 +107,16 @@ async fn given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_
         assert_eq!(refusal.body(), &decoded, "{body}");
         assert_eq!(refusal.clone().into_body(), decoded, "{body}");
         assert_eq!(StoreError::kind(refusal), expected, "{body}");
+        let stored = matches!(
+            expected,
+            StoreErrorKind::EventAlreadyExists | StoreErrorKind::IdempotencyConflict
+        )
+        .then(|| Seq::try_from(7).expect("a sequence"));
+        assert_eq!(
+            (refusal.existing_seq(), error.existing_seq()),
+            (stored, stored),
+            "{body}"
+        );
         assert_eq!(
             error.to_string(),
             format!(
@@ -268,4 +278,24 @@ async fn given_an_append_response_with_fields_the_protocol_does_not_define_or_wr
             .unwrap_or_else(|error| panic!("{body}: {error}"));
         assert_eq!(appended.get(), seq, "{body}");
     }
+}
+
+#[tokio::test]
+async fn given_a_stored_sequence_below_1_then_there_is_no_existing_sequence() {
+    for body in [
+        r#"{"error":{"kind":"event_already_exists","message":"repeated in the batch","sequence":0,"position":1}}"#,
+        r#"{"error":{"kind":"idempotency_conflict","message":"repeated in the batch","sequence":0,"reason":"payload differs","position":1}}"#,
+        r#"{"error":{"kind":"event_already_exists","message":"exists","sequence":-3}}"#,
+    ] {
+        let error = answered(StatusCode::CONFLICT, body).await;
+        assert!(matches!(error, Error::Refused(_)), "{body}: {error:?}");
+        assert_eq!(error.existing_seq(), None, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn given_an_error_that_is_not_a_refusal_then_there_is_no_existing_sequence() {
+    let error = answered(StatusCode::BAD_GATEWAY, "<html>bad gateway</html>").await;
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert_eq!(error.existing_seq(), None);
 }

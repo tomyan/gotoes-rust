@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use gotoes::{StoreError, StoreErrorKind};
+use gotoes::{Seq, StoreError, StoreErrorKind};
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use http::StatusCode;
 
@@ -20,7 +20,7 @@ use http::StatusCode;
 /// A carrier's quote appended twice with other content:
 ///
 /// ```
-/// use gotoes::{StoreError, StoreErrorKind};
+/// use gotoes::{Seq, StoreError, StoreErrorKind};
 /// use gotoes_client::Error;
 /// use gotoes_protocol::ErrorKind;
 ///
@@ -86,6 +86,18 @@ impl StoreError for Refusal {
     /// other kind, an unknown one among them.
     fn kind(&self) -> StoreErrorKind {
         store_error_kind(&self.body.kind)
+    }
+
+    /// The `sequence` of an `event_already_exists` or
+    /// `idempotency_conflict` body, when it is a sequence (1 or above):
+    /// `None` for the 0 a batch sends for a key repeated inside it, and
+    /// for every other kind.
+    fn existing_seq(&self) -> Option<Seq> {
+        match self.body.kind {
+            ErrorKind::EventAlreadyExists { sequence, .. }
+            | ErrorKind::IdempotencyConflict { sequence, .. } => Seq::try_from(sequence).ok(),
+            _ => None,
+        }
     }
 }
 
