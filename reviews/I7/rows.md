@@ -1,14 +1,30 @@
-Commit: b3bce55fdc6a3e2c075cdc6a4356abfd32ef4f7f
-Verdict: fail
+Commit: 720b7d5306ea41dd461d0cd325a3d9ff6d3a86d6
+Verdict: pass
 
 Rows-first review (founder decision 24) of slice I7's proposed rows: the five
 rows of `MAPPING.md` that `git diff b3bce55~1 b3bce55 -- MAPPING.md` changes.
 Go reference: `/home/user/gotoes` at `d9c89c7`. No code is written yet; the
 gate was not run.
 
-## Findings
+## Confirm pass, at 720b7d5
 
-### F1. `gotoes_server::Error`: the row names two texts; the held errors have four
+The first pass was at `b3bce55` (verdict fail, one finding, F1). Between
+`b3bce55` and `720b7d5`, `MAPPING.md` changes in one row only:
+`gotoes_server::Error`. The other four rows are as they were at the first
+pass, so what this report says about them still holds.
+
+- F1: **answered.** The row now says `Display` writes "the held error's text
+  with the formatter passed on (for example `invalid Last-Event-ID`, Go's
+  texts for a configured historical read on a live query, or `duration must
+  be greater than zero`)". That is true for all four `StreamRequestError`
+  variants (`request_error.rs:13,17,73-79`) and for `ZeroDurationError`
+  (`non_zero_duration.rs:80-84`). Nothing else in the row changed.
+
+No finding is open. The notes below are unchanged and do not block.
+
+## Earlier findings
+
+### F1 (first pass, at b3bce55; answered at 720b7d5). `gotoes_server::Error`: the row names two texts; the held errors have four
 
 `MAPPING.md`, row `gotoes_server::Error` (the row "none (decision 4)"),
 says: "`Display` writes the variant's text (`invalid Last-Event-ID`,
