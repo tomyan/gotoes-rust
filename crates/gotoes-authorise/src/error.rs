@@ -39,30 +39,31 @@ pub enum Error {
 }
 
 impl Error {
-    /// The error held, as a standard error, and its kind.
-    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+    /// The error held, as a store error: its text, source and kind are this
+    /// error's.
+    fn held(&self) -> &(dyn StoreError + 'static) {
         match self {
-            Self::ReadFilter(refusal) => (refusal, refusal.kind()),
-            Self::EmptyScope(refusal) => (refusal, refusal.kind()),
+            Self::ReadFilter(refusal) => refusal,
+            Self::EmptyScope(refusal) => refusal,
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.held().0, formatter)
+        fmt::Display::fmt(self.held(), formatter)
     }
 }
 
 /// No `source`: no error it holds, a [`ReadFilterError`] or an
-/// [`EmptyScope`], has one. It is not written as `self.held().0.source()`,
+/// [`EmptyScope`], has one. It is not written as `self.held().source()`,
 /// because that returns `None` for every variant too, and no test could
 /// tell it from the default.
 impl std::error::Error for Error {}
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        self.held().1
+        self.held().kind()
     }
 }
 
