@@ -1,7 +1,27 @@
-Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
+Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
 Verdict: capped
 
-# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e and d1b7248
+# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e, d1b7248 and 8930a3e
+
+## Confirmed at 8930a3e (not a third round)
+
+A confirm-only pass over `git diff d1b7248 8930a3e`: the merge of origin/main ee439ff (slice B4, which changes `gotoes-server`, `MAPPING.md` and `TIDY.md` only), the `test:` commit 56bf66c, and RT8 added to `TIDY.md` item 14. No file of the kit's library code changes. The one change in the kit's tests is `Unmade::store` in `tests/memory_store.rs`, which now panics with `unreachable!("a store was made before the runtime was checked")` in place of an assert on a constant that always failed. The message still lacks `the suites need a runtime of more than one thread`, so `should_panic(expected = ...)` still refuses a run in which a store is made first.
+
+Own worktree and target directory under the scratch directory, removed afterwards. Every run was `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run --no-fail-fast -p gotoes-testkit -p gotoes-memorystore`; the unchanged commit passes all 330 tests. RT1 to RT6 and RT8 were written again on 8930a3e as described in the d1b7248 table below:
+
+| Variant | Result at 8930a3e |
+|---|---|
+| RT1 | caught: `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store` (panic message: `contract case failed: Given authorised events when queried without a selector ...: internal error: entered unreachable code: a store was made before the runtime was checked`; expected substring not found) |
+| RT2 | caught: `..._makes_no_store`, `..._fails_at_once` |
+| RT3 | caught: `..._makes_no_store` |
+| RT4 | caught: `..._makes_no_store` |
+| RT5 | caught: `..._makes_no_store` |
+| RT6 | caught: `..._makes_no_store` |
+| RT8 | **passes** (330 passed), class (b), as at d1b7248 |
+
+**No survivor becomes worse.** No survivor edits `tests/memory_store.rs` or any file the merge or 56bf66c changes, and the kit's library code and `fault_tests.rs` are unchanged, so each survivor has the same reach and class as at d1b7248. RT8 is now listed in `TIDY.md` item 14; its entry below is unchanged.
+
+The verdict stays `capped`: 25 variants of class (a) or (b) pass (14 of class (a), 11 of class (b)), as at d1b7248.
 
 ## Confirmed at d1b7248 (not a third round)
 
@@ -1332,7 +1352,7 @@ A sixth, D4 (the snapshot case ignores a refused append), is A6b above, caught b
 
 ## Entries for TIDY.md
 
-One entry per variant of class (a) or (b) that still passes at d1b7248 (round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e and d1b7248), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6, and DR2 and DR7 (added at 4aa7abc) are refused at 14c086e; their entries are removed. 24 are as at 7de5239; RT8 is added at d1b7248:
+One entry per variant of class (a) or (b) that still passes at 8930a3e (round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e, d1b7248 and 8930a3e), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6, and DR2 and DR7 (added at 4aa7abc) are refused at 14c086e; their entries are removed. 24 are as at 7de5239; RT8 is added at d1b7248:
 
 - `reviews/TK1/adversary.md`, N5, class (a): `historical_read` reads as many events as appended, without comparing their sequences. Test needed: a fault that yields a historical query's events newest first, refused by `lifecycle::historical_without_start` and `historical_after_close`.
 - `reviews/TK1/adversary.md`, N6, class (a): `historical_after_close` appends both events before the close. Test needed: a fault under which `add_event` is refused after a close, refused by `lifecycle::historical_after_close`.

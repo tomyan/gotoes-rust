@@ -1,5 +1,37 @@
-Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
+Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
 Verdict: pass
+
+# Fidelity review, slice TK1 (round nine, re-confirm at 8930a3e)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit 8930a3e against round eight's d1b7248 (`git diff d1b7248
+8930a3e -- crates/gotoes-testkit crates/gotoes-memorystore crates/gotoes`).
+Commits in between: 98143e2 (review reports only), baa0321 (merge of
+origin/main ee439ff, slice B4: `crates/gotoes-server`, `MAPPING.md`,
+`TIDY.md` and `reviews/B4` only), 56bf66c (`test:`), 8930a3e (`TIDY.md`).
+
+At 8930a3e, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory
+(`/tmp/claude-0/s/462971707729/scratchpad/tk1-target`): kit 154 unit, 11
+and 4 integration; memory store 155 unit, 9, 1 and 4 integration. The counts
+match round eight.
+
+## Round nine: verdict
+
+Pass. No Go-mapped case changed; nothing is missing or weakened.
+
+| Change | Effect on Go cases | Status |
+|---|---|---|
+| `crates/gotoes-testkit/tests/memory_store.rs` (56bf66c): `Unmade::store` replaces `let made = true; assert!(!made, ...); MemoryStore::with_clock(clock)` with `unreachable!("a store was made before the runtime was checked")`; the parameter becomes `_clock` | The only change under the three crates. `Unmade` serves only `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store`, the kit-only precondition test recorded in round eight (not Go-mapped; `MAPPING.md` area T). Both forms panic whenever a store is made. The test's `#[should_panic(expected = "the suites need a runtime of more than one thread")]` is unchanged, and the `unreachable!` message does not contain that text, so a store made before the check still fails the test. Its strength is unchanged. | no Go case lost or weakened |
+| Merge baa0321 (B4) | Touches no file in `crates/gotoes-testkit`, `crates/gotoes-memorystore` or `crates/gotoes`. Its `MAPPING.md` changes are B4's server rows (the B1 server row and the new "Reads by sequence, the wait and health" section); no area T row or TK1 row changed. | n/a |
+| `TIDY.md` (8930a3e) | Documentation only | n/a |
+
+No new Rust test asserts behaviour that no Go test or Go source supports.
+The round-seven table of Go tests and their status stands unchanged below.
+
+
+# Earlier record (round eight, at d1b7248, verdict pass)
+
 
 # Fidelity review, slice TK1 (round eight, re-confirm at d1b7248)
 

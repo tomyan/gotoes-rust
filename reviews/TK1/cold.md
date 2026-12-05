@@ -1,5 +1,24 @@
-Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
+Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
 Verdict: pass
+
+# Cold review, slice TK1: seventh confirm pass (the merge of main ee439ff)
+
+Reviewed `d1b7248..8930a3e`: 98143e2 (`docs:`, the reviews), baa0321 (merge of origin/main ee439ff, slice B4), 56bf66c (`test:`), 8930a3e (`docs:`). `scripts/check full` exits 0 at 8930a3e (own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=4`).
+
+**Nothing of main is lost.** `git diff ee439ff 8930a3e --stat` lists only TK1's files (`crates/gotoes-testkit`, the moved tests of `gotoes-memorystore` and `gotoes`, `reviews/TK1`), `Cargo.lock` (+15, the kit), `MAPPING.md` (+42) and `TIDY.md` (+57); no file of `crates/gotoes-server` or `reviews/B4` differs from ee439ff. `git diff ee439ff 8930a3e -- MAPPING.md TIDY.md` has no removed line: every line of both files on ee439ff is present at 8930a3e. `MAPPING.md`'s addition is area T as it stood at d1b7248, appended after main's last row.
+
+**Nothing of TK1 is lost.** The `+`/`-` lines of `git diff d1b7248 8930a3e -- MAPPING.md` are exactly those of `git diff 9eca694 ee439ff -- MAPPING.md` (main's B4 change since the merge base). For `TIDY.md` they are main's B4 section, placed before TK1's section and kept whole, plus 8930a3e's one line; the only other difference is where the blank line separating the sections falls. TK1's section is otherwise unchanged.
+
+**TK1's code is unchanged but the test.** Outside `crates/gotoes-server`, `reviews`, `MAPPING.md` and `TIDY.md`, `git diff d1b7248 8930a3e` changes only `crates/gotoes-testkit/tests/memory_store.rs` (56bf66c): `Unmade::store` (line 98) now takes `_clock` and is `unreachable!("a store was made before the runtime was checked")`, in place of an `assert!` on a constant followed by `MemoryStore::with_clock`. Same behaviour (the factory panics if called), stated directly, as my note at d1b7248 asked; the doc comment ("A factory whose stores are never to be made") holds. `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store` still expects the runtime-check panic, which `assert_start_position` (`src/contract/start_position.rs:30-34`) raises before any factory call.
+
+**Commit kinds.** 98143e2 touches only `reviews/TK1` (`docs:`, right). baa0321 is a merge whose first-parent diff is exactly main's B4 files (`git diff 98143e2 baa0321 --stat` equals `git diff ee439ff`'s B4 side: 29 files, gotoes-server, `reviews/B4`, `MAPPING.md`, `TIDY.md`). 56bf66c touches one test file (`test:`, right). 8930a3e adds one line to `TIDY.md` (`docs:`, right).
+
+**8930a3e's entry is true.** The RT8 line under TIDY TK1 item 14 matches `reviews/TK1/adversary.md` lines 21-29 and 1361: a variant writing the check as `debug_assert!` passes the kit's tests, class (b), with the test that would refuse it. It is phrased, as its sibling entries are, as the weakened variant under item 14's heading ("Each is a weakened case of the kit that its own tests still accept"); the code itself uses `assert!` (`start_position.rs:31`). It marks itself "(confirmed at d1b7248)", so the heading's "re-checked at 7de5239" does not misdate it.
+
+Findings: none. Every earlier finding stays as recorded below.
+
+---
+
 
 # Cold review, slice TK1: sixth confirm pass (the runtime check comes first)
 
