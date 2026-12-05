@@ -4,11 +4,12 @@
 //! here.
 //!
 //! It holds the routes of `PROTOCOL.md` version 1 for a single append, a
-//! batch append, a historical query and the live stream of Server-Sent
-//! Events ([`Server`]), the server's limits of section 11, and the parts
-//! of `sse` that need no HTTP: the frames, the query options a connection
-//! uses, the observation values and the settings. The reads by sequence,
-//! the wait, health and authorisation come in later slices.
+//! batch append, a historical query, the live stream of Server-Sent
+//! Events, the read of one event by its sequence, the wait for a sequence
+//! and the store's health ([`Server`]), the server's limits of section 11,
+//! and the parts of `sse` that need no HTTP: the frames, the query options
+//! a connection uses, the observation values and the settings.
+//! Authorisation comes in a later slice.
 //!
 //! # Examples
 //!

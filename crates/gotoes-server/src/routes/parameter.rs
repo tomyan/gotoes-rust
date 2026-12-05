@@ -1,26 +1,27 @@
-//! The `query` parameter of a stream request, read from the URL's query
-//! string as Go's `url.ParseQuery` reads one.
+//! A parameter of a request's query string, read as Go's `url.ParseQuery`
+//! reads one: the stream's `query` (`PROTOCOL.md` section 7) and the
+//! wait's `timeout_ms` (section 9).
 
 use gotoes_protocol::{ErrorBody, ErrorKind};
 
-/// The name of the parameter that holds the query (`PROTOCOL.md` section
-/// 7).
-const QUERY: &[u8] = b"query";
-
-/// The bytes of the one `query` parameter of `query_string`.
+/// The bytes of the parameter `name` of `query_string`, or `None` when it
+/// has none.
 ///
 /// The string is split at `&` into parameters, each split at its first `=`
 /// into a name and a value, and every name and value unescaped: `+` is a
 /// space and `%` with two hexadecimal digits is that byte. An empty
-/// parameter is skipped. Parameters other than `query` are read and then
+/// parameter is skipped. Parameters other than `name` are read and then
 /// ignored.
 ///
 /// # Errors
 ///
 /// `invalid_request` when any parameter holds `;` or an escape that is not
 /// `%` and two hexadecimal digits, as Go's `ParseQuery` refuses them, and
-/// when there is no `query` parameter or more than one.
-pub(super) fn query_parameter(query_string: Option<&str>) -> Result<Vec<u8>, ErrorBody> {
+/// when `name` is given more than once.
+pub(super) fn parameter(
+    query_string: Option<&str>,
+    name: &str,
+) -> Result<Option<Vec<u8>>, ErrorBody> {
     let mut found = None;
     for parameter in query_string.unwrap_or_default().split('&') {
         if parameter.contains(';') {
@@ -31,16 +32,18 @@ pub(super) fn query_parameter(query_string: Option<&str>) -> Result<Vec<u8>, Err
         if parameter.is_empty() {
             continue;
         }
-        let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
-        let (name, value) = (unescape(name)?, unescape(value)?);
-        if name != QUERY {
+        let (given, value) = parameter.split_once('=').unwrap_or((parameter, ""));
+        let (given, value) = (unescape(given)?, unescape(value)?);
+        if given != name.as_bytes() {
             continue;
         }
         if found.replace(value).is_some() {
-            return Err(refused("the request has more than one `query` parameter"));
+            return Err(refused(format!(
+                "the request has more than one `{name}` parameter"
+            )));
         }
     }
-    found.ok_or_else(|| refused("the request has no `query` parameter"))
+    Ok(found)
 }
 
 /// `text` with `+` read as a space and each `%XX` as its byte.
@@ -78,6 +81,6 @@ fn hex_byte(digits: &[u8]) -> Option<u8> {
     u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
 }
 
-fn refused(message: impl Into<String>) -> ErrorBody {
+pub(super) fn refused(message: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorKind::InvalidRequest, message)
 }

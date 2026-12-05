@@ -146,9 +146,16 @@ impl EventStore for StandIn {
     }
 }
 
+impl gotoes::HealthReporter for StandIn {
+    /// The memory store's health.
+    fn health(&self) -> gotoes::Health {
+        gotoes::HealthReporter::health(&self.store)
+    }
+}
+
 /// Serves the routes over `store` on a loopback port, and returns a
 /// client of them.
-pub(crate) async fn serve<S: EventStore + 'static>(store: S) -> Client {
+pub(crate) async fn serve<S: EventStore + gotoes::HealthReporter + 'static>(store: S) -> Client {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port");

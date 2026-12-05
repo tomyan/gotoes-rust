@@ -1,4 +1,4 @@
-//! Uses the server of slices B1 and B3 only through the crate's public
+//! Uses the server of slices B1, B3 and B4 only through the crate's public
 //! items: a router over a memory store, answering an append, with stream
 //! settings of its own.
 
@@ -50,4 +50,16 @@ async fn given_only_public_items_then_a_router_over_a_store_answers_an_append() 
         .expect("within the deadline")
         .expect("an answer");
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// A store that does not report its health, such as the client, can be
+/// given to a server and its settings read; only `into_router` asks for
+/// `HealthReporter`.
+#[test]
+fn given_a_store_without_health_then_the_server_is_made_without_its_router() {
+    let client = gotoes_client::Client::new("http://quotes.internal".parse().expect("a URI"))
+        .expect("a base URL");
+    let server = Server::new(Arc::new(client)).with_limits(RequestLimits::default());
+    assert_eq!(server.limits(), RequestLimits::default());
+    assert_eq!(server.stream_settings(), &StreamSettings::default());
 }
