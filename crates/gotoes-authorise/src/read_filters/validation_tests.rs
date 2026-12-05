@@ -6,22 +6,14 @@
 
 use gotoes::Filter;
 
-use super::tests::{
-    go_owners, in_namespace, narrow, numbered, of_schema_types, owned_by, strings,
-    validate_client_filters, validate_read_grant,
+use super::tests::support::{
+    go_owners, in_namespace, narrow, numbered, of_aggregate_ids, of_schema_types, owned_by,
+    strings, validate_client_filters, validate_read_grant, with_owner,
 };
 use crate::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 
 /// Builds a filter that holds the given values in one selector.
 type Build = fn(Vec<String>) -> Filter;
-
-fn of_aggregate_ids(aggregate_ids: Vec<String>) -> Filter {
-    Filter::default().with_aggregate_ids(aggregate_ids)
-}
-
-fn with_owner(filter: Filter) -> Filter {
-    filter.with_owners(go_owners(strings(&["owner-a"])))
-}
 
 fn selector_limit(from: FilterSource, branch: usize, selector: Selector) -> ReadFilterError {
     ReadFilterError::SelectorLimit {

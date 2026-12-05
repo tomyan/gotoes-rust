@@ -8,7 +8,7 @@
 
 use gotoes::{EventMetadata, Filter, matches_filters};
 
-use super::tests::{go_owners, narrow};
+use super::tests::support::{go_owners, narrow};
 use crate::ReadFilterError;
 
 /// Values for namespaces, schema types, aggregate types and aggregate IDs.

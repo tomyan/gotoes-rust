@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use gotoes::Filter;
 use serde::Deserialize;
 
-use super::tests::{go_owners, validate_client_filters, validate_read_grant};
+use super::tests::support::{go_owners, validate_client_filters, validate_read_grant};
 use crate::{ClientFilters, ReadFilterError, ReadGrant};
 
 const GOLDEN: &str = include_str!("../../../../golden/read_filters.json");

@@ -7,23 +7,11 @@
 
 use gotoes::{Filter, Owners};
 
-use super::tests::{
+use super::tests::support::{
     go_owners, in_namespace, narrow, numbered, of_schema_types, owned_by, owned_in, strings,
-    validate_read_grant,
+    validate_read_grant, with_owner,
 };
 use crate::{ClientFilters, ReadFilterError, ReadGrant};
-
-pub(super) fn of_aggregate_ids(aggregate_ids: Vec<String>) -> Filter {
-    Filter::default().with_aggregate_ids(aggregate_ids)
-}
-
-pub(super) fn of_aggregate_type(aggregate_type: &str) -> Filter {
-    Filter::default().with_aggregate_type(aggregate_type.to_owned())
-}
-
-pub(super) fn with_owner(filter: Filter) -> Filter {
-    filter.with_owners(go_owners(strings(&["owner-a"])))
-}
 
 #[test]
 fn given_no_client_filter_then_the_result_is_the_grant_unshared() {
