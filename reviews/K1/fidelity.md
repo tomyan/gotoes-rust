@@ -1,9 +1,9 @@
-Commit: 13d347dc129bbef17bba84b12181579c8d1637bf
-Verdict: pass
+Commit: aba12fe3075c9b2620d3121ef2d9a96904b94c9b
+Verdict: fail
 
 # Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
 
-Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac`, `3358f31`, `af9a761`, `199ef83` and `13d347d`. `3358f31` merges origin/main `ea462d8` (slice M1); `af9a761` merges origin/main `7d85a78` (tidy-T6); `199ef83` merges main's `9dfc22e`, which changes only `FACTORY.md`, `TIDY.md` and `scripts/check` (a clippy stage for `gotoes-postgres` without its default features). None of those three merges changes `crates/gotoes-client`, `crates/gotoes` or `Cargo.toml`. `2522af8` merges main's `e162f16` (slice A8, the store traits of `gotoes`). `13d347d` renames `Client::get_event_by_seq` to `event_by_seq`, A8's name; the rename is the only change in `crates/gotoes-client` (code, doc example, `public-surface.txt`, and four calls in `tests/client/read.rs`). The MAPPING §9 row changes only the name and adds why. The K1 section's intro changes only in tense. The Go-tests row is unchanged. `gotoes-protocol` is unchanged, and `Cargo.toml` adds only the workspace dependency `futures-core`.
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac`, `3358f31`, `af9a761`, `199ef83` and `13d347d`, and reviewed again at `aba12fe` (fail, see "Round 3: `StoreError::existing_seq` at `aba12fe`"). `3358f31` merges origin/main `ea462d8` (slice M1); `af9a761` merges origin/main `7d85a78` (tidy-T6); `199ef83` merges main's `9dfc22e`, which changes only `FACTORY.md`, `TIDY.md` and `scripts/check` (a clippy stage for `gotoes-postgres` without its default features). None of those three merges changes `crates/gotoes-client`, `crates/gotoes` or `Cargo.toml`. `2522af8` merges main's `e162f16` (slice A8, the store traits of `gotoes`). `13d347d` renames `Client::get_event_by_seq` to `event_by_seq`, A8's name; the rename is the only change in `crates/gotoes-client` (code, doc example, `public-surface.txt`, and four calls in `tests/client/read.rs`). The MAPPING §9 row changes only the name and adds why. The K1 section's intro changes only in tense. The Go-tests row is unchanged. `gotoes-protocol` is unchanged, and `Cargo.toml` adds only the workspace dependency `futures-core`.
 
 `af9a761` changes `gotoes-protocol`, whose decoder tests some rows below rely on. I checked each change:
 - The batch response tests moved from `src/batch/tests.rs` to `src/batch/tests/response_tests.rs`. Every removed line reappears there verbatim, apart from the module header and an import.
@@ -12,7 +12,34 @@ Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference
 - `wire_name::read` now uses `FromStr` in place of the private `KnownName` trait, whose implementations each called `parse`, so its behaviour is the same.
 - The test files for error bodies, health and the append response are unchanged. Every `gotoes-protocol` test this report cites exists at `af9a761` and passes.
 
-`cargo test -p gotoes-client -p gotoes-protocol` was run at `af9a761` in the clean tree (CARGO_BUILD_JOBS=4, timeout 900 s), and `cargo test -p gotoes-client` again at `199ef83` and at `13d347d`. All pass. `gotoes-client` has 79 tests: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests. `gotoes-protocol` has 137, in four suites of 115, 4, 12 and 6.
+`cargo test -p gotoes-client -p gotoes-protocol` was run at `af9a761` in the clean tree (CARGO_BUILD_JOBS=4, timeout 900 s), and `cargo test -p gotoes-client` again at `199ef83`, `13d347d` and `aba12fe`. All pass; at `aba12fe` there are 71 integration tests. `gotoes-client` has 79 tests: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests. `gotoes-protocol` has 137, in four suites of 115, 4, 12 and 6.
+
+## Round 3: `StoreError::existing_seq` at `aba12fe`
+
+`aba12fe` implements slice A8's `StoreError::existing_seq` on `Refusal` and `Error`. It returns the `sequence` of `event_already_exists` and `idempotency_conflict` when that sequence is 1 or above, and `None` otherwise. The MAPPING §10 rows and `TIDY.md` item 8 record it.
+
+A8 defines `existing_seq` as "Go's `Sequence` of `ErrEventAlreadyExists` and `ErrIdempotencyConflict`, which code generic over a store reads" (`crates/gotoes/src/error/store_error.rs`; MAPPING.md row of `StoreError`). It is therefore the Rust form of the value Go's ported tests read:
+- `TestClientAddEvent_GivenAConflictingRetry_...` asserts `require.Equal(t, firstSeq, conflict.Sequence)`.
+- Section 4, which replaces Go's expected result for `TestClientAddEvent_GivenAnIdenticalRetry_...`, says a client "returns that sequence together with `ErrEventAlreadyExists`, as the embedded stores do". The embedded stores return it through `existing_seq`.
+
+**Finding F1 (weakened).** The two ported idempotency tests read the stored sequence only from the wire body (`refusal.body().kind`), never from `existing_seq`, and no other test ties `existing_seq` to the sequence the server sent:
+- `errors::given_each_kind_...` asserts `existing_seq() == Some(7)` for both kinds, but every body in its table sends sequence 7.
+- `given_a_stored_sequence_below_1_...` and `given_an_error_that_is_not_a_refusal_...` assert only `None`.
+
+So a fixed value passes the whole suite. On an export of `aba12fe` in the scratchpad, I changed `Refusal::existing_seq` to `Seq::try_from(sequence).ok().and(Seq::try_from(7).ok())`: all 71 client integration tests still pass. The repository was not changed.
+
+The Go assertion `conflict.Sequence == firstSeq` is therefore not made on the error a caller of the store traits reads. Before `aba12fe` that error had no such accessor, and the body was the only form, so this was not a finding in rounds 1 and 2.
+
+**Fix.** Assert `existing_seq` in both ported tests, with the sequence each server sends:
+- `append::given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_stored_sequence`: `assert_eq!(error.existing_seq(), Some(seq(12345)))`.
+- `append::given_an_identical_retry_then_the_error_carries_the_original_sequence`: `assert_eq!(error.existing_seq(), Some(first))`.
+
+Either assertion kills the mutant above. Giving each kind's row in the KINDS table a sequence other than 7 would also tie `existing_seq` to the body, but it would not make the ported tests read what Go reads.
+
+The new tests assert behaviour that Go source or A8's row supports:
+- `existing_seq` for the two kinds comes from Go's `client.go:94-97` and A8's row.
+- `None` for a sequence of 0 is A8's row: "`None` where Go's `Sequence` is 0".
+- `None` for a sequence of −3, and for an `Error::Response`, follow from `Seq` (1 or above) and from the provided default.
 
 ## Changes since `4099a5f` (`a79809e`, and the merge `b5feaac`)
 
@@ -39,14 +66,14 @@ The three files hold eight test functions and no table cases. Rust tests use the
 | `TestClient_QueryEvents` | `client_test.go` | not applicable | MAPPING.md, row "Go's tests of `internal/eventclient` at `d9c89c7`": the historical query (section 6) is not in this slice. |
 | `TestClient_Streaming` | `client_test.go` | not applicable | Same MAPPING row: the live stream (section 7) is not in this slice. |
 | `TestClient_WaitForSequence` | `client_test.go` | ported | `read::given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_error`. 204 gives `Ok(())`. A sequence that is not visible gets 408 `wait_timeout`, which the client returns as `Error::Refused` with kind `Other` and body kind `WaitTimeout`. Go only checks `require.Error`. Rust also asserts both request targets with `timeout_ms=5000`. |
-| `TestClientAddEvent_GivenAnIdenticalRetry_WhenAppended_ThenReturnsTheOriginalSequenceAsSuccess` | `idempotency_test.go` | ported, with the protocol's expected result | `append::given_an_identical_retry_then_the_error_carries_the_original_sequence`. Go expects success with the first sequence. The protocol (section 4, decision S4) answers 409 `event_already_exists` with the sequence, and the client returns it "together with `ErrEventAlreadyExists`". Rust asserts `Error::Refused`, status 409, `is_event_already_exists`, and `sequence == first`. The MAPPING row records this difference, and the reference for this slice is the protocol, so this is not a weakening. |
-| `TestClientAddEvent_GivenAConflictingRetry_WhenAppended_ThenReturnsATypedConflict` | `idempotency_test.go` | ported | `append::given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_stored_sequence`. Rust asserts a typed conflict with sequence 12345, reason `payload differs` and no position. Go's `conflictSeq == 0` has no counterpart because Rust returns `Result`, so an error carries no sequence. The server's answer is canned, so no first append is made. Go's `firstSeq` is the canned 12345. |
+| `TestClientAddEvent_GivenAnIdenticalRetry_WhenAppended_ThenReturnsTheOriginalSequenceAsSuccess` | `idempotency_test.go` | weakened (F1, since `aba12fe`); ported with the protocol's expected result | `append::given_an_identical_retry_then_the_error_carries_the_original_sequence`. Go expects success with the first sequence. The protocol (section 4, decision S4) answers 409 `event_already_exists` with the sequence, and the client returns it "together with `ErrEventAlreadyExists`". Rust asserts `Error::Refused`, status 409, `is_event_already_exists`, and `sequence == first`. The MAPPING row records this difference, and the reference for this slice is the protocol, so this is not a weakening. |
+| `TestClientAddEvent_GivenAConflictingRetry_WhenAppended_ThenReturnsATypedConflict` | `idempotency_test.go` | weakened (F1, since `aba12fe`) | `append::given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_stored_sequence`. Rust asserts a typed conflict with sequence 12345, reason `payload differs` and no position. Go's `conflictSeq == 0` has no counterpart because Rust returns `Result`, so an error carries no sequence. The server's answer is canned, so no first append is made. Go's `firstSeq` is the canned 12345. |
 | `TestClientAddEventBatch_GivenNoHTTPEndpoint_WhenCalled_ThenReturnsTypedNotSupported` | `unsupported_test.go` | not applicable | MAPPING row: the protocol has the batch route (section 5). It is tested in `batch::*`. |
 | `TestClientGetEventBySeq_GivenNoHTTPEndpoint_WhenCalled_ThenReturnsTypedNotSupported` | `unsupported_test.go` | not applicable | MAPPING row: the protocol has the route (section 9). It is tested in `read::*`. |
 | `TestQueryEvents_GivenFromPrimary_ThenNextReturnsNotSupportedNamingTheOption` | `unsupported_test.go` | not applicable | MAPPING row: the query is not in this slice. The protocol carries `from_primary` (section 6). |
 | `TestQueryEvents_GivenAtLeastSequence_ThenNextReturnsNotSupportedNamingTheOption` | `unsupported_test.go` | not applicable | MAPPING row: the query is not in this slice. The protocol carries `at_least_sequence` (section 6). |
 
-Missing: none. Weakened: none.
+Missing: none. Weakened: the two idempotency tests, finding F1.
 
 ## Protocol requirements on a client (sections 2, 3, 4, 5, 9, 10)
 
@@ -61,8 +88,8 @@ Missing: none. Weakened: none.
 | §3: `Authorization` sent on every request when set, and not sent when unset | asserted | `append::given_an_authorization_value_then_it_is_sent_and_without_one_none_is` and `health::given_an_authorization_value_then_health_sends_it_too`. Every route builds its request in `exchange::http_request`. |
 | §3: 401 `unauthenticated` and 403 `forbidden` are not given a typed error | asserted | `errors::given_each_kind_...` (kind `Other`) and `health::given_another_error_status_...` (401). |
 | §4: request shape; empty owner sent absent; namespace `default`; no `origin` and no `seq_refs`; erasure written in UTC | asserted | `append::*`. Each request body is decoded strictly by `gotoes_protocol::AppendRequest`. |
-| §4 / S4: 409 `event_already_exists` with the stored sequence, returned together with the error | asserted | `append::given_an_identical_retry_...` and `errors::given_each_kind_...`. |
-| §4: 409 `idempotency_conflict` with `sequence` and `reason` | asserted | `append::given_a_conflicting_retry_...` |
+| §4 / S4: 409 `event_already_exists` with the stored sequence, returned together with the error | weakened (F1): asserted on the wire body; `existing_seq` is asserted only with the fixed value 7 | `append::given_an_identical_retry_...` and `errors::given_each_kind_...`. |
+| §4: 409 `idempotency_conflict` with `sequence` and `reason` | weakened (F1): the sequence is asserted on the wire body only | `append::given_a_conflicting_retry_...` |
 | §5: batch sent as given; sequences returned in order; W8 empty batch; W11 `position` on a batch refusal | asserted | `batch::given_a_batch_then_it_is_sent_as_given_...`, `batch::given_an_empty_batch_...`, `batch::given_a_batch_refused_at_a_position_...` |
 | §9: GET event by sequence; 404 `event_not_found` with the requested `sequence` | asserted | `read::given_an_event_then_it_is_read_...` and `read::given_no_visible_event_...` |
 | §9: wait 204 and 408 `wait_timeout`; `timeout_ms` (default 5000) | asserted | `read::given_a_visible_sequence_...` and `read::given_a_wait_timeout_then_it_is_sent_in_whole_milliseconds` |
@@ -75,7 +102,7 @@ Missing: none. Weakened: none.
 | §10 / W10: the kind decides over the status; a missing or wrong-typed extra field makes the body malformed | asserted | `errors::given_a_known_kind_at_another_status_then_the_kind_decides` (`store_closed` at 500); `NOT_ERROR_BODIES` rows: `event_already_exists` without `sequence`, with `"7"`, and with `7.0`. |
 | §10 / W12: a `reason` the client does not know is not refused | asserted (protocol crate) | `error_body/tests.rs` `given_a_reason_go_does_not_define_then_it_is_kept_as_the_text_sent`. The client passes every error body through `ErrorBody::decode`. No client-level test sends an unknown reason. |
 
-Missing: none. Weakened: none.
+Missing: none. Weakened: the two §4 rows, finding F1.
 
 ## Rust tests that assert behaviour no Go test or Go source supports
 

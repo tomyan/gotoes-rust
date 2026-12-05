@@ -1,68 +1,51 @@
-Commit: 13d347dc129bbef17bba84b12181579c8d1637bf
-Verdict: fail
+Commit: aba12fe3075c9b2620d3121ef2d9a96904b94c9b
+Verdict: pass
 
-Confirm pass of the cold review of slice K1, the `gotoes-client` crate, on `13d347d`.
-
-- `2522af8` merges main `e162f16`, slice A8: the store and stream traits in `gotoes`.
-- `13d347d` renames `Client::get_event_by_seq` to `event_by_seq`, as A8's `EventStore::event_by_seq` is named, and rewrites two sentences of the K1 section header in `MAPPING.md`.
-
-The earlier rounds passed on `3358f31`, `af9a761` and `199ef83`. Reference: `PROTOCOL.md` at gotoes-meta `fa21491`; Go `d9c89c7`.
+Confirm pass of the cold review of slice K1, the `gotoes-client` crate, on `aba12fe`. The pass on `13d347d` failed on one finding: `StoreError::existing_seq`, which slice A8 added, kept its provided `None` on the client's errors. `aba12fe` implements it. Reference: `PROTOCOL.md` at gotoes-meta `fa21491`; Go `d9c89c7`.
 
 ## Gate
 
-`CARGO_BUILD_JOBS=4 scripts/check full` in the checkout at `13d347d`: exit 0. 1390 tests passed in 14.9 s; doc tests, docs, feature forms and dependencies passed.
+`CARGO_BUILD_JOBS=4 scripts/check full` in the checkout at `aba12fe`: exit 0. 1392 tests passed in 22.6 s; doc tests, docs, feature forms and dependencies passed.
 
-## The rename
+## The finding of the pass on `13d347d`
 
-`git diff 199ef83 13d347d -- crates/gotoes-client` renames the method and does nothing else. The rename is in four places:
+1. **`existing_seq` was `None` for the client's refusals that carry a stored sequence.** Fixed.
 
-- `read.rs`, the method;
-- `client.rs`, the doc example;
-- `public-surface.txt`;
-- `tests/client/read.rs`, the tests.
+   **`Refusal`.** `crates/gotoes-client/src/refusal.rs` implements `existing_seq`. For `ErrorKind::EventAlreadyExists` and `ErrorKind::IdempotencyConflict` it returns `Seq::try_from(sequence).ok()`; for every other kind it returns `None`. That is the trait's contract (`gotoes/src/error/store_error.rs:158-168`):
+   - the sequence for those two kinds;
+   - `None` for the 0 a batch sends for a key repeated inside it (`PROTOCOL.md` section 5);
+   - `None` for every other error.
 
-The `§9 GET /v1/events/{seq}` row has the new name and says why: A8's name, without Go's `Get`. The row's behaviour text is unchanged. No other name in the crate or its rows still says `get_event_by_seq`. The header now says that A8 "added [the store traits] to `gotoes` while this slice was built". The rename is correct, and is the idiomatic name (C-GETTER).
+   A negative sequence, which `PROTOCOL.md` does not send, also gives `None`.
 
-## Finding
+   **`Error`.** `crates/gotoes-client/src/error.rs` passes `existing_seq` through to the error it holds, for all six variants. The other five errors keep the provided `None`, which is right: none of them names a stored event.
 
-1. **`StoreError::existing_seq` gives `None` for the client's refusals that carry a stored sequence (items 1 and 5).**
+   **Tests.** `tests/client/errors.rs` checks `existing_seq` on `Refusal` and on `Error`:
+   - every kind of the table, with the sequence 7 for the two conflict kinds and `None` for the rest;
+   - 0 for both conflict kinds;
+   - a negative sequence;
+   - a response that is not a refusal (`Error::Response`).
 
-   **What A8 added.** `crates/gotoes/src/error/store_error.rs:158-168` gives `StoreError` a provided method, `existing_seq(&self) -> Option<Seq>`, that returns `None`. Its contract says: "The sequence of the stored event an `EventAlreadyExists` or `IdempotencyConflict` error names: Go's `Sequence` of `ErrEventAlreadyExists` and `ErrIdempotencyConflict`, which code generic over a store reads ... Provided as `None`; a store's error returns the sequence for those two kinds."
+   **Rows and `TIDY.md`.** The `Refusal` and `Error` rows of `MAPPING.md` name `existing_seq` and say what it returns. The deferral is gone from the K1 section header, and `TIDY.md` "2026-12-05, slice K1" item 8 now says the method is implemented in K1.
 
-   **What the client does.** `gotoes_client::Refusal` (`refusal.rs`, `impl StoreError for Refusal`) and `gotoes_client::Error` (`error.rs`, `impl StoreError for Error`) define only `kind`, so both inherit the default. Take a 409 `event_already_exists` with `"sequence": 12345`. Its `Error::Refused` reports `kind() == EventAlreadyExists` and `existing_seq() == None`, and the same holds for `idempotency_conflict`. `Error` does not pass `existing_seq` through to the error it holds, either.
-
-   **Why it matters.** This merge is what makes the default reachable. The answer is wrong by the trait's own contract, and it differs from Go:
-   - Go's client sets `Sequence` on the conflict error it returns (`internal/eventclient/client.go:94-97`).
-   - Go's generic code reads it: `workflows/append_result.go:30-34` and `coordination/attempt_holder.go:51-56`, the callers `TIDY.md` "slice A8" item 5 names.
-   - Code generic over `E: StoreError` already exists on main and wraps the client's errors without complaint: `BackoffError<E>` and `SnapshotError<S, B>`, whose rows say they pass on the wrapped error's `existing_seq`. Given a client error, they report "no stored sequence" for an identical retry.
-
-   **Why the deferral no longer holds.** The K1 rows (section header) and `TIDY.md` "2026-12-05, slice K1" item 8 leave `existing_seq` to "the slice that implements the store traits on `Client`". That choice was made while `existing_seq` did not exist. It is a method of `StoreError`, which this slice already implements on both types, not of `EventStore`. The trait slice is not needed for it, and the data is in hand: the sequence is in `Refusal::body().kind`.
-
-   **The fix.**
-   - On `Refusal`: return `Seq::try_from(sequence).ok()` for `ErrorKind::EventAlreadyExists` and `ErrorKind::IdempotencyConflict`. That gives `None` for the 0 of a key repeated in a batch, as the contract says.
-   - On `Error`: pass the method through to the error it holds.
-   - Rows: add `existing_seq` to the `Refusal` and `Error` rows, and drop the deferral from the header and from TIDY item 8. That is a row change, for the lead.
-   - Or, if the lead keeps the deferral: record in the `Refusal` and `Error` rows that `existing_seq` returns `None` until the trait slice, contrary to the trait's contract, and take that to the founder.
-
-## Note, not a finding on behaviour
-
-`TIDY.md:491` (K1 item 10, adversary survivor C2) still names `get_event_by_seq`, a method that no longer exists under that name. The test it asks for is a test of `event_by_seq`. Rename it when the item is next touched.
+   This matches Go: the conflict error of Go's client carries `Sequence` (`internal/eventclient/client.go:94-97`), and Go's generic callers read it (`workflows/append_result.go:30-34`, `coordination/attempt_holder.go:51-56`).
 
 ## Earlier findings
 
-All four are still fixed at `13d347d`. The client's source changed in this range only by the rename.
+All four of the first round are still fixed at `aba12fe`. `git diff 13d347d aba12fe` touches only `error.rs`, `refusal.rs`, the error tests, `MAPPING.md`, `TIDY.md` and the review files.
 
 1. **`EncodeError`'s conversion.** It has no public `From<serde_json::Error>`.
 2. **The password in `BaseUrlError`'s text.** User information is written `<user information>`.
 3. **`append_batch`'s argument.** It takes `&BatchRequest`.
 4. **`Client::new`'s `# Errors`.** It names all four rules.
 
-## Other effects of the merge on the client
+`event_by_seq` (the rename in `13d347d`) is unchanged.
 
-From A8, `gotoes` gains `futures-core` and `tokio` as dependencies (`Cargo.lock`). The items the client uses keep their signatures:
+## Notes, not findings
 
-- `PreparedEvent::prepare` and `BatchContext`;
-- `EventParams`, `Seq` and `Event`;
-- `StoreErrorKind` and its variants, now in `error/store_error.rs`, re-exported unchanged.
+- **An unused import in a doc example.** The `Refusal` example in `refusal.rs` now imports `gotoes::Seq` and does not use it. Doc tests allow unused imports, so the gate passes. The example still reads the sequence by hand from `body().kind`; `existing_seq()` now does that. Tidy it when the file is next touched.
+- **An old name left in `TIDY.md`.** Item 10's C2 names `event_by_seq` in its first sentence, but its "Test that would refuse it" still writes the call as `get_event_by_seq(12347)`.
 
-Apart from `existing_seq` above, nothing the client relies on changes.
+## New findings
+
+None.
