@@ -34,8 +34,8 @@ impl std::error::Error for BatchSizeBelowOne {}
 /// whose sequence is at or below `watermark`, and returns the sequences it
 /// deleted. Parameters: `$1` that instant, `$2` `watermark`, `$3`
 /// `batch_size`. With no `watermark` the bound is 0, as Go's is for a
-/// store with no persisted watermark, and the statement deletes nothing. A `batch_size` below 1 is refused and there is no
-/// statement. The statement of Go's `EraseExpiredEvents`, which reads the
+/// store with no persisted watermark, and the statement deletes nothing.
+/// A `batch_size` below 1 is refused and there is no statement. The statement of Go's `EraseExpiredEvents`, which reads the
 /// clock itself.
 ///
 /// [`erasable_before`]: super::expiry::erasable_before

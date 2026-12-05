@@ -83,6 +83,7 @@ async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_refused
         .await
         .expect_err("no INSERT");
     let cached_after_refusal = store.cached_persisted_watermark();
+    let stored_after_refusal = table.checkpoint_watermarks().await;
     table
         .client
         .batch_execute(&grant)
@@ -104,6 +105,7 @@ async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_refused
 
     assert_eq!(refused_with(&refused), SqlState::INSUFFICIENT_PRIVILEGE);
     assert_eq!(cached_after_refusal, None);
+    assert!(stored_after_refusal.is_empty(), "{stored_after_refusal:?}");
     assert_eq!(refused_with(&later), SqlState::INSUFFICIENT_PRIVILEGE);
     assert_eq!(table.checkpoint_watermarks().await, [1000]);
     assert_eq!(store.cached_persisted_watermark(), Some(seq(1000)));
