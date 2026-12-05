@@ -388,6 +388,19 @@ fn given_a_long_run_of_errors_then_the_doubling_saturates_at_the_longest() {
     assert_eq!(huge.backoff(2), Duration::MAX);
 }
 
+// The adversary's capped survivor d5 of slice A8 (reviews/A8/adversary.md):
+// a doubling that overflows, and so panics, in place of saturating.
+#[test]
+fn given_a_first_wait_above_half_the_longest_possible_then_the_next_wait_is_the_longest_possible() {
+    let options = BackoffOptions::default()
+        .with_initial_backoff(Duration::MAX / 2 + Duration::from_nanos(1))
+        .unwrap()
+        .with_max_backoff(Duration::MAX)
+        .unwrap();
+
+    assert_eq!(options.backoff(2), Duration::MAX);
+}
+
 #[test]
 fn given_a_longest_wait_far_above_the_first_then_the_wait_doubles_past_32_doublings_as_gos_does() {
     assert_eq!(options(1, u64::MAX).backoff(32), ms(1 << 31));
