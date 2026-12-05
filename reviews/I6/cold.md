@@ -1,7 +1,25 @@
-Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
-Verdict: fail
+Commit: 1c47b1f5b3c605f4e5882a05a7786fb5e46a025d
+Verdict: pass
 
-## Confirm pass on the merge `64c0d22`
+## Confirm pass at `1c47b1f`
+
+`1c47b1f` follows the merge `64c0d22`. `git diff 64c0d22 1c47b1f -- . ':!reviews'` changes two lines only: the `ErasureConfig` row of `MAPPING.md` (line 17) and `TIDY.md` "2026-12-05, slice I6" item 4 (line 349). Between `1c47b1f` and `HEAD` (`527c956`) only `reviews/I6/adversary.md` and `reviews/I6/fidelity.md` change (`git diff 1c47b1f HEAD --stat`), so no code, row or public item changed after `1c47b1f`.
+
+`scripts/check full` was run with the machine idle (load average 1.3, no other build). It ended with "full gate passed", exit code 0. The tree differed from `1c47b1f` only in `reviews/I6/adversary.md` and `reviews/I6/fidelity.md` (the changes since committed as `527c956`), which the build does not read.
+
+Status of the findings of the confirm pass on `64c0d22`:
+
+1. **Fixed.** `TIDY.md:349` now cites `src/append.rs:117,136` and `src/time_text.rs:66`. `git grep -n 'ErasureConfig' 1c47b1f -- crates/gotoes-protocol/src` shows the struct literals at exactly those lines: `append.rs:117` (`Ok(Some(ErasureConfig { expires_at }))`), `append.rs:136` (`ErasureConfig { expires_at }.serialize(serializer)`) and `time_text.rs:66` (`let erasure = ErasureConfig {`). The tests named alongside them ("and its tests") hold further literals, at `append/tests.rs:37,246,265,282`.
+2. **Fixed.** Both texts now give the reason in the past tense: slice I6 kept its change to `gotoes-protocol` to the `KnownName` list ("one list" in the row) because slice I3 was changing the crate at the time. That is true as far as the repository shows:
+   - Slice I6's whole change to `gotoes-protocol` (`git diff a2189b5 916b998 -- crates/gotoes-protocol`) is `wire_name.rs`, where `KnownName::from_name` for `IdempotencyConflictReason` replaces its two-item list with `name.parse().ok()`.
+   - Slice I3 was changing the crate at the same time: its commits to `gotoes-protocol` (`c055225`, `cdf5565`, `96b6e37` at 03:12-03:13, `5100690` at 03:22 on 2026-12-05) come just before slice I6's main commit `06bbed6` (03:35), and reached this branch only with the merge `64c0d22`.
+   - The brief itself is not in the repository, so the statement that the brief set this limit rests on the lead; the observable part, that slice I6 changed only that list in the crate, holds.
+   - The plan, adding `#[non_exhaustive]` and `ErasureConfig::at` in the next slice that changes `gotoes-protocol`, is unchanged, and the row stays `proposed` with the deferral recorded, as `reviews/I6/rows.md` finding 6 accepted.
+
+No new findings.
+
+
+## Earlier round: confirm pass on the merge `64c0d22` (verdict fail)
 
 `64c0d22` merges `origin/main` at `e2e18a6` (slices I3 and T5) into `slice-I6` at `916b998`. Between `dd367a7` and `916b998` there are only three commits, and they change only `reviews/I6/`.
 
