@@ -36,7 +36,7 @@
 
 mod append;
 mod batch;
-mod crate_error;
+mod error;
 mod error_body;
 mod fields;
 mod health;
@@ -49,7 +49,7 @@ mod wire_name;
 
 pub use append::{AppendRequest, AppendResponse};
 pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-pub use crate_error::Error;
+pub use error::Error;
 pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 pub use health::{HealthEntry, HealthResponse};
 pub use limits::{

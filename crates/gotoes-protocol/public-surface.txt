@@ -43,17 +43,17 @@ src/batch.rs: pub struct BatchResponse {
 src/batch.rs: pub seqs: Vec<Seq>,
 src/batch.rs: impl From<Vec<Seq>> for BatchResponse {
 src/batch.rs: impl<'de> Deserialize<'de> for BatchResponse {
-src/crate_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/crate_error.rs: #[non_exhaustive]
-src/crate_error.rs: pub enum Error {
-src/crate_error.rs: MalformedErrorBody(ErrorDecodeError),
-src/crate_error.rs: SeqRef(BatchSeqRefError),
-src/crate_error.rs: impl Error {
-src/crate_error.rs: impl fmt::Display for Error {
-src/crate_error.rs: impl std::error::Error for Error {}
-src/crate_error.rs: impl StoreError for Error {
-src/crate_error.rs: impl From<ErrorDecodeError> for Error {
-src/crate_error.rs: impl From<BatchSeqRefError> for Error {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: MalformedErrorBody(ErrorDecodeError),
+src/error.rs: SeqRef(BatchSeqRefError),
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {}
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<ErrorDecodeError> for Error {
+src/error.rs: impl From<BatchSeqRefError> for Error {
 src/error_body/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body/kind.rs: #[non_exhaustive]
 src/error_body/kind.rs: pub enum ErrorKind {
@@ -148,7 +148,7 @@ src/health.rs: impl From<&HealthReason> for HealthEntry {
 src/health.rs: impl<'de> Deserialize<'de> for HealthResponse {
 src/lib.rs: pub use append::{AppendRequest, AppendResponse};
 src/lib.rs: pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-src/lib.rs: pub use crate_error::Error;
+src/lib.rs: pub use error::Error;
 src/lib.rs: pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 src/lib.rs: pub use health::{HealthEntry, HealthResponse};
 src/lib.rs: pub use limits::{
