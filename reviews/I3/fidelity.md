@@ -1,5 +1,7 @@
-Commit: a806511372123a9074d72d4e06cca10b17d62523
+Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
 Verdict: pass
+
+Confirmed on 51eaeed, which holds TIDY.md item 6 of "2026-12-05, slice I3". `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, so each reviewer confirms on the commit that holds that entry. `git diff a806511 51eaeed` changes only `TIDY.md` and `reviews/`; no code, test, golden table or `MAPPING.md` row changed. The verdict below was reached at a806511 and stands. Item 6 records the adversary's surviving mutant: a tab in `Last-Event-ID` refused as `LastEventIdNotText` in place of `InvalidLastEventId`. Go has no such variant, and both variants give Go's 400 and `invalid Last-Event-ID`, so the item changes no Go behaviour that the tests must keep.
 
 Second-round fidelity review of slice I3 at a806511, base a2189b5. The first round was at 5100690 (fail: F1, with lesser findings F2 and F3). Go checkout `/home/user/gotoes` at d9c89c7, read only. I read `git diff 5100690 a806511 -- crates MAPPING.md`.
 

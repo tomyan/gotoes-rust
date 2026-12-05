@@ -1,7 +1,9 @@
-Commit: a806511372123a9074d72d4e06cca10b17d62523
+Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
 Verdict: capped
 
 # Adversary review, slice I3, round 2 (the last round)
+
+This is a confirm, not a third round. The review of round 2 was made at a806511. Commit 51eaeed differs from a806511 only in `TIDY.md` and `reviews/`. Its `TIDY.md` adds item 6 of "2026-12-05, slice I3", the m22 entry below, and that entry names `reviews/I3/adversary.md`, class (b) and the test that would refuse the variant. `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, so this report is confirmed on the commit that holds the entry. The code and tests are those of a806511, so the findings below hold unchanged.
 
 Base a2189b5. Round 1 reviewed 5100690 and passed with one class (c) survivor (m15). Since then, 3b3a39f has changed documentation and the golden stream test, which now builds the header with `HeaderValue::from_bytes`. a806511 has added a `LastEventIdNotText` row with no source. The library code's behaviour is unchanged.
 

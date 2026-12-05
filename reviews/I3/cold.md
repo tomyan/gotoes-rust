@@ -1,5 +1,7 @@
-Commit: a806511372123a9074d72d4e06cca10b17d62523
+Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
 Verdict: pass
+
+This report is confirmed on 51eaeed because `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, and 51eaeed adds item 6 to `TIDY.md` "2026-12-05, slice I3". `git diff --stat a806511 51eaeed` shows that 51eaeed differs from a806511 only in `TIDY.md` and `reviews/`. Item 6 records the adversary's capped survivor: no test asserts that a tab is refused as `InvalidLastEventId`. It states correctly what the documentation says (`request_error.rs:44-47`), and it changes no code, row or public item, so the verdict below stands.
 
 This is the confirm pass of the cold review of slice I3, at a806511. The base is a2189b5. The first round was at 5100690 and failed with findings 1 to 5. I read `git diff 5100690 a806511 -- crates MAPPING.md`, which covers fix commits 3b3a39f and a806511, against Go at d9c89c7 and `http` 1.6.0.
 
