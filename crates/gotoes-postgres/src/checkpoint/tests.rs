@@ -15,23 +15,40 @@ use super::{
     watermark_of_checkpoint,
 };
 use crate::TableName;
-use crate::golden_tests::{LoadCase, REFUSED_THOUGH_GO_ACCEPTS, golden};
+use crate::fixture_tests::seq;
+use crate::golden_tests::{CheckpointCase, LoadCase, REFUSED_THOUGH_GO_ACCEPTS, golden};
 use crate::system::{EncodeError, NAMESPACE, OWNER};
 use crate::table_name::tests::table_name;
 
 const FIVE: &str = "contiguous-00000000000000000005";
 
+/// The golden checkpoints of a watermark of 1 or more. The 14 of 38 below
+/// 1 have no form since a watermark is a `Seq` (founder decision 36).
+fn golden_checkpoints() -> Vec<CheckpointCase> {
+    let cases: Vec<_> = golden()
+        .checkpoints
+        .into_iter()
+        .filter(|case| case.watermark >= 1)
+        .collect();
+    assert_eq!(
+        cases.len(),
+        24,
+        "the checkpoints of a watermark of 1 or more"
+    );
+    cases
+}
+
 #[test]
 fn every_golden_watermark_has_the_id_go_gives_it() {
-    for case in golden().checkpoints {
-        assert_eq!(checkpoint_id(case.watermark), case.id);
+    for case in golden_checkpoints() {
+        assert_eq!(checkpoint_id(seq(case.watermark)), case.id);
     }
 }
 
 #[test]
 fn every_golden_checkpoint_has_the_payload_go_writes() {
-    for case in golden().checkpoints {
-        let data = checkpoint_data(case.watermark, case.now.time());
+    for case in golden_checkpoints() {
+        let data = checkpoint_data(seq(case.watermark), case.now.time());
         match &case.error {
             None => assert_eq!(
                 data.as_ref(),
@@ -46,22 +63,72 @@ fn every_golden_checkpoint_has_the_payload_go_writes() {
 
 #[test]
 fn an_id_is_the_prefix_and_twenty_digits() {
-    assert_eq!(checkpoint_id(0), "contiguous-00000000000000000000");
-    assert_eq!(checkpoint_id(5), FIVE);
-    assert_eq!(checkpoint_id(12345), "contiguous-00000000000000012345");
-    assert_eq!(checkpoint_id(i64::MAX), "contiguous-09223372036854775807");
-    for watermark in [0, 1, 9, 10, 99, 100, 999_999_999_999_999_999, i64::MAX] {
-        let id = checkpoint_id(watermark);
+    assert_eq!(checkpoint_id(seq(1)), "contiguous-00000000000000000001");
+    assert_eq!(checkpoint_id(seq(5)), FIVE);
+    assert_eq!(checkpoint_id(seq(12345)), "contiguous-00000000000000012345");
+    assert_eq!(
+        checkpoint_id(seq(i64::MAX)),
+        "contiguous-09223372036854775807"
+    );
+    for watermark in [1, 9, 10, 99, 100, 999_999_999_999_999_999, i64::MAX] {
+        let id = checkpoint_id(seq(watermark));
         let digits = id.strip_prefix("contiguous-").expect("the prefix");
         assert_eq!(digits.len(), 20, "{id}");
         assert!(digits.bytes().all(|byte| byte.is_ascii_digit()), "{id}");
     }
 }
 
+/// Founder decision 36: Go reads a stored checkpoint of 0 with its own id
+/// as the watermark 0, which is no watermark here.
 #[test]
-fn a_negative_watermark_has_its_sign_inside_the_twenty_characters() {
-    assert_eq!(checkpoint_id(-5), "contiguous--0000000000000000005");
-    assert_eq!(checkpoint_id(i64::MIN), "contiguous--9223372036854775808");
+fn a_stored_checkpoint_of_zero_with_its_own_id_is_no_watermark() {
+    let read = watermark_of_checkpoint(
+        "contiguous-00000000000000000000",
+        3,
+        &table_name("quote_events"),
+        r#"{"checkpoint_seq":0}"#,
+    );
+    assert_eq!(read.expect("Go reads it"), None);
+}
+
+/// Founder decision 36: Go reads a stored checkpoint below 0 with its own
+/// id, whose sign is one of the twenty characters, as that watermark. Here
+/// it is refused naming the row.
+#[test]
+fn a_stored_checkpoint_below_zero_with_its_own_id_is_refused_naming_the_row() {
+    for (id, claimed) in [
+        ("contiguous--0000000000000000005", -5),
+        ("contiguous--0000000000000000001", -1),
+        ("contiguous--9223372036854775808", i64::MIN),
+    ] {
+        let data = format!(r#"{{"checkpoint_seq":{claimed}}}"#);
+        let error = watermark_of_checkpoint(id, 3, &table_name("quote_events"), &data)
+            .expect_err("below 0");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "watermark checkpoint \"{id}\" at sequence 3 in quote_events claims sequence {claimed}, which is below 0"
+            )
+        );
+        assert!(error.source().is_none());
+    }
+}
+
+/// A stored checkpoint below 0 whose id is not its own is the mismatch Go
+/// reports, with Go's text.
+#[test]
+fn a_stored_checkpoint_below_zero_with_another_id_is_the_mismatch_go_reports() {
+    let error = watermark_of_checkpoint(
+        "contiguous-00000000000000000005",
+        3,
+        &table_name("quote_events"),
+        r#"{"checkpoint_seq":-5}"#,
+    )
+    .expect_err("not the id of -5");
+    assert_eq!(
+        error.to_string(),
+        "watermark checkpoint \"contiguous-00000000000000000005\" at sequence 3 in quote_events claims sequence -5"
+    );
 }
 
 /// Go: `TestWatermark_GivenCheckpointsWithDifferentDigitCounts_WhenANewStoreReads_ThenItStartsFromTheHighest`
@@ -70,7 +137,6 @@ fn a_negative_watermark_has_its_sign_inside_the_twenty_characters() {
 #[test]
 fn ids_order_as_their_watermarks_do() {
     let watermarks = [
-        0,
         1,
         9,
         10,
@@ -84,7 +150,10 @@ fn ids_order_as_their_watermarks_do() {
         i64::MAX,
     ];
     for pair in watermarks.windows(2) {
-        assert!(checkpoint_id(pair[0]) < checkpoint_id(pair[1]), "{pair:?}");
+        assert!(
+            checkpoint_id(seq(pair[0])) < checkpoint_id(seq(pair[1])),
+            "{pair:?}"
+        );
     }
 }
 
@@ -111,7 +180,7 @@ fn the_fixed_values_are_the_ones_gos_insert_writes() {
 
 #[test]
 fn the_payload_is_the_watermark_the_time_in_utc_and_an_empty_node_id() {
-    let data = checkpoint_data(2000, datetime!(2026-11-29 10:15:30.5 +01:00));
+    let data = checkpoint_data(seq(2000), datetime!(2026-11-29 10:15:30.5 +01:00));
     assert_eq!(
         data.expect("encodes"),
         r#"{"checkpoint_seq":2000,"checkpoint_time":"2026-11-29T09:15:30.5Z","node_id":""}"#
@@ -120,15 +189,10 @@ fn the_payload_is_the_watermark_the_time_in_utc_and_an_empty_node_id() {
 
 #[test]
 fn a_time_go_cannot_encode_is_refused_naming_the_watermark() {
-    let error = checkpoint_data(2000, datetime!(-0001-12-31 23:59:59 UTC)).expect_err("year -1");
+    let error =
+        checkpoint_data(seq(2000), datetime!(-0001-12-31 23:59:59 UTC)).expect_err("year -1");
     assert!(
-        matches!(
-            error,
-            EncodeError::Checkpoint {
-                watermark: 2000,
-                ..
-            }
-        ),
+        matches!(error, EncodeError::Checkpoint { watermark, .. } if watermark == seq(2000)),
         "{error:?}"
     );
 }
@@ -166,7 +230,18 @@ fn check_load(case: &LoadCase) -> bool {
     let case = &substituted;
     let read = watermark_of_checkpoint(&case.id, case.seq, &table, &case.data);
     let Some(go_error) = &case.error else {
-        assert_eq!(read.ok(), case.watermark, "{}", case.name);
+        let go = case.watermark.expect("Go read a watermark");
+        if go < 0 {
+            let error = read.expect_err(&case.name);
+            assert!(
+                error.to_string().ends_with(", which is below 0"),
+                "{}: {error}",
+                case.name
+            );
+            return in_place;
+        }
+        let expected = (go > 0).then(|| seq(go));
+        assert_eq!(read.ok(), Some(expected), "{}", case.name);
         return in_place;
     };
     let error = read.expect_err(&case.name);
@@ -189,7 +264,8 @@ fn check_load(case: &LoadCase) -> bool {
 
 #[test]
 fn every_golden_stored_checkpoint_is_read_as_go_reads_it() {
-    let (mut read, mut mismatched, mut undecodable, mut refused_table) = (0, 0, 0, 0);
+    let (mut read, mut none, mut below_zero) = (0, 0, 0);
+    let (mut mismatched, mut undecodable, mut refused_table) = (0, 0, 0);
     for case in golden().checkpoint_loads {
         if REFUSED_THOUGH_GO_ACCEPTS.contains(&case.name.as_str()) {
             continue;
@@ -198,14 +274,23 @@ fn every_golden_stored_checkpoint_is_read_as_go_reads_it() {
             refused_table += 1;
         }
         match (&case.error, &case.error_before_cause) {
+            (None, _) if case.watermark < Some(0) => below_zero += 1,
+            (None, _) if case.watermark == Some(0) => none += 1,
             (None, _) => read += 1,
             (Some(_), None) => mismatched += 1,
             (Some(_), Some(_)) => undecodable += 1,
         }
     }
     assert_eq!(
-        (read, mismatched, undecodable, refused_table),
-        (52, 21, 65, 68)
+        (
+            read,
+            none,
+            below_zero,
+            mismatched,
+            undecodable,
+            refused_table
+        ),
+        (41, 9, 2, 21, 65, 68)
     );
 }
 
@@ -267,7 +352,7 @@ fn an_id_and_a_payload_that_disagree_fail_the_read_naming_the_row() {
 fn only_the_exact_id_of_the_claimed_sequence_agrees() {
     let data = r#"{"checkpoint_seq":5}"#;
     let read = |id: &str| watermark_of_checkpoint(id, 3, &table_name("quote_events"), data).ok();
-    assert_eq!(read(FIVE), Some(5));
+    assert_eq!(read(FIVE), Some(Some(seq(5))));
     for id in [
         "contiguous-0000000000000000005",
         "contiguous-000000000000000000005",

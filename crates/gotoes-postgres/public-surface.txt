@@ -171,6 +171,19 @@ src/lib.rs: };
 src/lib.rs: pub use store::PostgresStore;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/lib.rs: pub use warning::{NotifyFailure, Warning};
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: impl fmt::Display for WatermarkLoadError {
+src/persisted_watermark/error.rs: impl Error for WatermarkLoadError {
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: impl fmt::Display for CheckpointError {
+src/persisted_watermark/error.rs: impl Error for CheckpointError {
+src/persisted_watermark.rs: #[derive(Debug, Default)]
+src/persisted_watermark.rs: #[derive(Debug, Default)]
+src/persisted_watermark.rs: impl PersistedWatermark {
+src/persisted_watermark.rs: impl Cached {
+src/pq_text.rs: #[derive(Debug)]
+src/pq_text.rs: impl tokio_postgres::types::ToSql for PqText<'_> {
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,6 +270,8 @@ src/store/append.rs: {
 src/store/append.rs: pub async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
 src/store/cancel.rs: impl<C: Send + Sync + 'static> CancelOnDrop<C> {
 src/store/cancel.rs: impl<C: Send + Sync + 'static> Drop for CancelOnDrop<C> {
+src/store/watermark.rs: impl<S: ConnectionSource, C> PostgresStore<S, C> {
+src/store/watermark.rs: impl CheckpointInsert<'_> {
 src/store.rs: #[cfg(feature = "deadpool")]
 src/store.rs: #[derive(Debug)]
 src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool, C = SystemClock> {

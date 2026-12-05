@@ -6,6 +6,14 @@
 
 mod append;
 mod cancel;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the store's readers, slices E3 and E5, call it; until then only its tests do"
+    )
+)]
+mod watermark;
 
 #[cfg(test)]
 mod tests;
@@ -13,6 +21,7 @@ mod tests;
 use gotoes::{Clock, SystemClock};
 
 use crate::append::AppendCatalogue;
+use crate::persisted_watermark::PersistedWatermark;
 use crate::statement_cache::AppendStatementCache;
 use crate::warning::WarningHandler;
 use crate::{ConnectionSource, DefaultOwner, TableName, Warning};
@@ -105,6 +114,11 @@ struct StoreParts<S, C> {
     default_owner: DefaultOwner,
     /// Where warnings go. Go logs them with `slog.Warn`.
     warnings: WarningHandler,
+    /// The highest persisted watermark the store has loaded or recorded.
+    /// Go: the endpoint's `persisted`; the store has one endpoint. The
+    /// store's readers, slices E3 and E5, read it; until then only its
+    /// tests and [`PostgresStore::with_clock`], which moves it, do.
+    watermark: PersistedWatermark,
 }
 
 impl<S: ConnectionSource> PostgresStore<S> {
@@ -126,6 +140,7 @@ impl<S: ConnectionSource> PostgresStore<S> {
                 clock: SystemClock,
                 default_owner: DefaultOwner::default(),
                 warnings: WarningHandler::default(),
+                watermark: PersistedWatermark::default(),
             },
         }
     }
@@ -145,6 +160,7 @@ impl<S, C> PostgresStore<S, C> {
             statements,
             default_owner,
             warnings,
+            watermark,
             clock: _,
         } = self.parts;
         PostgresStore {
@@ -157,6 +173,7 @@ impl<S, C> PostgresStore<S, C> {
                 clock,
                 default_owner,
                 warnings,
+                watermark,
             },
         }
     }
