@@ -294,3 +294,15 @@ fn given_a_store_s_health_then_the_response_holds_its_state_time_and_reasons() {
     assert_eq!(response.since, since);
     assert_eq!(response.reasons, []);
 }
+
+// The times are copied as they are, offset and all; encoding converts them
+// to UTC (`given_a_store_s_health_then_the_response_holds_its_state_time_and_reasons`).
+#[test]
+fn given_a_store_s_health_with_offsets_then_the_response_keeps_them() {
+    let began = time("2026-12-03T09:29:00.5+01:00");
+    let since = time("2026-12-03T10:30:00-05:30");
+    let reason = HealthReason::new(HealthCondition::HoleOpen, began, String::new());
+    let response = HealthResponse::from(&Health::new(HealthState::Degraded, vec![reason], since));
+    assert_eq!(response.since.offset(), since.offset());
+    assert_eq!(response.reasons[0].since.offset(), began.offset());
+}

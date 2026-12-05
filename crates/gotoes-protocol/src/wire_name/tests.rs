@@ -63,6 +63,9 @@ fn given_any_other_text_then_it_is_kept_as_other() {
         "payload differs.",
         "payload",
         "schema type",
+        "hole-open",
+        "reader-failing",
+        "Hole_Open",
     ] {
         let state: WireName<HealthState> = read(text.to_owned());
         assert_eq!((state.known(), state.to_string()), (None, text.to_owned()));

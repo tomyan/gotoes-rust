@@ -170,7 +170,7 @@ fn given_each_kind_when_decoded_then_it_is_the_typed_kind_whatever_the_status() 
 
 #[test]
 fn given_a_kind_the_table_does_not_hold_then_it_decodes_to_unknown_with_status_kind_and_message() {
-    for status in [400, 404, 409, 429, 500, 503] {
+    for status in [200, 204, 302, 400, 404, 409, 429, 500, 503] {
         for name in [
             "rate_limited",
             "Invalid_Request",
