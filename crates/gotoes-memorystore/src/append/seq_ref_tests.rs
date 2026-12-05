@@ -372,3 +372,30 @@ fn given_an_event_under_a_reserved_key_when_appended_alone_or_in_a_batch_then_it
         assert!(all_events(&store).is_empty());
     }
 }
+
+#[test]
+fn given_a_marker_source_that_repeats_when_two_events_of_a_batch_each_carry_a_reference_then_the_second_is_refused()
+ {
+    // The markers of one batch are drawn from one context, so no marker is
+    // handed out twice in it: a source that gives one value is refused at
+    // the second reference, in whichever event it is.
+    let store = store_with_marker(FIXED_MARKER);
+
+    let refused = store
+        .add_event_batch([
+            params(noted(None, "first")),
+            params(noted(Some(0), "second")).with_id("second"),
+            params(noted(Some(0), "third")).with_id("third"),
+        ])
+        .expect_err("refused");
+
+    let Error::Prepare(prepare) = &refused else {
+        panic!("not a preparation error: {refused:?}");
+    };
+    assert_eq!(prepare.position(), 2);
+    assert!(
+        matches!(prepare.cause(), gotoes::PrepareCause::MarkerSource(_)),
+        "{refused}"
+    );
+    assert!(all_events(&store).is_empty());
+}

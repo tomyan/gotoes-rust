@@ -297,3 +297,39 @@ fn given_the_highest_sequence_assigned_when_a_refused_event_is_appended_then_the
         "prepare event 0: aggregate ID is required"
     );
 }
+
+/// The milliseconds since 1970 a ULID's first ten characters hold, in
+/// Crockford's base 32.
+fn ulid_millis(id: &str) -> i128 {
+    const DIGITS: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    id.chars().take(10).fold(0, |millis, digit| {
+        let value = DIGITS.find(digit).expect("a Crockford digit");
+        millis * 32 + i128::try_from(value).expect("small")
+    })
+}
+
+#[test]
+fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
+    let store = MemoryStore::new();
+    let before = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+
+    store
+        .add_event_batch([
+            EventParams::new("delivery", "delivery-1", quote_received("acme", "12.50")),
+            EventParams::new("delivery", "delivery-1", quote_received("swift", "11.75")),
+        ])
+        .expect("appended");
+
+    let after = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+    let events = all_events(&store);
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        let millis = ulid_millis(&event.metadata.id);
+        assert!((before..=after).contains(&millis), "{}", event.metadata.id);
+        assert_eq!(
+            millis,
+            event.metadata.created.unix_timestamp_nanos() / 1_000_000
+        );
+    }
+    assert_ne!(events[0].metadata.id, events[1].metadata.id);
+}
