@@ -1,204 +1,126 @@
-Commit: 10c72f76cda28ae2efaccdc48e3cb8765b3ee2a2
-Verdict: fail
+Commit: fb3c261b1208d98e8cc25ebd7075746b9eb65678
+Verdict: capped
 
-# Adversary review, slice A2c (payload typing), round 1
+# Adversary review, slice A2c (payload typing), round 2 of 2
 
-Base `ba372f0`. Each wrong implementation was applied to a scratch worktree
-at the commit under review and run with
-`timeout 300 cargo nextest run -p gotoes --no-fail-fast` (321 tests, all
-passing before each edit). Survivors were then checked against probe tests
-written in the scratch worktree (not committed): each probe passes on the
-commit and fails on the variant, except where noted.
+Changes since round 1 (`10c72f7`):
+`git diff 10c72f7 fb3c261 -- . ':!reviews'`. Each wrong implementation was
+applied to a scratch worktree at `fb3c261` and run with
+`timeout 300 cargo nextest run -p gotoes --no-fail-fast` (332 tests, all
+passing before each edit). I checked each survivor with a probe test written
+in the scratch worktree (not committed). Each probe passes on `fb3c261` and
+fails on the variant. Paths are relative to `crates/gotoes/src/`.
 
-Paths below are relative to `crates/gotoes/src/`.
+## Round-1 findings, rechecked
+
+All six round-1 survivors are now refused:
+
+| Round 1 | Variant | Refused by |
+|---|---|---|
+| S1 | first encoding's error ignored | `given_a_payload_that_fails_to_encode_after_a_reference_when_prepared_then_it_is_refused_as_an_encoding_error` |
+| S2 | `last.timestamp_ms() >= millis` | `id::tests::given_a_last_id_of_a_later_millisecond_then_the_id_has_the_time_given_and_new_random_bits` |
+| S3 | random part from `bytes[10..]` | five `id::tests` tests, among them `given_ids_of_many_milliseconds_when_made_then_their_random_parts_are_drawn` |
+| S4 | `RegisterError` quoted with `{:?}` | `given_a_schema_type_with_a_control_character_when_refused_then_it_is_quoted_as_go_quotes_it` |
+| S5 | `DecodeError` quoted with `{:?}` | `given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_it` |
+| S6 | `Drop` restores after `finish` (unconditional `Drop`; `finish` not marking `restored`) | `given_a_payload_that_prepares_an_event_while_encoded_when_prepared_then_its_own_references_are_kept` |
+| C1 | `seq()` clamped with `.max(1)` | `given_numbers_held_when_read_as_a_sequence_then_only_those_from_one_are` |
+| Debug order | sort removed | `given_many_types_registered_out_of_order_when_printed_then_they_are_in_order` (every run) |
+
+I re-ran the 29 other round-1 variants that still apply to the code. Each
+is still refused, except the variant listed below as R2.
 
 ## Survivors of class (a) or (b)
 
-### S1 (a). The first encoding's error is ignored (`payload/encoding.rs`)
+### R1 (a). The process-wide last ULID is not used (`prepare/id.rs`)
 
 ```diff
--    encoded.map(|_| written)
-+    { let _ = encoded; Ok(written) }
+-    let next = next_ulid(*last, millis, &mut fill_random)?;
++    let next = next_ulid(None, millis, &mut fill_random)?;
 ```
 
-Passes every test. The references written before the failure are then
-resolved and given markers, so a payload that fails to encode is refused for
-a reference (`BatchIndexOutOfBounds`) where Go refuses it with
-`failed to marshal payload`, or draws markers and then fails at the second
-encoding. MAPPING says "no marker being drawn before that encoding has
-succeeded, as Go's `copyAndResolvePayload` encodes before it walks". The
-only encoding-failure test
-(`given_a_payload_that_does_not_encode_when_prepared_then_it_is_refused_with_the_encoders_error`)
-has a payload with no reference.
-
-Test needed: a payload with an `EventSeqRef` field written before a field
-that fails to encode (a `HashMap<(u32, u32), String>`), prepared (1) with a
-reference out of bounds (`EventSeqRef::new(5)` at position 1): the cause is
-`Encode`; and (2) with a valid reference (`EventSeqRef::new(0)` at position
-1): the cause is `Encode` and the marker source is drawn 0 times.
-
-### S2 (a). An id made at an earlier time continues the last id (`prepare/id.rs`)
+and the variant that forgets to store it:
 
 ```diff
--    if last.timestamp_ms() == millis {
-+    if last.timestamp_ms() >= millis {
+-    *last = Some(next);
++    let _ = &mut last;
 ```
 
-Passes every test. When `now` goes back (a clock stepped back, or two stores
-in one process whose clocks differ), the id is the increment of the last id
-and its time part is the later millisecond, not `now`. Go's monotonic
-entropy increments only on an equal millisecond; `ulid.Make` always writes
-the current time. The only test of a second millisecond
-(`given_another_millisecond_when_prepared_then_the_random_part_is_drawn_again`)
-moves forward.
+Both pass every test. Every id then gets a fresh random part, so ids made in
+one millisecond (the events of one batch, for example) no longer increase,
+against MAPPING's "ids made in one process in the same millisecond
+increase". `next_ulid` is tested well in `id/tests.rs`, given its `last`.
+But this round replaced the end-to-end check
+(`first.increment() == second`) in
+`given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given` with
+`assert_ne!(first, second)`, and no test now checks that `new_ulid` passes
+in and keeps the process-wide last id. Forgetting to store it is an easy
+mistake, and it changes every batch's ids: class (a).
 
-Test needed: prepare without an id at `T + 1ms`, then at `T`; the second
-id's time part is `T`'s milliseconds.
+Test that refuses it (written and run as a probe): prepare three events
+without an id at `NOW`. Their ids share a millisecond, and each is greater
+than the one before (`second > first`, `third > second`). Ids from other
+threads in the same process cannot break this ordering, because any id made
+later in the same millisecond is greater.
 
-### S3 (a). Fewer than 80 random bits (`prepare/id.rs`)
+### R2 (b). The ULID is made before the aggregate checks (`prepare.rs`)
 
 ```diff
--    getrandom::fill(&mut random[6..])
-+    getrandom::fill(&mut random[10..])
+-    if params.aggregate_type.is_empty() {
+-        return Err(PrepareCause::AggregateTypeRequired);
+-    }
+-    if params.aggregate_id.is_empty() {
+-        return Err(PrepareCause::AggregateIdRequired);
+-    }
+     let id = match given(params.id.as_deref()) {
+         Some(id) => id.to_owned(),
+         None => id::new_ulid(now)?,
+     };
++    if params.aggregate_type.is_empty() {
++        return Err(PrepareCause::AggregateTypeRequired);
++    }
++    if params.aggregate_id.is_empty() {
++        return Err(PrepareCause::AggregateIdRequired);
++    }
 ```
 
-(and `random[8..]`, 64 bits). Both pass every test. Every id made in a new
-millisecond has the top 32 (or 16) bits of its random part zero, against
-MAPPING's "80 bits from the operating system's random source" and the ULID
-layout. The off-by-some byte offset is an easy mistake. The ULID tests check
-only that two random parts differ.
+Passes every test. Round 1's form of this variant was caught only by the
+removed monotonic check. Go's order, as MAPPING states, is aggregate type,
+then aggregate id, then the ULID. With the order swapped, an event that
+lacks an aggregate type or id and also has no ULID gets the wrong refusal:
+`IdTimeOutOfRange` or `IdRandom` in place of `AggregateTypeRequired` or
+`AggregateIdRequired`. An event has no ULID only when the time is before
+1970 or the random source fails. Neither is realistic, so class (b).
 
-Test needed: prepare without an id at 32 distinct milliseconds; at least one
-id has `random() >> 64 != 0` (a correct implementation fails with
-probability 2^-512).
-
-### S4 (b). `RegisterError` quotes with Rust's `{:?}`, not Go's `%q` (`registry/error.rs`)
-
-```diff
--            GoQuoted(self.schema_type.as_bytes()),
--            self.registered,
-+            format!("{:?}", self.schema_type),
-+            self.registered,
-```
-
-Passes every test: no test sends a `RegisterError` a schema type that needs
-escaping. Rust's `Debug` and Go's `%q` agree on `"`, `\n` and `\t` and
-disagree on other control characters and on non-printable code points
-(`\u{1}` against `\x01`, `\u{7f}` against `\x7f`). A schema type holding
-one is outside realistic use, so class (b). MAPPING asks for "the schema
-type quoted as Go's `%q` quotes it".
-
-Test needed: two types registered under the schema type `"x\u{1}"`; the
-error starts `schema type "x\x01" is already registered`.
-
-### S5 (b). `DecodeError` quotes with Rust's `{:?}` (`registry/error.rs`)
-
-```diff
--            GoQuoted(self.schema_type.as_bytes()),
--            self.schema_type,
-+            format!("{:?}", self.schema_type),
-+            self.schema_type,
-```
-
-Passes every test.
-`given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_it`
-uses `a"b\n`, which both quote the same way. Class (b), as S4.
-
-Test needed: the same test with a schema type holding a character on which
-the two disagree, such as `"a\"b\n\u{1}"`, which Go writes as `"a\"b\n\x01"`.
-
-### S6 (b). A defect in the commit itself: a nested preparation loses the outer mode (`payload/encoding.rs`)
-
-`ModeGuard::finish` takes `previous` and puts it back. The guard is then
-dropped, and `Drop` puts back `self.previous`, which is now `None`, so the
-mode `finish` restored is cleared. Outside a nested preparation the
-previous mode is `None` anyway, so nothing changes. When a payload's
-`Serialize` calls `PreparedEvent::prepare` (a nested preparation), the outer
-preparation gets no references (a probe with two references got 0 markers,
-not 2). This breaks the module's own doc ("puts back the mode it replaced
-when dropped"). The variant
-
-```diff
--        let previous = self.previous.take();
--        MODE.with(|cell| cell.replace(previous))
-+        let _ = self.previous.take();
-+        MODE.with(|cell| cell.replace(None))
-```
-
-passes every test, and behaves exactly as the commit does. No realistic
-payload prepares an event while it is being encoded, so class (b). Fix
-`finish` so that `Drop` does nothing after it, for example by having
-`finish` mark the guard finished, or keeping `previous` as
-`Option<Option<Mode>>`.
-
-Test needed: a payload whose `Serialize` prepares another event before
-writing two references, prepared at position 2; it has 2 markers.
+Test that refuses it (written and run as a probe): prepare an event with an
+empty aggregate type and no id at `UNIX_EPOCH - 1ns`. The cause is
+`AggregateTypeRequired`.
 
 ## Class (c) survivors
 
-### C1. `EventSeqRef::seq` clamped (`payload.rs`)
+None.
 
-```diff
--        Seq::try_from(self.batch_index).ok()
-+        Seq::try_from(self.batch_index.max(1)).ok()
-```
+## New ULID code: wrong implementations caught
 
-Passes every test: no test calls `seq()` on a reference holding 0 or a
-negative number. Class (c): the obvious implementation passes the number to
-`Seq::try_from`, which is tested to refuse numbers below 1. A wrong result
-needs a clamp added on purpose. The natural slip, `self.batch_index + 1`
-(reading a position as a sequence), is caught by
-`given_a_mixed_stream_when_decoded_then_each_event_is_its_type_or_as_stored`.
-The test that would refuse it: `EventSeqRef::new(0).seq() == None` and
-`EventSeqRef::default().seq() == None`.
-
-## Equivalent edits (no observable difference)
-
-- Reserved key checked against the namespace after the default is applied:
-  the reserved namespace is `system`, never `default`, so the result is the
-  same.
-- Skipping `find_seq_ref_markers` when there is no reference: with no
-  markers it returns an empty `Vec`.
-- Writing out `decode_error` in `decode_borrowed`: the same code.
-
-## Wrong implementations caught
-
-| Variant | Caught by |
+| Variant | Refused by |
 |---|---|
-| bound `*index < position` changed to `<=` | `given_a_reference_to_the_events_own_position_or_later_when_prepared_then_refuses_before_drawing_a_marker`, `given_a_valid_reference_before_one_out_of_bounds_when_prepared_then_one_marker_is_drawn` |
-| a marker's `batch_index` set to its order, not its position | `given_three_references_when_prepared_then_each_gets_its_own_marker_in_the_order_written` and 5 others |
-| `Drop` does not restore the mode | `given_a_failed_preparation_when_a_reference_is_then_encoded_then_it_writes_its_own_number` |
-| replace with `front()`, not `pop_front()` | `given_two_references_when_prepared_then_each_is_written_as_its_own_marker` and 3 others |
-| extra reference on the second encoding writes its own number | `given_a_payload_that_writes_more_references_the_second_time_when_prepared_then_it_is_refused` |
-| empty `owner` / `namespace` / `id` not taken as absent (3 variants) | `given_empty_optional_values_when_prepared_then_they_take_the_defaults` |
-| ULID made before the aggregate checks | `given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given` |
-| milliseconds by `/` instead of `div_euclid` | `given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_refused` |
-| no monotonic increment | `given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given` |
-| expiry not converted to UTC | `given_every_value_when_prepared_then_each_is_kept_and_the_expiry_is_in_utc`, `given_an_expiry_whose_utc_form_is_past_the_years_held_when_prepared_then_it_is_refused` |
-| `sequences` set to the number of references | `given_a_reference_past_the_batch_when_prepared_then_it_is_refused` and 3 others |
-| marker drawn before the bound check | `given_a_negative_reference_when_prepared_then_it_is_refused` and 12 others |
-| origin dropped | `given_every_value_when_prepared_then_each_is_kept_and_the_expiry_is_in_utc`, public `given_typed_parameters_with_every_field_when_prepared_then_every_field_of_the_event_is_set` |
-| `register` overwrites without the check; inserts before the check | `given_a_second_type_under_a_registered_schema_type_when_registered_then_it_is_refused`, public `given_a_mixed_stream_when_decoded_then_each_event_is_its_type_or_as_stored` |
-| `RegisterError` types swapped | `given_a_second_type_under_a_registered_schema_type_when_registered_then_it_is_refused` |
-| `EventSeqRef::new` with `as i64` | `given_a_position_past_the_largest_sixty_four_bit_integer_when_made_then_it_holds_that_integer` |
-| decoding without `ObjectOnly` | `given_json_of_another_shape_when_decoded_then_it_is_refused` |
-| `seq()` refusing 1 | public `given_a_mixed_stream_when_decoded_then_each_event_is_its_type_or_as_stored` |
-| `Display` with `event N:` for every cause | 13 tests |
-| kinds: `Markers` / `BatchIndexOutOfBounds` as `Other` | `given_a_payload_carrying_a_markers_digits_when_prepared_then_refuses_as_repeated`, `given_a_reference_to_the_events_own_position_or_later_...` |
-| `source()` missing for `Markers` / `MarkerSource` / `Encode` | `given_a_marker_error_then_it_is_the_source`, `given_a_marker_source_that_fails_when_prepared_then_refuses_naming_the_event`, the encoding test |
-| `PrepareCause` equality: `Encode` always equal, `BatchIndexOutOfBounds` ignoring `sequences`, `MarkerSource` equal to `IdRandom` | `given_causes_of_one_variant_with_different_values_then_they_differ`, `given_one_cause_of_each_variant_then_each_equals_itself_and_no_other` |
-| `DecodeError` equality ignoring the decoder's text | `given_a_payload_that_does_not_decode_when_decoded_then_the_error_names_the_event` |
-| `DecodeError` schema type wrapped in `"` without escaping | `given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_it` |
-| `Registry`'s `Debug` unsorted | `given_a_registry_when_cloned_and_printed_then_the_clone_knows_the_same_types`, which caught it in 3 of 8 runs only: with two types, `HashMap` order varies from run to run. A test with more types (or one that runs the check several times) would catch it every time. |
+| step `% STEPS` (step 0 possible) | `id::tests::given_the_same_millisecond_then_the_last_random_part_is_stepped_by_one_to_two_to_the_thirty_two_less_one`, `given_a_step_past_eighty_bits_then_a_new_random_part_is_drawn` |
+| step `% (STEPS + 1) + 1` (up to 2^32) | `given_the_same_millisecond_..._less_one` |
+| step from 32 random bits | the same two |
+| step always 1 | the same two, `given_a_random_source_that_fails_then_its_error_is_returned` |
+| overflow bound `<` for `<=` | `given_a_step_past_eighty_bits_then_a_new_random_part_is_drawn` |
+| overflow returned as an error, not a new random part | the same |
+| step drawn in every millisecond | five `id::tests` tests |
+| milliseconds by `/` for `div_euclid` | `prepare::tests::given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_refused` |
 
-## Tests needed
+## Entries for TIDY.md
 
-1. S1: encode failure after a reference: the cause is `Encode`, out of
-   bounds or not, and nothing is drawn.
-2. S2: an id made at an earlier `now` has that time part.
-3. S3: across many milliseconds, the random part's top 16 bits are not
-   always zero.
-4. S4: `RegisterError` with a schema type holding `\u{1}`, written `\x01`.
-5. S5: `DecodeError` with a schema type holding `\u{1}`, written `\x01`.
-6. S6: fix `ModeGuard::finish`/`Drop`, and add a test of a nested
-   preparation that keeps the outer references.
+- `reviews/A2c/adversary.md`, R1, class (a): `new_ulid` can pass `None` for
+  the process-wide last ULID, or not store it, and every test still passes.
+  Ids of one millisecond then do not increase. The test that would refuse
+  it: prepare three events without an id at one time and assert that their
+  ids increase (`second > first`, `third > second`).
+- `reviews/A2c/adversary.md`, R2, class (b): the ULID can be made before the
+  aggregate-type and aggregate-id checks, and every test still passes. This
+  goes against Go's order. The test that would refuse it: an event with an
+  empty aggregate type and no id, prepared at `UNIX_EPOCH - 1ns`, is refused
+  with `AggregateTypeRequired`.
