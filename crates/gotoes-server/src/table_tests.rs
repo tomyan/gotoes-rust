@@ -18,10 +18,10 @@ use crate::{
 };
 
 /// Counts of the cases each table test runs and skips, from the tables.
-const REFUSED: usize = 486;
+const REFUSED: usize = 522;
 const WITHOUT_FORM: usize = 2040;
 const HISTORICAL_REFUSED: usize = 120;
-const NOT_A_HEADER: usize = 90;
+const NOT_A_HEADER: usize = 54;
 const RESUME_WITHOUT_FORM: usize = 959;
 const RESUME_BELOW_ONE: usize = 9;
 const FRAME_BELOW_ONE: usize = 3;
@@ -286,7 +286,11 @@ fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() 
             without_form += 1;
             continue;
         };
-        let header = match case.last_event_id.as_deref().map(HeaderValue::from_str) {
+        let header = match case
+            .last_event_id
+            .as_deref()
+            .map(|id| HeaderValue::from_bytes(id.as_bytes()))
+        {
             Some(Err(_)) => {
                 assert!(
                     case.options.is_none(),
@@ -313,7 +317,7 @@ fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() 
     assert_eq!(
         (refused, without_form, historical, not_a_header),
         (REFUSED, WITHOUT_FORM, HISTORICAL_REFUSED, NOT_A_HEADER),
-        "the IDs Go refuses; the configurations with no form; those Go's store refuses; the IDs no header holds"
+        "the IDs Go refuses; the configurations with no form; those Go's store refuses; the IDs no header value holds (a line feed or a NUL)"
     );
 }
 
@@ -446,6 +450,10 @@ fn assert_limits_read_as_go(
     );
 }
 
+// Go: TestNewHandler_GivenConflictingStartSelectors_WhenConstructed_ThenReturnsTheStoresValidationError.
+// Its three configurations ("FromNow and LatestN", "FromNow and
+// SinceSequence", "FromTime and FromInterval") have no form since slice
+// I1; this checks that Go refuses every configuration that has none.
 // Go's NewHandler takes the defaults and then validates. Every rule that
 // needs no store is ruled out by a type here: a configuration Go accepts
 // can be built, with a zero limit read as its default, and Go refuses

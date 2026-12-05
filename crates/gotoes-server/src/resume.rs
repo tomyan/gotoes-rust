@@ -17,7 +17,8 @@ mod tests;
 ///
 /// `last_event_id` is the header's value, or `None` when the request has
 /// no such header. An empty value is treated as no header, as Go does. A
-/// value that is not visible ASCII is refused. A value is read by [`Seq::from_str`](std::str::FromStr), which reads
+/// value that `HeaderValue::to_str` refuses, one holding a byte that is
+/// neither visible ASCII nor a tab, is refused. A value is read by [`Seq::from_str`](std::str::FromStr), which reads
 /// decimal digits with at most one sign before them; a value of 0, which
 /// Go reads as a resume from the beginning, gives [`Start::Beginning`].
 ///
@@ -28,8 +29,8 @@ mod tests;
 ///
 /// # Errors
 ///
-/// [`StreamRequestError::LastEventIdNotText`] for a value that is not
-/// visible ASCII, and [`StreamRequestError::InvalidLastEventId`] for one
+/// [`StreamRequestError::LastEventIdNotText`] for a value that
+/// `HeaderValue::to_str` refuses, and [`StreamRequestError::InvalidLastEventId`] for one
 /// that is not a sequence and not 0. [`StreamRequestError::FromPrimaryOnLiveQuery`] for a
 /// configured read from the primary, and otherwise
 /// [`StreamRequestError::AtLeastSequenceOnLiveQuery`] for a configured read

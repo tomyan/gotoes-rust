@@ -23,7 +23,7 @@ pub enum ObservationKind {
 }
 
 impl ObservationKind {
-    /// The value Go's `ObservationKind` constant holds, for metrics and logs.
+    /// The value Go's `ObservationType` constant holds, for metrics and logs.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {

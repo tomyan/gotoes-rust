@@ -19,8 +19,8 @@ const AT_LEAST_SEQUENCE_ON_LIVE_QUERY: &str = "QueryOptions.AtLeastSequence appl
 /// Why [`crate::stream_options`] refused a stream request: every reason a
 /// stream request is refused before streaming, whether the fault is the
 /// request's or the server's configuration's. [`StreamRequestError::status`]
-/// says which. The handler answers with that status and the error's text,
-/// before any stream header.
+/// says which. The handler, which a later slice brings, is to answer with
+/// that status and the error's text, before any stream header.
 ///
 /// # Examples
 ///
@@ -41,8 +41,10 @@ pub enum StreamRequestError {
     /// The `Last-Event-ID` header is not a sequence and not 0. The reason
     /// is carried and is the error's source.
     InvalidLastEventId(ParseSeqError),
-    /// The `Last-Event-ID` header holds a byte that is not visible ASCII,
-    /// so it is not text and not a sequence.
+    /// The `Last-Event-ID` header holds a byte that is neither visible
+    /// ASCII nor a tab, which `HeaderValue::to_str` refuses, so it is not
+    /// text and not a sequence. A tab is read as text, and refused as
+    /// [`StreamRequestError::InvalidLastEventId`].
     LastEventIdNotText,
     /// The configured options ask for a historical read from the primary,
     /// which a live query cannot make.

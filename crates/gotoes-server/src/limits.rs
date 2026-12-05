@@ -10,10 +10,11 @@ mod tests;
 /// The limits of `PROTOCOL.md` section 11 on what one request may ask of
 /// the server. [`RequestLimits::default`] holds the section's values.
 ///
-/// A body over `max_body_bytes` is answered with 413 and kind
-/// `body_too_large`, a batch of more than `max_batch_events` with 400 and
-/// kind `invalid_request`, and a wait's time limit is lowered to
-/// `max_wait_timeout` (pass it to `gotoes_protocol::wait_timeout`). The
+/// Nothing enforces them yet; the handler slices are to read them. Under
+/// the section, a body over `max_body_bytes` is to be answered with 413
+/// and kind `body_too_large`, a batch of more than `max_batch_events` with
+/// 400 and kind `invalid_request`, and a wait's time limit lowered to
+/// `max_wait_timeout` (passed to `gotoes_protocol::wait_timeout`). The
 /// filter limits of the section are `gotoes_authorise`'s
 /// `ReadGrant::MAX_BRANCHES` and `ReadGrant::MAX_SELECTOR_VALUES`.
 ///

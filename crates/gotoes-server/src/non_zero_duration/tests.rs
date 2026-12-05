@@ -20,6 +20,11 @@ const LENGTHS: [Duration; 9] = [
     Duration::MAX,
 ];
 
+// Go: TestNewHandler_GivenIncompleteConfig_WhenConstructed_ThenReturnsValidationError,
+// case "non-positive heartbeat". A heartbeat is a `NonZeroDuration`, so
+// the zero heartbeat Go refuses is refused here, where one is made; a
+// negative one cannot be held by a `Duration`. The cases for a missing
+// store, resolver or marshaller come with the handler.
 #[test]
 fn given_zero_then_it_is_refused() {
     assert_eq!(NonZeroDuration::new(Duration::ZERO), None);
