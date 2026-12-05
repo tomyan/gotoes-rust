@@ -24,6 +24,8 @@ mod query_request;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod reserved_key;
+#[cfg(test)]
 mod retry;
 #[cfg(test)]
 mod settings;
