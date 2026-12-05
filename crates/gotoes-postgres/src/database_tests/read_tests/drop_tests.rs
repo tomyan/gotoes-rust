@@ -24,6 +24,8 @@ async fn lock(table: &ReadTable) -> tokio_postgres::Client {
     holder
 }
 
+// Go: the GetEventBySeq, WaitForSequence and QueryEvents cases of
+// TestStoreCall_GivenAStatementBlockedOnALock_WhenTheContextEnds_ReturnsTheContextError
 #[tokio::test]
 async fn given_reads_blocked_on_a_lock_when_their_deadline_passes_then_they_end_and_the_store_reads_again()
  {

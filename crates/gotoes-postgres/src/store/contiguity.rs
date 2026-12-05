@@ -160,12 +160,9 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// Fills `missing` on one connection from the source. Go:
     /// `fillUnlessReadOnly` on a writable store.
     async fn fill(&self, missing: Seq, wait: bool) -> Result<bool, AdvanceFailure> {
-        let connection = self
-            .parts
-            .source
-            .connection()
-            .await
-            .map_err(ReadError::connection)?;
+        let connection = self.parts.source.connection().await.map_err(|error| {
+            ReadError::connection(format!("fill gap at sequence {missing}"), error)
+        })?;
         let client = S::client(&connection);
         let table_name = &self.parts.table_name;
         fill_missing(client, table_name, missing, wait, self.parts.clock.now())

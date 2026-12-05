@@ -46,8 +46,11 @@ pub(crate) enum Failure {
         context: String,
         source: Box<dyn StdError + Send + Sync>,
     },
-    /// The source gave no connection.
+    /// The source gave no connection; `context` is the text of the call
+    /// that needed it, as Go's `database/sql` takes a connection inside
+    /// each statement and its failure is in that statement's text.
     Connection {
+        context: String,
         source: Box<dyn StdError + Send + Sync>,
     },
     /// A gap fill failed.
@@ -91,12 +94,29 @@ impl ReadError {
         })
     }
 
-    /// A connection the source did not give.
-    pub(crate) fn connection(source: impl StdError + Send + Sync + 'static) -> Self {
+    /// A connection the source did not give to the call `context` names.
+    pub(crate) fn connection(
+        context: impl Into<String>,
+        source: impl StdError + Send + Sync + 'static,
+    ) -> Self {
         Self::new(Failure::Connection {
+            context: context.into(),
             source: Box::new(source),
         })
     }
+}
+
+/// `error`'s text followed by each cause in its chain, separated by `: `,
+/// as Go's wrapped errors read.
+fn chain_text(error: &(dyn StdError + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        text.push_str(": ");
+        text.push_str(&next.to_string());
+        cause = next.source();
+    }
+    text
 }
 
 /// `context: cause`, or `cause` alone when `context` is empty.
@@ -114,10 +134,9 @@ impl fmt::Display for ReadError {
             Failure::Statement { context, source } => {
                 with_context(formatter, context, &cause_text(source))
             }
-            Failure::Scan { context, source } => {
-                with_context(formatter, context, &source.to_string())
+            Failure::Scan { context, source } | Failure::Connection { context, source } => {
+                with_context(formatter, context, &chain_text(&**source))
             }
-            Failure::Connection { source } => write!(formatter, "take a connection: {source}"),
             Failure::Fill(error) => fmt::Display::fmt(error, formatter),
             Failure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),
             Failure::Checkpoint(error) => fmt::Display::fmt(error, formatter),
@@ -135,7 +154,7 @@ impl StdError for ReadError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match &*self.0 {
             Failure::Statement { source, .. } => Some(source),
-            Failure::Scan { source, .. } | Failure::Connection { source } => Some(&**source),
+            Failure::Scan { source, .. } | Failure::Connection { source, .. } => Some(&**source),
             // Written as they are, so their source is their own.
             Failure::Fill(error) => error.source(),
             Failure::WatermarkLoad(error) => error.source(),

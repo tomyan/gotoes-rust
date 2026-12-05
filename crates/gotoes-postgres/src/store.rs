@@ -1,8 +1,10 @@
 //! The store. Ported from Go's `postgresstore.Store` (`store.go`) at
-//! commit d9c89c7, as far as its append needs it: the connection source,
-//! the `LISTEN` connection's configuration, the table, the names read from
-//! its catalogue and the statement cache (slice E2b); the clock, the
-//! default owner and the warning handler (slice E2c).
+//! commit d9c89c7, as far as its append and its historical reads need it:
+//! the connection source, the `LISTEN` connection's configuration, the
+//! table, the names read from its catalogue and the statement cache (slice
+//! E2b); the clock, the default owner and the warning handler (slice E2c);
+//! the persisted watermark (slice E4), shared with the store's streams
+//! (slice E3).
 
 mod append;
 mod cancel;
@@ -34,9 +36,9 @@ use crate::{ConnectionSource, DefaultOwner, TableName, Warning};
 /// It takes its connections from `S`, a [`ConnectionSource`]: by default,
 /// with the feature `deadpool`, a [`deadpool_postgres::Pool`]. It reads the
 /// time from `C`, a [`Clock`]: by default the [`SystemClock`]. The store is
-/// not `Clone`: it keeps one cache of statement shapes and one copy of
-/// the names read from the table's catalogue, so share it by reference or
-/// in an `Arc`.
+/// not `Clone`: share it by reference or in an `Arc`. The streams it
+/// returns share its caches (the statement shapes, the names read from the
+/// table's catalogue and the persisted watermark) and do not borrow it.
 ///
 /// # Examples
 ///
@@ -85,9 +87,9 @@ pub struct PostgresStore<S = deadpool_postgres::Pool, C = SystemClock> {
 ///
 /// It takes its connections from `S`, a [`ConnectionSource`]. It reads the
 /// time from `C`, a [`Clock`]: by default the [`SystemClock`]. The store is
-/// not `Clone`: it keeps one cache of statement shapes and one copy of
-/// the names read from the table's catalogue, so share it by reference or
-/// in an `Arc`.
+/// not `Clone`: share it by reference or in an `Arc`. The streams it
+/// returns share its caches (the statement shapes, the names read from the
+/// table's catalogue and the persisted watermark) and do not borrow it.
 #[cfg(not(feature = "deadpool"))]
 #[derive(Debug)]
 pub struct PostgresStore<S, C = SystemClock> {
@@ -100,8 +102,9 @@ struct StoreParts<S, C> {
     /// Where connections come from. Go: the write endpoint's `*sql.DB`.
     source: S,
     /// The `LISTEN` connection's configuration. Go: the connection string.
-    /// The listener, slice E5, connects with it; until then only
-    /// [`PostgresStore::with_clock`] moves it.
+    /// The listener, slice E5, connects with it; until then it is only
+    /// moved by [`PostgresStore::with_clock`] and cloned into a stream's
+    /// handle.
     listen_config: tokio_postgres::Config,
     /// The table. Go: `tableName`.
     table_name: TableName,

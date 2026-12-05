@@ -39,12 +39,15 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
 
     /// Refuses a read with `at_least` above every sequence the table has
     /// assigned. Go: `awaitAtLeast` on the primary, `refuseUncommitted`.
-    async fn refuse_uncommitted(&self) -> Result<(), Error> {
+    async fn refuse_uncommitted(&mut self) -> Result<(), Error> {
         let Some(wanted) = self.selection.at_least else {
             return Ok(());
         };
         let highest = self.store.highest_assigned().await?;
         if highest.is_some_and(|highest| wanted <= highest) {
+            // Passed: the check is not made again, as Go keeps its outcome
+            // (`atLeastOutcome.done`).
+            self.selection.at_least = None;
             return Ok(());
         }
         Err(Error::SequenceNotCommitted { wanted, highest })

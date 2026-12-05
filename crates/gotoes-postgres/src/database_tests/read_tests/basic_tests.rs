@@ -83,7 +83,11 @@ async fn given_250_events_when_read_in_batches_then_every_range_is_read_whole_an
         .collect();
     assert_eq!(seqs, (1..=250).collect::<Vec<_>>());
     let bounded = QueryOptions::default().with_to_seq(seq(150));
-    assert_eq!(table.ids(quotes(), bounded).await.len(), 150);
+    let read = read_all(&table.store, quotes(), bounded)
+        .await
+        .expect("read");
+    assert_eq!(read.len(), 150);
+    assert!(read.iter().all(|read| read.event.metadata.seq <= seq(150)));
     let none = in_namespace("quotes").with_aggregate_type("nonexistent".to_owned());
     assert!(
         table

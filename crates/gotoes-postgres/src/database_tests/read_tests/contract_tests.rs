@@ -99,22 +99,21 @@ async fn given_a_gap_marker_when_read_every_way_but_live_then_it_is_never_return
 #[tokio::test]
 async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_waits() {
     let table = ReadTable::new().await;
-    table.append("first").await;
-    table.append("second").await;
+    let first = table.append("first").await.get();
+    let second = table.append("second").await.get();
     let held = table.hold("held").await;
-    table.append("later").await;
+    let held_seq = held.seq;
+    let later = table.append("later").await.get();
     let mut stream = table
         .store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    for want in ["first", "second"] {
+    for want in [("first", first), ("second", second)] {
         let read = tokio::time::timeout(WINDOW, next(&mut stream))
             .await
             .expect("in time");
-        assert_eq!(
-            read.expect("an item").expect("an event").event.metadata.id,
-            want
-        );
+        let metadata = read.expect("an item").expect("an event").event.metadata;
+        assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
         tokio::time::timeout(WINDOW, next(&mut stream))
@@ -123,14 +122,12 @@ async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_w
         "read past a held sequence"
     );
     held.commit().await;
-    for want in ["held", "later"] {
+    for want in [("held", held_seq), ("later", later)] {
         let read = tokio::time::timeout(WAIT, next(&mut stream))
             .await
             .expect("in time");
-        assert_eq!(
-            read.expect("an item").expect("an event").event.metadata.id,
-            want
-        );
+        let metadata = read.expect("an item").expect("an event").event.metadata;
+        assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
         tokio::time::timeout(WAIT, next(&mut stream))

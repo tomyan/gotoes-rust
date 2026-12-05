@@ -29,7 +29,7 @@ mod apply_schema;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod bound_statement;
@@ -37,7 +37,7 @@ mod bound_statement;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod buffer;
@@ -45,7 +45,7 @@ mod buffer;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod checkpoint;
@@ -58,7 +58,7 @@ mod driver_error;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod erasure;
@@ -67,7 +67,7 @@ mod error;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod error_class;
@@ -76,7 +76,7 @@ mod event_row;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod filter_sql;
@@ -84,23 +84,9 @@ mod filter_sql;
 mod fixture_tests;
 mod gap_fill;
 mod gap_marker;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod go_json_string;
 mod go_quote;
 mod go_quote_table;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod go_time;
 #[cfg(test)]
 mod golden_tests;
@@ -108,7 +94,7 @@ mod golden_tests;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod internal_row;
@@ -117,18 +103,11 @@ mod literal;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod notification;
 mod ordered_reader;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store's readers, slices E3 and E5; until then only its tests use it"
-    )
-)]
 mod persisted_watermark;
 mod pq_text;
 mod query_sql;
@@ -138,7 +117,7 @@ mod read_sql;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod reader_error_log;
@@ -147,7 +126,7 @@ mod reader_failure;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod reader_problem;
@@ -157,20 +136,13 @@ mod schema;
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "some of its items are used only by its tests until later slices use them"
     )
 )]
 mod schema_check;
 mod send;
 mod statement_cache;
 mod store;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod system;
 mod table_name;
 mod warning;

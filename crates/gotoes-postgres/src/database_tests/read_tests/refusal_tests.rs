@@ -177,6 +177,7 @@ async fn given_a_read_only_connection_when_reads_pass_several_intervals_then_the
         );
     }
     assert_eq!(checkpoint_refusals(&table).len(), 1);
+    assert_eq!(table.warnings().len(), 1, "{:?}", table.warnings());
 }
 
 // Go: TestWatermark_GivenARoleWithoutInsert_WhenAHistoricalReadPassesACheckpointInterval_ThenItReturnsEveryEventAndAWarningNamesTheTable

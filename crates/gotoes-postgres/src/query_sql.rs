@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 
 use gotoes::{Filter, Seq};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use tokio_postgres::types::Type;
 
 use crate::TableName;
@@ -43,7 +43,8 @@ pub(crate) struct ReadQuery<'a> {
     /// Only events above this sequence. Go: `SinceSequence`, which the
     /// reader sets to its position, 0 included.
     pub(crate) after: Option<i64>,
-    /// Only events created at or after this time, in UTC. Go: `FromTime`.
+    /// Only events created at or after this time, sent in UTC. Go:
+    /// `FromTime`.
     pub(crate) from_time: Option<OffsetDateTime>,
     /// Only events at or below this sequence. Go: `ToSequence`.
     pub(crate) to_seq: Option<i64>,
@@ -87,7 +88,13 @@ impl ReadQuery<'_> {
             conditions.push(format!("seq > {}", add_seq(&mut args, after)));
         }
         if let Some(from_time) = self.from_time {
-            let placeholder = args.add_typed(pq_timestamp(from_time), Type::TIMESTAMPTZ);
+            // Go passes `FromTime.UTC()`. A time at the very end of the range
+            // `OffsetDateTime` holds may have no UTC form; it is then sent as
+            // the same instant written with its own offset.
+            let utc = from_time
+                .checked_to_offset(UtcOffset::UTC)
+                .unwrap_or(from_time);
+            let placeholder = args.add_typed(pq_timestamp(utc), Type::TIMESTAMPTZ);
             conditions.push(format!("created >= {placeholder}"));
         }
         if let Some(to_seq) = self.to_seq {

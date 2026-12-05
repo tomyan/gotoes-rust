@@ -48,39 +48,24 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
         }
     }
 
-    /// Runs `sql` with `args` on one connection from the source.
-    pub(crate) async fn rows(
-        &self,
-        sql: &str,
-        args: &QueryArgs,
-    ) -> Result<Vec<tokio_postgres::Row>, Failure> {
-        let connection =
-            self.parts
-                .source
-                .connection()
-                .await
-                .map_err(|error| Failure::Connection {
-                    source: Box::new(error),
-                })?;
-        query_typed(S::client(&connection), sql, args)
-            .await
-            .map_err(|source| Failure::Statement {
-                context: String::new(),
-                source,
-            })
-    }
-
-    /// [`Self::rows`], a failed statement written `context: cause`.
+    /// Runs `sql` with `args` on one connection from the source; a
+    /// failure, of the statement or of the source, is written
+    /// `context: cause`, as Go writes the statement's, whose `database/sql`
+    /// takes the connection inside the statement.
     async fn rows_in(
         &self,
         context: impl Into<String>,
         sql: &str,
         args: &QueryArgs,
     ) -> Result<Vec<tokio_postgres::Row>, ReadError> {
-        self.rows(sql, args).await.map_err(|failure| match failure {
-            Failure::Statement { source, .. } => ReadError::statement(context, source),
-            failure => ReadError::new(failure),
-        })
+        let context = context.into();
+        let connection = match self.parts.source.connection().await {
+            Ok(connection) => connection,
+            Err(error) => return Err(ReadError::connection(context, error)),
+        };
+        query_typed(S::client(&connection), sql, args)
+            .await
+            .map_err(|source| ReadError::statement(context, source))
     }
 
     /// The visible event at `seq`. Go: `GetEventBySeq`.
@@ -212,12 +197,13 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
 
     /// The identity sequence's name, through the store's catalogue cache.
     async fn identity_sequence_name(&self) -> Result<String, ReadError> {
-        let connection = self
-            .parts
-            .source
-            .connection()
-            .await
-            .map_err(ReadError::connection)?;
+        let connection = self.parts.source.connection().await.map_err(|error| {
+            let context = format!(
+                "look up the sequence of {}.seq on primary",
+                self.parts.table_name
+            );
+            ReadError::connection(context, error)
+        })?;
         let catalogue = &self.parts.shared.catalogue;
         catalogue
             .identity_sequence_name(S::client(&connection), &self.parts.table_name)
@@ -225,7 +211,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
             .map_err(|error| ReadError::new(Failure::Catalogue(error)))
     }
 
-    /// Waits until `seq` has a row, looking every 10 ms, for at most
+    /// Waits until `seq` has a row, waiting 10 ms before each look, for at most
     /// [`WAIT_FOR_SEQUENCE_DEADLINE`] on the store's clock. Go:
     /// `WaitForSequence` on the store's one endpoint.
     pub(crate) async fn wait_until_visible(&self, seq: Seq) -> Result<(), ReadError> {

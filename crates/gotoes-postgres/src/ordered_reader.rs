@@ -209,9 +209,13 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             latest_n: None,
         };
         let (events, failure) = self.store.read_matching(&query, READ_BATCH_SIZE).await?;
-        if failure.is_some() {
-            // Go returns the events before the row, then the failure.
-            self.failure = failure;
+        if let Some(failure) = failure {
+            // Go returns the events before the row, then the failure, at
+            // once when no event came before it.
+            self.failure = Some(failure.clone());
+            if events.is_empty() {
+                return Err(Error::Read(failure));
+            }
             return Ok(events);
         }
         // A batch shorter than the limit read every match up to `upper`; a

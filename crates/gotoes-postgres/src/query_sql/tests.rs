@@ -61,7 +61,7 @@ fn given_per_branch_boundaries_when_building_the_tail_query_then_branches_are_co
 // Go: TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter
 #[test]
 fn given_a_time_start_when_built_then_it_uses_an_inclusive_utc_parameter() {
-    let from_time = datetime!(2026-07-19 12:30:00 UTC);
+    let from_time = datetime!(2026-07-19 05:30:00 -07:00);
     let query = ReadQuery {
         from_time: Some(from_time),
         ..ReadQuery::default()

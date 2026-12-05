@@ -53,9 +53,10 @@ where
         self.read_event_by_seq(seq).await
     }
 
-    /// Waits until `seq` has a row, looking every 10 ms, for at most 5 s
-    /// (Go's `waitForSequenceDeadline`, chosen, not measured), measured on
-    /// the store's clock; after that, an [`Error::Read`]. Dropping the
+    /// Waits until `seq` has a row, waiting 10 ms before each look, for at
+    /// most 5 s (Go's `waitForSequenceDeadline`, chosen, not measured),
+    /// measured on the store's clock and checked after each look; after
+    /// that, an [`Error::Read`]. Dropping the
     /// future stops the wait.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.wait_until_visible(seq).await.map_err(Error::Read)
