@@ -1,0 +1,102 @@
+//! `GET /v1/events/stream` (`PROTOCOL.md` section 7): the timing of a
+//! live stream's reconnects and of its heartbeat deadline, measured by
+//! when the test server receives each request, and the bound on a frame.
+
+use std::time::Duration;
+
+use gotoes::EventStore;
+
+use crate::live::{
+    EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, start,
+    stream_end,
+};
+use crate::support::{Piece, Server, Step, Within, event_object};
+
+#[tokio::test]
+async fn given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        connection(vec![start(1), event(2)]),
+        connection(vec![start(2), event(3)]),
+        connection(vec![start(3), event(4), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2, 3, 4]);
+    // Without the reset the waits are 100, 200 and 400 ms.
+    let gaps = gaps(&server);
+    assert!(
+        gaps.iter().all(|gap| *gap < Duration::from_millis(350)),
+        "{gaps:?}"
+    );
+    assert_eq!(
+        last_event_ids(&server),
+        [
+            None,
+            Some("1".to_owned()),
+            Some("2".to_owned()),
+            Some("3".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn given_frames_two_and_a_half_heartbeats_apart_then_the_connection_is_kept() {
+    let pause = || Piece::Pause(Duration::from_millis(250));
+    let server = Server::start(vec![Step::Stream(
+        vec![EVENT_STREAM, ("gotoes-heartbeat-ms", "100")],
+        vec![start(0), pause(), event(1), pause(), event(2), stream_end()],
+    )])
+    .await;
+    // A request timeout below the gaps: the deadline is the heartbeat's.
+    let settings = server
+        .client()
+        .settings()
+        .with_request_timeout(Duration::from_millis(200));
+    let client = server.client().with_settings(settings);
+    let mut stream = client.query_events(Vec::new(), live()).within().await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2]);
+    assert_eq!(server.received().len(), 1);
+}
+
+#[tokio::test]
+async fn given_a_connection_quiet_for_three_heartbeats_then_it_is_closed_soon_after() {
+    let server = Server::start(vec![
+        Step::Stream(
+            vec![EVENT_STREAM, ("gotoes-heartbeat-ms", "100")],
+            vec![start(0), event(1), Piece::Hold],
+        ),
+        connection(vec![start(1), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1]);
+    // 300 ms of silence and a wait of 100 ms; ten intervals would be 1.1 s.
+    let gaps = gaps(&server);
+    assert!(gaps[0] >= Duration::from_millis(300), "{gaps:?}");
+    assert!(gaps[0] < Duration::from_millis(800), "{gaps:?}");
+}
+
+#[tokio::test]
+async fn given_frames_each_within_the_limit_then_together_they_may_pass_it() {
+    let server = Server::start(vec![connection(vec![
+        start(0),
+        event(1),
+        event(2),
+        event(3),
+        stream_end(),
+    ])])
+    .await;
+    let one_frame = format!(
+        "id: 3\nevent: quote_received_v1\ndata: {}\n\n",
+        event_object(3)
+    )
+    .len();
+    let settings = server
+        .client()
+        .settings()
+        .with_max_response_bytes(one_frame + one_frame / 2);
+    let client = server.client().with_settings(settings);
+    let mut stream = client.query_events(Vec::new(), live()).within().await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2, 3]);
+}

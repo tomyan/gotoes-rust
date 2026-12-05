@@ -7,8 +7,11 @@ use http::Response;
 use hyper::body::Incoming;
 
 use super::body::{Body, media_type_is};
-use super::frame::{Fields, Frame, parse_id};
+use super::frame::{Fields, Frame};
 use super::lines::{LineTooLong, Lines, Next};
+
+#[cfg(test)]
+mod tests;
 
 /// The media type of the response.
 pub(crate) const EVENT_STREAM: &str = "text/event-stream";
@@ -70,6 +73,15 @@ impl Connection {
     }
 }
 
+/// `text` as a whole number of milliseconds: decimal digits only, one too
+/// large for a `u64` read as `u64::MAX`, since it is above every bound.
+fn milliseconds(text: &str) -> Option<u64> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(text.parse().unwrap_or(u64::MAX))
+}
+
 /// How long a connection may send nothing before it is treated as closed:
 /// three heartbeat intervals (section 7), the interval being the
 /// response's `GoToES-Heartbeat-Ms` when that is a positive integer, at
@@ -79,9 +91,8 @@ fn quiet<B>(response: &http::Response<B>) -> Duration {
         .headers()
         .get(HEARTBEAT_HEADER)
         .and_then(|value| value.to_str().ok())
-        .and_then(parse_id)
+        .and_then(milliseconds)
         .filter(|&milliseconds| milliseconds > 0)
-        .and_then(|milliseconds| u64::try_from(milliseconds).ok())
         .map_or(DEFAULT_HEARTBEAT, Duration::from_millis)
         .min(LONGEST_HEARTBEAT)
         .saturating_mul(3)

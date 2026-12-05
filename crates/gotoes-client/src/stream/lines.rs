@@ -52,10 +52,11 @@ impl Lines {
         self.pending.extend_from_slice(bytes);
     }
 
-    /// Marks the end of the bytes: a carriage return that is the last
-    /// byte received ends its line, since no line feed can follow it.
+    /// Marks the end of the bytes: what is left of a line not yet ended
+    /// is a line, and a carriage return that is the last byte received
+    /// ends its line, since no line feed can follow it.
     pub(crate) fn end(&mut self) {
-        if self.carriage_return_ends && self.pending.last() == Some(&b'\r') {
+        if !self.pending.is_empty() {
             self.pending.push(b'\n');
         }
     }

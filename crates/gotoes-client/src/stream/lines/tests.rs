@@ -36,7 +36,7 @@ fn given_carriage_returns_then_only_the_any_line_end_form_splits_at_them() {
 }
 
 #[test]
-fn given_a_carriage_return_as_the_last_byte_then_it_waits_until_the_end_is_marked() {
+fn given_bytes_left_at_the_end_then_they_are_the_last_line() {
     let mut lines = Lines::at_any_line_end(100);
     lines.push(b"data: {}\r");
     assert_eq!(lines.next_line(), Ok(Next::More));
@@ -48,8 +48,9 @@ fn given_a_carriage_return_as_the_last_byte_then_it_waits_until_the_end_is_marke
 
     let mut lines = Lines::at_line_feeds(100);
     lines.push(b"x\r");
-    lines.end();
     assert_eq!(lines.next_line(), Ok(Next::More));
+    lines.end();
+    assert_eq!(lines.next_line(), Ok(Next::Line(b"x\r".to_vec())));
 }
 
 #[test]

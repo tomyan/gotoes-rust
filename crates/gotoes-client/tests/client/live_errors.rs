@@ -3,13 +3,13 @@
 //! fixed list of answers, so a client that reconnects without end gets
 //! the last one again and is stopped by the test's deadline.
 
-use gotoes::StoreError;
 use gotoes::StoreErrorKind;
+use gotoes::{EventStore, StoreError};
 use gotoes_client::Error;
 use http::StatusCode;
 
 use crate::live::{connection, event, open, read_to_end, read_to_error, send, start, stream_end};
-use crate::support::{Server, Step};
+use crate::support::{Server, Step, Within};
 
 const INTERNAL: &str = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
 const FORBIDDEN: &str = r#"{"error":{"kind":"forbidden","message":"no read grant"}}"#;
@@ -73,6 +73,11 @@ async fn given_a_reconnect_answered_with_another_response_then_the_stream_stops_
     for step in [
         Step::Reply(StatusCode::NO_CONTENT, ""),
         Step::Stream(vec![("content-type", "application/json")], vec![start(1)]),
+        Step::Stream(vec![("content-type", "text/event-streams")], vec![start(1)]),
+        Step::Stream(
+            vec![("content-type", "x/text/event-stream")],
+            vec![start(1)],
+        ),
     ] {
         let server = Server::start(vec![connection(vec![start(0), event(1)]), step]).await;
         let mut stream = open(&server).await;
@@ -111,4 +116,43 @@ async fn given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadlin
     // The test client's retry deadline of 500 ms allows attempts at about
     // 0, 100 and 300 ms (support::Server::client).
     assert_eq!(server.received().len(), 3);
+}
+
+/// A 403 whose body is longer than the 500 bytes the next tests read.
+const LONG_FORBIDDEN: &str = r#"{"error":{"kind":"forbidden","message":"no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; no read grant; "}}"#;
+
+/// The test client, reading at most 500 bytes of a body.
+fn short_reading(server: &Server) -> gotoes_client::Client {
+    let settings = *server.client().settings();
+    server
+        .client()
+        .with_settings(settings.with_max_response_bytes(500))
+}
+
+#[tokio::test]
+async fn given_an_error_response_not_5xx_whose_body_is_not_read_then_it_is_not_made_again() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        Step::Reply(StatusCode::FORBIDDEN, LONG_FORBIDDEN),
+        connection(vec![start(1), event(2), stream_end()]),
+    ])
+    .await;
+    let client = short_reading(&server);
+    let mut stream = client
+        .query_events(Vec::new(), crate::live::live())
+        .within()
+        .await;
+    let error = read_to_error(&mut stream, &[1]).await;
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert_eq!(server.received().len(), 2);
+
+    let server = Server::start(vec![Step::Reply(StatusCode::FORBIDDEN, LONG_FORBIDDEN)]).await;
+    let client = short_reading(&server);
+    let mut stream = client
+        .query_events(Vec::new(), crate::live::live())
+        .within()
+        .await;
+    let error = read_to_error(&mut stream, &[]).await;
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert_eq!(server.received().len(), 1);
 }

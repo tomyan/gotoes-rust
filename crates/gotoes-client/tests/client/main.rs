@@ -16,6 +16,8 @@ mod live;
 #[cfg(test)]
 mod live_errors;
 #[cfg(test)]
+mod live_timing;
+#[cfg(test)]
 mod query;
 #[cfg(test)]
 mod query_request;

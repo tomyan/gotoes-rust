@@ -31,6 +31,9 @@ pub(crate) struct Historical {
     body: Body,
     lines: Lines,
     route: String,
+    /// Whether the body has ended, so that only the bytes received are
+    /// left to read; the last of them is a line without a line feed.
+    ended: bool,
 }
 
 impl Historical {
@@ -60,6 +63,7 @@ impl Historical {
             body: Body::new(response, &route, settings.request_timeout),
             lines: Lines::at_line_feeds(settings.max_response_bytes),
             route,
+            ended: false,
         })
     }
 
@@ -80,6 +84,10 @@ impl Historical {
                 },
                 Ok(Next::More) => match self.body.next().await {
                     Ok(Chunk::Data(bytes)) => self.lines.push(&bytes),
+                    Ok(Chunk::End) if !self.ended => {
+                        self.ended = true;
+                        self.lines.end();
+                    }
                     Ok(Chunk::End) => {
                         let problem = "the response ended without a last line: it was cut off";
                         return Some(Err(self.malformed(problem, &[])));

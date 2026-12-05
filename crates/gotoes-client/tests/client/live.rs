@@ -15,7 +15,7 @@ use serde_json::json;
 
 use crate::support::{Piece, Server, Step, Within, event_object, next_item, query_parameter};
 
-const EVENT_STREAM: (&str, &str) = ("content-type", "text/event-stream");
+pub(crate) const EVENT_STREAM: (&str, &str) = ("content-type", "text/event-stream");
 
 pub(crate) fn seq(value: i64) -> Seq {
     Seq::try_from(value).expect("the test's sequence is 1 or above")
@@ -51,7 +51,7 @@ fn quick_connection(pieces: Vec<Piece>) -> Step {
     Step::Stream(vec![EVENT_STREAM, ("gotoes-heartbeat-ms", "50")], pieces)
 }
 
-fn live() -> QueryOptions {
+pub(crate) fn live() -> QueryOptions {
     QueryOptions::default().with_delivery(Delivery::Live)
 }
 
@@ -92,18 +92,26 @@ pub(crate) async fn read_to_error(stream: &mut QueryStream, seqs: &[i64]) -> Err
     error
 }
 
-/// The `Last-Event-ID` of each request `server` received.
-fn last_event_ids(server: &Server) -> Vec<Option<String>> {
+/// The `Last-Event-ID` of each request `server` received, each request
+/// carrying at most one.
+pub(crate) fn last_event_ids(server: &Server) -> Vec<Option<String>> {
     server
         .received()
         .iter()
         .map(|request| {
+            assert!(request.headers.get_all("last-event-id").iter().count() <= 1);
             request
                 .headers
                 .get("last-event-id")
                 .map(|value| value.to_str().expect("text").to_owned())
         })
         .collect()
+}
+
+/// The time between each request `server` received and the next.
+pub(crate) fn gaps(server: &Server) -> Vec<Duration> {
+    let times: Vec<_> = server.received().iter().map(|request| request.at).collect();
+    times.windows(2).map(|pair| pair[1] - pair[0]).collect()
 }
 
 // Go: TestClient_Streaming (internal/eventclient/client_test.go), with

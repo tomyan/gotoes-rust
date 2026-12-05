@@ -175,17 +175,19 @@ impl Live {
             let error = ResponseError::new(&self.route, status, problem, Bytes::new());
             return Err(Interruption::Final(error.into()));
         }
+        // Section 7: the client gives up on an error response that is not
+        // 5xx, whether or not its body can be read.
+        let interruption = if status.is_server_error() {
+            Interruption::Retry
+        } else {
+            Interruption::Final
+        };
         let answer = self
             .client
             .read_whole(&self.request, response, 1)
             .await
-            .map_err(Interruption::Retry)?;
-        let error = refusal(&self.route, &answer);
-        Err(if status.is_server_error() {
-            Interruption::Retry(error)
-        } else {
-            Interruption::Final(error)
-        })
+            .map_err(interruption)?;
+        Err(interruption(refusal(&self.route, &answer)))
     }
 
     /// What `frame` gives the reader. A frame with an `id` resets the wait

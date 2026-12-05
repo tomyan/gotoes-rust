@@ -25,6 +25,13 @@ impl Payload for CheapestQuote {
     const SCHEMA_TYPE: &'static str = "cheapest_quote_v1";
 }
 
+fn cheapest(price: &str, through: i64) -> CheapestQuote {
+    CheapestQuote {
+        price: price.to_owned(),
+        through,
+    }
+}
+
 /// The builder's own error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NoQuotes;
@@ -164,4 +171,90 @@ async fn given_an_append_refused_then_it_is_the_stores_error() {
         store.existing_seq(),
         Some(Seq::try_from(4).expect("a sequence"))
     );
+}
+
+// Go: RunSnapshotAppendContract (internal/testutil/snapshot_append_contract.go):
+// an ordinary append made while the builder runs completes before the
+// builder returns. Behind the protocol the snapshot append is two
+// requests, so the client holds nothing while the builder runs.
+#[tokio::test]
+async fn given_a_builder_running_then_an_ordinary_append_completes_before_it_returns() {
+    let server = Server::start(vec![
+        quotes(&[3]),
+        Step::Reply(StatusCode::OK, r#"{"seq":4}"#),
+        Step::Reply(StatusCode::OK, r#"{"seq":5}"#),
+    ])
+    .await;
+    let client = server.client();
+    let appended = std::sync::Mutex::new(None);
+    let seq = client
+        .append_event_from_snapshot(filters(), |_snapshot| async {
+            let during = EventParams::new(
+                "delivery",
+                "delivery-1",
+                CheapestQuote {
+                    price: "2.00".to_owned(),
+                    through: 3,
+                },
+            );
+            let stored = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                gotoes::EventStore::add_event(&client, during),
+            )
+            .await;
+            *appended.lock().expect("not poisoned") = Some(stored);
+            Ok::<_, NoQuotes>(EventParams::new("delivery", "rollup", cheapest("1.00", 4)))
+        })
+        .within()
+        .await
+        .expect("appended");
+    let during = appended
+        .lock()
+        .expect("not poisoned")
+        .take()
+        .expect("called");
+    let during = during.expect("the append did not wait for the builder");
+    assert_eq!(during.expect("stored").get(), 4);
+    assert_eq!(seq.get(), 5);
+    let targets: Vec<String> = server.received().into_iter().map(|r| r.target).collect();
+    assert_eq!(targets, ["/v1/events/query", "/v1/events", "/v1/events"]);
+}
+
+// Go: RunReservedKeyContract's AppendEventFromSnapshot cases
+// (internal/testutil/reserved_key_contract.go): a built event under a
+// reserved key is refused, naming the key, and nothing is appended; the
+// client refuses it before sending.
+#[tokio::test]
+async fn given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent() {
+    for aggregate_type in ["system", "watermark"] {
+        let server = Server::start(vec![
+            quotes(&[]),
+            Step::Reply(StatusCode::OK, r#"{"seq":1}"#),
+        ])
+        .await;
+        let error = server
+            .client()
+            .append_event_from_snapshot(Vec::new(), |_snapshot| async move {
+                let params = EventParams::new(aggregate_type, "a", cheapest("1.00", 0))
+                    .with_owner("system")
+                    .with_namespace("system");
+                Ok::<_, NoQuotes>(params)
+            })
+            .within()
+            .await
+            .expect_err("a reserved key");
+        let SnapshotError::Store(store) = &error else {
+            panic!("not the store's: {error:?}")
+        };
+        assert_eq!(store.kind(), StoreErrorKind::ReservedKey, "{error:?}");
+        let text = store.to_string();
+        assert!(text.contains("reserved"), "{text}");
+        assert!(
+            text.contains(&format!(
+                r#"namespace "system", aggregate type "{aggregate_type}""#
+            )),
+            "{text}"
+        );
+        assert_eq!(server.received().len(), 1, "{aggregate_type}");
+    }
 }

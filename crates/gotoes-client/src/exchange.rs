@@ -22,7 +22,7 @@ pub(crate) const FIRST_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 /// The longest wait between two attempts: `PROTOCOL.md` section 7's
 /// longest wait between reconnects.
-const LAST_RETRY_DELAY: Duration = Duration::from_secs(5);
+const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 mod outgoing;
 #[cfg(test)]
@@ -31,9 +31,9 @@ mod tests;
 pub(crate) use outgoing::{Outgoing, Retry};
 
 /// The wait after `delay` between two attempts: twice it, at most
-/// [`LAST_RETRY_DELAY`].
+/// [`LONGEST_RETRY_DELAY`].
 pub(crate) fn next_delay(delay: Duration) -> Duration {
-    delay.saturating_mul(2).min(LAST_RETRY_DELAY)
+    delay.saturating_mul(2).min(LONGEST_RETRY_DELAY)
 }
 
 /// Whether an attempt may start after waiting `delay`, `elapsed` after the
@@ -90,7 +90,7 @@ impl Client {
     /// Runs `attempt`, again after a failure while `request.retry`
     /// allows it and no later than the retry deadline after the first,
     /// waiting between attempts from [`FIRST_RETRY_DELAY`], doubled each
-    /// time, to at most [`LAST_RETRY_DELAY`]. Returns what the attempt
+    /// time, to at most [`LONGEST_RETRY_DELAY`]. Returns what the attempt
     /// numbered in the result received.
     async fn retrying<T, A, F>(
         &self,

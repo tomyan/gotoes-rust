@@ -12,8 +12,8 @@ use bytes::Bytes;
 use gotoes::{Delivery, Filter, Owners, QueryOptions, Seq, Start};
 use serde::Serialize;
 use serde::ser::Error as _;
-use time::UtcOffset;
 use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::{EncodeError, Error, UnsupportedQuery, UnsupportedReason};
 
@@ -144,13 +144,7 @@ fn start(start: &Start) -> Result<WireOptions, Error> {
     match start {
         Start::Beginning => {}
         Start::AfterSeq(seq) => wire.since_sequence = Some(*seq),
-        Start::Time(time) => {
-            let text = time
-                .to_offset(UtcOffset::UTC)
-                .format(&Rfc3339)
-                .map_err(|error| refused(format!("from_time: {error}")))?;
-            wire.from_time = Some(text);
-        }
+        Start::Time(time) => wire.from_time = Some(utc_text(*time)?),
         Start::Interval(interval) => wire.from_interval_ms = Some(whole_milliseconds(*interval)),
         Start::Now => wire.from_now = Some(true),
         Start::LatestOfSchemaType(schema_type) => {
@@ -160,6 +154,20 @@ fn start(start: &Start) -> Result<WireOptions, Error> {
         _ => return Err(unsupported(UnsupportedReason::UnknownStart)),
     }
     Ok(wire)
+}
+
+/// `time` in UTC as RFC 3339 writes it.
+///
+/// # Errors
+///
+/// An [`EncodeError`] when the time in UTC is outside the years the `time`
+/// crate holds, or outside the years 0 to 9999 that RFC 3339 writes.
+fn utc_text(time: OffsetDateTime) -> Result<String, Error> {
+    let utc = time
+        .checked_to_offset(UtcOffset::UTC)
+        .ok_or_else(|| refused(format!("from_time: {time} has no time in UTC that is held")))?;
+    utc.format(&Rfc3339)
+        .map_err(|error| refused(format!("from_time: {error}")))
 }
 
 /// `interval` in whole milliseconds, a fraction rounded up so that the

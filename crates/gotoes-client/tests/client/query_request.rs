@@ -135,6 +135,13 @@ fn assert_unsupported(error: &Error, reason: UnsupportedReason, text: &str) {
     assert_eq!(unsupported.reason(), reason);
 }
 
+/// A filter whose namespace is `Some("")`.
+fn empty_namespace() -> Filter {
+    let mut filter = Filter::default();
+    filter.namespace = Some(String::new());
+    filter
+}
+
 #[tokio::test]
 async fn given_a_filter_the_wire_cannot_carry_then_it_is_not_supported_and_nothing_is_sent() {
     let server = answering(vec![line(r#"{"done":true}"#)]).await;
@@ -148,13 +155,14 @@ async fn given_a_filter_the_wire_cannot_carry_then_it_is_not_supported_and_nothi
             "a filter listing no owners (filter 1) is not supported",
         ),
         (
-            vec![{
-                let mut filter = Filter::default();
-                filter.namespace = Some(String::new());
-                filter
-            }],
+            vec![empty_namespace()],
             UnsupportedReason::EmptyNamespace { filter: 0 },
             "a filter whose namespace is empty (filter 0) is not supported",
+        ),
+        (
+            vec![Filter::default(), Filter::default(), empty_namespace()],
+            UnsupportedReason::EmptyNamespace { filter: 2 },
+            "a filter whose namespace is empty (filter 2) is not supported",
         ),
     ];
     for (filters, reason, text) in table {
@@ -181,5 +189,33 @@ async fn given_a_start_time_rfc_3339_cannot_write_then_it_is_an_encode_error() {
         .expect("an item")
         .expect_err("a year below 0");
     assert!(matches!(error, Error::Encode(_)), "{error:?}");
+    assert!(server.received().is_empty());
+}
+
+#[tokio::test]
+async fn given_a_start_time_after_9999_in_utc_then_it_is_an_encode_error() {
+    let server = answering(vec![line(r#"{"done":true}"#)]).await;
+    for time in [
+        datetime!(9999-12-31 23:00 -05:00),
+        datetime!(9999-12-31 23:59:59.999999999 -00:00:01),
+    ] {
+        let options = QueryOptions::default().with_start(Start::Time(time));
+        let mut stream = query(&server, Vec::new(), options).await;
+        let error = next_item(&mut stream)
+            .await
+            .expect("an item")
+            .expect_err("after 9999 in UTC");
+        assert!(matches!(error, Error::Encode(_)), "{time}: {error:?}");
+    }
+    let latest = datetime!(9999-12-31 23:59:59.999999999 UTC);
+    let body = sent(
+        Vec::new(),
+        QueryOptions::default().with_start(Start::Time(latest)),
+    )
+    .await;
+    assert_eq!(
+        body["options"],
+        json!({"from_time": "9999-12-31T23:59:59.999999999Z"})
+    );
     assert!(server.received().is_empty());
 }

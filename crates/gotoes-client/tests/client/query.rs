@@ -14,7 +14,9 @@ use http::StatusCode;
 use serde_json::{Value, json};
 use time::macros::datetime;
 
-use crate::support::{Piece, Received, Server, Step, Within, event_object, next_item};
+use crate::support::{
+    Piece, Received, Server, Step, Within, event_object, event_object_of, next_item,
+};
 
 const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
 
@@ -77,13 +79,12 @@ fn assert_query_of_namespace(request: &Received) {
 // the response of section 6 from a test server.
 #[tokio::test]
 async fn given_three_events_of_a_namespace_then_they_are_read_in_order_with_their_fields() {
-    let server = answering(vec![
-        event_line(1),
-        event_line(2),
-        event_line(3),
-        line(r#"{"done":true}"#),
-    ])
-    .await;
+    // As Go's test, each event is of its own aggregate.
+    let lines = (1..=3).map(|seq| {
+        let object = event_object_of(seq, &format!("delivery-{seq}"));
+        line(&format!(r#"{{"event":{object}}}"#))
+    });
+    let server = answering(lines.chain([line(r#"{"done":true}"#)]).collect()).await;
     let filters = vec![Filter::default().with_namespace("quotes")];
     let mut stream = query(&server, filters, QueryOptions::default()).await;
     assert_eq!(
@@ -100,6 +101,7 @@ async fn given_three_events_of_a_namespace_then_they_are_read_in_order_with_thei
         assert_eq!(metadata.seq, seq(expected));
         assert_eq!(metadata.namespace, "quotes");
         assert_eq!(metadata.aggregate_type, "delivery");
+        assert_eq!(metadata.aggregate_id, format!("delivery-{expected}"));
         assert_eq!(metadata.schema_type, "quote_received_v1");
         assert_eq!(metadata.created, datetime!(2026-11-29 10:15:30 UTC));
         assert_eq!(
@@ -141,6 +143,22 @@ async fn given_lines_with_fields_twice_or_undefined_and_blank_lines_then_they_ar
     .await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     assert_read(&mut stream, &[6]).await;
+}
+
+#[tokio::test]
+async fn given_a_last_line_without_a_line_feed_then_it_is_read_as_a_line() {
+    let server = answering(vec![event_line(1), send_text(r#"{"done":true}"#)]).await;
+    let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
+    assert_read(&mut stream, &[1]).await;
+
+    let event = format!(r#"{{"event":{}}}"#, event_object(2));
+    let (seqs, error) = ends_with(vec![send_text(&event)]).await;
+    assert_eq!(seqs, [2]);
+    assert!(error.to_string().ends_with("it was cut off"), "{error}");
+}
+
+fn send_text(text: &str) -> Piece {
+    Piece::Send(text.to_owned())
 }
 
 #[tokio::test]
@@ -226,6 +244,9 @@ async fn given_lines_that_are_not_of_section_6_then_each_is_a_response_error() {
         r#"{"done":false}"#,
         r#"{"stats":{}}"#,
         "[1]",
+        r#"{"done":null}"#,
+        r#"{"done":"true"}"#,
+        r#"{"done":1}"#,
         r#"{"event":{"metadata":{"seq":0}}}"#,
         r#"{"error":{"kind":"store_closed"}}"#,
         r#"{"event":7"#,
@@ -315,6 +336,10 @@ async fn given_a_refused_query_then_the_refusal_is_the_streams_item() {
         .await
         .expect("an item")
         .expect_err("refused");
+    assert_eq!(
+        format!("{stream:?}"),
+        "QueryStream { reads: \"no response: the query was refused or not sent\", reading: false, failed: true, ended: false }"
+    );
     assert!(format!("{stream:?}").ends_with("failed: true, ended: false }"));
     let Error::Refused(refusal) = &error else {
         panic!("not a refusal: {error:?}")
@@ -326,7 +351,12 @@ async fn given_a_refused_query_then_the_refusal_is_the_streams_item() {
 
 #[tokio::test]
 async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
-    for headers in [vec![("content-type", "application/json")], Vec::new()] {
+    for headers in [
+        vec![("content-type", "application/json")],
+        vec![("content-type", "application/x-ndjson2")],
+        vec![("content-type", "text/application/x-ndjson")],
+        Vec::new(),
+    ] {
         let server =
             Server::start(vec![Step::Stream(headers, vec![line(r#"{"done":true}"#)])]).await;
         let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
@@ -358,4 +388,25 @@ async fn given_a_query_unanswered_once_then_it_is_sent_again() {
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     assert_read(&mut stream, &[9]).await;
     assert_eq!(server.received().len(), 2);
+}
+
+#[tokio::test]
+async fn given_a_body_whose_pieces_together_take_longer_than_the_request_timeout_then_it_is_read() {
+    let mut pieces = Vec::new();
+    for seq in 1..=5 {
+        pieces.push(Piece::Pause(Duration::from_millis(100)));
+        pieces.push(event_line(seq));
+    }
+    pieces.push(line(r#"{"done":true}"#));
+    let server = answering(pieces).await;
+    let settings = server
+        .client()
+        .settings()
+        .with_request_timeout(Duration::from_millis(250));
+    let client = server.client().with_settings(settings);
+    let mut stream = client
+        .query_events(Vec::new(), QueryOptions::default())
+        .within()
+        .await;
+    assert_read(&mut stream, &[1, 2, 3, 4, 5]).await;
 }

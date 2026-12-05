@@ -63,7 +63,8 @@ impl Reader {
         match self {
             Self::Historical(_) => "a historical response",
             Self::Live(_) => "a live stream",
-            Self::Read(_) | Self::Failed(_) | Self::Ended => "events already read",
+            Self::Read(_) | Self::Ended => "events already read",
+            Self::Failed(_) => "no response: the query was refused or not sent",
         }
     }
 }
@@ -96,6 +97,18 @@ enum State {
 /// it from every `Next`. The stream ends (`None`) after a historical
 /// response's last line, a live stream's `gotoes.stream_end`, or the last
 /// of events already read. Dropping the stream closes its connection.
+///
+/// # Live streams
+///
+/// Opening a live stream is made again after an attempt with no response,
+/// a 5xx, or a connection that closed before its first frame, until
+/// [`Settings::retry_deadline`](crate::Settings::retry_deadline). Once
+/// open, a connection that closes without `gotoes.stream_end` or
+/// `gotoes.error`, breaks, or sends nothing for three heartbeat intervals
+/// is made again with `Last-Event-ID`, after waiting 100 ms doubling to
+/// 5 s, without end while the server is not reached or answers 5xx
+/// (section 7); an error response that is not 5xx stops the stream at
+/// that error.
 ///
 /// # Examples
 ///

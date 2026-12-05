@@ -38,6 +38,30 @@ fn given_each_form_of_section_7_then_it_is_read() {
 }
 
 #[test]
+fn given_a_field_written_twice_in_a_frame_then_its_last_value_is_read() {
+    assert_eq!(
+        frames("id: 1\nid: 2\n\nid: 3\nevent: a\nevent: b\ndata: {}\n\n"),
+        [
+            Frame::Start(2),
+            Frame::Event {
+                id: "3".to_owned(),
+                event: "b".to_owned(),
+                data: "{}".to_owned(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn given_frames_each_within_the_limit_then_the_limit_starts_again_at_each() {
+    let mut fields = Fields::default();
+    for _ in 0..3 {
+        assert_eq!(fields.line(b"id: 12345678", 12), None);
+        assert_eq!(fields.line(b"", 12), Some(Frame::Start(12_345_678)));
+    }
+}
+
+#[test]
 fn given_frames_of_no_form_then_each_is_malformed() {
     assert_eq!(
         frames("data: {}\n\nid: 1\nevent: e\n\nid: 1\ndata: {}\n\nid: x\n\nid\n\n"),

@@ -76,6 +76,8 @@ pub struct Received {
     pub target: String,
     pub headers: HeaderMap,
     pub body: Bytes,
+    /// When the server received it.
+    pub at: tokio::time::Instant,
 }
 
 impl Received {
@@ -205,6 +207,7 @@ async fn answer(
             target: parts.uri.to_string(),
             headers: parts.headers,
             body,
+            at: tokio::time::Instant::now(),
         });
         let index = (received.len() - 1).min(shared.steps.len() - 1);
         shared.steps[index].clone()
@@ -293,8 +296,14 @@ pub async fn next_item(
 
 /// The event object of section 8 for the quote at `seq`, on one line.
 pub fn event_object(seq: i64) -> String {
+    event_object_of(seq, "delivery-1")
+}
+
+/// The event object of section 8 for the quote at `seq` for the delivery
+/// `aggregate_id`, on one line.
+pub fn event_object_of(seq: i64, aggregate_id: &str) -> String {
     format!(
-        r#"{{"metadata":{{"seq":{seq},"id":"quote-{seq}","owner":"carrier:acme","created":"2026-11-29T10:15:30Z","schema_type":"quote_received_v1","aggregate_type":"delivery","aggregate_id":"delivery-1","namespace":"quotes","origin":{{"actor":"carrier:acme"}}}},"data":{{"price":"{seq}.00"}}}}"#
+        r#"{{"metadata":{{"seq":{seq},"id":"quote-{seq}","owner":"carrier:acme","created":"2026-11-29T10:15:30Z","schema_type":"quote_received_v1","aggregate_type":"delivery","aggregate_id":"{aggregate_id}","namespace":"quotes","origin":{{"actor":"carrier:acme"}}}},"data":{{"price":"{seq}.00"}}}}"#
     )
 }
 
