@@ -1,7 +1,15 @@
-Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
+Commit: a3f79b2846f2fee1530b34479e6deeb197090b1f
 Verdict: capped
 
 # Test-adversary review of slice D1, confirm of round 2 (after the cap)
+
+Merge note: a3f79b2846f2fee1530b34479e6deeb197090b1f merges origin/main into
+slice-D1. Outside `reviews/` and `TIDY.md`, `git diff 0ee8654 a3f79b2`
+changes only `FACTORY.md` and `scripts/commit-check`, one line each, and
+those lines come from main's c4c2ae5 (a slice ID may start with two capital
+letters). Neither `crates/gotoes-projection` nor any other crate changes. The
+findings below, made at 0ee8654, therefore hold at a3f79b2: survivor C-8
+stands, as entered in `TIDY.md`, "2026-12-05, slice D1", item 9.
 
 Reviewed: 0ee8654ffdfbe3374263d7b9c7f6416562734863 (`git diff 9c528eb 0ee8654`).
 That commit adds a test for R2-12 in `tests/projection/traits.rs`. It also

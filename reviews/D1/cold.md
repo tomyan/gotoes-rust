@@ -1,5 +1,7 @@
-Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
+Commit: a3f79b2846f2fee1530b34479e6deeb197090b1f
 Verdict: pass
+
+Merge check at a3f79b2, the merge of origin/main (c4c2ae5) into slice-D1. Leaving out `reviews/` and `TIDY.md`, `git diff 0ee8654 a3f79b2` changes only `FACTORY.md` (step 4: a slice ID may start with one or two capital letters) and `scripts/commit-check` (its subject pattern now accepts `[A-Z]{1,2}`). `TIDY.md` gains only D1 item 9, the adversary's survivor C-8. Nothing in `crates/` or `MAPPING.md` changes. `CARGO_BUILD_JOBS=4 scripts/check full` at a3f79b2 exited 0 ("full gate passed"). The verdict of the confirm pass below at 0ee8654 stands.
 
 Second confirm pass on slice D1 at 0ee8654 (`git diff 9c528eb 0ee8654`). Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at 0ee8654 exited 0 ("full gate passed"). Earlier rounds are kept below as history.
 

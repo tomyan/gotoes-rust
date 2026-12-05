@@ -1,5 +1,13 @@
-Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
+Commit: a3f79b2846f2fee1530b34479e6deeb197090b1f
 Verdict: pass
+
+# Merge of origin/main at a3f79b2846f2fee1530b34479e6deeb197090b1f
+
+a3f79b2 merges origin/main (c4c2ae5) into slice-D1. `git diff 0ee8654 a3f79b2 -- . ':!reviews' ':!TIDY.md'` changes two files only, by one line each:
+- FACTORY.md: a slice ID may now start with two capital letters.
+- scripts/commit-check: its `subject_pattern` accepts that form.
+
+No code, test or MAPPING row changed. The TIDY.md change adds D1 item 9, the adversary's capped survivor C-8. It concerns unknown fields in `Rollup`'s own decoder and is outside Go's tests, so it is not a fidelity finding. The round 3 findings below, and the verdict, therefore hold for a3f79b2.
 
 # Fidelity review, slice D1, round 3
 
