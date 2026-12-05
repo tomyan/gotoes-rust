@@ -1,152 +1,116 @@
-Commit: f27d751c119625d5b4571bf9d7026122b1824db1
+Commit: ba269e406ce23226fb575362bc10c5432f063a2c
 Verdict: capped
 
-# Slice E3: test adversary, round 2 (the last)
+# Slice E3: test adversary, confirmation at ba269e4 (after round 2)
 
-I reviewed f27d751 on slice-E3, against Go `/home/user/gotoes` at d9c89c7,
+I reviewed ba269e4 on slice-E3, against Go `/home/user/gotoes` at d9c89c7,
 in a detached worktree. Each wrong implementation was run with
 `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres
---no-fail-fast`. The baseline is 641 tests, all of which pass. Every change
+--no-fail-fast`. The baseline is 645 tests, all of which pass. Every change
 was reverted, and the worktree has been removed.
 
-- **The 20 survivors of round 1 are all caught now.**
-- **I tried 6 new wrong implementations on the code changed since
-  0353d0b. 3 passed:** 2 of class (a) and 1 of class (b).
+- **The three survivors of round 2 are caught now.**
+- **I tried 3 new wrong implementations on the code changed since f27d751
+  and 1 passed, of class (a).** That code is 7411b0a's connection text and
+  d2dd1f0's watermark field.
 
-This is round two, so the verdict is `capped`.
+The rounds are capped at two, so the verdict is `capped`.
 
-## Round 1 (0353d0b): fail, 20 survivors, now each caught
+## Round 2 survivors, rerun at ba269e4
 
-| Variant | Wrong implementation | Caught at f27d751 by |
+| Variant | Class | Caught by |
 |---|---|---|
-| a01 | a `LatestN` start ignores the filters | `selection_tests::given_a_filter_then_the_latest_n_are_the_latest_that_match_it` |
-| a02 | at-least check against `MAX(seq)` | `selection_tests::given_at_least_a_rolled_back_sequence_then_the_read_is_not_refused` |
-| a03 | boundaries ignore `to_seq` | `selection_tests::given_an_upper_bound_then_the_boundary_is_the_latest_of_its_type_at_or_below_it` |
-| a05 | no fill waits | `seam_tests::given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_in_its_fill_not_by_polling` |
-| a07 | `missing < bound` | `fill_tests::given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_watermark_then_it_is_passed` |
-| a09 | watermark starts at the start, not the persisted watermark | both `watermark_read_tests` relay tests, whose relay is now used |
-| a14 | an error ends the stream | `stream_error_tests` (3 tests) |
-| a15 | rows that do not scan are skipped | `stream_error_tests` (2 tests) |
-| a16 | a scan failure drops the events before it (redone on the new code) | `stream_error_tests::given_a_row_that_does_not_read_then_the_events_before_it_come_and_then_its_error_on_every_poll` |
-| a17 | a historical end is not terminal | `selection_tests::given_a_read_to_its_end_then_the_stream_is_terminated_and_stays_ended` |
-| a18 | the time start is not rounded | `selection_tests::given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded_up_past_it` |
-| a19 to a22 | expiry, agent or key fields wrong in a read event | `selection_tests::given_an_event_with_every_field_then_the_read_gives_each_as_appended` |
-| a23 | the snapshot ignores its filters | `snapshot_tests::given_filters_then_the_snapshot_holds_only_the_events_they_match` |
-| a24 | boundaries not deferred with `at_least` | `selection_tests::given_at_least_then_the_boundary_is_read_at_the_first_poll_not_when_the_query_is_made` |
-| a27 | every failed fill statement is treated as a refusal | `fill_tests::given_a_fill_that_fails_otherwise_then_the_read_fails_naming_the_sequence` |
-| a29 | a failed boundary read gives an empty stream | `selection_tests::given_no_table_when_a_boundary_is_read_then_the_stream_is_refused_with_its_error` |
-| a32 | the fill warning is given once per store | `refusal_tests::given_two_reads_on_one_store_when_each_fill_is_refused_then_each_read_warns_once` |
+| b01: a failing first row's error is not kept | b | `stream_error_tests::given_a_first_row_that_does_not_read_when_it_is_mended_then_the_stream_still_gives_its_error` |
+| b02: the at-least target is cleared before its check | a | `stream_error_tests::given_at_least_a_sequence_never_assigned_then_every_poll_is_refused` |
+| b06: a connection failure is not named by the call that needed it | a | `seam_tests::given_a_source_that_refuses_then_each_read_names_the_call_that_needed_the_connection`, `basic_tests::given_a_source_that_cannot_connect_then_the_read_names_the_call_and_the_cause_once` |
 
-## Round 2: new wrong implementations
+## New wrong implementations at ba269e4
 
 ### Caught
 
 | Variant | Wrong implementation | Caught by |
 |---|---|---|
-| b03 | time start `replace_offset(UTC)` in place of the conversion | `query_sql::tests::given_a_time_start_when_built_then_it_uses_an_inclusive_utc_parameter` |
-| b04 | time start sent with its own offset | the same test |
-| b05 | scan and connection errors written without their cause chain | `stream_error_tests::given_a_row_that_does_not_read_…_on_every_poll` |
+| c01 | a connection failure written with `chain_text` (the cause twice) | `basic_tests::given_a_source_that_cannot_connect_then_the_read_names_the_call_and_the_cause_once` |
+| c02 | a fill's connection failure written `fill gap` without its sequence | `seam_tests::given_a_source_that_refuses_then_each_read_names_the_call_that_needed_the_connection` |
 
-I read `conflict_reason` and `batch_position` (f27d751).
-`error/tests.rs` and `duplicate_tests.rs` pin each arm with distinct
-values, for example position 3 against batch index 1. I found no wrong
-implementation of them that passes.
+### Survivor
 
-### Survivors
-
-#### b01: a failing first row's error is not kept (class b)
+#### c03: a stream's handle gets its own persisted watermark (class a)
 
 ```diff
---- a/crates/gotoes-postgres/src/ordered_reader.rs
-@@ next_batch_below
-         if let Some(failure) = failure {
--            self.failure = Some(failure.clone());
-             if events.is_empty() {
-                 return Err(Error::Read(failure));
-             }
-+            self.failure = Some(failure);
-             return Ok(events);
-         }
+--- a/crates/gotoes-postgres/src/store.rs
+@@ impl<S: Clone, C: Clone> StoreParts<S, C> { fn handle
+             shared: Arc::clone(&self.shared),
+-            watermark: Arc::clone(&self.watermark),
++            watermark: Arc::default(),
 ```
 
 No test caught it.
 
-- **What Go does:** `readMatching` sets `r.failure` whether or not events
-  came before the row. Every later `nextBatchBelow` returns that failure.
-- **What the variant does:** when the first row fails, the next poll reads
-  the table again. While the row is unchanged, it gives the same error
-  again, so the existing test passes.
-- **When the results differ:** if the row is erased or corrected between
-  polls, the stream goes on with later events where Go keeps failing.
-- **Why class (b):** it needs a row that does not scan, which is the same
-  input outside realistic use as round 1's a15 and a16.
+**How the slip arises.** d2dd1f0 moved the persisted watermark out of
+`Shared` into its own `Arc` field. `handle()` now has to clone that field
+by hand, and writing it as `PostgresStore::new` does (`Arc::default()`)
+is an easy slip.
 
-**Test that would refuse it:** a first row that does not read gives its
-error. Then update the row's `created` to a valid time, poll again, and
-assert the same error.
+**What breaks.** Every stream then has an empty watermark cache of its
+own. That changes two things:
 
-#### b02: the at-least target is cleared before it is checked (class a)
+- **One extra query per read.** Every read loads the persisted watermark
+  from the table. Go reads it through the endpoint's cache, at most once
+  a second for the endpoint (`persistedBound.load`, and
+  STORE_HEALTH_PLAN.md section 2.1).
+  - I checked this with a probe test through the seam tests' counting
+    source: two reads of one event on one store.
+  - At ba269e4 the second read takes 3 connections; with c03 it takes 4.
+- **Checkpoints by time are lost.** `checkpoint_due`'s one-minute timer
+  starts again in every stream's cache. A store whose reads are short and
+  advance fewer than `CHECKPOINT_INTERVAL` (1,000) sequences each never
+  records a checkpoint by time. Its persisted watermark then lags by up to
+  1,000 sequences. The store's own cache (`cached_persisted_watermark`,
+  which slices E5 and E6 read) never sees what its streams loaded or
+  recorded.
 
-```diff
---- a/crates/gotoes-postgres/src/ordered_reader/start.rs
-@@ refuse_uncommitted
--        let Some(wanted) = self.selection.at_least else {
-+        let Some(wanted) = self.selection.at_least.take() else {
-             return Ok(());
-         };
-         let highest = self.store.highest_assigned().await?;
-         if highest.is_some_and(|highest| wanted <= highest) {
--            self.selection.at_least = None;
-             return Ok(());
-         }
-```
+**Class.** The events read are the same. The class is (a) on the same
+ground as round 1's a05: a behaviour Go fixes, its load and checkpoint
+cadence, changes for every application that reads more than once.
 
-No test caught it.
+**Test that would refuse it.** In `seam_tests`, two reads on one
+`counted` store within a second. The second read takes one connection
+fewer than the first: no load of the persisted watermark. A second test,
+on the step clock, could check that a short read more than a minute after
+the store's first records a checkpoint by time.
 
-- **The refused poll is right:** the first poll of a read whose `at_least`
-  has not been assigned gives `SequenceNotCommitted`.
-- **The next poll is wrong:** under the `QueryStream` rule, an error does
-  not end the stream, so the next poll runs `start` again. That poll now
-  has no target and reads without the check.
-- **What Go does:** it marks the outcome done only on success
-  (`awaitAtLeast`, `atLeastOutcome.done`), so every poll is refused until
-  the sequence is assigned.
-- **Why class (a):** `take()` is the idiomatic slip. A read-your-writes
-  reader that polls on after the error gets a read without its guarantee.
+## Round 2 (f27d751): capped, 3 survivors, all caught at ba269e4
 
-**Test that would refuse it:** in
-`given_at_least_a_sequence_never_assigned_then_the_read_is_refused_…`,
-poll one stream twice. Both items should be `SequenceNotCommitted`.
+At f27d751, the 20 survivors of round 1 were all caught. Of 6 new wrong
+implementations, 3 passed:
 
-#### b06: a connection failure is not named by the call that needed it (class a)
+- b01 (b): a failing first row's error is not kept.
+- b02 (a): `at_least.take()` before the check.
+- b06 (a): connection failures written `take a connection`.
 
-```diff
---- a/crates/gotoes-postgres/src/store/read.rs
-@@ rows_in
--            Err(error) => return Err(ReadError::connection(context, error)),
-+            Err(error) => return Err(ReadError::connection("take a connection", error)),
---- a/crates/gotoes-postgres/src/store/contiguity.rs
-@@ fill
--            ReadError::connection(format!("fill gap at sequence {missing}"), error)
-+            ReadError::connection("take a connection", error)
-```
+The connection texts written without conversion or without the cause
+chain (b03, b04, b05) were caught.
 
-No test caught it.
+## Round 1 (0353d0b): fail, 20 survivors, all caught at f27d751
 
-- **What 5d40f04 changed:** it gave these failures Go's texts, which name
-  the statement whose `database/sql` call took the connection. Examples
-  are `get event by sequence: …`, `fill gap at sequence N: …` and
-  `look up the sequence of T.seq on primary: …`.
-- **What no test does:** none makes the source fail, so none reads the
-  text. This variant restores round 1's text and passes.
-- **Why class (a):** a pool timeout or a server that is down is a
-  realistic input, and the text is what an application logs or the
-  server returns.
+The 20 survivors were:
 
-**Test that would refuse it:** a `ConnectionSource` whose `connection()`
-fails (the seam tests already wrap one). Assert the texts of
-`event_by_seq`, of a historical read, of a fill (the source fails only
-for the fill's connection) and of an `at_least` read's sequence lookup.
+- **Selection:** a01 (`LatestN` ignores the filters), a02 (`MAX(seq)` for
+  at-least), a03 (boundaries ignore `to_seq`), a24 (boundaries not
+  deferred with `at_least`), a29 (a failed boundary read gives an empty
+  stream).
+- **Watermark and fills:** a05 (no fill waits), a07 (`missing < bound`),
+  a09 (the persisted watermark ignored, behind a relay test that counted
+  0 bytes), a27 (every failed fill statement is treated as a refusal),
+  a32 (the fill warning once per store).
+- **The stream:** a14 (an error ends the stream), a15 (rows that do not
+  scan are skipped), a16 (a scan failure drops the events before it), a17
+  (a historical end is not terminal), a18 (the time start is not rounded).
+- **The read event and the snapshot:** a19 to a22 (expiry, agent or key
+  fields wrong in a read event), a23 (the snapshot ignores its filters).
+
+Ten further variants were caught in round 1.
 
 ## Class (c) variants that passed
 
@@ -154,16 +118,8 @@ None.
 
 ## Entries for TIDY.md
 
-1. `reviews/E3/adversary.md`, b02, class (a): the at-least target is
-   cleared before its check. A refused read's next poll then reads
-   without the check. **Test needed:** poll one stream twice with
-   `at_least` above every sequence assigned; both items are
-   `SequenceNotCommitted`.
-2. `reviews/E3/adversary.md`, b06, class (a): connection failures are not
-   named by the call that needed the connection. **Test needed:** a
-   `ConnectionSource` that fails, asserting Go's text for `event_by_seq`,
-   a historical read, a fill and the at-least sequence lookup.
-3. `reviews/E3/adversary.md`, b01, class (b): a failing first row's error
-   is not kept, so a later poll reads again. **Test needed:** after the
-   first row's error, correct the row and poll again; the same error
-   comes back.
+1. `reviews/E3/adversary.md`, c03, class (a): `StoreParts::handle` could
+   give a stream its own persisted watermark (`Arc::default()`). Each read
+   then loads the watermark again, and checkpoints by time are lost for
+   short reads. **Test needed:** two reads on one `counted` store within a
+   second; the second takes one connection fewer than the first.
