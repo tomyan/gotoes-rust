@@ -119,6 +119,7 @@ src/error.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, Err
 src/error.rs: impl<'de> Deserialize<'de> for Body {
 src/error.rs: impl Serialize for ErrorBody {
 src/error.rs: impl Serialize for Detail<'_> {
+src/error.rs: impl fmt::Display for ErrorKind {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: pub struct ErrorDecodeError {
 src/error.rs: impl fmt::Display for ErrorDecodeError {

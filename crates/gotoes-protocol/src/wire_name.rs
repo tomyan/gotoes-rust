@@ -68,11 +68,13 @@ impl<T> From<T> for WireName<T> {
 }
 
 impl<T: fmt::Display> fmt::Display for WireName<T> {
-    /// Writes the known value as its `Display` writes it, or the text.
+    /// Writes the known value as its `Display` writes it, or the text as a
+    /// string is written: a width, fill, alignment or precision in the
+    /// format is applied, as `HealthState` and `HealthCondition` apply them.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
             Name::Known(value) => fmt::Display::fmt(value, formatter),
-            Name::Other(text) => formatter.write_str(text),
+            Name::Other(text) => formatter.pad(text),
         }
     }
 }

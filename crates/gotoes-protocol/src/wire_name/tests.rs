@@ -117,3 +117,14 @@ fn given_two_names_then_they_are_equal_exactly_when_their_text_is() {
     );
     assert_ne!(read::<HealthState>("ok".to_owned()), first);
 }
+
+#[test]
+fn given_a_width_then_known_and_other_names_are_padded_alike() {
+    let known = WireName::from(HealthState::Degraded);
+    let other: WireName<HealthState> = read("starting".to_owned());
+    assert_eq!(format!("[{known:>10}]"), "[  degraded]");
+    assert_eq!(format!("[{other:>10}]"), "[  starting]");
+    assert_eq!(format!("[{other:-<10}]"), "[starting--]");
+    assert_eq!(format!("[{other:.4}]"), "[star]");
+    assert_eq!(format!("[{other}]"), "[starting]");
+}

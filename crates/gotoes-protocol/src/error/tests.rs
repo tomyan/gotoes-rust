@@ -128,6 +128,7 @@ fn given_the_table_of_section_10_then_each_kind_has_its_name_and_status() {
     assert_eq!(names.len(), 20, "the table of section 10 has 20 kinds");
     for (kind, name, status, _) in table {
         assert_eq!(kind.name(), name);
+        assert_eq!(kind.to_string(), name);
         assert_eq!(kind.status(), status, "{name}");
     }
 }
@@ -336,4 +337,15 @@ fn given_a_kind_and_a_message_then_new_makes_the_body() {
     assert_eq!(body.message, "sequence 7 was not visible in time");
     let owned = ErrorBody::new(ErrorKind::Internal, String::from("the store failed"));
     assert_eq!(owned.message, "the store failed");
+}
+
+#[test]
+fn given_a_width_then_the_kind_s_name_is_padded() {
+    let unknown = ErrorKind::Unknown {
+        status: code(429),
+        kind: "rate_limited".to_owned(),
+    };
+    assert_eq!(format!("[{unknown:>14}]"), "[  rate_limited]");
+    assert_eq!(format!("[{:<10}]", ErrorKind::Internal), "[internal  ]");
+    assert_eq!(format!("[{:.3}]", ErrorKind::NotFound), "[not]");
 }
