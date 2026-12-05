@@ -1,9 +1,15 @@
-Commit: abd87e8a794f9136ec6ff78c05f6458904b12ff9
+Commit: a089d04008374beb79de61610bfdc8792cab4bb1
 Verdict: pass
 
 Confirm pass of slice K2's cold review. The first round failed at 84961930e14f6e80553ea8b19e19a69671fbffa0 with eight findings. The fixes are in abd87e8; c1d2f48 commits the first-round reports.
 
-Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at abd87e8 exited 0 ("full gate passed").
+Re-confirmed at a089d04, which is abd87e8 plus the changes below. The findings were checked at abd87e8 and are unchanged at a089d04, because no source of `gotoes-client` changed:
+
+- 8d7f388 adds `tests/client/reserved_key.rs`, a port of Go's `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`) over the client's three append paths. It agrees with that contract: both aggregate types are tested, the second event of a batch is the one refused, the error names the key, and no append is sent.
+- 2b7aef4 adds a test in `tests/client/live_errors.rs` for a 5xx whose body is not read: the connection is made again, both while the stream opens and after it has opened. This agrees with section 7 and MAPPING.md:783.
+- a089d04 merges origin/main (8cea228, slice E2c). It changes nothing in `crates/gotoes-client`: `git diff abd87e8 a089d04 -- crates/gotoes-client` touches only the two test files above and `tests/client/main.rs`. In MAPPING.md and TIDY.md the merge adds only E2c's hunks (postgres rows and a TIDY section). MAPPING.md and TIDY.md hold no conflict markers, and the K2 rows and TIDY K2 items 1-19 are intact.
+
+Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at a089d04 exited 0 ("full gate passed"). It also exited 0 at abd87e8.
 
 ## Earlier findings
 

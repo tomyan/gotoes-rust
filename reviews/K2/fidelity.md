@@ -1,11 +1,33 @@
-Commit: abd87e8a794f9136ec6ff78c05f6458904b12ff9
-Verdict: fail
+Commit: a089d04008374beb79de61610bfdc8792cab4bb1
+Verdict: pass
 
-# Fidelity review, slice K2 (`gotoes-client`, the streams and the store traits), confirm pass
+# Fidelity review, slice K2 (`gotoes-client`, the streams and the store traits), second confirm pass
 
-Base `ad52644`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. The first review was of `8496193` (fail: F1, F2, F3). This pass reviews `abd87e8`, which addresses those findings. `git diff 8496193 abd87e8 -- crates/gotoes-client` was read in full.
+Base `ad52644`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Earlier rounds:
+- `8496193`: first review, fail (F1, F2, F3).
+- `abd87e8`: first confirm pass, fail (F1 to F3 resolved; new finding F4).
 
-`CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client` at `abd87e8`: 149 tests run, 149 passed, 0 skipped (3.7 s).
+This pass reviews `a089d04`. Since `abd87e8` it adds:
+- `8d7f388`, which adds `tests/client/reserved_key.rs` for F4;
+- `2b7aef4`, a test for the adversary's survivor n03;
+- `a089d04`, a merge of origin/main `8cea228` (slice E2c).
+
+`git diff abd87e8 a089d04 -- crates/gotoes-client` touches only `tests/client/live_errors.rs` (+45), `tests/client/main.rs` (+2) and `tests/client/reserved_key.rs` (new). It removes no line, so no test was removed or loosened. The merge changes nothing in `gotoes-client`.
+
+`CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client` at `a089d04`: 153 tests run, 153 passed, 0 skipped (3.7 s).
+
+## F4 (resolved at `8d7f388`)
+
+`tests/client/reserved_key.rs` ports `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`) over the client's three append paths. Each test loops over `["system", "watermark"]` with owner and namespace `system`, as Go's `params.Owner, params.Namespace, params.AggregateType`. Each checks kind `ReservedKey` and Go's two `ErrorContains`: `reserved` and `namespace "system", aggregate type "<type>"`. "Nothing is written" takes the client's form, that no append is sent:
+- `given_add_event_under_a_reserved_key_then_it_is_refused_and_not_sent`: no request is received.
+- `given_a_batch_whose_second_event_is_under_a_reserved_key_then_it_is_refused_and_not_sent`: an ordinary event first and the reserved one second, as in Go's `AddEventBatch` case. The refusal is `Error::Prepare` at position 1, and no request is received.
+- `given_a_snapshot_append_under_a_reserved_key_then_it_is_refused_and_not_sent`: Go's `nil` filters, and `SnapshotError::Store`. The only request received is `/v1/events/query`.
+
+The `AddEvent` case is no longer weakened, and the `AddEventBatch` case is no longer missing. F3's `snapshot.rs` test is unchanged.
+
+The n03 test, `live_errors.rs::given_a_5xx_whose_body_is_not_read_then_it_is_made_again`, checks a rule of `PROTOCOL.md` section 7: a 5xx is reconnected without end. That rule is in the K2 §7 MAPPING row; it is not a Go test. It adds an assertion and loosens none.
+
+## Earlier rounds (unchanged at `a089d04`)
 
 ## Findings of the first review
 
@@ -13,7 +35,7 @@ Base `ad52644`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference
 - **F2 (resolved).** `snapshot.rs::given_a_builder_running_then_an_ordinary_append_completes_before_it_returns` ports `RunSnapshotAppendContract`'s only case. From inside the builder, an `add_event` on the same `Client`, to the snapshot's scope (`delivery-1`), must complete within 2 s, Go's `snapshotWaitBound`. The test asserts its sequence (4), the built event's sequence (5) and the order of the requests (query, append, append).
 - **F3 (resolved for `AppendEventFromSnapshot`).** `snapshot.rs::given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent` covers both of Go's aggregate types, `system` and `watermark`, with owner and namespace `system`, as Go's `params.Owner, params.Namespace, params.AggregateType`. It asserts `SnapshotError::Store` of kind `ReservedKey`. Its text contains `reserved` and `namespace "system", aggregate type "<type>"`, Go's two `ErrorContains`. Only the query is sent, which is the client's form of "nothing is written".
 
-## New finding at this pass
+## F4 as found at `abd87e8`
 
 **F4 (missing and weakened): the other two append paths of `RunReservedKeyContract`, for `Client`.** I missed this in the first review. Go's `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`) is one contract over three append paths, `AddEvent`, `AddEventBatch` and `AppendEventFromSnapshot`, each with both reserved aggregate types. In each case the refusal must name the key and nothing may be written. Slice K2 makes `Client` a `ConsistentSnapshotStore` and moves the batch append onto the trait, with the batch prepared in the client (`EventBatch::prepare`), so all three paths are now the client's. The same reasoning that made F3 a finding applies to the other two:
 - `AddEventBatch` cases: **missing.** No `gotoes-client` test sends a batch that holds a reserved-key event. `batch.rs::given_a_batch_a_store_refuses_then_the_refusal_names_the_event_and_nothing_is_sent` refuses a self-reference, not a reserved key. Go's case puts an ordinary event first and the reserved one second, so a client that refused only at position 0, or sent the first event, would not be caught.
@@ -21,7 +43,7 @@ Base `ad52644`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference
 
 To fix: port the `AddEvent` and `AddEventBatch` cases for `Client`, for both aggregate types, with Go's text assertions and nothing sent. One table test over the three paths, as Go's, would do. Alternatively, add a MAPPING row saying why they are not applicable. I see no reason they would be: the client refuses before sending, so it shows them.
 
-## Go tests and their status at `abd87e8`
+## Go tests and their status at `a089d04`
 
 | Go test | Status | Rust test / reason |
 |---|---|---|
@@ -35,11 +57,13 @@ To fix: port the `AddEvent` and `AddEventBatch` cases for `Client`, for both agg
 | `TestSnapshotAppend_GivenAGapFillerTookTheBuiltEventsSequence_...` | not applicable | MAPPING.md, K2 row `gotoes.ConsistentSnapshotStore` (the server's append handles it). |
 | `TestDeclaredReplica_..._AppendEventFromSnapshot`, `TestSnapshotAppend_GivenABoundedPool_...`, `TestAppendEventFromSnapshot_GivenPgNotifyFails_...`, `..._GivenAStoreOnItsOwnTable_...`, `TestPostgresSnapshotAppend_...`, `projection/rollup_test.go` | not applicable | PostgreSQL and projection constructs with no client form. |
 | `RunSnapshotAppendContract`, its one case | ported | `snapshot.rs::given_a_builder_running_then_an_ordinary_append_completes_before_it_returns` (F2 resolved). |
-| `RunReservedKeyContract`, `AppendEventFromSnapshot` x {`watermark`, `system`} | ported | `snapshot.rs::given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent` (F3 resolved). |
-| `RunReservedKeyContract`, `AddEventBatch` x {`watermark`, `system`} | missing | F4. |
-| `RunReservedKeyContract`, `AddEvent` x {`watermark`, `system`} | weakened | F4: `append.rs::given_an_event_a_store_refuses_then_it_is_refused_before_sending` checks `system` only and does not check the text naming the key. |
+| `RunReservedKeyContract`, `AppendEventFromSnapshot` x {`watermark`, `system`} | ported | `snapshot.rs::given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent` (F3) and `reserved_key.rs::given_a_snapshot_append_under_a_reserved_key_then_it_is_refused_and_not_sent`. |
+| `RunReservedKeyContract`, `AddEventBatch` x {`watermark`, `system`} | ported | `reserved_key.rs::given_a_batch_whose_second_event_is_under_a_reserved_key_then_it_is_refused_and_not_sent` (F4 resolved). |
+| `RunReservedKeyContract`, `AddEvent` x {`watermark`, `system`} | ported | `reserved_key.rs::given_add_event_under_a_reserved_key_then_it_is_refused_and_not_sent` (F4 resolved). |
 
 ## Other changes to tests between `8496193` and `abd87e8`
+
+(Between `abd87e8` and `a089d04` there is only the n03 test, above.)
 
 Nothing was removed or loosened:
 - `exchange/tests.rs` renames a constant only.
