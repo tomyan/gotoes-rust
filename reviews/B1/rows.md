@@ -1,4 +1,4 @@
-Commit: c8209b9b018675182e7b019d99d86a72e44b4885
+Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
 Verdict: pass
 
 Second confirm pass of the rows-first review (founder decision 24) of slice B1. The first pass reviewed `0280ac7` and the first confirm pass `4e7f4ee`. This pass reviews `cd4a99f`, read only from commits (`git show cd4a99f:MAPPING.md`, `git diff 4e7f4ee cd4a99f -- MAPPING.md TIDY.md`). `TIDY.md` items are those of "2026-12-05, slice B1".
@@ -66,3 +66,21 @@ The verdict on the first two lines covers all of slice B1's rows: findings 1 to 
 **Surface (item 3).** The item has its own row. The §10 row of area S states truthfully that the server's direction is written separately: it needs the error's details, and it is tested against this pairing. The work that remains is the client's private copy of the table, which `TIDY.md` item 13 gives to slice K2 or the next slice that changes `gotoes-client`. Item 13 names the file, says to replace the copy with a call, and says finding 64's two lists stay written twice but are now tested to agree.
 
 **Note, not a finding.** The row sits in the subsection "Query request (slice B1)", whose introduction describes the query body and its conversion, not error kinds. The other `ErrorKind` rows are in "Events, appends and errors (slice W1)". The row names its own subsection and the §10 row points to it correctly, so no statement is false. Only the grouping is odd.
+
+## The merge of `main` into slice B1 (at `6437239`)
+
+`6437239` merges `origin/main` at `f891219` (slice E2c, tidy-T8, the 280-line limit and the public-surface change) into slice-B1. Its first parent is `1d6164a`. The merge changes none of slice B1's rows, so the verdict above stands.
+
+**What the merge changed.** I compared `c8209b9` (the commit of my last update) with `6437239`, reading only commits:
+- **`MAPPING.md`:** the merge changes only area E. It points the E2c rows at their new section, rewrites four rows of slice E2a's append tests, and adds the section "The store's append (slice E2c)".
+- **`TIDY.md`:** it adds the sections "2026-12-05, slice E2c", "2026-12-05, factoring review 5e22f1b" and "2026-12-05, branch tidy-T8", and rewords entries of other sections.
+
+**What I checked is unchanged.** These are byte for byte the same before and after the merge:
+- the three B1 sections ("Encoded payloads and the details of a store's error (slice B1)", "Routes and the development binary (slice B1)", "Query request (slice B1)");
+- `TIDY.md` "2026-12-05, slice B1".
+
+No hunk of the merge touches the older rows slice B1 changed: the `ValidateQueryOptions` errors, the `StoreError` trait, `BackoffError`, `SnapshotError` and `gotoes_protocol::Error`.
+
+**Note, not a finding on B1's rows.** The merge brings in E2c's `gotoes_postgres::Error`, which holds `IdempotencyConflict { seq, reason }` and `Prepare(gotoes::PrepareError)`. At `6437239` it does not override `conflict_reason` or `batch_position`: `git grep` finds neither in `crates/gotoes-postgres/src`. So `conflict_reason` and `batch_position` give `None` for a PostgreSQL conflict, and for a PostgreSQL error held in a wrapper, although the error holds the reason and the position.
+
+This is the gap finding 22 found in `gotoes-client`, and for that crate `TIDY.md` "2026-12-05, slice B1" item 12 gives the change to a named slice. No entry does the same for `gotoes-postgres`. The PostgreSQL store does not implement `EventStore` yet ("2026-12-05, slice E2c", item 6), so no route of slice B1 can reach it today, and no row of slice B1 says something false about it. Record it beside item 12, for the slice that implements `EventStore` on the PostgreSQL store or the next slice that changes `gotoes-postgres`.

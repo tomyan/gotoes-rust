@@ -1,4 +1,4 @@
-Commit: c8209b9b018675182e7b019d99d86a72e44b4885
+Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
 Verdict: capped
 
 # Test adversary, slice B1, round 2 of 2
@@ -23,6 +23,21 @@ refused:
 - `\r` not replaced fails `scripted_answer_tests::given_a_payload_with_carriage_returns_then_each_line_holds_one_json_value_and_none`.
 
 The two survivors below, and the verdict, are unchanged.
+
+Now names 6437239, which merges origin/main f891219 (slice E2c, tidy-T8, a
+factory commit, `public-surface.txt` regenerated) into slice-B1. Of the
+files B1 changed (`git diff 846a26c c8209b9 -- . ':!reviews'`), the merge
+changed only `MAPPING.md`, `TIDY.md` and the generated
+`public-surface.txt` files. The set of files B1 adds over main
+(`git diff --name-only f891219 6437239`) is the same as before, and no
+source or test file of B1 changed. The merge does change main's code
+that B1 runs over: `gotoes-memorystore`'s append, query, live, erasure and
+store modules, and tests in `gotoes`. It does not change
+`gotoes-memorystore/src/lifecycle.rs` or `src/error.rs`, B1's one change
+in that crate. At 6437239 the `gotoes-server`, `gotoes-protocol` and
+`gotoes-memorystore` suites pass (469 tests), and both survivors below
+still pass the tests (`gotoes-dev-server` 10 of 10 without
+`store.start()`, `gotoes` 453 of 453 with `references.first()`).
 
 Reviewed: 16eb9b1 (tree identical to 226ac44, bfed106; 9df21e8 reworded), against round 1's c868a96. The changes since round 1 are
 9df21e8 (tests for round 1's six survivors), 68b5415 (the cold review's
