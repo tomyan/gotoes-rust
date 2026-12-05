@@ -11,8 +11,8 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::error::{StoreError, StoreErrorKind};
 use crate::{
-    DrawMarkerError, ErasureConfig, EventKey, EventParams, Origin, Payload, PrepareCause,
-    PrepareError, PreparedEvent, SeqRefMarkers,
+    BatchContext, DrawMarkerError, ErasureConfig, EventKey, EventParams, Origin, Payload,
+    PrepareCause, PrepareError, PreparedEvent,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-04 09:30:00.123456789 UTC);
@@ -48,22 +48,27 @@ fn prepare<P: Payload>(
     position: usize,
     params: EventParams<P>,
 ) -> Result<PreparedEvent, PrepareError> {
-    prepare_using(position, params, &mut SeqRefMarkers::new(no_draws))
+    prepare_using(position, params, no_draws)
 }
 
 /// The one way these tests prepare an event: at `position`, for the
-/// default owner `shipper-1`, at `NOW`, with markers from `markers`.
+/// default owner `shipper-1`, at `NOW`, with markers drawn from
+/// `marker_source`.
 pub(super) fn prepare_using<P, S, E>(
     position: usize,
     params: EventParams<P>,
-    markers: &mut SeqRefMarkers<S>,
+    marker_source: S,
 ) -> Result<PreparedEvent, PrepareError>
 where
     P: Payload,
     S: FnMut() -> Result<i64, E>,
     E: From<DrawMarkerError> + Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    PreparedEvent::prepare(position, params, "shipper-1", NOW, markers)
+    PreparedEvent::prepare(
+        position,
+        params,
+        &mut BatchContext::new("shipper-1", NOW, marker_source),
+    )
 }
 
 fn refusal<P: Payload>(position: usize, params: EventParams<P>) -> PrepareError {
@@ -292,9 +297,7 @@ fn given_times_at_the_ends_of_a_ulids_range_when_prepared_then_each_is_its_time_
         let prepared = PreparedEvent::prepare(
             0,
             params(),
-            "shipper-1",
-            now,
-            &mut SeqRefMarkers::new(no_draws),
+            &mut BatchContext::new("shipper-1", now, no_draws),
         )
         .expect("prepare");
         assert_eq!(ulid_millis(&prepared.key.id), millis, "{now}");
@@ -311,9 +314,7 @@ fn given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_ref
         let error = PreparedEvent::prepare(
             1,
             params(),
-            "shipper-1",
-            now,
-            &mut SeqRefMarkers::new(no_draws),
+            &mut BatchContext::new("shipper-1", now, no_draws),
         )
         .expect_err("refused");
         assert_eq!(error.cause(), &PrepareCause::IdTimeOutOfRange(now));
@@ -324,9 +325,7 @@ fn given_a_time_outside_a_ulids_range_when_prepared_without_an_id_then_it_is_ref
         let given = PreparedEvent::prepare(
             1,
             params().with_id("quote-event-1"),
-            "shipper-1",
-            now,
-            &mut SeqRefMarkers::new(no_draws),
+            &mut BatchContext::new("shipper-1", now, no_draws),
         );
         assert!(given.is_ok(), "{now}: an event with an ID needs no ULID");
     }
@@ -388,9 +387,7 @@ fn given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then
         let error = PreparedEvent::prepare(
             0,
             params,
-            "shipper-1",
-            before_1970,
-            &mut SeqRefMarkers::new(no_draws),
+            &mut BatchContext::new("shipper-1", before_1970, no_draws),
         )
         .expect_err("refused");
         assert_eq!(error.cause(), &cause);

@@ -54,6 +54,12 @@ pub(crate) enum AppendError {
     InsertedCount { inserted: usize, batch_len: usize },
     /// An event's key is already stored, or repeated in the batch.
     Duplicate(Duplicate),
+    /// The store's connection source gave no connection. Go has no such
+    /// step: `database/sql` takes a connection inside each statement, and
+    /// its failure is in that statement's text.
+    Connection {
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 /// The statement whose failure an [`AppendError::Driver`] reports, with
@@ -64,6 +70,13 @@ pub(crate) enum DriverStep {
     /// a key. Go: "check event %d for duplicates", from
     /// `inBatchDuplicateError`.
     InBatchDuplicateCheck { position: usize },
+    /// Preparing the append statement through the statement cache. Go
+    /// wraps the cache's error, "prepare append statement: %w"
+    /// (`appendStatementCache.prepared`), as a failed statement, "append
+    /// statement: %w" (`statementFailure`): a failed prepare is not a
+    /// unique violation, so it is neither a taken sequence nor a
+    /// duplicate.
+    PrepareStatement,
     /// Reading the name of the identity sequence. Go: "read identity
     /// sequence of %s".
     SequenceNameRead { table_name: TableName },
@@ -150,6 +163,7 @@ impl fmt::Display for AppendError {
                 "append statement inserted {inserted} of {batch_len} events"
             ),
             Self::Duplicate(duplicate) => duplicate.fmt(formatter),
+            Self::Connection { source } => write!(formatter, "take a connection: {source}"),
         }
     }
 }
@@ -162,6 +176,9 @@ impl fmt::Display for DriverStep {
             }
             Self::SequenceNameRead { table_name } => {
                 write!(formatter, "read identity sequence of {table_name}")
+            }
+            Self::PrepareStatement => {
+                formatter.write_str("append statement: prepare append statement")
             }
             Self::Statement => formatter.write_str("append statement"),
             Self::ReadAfterDuplicate { position } => {
@@ -202,7 +219,8 @@ impl fmt::Display for Duplicate {
 impl std::error::Error for AppendError {
     /// The error Go wraps with `%w`: the marker error or the driver's
     /// error. Of [`Self::Classify`], the statement's error, the first Go
-    /// wraps. Nothing for the errors Go makes with no error to wrap.
+    /// wraps. Of [`Self::Connection`], the source's error. Nothing for the
+    /// errors Go makes with no error to wrap.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Prepare { source, .. } => Some(source),
@@ -210,6 +228,7 @@ impl std::error::Error for AppendError {
             | Self::Classify {
                 statement: source, ..
             } => Some(source),
+            Self::Connection { source } => Some(&**source),
             Self::NoIdentitySequence { .. }
             | Self::SequenceTaken { .. }
             | Self::SequenceTakenOnEveryAttempt { .. }

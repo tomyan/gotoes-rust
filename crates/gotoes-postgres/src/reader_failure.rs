@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use gotoes::Seq;
 use time::OffsetDateTime;
 
-pub use cause::ReaderErrorCause;
+pub use cause::ReaderFailureCause;
 
 use crate::TableName;
 
@@ -72,7 +72,7 @@ pub struct ReaderFailure {
     pub table: TableName,
     /// The attempt's error; it names the step and, for a gap fill or a
     /// checkpoint, the sequence.
-    pub cause: ReaderErrorCause,
+    pub cause: ReaderFailureCause,
     /// The reader's contiguous watermark when the attempt failed: live
     /// streams have been given every row at or below it, and the reader has
     /// not read past it. `None` while it covers no sequence, where Go's is
@@ -183,7 +183,9 @@ impl ReaderStep {
 }
 
 impl fmt::Display for ReaderStep {
+    /// Writes the step's name with [`fmt::Formatter::pad`], so a width,
+    /// fill and alignment apply.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.pad(self.as_str())
     }
 }

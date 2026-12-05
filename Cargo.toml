@@ -20,6 +20,9 @@ ulid = { version = "3", default-features = false }
 # so that a change of driver is a change of this file.
 tokio = { version = "=1.54.1" }
 tokio-postgres = { version = "=0.7.18" }
+# The pool of founder decision 1, at the version the E0 driver check ran
+# against, with its default `rt_tokio_1` runtime, which its timeouts need.
+deadpool-postgres = { version = "=0.14.2" }
 
 # Every lint below is an error in the gate: scripts/check runs clippy with
 # -D warnings. A lint is relaxed only where it applies, with

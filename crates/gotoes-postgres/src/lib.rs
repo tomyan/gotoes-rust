@@ -26,7 +26,7 @@
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "used by the store's append, which slice E2c makes public; until then only its tests reach it"
     )
 )]
 mod append;
@@ -63,6 +63,7 @@ mod buffer;
     )
 )]
 mod checkpoint;
+mod connection_source;
 #[cfg(test)]
 mod database_tests;
 mod driver_error;
@@ -174,6 +175,15 @@ mod schema_check;
     not(test),
     expect(
         dead_code,
+        reason = "used by the store's append, which slice E2c makes public; until then only its tests use it"
+    )
+)]
+mod statement_cache;
+mod store;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
@@ -182,8 +192,10 @@ mod table_name;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
+pub use connection_source::ConnectionSource;
 pub use error::Error;
 pub use reader_failure::{
-    ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep,
+    ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
+pub use store::PostgresStore;
 pub use table_name::{TableName, TableNameError};
