@@ -3,15 +3,12 @@
 
 use std::sync::Arc;
 
-use gotoes::{Delivery, Seq, Start};
+use gotoes::{Delivery, Start};
 use http::{HeaderValue, StatusCode};
 
+use super::super::support_tests::seq;
 use super::support_tests::{Opened, Spy, encoded, open, router, stream};
 use crate::StreamSettings;
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
-}
 
 /// Checks that `opened` is an error response of `kind` with status 400,
 /// and returns its message.
