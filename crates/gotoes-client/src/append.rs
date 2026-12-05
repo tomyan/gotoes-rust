@@ -5,7 +5,7 @@ use std::future::Future;
 
 use bytes::Bytes;
 use gotoes::{
-    ErasureConfig, EventParams, Payload, PreparedEvent, Seq, SeqRefMarkers, random_seq_ref_marker,
+    BatchContext, ErasureConfig, EventParams, Payload, PreparedEvent, Seq, random_seq_ref_marker,
 };
 use gotoes_protocol::{
     AppendRequest, AppendResponse, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
@@ -115,8 +115,8 @@ fn stored_by_an_earlier_attempt(answer: &Answer, id_given: bool) -> Option<Seq> 
 
 /// The body of `POST /v1/events` for `params`.
 fn prepare_one<P: Payload>(params: EventParams<P>) -> Result<Bytes, Error> {
-    let mut markers = SeqRefMarkers::new(random_seq_ref_marker);
-    let prepared = PreparedEvent::prepare(0, params, "", OffsetDateTime::now_utc(), &mut markers)?;
+    let mut batch = BatchContext::new("", OffsetDateTime::now_utc(), random_seq_ref_marker);
+    let prepared = PreparedEvent::prepare(0, params, &mut batch)?;
     Ok(encode(&wire_event(prepared)?)?)
 }
 

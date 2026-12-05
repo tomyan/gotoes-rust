@@ -12,7 +12,7 @@ use super::tests::prepare_using;
 use crate::error::{StoreError, StoreErrorKind};
 use crate::{
     DrawMarkerError, EventParams, EventSeqRef, Payload, PrepareCause, PrepareError, PreparedEvent,
-    SeqRefError, SeqRefMarker, SeqRefMarkers,
+    SeqRefError, SeqRefMarker,
 };
 
 pub(super) const MARKER_A: i64 = 1_234_567_890_123_456;
@@ -20,7 +20,7 @@ pub(super) const MARKER_B: i64 = 6_543_210_987_654_321;
 
 /// A source handing out `values` in order, counting its draws, and failing
 /// once they are spent.
-fn spent_markers<'a>(
+pub(super) fn spent_markers<'a>(
     values: &'a [i64],
     draws: &'a Cell<usize>,
 ) -> impl FnMut() -> Result<i64, DrawMarkerError> + 'a {
@@ -41,11 +41,7 @@ pub(super) fn prepare_with<P: Payload>(
     draws: &Cell<usize>,
 ) -> Result<PreparedEvent, PrepareError> {
     let params = EventParams::new("a", "1", payload);
-    prepare_using(
-        position,
-        params,
-        &mut SeqRefMarkers::new(spent_markers(values, draws)),
-    )
+    prepare_using(position, params, spent_markers(values, draws))
 }
 
 /// The markers without their spans.
@@ -216,11 +212,11 @@ fn given_a_marker_source_that_fails_when_prepared_then_refuses_naming_the_event(
         refs: vec![EventSeqRef::new(0)],
         ..MarkerNested::default()
     };
-    let mut markers = SeqRefMarkers::new(|| Err(SourceError::Entropy(EntropyUnavailable)));
+    let markers = || Err(SourceError::Entropy(EntropyUnavailable));
 
     // When
     let error =
-        prepare_using(1, EventParams::new("a", "1", payload), &mut markers).expect_err("refused");
+        prepare_using(1, EventParams::new("a", "1", payload), markers).expect_err("refused");
 
     // Then
     assert_eq!(

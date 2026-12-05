@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use gotoes::Seq;
 use time::OffsetDateTime;
 
-use crate::{Next, ReaderErrorCause, ReaderFailure, ReaderStep, TableName};
+use crate::{Next, ReaderFailure, ReaderFailureCause, ReaderStep, TableName};
 
 /// The delay after a problem's first failed attempt: one second. Go's
 /// `readerRetryFirst` (`postgresstore/reader_error.go`), chosen, not
@@ -62,7 +62,7 @@ pub(crate) struct FailedAttempt {
     /// The store's events table.
     pub(crate) table_name: TableName,
     /// The attempt's error.
-    pub(crate) cause: ReaderErrorCause,
+    pub(crate) cause: ReaderFailureCause,
     /// The reader's watermark when the attempt failed; `None` while it
     /// covers no sequence.
     pub(crate) watermark: Option<Seq>,

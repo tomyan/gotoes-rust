@@ -1,9 +1,9 @@
 //! Duplicate and conflict classification: a key already stored, a key
 //! repeated in the batch, and an identical retry.
 
-use gotoes::{IdempotencyConflictReason, Origin};
+use gotoes::{EventParams, IdempotencyConflictReason, Origin};
 
-use super::{AppendTable, PreparedEvent, test_event};
+use super::{AppendTable, PreparedEvent, TestEvent, prepared, test_event};
 use crate::append::{AppendError, Duplicate};
 
 /// The duplicate an append failed with.
@@ -141,12 +141,14 @@ async fn given_a_key_repeated_with_another_payload_when_appended_then_it_conflic
 
 /// Go's `postgresIdempotencyParams` with a `TestEvent` payload.
 fn idempotency_event(message: &str, origin: Origin) -> PreparedEvent {
-    let mut event = test_event("stable-event-id", message);
-    event.key.namespace = "idempotency-tests".to_owned();
-    event.key.aggregate_type = "case".to_owned();
-    event.key.aggregate_id = "case-1".to_owned();
-    event.origin = origin;
-    event
+    let payload = TestEvent {
+        message: message.to_owned(),
+    };
+    let params = EventParams::new("case", "case-1", payload)
+        .with_namespace("idempotency-tests")
+        .with_id("stable-event-id")
+        .with_origin(origin);
+    prepared(0, params)
 }
 
 fn origin(actor: &str, agent: &str) -> Origin {

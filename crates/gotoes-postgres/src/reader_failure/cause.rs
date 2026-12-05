@@ -19,7 +19,7 @@ use tokio_postgres::error::{DbError, SqlState};
 /// The text holds the first value's own text, so a report that writes each
 /// error of a chain writes that text twice.
 #[derive(Debug, Clone)]
-pub struct ReaderErrorCause {
+pub struct ReaderFailureCause {
     text: String,
     errors: Vec<Arc<dyn Error + Send + Sync>>,
     sqlstate: Option<SqlState>,
@@ -32,7 +32,7 @@ pub struct ReaderErrorCause {
         reason = "the store makes causes, which later slices add; until then only its tests do"
     )
 )]
-impl ReaderErrorCause {
+impl ReaderFailureCause {
     /// The cause with the text Go's error has and the error value it was
     /// made from. The text is passed in, and not written from the value,
     /// because the driver writes a server error as `db error` where Go's
@@ -109,13 +109,13 @@ fn first_sqlstate(error: &(dyn Error + 'static)) -> Option<SqlState> {
     None
 }
 
-impl fmt::Display for ReaderErrorCause {
+impl fmt::Display for ReaderFailureCause {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.text)
     }
 }
 
-impl Error for ReaderErrorCause {
+impl Error for ReaderFailureCause {
     /// The first error value.
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         self.errors.first().map(|error| &**error as _)

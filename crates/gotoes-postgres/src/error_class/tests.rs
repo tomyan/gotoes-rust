@@ -9,7 +9,7 @@ use super::ErrorKind::{
     self, BadConnection, ConnectionRefused, ConnectionReset, DeadlineExceeded, EndOfFile,
     MalformedCheckpoint, Network, NoReply, ReferenceDown, UnexpectedEndOfFile,
 };
-use super::FailureClass::{self as ReaderFailure, Recoverable, Unrecoverable};
+use super::FailureClass::{self, Recoverable, Unrecoverable};
 use super::{
     ErrorFacts, SqlStateTooShort, classify_reader_error, is_unreachable, is_write_refusal,
     server_not_accepting_connections,
@@ -74,7 +74,7 @@ fn kind_named(name: &str) -> ErrorKind {
         )
 }
 
-fn failure_named(name: &str) -> ReaderFailure {
+fn failure_named(name: &str) -> FailureClass {
     match name {
         "recoverable" => Recoverable,
         "unrecoverable" => Unrecoverable,
@@ -335,7 +335,7 @@ const fn kinds(kinds: &'static [ErrorKind]) -> ErrorFacts<'static> {
 
 /// The cases of Go's `TestClassifyReaderError`, each Go error written as
 /// what `classifyReaderError` inspects of it.
-const CLASSIFY_CASES: [(&str, ErrorFacts<'_>, ReaderFailure); 19] = [
+const CLASSIFY_CASES: [(&str, ErrorFacts<'_>, FailureClass); 19] = [
     ("read-only transaction (25006)", code("25006"), Recoverable),
     ("insufficient privilege (42501)", code("42501"), Recoverable),
     ("undefined table (42P01)", code("42P01"), Unrecoverable),

@@ -1,7 +1,12 @@
 //! The authorised boundary of GoToES: what a caller may read and write. So
 //! far it holds the read-filter rules: what a read grant must be
 //! ([`ReadGrant`]), what a client may ask for ([`ClientFilters`]), and the
-//! filters a query runs with when both are applied ([`ReadGrant::narrow`]).
+//! filters a query runs with when both are applied ([`ReadGrant::narrow`]);
+//! and the hooks an application supplies: the scope a subscriber may read
+//! ([`ReadScopeResolver`], [`ReadScope`]) with its optional filter/map
+//! ([`EventFilterMap`]), and the scope ([`WriteScopeResolver`],
+//! [`WriteGrant`]) and origin ([`OriginResolver`]) of an append. The client
+//! that applies them to a store is a later slice.
 //! This crate is a port of the Go package
 //! `github.com/gotoesdev/gotoes/authorise`; `MAPPING.md` at the repository
 //! root lists each Go item and its form here.
@@ -31,7 +36,20 @@
 //! ```
 
 mod error;
+mod filter_map;
 mod read_filters;
+mod read_scope;
+mod resolvers;
+#[cfg(test)]
+mod support_tests;
+mod write_scope;
 
 pub use error::Error;
+pub use filter_map::{EventFilterMap, FilterMapFn, NoFilterMap, filter_map_fn};
 pub use read_filters::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
+pub use read_scope::ReadScope;
+pub use resolvers::{
+    OriginFn, OriginResolver, ReadScopeFn, ReadScopeResolver, WriteScopeFn, WriteScopeResolver,
+    origin_fn, read_scope_fn, write_scope_fn,
+};
+pub use write_scope::{EmptyScope, WriteGrant, WriteIntent};
