@@ -423,3 +423,16 @@ async fn given_a_store_on_its_own_clock_when_a_snapshot_is_built_then_expiry_is_
         ]))
     );
 }
+
+// Go reads time.Now() where this store reads its clock: a historical read judges expiry on it
+// (the adversary of slice M2, hist_selection_sysnow)
+#[test]
+fn given_a_store_on_its_own_clock_when_read_historically_then_expiry_is_judged_on_that_clock() {
+    let store = store_on_its_own_clock();
+
+    let read = store
+        .read_events(&[], &QueryOptions::default())
+        .expect("read");
+
+    assert_eq!(ids(&read), ["expired-on-the-system-only"]);
+}

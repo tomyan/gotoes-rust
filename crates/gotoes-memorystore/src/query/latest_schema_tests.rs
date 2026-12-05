@@ -3,13 +3,14 @@
 //! (`internal/testutil/from_latest_schema_type_contract.go`), which
 //! `memorystore/from_latest_schema_type_test.go` runs.
 
-use gotoes::{ErasureConfig, EventParams, Filter, Owners, Payload, QueryOptions, Start};
+use gotoes::{Clock, ErasureConfig, EventParams, Filter, Owners, Payload, QueryOptions, Start};
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
 use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
 use crate::fixture_tests::ids;
+use crate::manual_clock_tests::ManualClock;
 
 /// Go's `LatestSchemaBoundaryEvent`: the rollup a read starts from.
 #[derive(Serialize)]
@@ -55,7 +56,11 @@ fn from_latest() -> QueryOptions {
     QueryOptions::default().with_start(Start::LatestOfSchemaType(Boundary::SCHEMA_TYPE.to_owned()))
 }
 
-fn read(store: &MemoryStore, filters: &[Filter], options: &QueryOptions) -> Vec<String> {
+fn read<C: Clock + 'static>(
+    store: &MemoryStore<C>,
+    filters: &[Filter],
+    options: &QueryOptions,
+) -> Vec<String> {
     ids(&store.read_events(filters, options).expect("read"))
 }
 
@@ -236,6 +241,34 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
         read(&store, &[], &from_latest()),
         ["first-boundary", "between", "tail"]
     );
+}
+
+// Not in Go's contract: Go's memory store reads time.Now() where this store reads its clock. On a
+// clock two days before the system's, the last boundary has expired on the system's clock only,
+// so it is still the boundary (the adversary of slice M2, hist_selection_new_sysnow)
+#[test]
+fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_clock_only_then_the_read_starts_from_it()
+ {
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    let expires_at = clock.now() + Duration::hours(1);
+    store
+        .add_event_now(params("first-boundary", "scope-a", "rollup", Boundary {}))
+        .expect("appended");
+    store
+        .add_event_now(params("between", "scope-a", "domain", Tail {}))
+        .expect("appended");
+    store
+        .add_event_now(
+            params("late-boundary", "scope-a", "rollup", Boundary {})
+                .with_erasure(ErasureConfig::at(expires_at)),
+        )
+        .expect("appended");
+    store
+        .add_event_now(params("tail", "scope-a", "domain", Tail {}))
+        .expect("appended");
+
+    assert_eq!(read(&store, &[], &from_latest()), ["late-boundary", "tail"]);
 }
 
 #[test]

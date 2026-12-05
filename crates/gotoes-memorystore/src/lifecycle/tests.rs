@@ -391,3 +391,25 @@ fn given_a_started_and_then_a_closed_store_when_started_outside_a_runtime_then_t
     store.close();
     assert_eq!(store.start(), Err(StartError::Closed));
 }
+
+// Go's ticker runs on the clock it is given: the loop schedules its runs by the store's clock. On
+// a clock whose instant is ten minutes behind the system's, the wait after the first run is a
+// minute, not the ten minutes the system's instant would give (the adversary of slice M2,
+// next_due_system_instant)
+#[tokio::test]
+async fn given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute()
+{
+    let clock = ManualClock::behind(Duration::from_mins(10));
+    let store = MemoryStore::with_clock(clock.clone());
+    store.start().expect("started");
+    let_the_loop_run().await;
+
+    clock.advance(EXPIRED_ERASURE_INTERVAL);
+    let_the_loop_run().await;
+
+    assert_eq!(
+        clock.requested(),
+        [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL]
+    );
+    store.close();
+}
