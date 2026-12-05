@@ -9,6 +9,8 @@ mod id;
 mod params;
 
 #[cfg(test)]
+mod error_tests;
+#[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
 mod resolve_tests;
