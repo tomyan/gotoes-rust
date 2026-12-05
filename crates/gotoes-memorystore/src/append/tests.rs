@@ -333,3 +333,43 @@ fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
     }
     assert_ne!(events[0].metadata.id, events[1].metadata.id);
 }
+
+#[test]
+fn given_two_default_stores_then_each_holds_its_own_events_and_resolves_references() {
+    let store = MemoryStore::default();
+    let other = MemoryStore::default();
+
+    let seqs = store
+        .add_event_batch([
+            EventParams::new(
+                "delivery",
+                "delivery-1",
+                crate::fixture_tests::step("first"),
+            ),
+            EventParams::new(
+                "delivery",
+                "delivery-1",
+                crate::fixture_tests::accepting("second", 0),
+            ),
+            EventParams::new(
+                "delivery",
+                "delivery-1",
+                crate::fixture_tests::accepting("third", 1),
+            ),
+        ])
+        .expect("appended");
+
+    assert_eq!(seqs, [seq(1), seq(2), seq(3)]);
+    for (position, accepted) in [(1, 1), (2, 2)] {
+        let stored = store.event_by_seq(seqs[position]).expect("stored");
+        let expected = format!(r#""accepts":{{"batch_index":{accepted}}}"#);
+        assert!(
+            stored.data.get().contains(&expected),
+            "{}",
+            stored.data.get()
+        );
+    }
+    assert!(all_events(&other).is_empty());
+    assert_eq!(other.add_event(quote("quote-1", "acme")), Ok(seq(1)));
+    assert_eq!(stored_ids(&store).len(), 3);
+}

@@ -95,8 +95,8 @@ impl MemoryStore {
     /// `newStore`.
     pub(crate) fn with_marker_source(markers: Arc<MarkerSource>) -> Self {
         Self {
-            state: Arc::default(),
             markers,
+            ..Self::default()
         }
     }
 
@@ -120,9 +120,9 @@ impl MemoryStore {
 }
 
 impl Default for MemoryStore {
-    /// An empty store, as [`MemoryStore::new`]. It is built here, not
-    /// through `new`, so that `new` and its private constructor never call
-    /// back into `default`.
+    /// An empty store, as [`MemoryStore::new`]. Every store is built here:
+    /// `new` and its private constructor start from it, and it calls
+    /// neither, so no constructor calls back into another.
     fn default() -> Self {
         Self {
             state: Arc::default(),
