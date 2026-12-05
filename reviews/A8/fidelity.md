@@ -1,11 +1,11 @@
-Commit: d22b6c8519bffa9672c1f1f34259b2aec76c462f
-Verdict: fail
+Commit: 6d59a5426236f6efcbcce7f0141cafffe6124869
+Verdict: pass
 
 # Slice A8: test fidelity review
 
-Base `795ec5c`. Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (373 unit tests plus the integration test binaries).
+Base `795ec5c`. This review is of `6d59a54`, which fixes the finding from the review of `d22b6c8` (committed at `164be11`). Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (377 unit tests plus the integration test binaries).
 
-No Go test is missing or weakened. The verdict is fail because of one finding (finding 1 below): a Rust test asserts a back-off wait that Go's source does not give, and no `MAPPING.md` row or `TIDY.md` entry records that difference.
+No Go test is missing or weakened, and no Rust test asserts behaviour against Go's source.
 
 ## Go tests and their status
 
@@ -25,7 +25,7 @@ No Go test is missing or weakened. The verdict is fail because of one finding (f
 | `var _ gotoes.EventStore = (*authorise.Client[string])(nil)` (`authorise/client_test.go`) | ported (trait side) | As above. The Go type goes with the `MAPPING.md` row "`authorise.Client`, ...: later slices of area C" (not yet mapped). |
 | `var _ gotoes.EraserStore = (*memorystore.Store)(nil)` (`memorystore/erase_aggregate_test.go`) | ported (trait side) | `CarrierStore` and `QuoteStore` implement `EraserStore`. The store half goes with the `MAPPING.md` row "the memory store's `EraseAggregateEvents` ...: with the memory store". |
 | `var _ gotoes.EraserStore = (*postgresstore.Store)(nil)` (`postgresstore/erase_aggregate_test.go`) | ported (trait side) | As above. The store half goes with the `MAPPING.md` row "`gotoes.EraserStore` implemented by the PostgreSQL store", which names this assertion. |
-| `var _ gotoes.HealthReporter = (*memorystore.Store)(nil)` (`memorystore/health_test.go`) | ported (trait side) | `CarrierStore` implements `HealthReporter` in an external test crate and is used as `Arc<dyn HealthReporter>` (`public_api_store.rs:180,226`). The store half goes with the memory store. |
+| `var _ gotoes.HealthReporter = (*memorystore.Store)(nil)` (`memorystore/health_test.go`) | ported (trait side) | `CarrierStore` implements `HealthReporter` in an external test crate and is used as `Arc<dyn HealthReporter>` (`public_api_store.rs:181,227`). The store half goes with the memory store. |
 | `var _ gotoes.HealthReporter = (*postgresstore.Store)(nil)` (`postgresstore/health_lifecycle_test.go`) | ported (trait side) | As above. The store half goes with the PostgreSQL store's health (`MAPPING.md` Area E, "With `Health` (slice E6)"). |
 | Go tests of `store.ValidateEraseScope` | none exist | No Go test calls it directly. The Go stores' erase tests reach it through `EraseAggregateEvents` and are ported with the stores (`MAPPING.md`, row of the memory store's `EraseAggregateEvents`). Rust adds direct tests in `crates/gotoes/src/erase_scope/tests.rs`. They check each refusal with Go's exact text from `internal/store/erase.go`, check that the first empty value in Go's order is the one named, and check that values of white space are accepted, as Go's `== ""` accepts them. Each of these agrees with Go's source. |
 | Go tests of `WorkflowEventBatch` | none exist | No Go test exercises the type on its own. Every use is through a store's `AddEventBatch` (the `workflows`, `periodic` and `postgresstore` tests), which are later work. Rust adds `crates/gotoes/src/batch/tests.rs`, which prepares each event as Go's stores loop over `batch.Events`. |
@@ -34,28 +34,28 @@ Missing: none. Weakened: none.
 
 ## Rust tests that assert behaviour Go does not support
 
-1. **The doubling stops at a factor of `u32::MAX`, below Go's longest wait (not recorded).** `backoff::tests::given_a_long_run_of_errors_then_the_doubling_saturates_at_the_longest` asserts:
+None outstanding.
 
-   ```rust
-   assert_eq!(options(1, u64::MAX).backoff(33), ms(u64::from(u32::MAX)));
-   ```
+1. **The back-off doubling: resolved in `6d59a54`.** The previous review of `d22b6c8` failed this slice on this point. Before the fix, `BackoffOptions::backoff` capped the doubling factor at `u32::MAX`, so its test asserted 2^32 - 1 ms at the 33rd consecutive error, where Go's source gives 2^32 ms. Now `backoff` (`crates/gotoes/src/backoff/options.rs:126-135`) doubles the wait itself, saturating, and stops once the wait reaches `max_backoff`. The result is `min(initial x 2^(count-1), max)`, as Go's float product capped by `MaxBackoff` gives (`internal/stream/channel.go:62-67`). The new test `given_a_longest_wait_far_above_the_first_then_the_wait_doubles_past_32_doublings_as_gos_does` asserts:
+   - 2^31 ms at the 32nd error, 2^32 ms at the 33rd and 2^40 ms at the 41st;
+   - with a longest wait of 2^40 ms, that longest wait at count `u32::MAX`, where the loop stops early.
 
-   The implementation (`crates/gotoes/src/backoff/options.rs:124-130`) caps the factor at `u32::MAX` once there are 32 or more doublings:
-
-   ```rust
-   let factor = 1_u32.checked_shl(doublings).unwrap_or(u32::MAX);
-   ```
-
-   Go (`internal/stream/channel.go:62-67`) computes `min(InitialBackoff * 2^(n-1), MaxBackoff)` in float64, so the wait keeps doubling until it reaches `MaxBackoff`. With a 1 ms initial back-off and a longest wait above 2^32 ms, Go waits 2^32 ms (4294967296 ms) at the 33rd consecutive error, and 2^33 ms at the 34th. Rust waits 4294967295 ms at the 33rd error and at every error after it. Whenever `max_backoff` is above `initial_backoff * (2^32 - 1)` (with the default 10 ms initial back-off, a longest wait above about 497 days), Rust stops below the longest wait Go would reach.
-
-   `MAPPING.md` says only "the doubling saturating rather than overflowing". That describes saturating at the top of `Duration`, not capping the factor at `u32::MAX`, and `TIDY.md` has no entry for this difference. Go's default options (10 ms, 5 s) are not affected. Under CLAUDE.md ("Go is the reference for behaviour"; do not settle a difference in Rust), the slice should do one of two things:
-   - compute the factor so that the wait keeps doubling up to `max_backoff`, for example by saturating the `Duration` product over `2^doublings` held in a wider type, or by stopping as soon as the product reaches `max_backoff`, and assert Go's value (2^32 ms at the 33rd error);
-   - or record the cap as a difference from Go in `MAPPING.md` and `TIDY.md` for the founder.
-
+   These are Go's values. The `MAPPING.md` row now says the doubling stops once it reaches `max_backoff`, and the adapter's documentation dropped "saturating".
 2. Recorded differences, not findings. Each of the following is a Rust-only assertion that `MAPPING.md` or `TIDY.md` records as an approved difference or as a type-range matter:
    - the zero back-off refusal (`given_a_zero_back_off_then_each_setter_refuses_it`; `TIDY.md` slice A8 item 4, and the `ZeroBackoff` row);
    - `huge.backoff(2) == Duration::MAX`, which is outside Go's `time.Duration` range;
    - the `SnapshotError` kind `Other` for a builder's error (the `SnapshotError` row and `TIDY.md`).
+3. **`EventBatch::prepare` is now a lazy iterator (also in `6d59a54`).** The new tests are:
+   - `given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterator_reaches_it`;
+   - `given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended`;
+   - `given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept`.
+
+   They assert three things:
+   - Each event is prepared only when the iterator reaches it. Go's stores call `PrepareBatchEvent` and check each event inside one loop (`memorystore/append.go:52-69`), so a later event is never prepared before an earlier one is checked.
+   - The iterator ends after the first refusal, as Go's loop returns at the first refusal.
+   - A batch keeps every optional value, compared with `PreparedEvent::prepare` alone.
+
+   Each agrees with Go's source and with the updated `MAPPING.md` row. The existing tests still check the batch's earlier behaviour, now through `.collect()`.
 
    The other Rust-only tests check Rust-side properties: `Send` futures, `Unpin`/`Debug`, `Clock` through `&C`/`Arc<C>`, the `StreamState` builders and `source()` chains. None contradicts Go's source.
 
