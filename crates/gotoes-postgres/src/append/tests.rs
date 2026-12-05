@@ -6,12 +6,13 @@ mod prepare_tests;
 mod result_tests;
 mod text_tests;
 
-use gotoes::{Origin, SeqRefMarker, find_seq_ref_markers};
-
-use gotoes::{EventKey, PreparedEvent};
+use gotoes::{EventKey, Origin, PreparedEvent, SeqRefMarker, find_seq_ref_markers};
 
 /// An event of the quote domain with `data` and the markers given, each
-/// located in `data` and naming its position.
+/// located in `data` and naming its position. Built by hand, not with
+/// `PreparedEvent::prepare`: these tests need data `prepare` does not
+/// write (a marker inside a string, a marker the payload's encoding would
+/// not hold, data that is not a payload's encoding at all).
 fn quote_event(id: &str, data: &str, references: &[(i64, usize)]) -> PreparedEvent {
     let markers: Vec<SeqRefMarker> = references
         .iter()

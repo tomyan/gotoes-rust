@@ -2,9 +2,9 @@
 //! tests append through `Store.AddEvent` and `Store.AddEventBatch` with
 //! registry-typed payloads and read back through `QueryEvents` and
 //! `GetEventBySeq`. None of those exists yet, so these tests append through
-//! [`Appender::append_batch`] with the stand-in [`PreparedEvent`], which
-//! holds what Go's `store.PrepareBatchEvent` would return for the Go
-//! test's event, and read the table with SQL. Each test names the Go test
+//! [`Appender::append_batch`], or the store's append on the same, with
+//! each Go test's event prepared by [`PreparedEvent::prepare`] from Go's
+//! payload types, and read the table with SQL. Each test names the Go test
 //! it was ported from, or says that it has none.
 
 mod classify_tests;
@@ -24,8 +24,9 @@ use std::future::poll_fn;
 use std::time::Duration;
 
 use gotoes::{
-    EventKey, Origin, PreparedEvent, SeqRefMarker, find_seq_ref_markers, random_seq_ref_marker,
+    BatchContext, EventParams, EventSeqRef, Payload, PreparedEvent, random_seq_ref_marker,
 };
+use serde::Serialize;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use tokio::sync::mpsc;
@@ -215,60 +216,65 @@ impl StoredRow {
     }
 }
 
-/// The key of Go's `postgresBatchParams` with the store's default owner.
-fn batch_key(id: &str) -> EventKey {
-    EventKey {
-        owner: "default".to_owned(),
-        namespace: "batch-tests".to_owned(),
-        aggregate_type: "order".to_owned(),
-        aggregate_id: "order-1".to_owned(),
-        id: id.to_owned(),
-    }
+/// Go's `TestEvent`, registered as `test_event_v1` by the Go tests.
+#[derive(Serialize)]
+struct TestEvent {
+    message: String,
 }
 
-/// What Go's `store.PrepareBatchEvent` returns for
-/// `postgresBatchParams(id, message)`: a `TestEvent` registered as
-/// `test_event_v1`, on a store whose default owner is `default`.
+impl Payload for TestEvent {
+    const SCHEMA_TYPE: &'static str = "test_event_v1";
+}
+
+/// Go's `BatchReferenceEvent`, registered as `batch_reference_event_v1`.
+#[derive(Serialize)]
+struct BatchReferenceEvent {
+    event_seq: EventSeqRef,
+}
+
+impl Payload for BatchReferenceEvent {
+    const SCHEMA_TYPE: &'static str = "batch_reference_event_v1";
+}
+
+/// `params` prepared at `position` as Go's `store.PrepareBatchEvent`
+/// prepares it on a store whose default owner is `default`, with random
+/// markers, as a store draws them.
+fn prepared<P: Payload>(position: usize, params: EventParams<P>) -> PreparedEvent {
+    let mut batch = BatchContext::new("default", CREATED, random_seq_ref_marker);
+    PreparedEvent::prepare(position, params, &mut batch).expect("prepare the event")
+}
+
+/// Go's `postgresBatchParams(id, message)`, prepared.
 fn test_event(id: &str, message: &str) -> PreparedEvent {
-    PreparedEvent {
-        key: batch_key(id),
-        schema_type: "test_event_v1".to_owned(),
-        data: serde_json::json!({ "message": message }).to_string(),
-        erasure_expires_at: None,
-        origin: Origin::default(),
-        markers: Vec::new(),
-    }
+    let payload = TestEvent {
+        message: message.to_owned(),
+    };
+    let params = EventParams::new("order", "order-1", payload)
+        .with_namespace("batch-tests")
+        .with_id(id);
+    prepared(0, params)
 }
 
-/// What Go's `store.PrepareBatchEvent` returns for a `BatchReferenceEvent`
-/// whose `EventSeq` names `position`: the data holds a drawn marker where
-/// the sequence goes, located as Go locates it.
+/// A `BatchReferenceEvent` whose `EventSeq` names `position`, prepared for
+/// the position after it: the data holds a drawn marker where the sequence
+/// goes.
 fn reference_event(id: &str, position: usize) -> PreparedEvent {
-    let marker = random_seq_ref_marker().expect("draw a marker");
-    let data = format!(r#"{{"event_seq":{marker}}}"#);
-    let markers = find_seq_ref_markers(
-        data.as_bytes(),
-        &[SeqRefMarker {
-            marker,
-            batch_index: position,
-            ..SeqRefMarker::default()
-        }],
-    )
-    .expect("locate the marker");
-    PreparedEvent {
-        key: batch_key(id),
-        schema_type: "batch_reference_event_v1".to_owned(),
-        data,
-        erasure_expires_at: None,
-        origin: Origin::default(),
-        markers,
-    }
+    let payload = BatchReferenceEvent {
+        event_seq: EventSeqRef::new(position),
+    };
+    let params = EventParams::new("order", "order-1", payload)
+        .with_namespace("batch-tests")
+        .with_id(id);
+    prepared(position + 1, params)
 }
 
-/// The sequence a stored `BatchReferenceEvent` names.
+/// The sequence a stored `BatchReferenceEvent` names: its `EventSeqRef`,
+/// `{"batch_index":N}`, holds the sequence once stored.
 fn referenced_seq(row: &StoredRow) -> i64 {
     let data: serde_json::Value = serde_json::from_str(&row.data).expect("stored JSON");
-    data["event_seq"].as_i64().expect("an integer sequence")
+    data["event_seq"]["batch_index"]
+        .as_i64()
+        .expect("an integer sequence")
 }
 
 /// The row stored at `seq`.
