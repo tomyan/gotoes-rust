@@ -1,5 +1,87 @@
-Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
+Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
 Verdict: capped
+
+# Test-adversary review of slice D1, confirm of round 2 (after the cap)
+
+Reviewed: 0ee8654ffdfbe3374263d7b9c7f6416562734863 (`git diff 9c528eb 0ee8654`).
+That commit adds a test for R2-12 in `tests/projection/traits.rs`. It also
+moves `Rollup`'s serde derive onto a private `RollupJson` (`remote =
+"Rollup"`), and `Rollup`'s `Serialize` and `Deserialize` implementations
+call it. As the brief asks, I tried wrong implementations of the changed
+serde code only. Each variant was applied in a fresh worktree and run with
+`timeout 300 cargo nextest run -p gotoes-projection --no-fail-fast`. The
+baseline runs 60 tests, all passing.
+
+## R2-12 re-run
+
+`WriteError::existing_seq` reading only the `Store` arm is now refused by
+`traits::a_stream_error_passes_on_its_source_and_sequence`.
+
+## Variants of the changed serde code (`src/rollup.rs`)
+
+| # | Variant | Caught by | Class |
+|---|---------|-----------|-------|
+| C-1 | `Deserialize` calls `RollupJson::deserialize(deserializer)` without `ObjectOnly` | `rollup::tests::an_array_of_the_fields_is_refused`, `rollup::tests::deserialize_named_on_the_type_refuses_an_array` | caught |
+| C-2 | `through_seq` loses `with = "through_seq"` | 6 tests, among them `rollup::tests::no_sequence_is_written_and_read_as_zero` | caught |
+| C-3 | `state` loses `deserialize_with = "present"` | `rollup::tests::absent_and_null_fields_and_bad_values_are_refused` | caught |
+| C-4 | `state` declared first in `RollupJson` (field order) | `rollup::tests::the_json_has_gos_field_names_in_gos_order` | caught |
+| C-5 | `#[serde(default)]` on `through_sequence` | `rollup::tests::absent_and_null_fields_and_bad_values_are_refused` | caught |
+| C-6 | `#[serde(default)]` on `projection` | same | caught |
+| C-7 | `version` given a default of 1 | same | caught |
+| C-8 | `deny_unknown_fields` added to `RollupJson` | none (nor any doc test) | (b) |
+
+## Surviving variant
+
+### C-8. `Rollup` refuses a field it does not have (class (b))
+
+```diff
+@@ struct RollupJson (src/rollup.rs)
+ #[serde(
+-    remote = "Rollup",
++    remote = "Rollup", deny_unknown_fields,
+     bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>")
+ )]
+```
+
+No test caught it. Area A of `MAPPING.md` (line 20) says that a field the
+type does not have, met while decoding JSON, is "ignored", as Go's decoder
+ignores it. With the variant, `Rollup<S>` refuses
+`{"projection":"p","version":1,"through_sequence":0,"state":3,"extra":1}`.
+An author could add the attribute in the belief that stricter decoding is
+correct; it takes no intent to defeat a test. The crate's own writer never
+adds a field, so the result changes only for a rollup written by another
+writer: class (b). The loader decodes through `Stored`, not `Rollup`, so
+`Loader::fast_load` is unaffected.
+
+Test needed: in `src/rollup/tests.rs`, decoding that JSON as `Rollup<u32>`
+must succeed, with `state` 3.
+
+## Class (c) variants that passed
+
+None.
+
+## Bound beyond every size the tests use
+
+Round 1 variant 7 (SHA-256 writing the bit length as 32 bits) is unchanged.
+It is listed in round 1 below and does not fail the slice.
+
+## Entries for TIDY.md
+
+- `reviews/D1/adversary.md`, confirm of round 2, variant C-8: adding
+  `deny_unknown_fields` to `RollupJson` passes the suite, so `Rollup<S>`
+  would refuse a field it does not have, which Area A says is ignored.
+  Class (b). Test that would refuse it: decoding
+  `{"projection":"p","version":1,"through_sequence":0,"state":3,"extra":1}`
+  as `Rollup<u32>` succeeds with `state` 3, in `src/rollup/tests.rs`.
+
+---
+
+# Earlier rounds (history)
+
+The round 2 report (written at
+`Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717` with `Verdict: capped`)
+and the round 1 report it contains follow unchanged.
+
 
 # Test-adversary review of slice D1 (`gotoes-projection`), round 2 of 2
 

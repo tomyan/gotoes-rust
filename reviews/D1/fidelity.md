@@ -1,7 +1,38 @@
-Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
+Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
 Verdict: pass
 
-# Fidelity review, slice D1, round 2
+# Fidelity review, slice D1, round 3
+
+Reviewed: 0ee8654ffdfbe3374263d7b9c7f6416562734863. The changes since round 2 (`git diff 9c528eb 0ee8654`) are:
+- `Rollup` no longer carries the serde derive. The derive is now on a private `RollupJson` with `remote = "Rollup"`, which keeps the same field renames, the same `through_seq` codec and the same `present` check on `state`. `Rollup`'s `Serialize` and `Deserialize` impls call `RollupJson`, and `Deserialize` still goes through `ObjectOnly`.
+- Two tests were added.
+- TIDY D1 item 8 was added.
+
+MAPPING.md is unchanged since round 2. Its `Rollup` row already says "implements `Serialize` ... and `Deserialize` ..., decoding from a JSON object only".
+
+I ran `cargo test -p gotoes-projection` at 0ee8654 with `CARGO_BUILD_JOBS=4` and a 600 s timeout. Every result was ok: 18 unit tests, 42 integration tests, 8 doc tests and 1 compile_fail doc test.
+
+## Ported Go tests
+
+`git diff 9c528eb 0ee8654` does not touch `tests/projection/fold.rs`, `loader.rs`, `writer.rs`, `support.rs`, `counter.rs` or `errors.rs`, nor any existing assertion in `src/rollup/tests.rs` or `traits.rs`. So the round 1 table holds unchanged: all 13 Go test functions, and all 18 rows counting table cases, are ported. None is missing and none is weakened. The existing JSON tests in `src/rollup/tests.rs` all still pass against the moved derive: Go's field names and order, `through_sequence` 0 for `None`, and the refusals of absent and `null` fields.
+
+## The new tests, and what supports each
+
+| Rust test | Support |
+|---|---|
+| `src/rollup/tests.rs::deserialize_named_on_the_type_refuses_an_array` | Calling `Rollup::<u32>::deserialize` directly refuses an array and reads the object, with `state` 3. Go's `encoding/json` refuses an array for a struct, and the `Rollup` row says "decoding from a JSON object only". |
+| `traits.rs::a_stream_error_passes_on_its_source_and_sequence`, new assertions | `WriteError::Fold(FoldError::Stream(..))` and `WriteError::Store(..)` both give the held store error's `existing_seq` (7 and 6). Go wraps the store error with `%w` (`append projection rollup: %w`), and the `WriteError` row says `existing_seq` is the held error's. |
+
+No new test asserts behaviour that is supported by neither Go nor a MAPPING row.
+
+## Verdict
+
+Pass. Nothing is missing or weakened.
+
+---
+
+
+# Round 2 (history), at 9c528ebb36a62c3b7316d97a88644d6e25bf6717
 
 Reviewed: 9c528ebb36a62c3b7316d97a88644d6e25bf6717. The changes since round 1 (`git diff 0ad8a5e 9c528eb`) are three: rollups now decode from a JSON object only (`src/object_only.rs`, used by `Rollup` and by the loader's `Stored`); `FoldError`, `WriteError` and `FastLoadError` now also pass on `conflict_reason` and `batch_position`; and there are new tests. The MAPPING rows for `FoldError`, `Rollup`, `WriteError`, `Loader` and `FastLoadError` were updated to match, and TIDY.md "2026-12-05, slice D1" gained item 7.
 

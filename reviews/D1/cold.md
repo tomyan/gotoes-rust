@@ -1,5 +1,24 @@
-Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
-Verdict: fail
+Commit: 0ee8654ffdfbe3374263d7b9c7f6416562734863
+Verdict: pass
+
+Second confirm pass on slice D1 at 0ee8654 (`git diff 9c528eb 0ee8654`). Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at 0ee8654 exited 0 ("full gate passed"). Earlier rounds are kept below as history.
+
+## Confirm-pass finding A, checked at 0ee8654
+
+A. Public inherent `Rollup::serialize` and `Rollup::deserialize`: resolved.
+   - `Rollup` no longer derives serde. The derive is on a private `RollupJson<S>` with `#[serde(remote = "Rollup")]` (`crates/gotoes-projection/src/rollup.rs:59-76`), so the inherent functions serde writes belong to a private type.
+   - `Rollup`'s only `serialize` and `deserialize` are the trait impls. `deserialize` goes through `ObjectOnly` (`rollup.rs:77-89`).
+   - The derive attributes are gone from `public-surface.txt`.
+   - I re-ran my scratch program against 0ee8654, using `let mut de = serde_json::Deserializer::from_str(r#"["p",1,0,3]"#)`. `Rollup::<u32>::deserialize(&mut de)` and `serde_json::from_str::<Rollup<u32>>` both now return `Err("invalid type: sequence, expected struct Rollup")`.
+   - The new test `deserialize_named_on_the_type_refuses_an_array` (`src/rollup/tests.rs`) covers this path and checks that an object still decodes.
+   - `TIDY.md` D1 item 8 records the same pattern in `gotoes` for the founder.
+
+No new finding. The diff to the crate changes only `rollup.rs`, its tests, `public-surface.txt` and one test in `tests/projection/traits.rs`.
+
+---
+
+# First confirm pass (9c528eb, verdict fail), kept as history
+
 
 Confirm pass on slice D1 at 9c528eb (`git diff 0ad8a5e 9c528eb`). Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at 9c528eb exited 0 ("full gate passed"). Round 1 (0ad8a5e, verdict fail) is kept below as history.
 
