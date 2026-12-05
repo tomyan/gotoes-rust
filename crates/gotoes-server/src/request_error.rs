@@ -3,18 +3,11 @@
 use std::fmt;
 
 use gotoes::{ParseSeqError, StoreError, StoreErrorKind};
+use gotoes_protocol::QueryOptionsError;
 use http::StatusCode;
 
 #[cfg(test)]
 mod tests;
-
-/// Go's store's text for `from_primary` on a live query
-/// (`internal/store/query_options.go`, `fromPrimaryLiveError`).
-const FROM_PRIMARY_ON_LIVE_QUERY: &str = "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the store's shared reader";
-
-/// Go's store's text for `at_least` on a live query
-/// (`internal/store/query_options.go`, `atLeastSequenceLiveError`).
-const AT_LEAST_SEQUENCE_ON_LIVE_QUERY: &str = "QueryOptions.AtLeastSequence applies to historical queries only; a live query (Stream) with it is refused";
 
 /// Why [`crate::stream_options`] refused a stream request: every reason a
 /// stream request is refused before streaming, whether the fault is the
@@ -72,11 +65,20 @@ impl StreamRequestError {
 
 impl fmt::Display for StreamRequestError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::InvalidLastEventId(_) | Self::LastEventIdNotText => "invalid Last-Event-ID",
-            Self::FromPrimaryOnLiveQuery => FROM_PRIMARY_ON_LIVE_QUERY,
-            Self::AtLeastSequenceOnLiveQuery => AT_LEAST_SEQUENCE_ON_LIVE_QUERY,
-        })
+        match self {
+            Self::InvalidLastEventId(_) | Self::LastEventIdNotText => {
+                formatter.write_str("invalid Last-Event-ID")
+            }
+            // Go's store's texts (`internal/store/query_options.go`,
+            // `fromPrimaryLiveError` and `atLeastSequenceLiveError`), which
+            // `gotoes-protocol` writes.
+            Self::FromPrimaryOnLiveQuery => {
+                QueryOptionsError::FromPrimaryOnLiveQuery.fmt(formatter)
+            }
+            Self::AtLeastSequenceOnLiveQuery => {
+                QueryOptionsError::AtLeastSequenceOnLiveQuery.fmt(formatter)
+            }
+        }
     }
 }
 
