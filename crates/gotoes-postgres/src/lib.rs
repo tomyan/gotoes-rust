@@ -144,7 +144,6 @@ mod literal;
 )]
 mod notification;
 mod pq_text;
-mod reader_error;
 #[cfg_attr(
     not(test),
     expect(
@@ -153,6 +152,7 @@ mod reader_error;
     )
 )]
 mod reader_error_log;
+mod reader_failure;
 #[cfg_attr(
     not(test),
     expect(
@@ -183,7 +183,7 @@ mod table_name;
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use error::Error;
-pub use reader_error::{
+pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep,
 };
 pub use table_name::{TableName, TableNameError};

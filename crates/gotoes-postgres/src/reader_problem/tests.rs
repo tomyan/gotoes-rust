@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use crate::reader_error::golden_tests::{Fields, cause, fields, timestamp, watermark};
+use crate::reader_failure::golden_tests::{Fields, cause, fields, timestamp, watermark};
 use crate::reader_problem::{
     FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, Timestamp,
     reader_retry_delay,

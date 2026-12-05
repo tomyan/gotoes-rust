@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Duration;
 
-use crate::reader_error::golden_tests::{NOT_DUE, golden, steps};
+use crate::reader_failure::golden_tests::{NOT_DUE, golden, steps};
 use crate::{ErasureOverdue, ErasureReport, ReaderErrorCause, ReaderStep};
 
 /// Each step with the name of its Go constant, matched with no wildcard so

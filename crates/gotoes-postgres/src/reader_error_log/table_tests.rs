@@ -9,13 +9,13 @@ use std::collections::BTreeSet;
 
 use std::num::NonZeroU32;
 
-use crate::reader_error::golden_tests::{
-    Attribute, LevelCase, NOT_DUE, after, cause, golden, instant_of, moment, nanoseconds, next,
-    report, since, step_with, watermark,
-};
 use crate::reader_error_log::{
     ERASURE_OVERDUE_ALERT, LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level,
     default_log_record,
+};
+use crate::reader_failure::golden_tests::{
+    Attribute, LevelCase, NOT_DUE, after, cause, golden, instant_of, moment, nanoseconds, next,
+    report, since, step_with, watermark,
 };
 use crate::table_name::tests::table_name;
 use crate::{Next, ReaderFailure, ReaderStep};

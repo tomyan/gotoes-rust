@@ -4,7 +4,7 @@
 //! `readerProblem.record` returns for each failed attempt of a run of
 //! failures and successes, with the delay the problem's owner then sets.
 
-use crate::reader_error::golden_tests::{
+use crate::reader_failure::golden_tests::{
     Event, NOT_DUE, after, cause, fields, golden, nanoseconds, step_with, timestamp, watermark,
 };
 use crate::reader_problem::{
