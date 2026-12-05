@@ -1,7 +1,32 @@
-Commit: 14c086e9b02b859c75e109ac4fe1d997ac45cb7d
+Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
 Verdict: capped
 
-# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc and 14c086e
+# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e and d1b7248
+
+## Confirmed at d1b7248 (not a third round)
+
+A confirm-only pass over `git diff 14c086e d1b7248`. In the kit's library code only `contract/start_position.rs` changes: `assert_start_position` asserts that the runtime is the multi-thread flavour before its first case, where at 14c086e `live_from_now_racing_appends` asserted it inside its `named` block (that block is only re-indented). `tests/memory_store.rs` adds `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store`: on a `current_thread` runtime it runs the suite with a factory (`Unmade`) whose `store` panics with another message, and wants the runtime message.
+
+Own worktree and target directory under the scratch directory, removed afterwards. Every run was `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run --no-fail-fast -p gotoes-testkit -p gotoes-memorystore`; the unchanged commit passes all 330 tests. Only the changed lines were weakened.
+
+| Variant | Edit (against d1b7248) | Result |
+|---|---|---|
+| RT1 | the check moved back into the race case, inside `named`, before its store (the 14c086e form) | caught: `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store` |
+| RT2 | the check deleted | caught: `..._makes_no_store`, `given_a_runtime_of_one_thread_then_the_start_position_suite_fails_at_once` ("test did not panic") |
+| RT3 | the check after `historical_cases` | caught: `..._makes_no_store` |
+| RT4 | the check after `live_cases`, before the time cases | caught: `..._makes_no_store` |
+| RT5 | the check at the end, after the time cases | caught: `..._makes_no_store` |
+| RT6 | the check at the top of `live_cases`, before `live_from_now` | caught: `..._makes_no_store` |
+| RT7 | `flavor != RuntimeFlavor::CurrentThread` in place of `== MultiThread` | passes; equivalent: `RuntimeFlavor` in the locked Tokio (1.54.1) has the two variants only |
+| RT8 | `debug_assert!` in place of `assert!` | **passes**, class (b) |
+
+**RT1 to RT6 are refused.** Each lets a store be made on a one-thread runtime before the check, and `Unmade` panics with its own message at the first store, which `should_panic(expected = ...)` refuses. RT1 shows the new test is needed: `..._fails_at_once` alone does not refuse the 14c086e placement. RT2 also shows what the check guards: without it the whole suite passes on a one-thread runtime, the race case included, without a writer running beside its reader.
+
+**RT8, class (b).** The check is a precondition, and `debug_assert!` is a form an author can choose for one without intent. In a build without debug assertions (`cargo test --release`, or a profile that sets `debug-assertions = false`) the check is gone, and, as RT2 shows, the suite then passes on a one-thread runtime without racing a writer against the open; `#[tokio::test]` gives a one-thread runtime by default, so the application that writes the plain attribute is the one the check is for. It is (b) and not (a) because it changes the result only for test runs built without debug assertions, which are unusual. No test in the debug profile can refuse it. Test needed: the two one-thread tests run in a profile without debug assertions as well (for example `scripts/check deep` running `cargo nextest run --cargo-profile release -p gotoes-testkit -E 'test(/one_thread/)'`).
+
+**No existing survivor becomes worse.** Two survivors touch the race case. R3 (two iterations, not twenty) no longer applies as written, because its diff context holds the old check; written again on the new code (`0..20` to `0..2` in `live_from_now_racing_appends`) it still passes (330 passed), with the same reach and class (b). R1 (`start_race.rs`, unchanged) applies as written and still passes (330 passed), class (a) as before. No other survivor edits `start_position.rs` or `tests/memory_store.rs`, and `fault_tests.rs` is unchanged, so every fault that refused a variant still breaks the store in the same way. The `refused!` tests that call `live_from_now_racing_appends` directly no longer pass through the runtime check; the function is `pub(super)`, so no application reaches it without `assert_start_position`.
+
+The verdict stays `capped`: 25 variants of class (a) or (b) pass (14 of class (a), 11 of class (b)), the 24 of 14c086e and RT8. RT8 is added to "Entries for TIDY.md".
 
 ## Confirmed at 14c086e (not a third round)
 
@@ -1307,7 +1332,7 @@ A sixth, D4 (the snapshot case ignores a refused append), is A6b above, caught b
 
 ## Entries for TIDY.md
 
-One entry per variant of class (a) or (b) that still passes at 14c086e (round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc and 14c086e), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6, and DR2 and DR7 (added at 4aa7abc) are refused at 14c086e; their entries are removed. The 24 that remain are as at 7de5239:
+One entry per variant of class (a) or (b) that still passes at d1b7248 (round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e and d1b7248), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6, and DR2 and DR7 (added at 4aa7abc) are refused at 14c086e; their entries are removed. 24 are as at 7de5239; RT8 is added at d1b7248:
 
 - `reviews/TK1/adversary.md`, N5, class (a): `historical_read` reads as many events as appended, without comparing their sequences. Test needed: a fault that yields a historical query's events newest first, refused by `lifecycle::historical_without_start` and `historical_after_close`.
 - `reviews/TK1/adversary.md`, N6, class (a): `historical_after_close` appends both events before the close. Test needed: a fault under which `add_event` is refused after a close, refused by `lifecycle::historical_after_close`.
@@ -1333,3 +1358,4 @@ One entry per variant of class (a) or (b) that still passes at 14c086e (round 2,
 - `reviews/TK1/adversary.md`, SR4, class (b): the random case's batch holds 20 events, not 200. Test needed: the test of SR3.
 - `reviews/TK1/adversary.md`, D2, class (b): the snapshot case counts an appending task that panicked as an append that finished. Test needed: a fault whose `add_event` panics for the event `during`, refused by `assert_snapshot_append` (for example `refused!(snapshot_append_refuses_a_panicking_append: Plain(Fault::PanicOn("during")), super::assert_snapshot_append)`).
 - `reviews/TK1/adversary.md`, D8, class (b): the snapshot case passes when the builder was never called. Test needed: a fault whose `append_event_from_snapshot` returns a sequence without calling the builder, refused by `assert_snapshot_append`.
+- `reviews/TK1/adversary.md`, RT8, class (b): `assert_start_position` checks the runtime with `debug_assert!`, so a build without debug assertions runs the suite on a one-thread runtime and passes it without racing. Test needed: the two one-thread tests in `tests/memory_store.rs` (`given_a_runtime_of_one_thread_then_the_start_position_suite_fails_at_once`, `..._makes_no_store`) run in a profile without debug assertions as well, for example from `scripts/check deep`.

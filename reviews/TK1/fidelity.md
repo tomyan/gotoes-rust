@@ -1,5 +1,31 @@
-Commit: 14c086e9b02b859c75e109ac4fe1d997ac45cb7d
+Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
 Verdict: pass
+
+# Fidelity review, slice TK1 (round eight, re-confirm at d1b7248)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit d1b7248 against round seven's 14c086e (`git diff 14c086e
+d1b7248`; 23a528d committed review reports only). Kit paths are under
+`crates/gotoes-testkit/`.
+
+At d1b7248, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory
+(`/tmp/claude-0/s/462971707729/scratchpad/tk1-target`): kit 154 unit, 11
+(10 + the new one) and 4 integration; memory store 155 unit, 9, 1 and 4
+integration.
+
+## Round eight: verdict
+
+Pass. No Go-mapped case changed; nothing is missing or weakened.
+
+| Change | Effect on Go cases | Status |
+|---|---|---|
+| `src/contract/start_position.rs`, `assert_start_position`: the multi-thread flavour check moves from inside `live_from_now_racing_appends` to the top of the suite, before `historical_cases` | Every case still runs, in the same order, with the same inputs and assertions. The race case (Go's "Given concurrent appends around query setup when live queries start from now ...") still makes one store and runs `start_race::race_once` 20 times; only its body's indentation changed. On a multi-thread runtime the check passes, so the suite's behaviour is unchanged; both callers (`gotoes-memorystore/tests/contracts.rs:44`, `gotoes-testkit/tests/memory_store.rs:40`) use `multi_thread, worker_threads = 2`. | no Go case lost or weakened |
+| `tests/memory_store.rs`, new `given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store` (with factory `Unmade`, whose `store` panics) | Kit-only test of the kit's runtime precondition. Not Go-mapped: Go's goroutines have no runtime flavour; the precondition is the Rust form recorded in `MAPPING.md` (area T, "A suite is an async function") and `TIDY.md` TK1 items 5 and 17. It asserts nothing about store behaviour. | supported by MAPPING.md row; not unsupported behaviour |
+| `MAPPING.md`, `TIDY.md`: text says the suite fails before it makes a store; TIDY item 17 records why | Documentation only | n/a |
+
+The round-seven table of Go tests and their status stands unchanged below.
+
 
 # Fidelity review, slice TK1 (round seven, re-confirm at 14c086e)
 

@@ -1,5 +1,95 @@
-Commit: 14c086e9b02b859c75e109ac4fe1d997ac45cb7d
+Commit: d1b7248359d5a1cb284f97b20f310e72e826809b
 Verdict: pass
+
+# Cold review, slice TK1: sixth confirm pass (the runtime check comes first)
+
+Checked `git diff 14c086e d1b7248`. 23a528d changes only `reviews/TK1/`.
+Outside `reviews/`, d1b7248 changes four files:
+- `MAPPING.md`: area T's "A suite is an async function" paragraph;
+- `TIDY.md`: TK1 items 5 and 17;
+- `crates/gotoes-testkit/src/contract/start_position.rs`;
+- `crates/gotoes-testkit/tests/memory_store.rs`.
+
+Nothing else changed. `crates/gotoes-testkit/public-surface.txt` is
+unchanged. `start_position.rs` has 240 lines.
+
+I ran `scripts/check full` at d1b7248 in a scratch worktree, with its own
+target directory and CARGO_BUILD_JOBS=4. It exited 0 with "full gate
+passed" (2042 tests run, 2042 passed).
+
+## The change
+
+- `start_position.rs:30-34`: `assert_start_position` now checks the runtime
+  flavour first, before `historical_cases`. On a runtime of one thread no
+  case runs and no store is made. The assertion and its message are the
+  same as before. `live_from_now_racing_appends` (`:133-142`) no longer
+  checks; only its indentation changed otherwise.
+- Its other callers are the five `refused!` tests in `fault_tests.rs:82-83`
+  and `:195-197`. Those run on `Builder::new_multi_thread()`
+  (`fault_tests.rs:29`), so removing the check from the case does not leave
+  a race case on one thread.
+- The signature is unchanged:
+  `pub async fn assert_start_position<F: StoreFactory>(factory: &F)`. This
+  matches `MAPPING.md:960`, which is unchanged.
+- The `# Panics` doc (`:24-28`) now says the suite panics on a runtime of
+  one thread, before any store is made. That is what the code does.
+- Go has no runtime flavour, and this check was already in the slice at
+  14c086e. Moving it changes no behaviour that Go defines.
+
+## The new test
+
+`tests/memory_store.rs:92-109`: `Unmade::store` panics with "a store was
+made before the runtime was checked". The test expects "the suites need a
+runtime of more than one thread". If any case made a store before the
+check, the panic message would not match and the test would fail. So the
+test tells the new order from the old one.
+
+## The mutation claim (TIDY item 17)
+
+In a separate scratch worktree I made `ManualSleep::poll` return
+`Poll::Ready(())` at once (`clock.rs:234`), with its own clean target
+directory. I then ran `cargo nextest run -p gotoes-testkit` twice:
+- Each run ended in about 10 s, with 7 failures, all in `clock::tests`.
+- The mutant is caught.
+- Both one-thread tests passed, and nothing timed out.
+
+This supports item 17. My time was 10 s, against its 7 s, on a machine
+shared with other reviewers.
+
+One caution for whoever repeats this. My first runs shared a target
+directory with the unmutated worktree. In those runs cargo ran stale
+binaries: the new test seemed to fail, and later it ran with no rebuild at
+all. A clean target directory removed this. It is a fault in how I first
+ran the check, not in the slice.
+
+## Text
+
+- `MAPPING.md` area T now says that on a runtime of one thread the
+  start-position suite fails at once, before it makes a store. This matches
+  the code.
+- `TIDY.md` items 5 and 17 match the code and the diff.
+
+## Note (no change to behaviour, API or the truth of a statement)
+
+- `tests/memory_store.rs:99-100`: `let made = true; assert!(!made, ...)` is
+  an unconditional panic written so that `clippy::panic` (`Cargo.toml:46`)
+  and `assertions_on_constants` do not fire. `allow-panic-in-tests`
+  (`clippy.toml:9`) does not cover a trait method in a test file. A plain
+  `unreachable!("a store was made before the runtime was checked")` says the
+  same thing directly, and the workspace does not refuse `unreachable!`.
+  This is test code and the behaviour is right, so it does not fail the
+  review.
+
+## Findings at d1b7248
+
+None. No public item changed. The one change in behaviour (the order of
+the runtime check) is what the commit, the doc, `MAPPING.md` and `TIDY.md`
+say, and a test checks it.
+
+---
+
+Earlier record (cold review at 14c086e, verdict pass), kept below.
+
 
 # Cold review, slice TK1: fifth confirm pass (a repeat's detail tied to its case)
 
