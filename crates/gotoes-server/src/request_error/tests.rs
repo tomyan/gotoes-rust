@@ -20,6 +20,12 @@ fn given_each_refusal_then_its_status_text_and_source_are_as_go_answers() {
     let cases = [
         (&invalid, 400, "invalid Last-Event-ID", true),
         (
+            &StreamRequestError::LastEventIdNotText,
+            400,
+            "invalid Last-Event-ID",
+            false,
+        ),
+        (
             &StreamRequestError::FromPrimaryOnLiveQuery,
             500,
             "QueryOptions.FromPrimary applies to historical queries only; a live query (Stream) is served by the store's shared reader",
