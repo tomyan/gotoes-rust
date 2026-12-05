@@ -131,6 +131,19 @@ src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCau
 src/lib.rs: };
 src/lib.rs: pub use store::PostgresStore;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: impl fmt::Display for WatermarkLoadError {
+src/persisted_watermark/error.rs: impl Error for WatermarkLoadError {
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: #[derive(Debug)]
+src/persisted_watermark/error.rs: impl fmt::Display for CheckpointError {
+src/persisted_watermark/error.rs: impl Error for CheckpointError {
+src/persisted_watermark.rs: #[derive(Debug, Default)]
+src/persisted_watermark.rs: #[derive(Debug, Default)]
+src/persisted_watermark.rs: impl PersistedWatermark {
+src/persisted_watermark.rs: impl Cached {
+src/pq_text.rs: #[derive(Debug)]
+src/pq_text.rs: impl tokio_postgres::types::ToSql for PqText<'_> {
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,6 +222,8 @@ src/schema_check.rs: impl TableCatalogue {
 src/statement_cache.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/statement_cache.rs: #[derive(Debug, Default)]
 src/statement_cache.rs: impl AppendStatementCache {
+src/store/watermark.rs: impl<S: ConnectionSource> PostgresStore<S> {
+src/store/watermark.rs: impl CheckpointInsert<'_> {
 src/store.rs: #[cfg(feature = "deadpool")]
 src/store.rs: #[derive(Debug)]
 src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool> {

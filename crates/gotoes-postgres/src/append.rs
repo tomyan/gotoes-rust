@@ -51,10 +51,12 @@ use time::OffsetDateTime;
 use tokio_postgres::Client;
 
 pub(crate) use catalogue::AppendCatalogue;
-pub(crate) use error::AppendError;
 #[cfg(test)]
 pub(crate) use error::Duplicate;
+pub(crate) use error::{AppendError, PrimaryKeyReadError};
+pub(crate) use failure::sequence_taken;
 pub(crate) use notify::NotifyFailure;
+pub(crate) use result::JsonbText;
 pub(crate) use sending::{Cached, SendStatement, StatementFailure, Unprepared};
 
 use crate::TableName;

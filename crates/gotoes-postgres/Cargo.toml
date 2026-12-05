@@ -22,6 +22,8 @@ gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
+# For `tokio::sync::Mutex`: the persisted watermark's load (slice E4).
+tokio = { workspace = true, features = ["sync"] }
 tokio-postgres = { workspace = true }
 
 [dev-dependencies]

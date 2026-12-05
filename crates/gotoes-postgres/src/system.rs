@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use gotoes::Seq;
 use time::OffsetDateTime;
 
 use crate::go_json_string::json_string;
@@ -26,14 +27,14 @@ pub(crate) enum EncodeError {
     /// The gap marker for sequence `seq`.
     GapMarker {
         /// The sequence the marker fills.
-        seq: i64,
+        seq: Seq,
         /// Why it could not be encoded.
         cause: YearOutOfRange,
     },
     /// The checkpoint of `watermark`.
     Checkpoint {
         /// The watermark the checkpoint records.
-        watermark: i64,
+        watermark: Seq,
         /// Why it could not be encoded.
         cause: YearOutOfRange,
     },
@@ -59,7 +60,7 @@ impl std::error::Error for EncodeError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GapMarker {
     /// The sequence that was missing.
-    pub(crate) missing_sequence: i64,
+    pub(crate) missing_sequence: Seq,
     /// The component that found the gap.
     pub(crate) detected_by: String,
     /// When the gap was found.
@@ -84,7 +85,10 @@ impl GapMarker {
 /// A watermark: every sequence at or below `checkpoint_seq` has a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GapFilledCheckpoint {
-    /// The sequence up to which gaps are filled.
+    /// The sequence up to which gaps are filled. An `i64`, not a `Seq`:
+    /// a stored payload decodes to this type as Go decodes it, 0 and below
+    /// included, and the load then reads 0 as no watermark and refuses a
+    /// value below 0 (founder decision 36).
     pub(crate) checkpoint_seq: i64,
     /// When the checkpoint was made.
     pub(crate) checkpoint_time: OffsetDateTime,

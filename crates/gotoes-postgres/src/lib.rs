@@ -92,6 +92,8 @@ mod error_class;
     )
 )]
 mod filter_sql;
+#[cfg(test)]
+mod fixture_tests;
 #[cfg_attr(
     not(test),
     expect(
@@ -144,6 +146,14 @@ mod literal;
     )
 )]
 mod notification;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "used by the store's readers, slices E3 and E5; until then only its tests use it"
+    )
+)]
+mod persisted_watermark;
 mod pq_text;
 #[cfg_attr(
     not(test),
