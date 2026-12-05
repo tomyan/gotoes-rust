@@ -208,6 +208,3 @@ src/wire_name.rs: pub const fn known(&self) -> Option<&T> {
 src/wire_name.rs: impl<T> From<T> for WireName<T> {
 src/wire_name.rs: impl<T: fmt::Display> fmt::Display for WireName<T> {
 src/wire_name.rs: impl<T: fmt::Display> Serialize for WireName<T> {
-src/wire_name.rs: impl KnownName for HealthState {
-src/wire_name.rs: impl KnownName for HealthCondition {
-src/wire_name.rs: impl KnownName for IdempotencyConflictReason {
