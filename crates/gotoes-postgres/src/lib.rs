@@ -160,7 +160,7 @@ mod reader_error_log;
         reason = "used by the store, which later slices add; until then only its tests use it"
     )
 )]
-mod reader_failure;
+mod reader_problem;
 mod schema;
 #[cfg_attr(
     not(test),

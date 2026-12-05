@@ -166,12 +166,12 @@ src/reader_error.rs: impl fmt::Display for ReaderStep {
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/reader_failure.rs: impl Timestamp {
-src/reader_failure.rs: #[derive(Debug, Clone)]
-src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-src/reader_failure.rs: impl ReaderProblem {
+src/reader_problem.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/reader_problem.rs: impl Timestamp {
+src/reader_problem.rs: #[derive(Debug, Clone)]
+src/reader_problem.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/reader_problem.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+src/reader_problem.rs: impl ReaderProblem {
 src/schema_check/database.rs: #[derive(Debug)]
 src/schema_check/database.rs: impl fmt::Display for CheckTableError {
 src/schema_check/database.rs: impl std::error::Error for CheckTableError {
