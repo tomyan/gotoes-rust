@@ -9,8 +9,9 @@ use std::num::NonZeroU32;
 use gotoes::Seq;
 use serde::Serialize;
 
+use sha2::{Digest, Sha256};
+
 use crate::go_json::go_escaped;
-use crate::sha256::sha256;
 
 /// What the ID is a digest of, with Go's field names and order.
 #[derive(Serialize)]
@@ -49,6 +50,25 @@ pub fn rollup_id(
     owner: &str,
     through_seq: Option<Seq>,
 ) -> String {
+    let digest = Sha256::digest(identity(projection, version, owner, through_seq));
+    let mut id = String::with_capacity(7 + 64);
+    id.push_str("rollup-");
+    for byte in digest {
+        // Writing to a String cannot fail.
+        let _ = write!(id, "{byte:02x}");
+    }
+    id
+}
+
+/// The bytes the rollup ID is a digest of: the JSON
+/// `{"projection":...,"version":...,"owner":...,"through_sequence":...}` as
+/// Go's `json.Marshal` writes it, with `through_sequence` 0 for `None`.
+fn identity(
+    projection: &str,
+    version: NonZeroU32,
+    owner: &str,
+    through_seq: Option<Seq>,
+) -> String {
     let identity = Identity {
         projection,
         version,
@@ -59,12 +79,5 @@ pub fn rollup_id(
     // serde_json fails only for a map key that is not a string, or a
     // Serialize implementation that reports an error.
     let json = serde_json::to_string(&identity).unwrap_or_default();
-    let digest = sha256(go_escaped(&json).as_bytes());
-    let mut id = String::with_capacity(7 + 64);
-    id.push_str("rollup-");
-    for byte in digest {
-        // Writing to a String cannot fail.
-        let _ = write!(id, "{byte:02x}");
-    }
-    id
+    go_escaped(&json)
 }

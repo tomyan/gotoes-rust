@@ -15,6 +15,10 @@ futures-core = { workspace = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# SHA-256 for the rollup ID (founder decision 51, 2026-12-05). The
+# version and features postgres-protocol already takes, so Cargo.lock
+# holds one sha2.
+sha2 = "0.11.3"
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
