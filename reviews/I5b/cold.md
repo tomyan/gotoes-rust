@@ -1,47 +1,41 @@
-Commit: 50874b4cb4fb5a98d9014e25d3d1efdb9d50af81
-Verdict: fail
+Commit: 596178ddd11e5f4e4726533228f31957cf0d7221
+Verdict: pass
 
-## Cold review of slice I5b at `50874b4`
+## Confirm pass at `596178d`
 
-Base `ba372f0`. Go reference `/home/user/gotoes` at `d9c89c7`. I read `CLAUDE.md`, the `MAPPING.md` rows the slice touches, `TIDY.md` "2026-12-04, slice I5b", `reviews/I5b/rows.md`, and all of `git diff ba372f0 50874b4`. I compared the code with Go's `postgresstore/buffer.go`, `buffer_stats.go`, `shared_reader_failure.go` (`readerProblem.record`, `checkpointRetryAt`) and `health_evaluate.go` (`problemEscalated`, `erasureOverdueAlerting`).
+I read `git diff 50874b4 596178d`, leaving out `reviews/`. Two commits change code or text: `3b511d6` (the fixes) and `596178d` (the new test). `scripts/check full` exits 0 ("full gate passed").
 
-`scripts/check full` exits 0 ("full gate passed").
+### Round-1 findings, checked against `596178d`
 
-### What I checked and found correct
+1. **Fixed: the `MAPPING.md` row on the buffer replay's filter.** The row now says the replay runs the scripts whose entries are at 1 or above and whose covered watermarks are at 0 or above (51 of 101 scripts, 1881 steps). It says the 21 reads at a position below 0 are not made, and that the state after each is still compared. It says erased sequences below 1 are left out. This matches `has_rust_form`, `run` and `check` in `crates/gotoes-postgres/src/buffer/tests/golden.rs`, and the counts the test asserts.
+2. **Fixed: the count of whole records.** The P9 introduction (`MAPPING.md:310`) now says the 3 records whose watermark is -3 are compared on every attribute but the watermark. `596178d` makes that true:
+   - `given_the_whole_records_with_a_watermark_below_zero_then_every_other_attribute_is_gos` (`crates/gotoes-postgres/src/reader_error_log/table_tests.rs`) builds each record with the watermark `None`.
+   - It compares the level, the message, and every attribute except `watermark`, in Go's order, and asserts there are 3 such records.
+   - I checked the golden file: records 12-14 are the only ones with watermark -3. They are also the only ones with a time below the microsecond, attempt 9, a retry of 90 s and overdue ages of 120 s and 180 s, so the test comment is accurate.
+   - `TIDY.md` item 2 is reworded to match. The database test `database_tests/reader_error_tests.rs` still leaves the 3 out, and neither `MAPPING.md` nor `TIDY.md` says it covers them.
+3. **Fixed: the doc of `ReaderFailure::age`.** The doc (`crates/gotoes-postgres/src/reader_error.rs:100-107`) now matches `reader_error_log.rs`:
+   - a recoverable read, fill or checkpoint attempt is written at Error at 5 min or more (`>=`);
+   - an erasure run whose overdue age is unknown is written at Error above an hour (`>`);
+   - the age is not read for a stopped reader, or for an erasure run that measured its overdue age.
 
-- Buffer, `Option<Seq>` in place of Go's 0. `None < Some(_)` gives Go's `position < floor` (`buffer.go`; `reader_buffer.rs:130`), and `first_above`'s `Some(seq) <= position` gives Go's `Seq > seq` search (`buffer.go:59-61`; `event_buffer.rs:105-108`). Eviction sets `Some(evicted seq)` as Go's `buffer.go:51` does. Prefill takes `seq - 1` and reads 1 as `None`, which is Go's 0; the subtraction cannot overflow because `Seq >= 1`. `stats` builds `held` from the front and back entries, where Go sets `OldestSeq` and `NewestSeq` only when there are entries (`buffer.go:80-87`). `ReaderBuffer::stats` adds the watermark.
-- `EventBuffer`'s fields and `ReaderBuffer::buffer` are now private (TIDY a0fbc58 entry 6). Nothing in `buffer/` is `pub(super)` except a test helper.
-- `ReaderProblem::record` matches Go's `record` (`shared_reader_failure.go:34-45`). It sets `since` once, counts attempts, and resets `back_off` when the attempt progressed. It carries both clock readings into `ReaderFailure`.
-- `problem_escalated` and `erasure_overdue_alerting`. For readings taken out of order, `saturating_duration_since` gives zero, which is below both thresholds. Go's negative duration is below them too, so the results are the same.
-- The default log writes the watermark as `Int(0)` for `None`, as Go writes 0.
-- `StoreError` with kind `Other` for `TableNameError`, `ApplySchemaError` and `Error`. `Error` delegates to the error it holds. Go returns no sentinel from these paths.
-- Public surface: `public-items.txt` and `public-surface.txt` match the rows (`ReaderFailure` with `age()`, `BufferStats { held, watermark }`, the three `StoreError` impls). `ReaderErrorCause` moved unchanged into `reader_error/cause.rs`. No test was removed (I compared `#[test]` counts per file).
-- Every golden case left out is recorded in `TIDY.md` "2026-12-04, slice I5b", item 2: the buffer goes from 53 to 51 scripts and from 1958 to 1881 steps, 21 reads at a position below 0 are skipped, and 3 of the 15 reader-error records are left out.
+### New in this round
 
-### Findings
+`to_rust_with_watermark` is a test helper: `to_rust` now delegates to it with Go's watermark mapped as before. No library code, public item or row changed apart from the doc comment and the two text fixes. I have no new finding.
 
-1. **`MAPPING.md:302` (the row "Go's buffer driven with sequences of 0 and below") does not describe what the replay does.** The row says the replay "runs the scripts whose entries, positions, floors and watermarks are all at 0 or above, reading 0 as `None`, and counts them; the others have no Rust form."
-   - What the code does: `has_rust_form` (`crates/gotoes-postgres/src/buffer/tests/golden.rs:226`) keeps a script when its entries are at 1 or above and its `Cover` watermarks are at 0 or above. It does not look at positions or floors.
-   - Scripts with reads below 0 are still run. `run` (`golden.rs:168`) skips those reads, and `check` skips their read comparison (`golden.rs:221`). The test counts 21 such reads in the 51 scripts it runs (`golden.rs:262`).
-   - It also silently drops erased sequences below 1 from `Erase` steps (`golden.rs:180-185`). Neither the row nor `TIDY.md` mentions this. It changes nothing in Go's results, because no entry is below 1.
-   - `TIDY.md` item 2 describes the run correctly. The row was written before the code (it is the same as at `141796b`), and the code went another way.
-   - Fix: change the row to say what the test does: scripts whose entries are at 1 or above and whose covered watermarks are at 0 or above are replayed; reads at a position below 0 inside them are not made, but the state after each is still compared.
+## Round 1 at `50874b4` (verdict: fail)
 
-2. **`MAPPING.md:310` still says the Rust values are held to Go's by "15 whole records".** Since this slice, 3 of the 15 (`records/12-14`, watermark -3) are filtered out:
-   - in `reader_error_log/table_tests.rs:126-131`, which asserts `(15, 12)`;
-   - in `database_tests/reader_error_tests.rs:141-144`.
+The fixes above answer these three findings.
 
-   The sentence says the golden file holds Go's values "for ... 15 whole records". That is true of the file, but not of what the Rust values are held to. Fix: say 12 of the 15, with the reason, as `TIDY.md` item 2 does.
+1. `MAPPING.md:302`: the row said the buffer replay runs only scripts whose entries, positions, floors and watermarks are all at 0 or above. The code filters on entries at 1 or above and on covered watermarks at 0 or above. It runs scripts with reads below 0 and skips those 21 reads (`golden.rs:168`, `:221`, `:262`). It also drops erased sequences below 1 without saying so (`golden.rs:180-185`).
+2. `MAPPING.md:310`: the introduction said the Rust values are held to Go's by "15 whole records", but 3 of them (watermark -3) were filtered out in `reader_error_log/table_tests.rs` and `database_tests/reader_error_tests.rs`.
+3. `crates/gotoes-postgres/src/reader_error.rs:103-104`: the doc of `ReaderFailure::age` said the age decides Warn or Error in the default log. The level does not depend on the age for `Next::Stopped`, or for an erase attempt with a measured overdue age.
 
-3. **`crates/gotoes-postgres/src/reader_error.rs:103-104`: the doc of `ReaderFailure::age` says "It decides whether the default log writes the attempt at Warn or at Error."** That holds only for a recoverable read, fill or checkpoint attempt, and for an erase attempt whose overdue age is `Unknown`. The code (`reader_error_log.rs`, `default_log_level` and `erasure_overdue_alerting`) does not read the age in two cases:
-   - for `Next::Stopped`, which is always Error;
-   - for an erase attempt with a measured age, where the level comes from `overdue` and `previous`.
-
-   The default log is also crate-private, and the store does not call it yet. This is a public doc comment that says more than the code does. Fix: say "for a recoverable attempt of the reader or the checkpoint, and for an erasure run that could not measure its overdue age".
-
-### Not findings
-
-- The checkpoint, gap marker, erasure and append sequences are still `i64`. The brief and `TIDY.md` items 1 to 3 say this is deliberate, and the founder questions there are well-formed. I found no place where the slice decides those questions in code.
-- `instant_of` in the tests adds up to about 27 years to an `Instant`. This is test-only, and it works on Linux.
-
-All three findings are about the truth of statements, two in `MAPPING.md` and one in a public doc comment. I found no difference from Go and no public item outside the approved rows.
+Checked and correct in round 1, against Go `d9c89c7`:
+- `Option<Seq>` in the buffer: the order of a position against the floor, the first-above search, eviction, the prefill floor and `stats` (`buffer.go`).
+- `ReaderProblem::record` (`shared_reader_failure.go:34-45`).
+- The monotonic age: `problem_escalated` and `erasure_overdue_alerting` treat readings taken out of order as Go treats a negative duration (`health_evaluate.go:147-162`).
+- The watermark `None` is logged as 0.
+- `StoreError` with kind `Other` for `TableNameError`, `ApplySchemaError` and `Error`.
+- The buffer's fields are private.
+- The public surface matches the approved rows.
+- No test was removed.
