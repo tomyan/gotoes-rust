@@ -27,7 +27,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-subject_pattern='^(slice\([A-Z][0-9]+[a-z]?\)|refactor|tidy|test|factory|docs|merge): [^ ].*[^.]$'
+subject_pattern='^(slice\([A-Z]{1,2}[0-9]+[a-z]?\)|refactor|tidy|test|factory|docs|merge): [^ ].*[^.]$'
 
 check_subject() {
   if ! [[ "$1" =~ $subject_pattern ]]; then
