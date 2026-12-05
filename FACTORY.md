@@ -11,7 +11,7 @@ Before step 1, when a slice adds public rows to `MAPPING.md`, the rows come firs
 1. **Red.** Port the Go tests for the behaviour, and write the tests Go did not need (cancellation by drop). Run them and see them fail for the reason expected.
 2. **Green.** Write the least code that passes. `scripts/check fast` passes.
 3. **Refactor.** With the tests green, make the code say what it does. Each refactoring is its own `refactor:` commit, which the commit rules stop from changing a test: it may move or rename a test file and change its imports, nothing more.
-4. **Commit and push.** The `slice(ID):` commit holds the tests and the code together. The pre-commit hook runs the fast gate; the pre-push hook runs the deep gate, including the mutation gate. CI runs the same script.
+4. **Commit and push.** The `slice(ID):` commit holds the tests and the code together. A slice ID is one or two capital letters, a number and an optional lower-case letter (`E2c`, `TK1`); two letters since slice TK1, 2026-12-05. The pre-commit hook runs the fast gate; the pre-push hook runs the deep gate, including the mutation gate. CI runs the same script.
 5. **Review.** Three reviewers, started with no knowledge of the author's reasoning, each write a report (below). Findings are fixed; each reviewer makes a confirm pass on the fixed commit.
 6. **Merge.** `scripts/merge-slice ID` checks everything again and fast-forwards `main`.
 7. **Replan.** Read the next slices in `PLAN.md` and change them if this slice taught something.
