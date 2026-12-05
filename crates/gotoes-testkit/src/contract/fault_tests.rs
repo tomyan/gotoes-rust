@@ -1,0 +1,182 @@
+//! The suites' own tests: each case, run on a store that breaks what the
+//! case checks, must fail, and each suite passes on the memory store
+//! (`tests/memory_store.rs`). Not in Go: Go's suites have no tests of
+//! their own; these show that the kit's cases can fail.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use gotoes::Start;
+
+use super::faulty_tests::{Fault, Faulty};
+use super::{
+    behind, latest_schema, lifecycle, lifecycle_close, ordering, seq_ref, seq_ref_random,
+    start_position, start_race, start_time,
+};
+
+type Plain = Faulty<false, false>;
+type Buffered = Faulty<true, false>;
+type Reader = Faulty<false, true>;
+
+/// A case or suite run on a factory.
+type Run<F> = for<'a> fn(&'a F) -> Pin<Box<dyn Future<Output = ()> + 'a>>;
+
+/// The panic message of `run` on `factory`, or `None` when it passed. Run
+/// on a runtime of its own, of two threads, as the suites ask, on a thread
+/// of its own, so that a panic is seen here.
+fn failure<F: Send + 'static>(factory: F, run: Run<F>) -> Option<String> {
+    let joined = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(run(&factory));
+    })
+    .join();
+    joined.err().map(|payload| {
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_else(|| "a panic with no text".to_owned())
+    })
+}
+
+/// A test that `$case` fails on a `$factory` store under `$fault`.
+macro_rules! refused {
+    ($test:ident: $factory:ident($fault:expr), $case:path) => {
+        #[test]
+        fn $test() {
+            let failure = failure($factory::new($fault), |factory| Box::pin($case(factory)));
+            assert!(
+                failure.is_some(),
+                "the case passed on a store that breaks it"
+            );
+        }
+    };
+}
+
+/// A test that `$case` passes on a `$factory` store under `$fault`.
+macro_rules! kept {
+    ($test:ident: $factory:ident($fault:expr), $case:path) => {
+        #[test]
+        fn $test() {
+            let failure = failure($factory::new($fault), |factory| Box::pin($case(factory)));
+            assert_eq!(failure, None);
+        }
+    };
+}
+
+refused!(from_the_beginning_refuses_ignored_filters: Plain(Fault::IgnoreFilters), start_position::from_the_beginning);
+refused!(after_a_sequence_refuses_an_ignored_start: Plain(Fault::IgnoreStart), start_position::after_a_sequence);
+refused!(live_from_now_refuses_a_duplicate: Plain(Fault::DuplicateFirst), start_position::live_from_now);
+refused!(live_from_now_refuses_the_newest_event_before_it: Plain(Fault::NowWithTheNewest), start_position::live_from_now);
+kept!(live_from_now_from_the_reader_position_keeps_the_newest_event_before_it: Reader(Fault::NowWithTheNewest), start_position::live_from_now);
+kept!(live_from_now_from_the_reader_position_keeps_a_store_that_starts_after_the_newest: Reader(Fault::Nothing), start_position::live_from_now);
+refused!(historical_from_now_refuses_an_ignored_start: Plain(Fault::IgnoreStart), start_position::historical_from_now);
+refused!(live_latest_window_refuses_an_ignored_start: Plain(Fault::IgnoreStart), start_position::live_latest_window);
+refused!(live_latest_window_waits_for_the_reader: Plain(Fault::CaughtUpPanics), start_position::live_latest_window);
+refused!(live_latest_refuses_an_ignored_start: Plain(Fault::IgnoreStart), start_position::live_latest_then_appends);
+refused!(live_latest_schema_type_refuses_an_ignored_start: Plain(Fault::IgnoreStart), start_position::live_latest_schema_type_then_appends);
+refused!(upper_bound_refuses_an_ignored_bound: Plain(Fault::IgnoreToSeq), start_position::upper_bound);
+refused!(racing_appends_refuse_a_historical_read: Plain(Fault::NowAsHistorical), start_position::live_from_now_racing_appends);
+refused!(racing_appends_refuse_the_event_before_the_open: Plain(Fault::FirstNowFromBeginning), start_position::live_from_now_racing_appends);
+refused!(from_a_time_refuses_an_ignored_time: Plain(Fault::IgnoreTimeStart), start_time::from_a_time);
+refused!(live_from_a_time_refuses_an_ignored_time: Plain(Fault::IgnoreTimeStart), start_time::live_from_a_time);
+refused!(within_an_interval_refuses_an_ignored_interval: Plain(Fault::IgnoreTimeStart), start_time::within_an_interval);
+refused!(live_within_an_interval_refuses_a_duplicate: Plain(Fault::DuplicateFirst), start_time::live_within_an_interval);
+refused!(start_position_runs_its_historical_cases: Plain(Fault::IgnoreToSeq), super::assert_start_position);
+refused!(start_position_runs_its_live_cases: Plain(Fault::NowAsHistorical), super::assert_start_position);
+refused!(start_position_runs_its_time_cases: Plain(Fault::IgnoreTimeStart), super::assert_start_position);
+
+refused!(boundary_and_tail_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::boundary_and_tail);
+refused!(no_boundary_refuses_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::no_boundary);
+refused!(other_owner_no_boundary_refuses_ignored_filters: Plain(Fault::IgnoreFilters), latest_schema::other_owner_no_boundary);
+refused!(other_owner_after_boundary_refuses_ignored_filters: Plain(Fault::IgnoreFilters), latest_schema::other_owner_after_boundary);
+refused!(each_branch_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::a_boundary_for_each_branch);
+refused!(overlapping_branches_refuse_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::overlapping_branches);
+refused!(boundary_type_not_in_the_filter_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::boundary_type_not_in_the_filter);
+refused!(live_rewind_refuses_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::live_rewind);
+refused!(latest_schema_type_runs_its_one_branch_cases: Plain(Fault::IgnoreFilters), super::assert_latest_schema_type);
+
+refused!(time_erasure_refuses_a_dropped_expiry: Plain(Fault::DropErasure), super::assert_time_erasure);
+refused!(reserved_keys_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), super::assert_reserved_keys);
+refused!(snapshot_append_refuses_a_lock: Plain(Fault::SnapshotLocks), super::assert_snapshot_append);
+
+kept!(behind_consumer_keeps_a_buffered_store: Buffered(Fault::Nothing), super::assert_behind_consumer);
+refused!(stopped_reading_refuses_a_buffer_that_evicts_nothing: Buffered(Fault::NoEviction), behind::stopped_reading);
+refused!(stopped_reading_refuses_a_duplicate: Plain(Fault::DuplicateFirst), behind::stopped_reading);
+refused!(stopped_reading_reads_the_last_append: Plain(Fault::StopAfter(301)), behind::stopped_reading);
+refused!(catching_up_refuses_a_duplicate: Plain(Fault::DuplicateFirst), behind::catching_up_while_evicted);
+refused!(since_below_the_buffer_refuses_an_ignored_start: Plain(Fault::IgnoreStart), behind::since_below_the_buffer);
+refused!(since_at_the_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), behind::since_at_the_boundary);
+refused!(since_at_the_boundary_starts_below_the_buffer: Buffered(Fault::BelowBufferTwice), behind::since_at_the_boundary);
+
+refused!(store_lifecycle_runs_its_refusal_cases: Plain(Fault::NowAsHistorical), super::assert_store_lifecycle);
+refused!(store_lifecycle_runs_its_close_cases: Plain(Fault::StreamsOutliveClose), super::assert_store_lifecycle);
+refused!(store_lifecycle_runs_its_transition_cases: Plain(Fault::StartIgnoresRefusal), super::assert_store_lifecycle);
+refused!(delivered_while_started_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle::delivered_while_started);
+refused!(historical_without_start_refuses_a_duplicate: Plain(Fault::DuplicateFirst), lifecycle::historical_without_start);
+refused!(historical_after_close_refuses_a_duplicate: Plain(Fault::DuplicateFirst), lifecycle::historical_after_close);
+refused!(blocked_read_refuses_a_stream_that_outlives_the_close: Plain(Fault::StreamsOutliveClose), lifecycle_close::blocked_read_woken);
+refused!(idle_stream_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::idle_stream_ended);
+refused!(every_stream_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::every_stream_ended);
+refused!(started_twice_refuses_an_ignored_refusal: Plain(Fault::StartIgnoresRefusal), lifecycle_close::started_twice);
+refused!(started_after_close_refuses_an_ignored_refusal: Plain(Fault::StartIgnoresRefusal), lifecycle_close::started_after_close);
+refused!(closed_twice_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::closed_twice);
+refused!(closed_unstarted_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::closed_unstarted);
+
+#[test]
+fn refused_before_start_refuses_a_store_started_at_first() {
+    let failure = failure(Plain::new(Fault::StartedAtFirst), |factory| {
+        Box::pin(lifecycle::refused_before_start(factory, &Start::Beginning))
+    });
+    assert!(failure.is_some());
+}
+
+#[test]
+fn refused_after_close_refuses_a_close_that_does_nothing() {
+    let failure = failure(Plain::new(Fault::CloseNothing), |factory| {
+        Box::pin(lifecycle::refused_after_close(factory, &Start::Beginning))
+    });
+    assert!(failure.is_some());
+}
+
+refused!(stream_ordering_refuses_a_duplicate: Plain(Fault::DuplicateFirst), super::assert_stream_ordering);
+refused!(latest_then_burst_refuses_an_ignored_start: Plain(Fault::IgnoreStart), ordering::latest_then_burst);
+refused!(filtered_over_many_refuses_ignored_filters: Plain(Fault::IgnoreFilters), ordering::filtered_over_many);
+refused!(filtered_over_many_reads_the_third: Plain(Fault::StopAfter(2)), ordering::filtered_over_many);
+refused!(more_than_a_page_refuses_a_duplicate: Plain(Fault::DuplicateFirst), ordering::more_than_a_page);
+
+refused!(seq_ref_encoding_refuses_replaced_data: Plain(Fault::DataReplaced), super::assert_seq_ref_encoding);
+refused!(shown_refuses_replaced_data: Plain(Fault::DataReplaced), seq_ref::shown);
+refused!(embedded_refuses_replaced_data: Plain(Fault::DataReplaced), seq_ref::embedded);
+refused!(batch_retried_refuses_errors_without_details: Plain(Fault::ErrorsAsOther), seq_ref::batch_retried);
+refused!(repeats_refuse_errors_without_details: Plain(Fault::ErrorsAsOther), seq_ref::repeat_kinds);
+refused!(random_batch_refuses_replaced_data: Plain(Fault::DataReplaced), seq_ref_random::random_batch);
+
+#[test]
+fn a_failed_case_names_itself_before_the_failure() {
+    let failure = failure(Plain::new(Fault::AppendsNothing), |factory| {
+        Box::pin(super::assert_reserved_keys(factory))
+    });
+
+    assert_eq!(
+        failure.as_deref(),
+        Some(
+            "contract case failed: Given an application event under namespace system and aggregate type watermark, when appended with AddEvent, then it is refused naming the key and nothing is written: Event: the reserved key was appended"
+        )
+    );
+}
+
+#[test]
+fn a_race_case_checks_only_the_iteration_it_runs() {
+    let ids = [
+        "before-0".to_owned(),
+        "racing-0".to_owned(),
+        "after-0".to_owned(),
+    ];
+    let seen = [("after-0".to_owned(), 1)].into_iter().collect();
+
+    start_race::check_seen::<Plain>(&seen, &ids);
+}

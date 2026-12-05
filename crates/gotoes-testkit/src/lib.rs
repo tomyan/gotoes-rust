@@ -1,0 +1,35 @@
+//! GoToES for Rust: test support for the event stores. This crate is a
+//! port of the Go packages `github.com/gotoesdev/gotoes/timeprovider`
+//! (its `Mock`) and `internal/testutil` (its contract suites);
+//! `MAPPING.md` at the repository root, Area T, lists each Go item and its
+//! form here.
+//!
+//! - [`ManualClock`], a [`gotoes::Clock`] that stands still until a test
+//!   moves it.
+//! - The contract suites every store passes, generic over
+//!   [`gotoes::EventStore`]: a store's tests implement [`StoreFactory`]
+//!   (and [`LifecycleFactory`]) for the store and await each suite.
+//! - [`seq`] and [`assert_value_type`], which the tests of several crates
+//!   use.
+//!
+//! Every crate takes this one as a development dependency only. Its
+//! failures are panics, which fail the test that called it.
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test support: a failed check fails the test that runs it by panicking"
+)]
+
+mod clock;
+mod contract;
+mod factory;
+mod helpers;
+
+pub use clock::{ManualClock, ManualSleep};
+pub use contract::{
+    BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer, assert_latest_schema_type,
+    assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
+    assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
+};
+pub use factory::{LifecycleFactory, NowStart, StoreFactory};
+pub use helpers::{assert_value_type, seq};

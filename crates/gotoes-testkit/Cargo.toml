@@ -1,0 +1,23 @@
+[package]
+name = "gotoes-testkit"
+version = "0.0.0"
+description = "Event sourcing: test support for the stores, a clock a test moves and the contract suites every store passes."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-core = { workspace = true }
+gotoes = { path = "../gotoes", version = "0.0.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

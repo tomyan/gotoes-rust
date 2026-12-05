@@ -1,0 +1,75 @@
+src/clock.rs: #[derive(Clone)]
+src/clock.rs: pub struct ManualClock {
+src/clock.rs: impl ManualClock {
+src/clock.rs: pub const DEFAULT_START: OffsetDateTime = datetime!(2026-12-03 09:30 UTC);
+src/clock.rs: #[must_use]
+src/clock.rs: pub fn new(start: OffsetDateTime) -> Self {
+src/clock.rs: #[must_use]
+src/clock.rs: pub fn with_start_instant(mut self, instant: Instant) -> Self {
+src/clock.rs: pub fn advance(&self, duration: Duration) {
+src/clock.rs: pub fn set(&self, time: OffsetDateTime) {
+src/clock.rs: #[must_use]
+src/clock.rs: pub fn pending_sleeps(&self) -> usize {
+src/clock.rs: #[must_use]
+src/clock.rs: pub fn requested_sleeps(&self) -> Vec<Duration> {
+src/clock.rs: impl Default for ManualClock {
+src/clock.rs: impl fmt::Debug for ManualClock {
+src/clock.rs: impl Clock for ManualClock {
+src/clock.rs: #[must_use = "a sleep does nothing unless it is awaited"]
+src/clock.rs: pub struct ManualSleep {
+src/clock.rs: impl fmt::Debug for ManualSleep {
+src/clock.rs: impl Future for ManualSleep {
+src/clock.rs: impl Drop for ManualSleep {
+src/contract/appends.rs: pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
+src/contract/appends.rs: pub async fn assert_reserved_keys<F>(factory: &F)
+src/contract/appends.rs: where
+src/contract/appends.rs: F: StoreFactory,
+src/contract/appends.rs: F::Store: ConsistentSnapshotStore,
+src/contract/appends.rs: {
+src/contract/appends.rs: pub async fn assert_snapshot_append<F>(factory: &F)
+src/contract/appends.rs: where
+src/contract/appends.rs: F: StoreFactory,
+src/contract/appends.rs: F::Store: ConsistentSnapshotStore,
+src/contract/appends.rs: {
+src/contract/behind.rs: pub const BEHIND_CONSUMER_BOUND_BYTES: usize = 64 * 1024;
+src/contract/behind.rs: pub async fn assert_behind_consumer<F: StoreFactory>(factory: &F) {
+src/contract/latest_schema.rs: pub async fn assert_latest_schema_type<F: StoreFactory>(factory: &F) {
+src/contract/lifecycle.rs: pub async fn assert_store_lifecycle<F: LifecycleFactory>(factory: &F) {
+src/contract/ordering.rs: pub async fn assert_stream_ordering<F: StoreFactory>(factory: &F) {
+src/contract/seq_ref.rs: pub async fn assert_seq_ref_encoding<F: StoreFactory>(factory: &F) {
+src/contract/start_position.rs: pub async fn assert_start_position<F: StoreFactory>(factory: &F) {
+src/contract.rs: pub use appends::{assert_reserved_keys, assert_snapshot_append, assert_time_erasure};
+src/contract.rs: pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
+src/contract.rs: pub use latest_schema::assert_latest_schema_type;
+src/contract.rs: pub use lifecycle::assert_store_lifecycle;
+src/contract.rs: pub use ordering::assert_stream_ordering;
+src/contract.rs: pub use seq_ref::assert_seq_ref_encoding;
+src/contract.rs: pub use start_position::assert_start_position;
+src/factory.rs: pub trait StoreFactory {
+src/factory.rs: type Store: EventStore + 'static;
+src/factory.rs: fn store(&self, clock: ManualClock) -> impl Future<Output = Self::Store>;
+src/factory.rs: fn caught_up(&self, store: &Self::Store) -> impl Future<Output = ()> {
+src/factory.rs: const HAS_BUFFER: bool = false;
+src/factory.rs: const NOW_START: NowStart = NowStart::AfterNewest;
+src/factory.rs: fn buffered(&self, store: &Self::Store) -> impl Future<Output = Option<RangeInclusive<Seq>>> {
+src/factory.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/factory.rs: #[non_exhaustive]
+src/factory.rs: pub enum NowStart {
+src/factory.rs: AfterNewest,
+src/factory.rs: AfterReaderPosition,
+src/factory.rs: pub trait LifecycleFactory: StoreFactory {
+src/factory.rs: type StartError: Display;
+src/factory.rs: fn unstarted(&self, clock: ManualClock) -> impl Future<Output = Self::Store>;
+src/factory.rs: fn start(&self, store: &Self::Store) -> impl Future<Output = Result<(), Self::StartError>>;
+src/factory.rs: fn close(&self, store: &Self::Store) -> impl Future<Output = ()>;
+src/helpers.rs: #[must_use]
+src/helpers.rs: pub fn seq(value: i64) -> Seq {
+src/helpers.rs: pub fn assert_value_type<T: Clone + Debug + PartialEq + Eq + Send + Sync + 'static>() {}
+src/lib.rs: pub use clock::{ManualClock, ManualSleep};
+src/lib.rs: pub use contract::{
+src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer, assert_latest_schema_type,
+src/lib.rs: assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
+src/lib.rs: assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
+src/lib.rs: };
+src/lib.rs: pub use factory::{LifecycleFactory, NowStart, StoreFactory};
+src/lib.rs: pub use helpers::{assert_value_type, seq};
