@@ -181,8 +181,25 @@ where
 
 /// Appends the event `during` on a task of its own; the task gives whether
 /// the append was accepted.
-fn append_on_its_own_task<S: EventStore + 'static>(store: Arc<S>) -> tokio::task::JoinHandle<bool> {
-    tokio::spawn(async move { store.add_event(ordering("during", "a")).await.is_ok() })
+fn append_on_its_own_task<S: EventStore + 'static>(
+    store: Arc<S>,
+) -> tokio::task::JoinHandle<Result<(), String>> {
+    tokio::spawn(async move {
+        let appended = store.add_event(ordering("during", "a")).await;
+        appended.map(|_| ()).map_err(|error| error.to_string())
+    })
+}
+
+/// What became of the append made while the builder ran, within the
+/// bound: `Ok`, or why not, as Go's `callWithin` reports it.
+async fn within_the_bound(
+    during: tokio::task::JoinHandle<Result<(), String>>,
+) -> Result<(), String> {
+    match tokio::time::timeout(SNAPSHOT_WAIT_BOUND, during).await {
+        Ok(Ok(appended)) => appended,
+        Ok(Err(failed)) => Err(format!("the appending task failed: {failed}")),
+        Err(_) => Err(format!("did not return within {SNAPSHOT_WAIT_BOUND:?}")),
+    }
 }
 
 /// Runs Go's snapshot-append contract on a store from `factory`: the
@@ -202,7 +219,7 @@ where
     named(name, async {
         let store = Arc::new(factory.store(ManualClock::default()).await);
         append(store.as_ref(), ordering("before", "a")).await;
-        let appended: Mutex<Option<bool>> = Mutex::new(None);
+        let appended: Mutex<Option<Result<(), String>>> = Mutex::new(None);
         let scope = vec![Filter::default().with_aggregate_ids(["a"])];
 
         let built = store
@@ -211,12 +228,10 @@ where
                 async move {
                     // On a task of its own, as Go's callWithin runs it on a goroutine, so
                     // that the bound holds even when the append blocks its thread.
-                    let during = append_on_its_own_task(writer);
-                    let finished = tokio::time::timeout(SNAPSHOT_WAIT_BOUND, during).await;
+                    let finished = within_the_bound(append_on_its_own_task(writer)).await;
                     *appended
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        Some(matches!(finished, Ok(Ok(true))));
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(finished);
                     Ok::<_, Infallible>(ordering("built", "rollup"))
                 }
             })
@@ -230,11 +245,11 @@ where
         let appended = appended
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        same(
-            &appended,
-            &Some(true),
-            "an ordinary append made while the builder ran finished within the bound",
-        );
+        match appended {
+            Some(Ok(())) => {}
+            Some(Err(why)) => panic!("an ordinary append made while the builder ran: {why}"),
+            None => panic!("the builder was not called"),
+        }
     })
     .await;
 }

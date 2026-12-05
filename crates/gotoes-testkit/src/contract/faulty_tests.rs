@@ -75,8 +75,11 @@ pub(super) enum Fault {
     /// An append of aggregate type `system` reports success and stores
     /// nothing.
     AcceptsSystemType,
-    /// An append of an event whose ID begins `racing` is refused.
-    RefuseRacing,
+    /// An append of an event whose ID begins with the text given is
+    /// refused.
+    Refuse(&'static str),
+    /// A live query from the beginning starts from now.
+    LiveFromNow,
     /// A refused append writes another event.
     RefusalWritesAnEvent,
     /// An append with an expiry also writes an event without one.

@@ -115,8 +115,10 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
         async {
             let store = factory.unstarted(ManualClock::default()).await;
             started(factory, &store).await;
+            // Go's order: the first event is stored before the stream opens.
+            let first = append(&store, ordering("first", "a")).await;
             let mut events = open(&store, Vec::new(), live(Start::Beginning)).await;
-            append_and_read::<F::Store>(&store, &mut events, "first").await;
+            next_is::<F::Store>(&mut events, "first", first).await;
 
             append_and_read::<F::Store>(&store, &mut events, "second").await;
             factory.close(&store).await;
@@ -128,6 +130,12 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
 /// Appends the event `id` and reads it from `events`.
 async fn append_and_read<S: EventStore>(store: &S, events: &mut Events<S>, id: &str) {
     let seq = append(store, ordering(id, "a")).await;
+    next_is::<S>(events, id, seq).await;
+}
+
+/// Reads the next event of `events`, which must be `id` at `seq`. Go's
+/// `requireNext`.
+async fn next_is<S: EventStore>(events: &mut Events<S>, id: &str, seq: Seq) {
     let event = next_event::<S>(events, DEADLINE).await;
     same(
         &(event.metadata.id.as_str(), event.metadata.seq),

@@ -102,6 +102,8 @@ refused!(latest_schema_type_runs_its_one_branch_cases: Plain(Fault::IgnoreSingle
 refused!(time_erasure_refuses_another_sequence_named: Plain(Fault::OtherSeqNotFound), super::assert_time_erasure);
 refused!(time_erasure_refuses_a_dropped_expiry: Plain(Fault::DropErasure), super::assert_time_erasure);
 refused!(reserved_keys_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), super::assert_reserved_keys);
+refused!(snapshot_append_refuses_a_refused_append: Plain(Fault::Refuse("during")), super::assert_snapshot_append);
+refused!(delivered_while_started_reads_what_was_stored_before_the_open: Plain(Fault::LiveFromNow), lifecycle::delivered_while_started);
 refused!(snapshot_append_refuses_a_lock: Plain(Fault::SnapshotLocks), super::assert_snapshot_append);
 
 refused!(behind_consumer_refuses_a_duplicate: Plain(Fault::DuplicateFirst), super::assert_behind_consumer);
@@ -186,7 +188,7 @@ refused!(shown_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::
 refused!(embedded_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::embedded);
 refused!(racing_appends_refuse_an_earlier_iterations_event: Reader(Fault::NowFromEarlier), start_position::live_from_now_racing_appends);
 refused!(racing_appends_refuse_the_racing_event_twice: Reader(Fault::RacingTwice), start_position::live_from_now_racing_appends);
-refused!(racing_appends_refuse_a_refused_racing_append: Plain(Fault::RefuseRacing), start_position::live_from_now_racing_appends);
+refused!(racing_appends_refuse_a_refused_racing_append: Plain(Fault::Refuse("racing")), start_position::live_from_now_racing_appends);
 refused!(live_latest_waits_for_the_reader: Plain(Fault::CaughtUpPanics), start_position::live_latest_then_appends);
 refused!(stopped_reading_refuses_a_buffer_holding_the_first_behind: Buffered(Fault::BufferFromFirstBehind), behind::stopped_reading);
 refused!(since_below_the_buffer_refuses_a_buffer_that_evicts_nothing: Buffered(Fault::NoEviction), behind::since_below_the_buffer);

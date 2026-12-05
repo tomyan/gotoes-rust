@@ -66,7 +66,7 @@ impl FaultyStore {
                 options.start = self.before_newest(1).await;
             }
             Fault::NowFromEarlier if now => options.start = self.before_newest(3).await,
-            _ => options.start = self.start(options.start, now),
+            _ => options.start = self.start(options.start, now, live),
         }
         options
     }
@@ -82,12 +82,15 @@ impl FaultyStore {
     }
 
     /// The start a query with `start` is made with under the store's
-    /// fault; `now` when it is a live query from now.
-    fn start(&self, start: Start, now: bool) -> Start {
+    /// fault; `now` when it is a live query from now, `live` when it is
+    /// live.
+    fn start(&self, start: Start, now: bool, live: bool) -> Start {
         let time = matches!(start, Start::Time(_) | Start::Interval(_));
+        let live_beginning = live && start == Start::Beginning;
         let first_now = now && self.first_now.swap(false, Ordering::SeqCst);
         match self.fault {
             Fault::IgnoreStart => Start::Beginning,
+            Fault::LiveFromNow if live_beginning => Start::Now,
             Fault::IgnoreTimeStart if time => Start::Beginning,
             Fault::FirstNowFromBeginning if first_now => Start::Beginning,
             _ => start,
@@ -183,11 +186,14 @@ impl EventStore for FaultyStore {
     ) -> Result<Seq, FaultyError> {
         let _waited = self.lock.lock().await;
         let system = params.aggregate_type == "system";
-        let racing = params
-            .id
-            .as_deref()
-            .is_some_and(|id| id.starts_with("racing"));
-        if self.fault == Fault::RefuseRacing && racing {
+        let refused = match self.fault {
+            Fault::Refuse(prefix) => params
+                .id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(prefix)),
+            _ => false,
+        };
+        if refused {
             return Err(self.error(gotoes_memorystore::Error::StoreClosed));
         }
         match self.fault {
