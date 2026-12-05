@@ -343,3 +343,27 @@ async fn given_another_method_then_it_is_not_found() {
     }
     assert_eq!(store.asked(), Vec::<i64>::new());
 }
+
+#[tokio::test]
+async fn given_the_longest_cap_and_timeout_then_the_wait_answers() {
+    let longest = NonZeroDuration::new(Duration::MAX).expect("not zero");
+    let limits = RequestLimits::default().with_max_wait_timeout(longest);
+    let path = "/v1/events/wait/7?timeout_ms=99999999999999999999";
+    for (wait, kind) in [
+        (Wait::Done, None),
+        (Wait::FailsAfter(Duration::ZERO), Some("internal")),
+    ] {
+        let store = Arc::new(Reading::waiting(wait));
+        let router = reading_router(&store, limits);
+
+        let answer = get(&router, path).await;
+
+        match kind {
+            None => assert_eq!(answer.status, StatusCode::NO_CONTENT, "{}", answer.text()),
+            Some(kind) => {
+                answer.error(kind, StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        }
+        assert_eq!(store.asked(), vec![7]);
+    }
+}

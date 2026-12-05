@@ -72,7 +72,7 @@ fn not_found_text(number: i64) -> String {
 ///
 /// The time limit is the request's `timeout_ms`, section 9's default when
 /// it gives none, at most the server's `max_wait_timeout` (section 11).
-/// Tokio's `timeout_at` polls the wait before it reads the clock, so a
+/// Tokio's `timeout` polls the wait before it reads the clock, so a
 /// limit of 0 checks once.
 pub(crate) async fn wait<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
@@ -84,11 +84,13 @@ pub(crate) async fn wait<S: EventStore>(
             .map_err(|_| refused("the sequence to wait for must be 1 or above"))?;
         let requested = requested_timeout(uri.query())?;
         let limit = wait_timeout(requested, shared.limits.max_wait_timeout.get());
-        let deadline = Instant::now() + limit;
-        let waited = tokio::time::timeout_at(deadline, shared.store.wait_for_sequence(seq)).await;
+        // `elapsed` is compared with `limit`, never added to an instant:
+        // a cap may be as long as `Duration::MAX`.
+        let started = Instant::now();
+        let waited = tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await;
         match waited {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) if Instant::now() < deadline => {
+            Ok(Err(error)) if started.elapsed() < limit => {
                 Err(store_error_body(&error, Request::Single))
             }
             Ok(Err(_)) | Err(_) => Err(ErrorBody::new(
