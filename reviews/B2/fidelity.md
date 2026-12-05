@@ -1,13 +1,28 @@
-Commit: ab97cde13d290bf0a989d1f87fbe44603be49126
-Verdict: fail
+Commit: 35cdca3c960741f5a65c2c35bd05b9376bb94dc9
+Verdict: pass
 
-# Fidelity review, slice B2
+# Fidelity review, slice B2 (second round)
+
+Re-check on `35cdca3`: `git diff 8945e0f 35cdca3` changes one line of `TIDY.md` and nothing else. That line is B1 item 13, which now says the item was done by the `refactor:` commit e351026. No test, source or MAPPING.md line changed, so the second-round review below still holds.
+
+Second round, on `8945e0f`. The first round was on `ab97cde13d290bf0a989d1f87fbe44603be49126` and failed with two findings. `git diff ab97cde 8945e0f` resolves both. Each finding below says how.
+
+- **Finding 1 (`assert.Same` not ported): resolved.** `crates/gotoes/src/error/go_types_tests.rs` now has `given_an_error_held_directly_once_or_twice_then_detail_lends_that_value`. Its comment names the three Go tests. Using `std::ptr::eq`, it checks that `detail()` lends the held `EventAlreadyExists` itself: directly (seq 100, Go's input), through `BackoffError::Stream`, and through `SnapshotError::Store(BackoffError::Stream(..))`. A negative check shows that an equal copy is not accepted. It also checks that an `IdempotencyConflict`'s `detail()` lends itself (seq 42, `SchemaTypeDiffers`, Go's inputs). The rows below marked weakened or missing for this finding are now ported.
+- **Finding 2 (pointer cases not recorded): resolved.** The MAPPING tests row (area A, B2) now records that the "direct pointer" and "wrapped pointer" cases have no Rust form, because an error type has no value and pointer forms in Rust. It also says where `assert.Same` went (`std::ptr::eq` on `detail()`). These cases are now not applicable, with a recorded reason.
+
+Other changes in `ab97cde..8945e0f` were checked:
+- The client's `Refusal::conflict_reason` now reads a known reason from the body whatever the sequence. This is closer to Go's client, which keeps the reason it is sent, and it is recorded in the MAPPING `Refusal` row. It is tested in `details.rs` `given_a_conflict_whose_detail_cannot_be_held_then_only_a_known_reason_is_given`. The assertion `conflict_reason() == None` was removed from the table of bodies that give no detail. That table now has a case with a sequence below 0 and a known reason, which gives a reason, so the removal follows the recorded rule and is not a loosening.
+- New tests in `crates/gotoes-client/src/unsupported_query/tests.rs` check each `UnsupportedQuery` text and its `NotSupported` detail. The texts are this port's own: Go's `eventclient` uses other operation names. The file says there is no Go test.
+- The memory store `Error` match arms now list every variant instead of `_`. No behaviour changed.
+
+The tables below give the state at `8945e0f`. The first round's text is kept, with the status changed where a finding was resolved.
+
 
 Base `758acdb`. Slice diff: `git diff 758acdb ab97cde -- . ':!reviews/D1b' ':!crates/gotoes-projection/src'`. Go reference `/home/user/gotoes` at `d9c89c7`.
 
 Rust test files read: `crates/gotoes/src/error/go_types_tests.rs` (GT), `crates/gotoes-memorystore/src/error/tests.rs` (MS), `crates/gotoes-client/tests/client/details.rs`, `crates/gotoes-server/src/routes/error_body_detail_tests.rs`, `crates/gotoes-server/tests/errors/*.rs`, and the existing tests this slice edited (memory store append, query and trait tests, `event/builder_tests.rs`, public API tests). The edits to existing tests are mechanical (struct variants changed to the held `gotoes` types, `EventMetadata::new(..).with_origin(..)`); no assertion was removed or loosened.
 
-## Findings that fail the review
+## First-round findings (both resolved at `8945e0f`)
 
 1. **Weakened: `assert.Same` (the helper returns the error it found, not a copy) is not ported.** Go asserts pointer identity in `TestIsEventAlreadyExists/with ErrEventAlreadyExists`, in `TestIsIdempotencyConflict_GivenAConflict_WhenInspected_ThenReturnsItsTypedFields`, and as the whole point of `TestIsEventAlreadyExists_GivenAWrappedPointer_WhenClassified_ThenReturnsThatSamePointer`. The Rust form of this is that `detail()` lends a reference to the held value. MAPPING.md (area A, B2, the `detail` row) says "Borrowed, so nothing is cloned". Every Rust test puts `error.clone()` into the wrapper and compares `detail()` with `&error` by `PartialEq`. A `detail()` that returned a reference to some other equal value would pass. Rust can state the Go assertion: `std::ptr::eq` between the reference in `detail()` and the value held in the wrapper (for example `&once` matched to `BackoffError::Stream(inner)`), through zero, one and two wrappers. No MAPPING row records the identity check as having no Rust form.
 
@@ -22,11 +37,11 @@ Rust test files read: `crates/gotoes/src/error/go_types_tests.rs` (GT), `crates/
 | `TestErrEventAlreadyExists` / error message | ported | GT `given_an_existing_event_then_the_text_names_its_sequence_or_0_for_none`; MS `given_an_event_that_already_exists_then_the_text_names_its_sequence_or_0` |
 | `TestErrEventAlreadyExists` / zero sequence | ported (0 as `None`) | same two tests |
 | `TestErrEventAlreadyExists` / negative sequence | not applicable | MAPPING area M, memory store errors' tests row: "the negative case has no `Seq` form" (decision 25) |
-| `TestIsEventAlreadyExists` / with ErrEventAlreadyExists | **weakened** (finding 1) | MS `given_each_error_then_exactly_its_own_classification_answers_true` (seq 100, checks the classification only); GT `given_an_existing_event_then_its_kind_sequence_and_detail_are_its_own` (seq 42, sequence and detail). `assert.Same` is not ported |
+| `TestIsEventAlreadyExists` / with ErrEventAlreadyExists | ported (finding 1 resolved) | MS `given_each_error_then_exactly_its_own_classification_answers_true`; GT `given_an_existing_event_then_its_kind_sequence_and_detail_are_its_own`; `assert.Same`: GT `given_an_error_held_directly_once_or_twice_then_detail_lends_that_value` (seq 100) |
 | `TestIsEventAlreadyExists` / with different error type | ported | MS (`EventNotFound` is not `is_event_already_exists`); GT `given_another_error_wrapped_then_it_has_no_existing_event_detail` |
 | `TestIsEventAlreadyExists` / with nil error | not applicable | MAPPING area A, B2, `detail` row and tests row: the nil cases have no Rust form |
 | `TestErrIdempotencyConflict_GivenASequenceAndReason_WhenFormatted_ThenDescribesTheConflict` | ported | GT `given_a_conflict_then_the_text_names_the_sequence_and_reason_and_both_are_read_back`; MS `given_a_conflict_then_the_text_names_its_sequence_and_reason` |
-| `TestIsIdempotencyConflict_GivenAConflict_WhenInspected_ThenReturnsItsTypedFields` | **weakened** (finding 1) | GT (the same test above: sequence 42, reason `SchemaTypeDiffers`, detail); MS classification test. `assert.Same` is not ported |
+| `TestIsIdempotencyConflict_GivenAConflict_WhenInspected_ThenReturnsItsTypedFields` | ported (finding 1 resolved) | GT `given_a_conflict_then_the_text_names_the_sequence_and_reason_and_both_are_read_back`; MS classification test; `assert.Same`: GT `given_an_error_held_directly_once_or_twice_then_detail_lends_that_value` (seq 42, `SchemaTypeDiffers`) |
 | `TestErrEventEvicted` / error message | ported | GT `given_an_evicted_event_then_the_text_names_it_and_the_oldest` |
 | `TestErrEventEvicted` / zero sequences, negative sequences | not applicable | MAPPING area A, B2, `EventEvicted` row (decision 25) |
 | `TestErrorConstants` / ErrStreamClosed | ported (before this slice) | `crates/gotoes-memorystore/src/lifecycle/tests.rs:121` (`stream closed`); MS `given_a_sentinel_then_it_has_no_detail_and_holds_nothing`; MAPPING area A row 83 (sentinels are store unit variants) |
@@ -36,21 +51,21 @@ Rust test files read: `crates/gotoes/src/error/go_types_tests.rs` (GT), `crates/
 | Go test / case | Status | Rust |
 |---|---|---|
 | `TestIsEventAlreadyExists_Given...` / direct value | ported | GT `given_an_existing_event_directly_once_or_twice_wrapped_then_its_detail_and_sequence_are_read` |
-| / direct pointer | **missing** (finding 2: no Rust form, but not recorded) | none |
+| / direct pointer | not applicable (finding 2 resolved) | MAPPING area A, B2, tests row: no value and pointer forms in Rust |
 | / wrapped value | ported | same GT test (`BackoffError::Stream`) |
-| / wrapped pointer | **missing** (finding 2) | none |
+| / wrapped pointer | not applicable (finding 2 resolved) | MAPPING area A, B2, tests row |
 | / twice wrapped value | ported | same GT test (`SnapshotError::Store(BackoffError::Stream(..))`) |
 | / joined with an unrelated error | not applicable | MAPPING area A, B2, tests row (`errors.Join`) |
 | / unrelated error | ported | GT `given_another_error_wrapped_then_it_has_no_existing_event_detail` (`RetriesExceeded`) |
 | / the other idempotency error | ported | same GT test; MS classification test |
 | / nil error, typed nil pointer, wrapped typed nil pointer | not applicable | MAPPING area A, B2, tests row and `detail` row (nil cases) |
 | `TestIsIdempotencyConflict_Given...` / direct value, wrapped value, twice wrapped value (sequence and reason) | ported | GT `given_a_conflict_directly_once_or_twice_wrapped_then_its_detail_and_reason_are_read` |
-| / direct pointer, wrapped pointer | **missing** (finding 2) | none |
+| / direct pointer, wrapped pointer | not applicable (finding 2 resolved) | MAPPING area A, B2, tests row |
 | / joined with an unrelated error | not applicable | MAPPING tests row |
 | / unrelated error | ported | same GT test (`SnapshotError::Build`: no detail, no reason) |
 | / the other idempotency error | ported | same GT test (`Stream(EventAlreadyExists)`: no reason); MS `!exists.is_idempotency_conflict()` |
 | / nil error, typed nil pointer, wrapped typed nil pointer | not applicable | MAPPING (nil cases) |
-| `TestIsEventAlreadyExists_GivenAWrappedPointer_WhenClassified_ThenReturnsThatSamePointer` | **missing** (finding 1) | no Rust test checks that `detail()` borrows the held value |
+| `TestIsEventAlreadyExists_GivenAWrappedPointer_WhenClassified_ThenReturnsThatSamePointer` | ported (finding 1 resolved) | GT `given_an_error_held_directly_once_or_twice_then_detail_lends_that_value` (`std::ptr::eq` through one and two wrappers) |
 
 ### `errors_single_answer_test.go`
 
@@ -78,7 +93,6 @@ None of these fails the review. Each comes from `PROTOCOL.md` or a recorded MAPP
 - `error_body_detail_tests.rs`: the fields of the four kinds on the wire, `EventEvicted` answered `internal`, and `given_a_detail_of_another_kind_then_no_field_is_taken_from_it_and_it_is_internal` (`kind()` and `detail()` disagree). Go has no server of this protocol. The first two follow `PROTOCOL.md` section 10 and the MAPPING `EventEvicted` row. The rule for a kind and detail that disagree is this port's own; no Go source or MAPPING row states it, only the `detail` row's statement that the two agree.
 - GT `given_any_of_the_types_then_it_has_no_source_and_no_batch_position`: matches Go's source (no `Unwrap` on these types; Go has no position).
 
-## What closes the review
+## Result
 
-- Add identity assertions (`std::ptr::eq`) that `detail()` lends the held value, directly and through one and two wrappers, citing `TestIsEventAlreadyExists_GivenAWrappedPointer_...`, `TestIsEventAlreadyExists/with ErrEventAlreadyExists` and `TestIsIdempotencyConflict_GivenAConflict_...`.
-- Record in the MAPPING tests row (area A, B2) that the "direct pointer" and "wrapped pointer" cases have no Rust form, and why.
+Every Go test and table case in scope is ported, or is not applicable with a reason in a MAPPING.md row. Nothing is missing or weakened.
