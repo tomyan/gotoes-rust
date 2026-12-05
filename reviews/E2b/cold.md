@@ -1,46 +1,40 @@
-Commit: ffa127dc83f9dc59b08ce1494b0ce1e26446ef19
-Verdict: fail
+Commit: 8d57895b3292bed0a11b3251fcb3156aa2b07727
+Verdict: pass
 
-Cold review of slice E2b, `git diff 795ec5c ffa127dc`, against Go `/home/user/gotoes` at `d9c89c7`. `scripts/check full` (PostgreSQL 16, `CARGO_BUILD_JOBS=4`) exits 0: 1087 tests pass, and the format, structure, lints, doc tests, docs and dependency checks pass. `cargo clippy -p gotoes-postgres --no-default-features --lib -D warnings` is also clean. The points the rows state as sent to the founder (`TIDY.md` "2026-12-05, slice E2b", items 1 to 9: TLS for the listener, a prepare dropped half way, one connection per append, the wait for a connection, the batch prepared once, the default table name) are open, not findings.
+Confirm pass of slice E2b's cold review, on `8d57895b3292bed0a11b3251fcb3156aa2b07727`, against Go `/home/user/gotoes` at `d9c89c7`. The first round, of `ffa127dc83f9dc59b08ce1494b0ce1e26446ef19`, had verdict fail and 4 findings.
 
-## Findings
+This pass checks each of those findings against `git diff ffa127dc 8d57895b`. The diff holds two code commits:
+- `f7aa6ce`: the fixes, with changes to `MAPPING.md` and `TIDY.md`;
+- `8d57895`: a test-only commit.
 
-1. **A failed prepare loses Go's `append statement: ` prefix, and the row, test and comments call the shorter text Go's.**
-   - Go: `queryAppendStatement` returns the cache's error as it is (`postgresstore/append_statement.go:57-60`). `runAppendStatement` then passes every error from `queryAppendStatement` to `statementFailure` (`append_statement.go:48-51`), with no exception for a prepare error.
-   - `statementFailure` (`append_statement.go:181-201`) runs `sequenceTaken`, which finds the wrapped `*pq.Error` with `errors.As`; a prepare error is never 23505, so the result is false (`sequence_taken.go:46-49`). `isUniqueConstraintViolation` is also false (`store.go:282-296`). So `statementFailure` returns `fmt.Errorf("append statement: %w", statementErr)`.
-   - Go's text for a refused prepare is therefore `append statement: prepare append statement: pq: <message>`. Go's `TestAppendStatementCache_GivenPreparingFails_*` checks only the cache's inner text, and with `ErrorContains`.
-   - Rust: `append.rs:154-159` maps `StatementFailure::Prepare` straight to `AppendError::Driver { step: DriverStep::PrepareStatement }`. Its text (`append/error.rs:128`, `:176`) is `prepare append statement: <message>`, with no `append statement: ` before it.
-   - `database_tests/append_tests/statement_cache_tests.rs:249-271` asserts exactly that text and says it is Go's.
-   - `MAPPING.md:512` says "A failed prepare is the error `prepare append statement: <cause>`, Go's text, and is not classified as a failed statement, as in Go". Both halves are untrue: Go classifies it (with no effect, as shown above) and wraps it.
-   - `TIDY.md:378` (item 3) likewise gives Go's text as `prepare append statement: ...`.
-   - Fix: wrap the prepare error with Go's outer `append statement: `, or route it through `statement_failure` as Go does. Then correct the row, the test and the doc comment of `DriverStep::PrepareStatement` (`append/error.rs:73-75`).
+`scripts/check full` (PostgreSQL 16, `CARGO_BUILD_JOBS=4`) exits 0. Its tests step ran 1089 tests and all passed: the 1087 of the first round and 2 new ones. The format, structure, lints, doc tests, docs and dependencies steps also pass.
 
-2. **The `append` module documentation now says something the store's append does not do** (`crates/gotoes-postgres/src/append.rs:10-17`).
-   - It still says: "This is slice E2a ... the store, its connections, the statement cache ... come with slices E2b and E2c". The store and its cache now exist in this slice.
-   - It also says: "Every statement the append runs is the unnamed statement, as in lib/pq, so the connection is left with no prepared statement whatever happens to the future."
-   - Through `PostgresStore::append_batch` (`Cached`, `append/sending.rs:62-104`), the append statement is a named prepared statement kept on the connection. A future dropped during the prepare leaves an unknown statement on the connection, as `MAPPING.md:511` and `TIDY.md` item 2 themselves record.
-   - The paragraph is true only of `Unprepared`, so it needs to name the two ways of sending.
+## First-round findings
 
-3. **Library code used only by tests: `Unprepared`** (`append/sending.rs:36-58`, and the default `R = Unprepared` on `Appender`, `append.rs:69`).
-   - No library path constructs `Unprepared`. `git grep Unprepared` finds its only uses in `database_tests/append_tests.rs:80`, `classify_tests.rs:42`, `failure_tests.rs:39,139,327` and `order_tests.rs:214`. The store's only way of sending is `Cached`.
-   - `CLAUDE.md` says: "No test-only behaviour in library code."
-   - `MAPPING.md:512` states the choice ("Slice E2a's `Appender` keeps its unprepared way of sending, which its tests use"), so it is approved as a row. It still contradicts the rule, and the rows review did not raise it.
-   - Fix: the tests go through `Cached` (or the store), or the lead or founder records an exception.
+1. **A failed prepare without Go's `append statement: ` prefix: resolved.**
+   - `DriverStep::PrepareStatement` now writes `append statement: prepare append statement` (`append/error.rs`, `Display for DriverStep`). That is Go's `statementFailure` wrapping (`append_statement.go:48-51`, `:190`) of the cache's `prepare append statement: %w` (`append_statement_cache.go:50-52`).
+   - Its doc comment says why Go classifies the failure as neither a taken sequence nor a duplicate. That is true: `sequence_taken.go:46-49` needs code 23505, and `store.go:282-296` is false for a prepare error.
+   - The store test (`statement_cache_tests.rs:249-273`) asserts the full text, and `text_tests.rs` asserts the step's context.
+   - `MAPPING.md` (the `Store.queryAppendStatement`, with the cache, row) and `TIDY.md` "2026-12-05, slice E2b" item 3 now give Go's text and cite the Go lines.
+2. **The `append` module documentation: resolved.**
+   - `append.rs:10-23` now says the store sends the append statement prepared through its cache (`Cached`), as a named statement the connection keeps.
+   - It says the other statements, and the append statement when sent `Unprepared`, are unnamed.
+   - It says a future dropped during the prepare leaves the named statement on the connection (`TIDY.md` item 2).
+3. **`Unprepared` used only by tests: sent to the founder.**
+   - `TIDY.md` "2026-12-05, slice E2b" item 10 states the conflict with `CLAUDE.md`'s rule. It names the tests that use `Unprepared` and gives the options (delete it, keep it for shapes the cache cannot keep, or keep it until item 2 is decided).
+   - The `MAPPING.md` row names the conflict and the item.
+   - Under decision 24 this is open with the founder, not a finding.
+4. **The `#[expect(dead_code)]` reason on `mod append`: resolved.** The reason now reads "used by the store's append, which slice E2c makes public; until then only its tests reach it" (`lib.rs:25-32`). That is true: the store uses `append`, and `PostgresStore::append_batch` is reached only from tests until slice E2c.
 
-4. **An `#[expect]` reason no longer holds as written** (`crates/gotoes-postgres/src/lib.rs:25-32`).
-   - `mod append` keeps `expect(dead_code, reason = "used by the store, which later slices add; until then only its tests use it")`.
-   - This slice adds the store, and `store.rs` uses `append` (`Appender`, `AppendCatalogue`, `Cached`). The expectation is still met only because `PostgresStore::append_batch` is itself dead until slice E2c.
-   - The reason should say so, as `statement_cache`'s reason does (`lib.rs`, "used by the store's append, which slice E2c makes public").
-   - The same stale reason on `append_statement_sql` and `bound_statement` is borderline; those modules are reached only through `append`.
+## The test commit `8d57895`
 
-## Checked and found consistent
+The commit changes only test files, and every change adds a check:
+- `statement_cache_tests.rs`: the statement seen twice has two plans in `pg_prepared_statements`, so it ran prepared both times.
+- `store_tests.rs`: the store keeps the identity sequence's name across appends, as Go's `identitySequenceName` does (`sequence_taken.go:83-101`). After the sequence is renamed, the next append fails naming the old sequence.
+- `statement_cache/tests.rs`: a shape used again from the middle of the order is passed over by the next evictions, which take the oldest first. This is decision 2's order of last use; the test says it has no Go counterpart.
 
-- The statement cache (`statement_cache.rs`): the order of last use, recording only after the source answers, nothing recorded or evicted on a failed prepare, eviction calling `remove_cached`, and the lock not held across an `await`. All agree with decision 2 and the row.
-- Concurrent interleavings of prepare, record and remove can leave the store's list holding a shape a connection has dropped, which is then prepared again. I found none that leaves a connection keeping a shape the list does not hold.
-- `ConnectionSource` and the deadpool implementation match the rows: `Pool::get`, the client through `ClientWrapper`, `prepare_typed_cached`, and `statement_caches.remove`.
-- `PostgresStore`, `PostgresStore::new`, `BatchContext`, `BatchContext::new` and `PreparedEvent::prepare` match their rows, and `public-surface.txt` / `public-items.txt` list no item outside the rows.
-- The `ReaderFailureCause` rename is complete, and `ReaderStep`'s `Display` uses `pad`, with a width test.
-- `parameter_values` and `column_value` give the same values in the order of the statement's parameters.
-- An empty batch takes no connection.
-- The pool-of-one retry test uses Go's 2 s bound.
-- The fixtures moved to `PreparedEvent::prepare` with no assertion weakened.
+None of them weakens an earlier assertion.
+
+## New findings
+
+None.
