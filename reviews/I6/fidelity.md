@@ -1,4 +1,4 @@
-Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
+Commit: 1c47b1f5b3c605f4e5882a05a7786fb5e46a025d
 Verdict: pass
 
 # Fidelity review, slice I6
@@ -87,5 +87,16 @@ This commit merges origin/main at e2e18a6 (slices I3 and tidy T5) into slice-I6 
 - **No slice-I6 test was lost or weakened.** I compared `git diff a2189b5 dd367a7 -- crates golden` with `git diff e2e18a6 64c0d22 -- crates golden`. Both cover the same 70 files, with 2289 insertions and 936 deletions. They differ only in blob hashes, the context of that one import line, and hunk offsets in `prepared.rs` and `database_tests/append_tests/order_tests.rs`, which both sides edit. The edits themselves are the same, so every test I6 added or changed is in the merge byte for byte.
 - **Main's tests still hold against I6's changes.** `cargo nextest run --workspace` at 64c0d22, with the PostgreSQL setup script, ran 1069 tests and all passed, including the database tests and the gotoes-protocol, gotoes-server and gotoes-postgres tests brought by I3 and T5.
 - **The reasons for "not applicable" are still in place.** Each `MAPPING.md` row cited above is still present at 64c0d22 (`StreamState.BufferedEvents`, `EventMetadata.Clone`, `authorise.Client`, `query_builder.go`, `matchesQuery`, `store.PatchSeqRefMarkers`), and the merge did not change any of them.
+
+Every status in the table above stands. Nothing is missing or weakened.
+
+## Fourth round (1c47b1f5b3c605f4e5882a05a7786fb5e46a025d)
+
+Commits since 64c0d22: cc2415b and 1c47b1f, both documentation. `git diff 64c0d22 1c47b1f -- . ':!reviews'` changes two files, one line each:
+
+- `MAPPING.md`, row `ErasureConfig`: the reason it stays exhaustive now says that slice I6's brief kept its change to `gotoes-protocol` to one list, because slice I3 was changing that crate at the time. The signature, derives and the rest of the reason are unchanged.
+- `TIDY.md`, "2026-12-05, slice I6", item 4: the same reason, and the line references are corrected to `src/append.rs:117,136` and `src/time_text.rs:66`. I checked that the `ErasureConfig { … }` literals are at those lines in `crates/gotoes-protocol`.
+
+No `.rs`, golden or `Cargo.toml` file changed (`git diff --name-only 64c0d22 1c47b1f -- '*.rs' '*.json' '*.toml'` is empty), so no test was added, removed or changed. The `ErasureConfig` row is not cited as a reason for "not applicable" in the table above. The TIDY item cited above ("2026-12-03, slice I1", item 8) is unchanged. I did not run the test suite for this round, as instructed; the code under test is the same as at 64c0d22, where it passed.
 
 Every status in the table above stands. Nothing is missing or weakened.

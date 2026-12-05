@@ -1,5 +1,29 @@
-Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
+Commit: 1c47b1f5b3c605f4e5882a05a7786fb5e46a025d
 Verdict: pass
+
+# Test adversary, slice I6, confirmation on 1c47b1f
+
+1c47b1f5b3c605f4e5882a05a7786fb5e46a025d follows the merge
+64c0d22ceee2228b22c7fa30af8cf8f57d3ed463, which this report passed (next
+section), through cc2415b and 1c47b1f. `git diff --stat 64c0d22 1c47b1f`
+lists four files: `MAPPING.md`, `TIDY.md`, `reviews/I6/cold.md` and
+`reviews/I6/fidelity.md`. Outside `reviews`, the diff changes one line in
+each of two files:
+
+- `MAPPING.md`, row `ErasureConfig`: the reason given for leaving the type
+  exhaustive now says slice I6's brief kept its change to `gotoes-protocol`
+  to one list (slice I3 was changing the crate at the time). The interface
+  column and status do not change.
+- `TIDY.md`, "2026-12-05, slice I6", item 4: the same reason is reworded,
+  and the line numbers of the struct literals are corrected
+  (`src/append.rs:117,136`, `src/time_text.rs:66`).
+
+No source file, test or golden file changes, so no wrong implementation can
+pass at 1c47b1f that did not pass at 64c0d22. The attempts and their
+results from the rounds below stand. No tests were run for this
+confirmation (another reviewer is running the gate in the tree); none is
+needed, as the code and tests are byte for byte those at 64c0d22.
+
 
 # Test adversary, slice I6, confirmation on the merge 64c0d22
 
