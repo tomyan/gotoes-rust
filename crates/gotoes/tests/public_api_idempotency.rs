@@ -10,11 +10,9 @@ use gotoes::{
 
 #[path = "support/assert_copy_type.rs"]
 mod assert_copy_type;
-#[path = "support/assert_value_type.rs"]
-mod assert_value_type;
 
 use assert_copy_type::assert_copy_type;
-use assert_value_type::assert_value_type;
+use gotoes_testkit::assert_value_type;
 
 /// The Go constant for each reason, reached by naming every variant.
 fn go_constant(reason: IdempotencyConflictReason) -> &'static str {

@@ -16,12 +16,10 @@ use time::OffsetDateTime;
 mod assert_copied_default;
 #[path = "support/assert_copy_type.rs"]
 mod assert_copy_type;
-#[path = "support/assert_value_type.rs"]
-mod assert_value_type;
 
 use assert_copied_default::assert_copied_default;
 use assert_copy_type::assert_copy_type;
-use assert_value_type::assert_value_type;
+use gotoes_testkit::assert_value_type;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
