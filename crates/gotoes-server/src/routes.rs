@@ -9,8 +9,11 @@ use crate::{RequestLimits, StreamSettings};
 mod append;
 mod body;
 mod error_body;
+mod health;
 mod one_line;
+mod parameter;
 mod query;
+mod read;
 mod stream;
 
 #[cfg(test)]
@@ -22,17 +25,27 @@ mod error_body_detail_tests;
 #[cfg(test)]
 mod error_body_tests;
 #[cfg(test)]
+mod health_tests;
+#[cfg(test)]
 mod query_tests;
+#[cfg(test)]
+mod read_support_tests;
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 mod scripted_answer_tests;
 #[cfg(test)]
 mod scripted_tests;
 #[cfg(test)]
 mod support_tests;
+#[cfg(test)]
+mod wait_tests;
 
 pub(crate) use append::{append, append_batch};
 pub(crate) use error_body::not_found;
+pub(crate) use health::health;
 pub(crate) use query::query;
+pub(crate) use read::{event, wait};
 pub(crate) use stream::stream;
 
 /// What every route reads. Phase C adds the authorisation resolvers here,

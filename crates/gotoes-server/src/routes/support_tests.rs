@@ -77,6 +77,19 @@ pub(super) async fn send(
     path: &str,
     body: impl Into<Body>,
 ) -> Answer {
+    send_within(router, method, path, body, RESPONSE_DEADLINE).await
+}
+
+/// [`send`], failing the test when the response takes longer than
+/// `deadline`: for a test on Tokio's paused clock whose response waits
+/// longer than [`RESPONSE_DEADLINE`] of that clock.
+pub(super) async fn send_within(
+    router: &Router,
+    method: Method,
+    path: &str,
+    body: impl Into<Body>,
+    deadline: Duration,
+) -> Answer {
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -97,7 +110,7 @@ pub(super) async fn send(
             body,
         }
     };
-    tokio::time::timeout(RESPONSE_DEADLINE, read)
+    tokio::time::timeout(deadline, read)
         .await
         .expect("the response within its deadline")
 }
