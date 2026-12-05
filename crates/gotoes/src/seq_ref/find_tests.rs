@@ -3,11 +3,11 @@
 
 use super::{SeqRefError, SeqRefMarker, find_seq_ref_markers};
 
-const MARKER_A: i64 = 1_234_567_890_123_456;
-const MARKER_B: i64 = 6_543_210_987_654_321;
+pub(super) const MARKER_A: i64 = 1_234_567_890_123_456;
+pub(super) const MARKER_B: i64 = 6_543_210_987_654_321;
 
 /// A marker not yet located.
-fn reference(marker: i64, batch_index: usize) -> SeqRefMarker {
+pub(super) fn reference(marker: i64, batch_index: usize) -> SeqRefMarker {
     SeqRefMarker {
         marker,
         batch_index,
