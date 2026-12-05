@@ -363,3 +363,31 @@ fn given_a_payload_that_does_not_encode_when_prepared_then_it_is_refused_with_th
     );
     assert_eq!(error.kind(), StoreErrorKind::Other);
 }
+
+// Go: PrepareEvent checks the aggregate type and ID before it makes the
+// ULID, so an event that could get no ULID is refused for its key first.
+#[test]
+fn given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then_the_aggregate_type_is_refused()
+ {
+    let before_1970 = OffsetDateTime::UNIX_EPOCH - Duration::nanoseconds(1);
+    for (params, cause) in [
+        (
+            EventParams::new("", "delivery-1", quote()),
+            PrepareCause::AggregateTypeRequired,
+        ),
+        (
+            EventParams::new("delivery", "", quote()),
+            PrepareCause::AggregateIdRequired,
+        ),
+    ] {
+        let error = PreparedEvent::prepare(
+            0,
+            params,
+            "shipper-1",
+            before_1970,
+            &mut SeqRefMarkers::new(no_draws),
+        )
+        .expect_err("refused");
+        assert_eq!(error.cause(), &cause);
+    }
+}
