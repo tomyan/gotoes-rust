@@ -1,67 +1,50 @@
-Commit: b8c26fa59b8e4c80df95e7ec6d1050aef49e9671
-Verdict: fail
+Commit: 38e23a13b6387bde5712df5ce1b44bfde10e7570
+Verdict: pass
 
-Cold review of slice E4 (`gotoes-postgres`: the persisted watermark, and founder decision 36), of `git diff ea462d8 b8c26fa`. Go reference: `/home/user/gotoes` at `d9c89c7`: `postgresstore/persisted_watermark.go`, `watermark_checkpoint.go`, `sequence_taken.go`, `scan_owned.go` (`queryFirstRow`) and `checkpoint_due_test.go`. Rows: `MAPPING.md` section "Persisted watermark (slice E4)" and the changed rows of slices P4 and P8. The rows review is `reviews/E4/rows.md`.
+Confirm pass of the cold review of slice E4 (`gotoes-postgres`: the persisted watermark, and founder decision 36), of `38e23a13b6387bde5712df5ce1b44bfde10e7570`. Base: origin/main at `9dfc22e` (`git diff 9dfc22e 38e23a1`). Go reference: `/home/user/gotoes` at `d9c89c7`.
 
-Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at `b8c26fa`, run on a clean checkout, exits 0 ("full gate passed"). The nextest run includes the PostgreSQL setup script, with 1301 tests run, 1301 passed and 0 skipped, so the database tests of this slice ran.
+The first round was of `b8c26fa59b8e4c80df95e7ec6d1050aef49e9671`: verdict fail, with 1 finding and 4 notes. Its report is the previous version of this file (committed in `f64b885`).
 
-## Findings
+## What changed since b8c26fa
 
-1. **`Error::source` does not do what rows 602 and 607 say.**
-   - `MAPPING.md:602` (`WatermarkLoadError`) says "`source` is the held error".
-   - `MAPPING.md:607` (`CheckpointError`) says "`source` is the held error; for `Insert`, the driver's error".
-   - The code does not return the held error for these variants:
-     - `crates/gotoes-postgres/src/persisted_watermark/error.rs:54` (`WatermarkLoadError::Malformed`) returns `malformed.source()`, the cause inside the `MalformedCheckpointError`, not the `MalformedCheckpointError` it holds.
-     - `error.rs:156` (`CheckpointError::Load`) returns `load.source()`. For a failed query that is the driver's error, not the `WatermarkLoadError`.
-     - `error.rs:157` (`CheckpointError::Encode`) returns `encode.source()`. `EncodeError` implements `Error` with no `source` (`system.rs`, `impl std::error::Error for EncodeError {}`), so it returns `None`, not the `EncodeError`.
-   - The tests rely on this forwarding: `database_tests/watermark_tests/load_tests.rs:165` expects the source of a malformed load to be "the decoder's error". The code comment at `error.rs:154-155` gives the reason: `Display` writes these errors in full.
-   - Forwarding is a reasonable choice, and it matches Go, where these errors are returned unwrapped, so `errors.Unwrap` reaches their own cause. But the approved rows state something else.
-   - Fix: change either the rows or the code so the two agree. For example, the rows could say: "for `Malformed`, `Load` and `Encode`, which `Display` writes as they are, `source` is that error's own source".
+- **`4e53f89`, `slice(E4)`:**
+  - rewords `MAPPING.md` rows 602 and 607;
+  - adds a check in `refusal_tests.rs`;
+  - names slice E7 in a deferred test row;
+  - rewraps the doc comment in `erasure/expired.rs`;
+  - gives `deadpool_postgres::Pool` in `connection_source.rs` a docs.rs link. The link is pinned to 0.14.2, the version in `Cargo.lock`.
+- **`ed23381`:** merges main `9dfc22e`. Its library changes are in `gotoes-authorise` and `gotoes-protocol`, outside this slice. It also adds the gate's "feature forms" stage.
+- **`9c6910b`:** the adversary's report, under `reviews/` only.
+- **`38e23a1`, `test:`:** changes four test files of this crate and nothing else.
 
-No other finding. The points below were checked and found to agree with Go or with the rows.
+`git diff --stat b8c26fa 38e23a1 -- crates/ ':!*tests*'` shows the slice's library code unchanged, apart from the two doc comments above. So the "Checked, no finding" list of the first round still holds:
+- `persisted_watermark.rs`, `persisted_watermark/error.rs`, `store/watermark.rs`, `checkpoint.rs`, `gap_marker.rs`, `system.rs`, `pq_text.rs`, `append/failure.rs` and `store.rs` are as reviewed.
 
-## Checked, no finding
+Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at `38e23a1` exits 0 ("full gate passed"):
+- the tests stage ran 1309 tests, with PostgreSQL set up: 1309 passed, 0 skipped;
+- the new "feature forms" stage passes.
 
-- **The cache** (`persisted_watermark.rs:102-124`) against `persistedWatermarkValue` and `loadAndCache` (`persisted_watermark.go:25-46,74-86`):
-  - A value loaded less than 1 s ago is used as it stands. An unset load time is never fresh, as Go's zero `loadedAt` is not.
-  - One caller loads at a time. A waiter checks again once it has the lock, so it loads when the earlier load failed or was dropped.
-  - After a load, the value is raised and the load time set.
-- **`reload_persisted_watermark`** (`store/watermark.rs:52-60`) against `:50-59`: no wait for a load in progress, no load time set, and the higher value returned.
-- **`raise`** (`:168-173`) against `raiseLocked` (`:65-70`).
-- **`checkpoint_due`** (`:136-149`) against `watermark_checkpoint.go:143-153`. The sums wrap as Go's do, and the six cases of `TestCheckpointDue` and its two other tests are ported with Go's values.
-- **`record_watermark_if_due`** (`store/watermark.rs:107-139`) against `:88-116`. Go's order is kept:
-  - the value through the cache;
-  - whether a checkpoint is due;
-  - the reload only when it is due by time, and Go's return condition after it;
-  - the insert;
-  - the cache raised to `proven`.
-  The health report is left to slice E6, as the row says.
-- **`observe_persisted_watermark`** against `:126-133`.
-- **`record_watermark`** against `:159-182`:
-  - The payload is encoded once, from the first time read, before a connection is taken.
-  - Each attempt reads the time again for `created`.
-  - The statement is Go's, byte for byte (`checkpoint.rs`, `insert_statement`).
-  - A unique violation is classified only on SQLSTATE 23505, through the shared `sequence_taken`, which is Go's `sequenceTaken` (`sequence_taken.go:46-62`) with the code check moved to the caller.
-  - When classifying fails, `errors.Join` is written as a line break followed by `read primary key name of <table>: <cause>` (`sequence_taken.go:78`).
-  - The text after 5 lost sequences is Go's.
-- **The load** (`store/watermark.rs:72-98`) against `persisted_watermark.go:93-123`:
-  - The query is Go's, byte for byte, with `$1` declared `text`.
-  - No row means no watermark.
-  - The text of a failed query is `load the persisted watermark: <cause>`.
-  - A malformed checkpoint is returned unwrapped.
-- **Decision 36:**
-  - `watermark_of_checkpoint` compares the id with Go's `%020d` id of the claimed `int64` before anything else, so a mismatch keeps Go's text. It then reads 0 as `None` and refuses a claim below 0 with the text stated in the row.
-  - `erase_expired_statement` and `erasure_overdue_statement` bind `None` as 0, as Go binds its 0.
-  - `checkpoint_id`, `checkpoint_data`, `new_gap_marker_row`, `no_wait_fill_message`, `EncodeError` and `GapMarker::missing_sequence` take `Seq`. `GapFilledCheckpoint::checkpoint_seq` stays `i64`, for the reason its row gives.
-  - The golden counts asserted in the tests match the rows: 72 of 110 markers and 24 of 38 checkpoints are kept; the loads are 41 read, 9 read as none and 2 refused; 12 of 57 and 2 of 40 erasure cases go.
-- **The time argument:** it comes in as the store's append takes it today, a function the caller passes, here returning `reader_problem::Timestamp`. The cadence uses the monotonic reading and the rows use the wall-clock reading. `TIDY.md` item 1 records the seam for slice A8's clock.
-- **Public surface:** the slice adds no public item. Everything in `public-surface.txt`'s new lines is `pub(crate)` (decision 19 does not apply). The signatures match the rows.
-- **`#[expect(dead_code)]`:** each reason holds. Nothing outside the tests calls `persisted_watermark`, `store::watermark`, `StoreParts::watermark` or `PqText` until slices E3 and E5, and the gate would report an expectation that was not met.
-- **Waits:** the store's waits have no deadline of their own. This is stated in rows 561 and 571 and sent to the founder in `TIDY.md` item 2, which the rows review accepted. Every wait in the tests has a deadline (`WAIT`, the pool's `wait_timeout`, `tokio::time::timeout`).
+## First-round finding
 
-## Notes (do not change the verdict)
+1. **`Error::source` against rows 602 and 607: resolved.**
+   - Row 602 now says `source` is the held error, except for `Malformed`, whose `source` is that error's own (the decoder's error, or none). `error.rs:54` does that, returning `malformed.source()`.
+   - Row 607 now says `source` is the held error, except for `Load` and `Encode`, whose `source` is that error's own, none for `Encode`; and for `Insert`, the driver's error. `error.rs:156-157` does that: `EncodeError` has no source (`system.rs`), so `Encode` gives `None`.
+   - Both rows now describe the code.
+   - `38e23a1` adds tests of these sources. `load_tests.rs` expects the decoder's error from a malformed load, and `cadence_tests.rs` downcasts the source of a failed load.
 
-1. `store/watermark.rs:236`: when the wall-clock reading has no UTC form, `created` is sent with the reading's own offset (`unwrap_or(wall)`). That is the same instant, so the server stores the same `timestamptz`. Go's `time.Now().UTC()` cannot fail, so Go has no such case, and the row does not mention it. A real clock cannot reach this; only a test clock near the end of year 9999 can.
-2. `database_tests/watermark_tests/cadence_tests.rs:178-181`: the check that the highest stored checkpoint "never moves down" cannot fail, because rows are only ever inserted, so the maximum read over time cannot fall. The check that each store's cache never moves down is the meaningful one. Go's test (`watermark_persistence_test.go`) makes the same claim through its reads.
-3. `database_tests/watermark_tests/refusal_tests.rs:114-127`: each run creates a login role and never drops it, so roles build up in the test cluster over runs.
-4. `erasure/expired.rs:36-37`: the doc comment's new sentence leaves one line far longer than the lines around it.
+## First-round notes
+
+1. `store/watermark.rs:236`, the `created` time with no UTC form sent with its own offset: unchanged. Still a note; it gives the same instant, and only a test clock can reach it.
+2. `cadence_tests.rs`, the "highest stored checkpoint never moves down" check that cannot fail: unchanged. Still a note.
+3. `refusal_tests.rs`, the login role created and never dropped: unchanged. Still a note.
+4. `erasure/expired.rs:36-37`: partly addressed. The new sentence now ends its own line. The next line, `A batch_size below 1 is refused ... The statement of Go's EraseExpiredEvents, which reads the`, is still longer than the lines around it. It is the same doc text otherwise, and style only.
+
+## New code since the first round
+
+- The tests in `38e23a1` are reviewed for the rules only.
+- Each new test names the Go code it checks in a comment. They are on the Go functions (`recordWatermarkIfDue`, `observePersistedWatermark`, `loadAndCache` and others), not Go tests, since the adversary added them.
+- They add no wait without a deadline: no new `sleep` or polling loop. They move the test clocks.
+- The commit changes no library code, as a `test:` commit must not (decision 47).
+- The `connection_source.rs` link changes only the rustdoc target; the text around it still says what the code does.
+
+No finding remains that changes behaviour, public API or the truth of a statement.
