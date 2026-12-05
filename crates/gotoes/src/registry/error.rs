@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::Seq;
 use crate::error::{StoreError, StoreErrorKind};
-use crate::seq_ref::GoQuoted;
+use crate::go_quote::GoQuoted;
 
 /// A type refused by [`Registry::register`](super::Registry::register):
 /// another type is registered under its schema type.

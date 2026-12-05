@@ -1,5 +1,6 @@
-//! Bytes written as Go's `%q` verb writes them, for the one refusal whose Go
-//! text quotes bytes of the encoded data.
+//! Bytes written as Go's `%q` verb writes them, for the error texts in which
+//! Go quotes a value: the marker refusal that quotes bytes of the encoded
+//! data, and the registry's errors, which quote a schema type.
 
 use std::fmt::{self, Write};
 

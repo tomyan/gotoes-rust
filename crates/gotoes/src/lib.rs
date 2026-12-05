@@ -39,6 +39,7 @@ mod event;
 mod filter;
 #[cfg(test)]
 mod generated_tests;
+mod go_quote;
 mod health;
 mod idempotency;
 mod object_only;

@@ -111,6 +111,7 @@ src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches(&self, metadata: &EventMetadata) -> bool {
 src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
+src/go_quote.rs: impl fmt::Display for GoQuoted<'_> {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct Health {
@@ -519,7 +520,6 @@ src/seq_ref/patch.rs: data: &'a [u8],
 src/seq_ref/patch.rs: markers: &[SeqRefMarker],
 src/seq_ref/patch.rs: seqs: &[i64],
 src/seq_ref/patch.rs: ) -> Result<Cow<'a, [u8]>, SeqRefError> {
-src/seq_ref/quote.rs: impl fmt::Display for GoQuoted<'_> {
 src/seq_ref.rs: pub use error::SeqRefError;
 src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
 src/seq_ref.rs: pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};

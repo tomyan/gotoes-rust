@@ -4,13 +4,13 @@
 //! encoded data, and a UTF-8 character past ASCII that Go's
 //! `unicode.IsPrint` calls unprintable (U+00A0 and U+2028 are two) is
 //! written as it is, where Go writes `\u` and four digits or `\U` and
-//! eight. `quote.rs` states the rule.
+//! eight. `go_quote.rs` states the rule.
 
 use std::fmt;
 
 use super::markers::{MAX_SEQ_REF_MARKER, MAX_SEQ_REF_MARKER_DRAWS, MIN_SEQ_REF_MARKER};
-use super::quote::GoQuoted;
 use crate::error::{StoreError, StoreErrorKind};
+use crate::go_quote::GoQuoted;
 
 /// Why a sequence reference marker was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
