@@ -1,25 +1,37 @@
-Commit: 231ec8112173349500fd95b5a40dbb20f8e2b6d8
+Commit: 920e7c65fcf82794e15a0f1ecf9c504d3d3b60e8
 Verdict: capped
 
 # Adversary review, slice A2c (payload typing): confirm of round 2 on the merged head
 
 Round 2 (of 2) was run on `fb3c261` and ended `capped` with two survivors,
-R1 and R2. This pass confirms those findings on the merged head `231ec81`.
-It is not a new round of searching.
+R1 and R2. Its findings were confirmed on `231ec81`. This pass confirms them
+again on `920e7c6`, which merges `origin/main` at `4dc0204` (slice I2,
+decisions 31 and 32) into `231ec81`. It is not a new round of searching.
 
-## What changed since fb3c261
+## What changed since 231ec81
+
+`git diff 231ec81 920e7c6 -- . ':!reviews'` contains nothing under
+`crates/gotoes`. The merge changed `gotoes-protocol`, `MAPPING.md`,
+`PLAN.md` and `TIDY.md`, and its `Cargo.lock` change only adds `http` 1.6.0
+for `gotoes-protocol`. No dependency of `gotoes` changes version. `TIDY.md`,
+"2026-12-05, slice A2c", item 8 is unchanged.
+
+At `920e7c6`, `timeout 300 cargo nextest run -p gotoes` runs 333 tests, all
+passing. I re-applied the R1 and R2 variants:
+
+- Both forms of R2 are refused.
+- Both forms of R1 pass.
+
+The result is the same as at `231ec81`.
+
+### Earlier: what changed from fb3c261 to 231ec81
 
 `git diff fb3c261 231ec81 -- crates/gotoes` contains one change: a test
 added at the end of `crates/gotoes/src/prepare/tests.rs`. The merge of
-`origin/main` at `458d056` (slice I5b) changed `gotoes-postgres`, the I5b
-rows of `MAPPING.md` (sequences in the PostgreSQL buffer) and `TIDY.md`. It
-changed nothing in `crates/gotoes`.
-
-At `231ec81`, `timeout 300 cargo nextest run -p gotoes` runs 333 tests, all
-passing. I re-applied all 49 variants from rounds 1 and 2 that still apply,
-plus one new form of R2. Every variant is refused except R1's two forms. The
-result is the same as at `fb3c261`, apart from R2, which is now refused, so
-the merge changed nothing in the slice's behaviour.
+`origin/main` at `458d056` (slice I5b) changed nothing in `crates/gotoes`.
+At `231ec81`, all 49 variants from rounds 1 and 2 that still apply, plus one
+new form of R2, were re-applied. Every one was refused except R1's two
+forms.
 
 ## R2 (class (b)): refused
 
