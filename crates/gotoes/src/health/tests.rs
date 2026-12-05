@@ -3,7 +3,7 @@
 //! which `golden/gen/main.go` reads from the source of
 //! `internal/health/health.go`. The tests of the values and the reporter are
 //! in `value_tests.rs`, and those over generated strings in
-//! `crate::generated_tests`.
+//! `generated_tests.rs`.
 
 use std::collections::HashSet;
 use std::fmt::{Debug, Display};
@@ -13,7 +13,9 @@ use serde::Deserialize;
 
 use super::go_name::GoName;
 use super::{HealthCondition, HealthState, ParseHealthError};
+use crate::generated_tests::near_misses;
 
+mod generated_tests;
 mod value_tests;
 
 const GOLDEN: &str = include_str!("../../../../golden/health.json");
@@ -287,39 +289,6 @@ fn given_every_name_then_no_two_are_the_same() {
         .into_iter()
         .collect();
     assert_eq!(conditions.len(), CONDITIONS.len());
-}
-
-/// Strings near `name` that are not it: another case, white space around
-/// it, a character more, and every part of it.
-fn near_misses(name: &str) -> Vec<String> {
-    let mut capitalised = name.to_owned();
-    capitalised[..1].make_ascii_uppercase();
-    let mut out = vec![
-        name.to_ascii_uppercase(),
-        capitalised,
-        format!(" {name}"),
-        format!("{name} "),
-        format!("{name}\n"),
-        format!("\n{name}"),
-        format!("{name}\r\n"),
-        format!("\r\n{name}"),
-        format!("{name}\r"),
-        format!("{name}\t"),
-        format!("\t{name}"),
-        format!("{name}\0"),
-        format!("{name}_"),
-        format!("{name}{name}"),
-        name.replace('_', "-"),
-        name.replace('_', " "),
-        name.replace('_', ""),
-    ];
-    // Every part of it: each beginning, each ending and each middle.
-    for start in 0..name.len() {
-        out.extend((start..name.len()).map(|end| name[start..end].to_owned()));
-        out.push(name[start..].to_owned());
-    }
-    out.retain(|near| near != name);
-    out
 }
 
 /// Every string near a variant's name that is no variant's name is refused,
