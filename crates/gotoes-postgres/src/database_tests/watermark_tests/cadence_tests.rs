@@ -65,8 +65,9 @@ async fn given_a_reader_advancing_when_a_checkpoint_is_due_then_it_is_recorded_a
 // Go: recordWatermarkIfDue's reload, "so stores on one table do not each
 // record one a minute" (confirm review N2): a store whose minute has passed
 // and whose cached value is still fresh sees another store's checkpoint
-// recorded within the cache's second, records none, and its minute starts
-// again from that rise.
+// recorded within the cache's second, records none though its watermark
+// is more than one past that checkpoint, and its minute starts again from
+// that rise.
 #[tokio::test]
 async fn given_another_store_recorded_within_the_caches_second_when_due_by_time_then_none_is_recorded()
  {
@@ -90,16 +91,44 @@ async fn given_another_store_recorded_within_the_caches_second_when_due_by_time_
     clock.advance(Duration::from_millis(500));
 
     store
-        .record_watermark_if_due(seq(6), &now)
+        .record_watermark_if_due(seq(7), &now)
         .await
         .expect("sees the rise");
     store
-        .record_watermark_if_due(seq(7), &now)
+        .record_watermark_if_due(seq(8), &now)
         .await
         .expect("its minute starts again");
 
     assert_eq!(table.checkpoint_watermarks().await, [5]);
     assert_eq!(store.cached_persisted_watermark(), Some(seq(5)));
+}
+
+// Go: recordWatermarkIfDue reloads only for a checkpoint due by time: one
+// exactly an interval past the cached value is recorded without a reload,
+// even when another store has recorded one within the cache's second.
+#[tokio::test]
+async fn given_another_store_recorded_within_the_caches_second_when_due_by_the_interval_then_it_is_recorded()
+ {
+    let table = WatermarkTable::new().await;
+    let (store, clock) = (table.store(), TestClock::new());
+    let now = || clock.now();
+    store
+        .persisted_watermark_value(&now)
+        .await
+        .expect("loads none");
+    table
+        .store()
+        .record_watermark(seq(5), &real_now)
+        .await
+        .expect("the other store records");
+
+    store
+        .record_watermark_if_due(seq(1000), &now)
+        .await
+        .expect("due by the interval");
+
+    assert_eq!(table.checkpoint_watermarks().await, [5, 1000]);
+    assert_eq!(store.cached_persisted_watermark(), Some(seq(1000)));
 }
 
 // Go: recordWatermarkIfDue's reload, the other way out: with no rise, a
