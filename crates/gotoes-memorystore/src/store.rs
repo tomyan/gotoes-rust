@@ -120,9 +120,14 @@ impl MemoryStore {
 }
 
 impl Default for MemoryStore {
-    /// An empty store, as [`MemoryStore::new`].
+    /// An empty store, as [`MemoryStore::new`]. It is built here, not
+    /// through `new`, so that `new` and its private constructor never call
+    /// back into `default`.
     fn default() -> Self {
-        Self::new()
+        Self {
+            state: Arc::default(),
+            markers: Arc::new(random_seq_ref_marker),
+        }
     }
 }
 

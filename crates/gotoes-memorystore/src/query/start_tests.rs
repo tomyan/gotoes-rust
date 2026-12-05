@@ -13,6 +13,17 @@ use time::UtcOffset;
 use crate::MemoryStore;
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
 
+/// The window of the interval tests. The store reads its own clock, and a
+/// test cannot set it: the read must come within this time of the last
+/// append, so it is a second, where Go's is 100 ms, to hold on a loaded
+/// machine (`TIDY.md`, "2026-12-05, slice M1", item 10).
+const INTERVAL_WINDOW: StdDuration = StdDuration::from_secs(1);
+
+/// The wait of the interval tests, after which an event is older than
+/// `INTERVAL_WINDOW` whenever the read is made: the window and half again,
+/// as Go's 150 ms is to its 100 ms.
+const INTERVAL_WAIT: StdDuration = StdDuration::from_millis(1500);
+
 /// Go's `appendContractEvent`.
 fn append(store: &MemoryStore, id: &str, owner: &str) -> Seq {
     store
@@ -138,16 +149,16 @@ fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_an
 
 // Go: RunStartPositionContract (runTimeStartContract), "Given events outside and inside an interval
 // when queried FromInterval then only the current window is returned". Go's window is 100 ms and
-// its wait 150 ms (intervalCaseWindow, intervalCaseSleep): the wait alone puts the first event
-// outside the window.
+// its wait 150 ms (intervalCaseWindow, intervalCaseSleep). Here they are INTERVAL_WINDOW and
+// INTERVAL_WAIT: the wait alone puts the first event outside the window.
 #[test]
 fn given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned() {
     let store = MemoryStore::new();
     append(&store, "outside", "scope-a");
-    std::thread::sleep(StdDuration::from_millis(150));
+    std::thread::sleep(INTERVAL_WAIT);
     append(&store, "inside", "scope-a");
 
-    let window = from(Start::Interval(StdDuration::from_millis(100)));
+    let window = from(Start::Interval(INTERVAL_WINDOW));
 
     assert_eq!(read(&store, &[], &window), ["inside"]);
 }
@@ -258,11 +269,11 @@ fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window
  {
     let store = MemoryStore::new();
     append(&store, "a-outside", "scope-a");
-    std::thread::sleep(StdDuration::from_millis(150));
+    std::thread::sleep(INTERVAL_WAIT);
     append(&store, "b-inside", "scope-b");
     append(&store, "a-inside", "scope-a");
 
-    let window = from(Start::Interval(StdDuration::from_millis(100)));
+    let window = from(Start::Interval(INTERVAL_WINDOW));
 
     assert_eq!(read(&store, &[scope("scope-a")], &window), ["a-inside"]);
 }
