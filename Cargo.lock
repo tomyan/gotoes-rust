@@ -312,6 +312,7 @@ name = "gotoes-client"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "futures-core",
  "gotoes",
  "gotoes-protocol",
  "http",

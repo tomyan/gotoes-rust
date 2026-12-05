@@ -3,18 +3,23 @@
 //! can check it against the document.
 
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
 use gotoes_client::{Client, Settings};
 use http::{HeaderMap, Request, Response, StatusCode, Uri};
+use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
+use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
 
 /// What the server does with one request.
 #[derive(Debug, Clone)]
@@ -25,7 +30,43 @@ pub enum Step {
     Late(Duration, StatusCode, &'static str),
     /// Closes the connection without answering.
     Hang,
+    /// Answers 200 with these headers and a body sent piece by piece.
+    Stream(Vec<(&'static str, &'static str)>, Vec<Piece>),
 }
+
+/// A part of a streamed body.
+#[derive(Debug, Clone)]
+pub enum Piece {
+    /// Sends these bytes.
+    Send(String),
+    /// Waits this long.
+    Pause(Duration),
+    /// Breaks the connection.
+    Break,
+    /// Keeps the connection open, sending nothing, until the client closes
+    /// it.
+    Hold,
+}
+
+/// A response body whose pieces arrive on a channel.
+struct Piecewise(mpsc::Receiver<Result<Bytes, Hung>>);
+
+impl hyper::body::Body for Piecewise {
+    type Data = Bytes;
+    type Error = Hung;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Hung>>> {
+        self.0
+            .poll_recv(context)
+            .map(|piece| piece.map(|piece| piece.map(Frame::data)))
+    }
+}
+
+/// The body of a response: whole, or piece by piece.
+type ResponseBody = BoxBody<Bytes, Hung>;
 
 /// A request as the server received it.
 #[derive(Debug, Clone)]
@@ -35,6 +76,8 @@ pub struct Received {
     pub target: String,
     pub headers: HeaderMap,
     pub body: Bytes,
+    /// When the server received it.
+    pub at: tokio::time::Instant,
 }
 
 impl Received {
@@ -49,6 +92,8 @@ impl Received {
 pub struct Server {
     pub address: SocketAddr,
     received: Arc<Mutex<Vec<Received>>>,
+    /// How many streamed bodies the client closed before their end.
+    closed: Arc<AtomicUsize>,
 }
 
 impl Server {
@@ -62,14 +107,27 @@ impl Server {
     pub fn serve(listener: TcpListener, steps: Vec<Step>) -> Self {
         let address = listener.local_addr().expect("an address");
         let received = Arc::new(Mutex::new(Vec::new()));
-        let steps = Arc::new(steps);
-        let record = Arc::clone(&received);
+        let closed = Arc::new(AtomicUsize::new(0));
+        let shared = Shared {
+            steps: Arc::new(steps),
+            record: Arc::clone(&received),
+            closed: Arc::clone(&closed),
+        };
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(connection(stream, Arc::clone(&steps), Arc::clone(&record)));
+                tokio::spawn(connection(stream, shared.clone()));
             }
         });
-        Self { address, received }
+        Self {
+            address,
+            received,
+            closed,
+        }
+    }
+
+    /// How many streamed bodies the client closed before their end.
+    pub fn closed(&self) -> usize {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// The base URL of the server.
@@ -116,10 +174,17 @@ impl std::fmt::Display for Hung {
 
 impl std::error::Error for Hung {}
 
+/// What every connection of a server shares.
+#[derive(Clone)]
+struct Shared {
+    steps: Arc<Vec<Step>>,
+    record: Arc<Mutex<Vec<Received>>>,
+    closed: Arc<AtomicUsize>,
+}
+
 /// Serves one connection until it closes.
-async fn connection(stream: TcpStream, steps: Arc<Vec<Step>>, record: Arc<Mutex<Vec<Received>>>) {
-    let service =
-        service_fn(move |request| answer(request, Arc::clone(&steps), Arc::clone(&record)));
+async fn connection(stream: TcpStream, shared: Shared) {
+    let service = service_fn(move |request| answer(request, shared.clone()));
     let _closed = http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
         .await;
@@ -127,9 +192,8 @@ async fn connection(stream: TcpStream, steps: Arc<Vec<Step>>, record: Arc<Mutex<
 
 async fn answer(
     request: Request<Incoming>,
-    steps: Arc<Vec<Step>>,
-    record: Arc<Mutex<Vec<Received>>>,
-) -> Result<Response<Full<Bytes>>, Hung> {
+    shared: Shared,
+) -> Result<Response<ResponseBody>, Hung> {
     let (parts, body) = request.into_parts();
     let body = body
         .collect()
@@ -137,15 +201,16 @@ async fn answer(
         .map(http_body_util::Collected::to_bytes)
         .unwrap_or_default();
     let step = {
-        let mut received = record.lock().expect("not poisoned");
+        let mut received = shared.record.lock().expect("not poisoned");
         received.push(Received {
             method: parts.method.to_string(),
             target: parts.uri.to_string(),
             headers: parts.headers,
             body,
+            at: tokio::time::Instant::now(),
         });
-        let index = (received.len() - 1).min(steps.len() - 1);
-        steps[index].clone()
+        let index = (received.len() - 1).min(shared.steps.len() - 1);
+        shared.steps[index].clone()
     };
     let (status, body) = match step {
         Step::Reply(status, body) => (status, body),
@@ -154,8 +219,10 @@ async fn answer(
             (status, body)
         }
         Step::Hang => return Err(Hung),
+        Step::Stream(headers, pieces) => return Ok(streamed(&headers, pieces, shared.closed)),
     };
-    let mut response = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
+    let whole = Full::new(Bytes::from_static(body.as_bytes())).map_err(|never| match never {});
+    let mut response = Response::new(whole.boxed());
     *response.status_mut() = status;
     if !body.is_empty() {
         response
@@ -163,6 +230,46 @@ async fn answer(
             .insert("content-type", "application/json".parse().expect("a value"));
     }
     Ok(response)
+}
+
+/// A 200 with `headers` whose body is `pieces`, sent by a task of its own;
+/// a body the client closes before its end adds one to `closed`.
+fn streamed(
+    headers: &[(&'static str, &'static str)],
+    pieces: Vec<Piece>,
+    closed: Arc<AtomicUsize>,
+) -> Response<ResponseBody> {
+    let (sender, receiver) = mpsc::channel(1);
+    tokio::spawn(async move {
+        for piece in pieces {
+            let sent = match piece {
+                Piece::Send(text) => sender.send(Ok(Bytes::from(text))).await,
+                Piece::Pause(delay) => {
+                    tokio::time::sleep(delay).await;
+                    Ok(())
+                }
+                Piece::Break => {
+                    let _broken = sender.send(Err(Hung)).await;
+                    return;
+                }
+                Piece::Hold => {
+                    sender.closed().await;
+                    Err(mpsc::error::SendError(Ok(Bytes::new())))
+                }
+            };
+            if sent.is_err() {
+                closed.fetch_add(1, Ordering::SeqCst);
+                return;
+            }
+        }
+    });
+    let mut response = Response::new(Piecewise(receiver).boxed());
+    for (name, value) in headers {
+        response
+            .headers_mut()
+            .insert(*name, value.parse().expect("a header value"));
+    }
+    response
 }
 
 /// A future with a deadline of 5 s, so that a client that retries without
@@ -177,3 +284,52 @@ pub trait Within: std::future::Future + Sized {
 }
 
 impl<F: std::future::Future> Within for F {}
+
+/// The next item of `stream`, within 5 s.
+pub async fn next_item(
+    stream: &mut gotoes_client::QueryStream,
+) -> Option<Result<gotoes::StreamEvent, gotoes_client::Error>> {
+    std::future::poll_fn(|context| futures_core::Stream::poll_next(Pin::new(&mut *stream), context))
+        .within()
+        .await
+}
+
+/// The event object of section 8 for the quote at `seq`, on one line.
+pub fn event_object(seq: i64) -> String {
+    event_object_of(seq, "delivery-1")
+}
+
+/// The event object of section 8 for the quote at `seq` for the delivery
+/// `aggregate_id`, on one line.
+pub fn event_object_of(seq: i64, aggregate_id: &str) -> String {
+    format!(
+        r#"{{"metadata":{{"seq":{seq},"id":"quote-{seq}","owner":"carrier:acme","created":"2026-11-29T10:15:30Z","schema_type":"quote_received_v1","aggregate_type":"delivery","aggregate_id":"{aggregate_id}","namespace":"quotes","origin":{{"actor":"carrier:acme"}}}},"data":{{"price":"{seq}.00"}}}}"#
+    )
+}
+
+/// The value of the `query` parameter of `target`, percent-decoded and
+/// read as JSON.
+pub fn query_parameter(target: &str) -> serde_json::Value {
+    let encoded = target
+        .split_once("?query=")
+        .map(|(_, query)| query)
+        .expect("a query parameter");
+    let mut bytes = Vec::new();
+    let mut rest = encoded.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let hex = std::str::from_utf8(&tail[..2]).expect("hex");
+            bytes.push(u8::from_str_radix(hex, 16).expect("a hex byte"));
+            rest = &tail[2..];
+        } else {
+            assert!(
+                byte.is_ascii_alphanumeric() || b"-._~".contains(&byte),
+                "{} is not encoded",
+                char::from(byte)
+            );
+            bytes.push(byte);
+            rest = tail;
+        }
+    }
+    serde_json::from_slice(&bytes).expect("JSON")
+}

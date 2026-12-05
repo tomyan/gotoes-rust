@@ -2,6 +2,7 @@
 //! protocol; `internal/eventclient`'s tests are ported where they apply
 //! (MAPPING.md, slice K1).
 
+use gotoes::EventStore;
 use gotoes::{ErasureConfig, EventParams, EventSeqRef, Origin, Seq, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 use gotoes_protocol::{AppendRequest, ErrorKind};

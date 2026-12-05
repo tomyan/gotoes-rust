@@ -4,10 +4,12 @@
 
 use std::time::Duration;
 
+use futures_core::{FusedStream, Stream};
+use gotoes::{EventStore, QueryOptions};
 use gotoes::{StoreError, StoreErrorKind};
 use gotoes_client::{
-    BaseUrlError, BaseUrlReason, Client, EncodeError, Error, Refusal, ResponseError, Settings,
-    TransportError,
+    BaseUrlError, BaseUrlReason, Client, EncodeError, Error, QueryStream, Refusal, ResponseError,
+    Settings, TransportError, UnsupportedQuery, UnsupportedReason,
 };
 use http::{HeaderValue, Uri};
 
@@ -20,6 +22,7 @@ fn describe(error: &Error) -> String {
         Error::Prepare(prepare) => format!("prepare: {prepare}"),
         Error::Encode(encode) => encoded(encode),
         Error::BaseUrl(base_url) => addressed(base_url),
+        Error::NotSupported(unsupported) => unsupported_query(unsupported),
         _ => "an error added later".to_owned(),
     }
 }
@@ -55,6 +58,43 @@ fn addressed(base_url: &BaseUrlError) -> String {
         _ => "a rule added later",
     };
     format!("{reason}: {base_url}")
+}
+
+fn unsupported_query(unsupported: &UnsupportedQuery) -> String {
+    let reason = match unsupported.reason() {
+        UnsupportedReason::NoOwners { filter } => format!("no owners in {filter}"),
+        UnsupportedReason::EmptyNamespace { filter } => format!("empty namespace in {filter}"),
+        UnsupportedReason::UnknownStart => "start".to_owned(),
+        UnsupportedReason::UnknownDelivery => "delivery".to_owned(),
+        _ => "a reason added later".to_owned(),
+    };
+    format!("{reason}: {unsupported} {}", unsupported.kind())
+}
+
+/// A stream type that is a fused, sendable stream of the client's items.
+fn assert_stream<S>(_: &S)
+where
+    S: Stream<Item = Result<gotoes::StreamEvent, Error>> + FusedStream + Unpin + Send + 'static,
+{
+}
+
+#[tokio::test]
+async fn given_only_public_items_then_a_query_the_wire_cannot_carry_is_not_supported() {
+    let client = Client::new(Uri::from_static("http://127.0.0.1:1")).expect("a client");
+    let filter = gotoes::Filter::default().with_owners(gotoes::Owners::Only(Vec::new()));
+    let mut stream: QueryStream = client
+        .query_events(vec![filter], QueryOptions::default())
+        .await;
+    assert_stream(&stream);
+    assert!(format!("{stream:?}").starts_with("QueryStream"));
+    let item =
+        std::future::poll_fn(|context| std::pin::Pin::new(&mut stream).poll_next(context)).await;
+    let error = item.expect("an item").expect_err("not supported");
+    assert_eq!(
+        describe(&error),
+        "no owners in 0: a filter listing no owners (filter 0) is not supported not_supported"
+    );
+    assert!(!stream.is_terminated());
 }
 
 #[test]
