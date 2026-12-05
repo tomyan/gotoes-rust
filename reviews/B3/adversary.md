@@ -1,5 +1,30 @@
-Commit: 9d4c2c29827f489803ccbee2dbcfda4696181a9e
+Commit: 79113bfaef2920f29140e14ba36aef7285c44d5b
 Verdict: capped
+
+Confirm of the round-2 report, slice B3, not a third round (`FACTORY.md` caps the adversary at two). The round-2 report reviewed the merge 9d4c2c2. Commit 79113bf adds three tests to `crates/gotoes-server/src/routes/stream/request_tests.rs`. The merge 3931742 between them brings only the `gotoes-projection` crate from another slice. As briefed, this confirm reran only the two class (a) survivors (1 and 2) and the class (b) survivors 4 and 5. It did not look for new survivors.
+
+Method: each edit was applied alone to the main checkout at 79113bf. Then `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-server --no-fail-fast` was run, and the edit was reverted with `git checkout -- crates`. Baseline: 160 tests, all pass.
+
+## Confirm at 79113bf
+
+| Round 2 | Class | Edit | Now |
+|---|---|---|---|
+| 1 | (a) | `.head(not_found)` dropped (`n_no_head`) | **refused** by `request_tests::given_head_or_put_on_the_stream_path_then_it_is_not_found_before_any_query` |
+| 2 | (a) | `;` checked after unescaping, raw check removed (`n_semicolon_moved`) | **refused** by `request_tests::given_an_escaped_semicolon_in_the_query_then_it_is_part_of_the_value` |
+| 2 | (a) | `;` checked after unescaping, raw check kept (`n_semicolon_unescaped`) | **refused** by the same test |
+| 3 | (b) | error of the second start read ignored (`n_first_err`) | **still surviving** (not rerun, as briefed; none of the three new tests makes a historical read fail) |
+| 4 | (b) | `without_start` leaves `latest_n` (`r1_ws_latest`) | **refused** by `request_tests::given_every_start_selector_and_a_last_event_id_then_each_is_replaced` |
+| 5 | (b) | `without_start` leaves `from_time` and `latest_n` (`ws_time_latest`) | **refused** by the same test |
+| 5 | (b) | `without_start` leaves `from_interval` and `from_latest_schema_type` (`ws_interval_lst`) | **refused** by the same test |
+| 6 | (b) | parameter unescaped before it is split at `=` (`n_unescape_then_split`) | **still surviving** (not rerun, as briefed; none of the three new tests sends an escaped `=` in a name) |
+
+No class (a) survivor remains. Two class (b) survivors remain, 3 and 6, so the verdict is `capped`.
+
+The round-2 report follows unchanged apart from its "Entries for TIDY.md", which now lists only the survivors that remain.
+
+---
+
+# Round-2 report (at 9d4c2c2)
 
 Test adversary, round 2 (the last; `FACTORY.md` caps the adversary at two rounds), slice B3, the stream route `GET /v1/events/stream`. Round 1 reviewed f857f8f. The fixes are in 268f532; the commit reviewed is the merge 9d4c2c2. Behaviour is read from `MAPPING.md` Area S, "The live stream route (slice B3)", and `TIDY.md` "2026-12-05, slice B3", items 1-15.
 
@@ -104,9 +129,7 @@ Every edit and probe is reverted, and `git status` shows no change under `crates
 
 ## Entries for TIDY.md
 
-- `reviews/B3/adversary.md`, survivor 1, class (a): `HEAD /v1/events/stream` served as a `GET` (the `.head(not_found)` route dropped) passes. Test that would refuse it: `HEAD /v1/events/stream?query=%7B%7D` answers 404 `not_found` and makes no query.
-- `reviews/B3/adversary.md`, survivor 2, class (a): `;` checked after unescaping, so `%3B` is refused, passes. Test that would refuse it: a query whose namespace `a;b` is sent with `%3B` gives 200 and that namespace.
+Updated at 79113bf. Survivors 1, 2, 4 and 5 are refused by the tests that 79113bf adds, and are removed from this list.
+
 - `reviews/B3/adversary.md`, survivor 3, class (b): an error of the selector's historical read (the second start read) ignored, with the newest sequence used as the start, passes. Test that would refuse it: a store that answers the `latest_n` 1 read and refuses the next historical read; a `from_time` start gives the refusal's status and body.
-- `reviews/B3/adversary.md`, survivor 4, class (b): `without_start` leaving `latest_n` passes. Test that would refuse it: `{"options": {"latest_n": 5000000000}}` with `Last-Event-ID: 1` gives 200 and `id: 1`.
-- `reviews/B3/adversary.md`, survivor 5, class (b): `without_start` leaving two fields, one of them `from_time`, `from_interval` or `from_latest_schema_type`, passes. Test that would refuse it: one request naming all six start fields (`latest_n` above `u32::MAX`) with `Last-Event-ID: 1` gives 200, `id: 1` and `Start::AfterSeq(1)`.
 - `reviews/B3/adversary.md`, survivor 6, class (b): a parameter unescaped before it is split at `=` passes. Test that would refuse it: `?query%3D%7B%7D` gives 400 `invalid_request`.

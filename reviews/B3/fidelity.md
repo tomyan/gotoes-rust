@@ -1,5 +1,24 @@
-Commit: 9d4c2c29827f489803ccbee2dbcfda4696181a9e
+Commit: 79113bfaef2920f29140e14ba36aef7285c44d5b
 Verdict: pass
+
+## Re-confirm at 79113bf (from 9d4c2c2)
+
+Commits since 9d4c2c2: 3931742 merges origin/main (810a76f: slice D1's `gotoes-projection` crate and documents, outside this slice; the TIDY change in B3's section is item 16, the adversary's survivors, documentation only). 79113bf is a `test:` commit.
+
+`git diff 9d4c2c2 79113bf -- crates/gotoes-server` touches one file, `src/routes/stream/request_tests.rs`, with 56 lines added and none removed. No library code, no other test file and no B3 MAPPING row changed. Every ported test in the tables below is unchanged, so none lost strength. The three new tests:
+
+- `given_head_or_put_on_the_stream_path_then_it_is_not_found_before_any_query`: `HEAD` and `PUT` with a valid `from_now` query each give 404, and no query is made. This answers note A: with `.head(not_found)` removed from `server.rs:114`, axum would serve `HEAD` as `GET`, which answers 200 and makes a query, and this test would fail. This is Rust-only behaviour from TIDY B3 item 14. Go answers 405 (`sse/handler.go:27-30`) and has no test of it.
+- `given_every_start_selector_and_a_last_event_id_then_each_is_replaced`: all six start fields (`latest_n` above `u32::MAX`) with `Last-Event-ID: 1` give 200, the start frame `id: 1`, and exactly one query whose start is `AfterSeq(1)`. Go's `resumeAfter` clears every selector before the store validates them, so Go supports this. It extends the ported resume test, which sets one selector per case.
+- `given_an_escaped_semicolon_in_the_query_then_it_is_part_of_the_value`: `%3B` in `query` gives 200, and the filter's namespace is `a;b`. Go's `url.ParseQuery` refuses only a raw `;`, so Go supports this too (TIDY B3 item 3).
+
+`CARGO_BUILD_JOBS=4 timeout 900 cargo nextest run -p gotoes-server` at 79113bf: 160 tests run, 160 passed, 0 skipped (157 at 9d4c2c2, plus 3).
+
+Note A is answered. Note B is unchanged: MAPPING line 362, the `sse.Config[C]: Store, ...` row, still has the status "not yet mapped". This is minor and does not affect fidelity. No Go test is missing or weakened.
+
+---
+
+The report below is the one from 9d4c2c2. It still holds at 79113bf, except where the section above changes it.
+
 
 Second fidelity review of slice B3, the stream route `GET /v1/events/stream`, at 9d4c2c2 (base fab17f6). The first review passed at f857f8f with two documentation notes. This review covers the slice's changes since then (`git diff f857f8f 9d4c2c2 -- crates MAPPING.md TIDY.md`). The merge of origin/main changes only `FACTORY.md` and `scripts/commit-check`. The Go reference is package `sse` at d9c89c7 (`/home/user/gotoes/sse`).
 
