@@ -111,10 +111,7 @@ fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryO
         .map(|value| Seq::try_from(value).map_err(|_| QueryOptionsError::ToSequenceBelowOne(value)))
         .transpose()?;
     let delivery = delivery(&wire, live)?;
-    if let Some(value) = wire
-        .latest_n
-        .filter(|value| u32::try_from(*value).is_err() && *value > 0)
-    {
+    if let Some(value) = wire.latest_n.filter(|value| *value > i64::from(u32::MAX)) {
         return Err(QueryOptionsError::LatestNTooLarge(value));
     }
     let options = QueryOptions::default()
