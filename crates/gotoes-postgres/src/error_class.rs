@@ -51,7 +51,7 @@ pub(crate) struct ErrorFacts<'a> {
 /// How the shared reader treats an error from an advance. Go:
 /// `readerFailure`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReaderFailure {
+pub(crate) enum FailureClass {
     /// Reported and retried; the reader keeps its watermark. Go:
     /// `recoverableReaderFailure`.
     Recoverable,
@@ -103,13 +103,13 @@ const UNREACHABLE_KINDS: [ErrorKind; 7] = [
 /// Sorts an error from the shared reader's advance: a malformed checkpoint
 /// and a missing table are unrecoverable, every other error is recoverable.
 /// Go: `classifyReaderError`.
-pub(crate) fn classify_reader_error(error: &ErrorFacts<'_>) -> ReaderFailure {
+pub(crate) fn classify_reader_error(error: &ErrorFacts<'_>) -> FailureClass {
     if error.is_any(&[ErrorKind::MalformedCheckpoint])
         || error.has_code(&UNRECOVERABLE_READER_CODES)
     {
-        ReaderFailure::Unrecoverable
+        FailureClass::Unrecoverable
     } else {
-        ReaderFailure::Recoverable
+        FailureClass::Recoverable
     }
 }
 

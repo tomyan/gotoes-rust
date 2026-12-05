@@ -43,88 +43,88 @@ src/batch.rs: pub struct BatchResponse {
 src/batch.rs: pub seqs: Vec<Seq>,
 src/batch.rs: impl From<Vec<Seq>> for BatchResponse {
 src/batch.rs: impl<'de> Deserialize<'de> for BatchResponse {
-src/crate_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/crate_error.rs: #[non_exhaustive]
-src/crate_error.rs: pub enum Error {
-src/crate_error.rs: MalformedErrorBody(ErrorDecodeError),
-src/crate_error.rs: SeqRef(BatchSeqRefError),
-src/crate_error.rs: impl Error {
-src/crate_error.rs: impl fmt::Display for Error {
-src/crate_error.rs: impl std::error::Error for Error {}
-src/crate_error.rs: impl StoreError for Error {
-src/crate_error.rs: impl From<ErrorDecodeError> for Error {
-src/crate_error.rs: impl From<BatchSeqRefError> for Error {
-src/error/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error/kind.rs: #[non_exhaustive]
-src/error/kind.rs: pub enum ErrorKind {
-src/error/kind.rs: InvalidRequest,
-src/error/kind.rs: InvalidQueryOptions,
-src/error/kind.rs: InvalidSeqRef {
-src/error/kind.rs: position: usize,
-src/error/kind.rs: },
-src/error/kind.rs: ReservedKey,
-src/error/kind.rs: Unauthenticated,
-src/error/kind.rs: Forbidden,
-src/error/kind.rs: NotFound,
-src/error/kind.rs: EventNotFound {
-src/error/kind.rs: sequence: i64,
-src/error/kind.rs: },
-src/error/kind.rs: WaitTimeout,
-src/error/kind.rs: IdempotencyConflict {
-src/error/kind.rs: sequence: i64,
-src/error/kind.rs: reason: WireName<IdempotencyConflictReason>,
-src/error/kind.rs: position: Option<usize>,
-src/error/kind.rs: },
-src/error/kind.rs: EventAlreadyExists {
-src/error/kind.rs: sequence: i64,
-src/error/kind.rs: position: Option<usize>,
-src/error/kind.rs: },
-src/error/kind.rs: BodyTooLarge,
-src/error/kind.rs: SequenceNotCommitted {
-src/error/kind.rs: wanted: i64,
-src/error/kind.rs: highest: i64,
-src/error/kind.rs: },
-src/error/kind.rs: NotSupported {
-src/error/kind.rs: operation: String,
-src/error/kind.rs: },
-src/error/kind.rs: StoreReadOnly,
-src/error/kind.rs: PrimaryUnavailable,
-src/error/kind.rs: ReplicaBehind {
-src/error/kind.rs: endpoint: String,
-src/error/kind.rs: wanted: i64,
-src/error/kind.rs: reached: i64,
-src/error/kind.rs: },
-src/error/kind.rs: StoreNotStarted,
-src/error/kind.rs: StoreClosed,
-src/error/kind.rs: Internal,
-src/error/kind.rs: Unknown {
-src/error/kind.rs: status: StatusCode,
-src/error/kind.rs: kind: String,
-src/error/kind.rs: },
-src/error/kind.rs: impl ErrorKind {
-src/error/kind.rs: #[must_use]
-src/error/kind.rs: pub fn name(&self) -> &str {
-src/error/kind.rs: #[must_use]
-src/error/kind.rs: pub fn status(&self) -> StatusCode {
-src/error.rs: pub use kind::ErrorKind;
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
-src/error.rs: pub struct ErrorBody {
-src/error.rs: pub kind: ErrorKind,
-src/error.rs: pub message: String,
-src/error.rs: impl ErrorBody {
-src/error.rs: #[must_use]
-src/error.rs: pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-src/error.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
-src/error.rs: impl<'de> Deserialize<'de> for Body {
-src/error.rs: impl Serialize for ErrorBody {
-src/error.rs: impl Serialize for Detail<'_> {
-src/error.rs: impl fmt::Display for ErrorKind {
-src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error.rs: pub struct ErrorDecodeError {
-src/error.rs: impl fmt::Display for ErrorDecodeError {
-src/error.rs: impl std::error::Error for ErrorDecodeError {}
-src/error.rs: impl StoreError for ErrorDecodeError {
+src/error.rs: pub enum Error {
+src/error.rs: MalformedErrorBody(ErrorDecodeError),
+src/error.rs: SeqRef(BatchSeqRefError),
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {}
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<ErrorDecodeError> for Error {
+src/error.rs: impl From<BatchSeqRefError> for Error {
+src/error_body/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error_body/kind.rs: #[non_exhaustive]
+src/error_body/kind.rs: pub enum ErrorKind {
+src/error_body/kind.rs: InvalidRequest,
+src/error_body/kind.rs: InvalidQueryOptions,
+src/error_body/kind.rs: InvalidSeqRef {
+src/error_body/kind.rs: position: usize,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: ReservedKey,
+src/error_body/kind.rs: Unauthenticated,
+src/error_body/kind.rs: Forbidden,
+src/error_body/kind.rs: NotFound,
+src/error_body/kind.rs: EventNotFound {
+src/error_body/kind.rs: sequence: i64,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: WaitTimeout,
+src/error_body/kind.rs: IdempotencyConflict {
+src/error_body/kind.rs: sequence: i64,
+src/error_body/kind.rs: reason: WireName<IdempotencyConflictReason>,
+src/error_body/kind.rs: position: Option<usize>,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: EventAlreadyExists {
+src/error_body/kind.rs: sequence: i64,
+src/error_body/kind.rs: position: Option<usize>,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: BodyTooLarge,
+src/error_body/kind.rs: SequenceNotCommitted {
+src/error_body/kind.rs: wanted: i64,
+src/error_body/kind.rs: highest: i64,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: NotSupported {
+src/error_body/kind.rs: operation: String,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: StoreReadOnly,
+src/error_body/kind.rs: PrimaryUnavailable,
+src/error_body/kind.rs: ReplicaBehind {
+src/error_body/kind.rs: endpoint: String,
+src/error_body/kind.rs: wanted: i64,
+src/error_body/kind.rs: reached: i64,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: StoreNotStarted,
+src/error_body/kind.rs: StoreClosed,
+src/error_body/kind.rs: Internal,
+src/error_body/kind.rs: Unknown {
+src/error_body/kind.rs: status: StatusCode,
+src/error_body/kind.rs: kind: String,
+src/error_body/kind.rs: },
+src/error_body/kind.rs: impl ErrorKind {
+src/error_body/kind.rs: #[must_use]
+src/error_body/kind.rs: pub fn name(&self) -> &str {
+src/error_body/kind.rs: #[must_use]
+src/error_body/kind.rs: pub fn status(&self) -> StatusCode {
+src/error_body.rs: pub use kind::ErrorKind;
+src/error_body.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error_body.rs: #[non_exhaustive]
+src/error_body.rs: pub struct ErrorBody {
+src/error_body.rs: pub kind: ErrorKind,
+src/error_body.rs: pub message: String,
+src/error_body.rs: impl ErrorBody {
+src/error_body.rs: #[must_use]
+src/error_body.rs: pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+src/error_body.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
+src/error_body.rs: impl<'de> Deserialize<'de> for Body {
+src/error_body.rs: impl Serialize for ErrorBody {
+src/error_body.rs: impl Serialize for Detail<'_> {
+src/error_body.rs: impl fmt::Display for ErrorKind {
+src/error_body.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error_body.rs: pub struct ErrorDecodeError {
+src/error_body.rs: impl fmt::Display for ErrorDecodeError {
+src/error_body.rs: impl std::error::Error for ErrorDecodeError {}
+src/error_body.rs: impl StoreError for ErrorDecodeError {
 src/fields.rs: impl<'de> Visitor<'de> for ObjectVisitor {
 src/fields.rs: impl<'de> Deserialize<'de> for Object {
 src/fields.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,8 +148,8 @@ src/health.rs: impl From<&HealthReason> for HealthEntry {
 src/health.rs: impl<'de> Deserialize<'de> for HealthResponse {
 src/lib.rs: pub use append::{AppendRequest, AppendResponse};
 src/lib.rs: pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-src/lib.rs: pub use crate_error::Error;
-src/lib.rs: pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 src/lib.rs: pub use health::{HealthEntry, HealthResponse};
 src/lib.rs: pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 src/lib.rs: pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};

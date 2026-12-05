@@ -3,12 +3,12 @@
 //! position outside the batch, fewer inserted rows than events) are only
 //! reachable here.
 
-use gotoes::IdempotencyConflictReason;
+use gotoes::{IdempotencyConflictReason, PreparedEvent};
 use tokio_postgres::types::{FromSql, Type};
 
 use super::quote_event;
 use crate::append::error::{AppendError, Duplicate};
-use crate::append::prepared::{PreparedEvent, prepare_batch};
+use crate::append::prepared::prepare_batch;
 use crate::append::result::{JsonbText, ResultRow, read_append_result};
 
 fn inserted(position: i32, seq: i64) -> ResultRow {

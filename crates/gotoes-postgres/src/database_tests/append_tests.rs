@@ -21,7 +21,9 @@ mod unnamed_tests;
 use std::future::poll_fn;
 use std::time::Duration;
 
-use gotoes::{Origin, SeqRefMarker, find_seq_ref_markers, random_seq_ref_marker};
+use gotoes::{
+    EventKey, Origin, PreparedEvent, SeqRefMarker, find_seq_ref_markers, random_seq_ref_marker,
+};
 use time::OffsetDateTime;
 use time::macros::datetime;
 use tokio::sync::mpsc;
@@ -29,7 +31,7 @@ use tokio_postgres::{AsyncMessage, Client, NoTls};
 
 use super::{applied_table, cluster_config, connect};
 use crate::TableName;
-use crate::append::{AppendCatalogue, AppendError, Appended, Appender, EventKey, PreparedEvent};
+use crate::append::{AppendCatalogue, AppendError, Appended, Appender};
 use crate::notification::listen_statement;
 
 /// The bound on every wait in these tests for something another session

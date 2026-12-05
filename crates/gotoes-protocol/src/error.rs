@@ -1,143 +1,79 @@
-//! The body of every response with a status of 400 or above
-//! (`PROTOCOL.md` section 10): `{"error": {"kind": ..., "message": ...}}`
-//! with the extra fields of the kind beside them.
+//! The crate's error: one of the errors its functions return (founder
+//! decision 4, idiom finding W-4).
 
 use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
-use http::StatusCode;
-use serde::ser::SerializeMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::fields::{Fields, is_required};
+use crate::{BatchSeqRefError, ErrorDecodeError};
 
-#[cfg(test)]
-mod decode_tests;
-mod kind;
 #[cfg(test)]
 mod tests;
 
-pub use kind::ErrorKind;
-
-/// An error as it crosses the wire: its kind, which a client turns back
-/// into the typed error, and a message for people, which is not parsed.
+/// An error of this crate: one of the errors its functions return. The
+/// decoders of requests and responses return `serde`'s error, as any
+/// `Deserialize` does, and are not in it.
 ///
-/// Encoding writes `kind`, `message` and the kind's extra fields inside
-/// `error`. Decoding needs the response's status, which the body does not
-/// hold, so it is [`ErrorBody::decode`] and not a `Deserialize`.
+/// Its text and its kind are those of the error it holds. It has no
+/// source: neither error it holds has one.
 ///
-/// `#[non_exhaustive]`: a server may add response fields (section 2). It is
-/// made with [`ErrorBody::new`].
+/// # Examples
+///
+/// ```
+/// use gotoes::{StoreError, StoreErrorKind};
+/// use gotoes_protocol::{ErrorBody, Error};
+/// use http::StatusCode;
+///
+/// fn carrier_refusal(body: &[u8]) -> Result<ErrorBody, Error> {
+///     Ok(ErrorBody::decode(StatusCode::BAD_GATEWAY, body)?)
+/// }
+///
+/// // A proxy in front of the quote server answered with HTML.
+/// let refused = carrier_refusal(b"<html>bad gateway</html>").unwrap_err();
+/// assert!(refused.to_string().starts_with("not an error body: "));
+/// assert_eq!(refused.kind(), StoreErrorKind::Other);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct ErrorBody {
-    /// The machine-readable kind, with its extra fields.
-    pub kind: ErrorKind,
-    /// The message, for people.
-    pub message: String,
+pub enum Error {
+    /// A response body that is not an error body of the protocol.
+    MalformedErrorBody(ErrorDecodeError),
+    /// A batch refused for one of its sequence references.
+    SeqRef(BatchSeqRefError),
 }
 
-impl ErrorBody {
-    /// The body of an error of kind `kind`, with `message` for people.
-    #[must_use]
-    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
+impl Error {
+    /// The error held, as a standard error, and its kind.
+    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+        match self {
+            Self::MalformedErrorBody(error) => (error, error.kind()),
+            Self::SeqRef(error) => (error, error.kind()),
         }
     }
-
-    /// Decodes the body of a response whose status is `status`.
-    ///
-    /// The kind decides the result and the status does not: a kind this
-    /// crate knows decodes to its variant whatever `status` is, and any
-    /// other kind decodes to [`ErrorKind::Unknown`] with `status` and the
-    /// kind's text, which may be empty. A field the protocol does not define
-    /// is ignored, and a field written twice is read as its last value.
-    ///
-    /// # Errors
-    ///
-    /// An [`ErrorDecodeError`] when the body is not one JSON object holding
-    /// an `error` object with a string `kind`, a string
-    /// `message` and, for a kind this crate knows, the kind's extra fields
-    /// with the right JSON types.
-    pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
-        let Body(mut outer) = serde_json::from_slice(body).map_err(|error| ErrorDecodeError {
-            message: error.to_string(),
-        })?;
-        detail(status, &mut outer).map_err(|message| ErrorDecodeError { message })
-    }
 }
 
-/// The whole body, as its fields.
-struct Body(Fields);
-
-impl<'de> Deserialize<'de> for Body {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Fields::read_response(deserializer).map(Self)
-    }
-}
-
-/// Reads the `error` object of the body.
-fn detail(status: StatusCode, outer: &mut Fields) -> Result<ErrorBody, String> {
-    let absent = is_required(&outer.path("error"));
-    let mut fields = outer.optional_object("error")?.ok_or(absent)?;
-    let name: String = fields.required("kind", "a string")?;
-    let message = fields.required("message", "a string")?;
-    let kind = ErrorKind::read(status, &name, &mut fields)?;
-    Ok(ErrorBody { kind, message })
-}
-
-impl Serialize for ErrorBody {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(1))?;
-        map.serialize_entry("error", &Detail(self))?;
-        map.end()
-    }
-}
-
-/// The object under `error`.
-struct Detail<'a>(&'a ErrorBody);
-
-impl Serialize for Detail<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let extra = self.0.kind.extra_fields();
-        let mut map = serializer.serialize_map(Some(2 + extra.len()))?;
-        map.serialize_entry("kind", self.0.kind.name())?;
-        map.serialize_entry("message", &self.0.message)?;
-        for (name, value) in extra {
-            map.serialize_entry(name, &value)?;
-        }
-        map.end()
-    }
-}
-
-impl fmt::Display for ErrorKind {
-    /// Writes [`ErrorKind::name`] as a string is written: a width, fill,
-    /// alignment or precision in the format is applied.
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.pad(self.name())
+        fmt::Display::fmt(self.held().0, formatter)
     }
 }
 
-/// A response body that is not an error body of the protocol.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ErrorDecodeError {
-    message: String,
-}
+impl std::error::Error for Error {}
 
-impl fmt::Display for ErrorDecodeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "not an error body: {}", self.message)
-    }
-}
-
-impl std::error::Error for ErrorDecodeError {}
-
-impl StoreError for ErrorDecodeError {
-    /// [`StoreErrorKind::Other`]: a malformed body stands for none of Go's
-    /// error values.
+impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        StoreErrorKind::Other
+        self.held().1
+    }
+}
+
+impl From<ErrorDecodeError> for Error {
+    fn from(error: ErrorDecodeError) -> Self {
+        Self::MalformedErrorBody(error)
+    }
+}
+
+impl From<BatchSeqRefError> for Error {
+    fn from(error: BatchSeqRefError) -> Self {
+        Self::SeqRef(error)
     }
 }

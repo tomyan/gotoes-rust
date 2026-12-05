@@ -36,8 +36,8 @@
 
 mod append;
 mod batch;
-mod crate_error;
 mod error;
+mod error_body;
 mod fields;
 mod health;
 mod limits;
@@ -49,8 +49,8 @@ mod wire_name;
 
 pub use append::{AppendRequest, AppendResponse};
 pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-pub use crate_error::Error;
-pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
+pub use error::Error;
+pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 pub use health::{HealthEntry, HealthResponse};
 pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};

@@ -8,12 +8,10 @@
 
 use std::collections::HashMap;
 
-use gotoes::patch_seq_ref_markers;
+use gotoes::{EventKey, PreparedEvent, patch_seq_ref_markers};
 
 use super::error::AppendError;
 use super::result::StoredContent;
-
-pub(crate) use gotoes::{EventKey, PreparedEvent};
 
 /// One event of the batch and its data as the caller wrote it. Go:
 /// `preparedBatchEvent`.
