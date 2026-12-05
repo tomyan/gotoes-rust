@@ -69,10 +69,7 @@ async fn given_a_sequence_the_memory_store_has_not_assigned_then_it_is_its_refus
     let answer = get(&router, "/v1/events/wait/999999?timeout_ms=100").await;
 
     let error = answer.error("internal", StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(
-        error["message"].as_str().unwrap().contains("999999"),
-        "{error}"
-    );
+    assert_eq!(error["message"], "sequence 999999 not yet available");
 }
 
 #[tokio::test(start_paused = true)]
@@ -91,8 +88,12 @@ async fn given_a_wait_that_does_not_end_then_it_is_wait_timeout_at_the_time_aske
 async fn given_no_timeout_then_the_wait_is_the_protocols_default() {
     let (answer, took) = timed_out("/v1/events/wait/7", cap(60)).await;
 
-    answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+    let error = answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
     assert_eq!(took, gotoes_protocol::DEFAULT_WAIT_TIMEOUT);
+    assert_eq!(
+        error["message"],
+        "sequence 7 was not visible to queries within 5000 ms"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -102,13 +103,21 @@ async fn given_a_timeout_above_the_cap_then_the_wait_is_the_cap() {
         RequestLimits::default(),
     )
     .await;
-    answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+    let error = answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
     assert_eq!(took, Duration::from_mins(1));
+    assert_eq!(
+        error["message"],
+        "sequence 7 was not visible to queries within 60000 ms"
+    );
 
     let (answer, took) =
         timed_out("/v1/events/wait/7?timeout_ms=9223372036854775807", cap(2)).await;
-    answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+    let error = answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
     assert_eq!(took, Duration::from_secs(2));
+    assert_eq!(
+        error["message"],
+        "sequence 7 was not visible to queries within 2000 ms"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -130,10 +139,15 @@ async fn given_a_timeout_above_the_largest_integer_then_the_wait_is_the_cap() {
         "/v1/events/wait/7?timeout_ms=9223372036854775808",
         "/v1/events/wait/7?timeout_ms=99999999999999999999999999",
     ] {
-        let (answer, took) = timed_out(path, cap(3)).await;
+        for (limits, wait) in [
+            (cap(3), Duration::from_secs(3)),
+            (RequestLimits::default(), Duration::from_mins(1)),
+        ] {
+            let (answer, took) = timed_out(path, limits).await;
 
-        answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
-        assert_eq!(took, Duration::from_secs(3), "{path}");
+            answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+            assert_eq!(took, wait, "{path}");
+        }
     }
 }
 
@@ -186,14 +200,12 @@ async fn given_a_timeout_that_is_not_an_integer_of_zero_or_above_then_it_is_inva
     let store = Arc::new(Reading::waiting(Wait::Done));
     let router = reading_router(&store, RequestLimits::default());
     for path in [
-        "/v1/events/wait/7?timeout_ms=-1",
         "/v1/events/wait/7?timeout_ms=1.5",
         "/v1/events/wait/7?timeout_ms=5s",
         "/v1/events/wait/7?timeout_ms=+5",
         "/v1/events/wait/7?timeout_ms=%FF",
         "/v1/events/wait/7?timeout_ms=-0",
         "/v1/events/wait/7?timeout_ms=-00",
-        "/v1/events/wait/7?timeout_ms=-9223372036854775809",
         "/v1/events/wait/-0",
         "/v1/events/wait/7?timeout_ms=10&timeout_ms=10",
         "/v1/events/wait/7?timeout_ms=10;carrier=acme",
@@ -206,20 +218,69 @@ async fn given_a_timeout_that_is_not_an_integer_of_zero_or_above_then_it_is_inva
     assert_eq!(store.asked(), Vec::<i64>::new());
 }
 
+#[tokio::test(start_paused = true)]
+async fn given_a_negative_timeout_then_the_wait_is_checked_once() {
+    for path in [
+        "/v1/events/wait/7?timeout_ms=-250",
+        "/v1/events/wait/7?timeout_ms=-9223372036854775809",
+    ] {
+        let (answer, took) = timed_out(path, cap(60)).await;
+        answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(took, Duration::ZERO, "{path}");
+
+        let store = Arc::new(Reading::waiting(Wait::Done));
+        let router = reading_router(&store, RequestLimits::default());
+        let answer = get(&router, path).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::NO_CONTENT,
+            "{path}: {}",
+            answer.text()
+        );
+    }
+}
+
 #[tokio::test]
-async fn given_a_negative_timeout_then_the_refusal_says_so() {
+async fn given_minus_zero_then_the_refusal_says_so() {
     let (_, router) = serve();
 
-    let answer = get(&router, "/v1/events/wait/1?timeout_ms=-250").await;
+    let answer = get(&router, "/v1/events/wait/1?timeout_ms=-0").await;
 
     let error = answer.error("invalid_request", StatusCode::BAD_REQUEST);
-    assert_eq!(
-        error["message"],
-        "timeout_ms must be 0 or above; it is -250"
-    );
-    let answer = get(&router, "/v1/events/wait/1?timeout_ms=-0").await;
-    let error = answer.error("invalid_request", StatusCode::BAD_REQUEST);
     assert_eq!(error["message"], r#"timeout_ms "-0" is not an integer"#);
+}
+
+// Go: internal/eventserver/server.go:340-347 answers 408 for any error the
+// store returns once the context's deadline has passed.
+#[tokio::test]
+async fn given_a_timeout_of_zero_and_a_sequence_the_memory_store_has_not_assigned_then_it_is_wait_timeout()
+ {
+    let (_, router) = serve();
+
+    let answer = get(&router, "/v1/events/wait/999999?timeout_ms=0").await;
+
+    answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it() {
+    for (fails_after, limit, kind, status) in [
+        (249, 250, "internal", StatusCode::INTERNAL_SERVER_ERROR),
+        (250, 250, "wait_timeout", StatusCode::REQUEST_TIMEOUT),
+        (0, 0, "wait_timeout", StatusCode::REQUEST_TIMEOUT),
+        (0, 1, "internal", StatusCode::INTERNAL_SERVER_ERROR),
+    ] {
+        let store = Arc::new(Reading::waiting(Wait::FailsAfter(Duration::from_millis(
+            fails_after,
+        ))));
+        let router = reading_router(&store, cap(60));
+        let path = format!("/v1/events/wait/7?timeout_ms={limit}");
+
+        let answer = send_within(&router, Method::GET, &path, "", Duration::from_hours(1)).await;
+
+        answer.error(kind, status);
+        assert_eq!(store.asked(), vec![7], "{path}");
+    }
 }
 
 #[tokio::test]

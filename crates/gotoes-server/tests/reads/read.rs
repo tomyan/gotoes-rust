@@ -61,16 +61,30 @@ async fn given_a_sequence_no_event_has_then_the_client_has_event_not_found() {
     );
 }
 
-// Go: internal/eventserver/server_test.go, TestServer_WaitForSequence, and
-// internal/eventclient/client_test.go, TestClient_WaitForSequence.
+// Go: internal/eventserver/server_test.go, TestServer_WaitForSequence;
+// internal/eventclient/client_test.go, TestClient_WaitForSequence; and
+// internal/testutil/eventstore_test.go, TestWaitForSequence, its
+// memory-client-server store (eventclient over eventserver).
 #[tokio::test]
-async fn given_an_appended_sequence_then_the_wait_returns() {
-    let client = serve(&Arc::new(Wrapped::new())).await;
+async fn given_an_appended_sequence_then_the_wait_returns_and_a_later_one_fails() {
+    let settings = Settings::default().with_wait_timeout(Duration::from_millis(100));
+    let client = serve(&Arc::new(Wrapped::new()))
+        .await
+        .with_settings(settings);
     let appended = within(client.add_event(quote("q1", "acme", "12.50")))
         .await
         .unwrap();
 
     within(client.wait_for_sequence(appended)).await.unwrap();
+
+    let later = seq(appended.get() + 1000);
+    let error = within(client.wait_for_sequence(later)).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("sequence 1001 not yet available"),
+        "{error}"
+    );
 }
 
 // Go: internal/eventserver/server_test.go, TestServer_WaitForSequence_Timeout.
@@ -84,7 +98,12 @@ async fn given_a_sequence_the_memory_store_has_not_assigned_then_the_client_has_
 
     assert_eq!(refused_kind(&error), ErrorKind::Internal);
     assert_eq!(error.kind(), StoreErrorKind::Other);
-    assert!(error.to_string().contains("999999"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("sequence 999999 not yet available"),
+        "{error}"
+    );
 }
 
 #[tokio::test]

@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use gotoes::{EventStore, Seq};
 use gotoes_protocol::{ErrorBody, ErrorKind, wait_timeout};
 use http::{StatusCode, Uri};
+use tokio::time::Instant;
 
 use super::error_body::{
     Request, error_response, json_response, may_issue, sequence_too_large, store_error_body,
@@ -24,8 +25,10 @@ const TIMEOUT_MS: &str = "timeout_ms";
 
 /// Answers `GET /v1/events/{seq}`: 200 with the event object, or the error
 /// body of the store's refusal. A sequence below 1 is not found without
-/// asking the store, which cannot be asked for one, as both Go stores
-/// answer it (`memorystore/store.go:131-148`, `postgresstore/store.go:156-180`).
+/// asking the store, which cannot be asked for one, as Go's memory store
+/// answers it (`memorystore/store.go:131-148`) and Go's PostgreSQL store
+/// does when its primary is reachable (`postgresstore/store.go:156-180`;
+/// without one it answers with an error wrapping `ErrPrimaryUnavailable`).
 pub(crate) async fn event<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
     path: Result<Path<String>, PathRejection>,
@@ -60,14 +63,17 @@ fn not_found_text(number: i64) -> String {
 }
 
 /// Answers `GET /v1/events/wait/{seq}`: 204 when the store's wait returns
-/// first, 408 `wait_timeout` when the request's time limit passes first
-/// (the store's wait is then dropped), or the error body of the store's
-/// refusal.
+/// `Ok` first; 408 `wait_timeout` when the request's time limit passes
+/// first (the store's wait is then dropped), and when the store's wait
+/// returns an error once the limit has passed, as Go's prototype answers
+/// 408 for any error once its context's deadline has passed
+/// (`internal/eventserver/server.go:340-347`); otherwise the error body of
+/// the store's refusal.
 ///
 /// The time limit is the request's `timeout_ms`, section 9's default when
 /// it gives none, at most the server's `max_wait_timeout` (section 11).
-/// Tokio's `timeout` polls the wait before it reads the clock, so a limit
-/// of 0 checks once.
+/// Tokio's `timeout_at` polls the wait before it reads the clock, so a
+/// limit of 0 checks once.
 pub(crate) async fn wait<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
     path: Result<Path<String>, PathRejection>,
@@ -78,9 +84,14 @@ pub(crate) async fn wait<S: EventStore>(
             .map_err(|_| refused("the sequence to wait for must be 1 or above"))?;
         let requested = requested_timeout(uri.query())?;
         let limit = wait_timeout(requested, shared.limits.max_wait_timeout.get());
-        match tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await {
-            Ok(waited) => waited.map_err(|error| store_error_body(&error, Request::Single)),
-            Err(_) => Err(ErrorBody::new(
+        let deadline = Instant::now() + limit;
+        let waited = tokio::time::timeout_at(deadline, shared.store.wait_for_sequence(seq)).await;
+        match waited {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) if Instant::now() < deadline => {
+                Err(store_error_body(&error, Request::Single))
+            }
+            Ok(Err(_)) | Err(_) => Err(ErrorBody::new(
                 ErrorKind::WaitTimeout,
                 format!(
                     "sequence {seq} was not visible to queries within {} ms",
@@ -122,12 +133,14 @@ fn integer(text: &str) -> Result<i64, IntErrorKind> {
 /// has none or gives it empty, as Go's prototype reads an empty `timeout`
 /// (`internal/eventserver/server.go:333-340`). A positive integer above
 /// `i64::MAX` asks for [`Duration::MAX`], which the server's cap lowers:
-/// section 9 says a server caps the value.
+/// section 9 says a server caps the value. A negative one asks for no
+/// time, as Go's prototype reads a negative `timeout` as a deadline that
+/// has already passed.
 ///
 /// # Errors
 ///
 /// `invalid_request` when the query string cannot be read, or the value
-/// is not an integer of 0 or above.
+/// is not an integer (`-0` among them, decision 33).
 fn requested_timeout(query_string: Option<&str>) -> Result<Option<Duration>, ErrorBody> {
     let value = parameter(query_string, TIMEOUT_MS)?.unwrap_or_default();
     if value.is_empty() {
@@ -137,10 +150,10 @@ fn requested_timeout(query_string: Option<&str>) -> Result<Option<Duration>, Err
     let millis = match integer(&text) {
         Ok(millis) => millis,
         Err(IntErrorKind::PosOverflow) => return Ok(Some(Duration::MAX)),
-        Err(IntErrorKind::NegOverflow) => i64::MIN,
+        Err(IntErrorKind::NegOverflow) => return Ok(Some(Duration::ZERO)),
         Err(_) => return Err(refused(format!("timeout_ms {text:?} is not an integer"))),
     };
-    let millis = u64::try_from(millis)
-        .map_err(|_| refused(format!("timeout_ms must be 0 or above; it is {text}")))?;
-    Ok(Some(Duration::from_millis(millis)))
+    Ok(Some(Duration::from_millis(
+        u64::try_from(millis).unwrap_or(0),
+    )))
 }

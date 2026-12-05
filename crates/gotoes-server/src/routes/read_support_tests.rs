@@ -4,6 +4,7 @@
 //! state.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use gotoes::{
@@ -23,6 +24,8 @@ pub(super) enum Wait {
     Done,
     /// Never returns.
     Never,
+    /// Refuses with kind `Other` once this time has passed.
+    FailsAfter(Duration),
 }
 
 /// A store that answers a read by sequence with the event it holds (or
@@ -31,7 +34,7 @@ pub(super) enum Wait {
 pub(super) struct Reading {
     pub(super) event: Option<Event>,
     pub(super) wait: Wait,
-    pub(super) health: Health,
+    pub(super) health: Mutex<Health>,
     pub(super) asked: Mutex<Vec<i64>>,
 }
 
@@ -42,7 +45,11 @@ impl Reading {
         Self {
             event: None,
             wait,
-            health: Health::new(HealthState::Ok, Vec::new(), OffsetDateTime::UNIX_EPOCH),
+            health: Mutex::new(Health::new(
+                HealthState::Ok,
+                Vec::new(),
+                OffsetDateTime::UNIX_EPOCH,
+            )),
             asked: Mutex::new(Vec::new()),
         }
     }
@@ -82,13 +89,17 @@ impl EventStore for Reading {
         match self.wait {
             Wait::Done => Ok(()),
             Wait::Never => std::future::pending().await,
+            Wait::FailsAfter(delay) => {
+                tokio::time::sleep(delay).await;
+                Err(Refused::default())
+            }
         }
     }
 }
 
 impl HealthReporter for Reading {
     fn health(&self) -> Health {
-        self.health.clone()
+        self.health.lock().unwrap().clone()
     }
 }
 

@@ -1,7 +1,7 @@
 //! `GET /v1/health` (`PROTOCOL.md` section 9), through the router: over a
 //! memory store, and over a stand-in store for each state.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gotoes::{Health, HealthCondition, HealthReason, HealthState};
 use http::{Method, StatusCode};
@@ -20,7 +20,7 @@ async fn get(router: &axum::Router, path: &str) -> Answer {
 /// The answer to `GET /v1/health` over a store whose health is `health`.
 async fn reported(health: Health) -> Answer {
     let store = Arc::new(Reading {
-        health,
+        health: Mutex::new(health),
         ..Reading::waiting(Wait::Done)
     });
     get(
@@ -51,16 +51,24 @@ fn with_hole(state: HealthState) -> Health {
 // as the route reports it.
 #[tokio::test]
 async fn given_a_memory_store_then_it_is_ok_with_reasons_written_as_an_empty_array() {
-    let (_, router) = serve();
+    let (store, router) = serve();
+    for moment in ["before start", "while started", "after close"] {
+        match moment {
+            "while started" => store.start().expect("the store starts"),
+            "after close" => store.close(),
+            _ => {}
+        }
 
-    let answer = get(&router, "/v1/health").await;
+        let answer = get(&router, "/v1/health").await;
 
-    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
-    assert_eq!(answer.content_type.as_deref(), Some("application/json"));
-    assert_eq!(
-        answer.text(),
-        r#"{"state":"ok","since":"0001-01-01T00:00:00Z","reasons":[]}"#
-    );
+        assert_eq!(answer.status, StatusCode::OK, "{moment}: {}", answer.text());
+        assert_eq!(answer.content_type.as_deref(), Some("application/json"));
+        assert_eq!(
+            answer.text(),
+            r#"{"state":"ok","since":"0001-01-01T00:00:00Z","reasons":[]}"#,
+            "{moment}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -118,6 +126,22 @@ async fn given_a_query_string_and_a_body_then_they_are_ignored() {
 
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
     assert_eq!(answer.json()["state"], "ok");
+}
+
+#[tokio::test]
+async fn given_the_stores_health_changes_then_the_next_request_reports_it() {
+    let store = Arc::new(Reading::waiting(Wait::Done));
+    let router = reading_router(&store, RequestLimits::default());
+    let ok = get(&router, "/v1/health").await;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.json()["state"], "ok");
+
+    *store.health.lock().unwrap() = with_hole(HealthState::Failed);
+
+    let failed = get(&router, "/v1/health").await;
+    assert_eq!(failed.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(failed.json()["state"], "failed");
+    assert_eq!(failed.json()["reasons"][0]["condition"], "hole_open");
 }
 
 #[tokio::test]

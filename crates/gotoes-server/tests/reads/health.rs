@@ -12,13 +12,20 @@ use crate::support::{Wrapped, serve, within};
 // TestHealth_ThenItIsOKWithNoReasonsBeforeStartWhileStartedAndAfterClose,
 // through the client.
 #[tokio::test]
-async fn given_a_memory_store_then_the_client_reads_ok_with_no_reasons() {
-    let client = serve(&Arc::new(Wrapped::new())).await;
+async fn given_a_memory_store_then_the_client_reads_ok_with_no_reasons_before_start_while_started_and_after_close()
+ {
+    let store = Arc::new(Wrapped::new());
+    let client = serve(&store).await;
+    let ok = |health: HealthResponse| {
+        assert_eq!(health.state, WireName::from(HealthState::Ok));
+        assert_eq!(health.reasons, Vec::<HealthEntry>::new());
+    };
 
-    let health = within(client.health()).await.unwrap();
-
-    assert_eq!(health.state, WireName::from(HealthState::Ok));
-    assert_eq!(health.reasons, Vec::<HealthEntry>::new());
+    ok(within(client.health()).await.unwrap());
+    store.store.start().expect("the store starts");
+    ok(within(client.health()).await.unwrap());
+    store.store.close();
+    ok(within(client.health()).await.unwrap());
 }
 
 #[tokio::test]
