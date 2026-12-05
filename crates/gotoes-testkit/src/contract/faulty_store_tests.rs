@@ -8,7 +8,7 @@ use futures_core::Stream;
 use gotoes::{
     ConsistentSnapshotStore, Delivery, Event, EventBatch, EventParams, EventStore, Filter,
     IdempotencyConflictReason, Payload, QueryOptions, Seq, SnapshotError, Start, StoreError,
-    StoreErrorKind,
+    StoreErrorDetail, StoreErrorKind,
 };
 use gotoes_memorystore::{MemoryStore, QueryStream};
 
@@ -170,6 +170,11 @@ impl StoreError for FaultyError {
         } else {
             self.inner.kind()
         }
+    }
+
+    fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+        let dropped = matches!(self.fault, Fault::ErrorsAsOther | Fault::NoDetail);
+        self.inner.detail().filter(|_| !dropped)
     }
 
     fn existing_seq(&self) -> Option<Seq> {

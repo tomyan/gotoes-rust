@@ -184,6 +184,8 @@ refused!(repeats_refuse_an_existing_sequence: Plain(Fault::InventedExistingSeq),
 refused!(repeats_refuse_no_conflict_reason: Plain(Fault::NoConflictReason), seq_ref::repeat_kinds);
 refused!(repeats_refuse_a_refusal_that_writes: Plain(Fault::RefusalWritesAnEvent), seq_ref::repeat_kinds);
 refused!(batch_retried_refuses_no_existing_sequence: Plain(Fault::NoExistingSeq), seq_ref::batch_retried);
+refused!(time_erasure_refuses_no_detail: Plain(Fault::NoDetail), super::assert_time_erasure);
+refused!(repeats_refuse_no_detail: Plain(Fault::NoDetail), seq_ref::repeat_kinds);
 refused!(shown_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::shown);
 refused!(embedded_appends_before_the_batch: Plain(Fault::RefsAsFirstSeq), seq_ref::embedded);
 refused!(racing_appends_refuse_an_earlier_iterations_event: Reader(Fault::NowFromEarlier), start_position::live_from_now_racing_appends);

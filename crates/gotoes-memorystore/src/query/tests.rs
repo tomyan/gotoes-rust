@@ -313,8 +313,8 @@ fn given_an_event_expiring_later_when_read_then_it_is_returned_by_sequence_and_q
     assert_eq!(ids(&all_events(&store)), ["later"]);
 }
 
-// Not in Go's contract, which the kit's assert_time_erasure runs: the memory store's own refusal,
-// by value, of an expired event written in another zone.
+// Go: RunTimeErasureContract (internal/testutil/time_erasure_contract.go), which the kit's
+// assert_time_erasure also runs: here the memory store's refusal is compared by value.
 #[test]
 fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query()
  {

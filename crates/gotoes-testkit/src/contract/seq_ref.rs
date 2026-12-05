@@ -5,7 +5,7 @@
 
 use gotoes::{
     EventBatch, EventParams, EventSeqRef, EventStore, IdempotencyConflictReason, Payload,
-    QueryOptions, StoreError, StoreErrorKind,
+    QueryOptions, StoreError, StoreErrorDetail, StoreErrorKind,
 };
 use serde::Serialize;
 
@@ -256,6 +256,12 @@ async fn repeated<F: StoreFactory>(factory: &F, repeat: Repeat) {
             &None,
             "the sequence of an event repeated within its batch",
         );
+        let carried = match refusal.detail() {
+            Some(StoreErrorDetail::EventAlreadyExists(error)) => Some(error.seq),
+            Some(StoreErrorDetail::IdempotencyConflict(error)) => Some(error.seq),
+            _ => None,
+        };
+        same(&carried, &Some(None), "the sequence the refusal carries");
         same(
             &refusal.conflict_reason(),
             &repeat.reason,

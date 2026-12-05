@@ -96,6 +96,8 @@ pub(super) enum Fault {
     ErrorsAsOther,
     /// Errors carry no existing sequence.
     NoExistingSeq,
+    /// Errors keep their kind, text and fields but carry no detail.
+    NoDetail,
     /// Errors with no existing sequence carry the sequence 1.
     InventedExistingSeq,
     /// Errors carry no conflict reason.
