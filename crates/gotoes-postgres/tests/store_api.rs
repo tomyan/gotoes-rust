@@ -67,6 +67,10 @@ impl ConnectionSource for UncachedPool {
     }
 
     fn remove_cached(&self, _text: &str, _types: &[Type]) {}
+
+    fn discard(connection: Object) {
+        drop(Object::take(connection));
+    }
 }
 
 #[test]

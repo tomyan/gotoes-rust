@@ -54,6 +54,11 @@ pub(crate) enum AppendError {
     InsertedCount { inserted: usize, batch_len: usize },
     /// An event's key is already stored, or repeated in the batch.
     Duplicate(Duplicate),
+    /// A sequence the table returned, in the result or for a stored
+    /// duplicate, is below 1, which an identity column that starts at 1
+    /// never gives. Go has no such check; the store refuses it because
+    /// its sequences are `gotoes::Seq` (decision 18).
+    SequenceBelowOne { seq: i64 },
     /// The store's connection source gave no connection. Go has no such
     /// step: `database/sql` takes a connection inside each statement, and
     /// its failure is in that statement's text.
@@ -124,7 +129,18 @@ pub(crate) enum Duplicate {
 }
 
 impl fmt::Display for AppendError {
+    /// Go's text, written by one of two functions: one for a statement
+    /// that failed, one for a result the append refuses. Each hands the
+    /// other's variants to the other.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_statement_failure(formatter)
+    }
+}
+
+impl AppendError {
+    /// The text of an append whose statement, or a statement it needed,
+    /// did not run to its end: Go's texts for a failed step.
+    fn write_statement_failure(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Prepare { position, source } => {
                 write!(formatter, "prepare event {position}: {source}")
@@ -148,6 +164,18 @@ impl fmt::Display for AppendError {
                 "append failed: a gap marker took its sequence on all {MAX_SEQUENCE_ATTEMPTS} attempts ({})",
                 lost.join("; ")
             ),
+            Self::Connection { source } => write!(formatter, "take a connection: {source}"),
+            Self::PositionOutOfRange { .. }
+            | Self::InsertedCount { .. }
+            | Self::Duplicate(_)
+            | Self::SequenceBelowOne { .. } => self.write_result_refusal(formatter),
+        }
+    }
+
+    /// The text of an append whose statement ran and whose result the
+    /// append refuses: a duplicate, or rows it cannot read as the batch.
+    fn write_result_refusal(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::PositionOutOfRange {
                 position,
                 batch_len,
@@ -162,8 +190,11 @@ impl fmt::Display for AppendError {
                 formatter,
                 "append statement inserted {inserted} of {batch_len} events"
             ),
-            Self::Duplicate(duplicate) => duplicate.fmt(formatter),
-            Self::Connection { source } => write!(formatter, "take a connection: {source}"),
+            Self::Duplicate(duplicate) => fmt::Display::fmt(duplicate, formatter),
+            Self::SequenceBelowOne { seq } => {
+                write!(formatter, "append result holds sequence {seq}, below 1")
+            }
+            _ => self.write_statement_failure(formatter),
         }
     }
 }
@@ -234,7 +265,8 @@ impl std::error::Error for AppendError {
             | Self::SequenceTakenOnEveryAttempt { .. }
             | Self::PositionOutOfRange { .. }
             | Self::InsertedCount { .. }
-            | Self::Duplicate(_) => None,
+            | Self::Duplicate(_)
+            | Self::SequenceBelowOne { .. } => None,
         }
     }
 }

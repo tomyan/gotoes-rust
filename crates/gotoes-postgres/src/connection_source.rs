@@ -29,8 +29,11 @@ use tokio_postgres::{Client, Statement};
 /// store is generic over its source, so no call goes through `dyn`.
 pub trait ConnectionSource: Send + Sync {
     /// A connection taken from the source. It goes back to the source when
-    /// dropped.
-    type Connection: Send + Sync;
+    /// dropped, unless it is given to [`discard`](Self::discard). It is
+    /// `'static` because an append whose future is dropped while a
+    /// statement may be running hands the connection to a task that sends
+    /// the cancel request and then discards it.
+    type Connection: Send + Sync + 'static;
 
     /// Why the source gave no connection.
     type Error: std::error::Error + Send + Sync + 'static;
@@ -58,4 +61,10 @@ pub trait ConnectionSource: Send + Sync {
     /// each copy when its last user drops it. A source that keeps no
     /// statements does nothing.
     fn remove_cached(&self, text: &str, types: &[Type]);
+
+    /// Closes `connection` and does not give it out again. The store calls
+    /// it for the connection of an append whose future was dropped, which
+    /// may still be running a statement or hold one it was preparing, as
+    /// Go's lib/pq marks such a connection bad and closes it.
+    fn discard(connection: Self::Connection);
 }

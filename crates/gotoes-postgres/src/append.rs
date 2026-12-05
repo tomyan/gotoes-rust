@@ -51,15 +51,14 @@ use time::OffsetDateTime;
 use tokio_postgres::Client;
 
 pub(crate) use catalogue::AppendCatalogue;
-pub(crate) use error::AppendError;
-#[cfg(test)]
-pub(crate) use error::Duplicate;
+pub(crate) use error::{AppendError, Duplicate};
 pub(crate) use notify::NotifyFailure;
+pub(crate) use prepared::{PrepareRefusal, prepare_batch};
 pub(crate) use sending::{Cached, SendStatement, StatementFailure, Unprepared};
 
 use crate::TableName;
 use crate::append_statement_sql::append_statement_text;
-use prepared::{PrepareRefusal, PreparedBatchEvent, prepare_batch};
+use prepared::PreparedBatchEvent;
 use result::{ResultRow, read_append_result};
 
 /// How many times a batch is appended before a gap marker taking its

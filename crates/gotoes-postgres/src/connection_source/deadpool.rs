@@ -41,4 +41,10 @@ impl ConnectionSource for Pool {
     fn remove_cached(&self, text: &str, types: &[Type]) {
         self.manager().statement_caches.remove(text, types);
     }
+
+    /// Takes the connection out of the pool (`Object::take`) and drops it,
+    /// which closes it; the pool makes a new one when it needs one.
+    fn discard(connection: Object) {
+        drop(Object::take(connection));
+    }
 }

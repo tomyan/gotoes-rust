@@ -5,6 +5,7 @@ src/append/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/error.rs: #[derive(Debug)]
 src/append/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/append/error.rs: impl fmt::Display for AppendError {
+src/append/error.rs: impl AppendError {
 src/append/error.rs: impl fmt::Display for DriverStep {
 src/append/error.rs: impl fmt::Display for PrimaryKeyReadError {
 src/append/error.rs: impl fmt::Display for Duplicate {
@@ -84,7 +85,7 @@ src/checkpoint.rs: impl fmt::Display for MalformedCheckpointError {
 src/checkpoint.rs: impl Error for MalformedCheckpointError {
 src/connection_source/deadpool.rs: impl ConnectionSource for Pool {
 src/connection_source.rs: pub trait ConnectionSource: Send + Sync {
-src/connection_source.rs: type Connection: Send + Sync;
+src/connection_source.rs: type Connection: Send + Sync + 'static;
 src/connection_source.rs: type Error: std::error::Error + Send + Sync + 'static;
 src/connection_source.rs: fn connection(&self) -> impl Future<Output = Result<Self::Connection, Self::Error>> + Send;
 src/connection_source.rs: fn client(connection: &Self::Connection) -> &Client;
@@ -95,20 +96,57 @@ src/connection_source.rs: text: &str,
 src/connection_source.rs: types: &[Type],
 src/connection_source.rs: ) -> impl Future<Output = Result<Statement, tokio_postgres::Error>> + Send;
 src/connection_source.rs: fn remove_cached(&self, text: &str, types: &[Type]);
+src/connection_source.rs: fn discard(connection: Self::Connection);
+src/default_owner.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+src/default_owner.rs: pub struct DefaultOwner(String);
+src/default_owner.rs: impl DefaultOwner {
+src/default_owner.rs: #[must_use]
+src/default_owner.rs: pub fn as_str(&self) -> &str {
+src/default_owner.rs: impl Default for DefaultOwner {
+src/default_owner.rs: impl TryFrom<String> for DefaultOwner {
+src/default_owner.rs: impl TryFrom<&str> for DefaultOwner {
+src/default_owner.rs: impl FromStr for DefaultOwner {
+src/default_owner.rs: impl AsRef<str> for DefaultOwner {
+src/default_owner.rs: impl fmt::Display for DefaultOwner {
+src/default_owner.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/default_owner.rs: #[non_exhaustive]
+src/default_owner.rs: pub struct EmptyOwner;
+src/default_owner.rs: impl fmt::Display for EmptyOwner {
+src/default_owner.rs: impl std::error::Error for EmptyOwner {}
+src/default_owner.rs: impl StoreError for EmptyOwner {
 src/erasure/expired.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/erasure/expired.rs: impl fmt::Display for BatchSizeBelowOne {
 src/erasure/expired.rs: impl std::error::Error for BatchSizeBelowOne {}
 src/erasure/scope.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/erasure/scope.rs: impl fmt::Display for EraseScopeError {
 src/erasure/scope.rs: impl std::error::Error for EraseScopeError {}
+src/error/append.rs: #[derive(Debug)]
+src/error/append.rs: pub struct AppendError(Failure);
+src/error/append.rs: impl AppendError {
+src/error/append.rs: impl fmt::Display for AppendError {
+src/error/append.rs: impl std::error::Error for AppendError {
+src/error/append.rs: impl StoreError for AppendError {
+src/error.rs: pub use append::AppendError;
 src/error.rs: #[derive(Debug)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
 src/error.rs: TableName(TableNameError),
 src/error.rs: ApplySchema(ApplySchemaError),
+src/error.rs: EmptyOwner(EmptyOwner),
+src/error.rs: Prepare(PrepareError),
+src/error.rs: EventAlreadyExists {
+src/error.rs: seq: Option<Seq>,
+src/error.rs: },
+src/error.rs: IdempotencyConflict {
+src/error.rs: seq: Option<Seq>,
+src/error.rs: reason: IdempotencyConflictReason,
+src/error.rs: },
+src/error.rs: Append(AppendError),
 src/error.rs: impl From<TableNameError> for Error {
 src/error.rs: impl From<ApplySchemaError> for Error {
-src/error.rs: impl Error {
+src/error.rs: impl From<EmptyOwner> for Error {
+src/error.rs: impl From<PrepareError> for Error {
+src/error.rs: impl From<AppendError> for Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
 src/error.rs: impl StoreError for Error {
@@ -125,12 +163,14 @@ src/go_time.rs: impl fmt::Display for YearOutOfRange {
 src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use connection_source::ConnectionSource;
-src/lib.rs: pub use error::Error;
+src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
+src/lib.rs: pub use error::{AppendError, Error};
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
 src/lib.rs: pub use store::PostgresStore;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
+src/lib.rs: pub use warning::{NotifyFailure, Warning};
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,16 +249,34 @@ src/schema_check.rs: impl TableCatalogue {
 src/statement_cache.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/statement_cache.rs: #[derive(Debug, Default)]
 src/statement_cache.rs: impl AppendStatementCache {
+src/store/append.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+src/store/append.rs: pub async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
+src/store/append.rs: where
+src/store/append.rs: P: Payload + Send + 'static,
+src/store/append.rs: {
+src/store/append.rs: pub async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+src/store/cancel.rs: impl<C: Send + Sync + 'static> CancelOnDrop<C> {
+src/store/cancel.rs: impl<C: Send + Sync + 'static> Drop for CancelOnDrop<C> {
 src/store.rs: #[cfg(feature = "deadpool")]
 src/store.rs: #[derive(Debug)]
-src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool> {
+src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool, C = SystemClock> {
 src/store.rs: #[cfg(not(feature = "deadpool"))]
 src/store.rs: #[derive(Debug)]
-src/store.rs: pub struct PostgresStore<S> {
+src/store.rs: pub struct PostgresStore<S, C = SystemClock> {
 src/store.rs: #[derive(Debug)]
 src/store.rs: impl<S: ConnectionSource> PostgresStore<S> {
 src/store.rs: #[must_use]
 src/store.rs: pub fn new(source: S, listen_config: tokio_postgres::Config, table_name: TableName) -> Self {
+src/store.rs: impl<S, C> PostgresStore<S, C> {
+src/store.rs: #[must_use]
+src/store.rs: pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<S, D> {
+src/store.rs: #[must_use]
+src/store.rs: pub fn with_default_owner(mut self, owner: DefaultOwner) -> Self {
+src/store.rs: #[must_use]
+src/store.rs: pub fn with_warning_handler(
+src/store.rs: mut self,
+src/store.rs: handler: impl Fn(Warning) + Send + Sync + 'static,
+src/store.rs: ) -> Self {
 src/system/checkpoint_decode.rs: impl GapFilledCheckpoint {
 src/system/checkpoint_decode.rs: impl<'de> Visitor<'de> for CheckpointVisitor {
 src/system.rs: #[derive(Debug, PartialEq, Eq)]
@@ -254,3 +312,20 @@ src/table_name.rs: },
 src/table_name.rs: impl fmt::Display for TableNameError {
 src/table_name.rs: impl std::error::Error for TableNameError {}
 src/table_name.rs: impl StoreError for TableNameError {
+src/warning.rs: #[derive(Debug, Clone)]
+src/warning.rs: #[non_exhaustive]
+src/warning.rs: pub enum Warning {
+src/warning.rs: NotifyFailed(NotifyFailure),
+src/warning.rs: impl fmt::Display for Warning {
+src/warning.rs: #[derive(Debug, Clone)]
+src/warning.rs: #[non_exhaustive]
+src/warning.rs: pub struct NotifyFailure {
+src/warning.rs: pub table: TableName,
+src/warning.rs: pub channel: String,
+src/warning.rs: pub seq: Seq,
+src/warning.rs: pub batch_size: usize,
+src/warning.rs: pub error: Arc<tokio_postgres::Error>,
+src/warning.rs: impl fmt::Display for NotifyFailure {
+src/warning.rs: #[derive(Clone, Default)]
+src/warning.rs: impl WarningHandler {
+src/warning.rs: impl fmt::Debug for WarningHandler {

@@ -22,21 +22,7 @@
 //! # }
 //! ```
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store's append, which slice E2c makes public; until then only its tests reach it"
-    )
-)]
 mod append;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod append_statement_sql;
 mod apply_schema;
 #[cfg_attr(
@@ -66,6 +52,7 @@ mod checkpoint;
 mod connection_source;
 #[cfg(test)]
 mod database_tests;
+mod default_owner;
 mod driver_error;
 #[cfg_attr(
     not(test),
@@ -171,13 +158,6 @@ mod schema;
     )
 )]
 mod schema_check;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store's append, which slice E2c makes public; until then only its tests use it"
-    )
-)]
 mod statement_cache;
 mod store;
 #[cfg_attr(
@@ -189,13 +169,16 @@ mod store;
 )]
 mod system;
 mod table_name;
+mod warning;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use connection_source::ConnectionSource;
-pub use error::Error;
+pub use default_owner::{DefaultOwner, EmptyOwner};
+pub use error::{AppendError, Error};
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
 pub use store::PostgresStore;
 pub use table_name::{TableName, TableNameError};
+pub use warning::{NotifyFailure, Warning};
