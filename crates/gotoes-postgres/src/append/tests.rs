@@ -8,7 +8,7 @@ mod text_tests;
 
 use gotoes::{Origin, SeqRefMarker, find_seq_ref_markers};
 
-use super::prepared::{EventKey, PreparedEvent};
+use gotoes::{EventKey, PreparedEvent};
 
 /// An event of the quote domain with `data` and the markers given, each
 /// located in `data` and naming its position.

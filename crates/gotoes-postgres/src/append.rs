@@ -39,6 +39,7 @@ mod result;
 #[cfg(test)]
 mod tests;
 
+use gotoes::PreparedEvent;
 use time::OffsetDateTime;
 use tokio_postgres::Client;
 use tokio_postgres::types::{ToSql, Type};
@@ -48,9 +49,6 @@ pub(crate) use error::AppendError;
 #[cfg(test)]
 pub(crate) use error::Duplicate;
 pub(crate) use notify::NotifyFailure;
-#[cfg(test)]
-pub(crate) use prepared::EventKey;
-pub(crate) use prepared::PreparedEvent;
 
 use crate::TableName;
 use crate::append_statement_sql::append_statement_text;
