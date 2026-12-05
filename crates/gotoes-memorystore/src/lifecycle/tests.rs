@@ -142,7 +142,9 @@ async fn given_a_closed_store_when_events_are_appended_and_read_historically_the
         .expect("read");
 
     assert_eq!(crate::fixture_tests::ids(&read), ["first", "second"]);
-    assert!(store.event_by_seq(seq(2)).await.is_ok());
+    let first = store.event_by_seq(seq(1)).await.expect("the first");
+    assert_eq!(first.metadata.id, "first");
+    assert_eq!(first.metadata.seq, seq(1));
 }
 
 // Go: RunStoreLifecycleContract, "Given a started store, when Start is called again, then it
@@ -182,6 +184,23 @@ fn given_no_runtime_when_started_then_it_is_refused_and_the_store_is_not_started
         StartError::NoRuntime.to_string(),
         "memorystore: start needs a Tokio runtime to run the erasure of expired events on"
     );
+    assert_live_refused(&store, &Start::Beginning, &Error::StoreNotStarted);
+}
+
+// Not in Go: on a runtime without its timer, the system clock cannot wait, and start fails in the
+// caller, not unseen in the erasure task, and leaves the store unstarted.
+#[test]
+fn given_a_runtime_without_its_timer_when_started_then_the_call_fails_and_the_store_is_not_started()
+{
+    let store = MemoryStore::new();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let _entered = runtime.enter();
+
+    let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.start()));
+
+    assert!(started.is_err(), "start did not fail");
     assert_live_refused(&store, &Start::Beginning, &Error::StoreNotStarted);
 }
 

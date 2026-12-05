@@ -4,8 +4,9 @@
 //! `AppendEventFromSnapshot` and `snapshotOf` (`snapshot_append.go`), and
 //! `Health` (`health.go`).
 //!
-//! No method awaits anything: the store's work is done under its locks,
-//! in memory, so each future completes the first time it is polled.
+//! No method awaits anything but `append_event_from_snapshot`, which awaits
+//! the caller's builder: the store's work is done under its locks, in
+//! memory, so each other future completes the first time it is polled.
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,
@@ -81,7 +82,8 @@ impl<C: Clock + 'static> EventStore for MemoryStore<C> {
     /// `AfterSeq`, after the last event assigned for `Now`, or before the
     /// last `n` selected for `LatestN`.
     ///
-    /// The stream's first item is the refusal, and its only one:
+    /// A refused query's stream yields the refusal on every poll, as Go's
+    /// stream returns it from every `Next`:
     /// [`Error::StoreNotStarted`] or [`Error::StoreClosed`] for a live read
     /// before [`start`](MemoryStore::start) or after
     /// [`close`](MemoryStore::close); [`Error::SequenceNotCommitted`] when

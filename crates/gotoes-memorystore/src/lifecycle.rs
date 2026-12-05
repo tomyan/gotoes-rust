@@ -106,7 +106,11 @@ impl<C: Clock + 'static> MemoryStore<C> {
     ///
     /// The erasure runs on a task of the caller's Tokio runtime, and ends
     /// at its next wake once every handle and stream of the store is
-    /// dropped. If that runtime shuts down first, the erasure stops.
+    /// dropped. If that runtime shuts down first, the erasure stops. The
+    /// first wait is made here, so a clock that cannot wait on the
+    /// caller's runtime fails in this call: [`gotoes::SystemClock`]'s
+    /// sleep panics on a runtime built without its timer, as
+    /// `tokio::time::sleep` does.
     ///
     /// # Errors
     ///
@@ -121,9 +125,12 @@ impl<C: Clock + 'static> MemoryStore<C> {
             Phase::Closed => return Err(StartError::Closed),
         }
         let runtime = Handle::try_current().map_err(|_| StartError::NoRuntime)?;
-        let started = self.shared().clock.instant();
+        let clock = &self.shared().clock;
+        let first_due = clock.instant() + EXPIRED_ERASURE_INTERVAL;
+        let first_wait = clock.sleep(EXPIRED_ERASURE_INTERVAL);
         let shared = std::sync::Arc::downgrade(self.shared());
-        lifecycle.erasure = Some(runtime.spawn(erase_expired_every_interval(shared, started)));
+        let erasure = erase_expired_every_interval(shared, first_due, first_wait);
+        lifecycle.erasure = Some(runtime.spawn(erasure));
         lifecycle.phase = Phase::Started;
         Ok(())
     }
@@ -158,24 +165,24 @@ impl<C> MemoryStore<C> {
 /// waits for a run in progress and no run starts once the store is
 /// closed. The loop ends when the store is closed, or at its next wake
 /// once the store is dropped. Go: `RunExpiredErasure`.
-async fn erase_expired_every_interval<C: Clock>(shared: Weak<Shared<C>>, started: Instant) {
-    let mut due = started;
+/// `wait` is the wait for the run due at `due`, made by `start`.
+async fn erase_expired_every_interval<C: Clock>(
+    shared: Weak<Shared<C>>,
+    mut due: Instant,
+    mut wait: C::Sleep,
+) {
     loop {
-        let Some(sleep) = shared.upgrade().map(|shared| {
-            due = next_due(due, shared.clock.instant());
-            shared
-                .clock
-                .sleep(due.saturating_duration_since(shared.clock.instant()))
-        }) else {
-            return;
-        };
-        sleep.await;
+        wait.await;
         let Some(shared) = shared.upgrade() else {
             return;
         };
         if !run_if_started(&shared) {
             return;
         }
+        due = next_due(due, shared.clock.instant());
+        wait = shared
+            .clock
+            .sleep(due.saturating_duration_since(shared.clock.instant()));
     }
 }
 

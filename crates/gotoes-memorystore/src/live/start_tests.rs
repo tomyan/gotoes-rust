@@ -87,6 +87,21 @@ async fn given_appends_racing_the_making_of_a_live_read_from_now_then_none_befor
     }
 }
 
+// Go: RunStartPositionContract, "Given more events than the latest window when queried with LatestN
+// then the existing initial window is retained"
+#[tokio::test]
+async fn given_more_events_than_the_latest_window_when_read_live_then_the_window_is_delivered() {
+    let store = started();
+    append(&store, "first");
+    append(&store, "second");
+    append(&store, "third");
+    let two = NonZeroU32::new(2).expect("not zero");
+
+    let mut stream = live_from(&store, Vec::new(), Start::LatestN(two));
+
+    assert_eq!(next_ids(&mut stream, 2).await, ["second", "third"]);
+}
+
 // Go: RunStartPositionContract, "Given a live LatestN stream when events are appended before its
 // first Next then it delivers the latest N at its open and then every one of them"
 #[tokio::test]

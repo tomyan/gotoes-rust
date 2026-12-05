@@ -41,7 +41,7 @@ enum Inner<C> {
 }
 
 impl<C> QueryStream<C> {
-    /// A stream whose only item is `refusal`.
+    /// A stream that yields `refusal` on every poll.
     pub(crate) fn refused(refusal: Error) -> Self {
         Self {
             inner: Inner::Refused(refusal),

@@ -24,7 +24,9 @@ pub(crate) type MarkerSource = dyn Fn() -> Result<i64, DrawMarkerError> + Send +
 /// read holds a read lock while it copies the events it returns, so a read
 /// waits for an append in progress, and an append for the reads in
 /// progress. None of its futures waits on anything else, so each completes
-/// the first time it is polled.
+/// the first time it is polled, except that of
+/// [`append_event_from_snapshot`](gotoes::ConsistentSnapshotStore::append_event_from_snapshot),
+/// which awaits the caller's builder.
 ///
 /// The store reads the time from its [`Clock`], [`SystemClock`] unless it
 /// is made [`with_clock`](MemoryStore::with_clock). It keeps each payload

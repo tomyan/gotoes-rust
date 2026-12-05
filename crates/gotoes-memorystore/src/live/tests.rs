@@ -167,6 +167,7 @@ fn given_appends_on_one_thread_when_latest_n_streams_are_made_on_another_then_bo
     const ROUNDS: usize = 3000;
     let store = MemoryStore::new();
     let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("a runtime");
     runtime.block_on(async {
@@ -344,6 +345,10 @@ async fn given_a_reader_waiting_when_the_store_is_closed_then_it_is_woken() {
     store.close();
 
     assert_eq!(woken.0.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        ready(&mut stream),
+        Poll::Ready(Some(Err(Error::StreamClosed)))
+    ));
     assert!(matches!(
         ready(&mut stream),
         Poll::Ready(Some(Err(Error::StreamClosed)))
