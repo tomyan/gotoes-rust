@@ -1,4 +1,4 @@
-Commit: a089d04008374beb79de61610bfdc8792cab4bb1
+Commit: 6929e5fb8d1b64cec3cc1788cc1dfefc91506957
 Verdict: pass
 
 Confirm pass of slice K2's cold review. The first round failed at 84961930e14f6e80553ea8b19e19a69671fbffa0 with eight findings. The fixes are in abd87e8; c1d2f48 commits the first-round reports.
@@ -9,7 +9,16 @@ Re-confirmed at a089d04, which is abd87e8 plus the changes below. The findings w
 - 2b7aef4 adds a test in `tests/client/live_errors.rs` for a 5xx whose body is not read: the connection is made again, both while the stream opens and after it has opened. This agrees with section 7 and MAPPING.md:783.
 - a089d04 merges origin/main (8cea228, slice E2c). It changes nothing in `crates/gotoes-client`: `git diff abd87e8 a089d04 -- crates/gotoes-client` touches only the two test files above and `tests/client/main.rs`. In MAPPING.md and TIDY.md the merge adds only E2c's hunks (postgres rows and a TIDY section). MAPPING.md and TIDY.md hold no conflict markers, and the K2 rows and TIDY K2 items 1-19 are intact.
 
-Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at a089d04 exited 0 ("full gate passed"). It also exited 0 at abd87e8.
+Re-confirmed on the merge e3a6183, which merges origin/main 6a5cd28. The merge brings tidy-T8, the factory commit that lowers the source-file limit to 280, and the seventh factoring review's TIDY section. `git diff a089d04 e3a6183 -- crates/gotoes-client` is empty. `git diff 6a5cd28 e3a6183` is exactly what K2 adds: the client crate, its reviews, the MAPPING.md rows, and TIDY.md's K2 section with items 1-19. The TIDY.md conflict was resolved by keeping both sections, and the K2 section is whole. No file holds a conflict marker. The gate exited 0 at e3a6183.
+
+Re-confirmed on the merge 6929e5f, which merges origin/main f891219 (T9's factory commit). From that commit on, `scripts/public-surface` no longer records the impls and derives of crate-private items. `git diff e3a6183 6929e5f` touches only these files:
+- FACTORY.md;
+- `scripts/public-surface`;
+- the `public-surface.txt` of every crate, where lines are only removed.
+
+In `crates/gotoes-client/public-surface.txt`, the 27 lines removed are all derives and impls of crate-private types: `Retry`, `Outgoing`, `Route`, the query's wire types, `Chunk`, `Body`, `Connection`, `Frame`, `Fields`, `Historical`, `LineTooLong`, `Next`, `Lines`, `Live`, `Reader`, and the `Failure` derive. Every K2 public line is still recorded: `QueryStream` and its four impls, `UnsupportedQuery`, `UnsupportedReason` (with its variants and its `#[non_exhaustive]`), `Error::NotSupported` and its `From`, and the two trait impls on `Client`. Running `scripts/public-surface crates/gotoes-client` at 6929e5f gives output identical to the committed file. `public-items.txt` still lists the 12 names `lib.rs` re-exports, `QueryStream`, `UnsupportedQuery` and `UnsupportedReason` among them. No source changed.
+
+Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at 6929e5f, on a clean tree apart from review files, exited 0 ("full gate passed"). It also exited 0 at e3a6183, a089d04 and abd87e8.
 
 ## Earlier findings
 
