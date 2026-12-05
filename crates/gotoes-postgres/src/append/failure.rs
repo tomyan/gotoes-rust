@@ -3,12 +3,13 @@
 //! (`append_statement.go`), `existingEventContent` (`append.go`) and
 //! `sequenceTaken` (`sequence_taken.go`).
 
+use gotoes::EventKey;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::Type;
 
 use super::Appender;
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
-use super::prepared::{EventKey, PreparedBatchEvent, RepeatedKey};
+use super::prepared::{PreparedBatchEvent, RepeatedKey};
 use super::result::{JsonbText, StoredContent, duplicate_error};
 use crate::TableName;
 

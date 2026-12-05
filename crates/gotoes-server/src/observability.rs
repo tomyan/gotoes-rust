@@ -3,12 +3,15 @@
 
 use std::fmt;
 
+use gotoes::Seq;
+
 #[cfg(test)]
 mod tests;
 
 /// Identifies a stream lifecycle or delivery observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObservationType {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ObservationKind {
     /// The connection was accepted and its stream opened.
     ConnectionOpened,
     /// The connection ended; the observation carries the reason.
@@ -19,7 +22,7 @@ pub enum ObservationType {
     HeartbeatSent,
 }
 
-impl ObservationType {
+impl ObservationKind {
     /// The value Go's `ObservationType` constant holds, for metrics and logs.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -32,14 +35,15 @@ impl ObservationType {
     }
 }
 
-impl fmt::Display for ObservationType {
+impl fmt::Display for ObservationKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.pad(self.as_str())
     }
 }
 
 /// Explains why an accepted connection ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CloseReason {
     /// The request was cancelled, for example because the client went away.
     RequestCancelled,
@@ -80,14 +84,30 @@ impl fmt::Display for CloseReason {
 }
 
 /// Describes one thing that happened on an accepted connection.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::Seq;
+/// use gotoes_server::{Observation, ObservationKind};
+///
+/// // The handler sent a carrier's quote, sequence 12.
+/// let sent = Observation {
+///     kind: ObservationKind::EventSent,
+///     sequence: Some(Seq::try_from(12)?),
+///     close_reason: None,
+/// };
+/// assert_eq!(sent.kind.to_string(), "event_sent");
+/// # Ok::<(), gotoes::SeqOutOfRange>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Observation {
     /// What happened.
-    pub kind: ObservationType,
+    pub kind: ObservationKind,
     /// The sequence of the event sent. Set only for
-    /// [`ObservationType::EventSent`]; zero otherwise, as in Go.
-    pub sequence: i64,
+    /// [`ObservationKind::EventSent`], where Go's is not zero.
+    pub sequence: Option<Seq>,
     /// Why the connection ended. Set only for
-    /// [`ObservationType::ConnectionClosed`].
+    /// [`ObservationKind::ConnectionClosed`].
     pub close_reason: Option<CloseReason>,
 }

@@ -18,8 +18,9 @@ mod tests;
 /// `events` that is absent, `null` or not an array. Each refusal names the
 /// field with its position: `events[1].seq_refs[0].marker`. Decoding does
 /// not check the sequence references against each other or count the
-/// events: [`CheckedBatch`](crate::CheckedBatch) and
-/// [`MAX_BATCH_EVENTS`](crate::MAX_BATCH_EVENTS) are for that.
+/// events: [`CheckedBatch`](crate::CheckedBatch) checks the references, and
+/// the server counts the events against its limit (`gotoes_server`'s
+/// `RequestLimits::max_batch_events`).
 #[derive(Debug, Clone, Serialize)]
 pub struct BatchRequest {
     /// The events, in the order they are appended.

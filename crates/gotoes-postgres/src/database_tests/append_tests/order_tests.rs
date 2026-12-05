@@ -2,14 +2,13 @@
 //! position, references resolved to the sequences they name, and each
 //! column as bound.
 
-use gotoes::{Origin, SeqRefMarker, find_seq_ref_markers};
+use gotoes::{EventKey, Origin, SeqRefMarker, find_seq_ref_markers};
 use time::macros::datetime;
 
 use super::{
     AppendTable, CREATED, PreparedEvent, StoredRow, reference_event, referenced_seq, row_at,
     test_event,
 };
-use crate::append::EventKey;
 use crate::table_name::tests::table_name;
 
 /// Go: `orderedBatchSize`, chosen there as a batch large enough for a

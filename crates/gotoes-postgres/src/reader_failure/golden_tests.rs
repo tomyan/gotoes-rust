@@ -15,7 +15,7 @@ use time::format_description::well_known::Rfc3339;
 
 use tokio_postgres::error::SqlState;
 
-use crate::reader_failure::Timestamp;
+use crate::reader_problem::Timestamp;
 use crate::table_name::tests::table_name;
 use crate::{
     ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep, TableName,

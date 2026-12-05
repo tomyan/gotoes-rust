@@ -47,30 +47,31 @@ impl From<ApplySchemaError> for Error {
     }
 }
 
+impl Error {
+    /// The error held, as a standard error, and its kind.
+    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+        match self {
+            Self::TableName(error) => (error, error.kind()),
+            Self::ApplySchema(error) => (error, error.kind()),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TableName(error) => error.fmt(formatter),
-            Self::ApplySchema(error) => error.fmt(formatter),
-        }
+        fmt::Display::fmt(self.held().0, formatter)
     }
 }
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::TableName(error) => std::error::Error::source(error),
-            Self::ApplySchema(error) => std::error::Error::source(error),
-        }
+        self.held().0.source()
     }
 }
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        match self {
-            Self::TableName(error) => error.kind(),
-            Self::ApplySchema(error) => error.kind(),
-        }
+        self.held().1
     }
 }
 

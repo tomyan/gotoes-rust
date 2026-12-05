@@ -2,132 +2,114 @@
 //! Every other test is inside the crate and would still pass if an item
 //! here stopped being public.
 
+use std::hash::Hash;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use gotoes::{Delivery, QueryOptions, Seq, Start};
+use bytes::Bytes;
+use gotoes::{Delivery, HistoricalRead, ParseSeqError, QueryOptions, Seq, Start, StoreError};
 use gotoes_server::{
-    CloseReason, DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, Observation,
-    ObservationType, RequestRefusal, StreamSettings, StreamSettingsError, event_frame,
-    heartbeat_frame, resume_after, stream_options,
+    CloseReason, Error, HEARTBEAT_FRAME, NonZeroDuration, Observation, ObservationKind,
+    RequestLimits, StreamRequestError, StreamSettings, ZeroDurationError, event_frame,
+    stream_options,
 };
+use http::{HeaderValue, StatusCode};
+
+/// The heartbeat is a constant an application can use in its own.
+const HEARTBEAT: &[u8] = HEARTBEAT_FRAME;
 
 #[test]
-fn given_only_public_items_then_frames_are_built() {
+fn given_only_public_items_then_frames_are_built() -> Result<(), gotoes::SeqOutOfRange> {
     let data: &[u8] = br#"{"carrier":"north","price":12.5}"#;
-    let sequence: i64 = 7;
+    let seq: Seq = Seq::try_from(7)?;
     let schema_type: &str = "quote_received_v1";
-    let frame: Vec<u8> = event_frame(sequence, schema_type, data);
+    let frame: Bytes = event_frame(seq, schema_type, data);
     assert_eq!(
         frame,
-        b"id: 7\nevent: quote_received_v1\ndata: {\"carrier\":\"north\",\"price\":12.5}\n\n"
+        &b"id: 7\nevent: quote_received_v1\ndata: {\"carrier\":\"north\",\"price\":12.5}\n\n"[..]
     );
-    let heartbeat: &'static [u8] = heartbeat_frame();
-    assert_eq!(heartbeat, b": heartbeat\n\n");
+    assert_eq!(Bytes::from_static(HEARTBEAT), &b": heartbeat\n\n"[..]);
+    Ok(())
 }
 
 #[test]
 fn given_only_public_items_then_stream_options_are_resolved_and_resumed()
--> Result<(), gotoes::SeqOutOfRange> {
+-> Result<(), Box<dyn std::error::Error>> {
     let configured = QueryOptions::default()
         .with_start(Start::Now)
         .with_to_seq(Seq::try_from(9)?);
-    let header: Option<&str> = Some("7");
-    let resumed: Result<QueryOptions, RequestRefusal> = stream_options(&configured, header);
+    let header: HeaderValue = HeaderValue::from_static("7");
+    let resumed: Result<QueryOptions, StreamRequestError> =
+        stream_options(&configured, Some(&header));
     let want = QueryOptions::default()
         .with_start(Start::AfterSeq(Seq::try_from(7)?))
         .with_delivery(Delivery::Live)
         .with_to_seq(Seq::try_from(9)?);
     assert_eq!(resumed, Ok(want));
-    let first: Result<QueryOptions, RequestRefusal> = stream_options(&configured, None);
-    let first = first.map(|options| (options.start, options.delivery));
+    let first = stream_options(&configured, None).map(|options| (options.start, options.delivery));
     assert_eq!(first, Ok((Start::Now, Delivery::Live)));
-    let sequence: i64 = i64::MAX;
-    let after: QueryOptions = resume_after(configured, sequence);
-    assert_eq!(after.start, Start::AfterSeq(Seq::try_from(i64::MAX)?));
-    assert_eq!(after.delivery, Delivery::default());
     Ok(())
 }
 
+/// The status of each refusal, reached by naming every variant an
+/// application can match today.
+fn describe(refusal: &StreamRequestError) -> &'static str {
+    match refusal {
+        StreamRequestError::InvalidLastEventId(_) => "not a sequence",
+        StreamRequestError::LastEventIdNotText => "not text",
+        StreamRequestError::FromPrimaryOnLiveQuery => "from the primary",
+        StreamRequestError::AtLeastSequenceOnLiveQuery => "at least a sequence",
+        _ => "another refusal",
+    }
+}
+
 #[test]
-fn given_a_refusal_then_it_is_built_field_by_field_and_is_a_standard_error() {
-    let status: u16 = 400;
-    let message: String = "invalid Last-Event-ID".to_owned();
-    let refusal = RequestRefusal { status, message };
-    let got = stream_options(&QueryOptions::default(), Some("-1"));
-    assert_eq!(got, Err(refusal.clone()));
+fn given_each_refusal_then_it_can_be_matched_and_is_a_standard_and_store_error() {
+    let negative = HeaderValue::from_static("-1");
+    let not_text = HeaderValue::from_bytes(b"\xff").expect("obs-text is a header value");
+    let historical = |read: HistoricalRead| {
+        stream_options(
+            &QueryOptions::default().with_delivery(Delivery::Historical(read)),
+            None,
+        )
+    };
+    let refusals = [
+        stream_options(&QueryOptions::default(), Some(&negative)),
+        stream_options(&QueryOptions::default(), Some(&not_text)),
+        historical(HistoricalRead::default().with_from_primary(true)),
+        historical(
+            HistoricalRead::default().with_at_least(Seq::try_from(1).expect("1 is a sequence")),
+        ),
+    ];
+    let words = [
+        "not a sequence",
+        "not text",
+        "from the primary",
+        "at least a sequence",
+    ];
+    let statuses = [400, 400, 500, 500];
+    for ((result, word), status) in refusals.into_iter().zip(words).zip(statuses) {
+        let refusal = result.expect_err("each request is refused");
+        assert_eq!(describe(&refusal), word);
+        let code: StatusCode = refusal.status();
+        assert_eq!(code.as_u16(), status, "{word}");
+        assert_eq!(refusal.kind(), gotoes::StoreErrorKind::Other);
+        let error: Error = Error::from(refusal.clone());
+        assert_eq!(error, Error::StreamRequest(refusal));
+    }
+    let reason: ParseSeqError = "-1".parse::<Seq>().expect_err("below 1");
+    let refusal = StreamRequestError::InvalidLastEventId(reason);
     let as_standard: &dyn std::error::Error = &refusal;
     assert_eq!(as_standard.to_string(), "invalid Last-Event-ID");
-    assert!(as_standard.source().is_none());
-    let status: u16 = refusal.status;
-    let message: String = refusal.message;
-    assert_eq!((status, message.as_str()), (400, "invalid Last-Event-ID"));
-}
-
-/// Go's value for each close reason, reached by naming every variant.
-fn close_reason_text(reason: CloseReason) -> &'static str {
-    match reason {
-        CloseReason::RequestCancelled => "request_cancelled",
-        CloseReason::MaxDuration => "maximum_duration",
-        CloseReason::WriteTimeout => "write_timeout",
-        CloseReason::WriteError => "write_error",
-        CloseReason::StreamEnded => "stream_ended",
-        CloseReason::StreamError => "stream_error",
-        CloseReason::MarshalError => "marshal_error",
-    }
-}
-
-/// Go's value for each observation type, reached by naming every variant.
-fn observation_type_text(kind: ObservationType) -> &'static str {
-    match kind {
-        ObservationType::ConnectionOpened => "connection_opened",
-        ObservationType::ConnectionClosed => "connection_closed",
-        ObservationType::EventSent => "event_sent",
-        ObservationType::HeartbeatSent => "heartbeat_sent",
-    }
-}
-
-/// `as_str` is a `const fn`: an application can name a metric at compile time.
-const REASON_IN_A_CONSTANT: &str = CloseReason::StreamEnded.as_str();
-const TYPE_IN_A_CONSTANT: &str = ObservationType::EventSent.as_str();
-
-#[test]
-fn given_each_variant_then_it_can_be_matched_and_its_text_is_gos() {
-    let reasons = [
-        CloseReason::RequestCancelled,
-        CloseReason::MaxDuration,
-        CloseReason::WriteTimeout,
-        CloseReason::WriteError,
-        CloseReason::StreamEnded,
-        CloseReason::StreamError,
-        CloseReason::MarshalError,
-    ];
-    for reason in reasons {
-        let text: &'static str = reason.as_str();
-        assert_eq!(text, close_reason_text(reason));
-        assert_eq!(reason.to_string(), close_reason_text(reason));
-    }
-    let kinds = [
-        ObservationType::ConnectionOpened,
-        ObservationType::ConnectionClosed,
-        ObservationType::EventSent,
-        ObservationType::HeartbeatSent,
-    ];
-    for kind in kinds {
-        let text: &'static str = kind.as_str();
-        assert_eq!(text, observation_type_text(kind));
-        assert_eq!(kind.to_string(), observation_type_text(kind));
-    }
-    assert_eq!(
-        (REASON_IN_A_CONSTANT, TYPE_IN_A_CONSTANT),
-        ("stream_ended", "event_sent")
-    );
+    assert!(as_standard.source().is_some());
 }
 
 #[test]
-fn given_only_public_items_then_an_observation_is_built_field_by_field() {
-    let kind: ObservationType = ObservationType::ConnectionClosed;
-    let sequence: i64 = i64::MAX;
-    let close_reason: Option<CloseReason> = Some(CloseReason::MaxDuration);
+fn given_only_public_items_then_an_observation_is_built_field_by_field()
+-> Result<(), gotoes::SeqOutOfRange> {
+    let kind: ObservationKind = ObservationKind::EventSent;
+    let sequence: Option<Seq> = Some(Seq::try_from(i64::MAX)?);
+    let close_reason: Option<CloseReason> = None;
     let observation = Observation {
         kind,
         sequence,
@@ -135,94 +117,120 @@ fn given_only_public_items_then_an_observation_is_built_field_by_field() {
     };
     let copy = observation;
     assert_eq!(copy, observation);
-    let kind: ObservationType = observation.kind;
-    let sequence: i64 = observation.sequence;
-    let close_reason: Option<CloseReason> = observation.close_reason;
-    assert_eq!(kind, ObservationType::ConnectionClosed);
-    assert_eq!(sequence, i64::MAX);
-    assert_eq!(close_reason, Some(CloseReason::MaxDuration));
+    let Observation {
+        kind,
+        sequence,
+        close_reason,
+    } = observation;
+    assert_eq!(kind.as_str(), "event_sent");
+    assert_eq!(sequence.map(Seq::get), Some(i64::MAX));
+    assert_eq!(close_reason, None);
+    Ok(())
+}
+
+/// `as_str` is a `const fn`: an application can name a metric at compile time.
+const REASON_IN_A_CONSTANT: &str = CloseReason::StreamEnded.as_str();
+const KIND_IN_A_CONSTANT: &str = ObservationKind::EventSent.as_str();
+
+#[test]
+fn given_the_names_then_they_are_go_s_values_in_constants() {
+    assert_eq!(
+        (REASON_IN_A_CONSTANT, KIND_IN_A_CONSTANT),
+        ("stream_ended", "event_sent")
+    );
+    assert_eq!(CloseReason::MaxDuration.to_string(), "maximum_duration");
+    assert_eq!(ObservationKind::HeartbeatSent.to_string(), "heartbeat_sent");
 }
 
 #[test]
-fn given_only_public_items_then_settings_are_built_defaulted_and_validated() {
-    let heartbeat: Duration = Duration::from_secs(1);
-    let max_connection_duration: Duration = Duration::ZERO;
-    let write_timeout: Duration = Duration::ZERO;
-    let query_options: QueryOptions = QueryOptions::default();
-    let settings = StreamSettings {
+fn given_only_public_items_then_settings_are_defaulted_and_changed() -> Result<(), Error> {
+    let heartbeat: NonZeroDuration = NonZeroDuration::try_from(Duration::from_secs(1))?;
+    let settings: StreamSettings = StreamSettings::default()
+        .with_heartbeat(heartbeat)
+        .with_max_connection_duration(NonZeroDuration::try_from(Duration::from_mins(1))?)
+        .with_write_timeout(NonZeroDuration::try_from(Duration::from_secs(2))?)
+        .with_query_options(QueryOptions::default().with_start(Start::Now));
+    let StreamSettings {
         heartbeat,
         max_connection_duration,
         write_timeout,
         query_options,
-    };
-    let maximum: Duration = DEFAULT_MAX_CONNECTION_DURATION;
-    let write: Duration = DEFAULT_WRITE_TIMEOUT;
-    assert_eq!((maximum.as_secs(), write.as_secs()), (300, 15));
-    let checked: Result<(), StreamSettingsError> = settings.validate();
-    assert_eq!(checked, Ok(()));
-    let defaulted: StreamSettings = settings.with_defaults();
-    assert_eq!(defaulted.heartbeat, Duration::from_secs(1));
+        ..
+    } = settings.clone();
+    assert_eq!(heartbeat.get(), Duration::from_secs(1));
     assert_eq!(
-        defaulted.max_connection_duration,
-        DEFAULT_MAX_CONNECTION_DURATION
+        Duration::from(max_connection_duration),
+        Duration::from_mins(1)
     );
-    assert_eq!(defaulted.write_timeout, DEFAULT_WRITE_TIMEOUT);
-    assert_eq!(defaulted.query_options, QueryOptions::default());
-}
-
-/// A word for each refusal, reached by naming every variant.
-fn describe(error: &StreamSettingsError) -> &'static str {
-    match error {
-        StreamSettingsError::HeartbeatNotPositive => "heartbeat",
-    }
+    assert_eq!(write_timeout.get(), Duration::from_secs(2));
+    assert_eq!(query_options.start, Start::Now);
+    Ok(())
 }
 
 #[test]
-fn given_a_settings_refusal_then_it_is_a_standard_error_and_each_variant_can_be_matched() {
-    let settings = StreamSettings {
-        heartbeat: Duration::ZERO,
-        max_connection_duration: Duration::ZERO,
-        write_timeout: Duration::ZERO,
-        query_options: QueryOptions::default().with_start(Start::Now),
-    };
-    let error = settings
-        .validate()
-        .expect_err("a zero heartbeat is refused");
-    assert_eq!(describe(&error), "heartbeat");
-    let as_standard: &dyn std::error::Error = &error;
+fn given_only_public_items_then_a_setting_is_assigned_and_zero_is_refused() -> Result<(), Error> {
+    let heartbeat = NonZeroDuration::try_from(Duration::from_secs(1))?;
+    let mut assigned = StreamSettings::default();
+    assigned.write_timeout = heartbeat;
+    assert_eq!(assigned.write_timeout.get(), Duration::from_secs(1));
     assert_eq!(
-        as_standard.to_string(),
-        "SSE heartbeat must be greater than zero"
+        StreamSettings::DEFAULT_MAX_CONNECTION_DURATION.get(),
+        Duration::from_mins(5)
     );
-    assert!(as_standard.source().is_none());
-    let settings = StreamSettings {
-        heartbeat: Duration::from_secs(1),
-        ..settings
-    };
-    assert_eq!(settings.validate(), Ok(()));
+    let zero: Result<NonZeroDuration, ZeroDurationError> = Duration::ZERO.try_into();
+    let error = Error::from(zero.expect_err("zero is refused"));
+    assert!(matches!(error, Error::ZeroDuration(_)));
+    assert_eq!(NonZeroDuration::new(Duration::ZERO), None);
+    Ok(())
 }
 
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+#[test]
+fn given_only_public_items_then_request_limits_are_defaulted_and_changed() {
+    let one = NonZeroUsize::MIN;
+    let limits: RequestLimits = RequestLimits::default()
+        .with_max_body_bytes(one)
+        .with_max_batch_events(one)
+        .with_max_wait_timeout(StreamSettings::DEFAULT_HEARTBEAT);
+    let RequestLimits {
+        max_body_bytes,
+        max_batch_events,
+        max_wait_timeout,
+        ..
+    } = limits;
+    assert_eq!((max_body_bytes, max_batch_events), (one, one));
+    assert_eq!(max_wait_timeout.get(), Duration::from_secs(15));
+    assert_eq!(
+        RequestLimits::DEFAULT_MAX_BODY_BYTES.get(),
+        16 * 1024 * 1024
+    );
+    assert_eq!(RequestLimits::DEFAULT_MAX_BATCH_EVENTS.get(), 1_000);
+    assert_eq!(
+        RequestLimits::DEFAULT_MAX_WAIT_TIMEOUT.get(),
+        Duration::from_mins(1)
+    );
+}
 
-fn assert_copy_type<T: Copy + std::fmt::Display>() {}
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync + 'static>() {}
+
+fn assert_name_type<T: Copy + Hash + std::fmt::Display>() {}
+
+fn assert_error_type<T: std::error::Error + Send + Sync + 'static>() {}
 
 #[test]
 fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_value_type::<CloseReason>();
-    assert_value_type::<ObservationType>();
+    assert_value_type::<ObservationKind>();
     assert_value_type::<Observation>();
-    assert_value_type::<RequestRefusal>();
+    assert_value_type::<StreamRequestError>();
     assert_value_type::<StreamSettings>();
-    assert_value_type::<StreamSettingsError>();
-    assert_copy_type::<CloseReason>();
-    assert_copy_type::<ObservationType>();
-    let observation = Observation {
-        kind: ObservationType::EventSent,
-        sequence: 7,
-        close_reason: None,
-    };
-    assert_eq!(
-        format!("{observation:?}"),
-        "Observation { kind: EventSent, sequence: 7, close_reason: None }"
-    );
+    assert_value_type::<RequestLimits>();
+    assert_value_type::<NonZeroDuration>();
+    assert_value_type::<ZeroDurationError>();
+    assert_value_type::<Error>();
+    assert_name_type::<CloseReason>();
+    assert_name_type::<ObservationKind>();
+    assert_error_type::<StreamRequestError>();
+    assert_error_type::<ZeroDurationError>();
+    assert_error_type::<Error>();
+    let _: fn(&Error) -> gotoes::StoreErrorKind = StoreError::kind;
 }

@@ -9,7 +9,7 @@ use super::ErrorKind::{
     self, BadConnection, ConnectionRefused, ConnectionReset, DeadlineExceeded, EndOfFile,
     MalformedCheckpoint, Network, NoReply, ReferenceDown, UnexpectedEndOfFile,
 };
-use super::ReaderFailure::{self, Recoverable, Unrecoverable};
+use super::FailureClass::{self as ReaderFailure, Recoverable, Unrecoverable};
 use super::{
     ErrorFacts, SqlStateTooShort, classify_reader_error, is_unreachable, is_write_refusal,
     server_not_accepting_connections,

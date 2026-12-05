@@ -14,6 +14,8 @@ use serde::ser::Error as _;
 use serde_json::Value;
 use time::{OffsetDateTime, UtcOffset};
 
+use crate::fields::{Fields, must_be};
+
 #[cfg(test)]
 mod tests;
 
@@ -30,6 +32,21 @@ pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
     serde_json::from_value::<ErasureConfig>(object)
         .ok()?
         .expires_at
+}
+
+/// What a time field must be, in the words of a refusal.
+pub(crate) const EXPECTED: &str = "an RFC 3339 time";
+
+/// Parses `text`, the value of the field at `path`, as an RFC 3339 time.
+/// Refuses text that is not one, naming `path`.
+pub(crate) fn read(path: &str, text: &str) -> Result<OffsetDateTime, String> {
+    parse(text).ok_or_else(|| must_be(path, EXPECTED))
+}
+
+/// Takes a required field that must be an RFC 3339 time.
+pub(crate) fn required(fields: &mut Fields, name: &str) -> Result<OffsetDateTime, String> {
+    let text: String = fields.required(name, EXPECTED)?;
+    read(&fields.path(name), &text)
 }
 
 /// The refusal of a time that cannot be written as RFC 3339 in UTC.

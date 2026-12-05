@@ -11,7 +11,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# For `Bytes`, the type of a frame (founder decision 23 (d)).
+bytes = "1"
 gotoes = { path = "../gotoes", version = "0.0.0" }
+# For `StatusCode` (founder decision 23 (a)).
+http = "1"
 
 [dev-dependencies]
 serde = { workspace = true }

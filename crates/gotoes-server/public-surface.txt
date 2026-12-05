@@ -1,24 +1,68 @@
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: StreamRequest(StreamRequestError),
+src/error.rs: ZeroDuration(ZeroDurationError),
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<StreamRequestError> for Error {
+src/error.rs: impl From<ZeroDurationError> for Error {
+src/frame.rs: pub const HEARTBEAT_FRAME: &[u8] = b": heartbeat\n\n";
 src/frame.rs: #[must_use]
-src/frame.rs: pub fn heartbeat_frame() -> &'static [u8] {
-src/frame.rs: #[must_use]
-src/frame.rs: pub fn event_frame(sequence: i64, schema_type: &str, data: &[u8]) -> Vec<u8> {
-src/lib.rs: pub use frame::{event_frame, heartbeat_frame};
-src/lib.rs: pub use observability::{CloseReason, Observation, ObservationType};
-src/lib.rs: pub use resume::{RequestRefusal, resume_after, stream_options};
-src/lib.rs: pub use settings::{
-src/lib.rs: DEFAULT_MAX_CONNECTION_DURATION, DEFAULT_WRITE_TIMEOUT, StreamSettings, StreamSettingsError,
-src/lib.rs: };
-src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/observability.rs: pub enum ObservationType {
+src/frame.rs: pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use frame::{HEARTBEAT_FRAME, event_frame};
+src/lib.rs: pub use limits::RequestLimits;
+src/lib.rs: pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
+src/lib.rs: pub use observability::{CloseReason, Observation, ObservationKind};
+src/lib.rs: pub use request_error::StreamRequestError;
+src/lib.rs: pub use resume::stream_options;
+src/lib.rs: pub use settings::StreamSettings;
+src/limits.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/limits.rs: #[non_exhaustive]
+src/limits.rs: pub struct RequestLimits {
+src/limits.rs: pub max_body_bytes: NonZeroUsize,
+src/limits.rs: pub max_batch_events: NonZeroUsize,
+src/limits.rs: pub max_wait_timeout: NonZeroDuration,
+src/limits.rs: impl RequestLimits {
+src/limits.rs: pub const DEFAULT_MAX_BODY_BYTES: NonZeroUsize = NonZeroUsize::new(16 * 1024 * 1024).unwrap();
+src/limits.rs: pub const DEFAULT_MAX_BATCH_EVENTS: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
+src/limits.rs: pub const DEFAULT_MAX_WAIT_TIMEOUT: NonZeroDuration = NonZeroDuration::from_secs(60);
+src/limits.rs: #[must_use]
+src/limits.rs: pub const fn with_max_body_bytes(mut self, limit: NonZeroUsize) -> Self {
+src/limits.rs: #[must_use]
+src/limits.rs: pub const fn with_max_batch_events(mut self, limit: NonZeroUsize) -> Self {
+src/limits.rs: #[must_use]
+src/limits.rs: pub const fn with_max_wait_timeout(mut self, limit: NonZeroDuration) -> Self {
+src/limits.rs: impl Default for RequestLimits {
+src/non_zero_duration.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+src/non_zero_duration.rs: pub struct NonZeroDuration(Duration);
+src/non_zero_duration.rs: impl NonZeroDuration {
+src/non_zero_duration.rs: #[must_use]
+src/non_zero_duration.rs: pub const fn new(duration: Duration) -> Option<Self> {
+src/non_zero_duration.rs: #[must_use]
+src/non_zero_duration.rs: pub const fn get(self) -> Duration {
+src/non_zero_duration.rs: impl TryFrom<Duration> for NonZeroDuration {
+src/non_zero_duration.rs: impl From<NonZeroDuration> for Duration {
+src/non_zero_duration.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/non_zero_duration.rs: #[non_exhaustive]
+src/non_zero_duration.rs: pub struct ZeroDurationError;
+src/non_zero_duration.rs: impl fmt::Display for ZeroDurationError {
+src/non_zero_duration.rs: impl std::error::Error for ZeroDurationError {}
+src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/observability.rs: #[non_exhaustive]
+src/observability.rs: pub enum ObservationKind {
 src/observability.rs: ConnectionOpened,
 src/observability.rs: ConnectionClosed,
 src/observability.rs: EventSent,
 src/observability.rs: HeartbeatSent,
-src/observability.rs: impl ObservationType {
+src/observability.rs: impl ObservationKind {
 src/observability.rs: #[must_use]
 src/observability.rs: pub const fn as_str(self) -> &'static str {
-src/observability.rs: impl fmt::Display for ObservationType {
-src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/observability.rs: impl fmt::Display for ObservationKind {
+src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/observability.rs: #[non_exhaustive]
 src/observability.rs: pub enum CloseReason {
 src/observability.rs: RequestCancelled,
 src/observability.rs: MaxDuration,
@@ -33,35 +77,43 @@ src/observability.rs: pub const fn as_str(self) -> &'static str {
 src/observability.rs: impl fmt::Display for CloseReason {
 src/observability.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/observability.rs: pub struct Observation {
-src/observability.rs: pub kind: ObservationType,
-src/observability.rs: pub sequence: i64,
+src/observability.rs: pub kind: ObservationKind,
+src/observability.rs: pub sequence: Option<Seq>,
 src/observability.rs: pub close_reason: Option<CloseReason>,
-src/resume.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/resume.rs: pub struct RequestRefusal {
-src/resume.rs: pub status: u16,
-src/resume.rs: pub message: String,
-src/resume.rs: impl fmt::Display for RequestRefusal {
-src/resume.rs: impl std::error::Error for RequestRefusal {}
+src/request_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/request_error.rs: #[non_exhaustive]
+src/request_error.rs: pub enum StreamRequestError {
+src/request_error.rs: InvalidLastEventId(ParseSeqError),
+src/request_error.rs: LastEventIdNotText,
+src/request_error.rs: FromPrimaryOnLiveQuery,
+src/request_error.rs: AtLeastSequenceOnLiveQuery,
+src/request_error.rs: impl StreamRequestError {
+src/request_error.rs: #[must_use]
+src/request_error.rs: pub const fn status(&self) -> StatusCode {
+src/request_error.rs: impl fmt::Display for StreamRequestError {
+src/request_error.rs: impl std::error::Error for StreamRequestError {
+src/request_error.rs: impl StoreError for StreamRequestError {
 src/resume.rs: pub fn stream_options(
 src/resume.rs: configured: &QueryOptions,
-src/resume.rs: last_event_id: Option<&str>,
-src/resume.rs: ) -> Result<QueryOptions, RequestRefusal> {
-src/resume.rs: #[must_use]
-src/resume.rs: pub fn resume_after(options: QueryOptions, sequence: i64) -> QueryOptions {
-src/settings.rs: pub const DEFAULT_MAX_CONNECTION_DURATION: Duration = Duration::from_mins(5);
-src/settings.rs: pub const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+src/resume.rs: last_event_id: Option<&HeaderValue>,
+src/resume.rs: ) -> Result<QueryOptions, StreamRequestError> {
 src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/settings.rs: #[non_exhaustive]
 src/settings.rs: pub struct StreamSettings {
-src/settings.rs: pub heartbeat: Duration,
-src/settings.rs: pub max_connection_duration: Duration,
-src/settings.rs: pub write_timeout: Duration,
+src/settings.rs: pub heartbeat: NonZeroDuration,
+src/settings.rs: pub max_connection_duration: NonZeroDuration,
+src/settings.rs: pub write_timeout: NonZeroDuration,
 src/settings.rs: pub query_options: QueryOptions,
-src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/settings.rs: pub enum StreamSettingsError {
-src/settings.rs: HeartbeatNotPositive,
-src/settings.rs: impl fmt::Display for StreamSettingsError {
-src/settings.rs: impl std::error::Error for StreamSettingsError {}
 src/settings.rs: impl StreamSettings {
+src/settings.rs: pub const DEFAULT_HEARTBEAT: NonZeroDuration = NonZeroDuration::from_secs(15);
+src/settings.rs: pub const DEFAULT_MAX_CONNECTION_DURATION: NonZeroDuration = NonZeroDuration::from_secs(300);
+src/settings.rs: pub const DEFAULT_WRITE_TIMEOUT: NonZeroDuration = NonZeroDuration::from_secs(15);
 src/settings.rs: #[must_use]
-src/settings.rs: pub fn with_defaults(mut self) -> Self {
-src/settings.rs: pub const fn validate(&self) -> Result<(), StreamSettingsError> {
+src/settings.rs: pub const fn with_heartbeat(mut self, heartbeat: NonZeroDuration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_max_connection_duration(mut self, limit: NonZeroDuration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_write_timeout(mut self, limit: NonZeroDuration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub fn with_query_options(mut self, query_options: QueryOptions) -> Self {
+src/settings.rs: impl Default for StreamSettings {

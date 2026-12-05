@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use super::{NONE, SECOND, SINCE, attribute, failed_for, failed_run};
-use crate::reader_error::golden_tests::instant_of;
 use crate::reader_error_log::{
     LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level, default_log_record,
     erasure_overdue_alerting,
 };
+use crate::reader_failure::golden_tests::instant_of;
 use crate::{Next, ReaderFailure};
 
 // Founder decision 29: Go's `At.Sub(Since)` uses the monotonic readings

@@ -5,7 +5,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 
-use crate::fields::{Fields, must_be};
+use crate::fields::Fields;
 use crate::time_text;
 use crate::wire_name::{self, WireName};
 
@@ -111,7 +111,7 @@ impl<'de> Deserialize<'de> for HealthResponse {
 
 fn response(fields: &mut Fields) -> Result<HealthResponse, String> {
     let state = wire_name::read(fields.required("state", "a string")?);
-    let since = time(fields, "since")?;
+    let since = time_text::required(fields, "since")?;
     let reasons = fields.objects("reasons")?.into_iter().flatten();
     let reasons = reasons
         .map(|object| entry(object?))
@@ -126,14 +126,7 @@ fn response(fields: &mut Fields) -> Result<HealthResponse, String> {
 fn entry(mut fields: Fields) -> Result<HealthEntry, String> {
     Ok(HealthEntry {
         condition: wire_name::read(fields.required("condition", "a string")?),
-        since: time(&mut fields, "since")?,
+        since: time_text::required(&mut fields, "since")?,
         detail: fields.required("detail", "a string")?,
     })
-}
-
-/// Takes a required field that must be an RFC 3339 time.
-fn time(fields: &mut Fields, name: &str) -> Result<OffsetDateTime, String> {
-    let expected = "an RFC 3339 time";
-    let text: String = fields.required(name, expected)?;
-    time_text::parse(&text).ok_or_else(|| must_be(&fields.path(name), expected))
 }

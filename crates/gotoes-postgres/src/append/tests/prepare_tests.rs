@@ -1,11 +1,11 @@
 //! Preparing a batch: the as-written form of each event, and the first
 //! key the batch repeats.
 
-use gotoes::{SeqRefError, SeqRefMarker};
+use gotoes::{PreparedEvent, SeqRefError, SeqRefMarker};
 
 use super::quote_event;
 use crate::append::error::AppendError;
-use crate::append::prepared::{PrepareRefusal, PreparedEvent, prepare_batch};
+use crate::append::prepared::{PrepareRefusal, prepare_batch};
 use crate::append::result::StoredContent;
 
 /// The repeat `prepare_batch` stops at.
