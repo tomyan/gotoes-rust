@@ -1,168 +1,71 @@
-Commit: 4099a5f0b43531d8b9d56196da89457870b1e6ed
-Verdict: fail
+Commit: 3358f31e7060570e83380053f6850389550f3c55
+Verdict: capped
 
-Test adversary, round 1 of at most two, for slice K1 (`crates/gotoes-client`), base `8fa936d`.
+Test adversary, round 2 of at most two, for slice K1 (`crates/gotoes-client`).
 
-Each attempt was applied alone to a worktree of `4099a5f` and run with `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client --no-fail-fast`. The unchanged commit passes all 69 tests. The reference is `MAPPING.md`, section "HTTP client, the requests that are not streams (slice K1 ...)", and `PROTOCOL.md`.
+The work was done on `b5feaac7c7abf240f52641f2e62148367d82a5d8`. `3358f31` merges origin/main (`ea462d8`, slice M1). `git diff b5feaac 3358f31 -- crates/gotoes-client` is empty, and the only other change is a new `gotoes-memorystore` entry in `Cargo.lock`, so the results below apply to `3358f31`.
 
-Ten wrong implementations passed: four of class (a) and six of class (b). Two more passed but change no result (listed at the end).
+Each attempt was applied alone to a worktree of `b5feaac` and run with `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client --no-fail-fast`. The unchanged commit passes all 74 tests.
 
-## Passed, class (a)
+Result: every round-1 survivor is now refused. Of the new attempts, two pass: one of class (a) and one of class (b).
 
-### A1. An empty host is accepted (`BaseUrlReason::NoHost` for `http://:8080`)
+## Round-1 survivors, re-run
+
+All ten are now caught.
+
+| Round-1 variant | Caught by |
+|---|---|
+| A1 `host().is_none()` (empty host accepted) | `settings::given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named` |
+| A2 a timed-out batch is sent again | `batch::given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again` |
+| A3 the attempt deadline covers the response head only | `retry::given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_ends_it` |
+| A4 the retry deadline counts from the first failure | `retry::given_a_first_attempt_longer_than_the_retry_deadline_then_no_other_attempt_is_made` |
+| B1 health `> 400` | `health::given_a_400_with_an_error_body_then_it_is_a_refusal` |
+| B2 scheme deny-list | `settings::given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named` |
+| B3 empty query accepted | `settings::given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named` |
+| B4 one trailing `/` stripped | `append::given_a_base_url_with_a_path_then_the_route_is_under_it` |
+| B5 user information without a password | `settings::given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named` |
+| B6 health state checked against status | `health::given_a_state_that_disagrees_with_the_status_then_the_health_is_returned_as_sent` |
+
+## New attempts that passed
+
+### C1, class (a): user information masked up to the first `@`, not the last
 
 ```diff
 --- a/crates/gotoes-client/src/base_url.rs
 +++ b/crates/gotoes-client/src/base_url.rs
-@@ -77,7 +77,7 @@ pub(crate) fn path_prefix(url: &Uri) -> Result<String, BaseUrlError> {
--    if url.host().is_none_or(str::is_empty) {
-+    if url.host().is_none() {
+@@ -74,7 +74,7 @@ fn without_user_information(url: &Uri) -> String {
+-    match authority.rsplit_once('@') {
++    match authority.split_once('@') {
 ```
 
-No test caught it. `http::Uri` parses `http://:8080` with `host() == Some("")`, so this branch can be reached. With the variant, `Client::new` returns `Ok` and every request then fails with a connection error, where the row promises `BaseUrlError` with `NoHost`. An application builds this URL whenever its host variable is empty (`http://${HOST}:8080`). No test uses `NoHost` at all.
-Test needed: `Client::new("http://:8080")` and `Client::new("http://:8080/quote-store")` are refused with `BaseUrlReason::NoHost` and the text `base URL http://:8080/: a host is required`.
+No test caught it. `http::Uri` accepts an unencoded `@` in the user information: `http://user:p@ss@quotes.internal/` parses with authority `user:p@ss@quotes.internal`. The test URLs hold one `@` each. With the variant, the error text is `base URL http://<user information>@ss@quotes.internal/: ...`, which shows the end of the password. Any application that logs the error writes that part of the secret. A password with a raw `@` in a configured URL is an input applications do send, and `split_once` for `rsplit_once` is an easy slip to make.
+Test needed: add `http://user:p@ss@quotes.internal` to `REFUSED_URLS`, written as `http://<user information>@quotes.internal/`. The existing `!contains("secret")` check would also catch it if the password in that URL contained `secret` after an `@`, for example `http://user:top@secret@quotes.internal`.
 
-### A2. A batch whose attempt timed out is sent again
-
-```diff
---- a/crates/gotoes-client/src/transport_error.rs
-+++ b/crates/gotoes-client/src/transport_error.rs
-@@ -52,8 +52,8 @@ impl TransportError {
--            Failure::Connect(_) => true,
--            Failure::Exchange(_) | Failure::TimedOut(_) => retry == Retry::AfterAnyFailure,
-+            Failure::Connect(_) | Failure::TimedOut(_) => true,
-+            Failure::Exchange(_) => retry == Retry::AfterAnyFailure,
-```
-
-No test caught it. The tests check a batch only after a closed connection (`batch::given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again`) and after a refused connection. A timeout is never tested on a batch. With this variant, a batch the server is slow to answer is sent a second time, and it may be stored twice, which the retries row exists to prevent. Treating a timeout as "nothing was sent" is an easy mistake to make.
-Test needed: a batch against a server that answers later than `request_timeout` (`Step::Late`, with a retry deadline that allows more attempts) is a `TransportError` with `is_timeout()`, and the server receives exactly one request.
-
-### A3. The attempt deadline covers the response head only, not the body
-
-```diff
---- a/crates/gotoes-client/src/exchange.rs
-+++ b/crates/gotoes-client/src/exchange.rs
-@@ -143,10 +143,7 @@ impl Client {
--        let sent = self.send(self.http_request(request)?);
--        tokio::time::timeout(deadline, sent)
--            .await
--            .unwrap_or(Err(Failure::TimedOut(deadline)))
-+        self.send(self.http_request(request)?, deadline).await
-@@ -172,8 +169,8 @@ impl Client {
--    async fn send(&self, request: Request<Full<Bytes>>) -> Result<Received, Failure> {
--        let response = self.http.request(request).await.map_err(|error| {
-+    async fn send(&self, request: Request<Full<Bytes>>, deadline: Duration) -> Result<Received, Failure> {
-+        let response = tokio::time::timeout(deadline, self.http.request(request)).await.map_err(|_| Failure::TimedOut(deadline))?.map_err(|error| {
-```
-
-No test caught it. Every timeout test delays the whole response (`Step::Late`), and the cut-off-body test closes the connection. No test has a server that sends the head and then stalls inside the body. With the variant, such a server or proxy makes the call hang with no deadline. That contradicts `Settings::request_timeout` ("from sending the request to reading the whole response") and the rule that every wait has a deadline.
-Test needed: a server that writes `HTTP/1.1 200 OK`, `content-length: 100` and part of the body, then keeps the connection open. The call must end with `is_timeout()` within about `request_timeout`.
-
-### A4. The retry deadline is counted from the first failure, not the first attempt's start
-
-```diff
---- a/crates/gotoes-client/src/exchange.rs
-+++ b/crates/gotoes-client/src/exchange.rs
-@@ -117,7 +117,7 @@ impl Client {
--        let started = Instant::now();
-+        let mut started: Option<Instant> = None;
-@@ -125,6 +125,7 @@ impl Client {
-                 Err(failure) => TransportError::new(&request.route(), failure),
-             };
-+            let started = *started.get_or_insert_with(Instant::now);
-```
-
-No test caught it. In every attempt-count test the first attempt fails at once (`Step::Hang`), so the two clocks agree. With the defaults (30 s attempt, 10 s retry deadline), the documented rule makes no second attempt after a first attempt that timed out. The variant makes further 30 s attempts, so a call against a hung server takes minutes instead of 30 s.
-Test needed: `request_timeout` 300 ms, `retry_deadline` 200 ms, and a server that answers later than 300 ms. Expect one request received and a timeout error.
-
-## Passed, class (b)
-
-### B1. Health at status 400 is not read as an error response
+### C2, class (b): an event of another sequence is refused only when it is higher than the one asked for
 
 ```diff
 --- a/crates/gotoes-client/src/read.rs
 +++ b/crates/gotoes-client/src/read.rs
--        status if status.as_u16() >= 400 => Err(refusal(route, answer)),
-+        status if status.as_u16() > 400 => Err(refusal(route, answer)),
+@@ -30,7 +30,7 @@ impl Client {
+-            if event.metadata.seq != seq {
++            if event.metadata.seq > seq {
 ```
 
-No test caught it. `read_health` has its own `>= 400` boundary, and the health tests use only 401, 500 and 503. With the variant, a 400 error body on `GET /v1/health` becomes "the route answers with 200 OK or 503" instead of `Error::Refused`. A server does not send 400 for health, so the input is outside realistic use, but the mistake is an ordinary off-by-one.
-Test needed: health answered 400 `{"error":{"kind":"invalid_request","message":"..."}}` is `Error::Refused`.
+No test caught it. `read::given_an_event_of_another_sequence_then_it_is_a_response_error` asks for 12345 and receives 12346 (higher). No test receives a lower sequence than the one asked for. With the variant, `get_event_by_seq` returns the wrong event as success. Only a faulty server or proxy sends such an answer, which is outside realistic use. The edit is still one an author could make without meaning to: the check is weaker than it should be, it does not single out an input, and it does not use the test's values.
+Test needed: ask for sequence 12347 and answer with the event at 12346. Expect `Error::Response` with text ending `the event's sequence is 12346`.
 
-### B2. Only `https` and a missing scheme are refused
+## New attempts that were caught
 
-```diff
---- a/crates/gotoes-client/src/base_url.rs
-+++ b/crates/gotoes-client/src/base_url.rs
--    if url.scheme() != Some(&Scheme::HTTP) {
-+    if url.scheme().is_none() || url.scheme() == Some(&Scheme::HTTPS) {
-```
-
-No test caught it. The tests refuse `https://...` and `/v1` only. With the variant, `ws://host`, `ftp://host` and `grpc://host` are accepted and then spoken to over `http://`.
-Test needed: `ws://quotes.internal` (and one more scheme) is refused with `SchemeNotHttp`.
-
-### B3. An empty query (`http://host/?`) is accepted
-
-```diff
---- a/crates/gotoes-client/src/base_url.rs
-+++ b/crates/gotoes-client/src/base_url.rs
--    if url.query().is_some() {
-+    if url.query().is_some_and(|query| !query.is_empty()) {
-```
-
-No test caught it. `http::Uri` reports `query() == Some("")` for a trailing `?`.
-Test needed: `http://quotes.internal/?` is refused with `BaseUrlReason::Query`.
-
-### B4. Only one trailing `/` is removed from the prefix
-
-```diff
---- a/crates/gotoes-client/src/base_url.rs
-+++ b/crates/gotoes-client/src/base_url.rs
--    Ok(url.path().trim_end_matches('/').to_owned())
-+    Ok(url.path().strip_suffix('/').unwrap_or(url.path()).to_owned())
-```
-
-No test caught it. The row says "without its trailing `/` characters". The test covers `quote-store` and `quote-store/` only. With the variant, `http://gateway/quote-store//` sends `/quote-store//v1/events`.
-Test needed: add `quote-store//` to `append::given_a_base_url_with_a_path_then_the_route_is_under_it`, and `http://host//` giving `/v1/events`.
-
-### B5. User information without a password is accepted
-
-```diff
---- a/crates/gotoes-client/src/base_url.rs
-+++ b/crates/gotoes-client/src/base_url.rs
--        .is_some_and(|authority| authority.as_str().contains('@'))
-+        .is_some_and(|authority| authority.as_str().split('@').next().is_some_and(|info| info.contains(':') && authority.as_str().contains('@')))
-```
-
-No test caught it. The only case is `user:secret@`. With the variant, `http://token@quotes.internal` is accepted, and its token is put on the request line's authority instead of being refused.
-Test needed: `http://token@quotes.internal` is refused with `UserInformation`.
-
-### B6. A health body's state is checked against the status
-
-```diff
---- a/crates/gotoes-client/src/read.rs
-+++ b/crates/gotoes-client/src/read.rs
--            decode(route, answer).map_err(|_| refusal(route, answer))
-+            decode::<HealthResponse>(route, answer)
-+                .map_err(|_| refusal(route, answer))
-+                .and_then(|health| if health.state.to_string() == "ok" { Err(malformed(route, answer, "ok at 503")) } else { Ok(health) })
-```
-
-No test caught it. The row says "a 200 with `failed` or a 503 with `ok` is returned as sent". The tests use only 200 with `degraded`/`ok`/unknown and 503 with `failed`. An author who validates state against status would write this. The same holds for refusing a 200 with `failed`.
-Test needed: a 503 with `"state":"ok"` and a 200 with `"state":"failed"` are both returned as sent.
-
-## Caught
-
-- `may_start` ignores the wait (`elapsed <= retry_deadline`). Caught by `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` and `exchange::tests::given_an_attempt_that_would_start_at_the_retry_deadline_then_it_may_and_after_it_it_may_not`.
-- An error body decoded at a fixed status, not the response's. Caught by `errors::given_an_unknown_kind_then_its_text_and_the_status_are_kept_and_no_kind_is_guessed` and `errors::given_each_kind_...`.
-- `Authorization` sent only on requests with a body. Caught by `health::given_an_authorization_value_then_health_sends_it_too`.
-- `request_timeout + extra_time` with `+` (panics on overflow). Caught by `read::given_a_wait_timeout_then_it_is_sent_in_whole_milliseconds`.
-- `expect_status` with `> 400`. Caught by `errors::given_each_kind_...` and `errors::given_an_error_status_without_an_error_body_...`.
-- `Error::source` returning the held error itself. Caught by `retry::given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_again` and `public_api::given_only_public_items_then_a_refused_url_is_the_crate_error`.
-- The wait's extra time not added to the attempt. Caught by `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`.
+- Masking the user information with `url.host()` in place of the authority after `@`, which drops the port. Caught by `settings::given_a_url_a_client_cannot_use_then_the_rule_it_breaks_is_named` (`secret-token@quotes.internal:8080`).
 
 ## Passed, class (c) or no change in result
 
-- `Failure::Build(_) => true` (a request that cannot be built is retried). No test caught it. I found no base URL that reaches `Failure::Build`: `http://:8080`, `http://host/a%ZZ`, `http://host:99999/`, `http://[fe80::1%25eth0]/`, `http://host/{x}` and `http://host/a"b` all build, or are refused earlier. So the variant changes no result that I could produce. A test would need a URL that `Client::new` accepts and `Request::builder` refuses. If none exists, the `Build` branch is dead code.
-- `request_timeout.checked_add(extra_time).unwrap_or(extra_time)` in place of `saturating_add`. No test caught it. It is equivalent in effect: on overflow both give a deadline beyond any run.
-- Not run because no public API can observe them: dropping `set_sensitive(true)` from `with_authorization`, which hyper's HTTP/1 path ignores, and sending `Content-Type: application/json` on `GET`s. Neither changes any result an application can see.
+Carried from round 1, unchanged in this commit:
+- `Failure::Build(_) => true`. I found no base URL that reaches `Failure::Build`, so the variant changes no result I could produce.
+- `checked_add(...).unwrap_or(extra_time)` in place of `saturating_add`. It is equivalent in effect.
+- Dropping `set_sensitive(true)`, and sending `Content-Type` on `GET`s. No public API can observe either.
+
+## Entries for TIDY.md
+
+- `reviews/K1/adversary.md`, C1, class (a): `without_user_information` written with `split_once('@')` passes the tests, and puts the part of a password after its first `@` into the error text. Test that would refuse it: `Client::new("http://user:p@ss@quotes.internal")` is refused with `UserInformation`, its text is `base URL http://<user information>@quotes.internal/: ...`, and the text does not contain `ss@`.
+- `reviews/K1/adversary.md`, C2, class (b): `get_event_by_seq` checking `event.metadata.seq > seq` in place of `!=` passes the tests, and returns a lower-numbered event as success. Test that would refuse it: `get_event_by_seq(12347)` answered with the event at 12346 is `Error::Response`, with text ending `the event's sequence is 12346`.
