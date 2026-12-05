@@ -4,10 +4,13 @@
 //! and `copyAndResolvePayload` (`append.go`), and the reference walk of
 //! `internal/registry/seq_ref.go`.
 
+mod context;
 mod error;
 mod id;
 mod params;
 
+#[cfg(test)]
+mod context_tests;
 #[cfg(test)]
 mod error_tests;
 #[cfg(test)]
@@ -27,6 +30,7 @@ use crate::{
     DrawMarkerError, ErasureConfig, Origin, Payload, SeqRefMarker, SeqRefMarkers,
     check_reserved_key, find_seq_ref_markers,
 };
+pub use context::BatchContext;
 pub use error::{PrepareCause, PrepareError};
 pub use params::EventParams;
 
@@ -81,13 +85,14 @@ impl PreparedEvent {
     /// Prepares the event at `position` of a batch, as every store appends
     /// it. Go: `store.PrepareBatchEvent`.
     ///
-    /// In Go's order: the reserved key is refused; the default owner
-    /// (`default_owner`) and namespace are applied; the aggregate type and
+    /// In Go's order: the reserved key is refused; the batch's default
+    /// owner and the default namespace are applied; the aggregate type and
     /// then the aggregate ID are required; an event without an ID is given
-    /// a ULID made from `now`, which the store reads from its clock; the
-    /// payload is encoded; each [`EventSeqRef`](crate::EventSeqRef) the
-    /// encoding writes, in the order written, must name a position before
-    /// `position`, and is given its own marker from `markers`; the payload
+    /// a ULID made from the batch's time, which the store reads from its
+    /// clock; the payload is encoded; each
+    /// [`EventSeqRef`](crate::EventSeqRef) the encoding writes, in the
+    /// order written, must name a position before `position`, and is given
+    /// its own marker from the batch's markers; the payload
     /// is encoded again with the markers; the expiry is converted to UTC;
     /// and the markers are located in the encoded data.
     ///
@@ -97,17 +102,14 @@ impl PreparedEvent {
     pub fn prepare<P, S, E>(
         position: usize,
         params: EventParams<P>,
-        default_owner: &str,
-        now: OffsetDateTime,
-        markers: &mut SeqRefMarkers<S>,
+        batch: &mut BatchContext<'_, S>,
     ) -> Result<Self, PrepareError>
     where
         P: Payload,
         S: FnMut() -> Result<i64, E>,
         E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
     {
-        prepare_at(position, params, default_owner, now, markers)
-            .map_err(|cause| PrepareError::new(position, cause))
+        prepare_at(position, params, batch).map_err(|cause| PrepareError::new(position, cause))
     }
 }
 
@@ -115,9 +117,7 @@ impl PreparedEvent {
 fn prepare_at<P, S, E>(
     position: usize,
     params: EventParams<P>,
-    default_owner: &str,
-    now: OffsetDateTime,
-    markers: &mut SeqRefMarkers<S>,
+    batch: &mut BatchContext<'_, S>,
 ) -> Result<PreparedEvent, PrepareCause>
 where
     P: Payload,
@@ -129,9 +129,9 @@ where
         &params.aggregate_type,
     )
     .map_err(PrepareCause::ReservedKey)?;
-    let key = event_key(&params, default_owner, now)?;
+    let key = event_key(&params, batch.default_owner(), batch.now())?;
     let written = encode_collecting(&params.payload).map_err(encode_failure)?;
-    let (replacements, references) = resolve(position, &written, markers)?;
+    let (replacements, references) = resolve(position, &written, batch.markers())?;
     let data = encode_replacing(&params.payload, replacements).map_err(encode_failure)?;
     let erasure_expires_at = expiry_in_utc(params.erasure)?;
     let markers =

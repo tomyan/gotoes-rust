@@ -264,7 +264,7 @@ src/lib.rs: EventContent, IdempotencyConflictReason, ParseConflictReasonError, e
 src/lib.rs: idempotency_conflict_reason,
 src/lib.rs: };
 src/lib.rs: pub use payload::{EventSeqRef, Payload};
-src/lib.rs: pub use prepare::{EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
+src/lib.rs: pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
 src/lib.rs: pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, check_reserved_key};
@@ -291,6 +291,12 @@ src/payload.rs: #[must_use]
 src/payload.rs: pub fn seq(self) -> Option<Seq> {
 src/payload.rs: impl Serialize for EventSeqRef {
 src/payload.rs: impl<'de> Deserialize<'de> for EventSeqRef {
+src/prepare/context.rs: #[derive(Debug)]
+src/prepare/context.rs: pub struct BatchContext<'a, S> {
+src/prepare/context.rs: impl<'a, S: FnMut() -> Result<i64, E>, E: From<DrawMarkerError>> BatchContext<'a, S> {
+src/prepare/context.rs: #[must_use]
+src/prepare/context.rs: pub fn new(default_owner: &'a str, now: OffsetDateTime, marker_source: S) -> Self {
+src/prepare/context.rs: impl<S> BatchContext<'_, S> {
 src/prepare/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/prepare/error.rs: #[non_exhaustive]
 src/prepare/error.rs: pub struct PrepareError {
@@ -350,6 +356,7 @@ src/prepare/params.rs: #[must_use]
 src/prepare/params.rs: pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
 src/prepare/params.rs: #[must_use]
 src/prepare/params.rs: pub fn with_origin(mut self, origin: Origin) -> Self {
+src/prepare.rs: pub use context::BatchContext;
 src/prepare.rs: pub use error::{PrepareCause, PrepareError};
 src/prepare.rs: pub use params::EventParams;
 src/prepare.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -371,9 +378,7 @@ src/prepare.rs: impl PreparedEvent {
 src/prepare.rs: pub fn prepare<P, S, E>(
 src/prepare.rs: position: usize,
 src/prepare.rs: params: EventParams<P>,
-src/prepare.rs: default_owner: &str,
-src/prepare.rs: now: OffsetDateTime,
-src/prepare.rs: markers: &mut SeqRefMarkers<S>,
+src/prepare.rs: batch: &mut BatchContext<'_, S>,
 src/prepare.rs: ) -> Result<Self, PrepareError>
 src/prepare.rs: where
 src/prepare.rs: P: Payload,
