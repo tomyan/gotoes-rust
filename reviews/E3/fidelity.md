@@ -1,7 +1,19 @@
-Commit: ba269e406ce23226fb575362bc10c5432f063a2c
+Commit: f8e375e6770740fdd9e28a84d526a2a6cd33c82e
 Verdict: pass
 
-# Slice E3: test fidelity review, round 3
+# Slice E3: test fidelity review, round 4
+
+Go reference: `/home/user/gotoes` at d9c89c7. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 646 tests passed, none skipped.
+
+Since ba269e4:
+
+- **The merge, 5b88610 (main d256e70: tidy-T11 and slice D1b).** It changes nothing in `crates/gotoes-postgres`. In MAPPING.md it changes only D1b's `RollupID` row (sha2). The other changes are to `reviews/` and TIDY.md.
+- **The new test, f8e375e.** It adds one test, `seam_tests.rs::given_two_reads_on_one_store_within_a_second_then_the_second_does_not_load_the_watermark_again`. Two reads on one store within the cache's second take exactly one connection fewer on the second read, because the persisted watermark is not loaded again. The test fails hard if the reads outlast the second. Go supports this: `persistedWatermarkValue` caches the value for `watermarkRefresh = time.Second` (`watermark_checkpoint.go:51`). No existing test is changed.
+
+No Go test is weakened or dropped. The table of round 2 holds unchanged at this commit.
+
+
+## Round 3 record (ba269e406ce23226fb575362bc10c5432f063a2c): pass
 
 Go reference: `/home/user/gotoes` at d9c89c7. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 645 tests passed, none skipped.
 
