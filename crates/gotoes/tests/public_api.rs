@@ -12,6 +12,17 @@ use gotoes::{
 };
 use time::OffsetDateTime;
 
+#[path = "support/assert_copied_default.rs"]
+mod assert_copied_default;
+#[path = "support/assert_copy_type.rs"]
+mod assert_copy_type;
+#[path = "support/assert_value_type.rs"]
+mod assert_value_type;
+
+use assert_copied_default::assert_copied_default;
+use assert_copy_type::assert_copy_type;
+use assert_value_type::assert_value_type;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn metadata() -> Result<EventMetadata, SeqOutOfRange> {
@@ -298,13 +309,7 @@ fn given_the_default_query_options_then_they_read_from_the_beginning_with_no_bou
     assert_eq!(Delivery::default(), options.delivery);
 }
 
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
-
-fn assert_copy_type<T: Copy>() {}
-
 fn assert_event_type<T: Clone + std::fmt::Debug + Send + Sync>() {}
-
-fn assert_copied_default<T: Copy + Default>() {}
 
 #[test]
 fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {

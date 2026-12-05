@@ -1,11 +1,16 @@
-//! Fixtures more than one test module uses: an event's metadata and a
-//! payload type.
+//! Fixtures more than one test module uses: an event's metadata, a
+//! payload type, and a sequence named by number.
 
 use serde::{Deserialize, Serialize};
 
 use time::macros::datetime;
 
 use crate::{EventMetadata, EventSeqRef, Origin, Payload, Seq};
+
+#[path = "../tests/support/seq.rs"]
+mod seq;
+
+pub(crate) use seq::seq;
 
 /// Go's `TransitionCompleted` of `internal/event/event_seq_ref_test.go`
 /// and `internal/registry/seq_ref_test.go`: a workflow transition naming
@@ -27,7 +32,7 @@ impl Payload for TransitionCompleted {
 /// The metadata of a delivery quote received.
 pub(crate) fn quote_event() -> EventMetadata {
     EventMetadata {
-        seq: Seq::try_from(1).expect("1 is a sequence"),
+        seq: seq(1),
         id: "test-1".to_owned(),
         owner: "team:demo".to_owned(),
         created: datetime!(2026-10-11 0:00 UTC),
