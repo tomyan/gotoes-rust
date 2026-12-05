@@ -1,9 +1,22 @@
-Commit: d20d1be49fe804d9d1fe414d5720042cb372240e
+Commit: 54c85bf020f20c7d666022aefa7dc6c0747c78ba
 Verdict: pass
 
 # Cold review of slice I2 (`gotoes-protocol`, the idiom pass)
 
-## Fourth pass, at `d20d1be`
+## Fifth pass, at `54c85bf` (the merge of main)
+
+`54c85bf` merges origin/main `458d056` (slice I5b) into the slice branch at `ee61802`. `ee61802` is `d20d1be` plus changes in `reviews/I2/` only. What this pass checked:
+
+- `git diff d20d1be 54c85bf -- crates/gotoes-protocol` is empty.
+- The `MAPPING.md` changes the merge brings are in area A (the `gotoes::Seq` row) and in the `gotoes-postgres` rows (lines 192, 281 to 307, 362). None is in area B. The `TIDY.md` changes are in "2026-12-03 (a0fbc58)", "slice I1", and a new "2026-12-04, slice I5b" section. The "2026-12-04, slice I2" section is unchanged.
+- `scripts/check full` at `54c85bf` (working tree holds only uncommitted `reviews/I2/` files): exit 0, "full gate passed".
+
+No new finding.
+
+Observation, not a finding: the `gotoes::Seq` row (`MAPPING.md` line 68) says Go's 0 for "none" (`ErrEventAlreadyExists.Sequence` in a batch among them) "is to be `Option<Seq>` here", and that "the protocol's sequences follow in slice I2". The merge changed only the slice I5b clause of that sentence. Slice I2 converted the success responses' sequences to `Seq`. It kept `ErrorKind`'s sequences as `i64`, `EventAlreadyExists::sequence` among them, until the founder settles `TIDY.md` "2026-12-04, slice I2" item 1. When that item is settled, the row's sentence should be brought into line with the outcome.
+
+
+## Fourth pass, at `d20d1be` (verdict was pass)
 
 What this pass checked: `git diff --stat 1f23ccc d20d1be` changes only `TIDY.md` (one line, item 6 of "2026-12-04, slice I2") and `reviews/I2/`. No code, row or test changed since `d8e4044`, whose `scripts/check full` exited 0, so I did not run the gate again. I read the new item 6 against `reviews/I2/adversary.md` and the tests at `d20d1be`.
 

@@ -1,7 +1,9 @@
-Commit: d20d1be49fe804d9d1fe414d5720042cb372240e
+Commit: 54c85bf020f20c7d666022aefa7dc6c0747c78ba
 Verdict: capped
 
 # Test adversary, slice I2, round 2
+
+Re-stamped on 54c85bf020f20c7d666022aefa7dc6c0747c78ba, the merge of origin/main (458d056, slice I5b): `git diff d20d1be 54c85bf` is empty for `crates/gotoes-protocol`, `crates/gotoes`, `Cargo.toml` and `Cargo.lock`, and item 6 of "2026-12-04, slice I2" in `TIDY.md` is unchanged.
 
 Re-stamped again on d20d1be49fe804d9d1fe414d5720042cb372240e: it differs from 1f23ccc only in `TIDY.md` and `reviews/`; item 6 still states wn7 (class (b)) and ek4 (class (c)) correctly, now saying their tests are not written and the wn7 test would pin the mismatch.
 
