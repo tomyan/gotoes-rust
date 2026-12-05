@@ -53,6 +53,10 @@ async fn build(
     calls: &AtomicUsize,
 ) -> Result<EventParams<CheapestQuote>, NoQuotes> {
     calls.fetch_add(1, Ordering::SeqCst);
+    assert!(
+        format!("{snapshot:?}").starts_with("QueryStream { reads: \"events already read\""),
+        "{snapshot:?}"
+    );
     let mut through = None;
     while let Some(item) = next_item(&mut snapshot).await {
         let item = item.map_err(|_| NoQuotes)?;

@@ -86,6 +86,10 @@ async fn given_three_events_of_a_namespace_then_they_are_read_in_order_with_thei
     .await;
     let filters = vec![Filter::default().with_namespace("quotes")];
     let mut stream = query(&server, filters, QueryOptions::default()).await;
+    assert_eq!(
+        format!("{stream:?}"),
+        "QueryStream { reads: \"a historical response\", reading: false, failed: false, ended: false }"
+    );
 
     for expected in 1..=3 {
         let item = next_item(&mut stream)
@@ -108,6 +112,7 @@ async fn given_three_events_of_a_namespace_then_they_are_read_in_order_with_thei
     assert!(!stream.is_terminated());
     assert!(next_item(&mut stream).await.is_none());
     assert!(stream.is_terminated());
+    assert!(format!("{stream:?}").ends_with("failed: false, ended: true }"));
     assert!(next_item(&mut stream).await.is_none());
 
     assert_query_of_namespace(&server.only());
@@ -306,6 +311,7 @@ async fn given_a_refused_query_then_the_refusal_is_the_streams_item() {
         .await
         .expect("an item")
         .expect_err("refused");
+    assert!(format!("{stream:?}").ends_with("failed: true, ended: false }"));
     let Error::Refused(refusal) = &error else {
         panic!("not a refusal: {error:?}")
     };

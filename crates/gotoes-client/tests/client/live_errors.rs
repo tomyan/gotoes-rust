@@ -47,6 +47,28 @@ async fn given_a_reconnect_answered_with_an_error_that_is_not_5xx_then_the_strea
 }
 
 #[tokio::test]
+async fn given_a_reconnect_answered_400_then_it_is_the_refusal_it_holds() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        Step::Reply(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"kind":"invalid_request","message":"Last-Event-ID is not a sequence"}}"#,
+        ),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    let error = read_to_error(&mut stream, &[1]).await;
+    let Error::Refused(refusal) = &error else {
+        panic!("not a refusal: {error:?}")
+    };
+    assert_eq!(refusal.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refusal.body().kind,
+        gotoes_protocol::ErrorKind::InvalidRequest
+    );
+}
+
+#[tokio::test]
 async fn given_a_reconnect_answered_with_another_response_then_the_stream_stops_at_it() {
     for step in [
         Step::Reply(StatusCode::NO_CONTENT, ""),

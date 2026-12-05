@@ -172,6 +172,7 @@ async fn given_filters_and_a_start_then_the_query_parameter_is_section_6s_object
 async fn given_the_future_then_it_completes_only_once_the_start_frame_is_read() {
     let server = Server::start(vec![connection(vec![
         send(": heartbeat\n\n"),
+        send("event: gotoes.progress\ndata: {}\n\n"),
         Piece::Pause(Duration::from_millis(300)),
         start(7),
         Piece::Hold,
@@ -184,7 +185,11 @@ async fn given_the_future_then_it_completes_only_once_the_start_frame_is_read() 
         early.is_err(),
         "the future completed before the start frame"
     );
-    let _stream = open(&server).await;
+    let stream = open(&server).await;
+    assert_eq!(
+        format!("{stream:?}"),
+        "QueryStream { reads: \"a live stream\", reading: false, failed: false, ended: false }"
+    );
 }
 
 #[tokio::test]
@@ -250,6 +255,25 @@ async fn given_heartbeats_within_the_interval_then_the_connection_is_kept() {
     let mut stream = open(&server).await;
     assert_eq!(read_to_end(&mut stream).await, [1]);
     assert_eq!(server.received().len(), 1);
+}
+
+#[tokio::test]
+async fn given_a_heartbeat_header_of_0_or_not_an_integer_then_the_default_interval_is_kept() {
+    for interval in ["0", "-50", "50ms", ""] {
+        let server = Server::start(vec![Step::Stream(
+            vec![EVENT_STREAM, ("gotoes-heartbeat-ms", interval)],
+            vec![
+                start(0),
+                Piece::Pause(Duration::from_millis(100)),
+                event(1),
+                stream_end(),
+            ],
+        )])
+        .await;
+        let mut stream = open(&server).await;
+        assert_eq!(read_to_end(&mut stream).await, [1], "{interval:?}");
+        assert_eq!(server.received().len(), 1, "{interval:?}");
+    }
 }
 
 #[tokio::test]
