@@ -31,7 +31,8 @@ pub use options::QueryOptionsError;
 /// Decoding refuses a body that is not one JSON object, a field the
 /// protocol does not define (`stream` among them), a field written twice, a
 /// value of the wrong JSON type (`null` inside a list included), an integer
-/// written `7.0`, `1e0` or `-0`, and a `from_time` that is not an RFC 3339
+/// written `7.0`, `1e0` or `-0`, a negative `from_interval_ms`, and a
+/// `from_time` that is not an RFC 3339
 /// time; each refusal names the field with its path
 /// (`filters[1].owners`). `filters` and `options` may be absent, and a
 /// `null` field is read as absent. Encoding leaves out an empty list, a
@@ -122,9 +123,10 @@ pub struct QueryRequestOptions {
     /// schema type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_latest_schema_type: Option<String>,
-    /// Go's `LatestN`: the newest this many events.
+    /// Go's `LatestN`: the newest this many events. 0 or below is unset,
+    /// as Go's stores read it (`PROTOCOL.md` section 6).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest_n: Option<u32>,
+    pub latest_n: Option<i64>,
     /// Go's `ToSequence`: no event after this sequence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to_sequence: Option<i64>,
@@ -208,8 +210,6 @@ impl From<QueryFilter> for Filter {
 const INTEGER: &str = "an integer from -9223372036854775808 to 9223372036854775807";
 /// What an unsigned option must be, in the words of a refusal.
 const UNSIGNED: &str = "an integer from 0 to 18446744073709551615";
-/// What `latest_n` must be, in the words of a refusal.
-const COUNT: &str = "an integer from 0 to 4294967295";
 /// What a list of text must be, in the words of a refusal.
 const TEXTS: &str = "an array of strings";
 
@@ -259,7 +259,7 @@ fn wire_options(mut fields: Fields) -> Result<QueryRequestOptions, String> {
             .map(Duration::from_millis),
         from_now: fields.optional("from_now", "a boolean")?.unwrap_or(false),
         from_latest_schema_type: fields.optional("from_latest_schema_type", "a string")?,
-        latest_n: fields.optional("latest_n", COUNT)?,
+        latest_n: fields.optional("latest_n", INTEGER)?,
         to_sequence: fields.optional("to_sequence", INTEGER)?,
         from_primary: fields
             .optional("from_primary", "a boolean")?

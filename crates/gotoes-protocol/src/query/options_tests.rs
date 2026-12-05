@@ -264,6 +264,7 @@ fn given_a_refusal_then_its_store_kind_is_other_and_it_has_no_source() {
         QueryOptionsError::AtLeastSequenceNegative(-1),
         QueryOptionsError::AtLeastSequenceZero,
         QueryOptionsError::ToSequenceBelowOne(0),
+        QueryOptionsError::LatestNTooLarge(4_294_967_296),
     ];
     for refusal in all {
         assert_eq!(refusal.kind(), StoreErrorKind::Other);
@@ -284,4 +285,53 @@ fn given_a_refusal_then_the_crates_error_holds_it_with_its_text_and_kind() {
     );
     assert_eq!(error.kind(), StoreErrorKind::Other);
     assert_eq!(error.batch_position(), None);
+}
+
+// `PROTOCOL.md` section 6, v1: a `latest_n` of 0 or below is unset, as Go's
+// stores read it (`memorystore/store.go:121,232`).
+#[test]
+fn given_a_latest_n_of_0_or_below_then_it_starts_at_the_beginning() {
+    for value in [0, -1, i64::MIN] {
+        let wire = with(|o| o.latest_n = Some(value));
+        assert_eq!(
+            convert(wire.clone()).unwrap().start,
+            Start::Beginning,
+            "{value}"
+        );
+        assert_eq!(wire.into_live().unwrap().start, Start::Beginning, "{value}");
+    }
+    let most = with(|o| o.latest_n = Some(i64::from(u32::MAX)));
+    assert_eq!(
+        convert(most).unwrap().start,
+        Start::LatestN(NonZeroU32::new(u32::MAX).unwrap())
+    );
+}
+
+// Go counts a present `LatestN` with a start selector whatever its value.
+#[test]
+fn given_a_latest_n_of_0_or_below_with_a_start_selector_then_they_cannot_be_combined() {
+    for value in [0, -5] {
+        let wire = with(|o| {
+            o.latest_n = Some(value);
+            o.from_now = true;
+        });
+        assert_eq!(convert(wire), Err(QueryOptionsError::StartSelectorConflict));
+    }
+}
+
+#[test]
+fn given_a_latest_n_above_u32_max_then_it_is_refused_with_this_ports_text() {
+    for value in [4_294_967_296, i64::MAX] {
+        let wire = with(|o| o.latest_n = Some(value));
+        let refusal = convert(wire.clone()).unwrap_err();
+        assert_eq!(refusal, QueryOptionsError::LatestNTooLarge(value));
+        assert_eq!(
+            refusal.to_string(),
+            format!("QueryOptions.LatestN must be at most 4294967295; it is {value}")
+        );
+        assert_eq!(
+            wire.into_live(),
+            Err(QueryOptionsError::LatestNTooLarge(value))
+        );
+    }
 }

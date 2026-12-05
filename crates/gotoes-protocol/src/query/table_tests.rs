@@ -30,7 +30,7 @@ struct Values {
     since: i64,
     to: i64,
     at_least: i64,
-    latest: u32,
+    latest: i64,
     interval: std::time::Duration,
     from_time: OffsetDateTime,
     schema: &'static str,

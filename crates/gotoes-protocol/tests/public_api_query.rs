@@ -51,7 +51,7 @@ fn given_only_public_items_then_a_query_is_built_encoded_decoded_and_converted()
     assert!(QueryOptions::try_from(interval).is_ok());
 }
 
-fn every_refusal() -> [QueryOptionsError; 6] {
+fn every_refusal() -> [QueryOptionsError; 7] {
     [
         QueryOptionsError::StartSelectorConflict,
         QueryOptionsError::FromPrimaryOnLiveQuery,
@@ -59,6 +59,7 @@ fn every_refusal() -> [QueryOptionsError; 6] {
         QueryOptionsError::AtLeastSequenceNegative(-1),
         QueryOptionsError::AtLeastSequenceZero,
         QueryOptionsError::ToSequenceBelowOne(0),
+        QueryOptionsError::LatestNTooLarge(4_294_967_296),
     ]
 }
 

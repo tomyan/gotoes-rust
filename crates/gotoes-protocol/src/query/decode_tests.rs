@@ -137,7 +137,7 @@ fn given_a_field_written_twice_then_it_is_refused() {
 
 /// A body with a value of the wrong type or range, and the path its
 /// refusal names.
-const WRONG_VALUES: [(&str, &str); 20] = [
+const WRONG_VALUES: [(&str, &str); 19] = [
     (r#"{"filters": {}}"#, "filters"),
     (r#"{"filters": [7]}"#, "filters[0]"),
     (
@@ -184,9 +184,8 @@ const WRONG_VALUES: [(&str, &str); 20] = [
         r#"{"options": {"from_interval_ms": -1}}"#,
         "options.from_interval_ms",
     ),
-    (r#"{"options": {"latest_n": -1}}"#, "options.latest_n"),
     (
-        r#"{"options": {"latest_n": 4294967296}}"#,
+        r#"{"options": {"latest_n": 9223372036854775808}}"#,
         "options.latest_n",
     ),
     (
@@ -310,4 +309,18 @@ fn given_an_interval_of_whole_milliseconds_when_encoded_and_decoded_then_it_is_t
     };
     let again = decode(&serde_json::to_string(&request).unwrap()).unwrap();
     assert_eq!(again, request);
+}
+
+// `PROTOCOL.md` section 6, v1: `latest_n` is any integer, "0 or below is
+// unset, as the stores treat it".
+#[test]
+fn given_a_latest_n_of_any_integer_then_it_is_read() {
+    for value in [-1, 0, i64::MIN, 4_294_967_296, i64::MAX] {
+        let text = format!(r#"{{"options": {{"latest_n": {value}}}}}"#);
+        assert_eq!(
+            decode(&text).unwrap().options.latest_n,
+            Some(value),
+            "{text}"
+        );
+    }
 }

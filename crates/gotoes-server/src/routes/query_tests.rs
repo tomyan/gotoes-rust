@@ -96,6 +96,11 @@ async fn given_filters_and_options_then_only_the_events_they_select_are_sent() {
         ids(&post(&router, "/v1/events/query", to).await),
         ["a", "b"]
     );
+    let unset = r#"{"options": {"latest_n": -1}}"#;
+    assert_eq!(
+        ids(&post(&router, "/v1/events/query", unset).await),
+        ["a", "b", "c", "d"]
+    );
     let latest = r#"{"options": {"latest_n": 1}}"#;
     assert_eq!(ids(&post(&router, "/v1/events/query", latest).await), ["d"]);
     let none = r#"{"filters": [{"namespace": "ns9"}]}"#;

@@ -14,8 +14,9 @@ use super::QueryRequestOptions;
 /// `invalid_query_options` and this text as the message.
 ///
 /// The first four are Go's `ValidateQueryOptions` refusals, with Go's
-/// texts; the last two refuse values Go accepts and this port has no form
-/// for (`TIDY.md`, "2026-12-03, slice I1", items 1 and 2).
+/// texts; the last three refuse values Go accepts and this port has no form
+/// for (`TIDY.md`, "2026-12-03, slice I1", items 1 and 2, and "2026-12-05,
+/// slice B1", item 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum QueryOptionsError {
@@ -31,6 +32,9 @@ pub enum QueryOptionsError {
     AtLeastSequenceZero,
     /// A `to_sequence` of 0 or below; the value is carried.
     ToSequenceBelowOne(i64),
+    /// A `latest_n` above `u32::MAX`, which `gotoes::Start::LatestN` cannot
+    /// hold; the value is carried.
+    LatestNTooLarge(i64),
 }
 
 impl fmt::Display for QueryOptionsError {
@@ -55,6 +59,11 @@ impl fmt::Display for QueryOptionsError {
             Self::ToSequenceBelowOne(value) => write!(
                 formatter,
                 "QueryOptions.ToSequence must be 1 or above; it is {value}"
+            ),
+            Self::LatestNTooLarge(value) => write!(
+                formatter,
+                "QueryOptions.LatestN must be at most {}; it is {value}",
+                u32::MAX
             ),
         }
     }
@@ -86,8 +95,8 @@ impl QueryRequestOptions {
     ///
     /// # Errors
     ///
-    /// The first of Go's rules the options break, or a `to_sequence` of 0
-    /// or below.
+    /// The first of Go's rules the options break, a `to_sequence` of 0 or
+    /// below, or a `latest_n` above `u32::MAX`.
     pub fn into_live(self) -> Result<QueryOptions, QueryOptionsError> {
         convert(self, true)
     }
@@ -102,6 +111,12 @@ fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryO
         .map(|value| Seq::try_from(value).map_err(|_| QueryOptionsError::ToSequenceBelowOne(value)))
         .transpose()?;
     let delivery = delivery(&wire, live)?;
+    if let Some(value) = wire
+        .latest_n
+        .filter(|value| u32::try_from(*value).is_err() && *value > 0)
+    {
+        return Err(QueryOptionsError::LatestNTooLarge(value));
+    }
     let options = QueryOptions::default()
         .with_start(start(wire))
         .with_delivery(delivery);
@@ -137,8 +152,9 @@ fn validate(wire: &QueryRequestOptions, live: bool) -> Result<(), QueryOptionsEr
 }
 
 /// The one start Go's stores read; `validate` has refused more than one.
-/// A `since_sequence` of 0 or below and a `latest_n` of 0 start at the
-/// first event, as no selector does.
+/// A `since_sequence` of 0 or below and a `latest_n` of 0 or below start
+/// at the first event, as no selector does (`PROTOCOL.md` section 6: "0 or
+/// below is unset"); `convert` has refused one above `u32::MAX`.
 fn start(wire: QueryRequestOptions) -> Start {
     if let Some(since) = wire.since_sequence {
         return Seq::try_from(since).map_or(Start::Beginning, Start::AfterSeq);
@@ -156,6 +172,7 @@ fn start(wire: QueryRequestOptions) -> Start {
         return Start::LatestOfSchemaType(schema_type);
     }
     wire.latest_n
+        .and_then(|value| u32::try_from(value).ok())
         .and_then(NonZeroU32::new)
         .map_or(Start::Beginning, Start::LatestN)
 }

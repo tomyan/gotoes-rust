@@ -167,6 +167,7 @@ src/query/options.rs: AtLeastSequenceOnLiveQuery,
 src/query/options.rs: AtLeastSequenceNegative(i64),
 src/query/options.rs: AtLeastSequenceZero,
 src/query/options.rs: ToSequenceBelowOne(i64),
+src/query/options.rs: LatestNTooLarge(i64),
 src/query/options.rs: impl fmt::Display for QueryOptionsError {
 src/query/options.rs: impl std::error::Error for QueryOptionsError {}
 src/query/options.rs: impl StoreError for QueryOptionsError {
@@ -211,7 +212,7 @@ src/query.rs: pub from_now: bool,
 src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
 src/query.rs: pub from_latest_schema_type: Option<String>,
 src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
-src/query.rs: pub latest_n: Option<u32>,
+src/query.rs: pub latest_n: Option<i64>,
 src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
 src/query.rs: pub to_sequence: Option<i64>,
 src/query.rs: #[serde(skip_serializing_if = "is_false")]
