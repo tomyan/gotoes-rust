@@ -279,6 +279,62 @@ async fn given_another_method_on_the_stream_path_then_it_is_not_found() {
 }
 
 #[tokio::test]
+async fn given_head_or_put_on_the_stream_path_then_it_is_not_found_before_any_query() {
+    let spy = Spy::started();
+    let router = router(&spy, StreamSettings::default());
+    let path = format!(
+        "/v1/events/stream?query={}",
+        encoded(r#"{"options": {"from_now": true}}"#)
+    );
+    for method in [http::Method::HEAD, http::Method::PUT] {
+        let request = http::Request::builder()
+            .method(method.clone())
+            .uri(&path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = tower::ServiceExt::oneshot(router.clone(), request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method}");
+    }
+    assert!(spy.queries().is_empty());
+}
+
+#[tokio::test]
+async fn given_every_start_selector_and_a_last_event_id_then_each_is_replaced() {
+    let spy = Spy::started();
+    around_another_owner(&spy).await;
+    let query = r#"{"options": {"since_sequence": 2, "from_time": "2020-01-01T00:00:00Z",
+        "from_interval_ms": 1000, "from_now": true,
+        "from_latest_schema_type": "quote_received_v1", "latest_n": 5000000000}}"#;
+
+    let mut opened = stream(&router(&spy, StreamSettings::default()), query, Some("1")).await;
+
+    assert_eq!(opened.status, StatusCode::OK);
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 1\n\n"));
+    let starts: Vec<Start> = spy
+        .queries()
+        .into_iter()
+        .map(|options| options.start)
+        .collect();
+    assert_eq!(starts, [Start::AfterSeq(seq(1))]);
+}
+
+#[tokio::test]
+async fn given_an_escaped_semicolon_in_the_query_then_it_is_part_of_the_value() {
+    let spy = Spy::started();
+    let router = router(&spy, StreamSettings::default());
+    let query = encoded(r#"{"filters": [{"namespace": "a;b"}]}"#);
+    assert!(query.contains("%3B"), "{query}");
+
+    let opened = open(&router, &format!("/v1/events/stream?query={query}"), None).await;
+
+    assert_eq!(opened.status, StatusCode::OK);
+    let namespace = spy.filters()[0][0].namespace.clone();
+    assert_eq!(namespace.as_deref(), Some("a;b"));
+}
+
+#[tokio::test]
 async fn given_a_start_above_the_protocols_highest_sequence_then_it_is_refused() {
     let spy = Spy::started();
     let router = router(&spy, StreamSettings::default());
