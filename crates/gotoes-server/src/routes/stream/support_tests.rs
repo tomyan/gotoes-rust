@@ -138,8 +138,18 @@ impl EventStore for Spy {
     }
 }
 
+impl gotoes::HealthReporter for Spy {
+    /// The memory store's health.
+    fn health(&self) -> gotoes::Health {
+        gotoes::HealthReporter::health(&self.store)
+    }
+}
+
 /// The router over `store` with `settings`.
-pub(super) fn router<S: EventStore + 'static>(store: &Arc<S>, settings: StreamSettings) -> Router {
+pub(super) fn router<S: EventStore + gotoes::HealthReporter + 'static>(
+    store: &Arc<S>,
+    settings: StreamSettings,
+) -> Router {
     Server::new(Arc::clone(store))
         .with_stream_settings(settings)
         .into_router()
@@ -336,5 +346,27 @@ impl EventStore for Paced {
 
     async fn wait_for_sequence(&self, _: Seq) -> Result<(), Error> {
         std::future::pending().await
+    }
+}
+
+impl gotoes::HealthReporter for Stalled {
+    /// `ok` with no reasons: this store has no health of its own.
+    fn health(&self) -> gotoes::Health {
+        gotoes::Health::new(
+            gotoes::HealthState::Ok,
+            Vec::new(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        )
+    }
+}
+
+impl gotoes::HealthReporter for Paced {
+    /// `ok` with no reasons: this store has no health of its own.
+    fn health(&self) -> gotoes::Health {
+        gotoes::Health::new(
+            gotoes::HealthState::Ok,
+            Vec::new(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        )
     }
 }

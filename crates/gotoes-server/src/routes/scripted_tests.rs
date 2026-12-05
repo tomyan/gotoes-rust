@@ -22,7 +22,7 @@ struct Scripted {
     seqs: Vec<i64>,
 }
 
-pub(super) struct Items(VecDeque<Result<StreamEvent, Refused>>);
+pub(super) struct Items(pub(super) VecDeque<Result<StreamEvent, Refused>>);
 
 impl Stream for Items {
     type Item = Result<StreamEvent, Refused>;
@@ -77,6 +77,17 @@ pub(super) fn stream_event(seq: i64) -> StreamEvent {
     StreamEvent {
         event,
         state: StreamState::default(),
+    }
+}
+
+impl gotoes::HealthReporter for Scripted {
+    /// `ok` with no reasons: this store has no health of its own.
+    fn health(&self) -> gotoes::Health {
+        gotoes::Health::new(
+            gotoes::HealthState::Ok,
+            Vec::new(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        )
     }
 }
 

@@ -1,22 +1,24 @@
 //! The server of `PROTOCOL.md` version 1 over one store: the routes of
-//! sections 4, 5, 6 and 7 as an `axum` router.
+//! sections 4, 5, 6, 7 and 9 as an `axum` router.
 
 use std::fmt;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, post};
-use gotoes::EventStore;
+use gotoes::{EventStore, HealthReporter};
 
-use crate::routes::{Shared, append, append_batch, not_found, query, stream};
+use crate::routes::{Shared, append, append_batch, event, health, not_found, query, stream, wait};
 use crate::{RequestLimits, StreamSettings};
 
 /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
 /// (section 4), `POST /v1/events/batch` (section 5),
-/// `POST /v1/events/query` (section 6) and the live stream
-/// `GET /v1/events/stream` (section 7). The server has no authorisation:
-/// it stores the owner a request names and an empty origin, and streams
-/// every event a query selects.
+/// `POST /v1/events/query` (section 6), the live stream
+/// `GET /v1/events/stream` (section 7), and `GET /v1/events/{seq}`,
+/// `GET /v1/events/wait/{seq}` and `GET /v1/health` (section 9). The
+/// health route reports the store's [`HealthReporter::health`]. The
+/// server has no authorisation: it stores the owner a request names and
+/// an empty origin, and reads and streams every event a request selects.
 ///
 /// # Examples
 ///
@@ -27,10 +29,10 @@ use crate::{RequestLimits, StreamSettings};
 /// use std::sync::Arc;
 /// use std::time::Duration;
 ///
-/// use gotoes::EventStore;
+/// use gotoes::{EventStore, HealthReporter};
 /// use gotoes_server::{NonZeroDuration, RequestLimits, Server, StreamSettings};
 ///
-/// fn quote_router<S: EventStore + 'static>(store: Arc<S>) -> axum::Router {
+/// fn quote_router<S: EventStore + HealthReporter + 'static>(store: Arc<S>) -> axum::Router {
 ///     let limits = RequestLimits::default()
 ///         .with_max_batch_events(NonZeroUsize::new(100).expect("not zero"));
 ///     Server::new(store).with_limits(limits).into_router()
@@ -94,15 +96,21 @@ impl<S: EventStore + 'static> Server<S> {
     pub fn stream_settings(&self) -> &StreamSettings {
         &self.shared.stream
     }
+}
 
-    /// The router: the four routes, and `not_found` for any other path or
-    /// method.
+impl<S: EventStore + HealthReporter + 'static> Server<S> {
+    /// The router: the seven routes, and `not_found` for any other path or
+    /// method, `HEAD` included. The store must report its health, which
+    /// `GET /v1/health` answers with.
     pub fn into_router(self) -> Router {
         Router::new()
             .route("/v1/events", post(append::<S>))
             .route("/v1/events/batch", post(append_batch::<S>))
             .route("/v1/events/query", post(query::<S>))
             .route("/v1/events/stream", get(stream::<S>).head(not_found))
+            .route("/v1/events/{seq}", get(event::<S>).head(not_found))
+            .route("/v1/events/wait/{seq}", get(wait::<S>).head(not_found))
+            .route("/v1/health", get(health::<S>).head(not_found))
             .fallback(not_found)
             .method_not_allowed_fallback(not_found)
             .with_state(self.shared)

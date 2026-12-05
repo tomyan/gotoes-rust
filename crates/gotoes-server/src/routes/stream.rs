@@ -3,7 +3,6 @@
 //! authorisation, the write timeout and the observer (phase C).
 
 mod frames;
-mod parameter;
 mod start;
 
 #[cfg(test)]
@@ -31,12 +30,12 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
+use super::parameter::{parameter, refused};
 use super::query::check_filter_limits;
 use crate::NonZeroDuration;
 use crate::resume::resume_start;
 use crate::routes::Shared;
 use frames::Frames;
-use parameter::query_parameter;
 use start::start_after;
 
 /// The request header that names the last sequence a client received.
@@ -137,7 +136,8 @@ fn read_request(
 ) -> Result<(Vec<Filter>, QueryOptions), ErrorBody> {
     let resume = resume_start(last_event_id)
         .map_err(|refusal| ErrorBody::new(ErrorKind::InvalidRequest, refusal.to_string()))?;
-    let json = query_parameter(query_string)?;
+    let json = parameter(query_string, "query")?
+        .ok_or_else(|| refused("the request has no `query` parameter"))?;
     let request: QueryRequest = serde_json::from_slice(&json)
         .map_err(|error| ErrorBody::new(ErrorKind::InvalidRequest, error.to_string()))?;
     check_filter_limits(&request.filters)?;
