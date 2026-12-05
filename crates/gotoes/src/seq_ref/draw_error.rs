@@ -6,6 +6,9 @@ use std::fmt;
 use super::markers::{MAX_SEQ_REF_MARKER, MAX_SEQ_REF_MARKER_DRAWS, MIN_SEQ_REF_MARKER};
 use crate::error::{StoreError, StoreErrorKind};
 
+#[cfg(test)]
+mod tests;
+
 /// Why a sequence reference marker could not be drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

@@ -7,27 +7,31 @@
 use std::num::NonZeroU32;
 use std::time::Duration as StdDuration;
 
-use gotoes::{EventParams, Filter, Owners, QueryOptions, Seq, Start};
+use gotoes::{Clock, EventParams, Filter, Owners, QueryOptions, Seq, Start};
 use time::UtcOffset;
 
 use crate::MemoryStore;
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
+use crate::manual_clock_tests::ManualClock;
 
-/// The window of the interval tests. The store reads its own clock, and a
-/// test cannot set it: the read must come within this time of the last
-/// append, so it is a second, where Go's is 100 ms, to hold on a loaded
-/// machine (`TIDY.md`, "2026-12-05, slice M1", item 10).
-const INTERVAL_WINDOW: StdDuration = StdDuration::from_secs(1);
+/// The window of the interval tests: Go's `intervalCaseWindow`. The store
+/// reads a clock the test moves, so nothing passes but what the test moves
+/// it by (`TIDY.md`, "2026-12-05, slice M1", item 10).
+const INTERVAL_WINDOW: StdDuration = StdDuration::from_millis(100);
 
-/// The wait of the interval tests, after which an event is older than
-/// `INTERVAL_WINDOW` whenever the read is made: the window and half again,
-/// as Go's 150 ms is to its 100 ms.
-const INTERVAL_WAIT: StdDuration = StdDuration::from_millis(1500);
+/// How far the interval tests move the clock, which puts an event appended
+/// before outside the window: Go's `intervalCaseSleep`.
+const INTERVAL_WAIT: StdDuration = StdDuration::from_millis(150);
+
+/// How far the time-start tests move the clock between two appends, as
+/// Go's contract sleeps 2 ms.
+const BETWEEN_APPENDS: StdDuration = StdDuration::from_millis(2);
 
 /// Go's `appendContractEvent`.
-fn append(store: &MemoryStore, id: &str, owner: &str) -> Seq {
+fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str, owner: &str) -> Seq {
     store
-        .add_event(
+        .add_event_now(
             EventParams::new("contract", "a", quote_received("acme", "1"))
                 .with_id(id)
                 .with_owner(owner)
@@ -36,8 +40,12 @@ fn append(store: &MemoryStore, id: &str, owner: &str) -> Seq {
         .expect("appended")
 }
 
-fn read(store: &MemoryStore, filters: &[Filter], options: &QueryOptions) -> Vec<String> {
-    ids(&store.query_events(filters, options).expect("read"))
+fn read<C: Clock + 'static>(
+    store: &MemoryStore<C>,
+    filters: &[Filter],
+    options: &QueryOptions,
+) -> Vec<String> {
+    ids(&store.read_events(filters, options).expect("read"))
 }
 
 fn from(start: Start) -> QueryOptions {
@@ -129,12 +137,13 @@ fn given_only_an_upper_bound_when_read_then_events_up_to_it_are_returned() {
 #[test]
 fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_and_later_events_are_returned()
  {
-    let store = MemoryStore::new();
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
     append(&store, "earlier", "scope-a");
-    std::thread::sleep(StdDuration::from_millis(2));
+    clock.advance(BETWEEN_APPENDS);
     let boundary = append(&store, "boundary", "scope-a");
     let created = store
-        .event_by_seq(boundary)
+        .event_by_seq_now(boundary)
         .expect("stored")
         .metadata
         .created;
@@ -149,13 +158,13 @@ fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_an
 
 // Go: RunStartPositionContract (runTimeStartContract), "Given events outside and inside an interval
 // when queried FromInterval then only the current window is returned". Go's window is 100 ms and
-// its wait 150 ms (intervalCaseWindow, intervalCaseSleep). Here they are INTERVAL_WINDOW and
-// INTERVAL_WAIT: the wait alone puts the first event outside the window.
+// its wait 150 ms (intervalCaseWindow, intervalCaseSleep), on a clock the test moves.
 #[test]
 fn given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned() {
-    let store = MemoryStore::new();
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
     append(&store, "outside", "scope-a");
-    std::thread::sleep(INTERVAL_WAIT);
+    clock.advance(INTERVAL_WAIT);
     append(&store, "inside", "scope-a");
 
     let window = from(Start::Interval(INTERVAL_WINDOW));
@@ -213,9 +222,9 @@ fn given_a_latest_window_above_a_hundred_when_read_then_it_is_not_capped() {
                 .with_id(index.to_string())
         })
         .collect();
-    store.add_event_batch(batch).expect("appended");
+    store.add_batch_now(batch).expect("appended");
 
-    let events = store.query_events(&[], &from(latest(120))).expect("read");
+    let events = store.read_events(&[], &from(latest(120))).expect("read");
 
     assert_eq!(events.len(), 120);
     assert_eq!(events[0].metadata.seq, seq(31));
@@ -246,12 +255,13 @@ fn given_a_start_after_a_sequence_and_a_filter_when_read_then_only_later_events_
 #[test]
 fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
  {
-    let store = MemoryStore::new();
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
     append(&store, "a-earlier", "scope-a");
-    std::thread::sleep(StdDuration::from_millis(2));
+    clock.advance(BETWEEN_APPENDS);
     let boundary = append(&store, "a-boundary", "scope-a");
     let created = store
-        .event_by_seq(boundary)
+        .event_by_seq_now(boundary)
         .expect("stored")
         .metadata
         .created;
@@ -267,9 +277,10 @@ fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_a
 #[test]
 fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned()
  {
-    let store = MemoryStore::new();
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
     append(&store, "a-outside", "scope-a");
-    std::thread::sleep(INTERVAL_WAIT);
+    clock.advance(INTERVAL_WAIT);
     append(&store, "b-inside", "scope-b");
     append(&store, "a-inside", "scope-a");
 

@@ -6,7 +6,7 @@
 
 use time::{Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::{AggregateScope, EraseScopeError, check_erase_scope, erasable_before};
+use super::erasable_before;
 
 fn earliest() -> OffsetDateTime {
     PrimitiveDateTime::MIN.assume_utc()
@@ -122,39 +122,4 @@ fn given_a_clock_whose_offset_has_seconds_then_the_result_is_the_exact_instant()
 
     assert_eq!(bound.unix_timestamp_nanos(), 1_795_947_030_000_000_000);
     assert_eq!(bound.offset(), UtcOffset::UTC);
-}
-
-#[test]
-fn given_each_empty_part_then_the_refusal_is_gos_text() {
-    let cases = [
-        (EraseScopeError::OwnerRequired, "erase owner is required"),
-        (
-            EraseScopeError::NamespaceRequired,
-            "erase namespace is required",
-        ),
-        (
-            EraseScopeError::AggregateTypeRequired,
-            "erase aggregate type is required",
-        ),
-        (
-            EraseScopeError::AggregateIdRequired,
-            "erase aggregate ID is required",
-        ),
-    ];
-    for (refusal, text) in cases {
-        assert_eq!(refusal.to_string(), text);
-        assert!(std::error::Error::source(&refusal).is_none());
-    }
-}
-
-#[test]
-fn given_a_scope_with_every_part_then_it_is_accepted() {
-    let scope = AggregateScope {
-        owner: "team:demo",
-        namespace: "quotes",
-        aggregate_type: "delivery",
-        aggregate_id: "delivery-1",
-    };
-
-    assert_eq!(check_erase_scope(scope), Ok(()));
 }

@@ -8,7 +8,9 @@ use std::str::FromStr;
 use time::OffsetDateTime;
 
 use crate::error::{StoreError, StoreErrorKind};
+use go_name::parse_go_name;
 
+mod go_name;
 #[cfg(test)]
 mod tests;
 
@@ -77,9 +79,6 @@ pub enum HealthState {
 }
 
 impl HealthState {
-    /// Every state, in Go's declaration order.
-    const ALL: [Self; 3] = [Self::Ok, Self::Degraded, Self::Failed];
-
     /// The state's name: the string Go's constant holds.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -105,8 +104,7 @@ impl FromStr for HealthState {
 
     /// The state whose name is exactly `name`.
     fn from_str(name: &str) -> Result<Self, Self::Err> {
-        let known = Self::ALL.into_iter().find(|state| state.as_str() == name);
-        known.ok_or_else(|| ParseHealthError::UnknownState(name.to_owned()))
+        parse_go_name(name).ok_or_else(|| ParseHealthError::UnknownState(name.to_owned()))
     }
 }
 
@@ -221,24 +219,6 @@ pub enum HealthCondition {
 }
 
 impl HealthCondition {
-    /// Every condition, in Go's declaration order.
-    const ALL: [Self; 14] = [
-        Self::ErasureOverdue,
-        Self::ReaderFailing,
-        Self::ReaderStopped,
-        Self::ReplicaOnWritableConnection,
-        Self::WritesRefused,
-        Self::PrimaryUnreachable,
-        Self::ReplicaUnreachable,
-        Self::EndpointCheckFailed,
-        Self::ReplicaMissedReadDeadline,
-        Self::HoleOpen,
-        Self::CheckpointsNotAdvancing,
-        Self::NotStreamingFromPrimary,
-        Self::NotStarted,
-        Self::Closed,
-    ];
-
     /// The condition's name: the string Go's constant holds.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -275,10 +255,7 @@ impl FromStr for HealthCondition {
 
     /// The condition whose name is exactly `name`.
     fn from_str(name: &str) -> Result<Self, Self::Err> {
-        let known = Self::ALL
-            .into_iter()
-            .find(|condition| condition.as_str() == name);
-        known.ok_or_else(|| ParseHealthError::UnknownCondition(name.to_owned()))
+        parse_go_name(name).ok_or_else(|| ParseHealthError::UnknownCondition(name.to_owned()))
     }
 }
 

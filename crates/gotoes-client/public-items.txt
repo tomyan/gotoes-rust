@@ -1,0 +1,9 @@
+BaseUrlError
+BaseUrlReason
+Client
+EncodeError
+Error
+Refusal
+ResponseError
+Settings
+TransportError

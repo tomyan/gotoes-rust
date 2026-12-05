@@ -8,6 +8,7 @@ use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
 use crate::MemoryStore;
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::ids;
 
 /// Go's `LatestSchemaBoundaryEvent`: the rollup a read starts from.
@@ -36,13 +37,13 @@ fn params<P>(id: &str, owner: &str, namespace: &str, payload: P) -> EventParams<
 
 fn boundary(store: &MemoryStore, id: &str, owner: &str, namespace: &str) {
     store
-        .add_event(params(id, owner, namespace, Boundary {}))
+        .add_event_now(params(id, owner, namespace, Boundary {}))
         .expect("appended");
 }
 
 fn tail(store: &MemoryStore, id: &str, owner: &str, namespace: &str) {
     store
-        .add_event(params(id, owner, namespace, Tail {}))
+        .add_event_now(params(id, owner, namespace, Tail {}))
         .expect("appended");
 }
 
@@ -55,7 +56,7 @@ fn from_latest() -> QueryOptions {
 }
 
 fn read(store: &MemoryStore, filters: &[Filter], options: &QueryOptions) -> Vec<String> {
-    ids(&store.query_events(filters, options).expect("read"))
+    ids(&store.read_events(filters, options).expect("read"))
 }
 
 // Go: "Given one scope with a boundary when queried from the latest schema type then the boundary
@@ -205,7 +206,7 @@ fn given_an_upper_bound_below_the_last_boundary_then_the_read_starts_from_the_la
     boundary(&store, "first-boundary", "scope-a", "rollup");
     tail(&store, "between", "scope-a", "domain");
     let upper = store
-        .add_event(params("bounded-tail", "scope-a", "domain", Tail {}))
+        .add_event_now(params("bounded-tail", "scope-a", "domain", Tail {}))
         .expect("appended");
     boundary(&store, "late-boundary", "scope-a", "rollup");
 
@@ -223,7 +224,7 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
     boundary(&store, "first-boundary", "scope-a", "rollup");
     tail(&store, "between", "scope-a", "domain");
     store
-        .add_event(
+        .add_event_now(
             params("expired-boundary", "scope-a", "rollup", Boundary {}).with_erasure(
                 ErasureConfig::at(OffsetDateTime::now_utc() - Duration::minutes(1)),
             ),
@@ -279,10 +280,10 @@ fn given_later_events_whose_schema_types_extend_or_differ_in_case_from_the_bound
     tail(&store, "before", "scope-a", "domain");
     boundary(&store, "boundary", "scope-a", "rollup");
     store
-        .add_event(params("revised", "scope-a", "rollup", BoundaryRevised {}))
+        .add_event_now(params("revised", "scope-a", "rollup", BoundaryRevised {}))
         .expect("appended");
     store
-        .add_event(params("shouted", "scope-a", "rollup", BoundaryShouted {}))
+        .add_event_now(params("shouted", "scope-a", "rollup", BoundaryShouted {}))
         .expect("appended");
 
     assert_eq!(

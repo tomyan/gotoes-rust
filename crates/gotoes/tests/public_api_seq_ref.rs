@@ -1,6 +1,6 @@
 //! Uses the crate as an application does: only through its public items,
-//! here the sequence reference markers. Every other test is inside the crate and would still
-//! pass if an item here stopped being public.
+//! here the sequence reference markers. Every other test is inside the
+//! crate and would still pass if an item here stopped being public.
 
 use std::borrow::Cow;
 
@@ -299,4 +299,23 @@ fn given_markers_and_sequences_that_do_not_outlive_the_call_then_the_patched_dat
     let no_markers = patched_with_local_markers(br#"{"earlier":null}"#).expect("no markers");
     assert_eq!(&*no_markers, br#"{"earlier":null}"#);
     assert!(matches!(no_markers, Cow::Borrowed(_)));
+}
+
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+
+fn assert_copy_type<T: Copy>() {}
+
+fn assert_copied_default<T: Copy + Default>() {}
+
+fn assert_shared_debug<T: std::fmt::Debug + Send + Sync>() {}
+
+#[test]
+fn given_each_sequence_reference_type_then_it_has_the_traits_an_application_relies_on() {
+    assert_value_type::<SeqRefError>();
+    assert_value_type::<SeqRefMarker>();
+    assert_copied_default::<SeqRefMarker>();
+    assert_shared_debug::<SeqRefMarkers<fn() -> Result<i64, DrawMarkerError>>>();
+    assert_value_type::<DrawMarkerError>();
+    assert_value_type::<RandomSourceError>();
+    assert_copy_type::<RandomSourceError>();
 }

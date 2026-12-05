@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 use super::{ReservedKeyError, check_reserved_key};
+use crate::generated_tests::{Sequence, candidates, near_misses};
 
 const GOLDEN: &str = include_str!("../../../../golden/reserved_keys.json");
 
@@ -138,37 +139,6 @@ fn given_an_empty_value_then_the_key_is_accepted() {
     assert_eq!(check_reserved_key("", "watermark"), Ok(()));
 }
 
-/// Strings near `value` that are not it.
-fn near_misses(value: &str) -> Vec<String> {
-    let mut capitalised = value.to_owned();
-    capitalised[..1].make_ascii_uppercase();
-    let mut out = vec![
-        value.to_ascii_uppercase(),
-        capitalised,
-        format!(" {value}"),
-        format!("{value} "),
-        format!("{value}\n"),
-        format!("\n{value}"),
-        format!("{value}\r\n"),
-        format!("{value}\r"),
-        format!("\r{value}"),
-        format!("{value}\t"),
-        format!("\t{value}"),
-        format!("{value}\0"),
-        format!("{value}s"),
-        format!("{value}{value}"),
-        // U+017F, a letter that lower-cases to "s" under Unicode folding.
-        value.replace('s', "\u{17f}"),
-    ];
-    // Every part of it: each beginning, each ending and each middle.
-    for start in 0..value.len() {
-        out.extend((start..value.len()).map(|end| value[start..end].to_owned()));
-        out.push(value[start..].to_owned());
-    }
-    out.retain(|near| near != value);
-    out
-}
-
 #[test]
 fn given_a_value_near_a_reserved_one_then_the_key_is_accepted() {
     for near in near_misses("system") {
@@ -191,4 +161,53 @@ fn given_a_value_near_a_reserved_one_then_the_key_is_accepted() {
             );
         }
     }
+}
+
+/// The reserved namespace, then the two reserved aggregate types.
+const RESERVED_NAMESPACE: &str = "system";
+const RESERVED_AGGREGATE_TYPES: [&str; 2] = ["system", "watermark"];
+
+/// Whether Go refuses the key: namespace `system` with one of the two
+/// reserved aggregate types, compared exactly.
+fn is_reserved(namespace: &str, aggregate_type: &str) -> bool {
+    namespace == RESERVED_NAMESPACE && RESERVED_AGGREGATE_TYPES.contains(&aggregate_type)
+}
+
+/// Checks one key and returns whether it was refused.
+fn check_key(namespace: &str, aggregate_type: &str) -> bool {
+    let result = check_reserved_key(namespace, aggregate_type);
+    assert_eq!(
+        result.is_err(),
+        is_reserved(namespace, aggregate_type),
+        "namespace {namespace:?}, aggregate type {aggregate_type:?}"
+    );
+    result.is_err()
+}
+
+#[test]
+fn given_a_generated_key_other_than_the_two_reserved_ones_then_it_is_accepted() {
+    let namespaces = candidates(&[RESERVED_NAMESPACE], 13, 3000);
+    let aggregate_types = candidates(&RESERVED_AGGREGATE_TYPES, 17, 3000);
+    let mut refused = 0;
+    // Every candidate namespace with each reserved aggregate type, and the
+    // reserved namespace with every candidate aggregate type.
+    for namespace in &namespaces {
+        for aggregate_type in RESERVED_AGGREGATE_TYPES {
+            refused += usize::from(check_key(namespace, aggregate_type));
+        }
+    }
+    for aggregate_type in &aggregate_types {
+        refused += usize::from(check_key(RESERVED_NAMESPACE, aggregate_type));
+    }
+    // Pairs of candidates the sequence chooses.
+    let mut sequence = Sequence(19);
+    for _ in 0..20_000 {
+        let namespace = &namespaces[sequence.below(namespaces.len())];
+        let aggregate_type = &aggregate_types[sequence.below(aggregate_types.len())];
+        refused += usize::from(check_key(namespace, aggregate_type));
+    }
+    assert!(
+        refused >= 4,
+        "the two reserved keys were tried each way: {refused}"
+    );
 }

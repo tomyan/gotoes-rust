@@ -11,9 +11,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures-core = { workspace = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
 serde_json = { workspace = true }
-time = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
 serde = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

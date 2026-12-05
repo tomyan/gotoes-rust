@@ -28,8 +28,6 @@ mod error_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(test)]
-mod markers_tests;
-#[cfg(test)]
 mod patch_tests;
 #[cfg(test)]
 mod table_tests;

@@ -221,3 +221,14 @@ fn given_the_small_enums_then_they_can_be_copied_and_kept_in_a_set() {
         .collect();
     assert_eq!(kinds.len(), 1);
 }
+
+fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
+
+fn assert_copy_type<T: Copy>() {}
+
+#[test]
+fn given_each_error_type_then_it_has_the_traits_an_application_relies_on() {
+    assert_value_type::<Error>();
+    assert_value_type::<StoreErrorKind>();
+    assert_copy_type::<StoreErrorKind>();
+}

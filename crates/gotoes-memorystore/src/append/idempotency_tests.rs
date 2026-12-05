@@ -3,6 +3,7 @@
 
 use gotoes::{EventParams, IdempotencyConflictReason, Origin, Payload, StoreError};
 
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{
     QuoteReceived, QuoteRevised, all_events, quote_received, seq, stored_keys,
 };
@@ -26,9 +27,9 @@ fn given_an_identical_key_and_content_when_retried_then_it_already_exists_at_the
 {
     let store = MemoryStore::new();
     let params = || keyed(original(), Origin::new("user:1"));
-    let first = store.add_event(params()).expect("appended");
+    let first = store.add_event_now(params()).expect("appended");
 
-    let retry = store.add_event(params()).expect_err("a retry");
+    let retry = store.add_event_now(params()).expect_err("a retry");
 
     assert_eq!(retry, Error::EventAlreadyExists { seq: Some(first) });
     assert!(retry.is_event_already_exists());
@@ -49,10 +50,10 @@ fn given_an_identical_key_and_payload_with_another_origin_when_retried_then_the_
     let store = MemoryStore::new();
     let first_origin = Origin::new("user:1").with_agent("device:1");
     let first = store
-        .add_event(keyed(original(), first_origin.clone()))
+        .add_event_now(keyed(original(), first_origin.clone()))
         .expect("appended");
 
-    let retry = store.add_event(keyed(
+    let retry = store.add_event_now(keyed(
         original(),
         Origin::new("user:2").with_agent("device:2"),
     ));
@@ -70,11 +71,11 @@ fn given_an_identical_key_with_another_payload_when_retried_then_it_conflicts_an
  {
     let store = MemoryStore::new();
     let first = store
-        .add_event(keyed(original(), Origin::default()))
+        .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
 
     let conflict = store
-        .add_event(keyed(quote_received("acme", "99.00"), Origin::default()))
+        .add_event_now(keyed(quote_received("acme", "99.00"), Origin::default()))
         .expect_err("a conflict");
 
     assert_eq!(
@@ -105,14 +106,14 @@ fn given_an_identical_key_with_another_schema_type_when_retried_then_it_conflict
  {
     let store = MemoryStore::new();
     let first = store
-        .add_event(keyed(original(), Origin::default()))
+        .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
     let revised = QuoteRevised {
         carrier: "acme".to_owned(),
         price: "12.50".to_owned(),
     };
 
-    let conflict = store.add_event(keyed(revised, Origin::default()));
+    let conflict = store.add_event_now(keyed(revised, Origin::default()));
 
     assert_eq!(
         conflict,
@@ -146,13 +147,13 @@ fn given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_whe
  {
     let store = MemoryStore::new();
     let first = store
-        .add_event(keyed(
+        .add_event_now(keyed(
             json(r#"{"carrier":"acme","price":12.5}"#),
             Origin::default(),
         ))
         .expect("appended");
 
-    let retry = store.add_event(keyed(
+    let retry = store.add_event_now(keyed(
         json(r#"{"price":1.250e1, "carrier":"acme"}"#),
         Origin::default(),
     ));
@@ -170,10 +171,10 @@ fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_fro
  {
     let store = MemoryStore::new();
     let first = store
-        .add_event(keyed(original(), Origin::default()))
+        .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
 
-    let conflict = store.add_event_batch([
+    let conflict = store.add_batch_now([
         keyed(quote_received("swift", "11.00"), Origin::default()).with_id("new-event-id"),
         keyed(quote_received("acme", "99.00"), Origin::default()),
     ]);
@@ -194,7 +195,7 @@ fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_fro
     );
     assert_eq!(stored_keys(&store), 1);
     assert_eq!(
-        store.add_event(keyed(original(), Origin::default()).with_id("next")),
+        store.add_event_now(keyed(original(), Origin::default()).with_id("next")),
         Ok(seq(2))
     );
 }
@@ -203,7 +204,7 @@ fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_fro
 fn given_a_key_with_another_owner_namespace_aggregate_or_id_when_appended_then_it_is_a_new_event() {
     let store = MemoryStore::new();
     store
-        .add_event(keyed(original(), Origin::default()))
+        .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
 
     let others = [
@@ -220,6 +221,6 @@ fn given_a_key_with_another_owner_namespace_aggregate_or_id_when_appended_then_i
 
     for (index, params) in others.into_iter().enumerate() {
         let expected = seq(i64::try_from(index).expect("small") + 2);
-        assert_eq!(store.add_event(params), Ok(expected));
+        assert_eq!(store.add_event_now(params), Ok(expected));
     }
 }
