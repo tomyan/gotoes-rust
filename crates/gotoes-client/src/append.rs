@@ -5,12 +5,11 @@ use std::future::Future;
 
 use bytes::Bytes;
 use gotoes::{
-    BatchContext, ErasureConfig, EventBatch, EventParams, Payload, PreparedEvent, Seq,
-    random_seq_ref_marker,
+    BatchContext, ErasureConfig, EventBatch, EventParams, Payload, PreparedEvent, Seq, StoreError,
+    StoreErrorKind, random_seq_ref_marker,
 };
 use gotoes_protocol::{
-    AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
-    SeqRef,
+    AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse, ErrorBody, SeqRef,
 };
 use http::StatusCode;
 use serde_json::value::RawValue;
@@ -18,7 +17,7 @@ use time::OffsetDateTime;
 
 use crate::exchange::{Answer, Outgoing, Retry};
 use crate::response::{decode, expect_status, malformed};
-use crate::{Client, EncodeError, Error};
+use crate::{Client, EncodeError, Error, Refusal};
 
 impl Client {
     /// Appends one event and returns its sequence: `POST /v1/events`. Go:
@@ -111,9 +110,12 @@ fn stored_by_an_earlier_attempt(answer: &Answer, id_given: bool) -> Option<Seq> 
     if id_given || answer.attempt < 2 {
         return None;
     }
-    match ErrorBody::decode(answer.status, &answer.body).ok()?.kind {
-        ErrorKind::EventAlreadyExists { sequence, .. } => Seq::try_from(sequence).ok(),
-        _ => None,
+    let body = ErrorBody::decode(answer.status, &answer.body).ok()?;
+    let refusal = Refusal::new(answer.status, body);
+    if refusal.kind() == StoreErrorKind::EventAlreadyExists {
+        refusal.existing_seq()
+    } else {
+        None
     }
 }
 

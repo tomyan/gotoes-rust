@@ -87,7 +87,7 @@ impl StoreError for Refusal {
     /// [`StoreErrorKind`] has, and [`StoreErrorKind::Other`] for every
     /// other kind, an unknown one among them.
     fn kind(&self) -> StoreErrorKind {
-        store_error_kind(&self.body.kind)
+        self.body.kind.store_error_kind()
     }
 
     /// The `sequence` of an `event_already_exists` or
@@ -100,24 +100,5 @@ impl StoreError for Refusal {
             | ErrorKind::IdempotencyConflict { sequence, .. } => Seq::try_from(sequence).ok(),
             _ => None,
         }
-    }
-}
-
-/// The [`StoreErrorKind`] of an error body's kind.
-fn store_error_kind(kind: &ErrorKind) -> StoreErrorKind {
-    match kind {
-        ErrorKind::EventAlreadyExists { .. } => StoreErrorKind::EventAlreadyExists,
-        ErrorKind::IdempotencyConflict { .. } => StoreErrorKind::IdempotencyConflict,
-        ErrorKind::EventNotFound { .. } => StoreErrorKind::EventNotFound,
-        ErrorKind::SequenceNotCommitted { .. } => StoreErrorKind::SequenceNotCommitted,
-        ErrorKind::NotSupported { .. } => StoreErrorKind::NotSupported,
-        ErrorKind::StoreReadOnly => StoreErrorKind::StoreReadOnly,
-        ErrorKind::PrimaryUnavailable => StoreErrorKind::PrimaryUnavailable,
-        ErrorKind::ReplicaBehind { .. } => StoreErrorKind::ReplicaBehind,
-        ErrorKind::StoreNotStarted => StoreErrorKind::StoreNotStarted,
-        ErrorKind::StoreClosed => StoreErrorKind::StoreClosed,
-        ErrorKind::ReservedKey => StoreErrorKind::ReservedKey,
-        ErrorKind::InvalidSeqRef { .. } => StoreErrorKind::InvalidSeqRef,
-        _ => StoreErrorKind::Other,
     }
 }
