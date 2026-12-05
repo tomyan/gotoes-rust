@@ -20,5 +20,6 @@ tokio = { workspace = true, features = ["time"] }
 ulid = { workspace = true }
 
 [dev-dependencies]
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 time = { workspace = true, features = ["macros"] }

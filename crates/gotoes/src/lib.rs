@@ -49,8 +49,6 @@ mod generated_tests;
 mod go_quote;
 mod health;
 mod idempotency;
-#[cfg(test)]
-mod manual_clock_tests;
 mod non_empty;
 mod object_only;
 mod payload;

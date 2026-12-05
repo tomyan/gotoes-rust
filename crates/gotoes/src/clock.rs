@@ -12,9 +12,6 @@ use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 
-#[cfg(test)]
-mod tests;
-
 /// The time and the waits a store reads. Go: `timeprovider.Provider`.
 ///
 /// Go's `After` and `NewTimer` are [`sleep`](Self::sleep): a timer is

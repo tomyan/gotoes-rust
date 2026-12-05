@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use time::{OffsetDateTime, UtcOffset};
 
-use super::{Clock, SystemClock};
-use crate::manual_clock_tests::ManualClock;
+use gotoes::{Clock, SystemClock};
+use gotoes_testkit::ManualClock;
 
 /// How long the tests that sleep on the system clock wait at most before
 /// they fail: far above the 20 ms they sleep, so that a loaded machine
@@ -72,7 +72,7 @@ fn readings<C: Clock>(clock: &C) -> (OffsetDateTime, Instant) {
 
 #[test]
 fn given_a_clock_behind_a_reference_or_an_arc_when_read_then_each_reads_the_clock() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let shared = Arc::new(clock.clone());
     clock.advance(Duration::from_secs(90));
 
@@ -80,12 +80,15 @@ fn given_a_clock_behind_a_reference_or_an_arc_when_read_then_each_reads_the_cloc
 
     assert_eq!(readings(&&clock), direct);
     assert_eq!(readings(&shared), direct);
-    assert_eq!(direct.0, ManualClock::new().now() + Duration::from_secs(90));
+    assert_eq!(
+        direct.0,
+        ManualClock::default().now() + Duration::from_secs(90)
+    );
 }
 
 #[test]
 fn given_a_clock_behind_a_reference_or_an_arc_when_slept_then_the_clock_sleeps() {
-    let clock = ManualClock::new();
+    let clock = ManualClock::default();
     let shared: Arc<ManualClock> = Arc::new(clock.clone());
 
     drop(<&ManualClock as Clock>::sleep(
@@ -95,16 +98,15 @@ fn given_a_clock_behind_a_reference_or_an_arc_when_slept_then_the_clock_sleeps()
     drop(shared.sleep(Duration::from_millis(5)));
 
     assert_eq!(
-        clock.requested(),
+        clock.requested_sleeps(),
         [Duration::from_millis(3), Duration::from_millis(5)]
     );
 }
 
 #[test]
 fn given_a_clock_behind_an_arc_of_a_trait_object_when_read_then_it_reads_the_clock() {
-    let clock = ManualClock::new();
-    let shared: Arc<dyn Clock<Sleep = crate::manual_clock_tests::ManualSleep>> =
-        Arc::new(clock.clone());
+    let clock = ManualClock::default();
+    let shared: Arc<dyn Clock<Sleep = gotoes_testkit::ManualSleep>> = Arc::new(clock.clone());
     clock.advance(Duration::from_secs(1));
 
     assert_eq!(shared.now(), clock.now());
