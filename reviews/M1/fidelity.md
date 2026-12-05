@@ -1,93 +1,72 @@
-Commit: 7c0c599f9cb793c3e7ff72386df5b0e9538da52d
+Commit: 4ebe992fee8211424c26768f18d5f6899ce165d5
 Verdict: pass
 
-# Fidelity review, slice M1 (`crates/gotoes-memorystore`): commit 7c0c599
+# Fidelity review, slice M1 (`crates/gotoes-memorystore`): commit 4ebe992
 
-This confirms commit 7c0c599, read with `git diff 352e30c 7c0c599`. The
+This confirms commit 4ebe992, read with `git diff 7c0c599 4ebe992`. The
 Go reference is `/home/user/gotoes` at d9c89c7.
 
 Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
-ran 122 tests and all passed. That is the same 122 `#[test]` functions as
-at 352e30c.
+ran 123 tests and all passed. The crate has 123 `#[test]` functions: the
+122 of 7c0c599 and the 1 new one below.
 
 Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 
 ## What the commit changes
 
-### The two interval tests (`query/start_tests.rs`)
+### `store.rs`
 
-**1. The ported test:**
-`given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned`.
-It ports Go's case in `RunStartPositionContract` (`runTimeStartContract`):
-"Given events outside and inside an interval when queried FromInterval
-then only the current window is returned".
+`with_marker_source`, the private constructor that `new` and the tests
+use, now builds the store as `Self { markers, ..Self::default() }`.
+`default()` builds `state: Arc::default()` and
+`markers: Arc::new(random_seq_ref_marker)`, and calls no other
+constructor.
 
-Go's case:
-1. append `outside`;
-2. sleep `intervalCaseSleep` (150 ms);
-3. append `inside`;
-4. read with `FromInterval` = `intervalCaseWindow` (100 ms) and no
-   filter;
-5. require the read to return exactly `["inside"]`.
+So:
+- `with_marker_source(m)` is a new empty state with the source `m`, as
+  before.
+- `new()` is a new empty state with the random source, as before.
+- `default()` is the same value as `new()`, as before.
 
-The Rust test now does the same with `INTERVAL_WAIT` (1.5 s) and
-`INTERVAL_WINDOW` (1 s). The events, their order, the filters (none), the
-start (`Start::Interval`) and the expected result (`["inside"]`, compared
-exactly) are unchanged.
+Behaviour is unchanged, and no constructor calls back into another.
 
-What Go's case asserts is that the window excludes an event older than
-the interval and includes one inside it. The Rust test still asserts
-exactly this:
-- The wait is more than the window (1.5 s against 1 s), so `outside` is
-  older than the window at any read, however fast. Go's wait is also
-  more than its window (150 ms against 100 ms), and the comment on Go's
-  constants gives this reason.
-- `inside` is returned only if the read comes within the window of its
-  append, as in Go.
+### `append/tests.rs`: one new test
 
-The ratio of wait to window is unchanged (3:2). The only change is the
-time scale, so the test still assumes the read comes within the window
-of the last append. That assumption now holds on a loaded machine, with
-1 s to spare instead of 50 ms. The test fails in the same cases as
-before: if `outside` were returned, or `inside` missing, it fails. It is
-not weakened.
+`given_two_default_stores_then_each_holds_its_own_events_and_resolves_references`.
 
-The reason for the change is in the constants' comments and in
-`TIDY.md` "2026-12-05, slice M1" item 10. The store reads its own clock,
-a test-only clock in library code is not allowed, and slice A8's clock
-will remove the wait.
+It appends one batch to one of two stores made with `default()`. In the
+batch, the second event refers to position 0 and the third to position
+1. The test checks:
+- the sequences are 1, 2 and 3;
+- each stored reference is the sequence of the event it names
+  (`"batch_index":1` and `"batch_index":2`);
+- the other store is still empty and gives its first event sequence 1;
+- the first store holds 3 events.
 
-**2. The test with no Go case:**
-`given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned`.
-It has the same change and still asserts exactly `["a-inside"]`.
+This is Go's behaviour, so the test is supported:
+- Each `memorystore.New` has its own events, `nextSeq` and marker source
+  (`store.go` `newStore`).
+- `appendBatchLocked` patches each reference with the sequence of the
+  position it names. This is the rule of the ported batch-reference and
+  seq-ref contract cases.
 
-The suite took about 2 s, under the 30 s limit in `CLAUDE.md`.
-
-### `impl Default for MemoryStore` (`store.rs`)
-
-`default()` now builds the store directly, with `state: Arc::default()`
-and `markers: Arc::new(random_seq_ref_marker)`. This is the same value
-that `new()` builds through `with_marker_source(Arc::new(random_seq_ref_marker))`.
-Behaviour is unchanged, and
-`append/tests.rs` `given_a_default_store_then_it_is_empty_and_appends_from_sequence_1`
-still checks it.
-
-### `TIDY.md`
-
-Item 10 is added. It changes no `MAPPING.md` row: the "Store core
-(slice M1)" section is unchanged.
+No test was removed or changed, and no `MAPPING.md` or `TIDY.md` row
+changed.
 
 ## Earlier rounds
 
 Every finding is still fixed:
 - first round: W1, W2, M-a, M-b, M-c, Q1, Q2, fixed in f365067;
 - second round: W3, fixed in 9f51a75;
-- the merge ae93b3a and commit 352e30c were confirmed.
+- the merge ae93b3a and commits 352e30c and 7c0c599 were confirmed.
+
+The interval tests keep Go's case: Go's 100 ms window and 150 ms wait
+are scaled to 1 s and 1.5 s, with the same events and the same exact
+expected result.
 
 Nothing is missing or weakened. No Rust test asserts behaviour that Go
-contradicts. The ULID-time assertion of 352e30c still rests on the
-recorded difference in `MAPPING.md` (the `BatchContext` row, decision
-46).
+contradicts. The ULID-time assertion still rests on the recorded
+difference in `MAPPING.md` (the `BatchContext` row, decision 46).
 
 ## Go tests and their status
 

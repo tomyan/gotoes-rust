@@ -1,19 +1,21 @@
-Commit: 7c0c599f9cb793c3e7ff72386df5b0e9538da52d
+Commit: 4ebe992fee8211424c26768f18d5f6899ce165d5
 Verdict: pass
 
-This is the confirm pass of the cold review of slice M1, on 7c0c599. The pass at 352e30c04e0d21066bae8c9ab7d5f6067c89e23b had no findings, and its verdict was pass. This pass checks `git diff 352e30c 7c0c599`. That diff changes `crates/gotoes-memorystore/src/store.rs`, `query/start_tests.rs`, `TIDY.md` and `reviews/M1`.
+This is the confirm pass of the cold review of slice M1, on 4ebe992. The pass at 7c0c599f9cb793c3e7ff72386df5b0e9538da52d had no findings, and its verdict was pass. This pass checks `git diff 7c0c599 4ebe992`. That diff changes `crates/gotoes-memorystore/src/store.rs`, `append/tests.rs` and `reviews/M1`.
 
-`CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full gate passed"). The suite stays within the gate's time limit with the two longer waits.
+`CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full gate passed").
 
 ## Changes
 
-- **`store.rs:122-132`.** `impl Default for MemoryStore` now builds `Self { state: Arc::default(), markers: Arc::new(random_seq_ref_marker) }` itself.
-  - **Same value as `new`.** `new` is `with_marker_source(Arc::new(random_seq_ref_marker))`, which builds exactly that value (`store.rs:89-101`). So the `MAPPING.md` row's "`impl Default` (the same store as `new`)" is still true, and behaviour is unchanged.
-  - **The recursion is gone.** Neither `new` nor `with_marker_source` calls `default`, so the mutant that replaces `with_marker_source` with `Default::default()` no longer recurses without end.
-  - **The doc comment.** It says what the code does.
-- **The interval tests** (`query/start_tests.rs:16-25, 155-164, 268-279`). The window is now 1 s (`INTERVAL_WINDOW`) and the wait 1.5 s (`INTERVAL_WAIT`), up from Go's 100 ms and 150 ms. The ratio is Go's, so the wait still puts the first event outside the window. What each test asserts is unchanged.
-  - The comments say the values differ from Go's, and why: the store reads its own clock.
-  - This answers the note of the earlier passes. It is a test-only change, and it adds no test knob to library code.
-- **`TIDY.md` "2026-12-05, slice M1" item 10.** It records what remains: the tests still depend on the machine's speed until the store takes slice A8's clock. This is true, and it names its owner.
+- **`store.rs`.** `with_marker_source` (`store.rs:95-100`) now builds `Self { markers, ..Self::default() }`, and `Default` (`store.rs:122-131`) is unchanged from 7c0c599.
+  - **What each constructor builds.** `new` passes `Arc::new(random_seq_ref_marker)` to `with_marker_source`, so `new()` and `default()` build the same value: an empty state and the random marker source. The `MAPPING.md` row's "`impl Default` (the same store as `new`)" still holds.
+  - **The fixed source in tests.** A store built through `with_marker_source` keeps the source it is given, because the source given overrides the default's. The default's own `Arc` is dropped unused.
+  - **No call cycle.** `Default` calls no other constructor, so there is no cycle, under any mutant of `new` or `with_marker_source` either.
+  - **The doc comment.** "`new` and its private constructor start from it, and it calls neither" is what the code does.
+- **`append/tests.rs:337-375`.** Two default stores are separate:
+  - references in a batch on one resolve to that batch's sequences;
+  - the other store is empty and starts at sequence 1.
 
-No findings. The earlier note on the interval tests is answered.
+  The expected text `"accepts":{"batch_index":N}` is the encoding the earlier batch test reads back (`batch_tests.rs`). The test adds coverage and loosens nothing.
+
+No findings.
