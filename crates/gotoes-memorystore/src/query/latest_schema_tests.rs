@@ -257,3 +257,38 @@ fn given_an_event_of_one_filter_between_another_filters_boundary_and_its_own_the
         ["b-boundary", "a-boundary", "a-tail"]
     );
 }
+
+/// An event whose schema type extends the boundary's.
+#[derive(Serialize)]
+struct BoundaryRevised {}
+
+impl Payload for BoundaryRevised {
+    const SCHEMA_TYPE: &'static str = "contract_boundary_v10";
+}
+
+/// An event whose schema type is the boundary's in another case.
+#[derive(Serialize)]
+struct BoundaryShouted {}
+
+impl Payload for BoundaryShouted {
+    const SCHEMA_TYPE: &'static str = "CONTRACT_BOUNDARY_V1";
+}
+
+#[test]
+fn given_later_events_whose_schema_types_extend_or_differ_in_case_from_the_boundarys_then_neither_is_a_boundary()
+ {
+    let store = MemoryStore::new();
+    tail(&store, "before", "scope-a", "domain");
+    boundary(&store, "boundary", "scope-a", "rollup");
+    store
+        .add_event(params("revised", "scope-a", "rollup", BoundaryRevised {}))
+        .expect("appended");
+    store
+        .add_event(params("shouted", "scope-a", "rollup", BoundaryShouted {}))
+        .expect("appended");
+
+    assert_eq!(
+        read(&store, &[], &from_latest()),
+        ["boundary", "revised", "shouted"]
+    );
+}

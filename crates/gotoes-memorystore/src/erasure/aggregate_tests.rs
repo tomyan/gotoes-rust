@@ -201,3 +201,35 @@ fn given_an_event_between_erased_ones_then_reads_by_sequence_still_find_it() {
         Ok("op-4".to_owned())
     );
 }
+
+#[test]
+fn given_neighbours_whose_parts_extend_or_differ_in_case_from_the_targets_when_erased_then_each_is_kept()
+ {
+    // Each part is matched exactly: not as a prefix, and with its case.
+    let store = MemoryStore::new();
+    let target = scope("family-a", "dino", "child_log", "child-1");
+    let neighbours = [
+        scope("family-a", "dino", "child_log", "child-10"),
+        scope("family-a", "dino", "child_log", "Child-1"),
+        scope("family-a", "dino", "child_log_v2", "child-1"),
+        scope("family-a", "dino", "Child_log", "child-1"),
+        scope("family-a", "dino2", "child_log", "child-1"),
+        scope("family-a", "Dino", "child_log", "child-1"),
+        scope("family-a2", "dino", "child_log", "child-1"),
+        scope("Family-a", "dino", "child_log", "child-1"),
+    ];
+    append(&store, target, "target", fact("target"));
+    for (index, neighbour) in neighbours.iter().enumerate() {
+        append(
+            &store,
+            *neighbour,
+            &format!("neighbour-{index}"),
+            fact("neighbour"),
+        );
+    }
+
+    assert_eq!(store.erase_aggregate_events(target), Ok(1));
+    for neighbour in neighbours {
+        assert_eq!(count(&store, neighbour), 1, "{neighbour:?}");
+    }
+}

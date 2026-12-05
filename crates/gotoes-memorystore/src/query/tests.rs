@@ -345,6 +345,10 @@ fn given_an_unstarted_store_when_events_are_appended_and_read_historically_then_
         .map(|event| event.metadata.seq)
         .collect();
     assert_eq!(seqs, [first, second]);
+    assert_eq!(
+        store.event_by_seq(first).map(|event| event.metadata.id),
+        Ok("first".to_owned())
+    );
 }
 
 #[test]
