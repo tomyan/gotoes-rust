@@ -10,8 +10,6 @@ use std::error::Error;
 
 use super::{DrawMarkerError, SeqRefError};
 
-mod draw_error_tests;
-
 /// Checks each refusal's text.
 fn assert_texts(cases: &[(SeqRefError, &str)]) {
     for (error, text) in cases {

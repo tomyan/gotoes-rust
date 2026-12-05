@@ -3,8 +3,7 @@
 
 use std::error::Error;
 
-use super::super::DrawMarkerError;
-use super::super::draw_error::RandomSourceError;
+use super::{DrawMarkerError, RandomSourceError};
 
 #[test]
 fn given_each_failure_of_a_marker_source_then_its_text_is_gos() {

@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::error::Error;
 
-use super::draw_error::RandomSourceError;
+use super::RandomSourceError;
 use super::{
     DrawMarkerError, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker,
 };

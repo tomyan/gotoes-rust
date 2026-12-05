@@ -6,9 +6,10 @@
 use std::collections::HashSet;
 use std::error::Error;
 
-use super::super::draw_error::RandomSourceError;
-use super::super::markers::{draw_marker, marker_from_random_bits};
-use super::super::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, random_seq_ref_marker};
+use super::super::{
+    MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, RandomSourceError, draw_marker,
+    marker_from_random_bits, random_seq_ref_marker,
+};
 use super::{SPAN, unsupported};
 
 /// A source of random bits that returns the given values in order and then
