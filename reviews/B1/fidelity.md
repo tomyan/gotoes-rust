@@ -1,9 +1,11 @@
-Commit: c868a96e52df15434c8a449262f74de5e147dfdb
+Commit: 16eb9b118a61665fa717ca4818b27a81f8d7621e
 Verdict: pass
 
 # Fidelity review, slice B1
 
-Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f. Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at c868a96 still holds, count as ported. In a worktree at c868a96, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server` passes (every test result ok).
+The reviewed tree is bfed106f7f01c570a5eb56495d16ac8eb98330ae. Commit 16eb9b1 rewords 9df21e8 as a `slice(B1):` commit, and its tree is identical to 226ac44's, which is the tree reviewed below (`git diff 226ac44 16eb9b1` is empty).
+
+Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 
 ## `internal/store/query_options_at_least_test.go`
 
@@ -63,7 +65,7 @@ B1's `query::filter_tests` (wire filter to `Filter`): an empty namespace matches
 | `batch_test.go` `TestAddEventBatch_GivenAConflictingIDAlreadyInTheStore_WhenAppended_ThenWritesNothing` | ported | store: `append::batch_tests`; route: `batch_tests::given_a_key_stored_with_other_content_then_it_is_a_conflict_with_the_stored_sequence` (also checks that the next sequence is 2) |
 | `batch_test.go` `TestAddEventBatch_GivenAReferenceToAnEarlierEvent_WhenAppended_ThenResolvesItsSequence` | ported | store: `append::batch_tests`; route: `batch_tests::given_a_reference_to_an_earlier_event_then_the_stored_data_holds_its_sequence` |
 | `batch_test.go` `TestAppend_GivenOneEvent_WhenUsingSingleOrBatchAppend_ThenStoresEquivalentEvents` | ported | store: `append::batch_tests` |
-| `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`, run by `memorystore` `TestReservedKeyContract`): AddEvent and AddEventBatch x {watermark, system} | ported | store: `gotoes-memorystore` `append::seq_ref_tests` (the AddEvent and AddEventBatch cases) and `traits::tests` (AppendEventFromSnapshot); `gotoes` `reserved_key::tests` (the text naming the key); route: `append_tests::given_the_reserved_key_then_it_is_reserved_key_and_nothing_is_stored`, `batch_tests::given_a_later_event_the_store_refuses_...` |
+| `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`, run by `memorystore` `TestReservedKeyContract`): AddEvent and AddEventBatch x {watermark, system} | ported | store: `gotoes-memorystore` `append::seq_ref_tests` (the AddEvent and AddEventBatch cases) and `traits::tests` (AppendEventFromSnapshot); `gotoes` `reserved_key::tests` (the text naming the key); route: `append_tests::given_a_reserved_key_then_it_is_reserved_key_naming_it_and_nothing_is_stored`, which covers both keys (`system` and `watermark`) and asserts that the message contains `namespace "system", aggregate type "<key>" is reserved`, Go's `RefuseReservedKey` text naming the key (`internal/store/reserved_key.go:25`); also `batch_tests::given_a_later_event_the_store_refuses_...` |
 | `idempotency_conflict_test.go` `TestMemoryAddEventBatch_GivenAConflictingStoredDuplicate_WhenAppended_ThenWritesNothingFromTheBatch` (the reason) | ported | store: MAPPING.md same row (4 tests); route: `append_tests::given_a_retry_with_other_content_then_it_is_idempotency_conflict_with_the_reason` (`payload differs`, `schema type differs`) |
 
 Result: no Go test or table case is missing or weakened.
@@ -75,15 +77,17 @@ Result: no Go test or table case is missing or weakened.
    - `options_tests::given_a_to_sequence_below_one_then_it_is_refused_and_one_is_kept`
    - `options_tests::given_a_live_query_then_its_start_and_to_sequence_are_read_as_for_a_historical_one` (its last assertion)
    - `table_tests` (the 70 `RefusedHereOnly` cases)
-   - `gotoes-server` `query_tests::given_options_go_refuses_then_it_is_invalid_query_options_with_gos_text`, the `{"to_sequence": 0}` case
+   - `gotoes-server` `query_tests::given_a_to_sequence_of_0_then_it_is_invalid_query_options_with_this_ports_text` (its comment says no Go test covers it and that Go accepts the value)
 
    MAPPING.md (area B conversion and error rows) records this as the port's choice. `TIDY.md` "2026-12-05, slice B1" item 2 leaves the decision to the founder. Go's two stores disagree on a `ToSequence` of 0, so no Go behaviour can be ported as it stands. This does not fail the review, but the assertions will change if the founder decides otherwise.
 
-2. **Misleading test name.** `query_tests::given_options_go_refuses_then_it_is_invalid_query_options_with_gos_text` includes `{"to_sequence": 0}` with this port's text. Go accepts that option, and the text is not Go's. Suggest moving that case to a test named for the port's refusal.
+2. **Misleading test name: resolved.** In the first round, `query_tests::given_options_go_refuses_...` included `{"to_sequence": 0}`. That case is now a separate test named for the port's refusal (above), and `given_options_go_refuses_...` holds only Go's two refusals, each with Go's exact text.
 
-3. **Wire and protocol behaviour** (`query::decode_tests`, `routes::error_body_tests`, the body and batch-size limits, 404 for an unknown path or method, NDJSON line framing, the `MAX_SEQUENCE` checks, `gotoes::encoded_payload::tests`) comes from PROTOCOL.md (W2's copy of section 6) and the approved MAPPING.md rows, not from Go. The test files say so. No Go behaviour is contradicted. `EncodedPayload`'s order of checks follows Go's `PrepareBatchEvent`. `MarkerRepeated` is this port's (MAPPING.md, the `push_encoded` row).
+3. **Wire and protocol behaviour** (`query::decode_tests`, `routes::error_body_tests`, `gotoes-protocol` `error_body::tests` (`ErrorKind::store_error_kind`, MAPPING.md section 10 row, factoring findings 64 and 86), `routes::scripted_tests` / `scripted_answer_tests`, `append_tests::given_a_body_that_breaks_then_it_is_invalid_request_not_body_too_large`, `query_tests::given_an_event_that_cannot_be_written_then_its_internal_line_is_the_last`, `gotoes-dev-server` `tests/serving.rs`, the body and batch-size limits, 404 for an unknown path or method, NDJSON line framing, the `MAX_SEQUENCE` checks, `gotoes::encoded_payload::tests`) comes from PROTOCOL.md (W2's copy of section 6) and the approved MAPPING.md rows, not from Go. The test files say so. No Go behaviour is contradicted. `EncodedPayload`'s order of checks follows Go's `PrepareBatchEvent`. `MarkerRepeated` is this port's (MAPPING.md, the `push_encoded` row).
 
-## Notes (not failures)
+## Notes
 
-- The route-level reserved-key test checks only the `watermark` key and only the error kind, not the message. Go's contract also checks the `system` key and that the text names the key. The full contract is ported at the store level (above), and the route passes the store's text through as the message. A message assertion at the route would pin that pass-through.
+- First round's note on the route reserved-key test: resolved at 226ac44 (both keys, the store's text asserted).
 - `append_tests.rs` cites `TestReservedKeyContract`, the Go test function that runs `RunReservedKeyContract`. The citation is correct.
+- The header comments of `options_tests.rs` and `table_tests.rs` now correctly say that `query_options_test.go` holds only `TestResolveTimeStart`, which is ported in `gotoes`.
+- The tests added in `encoded_payload/tests.rs` (the batch position of `MarkerRepeated`; a store error that gives only its kind; a marker repeated after another reference) test this port's `EncodedPayload` and `StoreError` defaults (MAPPING.md rows), not Go behaviour. None contradicts Go.
