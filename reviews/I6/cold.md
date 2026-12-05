@@ -1,5 +1,33 @@
-Commit: a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf
+Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
 Verdict: pass
+
+## Confirm pass at `dd367a7`
+
+The first round reviewed `a0e5fe7`. This confirm pass reviews `dd367a7`. It checked `git diff a0e5fe7 dd367a7 -- . ':!reviews'`, and that diff changes only these places:
+
+- two `MAPPING.md` rows: the `DrawMarkerError`/`RandomSourceError` row (line 100) and the `ParseConflictReasonError` row (line 187);
+- the doc comment of `PrepareCause::MarkerSource` (`crates/gotoes/src/prepare/error.rs:94-96`).
+
+The only other commit in the range, `b821322`, adds `reviews/I6/` files and nothing else. No code, test or public item changed.
+
+`scripts/check full` was run at `dd367a7` on a clean tree. It ended with "full gate passed", exit code 0.
+
+Status of the first round's findings:
+
+1. **Fixed.**
+   - Each of the two rows now says that the type is not `#[non_exhaustive]` because its one field is private, so the attribute would change nothing.
+   - The code still matches: `RandomSourceError(getrandom::Error)` is at `draw_error.rs:66` and `ParseConflictReasonError(String)` at `idempotency.rs:80`. Both fields are private.
+2. **Left, accepted.**
+   - Commit `a0e5fe7` still does not name the Go commit. It has already been made.
+   - The slice's main commit, `06bbed6`, names `d9c89c7`, and `a0e5fe7` ports nothing.
+   - This needs no change.
+3. **Fixed.**
+   - The doc now says that the variant holds either the source's own error or the refusal of a value the source returned (out of range, or a marker already handed out, eight times in a row), in the source's error type.
+   - That is what the code does. `SeqRefMarkers::draw` (`markers.rs:126-137`) returns the source's error unchanged, or a `DrawMarkerError` converted with `.into()` into `E`. `prepare.rs:210-212` then wraps that `E` in `MarkerSource`.
+
+No new findings.
+
+## First round (at `a0e5fe7`)
 
 Cold review of slice I6 at `a0e5fe7` against base `a2189b5` (origin/main), Go reference `d9c89c7`. The rows were reviewed before building (`reviews/I6/rows.md`, pass at `5f8764f`).
 
