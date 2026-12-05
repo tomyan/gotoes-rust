@@ -382,6 +382,7 @@ dependencies = [
  "futures-core",
  "gotoes",
  "gotoes-authorise",
+ "gotoes-client",
  "gotoes-memorystore",
  "gotoes-protocol",
  "http",

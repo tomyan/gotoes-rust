@@ -1,20 +1,22 @@
 //! The server of `PROTOCOL.md` version 1 over one store: the routes of
-//! sections 4, 5 and 6 as an `axum` router.
+//! sections 4, 5, 6 and 7 as an `axum` router.
 
 use std::fmt;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::post;
+use axum::routing::{get, post};
 use gotoes::EventStore;
 
-use crate::RequestLimits;
-use crate::routes::{append, append_batch, not_found, query};
+use crate::routes::{append, append_batch, not_found, query, stream};
+use crate::{RequestLimits, StreamSettings};
 
 /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
-/// (section 4), `POST /v1/events/batch` (section 5) and
-/// `POST /v1/events/query` (section 6). The server has no authorisation:
-/// it stores the owner a request names and an empty origin.
+/// (section 4), `POST /v1/events/batch` (section 5),
+/// `POST /v1/events/query` (section 6) and the live stream
+/// `GET /v1/events/stream` (section 7). The server has no authorisation:
+/// it stores the owner a request names and an empty origin, and streams
+/// every event a query selects.
 ///
 /// # Examples
 ///
@@ -23,9 +25,10 @@ use crate::routes::{append, append_batch, not_found, query};
 /// ```
 /// use std::num::NonZeroUsize;
 /// use std::sync::Arc;
+/// use std::time::Duration;
 ///
 /// use gotoes::EventStore;
-/// use gotoes_server::{RequestLimits, Server};
+/// use gotoes_server::{NonZeroDuration, RequestLimits, Server, StreamSettings};
 ///
 /// fn quote_router<S: EventStore + 'static>(store: Arc<S>) -> axum::Router {
 ///     let limits = RequestLimits::default()
@@ -42,6 +45,8 @@ pub struct Server<S> {
 pub(crate) struct Shared<S> {
     pub(crate) store: Arc<S>,
     pub(crate) limits: RequestLimits,
+    /// The heartbeat and the maximum duration of a stream connection.
+    pub(crate) stream: StreamSettings,
 }
 
 impl<S: EventStore + 'static> Server<S> {
@@ -52,6 +57,7 @@ impl<S: EventStore + 'static> Server<S> {
             shared: Arc::new(Shared {
                 store,
                 limits: RequestLimits::default(),
+                stream: StreamSettings::default(),
             }),
         }
     }
@@ -59,11 +65,30 @@ impl<S: EventStore + 'static> Server<S> {
     /// The routes with `limits` in place of the limits they had.
     #[must_use]
     pub fn with_limits(self, limits: RequestLimits) -> Self {
+        Self::sharing(Shared {
+            store: Arc::clone(&self.shared.store),
+            limits,
+            stream: self.shared.stream.clone(),
+        })
+    }
+
+    /// The routes with `settings` in place of the stream settings they
+    /// had. The stream route reads the heartbeat interval and the maximum
+    /// duration of a connection. It does not read the write timeout,
+    /// which it does not enforce yet, or the query options: a stream's
+    /// query is the request's.
+    #[must_use]
+    pub fn with_stream_settings(self, settings: StreamSettings) -> Self {
+        Self::sharing(Shared {
+            store: Arc::clone(&self.shared.store),
+            limits: self.shared.limits,
+            stream: settings,
+        })
+    }
+
+    fn sharing(shared: Shared<S>) -> Self {
         Self {
-            shared: Arc::new(Shared {
-                store: Arc::clone(&self.shared.store),
-                limits,
-            }),
+            shared: Arc::new(shared),
         }
     }
 
@@ -73,13 +98,20 @@ impl<S: EventStore + 'static> Server<S> {
         self.shared.limits
     }
 
-    /// The router: the three routes, and `not_found` for any other path or
+    /// The stream settings the stream route applies.
+    #[must_use]
+    pub fn stream_settings(&self) -> &StreamSettings {
+        &self.shared.stream
+    }
+
+    /// The router: the four routes, and `not_found` for any other path or
     /// method.
     pub fn into_router(self) -> Router {
         Router::new()
             .route("/v1/events", post(append::<S>))
             .route("/v1/events/batch", post(append_batch::<S>))
             .route("/v1/events/query", post(query::<S>))
+            .route("/v1/events/stream", get(stream::<S>))
             .fallback(not_found)
             .method_not_allowed_fallback(not_found)
             .with_state(self.shared)
@@ -95,11 +127,12 @@ impl<S> Clone for Server<S> {
 }
 
 impl<S> fmt::Debug for Server<S> {
-    /// Writes the limits; the store is not written.
+    /// Writes the limits and the stream settings; the store is not written.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Server")
             .field("limits", &self.shared.limits)
+            .field("stream_settings", &self.shared.stream)
             .finish_non_exhaustive()
     }
 }

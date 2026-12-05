@@ -28,8 +28,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # For checking an expiry's UTC form before the store prepares it.
 time = { workspace = true }
+# The stream route's heartbeat interval and connection deadline.
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+# The client the stream route is tested with, end to end.
+gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
 gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
-tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
