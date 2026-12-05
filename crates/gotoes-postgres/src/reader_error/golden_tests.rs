@@ -258,6 +258,12 @@ pub(crate) fn fields(reader_error: &ReaderFailure) -> Fields {
 
 impl GoReaderError {
     pub(crate) fn to_rust(&self) -> ReaderFailure {
+        self.to_rust_with_watermark(watermark(self.watermark))
+    }
+
+    /// The value with `watermark` in place of Go's, for a Go watermark
+    /// below 0, which has no Rust form.
+    pub(crate) fn to_rust_with_watermark(&self, watermark: Option<Seq>) -> ReaderFailure {
         let report = report(
             self.erasure_overdue_ns,
             self.erasure_overdue_previous_ns,
@@ -266,7 +272,7 @@ impl GoReaderError {
         ReaderFailure {
             table: table_name(&self.table),
             cause: cause(&self.err),
-            watermark: watermark(self.watermark),
+            watermark,
             since: moment(&self.since),
             at: moment(&self.at),
             attempt: NonZeroU32::new(self.attempt).expect("Go counts attempts from 1"),

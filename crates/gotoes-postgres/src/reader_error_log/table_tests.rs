@@ -149,3 +149,38 @@ fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_ord
     );
     assert_eq!(ReaderStep::Erase(NOT_DUE).as_str(), "erase");
 }
+
+// Go: logReaderError and logErasureError, captured by the generator, for
+// the 3 whole records whose watermark is -3, which has no Rust form
+// (decision 25, slice I5b). Every other attribute still has Go's key and
+// value: they are the only records with a time below the microsecond,
+// attempt 9, a retry of 90 s and overdue ages of 120 s and 180 s.
+#[test]
+fn given_the_whole_records_with_a_watermark_below_zero_then_every_other_attribute_is_gos() {
+    let records = golden().records;
+    let without_form: Vec<_> = records
+        .iter()
+        .filter(|record| record.input.watermark < 0)
+        .collect();
+    for record in &without_form {
+        let input = record.input.to_rust_with_watermark(None);
+        let logged = default_log_record(&input);
+        let other_than_watermark = |(key, _): &(&str, LogValue)| *key != "watermark";
+        let expected: Vec<(&str, LogValue)> = record
+            .attributes
+            .iter()
+            .map(|attribute| (attribute.key.as_str(), value(attribute, input.step)))
+            .filter(other_than_watermark)
+            .collect();
+        let attributes: Vec<_> = logged
+            .attributes
+            .into_iter()
+            .filter(other_than_watermark)
+            .collect();
+
+        assert_eq!(go_name(logged.level), record.level, "{}", record.name);
+        assert_eq!(logged.message, record.message, "{}", record.name);
+        assert_eq!(attributes, expected, "{}", record.name);
+    }
+    assert_eq!(without_form.len(), 3);
+}

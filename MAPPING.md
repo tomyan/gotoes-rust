@@ -307,7 +307,7 @@ The store's buffer of recent events as a data structure, with no database, no ta
 
 ### Reader errors and back-off (slice P9)
 
-Go's `ReaderError` and `ReaderStep` are exported by Go's package `postgresstore`, so they are public here, as `ReaderFailure` (decision 30, slice I5b) and `ReaderStep`, with `ReaderErrorCause`, the type of a public field. Everything else in this section is unexported in Go and `pub(crate)` here. The Rust values are held to Go's by `golden/postgres_reader_error.json`, which `golden/gen/postgres_reader_error_gen_test.go.txt` writes from the Go functions: the level, message and attributes of the default handler's record for 2,816 reader errors and 15 whole records (12 of them since slice I5b: the 3 whose watermark is -3 have no Rust form, decision 25), the retry delay for 51 attempts, and five runs of a problem's record.
+Go's `ReaderError` and `ReaderStep` are exported by Go's package `postgresstore`, so they are public here, as `ReaderFailure` (decision 30, slice I5b) and `ReaderStep`, with `ReaderErrorCause`, the type of a public field. Everything else in this section is unexported in Go and `pub(crate)` here. The Rust values are held to Go's by `golden/postgres_reader_error.json`, which `golden/gen/postgres_reader_error_gen_test.go.txt` writes from the Go functions: the level, message and attributes of the default handler's record for 2,816 reader errors and 15 whole records (since slice I5b, the 3 whose watermark is -3, which has no Rust form under decision 25, are compared with no watermark on every attribute but the watermark), the retry delay for 51 attempts, and five runs of a problem's record.
 
 | Go | Rust | Notes | Status |
 |---|---|---|---|
