@@ -1,0 +1,19 @@
+[package]
+name = "gotoes-memorystore"
+version = "0.0.0"
+description = "Event sourcing: an event store held in memory, for tests and development."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gotoes = { path = "../gotoes", version = "0.0.0" }
+serde_json = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
