@@ -73,7 +73,9 @@ pub(super) async fn insert_stored(
 /// Waits, at most [`WAIT`], until a backend is waiting on a lock while
 /// running a statement that mentions `table`, and returns that statement's
 /// text. It looks on a connection of its own: the append's connection is
-/// busy with the statement that waits.
+/// busy with the statement that waits. Only client backends count:
+/// autovacuum's query text names the table too, and it can wait on the
+/// same lock before the append's statement has reached the server.
 pub(super) async fn await_lock_wait(table: &str) -> String {
     await_lock_wait_in(table, table).await
 }
@@ -89,6 +91,7 @@ pub(super) async fn await_lock_wait_in(table: &str, text: &str) -> String {
             .query_opt(
                 "SELECT query FROM pg_stat_activity
                  WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+                 AND backend_type = 'client backend'
                  AND position($1 IN query) > 0 AND position($2 IN query) > 0",
                 &[&table, &text],
             )

@@ -22,10 +22,12 @@ gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
-# For `tokio::sync::Mutex`: the persisted watermark's load (slice E4).
-tokio = { workspace = true, features = ["sync"] }
+# To spawn the cancel request when an append's future is dropped, and for
+# its deadline (slice E2c, founder decision 7); for `tokio::sync::Mutex`,
+# the persisted watermark's load (slice E4).
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-postgres = { workspace = true }
 
 [dev-dependencies]
 getrandom = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "time", "net", "sync"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net", "sync", "io-util"] }
