@@ -62,40 +62,41 @@ pub enum Error {
 }
 
 impl Error {
-    /// The error held, as a standard error, and its kind.
-    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+    /// The error held, as a store error: its text, source and kind are this
+    /// error's.
+    fn held(&self) -> &(dyn StoreError + 'static) {
         match self {
-            Self::Seq(error) => (error, error.kind()),
-            Self::ParseSeq(error) => (error, error.kind()),
-            Self::ReservedKey(error) => (error, error.kind()),
-            Self::SeqRef(error) => (error, error.kind()),
-            Self::DrawMarker(error) => (error, error.kind()),
-            Self::ParseHealth(error) => (error, error.kind()),
-            Self::ParseConflictReason(error) => (error, error.kind()),
-            Self::Prepare(error) => (error, error.kind()),
-            Self::Register(error) => (error, error.kind()),
-            Self::Decode(error) => (error, error.kind()),
-            Self::EraseScope(error) => (error, error.kind()),
-            Self::ZeroBackoff(error) => (error, error.kind()),
+            Self::Seq(error) => error,
+            Self::ParseSeq(error) => error,
+            Self::ReservedKey(error) => error,
+            Self::SeqRef(error) => error,
+            Self::DrawMarker(error) => error,
+            Self::ParseHealth(error) => error,
+            Self::ParseConflictReason(error) => error,
+            Self::Prepare(error) => error,
+            Self::Register(error) => error,
+            Self::Decode(error) => error,
+            Self::EraseScope(error) => error,
+            Self::ZeroBackoff(error) => error,
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.held().0, formatter)
+        fmt::Display::fmt(self.held(), formatter)
     }
 }
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.held().0.source()
+        self.held().source()
     }
 }
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        self.held().1
+        self.held().kind()
     }
 }
 
