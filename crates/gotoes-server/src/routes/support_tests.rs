@@ -84,12 +84,7 @@ pub(super) async fn send(
             .headers()
             .get("content-type")
             .map(|value| value.to_str().expect("text").to_owned());
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("a body")
-            .to_bytes();
+        let body = read_body(response.into_body()).await;
         Answer {
             status,
             content_type,
@@ -99,6 +94,27 @@ pub(super) async fn send(
     tokio::time::timeout(RESPONSE_DEADLINE, read)
         .await
         .expect("the response within its deadline")
+}
+
+/// The most frames a test reads from one response. A body that is always
+/// ready never yields to the runtime, so the response deadline cannot end
+/// it; this bound does. Every response here has a few frames.
+const MOST_FRAMES: usize = 1_000;
+
+/// The whole body, read frame by frame, refused past [`MOST_FRAMES`].
+async fn read_body(mut body: Body) -> Bytes {
+    let mut whole = Vec::new();
+    for _ in 0..MOST_FRAMES {
+        match body.frame().await {
+            Some(frame) => {
+                if let Ok(data) = frame.expect("a frame").into_data() {
+                    whole.extend_from_slice(&data);
+                }
+            }
+            None => return Bytes::from(whole),
+        }
+    }
+    panic!("the body did not end within {MOST_FRAMES} frames");
 }
 
 pub(super) async fn post(router: &Router, path: &str, body: impl Into<Body>) -> Answer {
