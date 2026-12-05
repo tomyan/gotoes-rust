@@ -134,13 +134,18 @@ pub enum NoFilterMap {}
 impl<C: ?Sized + Sync> EventFilterMap<C> for NoFilterMap {
     type Error = Infallible;
 
-    async fn filter_map(
+    /// Cannot be called: no value of `NoFilterMap` exists. Written to
+    /// return a future rather than as `async fn`, so that the body is the
+    /// future and not its output: a replaced output (`Ok(None)`) would be
+    /// a change no test can observe, since the method is never called.
+    fn filter_map(
         &self,
         _: &C,
         _: &EventMetadata,
         _: Box<RawValue>,
-    ) -> Result<Option<Box<RawValue>>, Infallible> {
-        match *self {}
+    ) -> impl Future<Output = Result<Option<Box<RawValue>>, Infallible>> + Send {
+        let never = *self;
+        async move { match never {} }
     }
 }
 

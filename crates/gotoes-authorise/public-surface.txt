@@ -41,13 +41,14 @@ src/filter_map.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/filter_map.rs: pub enum NoFilterMap {}
 src/filter_map.rs: impl<C: ?Sized + Sync> EventFilterMap<C> for NoFilterMap {
 src/filter_map.rs: type Error = Infallible;
-src/filter_map.rs: async fn filter_map(
+src/filter_map.rs: fn filter_map(
 src/filter_map.rs: &self,
 src/filter_map.rs: _: &C,
 src/filter_map.rs: _: &EventMetadata,
 src/filter_map.rs: _: Box<RawValue>,
-src/filter_map.rs: ) -> Result<Option<Box<RawValue>>, Infallible> {
-src/filter_map.rs: match *self {}
+src/filter_map.rs: ) -> impl Future<Output = Result<Option<Box<RawValue>>, Infallible>> + Send {
+src/filter_map.rs: let never = *self;
+src/filter_map.rs: async move { match never {} }
 src/filter_map.rs: }
 src/filter_map.rs: }
 src/filter_map.rs: #[cfg_attr(
