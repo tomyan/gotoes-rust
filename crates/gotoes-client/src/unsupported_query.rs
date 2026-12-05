@@ -4,6 +4,9 @@ use std::fmt;
 
 use gotoes::{NotSupported, StoreError, StoreErrorDetail, StoreErrorKind};
 
+#[cfg(test)]
+mod tests;
+
 /// What makes a query one the protocol cannot carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
