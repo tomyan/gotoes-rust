@@ -174,6 +174,16 @@ async fn given_a_shape_seen_before_when_appended_again_then_it_is_not_prepared_a
     let second = names_on(&connection, table.table.as_str()).await;
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(second, first);
+    let runs: i64 = connection
+        .query_one(
+            "SELECT (generic_plans + custom_plans)::bigint FROM pg_prepared_statements
+             WHERE strpos(statement, $1) > 0",
+            &[&table.table.as_str()],
+        )
+        .await
+        .expect("read the statement's plans")
+        .get(0);
+    assert_eq!(runs, 2, "each append runs the prepared statement");
 }
 
 // Go: TestAppendStatementCache_GivenMaxShapesCached_WhenANewShapeIsAsked_ThenItIsNotPreparedAndTheCacheStaysAtTheBound,

@@ -6,7 +6,7 @@ use std::time::Duration;
 use deadpool_postgres::{Manager, Pool, Runtime};
 use tokio_postgres::NoTls;
 
-use super::{AppendTable, WAIT, fixed_now, test_event};
+use super::{AppendTable, WAIT, fixed_now, sequence_of, test_event};
 use crate::PostgresStore;
 use crate::database_tests::cluster_config;
 
@@ -99,4 +99,40 @@ async fn given_a_source_that_gives_no_connection_then_a_batch_fails_and_an_empty
         "{source:?}"
     );
     assert!(table.rows().await.is_empty());
+}
+
+// Go: the identity sequence's name is read once and kept
+// (`Store.identitySequenceName`, sequence_taken.go), here by the store
+// across its appends. A sequence renamed after the first append is still
+// written by its first name, so the second append fails naming it; a store
+// that read the name again would succeed.
+#[tokio::test]
+async fn given_a_store_that_has_appended_when_its_sequence_is_renamed_then_the_next_append_uses_the_name_it_kept()
+ {
+    // Given
+    let table = AppendTable::new("test_events_kept_").await;
+    let (store, _) = store_of(&table, 1);
+    store
+        .append_batch(&[test_event("first", "quote")], &fixed_now)
+        .await
+        .expect("the first append");
+    let sequence = sequence_of(&table.client, &table.table).await;
+    table
+        .client
+        .batch_execute(&format!(
+            "ALTER SEQUENCE {sequence} RENAME TO {}_renamed",
+            table.table
+        ))
+        .await
+        .expect("rename the sequence");
+
+    // When
+    let error = store
+        .append_batch(&[test_event("second", "quote")], &fixed_now)
+        .await
+        .expect_err("the kept name is gone");
+
+    // Then
+    let unqualified = sequence.rsplit('.').next().unwrap_or(&sequence);
+    assert!(error.to_string().contains(unqualified), "{error}");
 }

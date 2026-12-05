@@ -117,3 +117,23 @@ fn given_one_text_with_other_types_then_it_is_another_shape() {
     let shapes = cache.shapes.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(shapes[1].types, [Type::TEXT, Type::TEXT]);
 }
+
+// No Go test: Go's cache never reorders. A shape used again from the middle
+// of the order moves to the end and the others keep their order, so the
+// next evictions take the oldest in turn and pass over it.
+#[test]
+fn given_a_shape_in_the_middle_used_again_then_the_others_are_evicted_oldest_first() {
+    // Given
+    let cache = full_cache();
+    assert_eq!(cache.record_use(&shape_name(5), &TEXT), None);
+
+    // When
+    let evicted: Vec<String> = (0..6)
+        .filter_map(|number| cache.record_use(&format!("new-{number}"), &TEXT))
+        .map(|shape| shape.text)
+        .collect();
+
+    // Then
+    let expected: Vec<String> = [0, 1, 2, 3, 4, 6].into_iter().map(shape_name).collect();
+    assert_eq!(evicted, expected);
+}
