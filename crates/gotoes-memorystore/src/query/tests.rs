@@ -5,16 +5,15 @@
 //! (`internal/testutil/time_erasure_contract.go`).
 
 use gotoes::{
-    Delivery, ErasureConfig, EventParams, Filter, HistoricalRead, Owners, Payload, QueryOptions,
-    Seq, Start, StoreError, StoreErrorKind,
+    Delivery, ErasureConfig, EventParams, Filter, HistoricalRead, QueryOptions, Seq, Start,
+    StoreError, StoreErrorKind,
 };
-use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
+use crate::filter_contract_tests::{append_fixture, filter_contract};
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{QuoteRevised, all_events, ids, quote, quote_received, seq};
 use crate::{Error, MemoryStore};
-
-const FILTER_CONTRACT: &str = include_str!("../../../../golden/filter_contract.json");
 
 /// A historical read with no start, from the beginning.
 fn history() -> QueryOptions {
@@ -26,13 +25,13 @@ fn history() -> QueryOptions {
 fn two_events() -> (MemoryStore, Seq, Seq) {
     let store = MemoryStore::new();
     let first = store
-        .add_event(
+        .add_event_now(
             EventParams::new("order", "order-123", quote_received("acme", "12.50"))
                 .with_namespace("namespace1"),
         )
         .expect("appended");
     let second = store
-        .add_event(
+        .add_event_now(
             EventParams::new(
                 "user",
                 "user-456",
@@ -130,7 +129,7 @@ fn given_two_events_when_read_with_each_filter_then_the_filter_decides_which_is_
         .into_iter()
         .chain(aggregate_cases(first));
     for (name, filter, sequence, matches) in cases {
-        let events = store.query_events(&[filter], &history()).expect("read");
+        let events = store.read_events(&[filter], &history()).expect("read");
         let found = events.iter().any(|event| event.metadata.seq == sequence);
         assert_eq!(found, matches, "case {name}");
     }
@@ -142,7 +141,7 @@ fn given_two_filters_when_read_then_events_either_accepts_are_returned_in_order(
     let store = MemoryStore::new();
     for (namespace, id) in [("ns1", "id1"), ("ns2", "id2"), ("ns3", "id3")] {
         store
-            .add_event(
+            .add_event_now(
                 EventParams::new("type", id, quote_received("acme", "1"))
                     .with_namespace(namespace)
                     .with_id(id),
@@ -151,7 +150,7 @@ fn given_two_filters_when_read_then_events_either_accepts_are_returned_in_order(
     }
 
     let events = store
-        .query_events(
+        .read_events(
             &[
                 Filter::default().with_namespace("ns1"),
                 Filter::default().with_namespace("ns2"),
@@ -163,106 +162,12 @@ fn given_two_filters_when_read_then_events_either_accepts_are_returned_in_order(
     assert_eq!(ids(&events), ["id1", "id2"]);
 }
 
-#[derive(Deserialize)]
-struct Contract {
-    fixtures: Vec<ContractFixture>,
-    cases: Vec<ContractCase>,
-}
-
-#[derive(Deserialize)]
-struct ContractFixture {
-    id: String,
-    owner: String,
-    schema_type: String,
-    aggregate_type: String,
-    aggregate_id: String,
-    namespace: String,
-}
-
-#[derive(Deserialize)]
-struct ContractCase {
-    name: String,
-    filters: Vec<ContractFilter>,
-    want_ids: Vec<String>,
-}
-
-/// A Go `Filter` as `golden/gen/main.go` writes it: a nil slice is `null`.
-#[derive(Deserialize)]
-struct ContractFilter {
-    owners: Option<Vec<String>>,
-    namespace: String,
-    schema_types: Option<Vec<String>>,
-    aggregate_type: Option<String>,
-    aggregate_ids: Option<Vec<String>>,
-}
-
-impl From<ContractFilter> for Filter {
-    /// Go's reading of a filter: an empty owner list is every owner.
-    fn from(filter: ContractFilter) -> Self {
-        let owners = filter.owners.unwrap_or_default();
-        let mut converted = Filter::default()
-            .with_owners(if owners.is_empty() {
-                Owners::Any
-            } else {
-                Owners::Only(owners)
-            })
-            .with_namespace(filter.namespace)
-            .with_schema_types(filter.schema_types.unwrap_or_default())
-            .with_aggregate_ids(filter.aggregate_ids.unwrap_or_default());
-        if let Some(aggregate_type) = filter.aggregate_type {
-            converted = converted.with_aggregate_type(aggregate_type);
-        }
-        converted
-    }
-}
-
-/// The fixtures' two payload types.
-#[derive(Serialize)]
-struct Alpha {}
-
-impl Payload for Alpha {
-    const SCHEMA_TYPE: &'static str = "filter_contract_alpha_v1";
-}
-
-#[derive(Serialize)]
-struct Beta {}
-
-impl Payload for Beta {
-    const SCHEMA_TYPE: &'static str = "filter_contract_beta_v1";
-}
-
-/// The parameters of `fixture` with `payload`.
-fn fixture_params<P>(fixture: &ContractFixture, payload: P) -> EventParams<P> {
-    EventParams::new(
-        fixture.aggregate_type.clone(),
-        fixture.aggregate_id.clone(),
-        payload,
-    )
-    .with_owner(fixture.owner.clone())
-    .with_namespace(fixture.namespace.clone())
-    .with_id(fixture.id.clone())
-}
-
-fn append_fixture(store: &MemoryStore, fixture: &ContractFixture) {
-    let appended = match fixture.schema_type.as_str() {
-        Alpha::SCHEMA_TYPE => store.add_event(fixture_params(fixture, Alpha {})),
-        Beta::SCHEMA_TYPE => store.add_event(fixture_params(fixture, Beta {})),
-        other => panic!("a schema type the contract does not use: {other}"),
-    };
-    appended.expect("appended");
-}
-
 // Go: TestFilterContract_GivenAMemoryStore_WhenQueriedHistorically_ThenItSelectsTheContractsEvents
 // (memorystore/filter_contract_test.go), against golden/filter_contract.json
 #[test]
 fn given_the_filter_contract_when_each_case_is_read_historically_then_it_returns_the_contracts_events()
  {
-    let contract: Contract = serde_json::from_str(FILTER_CONTRACT).expect("the contract decodes");
-    assert_eq!(
-        contract.cases.len(),
-        15,
-        "the cases internal/filtercontract defines"
-    );
+    let contract = filter_contract();
     let store = MemoryStore::new();
     for fixture in &contract.fixtures {
         append_fixture(&store, fixture);
@@ -270,7 +175,7 @@ fn given_the_filter_contract_when_each_case_is_read_historically_then_it_returns
 
     for case in contract.cases {
         let filters: Vec<Filter> = case.filters.into_iter().map(Filter::from).collect();
-        let events = store.query_events(&filters, &history()).expect("read");
+        let events = store.read_events(&filters, &history()).expect("read");
         assert_eq!(ids(&events), case.want_ids, "case {:?}", case.name);
     }
 }
@@ -279,12 +184,14 @@ fn given_the_filter_contract_when_each_case_is_read_historically_then_it_returns
 #[test]
 fn given_a_read_from_the_primary_then_it_reads_as_without() {
     let store = MemoryStore::new();
-    store.add_event(quote("quote-1", "acme")).expect("appended");
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
     let from_primary = history().with_delivery(Delivery::Historical(
         HistoricalRead::default().with_from_primary(true),
     ));
 
-    let events = store.query_events(&[], &from_primary).expect("read");
+    let events = store.read_events(&[], &from_primary).expect("read");
 
     assert_eq!(ids(&events), ["quote-1"]);
 }
@@ -319,11 +226,13 @@ fn live_selectors() -> Vec<(&'static str, Start)> {
 fn given_an_unstarted_store_when_a_live_query_is_read_with_each_start_then_it_is_refused_as_not_started()
  {
     let store = MemoryStore::new();
-    store.add_event(quote("before", "acme")).expect("appended");
+    store
+        .add_event_now(quote("before", "acme"))
+        .expect("appended");
 
     for (name, start) in live_selectors() {
         let live = history().with_start(start).with_delivery(Delivery::Live);
-        let refused = store.query_events(&[], &live).expect_err("refused");
+        let refused = store.read_events(&[], &live).expect_err("refused");
 
         assert_eq!(refused, Error::StoreNotStarted, "{name}");
         assert_eq!(refused.kind(), StoreErrorKind::StoreNotStarted, "{name}");
@@ -337,8 +246,12 @@ fn given_an_unstarted_store_when_a_live_query_is_read_with_each_start_then_it_is
 fn given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work() {
     let store = MemoryStore::new();
 
-    let first = store.add_event(quote("first", "acme")).expect("appended");
-    let second = store.add_event(quote("second", "acme")).expect("appended");
+    let first = store
+        .add_event_now(quote("first", "acme"))
+        .expect("appended");
+    let second = store
+        .add_event_now(quote("second", "acme"))
+        .expect("appended");
 
     let seqs: Vec<Seq> = all_events(&store)
         .iter()
@@ -346,7 +259,7 @@ fn given_an_unstarted_store_when_events_are_appended_and_read_historically_then_
         .collect();
     assert_eq!(seqs, [first, second]);
     assert_eq!(
-        store.event_by_seq(first).map(|event| event.metadata.id),
+        store.event_by_seq_now(first).map(|event| event.metadata.id),
         Ok("first".to_owned())
     );
 }
@@ -357,7 +270,7 @@ fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it
     let mut event = all_events(&{
         let store = MemoryStore::new();
         store
-            .add_event(expiring("quote-1", at + Duration::hours(1)))
+            .add_event_now(expiring("quote-1", at + Duration::hours(1)))
             .expect("appended");
         store
     })
@@ -376,7 +289,9 @@ fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it
 #[test]
 fn given_a_read_then_each_event_returned_is_a_copy_the_store_does_not_share() {
     let store = MemoryStore::new();
-    store.add_event(quote("quote-1", "acme")).expect("appended");
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
 
     let mut events = all_events(&store);
     events[0].metadata.id = "changed".to_owned();
@@ -388,13 +303,17 @@ fn given_a_read_then_each_event_returned_is_a_copy_the_store_does_not_share() {
 #[test]
 fn given_a_stored_event_when_read_by_sequence_then_it_is_returned() {
     let store = MemoryStore::new();
-    store.add_event(quote("first", "acme")).expect("appended");
-    let second = store
-        .add_event(quote("stored-event", "swift"))
+    store
+        .add_event_now(quote("first", "acme"))
         .expect("appended");
-    store.add_event(quote("third", "acme")).expect("appended");
+    let second = store
+        .add_event_now(quote("stored-event", "swift"))
+        .expect("appended");
+    store
+        .add_event_now(quote("third", "acme"))
+        .expect("appended");
 
-    let stored = store.event_by_seq(second).expect("stored");
+    let stored = store.event_by_seq_now(second).expect("stored");
 
     assert_eq!(stored.metadata.seq, second);
     assert_eq!(stored.metadata.id, "stored-event");
@@ -405,9 +324,11 @@ fn given_a_stored_event_when_read_by_sequence_then_it_is_returned() {
 #[test]
 fn given_a_missing_sequence_when_read_then_it_is_not_found() {
     let store = MemoryStore::new();
-    store.add_event(quote("first", "acme")).expect("appended");
+    store
+        .add_event_now(quote("first", "acme"))
+        .expect("appended");
 
-    let missing = store.event_by_seq(seq(42)).expect_err("missing");
+    let missing = store.event_by_seq_now(seq(42)).expect_err("missing");
 
     assert_eq!(missing, Error::EventNotFound { seq: seq(42) });
     assert_eq!(missing.kind(), StoreErrorKind::EventNotFound);
@@ -426,14 +347,16 @@ fn expiring(
 fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
     let store = MemoryStore::new();
     let expired = store
-        .add_event(expiring(
+        .add_event_now(expiring(
             "expired-event",
             OffsetDateTime::now_utc() - Duration::minutes(1),
         ))
         .expect("appended");
 
     assert_eq!(
-        store.event_by_seq(expired).map(|event| event.metadata.seq),
+        store
+            .event_by_seq_now(expired)
+            .map(|event| event.metadata.seq),
         Err(Error::EventNotFound { seq: expired })
     );
 }
@@ -447,11 +370,11 @@ fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by
     let expires_at = (OffsetDateTime::now_utc() - Duration::minutes(1))
         .to_offset(UtcOffset::from_hms(9, 0, 0).expect("an offset"));
     let seq = store
-        .add_event(expiring("expired-non-UTC", expires_at))
+        .add_event_now(expiring("expired-non-UTC", expires_at))
         .expect("appended");
 
     assert_eq!(
-        store.event_by_seq(seq).map(|event| event.metadata.seq),
+        store.event_by_seq_now(seq).map(|event| event.metadata.seq),
         Err(Error::EventNotFound { seq })
     );
     assert!(all_events(&store).is_empty());
@@ -461,14 +384,14 @@ fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by
 fn given_an_event_expiring_later_when_read_then_it_is_returned_by_sequence_and_query() {
     let store = MemoryStore::new();
     let seq = store
-        .add_event(expiring(
+        .add_event_now(expiring(
             "later",
             OffsetDateTime::now_utc() + Duration::minutes(1),
         ))
         .expect("appended");
 
     assert_eq!(
-        store.event_by_seq(seq).map(|event| event.metadata.seq),
+        store.event_by_seq_now(seq).map(|event| event.metadata.seq),
         Ok(seq)
     );
     assert_eq!(ids(&all_events(&store)), ["later"]);

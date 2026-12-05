@@ -1,4 +1,4 @@
-AggregateScope
-EraseScopeError
 Error
 MemoryStore
+QueryStream
+StartError

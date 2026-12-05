@@ -6,21 +6,19 @@ use gotoes::{
     IdempotencyConflictReason, PrepareError, Seq, SeqRefError, StoreError, StoreErrorKind,
 };
 
-use crate::EraseScopeError;
-
 #[cfg(test)]
 mod tests;
 
 /// An error the memory store returns.
 ///
-/// `Prepare` and `EraseScope` give the text, the source and the kind of the
-/// error they hold. The others give Go's text, with `0` written for a
+/// `Prepare` gives the text, the source and the kind of the error it
+/// holds. The others give Go's text, with `0` written for a
 /// sequence that is `None`, as Go writes the 0 it uses for no sequence.
 ///
 /// # Examples
 ///
 /// ```
-/// use gotoes::{EventParams, Payload, StoreError};
+/// use gotoes::{EventParams, EventStore, Payload, StoreError};
 /// use gotoes_memorystore::{Error, MemoryStore};
 ///
 /// #[derive(serde::Serialize)]
@@ -33,16 +31,20 @@ mod tests;
 ///     const SCHEMA_TYPE: &'static str = "quote_received_v1";
 /// }
 ///
+/// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
 /// let quote = || QuoteReceived { carrier: "acme".into(), price: "12.50".into() };
 /// let store = MemoryStore::new();
 /// let params = || EventParams::new("delivery", "delivery-1", quote()).with_id("quote-1");
-/// let seq = store.add_event(params())?;
+/// let seq = store.add_event(params()).await?;
 ///
 /// // The same event appended again is an identical retry.
-/// let retry = store.add_event(params()).unwrap_err();
+/// let retry = store.add_event(params()).await.unwrap_err();
 /// assert!(retry.is_event_already_exists());
+/// assert_eq!(retry.existing_seq(), Some(seq));
 /// assert_eq!(retry, Error::EventAlreadyExists { seq: Some(seq) });
 /// # Ok::<(), Error>(())
+/// # })?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -95,16 +97,25 @@ pub enum Error {
     },
     /// The store has assigned every sequence there is.
     SequencesExhausted,
+    /// A sequence the store has not assigned, which
+    /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence) does
+    /// not wait for.
+    SequenceNotAvailable {
+        /// The sequence asked for.
+        seq: Seq,
+    },
     /// A live query, which the store does not serve before it is started.
     StoreNotStarted,
+    /// A live query, which the store does not serve once it is closed.
+    StoreClosed,
+    /// A live stream the store has closed.
+    StreamClosed,
     /// A query option this store does not know: a start or a delivery
     /// that `gotoes` adds after this store was written.
     NotSupported {
         /// What is not supported: `this start` or `this delivery`.
         operation: &'static str,
     },
-    /// An erasure scope with an empty parameter.
-    EraseScope(EraseScopeError),
 }
 
 /// A sequence as Go writes it: 0 for none.
@@ -116,7 +127,6 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Prepare(error) => fmt::Display::fmt(error, formatter),
-            Self::EraseScope(error) => fmt::Display::fmt(error, formatter),
             Self::SeqRef { position, source } => {
                 write!(formatter, "prepare event {position}: {source}")
             }
@@ -147,7 +157,12 @@ impl fmt::Display for Error {
                 "the store has assigned every sequence up to {}",
                 i64::MAX
             ),
+            Self::SequenceNotAvailable { seq } => {
+                write!(formatter, "sequence {seq} not yet available")
+            }
             Self::StoreNotStarted => formatter.write_str("store not started"),
+            Self::StoreClosed => formatter.write_str("store closed"),
+            Self::StreamClosed => formatter.write_str("stream closed"),
             Self::NotSupported { operation } => write!(formatter, "{operation} is not supported"),
         }
     }
@@ -157,15 +172,17 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Prepare(error) => error.source(),
-            Self::EraseScope(error) => error.source(),
             Self::SeqRef { source, .. } => Some(source),
             Self::PatchedData { .. }
             | Self::EventAlreadyExists { .. }
             | Self::IdempotencyConflict { .. }
             | Self::EventNotFound { .. }
             | Self::SequenceNotCommitted { .. }
+            | Self::SequenceNotAvailable { .. }
             | Self::SequencesExhausted
             | Self::StoreNotStarted
+            | Self::StoreClosed
+            | Self::StreamClosed
             | Self::NotSupported { .. } => None,
         }
     }
@@ -176,14 +193,26 @@ impl StoreError for Error {
         match self {
             Self::Prepare(error) => error.kind(),
             Self::SeqRef { source, .. } => source.kind(),
-            Self::EraseScope(error) => error.kind(),
             Self::EventAlreadyExists { .. } => StoreErrorKind::EventAlreadyExists,
             Self::IdempotencyConflict { .. } => StoreErrorKind::IdempotencyConflict,
             Self::EventNotFound { .. } => StoreErrorKind::EventNotFound,
             Self::SequenceNotCommitted { .. } => StoreErrorKind::SequenceNotCommitted,
             Self::StoreNotStarted => StoreErrorKind::StoreNotStarted,
+            Self::StoreClosed => StoreErrorKind::StoreClosed,
+            Self::StreamClosed => StoreErrorKind::StreamClosed,
             Self::NotSupported { .. } => StoreErrorKind::NotSupported,
-            Self::PatchedData { .. } | Self::SequencesExhausted => StoreErrorKind::Other,
+            Self::PatchedData { .. }
+            | Self::SequenceNotAvailable { .. }
+            | Self::SequencesExhausted => StoreErrorKind::Other,
+        }
+    }
+
+    /// The stored event's sequence, for an identical retry or a conflict
+    /// with a stored event; `None` otherwise.
+    fn existing_seq(&self) -> Option<Seq> {
+        match self {
+            Self::EventAlreadyExists { seq } | Self::IdempotencyConflict { seq, .. } => *seq,
+            _ => None,
         }
     }
 }
@@ -191,11 +220,5 @@ impl StoreError for Error {
 impl From<PrepareError> for Error {
     fn from(error: PrepareError) -> Self {
         Self::Prepare(error)
-    }
-}
-
-impl From<EraseScopeError> for Error {
-    fn from(error: EraseScopeError) -> Self {
-        Self::EraseScope(error)
     }
 }

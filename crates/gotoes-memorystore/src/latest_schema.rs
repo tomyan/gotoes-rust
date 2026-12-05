@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use gotoes::{Event, Filter, Seq};
 use time::OffsetDateTime;
 
-use crate::query::within;
+use crate::selection::within;
 use crate::store::State;
 
 /// Each filter's boundary: the sequence of its last event of the schema

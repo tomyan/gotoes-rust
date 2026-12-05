@@ -1,0 +1,155 @@
+//! Uses the crate as an application does: only through its public items,
+//! naming every error variant. Every other test is inside the crate and
+//! would still pass if an item here stopped being public.
+
+use std::convert::Infallible;
+
+use futures_util::StreamExt;
+use gotoes::{
+    ConsistentSnapshotStore, Delivery, EraseScope, EraserStore, EventBatch, EventParams,
+    EventStore, HealthReporter, HealthState, Payload, PrepareError, QueryOptions, Seq,
+    SnapshotError, StoreError, StoreErrorKind, SystemClock,
+};
+use gotoes_memorystore::{Error, MemoryStore, QueryStream, StartError};
+
+#[derive(serde::Serialize)]
+struct QuoteReceived {
+    carrier: String,
+}
+
+impl Payload for QuoteReceived {
+    const SCHEMA_TYPE: &'static str = "quote_received_v1";
+}
+
+/// How long the test waits for a stream's item: a memory stream delivers in
+/// microseconds once the event is appended, so a second is chosen, not
+/// measured, and a read still waiting has failed.
+const DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// `future`'s output, or the failure of a wait past [`DEADLINE`].
+async fn within<F: std::future::Future>(
+    future: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    tokio::time::timeout(DEADLINE, future).await
+}
+
+fn quote(id: &str) -> EventParams<QuoteReceived> {
+    let payload = QuoteReceived {
+        carrier: "acme".to_owned(),
+    };
+    EventParams::new("delivery", "delivery-1", payload)
+        .with_namespace("quotes")
+        .with_id(id)
+}
+
+/// The kind of each variant, so that a variant cannot stop being public
+/// or change shape unseen.
+fn kind(error: &Error) -> StoreErrorKind {
+    match error {
+        Error::Prepare(prepare) => prepare_kind(prepare),
+        Error::SeqRef {
+            position: _,
+            source,
+        } => source.kind(),
+        Error::PatchedData {
+            position: _,
+            detail: _,
+        }
+        | Error::SequenceNotAvailable { seq: _ }
+        | Error::SequencesExhausted => StoreErrorKind::Other,
+        Error::EventAlreadyExists { seq: _ } => StoreErrorKind::EventAlreadyExists,
+        Error::IdempotencyConflict { seq: _, reason: _ } => StoreErrorKind::IdempotencyConflict,
+        Error::EventNotFound { seq: _ } => StoreErrorKind::EventNotFound,
+        Error::SequenceNotCommitted {
+            wanted: _,
+            highest: _,
+        } => StoreErrorKind::SequenceNotCommitted,
+        Error::StoreNotStarted => StoreErrorKind::StoreNotStarted,
+        Error::StoreClosed => StoreErrorKind::StoreClosed,
+        Error::StreamClosed => StoreErrorKind::StreamClosed,
+        Error::NotSupported { operation: _ } => StoreErrorKind::NotSupported,
+        _ => error.kind(),
+    }
+}
+
+fn prepare_kind(error: &PrepareError) -> StoreErrorKind {
+    error.kind()
+}
+
+fn start_error_text(error: StartError) -> &'static str {
+    match error {
+        StartError::AlreadyStarted => "already started",
+        StartError::Closed => "closed",
+        StartError::NoRuntime => "no runtime",
+        _ => "other",
+    }
+}
+
+#[tokio::test]
+async fn given_the_public_items_then_a_store_appends_reads_streams_erases_and_closes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let store: MemoryStore<SystemClock> = MemoryStore::with_clock(SystemClock);
+    store.start()?;
+    assert_eq!(
+        start_error_text(store.start().unwrap_err()),
+        "already started"
+    );
+
+    let mut live: QueryStream = store
+        .query_events(
+            Vec::new(),
+            QueryOptions::default().with_delivery(Delivery::Live),
+        )
+        .await;
+    let seqs = store
+        .add_event_batch(EventBatch::from_iter([quote("quote-1"), quote("quote-2")]))
+        .await?;
+    assert_eq!(seqs, [Seq::try_from(1)?, Seq::try_from(2)?]);
+    assert_eq!(
+        within(live.next())
+            .await?
+            .ok_or("no event")??
+            .event
+            .metadata
+            .id,
+        "quote-1"
+    );
+
+    let retry = store.add_event(quote("quote-1")).await.unwrap_err();
+    assert_eq!(kind(&retry), retry.kind());
+    assert_eq!(store.event_by_seq(seqs[1]).await?.metadata.id, "quote-2");
+    store.wait_for_sequence(seqs[1]).await?;
+
+    snapshot_erase_and_close(&store, live).await
+}
+
+fn snapshot_store_error(error: SnapshotError<Error, Infallible>) -> Error {
+    match error {
+        SnapshotError::Store(error) => error,
+    }
+}
+
+async fn snapshot_erase_and_close(
+    store: &MemoryStore,
+    mut live: QueryStream,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let built = store
+        .append_event_from_snapshot(Vec::new(), |_| async {
+            Ok::<_, Infallible>(quote("rollup-1"))
+        })
+        .await;
+    assert_eq!(built.map_err(snapshot_store_error)?, Seq::try_from(3)?);
+    let scope = EraseScope::new("default", "quotes", "delivery", "delivery-1")?;
+    let erased = store.erase_aggregate_events(&scope).await?;
+    let health = store.health().state;
+    assert_eq!((erased, health), (3, HealthState::Ok));
+
+    store.close();
+    assert_eq!(
+        within(live.next()).await?.ok_or("ended")?.map(|_| ()),
+        Err(Error::StreamClosed)
+    );
+    assert_eq!(kind(&Error::StreamClosed), StoreErrorKind::StreamClosed);
+    let _default: MemoryStore = MemoryStore::default();
+    Ok(())
+}
