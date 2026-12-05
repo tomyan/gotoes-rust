@@ -143,8 +143,8 @@ impl ErrorKind {
     /// whose Go error section 10 names, and
     /// [`StoreErrorKind::Other`](gotoes::StoreErrorKind::Other) for every
     /// other kind, a kind this crate does not know included. A server's
-    /// error body of a store's error has the store error's kind here; a
-    /// client gives its error this kind.
+    /// error body of a store's error has the store error's kind here, and a
+    /// client's error of an error body is of this kind.
     #[must_use]
     pub fn store_error_kind(&self) -> gotoes::StoreErrorKind {
         use gotoes::StoreErrorKind as Kind;
