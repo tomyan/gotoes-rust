@@ -34,7 +34,7 @@ use super::error_body::{Request, error_response, may_issue, sequence_too_large, 
 use super::query::check_filter_limits;
 use crate::NonZeroDuration;
 use crate::resume::resume_start;
-use crate::server::Shared;
+use crate::routes::Shared;
 use frames::Frames;
 use parameter::query_parameter;
 use start::start_after;

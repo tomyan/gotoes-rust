@@ -8,7 +8,7 @@ use axum::Router;
 use axum::routing::{get, post};
 use gotoes::EventStore;
 
-use crate::routes::{append, append_batch, not_found, query, stream};
+use crate::routes::{Shared, append, append_batch, not_found, query, stream};
 use crate::{RequestLimits, StreamSettings};
 
 /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
@@ -38,15 +38,6 @@ use crate::{RequestLimits, StreamSettings};
 /// ```
 pub struct Server<S> {
     shared: Arc<Shared<S>>,
-}
-
-/// What every route reads. Phase C adds the authorisation resolvers here,
-/// so no route's signature changes.
-pub(crate) struct Shared<S> {
-    pub(crate) store: Arc<S>,
-    pub(crate) limits: RequestLimits,
-    /// The heartbeat and the maximum duration of a stream connection.
-    pub(crate) stream: StreamSettings,
 }
 
 impl<S: EventStore + 'static> Server<S> {

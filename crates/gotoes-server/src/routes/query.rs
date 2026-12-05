@@ -22,7 +22,7 @@ use serde::Serialize;
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::one_line::one_line;
-use crate::server::Shared;
+use crate::routes::Shared;
 
 /// Answers a historical query. A refusal of the request, and an error that
 /// is the stream's first item, are error responses; once the first line is
