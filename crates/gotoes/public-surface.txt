@@ -1,36 +1,37 @@
-src/error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-src/error.rs: #[non_exhaustive]
-src/error.rs: pub enum StoreErrorKind {
-src/error.rs: StreamClosed,
-src/error.rs: StoreNotStarted,
-src/error.rs: StoreClosed,
-src/error.rs: StoreReadOnly,
-src/error.rs: PrimaryUnavailable,
-src/error.rs: ReplicaBehind,
-src/error.rs: SequenceNotCommitted,
-src/error.rs: EventAlreadyExists,
-src/error.rs: IdempotencyConflict,
-src/error.rs: EventNotFound,
-src/error.rs: NotSupported,
-src/error.rs: EventEvicted,
-src/error.rs: ReservedKey,
-src/error.rs: InvalidSeqRef,
-src/error.rs: Other,
-src/error.rs: impl StoreErrorKind {
-src/error.rs: #[must_use]
-src/error.rs: pub const fn as_str(self) -> &'static str {
-src/error.rs: impl fmt::Display for StoreErrorKind {
-src/error.rs: pub trait StoreError: std::error::Error {
-src/error.rs: fn kind(&self) -> StoreErrorKind;
-src/error.rs: fn is_stream_closed(&self) -> bool {
-src/error.rs: fn is_store_not_started(&self) -> bool {
-src/error.rs: fn is_store_closed(&self) -> bool {
-src/error.rs: fn is_store_read_only(&self) -> bool {
-src/error.rs: fn is_primary_unavailable(&self) -> bool {
-src/error.rs: fn is_replica_behind(&self) -> bool {
-src/error.rs: fn is_sequence_not_committed(&self) -> bool {
-src/error.rs: fn is_event_already_exists(&self) -> bool {
-src/error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/error/store_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/error/store_error.rs: #[non_exhaustive]
+src/error/store_error.rs: pub enum StoreErrorKind {
+src/error/store_error.rs: StreamClosed,
+src/error/store_error.rs: StoreNotStarted,
+src/error/store_error.rs: StoreClosed,
+src/error/store_error.rs: StoreReadOnly,
+src/error/store_error.rs: PrimaryUnavailable,
+src/error/store_error.rs: ReplicaBehind,
+src/error/store_error.rs: SequenceNotCommitted,
+src/error/store_error.rs: EventAlreadyExists,
+src/error/store_error.rs: IdempotencyConflict,
+src/error/store_error.rs: EventNotFound,
+src/error/store_error.rs: NotSupported,
+src/error/store_error.rs: EventEvicted,
+src/error/store_error.rs: ReservedKey,
+src/error/store_error.rs: InvalidSeqRef,
+src/error/store_error.rs: Other,
+src/error/store_error.rs: impl StoreErrorKind {
+src/error/store_error.rs: #[must_use]
+src/error/store_error.rs: pub const fn as_str(self) -> &'static str {
+src/error/store_error.rs: impl fmt::Display for StoreErrorKind {
+src/error/store_error.rs: pub trait StoreError: std::error::Error {
+src/error/store_error.rs: fn kind(&self) -> StoreErrorKind;
+src/error/store_error.rs: fn is_stream_closed(&self) -> bool {
+src/error/store_error.rs: fn is_store_not_started(&self) -> bool {
+src/error/store_error.rs: fn is_store_closed(&self) -> bool {
+src/error/store_error.rs: fn is_store_read_only(&self) -> bool {
+src/error/store_error.rs: fn is_primary_unavailable(&self) -> bool {
+src/error/store_error.rs: fn is_replica_behind(&self) -> bool {
+src/error/store_error.rs: fn is_sequence_not_committed(&self) -> bool {
+src/error/store_error.rs: fn is_event_already_exists(&self) -> bool {
+src/error/store_error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/error.rs: pub use store_error::{StoreError, StoreErrorKind};
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
