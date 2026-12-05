@@ -5,10 +5,9 @@
 use std::cmp::Ordering;
 
 use gotoes::{Event, Filter, Seq};
-use time::OffsetDateTime;
 
 use crate::store::State;
-use crate::visibility::within;
+use crate::visibility::{ReadRange, within};
 
 /// Each filter's boundary: the sequence of its last event of the schema
 /// type, or `None` when it has none. A read without filters has one empty
@@ -18,16 +17,14 @@ pub(crate) struct LatestSchemaBoundaries {
 }
 
 impl LatestSchemaBoundaries {
-    /// The boundary of each of `filters` among the events visible at `now`
-    /// and not above `to_seq`: the last event of `schema_type` that the
-    /// filter, with its schema types left out, accepts. Go:
-    /// `resolveLatestSchemaBoundaries`.
+    /// The boundary of each of `filters` among the events in `range`: the
+    /// last event of `schema_type` that the filter, with its schema types
+    /// left out, accepts. Go: `resolveLatestSchemaBoundaries`.
     pub(crate) fn resolve(
         state: &State,
         filters: &[Filter],
         schema_type: &str,
-        to_seq: Option<Seq>,
-        now: OffsetDateTime,
+        range: &ReadRange,
     ) -> Self {
         let branches = if filters.is_empty() {
             vec![Filter::default()]
@@ -44,7 +41,7 @@ impl LatestSchemaBoundaries {
                     .iter()
                     .rev()
                     .find(|event| {
-                        within(event, to_seq, now)
+                        within(event, range)
                             && event.metadata.schema_type == schema_type
                             && any_schema_type.matches(&event.metadata)
                     })

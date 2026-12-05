@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use crate::Error;
 use crate::latest_schema::LatestSchemaBoundaries;
 use crate::store::State;
-use crate::visibility::within;
+use crate::visibility::{ReadRange, within};
 
 /// The events a query selects, apart from a `LatestN` cut and where a
 /// live stream starts.
@@ -35,8 +35,9 @@ enum Rule {
 }
 
 impl Selection {
-    /// The selection of `filters` from `start`, not above `to_seq`, with
-    /// each schema-type boundary resolved over `state` at `now`.
+    /// The selection of `filters` from `start`, not above `range`'s
+    /// `to_seq`, with each schema-type boundary resolved over `state` in
+    /// `range`.
     ///
     /// # Errors
     ///
@@ -46,15 +47,14 @@ impl Selection {
         state: &State,
         filters: Vec<Filter>,
         start: &Start,
-        to_seq: Option<Seq>,
-        now: OffsetDateTime,
+        range: &ReadRange,
     ) -> Result<Self, Error> {
         let rule = match start {
             Start::Beginning | Start::LatestN(_) | Start::Now => Rule::Filters,
             Start::AfterSeq(after) => Rule::After(*after),
             Start::Time(from) => Rule::CreatedFrom(*from),
             Start::LatestOfSchemaType(schema_type) => Rule::Boundaries(
-                LatestSchemaBoundaries::resolve(state, &filters, schema_type, to_seq, now),
+                LatestSchemaBoundaries::resolve(state, &filters, schema_type, range),
             ),
             _ => {
                 return Err(Error::NotSupported {
@@ -65,7 +65,7 @@ impl Selection {
         Ok(Self {
             filters,
             rule,
-            to_seq,
+            to_seq: range.to_seq,
         })
     }
 
@@ -81,7 +81,11 @@ impl Selection {
 
     /// Whether `event` is selected at `now`.
     pub(crate) fn accepts(&self, event: &Event, now: OffsetDateTime) -> bool {
-        if !within(event, self.to_seq, now) {
+        let range = ReadRange {
+            to_seq: self.to_seq,
+            now,
+        };
+        if !within(event, &range) {
             return false;
         }
         let metadata = &event.metadata;

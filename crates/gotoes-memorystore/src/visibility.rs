@@ -23,8 +23,20 @@ pub(crate) fn expired(event: &Event, now: OffsetDateTime) -> bool {
     expires_at(event).is_some_and(|expires_at| expires_at <= now)
 }
 
-/// Whether `event` is visible at `now` and not above `to_seq`. Go:
-/// `eventMatchesRange` with only `ToSequence` set.
-pub(crate) fn within(event: &Event, to_seq: Option<Seq>, now: OffsetDateTime) -> bool {
-    !expired(event, now) && to_seq.is_none_or(|to_seq| event.metadata.seq <= to_seq)
+/// The events a read sees: those not above `to_seq` and not expired at
+/// `now`.
+pub(crate) struct ReadRange {
+    /// The highest sequence the read returns, or `None` for no limit.
+    pub(crate) to_seq: Option<Seq>,
+    /// The time of the read.
+    pub(crate) now: OffsetDateTime,
+}
+
+/// Whether `event` is in `range`: visible at its time and not above its
+/// `to_seq`. Go: `eventMatchesRange` with only `ToSequence` set.
+pub(crate) fn within(event: &Event, range: &ReadRange) -> bool {
+    !expired(event, range.now)
+        && range
+            .to_seq
+            .is_none_or(|to_seq| event.metadata.seq <= to_seq)
 }

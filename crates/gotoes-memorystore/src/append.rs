@@ -105,12 +105,37 @@ impl<'s> Batch<'s> {
                 (earlier.content(), None),
             ));
         }
-        let seq = next_seq(self.state.highest, position)?;
-        let event = stored_event(&prepared, position, seq, self.now, patched.into_owned())?;
+        let (seq, event) = self.stored_event(&prepared, position, patched.into_owned())?;
         self.written.insert(prepared.key, written);
         self.seqs.push(seq);
         self.accepted.push(event);
         Ok(())
+    }
+
+    /// The event at `position` as stored, with `data`, its data with
+    /// sequence references patched, and its sequence, the next after the
+    /// store's highest. Go: `memoryEvent`.
+    fn stored_event(
+        &self,
+        prepared: &PreparedEvent,
+        position: usize,
+        data: Vec<u8>,
+    ) -> Result<(Seq, Event), Error> {
+        let seq = next_seq(self.state.highest, position)?;
+        let not_json = |detail: String| Error::PatchedData { position, detail };
+        let text = String::from_utf8(data).map_err(|error| not_json(error.to_string()))?;
+        let data = RawValue::from_string(text).map_err(|error| not_json(error.to_string()))?;
+        let mut metadata = EventMetadata::new(
+            seq,
+            prepared.key.clone(),
+            self.now,
+            prepared.schema_type.clone(),
+            prepared.origin.clone(),
+        );
+        if let Some(expires_at) = prepared.erasure_expires_at {
+            metadata = metadata.with_erasure(ErasureConfig::at(expires_at));
+        }
+        Ok((seq, Event { metadata, data }))
     }
 
     /// The stored event with `key`: its content and its sequence.
@@ -167,30 +192,6 @@ fn duplicate(schema_type: &str, data: &[u8], stored: (EventContent<'_>, Option<S
         Some(reason) => Error::IdempotencyConflict { seq, reason },
         None => Error::EventAlreadyExists { seq },
     }
-}
-
-/// The event as stored. Go: `memoryEvent`.
-fn stored_event(
-    prepared: &PreparedEvent,
-    position: usize,
-    seq: Seq,
-    created: OffsetDateTime,
-    data: Vec<u8>,
-) -> Result<Event, Error> {
-    let not_json = |detail: String| Error::PatchedData { position, detail };
-    let text = String::from_utf8(data).map_err(|error| not_json(error.to_string()))?;
-    let data = RawValue::from_string(text).map_err(|error| not_json(error.to_string()))?;
-    let mut metadata = EventMetadata::new(
-        seq,
-        prepared.key.clone(),
-        created,
-        prepared.schema_type.clone(),
-        prepared.origin.clone(),
-    );
-    if let Some(expires_at) = prepared.erasure_expires_at {
-        metadata = metadata.with_erasure(ErasureConfig::at(expires_at));
-    }
-    Ok(Event { metadata, data })
 }
 
 /// Stores the accepted events and returns their sequences. Go:
