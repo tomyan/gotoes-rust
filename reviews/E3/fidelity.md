@@ -1,7 +1,9 @@
-Commit: f8e375e6770740fdd9e28a84d526a2a6cd33c82e
+Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
 Verdict: pass
 
 # Slice E3: test fidelity review, round 4
+
+Confirmed at 9798fe0: `git diff --stat f8e375e 9798fe0` touches only TIDY.md (E3 item 11) and `reviews/`, so no test or code changed since round 4; the verdict stands.
 
 Go reference: `/home/user/gotoes` at d9c89c7. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 646 tests passed, none skipped.
 

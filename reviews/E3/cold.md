@@ -1,5 +1,14 @@
-Commit: f8e375e6770740fdd9e28a84d526a2a6cd33c82e
+Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
 Verdict: pass
+
+Confirm at 9798fe0 (2026-12-05). `git diff --stat f8e375e 9798fe0`
+touches only `TIDY.md` and `reviews/E3/`, so no code or test changed.
+`TIDY.md` slice E3 item 11 now records c03 as refused; the test it names,
+`given_two_reads_on_one_store_within_a_second_then_the_second_does_not_load_the_watermark_again`,
+is in `crates/gotoes-postgres/src/database_tests/read_tests/seam_tests.rs`,
+and the text is plain, literal and in British spelling.
+`timeout 300 scripts/check fast` exited 0 (1959 tests, all passing). The
+review at f8e375e below stands.
 
 Re-confirmation of slice E3 at f8e375e, after the confirm pass at
 ba269e4.

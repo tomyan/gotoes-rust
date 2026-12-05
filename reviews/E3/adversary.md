@@ -1,5 +1,7 @@
-Commit: f8e375e6770740fdd9e28a84d526a2a6cd33c82e
+Commit: 9798fe074eb3f1510affa5a74ae60447f1497a71
 Verdict: pass
+
+Confirm at 9798fe0 (2026-12-05): `git diff --stat f8e375e 9798fe0` touches only TIDY.md and reviews/E3/; TIDY.md slice E3 item 11 records c03 as refused, as below; the verdict at f8e375e stands.
 
 # Slice E3: test adversary, confirm of round 2 on the final commit (f8e375e)
 
