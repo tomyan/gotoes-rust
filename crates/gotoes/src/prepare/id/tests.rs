@@ -47,38 +47,28 @@ fn given_the_same_millisecond_then_the_last_random_part_is_stepped_by_one_to_two
  {
     let last = Ulid::from_parts(MILLIS, 1000);
     for (drawn, step) in [
-        ([0, 0, 0, 0], 1),
-        ([0, 0, 0, 1], 2),
-        ([0xff, 0xff, 0xff, 0xfe], 0xffff_ffff),
+        ([0, 0, 0, 0, 0, 0, 0, 0], 1),
+        ([0, 0, 0, 0, 0, 0, 0, 1], 2),
+        ([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xfe], 0xffff_ffff),
+        ([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff], 1),
+        ([0, 0, 0, 1, 0, 0, 0, 1], 3),
+        ([0xff; 8], 1),
     ] {
         let next = next_ulid(Some(last), MILLIS, &mut bytes(&[&drawn])).expect("a ULID");
         assert_eq!(next, Ulid::from_parts(MILLIS, 1000 + step), "{drawn:?}");
     }
 }
 
-// Go: random draws again past its bound.
-#[test]
-fn given_thirty_two_bits_past_the_bound_then_the_step_is_drawn_again() {
-    let last = Ulid::from_parts(MILLIS, 1000);
-    let next = next_ulid(
-        Some(last),
-        MILLIS,
-        &mut bytes(&[&[0xff; 4], &[0xff; 4], &[0, 0, 0, 4]]),
-    )
-    .expect("a ULID");
-    assert_eq!(next, Ulid::from_parts(MILLIS, 1005));
-}
-
 // No Go test: Go's Make panics on ErrMonotonicOverflow.
 #[test]
 fn given_a_step_past_eighty_bits_then_a_new_random_part_is_drawn() {
     let last = Ulid::from_parts(MILLIS, MAX_RANDOM - 1);
-    let at_the_top = next_ulid(Some(last), MILLIS, &mut bytes(&[&[0, 0, 0, 0]])).expect("a ULID");
+    let at_the_top = next_ulid(Some(last), MILLIS, &mut bytes(&[&[0; 8]])).expect("a ULID");
     assert_eq!(at_the_top.random(), MAX_RANDOM);
     let past = next_ulid(
         Some(last),
         MILLIS,
-        &mut bytes(&[&[0, 0, 0, 1], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 9]]),
+        &mut bytes(&[&[0, 0, 0, 0, 0, 0, 0, 1], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 9]]),
     )
     .expect("a ULID");
     assert_eq!(past, Ulid::from_parts(MILLIS, 9));
@@ -117,4 +107,25 @@ fn given_random_bytes_with_every_bit_set_then_the_random_part_is_eighty_bits() {
     let next = next_ulid(None, MILLIS, &mut bytes(&[&[0xff; 10]])).expect("a ULID");
     assert_eq!(next.random(), MAX_RANDOM);
     assert_eq!(next.timestamp_ms(), MILLIS);
+}
+
+// No Go test: the random parts come from the operating system, so ids of
+// different milliseconds do not share them, and some use the top bits.
+#[test]
+fn given_ids_of_many_milliseconds_when_made_then_their_random_parts_are_drawn() {
+    let start = time::macros::datetime!(2030-01-01 00:00:00 UTC);
+    let randoms: Vec<u128> = (0..32)
+        .map(|offset| {
+            let id = super::new_ulid(start + time::Duration::milliseconds(offset)).expect("a ULID");
+            Ulid::from_string(&id).expect("a ULID").random()
+        })
+        .collect();
+    assert!(
+        randoms.iter().any(|random| random >> 64 != 0),
+        "{randoms:?}"
+    );
+    assert!(
+        randoms.windows(2).all(|pair| pair[0] != pair[1]),
+        "{randoms:?}"
+    );
 }

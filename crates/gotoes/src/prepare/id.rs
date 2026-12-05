@@ -19,9 +19,9 @@ mod tests;
 /// monotonic entropy for the process.
 static LAST: Mutex<Option<Ulid>> = Mutex::new(None);
 
-/// The largest step between two ids of one millisecond: Go's
-/// `math.MaxUint32` increment bound, exclusive, so 2^32 - 2 added to 1.
-const MAX_STEP: u64 = u32::MAX as u64 - 1;
+/// How many steps there are between two ids of one millisecond: Go's
+/// `math.MaxUint32` increment bound, exclusive, so steps 1 to 2^32 - 1.
+const STEPS: u64 = u32::MAX as u64;
 
 /// The largest random part, 80 bits.
 const MAX_RANDOM: u128 = (1 << 80) - 1;
@@ -60,17 +60,14 @@ fn next_ulid(
     Ok(Ulid::from_parts(millis, u128::from_be_bytes(bytes)))
 }
 
-/// A step from 1 to 2^32 - 1, each equally likely: 32 random bits, drawn
-/// again while they are above [`MAX_STEP`]. Go: `MonotonicEntropy.random`.
+/// A step from 1 to 2^32 - 1: 64 random bits reduced modulo 2^32 - 1,
+/// plus 1. Go draws the same range uniformly (`MonotonicEntropy.random`,
+/// `1 + Int63n(math.MaxUint32)`); the reduction favours the lowest
+/// values by at most one part in 2^32, and needs no loop.
 fn step(fill: &mut impl FnMut(&mut [u8]) -> Result<(), PrepareCause>) -> Result<u64, PrepareCause> {
-    loop {
-        let mut bytes = [0_u8; 4];
-        fill(&mut bytes)?;
-        let drawn = u64::from(u32::from_be_bytes(bytes));
-        if drawn <= MAX_STEP {
-            return Ok(drawn + 1);
-        }
-    }
+    let mut bytes = [0_u8; 8];
+    fill(&mut bytes)?;
+    Ok(u64::from_be_bytes(bytes) % STEPS + 1)
 }
 
 /// Fills `bytes` from the operating system's random source.
