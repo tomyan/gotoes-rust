@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Structural rules clippy does not cover. Each failure names the file and line.
-#   - a source file has at most 300 lines, a test file at most 500
+#   - a source file has at most 280 lines, a test file at most 500
 #   - tests are only in test files (tests/ directories, tests.rs, *_tests.rs):
 #     outside them, the only attribute that may name "test" is #[cfg(test)]
 #     on a "mod tests;" declaration
@@ -28,7 +28,7 @@ while IFS= read -r file; do
   if is_test_file "$file"; then
     [ "$lines" -le 500 ] || fail "$file has $lines lines; a test file has at most 500"
   else
-    [ "$lines" -le 300 ] || fail "$file has $lines lines; a source file has at most 300"
+    [ "$lines" -le 280 ] || fail "$file has $lines lines; a source file has at most 280"
     while IFS= read -r hit; do
       fail "$file:${hit%%:*}: a test outside a test file (move it to tests.rs, *_tests.rs or tests/)"
     done < <(grep -nE "$TEST_ATTRIBUTE_PATTERN" "$file" | grep -vE '^[0-9]+:\s*#\[cfg\(test\)\]\s*$' || true)

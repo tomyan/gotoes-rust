@@ -14,6 +14,14 @@ use gotoes::{
     check_reserved_key,
 };
 
+#[path = "support/assert_copy_type.rs"]
+mod assert_copy_type;
+#[path = "support/assert_value_type.rs"]
+mod assert_value_type;
+
+use assert_copy_type::assert_copy_type;
+use assert_value_type::assert_value_type;
+
 /// The name of each kind, reached by naming every variant.
 fn kind_name(kind: StoreErrorKind) -> &'static str {
     match kind {
@@ -221,10 +229,6 @@ fn given_the_small_enums_then_they_can_be_copied_and_kept_in_a_set() {
         .collect();
     assert_eq!(kinds.len(), 1);
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
-
-fn assert_copy_type<T: Copy>() {}
 
 #[test]
 fn given_each_error_type_then_it_has_the_traits_an_application_relies_on() {

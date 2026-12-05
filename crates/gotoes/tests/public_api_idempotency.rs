@@ -8,6 +8,14 @@ use gotoes::{
     idempotency_conflict_reason,
 };
 
+#[path = "support/assert_copy_type.rs"]
+mod assert_copy_type;
+#[path = "support/assert_value_type.rs"]
+mod assert_value_type;
+
+use assert_copy_type::assert_copy_type;
+use assert_value_type::assert_value_type;
+
 /// The Go constant for each reason, reached by naming every variant.
 fn go_constant(reason: IdempotencyConflictReason) -> &'static str {
     match reason {
@@ -85,10 +93,6 @@ fn given_only_public_items_then_a_reason_is_read_from_its_text() {
     );
     assert_eq!(refused.clone(), refused);
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
-
-fn assert_copy_type<T: Copy>() {}
 
 #[test]
 fn given_each_idempotency_type_then_it_has_the_traits_an_application_relies_on() {

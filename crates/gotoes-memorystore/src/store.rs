@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use gotoes::{Clock, DrawMarkerError, Event, EventKey, Seq, SystemClock, random_seq_ref_marker};
+use gotoes::{
+    Clock, DrawMarkerError, Event, EventKey, EventMetadata, Seq, SystemClock, random_seq_ref_marker,
+};
 
 use crate::lifecycle::Lifecycle;
 use crate::live::Subscribers;
@@ -116,6 +118,17 @@ impl State {
             .events
             .partition_point(|event| Some(event.metadata.seq) <= after);
         self.events.get(start..).unwrap_or_default()
+    }
+}
+
+/// The key `metadata` is stored under. Go: `eventKey`.
+pub(crate) fn key_of(metadata: &EventMetadata) -> EventKey {
+    EventKey {
+        owner: metadata.owner.clone(),
+        namespace: metadata.namespace.clone(),
+        aggregate_type: metadata.aggregate_type.clone(),
+        aggregate_id: metadata.aggregate_id.clone(),
+        id: metadata.id.clone(),
     }
 }
 

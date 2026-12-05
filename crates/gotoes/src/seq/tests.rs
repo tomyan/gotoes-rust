@@ -9,9 +9,7 @@ use std::error::Error as _;
 use super::{ParseSeqError, Seq, SeqOutOfRange};
 use crate::{StoreError, StoreErrorKind};
 
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
+use crate::fixture_tests::seq;
 
 #[test]
 fn given_an_integer_from_one_to_the_largest_then_it_is_a_sequence_holding_it() {

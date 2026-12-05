@@ -8,6 +8,14 @@ use gotoes::{
 };
 use time::OffsetDateTime;
 
+#[path = "support/assert_copy_type.rs"]
+mod assert_copy_type;
+#[path = "support/assert_value_type.rs"]
+mod assert_value_type;
+
+use assert_copy_type::assert_copy_type;
+use assert_value_type::assert_value_type;
+
 /// Go's string for each state, reached by naming every variant.
 fn state_name(state: HealthState) -> &'static str {
     match state {
@@ -156,10 +164,6 @@ fn given_a_reserved_key_then_it_is_refused_with_a_standard_error_naming_the_key(
     );
     assert_ne!(gap_markers, error);
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
-
-fn assert_copy_type<T: Copy>() {}
 
 #[test]
 fn given_each_health_type_then_it_has_the_traits_an_application_relies_on() {

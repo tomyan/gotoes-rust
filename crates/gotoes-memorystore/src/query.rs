@@ -5,8 +5,9 @@
 use gotoes::{Clock, Delivery, Event, Filter, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
-use crate::selection::{Selection, expired};
+use crate::selection::Selection;
 use crate::store::State;
+use crate::visibility::{ReadRange, expired};
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -47,7 +48,11 @@ impl<C: Clock + 'static> MemoryStore<C> {
         }
         let state = self.read();
         refuse_uncommitted(&state, options)?;
-        let selection = Selection::new(&state, filters, &options.start, options.to_seq, now)?;
+        let range = ReadRange {
+            to_seq: options.to_seq,
+            now,
+        };
+        let selection = Selection::new(&state, filters, &options.start, &range)?;
         let selected: Vec<&Event> = selection.select(&state.events, now).collect();
         let keep = match &options.start {
             Start::LatestN(latest) => usize::try_from(latest.get()).unwrap_or(usize::MAX),

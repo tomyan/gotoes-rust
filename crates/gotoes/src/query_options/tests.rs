@@ -10,12 +10,8 @@ use time::macros::datetime;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::{Delivery, HistoricalRead, QueryOptions, Start};
-use crate::Seq;
 
-/// The sequence `value`, which the test knows is 1 or more.
-pub(super) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
+pub(super) use crate::fixture_tests::seq;
 
 /// The count `value`, which the test knows is 1 or more.
 fn latest(value: u32) -> NonZeroU32 {
