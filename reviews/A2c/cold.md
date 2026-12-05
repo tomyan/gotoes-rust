@@ -1,24 +1,21 @@
-Commit: fb3c261b1208d98e8cc25ebd7075746b9eb65678
+Commit: 231ec8112173349500fd95b5a40dbb20f8e2b6d8
 Verdict: pass
 
-Confirm pass of the cold review of slice A2c. Round 1 failed 10c72f76 with five findings. This pass checks each finding against fb3c261b (`git diff 10c72f7 fb3c261 -- . ':!reviews'`), and reviews the other changes made since: the `ModeGuard` fix, the new tests, and the `EventSeqRef` row's note on field-name case.
+Second confirm pass of the cold review of slice A2c. Round 1 failed 10c72f76 with five findings. The first confirm pass passed fb3c261b, with all five fixed and no new findings (the details are in this file's history). This pass reviews `git diff fb3c261 231ec81 -- . ':!reviews'`. That diff holds 4cc0c96, which adds one test and `TIDY.md` item 8, and the merge 231ec81 of origin/main at 458d056 (slice I5b).
 
-`scripts/check full` at fb3c261b: exit 0 ("full gate passed"). The working tree was clean at that commit.
+`scripts/check full` at 231ec81: exit 0 ("full gate passed"). The working tree was clean at that commit.
 
-## Earlier findings
+## Since fb3c261
 
-1. **Flaky ULID test: fixed.** The steps are now tested on `next_ulid`, given the bytes for each draw (`crates/gotoes/src/prepare/id/tests.rs`). Those tests do not touch the process-wide `LAST`. The prepare test (`prepare/tests.rs:262-276`) now asserts only the time part, and that two IDs differ. Both hold whatever other tests do to `LAST`. In round 1 the old test failed 14 times in 400 runs of `prepare::tests` at 16 threads. Now 300 runs of all `prepare::` tests at 16 threads gave 0 failures. The one test that still calls `new_ulid` (`id/tests.rs`, `given_ids_of_many_milliseconds_...`) uses times in 2030, which no other test uses. It asserts only that neighbouring random parts differ, and that holds even if `LAST` is changed between its calls.
-2. **ULID step size: fixed.** I checked it against `/root/go/pkg/mod/github.com/oklog/ulid/v2@v2.1.0/ulid.go`. `Make` uses `DefaultEntropy()` (lines 131-148), which is `Monotonic(rng, 0)` over a `math/rand` source. With an `inc` of 0, `Monotonic` uses `math.MaxUint32` (line 558). `random()` returns `1 + Int63n(MaxUint32)` (line 629), so a step is from 1 to 2^32 - 1. `MonotonicRead` continues the last value only in its own millisecond (lines 596-605). `crates/gotoes/src/prepare/id.rs:63-72` computes `u64 % (2^32 - 1) + 1`, which is the same range. Because 2^64 ≡ 1 (mod 2^32 - 1), only the step 1 is drawn more often, by one value in 2^64. The MAPPING row states that bias, as at most one part in 2^32, which is a true upper bound. An overflow past 80 bits draws a new random part (`id.rs:52-60`). That is recorded in `TIDY.md` item 4, whose overflow estimate is now computed for steps up to 2^32. `id.rs`, the prepare row of `MAPPING.md` and `TIDY.md` item 4 now describe Go's step correctly. The case where Go's last random part is zero (it draws again, line 597) has probability 2^-80 and does not matter.
-3. **`PreparedEvent` and a server building one by hand: fixed.** `prepare.rs:60-62` now says that a hand-built one has had none of Go's checks, which agrees with the row and `TIDY.md` item 1.
-4. **"Decoded payload": fixed.** `prepare.rs:55-58` now says "the copy of the caller's payload with its references resolved".
-5. **The Go test name: fixed.** `registry/tests.rs` now names `TestEvent_TypeSafety` for both its successful and its failed assertion.
+- **The key is checked before the ULID is made.** `crates/gotoes/src/prepare/tests.rs`, the last test, prepares at one nanosecond before 1970, where no ULID can be made, with no ID. It asserts that an empty aggregate type is refused as `AggregateTypeRequired`, and an empty aggregate ID as `AggregateIdRequired`. It does not get `IdTimeOutOfRange`. This is Go's order (`internal/store/append.go:43-54`: type, ID, then `ulid.Make()`). The test names its Go source. It changes no library code.
+- **`TIDY.md` item 8.** R1 records an adversary survivor that is not tested. `new_ulid` could stop continuing from the process-wide last ID, and no test would fail. The reason it gives is true: round 1, finding 1 of this review showed that a test reading that process-wide state from parallel test threads is flaky. The item sends the choice of design to slice E2b. R2 is closed by the test above. Both statements match the code.
 
-## Changes since round 1
+## The merge
 
-- `ModeGuard` (`crates/gotoes/src/payload/encoding.rs:27-63`). At 10c72f76, `finish` took `previous` and put it back, and then `Drop` ran and wrote `None` over it. That cleared the outer mode whenever a payload's `Serialize` prepared another event. The `restored` flag stops the second write. `encode_replacing` still restores only through `Drop`, which is correct. The new test, `reference_tests.rs`, `given_a_payload_that_prepares_an_event_while_encoded_when_prepared_then_its_own_references_are_kept`, covers the nested case.
-- The `EventSeqRef` row now also records that Go matches `batch_index` whatever its case, and that Rust does not. That matches the rule the event model's row already states for field names that differ in case, so it is not a new decision.
-- The other new tests (`payload/tests.rs`, `seq()`; `reference_tests.rs`, a payload that fails to encode after a reference; `registry/tests.rs`, Go's quoting of a schema type with a control character, and `Debug` order) change no library code.
+- **This slice's code is intact.** `git diff ba372f0 4cc0c96` (the slice on its base) and `git diff 458d056 231ec81` (the slice on top of main), outside `MAPPING.md`, `TIDY.md` and `reviews/`, differ only in one blob-hash line. That line is the `index` line of `crates/gotoes-postgres/public-surface.txt`, whose base changed in I5b. The hunk itself is the same: the two `src/append/prepared.rs` derive lines are removed.
+- **The gotoes-postgres swap is intact.** Against main, the slice changes only `src/append/prepared.rs` (the stand-in replaced by `pub(crate) use gotoes::{EventKey, PreparedEvent};`) and those two lines of `public-surface.txt` in gotoes-postgres. None of its tests changes.
+- **`MAPPING.md` and `TIDY.md` are intact.** The lines the slice adds and removes against main are the same, line for line, as against ba372f0. In the buffer section the conflict is resolved as described. Main's row "Go's buffer driven with sequences of 0 and below" is byte-identical to 458d056's (`MAPPING.md:331`). This slice's `registry.DecodeCopy` row follows it (`MAPPING.md:332`).
 
-## New findings
+## Findings
 
 None.

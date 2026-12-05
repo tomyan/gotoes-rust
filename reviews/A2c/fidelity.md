@@ -1,9 +1,9 @@
-Commit: fb3c261b1208d98e8cc25ebd7075746b9eb65678
+Commit: 231ec8112173349500fd95b5a40dbb20f8e2b6d8
 Verdict: pass
 
-# Slice A2c: test fidelity review, round 2
+# Slice A2c: test fidelity review, round 3
 
-Base `ba372f0`, Go reference `d9c89c7`. Round 1 reviewed `10c72f7` and failed it. This round reviews the changes since then (`git diff 10c72f7 fb3c261 -- . ':!reviews'`) and checks again every Go test listed below. `timeout 300 cargo nextest run -p gotoes`: 332 tests run, 332 passed, 0 skipped.
+Base `ba372f0`, Go reference `d9c89c7`. Round 1 reviewed `10c72f7` and failed it. Round 2 reviewed `fb3c261` and passed it. This round reviews the changes since `fb3c261` (`git diff fb3c261 231ec81 -- . ':!reviews'`); the section "Round 3 changes" at the end covers them. The table below is round 2's and still holds at `231ec81`: no ported test or MAPPING row of this slice changed. `timeout 300 cargo nextest run -p gotoes`: 333 tests run, 333 passed, 0 skipped.
 
 Rust paths below are relative to `crates/gotoes/`. "MAPPING row X" means the row of `MAPPING.md`, Area A, section "Payload typing (slice A2c)", whose Go column is X.
 
@@ -122,5 +122,13 @@ These are ported against `PreparedEvent::prepare`, as the MAPPING row `registry.
    - the registry's `Debug` output is in order;
    - `EventSeqRef::seq` returns `None` below 1.
    Each says "No Go test".
+
+Nothing is missing or weakened.
+
+## Round 3 changes (fb3c261 to 231ec81)
+
+1. **New test, supported by Go's source.** `src/prepare/tests.rs` `given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then_the_aggregate_type_is_refused`. Go's `PrepareEvent` (`internal/store/append.go:43-54`) checks the aggregate type, then the aggregate ID, then the payload, and only after that calls `ulid.Make()`. The test prepares at a time before 1970, where no ULID can be made, and checks that the cause is the missing key value, so the ULID is made after the checks, as in Go. Its name mentions only the aggregate type, but it also covers the aggregate ID. That is a naming point and not a fidelity issue.
+2. **TIDY.md item 8 (adversary survivors).** R1 says nothing checks that ids made in one millisecond increase across calls of `prepare`. None of the Go test files this review covers tests that behaviour, so no Go test is lost or weakened. `src/prepare/id/tests.rs` tests the stepping itself against oklog/ulid v2.1.0 (round 2, note 1). R2 is closed by the test in item 1.
+3. **Merge of origin/main at 458d056 (slice I5b).** It changes `gotoes-postgres`, TIDY.md entries that are not A2c's, and MAPPING.md rows outside the section "Payload typing (slice A2c)". None of the MAPPING.md changes touches a row this report cites. Two new TIDY entries say slice I5b left the append's `PreparedEvent` and its sequences to A2c and later slices; neither affects A2c's tests. No file under `crates/gotoes/` changed except `src/prepare/tests.rs` (item 1).
 
 Nothing is missing or weakened.
