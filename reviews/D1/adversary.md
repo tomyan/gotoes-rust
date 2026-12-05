@@ -1,0 +1,313 @@
+Commit: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8
+Verdict: fail
+
+# Test-adversary review of slice D1 (`gotoes-projection`), round 1 of 2
+
+Reviewed: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8 (the merge of slice
+commit 979754f into main), against base 0aba94d. Go reference:
+`projection/` at d9c89c7. Each variant was applied in a scratch worktree
+and run with `timeout 120 cargo nextest run -p gotoes-projection` (53
+tests). The baseline passes. Survivors were also run against the doc tests
+(`cargo test -p gotoes-projection --doc`). `scripts/check full` runs those
+doc tests, but the rule measures by `cargo nextest run`.
+
+## Summary
+
+| # | Variant | Caught by | Class |
+|---|---------|-----------|-------|
+| 1 | Loader opens a historical query, not a live one | none (nor any doc test) | (a) |
+| 2 | Writer passes version 1 to `rollup_id`, not the configured version | none (nor any doc test) | (a) |
+| 3 | Writer writes version 1 into the rollup, not the configured version | none (nor any doc test) | (a) |
+| 4 | `WriterConfig::new` does not check for an empty origin actor | no nextest test; only the `WriterConfig` doc test | (a) |
+| 5 | `WriterConfig::new` checks the actor before the projection | none | (b) |
+| 6 | Fast load's `Stored` accepts an absent `state` | none | (b) |
+| 7 | SHA-256 writes the bit length as 32 bits | none | bound beyond tested sizes (listed below) |
+| 8 | Latest rollup read from the beginning, not `LatestN(1)` | `loader::a_fast_load_starts_at_the_newer_rollup_and_both_are_kept` | caught |
+| 9 | `through_sequence >= seq` weakened to `>` | `errors::a_rollup_through_its_own_sequence_or_below_zero_is_refused` | caught |
+| 10 | Duplicate taken as success whatever its kind | `errors::another_refusal_and_a_fold_error_are_write_errors` | caught |
+| 11 | Live query always starts at the beginning | 5 tests (loader and writer) | caught |
+| 12 | Boundary step leaves the position at `None` | `errors::a_rollup_is_loaded_with_any_version_and_through_zero_or_below_its_sequence` | caught |
+| 13 | `Rollup::state` loses `present` | `rollup::tests::absent_and_null_fields_and_bad_values_are_refused` | caught |
+| 14 | Only the first source schema type is checked for empty | `scope::tests::each_other_rule_is_refused_with_its_error` | caught |
+| 15 | Fold position set to `max(position, seq)` | none; equivalent (the guard above makes `seq > position`) | not wrong |
+
+## Surviving variants
+
+### 1. The loader's query is historical (class (a))
+
+```diff
+-use gotoes::{Delivery, EventStore, QueryOptions, Seq, Start, StreamPosition, StreamState};
++use gotoes::{EventStore, QueryOptions, Seq, Start, StreamPosition, StreamState};
+@@ Loader::fast_load
+         let options = QueryOptions::default()
+-            .with_start(start)
+-            .with_delivery(Delivery::Live);
++            .with_start(start);
+```
+
+No test caught it. Every loader test reads exactly the number of steps that
+history already holds, so a stream that ends after history gives the same
+result. Go's `FastLoad` sets `Stream: true`, and `Loader` is documented as
+"a live fold". An application that waits on `next()` for new quotes gets
+`None` once history has been read. Forgetting the delivery option is an
+easy mistake to make.
+Test needed: open a fast load and read the steps for the existing events.
+Then append a scope event and require `next_step` to return it, with its
+sequence, within `DEADLINE`. Go's loader tests do not do this, so the new
+test would not be a port.
+
+### 2. The writer's rollup ID ignores the version (class (a))
+
+```diff
+@@ build (src/writer.rs)
+     let id = rollup_id(
+         config.projection(),
+-        config.version(),
++        std::num::NonZeroU32::MIN,
+         scope.owner(),
+         through_seq,
+     );
+```
+
+No test caught it. Every writer test uses version `NonZeroU32::MIN`, and
+`assert_rollup_identity` computes the expected ID with version 1.
+`rollup_id` itself is tested with several versions, but no test checks the
+writer's call to it with any version other than 1. With this variant, a
+version 2 writer whose rollup covers the same events as an existing version
+1 rollup gets that rollup's ID. The store reports the event as already
+appended, so the write returns the version 1 rollup's sequence and writes
+nothing. A new version is the documented step after a reducer changes
+(`Reducer` doc), so applications will send these inputs.
+Test needed: write with a configuration of version 2 (or above). Require
+the stored event's ID to equal
+`rollup_id("counter_projection", 2, "scope-a", through)`, and require it to
+differ from the version 1 ID.
+
+### 3. The writer's rollup records version 1 (class (a))
+
+```diff
+@@ build (src/writer.rs)
+     let rollup = Rollup {
+         projection: config.projection().to_owned(),
+-        version: config.version(),
++        version: std::num::NonZeroU32::MIN,
+         through_seq,
+         state: fold.into_state(),
+     };
+```
+
+No test caught it, for the same reason as variant 2: the stored-JSON check
+in `writer::a_fast_load_from_a_rollup_and_a_tail_matches_a_full_replay`
+expects `"version": 1` and uses a version 1 configuration.
+Test needed: the version 2 write of variant 2. It should also require
+`written.rollup.version == 2` and `"version": 2` in the stored JSON.
+
+### 4. No check for an empty origin actor (class (a))
+
+```diff
+@@ WriterConfig::new
+         if projection.is_empty() {
+             return Err(WriterConfigError::EmptyProjection);
+         }
+-        if origin.actor.is_empty() {
+-            return Err(WriterConfigError::EmptyOriginActor);
+-        }
+```
+
+It passes `cargo nextest run`. In nextest, `EmptyOriginActor` is only ever
+constructed directly (`public_api.rs`, `traits.rs`). Only the doc test on
+`WriterConfig` (`src/writer/config.rs`, line 16) refuses the variant, and
+only `scripts/check full` runs that doc test. With the variant, an
+application that passes `Origin::default()` writes rollups with an empty
+origin, which Go's `NewWriter` refuses.
+Test needed: in the nextest suite,
+`WriterConfig::new("counter_projection", NonZeroU32::MIN, scope, Origin::default())`
+must return `Err(WriterConfigError::EmptyOriginActor)`.
+
+### 5. The configuration checks in the wrong order (class (b))
+
+```diff
+@@ WriterConfig::new
+         let projection = projection.into();
+-        if projection.is_empty() {
+-            return Err(WriterConfigError::EmptyProjection);
+-        }
+         if origin.actor.is_empty() {
+             return Err(WriterConfigError::EmptyOriginActor);
+         }
++        if projection.is_empty() {
++            return Err(WriterConfigError::EmptyProjection);
++        }
+```
+
+No test caught it, including the doc tests. Go's `NewWriter` checks the
+projection first, and the method's doc says "`EmptyProjection` ..., then
+`EmptyOriginActor`". The variant returns a different error only when the
+projection and the actor are both empty. An author could write the checks
+in either order without noticing.
+Test needed: `WriterConfig::new("", NonZeroU32::MIN, scope, Origin::default())`
+must return `Err(WriterConfigError::EmptyProjection)`. This is the
+counterpart of `scope::tests::the_first_rule_broken_in_go_order_is_the_one_named`.
+
+### 6. Fast load accepts a rollup with no `state` (class (b))
+
+```diff
+@@ struct Stored<T> (src/loader/latest.rs)
+     through_sequence: i64,
+-    #[serde(deserialize_with = "present")]
+     state: T,
+```
+
+No test caught it, including the doc tests. The approved `Loader` row says
+`state` "must be present". The test that drops `state`
+(`errors::a_rollup_of_another_state_type_is_refused`, third payload) uses
+`CounterState`, and serde refuses an absent field of a struct type whatever
+the attribute. Only a state type that may be absent in JSON (an `Option`,
+such as the crate's own `Lowest(Option<u64>)` example) shows the
+difference. With the variant, such a rollup loads as the `None` state and
+gives no `DecodeRollup`. `Writer` never writes a rollup without `state`, so
+the input comes only from another writer or from a damaged event. Leaving
+the attribute off the second struct is an easy mistake; the attribute on
+`Rollup` itself is tested.
+Test needed: a fast load over a stored rollup
+`{"projection":"p","version":1,"through_sequence":1}` for a state type
+whose JSON may be `null` (for example `Option<i64>` or `Lowest`) must give
+`FastLoadError::DecodeRollup`.
+
+## Bound beyond every size the tests use (does not fail the slice)
+
+### 7. SHA-256 writes the message length in bits as 32 bits
+
+```diff
+@@ fn padded (src/sha256.rs)
+-    message.extend_from_slice(&bits.to_be_bytes());
++    message.extend_from_slice(&[0; 4]);
++    message.extend_from_slice(&(bits as u32).to_be_bytes());
+```
+
+No test caught it. The digest is wrong only for messages of 512 MiB or
+more, which is far larger than any rollup-ID identity. The tests cover a
+range of sizes: the padding cases of 3 to 128 bytes, the FIPS examples and
+one million bytes. The rule therefore lets this variant through. A test
+that would refuse it needs a message of 512 MiB or more, which is too slow
+for the 30-second suite.
+
+## Class (c) variants that passed
+
+None. Variants of class (c) were not pursued: hard-coding the projection
+name or origin to the values the tests use, or singling out one sequence.
+
+## Variants caught
+
+The test that refused each one is in the table above. Variant 15 is equivalent to the original and is shown only for completeness.
+
+### 8. `latest_from_beginning`
+
+```diff
+@@ -50,7 +50,7 @@ where
+         .filter()
+         .clone()
+         .with_schema_types([<Rollup<T> as Payload>::SCHEMA_TYPE]);
+-    let latest = QueryOptions::default().with_start(Start::LatestN(NonZeroU32::MIN));
++    let latest = QueryOptions::default().with_start(Start::Beginning);
+     let mut events = pin!(store.query_events(vec![rollups], latest).await);
+     let Some(item) = poll_fn(|context| events.as_mut().poll_next(context)).await else {
+         return Ok(None);
+```
+
+### 9. `through_ge_to_gt`
+
+```diff
+@@ -59,7 +59,7 @@ where
+     let stored: Stored<T> = serde_json::from_str(event.data.get())
+         .map_err(|error| FastLoadError::DecodeRollup(Arc::new(error)))?;
+     let seq = event.metadata.seq;
+-    if stored.through_sequence < 0 || stored.through_sequence >= seq.get() {
++    if stored.through_sequence < 0 || stored.through_sequence > seq.get() {
+         return Err(FastLoadError::RollupThroughSeq {
+             through_seq: stored.through_sequence,
+             seq,
+```
+
+### 10. `existing_ignores_kind`
+
+```diff
+@@ -152,7 +152,7 @@ where
+ /// `Writer.Write`.
+ fn existing<E: StoreError, R>(error: E) -> Result<gotoes::Seq, WriteError<E, R>> {
+     match error.existing_seq() {
+-        Some(seq) if error.kind() == StoreErrorKind::EventAlreadyExists => Ok(seq),
++        Some(seq) => Ok(seq),
+         _ => Err(WriteError::Store(error)),
+     }
+ }
+```
+
+### 11. `start_from_beginning_always`
+
+```diff
+@@ -54,7 +54,7 @@ impl<S: EventStore, R: Reducer> Loader<S, R> {
+         let start = boundary
+             .as_ref()
+             .and_then(|boundary| boundary.through_seq)
+-            .map_or(Start::Beginning, Start::AfterSeq);
++            .map_or(Start::Beginning, |_| Start::Beginning);
+         let options = QueryOptions::default()
+             .with_start(start)
+             .with_delivery(Delivery::Live);
+```
+
+### 12. `boundary_position_rollup_seq`
+
+```diff
+@@ -97,7 +97,7 @@ impl<S: EventStore, R: Reducer> Loader<S, R> {
+     /// and position as they were.
+     pub async fn next(&mut self) -> Option<Result<StreamState, FoldError<S::Error, R::Error>>> {
+         if let Some(boundary) = self.boundary.take() {
+-            self.fold.resume(boundary.state, boundary.through_seq);
++            self.fold.resume(boundary.state, None);
+             let position = boundary
+                 .through_seq
+                 .map_or_else(StreamPosition::default, |seq| {
+```
+
+### 13. `rollup_state_optional`
+
+```diff
+@@ -53,7 +53,6 @@ pub struct Rollup<S> {
+     pub through_seq: Option<Seq>,
+     /// The projection's state after that event. It must be present in
+     /// the JSON; whether it may be `null` is `S`'s to decide.
+-    #[serde(deserialize_with = "present")]
+     pub state: S,
+ }
+ 
+```
+
+### 14. `schema_first_only`
+
+```diff
+@@ -125,7 +125,7 @@ fn check(filter: &Filter) -> Result<(), ScopeError> {
+     if filter.schema_types.is_empty() {
+         return Err(ScopeError::NoSourceSchemaTypes);
+     }
+-    if filter.schema_types.iter().any(String::is_empty) {
++    if filter.schema_types.first().is_some_and(String::is_empty) {
+         return Err(ScopeError::EmptySourceSchemaType);
+     }
+     Ok(())
+```
+
+### 15. `fold_position_max`
+
+```diff
+@@ -132,7 +132,7 @@ impl<R: Reducer> Fold<R> {
+             .reducer
+             .reduce(&self.state, event)
+             .map_err(|source| ReduceError { seq, source })?;
+-        self.position = Some(seq);
++        self.position = Some(self.position.map_or(seq, |p| p.max(seq)));
+         Ok(())
+     }
+ 
+```
