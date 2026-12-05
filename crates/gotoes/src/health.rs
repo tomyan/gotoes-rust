@@ -282,8 +282,10 @@ impl FromStr for HealthCondition {
     }
 }
 
-/// A store that reports its [`Health`].
-pub trait HealthReporter {
+/// A store that reports its [`Health`]. `Send + Sync`, as the store
+/// traits are, so that a server can hold a store as
+/// `Arc<dyn HealthReporter>` across tasks.
+pub trait HealthReporter: Send + Sync {
     /// The store's health now, from state it already tracks.
     fn health(&self) -> Health;
 }

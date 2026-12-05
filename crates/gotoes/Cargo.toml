@@ -1,7 +1,7 @@
 [package]
 name = "gotoes"
 version = "0.0.0"
-description = "Event sourcing: the event model, filters, query options and sequence reference markers."
+description = "Event sourcing: the event model, filters, query options, sequence reference markers, and the store and stream traits."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,11 +11,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures-core = { workspace = true }
 getrandom = { workspace = true, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
 ulid = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 time = { workspace = true, features = ["macros"] }

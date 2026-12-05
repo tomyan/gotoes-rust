@@ -1,36 +1,152 @@
-src/error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-src/error.rs: #[non_exhaustive]
-src/error.rs: pub enum StoreErrorKind {
-src/error.rs: StreamClosed,
-src/error.rs: StoreNotStarted,
-src/error.rs: StoreClosed,
-src/error.rs: StoreReadOnly,
-src/error.rs: PrimaryUnavailable,
-src/error.rs: ReplicaBehind,
-src/error.rs: SequenceNotCommitted,
-src/error.rs: EventAlreadyExists,
-src/error.rs: IdempotencyConflict,
-src/error.rs: EventNotFound,
-src/error.rs: NotSupported,
-src/error.rs: EventEvicted,
-src/error.rs: ReservedKey,
-src/error.rs: InvalidSeqRef,
-src/error.rs: Other,
-src/error.rs: impl StoreErrorKind {
-src/error.rs: #[must_use]
-src/error.rs: pub const fn as_str(self) -> &'static str {
-src/error.rs: impl fmt::Display for StoreErrorKind {
-src/error.rs: pub trait StoreError: std::error::Error {
-src/error.rs: fn kind(&self) -> StoreErrorKind;
-src/error.rs: fn is_stream_closed(&self) -> bool {
-src/error.rs: fn is_store_not_started(&self) -> bool {
-src/error.rs: fn is_store_closed(&self) -> bool {
-src/error.rs: fn is_store_read_only(&self) -> bool {
-src/error.rs: fn is_primary_unavailable(&self) -> bool {
-src/error.rs: fn is_replica_behind(&self) -> bool {
-src/error.rs: fn is_sequence_not_committed(&self) -> bool {
-src/error.rs: fn is_event_already_exists(&self) -> bool {
-src/error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/backoff/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/backoff/error.rs: #[non_exhaustive]
+src/backoff/error.rs: pub enum BackoffError<E> {
+src/backoff/error.rs: Stream(E),
+src/backoff/error.rs: RetriesExceeded,
+src/backoff/error.rs: impl<E: fmt::Display> fmt::Display for BackoffError<E> {
+src/backoff/error.rs: impl<E: std::error::Error> std::error::Error for BackoffError<E> {
+src/backoff/error.rs: impl<E: StoreError> StoreError for BackoffError<E> {
+src/backoff/options.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/backoff/options.rs: pub struct BackoffOptions {
+src/backoff/options.rs: impl BackoffOptions {
+src/backoff/options.rs: pub const DEFAULT_INITIAL_BACKOFF: Duration = Duration::from_millis(10);
+src/backoff/options.rs: pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(5);
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn close_on_error(&self) -> bool {
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn max_error_retries(&self) -> Option<NonZeroU32> {
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn initial_backoff(&self) -> Duration {
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn max_backoff(&self) -> Duration {
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn with_close_on_error(mut self, close_on_error: bool) -> Self {
+src/backoff/options.rs: #[must_use]
+src/backoff/options.rs: pub const fn with_max_error_retries(mut self, max_error_retries: NonZeroU32) -> Self {
+src/backoff/options.rs: pub const fn with_initial_backoff(
+src/backoff/options.rs: mut self,
+src/backoff/options.rs: initial_backoff: Duration,
+src/backoff/options.rs: ) -> Result<Self, ZeroBackoff> {
+src/backoff/options.rs: pub const fn with_max_backoff(mut self, max_backoff: Duration) -> Result<Self, ZeroBackoff> {
+src/backoff/options.rs: impl Default for BackoffOptions {
+src/backoff/options.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/backoff/options.rs: #[non_exhaustive]
+src/backoff/options.rs: pub struct ZeroBackoff;
+src/backoff/options.rs: impl fmt::Display for ZeroBackoff {
+src/backoff/options.rs: impl std::error::Error for ZeroBackoff {}
+src/backoff/options.rs: impl StoreError for ZeroBackoff {
+src/backoff.rs: pub use error::BackoffError;
+src/backoff.rs: pub use options::{BackoffOptions, ZeroBackoff};
+src/backoff.rs: pub struct ErrorBackoff<S: Stream, C: Clock> {
+src/backoff.rs: impl<S, C, E> ErrorBackoff<S, C>
+src/backoff.rs: where
+src/backoff.rs: S: Stream<Item = Result<StreamEvent, E>>,
+src/backoff.rs: C: Clock,
+src/backoff.rs: E: StoreError,
+src/backoff.rs: {
+src/backoff.rs: pub fn new(events: S, clock: C, options: BackoffOptions) -> Self {
+src/backoff.rs: impl<S, C, E> Stream for ErrorBackoff<S, C>
+src/backoff.rs: where
+src/backoff.rs: S: Stream<Item = Result<StreamEvent, E>>,
+src/backoff.rs: C: Clock,
+src/backoff.rs: E: StoreError,
+src/backoff.rs: {
+src/backoff.rs: impl<S: Stream, C: Clock> Unpin for ErrorBackoff<S, C> {}
+src/backoff.rs: impl<S: Stream, C: Clock> fmt::Debug for ErrorBackoff<S, C> {
+src/batch.rs: #[derive(Default)]
+src/batch.rs: pub struct EventBatch {
+src/batch.rs: impl EventBatch {
+src/batch.rs: #[must_use]
+src/batch.rs: pub fn new() -> Self {
+src/batch.rs: pub fn push<P: Payload + Send + 'static>(&mut self, params: EventParams<P>) {
+src/batch.rs: #[must_use]
+src/batch.rs: pub fn len(&self) -> usize {
+src/batch.rs: #[must_use]
+src/batch.rs: pub fn is_empty(&self) -> bool {
+src/batch.rs: pub fn prepare<'a, S, E>(
+src/batch.rs: self,
+src/batch.rs: batch: &'a mut BatchContext<'_, S>,
+src/batch.rs: ) -> impl Iterator<Item = Result<PreparedEvent, PrepareError>> + 'a
+src/batch.rs: where
+src/batch.rs: S: FnMut() -> Result<i64, E> + 'a,
+src/batch.rs: E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>> + 'a,
+src/batch.rs: {
+src/batch.rs: impl<P: Payload + Send + 'static> From<EventParams<P>> for EventBatch {
+src/batch.rs: impl<P: Payload + Send + 'static> Extend<EventParams<P>> for EventBatch {
+src/batch.rs: impl<P: Payload + Send + 'static> FromIterator<EventParams<P>> for EventBatch {
+src/batch.rs: impl fmt::Debug for EventBatch {
+src/clock.rs: pub trait Clock: Send + Sync {
+src/clock.rs: type Sleep: Future<Output = ()> + Send;
+src/clock.rs: fn now(&self) -> OffsetDateTime;
+src/clock.rs: fn instant(&self) -> Instant;
+src/clock.rs: fn sleep(&self, duration: Duration) -> Self::Sleep;
+src/clock.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/clock.rs: pub struct SystemClock;
+src/clock.rs: impl Clock for SystemClock {
+src/clock.rs: impl<C: Clock + ?Sized> Clock for &C {
+src/clock.rs: impl<C: Clock + ?Sized> Clock for Arc<C> {
+src/erase_scope.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+src/erase_scope.rs: pub struct EraseScope {
+src/erase_scope.rs: impl EraseScope {
+src/erase_scope.rs: pub fn new(
+src/erase_scope.rs: owner: impl Into<String>,
+src/erase_scope.rs: namespace: impl Into<String>,
+src/erase_scope.rs: aggregate_type: impl Into<String>,
+src/erase_scope.rs: aggregate_id: impl Into<String>,
+src/erase_scope.rs: ) -> Result<Self, EraseScopeError> {
+src/erase_scope.rs: #[must_use]
+src/erase_scope.rs: pub fn owner(&self) -> &str {
+src/erase_scope.rs: #[must_use]
+src/erase_scope.rs: pub fn namespace(&self) -> &str {
+src/erase_scope.rs: #[must_use]
+src/erase_scope.rs: pub fn aggregate_type(&self) -> &str {
+src/erase_scope.rs: #[must_use]
+src/erase_scope.rs: pub fn aggregate_id(&self) -> &str {
+src/erase_scope.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/erase_scope.rs: #[non_exhaustive]
+src/erase_scope.rs: pub enum EraseScopeError {
+src/erase_scope.rs: Owner,
+src/erase_scope.rs: Namespace,
+src/erase_scope.rs: AggregateType,
+src/erase_scope.rs: AggregateId,
+src/erase_scope.rs: impl fmt::Display for EraseScopeError {
+src/erase_scope.rs: impl std::error::Error for EraseScopeError {}
+src/erase_scope.rs: impl StoreError for EraseScopeError {
+src/error/store_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/error/store_error.rs: #[non_exhaustive]
+src/error/store_error.rs: pub enum StoreErrorKind {
+src/error/store_error.rs: StreamClosed,
+src/error/store_error.rs: StoreNotStarted,
+src/error/store_error.rs: StoreClosed,
+src/error/store_error.rs: StoreReadOnly,
+src/error/store_error.rs: PrimaryUnavailable,
+src/error/store_error.rs: ReplicaBehind,
+src/error/store_error.rs: SequenceNotCommitted,
+src/error/store_error.rs: EventAlreadyExists,
+src/error/store_error.rs: IdempotencyConflict,
+src/error/store_error.rs: EventNotFound,
+src/error/store_error.rs: NotSupported,
+src/error/store_error.rs: EventEvicted,
+src/error/store_error.rs: ReservedKey,
+src/error/store_error.rs: InvalidSeqRef,
+src/error/store_error.rs: Other,
+src/error/store_error.rs: impl StoreErrorKind {
+src/error/store_error.rs: #[must_use]
+src/error/store_error.rs: pub const fn as_str(self) -> &'static str {
+src/error/store_error.rs: impl fmt::Display for StoreErrorKind {
+src/error/store_error.rs: pub trait StoreError: std::error::Error {
+src/error/store_error.rs: fn kind(&self) -> StoreErrorKind;
+src/error/store_error.rs: fn is_stream_closed(&self) -> bool {
+src/error/store_error.rs: fn is_store_not_started(&self) -> bool {
+src/error/store_error.rs: fn is_store_closed(&self) -> bool {
+src/error/store_error.rs: fn is_store_read_only(&self) -> bool {
+src/error/store_error.rs: fn is_primary_unavailable(&self) -> bool {
+src/error/store_error.rs: fn is_replica_behind(&self) -> bool {
+src/error/store_error.rs: fn is_sequence_not_committed(&self) -> bool {
+src/error/store_error.rs: fn is_event_already_exists(&self) -> bool {
+src/error/store_error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/error/store_error.rs: fn existing_seq(&self) -> Option<Seq> {
+src/error.rs: pub use store_error::{StoreError, StoreErrorKind};
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
@@ -44,6 +160,8 @@ src/error.rs: ParseConflictReason(ParseConflictReasonError),
 src/error.rs: Prepare(PrepareError),
 src/error.rs: Register(RegisterError),
 src/error.rs: Decode(DecodeError),
+src/error.rs: EraseScope(EraseScopeError),
+src/error.rs: ZeroBackoff(ZeroBackoff),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
@@ -58,6 +176,8 @@ src/error.rs: impl From<ParseHealthError> for Error {
 src/error.rs: impl From<PrepareError> for Error {
 src/error.rs: impl From<RegisterError> for Error {
 src/error.rs: impl From<DecodeError> for Error {
+src/error.rs: impl From<EraseScopeError> for Error {
+src/error.rs: impl From<ZeroBackoff> for Error {
 src/event.rs: #[derive(Debug, Clone, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 src/event.rs: pub struct Event<T = Box<RawValue>> {
@@ -226,7 +346,7 @@ src/health.rs: #[must_use]
 src/health.rs: pub const fn as_str(self) -> &'static str {
 src/health.rs: impl fmt::Display for HealthCondition {
 src/health.rs: impl FromStr for HealthCondition {
-src/health.rs: pub trait HealthReporter {
+src/health.rs: pub trait HealthReporter: Send + Sync {
 src/health.rs: fn health(&self) -> Health;
 src/idempotency/number.rs: #[derive(PartialEq, Eq)]
 src/idempotency/parse.rs: impl Open {
@@ -257,6 +377,10 @@ src/idempotency.rs: stored: EventContent<'_>,
 src/idempotency.rs: ) -> Option<IdempotencyConflictReason> {
 src/idempotency.rs: #[must_use]
 src/idempotency.rs: pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
+src/lib.rs: pub use backoff::{BackoffError, BackoffOptions, ErrorBackoff, ZeroBackoff};
+src/lib.rs: pub use batch::EventBatch;
+src/lib.rs: pub use clock::{Clock, SystemClock};
+src/lib.rs: pub use erase_scope::{EraseScope, EraseScopeError};
 src/lib.rs: pub use error::{Error, StoreError, StoreErrorKind};
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, Owners, matches_filters};
@@ -278,6 +402,8 @@ src/lib.rs: DrawMarkerError, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, RandomSourc
 src/lib.rs: SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
 src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
+src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
+src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
 src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
 src/payload/encoding.rs: impl ModeGuard {
 src/payload/encoding.rs: impl Drop for ModeGuard {
@@ -301,6 +427,9 @@ src/prepare/context.rs: impl<'a, S: FnMut() -> Result<i64, E>, E: From<DrawMarke
 src/prepare/context.rs: #[must_use]
 src/prepare/context.rs: pub fn new(default_owner: &'a str, now: OffsetDateTime, marker_source: S) -> Self {
 src/prepare/context.rs: impl<S> BatchContext<'_, S> {
+src/prepare/encode.rs: impl<P: Payload> EncodePayload for P {
+src/prepare/encode.rs: impl ErasedPayload {
+src/prepare/encode.rs: impl EncodePayload for ErasedPayload {
 src/prepare/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/prepare/error.rs: #[non_exhaustive]
 src/prepare/error.rs: pub struct PrepareError {
@@ -609,3 +738,81 @@ src/seq_ref.rs: pub use error::SeqRefError;
 src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
 src/seq_ref.rs: pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
 src/seq_ref.rs: pub use patch::{patch_seq_ref_markers, seq_refs_as_written};
+src/store/snapshot_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/store/snapshot_error.rs: pub enum SnapshotError<S, B> {
+src/store/snapshot_error.rs: Store(S),
+src/store/snapshot_error.rs: Build(B),
+src/store/snapshot_error.rs: impl<S: fmt::Display, B: fmt::Display> fmt::Display for SnapshotError<S, B> {
+src/store/snapshot_error.rs: impl<S, B> std::error::Error for SnapshotError<S, B>
+src/store/snapshot_error.rs: where
+src/store/snapshot_error.rs: S: std::error::Error,
+src/store/snapshot_error.rs: B: std::error::Error,
+src/store/snapshot_error.rs: {
+src/store/snapshot_error.rs: impl<S, B> StoreError for SnapshotError<S, B>
+src/store/snapshot_error.rs: where
+src/store/snapshot_error.rs: S: StoreError,
+src/store/snapshot_error.rs: B: std::error::Error,
+src/store/snapshot_error.rs: {
+src/store.rs: pub use snapshot_error::SnapshotError;
+src/store.rs: pub trait EventStore: Send + Sync {
+src/store.rs: type Error: StoreError + Send + Sync + 'static;
+src/store.rs: type EventStream: Stream<Item = Result<StreamEvent, Self::Error>> + Send + 'static;
+src/store.rs: fn add_event<P>(
+src/store.rs: &self,
+src/store.rs: params: EventParams<P>,
+src/store.rs: ) -> impl Future<Output = Result<Seq, Self::Error>> + Send
+src/store.rs: where
+src/store.rs: P: Payload + Send + 'static;
+src/store.rs: fn add_event_batch(
+src/store.rs: &self,
+src/store.rs: batch: EventBatch,
+src/store.rs: ) -> impl Future<Output = Result<Vec<Seq>, Self::Error>> + Send;
+src/store.rs: fn query_events(
+src/store.rs: &self,
+src/store.rs: filters: Vec<Filter>,
+src/store.rs: options: QueryOptions,
+src/store.rs: ) -> impl Future<Output = Self::EventStream> + Send;
+src/store.rs: fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Self::Error>> + Send;
+src/store.rs: fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Self::Error>> + Send;
+src/store.rs: pub trait ConsistentSnapshotStore: EventStore {
+src/store.rs: fn append_event_from_snapshot<B, F, P, E>(
+src/store.rs: &self,
+src/store.rs: filters: Vec<Filter>,
+src/store.rs: build: B,
+src/store.rs: ) -> impl Future<Output = Result<Seq, SnapshotError<Self::Error, E>>> + Send
+src/store.rs: where
+src/store.rs: B: FnMut(Self::EventStream) -> F + Send,
+src/store.rs: F: Future<Output = Result<EventParams<P>, E>> + Send,
+src/store.rs: P: Payload + Send + 'static,
+src/store.rs: E: Send;
+src/store.rs: pub trait EraserStore: EventStore {
+src/store.rs: fn erase_aggregate_events(
+src/store.rs: &self,
+src/store.rs: scope: &EraseScope,
+src/store.rs: ) -> impl Future<Output = Result<u64, Self::Error>> + Send;
+src/stream_state.rs: #[derive(Debug, Clone)]
+src/stream_state.rs: pub struct StreamEvent {
+src/stream_state.rs: pub event: Event,
+src/stream_state.rs: pub state: StreamState,
+src/stream_state.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)]
+src/stream_state.rs: #[non_exhaustive]
+src/stream_state.rs: pub struct StreamState {
+src/stream_state.rs: pub online: bool,
+src/stream_state.rs: pub queued: usize,
+src/stream_state.rs: pub position: StreamPosition,
+src/stream_state.rs: impl StreamState {
+src/stream_state.rs: #[must_use]
+src/stream_state.rs: pub const fn with_online(mut self, online: bool) -> Self {
+src/stream_state.rs: #[must_use]
+src/stream_state.rs: pub const fn with_queued(mut self, queued: usize) -> Self {
+src/stream_state.rs: #[must_use]
+src/stream_state.rs: pub const fn with_position(mut self, position: StreamPosition) -> Self {
+src/stream_state.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/stream_state.rs: pub struct StreamPosition {
+src/stream_state.rs: pub seq: Option<Seq>,
+src/stream_state.rs: pub timestamp: Option<OffsetDateTime>,
+src/stream_state.rs: impl StreamPosition {
+src/stream_state.rs: #[must_use]
+src/stream_state.rs: pub const fn with_seq(mut self, seq: Seq) -> Self {
+src/stream_state.rs: #[must_use]
+src/stream_state.rs: pub const fn with_timestamp(mut self, timestamp: OffsetDateTime) -> Self {
