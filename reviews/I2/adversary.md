@@ -1,7 +1,13 @@
-Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
+Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
 Verdict: capped
 
 # Test adversary, slice I2, round 2
+
+Re-stamp: this is round 2 confirmed again on 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622, a commit
+with no code change. `git diff --stat d8e4044 1f23ccc` shows only `TIDY.md` and `reviews/`. Item 6 of
+"2026-12-04, slice I2" in `TIDY.md` states the wn7 survivor correctly (class (b), the cause
+in `IdempotencyConflictReason`'s `Display`, both possible fixes) and names this report. The
+findings below were made at d8e40445b2947b7361947d008db6b71240ea8d0e and still hold.
 
 Changes since 57f94e3: `ErrorKind` implements `Display` (`formatter.pad(self.name())`,
 src/error.rs), `WireName` pads text it does not know (`formatter.pad(text)`,

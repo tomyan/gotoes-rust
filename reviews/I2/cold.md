@@ -1,7 +1,25 @@
-Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
-Verdict: pass
+Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
+Verdict: fail
 
 # Cold review of slice I2 (`gotoes-protocol`, the idiom pass)
+
+## Third pass, at `1f23ccc`
+
+What this pass checked: `git diff --stat d8e4044 1f23ccc` changes only `TIDY.md` (two lines, items 6 and 7 of "2026-12-04, slice I2") and `reviews/I2/` (`adversary.md`, `cold.md`, `fidelity.md`). No code, row or test changed, so the second pass's conclusions on the code still hold. I did not run `scripts/check full` again, because no code changed. I read items 6 and 7 against `reviews/I2/adversary.md`, `scripts/review-check`, decision 28 (`PLAN.md` line 219) and the tests at `1f23ccc`.
+
+### 4. `TIDY.md` item 6 says tests refuse wn7 and ek4, and neither test exists (truth of a statement). Status: open.
+
+- `TIDY.md` (2026-12-04, slice I2, item 6) says: "The report also lists one class (c) survivor, ek4 [...], refused by `assert_eq!(unknown.to_string(), "rate_limited")` in `error::tests::given_a_width_then_the_kind_s_name_is_padded`." That test, at `crates/gotoes-protocol/src/error/tests.rs:343-351`, has no such assertion. Its only assertion on `unknown` is `format!("[{unknown:>14}]")`, which gives a width, so ek4 passes it. No test in the crate compares `unknown.to_string()` with `"rate_limited"` (I searched for it). The adversary's report (`reviews/I2/adversary.md`, "Class (c) variants that passed", ek4) calls it "The test that would refuse it", a test not yet written. So the `TIDY.md` text says ek4 is caught when it survives.
+- The same item says of wn7: "The other test that refuses it, `format!("[{:>17}]", ...) == "[payload differs]"` in `crates/gotoes-protocol/src/wire_name/tests.rs`, would fix the mismatch in place." No such assertion is in that file (no width 17 and no padded `PayloadDiffers` at `1f23ccc`). "Refuses", in the present tense, says the test exists. "Fix the mismatch in place" can be read as "correct the mismatch", but the adversary's report says the test "would pin the mismatch", that is, it would keep the current behaviour.
+- Fix: say that each is the test that *would* refuse the variant, as FACTORY.md line 105 asks a `TIDY.md` entry to name it. For wn7, write "would pin the current mismatch" or similar. A text-only change to `TIDY.md` after the reviewed commit is the case decision 28 covers. Item 7 says `scripts/review-check` does not yet allow it, so the reviewers must confirm again.
+
+### Item 7
+
+Item 7 is accurate. `scripts/review-check` (line 44) refuses any path outside `reviews/` that differs between a report's commit and `HEAD`, with no exception for `TIDY.md`. Decision 28 (`PLAN.md` line 219) says the script "is to allow it".
+
+The rest of item 6 is accurate: `IdempotencyConflictReason`'s `Display` uses `write_str` (`crates/gotoes/src/idempotency.rs:31`); wn7 gives the same text for `HealthState` and `HealthCondition`; the proposal goes to slice I6 with item 2. This matches finding 2's observation below.
+
+## Second pass, at `d8e4044` (verdict was pass)
 
 This is the confirm pass at `d8e4044`. The first round was at `57f94e3`, base `ba372f0`. Go reference gotoesdev/gotoes `d9c89c7` (`internal/store/idempotency.go`); protocol reference `PROTOCOL.md` at gotoes-meta `095fe02`.
 

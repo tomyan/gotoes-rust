@@ -1,7 +1,11 @@
-Commit: d8e40445b2947b7361947d008db6b71240ea8d0e
+Commit: 1f23ccc84790f2be3f144a0c8f78bd8b1e4a8622
 Verdict: pass
 
 # Fidelity review, slice I2 (`gotoes-protocol`, the idiom pass)
+
+## Confirm pass at `1f23ccc`
+
+`git diff --stat d8e4044 1f23ccc` changes `TIDY.md` and `reviews/I2/` only (`adversary.md`, `cold.md`, `fidelity.md`). No code or test changed, so the tests are the same as at `d8e4044` and the verdict below holds. The new `TIDY.md` items 6 and 7 record the adversary's capped survivor wn7 and the `scripts/review-check` gap. wn7 is about how a known `IdempotencyConflictReason` is padded, which only this port has. No Go test or PROTOCOL.md rule covers it, so it does not change the fidelity verdict.
 
 ## Confirm pass at `d8e4044`
 
