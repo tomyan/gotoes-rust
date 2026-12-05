@@ -1,9 +1,25 @@
-Commit: 7f39cd634d8989fba3724a1a8c860e554a430c97
+Commit: 6596e54aa3764df15ec1239d73a9d1e384d948a1
 Verdict: capped
 
 # Slice A8: test adversary, confirming pass on the merge commit
 
-Reviewed commit: 7f39cd634d8989fba3724a1a8c860e554a430c97. It merges
+Reviewed commit: 6596e54aa3764df15ec1239d73a9d1e384d948a1. b2bef91
+renames `EventStore::get_event_by_seq` to `event_by_seq`. 6596e54 then
+merges origin/main 9dfc22e (tidy-T6 in `gotoes-protocol` and
+`gotoes-authorise`, and a factory commit). I read
+`git diff 7f39cd6 6596e54 -- crates/gotoes` line by line:
+- `src/store.rs`, `src/store/tests.rs`, `tests/public_api_store.rs` and
+  `public-surface.txt` change only by the rename;
+- in the erasure test, one call that rustfmt had split over four lines
+  now fits on one;
+- no assertion, test or behaviour changes, and none of the code the
+  variants below edit (`batch.rs`, `prepare.rs`, `backoff/`) is touched.
+
+`scripts/check` gains a stage (clippy on `gotoes-postgres` without
+default features) and relaxes nothing. The findings below stand
+unchanged for 6596e54. I did not rerun them in a worktree.
+
+Previous confirm: 7f39cd634d8989fba3724a1a8c860e554a430c97. It merges
 origin/main ea462d8 (the sixth factoring review, and slice M1, the new
 `gotoes-memorystore` crate) into slice-A8.
 `git diff 0cf83dd 7f39cd6 -- crates/gotoes` is empty. Of the shared
