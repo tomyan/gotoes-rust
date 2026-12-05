@@ -116,6 +116,10 @@ struct StoreParts<S, C> {
     warnings: WarningHandler,
     /// What the store and every stream read from it share.
     shared: Arc<Shared>,
+    /// The highest persisted watermark the store has loaded or recorded,
+    /// shared with the store's streams. Go: the endpoint's `persisted`;
+    /// the store has one endpoint.
+    watermark: Arc<PersistedWatermark>,
 }
 
 /// The state the store shares with the streams it returns, which read as
@@ -128,9 +132,6 @@ struct Shared {
     /// The shapes of append statement kept prepared. Go:
     /// `appendStatements`.
     statements: AppendStatementCache,
-    /// The highest persisted watermark the store has loaded or recorded.
-    /// Go: the endpoint's `persisted`; the store has one endpoint.
-    watermark: PersistedWatermark,
     /// Whether a checkpoint a historical read had refused has been handed
     /// to the warning handler. Go: `checkpointRefusalWarned`.
     checkpoint_refusal_warned: AtomicBool,
@@ -148,6 +149,7 @@ impl<S: Clone, C: Clone> StoreParts<S, C> {
             default_owner: self.default_owner.clone(),
             warnings: self.warnings.clone(),
             shared: Arc::clone(&self.shared),
+            watermark: Arc::clone(&self.watermark),
         }
     }
 }
@@ -170,6 +172,7 @@ impl<S: ConnectionSource> PostgresStore<S> {
                 default_owner: DefaultOwner::default(),
                 warnings: WarningHandler::default(),
                 shared: Arc::default(),
+                watermark: Arc::default(),
             },
         }
     }
@@ -198,6 +201,7 @@ impl<S, C> PostgresStore<S, C> {
             default_owner,
             warnings,
             shared,
+            watermark,
             clock: _,
         } = self.parts;
         PostgresStore {
@@ -209,6 +213,7 @@ impl<S, C> PostgresStore<S, C> {
                 default_owner,
                 warnings,
                 shared,
+                watermark,
             },
         }
     }

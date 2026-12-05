@@ -39,7 +39,6 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         now: Now<'_>,
     ) -> Result<Option<Seq>, WatermarkLoadError> {
         self.parts
-            .shared
             .watermark
             .value(&|| now().monotonic, || self.load_persisted_watermark())
             .await
@@ -53,7 +52,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         now: Now<'_>,
     ) -> Result<Option<Seq>, WatermarkLoadError> {
         let loaded = self.load_persisted_watermark().await?;
-        let watermark = &self.parts.shared.watermark;
+        let watermark = &self.parts.watermark;
         watermark.raise(loaded, now().monotonic);
         Ok(watermark.cached())
     }
@@ -65,7 +64,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         expect(dead_code, reason = "slices E5 and E6 read it; until then its tests")
     )]
     pub(crate) fn cached_persisted_watermark(&self) -> Option<Seq> {
-        self.parts.shared.watermark.cached()
+        self.parts.watermark.cached()
     }
 
     /// Reads the checkpoint with the highest id, on one connection from the
@@ -112,7 +111,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         proven: Seq,
         now: Now<'_>,
     ) -> Result<(), CheckpointError> {
-        let watermark = &self.parts.shared.watermark;
+        let watermark = &self.parts.watermark;
         let current = self
             .persisted_watermark_value(now)
             .await
