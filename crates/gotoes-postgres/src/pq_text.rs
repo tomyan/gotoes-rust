@@ -72,13 +72,6 @@ fn pq_offset(seconds: i32) -> String {
 /// A parameter value sent in the text format, as lib/pq sends every value,
 /// whatever type the statement declares for its parameter: the server reads
 /// the text with that type's input function, as it reads what Go sends.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the checkpoint's insert sends it, which the store's readers, slices E3 and E5, call; until then only its tests do"
-    )
-)]
 #[derive(Debug)]
 pub(crate) struct PqText<'a>(pub(crate) &'a str);
 

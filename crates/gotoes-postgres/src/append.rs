@@ -117,9 +117,10 @@ impl<R: SendStatement> Appender<'_, R> {
         Err(AppendError::SequenceTakenOnEveryAttempt { lost })
     }
 
-    /// One attempt, and the notification after it commits. Go:
-    /// `appendBatchStatement`.
-    async fn append_batch_statement(
+    /// One attempt, and the notification after it commits: a gap marker
+    /// that takes one of its sequences is [`AppendError::SequenceTaken`].
+    /// Go: `appendBatchStatement`.
+    pub(crate) async fn append_batch_statement(
         &self,
         batch: &[PreparedEvent],
         now: &(dyn Fn() -> OffsetDateTime + Sync),

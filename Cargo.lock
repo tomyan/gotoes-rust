@@ -296,6 +296,7 @@ name = "gotoes-postgres"
 version = "0.0.0"
 dependencies = [
  "deadpool-postgres",
+ "futures-core",
  "getrandom 0.3.4",
  "gotoes",
  "serde",
@@ -303,6 +304,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-postgres",
+ "ulid",
 ]
 
 [[package]]

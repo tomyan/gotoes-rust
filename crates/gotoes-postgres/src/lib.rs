@@ -71,6 +71,7 @@ mod error;
     )
 )]
 mod error_class;
+mod event_row;
 #[cfg_attr(
     not(test),
     expect(
@@ -81,13 +82,7 @@ mod error_class;
 mod filter_sql;
 #[cfg(test)]
 mod fixture_tests;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
+mod gap_fill;
 mod gap_marker;
 #[cfg_attr(
     not(test),
@@ -117,13 +112,6 @@ mod golden_tests;
     )
 )]
 mod internal_row;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
-    )
-)]
 mod literal;
 #[cfg_attr(
     not(test),
@@ -133,6 +121,7 @@ mod literal;
     )
 )]
 mod notification;
+mod ordered_reader;
 #[cfg_attr(
     not(test),
     expect(
@@ -142,6 +131,9 @@ mod notification;
 )]
 mod persisted_watermark;
 mod pq_text;
+mod query_sql;
+mod query_stream;
+mod read_sql;
 #[cfg_attr(
     not(test),
     expect(
@@ -168,6 +160,7 @@ mod schema;
     )
 )]
 mod schema_check;
+mod send;
 mod statement_cache;
 mod store;
 #[cfg_attr(
@@ -185,10 +178,11 @@ pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
-pub use error::{AppendError, Error};
+pub use error::{AppendError, Error, ReadError};
+pub use query_stream::QueryStream;
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
 pub use store::PostgresStore;
 pub use table_name::{TableName, TableNameError};
-pub use warning::{NotifyFailure, Warning};
+pub use warning::{CheckpointRefusal, FillRefusal, NotifyFailure, Warning};

@@ -182,3 +182,52 @@ async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_sta
     assert!(seq.is_ok(), "{seq:?}");
     assert_eq!(table.rows().await.len(), 1);
 }
+
+/// Appends `id` through the snapshot append, its builder reading nothing.
+async fn snapshot_append(store: &PostgresStore, id: &str) -> Result<Seq, crate::Error> {
+    use gotoes::ConsistentSnapshotStore as _;
+    let id = id.to_owned();
+    store
+        .append_event_from_snapshot(Vec::new(), move |_| {
+            let params = owned_event(&id);
+            async move { Ok::<_, std::convert::Infallible>(params) }
+        })
+        .await
+        .map_err(|error| match error {
+            gotoes::SnapshotError::Store(error) => error,
+            gotoes::SnapshotError::Build(never) => match never {},
+        })
+}
+
+// Go: TestAppendEventFromSnapshot_GivenAStoreOnItsOwnTable_WhenAnEventIsAppended_ThenTheTablesChannelIsNotified
+// (notification_channel_test.go).
+#[tokio::test]
+async fn given_a_store_on_its_own_table_when_a_snapshot_append_stores_then_the_tables_channel_is_notified()
+ {
+    let table = AppendTable::new("snapshot_notify_one_").await;
+    let (store, _) = store_on(&table);
+    let (_listener, mut notifications) = listen_to(table.table.as_str()).await;
+    let seq = snapshot_append(&store, "one").await.expect("appended");
+    let sentinel = store
+        .add_event(owned_event("sentinel"))
+        .await
+        .expect("appended");
+    assert_eq!(
+        notifications_until(&mut notifications, &sentinel.to_string()).await,
+        [seq.to_string()]
+    );
+}
+
+// Go: TestAppendEventFromSnapshot_GivenPgNotifyFails_WhenAppending_ThenTheAppendCommitsAndAWarningNamesIt
+// (notify_failure_test.go).
+#[tokio::test]
+async fn given_pg_notify_fails_when_a_snapshot_append_stores_then_it_commits_and_a_warning_names_it()
+ {
+    let (table, config) = table_whose_pg_notify_fails().await;
+    let (store, warnings) = store_with_warnings(&table, config);
+    let seq = snapshot_append(&store, "one")
+        .await
+        .expect("the append stands");
+    assert_eq!(table.rows().await.len(), 1);
+    the_notify_failure(&warnings.taken(), &table, seq, 1);
+}

@@ -23,6 +23,11 @@ impl AppendError {
     pub(crate) const fn new(failure: Failure) -> Self {
         Self(failure)
     }
+
+    /// What failed.
+    pub(crate) const fn failure(&self) -> &Failure {
+        &self.0
+    }
 }
 
 impl fmt::Display for AppendError {

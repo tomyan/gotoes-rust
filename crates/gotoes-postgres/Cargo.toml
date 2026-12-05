@@ -18,6 +18,10 @@ deadpool = ["dep:deadpool-postgres"]
 
 [dependencies]
 deadpool-postgres = { workspace = true, optional = true }
+# `Stream`, the form of a query's events (slice E3).
+futures-core = { workspace = true }
+# A gap marker's id: a ULID of 80 random bits (slice E3).
+getrandom = { workspace = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -27,6 +31,7 @@ time = { workspace = true, features = ["macros"] }
 # the persisted watermark's load (slice E4).
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-postgres = { workspace = true }
+ulid = { workspace = true }
 
 [dev-dependencies]
 getrandom = { workspace = true }

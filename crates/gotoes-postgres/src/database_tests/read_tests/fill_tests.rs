@@ -1,0 +1,197 @@
+//! The gap fill on its own, and the advance's pass over a sequence erased
+//! below the persisted watermark.
+
+use std::time::{Duration, Instant};
+
+use gotoes::{EventStore, QueryOptions};
+use time::OffsetDateTime;
+
+use super::{ReadTable, WINDOW, seq};
+use crate::database_tests::connect;
+use crate::gap_fill::{fill_gap, fill_gap_without_waiting};
+
+/// A table with `first`, a sequence held open, and `later`; the held
+/// append's sequence.
+async fn with_a_hole(table: &ReadTable) -> super::Held {
+    table.append("first").await;
+    let held = table.hold("held").await;
+    table.append("later").await;
+    held
+}
+
+async fn schema_type_at(table: &ReadTable, at: i64) -> Option<String> {
+    let sql = format!("SELECT schema_type FROM {} WHERE seq = $1", table.table);
+    table
+        .client
+        .query_opt(&sql, &[&at])
+        .await
+        .expect("read the row")
+        .map(|row| row.get(0))
+}
+
+// Go: TestGapFill_GivenANoWaitFill_ThenItIsOneMessageHoldingSetLocalAndTheInsertWithNoBindParameters,
+// at the fill: the message holds two statements, which PostgreSQL refuses
+// in the extended protocol, so its success shows it went as one simple
+// query; the store's Start, which Go's test drives it through, is slice
+// E5's.
+#[tokio::test]
+async fn given_a_rolled_back_sequence_when_filled_without_waiting_then_one_message_commits_a_marker()
+ {
+    let table = ReadTable::new().await;
+    let held = with_a_hole(&table).await;
+    let at = held.seq;
+    held.rollback().await;
+    let client = connect().await;
+    let filled =
+        fill_gap_without_waiting(&client, &table.table, seq(at), OffsetDateTime::now_utc()).await;
+    assert!(filled.expect("the fill"));
+    assert_eq!(
+        schema_type_at(&table, at).await.as_deref(),
+        Some("gap_marker_v1")
+    );
+    let id: String = table
+        .client
+        .query_one(
+            &format!("SELECT id FROM {} WHERE seq = $1", table.table),
+            &[&at],
+        )
+        .await
+        .expect("the marker")
+        .get(0);
+    assert!(
+        id.starts_with(&format!("gap-{at}-")) && id.len() == format!("gap-{at}-").len() + 26,
+        "{id}"
+    );
+}
+
+// Go: TestGapFill_GivenAReaderFrozenAfterItsNoWaitFillReachedTheServer_ThenAnotherReadersFillAtThatSequenceDoesNotWait,
+// without its freezing proxy (slice E8): a no-wait fill commits at the end
+// of its message, so a waiting fill at the same sequence after it does not
+// wait.
+#[tokio::test]
+async fn given_a_no_wait_fill_then_a_waiting_fill_at_its_sequence_does_not_wait() {
+    let table = ReadTable::new().await;
+    let held = with_a_hole(&table).await;
+    let at = held.seq;
+    held.rollback().await;
+    let (first, second) = (connect().await, connect().await);
+    let now = OffsetDateTime::now_utc();
+    assert!(
+        fill_gap_without_waiting(&first, &table.table, seq(at), now)
+            .await
+            .expect("filled")
+    );
+    let started = Instant::now();
+    fill_gap(&second, &table.table, seq(at), now)
+        .await
+        .expect("filled");
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(table.count(&format!("seq = {at}")).await, 1);
+}
+
+// Go: fillGapWithoutWaiting's lock_not_available (gap_fill.go); no Go test
+// of the fill alone.
+#[tokio::test]
+async fn given_a_held_sequence_when_filled_without_waiting_then_it_is_not_filled_at_once() {
+    let table = ReadTable::new().await;
+    let held = with_a_hole(&table).await;
+    let client = connect().await;
+    let started = Instant::now();
+    let filled = fill_gap_without_waiting(
+        &client,
+        &table.table,
+        seq(held.seq),
+        OffsetDateTime::now_utc(),
+    )
+    .await;
+    assert!(!filled.expect("no failure"));
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "{:?}",
+        started.elapsed()
+    );
+    let at = held.seq;
+    held.commit().await;
+    assert_eq!(
+        schema_type_at(&table, at).await.as_deref(),
+        Some("quote_received_v1")
+    );
+}
+
+// Go: fillGap's wait for the transaction holding the sequence (gap_fill.go,
+// docs/design/event-storage.md detail 2); no Go test of the fill alone.
+#[tokio::test]
+async fn given_a_held_sequence_when_filled_waiting_then_it_waits_and_a_rollback_leaves_the_marker()
+{
+    for commit in [true, false] {
+        let table = ReadTable::new().await;
+        let held = with_a_hole(&table).await;
+        let at = held.seq;
+        let name = table.table.clone();
+        let fill = tokio::spawn(async move {
+            let client = connect().await;
+            fill_gap(&client, &name, seq(at), OffsetDateTime::now_utc()).await
+        });
+        tokio::time::sleep(WINDOW).await;
+        assert!(!fill.is_finished(), "the fill did not wait");
+        if commit {
+            held.commit().await;
+        } else {
+            held.rollback().await;
+        }
+        fill.await.expect("the fill").expect("filled");
+        let want = if commit {
+            "quote_received_v1"
+        } else {
+            "gap_marker_v1"
+        };
+        assert_eq!(schema_type_at(&table, at).await.as_deref(), Some(want));
+    }
+}
+
+// Go: TestAdvanceWatermark_GivenAReaderWhoseCachedPersistedWatermarkIsBelowAnErasedSequence_ThenItPassesOverItWithoutAGapMarker,
+// with the erasure a DELETE (slice E7) and the checkpoint recorded by a
+// second store's read in place of a started store's reader (slice E5).
+#[tokio::test]
+async fn given_a_cached_watermark_below_an_erased_sequence_then_the_read_passes_it_without_a_marker()
+ {
+    let table = ReadTable::new().await;
+    let erased = table.append("to-erase").await;
+    assert_eq!(
+        table.ids(Vec::new(), QueryOptions::default()).await,
+        ["to-erase"]
+    );
+    let loaded = Instant::now();
+    let bulk = table.append_batch("bulk", 1000).await;
+    let second = table.other_store();
+    assert_eq!(
+        super::ids_of(&second, Vec::new(), QueryOptions::default())
+            .await
+            .len(),
+        1001
+    );
+    assert_eq!(
+        table
+            .count("schema_type = 'gap_filled_checkpoint_v1'")
+            .await,
+        1
+    );
+    table
+        .execute(&format!(
+            "DELETE FROM {{table}} WHERE seq = {}",
+            erased.get()
+        ))
+        .await;
+    assert!(
+        loaded.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
+        "the setup outlasted the reader's cached persisted watermark, so this run cannot tell"
+    );
+    assert_eq!(table.ids(Vec::new(), QueryOptions::default()).await, bulk);
+    assert_eq!(table.count(&format!("seq = {}", erased.get())).await, 0);
+    let read = table.store.event_by_seq(erased).await;
+    assert!(read.is_err());
+}

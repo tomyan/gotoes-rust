@@ -6,17 +6,20 @@
 
 mod append;
 mod cancel;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the store's readers, slices E3 and E5, call it; until then only its tests do"
-    )
-)]
+mod contiguity;
+mod read;
+mod refusals;
+mod snapshot;
+mod traits;
 mod watermark;
+
+pub(crate) use contiguity::AdvanceFailure;
 
 #[cfg(test)]
 mod tests;
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use gotoes::{Clock, SystemClock};
 
@@ -42,7 +45,7 @@ use crate::{ConnectionSource, DefaultOwner, TableName, Warning};
 ///
 /// ```no_run
 /// use deadpool_postgres::{Manager, Pool};
-/// use gotoes::{EventParams, Payload};
+/// use gotoes::{EventParams, EventStore, Payload};
 /// use gotoes_postgres::{DefaultOwner, PostgresStore, TableName};
 /// use serde::Serialize;
 /// use tokio_postgres::NoTls;
@@ -102,23 +105,48 @@ struct StoreParts<S, C> {
     listen_config: tokio_postgres::Config,
     /// The table. Go: `tableName`.
     table_name: TableName,
-    /// The names read from the table's catalogue, kept across appends. Go:
-    /// `primaryKeyCache` and the identity sequence's name.
-    catalogue: AppendCatalogue,
-    /// The shapes of append statement kept prepared. Go:
-    /// `appendStatements`.
-    statements: AppendStatementCache,
     /// Where the time comes from. Go calls `time.Now()`.
     clock: C,
     /// The owner of an event without one. Go: `defaultOwner`.
     default_owner: DefaultOwner,
     /// Where warnings go. Go logs them with `slog.Warn`.
     warnings: WarningHandler,
+    /// What the store and every stream read from it share.
+    shared: Arc<Shared>,
+}
+
+/// The state the store shares with the streams it returns, which read as
+/// they are polled and do not borrow the store.
+#[derive(Debug, Default)]
+struct Shared {
+    /// The names read from the table's catalogue, kept across appends. Go:
+    /// `primaryKeyCache` and the identity sequence's name.
+    catalogue: AppendCatalogue,
+    /// The shapes of append statement kept prepared. Go:
+    /// `appendStatements`.
+    statements: AppendStatementCache,
     /// The highest persisted watermark the store has loaded or recorded.
-    /// Go: the endpoint's `persisted`; the store has one endpoint. The
-    /// store's readers, slices E3 and E5, read it; until then only its
-    /// tests and [`PostgresStore::with_clock`], which moves it, do.
+    /// Go: the endpoint's `persisted`; the store has one endpoint.
     watermark: PersistedWatermark,
+    /// Whether a checkpoint a historical read had refused has been handed
+    /// to the warning handler. Go: `checkpointRefusalWarned`.
+    checkpoint_refusal_warned: AtomicBool,
+}
+
+impl<S: Clone, C: Clone> StoreParts<S, C> {
+    /// A second handle on the same store: its source, clock and settings
+    /// cloned, its caches shared. A stream holds one.
+    fn handle(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            listen_config: self.listen_config.clone(),
+            table_name: self.table_name.clone(),
+            clock: self.clock.clone(),
+            default_owner: self.default_owner.clone(),
+            warnings: self.warnings.clone(),
+            shared: Arc::clone(&self.shared),
+        }
+    }
 }
 
 impl<S: ConnectionSource> PostgresStore<S> {
@@ -135,13 +163,21 @@ impl<S: ConnectionSource> PostgresStore<S> {
                 source,
                 listen_config,
                 table_name,
-                catalogue: AppendCatalogue::default(),
-                statements: AppendStatementCache::default(),
                 clock: SystemClock,
                 default_owner: DefaultOwner::default(),
                 warnings: WarningHandler::default(),
-                watermark: PersistedWatermark::default(),
+                shared: Arc::default(),
             },
+        }
+    }
+}
+
+impl<S: Clone, C: Clone> PostgresStore<S, C> {
+    /// A second handle on this store, for a stream to hold: the source,
+    /// the clock and the settings cloned, the caches shared.
+    pub(crate) fn handle(&self) -> Self {
+        Self {
+            parts: self.parts.handle(),
         }
     }
 }
@@ -156,11 +192,9 @@ impl<S, C> PostgresStore<S, C> {
             source,
             listen_config,
             table_name,
-            catalogue,
-            statements,
             default_owner,
             warnings,
-            watermark,
+            shared,
             clock: _,
         } = self.parts;
         PostgresStore {
@@ -168,12 +202,10 @@ impl<S, C> PostgresStore<S, C> {
                 source,
                 listen_config,
                 table_name,
-                catalogue,
-                statements,
                 clock,
                 default_owner,
                 warnings,
-                watermark,
+                shared,
             },
         }
     }

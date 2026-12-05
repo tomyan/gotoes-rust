@@ -39,12 +39,22 @@ pub enum Warning {
     /// An append committed and its notification failed. Go:
     /// `notifyCommitted`'s `slog.Warn`.
     NotifyFailed(NotifyFailure),
+    /// A historical read's gap fill was refused as a write; the read
+    /// waits at the sequence and tries again. Handed on once per read.
+    /// Go: `warnFillRefusedOnce`'s `slog.Warn`.
+    FillRefused(FillRefusal),
+    /// A checkpoint a historical read would have recorded was refused as
+    /// a write; reads go on without it. Handed on once per store. Go:
+    /// `warnCheckpointRefusedOnce`'s `slog.Warn`.
+    CheckpointRefused(CheckpointRefusal),
 }
 
 impl fmt::Display for Warning {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotifyFailed(failure) => fmt::Display::fmt(failure, formatter),
+            Self::FillRefused(refused) => fmt::Display::fmt(refused, formatter),
+            Self::CheckpointRefused(refused) => fmt::Display::fmt(refused, formatter),
         }
     }
 }
@@ -78,6 +88,61 @@ impl fmt::Display for NotifyFailure {
             self.channel,
             self.seq,
             self.batch_size,
+            cause_text(&self.error)
+        )
+    }
+}
+
+/// A gap fill the server refused as a write (a read-only connection, or a
+/// role without INSERT), met by a historical read: what Go's warning
+/// names.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct FillRefusal {
+    /// The store's events table.
+    pub table: TableName,
+    /// The missing sequence the read waits at.
+    pub seq: Seq,
+    /// The server's refusal.
+    pub error: Arc<tokio_postgres::Error>,
+}
+
+impl fmt::Display for FillRefusal {
+    /// Go's message, then its attributes, then the error as `lib/pq`
+    /// writes it.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "postgresstore: a historical read's gap fill was refused (a read-only connection, or a role without INSERT); the read waits at the sequence, looking again and retrying the fill every 100 ms, until the sequence has a row, a watermark checkpoint at or above it has been recorded, or the read's context ends: table {}, sequence {}: {}",
+            self.table,
+            self.seq,
+            cause_text(&self.error)
+        )
+    }
+}
+
+/// A watermark checkpoint the server refused as a write, met by a
+/// historical read: what Go's warning names.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct CheckpointRefusal {
+    /// The store's events table.
+    pub table: TableName,
+    /// The watermark the checkpoint would have recorded.
+    pub watermark: Seq,
+    /// The server's refusal.
+    pub error: Arc<tokio_postgres::Error>,
+}
+
+impl fmt::Display for CheckpointRefusal {
+    /// Go's message, then its attributes, then the error as `lib/pq`
+    /// writes it.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "postgresstore: a watermark checkpoint was refused (a read-only connection, or a role without INSERT); historical reads go on without it, and the store tries again at each later advance of a historical read at which a checkpoint is due. Logged once per store: table {}, watermark {}: {}",
+            self.table,
+            self.watermark,
             cause_text(&self.error)
         )
     }

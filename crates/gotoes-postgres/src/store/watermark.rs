@@ -5,9 +5,7 @@
 //!
 //! Each method takes `now`, which reads both clocks: the cadence is
 //! measured on the monotonic reading, and the checkpoint's payload and row
-//! take the wall-clock reading, as Go's `time.Now()` gives both. The store
-//! reads its time from a clock once slice E2c gives it one (`TIDY.md`,
-//! "2026-12-05, slice E4", item 1).
+//! take the wall-clock reading. The store's readers pass its clock's.
 
 use gotoes::Seq;
 use time::{OffsetDateTime, UtcOffset};
@@ -41,6 +39,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         now: Now<'_>,
     ) -> Result<Option<Seq>, WatermarkLoadError> {
         self.parts
+            .shared
             .watermark
             .value(&|| now().monotonic, || self.load_persisted_watermark())
             .await
@@ -54,15 +53,19 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         now: Now<'_>,
     ) -> Result<Option<Seq>, WatermarkLoadError> {
         let loaded = self.load_persisted_watermark().await?;
-        let watermark = &self.parts.watermark;
+        let watermark = &self.parts.shared.watermark;
         watermark.raise(loaded, now().monotonic);
         Ok(watermark.cached())
     }
 
     /// The cached persisted watermark, with no query: `None` when the store
     /// has never loaded or recorded one. Go: `cachedPersistedWatermark`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "slices E5 and E6 read it; until then its tests")
+    )]
     pub(crate) fn cached_persisted_watermark(&self) -> Option<Seq> {
-        self.parts.watermark.cached()
+        self.parts.shared.watermark.cached()
     }
 
     /// Reads the checkpoint with the highest id, on one connection from the
@@ -109,7 +112,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
         proven: Seq,
         now: Now<'_>,
     ) -> Result<(), CheckpointError> {
-        let watermark = &self.parts.watermark;
+        let watermark = &self.parts.shared.watermark;
         let current = self
             .persisted_watermark_value(now)
             .await
@@ -145,6 +148,10 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
     /// since the checkpoint row takes the sequence above the value it
     /// records. Go: `observePersistedWatermark`; it has no caller until
     /// replicas (phase G).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a declared replica calls it, phase G")
+    )]
     pub(crate) async fn observe_persisted_watermark(
         &self,
         proven: Seq,
@@ -181,7 +188,7 @@ impl<S: ConnectionSource, C> PostgresStore<S, C> {
                 })?;
         let insert = CheckpointInsert {
             client: S::client(&connection),
-            catalogue: &parts.catalogue,
+            catalogue: &parts.shared.catalogue,
             table_name: &parts.table_name,
             watermark,
             id: checkpoint_id(watermark),

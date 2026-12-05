@@ -2,6 +2,7 @@
 //! return (founder decision 4, 2026-12-03).
 
 mod append;
+pub(crate) mod read;
 
 use std::fmt;
 
@@ -9,6 +10,7 @@ use gotoes::{IdempotencyConflictReason, PrepareError, Seq, StoreError, StoreErro
 
 use crate::{ApplySchemaError, EmptyOwner, TableNameError};
 pub use append::AppendError;
+pub use read::ReadError;
 
 /// Every error the crate's public functions return, in one type, for a
 /// caller that handles them in one place. A function that can fail in one
@@ -59,6 +61,37 @@ pub enum Error {
     },
     /// Any other failure of an append.
     Append(AppendError),
+    /// No visible event has the sequence. Go: `ErrEventNotFound`.
+    EventNotFound {
+        /// The sequence asked for.
+        seq: Seq,
+    },
+    /// A read asked for at least a sequence the store has not assigned.
+    /// Go: `SequenceNotCommittedError`.
+    SequenceNotCommitted {
+        /// The sequence the read asked for.
+        wanted: Seq,
+        /// The highest sequence the store has assigned; `None` for none
+        /// (Go's 0).
+        highest: Option<Seq>,
+    },
+    /// A live query on a store that has not been started. Go:
+    /// `ErrStoreNotStarted`.
+    StoreNotStarted,
+    /// An option this store does not know: a `Start` or `Delivery` variant
+    /// added to `gotoes` after it.
+    NotSupported {
+        /// What is not supported.
+        operation: &'static str,
+    },
+    /// Any other failure of a read.
+    Read(ReadError),
+}
+
+impl From<ReadError> for Error {
+    fn from(error: ReadError) -> Self {
+        Self::Read(error)
+    }
 }
 
 impl From<TableNameError> for Error {
@@ -104,6 +137,15 @@ impl fmt::Display for Error {
             Self::EmptyOwner(error) => fmt::Display::fmt(error, formatter),
             Self::Prepare(error) => fmt::Display::fmt(error, formatter),
             Self::Append(error) => fmt::Display::fmt(error, formatter),
+            Self::Read(error) => fmt::Display::fmt(error, formatter),
+            Self::EventNotFound { seq } => write!(formatter, "event with sequence {seq} not found"),
+            Self::SequenceNotCommitted { wanted, highest } => write!(
+                formatter,
+                "the read asked for at least sequence {wanted}, and the highest sequence the store has assigned is {}",
+                go_seq(*highest)
+            ),
+            Self::StoreNotStarted => formatter.write_str("store not started"),
+            Self::NotSupported { operation } => write!(formatter, "{operation} is not supported"),
             Self::EventAlreadyExists { seq } => write!(
                 formatter,
                 "event already exists at sequence {}",
@@ -126,7 +168,13 @@ impl std::error::Error for Error {
             Self::EmptyOwner(error) => error.source(),
             Self::Prepare(error) => error.source(),
             Self::Append(error) => error.source(),
-            Self::EventAlreadyExists { .. } | Self::IdempotencyConflict { .. } => None,
+            Self::Read(error) => error.source(),
+            Self::EventAlreadyExists { .. }
+            | Self::IdempotencyConflict { .. }
+            | Self::EventNotFound { .. }
+            | Self::SequenceNotCommitted { .. }
+            | Self::StoreNotStarted
+            | Self::NotSupported { .. } => None,
         }
     }
 }
@@ -139,6 +187,11 @@ impl StoreError for Error {
             Self::EmptyOwner(error) => error.kind(),
             Self::Prepare(error) => error.kind(),
             Self::Append(error) => error.kind(),
+            Self::Read(error) => error.kind(),
+            Self::EventNotFound { .. } => StoreErrorKind::EventNotFound,
+            Self::SequenceNotCommitted { .. } => StoreErrorKind::SequenceNotCommitted,
+            Self::StoreNotStarted => StoreErrorKind::StoreNotStarted,
+            Self::NotSupported { .. } => StoreErrorKind::NotSupported,
             Self::EventAlreadyExists { .. } => StoreErrorKind::EventAlreadyExists,
             Self::IdempotencyConflict { .. } => StoreErrorKind::IdempotencyConflict,
         }

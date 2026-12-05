@@ -19,6 +19,17 @@ use crate::append::{
 };
 use crate::{AppendError, ConnectionSource, Error, NotifyFailure, Warning};
 
+/// How many times an append's statement runs while a gap marker takes one
+/// of its sequences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Attempts {
+    /// Up to `MAX_SEQUENCE_ATTEMPTS` times. Go: `appendBatch`.
+    UntilKept,
+    /// Once; a taken sequence is `SequenceTaken`. Go:
+    /// `appendBatchStatement`, which the snapshot append retries itself.
+    Once,
+}
+
 impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// Appends one event and returns its sequence: a batch of one, as in
     /// Go. Go: `AddEvent`.
@@ -35,7 +46,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// As [`add_event_batch`](Self::add_event_batch). An identical retry
     /// of a stored event is [`Error::EventAlreadyExists`], which carries
     /// the stored event's sequence.
-    pub async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
+    pub(crate) async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
     where
         P: Payload + Send + 'static,
     {
@@ -70,7 +81,17 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// [`Error::EventAlreadyExists`] or [`Error::IdempotencyConflict`] for
     /// the first event, by position, whose key is stored or repeated
     /// earlier in the batch; [`Error::Append`] for any other failure.
-    pub async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+    pub(crate) async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+        self.append_events(batch, Attempts::UntilKept).await
+    }
+
+    /// [`add_event_batch`](Self::add_event_batch), with `attempts` saying
+    /// whether a statement whose sequence a gap marker took runs again.
+    pub(crate) async fn append_events(
+        &self,
+        batch: EventBatch,
+        attempts: Attempts,
+    ) -> Result<Vec<Seq>, Error> {
         let parts = &self.parts;
         let mut context = BatchContext::new(
             parts.default_owner.as_str(),
@@ -85,7 +106,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
             }
         }
         let appended = self
-            .append_batch(&prepared, &|| parts.clock.now())
+            .append_batch_with(&prepared, &|| parts.clock.now(), attempts)
             .await
             .map_err(into_error)?;
         self.committed(appended)
@@ -141,6 +162,18 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
         batch: &[PreparedEvent],
         now: &(dyn Fn() -> OffsetDateTime + Sync),
     ) -> Result<Appended, Failure> {
+        self.append_batch_with(batch, now, Attempts::UntilKept)
+            .await
+    }
+
+    /// [`Self::append_batch`], with `attempts` saying whether a statement
+    /// whose sequence a gap marker took runs again.
+    async fn append_batch_with(
+        &self,
+        batch: &[PreparedEvent],
+        now: &(dyn Fn() -> OffsetDateTime + Sync),
+        attempts: Attempts,
+    ) -> Result<Appended, Failure> {
         if batch.is_empty() {
             return Ok(Appended {
                 seqs: Vec::new(),
@@ -166,15 +199,18 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
         let connection = connection;
         let appender = Appender {
             client: S::client(&connection),
-            catalogue: &parts.catalogue,
+            catalogue: &parts.shared.catalogue,
             table_name: &parts.table_name,
             statements: Cached {
                 source: &parts.source,
                 connection: &*connection,
-                cache: &parts.statements,
+                cache: &parts.shared.statements,
             },
         };
-        let outcome = appender.append_batch(batch, now).await;
+        let outcome = match attempts {
+            Attempts::UntilKept => appender.append_batch(batch, now).await,
+            Attempts::Once => appender.append_batch_statement(batch, now).await,
+        };
         guard.disarm();
         outcome
     }
