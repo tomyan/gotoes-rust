@@ -1,7 +1,18 @@
-Commit: fba54fa1a7ea205d27a68cd4c154be4d048eba34
+Commit: 0cf83ddab552b5b0293bbb1dc4def1996ab98697
 Verdict: capped
 
 # Slice A8: test adversary, confirming pass on the merge commit
+
+Reviewed commit: 0cf83ddab552b5b0293bbb1dc4def1996ab98697. It merges
+origin/main 7c6238d (slice C2, `gotoes-authorise` only) into slice-A8.
+`git diff fba54fa 0cf83dd -- crates/gotoes` is empty. Outside the
+review files, the only other change to a shared file is one line in
+`Cargo.lock`, which adds `time` to another workspace crate's
+dependencies. No version that `gotoes` resolves changes. No A8 code or
+test changed, so the findings below for fba54fa stand unchanged for
+0cf83dd. I did not rerun them in a worktree.
+
+## Findings carried over from fba54fa
 
 This pass stays within the two-round cap. It reviews the merge commit
 fba54fa1a7ea205d27a68cd4c154be4d048eba34 (origin/main 2b013f6, with slices

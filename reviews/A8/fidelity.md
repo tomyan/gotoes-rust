@@ -1,9 +1,9 @@
-Commit: fba54fa1a7ea205d27a68cd4c154be4d048eba34
+Commit: 0cf83ddab552b5b0293bbb1dc4def1996ab98697
 Verdict: pass
 
 # Slice A8: test fidelity review
 
-Base `795ec5c`. This review is of the merge commit `fba54fa`, which merges `origin/main` at `2b013f6` (slices E2b and I7) into slice-A8. The previous pass, on `6d59a54`, is committed at `1a7334f`; that commit fixed the finding from the review of `d22b6c8`. Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (379 unit tests plus the integration test binaries).
+Base `795ec5c`. This review is of `0cf83dd`, which merges `origin/main` at `7c6238d` (slice C2, `gotoes-authorise` only) into slice-A8. `git diff fba54fa 0cf83dd -- crates/gotoes` is empty, so every test and line reference below is as it was at `fba54fa`. In `MAPPING.md`, the merge replaces the row "`authorise.Client`, the resolvers, ...: later slices of area C" with "`authorise.Client`, `NewClient`, ...: a later slice of area C (the client), on the store traits of slice A8" (not yet mapped). The `authorise/client_test.go` entry in the table now cites that row. The commit before it, `fba54fa`, merges `origin/main` at `2b013f6` (slices E2b and I7) into slice-A8. The previous pass, on `6d59a54`, is committed at `1a7334f`; that commit fixed the finding from the review of `d22b6c8`. Go reference: `/home/user/gotoes` at `d9c89c7`. `cargo test -p gotoes` at the reviewed commit (CARGO_BUILD_JOBS=4, under `timeout 600`): every test passes (379 unit tests plus the integration test binaries).
 
 A8's part of the merge (`git diff 6d59a54 fba54fa -- crates/gotoes`) only changes how `EventBatch::prepare` is called:
 - It takes E2b's `&mut BatchContext` in place of the separate default owner, time and `SeqRefMarkers`.
@@ -30,7 +30,7 @@ No Go test is missing or weakened, and no Rust test asserts behaviour against Go
 | `TestStrictEventSourcing_GivenAnIncorrectRecordedAddress_...` (`strict_event_sourcing_test.go`) | out of scope | It uses the memory store, so it belongs to `gotoes-memorystore` (PLAN.md phase A, step 3), as the brief states. |
 | `var _ gotoes.EventStore = (*MockStore)(nil)` (`periodic/lease_test.go`) | ported (trait side) | The trait half is covered: a type outside the crate implements `EventStore` (`CarrierStore`, `crates/gotoes/tests/public_api_store.rs`), and so does one inside it (`QuoteStore`). The Go type has no Rust form yet. |
 | `var _ gotoes.EventStore = coordination.Config{}.EventStore` (`coordination/config_test.go`) | ported (trait side) | As above. `coordination` is not ported yet. |
-| `var _ gotoes.EventStore = (*authorise.Client[string])(nil)` (`authorise/client_test.go`) | ported (trait side) | As above. The Go type goes with the `MAPPING.md` row "`authorise.Client`, ...: later slices of area C" (not yet mapped). |
+| `var _ gotoes.EventStore = (*authorise.Client[string])(nil)` (`authorise/client_test.go`) | ported (trait side) | As above. The Go type goes with the `MAPPING.md` row "`authorise.Client`, `NewClient`, ...: a later slice of area C (the client), on the store traits of slice A8" (not yet mapped). |
 | `var _ gotoes.EraserStore = (*memorystore.Store)(nil)` (`memorystore/erase_aggregate_test.go`) | ported (trait side) | `CarrierStore` and `QuoteStore` implement `EraserStore`. The store half goes with the `MAPPING.md` row "the memory store's `EraseAggregateEvents` ...: with the memory store". |
 | `var _ gotoes.EraserStore = (*postgresstore.Store)(nil)` (`postgresstore/erase_aggregate_test.go`) | ported (trait side) | As above. The store half goes with the `MAPPING.md` row "`gotoes.EraserStore` implemented by the PostgreSQL store", which names this assertion. |
 | `var _ gotoes.HealthReporter = (*memorystore.Store)(nil)` (`memorystore/health_test.go`) | ported (trait side) | `CarrierStore` implements `HealthReporter` in an external test crate and is used as `Arc<dyn HealthReporter>` (`public_api_store.rs:181,227`). The store half goes with the memory store. |
