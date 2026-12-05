@@ -1,5 +1,108 @@
-Commit: 7de5239b1d174999edc72f31a684a3f103d9f50f
-Verdict: pass
+Commit: a2bc2b6d50291f378da02ed35d230f94ab878a3d
+Verdict: fail
+
+# Fidelity review, slice TK1 (round five, re-confirm after the B2 merge)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit a2bc2b6, against round four's 7de5239. Kit paths are under
+`crates/gotoes-testkit/src/`.
+
+At a2bc2b6, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory (kit: 148 unit,
+10 and 4 integration; memory store: 155 unit, 9, 1 and 4 integration,
+`tests/contracts.rs` among them). The three `delivered_while_started` fault
+tests passed five runs in a row. A first run in the shared
+`/home/user/gotoes-rust/target` failed two or three kit fault tests, a
+different set each time; that binary was built from the worktree
+`/tmp/claude-0/s/462971707729/scratchpad/tk1c` (the backtraces name its
+paths), which holds an uncommitted mutation of `contract/seq_ref.rs`. Those
+failures are not a2bc2b6's.
+
+## Round five: verdict
+
+Fail. Two cases are weakened against Go now that slice B2 gives Go's typed
+errors a Rust form (MAPPING row "`IsEventAlreadyExists`, `IsIdempotencyConflict`
+(which return the typed error), and `errors.As` with a target of one of the
+other five types" -> `StoreError::detail`). The kit still asserts the
+pre-B2 stand-ins, which an error that gives `detail() == None` passes.
+MAPPING itself names such errors in this repository: `gotoes_postgres::Error`
+and `gotoes-projection`'s errors give `None` from `detail` until the
+`TIDY.md` "2026-12-05, slice B2" item is done (row
+"`errors.As` and `errors.Is` walking `Unwrap`...").
+
+| Go case | Go asserts | Kit asserts at a2bc2b6 | Status |
+|---|---|---|---|
+| `time_erasure_contract.go`: expired event at a non-UTC offset hidden by sequence and query | `var notFound gotoes.ErrEventNotFound; require.True(t, errors.As(err, &notFound)); require.Equal(t, seq, notFound.Sequence)` (lines 33-36) | `assert_time_erasure` (`contract/appends.rs`): `error.kind() == EventNotFound` and `names_seq(&error.to_string(), seq)`, the sequence as a whole number in the text | **weakened**. Go reads the sequence the typed error carries. Rounds two to four accepted the text because no Rust form of `errors.As` existed and MAPPING row `testutil.RunTimeErasureContract` says "with its sequence in the text". Since B2 the form exists: `detail()` gives `StoreErrorDetail::EventNotFound(&EventNotFound { seq })`. A store whose error has the right kind and text but no detail, or a detail with another sequence, passes the kit and fails Go's case. Fix: require `matches!(error.detail(), Some(StoreErrorDetail::EventNotFound(found)) if found.seq == seq)` (the text check may stay as well), add a `refused!` fault whose error keeps kind and text but gives no detail, and bring the row `testutil.RunTimeErasureContract` in line with the `detail` row |
+| `seq_ref_encoding_contract.go`: repeated key, same payload: duplicate at 0 | `duplicate, ok := gotoes.IsEventAlreadyExists(err); require.True(t, ok); require.Equal(t, int64(0), duplicate.Sequence)` (lines 230-232) | `repeated` (`contract/seq_ref.rs`): `kind() == EventAlreadyExists`, `existing_seq() == None`, `conflict_reason() == None`, nothing stored | **weakened**. `existing_seq()` is `None` both for Go's Sequence 0 and for an error with no detail, so the second check holds for any error of that kind. Go's check needs the typed value (`ok`) and its Sequence. Fix: require `detail()` to be `Some(StoreErrorDetail::EventAlreadyExists(e))` with `e.seq == None` |
+| `seq_ref_encoding_contract.go`: repeated key, literal equal to the reference as written: duplicate at 0 | same as the row above (lines 256-258) | same as the row above | **weakened**, same fix |
+| `seq_ref_encoding_contract.go`: batch appended twice is an identical retry at `seqs[0]` | `IsEventAlreadyExists` `ok`, `duplicate.Sequence == seqs[0]` (lines 217-219) | `batch_retried`: kind and `existing_seq() == Some(seqs[0])` | ported. `existing_seq` is the MAPPING form of `ErrEventAlreadyExists.Sequence` read through the interface (row "`ErrEventAlreadyExists.Sequence`, `ErrIdempotencyConflict.Reason`..."), and a `Some` value cannot come from an error that carries nothing. Checking `detail()` too would match Go more closely; not required for a pass |
+| `seq_ref_encoding_contract.go`: repeated key, different payload: conflict | `require.ErrorAs(t, err, &conflict); require.Equal(t, ErrIdempotencyConflict{Sequence: 0, Reason: "payload differs"}, conflict)` (lines 242-244) | kind `IdempotencyConflict`, `existing_seq() == None`, `conflict_reason() == Some(PayloadDiffers)` | ported. `conflict_reason` `Some` needs the typed value (from `detail`, or a store's own override, which MAPPING approves as the form of `.Reason`); the struct has only `seq` and `reason`, and both are checked |
+| `seq_ref_encoding_contract.go`: repeated key, literal equal to the sequence it would take: conflict | same as the row above (lines 270-272) | same as the row above | ported |
+
+Every other Go case keeps its round-four status (tables below).
+
+## Round five: what changed between 7de5239 and a2bc2b6
+
+### The merge 06c0bc7 (origin/main 9eca694, slice B2)
+
+- Under `crates/gotoes-testkit` the merge changes only
+  `contract/faulty_store_tests.rs`: the faults `NotFoundBySeq` and
+  `OtherSeqNotFound` build `Error::EventNotFound(gotoes::EventNotFound::new(..))`
+  where they built `Error::EventNotFound { seq }`. The same faults, the same
+  sequences. No kit case changes.
+- B2 rewrote, in the memory store's own tests, the expected values of five
+  seq-ref tests that TK1 had removed as copies of the kit's cases
+  (`given_a_batch_with_a_reference_appended_twice_...`,
+  `given_a_referencing_events_key_repeated_with_the_same_payload_...`,
+  `..._with_another_payload_...`, `given_a_repeat_whose_literal_equals_the_reference_as_written_...`,
+  `..._the_sequence_it_would_take_...`), to
+  `Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(..))` and
+  `Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(.., PayloadDiffers))`.
+  The merge keeps TK1's removal. Each of those Go cases is still run on the
+  memory store by `assert_seq_ref_encoding` (`tests/contracts.rs` line 70),
+  through `batch_retried` and `repeat_kinds`. The copies compared the whole
+  error value, so on the memory store they checked the typed value; the
+  kit checks kind and the two accessors. For the memory store the accessors
+  read `detail()` (its `existing_seq` and `conflict_reason` are the trait's
+  provided ones since B2), so the conflict and retry cases still reach the
+  typed value; the two duplicate-at-0 cases do not (see the verdict table).
+- The non-UTC time-erasure test was not removed:
+  `crates/gotoes-memorystore/src/query/tests.rs`
+  `given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query`
+  is kept (moved, and relabelled "Not in Go's contract, which the kit's
+  assert_time_erasure runs"). It compares
+  `Err(Error::EventNotFound(gotoes::EventNotFound::new(seq)))` exactly, so on
+  the memory store Go's `notFound.Sequence` check is still made. The kit's
+  `assert_time_erasure` (`tests/contracts.rs` line 52) runs the case for any
+  store, and there it is weakened (see above). Its inputs are Go's case's;
+  the label "Not in Go's contract" is wrong as written (it is Go's case,
+  checked by value), a comment matter only.
+- `crates/gotoes-memorystore/tests/public_api.rs` changes only to match the
+  new variant shapes.
+
+### a2bc2b6
+
+- `faulty_store_tests.rs`, fault `LiveFromNow`: a live query from the
+  beginning is now sent on as `options.with_start(Start::Now)`, keeping its
+  delivery (live) and the rest of its options, where before it became
+  `QueryOptions::default().with_start(Start::Now)` (historical, and its
+  selection lost). The fault now breaks only what its name says. The
+  `refused!` test `delivered_while_started_reads_what_was_stored_before_the_open`
+  still fails the case on it. No case of the kit changes; no Go-mapped
+  behaviour changes.
+- `faulty_tests.rs`: the doc comment of `LiveFromNow` says "a live one from
+  now", which now matches the code. `appends.rs`: the doc comment of
+  `append_on_its_own_task` says what the task gives (`Ok`, or the refusal's
+  text), which matches its `Result<(), String>`. Comments only.
+
+### New Rust tests with no Go test (round five)
+
+None. No kit test was added or removed between 7de5239 and a2bc2b6.
+
+---
+
+# Earlier record (round four, at 7de5239, verdict pass)
+
 
 # Fidelity review, slice TK1 (round four, confirm pass)
 

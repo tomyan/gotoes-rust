@@ -1,7 +1,40 @@
-Commit: 7de5239b1d174999edc72f31a684a3f103d9f50f
+Commit: a2bc2b6d50291f378da02ed35d230f94ab878a3d
 Verdict: capped
 
-# Test adversary, slice TK1, round 2, re-checked at 7de5239
+# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6
+
+## Confirmed at a2bc2b6 (not a third round)
+
+A confirm-only pass over two changes since 7de5239: the merge 06c0bc7 of main 9eca694 (slice B2, shared error types), and a2bc2b6, which makes `Fault::LiveFromNow` keep its query live (`options.with_start(Start::Now)`), as D6's entry asked. Worktree under the scratch directory at a2bc2b6, removed afterwards; every run was `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run --no-fail-fast`.
+
+**D6 is now refused.** With D6 applied (the stream opened before "first" is stored in `delivered_while_started`), `-p gotoes-testkit` fails `contract::fault_tests::delivered_while_started_reads_what_was_stored_before_the_open` (157 passed, 1 failed). With the file checked out again, the unchanged commit passes `-p gotoes-testkit -p gotoes-memorystore` (323 tests). D6 moves to the caught attempts below; 24 survivors remain.
+
+**The merge widens no survivor and lets no caught variant through.** `git diff 7de5239 a2bc2b6 -- crates/gotoes-testkit crates/gotoes-memorystore`:
+
+- The kit's library code changes in one comment only (`append_on_its_own_task` in `appends.rs`). No case's lines changed, so each survivor's diff applies as written and no wider form of it becomes possible.
+- The memory store's `Error` variants now hold `gotoes::EventAlreadyExists`, `IdempotencyConflict`, `EventNotFound`, `SequenceNotCommitted` and `NotSupported`, and its text, kind, source, `existing_seq`, `conflict_reason` and `batch_position` come from the held error. The kit's cases read only the kind, the text (`names_seq`, `already started`, `closed`, `reserved`), `existing_seq` and `conflict_reason`. The texts are Go's, as before (`gotoes` `go_types_tests.rs` and `read_types`, memory store `error/tests.rs`), and the kinds and sequences are as before, so the memory store answers every case as it did at 7de5239.
+- `FaultyError` still overrides `kind`, `existing_seq` and `conflict_reason`, so the faults that drop or change them (`ErrorsAsOther`, `NoExistingSeq`, `InventedExistingSeq`, `NoConflictReason`) break the store as before. `NotFoundBySeq` and `OtherSeqNotFound` build the same error in the new form.
+- The one changed fault, `LiveFromNow`, is used by one test only, `delivered_while_started_reads_what_was_stored_before_the_open`. Under the old fault the stream ended at once; under the new one it stays live and skips what was stored before it opened. The variant this could let through is one that drops the read of "first" (D10 below): under the new fault the second event still arrives. D10 is caught, by that test and by `memory_store::the_memory_store_keeps_the_store_lifecycle_contract`, because the read that follows then gets "first" where it wants "second".
+
+Spot runs on `-p gotoes-testkit` at a2bc2b6: N3b caught (as before, by `delivered_while_started_reads_a_second_event` and `delivered_while_started_refuses_a_historical_read`); D10 caught (above); SR10 and N1 still pass, in the same form, with the same class.
+
+The verdict stays `capped`: 24 variants of class (a) or (b) pass (14 of class (a), 10 of class (b)).
+
+### D10 (confirm pass): `delivered_while_started` drops its read of the first event
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/lifecycle.rs
++++ b/crates/gotoes-testkit/src/contract/lifecycle.rs
+@@ -119,7 +119,7 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
+             let first = append(&store, ordering("first", "a")).await;
+             let mut events = open(&store, Vec::new(), live(Start::Beginning)).await;
+-            next_is::<F::Store>(&mut events, "first", first).await;
++            let _ = first;
+ 
+             append_and_read::<F::Store>(&store, &mut events, "second").await;
+```
+
+Caught by `contract::fault_tests::delivered_while_started_reads_what_was_stored_before_the_open` and `memory_store::the_memory_store_keeps_the_store_lifecycle_contract`.
 
 Round 2 of 2; the cap applies. Base: c4c2ae5 (main). Worktree under the scratch directory at 7de5239. Every attempt was run with `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run --no-fail-fast`: the clock attempts on `-p gotoes-testkit -p gotoes-memorystore -p gotoes` (774 tests), the contract attempts on `-p gotoes-testkit` (158 tests). The unchanged commit passes all of them.
 
@@ -19,7 +52,7 @@ Since 3dfe0b8: a055c1d and a11355c change the kit's library (the snapshot case r
 
 **The changed library code.** 9 attempts on the lines a055c1d and a11355c changed: 6 caught, 3 passed (D6 class (a), D2 and D8 class (b)). D6 is the order `delivered_while_started` had before a055c1d; the test added for it does not refuse it, because its fault (`LiveFromNow`) also ends the stream, so the case fails on the second event whatever the order.
 
-25 variants of class (a) or (b) pass, so the verdict is `capped`. Each is listed under "Entries for TIDY.md".
+At 7de5239, 25 variants of class (a) or (b) passed, so the verdict was `capped`; at a2bc2b6, D6 is caught and 24 pass. Each is listed under "Entries for TIDY.md".
 
 ## Classification
 
@@ -343,29 +376,6 @@ Result: no test failed. Class (a).
 A store that compares an event repeated in its batch after it has replaced its references, not as written, passes `assert_seq_ref_encoding`: the literal `{"batch_index": 0}` then differs from the replaced reference and is refused as a conflict, which only the third repeat checks. `ErrorsAsOther`, `NoConflictReason` and the other faults fail at the first or second repeat.
 
 Test needed: a fault under which a batch's repeated event is compared with its references replaced by sequences, refused by `seq_ref::repeat_kinds`.
-
-### D6 (changed library code): `delivered_while_started` opens the stream before it stores the first event (the order before a055c1d)
-
-```diff
---- a/crates/gotoes-testkit/src/contract/lifecycle.rs
-+++ b/crates/gotoes-testkit/src/contract/lifecycle.rs
-@@ -116,8 +116,8 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
-             let store = factory.unstarted(ManualClock::default()).await;
-             started(factory, &store).await;
-             // Go's order: the first event is stored before the stream opens.
--            let first = append(&store, ordering("first", "a")).await;
-             let mut events = open(&store, Vec::new(), live(Start::Beginning)).await;
-+            let first = append(&store, ordering("first", "a")).await;
-             next_is::<F::Store>(&mut events, "first", first).await;
- 
-             append_and_read::<F::Store>(&store, &mut events, "second").await;
-```
-
-Result: no test failed. Class (a).
-
-This is the order a055c1d put right, and an author can put it back without seeing a difference. A store whose live stream from `Start::Beginning` skips what was stored before it opened then passes `delivered_while_started` and, as I checked, the whole of `assert_store_lifecycle`. The test added for it, `delivered_while_started_reads_what_was_stored_before_the_open`, does not refuse this variant: `Fault::LiveFromNow` replaces the query by `QueryOptions::default().with_start(Start::Now)`, a historical query that ends at once, so the case fails on the second event whatever the order. With the fault changed to keep the query live (`options.with_start(Start::Now)`) the test refuses D6, and the unchanged commit still passes all 158 tests of `gotoes-testkit`.
-
-Test needed: in `faulty_store_tests.rs`, make `Fault::LiveFromNow` read the live query from now and keep it live (`options.with_start(Start::Now)`); the existing `delivered_while_started_reads_what_was_stored_before_the_open` then refuses D6.
 
 ## Variants that pass, class (b)
 
@@ -1025,6 +1035,29 @@ Caught by `contract::fault_tests::since_at_the_boundary_reads_the_append_after`.
 
 ## Changed library code, attempts that were caught
 
+### D6 (changed library code): `delivered_while_started` opens the stream before it stores the first event (the order before a055c1d)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/lifecycle.rs
++++ b/crates/gotoes-testkit/src/contract/lifecycle.rs
+@@ -116,8 +116,8 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
+             let store = factory.unstarted(ManualClock::default()).await;
+             started(factory, &store).await;
+             // Go's order: the first event is stored before the stream opens.
+-            let first = append(&store, ordering("first", "a")).await;
+             let mut events = open(&store, Vec::new(), live(Start::Beginning)).await;
++            let first = append(&store, ordering("first", "a")).await;
+             next_is::<F::Store>(&mut events, "first", first).await;
+ 
+             append_and_read::<F::Store>(&store, &mut events, "second").await;
+```
+
+Result at 7de5239: no test failed. Class (a).
+
+This is the order a055c1d put right, and an author can put it back without seeing a difference. A store whose live stream from `Start::Beginning` skips what was stored before it opened then passes `delivered_while_started` and, as I checked, the whole of `assert_store_lifecycle`. The test added for it, `delivered_while_started_reads_what_was_stored_before_the_open`, does not refuse this variant: `Fault::LiveFromNow` replaces the query by `QueryOptions::default().with_start(Start::Now)`, a historical query that ends at once, so the case fails on the second event whatever the order. With the fault changed to keep the query live (`options.with_start(Start::Now)`) the test refuses D6, and the unchanged commit still passes all 158 tests of `gotoes-testkit`.
+
+At a2bc2b6 caught by `contract::fault_tests::delivered_while_started_reads_what_was_stored_before_the_open`, after a2bc2b6 made the change this entry asked for: in `faulty_store_tests.rs`, make `Fault::LiveFromNow` read the live query from now and keep it live (`options.with_start(Start::Now)`).
+
 ### D1: `buffered_to` returns the first buffer it reads that holds anything, without checking it reaches the last event
 
 ```diff
@@ -1121,7 +1154,7 @@ A sixth, D4 (the snapshot case ignores a refused append), is A6b above, caught b
 
 ## Entries for TIDY.md
 
-One entry per variant that still passes at 7de5239 (round 2, re-checked), all from `reviews/TK1/adversary.md`:
+One entry per variant that still passes at a2bc2b6 (round 2, re-checked at 7de5239, confirmed at a2bc2b6), all from `reviews/TK1/adversary.md`. D6 is refused at a2bc2b6 and its entry is removed; the other 24 are as at 7de5239:
 
 - `reviews/TK1/adversary.md`, N5, class (a): `historical_read` reads as many events as appended, without comparing their sequences. Test needed: a fault that yields a historical query's events newest first, refused by `lifecycle::historical_without_start` and `historical_after_close`.
 - `reviews/TK1/adversary.md`, N6, class (a): `historical_after_close` appends both events before the close. Test needed: a fault under which `add_event` is refused after a close, refused by `lifecycle::historical_after_close`.
@@ -1137,7 +1170,6 @@ One entry per variant that still passes at 7de5239 (round 2, re-checked), all fr
 - `reviews/TK1/adversary.md`, A8, class (a): the reserved-key batch holds the reserved event alone. Test needed: a fault under which a batch checks the reserved key of its first event only (and writes the rest), refused by `assert_reserved_keys`.
 - `reviews/TK1/adversary.md`, B5, class (a): `since_at_the_boundary` opens from two and zero below the buffer's oldest entry, not from one. Test needed: a `Buffered` fault under which only a stream from exactly one below the buffer's oldest entry yields its first event twice, refused by `behind::since_at_the_boundary`.
 - `reviews/TK1/adversary.md`, SR10, class (a): `repeat_kinds` tries the first two repeats only, not the literal ones. Test needed: a fault under which a batch's repeated event is compared with its references replaced by sequences, refused by `seq_ref::repeat_kinds`.
-- `reviews/TK1/adversary.md`, D6, class (a): `delivered_while_started` opens the stream before it stores the first event (the order before a055c1d). Test needed: in `faulty_store_tests.rs`, make `Fault::LiveFromNow` read the live query from now and keep it live (`options.with_start(Start::Now)`); the existing `delivered_while_started_reads_what_was_stored_before_the_open` then refuses D6.
 - `reviews/TK1/adversary.md`, C40, class (b): `boundary` drops its check that the buffer has evicted past the third event. Test needed: a `Buffered` fault whose buffer starts at sequence 3, refused by `behind::since_at_the_boundary`.
 - `reviews/TK1/adversary.md`, N1, class (b): `live_refused` checks the kind of the second refusal only. Test needed: a fault whose stream's first error is of kind `Other` and whose later errors keep their kind, refused by `lifecycle::refused_before_start`.
 - `reviews/TK1/adversary.md`, N4, class (b): `append_and_read` (lifecycle) compares the ID delivered, not the sequence. Test needed: a fault that adds one to the sequence of each event a live stream yields, refused by `lifecycle::delivered_while_started`.
