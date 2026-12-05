@@ -7,14 +7,20 @@
 //! (`append_statement.go`), `sequenceTaken` and the two catalogue reads
 //! (`sequence_taken.go`), and `notifyCommitted` (`notification_channel.go`).
 //!
-//! This is slice E2a, which has no public item (`MAPPING.md`, Area E,
-//! "Append (slice E2a)"). It runs over one `tokio_postgres::Client`; the
-//! store, its connections, the statement cache, the clock and the Warn log
-//! of a failed notification come with slices E2b and E2c.
+//! Slice E2a has no public item (`MAPPING.md`, Area E, "Append (slice
+//! E2a)"). The append runs over one `tokio_postgres::Client`. Slice E2b's
+//! store gives it a connection from its source and sends the append
+//! statement prepared, through the store's statement cache ([`Cached`]):
+//! a named statement, which the connection keeps while its shape is
+//! cached. The clock and the Warn log of a failed notification come with
+//! slice E2c.
 //!
-//! Every statement the append runs is the unnamed statement, as in lib/pq,
-//! so the connection is left with no prepared statement whatever happens
-//! to the future. Here its parse, bind, execute and sync go to the server
+//! Every other statement the append runs is the unnamed statement, as in
+//! lib/pq, and so is the append statement when it is sent [`Unprepared`],
+//! so those leave the connection with no prepared statement whatever
+//! happens to the future. A future dropped while the cached statement is
+//! being prepared leaves that named statement on the connection (`TIDY.md`,
+//! "2026-12-05, slice E2b", item 2). Here its parse, bind, execute and sync go to the server
 //! in one message; lib/pq sends the parse, waits for its reply, and only
 //! then sends the bind and execute. Dropping the future of
 //! [`Appender::append_batch`] stops it at its next `await`; the statement

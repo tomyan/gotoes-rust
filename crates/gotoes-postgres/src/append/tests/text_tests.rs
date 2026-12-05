@@ -163,7 +163,10 @@ fn given_each_driver_step_then_its_context_is_gos() {
             },
             "read identity sequence of quotes",
         ),
-        (DriverStep::PrepareStatement, "prepare append statement"),
+        (
+            DriverStep::PrepareStatement,
+            "append statement: prepare append statement",
+        ),
         (DriverStep::Statement, "append statement"),
         (
             DriverStep::ReadAfterDuplicate { position: 4 },

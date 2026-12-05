@@ -70,8 +70,12 @@ pub(crate) enum DriverStep {
     /// a key. Go: "check event %d for duplicates", from
     /// `inBatchDuplicateError`.
     InBatchDuplicateCheck { position: usize },
-    /// Preparing the append statement through the statement cache. Go:
-    /// "prepare append statement", from `appendStatementCache.prepared`.
+    /// Preparing the append statement through the statement cache. Go
+    /// wraps the cache's error, "prepare append statement: %w"
+    /// (`appendStatementCache.prepared`), as a failed statement, "append
+    /// statement: %w" (`statementFailure`): a failed prepare is not a
+    /// unique violation, so it is neither a taken sequence nor a
+    /// duplicate.
     PrepareStatement,
     /// Reading the name of the identity sequence. Go: "read identity
     /// sequence of %s".
@@ -173,7 +177,9 @@ impl fmt::Display for DriverStep {
             Self::SequenceNameRead { table_name } => {
                 write!(formatter, "read identity sequence of {table_name}")
             }
-            Self::PrepareStatement => formatter.write_str("prepare append statement"),
+            Self::PrepareStatement => {
+                formatter.write_str("append statement: prepare append statement")
+            }
             Self::Statement => formatter.write_str("append statement"),
             Self::ReadAfterDuplicate { position } => {
                 write!(formatter, "read event {position} after duplicate insert")

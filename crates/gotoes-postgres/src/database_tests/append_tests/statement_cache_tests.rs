@@ -247,8 +247,10 @@ async fn given_preparing_fails_when_asked_then_the_error_is_returned_and_nothing
 }
 
 // Go: the text TestAppendStatementCache_GivenPreparingFails_... asserts,
-// "prepare append statement: ...", here through the store: the failure is
-// not classified as a failed statement, and nothing is stored.
+// "prepare append statement: ...", here through the store, where Go's
+// statementFailure wraps it as a failed statement (append_statement.go:57,
+// :190): "append statement: prepare append statement: ...". Nothing is
+// stored.
 #[tokio::test]
 async fn given_preparing_fails_when_appended_then_the_error_is_gos_and_nothing_is_stored() {
     // Given
@@ -268,7 +270,7 @@ async fn given_preparing_fails_when_appended_then_the_error_is_gos_and_nothing_i
     // Then
     assert_eq!(
         error.to_string(),
-        r#"prepare append statement: syntax error at or near "SELEC""#
+        r#"append statement: prepare append statement: syntax error at or near "SELEC""#
     );
     let source = std::error::Error::source(&error)
         .and_then(|source| source.downcast_ref::<tokio_postgres::Error>())

@@ -26,7 +26,7 @@
     not(test),
     expect(
         dead_code,
-        reason = "used by the store, which later slices add; until then only its tests use it"
+        reason = "used by the store's append, which slice E2c makes public; until then only its tests reach it"
     )
 )]
 mod append;
