@@ -1,4 +1,4 @@
-Commit: a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf
+Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
 Verdict: pass
 
 # Fidelity review, slice I6
@@ -74,3 +74,7 @@ Each of these has a MAPPING.md row that records it, so none counts against the v
 | `idempotency::reason_tests::*`, `public_api_idempotency::given_only_public_items_then_a_reason_is_read_from_its_text`, `error::tests::given_a_wrapped_reason_refusal…` | `FromStr`, `as_str`, padding `Display` and `ParseConflictReasonError` | `store.IdempotencySchemaTypeReason…`; `ParseConflictReasonError` |
 | `error::tests::given_a_wrapped_draw_failure…`, `seq_ref::error_tests::given_each_failure_of_a_marker_source…` | `DrawMarkerError` / `RandomSourceError` source and kind | "the errors of drawing a marker" and the `gotoes::Error` row |
 | `seq::data_model_tests::given_an_i64_of_the_data_model_when_decoded…` | `Seq` decodes only from an `i64` of at least 1 | `EventMetadata` (seq is `Seq`); TIDY "2026-12-03, slice I1" item 8 |
+
+## Second round (dd367a71cb905a682e12074e5eb43e6ca8a9ee83)
+
+Change since a0e5fe76a69dc1e45c2b22d133bf5a82f1f2d2bf, outside `reviews/`: the doc comment of `PrepareCause::MarkerSource` in `crates/gotoes/src/prepare/error.rs`, and the `DrawMarkerError` and `ParseConflictReasonError` rows of `MAPPING.md` (each now says why the type is not `#[non_exhaustive]`). No test file, golden file or library behaviour changed, and no `MAPPING.md` row used above as a reason for "not applicable" changed in substance. Every status in the table above stands; nothing is missing or weakened.
