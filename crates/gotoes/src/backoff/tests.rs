@@ -429,3 +429,17 @@ fn given_a_back_off_then_its_debug_shows_its_options_and_count() {
         "{shown}"
     );
 }
+
+#[test]
+fn given_a_passed_on_error_with_a_source_then_its_source_is_the_errors() {
+    let not_a_seq = "seven".parse::<Seq>().unwrap_err();
+    let passed = BackoffError::Stream(not_a_seq.clone());
+
+    let source = std::error::Error::source(&passed).map(ToString::to_string);
+
+    assert_eq!(
+        source,
+        std::error::Error::source(&not_a_seq).map(ToString::to_string)
+    );
+    assert_eq!(source.as_deref(), Some("invalid digit found in string"));
+}

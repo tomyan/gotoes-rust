@@ -454,3 +454,17 @@ async fn given_a_scope_when_its_aggregate_is_erased_then_only_its_events_go_and_
         .unwrap();
     assert_eq!(left.metadata.namespace, "other");
 }
+
+#[test]
+fn given_a_snapshot_error_holding_an_error_with_a_source_then_its_source_is_that_errors() {
+    let not_a_seq = "seven".parse::<Seq>().unwrap_err();
+    let store: SnapshotError<crate::ParseSeqError, NoQuotes> =
+        SnapshotError::Store(not_a_seq.clone());
+    let build: SnapshotError<QuoteStoreError, crate::ParseSeqError> =
+        SnapshotError::Build(not_a_seq);
+
+    for error in [&store as &dyn std::error::Error, &build] {
+        let source = error.source().map(ToString::to_string);
+        assert_eq!(source.as_deref(), Some("invalid digit found in string"));
+    }
+}

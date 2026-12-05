@@ -4,8 +4,6 @@
 //! [`EventBatch`](crate::EventBatch), which holds payloads of different
 //! types side by side.
 
-use std::fmt;
-
 use crate::Payload;
 use crate::payload::encoding::{encode_collecting, encode_replacing};
 
@@ -57,15 +55,5 @@ impl EncodePayload for ErasedPayload {
 
     fn encode_with(&self, replacements: Vec<i64>) -> Result<String, serde_json::Error> {
         self.0.encode_with(replacements)
-    }
-}
-
-impl fmt::Debug for ErasedPayload {
-    /// The schema type: the payload's type need not be `Debug`.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_tuple("ErasedPayload")
-            .field(&self.schema_type())
-            .finish()
     }
 }

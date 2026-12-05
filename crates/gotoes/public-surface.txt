@@ -422,7 +422,6 @@ src/payload.rs: impl<'de> Deserialize<'de> for EventSeqRef {
 src/prepare/encode.rs: impl<P: Payload> EncodePayload for P {
 src/prepare/encode.rs: impl ErasedPayload {
 src/prepare/encode.rs: impl EncodePayload for ErasedPayload {
-src/prepare/encode.rs: impl fmt::Debug for ErasedPayload {
 src/prepare/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/prepare/error.rs: #[non_exhaustive]
 src/prepare/error.rs: pub struct PrepareError {
