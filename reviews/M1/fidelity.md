@@ -1,63 +1,83 @@
-Commit: ae93b3a613e42ca6cbd2045d850bba34a7ef1504
+Commit: 352e30c04e0d21066bae8c9ab7d5f6067c89e23b
 Verdict: pass
 
-# Fidelity review, slice M1 (`crates/gotoes-memorystore`): the merge with origin/main
+# Fidelity review, slice M1 (`crates/gotoes-memorystore`): commit 352e30c
 
-This confirms the merge commit ae93b3a, where slice M1 took in origin/main
-at 2b013f6 (slices E2b and I7). The Go reference is `/home/user/gotoes`
-at d9c89c7.
+This confirms commit 352e30c, read with `git diff ae93b3a 352e30c`. The
+Go reference is `/home/user/gotoes` at d9c89c7.
 
 Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
-ran 120 tests and all passed. The crate still has 120 `#[test]`
-functions, the same as at 9f51a75.
+ran 122 tests and all passed. The crate has 122 `#[test]` functions: the
+120 of ae93b3a and the 2 new ones below.
 
 Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 
-## What the merge changes in the crate
+## What the commit changes
 
-I read `git diff 9f51a75 ae93b3a -- crates/gotoes-memorystore`. It
-touches five files.
+No library code changed, and no test was removed or changed. The two new
+tests are each backed by Go's source or by a `MAPPING.md` row.
 
-**`append.rs`.**
-- The append now prepares through `gotoes::BatchContext::new(DEFAULT_OWNER, batch.now, self.markers())`
-  and `PreparedEvent::prepare(position, params, &mut context)`. These are
-  the same three inputs it passed before (the default owner, the time
-  read once for the batch, and the store's marker source), now held in
-  one context.
-- The stored erasure is built with `ErasureConfig::at(expires_at)`.
-  `gotoes/src/event.rs` l.237 defines that as
-  `ErasureConfig { expires_at: Some(expires_at) }`, the literal it
-  replaces.
+**1. A repeating marker source.** `append/seq_ref_tests.rs`
+`given_a_marker_source_that_repeats_when_two_events_of_a_batch_each_carry_a_reference_then_the_second_is_refused`.
 
-**`append/tests.rs`, `erasure/expired_tests.rs`,
-`query/latest_schema_tests.rs`, `query/tests.rs`.** Every struct literal
-`ErasureConfig { expires_at: Some(t) }` is replaced by
-`ErasureConfig::at(t)`, which builds the same value. The assertions are
-unchanged.
+The batch has three events, and two of them hold a reference. The
+store's marker source returns the same value every time. The test
+expects:
+- a preparation error at position 2;
+- whose cause is `PrepareCause::MarkerSource`;
+- and nothing stored.
 
-The two tests that use `ErasureConfig::default()`, an erasure without an
-expiry, are untouched:
-- `append/tests.rs` `given_an_erasure_without_an_expiry_when_appended_then_no_erasure_is_stored`;
-- the expiry-boundary test in `query/tests.rs`.
+This is Go's behaviour. `memorystore/append.go` `appendBatchLocked`
+makes one `store.NewSeqRefMarkers` for the whole batch.
+`internal/store/seq_ref_markers.go` l.86-92 keeps the markers already
+handed out in that batch. It refuses a source that keeps returning a
+marker already in use, and the error comes from `PrepareBatchEvent` for
+the event that asked. So the first reference takes the marker and the
+second is refused.
 
-No test was added, removed or loosened. The behaviour each test checks,
-with its inputs and expected result, is the same as at 9f51a75.
+**2. A generated ID's time.** `append/tests.rs`
+`given_events_without_ids_when_appended_then_each_ids_time_is_the_appends`.
 
-## `MAPPING.md`
+It checks three things about two events appended without IDs:
 
-The merge changes rows of other sections only: registry, authorise,
-SSE, PostgreSQL buffer and reader, append (E2a), and protocol. The
-section "Store core (slice M1)" is unchanged, so the rows the table below
-cites still hold.
+- *The ULID's time lies within the append.* This is Go's behaviour:
+  `internal/store/append.go` l.53 makes the ULID with `ulid.Make()`
+  during the append.
+- *The ULID's time equals the event's `created`, to the millisecond.*
+  Go does not guarantee this. Go reads the clock for `created` once per
+  batch (`appendBatchLocked`) and again inside `ulid.Make()` for each
+  event, so the two can be a millisecond apart. The Rust store gives
+  every ULID of a batch the batch's one time. This difference is recorded
+  in `MAPPING.md`, Area A, the `PreparedEvent::prepare` and
+  `BatchContext` rows (slice E2b, decision 46): "The time is read once
+  for the batch from the store's clock and used for the ULID of each
+  event without an id; Go's `ulid.Make()` reads the clock for each
+  event." The assertion is therefore backed by an approved difference,
+  not by Go.
+- *The two IDs differ.* This is Go's behaviour: monotonic entropy within
+  a millisecond.
+
+**`MAPPING.md` and `TIDY.md`.** The changes record founder decision 48:
+- `MAPPING.md`: the `AddEventBatch`, `AggregateScope` and
+  `EraseScopeError` rows of "Store core (slice M1)";
+- `TIDY.md`: items 1 and 2 of "2026-12-05, slice M1".
+
+They say which types the later slice that implements the traits will
+replace. None of them changes a row that the table below cites as the
+reason a test is not applicable. The row of Go tests ported, the "no Rust
+form" rows and the "not yet mapped" row are unchanged.
 
 ## Earlier rounds
 
 Every finding is still fixed:
 - first round: W1, W2, M-a, M-b, M-c, Q1, Q2, fixed in f365067;
-- second round: W3, fixed in 9f51a75.
+- second round: W3, fixed in 9f51a75;
+- the merge ae93b3a was confirmed with no change to what any test
+  checks.
 
 Nothing is missing or weakened. No Rust test asserts behaviour that Go
-contradicts.
+contradicts. The one assertion that goes beyond Go, ULID time equal to
+`created`, rests on the recorded difference above.
 
 ## Go tests and their status
 
