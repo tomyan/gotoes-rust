@@ -1,10 +1,10 @@
-Commit: b8c26fa59b8e4c80df95e7ec6d1050aef49e9671
-Verdict: fail
+Commit: 38e23a13b6387bde5712df5ce1b44bfde10e7570
+Verdict: pass
 
 # Fidelity review, slice E4 (persisted watermark)
 
-Base `ea462d8`, Go reference `/home/user/gotoes` at `d9c89c7`.
-`timeout 580 cargo nextest run -p gotoes-postgres` (CARGO_BUILD_JOBS=4): 503 tests run, 503 passed, database tests included.
+Confirm pass on `38e23a1`, base `9dfc22e` (the first pass was on `b8c26fa`, base `ea462d8`). Go reference `/home/user/gotoes` at `d9c89c7`.
+`timeout 580 cargo nextest run -p gotoes-postgres` (CARGO_BUILD_JOBS=4): 513 tests run, 513 passed, database tests included.
 
 Paths below are shortened: `pw/tests.rs` is `crates/gotoes-postgres/src/persisted_watermark/tests.rs`, and `wt/` is `crates/gotoes-postgres/src/database_tests/watermark_tests/`.
 
@@ -29,7 +29,7 @@ Paths below are shortened: `pw/tests.rs` is `crates/gotoes-postgres/src/persiste
 |---|---|---|
 | `TestWatermark_GivenAPersistedWatermarkNearTheTip_WhenAFilteredHistoryIsRead_ThenOnlyRowsAboveItAreRead` | not applicable | MAPPING E4 test table, row "`watermark_persistence_test.go`: the reads from the watermark ... with slices E3 and E2c": reads through `QueryEvents`. |
 | `TestWatermark_GivenAPersistedWatermark_WhenANewStoreReads_ThenItStartsFromTheWatermark` | not applicable | Same row. Its load half (a new store loads the persisted value) is covered by `wt/load_tests.rs::given_checkpoints_with_different_digit_counts_when_a_new_store_loads_then_it_has_the_highest`. |
-| `TestWatermark_GivenAnEventErasedBelowTheWatermark_WhenHistoryIsRead_ThenTheHoleIsNotCheckedAgain` | not applicable, but the row's claim is incomplete | Same row. The row says these tests wait for E3 and E2c because they read through `QueryEvents` and `GetEventBySeq`. This test also calls `EraseAggregateEvents`, which MAPPING gives to phase E slice 7 (MAPPING row "`Store.EraseExpiredEvents`, ... `Store.EraseAggregateEvents` ... phase E slice 7"). Also, PLAN.md, phase E item 4 puts "erased sequences below it" in this slice's item. Add E7 to the row's list of slices. |
+| `TestWatermark_GivenAnEventErasedBelowTheWatermark_WhenHistoryIsRead_ThenTheHoleIsNotCheckedAgain` | not applicable | MAPPING E4 test table, the deferred row, now "with slices E3, E2c and E7": it names this test's `EraseAggregateEvents` (E7) and the reader passing the hole (E3; PLAN.md phase E step 4). (First pass: the row omitted E7; fixed in `4e53f89`.) |
 | `TestWatermark_GivenConcurrentReaders_WhenTheyPersistTheWatermark_ThenItNeverMovesDownAndEveryCheckpointIsContiguous` | ported (insert half); contiguity half not applicable | `wt/cadence_tests.rs::given_concurrent_stores_when_they_record_then_the_watermark_never_moves_down`. Go checks that the polled highest checkpoint never moves down: ported, and each store's cache is also checked. Go checks that at least one checkpoint exists: covered by the load returning 8000. Go checks that every checkpoint is contiguous (`count(seq <= w) == w`): this depends on the reader's proof, and the E4 ported row's note gives it to slice E3. |
 
 ### `watermark_robustness_test.go`
@@ -56,7 +56,7 @@ Paths below are shortened: `pw/tests.rs` is `crates/gotoes-postgres/src/persiste
 | `TestSharedReader_GivenAReadOnlyConnection_WhenACheckpointIsDue_ThenTheRefusalIsRetriedAfterTheBackOff` | not applicable | Same row: the back-off. |
 | `TestWatermark_GivenAReadOnlyConnection_WhenAReadWouldRecordACheckpoint_ThenTheReadSucceedsAndAWarningNamesTheTable` | ported (checkpoint half) | `wt/refusal_tests.rs::given_a_read_only_connection_when_a_checkpoint_is_due_then_each_call_is_refused_and_tries_again`: 25006, no checkpoint stored (Go's `require.Empty`). The Warn log is deferred to E3 by the "rest" row. |
 | `TestWatermark_GivenAReadOnlyConnection_WhenReadsPassSeveralCheckpointIntervals_ThenTheStoreWarnsOnceAndEachReadTriesAgain` | ported (checkpoint half) | Same Rust test: the second call is refused again, so a second insert was sent. The single Warn is deferred to E3. |
-| `TestWatermark_GivenARoleWithoutInsert_WhenAHistoricalReadPassesACheckpointInterval_ThenItReturnsEveryEventAndAWarningNamesTheTable` | **weakened** | `wt/refusal_tests.rs::given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_refused_until_insert_is_granted`. Go's checkpoint assertion is `require.Zero(t, checkpointRows(t, table))` after the 42501 refusal. The Rust test checks the SQLSTATE and that the cache was not raised. It never reads the table between the refusal and the `GRANT`. Its only table check is `[1000]` at the end, after a granted insert of the same id, and that check would pass even if the refused insert had stored the row. MAPPING's ported row says "no checkpoint is stored" for 42501 too. Fix: assert `table.checkpoint_watermarks().await.is_empty()` before the `GRANT`. |
+| `TestWatermark_GivenARoleWithoutInsert_WhenAHistoricalReadPassesACheckpointInterval_ThenItReturnsEveryEventAndAWarningNamesTheTable` | ported (checkpoint half) | `wt/refusal_tests.rs::given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_refused_until_insert_is_granted`: 42501, cache not raised, and since `4e53f89` `stored_after_refusal` (read before the `GRANT`) is asserted empty, as Go's `require.Zero(checkpointRows)`. The Warn and the events returned are deferred to E3 by the "rest" row. (First pass: weakened; fixed.) |
 | `TestWatermark_GivenAStartedStoreOnARoleWithoutInsert_WhenAHistoricalReadsCheckpointIsRefused_ThenHealthReportsItUntilAHistoricalReadRecordsOne` | not applicable | The "rest" row (`Health`, a started store, E5/E6). Its checkpoint content (refused, then stored once INSERT is granted) is also exercised by the role test above. |
 
 ### `shared_reader_checkpoint_test.go`
@@ -91,6 +91,13 @@ PLAN.md decision 36 and the MAPPING paragraph under the E4 table list the golden
 
 ## Rust tests with no Go test
 
+Added in `38e23a1` (the adversary's round), each checked against Go source:
+
+- `wt/cadence_tests.rs`: `given_a_checkpoint_near_the_largest_sequence_when_due_then_the_sums_wrap_as_gos_do` (Go `proven >= current+checkpointInterval` wraps negative, so it is due by the interval and does not reload); `given_a_checkpoint_at_the_largest_sequence_when_observed_then_the_sum_wraps_as_gos_does` (`cached+1` wraps, so it reads through the cache); `given_a_fresh_cache_when_observed_then_it_reads_through_the_cache` (`persistedWatermarkValue` within `watermarkRefresh`); `given_a_source_that_gives_no_connection_when_due_then_the_loads_error_is_returned` and `given_a_reload_that_fails_when_due_by_time_then_its_error_is_returned_and_nothing_recorded` (Go lines 90-92 and 103-105 return the error before `recordWatermark`).
+- `wt/load_tests.rs`: `given_an_undecodable_checkpoint_when_loaded_then_the_source_is_the_decoders_error` (`malformedCheckpoint` wraps the `json.Unmarshal` error); `given_a_table_that_is_gone_when_loaded_then_the_text_is_gos` (`load the persisted watermark: %w`, with the driver text written by the crate's existing `cause_text`).
+- `wt/record_tests.rs::given_a_table_with_no_primary_key_when_a_sequence_is_taken_then_both_errors_are_written`: `errors.Join(err, classifyErr)`, where `primaryKeyName` fails with `read primary key name of %s: sql: no rows in result set`.
+- `pw/tests.rs::a_check_due_by_the_interval_does_not_start_the_minute` (`checkpointDue` returns before it sets `checkedAt`); `the_second_counts_from_the_end_of_the_load` (`loadAndCache` sets `loadedAt` after the load).
+
 Each of these is supported by Go source (`persisted_watermark.go`, `watermark_checkpoint.go`, `sequence_taken.go`) or by PLAN.md decision 36:
 
 - `pw/tests.rs`: the interval edge, no persisted watermark, wrapping sums (Go `int64`), `raiseLocked` only rising, the refresh second, a lower load leaving the higher value, a failed load not cached, one loader with waiters, and a dropped load releasing. All follow `persistedWatermarkValue`, `loadAndCache`, `raiseLocked` and `checkpointDue`.
@@ -103,5 +110,9 @@ None asserts behaviour that Go or decision 36 does not support.
 
 ## Findings
 
-1. **Weakened (fails the verdict):** the 42501 checkpoint half of `TestWatermark_GivenARoleWithoutInsert_WhenAHistoricalReadPassesACheckpointInterval_...` does not assert that the refusal stored no checkpoint. See the table above for the one-line fix.
-2. **MAPPING claim incomplete:** the deferral row for the reads from the watermark gives `TestWatermark_GivenAnEventErasedBelowTheWatermark_...` to "E3 and E2c". It also needs `EraseAggregateEvents` (phase E slice 7). Name E7 in that row.
+First pass (`b8c26fa`), both fixed in `4e53f89` and checked here:
+
+1. Weakened: the 42501 checkpoint half did not assert that the refusal stored nothing. Fixed: `assert!(stored_after_refusal.is_empty())`, read before the `GRANT`.
+2. MAPPING claim incomplete: the deferred row omitted E7 for `TestWatermark_GivenAnEventErasedBelowTheWatermark_*`. Fixed: the row now says "with slices E3, E2c and E7" and names `EraseAggregateEvents`.
+
+Confirm pass: nothing missing or weakened. The merge `ed23381` changes no file of this slice's tests except through `4e53f89` and `38e23a1`. The new tests assert only behaviour that Go source supports.
