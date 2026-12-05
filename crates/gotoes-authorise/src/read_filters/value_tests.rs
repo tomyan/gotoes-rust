@@ -6,8 +6,10 @@
 
 use gotoes::Filter;
 
-use super::intersection_tests::{of_aggregate_ids, of_aggregate_type, with_owner};
-use super::tests::{in_namespace, narrow, of_schema_types, owned_in, strings};
+use super::tests::support::{
+    in_namespace, narrow, of_aggregate_ids, of_aggregate_type, of_schema_types, owned_in, strings,
+    with_owner,
+};
 use crate::ReadFilterError;
 
 type Values = &'static [&'static str];

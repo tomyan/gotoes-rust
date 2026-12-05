@@ -48,6 +48,9 @@ stage "tests"     run_tests
 
 stage "doc tests" timeout --foreground 120 cargo test --workspace --doc --quiet
 stage "docs"      env RUSTDOCFLAGS="-D warnings" timeout --foreground 120 cargo doc --workspace --no-deps --quiet
+# gotoes-postgres's second form of PostgresStore exists only without its
+# default deadpool feature; the workspace stages above never build it.
+stage "feature forms" timeout --foreground 120 cargo clippy -p gotoes-postgres --no-default-features --lib --quiet -- -D warnings
 stage "dependencies" timeout --foreground 120 cargo deny --log-level error check
 [ "$level" = full ] && { echo "full gate passed"; exit 0; }
 

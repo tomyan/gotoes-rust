@@ -3,8 +3,8 @@
 //! the `reason` of an `idempotency_conflict` (section 10). Decision W12.
 
 use std::fmt;
+use std::str::FromStr;
 
-use gotoes::{HealthCondition, HealthState, IdempotencyConflictReason};
 use serde::{Serialize, Serializer};
 
 #[cfg(test)]
@@ -85,34 +85,11 @@ impl<T: fmt::Display> Serialize for WireName<T> {
     }
 }
 
-/// A type whose values have names on the wire.
-pub(crate) trait KnownName: Sized {
-    /// The value named exactly `name`.
-    fn from_name(name: &str) -> Option<Self>;
-}
-
-impl KnownName for HealthState {
-    fn from_name(name: &str) -> Option<Self> {
-        name.parse().ok()
-    }
-}
-
-impl KnownName for HealthCondition {
-    fn from_name(name: &str) -> Option<Self> {
-        name.parse().ok()
-    }
-}
-
-impl KnownName for IdempotencyConflictReason {
-    fn from_name(name: &str) -> Option<Self> {
-        name.parse().ok()
-    }
-}
-
-/// The name `text` read as a value of `T` when this crate knows it.
-pub(crate) fn read<T: KnownName>(text: String) -> WireName<T> {
-    WireName(match T::from_name(&text) {
-        Some(value) => Name::Known(value),
-        None => Name::Other(text),
+/// The name `text` read as a value of `T` when this crate knows it: when
+/// `T`'s `FromStr` reads it.
+pub(crate) fn read<T: FromStr>(text: String) -> WireName<T> {
+    WireName(match text.parse() {
+        Ok(value) => Name::Known(value),
+        Err(_) => Name::Other(text),
     })
 }

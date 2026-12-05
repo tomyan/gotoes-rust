@@ -1,7 +1,7 @@
-//! The observation values. Go has no test of the strings alone; its
-//! observer test (`handler_hardening_test.go`) needs the handler. The
-//! strings are checked against Go in `table_tests.rs`; these are written
-//! by hand from `sse/observability.go`.
+//! The observation values: equality, width and hashing. Go has no test of
+//! the strings alone; its observer test (`handler_hardening_test.go`) needs
+//! the handler. Each string is checked against Go's constant in
+//! `table_tests.rs`.
 
 use std::collections::HashSet;
 
@@ -12,37 +12,6 @@ use super::{CloseReason, Observation, ObservationKind};
 /// The sequence `value`, which the test knows is 1 or more.
 fn seq(value: i64) -> Seq {
     Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
-
-#[test]
-fn given_each_observation_type_then_its_text_is_gos_constant() {
-    let cases = [
-        (ObservationKind::ConnectionOpened, "connection_opened"),
-        (ObservationKind::ConnectionClosed, "connection_closed"),
-        (ObservationKind::EventSent, "event_sent"),
-        (ObservationKind::HeartbeatSent, "heartbeat_sent"),
-    ];
-    for (kind, text) in cases {
-        assert_eq!(kind.as_str(), text);
-        assert_eq!(kind.to_string(), text);
-    }
-}
-
-#[test]
-fn given_each_close_reason_then_its_text_is_gos_constant() {
-    let cases = [
-        (CloseReason::RequestCancelled, "request_cancelled"),
-        (CloseReason::MaxDuration, "maximum_duration"),
-        (CloseReason::WriteTimeout, "write_timeout"),
-        (CloseReason::WriteError, "write_error"),
-        (CloseReason::StreamEnded, "stream_ended"),
-        (CloseReason::StreamError, "stream_error"),
-        (CloseReason::MarshalError, "marshal_error"),
-    ];
-    for (reason, text) in cases {
-        assert_eq!(reason.as_str(), text);
-        assert_eq!(reason.to_string(), text);
-    }
 }
 
 #[test]

@@ -54,6 +54,7 @@ src/error.rs: impl std::error::Error for Error {}
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ErrorDecodeError> for Error {
 src/error.rs: impl From<BatchSeqRefError> for Error {
+src/error_body/kind/read.rs: impl ErrorKind {
 src/error_body/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body/kind.rs: #[non_exhaustive]
 src/error_body/kind.rs: pub enum ErrorKind {
@@ -106,6 +107,7 @@ src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn name(&self) -> &str {
 src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn status(&self) -> StatusCode {
+src/error_body/kind.rs: impl fmt::Display for ErrorKind {
 src/error_body.rs: pub use kind::ErrorKind;
 src/error_body.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body.rs: #[non_exhaustive]
@@ -119,7 +121,6 @@ src/error_body.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self
 src/error_body.rs: impl<'de> Deserialize<'de> for Body {
 src/error_body.rs: impl Serialize for ErrorBody {
 src/error_body.rs: impl Serialize for Detail<'_> {
-src/error_body.rs: impl fmt::Display for ErrorKind {
 src/error_body.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body.rs: pub struct ErrorDecodeError {
 src/error_body.rs: impl fmt::Display for ErrorDecodeError {
@@ -208,6 +209,3 @@ src/wire_name.rs: pub const fn known(&self) -> Option<&T> {
 src/wire_name.rs: impl<T> From<T> for WireName<T> {
 src/wire_name.rs: impl<T: fmt::Display> fmt::Display for WireName<T> {
 src/wire_name.rs: impl<T: fmt::Display> Serialize for WireName<T> {
-src/wire_name.rs: impl KnownName for HealthState {
-src/wire_name.rs: impl KnownName for HealthCondition {
-src/wire_name.rs: impl KnownName for IdempotencyConflictReason {
