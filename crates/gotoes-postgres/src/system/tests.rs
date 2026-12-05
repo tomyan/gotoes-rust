@@ -5,6 +5,7 @@
 use time::macros::datetime;
 
 use super::{EncodeError, GapFilledCheckpoint, GapMarker, NAMESPACE, OWNER};
+use crate::fixture_tests::seq;
 use crate::go_time::YearOutOfRange;
 use crate::golden_tests::golden;
 
@@ -48,9 +49,17 @@ fn the_stores_own_rows_have_owner_and_namespace_system() {
 
 #[test]
 fn every_golden_gap_marker_encodes_as_go_encodes_it() {
-    for case in golden().gap_markers {
+    // The 38 of 110 at a sequence below 1 have no form since a marker's
+    // sequence is a `Seq` (founder decision 36).
+    let mut encoded = 0;
+    for case in golden()
+        .gap_markers
+        .into_iter()
+        .filter(|case| case.seq >= 1)
+    {
+        encoded += 1;
         let marker = GapMarker {
-            missing_sequence: case.seq,
+            missing_sequence: seq(case.seq),
             detected_by: case.processor,
             detected_at: case.now.time(),
         };
@@ -64,6 +73,7 @@ fn every_golden_gap_marker_encodes_as_go_encodes_it() {
             ),
         }
     }
+    assert_eq!(encoded, 72);
 }
 
 #[test]
@@ -89,7 +99,7 @@ fn every_golden_checkpoint_encodes_as_go_encodes_it() {
 #[test]
 fn a_gap_marker_has_three_fields_in_gos_order() {
     let marker = GapMarker {
-        missing_sequence: 7,
+        missing_sequence: seq(7),
         detected_by: "north <reader>".to_owned(),
         detected_at: datetime!(2026-11-29 10:15:30.5 +01:00),
     };
@@ -115,15 +125,15 @@ fn a_checkpoint_has_three_fields_in_gos_order_and_writes_its_node_id() {
 #[test]
 fn an_encode_error_has_gos_text_for_each_payload() {
     let marker = EncodeError::GapMarker {
-        seq: -12345,
+        seq: seq(12345),
         cause: YearOutOfRange,
     };
     assert_eq!(
         marker.to_string(),
-        "encode gap marker for sequence -12345: json: error calling MarshalJSON for type time.Time: Time.MarshalJSON: year outside of range [0,9999]"
+        "encode gap marker for sequence 12345: json: error calling MarshalJSON for type time.Time: Time.MarshalJSON: year outside of range [0,9999]"
     );
     let checkpoint = EncodeError::Checkpoint {
-        watermark: 2000,
+        watermark: seq(2000),
         cause: YearOutOfRange,
     };
     assert_eq!(

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use gotoes::Seq;
 use time::OffsetDateTime;
 
 use super::expiry::erasable_before;
@@ -32,7 +33,8 @@ impl std::error::Error for BatchSizeBelowOne {}
 /// sequence first, whose expiry is before [`erasable_before`]`(now)` and
 /// whose sequence is at or below `watermark`, and returns the sequences it
 /// deleted. Parameters: `$1` that instant, `$2` `watermark`, `$3`
-/// `batch_size`. A `batch_size` below 1 is refused and there is no
+/// `batch_size`. With no `watermark` the bound is 0, as Go's is for a
+/// store with no persisted watermark, and the statement deletes nothing. A `batch_size` below 1 is refused and there is no
 /// statement. The statement of Go's `EraseExpiredEvents`, which reads the
 /// clock itself.
 ///
@@ -40,7 +42,7 @@ impl std::error::Error for BatchSizeBelowOne {}
 pub(crate) fn erase_expired_statement(
     table_name: &TableName,
     now: OffsetDateTime,
-    watermark: i64,
+    watermark: Option<Seq>,
     batch_size: i64,
 ) -> Result<BoundStatement, BatchSizeBelowOne> {
     if batch_size < 1 {
@@ -52,7 +54,7 @@ pub(crate) fn erase_expired_statement(
         ),
         parameters: vec![
             Parameter::Timestamp(erasable_before(now)),
-            Parameter::BigInt(watermark),
+            Parameter::BigInt(watermark.map_or(0, Seq::get)),
             Parameter::BigInt(batch_size),
         ],
     })
@@ -60,15 +62,16 @@ pub(crate) fn erase_expired_statement(
 
 /// The statement that reads the earliest expiry in `table_name` that a run at
 /// `now` should already have erased: before [`erasable_before`]`(now)`, at a
-/// sequence at or below `bound`. It returns one row, holding `NULL` when no
-/// row is due. Parameters: `$1` that instant, `$2` `bound`. The statement of
+/// sequence at or below `bound`, 0 when there is none. It returns one row,
+/// holding `NULL` when no row is due. Parameters: `$1` that instant, `$2`
+/// `bound`. The statement of
 /// Go's `erasureOverdue`.
 ///
 /// [`erasable_before`]: super::expiry::erasable_before
 pub(crate) fn erasure_overdue_statement(
     table_name: &TableName,
     now: OffsetDateTime,
-    bound: i64,
+    bound: Option<Seq>,
 ) -> BoundStatement {
     BoundStatement {
         sql: format!(
@@ -76,7 +79,7 @@ pub(crate) fn erasure_overdue_statement(
         ),
         parameters: vec![
             Parameter::Timestamp(erasable_before(now)),
-            Parameter::BigInt(bound),
+            Parameter::BigInt(bound.map_or(0, Seq::get)),
         ],
     }
 }

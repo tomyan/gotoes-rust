@@ -68,3 +68,37 @@ fn pq_offset(seconds: i32) -> String {
     }
     text
 }
+
+/// A parameter value sent in the text format, as lib/pq sends every value,
+/// whatever type the statement declares for its parameter: the server reads
+/// the text with that type's input function, as it reads what Go sends.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the checkpoint's insert sends it, which the store's readers, slices E3 and E5, call; until then only its tests do"
+    )
+)]
+#[derive(Debug)]
+pub(crate) struct PqText<'a>(pub(crate) &'a str);
+
+impl tokio_postgres::types::ToSql for PqText<'_> {
+    fn to_sql(
+        &self,
+        _: &tokio_postgres::types::Type,
+        out: &mut tokio_postgres::types::private::BytesMut,
+    ) -> Result<tokio_postgres::types::IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        out.extend_from_slice(self.0.as_bytes());
+        Ok(tokio_postgres::types::IsNull::No)
+    }
+
+    fn accepts(_: &tokio_postgres::types::Type) -> bool {
+        true
+    }
+
+    fn encode_format(&self, _: &tokio_postgres::types::Type) -> tokio_postgres::types::Format {
+        tokio_postgres::types::Format::Text
+    }
+
+    tokio_postgres::types::to_sql_checked!();
+}

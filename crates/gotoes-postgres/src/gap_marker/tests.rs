@@ -12,14 +12,27 @@ use time::macros::datetime;
 
 use super::{AGGREGATE_TYPE, NO_WAIT_LOCK_TIMEOUT, new_gap_marker_row, no_wait_fill_message};
 use crate::TableName;
+use crate::fixture_tests::seq;
 use crate::golden_tests::{MarkerCase, golden};
 use crate::system::EncodeError;
 use crate::table_name::tests::table_name;
 
 const ULID: &str = "01JDX3ZK5T9Q8R7S6V5W4X3Y2Z";
 
+/// The golden cases at a sequence of 1 or more. The 38 of 110 below 1
+/// have no form since a marker's sequence is a `Seq` (founder decision 36).
+fn golden_markers() -> Vec<MarkerCase> {
+    let cases: Vec<_> = golden()
+        .gap_markers
+        .into_iter()
+        .filter(|case| case.seq >= 1)
+        .collect();
+    assert_eq!(cases.len(), 72, "the cases at a sequence of 1 or more");
+    cases
+}
+
 fn check_row(case: &MarkerCase) {
-    let row = new_gap_marker_row(case.seq, &case.processor, case.now.time(), &case.ulid);
+    let row = new_gap_marker_row(seq(case.seq), &case.processor, case.now.time(), &case.ulid);
     let Some(error) = &case.error else {
         let row = row.expect("Go builds this row");
         assert_eq!(row.id, case.id);
@@ -34,7 +47,7 @@ fn check_row(case: &MarkerCase) {
 
 #[test]
 fn every_golden_row_has_the_fields_go_builds() {
-    for case in golden().gap_markers {
+    for case in golden_markers() {
         check_row(&case);
     }
 }
@@ -66,12 +79,12 @@ fn table_and_message(table: &str, message: &str) -> (TableName, String) {
 #[test]
 fn every_golden_message_is_the_text_go_builds() {
     let mut compared = 0;
-    for case in golden().gap_markers {
+    for case in golden_markers() {
         if case.processor != "reader" {
             continue;
         }
         let (table, expected) = table_and_message(&case.table, &case.message);
-        let message = no_wait_fill_message(&table, case.seq, case.now.time(), &case.ulid);
+        let message = no_wait_fill_message(&table, seq(case.seq), case.now.time(), &case.ulid);
         match &case.error {
             None => assert_eq!(message.as_ref(), Ok(&expected), "sequence {}", case.seq),
             Some(error) => assert_eq!(&message.expect_err("Go refuses").to_string(), error),
@@ -79,8 +92,8 @@ fn every_golden_message_is_the_text_go_builds() {
         compared += 1;
     }
     assert_eq!(
-        compared, 68,
-        "cases whose processor is the one the message is built with"
+        compared, 45,
+        "cases at 1 or more whose processor is the one the message is built with"
     );
 }
 
@@ -96,7 +109,7 @@ fn the_golden_table_holds_rows_and_messages_built_by_gos_own_functions() {
 #[test]
 fn the_row_for_a_sequence_is_made_of_the_sequence_the_ulid_and_the_time() {
     let now = datetime!(2026-11-29 10:15:30.5 +01:00);
-    let row = new_gap_marker_row(7, "reader", now, ULID).expect("encodes");
+    let row = new_gap_marker_row(seq(7), "reader", now, ULID).expect("encodes");
 
     assert_eq!(row.id, "gap-7-01JDX3ZK5T9Q8R7S6V5W4X3Y2Z");
     assert_eq!(row.aggregate_id, "gap-7");
@@ -110,7 +123,8 @@ fn the_row_for_a_sequence_is_made_of_the_sequence_the_ulid_and_the_time() {
 #[test]
 fn the_message_is_set_local_then_the_insert_with_every_value_a_literal() {
     let now = datetime!(2026-11-29 10:15:30 UTC);
-    let message = no_wait_fill_message(&table_name("quote_events"), 7, now, ULID).expect("encodes");
+    let message =
+        no_wait_fill_message(&table_name("quote_events"), seq(7), now, ULID).expect("encodes");
 
     assert_eq!(
         message,
@@ -131,14 +145,14 @@ fn a_value_holding_a_quote_or_a_backslash_is_quoted_in_the_message() {
     let now = datetime!(2026-11-29 10:15:30 UTC);
 
     let quoted =
-        no_wait_fill_message(&table_name("quote_events"), 7, now, "it's").expect("encodes");
+        no_wait_fill_message(&table_name("quote_events"), seq(7), now, "it's").expect("encodes");
     assert!(
         quoted.contains("VALUES (7, 'gap-7-it''s', 'system',"),
         "{quoted}"
     );
 
-    let escaped =
-        no_wait_fill_message(&table_name("quote_events"), 7, now, r"back\slash").expect("encodes");
+    let escaped = no_wait_fill_message(&table_name("quote_events"), seq(7), now, r"back\slash")
+        .expect("encodes");
     assert!(
         escaped.contains(r"VALUES (7,  E'gap-7-back\\slash', 'system',"),
         "{escaped}"
@@ -158,15 +172,15 @@ fn the_fixed_values_of_a_marker_row_are_gos() {
 #[test]
 fn a_time_go_cannot_encode_is_refused_naming_the_sequence() {
     let now = datetime!(-0001-12-31 23:59:59 UTC);
-    let error = new_gap_marker_row(7, "reader", now, ULID).expect_err("year -1");
+    let error = new_gap_marker_row(seq(7), "reader", now, ULID).expect_err("year -1");
     assert!(
-        matches!(error, EncodeError::GapMarker { seq: 7, .. }),
+        matches!(error, EncodeError::GapMarker { seq: at, .. } if at == seq(7)),
         "{error:?}"
     );
     let error =
-        no_wait_fill_message(&table_name("quote_events"), 8, now, ULID).expect_err("year -1");
+        no_wait_fill_message(&table_name("quote_events"), seq(8), now, ULID).expect_err("year -1");
     assert!(
-        matches!(error, EncodeError::GapMarker { seq: 8, .. }),
+        matches!(error, EncodeError::GapMarker { seq: at, .. } if at == seq(8)),
         "{error:?}"
     );
 }
