@@ -79,8 +79,8 @@ pub(super) enum Fault {
     /// An append of an event whose ID begins with the text given is
     /// refused.
     Refuse(&'static str),
-    /// A live query from the beginning is read as a historical one from
-    /// now: it skips what was stored before it opened.
+    /// A live query from the beginning is read as a live one from now: it
+    /// skips what was stored before it opened.
     LiveFromNow,
     /// A refused append writes another event.
     RefusalWritesAnEvent,

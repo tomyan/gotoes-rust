@@ -179,8 +179,8 @@ where
         .unwrap_or_else(|| panic!("{path:?}: the reserved key was appended"))
 }
 
-/// Appends the event `during` on a task of its own; the task gives whether
-/// the append was accepted.
+/// Appends the event `during` on a task of its own; the task gives `Ok`
+/// when the append was accepted and the refusal's text when it was not.
 fn append_on_its_own_task<S: EventStore + 'static>(
     store: Arc<S>,
 ) -> tokio::task::JoinHandle<Result<(), String>> {

@@ -246,7 +246,7 @@ impl EventStore for FaultyStore {
         let twice = self.twice(&options).await;
         let skips_stored = options.delivery == Delivery::Live && options.start == Start::Beginning;
         let options = if self.fault == Fault::LiveFromNow && skips_stored {
-            QueryOptions::default().with_start(Start::Now)
+            options.with_start(Start::Now)
         } else {
             self.options(options).await
         };
