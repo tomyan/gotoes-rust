@@ -1,4 +1,4 @@
-Commit: b71e9fbbc717287de301dd1b723e94853ce3a4b4
+Commit: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57
 Verdict: pass
 
 # Slice C2: test fidelity review
@@ -9,6 +9,13 @@ Second round. The first round reviewed `2c14824` and failed on F1. This round re
 - A doc example loses an unused import.
 
 Third round, at `b71e9fb`. Outside `reviews/`, the only change since `5c3fc20` is one line in TIDY.md item 3 (`git diff 5c3fc20 b71e9fb -- . ':!reviews'`): the citation of Go's `continue` changes from `filter_map.go:65-67` to `filter_map.go:67-69`. I checked it against Go at `d9c89c7`: lines 67-69 are `if !include { continue }`, so the new citation is correct. This report now cites the same lines. No code or test changed, and every finding below holds at `b71e9fb`.
+
+Fourth round, at the merge `2d129ca`. Its parents are `3c43d33` (slice-C2: `b71e9fb` plus the round-3 reports, changes to `reviews/C2/` only) and `31008eb` (origin/main, slice E2b). Checks:
+- `git diff b71e9fb 2d129ca -- crates/gotoes-authorise` is empty.
+- After the conflict resolution, TIDY.md's "2026-12-05, slice C2" section and MAPPING.md's "Write scope, origin, read scope and filter/map (slice C2)" section are the same at `2d129ca` as at `b71e9fb`. I compared each section's text.
+- The merge changes `crates/gotoes` and `crates/gotoes-postgres`, which come from slice E2b. `CARGO_BUILD_JOBS=4 timeout 600 cargo test -p gotoes-authorise` at `2d129ca` passes with the same counts as at `5c3fc20`: 100 unit tests, then 10, 4 and 18 in the remaining test targets, and 4 doc tests, including both `compile_fail` examples on `EventFilterMap` (lines 60 and 87). So E2b's changes to the core crate change no result of this slice's tests.
+
+Every finding below holds at `2d129ca`.
 
 
 Base `8fa936d`, Go reference `/home/user/gotoes` at `d9c89c7`. Go files read: `authorise/write_scope_test.go`, `read_scope_test.go`, `filter_map_test.go`, `filter_map_isolation_test.go` and `client_write_test.go`, with `write_scope.go`, `read_scope.go`, `filter_map.go` and `client.go`. Rust tests read: `crates/gotoes-authorise/src/{write_scope,read_scope,resolvers,filter_map,error}/tests.rs`, `src/support_tests.rs`, `tests/public_api_resolvers.rs` and the doc examples on `EventFilterMap`.
@@ -87,4 +94,4 @@ Outcome: at `5c3fc20`, TIDY.md "2026-12-05, slice C2" item 3 makes two changes:
 
 The deferral is now recorded, and the per-event part is ported.
 
-Nothing is missing or weakened at `5c3fc20` or at `b71e9fb`.
+Nothing is missing or weakened at `5c3fc20`, at `b71e9fb` or at the merge `2d129ca`.

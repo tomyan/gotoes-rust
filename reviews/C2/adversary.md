@@ -1,4 +1,4 @@
-Commit: b71e9fbbc717287de301dd1b723e94853ce3a4b4
+Commit: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57
 Verdict: pass
 
 # Test adversary, round 2: slice C2 (write scope, origin, read scope, filter/map)
@@ -11,6 +11,12 @@ Re-stamped: round 2 searched 5c3fc20b7e2a5a4651827b7f396313183e6329e7. The repor
 b71e9fbbc717287de301dd1b723e94853ce3a4b4 because the only change between them outside `reviews/` is one
 citation line in `TIDY.md`. No code or test changed (`git diff 5c3fc20 b71e9fb -- crates` is empty),
 so the findings below apply to it unchanged.
+
+Re-stamped again: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57 is the merge of origin/main (31008eb,
+slice E2b) into slice C2. `git diff b71e9fb 2d129ca -- crates/gotoes-authorise` is empty; the merge
+changes only other crates (`gotoes`, `gotoes-postgres`). At the merge, `cargo nextest run -p
+gotoes-authorise` passes 114 of 114 and the crate's doc tests pass, so the findings below apply
+to it unchanged.
 
 Method: a scratch work tree at the reviewed commit. Each variant was applied to a file under
 `crates/gotoes-authorise/src` and judged by
