@@ -1,9 +1,16 @@
-Commit: 16eb9b118a61665fa717ca4818b27a81f8d7621e
+Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
 Verdict: pass
 
 # Fidelity review, slice B1
 
 The reviewed tree is bfed106f7f01c570a5eb56495d16ac8eb98330ae. Commit 16eb9b1 rewords 9df21e8 as a `slice(B1):` commit, and its tree is identical to 226ac44's, which is the tree reviewed below (`git diff 226ac44 16eb9b1` is empty).
+
+From 16eb9b1 to 8cae22d (`git diff 16eb9b1 8cae22d -- . ':!reviews'`), no test changed and no code changed. The changes are:
+- MAPPING.md: in the `store.ValidateQueryOptions` (internal) row, a citation is corrected to say that `query_options_test.go` holds only `TestResolveTimeStart`, and a cross-reference is renamed. The `ErrorKind::store_error_kind` row moves below the server's error-mapping row, with its text unchanged.
+- TIDY.md: three lines added.
+- `crates/gotoes-protocol/src/error_body/kind.rs`: one doc comment on `store_error_kind` is reworded.
+
+The MAPPING.md rows this report cites as not applicable are unchanged. The findings below therefore hold for 8cae22d.
 
 Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 

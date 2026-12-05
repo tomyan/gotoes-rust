@@ -1,4 +1,4 @@
-Commit: cd4a99f42fe9b72caba5734e1006a96b147732c6
+Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
 Verdict: pass
 
 Second confirm pass of the rows-first review (founder decision 24) of slice B1. The first pass reviewed `0280ac7` and the first confirm pass `4e7f4ee`. This pass reviews `cd4a99f`, read only from commits (`git show cd4a99f:MAPPING.md`, `git diff 4e7f4ee cd4a99f -- MAPPING.md TIDY.md`). `TIDY.md` items are those of "2026-12-05, slice B1".
@@ -40,3 +40,29 @@ All 23 findings are resolved; there are no new findings. Findings 2 to 8 and 13 
 ## New findings
 
 None.
+
+## The row added after the second confirm pass: `ErrorKind::store_error_kind` (at `8cae22d`)
+
+This section reviews one row and the text that points to it, read from commit `8cae22d`:
+- the last row of area B, "Query request (slice B1)" (`MAPPING.md:787`), for `gotoes_protocol::ErrorKind::store_error_kind`. It was added in `68b5415` at the lead's request, for factoring finding 86, and moved to area B in `f49f644`;
+- the changed sentence of the area S §10 row that points to it (`MAPPING.md:387`);
+- `TIDY.md` "2026-12-05, slice B1", item 13.
+
+The verdict on the first two lines covers all of slice B1's rows: findings 1 to 23 above, and this section, which has no finding.
+
+**Idiom (item 4).** There is nothing to report.
+- `store_error_kind(&self) -> gotoes::StoreErrorKind` borrows the kind and returns a `Copy` enum by value. It is `#[must_use]`.
+- The name says what is returned and does not repeat the type it is on.
+- A named method fits better than `impl From<&ErrorKind> for StoreErrorKind`. The conversion loses information: every unpaired kind becomes `Other`, an unknown kind included. Writing that as `From` would present it as a conversion that keeps the value.
+- `#[non_exhaustive]` (decision 19) does not apply to a method. The enum it returns already carries it.
+- The method sits on the type that owns the wire kinds. `gotoes-protocol` depends on `gotoes`, so it is the one crate that can state the pairing, as factoring finding 86 proposed.
+
+**What the item does (item 2).** The pairing is taken from code already reviewed, not decided anew.
+- The twelve pairs are finding 64's twelve shared names (`reviews/factoring/2026-12-05-cbd0def.md`, finding 64).
+- Each wire kind pairs with the `StoreErrorKind` of the same name, and every other kind becomes `Other`. This is the table `gotoes-client` already applies (`crates/gotoes-client/src/refusal.rs`, `store_error_kind`, at `8cae22d`), so the client keeps its behaviour when the row is used there.
+- `wait_timeout` becoming `Other` agrees with slice K1's row for the wait: Go's stores return the context's error.
+- No pair is chosen that Go or the protocol leaves open.
+
+**Surface (item 3).** The item has its own row. The §10 row of area S states truthfully that the server's direction is written separately: it needs the error's details, and it is tested against this pairing. The work that remains is the client's private copy of the table, which `TIDY.md` item 13 gives to slice K2 or the next slice that changes `gotoes-client`. Item 13 names the file, says to replace the copy with a call, and says finding 64's two lists stay written twice but are now tested to agree.
+
+**Note, not a finding.** The row sits in the subsection "Query request (slice B1)", whose introduction describes the query body and its conversion, not error kinds. The other `ErrorKind` rows are in "Events, appends and errors (slice W1)". The row names its own subsection and the §10 row points to it correctly, so no statement is false. Only the grouping is odd.

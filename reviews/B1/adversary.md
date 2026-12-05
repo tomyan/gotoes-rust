@@ -1,7 +1,14 @@
-Commit: 16eb9b118a61665fa717ca4818b27a81f8d7621e
+Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
 Verdict: capped
 
 # Test adversary, slice B1, round 2 of 2
+
+Now names 8cae22d. Between 16eb9b1, where the round was run, and 8cae22d,
+outside `reviews/` only `MAPPING.md`, `TIDY.md` (this report's two survivors
+entered as item 15) and the doc comment of
+`ErrorKind::store_error_kind` in `crates/gotoes-protocol/src/error_body/kind.rs`
+changed (`git diff 16eb9b1 8cae22d -- . ':!reviews'`). No code and no test
+changed, so the findings below hold at 8cae22d unchanged.
 
 Reviewed: 16eb9b1 (tree identical to 226ac44, bfed106; 9df21e8 reworded), against round 1's c868a96. The changes since round 1 are
 9df21e8 (tests for round 1's six survivors), 68b5415 (the cold review's
