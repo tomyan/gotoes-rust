@@ -1,5 +1,7 @@
-Commit: 6fa5de669328ae3c1694c278aef79a19b3a4371d
+Commit: e9d423143bcfd17db14a3655c173762c01e32d1a
 Verdict: pass
+
+Re-confirm at e9d4231 (merge of origin/main at ee439ff, slice B4): `git diff 6fa5de6 e9d4231 -- crates/gotoes-postgres` is empty, so no E3 test changed; the round 4 findings below stand.
 
 # Slice E3: test fidelity review, round 4
 
