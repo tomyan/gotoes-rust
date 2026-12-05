@@ -89,25 +89,27 @@ async fn buffer<F: StoreFactory>(factory: &F, store: &F::Store) -> Buffer {
         })
 }
 
-/// Go's `requireBufferedTo`: waits until the buffer holds `last`.
-async fn buffered_to<F: StoreFactory>(factory: &F, store: &F::Store, last: Seq) {
+/// Go's `requireBufferedTo`: waits until the buffer holds `last`, and
+/// gives what it then holds, which the checks of its eviction read.
+async fn buffered_to<F: StoreFactory>(factory: &F, store: &F::Store, last: Seq) -> Buffer {
     let waited = tokio::time::timeout(DEADLINE, async {
         loop {
             match buffer(factory, store).await {
-                Buffer::Unbuffered => return,
-                Buffer::Holding(held) if *held.end() >= last => return,
+                Buffer::Holding(held) if *held.end() >= last => return Buffer::Holding(held),
                 Buffer::Empty | Buffer::Holding(_) => tokio::time::sleep(BUFFER_POLL).await,
+                Buffer::Unbuffered => return Buffer::Unbuffered,
             }
         }
     });
     waited
         .await
-        .unwrap_or_else(|_| panic!("the buffer never reached sequence {last}"));
+        .unwrap_or_else(|_| panic!("the buffer never reached sequence {last}"))
 }
 
-/// Go's `requireFallenBehind`: the buffer's oldest entry is above `seq`.
-async fn fallen_behind<F: StoreFactory>(factory: &F, store: &F::Store, seq: Seq) {
-    match buffer(factory, store).await {
+/// Go's `requireFallenBehind`: the oldest entry of the buffer `held` is
+/// above `seq`.
+fn fallen_behind(held: &Buffer, seq: Seq) {
+    match held {
         Buffer::Unbuffered => {}
         Buffer::Holding(held) if *held.start() > seq => {}
         held => panic!("the buffer still holds {seq}: {held:?}"),
@@ -115,19 +117,19 @@ async fn fallen_behind<F: StoreFactory>(factory: &F, store: &F::Store, seq: Seq)
 }
 
 /// A store holding `APPENDS` events, buffered and evicted below the first.
-async fn behind_store<F: StoreFactory>(factory: &F) -> (F::Store, Vec<Seq>) {
+async fn behind_store<F: StoreFactory>(factory: &F) -> (F::Store, Vec<Seq>, Buffer) {
     let store = factory.store(ManualClock::default()).await;
     let seqs = append_behind(&store, "behind", APPENDS).await;
-    buffered_to(factory, &store, seqs[seqs.len() - 1]).await;
-    (store, seqs)
+    let held = buffered_to(factory, &store, seqs[seqs.len() - 1]).await;
+    (store, seqs, held)
 }
 
 /// Appends `APPENDS` events, waits until they are buffered, and checks the
 /// first has been evicted.
 async fn fall_behind<F: StoreFactory>(factory: &F, store: &F::Store) -> Vec<Seq> {
     let seqs = append_behind(store, "behind", APPENDS).await;
-    buffered_to(factory, store, seqs[seqs.len() - 1]).await;
-    fallen_behind(factory, store, seqs[0]).await;
+    let held = buffered_to(factory, store, seqs[seqs.len() - 1]).await;
+    fallen_behind(&held, seqs[0]);
     seqs
 }
 
@@ -203,8 +205,8 @@ pub(super) async fn catching_up_while_evicted<F: StoreFactory>(factory: &F) {
 pub(super) async fn since_below_the_buffer<F: StoreFactory>(factory: &F) {
     let name = "Given SinceSequence below the buffer's oldest entry, when a live stream opens, then it delivers every later event once in sequence order";
     named(name, async {
-        let (store, seqs) = behind_store(factory).await;
-        fallen_behind(factory, &store, seqs[10]).await;
+        let (store, seqs, held) = behind_store(factory).await;
+        fallen_behind(&held, seqs[10]);
         let mut events = open(&store, Vec::new(), live(Start::AfterSeq(seqs[9]))).await;
 
         expect_seqs::<F::Store>(&mut events, &seqs[10..]).await;
@@ -216,8 +218,8 @@ pub(super) async fn since_below_the_buffer<F: StoreFactory>(factory: &F) {
 pub(super) async fn since_at_the_boundary<F: StoreFactory>(factory: &F) {
     let name = "Given SinceSequence at the boundary between the table range and the buffer, when a live stream opens, then it delivers every later event once in sequence order";
     named(name, async {
-        let (store, seqs) = behind_store(factory).await;
-        let oldest = boundary(factory, &store, &seqs).await;
+        let (store, seqs, held) = behind_store(factory).await;
+        let oldest = boundary(&held, &seqs);
         let mut streams = Vec::new();
         for offset in [2, 1, 0] {
             let since = Seq::try_from(oldest.get() - offset).expect("a sequence above the third");
@@ -239,8 +241,8 @@ pub(super) async fn since_at_the_boundary<F: StoreFactory>(factory: &F) {
 
 /// Go's `boundarySequence`: the buffer's oldest entry, or the middle of
 /// `seqs` for a store with no buffer.
-async fn boundary<F: StoreFactory>(factory: &F, store: &F::Store, seqs: &[Seq]) -> Seq {
-    let oldest = match buffer(factory, store).await {
+fn boundary(held: &Buffer, seqs: &[Seq]) -> Seq {
+    let oldest = match held {
         Buffer::Unbuffered => return seqs[seqs.len() / 2],
         Buffer::Holding(held) => *held.start(),
         Buffer::Empty => panic!("the buffer holds nothing"),

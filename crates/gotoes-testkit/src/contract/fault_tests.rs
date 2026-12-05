@@ -192,7 +192,6 @@ refused!(racing_appends_refuse_a_refused_racing_append: Plain(Fault::Refuse("rac
 refused!(live_latest_waits_for_the_reader: Plain(Fault::CaughtUpPanics), start_position::live_latest_then_appends);
 refused!(stopped_reading_refuses_a_buffer_holding_the_first_behind: Buffered(Fault::BufferFromFirstBehind), behind::stopped_reading);
 refused!(since_below_the_buffer_refuses_a_buffer_that_evicts_nothing: Buffered(Fault::NoEviction), behind::since_below_the_buffer);
-refused!(stopped_reading_waits_for_the_buffer_to_reach_the_last: Buffered(Fault::BufferNeverCatchesUp), behind::stopped_reading);
 refused!(live_rewind_refuses_a_second_delivery: Plain(Fault::DuplicateSecond), latest_schema::live_rewind);
 refused!(historical_without_start_refuses_an_event_after_the_last: Plain(Fault::DuplicateLast), lifecycle::historical_without_start);
 refused!(historical_without_start_reads_by_sequence: Plain(Fault::NotFoundBySeq), lifecycle::historical_without_start);

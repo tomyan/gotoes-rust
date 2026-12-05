@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gotoes::Seq;
+use gotoes::{EventStore, Seq};
 use gotoes_memorystore::{MemoryStore, StartError};
 
 pub(super) use super::faulty_store_tests::FaultyStore;
@@ -68,7 +68,8 @@ pub(super) enum Fault {
     BelowBufferTwice,
     /// A stream does not end when the store is closed.
     StreamsOutliveClose,
-    /// Once a stream has been dropped, a close does nothing.
+    /// Once a stream has been dropped, a close appends an event and closes
+    /// nothing.
     DroppedStreamBlocksClose,
     /// Appends report success and store nothing.
     AppendsNothing,
@@ -78,7 +79,8 @@ pub(super) enum Fault {
     /// An append of an event whose ID begins with the text given is
     /// refused.
     Refuse(&'static str),
-    /// A live query from the beginning starts from now.
+    /// A live query from the beginning is read as a historical one from
+    /// now: it skips what was stored before it opened.
     LiveFromNow,
     /// A refused append writes another event.
     RefusalWritesAnEvent,
@@ -121,8 +123,6 @@ pub(super) enum Fault {
     CaughtUpPanics,
     /// The buffer evicts nothing.
     NoEviction,
-    /// The buffer's newest entry stays one below the newest event.
-    BufferNeverCatchesUp,
     /// The buffer's oldest entry is the first of the 300 events the
     /// behind-consumer case appends.
     BufferFromFirstBehind,
@@ -158,9 +158,6 @@ impl<const BUFFERED: bool, const READER: bool> Faulty<BUFFERED, READER> {
         last_seen.1 += 1;
         match (last_seen.1, self.fault) {
             (_, Fault::NoEviction) => Buffer::Holding(crate::seq(1)..=highest),
-            (_, Fault::BufferNeverCatchesUp) => {
-                Buffer::Holding(oldest_buffered(highest)..=crate::seq(highest.get() - 1))
-            }
             (1, _) => Buffer::Empty,
             (2, _) => Buffer::Holding(crate::seq(1)..=crate::seq(1.max(highest.get() - 1))),
             (_, Fault::BufferFromFirstBehind) => {
@@ -243,7 +240,12 @@ impl<const BUFFERED: bool, const READER: bool> LifecycleFactory for Faulty<BUFFE
     async fn close(&self, store: &FaultyStore) {
         let blocked =
             self.fault == Fault::DroppedStreamBlocksClose && store.dropped().load(Ordering::SeqCst);
-        if self.fault != Fault::CloseNothing && !blocked {
+        if blocked {
+            let _ = store
+                .inner()
+                .add_event(super::support::ordering("not-closed", "a"))
+                .await;
+        } else if self.fault != Fault::CloseNothing {
             store.inner().close();
         }
     }

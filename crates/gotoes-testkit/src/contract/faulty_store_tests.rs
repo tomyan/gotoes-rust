@@ -66,7 +66,7 @@ impl FaultyStore {
                 options.start = self.before_newest(1).await;
             }
             Fault::NowFromEarlier if now => options.start = self.before_newest(3).await,
-            _ => options.start = self.start(options.start, now, live),
+            _ => options.start = self.start(options.start, now),
         }
         options
     }
@@ -82,15 +82,12 @@ impl FaultyStore {
     }
 
     /// The start a query with `start` is made with under the store's
-    /// fault; `now` when it is a live query from now, `live` when it is
-    /// live.
-    fn start(&self, start: Start, now: bool, live: bool) -> Start {
+    /// fault; `now` when it is a live query from now.
+    fn start(&self, start: Start, now: bool) -> Start {
         let time = matches!(start, Start::Time(_) | Start::Interval(_));
-        let live_beginning = live && start == Start::Beginning;
         let first_now = now && self.first_now.swap(false, Ordering::SeqCst);
         match self.fault {
             Fault::IgnoreStart => Start::Beginning,
-            Fault::LiveFromNow if live_beginning => Start::Now,
             Fault::IgnoreTimeStart if time => Start::Beginning,
             Fault::FirstNowFromBeginning if first_now => Start::Beginning,
             _ => start,
@@ -225,7 +222,12 @@ impl EventStore for FaultyStore {
             filters
         };
         let twice = self.twice(&options).await;
-        let options = self.options(options).await;
+        let skips_stored = options.delivery == Delivery::Live && options.start == Start::Beginning;
+        let options = if self.fault == Fault::LiveFromNow && skips_stored {
+            QueryOptions::default().with_start(Start::Now)
+        } else {
+            self.options(options).await
+        };
         let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
         FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped))
     }
