@@ -1,0 +1,77 @@
+Commit: 4099a5f0b43531d8b9d56196da89457870b1e6ed
+Verdict: pass
+
+# Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
+
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. `cargo test -p gotoes-client` (CARGO_BUILD_JOBS=4, timeout 600 s): 64 integration tests, 3 unit tests, 2 public-API tests and 5 doc tests, all pass.
+
+## Go tests (`internal/eventclient`)
+
+The three files hold eight test functions and no table cases. Rust tests use the delivery-quote domain (CLAUDE.md), not Go's literal names.
+
+| Go test | File | Status | Rust test / reason |
+|---|---|---|---|
+| `TestClient_AddEvent` | `client_test.go` | ported | `append::given_an_event_when_appended_then_the_request_is_section_4s_and_the_sequence_is_returned`. Go asserts no error and `seq > 0`. Rust asserts the exact sequence (12345), the method, the path, the content type and the whole request body. It asserts more than Go. |
+| `TestClient_QueryEvents` | `client_test.go` | not applicable | MAPPING.md, row "Go's tests of `internal/eventclient` at `d9c89c7`": the historical query (section 6) is not in this slice. |
+| `TestClient_Streaming` | `client_test.go` | not applicable | Same MAPPING row: the live stream (section 7) is not in this slice. |
+| `TestClient_WaitForSequence` | `client_test.go` | ported | `read::given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_error`. 204 gives `Ok(())`. A sequence that is not visible gets 408 `wait_timeout`, which the client returns as `Error::Refused` with kind `Other` and body kind `WaitTimeout`. Go only checks `require.Error`. Rust also asserts both request targets with `timeout_ms=5000`. |
+| `TestClientAddEvent_GivenAnIdenticalRetry_WhenAppended_ThenReturnsTheOriginalSequenceAsSuccess` | `idempotency_test.go` | ported, with the protocol's expected result | `append::given_an_identical_retry_then_the_error_carries_the_original_sequence`. Go expects success with the first sequence. The protocol (section 4, decision S4) answers 409 `event_already_exists` with the sequence, and the client returns it "together with `ErrEventAlreadyExists`". Rust asserts `Error::Refused`, status 409, `is_event_already_exists`, and `sequence == first`. The MAPPING row records this difference, and the reference for this slice is the protocol, so this is not a weakening. |
+| `TestClientAddEvent_GivenAConflictingRetry_WhenAppended_ThenReturnsATypedConflict` | `idempotency_test.go` | ported | `append::given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_stored_sequence`. Rust asserts a typed conflict with sequence 12345, reason `payload differs` and no position. Go's `conflictSeq == 0` has no counterpart because Rust returns `Result`, so an error carries no sequence. The server's answer is canned, so no first append is made. Go's `firstSeq` is the canned 12345. |
+| `TestClientAddEventBatch_GivenNoHTTPEndpoint_WhenCalled_ThenReturnsTypedNotSupported` | `unsupported_test.go` | not applicable | MAPPING row: the protocol has the batch route (section 5). It is tested in `batch::*`. |
+| `TestClientGetEventBySeq_GivenNoHTTPEndpoint_WhenCalled_ThenReturnsTypedNotSupported` | `unsupported_test.go` | not applicable | MAPPING row: the protocol has the route (section 9). It is tested in `read::*`. |
+| `TestQueryEvents_GivenFromPrimary_ThenNextReturnsNotSupportedNamingTheOption` | `unsupported_test.go` | not applicable | MAPPING row: the query is not in this slice. The protocol carries `from_primary` (section 6). |
+| `TestQueryEvents_GivenAtLeastSequence_ThenNextReturnsNotSupportedNamingTheOption` | `unsupported_test.go` | not applicable | MAPPING row: the query is not in this slice. The protocol carries `at_least_sequence` (section 6). |
+
+Missing: none. Weakened: none.
+
+## Protocol requirements on a client (sections 2, 3, 4, 5, 9, 10)
+
+"Client" means `crates/gotoes-client/tests/client/`. "Protocol crate" means the unit tests of the `gotoes-protocol` decoder that the client calls unchanged: `AppendResponse`, `BatchResponse`, `HealthResponse` and `ErrorBody::decode` (`src/response.rs`, `src/append.rs`, `src/read.rs`).
+
+| Requirement | Status | Rust tests |
+|---|---|---|
+| §2 / W4: ignore response fields the protocol does not define | asserted | Client: `read::given_fields_the_protocol_does_not_define_then_they_are_ignored` (event object) and `errors::given_an_append_response_with_fields_..._read_leniently` (append). Protocol crate: `batch/tests.rs` `given_a_response_then_seqs_decode_and_encode_in_order` (`served_by`); `health/tests.rs` `given_a_field_the_protocol_does_not_define_then_it_is_ignored`; `error_body/tests.rs` `given_fields_the_kind_does_not_carry_then_they_are_ignored`. |
+| §2 / W18: a defined field written twice in a response is read as its last value | asserted | Client: `read::given_fields_written_twice_then_each_is_read_as_its_last_value` (top level, `metadata`, nested `origin`, and an undefined field written twice) and the append leniency test above (`{"seq":7,"seq":9}`). Protocol crate: batch `given_a_response_with_a_field_written_twice_then_the_last_value_counts`, health `given_empty_text_or_a_field_written_twice_then_the_body_decodes`, error body `given_an_empty_kind_or_a_field_written_twice_then_the_body_decodes`. |
+| §2 / S5 / W14: refuse a success sequence below 1 or above 2^53 − 1, and accept 2^53 − 1 | asserted | Client: `errors::given_an_append_answered_200_with_a_body_section_2_refuses_...` (0, −1, 2^53); `read::given_an_event_object_section_2_refuses_...` (2^53, 0); `read::given_the_largest_sequence_then_the_event_is_read`; append leniency (2^53 − 1); `batch::given_a_batch_answered_with_a_sequence_section_2_refuses_...` (0). Protocol crate: batch `given_a_sequence_out_of_range_at_any_position_...` (above the maximum). Error-body sequences are not bounded: protocol crate `given_a_sequence_out_of_the_success_range_in_an_error_body_then_it_is_kept`. |
+| §2 / W19: refuse `7.0`, `1e0` and `-0` in integer fields of a response | asserted | Client: append (`7.0`, `1e0`, `-0`); event object (`12346.0`, `1.2346e4`, `-0`); batch (`12347.0`); error body (`sequence: 7.0` gives `Error::Response`). Protocol crate: batch `seqs` (`-0`, `7.0`, `1e0`); error body `given_a_sequence_written_as_a_number_that_is_not_an_integer_...` and `given_a_position_written_7_0_1e0_or_minus_0_...`. |
+| §3: `Authorization` sent on every request when set, and not sent when unset | asserted | `append::given_an_authorization_value_then_it_is_sent_and_without_one_none_is` and `health::given_an_authorization_value_then_health_sends_it_too`. Every route builds its request in `exchange::http_request`. |
+| §3: 401 `unauthenticated` and 403 `forbidden` are not given a typed error | asserted | `errors::given_each_kind_...` (kind `Other`) and `health::given_another_error_status_...` (401). |
+| §4: request shape; empty owner sent absent; namespace `default`; no `origin` and no `seq_refs`; erasure written in UTC | asserted | `append::*`. Each request body is decoded strictly by `gotoes_protocol::AppendRequest`. |
+| §4 / S4: 409 `event_already_exists` with the stored sequence, returned together with the error | asserted | `append::given_an_identical_retry_...` and `errors::given_each_kind_...`. |
+| §4: 409 `idempotency_conflict` with `sequence` and `reason` | asserted | `append::given_a_conflicting_retry_...` |
+| §5: batch sent as given; sequences returned in order; W8 empty batch; W11 `position` on a batch refusal | asserted | `batch::given_a_batch_then_it_is_sent_as_given_...`, `batch::given_an_empty_batch_...`, `batch::given_a_batch_refused_at_a_position_...` |
+| §9: GET event by sequence; 404 `event_not_found` with the requested `sequence` | asserted | `read::given_an_event_then_it_is_read_...` and `read::given_no_visible_event_...` |
+| §9: wait 204 and 408 `wait_timeout`; `timeout_ms` (default 5000) | asserted | `read::given_a_visible_sequence_...` and `read::given_a_wait_timeout_then_it_is_sent_in_whole_milliseconds` |
+| §9 / W12: unknown `state` and `condition` kept as text | asserted | `health::given_a_state_and_condition_this_crate_does_not_know_...` |
+| §9 / W13: `reasons` absent, `null` or `[]` | asserted | `health::given_reasons_absent_or_null_then_there_are_none`. `[]` is covered by `given_a_failed_server_answering_503_...`. |
+| §9: 503 with a health body (`failed`) | asserted | `health::given_a_failed_server_answering_503_then_its_health_is_read` |
+| §10: every kind in the table turned back into its typed error | asserted | `errors::given_each_kind_...`: all 20 kinds at their statuses, with their extra fields, the `StoreErrorKind` and the `Display` text. |
+| §10: an unknown kind carries the status, the kind and the message, with no typed error guessed | asserted | `errors::given_an_unknown_kind_...` (503 `carrier_unreachable`) and the KINDS row 418 `quota_exceeded` (the message appears in `Display`). |
+| §10: a body that is not an error body (a proxy's 413 with no body among them) carries the status and the body | asserted | `errors::given_an_error_status_without_an_error_body_...`: 413 `""`, 502 HTML, a missing `kind`, a body outside `error`. `health::given_a_body_that_is_neither_health_nor_an_error_...` (503 HTML). |
+| §10 / W10: the kind decides over the status; a missing or wrong-typed extra field makes the body malformed | asserted | `errors::given_a_known_kind_at_another_status_then_the_kind_decides` (`store_closed` at 500); `NOT_ERROR_BODIES` rows: `event_already_exists` without `sequence`, with `"7"`, and with `7.0`. |
+| §10 / W12: a `reason` the client does not know is not refused | asserted (protocol crate) | `error_body/tests.rs` `given_a_reason_go_does_not_define_then_it_is_kept_as_the_text_sent`. The client passes every error body through `ErrorBody::decode`. No client-level test sends an unknown reason. |
+
+Missing: none. Weakened: none.
+
+## Rust tests that assert behaviour no Go test or Go source supports
+
+Go's `eventclient` has no retry (its README) and no client of this protocol. Each item below is supported by a MAPPING.md row of this slice and by its `TIDY.md` entry for the founder, not by Go. They are listed as the brief requires. None is a fidelity failure.
+
+- Retries (MAPPING row "retries"). The whole of `retry.rs`, `batch::given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again`, `batch::given_no_server_until_later_...`, and `exchange/tests.rs` (backoff from 100 ms to 5 s, and the retry-deadline boundary).
+- Success on a later attempt when the client made the event's ID and the answer is `event_already_exists` (append row): `retry::given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_...` and `given_an_empty_id_stored_by_an_earlier_attempt_...`. This departs from section 4 ("returns that sequence together with `ErrEventAlreadyExists`"), which the MAPPING row records and sends to the founder.
+- Refusal before sending of what a store refuses (`PreparedEvent::prepare`): `append::given_an_event_a_store_refuses_...`. Go's stores refuse these. Go's `eventclient` sends the request.
+- `EncodeError` for an erasure time with a year below 0: `append::given_an_erasure_time_rfc_3339_cannot_write_...`. MAPPING cites Go's `json.Marshal`.
+- A batch response with a different number of sequences from the request's events: `batch::given_another_number_of_sequences_than_events_...` (§5/batch row).
+- An event of a sequence other than the one requested: `read::given_an_event_of_another_sequence_...` (§9 row).
+- A status below 400 that the route does not answer with: `errors::given_a_status_below_400_...`, `read::given_a_wait_answered_200_...` and `health::given_a_status_below_400_other_than_200_...` (ResponseError row).
+- Health at 503 with an error body, or at another error status (health row): `health::given_a_503_with_an_error_body_...` and `health::given_another_error_status_...`
+- Settings, base URL rules, `max_response_bytes`, the wait attempt's extra time, and `Debug` hiding the `Authorization` value (`settings.rs`, `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`).
+
+## Notes, not fidelity failures
+
+These concern behaviour the slice adds (Rust-only), not Go or protocol behaviour, so they do not affect the verdict.
+
+1. `retry::given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again` asserts that the error is a non-timeout `Error::Transport` with the text "no answer to GET /v1/health: ". It does not assert "is made again": the hand-written server does not count connections, and nothing checks the number of attempts. The test asserts less than its name says.
+2. Commit `4099a5f` says "a request the client cannot build is never sent again" (`Failure::Build`, `may_retry` gives `false`). No test reaches `Failure::Build` or its `Display` text "no request for ...".
+3. `BaseUrlReason::NoHost` has no test. `settings::given_a_url_a_client_cannot_use_...` covers `SchemeNotHttp`, `UserInformation` and `Query`.
+4. The health row says a 200 whose `state` is `failed` (or a 503 whose `state` is `ok`) is returned as sent. Only 503 with `failed` is tested.
