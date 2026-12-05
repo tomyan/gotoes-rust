@@ -100,8 +100,11 @@ impl ReaderFailure {
     /// How long the problem had lasted when this attempt ended: the time
     /// from `since` to `at`, measured on the monotonic clock, as Go's
     /// `At.Sub(Since)` is. A wall clock set back or forward during the
-    /// problem does not change it. It decides whether the default log
-    /// writes the attempt at Warn or at Error.
+    /// problem does not change it. The default log writes a recoverable
+    /// read, fill or checkpoint attempt at Error once it reaches five
+    /// minutes, and an erasure run whose overdue age is unknown at Error
+    /// once it passes an hour; it does not read the age for a stopped
+    /// reader or for an erasure run that measured the overdue age.
     #[must_use]
     pub fn age(&self) -> Duration {
         self.at_instant
