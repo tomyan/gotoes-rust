@@ -1,7 +1,16 @@
-Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
+Commit: b23081384b9897f6ba2576a44b5470005a047c95
 Verdict: capped
 
 # Test adversary, slice B1, round 2 of 2
+
+Now names b230813, after a focused check of the code that changed since
+6437239. That is 520d182 (`latest_n` is an `i64`: 0 or below unset but
+still counted in Go's combination rule; above `u32::MAX` refused with
+`QueryOptionsError::LatestNTooLarge`) and the merges bf8de20 (K2) and
+b230813 (tidy-T9: `gotoes_protocol::Error::batch_position` is now
+`self.held().batch_position()`). It is not a third round. It found two new
+class (b) survivors, listed as survivors 3 and 4 below. Each attempt was made
+in a worktree at b230813 and reverted.
 
 Now names 8cae22d. Between 16eb9b1, where the round was run, and 8cae22d,
 outside `reviews/` only `MAPPING.md`, `TIDY.md` (this report's two survivors
@@ -129,6 +138,76 @@ pair of positions i < j in a list of three or four references, a marker
 repeated at i and j is refused with `MarkerRepeated`. At minimum, markers A,
 B, B are refused with `MarkerRepeated { marker: B }`.
 
+### 3. `LatestNTooLarge` checked before Go's rules (class (b); focused check at b230813)
+
+```diff
+--- a/crates/gotoes-protocol/src/query/options.rs
++++ b/crates/gotoes-protocol/src/query/options.rs
+@@ fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryOptionsError> {
+-    validate(&wire, live)?;
+-    let to_seq = ...;
+-    let delivery = delivery(&wire, live)?;
+     if let Some(value) = wire
+         .latest_n
+         .filter(|value| u32::try_from(*value).is_err() && *value > 0)
+     {
+         return Err(QueryOptionsError::LatestNTooLarge(value));
+     }
++    validate(&wire, live)?;
++    let to_seq = ...;
++    let delivery = delivery(&wire, live)?;
+```
+
+No test caught it: all 167 `gotoes-protocol` tests pass. `MAPPING.md`
+(the `ValidateQueryOptions` row) gives the order as Go's four rules, then
+`to_sequence` and `at_least_sequence`, "then a `latest_n` above `u32::MAX`
+is refused". A request that Go refuses would then get this port's text in
+place of Go's. Examples: `{"since_sequence": 1, "latest_n": 4294967296}`
+gets `LatestNTooLarge` instead of `start selectors cannot be combined`, and
+the same holds for a live query with `from_primary` or
+`at_least_sequence`. Putting a range check at the top of a function is an
+easy mistake, but only a `latest_n` above 4,294,967,295 combined with a
+second refused option reaches it, which puts it in class (b).
+
+Test that would refuse it: `{"since_sequence": 1, "latest_n": 4294967296}`
+is `StartSelectorConflict`, and `into_live` of `{"from_primary": true,
+"latest_n": 4294967296}` is `FromPrimaryOnLiveQuery`. Better: add a
+`latest_n` of 2^32 to the values `table_tests` combines, so that every one
+of Go's refusals is checked to come first.
+
+### 4. `LatestNTooLarge` checked before this port's other two refusals (class (b); focused check at b230813)
+
+```diff
+--- a/crates/gotoes-protocol/src/query/options.rs
++++ b/crates/gotoes-protocol/src/query/options.rs
+@@ fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryOptionsError> {
+     validate(&wire, live)?;
+-    let to_seq = ...;
+-    let delivery = delivery(&wire, live)?;
+     if let Some(value) = wire
+         .latest_n
+         .filter(|value| u32::try_from(*value).is_err() && *value > 0)
+     {
+         return Err(QueryOptionsError::LatestNTooLarge(value));
+     }
++    let to_seq = ...;
++    let delivery = delivery(&wire, live)?;
+```
+
+No test caught it: all 167 `gotoes-protocol` tests pass. The order is
+the one `MAPPING.md` gives, with this port's three refusals reordered
+among themselves. `{"to_sequence": 0, "latest_n": 4294967296}` gets
+`LatestNTooLarge` instead of `ToSequenceBelowOne(0)`, and
+`{"at_least_sequence": 0, "latest_n": 4294967296}` gets it instead of
+`AtLeastSequenceZero`. The status and kind are the same (400
+`invalid_query_options`); the message differs. Only a `latest_n` above
+`u32::MAX` combined with one of those two values reaches it, which puts it
+in class (b).
+
+Test that would refuse it: `{"to_sequence": 0, "latest_n": 4294967296}` is
+`ToSequenceBelowOne(0)`, and `{"at_least_sequence": 0, "latest_n":
+4294967296}` is `AtLeastSequenceZero`.
+
 ## Class (c) variants that passed
 
 None.
@@ -143,8 +222,18 @@ None.
 Round 1's caught attempts and equivalent variants are recorded in this file
 at 2077a11. The code they ran against did not change, apart from
 `line()`/`as_line()`, which was attacked again above.
+| `latest_n` refused from `u32::MAX` (`>=`) | `options_tests::given_a_latest_n_of_0_or_below_then_it_starts_at_the_beginning` (focused check) |
+| no `LatestNTooLarge` refusal (a large value read as `Start::Beginning`) | `options_tests::given_a_latest_n_above_u32_max_then_it_is_refused_with_this_ports_text` (focused check) |
+| `latest_n` wrapped with `as u32` and not refused | the two tests above (focused check) |
+| a `latest_n` of 0 or below not counted in Go's combination rule | `options_tests::given_a_latest_n_of_0_or_below_with_a_start_selector_then_they_cannot_be_combined`, `table_tests`, one more (focused check) |
+| a negative `latest_n` refused as too large | `given_a_latest_n_of_0_or_below_then_it_starts_at_the_beginning` (focused check) |
+| `latest_n` refused above `i32::MAX` | the same (focused check) |
+| `latest_n` decoded as a `u32` (a negative one refused) | `decode_tests::given_a_latest_n_of_any_integer_then_it_is_read` (focused check) |
+| `gotoes_protocol::Error::batch_position` returning `None` after the `held()` change | `seq_ref::tests::given_a_refused_reference_then_its_batch_position_is_the_events_in_both_errors` (focused check) |
 
 ## Entries for TIDY.md
 
 - `reviews/B1/adversary.md`, class (a): the dev server without `store.start()` (the memory store is never started, so expired events are never erased) passes the tests. Test that would refuse it: build the store through a function `main` calls, and unit-test that a live query on that store does not return `Error::StoreNotStarted`.
 - `reviews/B1/adversary.md`, class (b): `encode_given` checking a repeated marker only against `references.first()` passes the tests. Test that would refuse it: references with markers A, B, B (a repeat that does not involve the first reference) are refused with `PrepareCause::MarkerRepeated { marker: B }`, or better, a repeat at every pair of positions in a list of three or four.
+- `reviews/B1/adversary.md`, class (b), focused check at b230813: `convert` checking `LatestNTooLarge` before `validate` passes the tests, so a request with a `latest_n` above `u32::MAX` gets this port's text in place of Go's refusal. Test that would refuse it: `{"since_sequence": 1, "latest_n": 4294967296}` is `StartSelectorConflict` (and on `into_live`, `from_primary` with it is `FromPrimaryOnLiveQuery`); better, a `latest_n` of 2^32 among `table_tests`' values.
+- `reviews/B1/adversary.md`, class (b), focused check at b230813: `convert` checking `LatestNTooLarge` before `to_sequence` and `at_least_sequence` passes the tests. Test that would refuse it: `{"to_sequence": 0, "latest_n": 4294967296}` is `ToSequenceBelowOne(0)` and `{"at_least_sequence": 0, "latest_n": 4294967296}` is `AtLeastSequenceZero`.

@@ -1,4 +1,4 @@
-Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
+Commit: b23081384b9897f6ba2576a44b5470005a047c95
 Verdict: pass
 
 # Fidelity review, slice B1
@@ -27,6 +27,25 @@ In a worktree at c8209b9, `cargo test -p gotoes-server` passes (every test resul
 - **MAPPING.md:** the rows cited as not applicable are still present.
 
 In a worktree at 6437239, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (exit 0, no failures). The findings below hold for 6437239.
+
+## Since 6437239: latest_n, and two merges of main (b230813)
+
+The merges bf8de20 (slice K2) and b230813 (tidy-T9) changed none of the ports this report relies on. Since 6437239, nothing changed in `gotoes-memorystore`, `gotoes/src/filter`, `gotoes/src/query_options`, `gotoes/src/encoded_payload` or `golden/`, and in `gotoes-server` only `routes/query_tests.rs` changed, by additions. The not-applicable MAPPING.md rows are unchanged.
+
+520d182 makes `QueryRequestOptions::latest_n` an `i64` (PROTOCOL.md v1 section 6: "0 or below is unset, as the stores treat it"). I checked each test against Go:
+
+| Rust test | Go reading | Status |
+|---|---|---|
+| `options_tests::given_a_latest_n_of_0_or_below_then_it_starts_at_the_beginning` (0, -1, `i64::MIN`, historical and live; `u32::MAX` is `LatestN`) | `memorystore/store.go:121` (historical: only `*LatestN > 0` trims), `:232` (live cursor: only `> 0`); `postgresstore/query_builder.go:60` and `live_start.go:44` the same | supported by Go |
+| `options_tests::given_a_latest_n_of_0_or_below_with_a_start_selector_then_they_cannot_be_combined` (0 and -5 with `from_now`) | `ValidateQueryOptions` counts `LatestN != nil` whatever its value (`query_options.go`, `explicitStarts == 1 && options.LatestN != nil`) | supported by Go |
+| `table_tests::given_every_combination_...` | the value set's `latest` is now `i64`, with the same values as Go's generator (2, 0, 2; Go's `int`), so the replay is unchanged. The test still checks Go's text for every Go refusal and Go's target for every acceptance, and the same 70 port-only refusals | ported, unchanged in strength |
+| `decode_tests::given_a_latest_n_of_any_integer_then_it_is_read` (-1, 0, `i64::MIN`, 2^32, `i64::MAX`), and `WRONG_VALUES` now refuses 2^63 | wire decoding (PROTOCOL.md section 6). Go's `LatestN` is an `int` (64-bit), so every `i64` value has a Go form | supported by PROTOCOL.md and Go's type |
+| `gotoes-server` `query_tests::given_filters_and_options_then_only_the_events_they_select_are_sent`: `latest_n: -1` returns all four events | `memorystore/store.go:121`: a non-positive `LatestN` does not trim | supported by Go |
+| `options_tests::given_a_latest_n_above_u32_max_then_it_is_refused_with_this_ports_text` (2^32, `i64::MAX`; historical and live) | Go accepts such a value and asks the store for that many. `LatestNTooLarge` and its text are this port's own | **not supported by Go**; recorded in MAPPING.md (area B, the conversion row and the `QueryOptionsError` row) and `TIDY.md` "2026-12-05, slice B1" item 3 for the founder (see "Rust assertions that no Go test or Go source supports", item 1) |
+
+The refusal is ordered after Go's four rules and after the existing to_sequence refusal (`convert`: `validate`, then `to_sequence`, then `delivery`, then `LatestNTooLarge`), so wherever Go refuses, the port gives Go's error first. The value -1, the one case removed from `WRONG_VALUES`, is now accepted as unset, as Go's stores read it. No assertion on Go behaviour was removed.
+
+In a worktree at b230813, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (exit 0, no failures).
 
 Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 
@@ -101,6 +120,8 @@ Result: no Go test or table case is missing or weakened.
    - `options_tests::given_a_live_query_then_its_start_and_to_sequence_are_read_as_for_a_historical_one` (its last assertion)
    - `table_tests` (the 70 `RefusedHereOnly` cases)
    - `gotoes-server` `query_tests::given_a_to_sequence_of_0_then_it_is_invalid_query_options_with_this_ports_text` (its comment says no Go test covers it and that Go accepts the value)
+
+   Since 520d182 the same holds for a `latest_n` above `u32::MAX` (`LatestNTooLarge`, text `QueryOptions.LatestN must be at most 4294967295; it is n`, in `options_tests::given_a_latest_n_above_u32_max_then_it_is_refused_with_this_ports_text` and the kinds list of `options_tests::given_a_refusal_then_its_store_kind_is_other_and_it_has_no_source`); `TIDY.md` "2026-12-05, slice B1" item 3.
 
    MAPPING.md (area B conversion and error rows) records this as the port's choice. `TIDY.md` "2026-12-05, slice B1" item 2 leaves the decision to the founder. Go's two stores disagree on a `ToSequence` of 0, so no Go behaviour can be ported as it stands. This does not fail the review, but the assertions will change if the founder decides otherwise.
 

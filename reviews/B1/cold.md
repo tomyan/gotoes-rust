@@ -1,43 +1,71 @@
-Commit: 398e2963122281d3b53818ce55d6b8c6d19adbfc
+Commit: b23081384b9897f6ba2576a44b5470005a047c95
 Verdict: pass
 
-This is a confirm pass of the cold review of slice B1, on the merge `643723918de3272d4b90dfd9a26e890b6f5ce1de`. That merge brings `origin/main` at `f891219` (slice E2c, tidy-T8, the 280-line limit, and the change to `scripts/public-surface`) into slice-B1 at `1d6164a`.
+This is a confirm pass of the cold review of slice B1 at `b230813`. The previous pass was `5b1dda1`, on the code of `398e296`. Since then the first-parent history has four commits:
 
-The verdict names `398e296`, the branch head. `398e296` differs from `6437239` only in `TIDY.md` (one line: item 16 of "2026-12-05, slice B1") and in `reviews/B1/`. At `6437239` alone, finding 11 below is a gap that nothing records, and I would fail that commit. At `398e296` the gap is recorded with an owner, as `TIDY.md` item 12 records the same gap for `gotoes-client`, which the rows review accepted.
+- `bf8de20` merges `origin/main` at `65a9171` (slice K2).
+- `d6c25fe` changes the docs: the query rows are checked against `PROTOCOL.md` version 1, section 6.
+- `520d182` changes the slice: `latest_n` becomes any integer, and 0 or below means unset.
+- `b230813` merges `origin/main` at `ee354e6` (tidy-T9).
 
 ## What I ran
 
-**Gate.** `scripts/check full` in my own worktree at `6437239` exited 0: "full gate passed", 1672 tests run, 1672 passed, 0 skipped. The worktree is removed. `398e296` changes no code.
+All of it ran in my own worktree at `b230813`, which I have since removed.
 
-**B1's code is unchanged by the merge.**
-- B1's files are every `crates/` file that a non-merge commit in `846a26c..c8209b9` touches (58 files). Across the merge, `git diff c8209b9 6437239 -- <those files>` changes only the four `public-surface.txt` files of `gotoes`, `gotoes-protocol`, `gotoes-server` and `gotoes-dev-server`.
-- Each change to those four files is a deleted line for a derive or an `impl` of a crate-private type. Examples are `AddressError`, `Lines`, `EventLine`, `DoneLine`, `Request`, `TypedEncoding` and `ErasedPayload`. That is what the regenerated script records under factoring finding 92 (`FACTORY.md`, "Structure"). No public line of B1 was lost.
-- `git diff --stat origin/main 6437239 -- crates` lists only B1's files.
+- **Gate.** `scripts/check full` exited 0: "full gate passed", 1753 tests run, 1753 passed, 0 skipped.
+- **What the merges did to B1's files.** B1's files are every file under `crates/` that a non-merge commit on the first-parent line from `846a26c` touches.
+  - `bf8de20` changes none of them.
+  - `b230813` changes only `crates/gotoes-protocol/src/error.rs` and `crates/gotoes/src/error.rs`. That is tidy-T9's change of `held()` to return `&dyn StoreError`.
+- **The `latest_n` change.** I read `git diff d6c25fe^ 520d182`, both the code and the docs.
 
-**`TIDY.md`.** Main's text at `f891219` is the first part of the merged file, unchanged. B1's section "2026-12-05, slice B1" is the same as at `c8209b9`. Both checks were done with `diff`.
+## The `latest_n` change (`520d182`, `d6c25fe`)
 
-**The 280-line limit.** None of B1's source files is over 280 lines. The longest is `crates/gotoes-protocol/src/query.rs` at 279 lines. Four of B1's test files are over 280 lines: `decode_tests.rs` 313, `options_tests.rs` 287, `query_tests.rs` 302, `encoded_payload/tests.rs` 468. All are within the 500-line limit for test files (`scripts/structure-check:3`). The gate's structure stage passed.
+What changed:
 
-**E2c with B1's provided methods.** `gotoes-postgres` compiles and its tests pass in the gate. `conflict_reason` and `batch_position` are provided methods, so E2c's `impl StoreError for Error` (`crates/gotoes-postgres/src/error.rs:134-155`) compiles without them.
+- `QueryRequestOptions::latest_n` is now `Option<i64>`, decoded as any 64-bit integer (`query.rs:129`, `:262`).
+- `convert` (`options.rs:107-126`) applies, in this order:
+  1. Go's four rules, in which `latest_n` counts whenever it is present, whatever its value;
+  2. the refusal of a `to_sequence` of 0 or below;
+  3. the refusal of an `at_least_sequence` of 0;
+  4. the refusal of a `latest_n` above `u32::MAX`, with `QueryOptionsError::LatestNTooLarge(i64)`.
+- `start` reads a `latest_n` of 0 or below as `Start::Beginning`.
+
+How it compares with Go and the docs:
+
+- Go counts a non-nil `LatestN` in `ValidateQueryOptions` (`internal/store/query_options.go:36`).
+- Go's stores read a value of 0 or below as no `LatestN` (`memorystore/store.go:121,232`, `postgresstore/query_builder.go:60`).
+- The area B rows and `TIDY.md` item 3 state this, in Go's order.
+- Refusing a value above `u32::MAX` is a choice of this port. Go would ask the store for that many events. `TIDY.md` item 3 gives the founder three options: refuse, read the value as `u32::MAX`, or widen `Start::LatestN`.
+
+The new variant:
+
+- It is listed in `public-surface.txt`. `QueryOptionsError` stays `#[non_exhaustive]`, so adding a variant breaks no one.
+- Its text is stated in the row.
+- Tests cover a value of 0, a negative value, `u32::MAX` (accepted), `u32::MAX + 1` (refused), and the combination rule with a value of 0 or below (`options_tests.rs:260-334`).
+- The rows review of the changed rows passed at this commit (`reviews/B1/rows.md`, working tree: `Commit: b230813...`, `Verdict: pass`).
+
+## The tidy-T9 merge (`b230813`)
+
+`gotoes_protocol::Error::batch_position` is now `self.held().batch_position()`. Of the held errors, `ErrorDecodeError` and `QueryOptionsError` give the provided `None`, and `BatchSeqRefError` gives its position. That is the same behaviour as B1's `match`.
+
+`gotoes::Error` keeps B1's `batch_position`, which gives the position of a `PrepareError` and `None` otherwise. Only its `held()` changed.
+
+Tests exercise both through the crates' errors, and they pass.
 
 ## Earlier findings
 
-1 to 10. **Resolved**, as the earlier passes recorded. The merge changes none of B1's code.
-
-## Finding on the merge
-
-11. **`gotoes_postgres::Error` holds a conflict's reason and a preparing error's position, but does not give them.**
-
-    - **What is wrong.** E2c's `gotoes_postgres::Error` has the variants `IdempotencyConflict { seq, reason }` and `Prepare(PrepareError)` (`crates/gotoes-postgres/src/error.rs:43-59`). Its `StoreError` impl overrides `kind` and `existing_seq` only (`error.rs:134-155`). So `conflict_reason()` returns `None` for a conflict, and `batch_position()` returns `None` for a preparing error.
-    - **Why that contradicts B1.** B1's trait documentation says "a store's error returns the reason for that kind" (`crates/gotoes/src/error/store_error.rs`). B1's mapping answers a conflict without a reason as 500 `internal`.
-    - **Reach.** No route reaches it yet, because `PostgresStore` does not implement `gotoes::EventStore` at `6437239`. I checked with `grep "impl.*EventStore for"`, which finds no match in `gotoes-postgres`.
-    - **Status.** Found by me on `6437239`, and independently by the rows reviewer. **Recorded by deferral** at `398e296`, in `TIDY.md` "2026-12-05, slice B1" item 16. The item names the two methods, the cause and the effect on the server. It gives the fix to the slice that implements `EventStore` on the PostgreSQL store, or to the next slice that changes `gotoes-postgres`. That matches how item 12 handles `gotoes-client`.
-    - **Verdict effect.** As a stated limitation with an owner, and unreachable today, it does not block the merge. It is not resolved in code.
+- **1 to 10: resolved**, as the earlier passes recorded.
+- **11: recorded by deferral.** This is `gotoes_postgres::Error`, which holds a reason and a position but gives neither through `conflict_reason` or `batch_position`. `TIDY.md` item 16 still records it. No route reaches it, because `PostgresStore` does not implement `EventStore`.
 
 ## Observations, not counted against the verdict
 
-These are unchanged from earlier passes:
+- **The tidy-T9 doc on `held()`.** Main's tidy-T9 version of `gotoes_protocol::Error::held()` (`crates/gotoes-protocol/src/error.rs:47-48`) says the held error's "text, source and kind are this error's". But `impl std::error::Error for Error {}` gives no source. This is main's code, not B1's, and B1's `QueryOptionsError` has no source.
+- **What "unset" means in section 6.** Version 1 says `latest_n` "0 or below is unset". One could read that to mean it is also not counted by the rule against combining it with a start selector. The slice counts it, as Go's `ValidateQueryOptions` does, and says so in the row and in `TIDY.md` item 3, so the founder can see the reading.
+- **Still open from earlier passes:**
+  - `gotoes-dev-server/src/main.rs:47` writes the address it was given if `local_addr` fails.
+  - The `unwrap_or_default()` fallbacks for the `internal` body cannot be reached.
+  - `TIDY.md` item 15 lists the tests the adversary's survivors still need.
 
-- `crates/gotoes-dev-server/src/main.rs:47`: if `local_addr` fails, the binary reports the address it was given.
-- The `unwrap_or_default()` fallbacks in `error_body.rs` and `query.rs` cannot be reached.
-- `TIDY.md` item 15 records the tests the adversary still owes.
+## New findings
+
+None.

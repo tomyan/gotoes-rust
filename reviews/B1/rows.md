@@ -1,4 +1,4 @@
-Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
+Commit: b23081384b9897f6ba2576a44b5470005a047c95
 Verdict: pass
 
 Second confirm pass of the rows-first review (founder decision 24) of slice B1. The first pass reviewed `0280ac7` and the first confirm pass `4e7f4ee`. This pass reviews `cd4a99f`, read only from commits (`git show cd4a99f:MAPPING.md`, `git diff 4e7f4ee cd4a99f -- MAPPING.md TIDY.md`). `TIDY.md` items are those of "2026-12-05, slice B1".
@@ -84,3 +84,34 @@ No hunk of the merge touches the older rows slice B1 changed: the `ValidateQuery
 **Note, not a finding on B1's rows.** The merge brings in E2c's `gotoes_postgres::Error`, which holds `IdempotencyConflict { seq, reason }` and `Prepare(gotoes::PrepareError)`. At `6437239` it does not override `conflict_reason` or `batch_position`: `git grep` finds neither in `crates/gotoes-postgres/src`. So `conflict_reason` and `batch_position` give `None` for a PostgreSQL conflict, and for a PostgreSQL error held in a wrapper, although the error holds the reason and the position.
 
 This is the gap finding 22 found in `gotoes-client`, and for that crate `TIDY.md` "2026-12-05, slice B1" item 12 gives the change to a named slice. No entry does the same for `gotoes-postgres`. The PostgreSQL store does not implement `EventStore` yet ("2026-12-05, slice E2c", item 6), so no route of slice B1 can reach it today, and no row of slice B1 says something false about it. Record it beside item 12, for the slice that implements `EventStore` on the PostgreSQL store or the next slice that changes `gotoes-postgres`.
+
+## `latest_n` and the check against `PROTOCOL.md` version 1 (at `b230813`)
+
+This section reviews three commits, reading only commits:
+- `d6c25fe` changes the area B rows "Query request (slice B1)" and `TIDY.md` "2026-12-05, slice B1" items 1, 3 and 11;
+- `bf8de20` and `b230813` merge `main` (slice K2, tidy-T9).
+
+**What was checked.** The B1 sections of `MAPPING.md` and `TIDY.md` at `b230813` are byte for byte those of `d6c25fe`, so the merges changed none of them. The B1 section of `PROTOCOL.md` version 1 (gotoes-meta `fa21491`) was not attached to this review. I read its two lines as the lead quoted them in the brief, and the area B introduction and `TIDY.md` item 1 quote them the same way:
+- `latest_n`: "integer | LatestN; 0 or below is unset, as the stores treat it";
+- an empty `aggregate_type` is a value.
+
+The verdict on the first two lines covers all of slice B1's rows: findings 1 to 23, the `store_error_kind` row, and this change. There is no new finding.
+
+**Behaviour.** The change follows Go and version 1:
+- `QueryRequestOptions::latest_n` is now `Option<i64>`. This holds every integer version 1 allows and is the width of Go's `int` `LatestN`.
+- The conversion reads 0 or below as no selector. This is how Go's stores read it: `memorystore/store.go:121,232`, and the area A `Start` row.
+- A `latest_n` that is present is still counted by the rule against combining start selectors, whatever its value, as Go's `ValidateQueryOptions` counts a non-nil `LatestN` (`internal/store/query_options.go:36`).
+- An empty `aggregate_type` was already kept as a value (finding 1).
+
+My first-round finding 4 asked for the range 1 to 100 of W2's copy of section 6 to be reported. Version 1 has no such range, so the rows now follow the protocol and that finding no longer applies.
+
+**Decision left open.** `LatestNTooLarge(i64)` refuses a `latest_n` above `u32::MAX`, which Go would pass to its store. That is a choice of this port, because `Start::LatestN` is a `NonZeroU32`. The row states it, and `TIDY.md` item 3 gives the founder three options: refuse, read it as `u32::MAX`, or widen `Start::LatestN`. The check is placed after Go's four rules and the port's two earlier refusals. So a request that also breaks one of Go's rules is answered with Go's error, as Go answers it.
+
+**Idiom.** There is nothing to report.
+- `latest_n: Option<i64>` mirrors the wire field, as the sequence fields do. Version 1 makes 0 or below a valid value, so the type must hold it for a request to decode and encode back to itself.
+- The new variant follows `ToSequenceBelowOne(i64)`. It carries the value that was sent, and the enum keeps `#[non_exhaustive]`.
+- No public item is added outside the rows.
+
+**`TIDY.md` item 11.** It records that K2, now on `main`, writes the same section 6 JSON with private types (`gotoes-client/src/query.rs`). It proposes one place for them in `gotoes-protocol`, and leaves the change to the next slice that changes `gotoes-client`. Since K2's types are private, no public item is written twice.
+
+**Note, not a finding.** Items 12 and 13 still name "slice K2 or the next slice that changes `gotoes-client`". K2 has merged without either change, so only "the next slice that changes `gotoes-client`" remains. Since K2, `Client` implements `EventStore` (`gotoes-client/src/store.rs`), so item 12's gap (`Refusal` giving `None` for `conflict_reason` and `batch_position`) could now be reached by a server built over a client store. The PostgreSQL gap noted after the merge at `6437239` is recorded as item 16.
