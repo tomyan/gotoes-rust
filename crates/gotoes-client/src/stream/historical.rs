@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use bytes::Bytes;
-use gotoes_protocol::ErrorBody;
 use http::StatusCode;
 use serde_json::value::RawValue;
 
@@ -14,8 +13,8 @@ use super::lines::{Lines, Next};
 use super::{Item, Reader, stream_event};
 use crate::event_object::decode_event;
 use crate::exchange::{Outgoing, Retry};
-use crate::response::expect_status;
-use crate::{Client, Error, Refusal, ResponseError};
+use crate::response::{expect_status, in_stream_error};
+use crate::{Client, Error, ResponseError};
 
 /// The media type of the response.
 const NDJSON: &str = "application/x-ndjson";
@@ -138,11 +137,4 @@ impl Historical {
         )
         .into()
     }
-}
-
-/// The refusal an error body sent in a stream stands for, with the status
-/// of the response that carried it, 200.
-pub(crate) fn in_stream_error(body: &[u8]) -> Option<Error> {
-    let body = ErrorBody::decode(StatusCode::OK, body).ok()?;
-    Some(Refusal::new(StatusCode::OK, body).into())
 }
