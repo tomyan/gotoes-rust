@@ -1,4 +1,4 @@
-Commit: b23081384b9897f6ba2576a44b5470005a047c95
+Commit: d50391953f7243fcdc9392be65db7b360c811a9c
 Verdict: pass
 
 # Fidelity review, slice B1
@@ -46,6 +46,13 @@ The merges bf8de20 (slice K2) and b230813 (tidy-T9) changed none of the ports th
 The refusal is ordered after Go's four rules and after the existing to_sequence refusal (`convert`: `validate`, then `to_sequence`, then `delivery`, then `LatestNTooLarge`), so wherever Go refuses, the port gives Go's error first. The value -1, the one case removed from `WRONG_VALUES`, is now accepted as unset, as Go's stores read it. No assertion on Go behaviour was removed.
 
 In a worktree at b230813, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (exit 0, no failures).
+
+From b230813 to d503919 (`git diff b230813 d503919 -- . ':!reviews'`), no test changed:
+- **`gotoes-protocol/src/query/options.rs`:** the `LatestNTooLarge` condition `u32::try_from(v).is_err() && v > 0` becomes `v > i64::from(u32::MAX)`. Both are true for exactly the same values: a positive value fails `u32::try_from` only when it is above `u32::MAX`. Behaviour is the same for every input.
+- **The merge of main cf56590:** it touches only `gotoes-client`, which this report does not rely on.
+- **`TIDY.md`:** edited.
+
+In a worktree at d503919, `cargo test -p gotoes-protocol -p gotoes-server` passes (exit 0, no failures). The findings hold for d503919.
 
 Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 

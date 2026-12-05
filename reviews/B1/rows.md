@@ -1,4 +1,4 @@
-Commit: b23081384b9897f6ba2576a44b5470005a047c95
+Commit: d50391953f7243fcdc9392be65db7b360c811a9c
 Verdict: pass
 
 Second confirm pass of the rows-first review (founder decision 24) of slice B1. The first pass reviewed `0280ac7` and the first confirm pass `4e7f4ee`. This pass reviews `cd4a99f`, read only from commits (`git show cd4a99f:MAPPING.md`, `git diff 4e7f4ee cd4a99f -- MAPPING.md TIDY.md`). `TIDY.md` items are those of "2026-12-05, slice B1".
@@ -115,3 +115,10 @@ My first-round finding 4 asked for the range 1 to 100 of W2's copy of section 6 
 **`TIDY.md` item 11.** It records that K2, now on `main`, writes the same section 6 JSON with private types (`gotoes-client/src/query.rs`). It proposes one place for them in `gotoes-protocol`, and leaves the change to the next slice that changes `gotoes-client`. Since K2's types are private, no public item is written twice.
 
 **Note, not a finding.** Items 12 and 13 still name "slice K2 or the next slice that changes `gotoes-client`". K2 has merged without either change, so only "the next slice that changes `gotoes-client`" remains. Since K2, `Client` implements `EventStore` (`gotoes-client/src/store.rs`), so item 12's gap (`Refusal` giving `None` for `conflict_reason` and `batch_position`) could now be reached by a server built over a client store. The PostgreSQL gap noted after the merge at `6437239` is recorded as item 16.
+
+## Re-check at `d503919`
+
+`git diff b230813 d503919 -- MAPPING.md` is empty, so no row changed and the verdict stands. Every `TIDY.md` change is in an entry, not a row:
+- **"2026-12-05, slice B1" items 12 and 13:** they now name only the next slice that changes `gotoes-client`. Item 12 also says that `Client` implements `EventStore`, which answers the note on the change at `b230813`.
+- **"2026-12-05, slice B1", the adversary entry:** two survivors are added on where `LatestNTooLarge` is checked. The order the row states (after Go's rules and the port's two refusals) is unchanged; the survivors are tests still to add.
+- **Other sections:** "2026-12-05, branch tidy-T10" is new, and entries of "2026-12-05, factoring review 5e22f1b" are marked.

@@ -1,7 +1,19 @@
-Commit: b23081384b9897f6ba2576a44b5470005a047c95
+Commit: d50391953f7243fcdc9392be65db7b360c811a9c
 Verdict: capped
 
 # Test adversary, slice B1, round 2 of 2
+
+Now names d503919. Between b230813 and d503919, outside `reviews/` only
+`TIDY.md`, `gotoes-client` (main's cf56590, merged by d503919) and one
+condition in `crates/gotoes-protocol/src/query/options.rs` changed
+(`git diff b230813 d503919 -- . ':!reviews'`). 7fff7f6 writes the
+`LatestNTooLarge` condition as `*value > i64::from(u32::MAX)`, which gives
+the same result for every `i64`. No other B1 code or test changed. The
+diffs of survivors 3 and 4 below show the new condition. Moving that check
+before `validate` (survivor 3), or between `validate` and the
+`to_sequence`/`at_least_sequence` refusals (survivor 4), still passes all
+167 `gotoes-protocol` tests at d503919. Both survivors stand as written,
+and the verdict is unchanged.
 
 Now names b230813, after a focused check of the code that changed since
 6437239. That is 520d182 (`latest_n` is an `i64`: 0 or below unset but
@@ -147,10 +159,7 @@ B, B are refused with `MarkerRepeated { marker: B }`.
 -    validate(&wire, live)?;
 -    let to_seq = ...;
 -    let delivery = delivery(&wire, live)?;
-     if let Some(value) = wire
-         .latest_n
-         .filter(|value| u32::try_from(*value).is_err() && *value > 0)
-     {
+     if let Some(value) = wire.latest_n.filter(|value| *value > i64::from(u32::MAX)) {
          return Err(QueryOptionsError::LatestNTooLarge(value));
      }
 +    validate(&wire, live)?;
@@ -184,10 +193,7 @@ of Go's refusals is checked to come first.
      validate(&wire, live)?;
 -    let to_seq = ...;
 -    let delivery = delivery(&wire, live)?;
-     if let Some(value) = wire
-         .latest_n
-         .filter(|value| u32::try_from(*value).is_err() && *value > 0)
-     {
+     if let Some(value) = wire.latest_n.filter(|value| *value > i64::from(u32::MAX)) {
          return Err(QueryOptionsError::LatestNTooLarge(value));
      }
 +    let to_seq = ...;
