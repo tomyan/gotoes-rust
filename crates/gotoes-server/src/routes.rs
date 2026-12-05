@@ -18,6 +18,8 @@ mod append_tests;
 #[cfg(test)]
 mod batch_tests;
 #[cfg(test)]
+mod error_body_detail_tests;
+#[cfg(test)]
 mod error_body_tests;
 #[cfg(test)]
 mod query_tests;

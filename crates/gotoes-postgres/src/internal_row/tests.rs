@@ -2,7 +2,7 @@
 //! in `golden/postgres_records.json`, and the rows of the fixture in Go's
 //! `query_match_test.go`.
 
-use gotoes::{EventKey, EventMetadata, Origin, Seq};
+use gotoes::{EventKey, EventMetadata, Seq};
 use time::macros::datetime;
 
 use super::is_internal_row;
@@ -21,7 +21,6 @@ fn row(owner: &str, namespace: &str, aggregate_type: &str, schema_type: &str) ->
         key,
         datetime!(2026-11-29 10:15:30 UTC),
         schema_type,
-        Origin::default(),
     )
 }
 

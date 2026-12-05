@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use gotoes::{
-    BatchContext, Clock, ErasureConfig, Event, EventBatch, EventContent, EventKey, EventMetadata,
-    PreparedEvent, Seq, idempotency_conflict_reason, patch_seq_ref_markers, seq_refs_as_written,
+    BatchContext, Clock, ErasureConfig, Event, EventAlreadyExists, EventBatch, EventContent,
+    EventKey, EventMetadata, IdempotencyConflict, PreparedEvent, Seq, idempotency_conflict_reason,
+    patch_seq_ref_markers, seq_refs_as_written,
 };
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
@@ -130,8 +131,8 @@ impl<'s> Batch<'s> {
             prepared.key.clone(),
             self.now,
             prepared.schema_type.clone(),
-            prepared.origin.clone(),
-        );
+        )
+        .with_origin(prepared.origin.clone());
         if let Some(expires_at) = prepared.erasure_expires_at {
             metadata = metadata.with_erasure(ErasureConfig::at(expires_at));
         }
@@ -189,8 +190,8 @@ fn duplicate(schema_type: &str, data: &[u8], stored: (EventContent<'_>, Option<S
     let (stored, seq) = stored;
     let prepared = EventContent { schema_type, data };
     match idempotency_conflict_reason(prepared, stored) {
-        Some(reason) => Error::IdempotencyConflict { seq, reason },
-        None => Error::EventAlreadyExists { seq },
+        Some(reason) => Error::IdempotencyConflict(IdempotencyConflict::new(seq, reason)),
+        None => Error::EventAlreadyExists(EventAlreadyExists::new(seq)),
     }
 }
 

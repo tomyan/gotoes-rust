@@ -2,7 +2,10 @@
 
 use std::fmt;
 
-use gotoes::{StoreError, StoreErrorKind};
+use gotoes::{NotSupported, StoreError, StoreErrorDetail, StoreErrorKind};
+
+#[cfg(test)]
+mod tests;
 
 /// What makes a query one the protocol cannot carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,11 +58,16 @@ pub enum UnsupportedReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedQuery {
     reason: UnsupportedReason,
+    /// Go's `ErrNotSupported`, naming the operation.
+    held: NotSupported,
 }
 
 impl UnsupportedQuery {
-    pub(crate) const fn new(reason: UnsupportedReason) -> Self {
-        Self { reason }
+    pub(crate) fn new(reason: UnsupportedReason) -> Self {
+        Self {
+            reason,
+            held: NotSupported::new(operation(reason)),
+        }
     }
 
     /// What the protocol cannot carry.
@@ -69,25 +77,27 @@ impl UnsupportedQuery {
     }
 }
 
+/// The operation the protocol cannot carry, as the text before ` is not
+/// supported` names it.
+fn operation(reason: UnsupportedReason) -> String {
+    match reason {
+        UnsupportedReason::NoOwners { filter } => {
+            format!("a filter listing no owners (filter {filter})")
+        }
+        UnsupportedReason::EmptyNamespace { filter } => {
+            format!("a filter whose namespace is empty (filter {filter})")
+        }
+        UnsupportedReason::UnknownStart => "a query start this client does not know".to_owned(),
+        UnsupportedReason::UnknownDelivery => {
+            "a query delivery this client does not know".to_owned()
+        }
+    }
+}
+
 impl fmt::Display for UnsupportedQuery {
     /// Go's form, `<operation> is not supported`.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.reason {
-            UnsupportedReason::NoOwners { filter } => write!(
-                formatter,
-                "a filter listing no owners (filter {filter}) is not supported"
-            ),
-            UnsupportedReason::EmptyNamespace { filter } => write!(
-                formatter,
-                "a filter whose namespace is empty (filter {filter}) is not supported"
-            ),
-            UnsupportedReason::UnknownStart => {
-                formatter.write_str("a query start this client does not know is not supported")
-            }
-            UnsupportedReason::UnknownDelivery => {
-                formatter.write_str("a query delivery this client does not know is not supported")
-            }
-        }
+        fmt::Display::fmt(&self.held, formatter)
     }
 }
 
@@ -97,5 +107,10 @@ impl StoreError for UnsupportedQuery {
     /// [`StoreErrorKind::NotSupported`], Go's `ErrNotSupported`.
     fn kind(&self) -> StoreErrorKind {
         StoreErrorKind::NotSupported
+    }
+
+    /// The `gotoes::NotSupported` it holds, with the operation.
+    fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+        Some(StoreErrorDetail::NotSupported(&self.held))
     }
 }

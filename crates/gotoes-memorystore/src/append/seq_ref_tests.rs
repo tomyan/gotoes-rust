@@ -172,7 +172,10 @@ fn given_a_batch_with_a_reference_appended_twice_then_the_retry_already_exists_a
 
     let retry = store.add_batch_now(batch()).expect_err("a retry");
 
-    assert_eq!(retry, Error::EventAlreadyExists { seq: Some(seqs[0]) });
+    assert_eq!(
+        retry,
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seqs[0])))
+    );
     assert_eq!(all_events(&store).len(), 2);
 }
 
@@ -200,10 +203,12 @@ fn given_a_stored_referencing_event_when_retried_with_another_target_then_it_con
 
     assert_eq!(
         retry,
-        Err(Error::IdempotencyConflict {
-            seq: Some(seqs[1]),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(seqs[1]),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
 }
 
@@ -220,7 +225,12 @@ fn given_a_referencing_events_key_repeated_with_the_same_payload_then_it_already
         noted(Some(0), "same"),
     ));
 
-    assert_eq!(refused, Err(Error::EventAlreadyExists { seq: None }));
+    assert_eq!(
+        refused,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            None
+        )))
+    );
     assert!(all_events(&store).is_empty());
 }
 
@@ -238,10 +248,9 @@ fn given_a_referencing_events_key_repeated_with_another_payload_then_it_conflict
 
     assert_eq!(
         refused,
-        Err(Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(None, IdempotencyConflictReason::PayloadDiffers)
+        ))
     );
     assert!(all_events(&store).is_empty());
 }
@@ -264,7 +273,12 @@ fn given_a_repeat_whose_literal_equals_the_reference_as_written_then_it_already_
         any(AnyRef::Literal(serde_json::json!({"batch_index": 0}))),
     ));
 
-    assert_eq!(refused, Err(Error::EventAlreadyExists { seq: None }));
+    assert_eq!(
+        refused,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            None
+        )))
+    );
     assert!(all_events(&store).is_empty());
 }
 
@@ -283,10 +297,9 @@ fn given_a_repeat_whose_literal_equals_the_sequence_it_would_take_then_it_confli
 
     assert_eq!(
         refused,
-        Err(Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(None, IdempotencyConflictReason::PayloadDiffers)
+        ))
     );
     assert!(all_events(&store).is_empty());
 }
@@ -311,7 +324,12 @@ fn given_a_repeat_of_a_stored_referencing_event_whose_literal_equals_its_stored_
         .with_id("repeated"),
     );
 
-    assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(seqs[1]) }));
+    assert_eq!(
+        retry,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(seqs[1])
+        )))
+    );
 }
 
 #[test]
@@ -337,10 +355,12 @@ fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored
 
     assert_eq!(
         retry,
-        Err(Error::IdempotencyConflict {
-            seq: Some(seq(2)),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(seq(2)),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
     assert_eq!(all_events(&store).len(), 2);
 }

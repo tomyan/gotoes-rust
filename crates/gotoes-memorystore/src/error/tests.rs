@@ -13,11 +13,11 @@ use crate::fixture_tests::seq;
 #[test]
 fn given_an_event_that_already_exists_then_the_text_names_its_sequence_or_0() {
     assert_eq!(
-        Error::EventAlreadyExists { seq: Some(seq(42)) }.to_string(),
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seq(42)))).to_string(),
         "event already exists at sequence 42"
     );
     assert_eq!(
-        Error::EventAlreadyExists { seq: None }.to_string(),
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(None)).to_string(),
         "event already exists at sequence 0"
     );
 }
@@ -25,7 +25,8 @@ fn given_an_event_that_already_exists_then_the_text_names_its_sequence_or_0() {
 // Go: TestErrIdempotencyConflict_GivenASequenceAndReason_WhenFormatted_ThenDescribesTheConflict
 #[test]
 fn given_a_conflict_then_the_text_names_its_sequence_and_reason() {
-    let conflict = |seq, reason| Error::IdempotencyConflict { seq, reason };
+    let conflict =
+        |seq, reason| Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(seq, reason));
 
     assert_eq!(
         conflict(Some(seq(42)), IdempotencyConflictReason::PayloadDiffers).to_string(),
@@ -41,15 +42,12 @@ fn given_a_conflict_then_the_text_names_its_sequence_and_reason() {
 fn sourceless() -> [(Error, &'static str, StoreErrorKind); 6] {
     [
         (
-            Error::EventNotFound { seq: seq(7) },
+            Error::EventNotFound(gotoes::EventNotFound::new(seq(7))),
             "event with sequence 7 not found",
             StoreErrorKind::EventNotFound,
         ),
         (
-            Error::SequenceNotCommitted {
-                wanted: seq(9),
-                highest: Some(seq(4)),
-            },
+            Error::SequenceNotCommitted(gotoes::SequenceNotCommitted::new(seq(9), Some(seq(4)))),
             "the read asked for at least sequence 9, and the highest sequence the store has assigned is 4",
             StoreErrorKind::SequenceNotCommitted,
         ),
@@ -64,9 +62,7 @@ fn sourceless() -> [(Error, &'static str, StoreErrorKind); 6] {
             StoreErrorKind::StoreNotStarted,
         ),
         (
-            Error::NotSupported {
-                operation: "this start",
-            },
+            Error::NotSupported(gotoes::NotSupported::new("this start")),
             "this start is not supported",
             StoreErrorKind::NotSupported,
         ),
@@ -93,20 +89,18 @@ fn given_each_error_then_its_text_and_kind_are_gos() {
 // Go: TestIsEventAlreadyExists and TestIsIdempotencyConflict_GivenAConflict_WhenInspected_ThenReturnsItsTypedFields
 #[test]
 fn given_each_error_then_exactly_its_own_classification_answers_true() {
-    let exists = Error::EventAlreadyExists {
-        seq: Some(seq(100)),
-    };
-    let conflict = Error::IdempotencyConflict {
-        seq: Some(seq(42)),
-        reason: IdempotencyConflictReason::SchemaTypeDiffers,
-    };
+    let exists = Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seq(100))));
+    let conflict = Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+        Some(seq(42)),
+        IdempotencyConflictReason::SchemaTypeDiffers,
+    ));
 
     assert!(exists.is_event_already_exists());
     assert!(!exists.is_idempotency_conflict());
     assert!(conflict.is_idempotency_conflict());
     assert!(!conflict.is_event_already_exists());
     assert!(Error::StoreNotStarted.is_store_not_started());
-    assert!(!Error::EventNotFound { seq: seq(1) }.is_event_already_exists());
+    assert!(!Error::EventNotFound(gotoes::EventNotFound::new(seq(1))).is_event_already_exists());
 }
 
 #[test]
@@ -132,16 +126,16 @@ fn given_a_refused_reference_then_the_text_names_the_position_and_the_source_is_
 #[test]
 fn given_a_duplicate_or_a_refused_reference_then_its_conflict_reason_and_batch_position_are_those_it_holds()
  {
-    let conflict = Error::IdempotencyConflict {
-        seq: Some(seq(4)),
-        reason: IdempotencyConflictReason::SchemaTypeDiffers,
-    };
+    let conflict = Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+        Some(seq(4)),
+        IdempotencyConflictReason::SchemaTypeDiffers,
+    ));
     assert_eq!(
         conflict.conflict_reason(),
         Some(IdempotencyConflictReason::SchemaTypeDiffers)
     );
     assert_eq!(conflict.batch_position(), None);
-    let exists = Error::EventAlreadyExists { seq: Some(seq(4)) };
+    let exists = Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seq(4))));
     assert_eq!(exists.conflict_reason(), None);
     assert_eq!(exists.batch_position(), None);
     let refused = Error::SeqRef {
@@ -177,4 +171,70 @@ impl gotoes::Payload for Empty {
 
 fn no_marker() -> Result<i64, gotoes::DrawMarkerError> {
     Err(gotoes::DrawMarkerError::MarkerSourceRepeats)
+}
+
+// Slice B2 (finding 99): the variants hold `gotoes`'s types, and the
+// error's details are the held type's, through `held_store_error`.
+#[test]
+fn given_a_variant_holding_one_of_gos_types_then_its_detail_is_the_held_one() {
+    use gotoes::{
+        EventAlreadyExists, EventNotFound, IdempotencyConflict, NotSupported, SequenceNotCommitted,
+        StoreErrorDetail,
+    };
+    let exists = EventAlreadyExists::new(Some(seq(3)));
+    let conflict = IdempotencyConflict::new(None, IdempotencyConflictReason::PayloadDiffers);
+    let missing = EventNotFound::new(seq(4));
+    let ahead = SequenceNotCommitted::new(seq(9), Some(seq(4)));
+    let unknown = NotSupported::new("this start");
+    let cases = [
+        (
+            Error::EventAlreadyExists(exists.clone()),
+            StoreErrorDetail::EventAlreadyExists(&exists),
+        ),
+        (
+            Error::IdempotencyConflict(conflict.clone()),
+            StoreErrorDetail::IdempotencyConflict(&conflict),
+        ),
+        (
+            Error::EventNotFound(missing.clone()),
+            StoreErrorDetail::EventNotFound(&missing),
+        ),
+        (
+            Error::SequenceNotCommitted(ahead.clone()),
+            StoreErrorDetail::SequenceNotCommitted(&ahead),
+        ),
+        (
+            Error::NotSupported(unknown.clone()),
+            StoreErrorDetail::NotSupported(&unknown),
+        ),
+    ];
+    for (error, detail) in &cases {
+        holds(error, *detail);
+    }
+    assert_eq!(cases[0].0.existing_seq(), Some(seq(3)));
+    assert_eq!(
+        cases[1].0.conflict_reason(),
+        Some(IdempotencyConflictReason::PayloadDiffers)
+    );
+}
+
+fn holds(error: &Error, detail: gotoes::StoreErrorDetail<'_>) {
+    assert_eq!(error.detail(), Some(detail), "{error}");
+    let held = error.held_store_error().expect("a held error");
+    assert_eq!(held.to_string(), error.to_string());
+    assert_eq!(held.kind(), error.kind());
+    assert!(error.source().is_none());
+    assert_eq!(error.batch_position(), None);
+}
+
+#[test]
+fn given_a_sentinel_then_it_has_no_detail_and_holds_nothing() {
+    for sentinel in [
+        Error::StoreClosed,
+        Error::StoreNotStarted,
+        Error::StreamClosed,
+    ] {
+        assert_eq!(sentinel.detail(), None);
+        assert!(sentinel.held_store_error().is_none());
+    }
 }

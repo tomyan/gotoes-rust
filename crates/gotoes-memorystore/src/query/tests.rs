@@ -330,7 +330,10 @@ fn given_a_missing_sequence_when_read_then_it_is_not_found() {
 
     let missing = store.event_by_seq_now(seq(42)).expect_err("missing");
 
-    assert_eq!(missing, Error::EventNotFound { seq: seq(42) });
+    assert_eq!(
+        missing,
+        Error::EventNotFound(gotoes::EventNotFound::new(seq(42)))
+    );
     assert_eq!(missing.kind(), StoreErrorKind::EventNotFound);
     assert_eq!(missing.to_string(), "event with sequence 42 not found");
 }
@@ -357,7 +360,7 @@ fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
         store
             .event_by_seq_now(expired)
             .map(|event| event.metadata.seq),
-        Err(Error::EventNotFound { seq: expired })
+        Err(Error::EventNotFound(gotoes::EventNotFound::new(expired)))
     );
 }
 
@@ -375,7 +378,7 @@ fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by
 
     assert_eq!(
         store.event_by_seq_now(seq).map(|event| event.metadata.seq),
-        Err(Error::EventNotFound { seq })
+        Err(Error::EventNotFound(gotoes::EventNotFound::new(seq)))
     );
     assert!(all_events(&store).is_empty());
 }

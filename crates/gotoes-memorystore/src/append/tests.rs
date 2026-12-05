@@ -45,7 +45,12 @@ fn given_an_event_with_an_id_when_appended_twice_then_the_second_reports_the_fir
 
     let retry = store.add_event_now(quote("quote-1", "acme"));
 
-    assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(seq(1)) }));
+    assert_eq!(
+        retry,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(seq(1))
+        )))
+    );
 }
 
 #[test]
@@ -269,10 +274,17 @@ fn given_the_highest_sequence_assigned_when_a_stored_event_is_retried_alone_or_i
     let alone = store.add_event_now(quote("quote-1", "acme"));
     let in_batch = store.add_batch_now([quote("quote-1", "acme")]);
 
-    assert_eq!(alone, Err(Error::EventAlreadyExists { seq: Some(stored) }));
+    assert_eq!(
+        alone,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(stored)
+        )))
+    );
     assert_eq!(
         in_batch,
-        Err(Error::EventAlreadyExists { seq: Some(stored) })
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            Some(stored)
+        )))
     );
 }
 

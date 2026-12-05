@@ -48,10 +48,7 @@ fn given_a_sequence_above_every_assigned_one_then_the_read_is_refused_naming_bot
 
     assert_eq!(
         refused,
-        Error::SequenceNotCommitted {
-            wanted: seq(6),
-            highest: Some(seq(1)),
-        }
+        Error::SequenceNotCommitted(gotoes::SequenceNotCommitted::new(seq(6), Some(seq(1))))
     );
     assert_eq!(refused.kind(), StoreErrorKind::SequenceNotCommitted);
     assert_eq!(
@@ -68,10 +65,7 @@ fn given_an_empty_store_then_a_read_for_at_least_sequence_1_is_refused_with_no_h
 
     assert_eq!(
         refused,
-        Error::SequenceNotCommitted {
-            wanted: seq(1),
-            highest: None,
-        }
+        Error::SequenceNotCommitted(gotoes::SequenceNotCommitted::new(seq(1), None))
     );
     assert!(
         refused.to_string().ends_with("has assigned is 0"),

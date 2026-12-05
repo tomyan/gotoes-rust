@@ -3,7 +3,8 @@
 use std::fmt;
 
 use gotoes::{
-    IdempotencyConflictReason, PrepareError, Seq, SeqRefError, StoreError, StoreErrorKind,
+    EventAlreadyExists, EventNotFound, IdempotencyConflict, NotSupported, PrepareError, Seq,
+    SeqRefError, SequenceNotCommitted, StoreError, StoreErrorKind,
 };
 
 #[cfg(test)]
@@ -11,14 +12,14 @@ mod tests;
 
 /// An error the memory store returns.
 ///
-/// `Prepare` gives the text, the source and the kind of the error it
-/// holds. The others give Go's text, with `0` written for a
-/// sequence that is `None`, as Go writes the 0 it uses for no sequence.
+/// `Prepare` and the variants that hold one of `gotoes`'s types of Go's
+/// errors give the text, the source, the kind and the details of the error
+/// they hold. The others give Go's text, or one of this store's own.
 ///
 /// # Examples
 ///
 /// ```
-/// use gotoes::{EventParams, EventStore, Payload, StoreError};
+/// use gotoes::{EventAlreadyExists, EventParams, EventStore, Payload, StoreError};
 /// use gotoes_memorystore::{Error, MemoryStore};
 ///
 /// #[derive(serde::Serialize)]
@@ -41,7 +42,7 @@ mod tests;
 /// let retry = store.add_event(params()).await.unwrap_err();
 /// assert!(retry.is_event_already_exists());
 /// assert_eq!(retry.existing_seq(), Some(seq));
-/// assert_eq!(retry, Error::EventAlreadyExists { seq: Some(seq) });
+/// assert_eq!(retry, Error::EventAlreadyExists(EventAlreadyExists::new(Some(seq))));
 /// # Ok::<(), Error>(())
 /// # })?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -70,31 +71,13 @@ pub enum Error {
     },
     /// An identical retry of a stored event, or of an earlier event of the
     /// same batch.
-    EventAlreadyExists {
-        /// The stored event's sequence; `None` for an earlier event of
-        /// the same batch, which has none yet.
-        seq: Option<Seq>,
-    },
+    EventAlreadyExists(EventAlreadyExists),
     /// An event key reused with different content.
-    IdempotencyConflict {
-        /// The stored event's sequence; `None` for an earlier event of
-        /// the same batch, which has none yet.
-        seq: Option<Seq>,
-        /// What differs.
-        reason: IdempotencyConflictReason,
-    },
+    IdempotencyConflict(IdempotencyConflict),
     /// No visible event has the sequence.
-    EventNotFound {
-        /// The sequence asked for.
-        seq: Seq,
-    },
+    EventNotFound(EventNotFound),
     /// The read asked for a sequence the store has not assigned.
-    SequenceNotCommitted {
-        /// The sequence the read asked for at least.
-        wanted: Seq,
-        /// The highest sequence assigned; `None` when there is none.
-        highest: Option<Seq>,
-    },
+    SequenceNotCommitted(SequenceNotCommitted),
     /// The store has assigned every sequence there is.
     SequencesExhausted,
     /// A sequence the store has not assigned, which
@@ -112,45 +95,44 @@ pub enum Error {
     StreamClosed,
     /// A query option this store does not know: a start or a delivery
     /// that `gotoes` adds after this store was written.
-    NotSupported {
-        /// What is not supported: `this start` or `this delivery`.
-        operation: &'static str,
-    },
+    /// The operation is `this start` or `this delivery`.
+    NotSupported(NotSupported),
 }
 
-/// A sequence as Go writes it: 0 for none.
-fn go_seq(seq: Option<Seq>) -> i64 {
-    seq.map_or(0, Seq::get)
+impl Error {
+    /// The error of `gotoes` this error holds, whose text, kind and details
+    /// are this error's; `None` for a variant that holds none.
+    fn held(&self) -> Option<&(dyn StoreError + 'static)> {
+        match self {
+            Self::Prepare(error) => Some(error),
+            Self::EventAlreadyExists(error) => Some(error),
+            Self::IdempotencyConflict(error) => Some(error),
+            Self::EventNotFound(error) => Some(error),
+            Self::SequenceNotCommitted(error) => Some(error),
+            Self::NotSupported(error) => Some(error),
+            Self::SeqRef { .. }
+            | Self::PatchedData { .. }
+            | Self::SequencesExhausted
+            | Self::SequenceNotAvailable { .. }
+            | Self::StoreNotStarted
+            | Self::StoreClosed
+            | Self::StreamClosed => None,
+        }
+    }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(held) = self.held() {
+            return fmt::Display::fmt(held, formatter);
+        }
         match self {
-            Self::Prepare(error) => fmt::Display::fmt(error, formatter),
             Self::SeqRef { position, source } => {
                 write!(formatter, "prepare event {position}: {source}")
             }
             Self::PatchedData { position, detail } => write!(
                 formatter,
                 "prepare event {position}: the payload with its sequences is not JSON: {detail}"
-            ),
-            Self::EventAlreadyExists { seq } => {
-                write!(
-                    formatter,
-                    "event already exists at sequence {}",
-                    go_seq(*seq)
-                )
-            }
-            Self::IdempotencyConflict { seq, reason } => write!(
-                formatter,
-                "idempotency key conflicts with event at sequence {}: {reason}",
-                go_seq(*seq)
-            ),
-            Self::EventNotFound { seq } => write!(formatter, "event with sequence {seq} not found"),
-            Self::SequenceNotCommitted { wanted, highest } => write!(
-                formatter,
-                "the read asked for at least sequence {wanted}, and the highest sequence the store has assigned is {}",
-                go_seq(*highest)
             ),
             Self::SequencesExhausted => write!(
                 formatter,
@@ -163,7 +145,12 @@ impl fmt::Display for Error {
             Self::StoreNotStarted => formatter.write_str("store not started"),
             Self::StoreClosed => formatter.write_str("store closed"),
             Self::StreamClosed => formatter.write_str("stream closed"),
-            Self::NotSupported { operation } => write!(formatter, "{operation} is not supported"),
+            Self::Prepare(_)
+            | Self::EventAlreadyExists(_)
+            | Self::IdempotencyConflict(_)
+            | Self::EventNotFound(_)
+            | Self::SequenceNotCommitted(_)
+            | Self::NotSupported(_) => Ok(()),
         }
     }
 }
@@ -171,66 +158,46 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Prepare(error) => error.source(),
             Self::SeqRef { source, .. } => Some(source),
-            Self::PatchedData { .. }
-            | Self::EventAlreadyExists { .. }
-            | Self::IdempotencyConflict { .. }
-            | Self::EventNotFound { .. }
-            | Self::SequenceNotCommitted { .. }
-            | Self::SequenceNotAvailable { .. }
-            | Self::SequencesExhausted
-            | Self::StoreNotStarted
-            | Self::StoreClosed
-            | Self::StreamClosed
-            | Self::NotSupported { .. } => None,
+            _ => self.held().and_then(std::error::Error::source),
         }
     }
 }
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
+        if let Some(held) = self.held() {
+            return held.kind();
+        }
         match self {
-            Self::Prepare(error) => error.kind(),
             Self::SeqRef { source, .. } => source.kind(),
-            Self::EventAlreadyExists { .. } => StoreErrorKind::EventAlreadyExists,
-            Self::IdempotencyConflict { .. } => StoreErrorKind::IdempotencyConflict,
-            Self::EventNotFound { .. } => StoreErrorKind::EventNotFound,
-            Self::SequenceNotCommitted { .. } => StoreErrorKind::SequenceNotCommitted,
             Self::StoreNotStarted => StoreErrorKind::StoreNotStarted,
             Self::StoreClosed => StoreErrorKind::StoreClosed,
             Self::StreamClosed => StoreErrorKind::StreamClosed,
-            Self::NotSupported { .. } => StoreErrorKind::NotSupported,
             Self::PatchedData { .. }
+            | Self::SequencesExhausted
             | Self::SequenceNotAvailable { .. }
-            | Self::SequencesExhausted => StoreErrorKind::Other,
+            | Self::Prepare(_)
+            | Self::EventAlreadyExists(_)
+            | Self::IdempotencyConflict(_)
+            | Self::EventNotFound(_)
+            | Self::SequenceNotCommitted(_)
+            | Self::NotSupported(_) => StoreErrorKind::Other,
         }
     }
 
-    /// The stored event's sequence, for an identical retry or a conflict
-    /// with a stored event; `None` otherwise.
-    fn existing_seq(&self) -> Option<Seq> {
-        match self {
-            Self::EventAlreadyExists { seq } | Self::IdempotencyConflict { seq, .. } => *seq,
-            _ => None,
-        }
-    }
-
-    /// The reason of a conflict; `None` otherwise.
-    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
-        match self {
-            Self::IdempotencyConflict { reason, .. } => Some(*reason),
-            _ => None,
-        }
+    /// The error of `gotoes` held: a `PrepareError` or one of Go's error
+    /// types.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
+        self.held().map(|held| held as &dyn StoreError)
     }
 
     /// The position of the event refused while the batch was prepared;
     /// `None` otherwise, a duplicate included, as Go's errors carry none.
     fn batch_position(&self) -> Option<usize> {
         match self {
-            Self::Prepare(error) => error.batch_position(),
             Self::SeqRef { position, .. } => Some(*position),
-            _ => None,
+            _ => self.held_store_error()?.batch_position(),
         }
     }
 }

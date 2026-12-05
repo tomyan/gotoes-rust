@@ -8,6 +8,8 @@ mod append;
 #[cfg(test)]
 mod batch;
 #[cfg(test)]
+mod details;
+#[cfg(test)]
 mod errors;
 #[cfg(test)]
 mod health;

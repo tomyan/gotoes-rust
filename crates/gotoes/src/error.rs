@@ -1,6 +1,8 @@
 //! Errors: the crate's error, and the trait through which a caller asks an
 //! error of any GoToES crate which of Go's error values it stands for.
 
+mod go_types;
+mod read_types;
 mod store_error;
 
 use std::fmt;
@@ -12,9 +14,13 @@ use crate::{
 };
 
 #[cfg(test)]
+mod go_types_tests;
+#[cfg(test)]
 mod tests;
 
-pub use store_error::{StoreError, StoreErrorKind};
+pub use go_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
+pub use read_types::{EventEvicted, EventNotFound, ReplicaBehind, SequenceNotCommitted};
+pub use store_error::{StoreError, StoreErrorDetail, StoreErrorKind};
 
 /// An error of this crate: one of the errors its functions return. Its
 /// text, its source and its kind are those of the error it holds.
@@ -99,12 +105,9 @@ impl StoreError for Error {
         self.held().kind()
     }
 
-    /// The position of a [`PrepareError`]; `None` for every other error.
-    fn batch_position(&self) -> Option<usize> {
-        match self {
-            Self::Prepare(error) => error.batch_position(),
-            _ => None,
-        }
+    /// The error held, whose details are this error's.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
+        Some(self.held())
     }
 }
 

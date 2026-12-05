@@ -149,7 +149,8 @@ impl EventStore for QuoteStore {
         let mut seqs = Vec::new();
         for event in prepared {
             let seq = Seq::try_from(i64::try_from(events.len()).unwrap() + 1).unwrap();
-            let metadata = EventMetadata::new(seq, event.key, NOW, event.schema_type, event.origin);
+            let metadata = EventMetadata::new(seq, event.key, NOW, event.schema_type)
+                .with_origin(event.origin);
             let data = RawValue::from_string(event.data).unwrap();
             events.push(Event { metadata, data });
             seqs.push(seq);

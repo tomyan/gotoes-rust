@@ -128,6 +128,81 @@ src/erase_scope.rs: AggregateId,
 src/erase_scope.rs: impl fmt::Display for EraseScopeError {
 src/erase_scope.rs: impl std::error::Error for EraseScopeError {}
 src/erase_scope.rs: impl StoreError for EraseScopeError {
+src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/go_types.rs: #[non_exhaustive]
+src/error/go_types.rs: pub struct EventAlreadyExists {
+src/error/go_types.rs: pub seq: Option<Seq>,
+src/error/go_types.rs: impl EventAlreadyExists {
+src/error/go_types.rs: #[must_use]
+src/error/go_types.rs: pub const fn new(seq: Option<Seq>) -> Self {
+src/error/go_types.rs: impl fmt::Display for EventAlreadyExists {
+src/error/go_types.rs: impl std::error::Error for EventAlreadyExists {}
+src/error/go_types.rs: impl StoreError for EventAlreadyExists {
+src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/go_types.rs: #[non_exhaustive]
+src/error/go_types.rs: pub struct IdempotencyConflict {
+src/error/go_types.rs: pub seq: Option<Seq>,
+src/error/go_types.rs: pub reason: IdempotencyConflictReason,
+src/error/go_types.rs: impl IdempotencyConflict {
+src/error/go_types.rs: #[must_use]
+src/error/go_types.rs: pub const fn new(seq: Option<Seq>, reason: IdempotencyConflictReason) -> Self {
+src/error/go_types.rs: impl fmt::Display for IdempotencyConflict {
+src/error/go_types.rs: impl std::error::Error for IdempotencyConflict {}
+src/error/go_types.rs: impl StoreError for IdempotencyConflict {
+src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/go_types.rs: #[non_exhaustive]
+src/error/go_types.rs: pub struct NotSupported {
+src/error/go_types.rs: pub operation: String,
+src/error/go_types.rs: impl NotSupported {
+src/error/go_types.rs: #[must_use]
+src/error/go_types.rs: pub fn new(operation: impl Into<String>) -> Self {
+src/error/go_types.rs: impl fmt::Display for NotSupported {
+src/error/go_types.rs: impl std::error::Error for NotSupported {}
+src/error/go_types.rs: impl StoreError for NotSupported {
+src/error/read_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/read_types.rs: #[non_exhaustive]
+src/error/read_types.rs: pub struct EventNotFound {
+src/error/read_types.rs: pub seq: Seq,
+src/error/read_types.rs: impl EventNotFound {
+src/error/read_types.rs: #[must_use]
+src/error/read_types.rs: pub const fn new(seq: Seq) -> Self {
+src/error/read_types.rs: impl fmt::Display for EventNotFound {
+src/error/read_types.rs: impl std::error::Error for EventNotFound {}
+src/error/read_types.rs: impl StoreError for EventNotFound {
+src/error/read_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/read_types.rs: #[non_exhaustive]
+src/error/read_types.rs: pub struct EventEvicted {
+src/error/read_types.rs: pub requested_seq: Seq,
+src/error/read_types.rs: pub oldest_seq: Seq,
+src/error/read_types.rs: impl EventEvicted {
+src/error/read_types.rs: #[must_use]
+src/error/read_types.rs: pub const fn new(requested_seq: Seq, oldest_seq: Seq) -> Self {
+src/error/read_types.rs: impl fmt::Display for EventEvicted {
+src/error/read_types.rs: impl std::error::Error for EventEvicted {}
+src/error/read_types.rs: impl StoreError for EventEvicted {
+src/error/read_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/read_types.rs: #[non_exhaustive]
+src/error/read_types.rs: pub struct ReplicaBehind {
+src/error/read_types.rs: pub endpoint: String,
+src/error/read_types.rs: pub wanted: Seq,
+src/error/read_types.rs: pub reached: Option<Seq>,
+src/error/read_types.rs: impl ReplicaBehind {
+src/error/read_types.rs: #[must_use]
+src/error/read_types.rs: pub fn new(endpoint: impl Into<String>, wanted: Seq, reached: Option<Seq>) -> Self {
+src/error/read_types.rs: impl fmt::Display for ReplicaBehind {
+src/error/read_types.rs: impl std::error::Error for ReplicaBehind {}
+src/error/read_types.rs: impl StoreError for ReplicaBehind {
+src/error/read_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/read_types.rs: #[non_exhaustive]
+src/error/read_types.rs: pub struct SequenceNotCommitted {
+src/error/read_types.rs: pub wanted: Seq,
+src/error/read_types.rs: pub highest: Option<Seq>,
+src/error/read_types.rs: impl SequenceNotCommitted {
+src/error/read_types.rs: #[must_use]
+src/error/read_types.rs: pub const fn new(wanted: Seq, highest: Option<Seq>) -> Self {
+src/error/read_types.rs: impl fmt::Display for SequenceNotCommitted {
+src/error/read_types.rs: impl std::error::Error for SequenceNotCommitted {}
+src/error/read_types.rs: impl StoreError for SequenceNotCommitted {
 src/error/store_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/error/store_error.rs: #[non_exhaustive]
 src/error/store_error.rs: pub enum StoreErrorKind {
@@ -161,10 +236,24 @@ src/error/store_error.rs: fn is_replica_behind(&self) -> bool {
 src/error/store_error.rs: fn is_sequence_not_committed(&self) -> bool {
 src/error/store_error.rs: fn is_event_already_exists(&self) -> bool {
 src/error/store_error.rs: fn is_idempotency_conflict(&self) -> bool {
+src/error/store_error.rs: fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+src/error/store_error.rs: fn held_store_error(&self) -> Option<&dyn StoreError> {
 src/error/store_error.rs: fn existing_seq(&self) -> Option<Seq> {
 src/error/store_error.rs: fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
 src/error/store_error.rs: fn batch_position(&self) -> Option<usize> {
-src/error.rs: pub use store_error::{StoreError, StoreErrorKind};
+src/error/store_error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/error/store_error.rs: #[non_exhaustive]
+src/error/store_error.rs: pub enum StoreErrorDetail<'a> {
+src/error/store_error.rs: EventAlreadyExists(&'a EventAlreadyExists),
+src/error/store_error.rs: IdempotencyConflict(&'a IdempotencyConflict),
+src/error/store_error.rs: EventNotFound(&'a EventNotFound),
+src/error/store_error.rs: NotSupported(&'a NotSupported),
+src/error/store_error.rs: EventEvicted(&'a EventEvicted),
+src/error/store_error.rs: ReplicaBehind(&'a ReplicaBehind),
+src/error/store_error.rs: SequenceNotCommitted(&'a SequenceNotCommitted),
+src/error.rs: pub use go_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
+src/error.rs: pub use read_types::{EventEvicted, EventNotFound, ReplicaBehind, SequenceNotCommitted};
+src/error.rs: pub use store_error::{StoreError, StoreErrorDetail, StoreErrorKind};
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
@@ -196,6 +285,18 @@ src/error.rs: impl From<RegisterError> for Error {
 src/error.rs: impl From<DecodeError> for Error {
 src/error.rs: impl From<EraseScopeError> for Error {
 src/error.rs: impl From<ZeroBackoff> for Error {
+src/event/builder.rs: impl EventMetadata {
+src/event/builder.rs: #[must_use]
+src/event/builder.rs: pub fn new(
+src/event/builder.rs: seq: Seq,
+src/event/builder.rs: key: EventKey,
+src/event/builder.rs: created: OffsetDateTime,
+src/event/builder.rs: schema_type: impl Into<String>,
+src/event/builder.rs: ) -> Self {
+src/event/builder.rs: #[must_use]
+src/event/builder.rs: pub fn with_origin(mut self, origin: Origin) -> Self {
+src/event/builder.rs: #[must_use]
+src/event/builder.rs: pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
 src/event.rs: #[derive(Debug, Clone, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 src/event.rs: pub struct Event<T = Box<RawValue>> {
@@ -222,17 +323,6 @@ src/event.rs: skip_serializing_if = "Option::is_none"
 src/event.rs: )]
 src/event.rs: pub erasure: Option<ErasureConfig>,
 src/event.rs: pub origin: Origin,
-src/event.rs: impl EventMetadata {
-src/event.rs: #[must_use]
-src/event.rs: pub fn new(
-src/event.rs: seq: Seq,
-src/event.rs: key: EventKey,
-src/event.rs: created: OffsetDateTime,
-src/event.rs: schema_type: impl Into<String>,
-src/event.rs: origin: Origin,
-src/event.rs: ) -> Self {
-src/event.rs: #[must_use]
-src/event.rs: pub fn with_erasure(mut self, erasure: ErasureConfig) -> Self {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct Origin {
@@ -396,7 +486,10 @@ src/lib.rs: pub use batch::EventBatch;
 src/lib.rs: pub use clock::{Clock, SystemClock};
 src/lib.rs: pub use encoded_payload::EncodedPayload;
 src/lib.rs: pub use erase_scope::{EraseScope, EraseScopeError};
-src/lib.rs: pub use error::{Error, StoreError, StoreErrorKind};
+src/lib.rs: pub use error::{
+src/lib.rs: Error, EventAlreadyExists, EventEvicted, EventNotFound, IdempotencyConflict, NotSupported,
+src/lib.rs: ReplicaBehind, SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
+src/lib.rs: };
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
 src/lib.rs: pub use filter::{Filter, Owners, matches_filters};
 src/lib.rs: pub use health::{

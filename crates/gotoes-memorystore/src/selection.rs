@@ -5,7 +5,7 @@
 //! (`memorystore/store.go`) and `eventMatchesQuery`
 //! (`memorystore/latest_schema.go`).
 
-use gotoes::{Event, Filter, Seq, Start, matches_filters};
+use gotoes::{Event, Filter, NotSupported, Seq, Start, matches_filters};
 use time::OffsetDateTime;
 
 use crate::Error;
@@ -57,9 +57,7 @@ impl Selection {
                 LatestSchemaBoundaries::resolve(state, &filters, schema_type, range),
             ),
             _ => {
-                return Err(Error::NotSupported {
-                    operation: "this start",
-                });
+                return Err(Error::NotSupported(NotSupported::new("this start")));
             }
         };
         Ok(Self {

@@ -66,7 +66,8 @@ pub(crate) fn event_of_row(row: &Row) -> Result<Event, Box<dyn StdError + Sync +
     let created = row.try_get::<_, PgTimestamp>(3)?.0;
     let origin =
         Origin::new(row.try_get::<_, String>(10)?).with_agent(row.try_get::<_, String>(11)?);
-    let mut metadata = EventMetadata::new(seq, key, created, row.try_get::<_, String>(4)?, origin);
+    let mut metadata =
+        EventMetadata::new(seq, key, created, row.try_get::<_, String>(4)?).with_origin(origin);
     if let Some(expires_at) = row.try_get::<_, Option<PgTimestamp>>(9)? {
         metadata = metadata.with_erasure(ErasureConfig::at(expires_at.0));
     }

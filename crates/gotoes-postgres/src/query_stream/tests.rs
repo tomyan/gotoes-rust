@@ -6,9 +6,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{
-    Clock, Event, EventKey, EventMetadata, Origin, Seq, StoreError, StoreErrorKind, StreamState,
-};
+use gotoes::{Clock, Event, EventKey, EventMetadata, Seq, StoreError, StoreErrorKind, StreamState};
 use serde_json::value::RawValue;
 use time::macros::datetime;
 
@@ -35,7 +33,7 @@ fn event(seq: i64) -> Event {
     let seq = Seq::try_from(seq).expect("a sequence from 1");
     let created = datetime!(2026-12-05 09:00:00 UTC);
     Event {
-        metadata: EventMetadata::new(seq, key, created, "quote_received_v1", Origin::default()),
+        metadata: EventMetadata::new(seq, key, created, "quote_received_v1"),
         data: RawValue::from_string("{}".to_owned()).expect("JSON"),
     }
 }

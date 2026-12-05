@@ -134,6 +134,13 @@ fn assert_unsupported(error: &Error, reason: UnsupportedReason, text: &str) {
         panic!("not NotSupported: {error:?}")
     };
     assert_eq!(unsupported.reason(), reason);
+    // Slice B2: Go's `ErrNotSupported`, with the operation the text names.
+    let operation = text.strip_suffix(" is not supported").expect("Go's form");
+    let Some(gotoes::StoreErrorDetail::NotSupported(detail)) = error.detail() else {
+        panic!("no detail: {error:?}")
+    };
+    assert_eq!(detail.operation, operation);
+    assert_eq!(detail.to_string(), text);
 }
 
 /// A filter whose namespace is `Some("")`.

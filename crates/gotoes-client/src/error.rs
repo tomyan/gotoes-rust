@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use gotoes::{PrepareError, Seq, StoreError, StoreErrorKind};
+use gotoes::{PrepareError, StoreError, StoreErrorKind};
 
 use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError, UnsupportedQuery};
 
@@ -46,7 +46,7 @@ pub enum Error {
 
 impl Error {
     /// The error held, as a store error: its text, source, kind and
-    /// existing sequence are this error's.
+    /// details are this error's.
     fn held(&self) -> &(dyn StoreError + 'static) {
         match self {
             Self::Refused(error) => error,
@@ -78,9 +78,9 @@ impl StoreError for Error {
         self.held().kind()
     }
 
-    /// The stored sequence the error held names.
-    fn existing_seq(&self) -> Option<Seq> {
-        self.held().existing_seq()
+    /// The error held, whose details are this error's.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
+        Some(self.held())
     }
 }
 
