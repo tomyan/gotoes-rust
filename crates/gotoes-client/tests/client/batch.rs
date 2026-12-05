@@ -1,0 +1,219 @@
+//! `POST /v1/events/batch` (`PROTOCOL.md` section 5).
+
+use std::time::Duration;
+
+use gotoes::{Seq, StoreError, StoreErrorKind};
+use gotoes_client::{Client, Error, Settings};
+use gotoes_protocol::{AppendRequest, BatchEvent, BatchRequest, ErrorKind, SeqRef};
+use http::StatusCode;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use crate::support::{Server, Step};
+
+fn event(id: &str, schema_type: &str, data: &str) -> AppendRequest {
+    AppendRequest {
+        id: Some(id.to_owned()),
+        owner: None,
+        namespace: Some("quotes".to_owned()),
+        aggregate_type: "delivery".to_owned(),
+        aggregate_id: "delivery-1".to_owned(),
+        schema_type: schema_type.to_owned(),
+        data: RawValue::from_string(data.to_owned()).expect("JSON"),
+        erasure: None,
+    }
+}
+
+/// Section 5's example: a quote request, and the quote that answers it,
+/// referring to the request by a marker.
+fn request_and_answer() -> BatchRequest {
+    BatchRequest {
+        events: vec![
+            BatchEvent {
+                event: event("request-1", "quote_requested_v1", r#"{"weight_kg":12}"#),
+                seq_refs: Vec::new(),
+            },
+            BatchEvent {
+                event: event(
+                    "answer-1",
+                    "quote_answered_v1",
+                    r#"{"request":{"batch_index":4821093372651044}}"#,
+                ),
+                seq_refs: vec![SeqRef {
+                    marker: 4_821_093_372_651_044,
+                    batch_index: 0,
+                }],
+            },
+        ],
+    }
+}
+
+fn seqs(values: &[i64]) -> Vec<Seq> {
+    values
+        .iter()
+        .map(|&value| Seq::try_from(value).expect("a sequence"))
+        .collect()
+}
+
+#[tokio::test]
+async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_in_order() {
+    let server = Server::start(vec![Step::Reply(
+        StatusCode::OK,
+        r#"{"seqs":[12346,12347]}"#,
+    )])
+    .await;
+
+    let stored = server
+        .client()
+        .append_batch(request_and_answer())
+        .await
+        .expect("appended");
+
+    assert_eq!(stored, seqs(&[12346, 12347]));
+    let request = server.only();
+    assert_eq!(
+        (request.method.as_str(), request.target.as_str()),
+        ("POST", "/v1/events/batch")
+    );
+    assert_eq!(request.headers["content-type"], "application/json");
+    let strict: Result<BatchRequest, _> = serde_json::from_slice(&request.body);
+    assert!(strict.is_ok(), "{}", request.text());
+    let body: Value = serde_json::from_slice(&request.body).expect("JSON");
+    assert_eq!(
+        body,
+        json!({"events": [
+            {"id": "request-1", "namespace": "quotes", "aggregate_type": "delivery",
+             "aggregate_id": "delivery-1", "schema_type": "quote_requested_v1",
+             "data": {"weight_kg": 12}},
+            {"id": "answer-1", "namespace": "quotes", "aggregate_type": "delivery",
+             "aggregate_id": "delivery-1", "schema_type": "quote_answered_v1",
+             "data": {"request": {"batch_index": 4_821_093_372_651_044_i64}},
+             "seq_refs": [{"marker": 4_821_093_372_651_044_i64, "batch_index": 0}]}
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn given_an_empty_batch_then_it_is_sent_and_no_sequence_is_returned() {
+    let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[]}"#)]).await;
+    let stored = server
+        .client()
+        .append_batch(BatchRequest { events: Vec::new() })
+        .await
+        .expect("appended");
+    assert!(stored.is_empty());
+    assert_eq!(server.only().text(), r#"{"events":[]}"#);
+}
+
+#[tokio::test]
+async fn given_another_number_of_sequences_than_events_then_it_is_a_response_error() {
+    for body in [
+        r#"{"seqs":[12346]}"#,
+        r#"{"seqs":[12346,12347,12348]}"#,
+        r#"{"seqs":[]}"#,
+    ] {
+        let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
+        let error = server
+            .client()
+            .append_batch(request_and_answer())
+            .await
+            .expect_err(body);
+        let Error::Response(response) = &error else {
+            panic!("{body}: not a response error: {error:?}")
+        };
+        assert_eq!(response.body(), body.as_bytes());
+        let count = body.matches("123").count();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "unexpected response to POST /v1/events/batch with status 200 OK: {count} sequences for a batch of 2 events"
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn given_a_batch_answered_with_a_sequence_section_2_refuses_then_it_is_a_response_error() {
+    for body in [
+        r#"{"seqs":[12346,0]}"#,
+        r#"{"seqs":[12346,12347.0]}"#,
+        r#"{"seqs":null}"#,
+    ] {
+        let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
+        let error = server
+            .client()
+            .append_batch(request_and_answer())
+            .await
+            .expect_err(body);
+        assert!(matches!(error, Error::Response(_)), "{body}: {error:?}");
+    }
+}
+
+#[tokio::test]
+async fn given_a_batch_refused_at_a_position_then_the_refusal_names_it() {
+    let server = Server::start(vec![Step::Reply(
+        StatusCode::CONFLICT,
+        r#"{"error":{"kind":"idempotency_conflict","message":"idempotency key conflicts with event at sequence 12346: payload differs","sequence":12346,"reason":"payload differs","position":1}}"#,
+    )])
+    .await;
+    let error = server
+        .client()
+        .append_batch(request_and_answer())
+        .await
+        .expect_err("a conflict");
+    assert_eq!(error.kind(), StoreErrorKind::IdempotencyConflict);
+    let Error::Refused(refusal) = error else {
+        panic!("not a refusal")
+    };
+    assert!(matches!(
+        refusal.body().kind,
+        ErrorKind::IdempotencyConflict {
+            sequence: 12346,
+            position: Some(1),
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again() {
+    let server = Server::start(vec![
+        Step::Hang,
+        Step::Reply(StatusCode::OK, r#"{"seqs":[12346,12347]}"#),
+    ])
+    .await;
+    let error = server
+        .client()
+        .append_batch(request_and_answer())
+        .await
+        .expect_err("not sent again");
+    assert!(matches!(error, Error::Transport(_)), "{error:?}");
+    assert_eq!(server.received().len(), 1);
+}
+
+#[tokio::test]
+async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = listener.local_addr().expect("an address");
+    drop(listener);
+    let client = Client::new(format!("http://{address}").parse().expect("a URL"))
+        .expect("a client")
+        .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let listener = TcpListener::bind(address).await.expect("the same port");
+        Server::serve(
+            listener,
+            vec![Step::Reply(StatusCode::OK, r#"{"seqs":[12346,12347]}"#)],
+        )
+    });
+
+    let stored = client
+        .append_batch(request_and_answer())
+        .await
+        .expect("appended");
+
+    assert_eq!(stored, seqs(&[12346, 12347]));
+    assert_eq!(later.await.expect("started").received().len(), 1);
+}

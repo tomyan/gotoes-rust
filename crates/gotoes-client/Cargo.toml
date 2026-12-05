@@ -1,0 +1,32 @@
+[package]
+name = "gotoes-client"
+version = "0.0.0"
+description = "GoToES HTTP client: the wire protocol's requests from an application."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = "1"
+gotoes = { path = "../gotoes", version = "0.0.0" }
+gotoes-protocol = { path = "../gotoes-protocol", version = "0.0.0" }
+# For `Uri`, `HeaderValue` and `StatusCode` (founder decision 23 (a)).
+http = "1"
+http-body-util = "0.1"
+# The HTTP library (TIDY.md, "2026-12-05, slice K1"): hyper's HTTP/1.1
+# client with hyper-util's connection pool, over plain TCP.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }

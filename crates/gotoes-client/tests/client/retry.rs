@@ -1,0 +1,264 @@
+//! Attempts made again after a failure with no answer, and the deadlines
+//! of each attempt and of the retries (`Client`, "Retries").
+
+use std::time::Duration;
+
+use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
+use gotoes_client::{Client, Error, Settings};
+use http::StatusCode;
+use tokio::net::TcpListener;
+use tokio::time::Instant;
+
+use crate::acme_quote;
+use crate::support::{Server, Step};
+
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("the test's sequence is 1 or above")
+}
+
+fn with_retry_deadline(client: Client, deadline: Duration) -> Client {
+    let settings = *client.settings();
+    client.with_settings(settings.with_retry_deadline(deadline))
+}
+
+const NO_CONTENT: Step = Step::Reply(StatusCode::NO_CONTENT, "");
+
+#[tokio::test]
+async fn given_a_read_whose_connection_closes_unanswered_then_it_is_sent_again() {
+    let server = Server::start(vec![Step::Hang, Step::Hang, NO_CONTENT]).await;
+    server
+        .client()
+        .wait_for_sequence(seq(7))
+        .await
+        .expect("answered on the third attempt");
+    assert_eq!(server.received().len(), 3);
+}
+
+#[tokio::test]
+async fn given_an_append_whose_connection_closes_unanswered_then_the_same_request_is_sent_again() {
+    let server = Server::start(vec![
+        Step::Hang,
+        Step::Reply(StatusCode::OK, r#"{"seq":7}"#),
+    ])
+    .await;
+    let appended = server
+        .client()
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect("appended on the second attempt");
+    assert_eq!(appended, seq(7));
+    let received = server.received();
+    assert_eq!(received.len(), 2);
+    assert_eq!(
+        received[0].body, received[1].body,
+        "the same event ID both times"
+    );
+}
+
+#[tokio::test]
+async fn given_a_response_of_any_status_then_it_is_not_sent_again() {
+    let server = Server::start(vec![
+        Step::Reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"error":{"kind":"store_not_started","message":"starting"}}"#,
+        ),
+        NO_CONTENT,
+    ])
+    .await;
+    let error = server
+        .client()
+        .wait_for_sequence(seq(7))
+        .await
+        .expect_err("refused");
+    assert_eq!(error.kind(), StoreErrorKind::StoreNotStarted);
+    assert_eq!(server.received().len(), 1);
+}
+
+/// The number of attempts made against a server that never answers, with
+/// `deadline` as the retry deadline, and the error returned.
+async fn attempts_within(deadline: Duration) -> (usize, Error) {
+    let server = Server::start(vec![Step::Hang]).await;
+    let client = with_retry_deadline(server.client(), deadline);
+    let error = client
+        .wait_for_sequence(seq(7))
+        .await
+        .expect_err("never answered");
+    (server.received().len(), error)
+}
+
+#[tokio::test]
+async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline() {
+    // Attempts start at about 0, 100, 300 and 700 ms; one starts only
+    // while its start is within the deadline.
+    for (deadline, attempts) in [(0, 1), (50, 1), (200, 2), (450, 3), (850, 4)] {
+        let (made, error) = attempts_within(Duration::from_millis(deadline)).await;
+        assert_eq!(made, attempts, "retry deadline {deadline} ms");
+        let Error::Transport(transport) = &error else {
+            panic!("not a transport error: {error:?}")
+        };
+        assert!(!transport.is_timeout());
+        assert_eq!(error.kind(), StoreErrorKind::Other);
+        assert!(
+            error
+                .to_string()
+                .starts_with("no answer to GET /v1/events/wait/7: "),
+            "{error}"
+        );
+        assert!(std::error::Error::source(&error).is_some(), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_again() {
+    let late = Step::Late(Duration::from_millis(400), StatusCode::NO_CONTENT, "");
+    let server = Server::start(vec![
+        late.clone(),
+        late,
+        Step::Reply(StatusCode::OK, r#"{"seq":7}"#),
+    ])
+    .await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(100))
+        .with_retry_deadline(Duration::ZERO);
+    let client = server.client().with_settings(settings);
+
+    let error = client.health().await.expect_err("no answer within 100 ms");
+    let Error::Transport(transport) = &error else {
+        panic!("not a transport error: {error:?}")
+    };
+    assert!(transport.is_timeout());
+    assert_eq!(
+        error.to_string(),
+        "no answer to GET /v1/health within 100ms"
+    );
+    assert!(std::error::Error::source(&error).is_none());
+
+    let retried = client.with_settings(settings.with_retry_deadline(Duration::from_secs(1)));
+    let appended = retried
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect("answered on the second attempt of the append");
+    assert_eq!(appended, seq(7));
+    assert_eq!(server.received().len(), 3);
+}
+
+#[tokio::test]
+async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = listener.local_addr().expect("an address");
+    drop(listener);
+    let client = Client::new(format!("http://{address}").parse().expect("a URL"))
+        .expect("a client")
+        .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
+    let started = Instant::now();
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let listener = TcpListener::bind(address).await.expect("the same port");
+        Server::serve(listener, vec![Step::Reply(StatusCode::OK, r#"{"seq":7}"#)])
+    });
+
+    let appended = client
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect("appended once the server listens");
+
+    assert_eq!(appended, seq(7));
+    assert!(started.elapsed() >= Duration::from_millis(250));
+    let server = later.await.expect("the server started");
+    assert_eq!(server.received().len(), 1);
+}
+
+#[tokio::test]
+async fn given_no_server_then_the_error_says_no_connection_was_made() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = listener.local_addr().expect("an address");
+    drop(listener);
+    let client = Client::new(format!("http://{address}/").parse().expect("a URL"))
+        .expect("a client")
+        .with_settings(Settings::default().with_retry_deadline(Duration::ZERO));
+    let error = client.health().await.expect_err("no server");
+    assert!(
+        error
+            .to_string()
+            .starts_with("no connection for GET /v1/health: "),
+        "{error}"
+    );
+}
+
+const ALREADY_EXISTS: Step = Step::Reply(
+    StatusCode::CONFLICT,
+    r#"{"error":{"kind":"event_already_exists","message":"event already exists at sequence 12345","sequence":12345}}"#,
+);
+
+#[tokio::test]
+async fn given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_then_its_sequence_is_success()
+ {
+    let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
+    let appended = server
+        .client()
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect("stored by the first attempt");
+    assert_eq!(appended, seq(12345));
+    assert_eq!(server.received().len(), 2);
+}
+
+#[tokio::test]
+async fn given_an_append_whose_id_the_caller_gave_answered_already_exists_on_a_later_attempt_then_it_is_a_refusal()
+ {
+    let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
+    let error = server
+        .client()
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id("quote-1"))
+        .await
+        .expect_err("the caller's ID");
+    assert!(error.is_event_already_exists(), "{error:?}");
+}
+
+#[tokio::test]
+async fn given_an_append_whose_id_the_client_made_answered_already_exists_on_its_first_attempt_then_it_is_a_refusal()
+ {
+    let server = Server::start(vec![ALREADY_EXISTS]).await;
+    let client = server.client();
+    let error = client
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect_err("first attempt");
+    assert!(error.is_event_already_exists(), "{error:?}");
+    let error = client
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id(""))
+        .await
+        .expect_err("an empty ID is no ID, and this is the first attempt");
+    assert!(error.is_event_already_exists(), "{error:?}");
+}
+
+#[tokio::test]
+async fn given_an_append_whose_id_the_client_made_answered_a_conflict_on_a_later_attempt_then_it_is_a_refusal()
+ {
+    let server = Server::start(vec![
+        Step::Hang,
+        Step::Reply(
+            StatusCode::CONFLICT,
+            r#"{"error":{"kind":"idempotency_conflict","message":"conflict","sequence":12345,"reason":"payload differs"}}"#,
+        ),
+    ])
+    .await;
+    let error = server
+        .client()
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()))
+        .await
+        .expect_err("a conflict");
+    assert!(error.is_idempotency_conflict(), "{error:?}");
+}
+
+#[tokio::test]
+async fn given_an_empty_id_stored_by_an_earlier_attempt_then_the_client_made_the_id_and_it_is_success()
+ {
+    let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
+    let appended = server
+        .client()
+        .add_event(EventParams::new("delivery", "delivery-1", acme_quote()).with_id(""))
+        .await
+        .expect("stored by the first attempt");
+    assert_eq!(appended, seq(12345));
+}

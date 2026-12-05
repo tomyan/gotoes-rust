@@ -1,0 +1,136 @@
+src/append.rs: impl Client {
+src/append.rs: pub fn add_event<P>(
+src/append.rs: &self,
+src/append.rs: params: EventParams<P>,
+src/append.rs: ) -> impl Future<Output = Result<Seq, Error>> + Send
+src/append.rs: where
+src/append.rs: P: Payload + Send + 'static,
+src/append.rs: {
+src/append.rs: #[expect(
+src/append.rs: clippy::needless_pass_by_value,
+src/append.rs: reason = "the batch is taken as slice A8's EventStore::add_event_batch takes its batch, by value"
+src/append.rs: )]
+src/append.rs: pub fn append_batch(
+src/append.rs: &self,
+src/append.rs: request: BatchRequest,
+src/append.rs: ) -> impl Future<Output = Result<Vec<Seq>, Error>> + Send {
+src/base_url.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/base_url.rs: #[non_exhaustive]
+src/base_url.rs: pub enum BaseUrlReason {
+src/base_url.rs: SchemeNotHttp,
+src/base_url.rs: NoHost,
+src/base_url.rs: UserInformation,
+src/base_url.rs: Query,
+src/base_url.rs: impl BaseUrlReason {
+src/base_url.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/base_url.rs: pub struct BaseUrlError {
+src/base_url.rs: impl BaseUrlError {
+src/base_url.rs: #[must_use]
+src/base_url.rs: pub const fn reason(&self) -> BaseUrlReason {
+src/base_url.rs: impl fmt::Display for BaseUrlError {
+src/base_url.rs: impl std::error::Error for BaseUrlError {}
+src/base_url.rs: impl StoreError for BaseUrlError {
+src/client.rs: #[derive(Clone)]
+src/client.rs: pub struct Client {
+src/client.rs: impl Client {
+src/client.rs: pub fn new(base_url: Uri) -> Result<Self, BaseUrlError> {
+src/client.rs: #[must_use]
+src/client.rs: pub fn with_authorization(mut self, mut value: HeaderValue) -> Self {
+src/client.rs: #[must_use]
+src/client.rs: pub const fn with_settings(mut self, settings: Settings) -> Self {
+src/client.rs: #[must_use]
+src/client.rs: pub const fn base_url(&self) -> &Uri {
+src/client.rs: #[must_use]
+src/client.rs: pub const fn settings(&self) -> &Settings {
+src/client.rs: impl fmt::Debug for Client {
+src/encode_error.rs: #[derive(Debug, Clone)]
+src/encode_error.rs: pub struct EncodeError {
+src/encode_error.rs: impl From<serde_json::Error> for EncodeError {
+src/encode_error.rs: impl fmt::Display for EncodeError {
+src/encode_error.rs: impl StdError for EncodeError {
+src/encode_error.rs: impl StoreError for EncodeError {
+src/error.rs: #[derive(Debug, Clone)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Refused(Refusal),
+src/error.rs: Response(ResponseError),
+src/error.rs: Transport(TransportError),
+src/error.rs: Prepare(PrepareError),
+src/error.rs: Encode(EncodeError),
+src/error.rs: BaseUrl(BaseUrlError),
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<Refusal> for Error {
+src/error.rs: impl From<ResponseError> for Error {
+src/error.rs: impl From<TransportError> for Error {
+src/error.rs: impl From<PrepareError> for Error {
+src/error.rs: impl From<EncodeError> for Error {
+src/error.rs: impl From<BaseUrlError> for Error {
+src/exchange.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/exchange.rs: impl Outgoing {
+src/exchange.rs: impl Client {
+src/lib.rs: pub use base_url::{BaseUrlError, BaseUrlReason};
+src/lib.rs: pub use client::Client;
+src/lib.rs: pub use encode_error::EncodeError;
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use refusal::Refusal;
+src/lib.rs: pub use response_error::ResponseError;
+src/lib.rs: pub use settings::Settings;
+src/lib.rs: pub use transport_error::TransportError;
+src/read.rs: impl Client {
+src/read.rs: pub fn get_event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
+src/read.rs: pub fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Error>> + Send {
+src/read.rs: pub fn health(&self) -> impl Future<Output = Result<HealthResponse, Error>> + Send {
+src/refusal.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/refusal.rs: pub struct Refusal {
+src/refusal.rs: impl Refusal {
+src/refusal.rs: #[must_use]
+src/refusal.rs: pub const fn status(&self) -> StatusCode {
+src/refusal.rs: #[must_use]
+src/refusal.rs: pub const fn body(&self) -> &ErrorBody {
+src/refusal.rs: #[must_use]
+src/refusal.rs: pub fn into_body(self) -> ErrorBody {
+src/refusal.rs: impl fmt::Display for Refusal {
+src/refusal.rs: impl std::error::Error for Refusal {}
+src/refusal.rs: impl StoreError for Refusal {
+src/response_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/response_error.rs: pub struct ResponseError {
+src/response_error.rs: impl ResponseError {
+src/response_error.rs: #[must_use]
+src/response_error.rs: pub fn body(&self) -> &[u8] {
+src/response_error.rs: #[must_use]
+src/response_error.rs: pub const fn status(&self) -> StatusCode {
+src/response_error.rs: impl fmt::Display for ResponseError {
+src/response_error.rs: impl std::error::Error for ResponseError {}
+src/response_error.rs: impl StoreError for ResponseError {
+src/settings.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/settings.rs: #[non_exhaustive]
+src/settings.rs: pub struct Settings {
+src/settings.rs: pub request_timeout: Duration,
+src/settings.rs: pub retry_deadline: Duration,
+src/settings.rs: pub wait_timeout: Duration,
+src/settings.rs: pub max_response_bytes: usize,
+src/settings.rs: impl Settings {
+src/settings.rs: pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+src/settings.rs: pub const DEFAULT_RETRY_DEADLINE: Duration = Duration::from_secs(10);
+src/settings.rs: pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_request_timeout(mut self, request_timeout: Duration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_retry_deadline(mut self, retry_deadline: Duration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_wait_timeout(mut self, wait_timeout: Duration) -> Self {
+src/settings.rs: #[must_use]
+src/settings.rs: pub const fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Self {
+src/settings.rs: impl Default for Settings {
+src/transport_error.rs: #[derive(Debug, Clone)]
+src/transport_error.rs: pub struct TransportError {
+src/transport_error.rs: #[derive(Debug, Clone)]
+src/transport_error.rs: impl TransportError {
+src/transport_error.rs: #[must_use]
+src/transport_error.rs: pub const fn is_timeout(&self) -> bool {
+src/transport_error.rs: impl fmt::Display for TransportError {
+src/transport_error.rs: impl StdError for TransportError {
+src/transport_error.rs: impl StoreError for TransportError {
