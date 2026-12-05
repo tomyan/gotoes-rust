@@ -1,20 +1,27 @@
-Commit: ba269e406ce23226fb575362bc10c5432f063a2c
-Verdict: capped
+Commit: f8e375e6770740fdd9e28a84d526a2a6cd33c82e
+Verdict: pass
 
-# Slice E3: test adversary, confirmation at ba269e4 (after round 2)
+# Slice E3: test adversary, confirm of round 2 on the final commit (f8e375e)
 
-I reviewed ba269e4 on slice-E3, against Go `/home/user/gotoes` at d9c89c7,
-in a detached worktree. Each wrong implementation was run with
+This is a confirm, not a third round. At f8e375e, I applied the one
+survivor left at ba269e4, c03, in a detached worktree. I ran it with
 `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres
---no-fail-fast`. The baseline is 645 tests, all of which pass. Every change
-was reverted, and the worktree has been removed.
+--no-fail-fast`.
 
-- **The three survivors of round 2 are caught now.**
-- **I tried 3 new wrong implementations on the code changed since f27d751
-  and 1 passed, of class (a).** That code is 7411b0a's connection text and
-  d2dd1f0's watermark field.
+- **The baseline passes:** 646 tests, all passing.
+- **c03 is refused.** With c03 applied, 1 test fails:
+  `seam_tests::given_two_reads_on_one_store_within_a_second_then_the_second_does_not_load_the_watermark_again`.
+- **What changed since ba269e4:** in gotoes-postgres, only that test, in
+  f8e375e. The merge 5b88610 changes nothing in the crate.
 
-The rounds are capped at two, so the verdict is `capped`.
+No class (a) or (b) survivor of any round remains. The change was
+reverted, and the worktree has been removed.
+
+## At ba269e4 (round 2 confirm): capped, 1 survivor, now refused
+
+The verdict at ba269e406ce23226fb575362bc10c5432f063a2c was `capped`, with
+c03 below as its one survivor. The `TIDY.md` entry it asked for is no
+longer needed.
 
 ## Round 2 survivors, rerun at ba269e4
 
@@ -118,8 +125,4 @@ None.
 
 ## Entries for TIDY.md
 
-1. `reviews/E3/adversary.md`, c03, class (a): `StoreParts::handle` could
-   give a stream its own persisted watermark (`Arc::default()`). Each read
-   then loads the watermark again, and checkpoints by time are lost for
-   short reads. **Test needed:** two reads on one `counted` store within a
-   second; the second takes one connection fewer than the first.
+None. c03, the entry at ba269e4, is refused at f8e375e.
