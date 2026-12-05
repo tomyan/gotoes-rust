@@ -28,9 +28,7 @@ fn metadata() -> Result<EventMetadata, SeqOutOfRange> {
         actor: "user:42".to_owned(),
         agent: Some("cli/1.2".to_owned()),
     };
-    let erasure = ErasureConfig {
-        expires_at: Some(OffsetDateTime::UNIX_EPOCH),
-    };
+    let erasure = ErasureConfig::at(OffsetDateTime::UNIX_EPOCH);
     let metadata = EventMetadata::new(
         Seq::try_from(7)?,
         key,
@@ -280,7 +278,7 @@ fn given_each_default_then_it_equals_the_value_with_every_field_empty() {
             agent: None
         }
     );
-    assert_eq!(ErasureConfig::default(), ErasureConfig { expires_at: None });
+    assert_eq!(ErasureConfig::default().expires_at, None);
     let filter = Filter::default();
     assert_eq!(filter.owners, Owners::Any);
     assert_eq!(filter.namespace, None);

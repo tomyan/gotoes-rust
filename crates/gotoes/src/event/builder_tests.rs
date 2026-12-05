@@ -64,3 +64,28 @@ fn given_an_erasure_when_set_then_it_is_held_and_nothing_else_changes() {
     let no_time = plain.with_erasure(ErasureConfig::default());
     assert_eq!(no_time.erasure, Some(ErasureConfig { expires_at: None }));
 }
+
+// Slice I7 (decision 19): `ErasureConfig` is `#[non_exhaustive]`, so a
+// caller outside the crate builds it with `at` or `default`.
+#[test]
+fn given_a_time_then_at_makes_an_erasure_at_that_time_and_default_has_none() {
+    const AT_COMPILE_TIME: ErasureConfig = ErasureConfig::at(time::OffsetDateTime::UNIX_EPOCH);
+    let at = datetime!(2027-03-03 0:00 +02:00);
+    assert_eq!(
+        ErasureConfig::at(at),
+        ErasureConfig {
+            expires_at: Some(at)
+        }
+    );
+    assert_eq!(
+        ErasureConfig::at(at)
+            .expires_at
+            .map(time::OffsetDateTime::offset),
+        Some(time::macros::offset!(+2))
+    );
+    assert_eq!(ErasureConfig::default(), ErasureConfig { expires_at: None });
+    assert_eq!(
+        AT_COMPILE_TIME.expires_at,
+        Some(time::OffsetDateTime::UNIX_EPOCH)
+    );
+}

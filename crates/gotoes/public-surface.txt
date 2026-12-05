@@ -108,6 +108,7 @@ src/event.rs: #[must_use]
 src/event.rs: pub fn with_agent(mut self, agent: impl Into<String>) -> Self {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
+src/event.rs: #[non_exhaustive]
 src/event.rs: pub struct ErasureConfig {
 src/event.rs: #[serde(
 src/event.rs: default,
@@ -115,6 +116,9 @@ src/event.rs: with = "crate::rfc3339::option",
 src/event.rs: skip_serializing_if = "Option::is_none"
 src/event.rs: )]
 src/event.rs: pub expires_at: Option<OffsetDateTime>,
+src/event.rs: impl ErasureConfig {
+src/event.rs: #[must_use]
+src/event.rs: pub const fn at(expires_at: OffsetDateTime) -> Self {
 src/event.rs: impl Serialize for $name {
 src/event.rs: impl<'de> Deserialize<'de> for $name {
 src/event.rs: impl<T: Serialize> Serialize for Event<T> {

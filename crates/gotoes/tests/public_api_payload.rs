@@ -92,9 +92,7 @@ fn every_field() -> EventParams<QuoteReceived> {
         .with_owner("team:demo")
         .with_namespace("quotes")
         .with_id("quote-event-2")
-        .with_erasure(ErasureConfig {
-            expires_at: Some(datetime!(2027-01-01 00:00:00 UTC)),
-        })
+        .with_erasure(ErasureConfig::at(datetime!(2027-01-01 00:00:00 UTC)))
         .with_origin(Origin {
             actor: "carrier:acme".to_owned(),
             agent: Some("agent:portal".to_owned()),

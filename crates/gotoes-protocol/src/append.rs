@@ -114,7 +114,10 @@ fn erasure(fields: &mut Fields) -> Result<Option<ErasureConfig>, String> {
     // field is taken as a string here and parsed after `finish`.
     inner.finish()?;
     let expires_at = text.map(|text| time_text::read(&path, &text)).transpose()?;
-    Ok(Some(ErasureConfig { expires_at }))
+    Ok(Some(match expires_at {
+        Some(time) => ErasureConfig::at(time),
+        None => ErasureConfig::default(),
+    }))
 }
 
 /// Encodes `erasure` with its time converted to UTC.
@@ -129,11 +132,11 @@ fn erasure_in_utc<S: Serializer>(
     let Some(erasure) = erasure else {
         return serializer.serialize_none();
     };
-    let expires_at = match erasure.expires_at {
-        Some(time) => Some(time_text::in_utc(time).map_err(S::Error::custom)?),
-        None => None,
+    let in_utc = match erasure.expires_at {
+        Some(time) => ErasureConfig::at(time_text::in_utc(time).map_err(S::Error::custom)?),
+        None => ErasureConfig::default(),
     };
-    ErasureConfig { expires_at }.serialize(serializer)
+    in_utc.serialize(serializer)
 }
 
 /// The body of a 200 response to `POST /v1/events`.
