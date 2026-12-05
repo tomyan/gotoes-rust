@@ -305,3 +305,36 @@ Points for the founder and the lead from slice A2c; none blocks the merge. `MAPP
 8. **Adversary survivors (`reviews/A2c/adversary.md`, round 2 at fb3c261, verdict `capped`).**
    - R1, class (a): `prepare/id.rs`'s `new_ulid` could pass `None` for the process-wide last ULID, or not store it, and every test would pass; ids of one millisecond, such as a batch's, would then not increase. The test that would refuse it prepares three events without an id at one time and asserts that their ids increase. It is not added: the last id is process-wide, as Go's is, so another test run in the same process (`cargo test`'s threads, not `cargo nextest`, which runs each test in its own process) can make an id in between, which is how the first form of the test failed in the cold review (`reviews/A2c/cold.md`, round 1, finding 1). A test that reads it reliably needs either a lock the tests share or the last id passed in by the caller; the second is a design choice for the store slice (E2b), which owns the clock and could own the id state.
    - R2, class (b): the ULID could be made before the aggregate-type and aggregate-id checks. Closed after round 2 by `prepare/tests.rs`, `given_no_aggregate_type_and_no_id_at_a_time_without_a_ulid_when_prepared_then_the_aggregate_type_is_refused`; the adversary's confirm pass on the merged head checks it.
+
+## 2026-12-05, factoring review cbd0def
+
+From `reviews/factoring/2026-12-05-cbd0def.md`, the fifth factoring review, of `slice-A2c` at `cbd0def` (findings 57 to 68). Slice I6 takes entries 2, 9 and the `gotoes` parts of 11; slice T5 takes the other refactor-now and test-only entries (1, 3's refactor part, 4, 5, 10 and the `gotoes-postgres` part of 11); entry 7 goes with the next slices that change `gotoes-postgres` and `gotoes-authorise`; entries 3's rule, 6, 8 and 12 are the founder's.
+
+Changes to earlier entries:
+- 2026-11-29 item 2 and the P4 and W1 authors' notes: the expiry's UTC conversion is also in `gotoes/src/prepare.rs:224` (A2c), beside `gotoes-protocol/src/time_text.rs:40`.
+- 2026-11-29 item 6: a third `fixed_markers`, which fails when spent, in `gotoes/src/prepare/reference_tests.rs:24` (new entry 11).
+- 2026-11-29 item 10 and 2026-12-01 (edab7bf) item 3: the second user of `GoQuoted` is `registry` (new entry 2).
+- 2026-11-29 item 18: arguments to 4 is also blocked by `PreparedEvent::prepare` (`gotoes/src/prepare.rs:97`) and `prepare_at` (`:115`) (new entry 12). Nesting 3 is no longer possible in any crate but `gotoes-server`. The library's longest function is 40 lines (`gotoes-authorise/src/read_filters/refusal.rs:98`).
+- 2026-12-01 (edab7bf) item 5, second half: `gotoes-postgres/public-surface.txt` is 220 lines.
+- 2026-12-01 (ef601ae) entry 3: the six expectations on `append_statement_sql`, `bound_statement`, `go_json_string`, `go_time`, `literal` and `system` can be deleted with the build clean; their reasons are true but rustc never reports those modules, because only other expected modules use them.
+- 2026-12-01 (ef601ae) entry 7: overtaken by new entry 1.
+- 2026-12-03 (a0fbc58) entry 2 and 2026-12-04 slice I5b items 3 and 4: unblocked, A2c has landed.
+- 2026-12-03 (a0fbc58) entry 8, second point: build the fixtures with `PreparedEvent::prepare` (new entry 11).
+
+New entries:
+1. `gotoes-postgres`: rename the module `reader_error` to `reader_failure` and today's `reader_failure` to `reader_problem` (refactor now; tests change only `use` lines). Rename the private `error_class::ReaderFailure` (`error_class.rs:54`) to `Recoverability` or `FailureClass`. The test part, `error_class/tests.rs:77,338`, is test-only. Founder, low: `ReaderErrorCause` as `ReaderFailureCause` (finding 57).
+2. Move `gotoes/src/seq_ref/quote.rs` (`GoQuoted`) to `src/go_quote.rs`, since `registry` uses it (`registry/error.rs:10`), and correct its first comment (finding 58). Refactor now.
+3. Crate `Error` enums: founder to state one rule (transparent, or wrapping as `gotoes-authorise` does). Refactor now: `gotoes-postgres::Error` through one `held()`, and `gotoes-protocol::Error::source` returning the held error's source (finding 59).
+4. `gotoes-protocol`: rename `error.rs` to `error_body.rs` and `crate_error.rs` to `error.rs`, with their test directories (finding 60). Refactor now.
+5. `gotoes-protocol`: one reader of an RFC 3339 field, required or optional, for `health.rs:134` and `append.rs:111` (finding 61). Refactor now, low.
+6. The rule that a reference names an earlier position is in `gotoes/src/prepare.rs:203` and `gotoes-protocol/src/seq_ref.rs:222`. Settle it with "2026-12-05, slice A2c" item 1 (finding 62). Founder.
+7. `ReaderStep`, `FilterSource` and `Selector` write their names with `write_str`, so a width is ignored; the seven other name types use `pad`. Use `pad`, with a width test each, in the next slice that changes `gotoes-postgres` and `gotoes-authorise` (finding 63; `IdempotencyConflictReason` is "2026-12-04, slice I2" item 6). Slice.
+8. `gotoes::StoreErrorKind::as_str` and `gotoes_protocol::ErrorKind::name` write twelve kind names twice. Decide with the server slice that maps store errors to error bodies whether they are one list (finding 64). Founder; watch.
+9. `gotoes::Registry`: one private decode for `decode` and `decode_borrowed` (`registry.rs:160,180`) (finding 65). Refactor now, low.
+10. `gotoes-postgres`: delete the re-exports of `gotoes::{EventKey, PreparedEvent}` in `append/prepared.rs:16` and `append.rs:51-53`, and import from `gotoes` (finding 66). Refactor now, low. Rename the parameter `table` of `append_statement_sql.rs:181` to `table_name` (finding 56's remnant). Tidy now.
+11. Tests (finding 67), test-only:
+    - build the `gotoes-postgres` append fixtures with `PreparedEvent::prepare` from Go's payload types (`append/tests.rs:15`, `database_tests/append_tests.rs:227,241`, `order_tests.rs:137`, `duplicate_tests.rs:143`);
+    - give the two `fixed_markers` (`seq_ref/markers_tests.rs:20`, `prepare/reference_tests.rs:24`) different names or one home;
+    - define `TransitionCompleted` once (`payload/tests.rs:26`, `prepare/resolve_tests.rs:18`);
+    - keep one `prepare` helper for the `prepare` tests (`prepare/tests.rs:48`, `reference_tests.rs:38`).
+12. `PreparedEvent::prepare` takes five arguments, four of them the store's batch context (`gotoes/src/prepare.rs:97`). Group them, for example in a `BatchPreparation` holding the default owner, the time and the marker source, while the row (`MAPPING.md:155`) is proposed; slice E2b is the natural place (finding 68). Founder.
