@@ -129,7 +129,8 @@ fn given_an_empty_registry_when_asked_then_nothing_is_known() {
     assert!(!Registry::<Trading>::default().contains("order.placed"));
 }
 
-// Go: TestTypeRegistry_UnmarshalEvent.
+// Go: TestTypeRegistry_UnmarshalEvent, and the successful assertion of
+// TestEvent_TypeSafety (internal/event/event_test.go).
 #[test]
 fn given_a_registered_schema_type_when_decoded_then_the_payload_is_its_type() {
     // When
@@ -174,7 +175,7 @@ fn given_a_stored_event_when_decoded_and_matched_then_its_type_is_the_one_regist
 }
 
 // Go: TestAssertEventType's "failed type assertion - wrong type", and the
-// failed assertion of TestEvent's (internal/event/event_test.go).
+// failed assertion of TestEvent_TypeSafety (internal/event/event_test.go).
 #[test]
 fn given_an_event_of_another_type_when_matched_then_it_is_not_the_type_asked_for() {
     let event = known(
@@ -192,7 +193,8 @@ fn given_an_event_of_another_type_when_matched_then_it_is_not_the_type_asked_for
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct BatchOrder {
     orders: Vec<OrderPlaced>,
-    book: BTreeMap<String, f64>,
+    bids: BTreeMap<String, f64>,
+    asks: BTreeMap<String, f64>,
 }
 
 impl Payload for BatchOrder {
@@ -205,7 +207,7 @@ fn given_a_payload_holding_a_list_and_a_map_when_decoded_then_both_are_held() {
     // Given
     let mut registry = Registry::<BatchOrder>::new();
     registry.register::<BatchOrder>().expect("register");
-    let data = r#"{"orders":[{"symbol":"BTCUSD","quantity":1.0,"price":1.0},{"symbol":"ETHUSD","quantity":2.0,"price":2.0}],"book":{"45000":1.5,"44999":2.0}}"#;
+    let data = r#"{"orders":[{"symbol":"BTCUSD","quantity":1.0,"price":1.0},{"symbol":"ETHUSD","quantity":2.0,"price":2.0}],"bids":{"45000":1.5,"44999":2.0},"asks":{"45001":1.0,"45002":1.5}}"#;
 
     // When
     let Decoded::Known(event) = registry
@@ -216,9 +218,22 @@ fn given_a_payload_holding_a_list_and_a_map_when_decoded_then_both_are_held() {
     };
 
     // Then
-    assert_eq!(event.data.orders.len(), 2);
-    assert_eq!(event.data.orders[1].symbol, "ETHUSD");
-    assert_eq!(event.data.book.get("45000"), Some(&1.5));
+    let order = |symbol: &str, amount: f64| OrderPlaced {
+        symbol: symbol.to_owned(),
+        quantity: amount,
+        price: amount,
+    };
+    let book =
+        |entries: [(&str, f64); 2]| entries.map(|(price, size)| (price.to_owned(), size)).into();
+    assert_eq!(
+        event.data,
+        BatchOrder {
+            orders: vec![order("BTCUSD", 1.0), order("ETHUSD", 2.0)],
+            bids: book([("45000", 1.5), ("44999", 2.0)]),
+            asks: book([("45001", 1.0), ("45002", 1.5)]),
+        }
+    );
+    assert_eq!((event.data.bids.len(), event.data.asks.len()), (2, 2));
 }
 
 // Go: TestRegister_Errors, "duplicate schema type with different Go type",

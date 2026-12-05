@@ -53,12 +53,13 @@ pub struct EventKey {
 /// An event as a store appends it: its key, its schema type, its encoded
 /// payload with a marker where each reference's sequence goes, and the
 /// markers located in it. Go: `store.PreparedEvent`, with the markers
-/// `store.PrepareBatchEvent` returns beside it and without its decoded
-/// payload, which no store reads.
+/// `store.PrepareBatchEvent` returns beside it, and without its `Payload`,
+/// the copy of the caller's payload with its references resolved, which no
+/// store reads.
 ///
-/// [`PreparedEvent::prepare`] makes one from typed parameters. Its fields
-/// are public so that a store, or a server that receives a payload already
-/// encoded, can build one.
+/// [`PreparedEvent::prepare`] makes one from typed parameters, applying
+/// Go's checks. Its fields are public, as a plain record a store reads;
+/// one built by hand has had none of those checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedEvent {
     /// The key, the defaults applied.

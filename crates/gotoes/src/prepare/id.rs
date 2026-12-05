@@ -1,8 +1,9 @@
 //! The ULID made for an event appended without an ID (founder decision 6):
 //! the `ulid` crate's layout, the time from the caller, the random part
-//! from the operating system. Go: `ulid.Make()` in `store.PrepareEvent`,
-//! whose ids made in one process in the same millisecond increase: the
-//! last id's random part is kept and incremented.
+//! from the operating system. Go: `ulid.Make()` in `store.PrepareEvent`
+//! (`github.com/oklog/ulid/v2` v2.1.0, `MonotonicEntropy`), whose ids made
+//! in one process in the same millisecond increase: the last id's random
+//! part is kept, and the next adds a random step from 1 to 2^32 - 1.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,9 +12,19 @@ use ulid::Ulid;
 
 use super::PrepareCause;
 
+#[cfg(test)]
+mod tests;
+
 /// The last ULID made in this process, as Go's `ulid.Make` keeps its
 /// monotonic entropy for the process.
 static LAST: Mutex<Option<Ulid>> = Mutex::new(None);
+
+/// The largest step between two ids of one millisecond: Go's
+/// `math.MaxUint32` increment bound, exclusive, so 2^32 - 2 added to 1.
+const MAX_STEP: u64 = u32::MAX as u64 - 1;
+
+/// The largest random part, 80 bits.
+const MAX_RANDOM: u128 = (1 << 80) - 1;
 
 /// A new ULID for an event created at `now`, as its 26 characters. A
 /// ULID's time part is 48 bits of milliseconds since 1970, up to the year
@@ -24,28 +35,45 @@ pub(super) fn new_ulid(now: OffsetDateTime) -> Result<String, PrepareCause> {
         .map_err(|_| PrepareCause::IdTimeOutOfRange(now))?;
     // A lock held by a thread that panicked still holds a valid ULID.
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
-    let next = match last.and_then(|last| following(last, millis)) {
-        Some(next) => next,
-        None => Ulid::from_parts(millis, random_part()?),
-    };
+    let next = next_ulid(*last, millis, &mut fill_random)?;
     *last = Some(next);
     Ok(next.to_string())
 }
 
-/// The ULID after `last` when it has the same millisecond, `None` when it
-/// has another or its random part is spent. Go's `Make` panics when it is
-/// spent; a new random part is drawn instead.
-fn following(last: Ulid, millis: u64) -> Option<Ulid> {
-    if last.timestamp_ms() == millis {
-        last.increment().ok()
-    } else {
-        None
+/// The ULID that follows `last` at `millis`, with random bytes from
+/// `fill`: `last` plus a random step when it has the same millisecond, a
+/// new random part otherwise. Go's `Make` panics when the step carries
+/// past 80 bits; a new random part is drawn instead.
+fn next_ulid(
+    last: Option<Ulid>,
+    millis: u64,
+    fill: &mut impl FnMut(&mut [u8]) -> Result<(), PrepareCause>,
+) -> Result<Ulid, PrepareCause> {
+    if let Some(last) = last.filter(|last| last.timestamp_ms() == millis) {
+        let random = last.random() + u128::from(step(fill)?);
+        if random <= MAX_RANDOM {
+            return Ok(Ulid::from_parts(millis, random));
+        }
+    }
+    let mut bytes = [0_u8; 16];
+    fill(&mut bytes[6..])?;
+    Ok(Ulid::from_parts(millis, u128::from_be_bytes(bytes)))
+}
+
+/// A step from 1 to 2^32 - 1, each equally likely: 32 random bits, drawn
+/// again while they are above [`MAX_STEP`]. Go: `MonotonicEntropy.random`.
+fn step(fill: &mut impl FnMut(&mut [u8]) -> Result<(), PrepareCause>) -> Result<u64, PrepareCause> {
+    loop {
+        let mut bytes = [0_u8; 4];
+        fill(&mut bytes)?;
+        let drawn = u64::from(u32::from_be_bytes(bytes));
+        if drawn <= MAX_STEP {
+            return Ok(drawn + 1);
+        }
     }
 }
 
-/// 80 random bits from the operating system, the low bits of a `u128`.
-fn random_part() -> Result<u128, PrepareCause> {
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random[6..]).map_err(|error| PrepareCause::IdRandom(Arc::new(error)))?;
-    Ok(u128::from_be_bytes(random))
+/// Fills `bytes` from the operating system's random source.
+fn fill_random(bytes: &mut [u8]) -> Result<(), PrepareCause> {
+    getrandom::fill(bytes).map_err(|error| PrepareCause::IdRandom(Arc::new(error)))
 }

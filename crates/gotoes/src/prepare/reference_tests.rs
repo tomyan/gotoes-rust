@@ -61,7 +61,7 @@ pub(super) fn without_spans(markers: &[SeqRefMarker]) -> Vec<(i64, usize)> {
 
 #[derive(Debug, Default, Serialize)]
 pub(super) struct Inner {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
     reference: Option<EventSeqRef>,
 }
 
@@ -101,7 +101,7 @@ fn given_nested_and_list_references_when_prepared_then_each_has_its_own_marker_l
     // Then
     assert_eq!(
         prepared.data,
-        r#"{"inner":{"reference":{"batch_index":1234567890123456}},"refs":[{"batch_index":6543210987654321},{"batch_index":1234567890123457}]}"#
+        r#"{"inner":{"ref":{"batch_index":1234567890123456}},"refs":[{"batch_index":6543210987654321},{"batch_index":1234567890123457}]}"#
     );
     assert_eq!(
         without_spans(&prepared.markers),

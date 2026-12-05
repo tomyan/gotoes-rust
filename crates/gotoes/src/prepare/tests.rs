@@ -269,44 +269,10 @@ fn given_no_id_when_prepared_then_a_ulid_is_made_from_the_time_given() {
     let millis = u64::try_from(NOW.unix_timestamp_nanos() / 1_000_000).expect("after 1970");
     assert_eq!(ulid_millis(&first), millis);
     assert_eq!(ulid_millis(&second), millis);
-    let first = ulid::Ulid::from_string(&first).expect("a ULID");
-    let second = ulid::Ulid::from_string(&second).expect("a ULID");
-    assert_eq!(
-        first.increment().ok(),
-        Some(second),
-        "in one millisecond, ids increase by one"
-    );
-}
-
-// Go: ulid.Make() draws a new random part in a new millisecond.
-#[test]
-fn given_another_millisecond_when_prepared_then_the_random_part_is_drawn_again() {
-    // Given
-    let first = prepare(0, params()).expect("prepare").key.id;
-    let later = NOW + Duration::milliseconds(1);
-
-    // When
-    let second = PreparedEvent::prepare(
-        0,
-        params(),
-        "shipper-1",
-        later,
-        &mut SeqRefMarkers::new(no_draws),
-    )
-    .expect("prepare")
-    .key
-    .id;
-
-    // Then
-    let first = ulid::Ulid::from_string(&first).expect("a ULID");
-    let second = ulid::Ulid::from_string(&second).expect("a ULID");
-    assert_eq!(second.timestamp_ms(), first.timestamp_ms() + 1);
     assert_ne!(
-        second.random(),
-        first.random() + 1,
-        "a new random part, not the next one"
+        first, second,
+        "each id is new; id/tests.rs checks the steps"
     );
-    assert_ne!(second.random(), first.random());
 }
 
 #[test]
