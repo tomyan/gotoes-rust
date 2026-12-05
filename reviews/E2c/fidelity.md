@@ -1,57 +1,161 @@
-Commit: 06860f6f57abd1a043e6ba994baaa234aa9c8eef
+Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
 Verdict: pass
 
-# Slice E2c: test fidelity review
+# Slice E2c: test fidelity review, round 2 (confirm)
 
-Base `e162f16`. Go reference `/home/user/gotoes` at `d9c89c7`. Rust paths below are relative to `crates/gotoes-postgres/`; `SAT` is `src/database_tests/append_tests/store_append_tests/`.
+This round reviews `9beae30`; round 1 reviewed `06860f6` and is kept below. Changes since round 1 (`git diff 06860f6 9beae30`):
+- `a5bb169`, the merge of origin/main `3718020` (slice E4);
+- `11228d2`, the cancel fix;
+- `9beae30`, the tests the adversary asked for.
 
-`cargo nextest run -p gotoes-postgres`, run under `timeout 580` at the reviewed commit with a clean working tree: 492 tests run, 492 passed, 0 skipped (4.2 s).
+`cargo nextest run -p gotoes-postgres`, run under `timeout 580` at `9beae30` with a clean working tree: 550 tests run, 550 passed, 0 skipped (4.7 s).
 
-## Go tests and their status
+## Merge `a5bb169`: no ported test lost
 
-| Go test (file) / case | Status | Rust test, or reason |
-|---|---|---|
-| `TestAddEvent_GivenPgNotifyFails_WhenAppending_ThenTheAppendCommitsAndAWarningNamesIt` (notify_failure_test.go) | ported | `SAT/notify_tests.rs::given_pg_notify_fails_when_appending_then_the_append_commits_and_a_warning_names_it`. It checks the same things as Go: the append stands, there is 1 row, and the warning names the message, table, channel, sequence and `simulated pg_notify failure`. It also checks that there is exactly one warning and that the batch size is 1. The table name is fresh, not `events`, and the test says so. |
-| `TestAddEventBatch_GivenPgNotifyFails_WhenTenEventsAreAppended_...BatchSize` (notify_failure_test.go) | ported | `SAT/notify_tests.rs::given_pg_notify_fails_when_ten_events_are_appended_then_one_warning_names_the_highest_sequence_and_the_batch_size`. It checks 10 rows, exactly one warning, the highest sequence, `batch_size` 10 and the error text. |
-| `TestAppendEventFromSnapshot_GivenPgNotifyFails_*` (notify_failure_test.go) | not applicable | MAPPING.md, E2c test table: "with the snapshot append, slice E3" (not yet mapped). |
-| `TestStoreCall_GivenAStatementBlockedOnALock_...` `AddEvent/cancel`, `AddEventBatch/cancel` (context_error_test.go) | ported | `SAT/cancel_tests.rs::given_a_call_blocked_on_a_lock_when_its_future_is_dropped_then_the_statement_is_cancelled`, which runs both calls. Go's `ErrorIs(context.Canceled)` and its "canceling statement" text have no Rust form. That is the MAPPING row for `withContextError`, decision 7: a dropped future returns nothing. In their place the test checks what Go's error stands for: the connection is discarded while the lock is held, nothing is stored once the lock is released, and the store appends again. |
-| same, `AddEvent/deadline`, `AddEventBatch/deadline` | ported | `SAT/cancel_tests.rs::given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled`. `Elapsed` stands for `DeadlineExceeded` (MAPPING row for `withContextError`), and the after-effects are checked as in the cancel case. |
-| same, `GetEventBySeq`, `WaitForSequence`, `QueryEvents` cases | not applicable | MAPPING.md, E2c test table: "The other cases ... come with those methods". |
-| `TestConstructors_ValidateInputOnce` (validate_test.go), "New accepts a db and a registry" | ported | `src/store/tests.rs::given_no_owner_or_an_owner_when_a_store_is_made_then_it_appends_under_default_or_that_owner` (also covers Go's default owner, `default`). |
-| same, "NewWithTable accepts the longest name whose index names fit" | ported | `src/store/tests.rs::given_each_accepted_table_name_when_a_store_is_made_then_it_is_on_that_table` (32 bytes). |
-| same, "NewWithTable refuses a name whose index name would be 64 bytes", "... not an unquoted identifier" | not applicable | MAPPING.md, E2c test table: "The refused table names cannot reach `new`, which takes a `TableName`; their refusals are `TableName`'s tests (slice I5a)". I confirmed these exist with Go's wanted substrings in `src/table_name/tests.rs` (`a_name_whose_longest_index_name_is_over_63_bytes_is_refused`, `a_name_that_is_not_an_unquoted_identifier_is_refused`). |
-| same, "NewWithOwner accepts an owner" | ported | `src/default_owner/tests.rs::given_an_owner_or_none_when_made_then_any_text_but_the_empty_string_is_accepted` (`tenant-1`), plus the `src/store/tests.rs` test above. |
-| same, "NewWithOwner refuses an empty owner" | ported | `src/default_owner/tests.rs::given_an_owner_or_none_when_made_...` checks that `""` is refused with `EmptyOwner` by all three constructors. `given_an_empty_owner_then_its_text_is_go_s_and_its_kind_other` checks the full text `postgresstore: owner is empty`, which is stronger than Go's substring check. |
-| same, the six nil-db and nil-registry cases | not applicable | MAPPING.md, E2c test table: "The nil `db` and registry cases have no form". |
-| `TestTableName_GivenAnUnquotedIdentifierThatFits_IsAccepted` (table_name_test.go), constructor half, 4 cases | ported | `src/store/tests.rs::given_each_accepted_table_name_when_a_store_is_made_then_it_is_on_that_table`: `events`, `_events`, `events_2026_v1`, `t`x32. |
-| `TestTableName_GivenANameThatIsNotAnUnquotedIdentifier_...`, constructor half, 16 cases | not applicable | MAPPING.md, E2c test table (refused names cannot reach `new`) and line 360 (ported as `TableName` refusals in slice I5a). The "not UTF-8" case is recorded there as having no Rust form. |
-| `TestPostgresAppend_GivenAnIdenticalEventKeyAndContent_WhenRetried_...` (idempotency_conflict_test.go) | ported | `SAT/duplicate_tests.rs::given_an_identical_event_key_and_content_when_retried_then_the_error_carries_the_original_sequence`. Go returns the sequence beside the error; here the error carries it, as the MAPPING `AddEvent` row says. It checks `seq: Some(first)`, `existing_seq()`, and that there is one row with the original data. |
-| `TestPostgresAppend_GivenAnIdenticalEventKeyAndPayloadWithDifferentOrigin_...` (idempotency_conflict_test.go) | ported | `SAT/duplicate_tests.rs::given_an_identical_event_key_and_payload_with_another_origin_when_retried_then_the_first_origin_is_kept`. This test uses the origin values of `origin_integration_test.go` (`user:u-7`/`device:d-2`, then `u-8`/`d-3`). Go's own values (`user:1`/`device:1`, then `user:2`/`device:2`) are ported exactly at the append in slice E2a (`append_tests/duplicate_tests.rs`). The behaviour checked is the same. |
-| `TestPostgresAppend_GivenAnIdenticalEventKeyWithDifferentContent_...`, "different payload" and "different schema type" (idempotency_conflict_test.go) | ported | `SAT/duplicate_tests.rs::given_an_identical_event_key_with_other_content_when_retried_then_it_conflicts_and_keeps_the_original`, with both cases. The reason is checked through `Display` against `Error::IdempotencyConflict { seq: Some(first), reason }`. That text holds Go's reason strings (`errors.go:104`, `idempotency.go:15-16`). It also checks `existing_seq`, one row, the original data and `test_event_v1`. Go's `retrySeq == 0` has no form: no sequence is returned with the error (MAPPING `AddEvent` row). |
-| `TestPostgresAddEventBatch_GivenAConflictingStoredDuplicate_...` (idempotency_conflict_test.go) | ported | `SAT/duplicate_tests.rs::given_a_conflicting_stored_duplicate_when_a_batch_is_appended_then_nothing_from_it_is_written`. It checks the conflict at the first sequence, one row, the id `stable-event-id` and the original data. |
-| `TestPostgresOrigin_GivenTheSameEventKeyWithDifferentOrigins_...` (origin_integration_test.go) | ported | It shares the same Rust test as the idempotency origin test above. The origin values and assertions are Go's. The id, namespace and aggregate come from `postgresIdempotencyParams` rather than `originEventParams`. Those values do not affect the duplicate path. Rows are read with SQL rather than `QueryEvents`, as the MAPPING row says. |
-| `TestPostgresOrigin_GivenAnEventOrigin_WhenRead_...`, `TestPostgresOriginMigration_*` (origin_integration_test.go) | not applicable | MAPPING.md, E2c test table: "Its other two tests read through the store (slices E3 and E5) or migrate (left out, `PLAN.md` section 2)". |
-| `TestPostgresAddEventBatch_GivenALaterValidationFailure_...` (append_get_by_seq_test.go) | ported | `SAT/duplicate_tests.rs::given_a_later_validation_failure_when_a_batch_is_appended_then_nothing_is_written`. Go checks only that the error contains "aggregate ID is required". Rust checks the full text `prepare event 1: aggregate ID is required`, which matches Go's wrapping in `prepare_batch_event.go:39`, and position 1. It also checks that no rows were written. |
-| `TestPostgresAppend_GivenOneEvent_WhenUsingSingleOrBatchAppend_...` (append_get_by_seq_test.go) | ported | `SAT/duplicate_tests.rs::given_one_event_when_appended_alone_or_as_a_batch_then_the_stored_events_are_equivalent`. It compares the whole `StoredRow` (every column) except `created`, as Go overwrites `Seq` and `Created`. The sequences are both 1. |
-| `TestPostgresAddEventBatch_GivenAnEmptyBatch_*`, `..._GivenConflictingDuplicateIDsWithinTheBatch_*`, `..._GivenAConflictingIDAlreadyInTheStore_*`, `..._GivenAReferenceToAnEarlierEvent_*` (append_get_by_seq_test.go) | not applicable | MAPPING.md lines 595-598: ported at the append, slice E2a. The empty batch is also checked through the store in `SAT/owner_and_clock_tests.rs::given_a_pool_that_cannot_connect_...`. |
-| `TestPostgresGetEventBySeq_*` (append_get_by_seq_test.go), 2 tests | not applicable | MAPPING.md, E2c test table: "with `event_by_seq`, slice E3". |
-| `TestAddEvent_GivenAStoreOnItsOwnTable_WhenAnEventIsAppended_ThenTheTablesChannelIsNotified` (notification_channel_test.go) | ported | `SAT/notify_tests.rs::given_a_store_on_its_own_table_when_an_event_is_appended_then_the_tables_channel_is_notified`. It checks the payload `seq`. It also checks, using a sentinel, that exactly one notification was sent, which is stronger than Go. |
-| `TestAddEventBatch_GivenAListenerOnTheTablesChannel_...HighestSequence` (notification_channel_test.go) | ported | `SAT/notify_tests.rs::given_a_listener_when_ten_events_are_appended_then_one_notification_carries_the_highest_sequence`. It checks 10 sequences and that exactly the highest arrives before the sentinel. |
-| `TestAppendEventFromSnapshot_GivenAStoreOnItsOwnTable_...Notified` (notification_channel_test.go) | not applicable | MAPPING.md, E2c test table: slice E3. |
-| `TestAddEventBatch_GivenALiveStream_...` (notification_channel_test.go) | not applicable | MAPPING.md lines 432 and 606: slice E5 (live stream). |
+The merge base of `06860f6` and `3718020` is `e162f16`. I compared each side's test changes before and after the merge, over every path matching `*tests*` or `*/tests/*`:
+
+- `git diff e162f16 3718020` (E4's test changes) is identical to `git diff 06860f6 a5bb169` (what the merge brought in for tests).
+- `git diff e162f16 06860f6` (E2c's test changes) is identical to `git diff 3718020 a5bb169` (what the merge kept of E2c over main).
+
+So the merge resolved its conflicts without losing or altering any test of either slice. The E2c test rows in MAPPING.md are unchanged by the merge. Its MAPPING changes are E4's section and E4's `i64` to `Seq` changes in other rows.
+
+## Changes to E2c's tests since round 1
+
+Every ported test from round 1 is still present and unchanged, except as listed here.
+
+- `SAT/cancel_tests.rs::after_the_lock`, used by both ported `context_error_test.go` tests (cancel and deadline, `AddEvent` and `AddEventBatch`), is stronger. It now waits, while the lock is still held, until no statement on the table runs. Only a cancel can stop the statement then. Go's "canceling statement" check stands for the same thing.
+- `locked_store` now delegates to `locked_store_through(prefix, cluster_config())`, which behaves the same.
+- `src/default_owner/tests.rs::given_an_owner_or_none_when_made_...`: `FromStr` is now checked on `tenant-1`, `" "` and `" parcel co "`, with no trimming. This matches Go's `validateConfig`, which refuses only `owner == ""` (`validate.go:28`). The test is stronger than before.
+- `SAT/owner_and_clock_tests.rs`: a leftover `let _ = seq(1);` was removed from the below-1 test, which asserts nothing less.
+
+New tests:
+
+| Rust test | Basis |
+|---|---|
+| `SAT/owner_and_clock_tests.rs::given_a_sequence_taken_by_a_gap_marker_when_appended_then_the_retry_stores_the_clock_s_reading_for_it` | Go source: `runAppendStatement` reads `time.Now()` for each attempt of `appendBatch`'s retry (`append_statement.go`). The batch is prepared once (MAPPING `add_event_batch` row), so the stored `created` is the third clock reading. |
+| `src/store/tests.rs::given_an_event_under_a_reserved_key_when_appended_then_the_error_keeps_the_refusal_s_kind_and_cause` | Go source: `PrepareBatchEvent` refuses a reserved key as `event %d: %w` before anything is sent (`internal/store/prepare_batch_event.go:22-23`), and `errors.Is` finds `ErrReservedKey`. The MAPPING row for `Error::Prepare` covers kind and source. |
+| `SAT/cancel_tests.rs::given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_runs_then_the_connection_is_discarded` | No Go test (a goroutine cannot be dropped). It checks the MAPPING `withContextError` row: the connection is discarded "whether the request succeeded, failed or ran out of time". It is also the test of the cancel fix `11228d2`. |
+| `SAT/cancel_tests.rs::given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server` | No Go test. It checks the cancel over TCP with a delayed connection. Its comment says it does not measure the 10 s deadline (`TIDY.md`, "2026-12-05, slice E2c"). |
+| `SAT/cancel_tests.rs::given_a_call_dropped_on_a_lock_outside_a_runtime_then_its_connection_is_discarded_at_once` | No Go test. It checks the MAPPING `withContextError` row: "A future dropped outside a Tokio runtime ... the connection is discarded at once". |
+
+None of the new tests asserts behaviour that contradicts Go source without a MAPPING row.
 
 Missing: none. Weakened: none.
 
-## Rust tests asserting behaviour no Go test covers
+---
 
-Each of these comments that it has no Go test and cites a MAPPING row or founder decision. I found none that contradicts Go without a recorded row.
+# Round 1
 
-- `SAT/owner_and_clock_tests.rs::given_a_default_owner_when_events_are_appended_then_one_without_an_owner_is_stored_under_it`: Go source supports it (`store.go:90`, the default owner `"default"`; `PrepareBatchEvent` applies `defaultOwner`).
-- `SAT/owner_and_clock_tests.rs::given_a_store_clock_when_an_event_without_an_id_is_appended_then_its_time_and_its_id_s_time_are_the_clock_s`: decision 6 (MAPPING `with_clock` row). Go reads `time.Now()` and `ulid.Make()`.
-- `SAT/owner_and_clock_tests.rs::given_a_pool_that_cannot_connect_when_a_refused_or_empty_batch_is_appended_then_no_connection_is_taken`: consistent with Go's order, where `runAppendStatement` returns an empty batch and calls `prepareBatch` before any query. The `take a connection: ` text is this port's (`AppendError` row).
-- `SAT/owner_and_clock_tests.rs::given_an_identity_that_gives_a_sequence_below_one_when_appended_then_it_is_refused`: this differs from Go, which returns any sequence. It is recorded in the MAPPING row "the append's sequences", with this port's text `append result holds sequence <n>, below 1`.
-- `SAT/duplicate_tests.rs::given_a_key_repeated_before_a_refused_event_when_appended_then_the_repeat_is_reported`: supported by Go's `prepareBatch` loop (`append_statement.go`), which checks each event's key against earlier events before preparing the next one.
-- `SAT/notify_tests.rs::given_pg_notify_fails_and_no_handler_when_appending_then_the_append_stands`: decision 3 (MAPPING `with_warning_handler` row).
-- `SAT/cancel_tests.rs::given_appends_that_return_when_the_pool_is_used_again_then_their_connection_is_reused`: consistent with database/sql, which reuses a connection unless lib/pq marks it bad. The deadpool recycle count is this port's mechanism.
-- `src/store/tests.rs::given_each_step_when_applied_in_turn_...` and `given_the_two_appends_then_their_futures_can_be_sent_to_another_task`; `src/warning/tests.rs::given_a_handler_or_none_...`; `src/error/tests.rs`, the empty-owner and `AppendError` kind/source tests; `tests/append_api.rs`: these test API shape (MAPPING rows for the builder, `Send` futures, the handler, `AppendError` kinds and `EmptyOwner`), not Go behaviour.
-- `src/warning/tests.rs::given_a_failed_notification_then_its_text_is_go_s_message_and_attributes` and `src/error/tests.rs::given_the_two_duplicates_...`: they check Go's message and texts (`notification_channel.go` warn message; `errors.go:78,104`, with 0 for `None`, decision 25).
+Commit: 06860f6f57abd1a043e6ba994baaa234aa9c8eef
+Verdict: pass
+
+
+Cold review of slice E2c (`gotoes-postgres`: the store's public append,
+`DefaultOwner`/`EmptyOwner`, `with_clock`, `with_warning_handler` with
+`Warning`/`NotifyFailure`, the new `Error` variants and `AppendError`,
+`ConnectionSource::discard`, and the cancel on drop). Base `e162f16`; Go
+reference `d9c89c7` (`postgresstore/append.go`, `append_statement.go`,
+`store.go`, `config.go`, `validate.go`, `context_error.go`,
+`notification_channel.go` and their tests); lib/pq v1.10.9.
+
+`scripts/check full` (CARGO_BUILD_JOBS=4), run on this commit: exit 0
+("full gate passed"; 1348 tests run, 1348 passed, 0 skipped, the
+PostgreSQL setup script passed, so the database tests ran).
+
+What I checked and found to hold: the public items in `public-items.txt`
+and `public-surface.txt` match the approved rows of "The store's append
+(slice E2c)" (`PostgresStore<S, C = SystemClock>`, `with_clock`,
+`with_default_owner`, `with_warning_handler`, `DefaultOwner` and its
+traits, `EmptyOwner` with `#[non_exhaustive]`, `Warning` and
+`NotifyFailure` with `#[non_exhaustive]`, opaque `AppendError`, the five
+new `Error` variants with `From`, `existing_seq`, kinds,
+`ConnectionSource::Connection: 'static` and `discard`, the `tokio`
+dependency with `rt` and `time`). `Error`'s texts for the duplicates are
+Go's (`errors.go:77-79`, `:103-105`); `EmptyOwner`'s is Go's
+(`validate.go:28-29`). The order of reports in `add_event_batch` follows
+Go's `prepareBatch` (`append_statement.go:90-127`): a refusal by
+`EventBatch::prepare` at position i is reported only after the earlier
+events' as-written forms and keys are checked (`store/append.rs:95-107`
+through `prepare_batch`, then `in_batch_duplicate_error` with the table
+read for the earlier positions, as `inBatchDuplicateError` does). An empty
+batch takes no connection. The guard is created with no await between
+taking the connection and arming it, and is disarmed only after the
+append (with its notification) returns; the rebinding of `connection`
+after the guard makes the append's `Arc` drop first. The ported tests
+name their Go tests and cover the rows' table of tests. No new
+`#[expect]` or `#[allow]`; three `dead_code` expectations whose reason
+no longer held were removed.
+
+## Findings
+
+1. **A cancel task that does not run to its end returns the connection to
+   the pool, neither cancelled nor discarded.**
+   `crates/gotoes-postgres/src/store/cancel.rs:82-87`. The spawned future
+   owns `connection` and calls `discard(connection)` only as its last
+   statement. If the future is dropped before that, the `S::Connection`
+   is dropped normally, which for deadpool returns it to the pool
+   (`deadpool` 0.13.1, `src/managed/object.rs:85-92`). Two ways this
+   happens:
+   - the runtime is shutting down: `Handle::try_current()` still
+     succeeds, and `spawn` on a closed task list shuts the new task down
+     at once, dropping its future (`tokio` 1.54.1,
+     `src/runtime/task/list.rs:279-282`);
+   - the task panics: `tokio::time::timeout` panics on a runtime built
+     without the time driver ("A Tokio 1.x context was found, but timers
+     are disabled", `src/runtime/driver.rs:124`), and the store's other
+     code and `deadpool` (with no wait timeout set) need no time driver,
+     so a runtime built with only `enable_io()` runs appends normally and
+     fails only here. The panic is in a detached task, so nothing reports
+     it, and unwinding drops the connection into the pool.
+   `deadpool_postgres`'s default recycling (`RecyclingMethod::Fast`,
+   `config.rs:314-315`; `lib.rs:156`) checks only `Client::is_closed()`.
+   A connection whose backend still runs the dropped append's statement
+   is therefore given out again. The next caller's statements queue
+   behind that statement, and the dropped append commits when its lock
+   goes. This contradicts the guard's documentation
+   (`cancel.rs:19-23`: "and then discards the connection ... so that it
+   is closed and never given out again, whether or not the request
+   reached the server") and the `withContextError` row of `MAPPING.md`
+   ("then it discards the connection through its source ... whether the
+   request succeeded, failed or ran out of time"). Lib/pq marks the
+   connection bad before it sends anything (`conn_go18.go:116-117`), so
+   in Go it is never reused. How I know: the tokio and deadpool sources
+   cited above, at the versions in `Cargo.lock`. No test covers a task
+   that is dropped or panics. One fix: have the task own the connection
+   through a value whose `Drop` calls `discard`, so that every exit from
+   the task discards it.
+
+2. **The constant's documentation says Go bounds more than it does.**
+   `crates/gotoes-postgres/src/store/cancel.rs:12-14` says
+   `watchCancelDialContextTimeout` is "the deadline Go gives the cancel
+   request's dial and send". In lib/pq v1.10.9 the 10 s context goes only
+   to `dial` (`conn_go18.go:123`, `:152`; `conn.go:400-433` uses it only
+   for `DialContext`). The TLS step, the send and the read to EOF
+   (`conn_go18.go:162-181`) have no deadline. `MAPPING.md` (the row of
+   `withContextError`) says this correctly ("bounds only the dial of its
+   request ... the bound on the rest is this port's"). The comment should
+   say the same: the number is Go's, and bounding the whole request with
+   it is this port's choice.
+
+3. **(Does not block.) The port's own bound on the cancel request is
+   not in the slice's list for the founder.** That one 10 s deadline
+   covers the dial, TLS, send and read, where Go bounds only the dial.
+   Go leaves the rest of the request unbounded, so the bound is a
+   behaviour this port chose (CLAUDE.md: "Where Go leaves a behaviour
+   open ... stop and report it"). The `MAPPING.md` row says so, but
+   `TIDY.md`, "2026-12-05, slice E2c", lists only TLS (item 2), the
+   discard (item 3) and the dropped warning (item 4) for decision 7. It
+   should be listed there so the founder sees it with item 2.
+
+## Notes (no finding)
+
+- `ConnectionSource::discard` takes no `&self`, so a source that needs
+  its own state to close a connection must reach that state through the
+  connection. The row and the rows review accept this, because the
+  cancel task cannot borrow the source. I note it because the trait is
+  public.
+- `store/append.rs:103-106`: the `Ok` branch of the second
+  `append_batch(earlier)` call cannot be reached, because
+  `prepare_batch` on the same events refuses the same repeat again. If
+  it were reached, the events would be stored and the sequences dropped.
+  It cannot happen as the code stands.

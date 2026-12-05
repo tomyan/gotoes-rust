@@ -1,5 +1,90 @@
-Commit: 06860f6f57abd1a043e6ba994baaa234aa9c8eef
-Verdict: fail
+Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
+Verdict: pass
+
+# Round 2 (confirm pass) on 9beae30
+
+What I reviewed: `git diff 06860f6 9beae30`, the merge a5bb169 (origin/main
+3718020, slice E4) by its combined diff (`git show --cc`), 11228d2 (the
+fixes) and 9beae30 (the adversary's tests).
+
+`scripts/check full` (CARGO_BUILD_JOBS=4), run on this commit: exit 0
+("full gate passed"; 1406 tests run, 1406 passed, 0 skipped; the
+PostgreSQL setup passed).
+
+## The earlier findings
+
+1. **Fixed.** `crates/gotoes-postgres/src/store/cancel.rs:85-115`. The
+   spawned task now owns the connection through `Discarding`, whose `Drop`
+   calls the source's `discard`. The async block captures `held`, and the
+   task ends with `drop(held)`. So the connection is discarded:
+   - when the task ends;
+   - when it panics, because unwinding drops the future's state;
+   - when it is dropped before it is polled, as tokio does with a task
+     spawned onto a runtime that is shutting down.
+
+   A new test,
+   `given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_runs_then_the_connection_is_discarded`
+   (`cancel_tests.rs`), tells the two versions apart. It drops a
+   current-thread runtime before the task is polled and then checks that
+   the pool's size is 0. Under round 1's code the dropped `Object` went
+   back into the pool, so the size would be 1. The guard's documentation
+   (`cancel.rs:21-26`) now says what the code does.
+2. **Fixed.** `cancel.rs:12-17` now says that lib/pq's 10 s bounds only
+   the dial (`conn_go18.go:123,152`), that the TLS step, send and read have
+   no deadline (`:162-181`), and that bounding the rest is this port's
+   choice. This matches lib/pq v1.10.9 and the `MAPPING.md` row.
+3. **Addressed.** `TIDY.md`, "2026-12-05, slice E2c", item 10, gives the
+   whole-request deadline to the founder. Item 13 records that no
+   in-process test can tell a 10 ms deadline from a 10 s one.
+
+## The merge (a5bb169)
+
+Each conflict was resolved so that both slices keep their parts:
+- **Store fields.** `StoreParts` keeps E2c's `clock`, `default_owner` and
+  `warnings` beside E4's `watermark`, and `with_clock` moves the
+  watermark with the rest.
+- **Watermark methods.** They are now on
+  `impl<S: ConnectionSource, C> PostgresStore<S, C>`, and stay
+  crate-private.
+- **Dead-code expectation.** E4's `dead_code` expectation moved from the
+  field to `mod watermark`. Its reason still holds: only tests call those
+  methods.
+- **`tokio` features.** The crate now asks for `rt`, `sync` and `time`,
+  with a comment naming both slices.
+- **Public surface.** The re-exports in `public-items.txt` and
+  `public-surface.txt` match E2c's rows. E4 adds no public item.
+- **`MAPPING.md`.** The diff since round 1 leaves every row of "The
+  store's append (slice E2c)" unchanged. It adds E4's section and E4's
+  changes to other rows, which come from main.
+- **E4's clock.** E4's watermark methods still take a `now` function
+  rather than the store's new clock. That is crate-private, and `TIDY.md`
+  item 11 records it for slice E3 or E5.
+
+## The adversary's tests (9beae30)
+
+- **Clock on a retry.** The `SteppingClock` retry test fits Go's
+  `appendBatch`, which reads `time.Now()` on each attempt. The reads are:
+  read 0 prepares the batch, read 1 is the attempt that lost its
+  sequence, and read 2 is stored, giving `10:00:02`.
+- **Reserved key.** The test's expected text, `event 0: ...`, is Go's
+  wrapping in `internal/store/prepare_batch_event.go:23`. The `prepare
+  event %d` texts (`:39`, `:43`) apply to the other refusals, as round 1's
+  aggregate-ID test shows.
+- **Cancel tests.** `after_the_lock` now waits for the dropped statement
+  to stop while the lock is still held. Only a cancel stops it, so the
+  cancel tests are stricter than before.
+- **Remaining tests.** The no-runtime drop test, the slow TCP relay test
+  and the `FromStr` cases test what their comments say. Each wait is
+  bounded by `WAIT`.
+- **Dev-dependency.** Adding `io-util` to the dev-dependencies affects
+  tests only.
+
+## Findings
+
+None.
+
+# Round 1 on 06860f6 (verdict then: fail)
+
 
 Cold review of slice E2c (`gotoes-postgres`: the store's public append,
 `DefaultOwner`/`EmptyOwner`, `with_clock`, `with_warning_handler` with
