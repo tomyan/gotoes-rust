@@ -204,6 +204,25 @@ impl StoreError for Error {
             _ => None,
         }
     }
+
+    /// What differs, for an idempotency conflict.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        match self {
+            Self::IdempotencyConflict { reason, .. } => Some(*reason),
+            _ => None,
+        }
+    }
+
+    /// The position of the event refused while the batch was prepared, or
+    /// whose sequence reference the append refused; `None` otherwise, a
+    /// duplicate included, as Go's errors carry none.
+    fn batch_position(&self) -> Option<usize> {
+        match self {
+            Self::Prepare(error) => error.batch_position(),
+            Self::Append(error) => error.batch_position(),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
