@@ -1,40 +1,43 @@
-Commit: c8209b9b018675182e7b019d99d86a72e44b4885
+Commit: 398e2963122281d3b53818ce55d6b8c6d19adbfc
 Verdict: pass
 
-Fourth confirm pass of the cold review of slice B1. The earlier passes:
+This is a confirm pass of the cold review of slice B1, on the merge `643723918de3272d4b90dfd9a26e890b6f5ce1de`. That merge brings `origin/main` at `f891219` (slice E2c, tidy-T8, the 280-line limit, and the change to `scripts/public-surface`) into slice-B1 at `1d6164a`.
 
-- `c868a96`: fail, findings 1 to 8.
-- `16eb9b1`, the same tree as `226ac44`: fail, findings 9 and 10.
-- `8cae22d`: pass, once the rows review of the `store_error_kind` row passed.
-
-This pass reviews `c8209b9`. Since `8cae22d` there are two commits. `6ed2e47` holds the review reports only. `c8209b9` changes one test file, `crates/gotoes-server/src/routes/support_tests.rs`: `git diff 8cae22d c8209b9 -- . ':!reviews'` touches no other file. No library code, `MAPPING.md` row or `TIDY.md` item has changed.
+The verdict names `398e296`, the branch head. `398e296` differs from `6437239` only in `TIDY.md` (one line: item 16 of "2026-12-05, slice B1") and in `reviews/B1/`. At `6437239` alone, finding 11 below is a gap that nothing records, and I would fail that commit. At `398e296` the gap is recorded with an owner, as `TIDY.md` item 12 records the same gap for `gotoes-client`, which the rows review accepted.
 
 ## What I ran
 
-All of it was run in my own worktree at `c8209b9`, since removed.
+**Gate.** `scripts/check full` in my own worktree at `6437239` exited 0: "full gate passed", 1672 tests run, 1672 passed, 0 skipped. The worktree is removed. `398e296` changes no code.
 
-- `cargo nextest run -p gotoes-server`: 110 tests passed.
-- `scripts/check fast`: exit 0, 1630 tests passed and 0 skipped.
-- The mutant the commit message names. I replaced the body of `line_for` in `crates/gotoes-server/src/routes/query.rs` with `(Default::default(), false)` and ran `cargo nextest run -p gotoes-server --no-fail-fast`. The query tests now fail within about 0.1 s each, for example `given_an_empty_store_then_the_only_line_is_done` and `given_an_event_that_cannot_be_written_then_its_internal_line_is_the_last`. Before this commit the mutation gate's run hung on that mutant. I then restored the file.
+**B1's code is unchanged by the merge.**
+- B1's files are every `crates/` file that a non-merge commit in `846a26c..c8209b9` touches (58 files). Across the merge, `git diff c8209b9 6437239 -- <those files>` changes only the four `public-surface.txt` files of `gotoes`, `gotoes-protocol`, `gotoes-server` and `gotoes-dev-server`.
+- Each change to those four files is a deleted line for a derive or an `impl` of a crate-private type. Examples are `AddressError`, `Lines`, `EventLine`, `DoneLine`, `Request`, `TypedEncoding` and `ErasedPayload`. That is what the regenerated script records under factoring finding 92 (`FACTORY.md`, "Structure"). No public line of B1 was lost.
+- `git diff --stat origin/main 6437239 -- crates` lists only B1's files.
 
-I did not run `scripts/check full` again. The only change is to test code, and the stages `full` adds to `fast` (docs, doc tests, dependencies) cannot be affected by a `#[cfg(test)]` module. The last full run, on `226ac44`, which has the same library code, exited 0.
+**`TIDY.md`.** Main's text at `f891219` is the first part of the merged file, unchanged. B1's section "2026-12-05, slice B1" is the same as at `c8209b9`. Both checks were done with `diff`.
 
-## The change
+**The 280-line limit.** None of B1's source files is over 280 lines. The longest is `crates/gotoes-protocol/src/query.rs` at 279 lines. Four of B1's test files are over 280 lines: `decode_tests.rs` 313, `options_tests.rs` 287, `query_tests.rs` 302, `encoded_payload/tests.rs` 468. All are within the 500-line limit for test files (`scripts/structure-check:3`). The gate's structure stage passed.
 
-`read_body` reads the response frame by frame and panics after `MOST_FRAMES` (1000) frames. The comment gives the reason: a body that is always ready never yields to the runtime, so the deadline at `RESPONSE_DEADLINE` cannot end it. That reason is true; the experiment above shows it. Every response in these tests has a few frames: the query tests write at most a handful of lines, and each line is one frame. So the bound changes no passing test. It adds no option, flag or timing knob to library code. Frames that are not data (trailers) are skipped, which matches what the previous `collect().to_bytes()` returned.
+**E2c with B1's provided methods.** `gotoes-postgres` compiles and its tests pass in the gate. `conflict_reason` and `batch_position` are provided methods, so E2c's `impl StoreError for Error` (`crates/gotoes-postgres/src/error.rs:134-155`) compiles without them.
 
 ## Earlier findings
 
-1 to 10. **Resolved**, as the earlier passes recorded. No library code has changed since `8cae22d`.
+1 to 10. **Resolved**, as the earlier passes recorded. The merge changes none of B1's code.
+
+## Finding on the merge
+
+11. **`gotoes_postgres::Error` holds a conflict's reason and a preparing error's position, but does not give them.**
+
+    - **What is wrong.** E2c's `gotoes_postgres::Error` has the variants `IdempotencyConflict { seq, reason }` and `Prepare(PrepareError)` (`crates/gotoes-postgres/src/error.rs:43-59`). Its `StoreError` impl overrides `kind` and `existing_seq` only (`error.rs:134-155`). So `conflict_reason()` returns `None` for a conflict, and `batch_position()` returns `None` for a preparing error.
+    - **Why that contradicts B1.** B1's trait documentation says "a store's error returns the reason for that kind" (`crates/gotoes/src/error/store_error.rs`). B1's mapping answers a conflict without a reason as 500 `internal`.
+    - **Reach.** No route reaches it yet, because `PostgresStore` does not implement `gotoes::EventStore` at `6437239`. I checked with `grep "impl.*EventStore for"`, which finds no match in `gotoes-postgres`.
+    - **Status.** Found by me on `6437239`, and independently by the rows reviewer. **Recorded by deferral** at `398e296`, in `TIDY.md` "2026-12-05, slice B1" item 16. The item names the two methods, the cause and the effect on the server. It gives the fix to the slice that implements `EventStore` on the PostgreSQL store, or to the next slice that changes `gotoes-postgres`. That matches how item 12 handles `gotoes-client`.
+    - **Verdict effect.** As a stated limitation with an owner, and unreachable today, it does not block the merge. It is not resolved in code.
 
 ## Observations, not counted against the verdict
 
-These are unchanged from the earlier passes.
+These are unchanged from earlier passes:
 
-- `crates/gotoes-dev-server/src/main.rs:47` reports the address it was given if `local_addr` fails.
-- `error_body.rs` and `query.rs` have `unwrap_or_default()` fallbacks that cannot be reached.
-- `TIDY.md` item 15 lists the adversary's capped survivors as tests still owed.
-
-## New findings
-
-None.
+- `crates/gotoes-dev-server/src/main.rs:47`: if `local_addr` fails, the binary reports the address it was given.
+- The `unwrap_or_default()` fallbacks in `error_body.rs` and `query.rs` cannot be reached.
+- `TIDY.md` item 15 records the tests the adversary still owes.

@@ -1,4 +1,4 @@
-Commit: c8209b9b018675182e7b019d99d86a72e44b4885
+Commit: 643723918de3272d4b90dfd9a26e890b6f5ce1de
 Verdict: pass
 
 # Fidelity review, slice B1
@@ -18,6 +18,15 @@ From 8cae22d to c8209b9 (`git diff 8cae22d c8209b9 -- . ':!reviews'`), only the 
 - No assertion and no other test changed.
 
 In a worktree at c8209b9, `cargo test -p gotoes-server` passes (every test result ok). The findings below hold for c8209b9.
+
+6437239 merges origin/main f891219 (slice E2c, tidy-T8, a factory commit, and regenerated `public-surface.txt` files) into slice-B1. Its first parent is 1d6164a, a docs-only commit on top of c8209b9.
+- **B1's own tests:** the merge changed none of them. Since c8209b9, the only files changed under `gotoes-server`, `gotoes-protocol` and `gotoes-dev-server` are the regenerated `public-surface.txt` files. `gotoes/src/encoded_payload`, `gotoes/src/filter` and `golden/` are unchanged. `git diff origin/main 6437239` shows the same B1 test files as before.
+- **The ports from earlier slices this report relies on:**
+  - `gotoes/src/query_options/tests.rs` and `fixture_tests.rs` now take the `seq` helper from `tests/support/seq.rs`, with the same body (`Seq::try_from(value).expect(..)`). No assertion changed.
+  - `gotoes-memorystore` changes from main: `traits/tests.rs` gained tests, with no lines removed, and `lifecycle/tests.rs`, `live/start_tests.rs` and `query/latest_schema_tests.rs` changed (net additions). Every Go test cited in the tables below is still named by its Rust port.
+- **MAPPING.md:** the rows cited as not applicable are still present.
+
+In a worktree at 6437239, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (exit 0, no failures). The findings below hold for 6437239.
 
 Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 
