@@ -396,3 +396,85 @@ fn given_a_reference_the_encoding_leaves_out_when_prepared_then_it_is_not_seen()
     assert_eq!(prepared.data, r#"{"carrier":"acme"}"#);
     assert_eq!(draws.get(), 0);
 }
+
+#[derive(Debug, Serialize)]
+struct ReferenceThenTable {
+    reference: EventSeqRef,
+    prices: std::collections::HashMap<(u32, u32), String>,
+}
+
+impl Payload for ReferenceThenTable {
+    const SCHEMA_TYPE: &'static str = "reference_then_table_v1";
+}
+
+// Go: copyAndResolvePayload encodes the payload before it walks it, so a
+// payload that does not encode is refused as such, whatever its
+// references, and no marker is drawn.
+#[test]
+fn given_a_payload_that_fails_to_encode_after_a_reference_when_prepared_then_it_is_refused_as_an_encoding_error()
+ {
+    for (position, named) in [(0, 0), (1, 0), (2, 5)] {
+        // Given
+        let payload = ReferenceThenTable {
+            reference: EventSeqRef::new(named),
+            prices: std::collections::HashMap::from([((1, 2), "12.50".to_owned())]),
+        };
+        let draws = Cell::new(0);
+
+        // When
+        let error = prepare_with(position, payload, &[MARKER_A], &draws).expect_err("refused");
+
+        // Then
+        assert!(
+            matches!(error.cause(), PrepareCause::Encode(_)),
+            "{position}, {named}: {error:?}"
+        );
+        assert_eq!(draws.get(), 0, "{position}, {named}");
+    }
+}
+
+/// A payload whose encoding prepares another event first, as a payload's
+/// own `Serialize` may.
+#[derive(Debug)]
+struct PreparesInside {
+    refs: Vec<EventSeqRef>,
+}
+
+impl Serialize for PreparesInside {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let inner = MarkerNested {
+            refs: vec![EventSeqRef::new(0)],
+            ..MarkerNested::default()
+        };
+        let inner_draws = Cell::new(0);
+        let prepared =
+            prepare_with(1, inner, &[MARKER_B], &inner_draws).map_err(serde::ser::Error::custom)?;
+        assert_eq!(
+            prepared.markers.len(),
+            1,
+            "the inner event has its own reference"
+        );
+        self.refs.serialize(serializer)
+    }
+}
+
+impl Payload for PreparesInside {
+    const SCHEMA_TYPE: &'static str = "prepares_inside_v1";
+}
+
+// No Go test: Go's walk holds no state between calls. A preparation made
+// inside a payload's encoding gives the outer one its references back.
+#[test]
+fn given_a_payload_that_prepares_an_event_while_encoded_when_prepared_then_its_own_references_are_kept()
+ {
+    let payload = PreparesInside {
+        refs: vec![EventSeqRef::new(0), EventSeqRef::new(1)],
+    };
+    let draws = Cell::new(0);
+    let prepared = prepare_with(2, payload, &[MARKER_A, MARKER_A + 1], &draws).expect("prepare");
+    assert_eq!(
+        without_spans(&prepared.markers),
+        [(MARKER_A, 0), (MARKER_A + 1, 1)]
+    );
+    assert_eq!(draws.get(), 2);
+}

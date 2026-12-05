@@ -96,3 +96,25 @@ fn given_a_random_source_that_fails_then_its_error_is_returned() {
         Err(PrepareCause::AggregateIdRequired)
     );
 }
+
+// Go: MonotonicRead continues the last id only in its own millisecond; a
+// clock that goes back gives a new random part at its own time.
+#[test]
+fn given_a_last_id_of_a_later_millisecond_then_the_id_has_the_time_given_and_new_random_bits() {
+    let later = Ulid::from_parts(MILLIS + 1, 1000);
+    let next = next_ulid(
+        Some(later),
+        MILLIS,
+        &mut bytes(&[&[0, 0, 0, 0, 0, 0, 0, 0, 0, 3]]),
+    )
+    .expect("a ULID");
+    assert_eq!(next, Ulid::from_parts(MILLIS, 3));
+}
+
+// No Go test: the random part is 80 bits drawn whole.
+#[test]
+fn given_random_bytes_with_every_bit_set_then_the_random_part_is_eighty_bits() {
+    let next = next_ulid(None, MILLIS, &mut bytes(&[&[0xff; 10]])).expect("a ULID");
+    assert_eq!(next.random(), MAX_RANDOM);
+    assert_eq!(next.timestamp_ms(), MILLIS);
+}

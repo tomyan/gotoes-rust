@@ -25,19 +25,29 @@ thread_local! {
 }
 
 /// Sets this thread's mode for the life of the guard, and puts back the
-/// mode it replaced when dropped, so that an encoding that fails or
-/// unwinds leaves no mode behind.
+/// mode it replaced when finished or dropped, so that an encoding that
+/// fails or unwinds leaves no mode behind, and an encoding inside another
+/// (a payload whose `Serialize` prepares an event) gives the outer one its
+/// mode back.
 struct ModeGuard {
+    /// The mode replaced.
     previous: Option<Mode>,
+    /// Whether `previous` has been put back.
+    restored: bool,
 }
 
 impl ModeGuard {
     fn set(mode: Mode) -> Self {
         let previous = MODE.with(|cell| cell.replace(Some(mode)));
-        Self { previous }
+        Self {
+            previous,
+            restored: false,
+        }
     }
 
+    /// Puts back the mode replaced, and returns this guard's mode.
     fn finish(mut self) -> Option<Mode> {
+        self.restored = true;
         let previous = self.previous.take();
         MODE.with(|cell| cell.replace(previous))
     }
@@ -45,8 +55,10 @@ impl ModeGuard {
 
 impl Drop for ModeGuard {
     fn drop(&mut self) {
-        let previous = self.previous.take();
-        MODE.with(|cell| cell.replace(previous));
+        if !self.restored {
+            let previous = self.previous.take();
+            MODE.with(|cell| cell.replace(previous));
+        }
     }
 }
 

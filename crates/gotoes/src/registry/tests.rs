@@ -380,7 +380,7 @@ struct Strange {
 }
 
 impl Payload for Strange {
-    const SCHEMA_TYPE: &'static str = "a\"b\n";
+    const SCHEMA_TYPE: &'static str = "a\"b\n\u{1}";
 }
 
 // No Go test: a schema type that Go's %q escapes is written as Go writes
@@ -391,7 +391,7 @@ fn given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_
     let mut registry = Registry::<Strange>::new();
     registry.register::<Strange>().expect("register");
     let mut metadata = stored("order.placed", "{}").metadata;
-    metadata.schema_type = "a\"b\n".to_owned();
+    metadata.schema_type = "a\"b\n\u{1}".to_owned();
     let data = RawValue::from_string("7".to_owned()).expect("raw");
 
     // When
@@ -401,7 +401,7 @@ fn given_a_schema_type_with_a_quote_when_refused_then_it_is_quoted_as_go_quotes_
 
     // Then
     assert!(
-        error.to_string().starts_with("decoding event 7 of schema type \"a\\\"b\\n\": failed to unmarshal into a\"b\n: invalid type"),
+        error.to_string().starts_with("decoding event 7 of schema type \"a\\\"b\\n\\x01\": failed to unmarshal into a\"b\n\u{1}: invalid type"),
         "{error}"
     );
 }
@@ -414,5 +414,66 @@ fn given_a_registry_when_cloned_and_printed_then_the_clone_knows_the_same_types(
     assert_eq!(
         format!("{cloned:?}"),
         r#"Registry { schema_types: ["market.data", "order.placed"] }"#
+    );
+}
+
+macro_rules! payload_types {
+    ($($name:ident = $schema:literal),* $(,)?) => {
+        $(
+            #[derive(Debug, Serialize, Deserialize)]
+            struct $name {}
+
+            impl Payload for $name {
+                const SCHEMA_TYPE: &'static str = $schema;
+            }
+
+            impl From<$name> for String {
+                fn from(_: $name) -> Self {
+                    $schema.to_owned()
+                }
+            }
+        )*
+    };
+}
+
+payload_types!(
+    Control = "x\u{1}",
+    ControlAgain = "x\u{1}",
+    Echo = "e",
+    Bravo = "b",
+    Delta = "d",
+    Alpha = "a",
+    Foxtrot = "f",
+    Charlie = "c",
+);
+
+// No Go test: a schema type that Go's %q writes with an escape.
+#[test]
+fn given_a_schema_type_with_a_control_character_when_refused_then_it_is_quoted_as_go_quotes_it() {
+    let mut registry = Registry::<String>::new();
+    registry.register::<Control>().expect("register");
+    let error = registry.register::<ControlAgain>().expect_err("refused");
+    assert!(
+        error
+            .to_string()
+            .starts_with("schema type \"x\\x01\" is already registered to type "),
+        "{error}"
+    );
+}
+
+// No Go test: the schema types are printed in order, whatever the order
+// in which they were registered.
+#[test]
+fn given_many_types_registered_out_of_order_when_printed_then_they_are_in_order() {
+    let mut registry = Registry::<String>::new();
+    registry.register::<Echo>().expect("register");
+    registry.register::<Bravo>().expect("register");
+    registry.register::<Delta>().expect("register");
+    registry.register::<Alpha>().expect("register");
+    registry.register::<Foxtrot>().expect("register");
+    registry.register::<Charlie>().expect("register");
+    assert_eq!(
+        format!("{registry:?}"),
+        r#"Registry { schema_types: ["a", "b", "c", "d", "e", "f"] }"#
     );
 }

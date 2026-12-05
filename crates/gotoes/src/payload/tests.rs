@@ -101,3 +101,15 @@ fn given_json_of_another_shape_when_decoded_then_it_is_refused() {
         );
     }
 }
+
+// No Go test: Go has no sequence type; a stored reference holds a sequence
+// from 1, and a lower number is none.
+#[test]
+fn given_numbers_held_when_read_as_a_sequence_then_only_those_from_one_are() {
+    assert_eq!(EventSeqRef::new(0).seq(), None);
+    assert_eq!(EventSeqRef::default().seq(), None);
+    let negative: EventSeqRef = serde_json::from_str(r#"{"batch_index":-4}"#).expect("decode");
+    assert_eq!(negative.seq(), None);
+    assert_eq!(EventSeqRef::new(1).seq().map(crate::Seq::get), Some(1));
+    assert_eq!(EventSeqRef::new(9).seq().map(crate::Seq::get), Some(9));
+}
