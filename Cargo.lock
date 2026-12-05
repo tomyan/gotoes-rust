@@ -307,6 +307,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotoes-projection"
+version = "0.0.0"
+dependencies = [
+ "futures-core",
+ "futures-util",
+ "gotoes",
+ "gotoes-memorystore",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "gotoes-protocol"
 version = "0.0.0"
 dependencies = [
