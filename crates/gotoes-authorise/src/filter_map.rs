@@ -32,8 +32,6 @@ pub(crate) use error::FilterMapError;
 /// A carrier is shown other carriers' quotes with the price taken out:
 ///
 /// ```
-/// use std::convert::Infallible;
-///
 /// use gotoes::EventMetadata;
 /// use gotoes_authorise::EventFilterMap;
 /// use serde_json::value::RawValue;

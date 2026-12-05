@@ -159,3 +159,62 @@ fn given_an_origin_without_an_actor_then_the_append_is_refused_with_go_s_text() 
     assert_eq!(EmptyOriginActor.to_string(), "origin actor is required");
     assert!(std::error::Error::source(&EmptyOriginActor).is_none());
 }
+
+// Go applies the grant's namespace whatever the caller sent
+// (authorise/client.go:123-125), a namespace left out or sent as ""
+// included.
+#[test]
+fn given_a_grant_with_a_namespace_then_it_is_stored_whatever_the_caller_sent() {
+    let grant = granted("scope-a").with_namespace("quotes");
+    for sent in [
+        None,
+        Some(String::new()),
+        Some("quotes-requested".to_owned()),
+    ] {
+        let mut params = sent_quote();
+        params.namespace = sent.clone();
+        let stored = grant.authorise(params, Origin::new("user:123"));
+        let namespace = stored.map(|params| params.namespace);
+        assert_eq!(namespace, Ok(Some("quotes".to_owned())), "sent {sent:?}");
+    }
+}
+
+// Go replaces the whole origin with the resolved one: an agent the caller
+// sent is not kept when the resolved origin has none.
+#[test]
+fn given_a_resolved_origin_without_an_agent_then_the_caller_s_agent_is_not_kept() {
+    let spoofed =
+        sent_quote().with_origin(Origin::new("user:spoofed").with_agent("device:spoofed"));
+    let stored = granted("scope-a").authorise(spoofed, Origin::new("service:billing"));
+    let origin = stored.map(|params| params.origin);
+    assert_eq!(origin, Ok(Origin::new("service:billing")));
+    assert_eq!(origin.map(|origin| origin.agent), Ok(None));
+}
+
+// Only the empty actor is refused, as in Go: one of white space is kept as
+// given.
+#[test]
+fn given_an_actor_of_white_space_then_it_is_stored_as_given() {
+    let stored = granted("scope-a").authorise(sent_quote(), Origin::new(" "));
+    assert_eq!(stored.map(|params| params.origin), Ok(Origin::new(" ")));
+}
+
+// Only the empty string is no value, as in Go: white space is a value.
+#[test]
+fn given_white_space_then_the_intent_and_the_grant_keep_it() {
+    let intent = WriteIntent::new("delivery", "delivery-1")
+        .with_namespace(" ")
+        .with_schema_type(" ");
+    assert_eq!(intent.namespace.as_deref(), Some(" "));
+    assert_eq!(intent.schema_type.as_deref(), Some(" "));
+    assert_eq!(
+        granted("scope-a").with_namespace(" ").namespace(),
+        Some(" ")
+    );
+    let mut params = sent_quote();
+    params.namespace = Some(" ".to_owned());
+    assert_eq!(
+        WriteIntent::from_params(&params).namespace.as_deref(),
+        Some(" ")
+    );
+}
