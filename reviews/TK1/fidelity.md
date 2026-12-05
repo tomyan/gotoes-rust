@@ -1,5 +1,75 @@
-Commit: 4aa7abc569491332c19ab48ba66ae1115188361a
-Verdict: fail
+Commit: 14c086e9b02b859c75e109ac4fe1d997ac45cb7d
+Verdict: pass
+
+# Fidelity review, slice TK1 (round seven, re-confirm at 14c086e)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Reviewed commit 14c086e against round six's 4aa7abc (`git diff 4aa7abc
+14c086e`). Kit paths are under `crates/gotoes-testkit/src/`.
+
+At 14c086e, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory
+(`/tmp/claude-0/s/462971707729/scratchpad/tk1-target`): kit 154 unit
+(150 + the four new `refused!` tests), 10 and 4 integration; memory store 155
+unit, 9, 1 and 4 integration.
+
+## Round seven: verdict
+
+Pass. Round six's one finding (the seq-ref repeats accepted either detail
+type) is answered as Go has it, and nothing regressed. Nothing is missing or
+weakened.
+
+| Round-six finding | Go asserts (`internal/testutil/seq_ref_encoding_contract.go`) | Kit asserts at 14c086e (`contract/seq_ref.rs`, `repeated`) | Status |
+|---|---|---|---|
+| repeated key, same payload: duplicate at 0 | `duplicate, ok := gotoes.IsEventAlreadyExists(err); require.True(ok); duplicate.Sequence == 0` (lines 230-232) | `kind() == EventAlreadyExists`; `existing_seq() == None`; `detail()` must be `EventAlreadyExists(e)` (a case with `reason: None` accepts no other variant) and `(e.seq, None) == (None, None)`; `conflict_reason() == None`; nothing stored | **ported**. `IdempotencyConflict` detail now fails the match (`carried` is `None`, compared with `Some((None, None))`) |
+| literal equal to the reference as written: duplicate at 0 | as above (lines 256-258) | as above | **ported** |
+| different payload: conflict | `require.ErrorAs(err, &conflict)` with `ErrIdempotencyConflict`; `conflict == {Sequence: 0, Reason: "payload differs"}` (lines 242-244) | `kind() == IdempotencyConflict`; `existing_seq() == None`; `detail()` must be `IdempotencyConflict(e)` with `(e.seq, Some(e.reason)) == (None, Some(PayloadDiffers))`; `conflict_reason() == Some(PayloadDiffers)`; nothing stored | **ported**. The detail's reason is now read, which is the field Go's `require.Equal` compares; the whole of Go's struct (sequence and reason) is checked from the detail |
+| literal equal to the sequence it would take: conflict | as above (lines 270-272) | as above | **ported** |
+
+Notes on the fix:
+
+- The match keys on `repeat.reason` rather than `repeat.kind`. In all four
+  `Repeat` rows the two are paired (`EventAlreadyExists` with `None`,
+  `IdempotencyConflict` with `Some(PayloadDiffers)`), and `kind()` is still
+  checked against `repeat.kind` above, so the result is the same as keying
+  on the kind.
+- The three new faults (`DetailOfAnotherType`, `DetailNamesASequence`,
+  `DetailOtherReason`, `contract/faulty_tests.rs`) change only `detail()`
+  (`contract/faulty_store_tests.rs`, `changed_detail`); `kind`,
+  `existing_seq`, `conflict_reason` and the text are the memory store's. So
+  each `refused!` test (`repeats_refuse_a_detail_of_another_type`,
+  `repeats_refuse_a_detail_naming_a_sequence`,
+  `repeats_refuse_a_detail_with_another_reason`,
+  `time_erasure_refuses_a_detail_of_another_type`) can fail only on the
+  detail check, which is the check round six asked to be tightened. The
+  first is exactly round six's suggested fault.
+- `time_erasure_refuses_a_detail_of_another_type` adds a refusal for
+  `assert_time_erasure` (detail `EventAlreadyExists` at the sequence not
+  found); the case's check (`EventNotFound` with `seq`) is unchanged from
+  round six, and remains ported.
+- MAPPING seq-ref row now says the detail is "the typed error of the case's
+  kind, `EventAlreadyExists` or `IdempotencyConflict` with its reason, at no
+  sequence", which matches the code. TIDY item 16 likewise matches.
+
+## Round seven: nothing else regressed
+
+- `FaultyError::new` is no longer `const` and computes `changed`; for every
+  fault other than the three new ones `changed_detail` returns `None`, so
+  `detail()` behaves as at 4aa7abc (inner detail, dropped under
+  `ErrorsAsOther` and `NoDetail`). All earlier `refused!`/`kept!` tests pass.
+- No other kit case, Go case or MAPPING row changed. Every other Go case
+  keeps its round-six status (record below).
+
+### New Rust tests with no Go test (round seven)
+
+The four new `refused!` tests are tests of the kit (fault tests), not of a
+store; each checks that a Go-mapped case fails a store that breaks it. Not
+unsupported behaviour.
+
+---
+
+# Earlier record (round six, at 4aa7abc, verdict fail)
+
 
 # Fidelity review, slice TK1 (round six, re-confirm at 4aa7abc)
 

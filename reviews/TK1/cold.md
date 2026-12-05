@@ -1,5 +1,77 @@
-Commit: 4aa7abc569491332c19ab48ba66ae1115188361a
-Verdict: fail
+Commit: 14c086e9b02b859c75e109ac4fe1d997ac45cb7d
+Verdict: pass
+
+# Cold review, slice TK1: fifth confirm pass (a repeat's detail tied to its case)
+
+Checked `git diff 4aa7abc 14c086e`. b2237a3 changes only `reviews/TK1/`.
+Outside `reviews/`, 14c086e changes `MAPPING.md` (the
+`RunSeqRefEncodingContract` row), `TIDY.md` (item 16),
+`contract/seq_ref.rs` and three test files under
+`crates/gotoes-testkit/src/contract/` (`fault_tests.rs`,
+`faulty_store_tests.rs`, `faulty_tests.rs`). Nothing else changed. Go
+reference: `/home/user/gotoes` at d9c89c7.
+
+I ran `scripts/check full` at 14c086e in a scratch worktree (own target
+directory, CARGO_BUILD_JOBS=4). It exited 0 with "full gate passed".
+`crates/gotoes-testkit/src/contract/seq_ref.rs` has 280 lines, within the
+limit of 280 (`scripts/structure-check:31`, `-le 280`).
+
+## The earlier finding (4aa7abc): resolved
+
+- `contract/seq_ref.rs:259-270` (`repeated`) now matches
+  `(refusal.detail(), repeat.reason)`. An `EventAlreadyExists` detail counts
+  only when the case has no reason. An `IdempotencyConflict` detail counts
+  only when the case has a reason. The pair `(seq, reason)` must equal
+  `(None, repeat.reason)`. Any other detail, or none, gives `None` and fails.
+- This is what Go checks:
+  - The duplicate cases (`internal/testutil/seq_ref_encoding_contract.go:230-232`,
+    `:256-258`) require `IsEventAlreadyExists` and `Sequence == 0`.
+  - The conflict cases (`:242-244`, `:270-272`) require `errors.As` to an
+    `ErrIdempotencyConflict` equal to `{Sequence: 0, Reason: "payload differs"}`.
+    The kit now checks that reason in the detail too, where at 4aa7abc it
+    checked it only through `conflict_reason()`.
+- The detail's variant is keyed on `repeat.reason`, not `repeat.kind`. In
+  all four cases (`seq_ref.rs:204-233`), `reason` is `None` exactly when
+  `kind` is `EventAlreadyExists`, and `kind` is still checked separately at
+  `:251`. So the tie to the case's kind holds. `Repeat` is private, so
+  nothing outside the module can build a case where the two disagree.
+- How I know the new tests check this: in a scratch worktree of 14c086e I
+  put back the 4aa7abc `seq_ref.rs` and ran the `repeats_refuse*` and
+  `time_erasure_refuses*` tests. `repeats_refuse_a_detail_of_another_type`
+  and `repeats_refuse_a_detail_with_another_reason` failed with "the case
+  passed on a store that breaks it". The other twelve passed.
+  `repeats_refuse_a_detail_naming_a_sequence` passes either way, because the
+  sequence check was already there at 4aa7abc.
+- Test-side faults (`faulty_store_tests.rs:145-199`, `:223-235`;
+  `faulty_tests.rs:101-110`):
+  - Each new fault changes only the detail: kind, text, `existing_seq` and
+    `conflict_reason` still come from the inner error. So each refusal comes
+    from the detail check.
+  - The doc comments on `DetailOfAnotherType`, `DetailNamesASequence` and
+    `DetailOtherReason` match `changed_detail`. The case that adds sequence 1
+    to an error that already names a sequence keeps that sequence
+    (`seq.or(..)`), which is consistent with "at no sequence".
+  - `FaultyError::new` is no longer `const`. It is test code, so this is not
+    a finding.
+- Text:
+  - The `MAPPING.md` row now says the detail is "the typed error of the
+    case's kind, `EventAlreadyExists` or `IdempotencyConflict` with its
+    reason, at no sequence". This matches the code. The row stays
+    `proposed`, and its signature is unchanged.
+  - `TIDY.md` item 16 names the four faults and what each changes, and says
+    the cases refuse each one that applies to them. This matches
+    `fault_tests.rs:187-192`: `DetailOfAnotherType` is refused by both
+    cases, and the other two only by the repeats, which are the cases they
+    apply to.
+
+## Findings at 14c086e
+
+None. No public item changed: the diff touches only private code in
+`seq_ref.rs`, test files, and the text of one `proposed` row.
+
+---
+
+Earlier record (cold review at 4aa7abc, verdict fail), kept below.
 
 # Cold review, slice TK1: fourth confirm pass (TIDY item 14, the kit reads `detail`)
 
