@@ -1,7 +1,25 @@
-Commit: f27d751c119625d5b4571bf9d7026122b1824db1
+Commit: ba269e406ce23226fb575362bc10c5432f063a2c
 Verdict: pass
 
-# Slice E3: test fidelity review, round 2
+# Slice E3: test fidelity review, round 3
+
+Go reference: `/home/user/gotoes` at d9c89c7. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 645 tests passed, none skipped.
+
+Checked: `git diff f27d751 ba269e4 -- crates/gotoes-postgres MAPPING.md TIDY.md`.
+
+- **No ported test changed, so none is weakened or newly missing.** The only edit to shared test code is `read_all`'s deadline, which drops from 5 s to 3 s (`READ_DEADLINE`). That makes the tests stricter, not looser. The tests that wait on a held append or a lock keep `WAIT` (5 s, Go's `deliveryDeadline`).
+- **New tests match the Go source they cite.** Each asserts behaviour that source has:
+  - `basic_tests.rs`, the source that cannot connect: `get event by sequence: %w`, with the cause given once.
+  - `seam_tests.rs`, the refusing source: the fill's error is `fill gap at sequence %d` (`gap_fill.go`). The identity-sequence lookup's error is `look up the sequence of %s.seq on primary`; Go's `readSequenceBounds` returns it unwrapped on the primary path (`at_least_sequence.go:195`). The `checking the sequence on the primary failed:` prefix belongs only to the replica deadline path (phase G).
+  - `stream_error_tests.rs`, the mended row: Go's `orderedReader.failure` is returned on every later call (`ordered_reader.go:225-229`).
+  - `stream_error_tests.rs`, every at-least poll refused: `refuseUncommitted` runs on each `Next` until the check passes.
+- **Code changes.** `ReadError`'s connection text now writes the source's error once. Moving the persisted watermark to its own field changes no test.
+- **MAPPING.md and TIDY.md.** The changes are main's (B3, factoring review 810a76f) and E3 item 10 (`dead_code` expectations and `seq` copies). None changes the status of a Go test.
+
+The table of round 2 holds unchanged at this commit.
+
+
+## Round 2 record (f27d751c119625d5b4571bf9d7026122b1824db1): pass
 
 Go reference: `/home/user/gotoes` at d9c89c7. Rust: branch `slice-E3` at the commit above. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 641 tests passed, none skipped.
 
