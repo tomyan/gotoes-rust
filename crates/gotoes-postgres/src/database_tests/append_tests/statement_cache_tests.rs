@@ -130,6 +130,10 @@ impl ConnectionSource for RecordingPool<'_> {
             .push(text.to_owned());
         self.pool.remove_cached(text, types);
     }
+
+    fn discard(connection: Object) {
+        Pool::discard(connection);
+    }
 }
 
 /// A shape another appender prepares meanwhile.
@@ -315,6 +319,10 @@ impl ConnectionSource for RefusingPool {
 
     fn remove_cached(&self, text: &str, types: &[Type]) {
         self.0.remove_cached(text, types);
+    }
+
+    fn discard(connection: Object) {
+        Pool::discard(connection);
     }
 }
 
