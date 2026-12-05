@@ -107,7 +107,7 @@ impl Client {
 /// an `event_already_exists` answering an attempt after the first, for an
 /// event whose ID the client made, which no other append can hold.
 fn stored_by_an_earlier_attempt(answer: &Answer, id_given: bool) -> Option<Seq> {
-    if id_given || answer.attempt < 2 || answer.status.as_u16() < 400 {
+    if id_given || answer.attempt < 2 {
         return None;
     }
     match ErrorBody::decode(answer.status, &answer.body).ok()?.kind {

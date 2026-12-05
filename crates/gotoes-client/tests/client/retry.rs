@@ -262,3 +262,35 @@ async fn given_an_empty_id_stored_by_an_earlier_attempt_then_the_client_made_the
         .expect("stored by the first attempt");
     assert_eq!(appended, seq(12345));
 }
+
+#[tokio::test]
+async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let address = listener.local_addr().expect("an address");
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = [0; 1024];
+            let _read = stream.read(&mut request).await;
+            let head = "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"state\"";
+            let _written = stream.write_all(head.as_bytes()).await;
+        }
+    });
+    let client = Client::new(format!("http://{address}").parse().expect("a URL"))
+        .expect("a client")
+        .with_settings(Settings::default().with_retry_deadline(Duration::from_millis(150)));
+
+    let error = client.health().await.expect_err("cut off");
+
+    let Error::Transport(transport) = &error else {
+        panic!("not a transport error: {error:?}")
+    };
+    assert!(!transport.is_timeout());
+    assert!(
+        error
+            .to_string()
+            .starts_with("no answer to GET /v1/health: "),
+        "{error}"
+    );
+}

@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use gotoes::{StoreError, StoreErrorKind};
 
+use crate::exchange::Retry;
+
 /// A request that was not answered: the connection failed or broke, or
 /// the attempt passed its deadline. After the last attempt
 /// ([`Client`](crate::Client), "Retries") this is the error returned.
@@ -19,6 +21,9 @@ pub struct TransportError {
 /// Why an attempt got no answer.
 #[derive(Debug, Clone)]
 pub(crate) enum Failure {
+    /// The HTTP request could not be built from the base URL and the
+    /// route, so nothing was sent; another attempt would fail the same way.
+    Build(Arc<dyn StdError + Send + Sync>),
     /// No connection was made, so the request was not sent.
     Connect(Arc<dyn StdError + Send + Sync>),
     /// The request may have been sent: the connection broke, or the
@@ -42,15 +47,23 @@ impl TransportError {
         matches!(self.failure, Failure::TimedOut(_))
     }
 
-    /// Whether no connection was made, so the request was not sent.
-    pub(crate) const fn before_sending(&self) -> bool {
-        matches!(self.failure, Failure::Connect(_))
+    /// Whether another attempt may be made after this failure, for a
+    /// request sent again after the failures `retry` names.
+    pub(crate) fn may_retry(&self, retry: Retry) -> bool {
+        match self.failure {
+            Failure::Build(_) => false,
+            Failure::Connect(_) => true,
+            Failure::Exchange(_) | Failure::TimedOut(_) => retry == Retry::AfterAnyFailure,
+        }
     }
 }
 
 impl fmt::Display for TransportError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.failure {
+            Failure::Build(error) => {
+                write!(formatter, "no request for {}: {error}", self.route)
+            }
             Failure::Connect(error) => {
                 write!(formatter, "no connection for {}: {error}", self.route)
             }
@@ -66,7 +79,9 @@ impl StdError for TransportError {
     /// The HTTP library's error, when there is one.
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match &self.failure {
-            Failure::Connect(error) | Failure::Exchange(error) => Some(&**error),
+            Failure::Build(error) | Failure::Connect(error) | Failure::Exchange(error) => {
+                Some(&**error)
+            }
             Failure::TimedOut(_) => None,
         }
     }

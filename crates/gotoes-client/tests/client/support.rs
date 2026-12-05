@@ -78,13 +78,16 @@ impl Server {
     }
 
     /// A client of the server, whose attempts have 2 s and which makes no
-    /// attempt after 1 s, so that a test that fails ends within the test
-    /// deadline of 10 s (`.config/nextest.toml`).
+    /// attempt after 500 ms, enough for three attempts (at about 0, 100
+    /// and 300 ms), so that a test that fails ends within the test
+    /// deadline of 10 s (`.config/nextest.toml`), and a table of twenty
+    /// requests that are each retried until the deadline ends within the
+    /// mutation gate's 20 s.
     pub fn client(&self) -> Client {
         Client::new(self.url()).expect("a client").with_settings(
             Settings::default()
                 .with_request_timeout(Duration::from_secs(2))
-                .with_retry_deadline(Duration::from_secs(1)),
+                .with_retry_deadline(Duration::from_millis(500)),
         )
     }
 

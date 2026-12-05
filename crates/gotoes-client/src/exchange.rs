@@ -41,6 +41,13 @@ fn next_delay(delay: Duration) -> Duration {
     delay.saturating_mul(2).min(LAST_RETRY_DELAY)
 }
 
+/// Whether an attempt may start after waiting `delay`, `elapsed` after the
+/// first attempt started: when it would start no later than
+/// `retry_deadline` after the first.
+fn may_start(elapsed: Duration, delay: Duration, retry_deadline: Duration) -> bool {
+    elapsed.saturating_add(delay) <= retry_deadline
+}
+
 /// A request to send.
 pub(crate) struct Outgoing {
     pub(crate) method: Method,
@@ -118,8 +125,9 @@ impl Client {
                 Ok(received) => return answer(request, received, attempt),
                 Err(failure) => TransportError::new(&request.route(), failure),
             };
-            let allowed = request.retry == Retry::AfterAnyFailure || failure.before_sending();
-            if !allowed || started.elapsed().saturating_add(delay) > self.settings.retry_deadline {
+            if !failure.may_retry(request.retry)
+                || !may_start(started.elapsed(), delay, self.settings.retry_deadline)
+            {
                 return Err(failure.into());
             }
             tokio::time::sleep(delay).await;
@@ -159,7 +167,7 @@ impl Client {
         };
         builder
             .body(body)
-            .map_err(|error| Failure::Exchange(Arc::new(error)))
+            .map_err(|error| Failure::Build(Arc::new(error)))
     }
 
     /// Sends `request` and reads the whole response, up to the settings'
