@@ -4,7 +4,7 @@ use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
 
-use crate::ReadFilterError;
+use crate::{EmptyScope, ReadFilterError};
 
 #[cfg(test)]
 mod tests;
@@ -16,7 +16,7 @@ mod tests;
 /// Its text, its source and its [`StoreError`] kind are those of the error
 /// it holds (founder decision 43), as for `gotoes::Error`: `Display` writes
 /// the refusal's text, which is Go's, with the formatter passed on. It has
-/// no source: no [`ReadFilterError`] has one.
+/// no source: no [`ReadFilterError`] and no [`EmptyScope`] has one.
 ///
 /// # Examples
 ///
@@ -34,23 +34,28 @@ mod tests;
 pub enum Error {
     /// A read grant, a client's filters or their intersection was refused.
     ReadFilter(ReadFilterError),
+    /// A write grant was refused: its scope was empty.
+    EmptyScope(EmptyScope),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ReadFilter(refusal) => fmt::Display::fmt(refusal, formatter),
+            Self::EmptyScope(refusal) => fmt::Display::fmt(refusal, formatter),
         }
     }
 }
 
-/// No `source`: the one error it holds, a [`ReadFilterError`], has none.
+/// No `source`: no error it holds, a [`ReadFilterError`] or an
+/// [`EmptyScope`], has one.
 impl std::error::Error for Error {}
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
         match self {
             Self::ReadFilter(refusal) => refusal.kind(),
+            Self::EmptyScope(refusal) => refusal.kind(),
         }
     }
 }
@@ -58,5 +63,11 @@ impl StoreError for Error {
 impl From<ReadFilterError> for Error {
     fn from(refusal: ReadFilterError) -> Self {
         Self::ReadFilter(refusal)
+    }
+}
+
+impl From<EmptyScope> for Error {
+    fn from(refusal: EmptyScope) -> Self {
+        Self::EmptyScope(refusal)
     }
 }

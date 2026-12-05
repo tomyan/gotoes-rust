@@ -1,0 +1,29 @@
+//! The failure of a filter/map callback.
+
+use std::fmt;
+
+/// A filter/map callback's failure, which fails the read. `Display` gives
+/// Go's text, `event filter/map failed: ` and the callback's error
+/// (`authorise/filter_map.go:89`); the source is the callback's error, as
+/// Go wraps it with `%w`.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+    )
+)]
+#[derive(Debug)]
+pub(crate) struct FilterMapError<E>(pub(crate) E);
+
+impl<E: fmt::Display> fmt::Display for FilterMapError<E> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "event filter/map failed: {}", self.0)
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for FilterMapError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
