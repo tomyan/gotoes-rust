@@ -338,3 +338,14 @@ fn given_a_negative_batch_index_then_it_decodes_and_is_refused_as_not_earlier() 
         );
     }
 }
+
+#[test]
+fn given_a_refused_reference_then_its_batch_position_is_the_events_in_both_errors() {
+    use gotoes::StoreError;
+    let refusal = crate::BatchSeqRefError {
+        position: 4,
+        problem: crate::SeqRefProblem::NotEarlier { batch_index: 4 },
+    };
+    assert_eq!(refusal.batch_position(), Some(4));
+    assert_eq!(crate::Error::from(refusal).batch_position(), Some(4));
+}

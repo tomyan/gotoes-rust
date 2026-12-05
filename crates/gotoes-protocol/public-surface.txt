@@ -48,12 +48,14 @@ src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
 src/error.rs: MalformedErrorBody(ErrorDecodeError),
 src/error.rs: SeqRef(BatchSeqRefError),
+src/error.rs: QueryOptions(QueryOptionsError),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {}
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ErrorDecodeError> for Error {
 src/error.rs: impl From<BatchSeqRefError> for Error {
+src/error.rs: impl From<QueryOptionsError> for Error {
 src/error_body/kind/read.rs: impl ErrorKind {
 src/error_body/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body/kind.rs: #[non_exhaustive]
@@ -106,6 +108,8 @@ src/error_body/kind.rs: impl ErrorKind {
 src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn name(&self) -> &str {
 src/error_body/kind.rs: #[must_use]
+src/error_body/kind.rs: pub fn store_error_kind(&self) -> gotoes::StoreErrorKind {
+src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn status(&self) -> StatusCode {
 src/error_body/kind.rs: impl fmt::Display for ErrorKind {
 src/error_body.rs: pub use kind::ErrorKind;
@@ -147,12 +151,76 @@ src/lib.rs: pub use error::Error;
 src/lib.rs: pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 src/lib.rs: pub use health::{HealthEntry, HealthResponse};
 src/lib.rs: pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
+src/lib.rs: pub use query::{QueryFilter, QueryOptionsError, QueryRequest, QueryRequestOptions};
 src/lib.rs: pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
 src/lib.rs: pub use wire_name::WireName;
 src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
 src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 src/limits.rs: #[must_use]
 src/limits.rs: pub fn wait_timeout(requested: Option<Duration>, cap: Duration) -> Duration {
+src/query/options.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/query/options.rs: #[non_exhaustive]
+src/query/options.rs: pub enum QueryOptionsError {
+src/query/options.rs: StartSelectorConflict,
+src/query/options.rs: FromPrimaryOnLiveQuery,
+src/query/options.rs: AtLeastSequenceOnLiveQuery,
+src/query/options.rs: AtLeastSequenceNegative(i64),
+src/query/options.rs: AtLeastSequenceZero,
+src/query/options.rs: ToSequenceBelowOne(i64),
+src/query/options.rs: LatestNTooLarge(i64),
+src/query/options.rs: impl fmt::Display for QueryOptionsError {
+src/query/options.rs: impl std::error::Error for QueryOptionsError {}
+src/query/options.rs: impl StoreError for QueryOptionsError {
+src/query/options.rs: impl TryFrom<QueryRequestOptions> for QueryOptions {
+src/query/options.rs: impl QueryRequestOptions {
+src/query/options.rs: pub fn into_live(self) -> Result<QueryOptions, QueryOptionsError> {
+src/query.rs: pub use options::QueryOptionsError;
+src/query.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+src/query.rs: pub struct QueryRequest {
+src/query.rs: #[serde(skip_serializing_if = "Vec::is_empty")]
+src/query.rs: pub filters: Vec<QueryFilter>,
+src/query.rs: pub options: QueryRequestOptions,
+src/query.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+src/query.rs: pub struct QueryFilter {
+src/query.rs: #[serde(skip_serializing_if = "Vec::is_empty")]
+src/query.rs: pub owners: Vec<String>,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub namespace: Option<String>,
+src/query.rs: #[serde(skip_serializing_if = "Vec::is_empty")]
+src/query.rs: pub schema_types: Vec<String>,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub aggregate_type: Option<String>,
+src/query.rs: #[serde(skip_serializing_if = "Vec::is_empty")]
+src/query.rs: pub aggregate_ids: Vec<String>,
+src/query.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+src/query.rs: pub struct QueryRequestOptions {
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub since_sequence: Option<i64>,
+src/query.rs: #[serde(
+src/query.rs: skip_serializing_if = "Option::is_none",
+src/query.rs: serialize_with = "time_in_utc"
+src/query.rs: )]
+src/query.rs: pub from_time: Option<OffsetDateTime>,
+src/query.rs: #[serde(
+src/query.rs: rename = "from_interval_ms",
+src/query.rs: skip_serializing_if = "Option::is_none",
+src/query.rs: serialize_with = "whole_milliseconds"
+src/query.rs: )]
+src/query.rs: pub from_interval: Option<Duration>,
+src/query.rs: #[serde(skip_serializing_if = "is_false")]
+src/query.rs: pub from_now: bool,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub from_latest_schema_type: Option<String>,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub latest_n: Option<i64>,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub to_sequence: Option<i64>,
+src/query.rs: #[serde(skip_serializing_if = "is_false")]
+src/query.rs: pub from_primary: bool,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub at_least_sequence: Option<i64>,
+src/query.rs: impl From<QueryFilter> for Filter {
+src/query.rs: impl<'de> Deserialize<'de> for QueryRequest {
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/seq_ref.rs: #[non_exhaustive]
 src/seq_ref.rs: pub struct BatchSeqRefError {

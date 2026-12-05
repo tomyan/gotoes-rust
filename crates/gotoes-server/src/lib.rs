@@ -1,9 +1,11 @@
 //! GoToES HTTP server: the event store boundary. This crate is a port of the Go package `sse` and of the server the wire protocol specifies; `MAPPING.md` at the repository root lists each Go item and its form here.
 //!
-//! So far it holds only the parts of `sse` that need no HTTP: the frames,
-//! the query options a connection uses, the observation values and the
-//! settings, with the limits of `PROTOCOL.md` section 11. The handler and
-//! the rest of the server come in later slices.
+//! It holds the routes of `PROTOCOL.md` version 1 for a single append, a
+//! batch append and a historical query ([`Server`]), the server's limits of
+//! section 11, and the parts of `sse` that need no HTTP: the frames, the
+//! query options a connection uses, the observation values and the
+//! settings. The stream route, the reads by sequence, the wait, health and
+//! authorisation come in later slices.
 //!
 //! # Examples
 //!
@@ -31,6 +33,8 @@ mod non_zero_duration;
 mod observability;
 mod request_error;
 mod resume;
+mod routes;
+mod server;
 mod settings;
 #[cfg(test)]
 mod table_tests;
@@ -42,4 +46,5 @@ pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 pub use observability::{CloseReason, Observation, ObservationKind};
 pub use request_error::StreamRequestError;
 pub use resume::stream_options;
+pub use server::Server;
 pub use settings::StreamSettings;

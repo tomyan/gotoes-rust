@@ -63,6 +63,11 @@ impl StoreError for PrepareError {
     fn kind(&self) -> StoreErrorKind {
         self.cause.kind()
     }
+
+    /// The position of the event refused.
+    fn batch_position(&self) -> Option<usize> {
+        Some(self.position)
+    }
 }
 
 /// Why an event could not be prepared.
@@ -100,6 +105,12 @@ pub enum PrepareCause {
     /// The expiry, converted to UTC, is outside the years `OffsetDateTime`
     /// holds. No Go form.
     ExpiryOutOfRange(OffsetDateTime),
+    /// An encoded payload gives one marker for more than one of its
+    /// references. No Go form: Go draws a marker for each reference.
+    MarkerRepeated {
+        /// The marker.
+        marker: i64,
+    },
 }
 
 impl PrepareCause {
@@ -117,7 +128,9 @@ impl PrepareCause {
     fn kind(&self) -> StoreErrorKind {
         match self {
             Self::ReservedKey(error) => error.kind(),
-            Self::BatchIndexOutOfBounds { .. } => StoreErrorKind::InvalidSeqRef,
+            Self::BatchIndexOutOfBounds { .. } | Self::MarkerRepeated { .. } => {
+                StoreErrorKind::InvalidSeqRef
+            }
             Self::Markers(error) => error.kind(),
             _ => StoreErrorKind::Other,
         }
@@ -149,6 +162,12 @@ impl fmt::Display for PrepareCause {
             Self::ExpiryOutOfRange(time) => {
                 write!(formatter, "erasure time {time} has no UTC form")
             }
+            Self::MarkerRepeated { marker } => {
+                write!(
+                    formatter,
+                    "marker {marker} is given for more than one reference"
+                )
+            }
         }
     }
 }
@@ -178,6 +197,9 @@ impl PartialEq for PrepareCause {
                     sequences: other_sequences,
                 },
             ) => batch_index == other_index && sequences == other_sequences,
+            (Self::MarkerRepeated { marker }, Self::MarkerRepeated { marker: other }) => {
+                marker == other
+            }
             (Self::AggregateTypeRequired, Self::AggregateTypeRequired)
             | (Self::AggregateIdRequired, Self::AggregateIdRequired) => true,
             _ => false,

@@ -215,6 +215,24 @@ impl StoreError for Error {
             _ => None,
         }
     }
+
+    /// The reason of a conflict; `None` otherwise.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        match self {
+            Self::IdempotencyConflict { reason, .. } => Some(*reason),
+            _ => None,
+        }
+    }
+
+    /// The position of the event refused while the batch was prepared;
+    /// `None` otherwise, a duplicate included, as Go's errors carry none.
+    fn batch_position(&self) -> Option<usize> {
+        match self {
+            Self::Prepare(error) => error.batch_position(),
+            Self::SeqRef { position, .. } => Some(*position),
+            _ => None,
+        }
+    }
 }
 
 impl From<PrepareError> for Error {
