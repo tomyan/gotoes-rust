@@ -1,14 +1,12 @@
-//! Start positions and the upper bound of a historical read. Go: the
-//! historical cases of `RunStartPositionContract`
-//! (`internal/testutil/start_position_contract.go`), which
-//! `memorystore/start_position_test.go` runs, and the memory store's
-//! `LatestN` cut (`memorystore/store.go`).
+//! Start positions and the upper bound of a historical read, beyond Go's
+//! contract: the memory store's `LatestN` cut (`memorystore/store.go`) and
+//! the reads Go's contract does not make. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use std::num::NonZeroU32;
 use std::time::Duration as StdDuration;
 
 use gotoes::{Clock, EventParams, Filter, Owners, QueryOptions, Seq, Start};
-use time::UtcOffset;
 
 use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
@@ -56,68 +54,12 @@ fn latest(n: u32) -> Start {
     Start::LatestN(NonZeroU32::new(n).expect("not zero"))
 }
 
-// Go: RunStartPositionContract, "Given authorised events when queried without a selector then the
-// scope is returned from the beginning"
-#[test]
-fn given_no_start_when_read_then_the_scope_is_returned_from_the_beginning() {
-    let store = MemoryStore::new();
-    append(&store, "a-first", "scope-a");
-    append(&store, "b-first", "scope-b");
-    append(&store, "a-second", "scope-a");
-    let scope_a = Filter::default().with_owners(Owners::Only(vec!["scope-a".to_owned()]));
-
-    assert_eq!(
-        read(&store, &[scope_a], &QueryOptions::default()),
-        ["a-first", "a-second"]
-    );
-}
-
-// Go: RunStartPositionContract, "Given a sequence boundary when queried since that sequence then
-// only later events are returned"
-#[test]
-fn given_a_start_after_a_sequence_when_read_then_only_later_events_are_returned() {
-    let store = MemoryStore::new();
-    let boundary = append(&store, "first", "scope-a");
-    append(&store, "second", "scope-a");
-    append(&store, "third", "scope-a");
-
-    assert_eq!(
-        read(&store, &[], &from(Start::AfterSeq(boundary))),
-        ["second", "third"]
-    );
-}
-
 #[test]
 fn given_a_start_after_the_highest_sequence_when_read_then_nothing_is_returned() {
     let store = MemoryStore::new();
     let last = append(&store, "first", "scope-a");
 
     assert!(read(&store, &[], &from(Start::AfterSeq(last))).is_empty());
-}
-
-// Go: RunStartPositionContract, "Given visible events when a historical query starts from now then
-// it returns an empty result"
-#[test]
-fn given_a_start_from_now_when_read_historically_then_nothing_is_returned() {
-    let store = MemoryStore::new();
-    append(&store, "before", "scope-a");
-
-    assert!(read(&store, &[], &from(Start::Now)).is_empty());
-}
-
-// Go: RunStartPositionContract, "Given lower and upper sequence bounds when queried then the
-// inclusive upper bound is honoured"
-#[test]
-fn given_lower_and_upper_sequence_bounds_when_read_then_the_upper_bound_is_inclusive() {
-    let store = MemoryStore::new();
-    let lower = append(&store, "first", "scope-a");
-    append(&store, "second", "scope-a");
-    let upper = append(&store, "third", "scope-a");
-    append(&store, "fourth", "scope-a");
-
-    let bounded = from(Start::AfterSeq(lower)).with_to_seq(upper);
-
-    assert_eq!(read(&store, &[], &bounded), ["second", "third"]);
 }
 
 #[test]
@@ -130,46 +72,6 @@ fn given_only_an_upper_bound_when_read_then_events_up_to_it_are_returned() {
     let bounded = QueryOptions::default().with_to_seq(upper);
 
     assert_eq!(read(&store, &[], &bounded), ["first", "second"]);
-}
-
-// Go: RunStartPositionContract (runTimeStartContract), "Given events around a time boundary when
-// queried FromTime then the boundary is inclusive and earlier events are excluded"
-#[test]
-fn given_a_start_at_an_events_creation_time_in_another_zone_when_read_then_it_and_later_events_are_returned()
- {
-    let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
-    append(&store, "earlier", "scope-a");
-    clock.advance(BETWEEN_APPENDS);
-    let boundary = append(&store, "boundary", "scope-a");
-    let created = store
-        .event_by_seq_now(boundary)
-        .expect("stored")
-        .metadata
-        .created;
-    append(&store, "later", "scope-a");
-    let in_tokyo = created.to_offset(UtcOffset::from_hms(9, 0, 0).expect("an offset"));
-
-    assert_eq!(
-        read(&store, &[], &from(Start::Time(in_tokyo))),
-        ["boundary", "later"]
-    );
-}
-
-// Go: RunStartPositionContract (runTimeStartContract), "Given events outside and inside an interval
-// when queried FromInterval then only the current window is returned". Go's window is 100 ms and
-// its wait 150 ms (intervalCaseWindow, intervalCaseSleep), on a clock the test moves.
-#[test]
-fn given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned() {
-    let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
-    append(&store, "outside", "scope-a");
-    clock.advance(INTERVAL_WAIT);
-    append(&store, "inside", "scope-a");
-
-    let window = from(Start::Interval(INTERVAL_WINDOW));
-
-    assert_eq!(read(&store, &[], &window), ["inside"]);
 }
 
 // The memory store's `LatestN` cut (memorystore/store.go, QueryEvents): the last n events the read

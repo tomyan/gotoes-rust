@@ -1,16 +1,16 @@
-//! Sequence references in a batch, as written and as stored. Go: the cases
+//! Sequence references in a batch, as written and as stored. Go: the case
 //! of `RunSeqRefEncodingContract` (`internal/testutil/seq_ref_encoding_contract.go`)
-//! that `memorystore/seq_ref_encoding_test.go` runs, and of
-//! `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`)
-//! for `AddEvent` and `AddEventBatch`.
+//! that needs a marker the test chooses, which only this crate's private
+//! constructor gives, and the cases Go's contract does not have. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use gotoes::{
     EventParams, EventSeqRef, IdempotencyConflictReason, Payload, StoreError, StoreErrorKind,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::fixture_tests::Blocking;
-use crate::fixture_tests::{all_events, quote, seq, step, store_with_marker};
+use crate::fixture_tests::{all_events, quote, seq, store_with_marker};
 use crate::{Error, MemoryStore};
 
 /// Go's `fixedSeqRefMarker`.
@@ -26,18 +26,6 @@ struct Noted {
 
 impl Payload for Noted {
     const SCHEMA_TYPE: &'static str = "seq_ref_noted_v1";
-}
-
-/// Go's `SeqRefEmbedded`: the reference's field beside the others.
-#[derive(Debug, Clone, Serialize)]
-struct Embedded {
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    reference: Option<EventSeqRef>,
-    note: String,
-}
-
-impl Payload for Embedded {
-    const SCHEMA_TYPE: &'static str = "seq_ref_embedded_v1";
 }
 
 /// Go's `SeqRefAny`: a reference, or any JSON value in its place.
@@ -58,13 +46,6 @@ impl Payload for Any {
     const SCHEMA_TYPE: &'static str = "seq_ref_any_v1";
 }
 
-/// The reference as read back.
-#[derive(Deserialize)]
-struct Read {
-    #[serde(rename = "ref")]
-    reference: EventSeqRef,
-}
-
 fn params<P: Payload>(payload: P) -> EventParams<P> {
     EventParams::new("item", "one", payload)
         .with_owner("seqref")
@@ -76,16 +57,6 @@ fn noted(reference: Option<usize>, note: &str) -> Noted {
         reference: reference.map(EventSeqRef::new),
         note: note.to_owned(),
     }
-}
-
-/// Go's `seqRefBatchWithRepeat`: a first event, a second that refers to
-/// it, and a third under the second's key.
-fn with_repeat<P: Payload>(first: P, second: P, third: P) -> Vec<EventParams<P>> {
-    vec![
-        params(first),
-        params(second).with_id("repeated"),
-        params(third).with_id("repeated"),
-    ]
 }
 
 // Go: RunSeqRefEncodingContract, "Given a batch whose second event carries its marker's digits in
@@ -108,72 +79,6 @@ fn given_a_marker_whose_digits_are_in_another_field_when_appended_then_it_is_ref
     );
     assert_eq!(refused.kind(), StoreErrorKind::InvalidSeqRef);
     assert!(all_events(&store).is_empty());
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch whose second event shows its reference to the
-// first when appended then it reads back with the first's sequence"
-#[test]
-fn given_a_shown_reference_when_appended_then_it_reads_back_with_the_first_events_sequence() {
-    let store = MemoryStore::new();
-    store
-        .add_event_now(quote("earlier", "acme"))
-        .expect("appended");
-
-    let seqs = store
-        .add_batch_now([
-            params(noted(None, "first")),
-            params(noted(Some(0), "second")),
-        ])
-        .expect("appended");
-
-    let stored = store.event_by_seq_now(seqs[1]).expect("stored");
-    let read: Read = serde_json::from_str(stored.data.get()).expect("a reference");
-    assert_eq!(read.reference.seq(), Some(seqs[0]));
-    assert_eq!(seqs[0], seq(2));
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch whose second event embeds its reference beside
-// other fields when appended then it reads back with the first's sequence"
-#[test]
-fn given_an_embedded_reference_when_appended_then_it_reads_back_with_the_first_events_sequence() {
-    let store = MemoryStore::new();
-    store
-        .add_event_now(quote("earlier", "acme"))
-        .expect("appended");
-    let embedded = |reference: Option<usize>, note: &str| Embedded {
-        reference: reference.map(EventSeqRef::new),
-        note: note.to_owned(),
-    };
-
-    let seqs = store
-        .add_batch_now([
-            params(embedded(None, "first")),
-            params(embedded(Some(0), "second")),
-        ])
-        .expect("appended");
-
-    let stored = store.event_by_seq_now(seqs[1]).expect("stored");
-    assert_eq!(stored.data.get(), r#"{"batch_index":2,"note":"second"}"#);
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch with a shown reference appended twice when the
-// second append is classified then it is an identical retry, not a conflict"
-#[test]
-fn given_a_batch_with_a_reference_appended_twice_then_the_retry_already_exists_at_the_first_sequence()
- {
-    let store = MemoryStore::new();
-    let batch = || {
-        [
-            params(noted(None, "first")).with_id("first"),
-            params(noted(Some(0), "second")).with_id("second"),
-        ]
-    };
-    let seqs = store.add_batch_now(batch()).expect("appended");
-
-    let retry = store.add_batch_now(batch()).expect_err("a retry");
-
-    assert_eq!(retry, Error::EventAlreadyExists { seq: Some(seqs[0]) });
-    assert_eq!(all_events(&store).len(), 2);
 }
 
 #[test]
@@ -207,88 +112,8 @@ fn given_a_stored_referencing_event_when_retried_with_another_target_then_it_con
     );
 }
 
-// Go: RunSeqRefEncodingContract, "Given a batch that repeats a referencing event's key with the
-// same payload when appended then it is a duplicate at sequence 0 on both stores, not a conflict"
-#[test]
-fn given_a_referencing_events_key_repeated_with_the_same_payload_then_it_already_exists_at_no_sequence()
- {
-    let store = MemoryStore::new();
-
-    let refused = store.add_batch_now(with_repeat(
-        noted(None, "first"),
-        noted(Some(0), "same"),
-        noted(Some(0), "same"),
-    ));
-
-    assert_eq!(refused, Err(Error::EventAlreadyExists { seq: None }));
-    assert!(all_events(&store).is_empty());
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch that repeats a referencing event's key with a
-// different payload when appended then it is a conflict on both stores"
-#[test]
-fn given_a_referencing_events_key_repeated_with_another_payload_then_it_conflicts_at_no_sequence() {
-    let store = MemoryStore::new();
-
-    let refused = store.add_batch_now(with_repeat(
-        noted(None, "first"),
-        noted(Some(0), "one"),
-        noted(Some(0), "two"),
-    ));
-
-    assert_eq!(
-        refused,
-        Err(Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
-    );
-    assert!(all_events(&store).is_empty());
-}
-
 fn any(reference: AnyRef) -> Any {
     Any { reference }
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch that repeats a referencing event's key with a
-// literal equal to the reference as written when appended then it is a duplicate at sequence 0
-// on both stores"
-#[test]
-fn given_a_repeat_whose_literal_equals_the_reference_as_written_then_it_already_exists_at_no_sequence()
- {
-    let store = MemoryStore::new();
-
-    let refused = store.add_batch_now(with_repeat(
-        any(AnyRef::Literal(serde_json::json!("first"))),
-        any(AnyRef::Reference(EventSeqRef::new(0))),
-        any(AnyRef::Literal(serde_json::json!({"batch_index": 0}))),
-    ));
-
-    assert_eq!(refused, Err(Error::EventAlreadyExists { seq: None }));
-    assert!(all_events(&store).is_empty());
-}
-
-// Go: RunSeqRefEncodingContract, "Given a batch that repeats a referencing event's key with a
-// literal equal to the sequence it would take when appended then it is a conflict on both stores"
-#[test]
-fn given_a_repeat_whose_literal_equals_the_sequence_it_would_take_then_it_conflicts_at_no_sequence()
-{
-    let store = MemoryStore::new();
-
-    let refused = store.add_batch_now(with_repeat(
-        any(AnyRef::Literal(serde_json::json!("first"))),
-        any(AnyRef::Reference(EventSeqRef::new(0))),
-        any(AnyRef::Literal(serde_json::json!({"batch_index": 1}))),
-    ));
-
-    assert_eq!(
-        refused,
-        Err(Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
-    );
-    assert!(all_events(&store).is_empty());
 }
 
 #[test]
@@ -343,41 +168,6 @@ fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored
         })
     );
     assert_eq!(all_events(&store).len(), 2);
-}
-
-// Go: RunReservedKeyContract, the AddEvent and AddEventBatch cases
-#[test]
-fn given_an_event_under_a_reserved_key_when_appended_alone_or_in_a_batch_then_it_is_refused_naming_the_key()
- {
-    for aggregate_type in ["watermark", "system"] {
-        let reserved = || {
-            EventParams::new(aggregate_type, "contiguous", step("reserved"))
-                .with_owner("system")
-                .with_namespace("system")
-        };
-        let store = MemoryStore::new();
-
-        let alone = store.add_event_now(reserved()).expect_err("refused");
-        let in_batch = store
-            .add_batch_now([
-                EventParams::new("ordering", "a", step("ordinary")),
-                reserved(),
-            ])
-            .expect_err("refused");
-
-        for refused in [alone, in_batch] {
-            let text = refused.to_string();
-            assert!(text.contains("reserved"), "{text}");
-            assert!(
-                text.contains(&format!(
-                    r#"namespace "system", aggregate type "{aggregate_type}""#
-                )),
-                "{text}"
-            );
-            assert_eq!(refused.kind(), StoreErrorKind::ReservedKey);
-        }
-        assert!(all_events(&store).is_empty());
-    }
 }
 
 #[test]

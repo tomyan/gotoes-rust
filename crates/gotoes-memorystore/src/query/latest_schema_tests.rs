@@ -1,7 +1,6 @@
-//! A historical read from each filter's last event of a schema type. Go:
-//! the historical cases of `RunFromLatestSchemaTypeContract`
-//! (`internal/testutil/from_latest_schema_type_contract.go`), which
-//! `memorystore/from_latest_schema_type_test.go` runs.
+//! A historical read from each filter's last event of a schema type: the
+//! reads Go's `RunFromLatestSchemaTypeContract` does not make. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use gotoes::{Clock, ErasureConfig, EventParams, Filter, Owners, Payload, QueryOptions, Start};
 use serde::Serialize;
@@ -64,21 +63,6 @@ fn read<C: Clock + 'static>(
     ids(&store.read_events(filters, options).expect("read"))
 }
 
-// Go: "Given one scope with a boundary when queried from the latest schema type then the boundary
-// and tail are returned"
-#[test]
-fn given_one_scope_with_a_boundary_then_the_boundary_and_tail_are_returned() {
-    let store = MemoryStore::new();
-    tail(&store, "before", "scope-a", "domain");
-    boundary(&store, "boundary", "scope-a", "rollup");
-    tail(&store, "tail", "scope-a", "domain");
-
-    assert_eq!(
-        read(&store, &[owner("scope-a")], &from_latest()),
-        ["boundary", "tail"]
-    );
-}
-
 #[test]
 fn given_two_boundaries_then_the_read_starts_from_the_last() {
     let store = MemoryStore::new();
@@ -88,89 +72,6 @@ fn given_two_boundaries_then_the_read_starts_from_the_last() {
     tail(&store, "tail", "scope-a", "domain");
 
     assert_eq!(read(&store, &[], &from_latest()), ["boundary", "tail"]);
-}
-
-// Go: "Given a scope without a boundary when queried from the latest schema type then the branch
-// starts from the beginning"
-#[test]
-fn given_a_scope_without_a_boundary_then_the_read_starts_from_the_beginning() {
-    let store = MemoryStore::new();
-    tail(&store, "first", "scope-a", "domain");
-    tail(&store, "second", "scope-a", "domain");
-
-    assert_eq!(
-        read(&store, &[owner("scope-a")], &from_latest()),
-        ["first", "second"]
-    );
-}
-
-// Go: "Given another owner's events and no boundary when queried from the latest schema type then
-// only the filtered owner's events are returned"
-#[test]
-fn given_another_owners_events_and_no_boundary_then_only_the_filtered_owners_are_returned() {
-    let store = MemoryStore::new();
-    tail(&store, "a-first", "scope-a", "domain");
-    tail(&store, "b-first", "scope-b", "domain");
-    tail(&store, "a-second", "scope-a", "domain");
-
-    assert_eq!(
-        read(&store, &[owner("scope-a")], &from_latest()),
-        ["a-first", "a-second"]
-    );
-}
-
-// Go: "Given another owner's events after the boundary when queried from the latest schema type
-// then the tail holds only the filtered owner's events"
-#[test]
-fn given_another_owners_events_after_the_boundary_then_the_tail_holds_only_the_filtered_owners() {
-    let store = MemoryStore::new();
-    boundary(&store, "a-boundary", "scope-a", "rollup");
-    tail(&store, "b-tail", "scope-b", "domain");
-    tail(&store, "a-tail", "scope-a", "domain");
-
-    assert_eq!(
-        read(&store, &[owner("scope-a")], &from_latest()),
-        ["a-boundary", "a-tail"]
-    );
-}
-
-// Go: "Given scopes with different boundaries when queried from the latest schema type then each
-// branch contributes its own boundary and tail"
-#[test]
-fn given_scopes_with_different_boundaries_then_each_filter_contributes_its_own_boundary_and_tail() {
-    let store = MemoryStore::new();
-    tail(&store, "a-before", "scope-a", "domain");
-    boundary(&store, "b-boundary", "scope-b", "rollup");
-    tail(&store, "b-tail", "scope-b", "domain");
-    boundary(&store, "a-boundary", "scope-a", "rollup");
-    tail(&store, "a-tail", "scope-a", "domain");
-
-    assert_eq!(
-        read(
-            &store,
-            &[owner("scope-a"), owner("scope-b")],
-            &from_latest()
-        ),
-        ["b-boundary", "b-tail", "a-boundary", "a-tail"]
-    );
-}
-
-// Go: "Given overlapping branches when queried from the latest schema type then matching events are
-// emitted once in global sequence order"
-#[test]
-fn given_overlapping_filters_then_each_event_is_returned_once_in_sequence_order() {
-    let store = MemoryStore::new();
-    boundary(&store, "boundary", "scope-a", "shared");
-    tail(&store, "tail", "scope-a", "shared");
-
-    assert_eq!(
-        read(
-            &store,
-            &[owner("scope-a"), Filter::default().with_namespace("shared")],
-            &from_latest()
-        ),
-        ["boundary", "tail"]
-    );
 }
 
 #[test]
@@ -186,22 +87,6 @@ fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_a
     // The last boundary of the owner is b-boundary: the filter's schema
     // types are left out when the boundary is found.
     assert_eq!(read(&store, &[tails_of_a], &from_latest()), ["b-boundary"]);
-}
-
-// Go: "Given the boundary type is absent from the tail filter when queried from the latest schema
-// type then the boundary and later tail types are returned"
-#[test]
-fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_later_tails_are_returned() {
-    let store = MemoryStore::new();
-    tail(&store, "before", "scope-a", "domain");
-    boundary(&store, "boundary", "scope-a", "rollup");
-    tail(&store, "tail", "scope-a", "domain");
-    let tails_of_a = owner("scope-a").with_schema_types([Tail::SCHEMA_TYPE]);
-
-    assert_eq!(
-        read(&store, &[tails_of_a], &from_latest()),
-        ["boundary", "tail"]
-    );
 }
 
 #[test]

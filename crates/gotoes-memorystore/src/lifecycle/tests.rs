@@ -1,39 +1,21 @@
 //! Starting and closing the store, its erasure loop, and its health. Go:
-//! `RunStoreLifecycleContract` (`internal/testutil/store_lifecycle_*.go`,
-//! which `memorystore/store_lifecycle_test.go` runs),
 //! `memorystore/erase_expired_sweep_test.go` and
-//! `memorystore/health_test.go`.
+//! `memorystore/health_test.go`, and the start's refusal outside a Tokio
+//! runtime. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use std::task::Poll;
 use std::time::Duration;
 
 use gotoes::{
-    Clock, ErasureConfig, EventParams, EventStore, HealthReporter, HealthState, QueryOptions, Seq,
-    Start, StoreError, StoreErrorKind,
+    Clock, ErasureConfig, EventParams, EventStore, HealthReporter, HealthState, Seq, Start,
 };
 use time::macros::datetime;
 
 use super::{EXPIRED_ERASURE_INTERVAL, next_due};
-use crate::fixture_tests::{
-    Blocking, Now, live_from, next, next_seqs, ordering, quote_received, ready, seq, started,
-    stored_ids,
-};
+use crate::fixture_tests::{Now, live_from, quote_received, ready, stored_ids};
 use crate::{Error, MemoryStore, StartError};
 use gotoes_testkit::ManualClock;
-
-/// Go's `liveSelectors` (`internal/testutil/store_lifecycle_contract.go`),
-/// with `Interval` beside `Time`.
-fn live_selectors() -> Vec<Start> {
-    vec![
-        Start::Beginning,
-        Start::AfterSeq(seq(1)),
-        Start::LatestN(std::num::NonZeroU32::MIN),
-        Start::Now,
-        Start::Time(time::OffsetDateTime::now_utc() - Duration::from_hours(1)),
-        Start::Interval(Duration::from_hours(1)),
-        Start::LatestOfSchemaType("contract_boundary_v1".to_owned()),
-    ]
-}
 
 /// Go's `requireLiveRefused`: a live read's first two items are `refusal`.
 fn assert_live_refused(store: &MemoryStore, start: &Start, refusal: &Error) {
@@ -44,134 +26,6 @@ fn assert_live_refused(store: &MemoryStore, start: &Start, refusal: &Error) {
             other => panic!("{start:?}, read {read}: {other:?}"),
         }
     }
-}
-
-// Go: RunStoreLifecycleContract, "Given an unstarted store, when a live <selector> stream is read,
-// then Next returns ErrStoreNotStarted", and "Given a closed store, when a live <selector> stream
-// is read, then Next returns ErrStoreClosed", for each selector
-#[tokio::test]
-async fn given_an_unstarted_or_a_closed_store_when_a_live_read_is_made_with_each_start_then_every_read_is_refused()
- {
-    for start in live_selectors() {
-        let unstarted = MemoryStore::new();
-        unstarted
-            .add_event(ordering("before", "a"))
-            .await
-            .expect("appended");
-        assert_live_refused(&unstarted, &start, &Error::StoreNotStarted);
-
-        let closed = MemoryStore::new();
-        closed
-            .add_event(ordering("before", "a"))
-            .await
-            .expect("appended");
-        closed.start().expect("started");
-        closed.close();
-        assert_live_refused(&closed, &start, &Error::StoreClosed);
-    }
-    assert_eq!(Error::StoreClosed.kind(), StoreErrorKind::StoreClosed);
-    assert_eq!(Error::StoreClosed.to_string(), "store closed");
-}
-
-// Go: RunStoreLifecycleContract, "Given a started store, when a live stream is read, then it
-// delivers the appended events"
-#[tokio::test]
-async fn given_a_started_store_when_a_live_read_is_made_then_it_delivers_the_appended_events() {
-    let store = started();
-    let first = store
-        .add_event(ordering("first", "a"))
-        .await
-        .expect("appended");
-    let mut stream = live_from(&store, Vec::new(), Start::Beginning);
-    assert_eq!(next_seqs(&mut stream, 1).await, [first.get()]);
-
-    let second = store
-        .add_event(ordering("second", "a"))
-        .await
-        .expect("appended");
-
-    assert_eq!(next_seqs(&mut stream, 1).await, [second.get()]);
-}
-
-// Go: RunStoreLifecycleContract, "Given an idle live stream with unread events, when the store is
-// closed, then Next returns ErrStreamClosed", and "Given several live streams and one the reader
-// closed itself, when the store is closed, then every stream's Next returns ErrStreamClosed"
-#[tokio::test]
-async fn given_live_streams_with_unread_events_and_one_dropped_when_the_store_is_closed_then_each_reads_stream_closed()
- {
-    let store = started();
-    let mut streams: Vec<_> = (0..3)
-        .map(|_| live_from(&store, Vec::new(), Start::Beginning))
-        .collect();
-    drop(streams.remove(1));
-    store
-        .add_event(ordering("unread", "a"))
-        .await
-        .expect("appended");
-
-    store.close();
-
-    assert_eq!(store.shared().subscribers().len(), 0);
-    for stream in &mut streams {
-        for _ in 0..2 {
-            assert_eq!(next(stream).await.map(|_| ()), Err(Error::StreamClosed));
-        }
-    }
-    assert_eq!(Error::StreamClosed.kind(), StoreErrorKind::StreamClosed);
-    assert_eq!(Error::StreamClosed.to_string(), "stream closed");
-}
-
-// Go: RunStoreLifecycleContract, "Given an unstarted store, when events are appended and read
-// historically, then both work" and "Given a closed store, when events are appended and read
-// historically, then both work"
-#[tokio::test]
-async fn given_a_closed_store_when_events_are_appended_and_read_historically_then_both_work() {
-    let store = started();
-    store
-        .add_event(ordering("first", "a"))
-        .await
-        .expect("appended");
-    store.close();
-    store
-        .add_event(ordering("second", "a"))
-        .await
-        .expect("appended");
-
-    let read = store
-        .read_events(&[], &QueryOptions::default())
-        .expect("read");
-
-    assert_eq!(crate::fixture_tests::ids(&read), ["first", "second"]);
-    let first = store.event_by_seq(seq(1)).await.expect("the first");
-    assert_eq!(first.metadata.id, "first");
-    assert_eq!(first.metadata.seq, seq(1));
-}
-
-// Go: RunStoreLifecycleContract, "Given a started store, when Start is called again, then it
-// returns an error naming the started state", "Given a closed store, when Start is called, then it
-// returns an error naming the closed state", "Given a closed store, when Close is called again,
-// then it returns nil" and "Given an unstarted store, when Close is called, then it returns nil and
-// live reads report ErrStoreClosed"
-#[tokio::test]
-async fn given_each_state_when_started_or_closed_then_go_s_transitions_hold() {
-    let store = started();
-    assert_eq!(store.start(), Err(StartError::AlreadyStarted));
-    assert_eq!(
-        StartError::AlreadyStarted.to_string(),
-        "memorystore: store already started"
-    );
-    store.close();
-    store.close();
-    assert_eq!(store.start(), Err(StartError::Closed));
-    assert_eq!(
-        StartError::Closed.to_string(),
-        "memorystore: store closed; a closed store cannot be started"
-    );
-
-    let never_started = MemoryStore::new();
-    never_started.close();
-    assert_live_refused(&never_started, &Start::Beginning, &Error::StoreClosed);
-    assert_eq!(never_started.start(), Err(StartError::Closed));
 }
 
 // Not in Go: start outside a Tokio runtime is refused and leaves the store unstarted.

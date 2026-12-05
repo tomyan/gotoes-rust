@@ -3,10 +3,8 @@
 //! and states, and the sequence a duplicate carries. Go:
 //! `TestStore_WaitForSequence`, `TestLiveStream_GetChannel`,
 //! `TestLiveStream_GetChannelWithOptions`, `TestHistoricalStream_GetChannel`
-//! (`memorystore/store_extended_test.go`), `RunSnapshotAppendContract`
-//! (`internal/testutil/snapshot_append_contract.go`) and the
-//! `AppendEventFromSnapshot` cases of `RunReservedKeyContract`
-//! (`internal/testutil/reserved_key_contract.go`).
+//! (`memorystore/store_extended_test.go`). The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use std::convert::Infallible;
 use std::task::Poll;
@@ -211,50 +209,6 @@ async fn given_a_live_read_then_it_is_never_terminated_and_its_debug_names_its_p
     );
 }
 
-// Go: RunSnapshotAppendContract, "Given a snapshot append whose builder is running, when another
-// writer appends to the snapshot's scope, then that append completes before the builder returns".
-// Go's bound is snapshotWaitBound, 2 s; here the test's deadline.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn given_a_snapshot_builder_running_when_another_writer_appends_then_that_append_completes_first()
- {
-    let store = MemoryStore::new();
-    store
-        .add_event(ordering("before", "a"))
-        .await
-        .expect("appended");
-    let scope = vec![Filter::default().with_aggregate_ids(["a"])];
-    let writer = store.clone();
-
-    let built = store
-        .append_event_from_snapshot(scope, move |snapshot| {
-            let writer = writer.clone();
-            async move {
-                let held: Vec<_> = snapshot.collect().await;
-                assert_eq!(held.len(), 1, "the snapshot holds the event before");
-                append_during(writer).await;
-                Ok::<_, Infallible>(ordering("built", "rollup"))
-            }
-        })
-        .await;
-
-    assert_eq!(built, Ok(seq(3)));
-    assert_eq!(
-        ids(&crate::fixture_tests::all_events(&store)),
-        ["before", "during", "built"]
-    );
-}
-
-/// Appends on another task, which must finish within the test's deadline
-/// while the snapshot builder that called this has not returned.
-async fn append_during(writer: MemoryStore) {
-    let during = tokio::spawn(async move { writer.add_event(ordering("during", "a")).await });
-    let appended = tokio::time::timeout(DEADLINE, during).await;
-    assert!(
-        matches!(appended, Ok(Ok(Ok(_)))),
-        "an append waited for the builder"
-    );
-}
-
 // Go: AppendEventFromSnapshot (memorystore/snapshot_append.go): the snapshot holds the visible
 // events the filters accept, and the builder's error is returned unchanged.
 #[tokio::test]
@@ -296,47 +250,6 @@ async fn given_filters_when_a_snapshot_is_built_then_it_holds_the_visible_events
             .map(|events| events.len()),
         Ok(3)
     );
-}
-
-// Go: RunReservedKeyContract, "Given an application event under namespace system and aggregate type
-// <type>, when appended with AppendEventFromSnapshot, then it is refused naming the key and nothing
-// is written", for both reserved aggregate types
-#[tokio::test]
-async fn given_a_snapshot_built_event_under_a_reserved_key_when_appended_then_it_is_refused_and_nothing_is_written()
- {
-    for aggregate_type in ["watermark", "system"] {
-        let store = MemoryStore::new();
-        let refused = store
-            .append_event_from_snapshot(Vec::new(), |_| async move {
-                let params = gotoes::EventParams::new(
-                    aggregate_type,
-                    "contiguous",
-                    crate::fixture_tests::quote_received("acme", "1"),
-                )
-                .with_owner("system")
-                .with_namespace("system")
-                .with_id("reserved");
-                Ok::<_, Infallible>(params)
-            })
-            .await
-            .expect_err("refused");
-
-        let SnapshotError::Store(refused) = refused;
-        let text = refused.to_string();
-        assert!(text.contains("reserved"), "{text}");
-        assert!(
-            text.contains(&format!(
-                r#"namespace "system", aggregate type "{aggregate_type}""#
-            )),
-            "{text}"
-        );
-        assert!(
-            store
-                .read_events(&[], &QueryOptions::default())
-                .expect("read")
-                .is_empty()
-        );
-    }
 }
 
 // Go: AppendEventFromSnapshot returns the stored sequence beside ErrEventAlreadyExists; here the

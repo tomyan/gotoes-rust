@@ -1,14 +1,14 @@
 //! Historical reads with filters, reads by sequence, and what an expiry
 //! hides. Go: `memorystore/store_extended_test.go`,
-//! `memorystore/filter_contract_test.go`, `memorystore/get_by_seq_test.go`,
-//! `memorystore/from_primary_test.go`, and `RunTimeErasureContract`
-//! (`internal/testutil/time_erasure_contract.go`).
+//! `memorystore/filter_contract_test.go`, `memorystore/get_by_seq_test.go`
+//! and `memorystore/from_primary_test.go`. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use gotoes::{
-    Delivery, ErasureConfig, EventParams, Filter, HistoricalRead, QueryOptions, Seq, Start,
-    StoreError, StoreErrorKind,
+    Delivery, ErasureConfig, EventParams, Filter, HistoricalRead, QueryOptions, Seq, StoreError,
+    StoreErrorKind,
 };
-use time::{Duration, OffsetDateTime, UtcOffset};
+use time::{Duration, OffsetDateTime};
 
 use crate::filter_contract_tests::{append_fixture, filter_contract};
 use crate::fixture_tests::Blocking;
@@ -196,74 +196,6 @@ fn given_a_read_from_the_primary_then_it_reads_as_without() {
     assert_eq!(ids(&events), ["quote-1"]);
 }
 
-/// Go's `liveSelectors` (`internal/testutil/store_lifecycle_contract.go`),
-/// with `Now` for `FromNow`.
-fn live_selectors() -> Vec<(&'static str, Start)> {
-    vec![
-        ("plain", Start::Beginning),
-        ("after a sequence", Start::AfterSeq(seq(1))),
-        ("latest n", Start::LatestN(std::num::NonZeroU32::MIN)),
-        ("from now", Start::Now),
-        (
-            "from a time",
-            Start::Time(OffsetDateTime::now_utc() - Duration::hours(1)),
-        ),
-        (
-            "from an interval",
-            Start::Interval(std::time::Duration::from_mins(1)),
-        ),
-        (
-            "from the latest schema type",
-            Start::LatestOfSchemaType("contract_boundary_v1".to_owned()),
-        ),
-    ]
-}
-
-// Go: RunStoreLifecycleContract, "Given an unstarted store, when a live <selector> stream is read,
-// then Next returns ErrStoreNotStarted" (internal/testutil/store_lifecycle_cases.go), for each of
-// Go's live selectors. This slice has no Start, so every store is unstarted.
-#[test]
-fn given_an_unstarted_store_when_a_live_query_is_read_with_each_start_then_it_is_refused_as_not_started()
- {
-    let store = MemoryStore::new();
-    store
-        .add_event_now(quote("before", "acme"))
-        .expect("appended");
-
-    for (name, start) in live_selectors() {
-        let live = history().with_start(start).with_delivery(Delivery::Live);
-        let refused = store.read_events(&[], &live).expect_err("refused");
-
-        assert_eq!(refused, Error::StoreNotStarted, "{name}");
-        assert_eq!(refused.kind(), StoreErrorKind::StoreNotStarted, "{name}");
-        assert_eq!(refused.to_string(), "store not started", "{name}");
-    }
-}
-
-// Go: RunStoreLifecycleContract, "Given an unstarted store, when events are appended and read
-// historically, then both work" (internal/testutil/store_lifecycle_cases.go)
-#[test]
-fn given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work() {
-    let store = MemoryStore::new();
-
-    let first = store
-        .add_event_now(quote("first", "acme"))
-        .expect("appended");
-    let second = store
-        .add_event_now(quote("second", "acme"))
-        .expect("appended");
-
-    let seqs: Vec<Seq> = all_events(&store)
-        .iter()
-        .map(|event| event.metadata.seq)
-        .collect();
-    assert_eq!(seqs, [first, second]);
-    assert_eq!(
-        store.event_by_seq_now(first).map(|event| event.metadata.id),
-        Ok("first".to_owned())
-    );
-}
-
 #[test]
 fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it() {
     let at = OffsetDateTime::now_utc();
@@ -359,25 +291,6 @@ fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
             .map(|event| event.metadata.seq),
         Err(Error::EventNotFound { seq: expired })
     );
-}
-
-// Go: RunTimeErasureContract, "Given an expired event expressed in a non-UTC location when read
-// then it is hidden by sequence and query" (internal/testutil/time_erasure_contract.go)
-#[test]
-fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query()
- {
-    let store = MemoryStore::new();
-    let expires_at = (OffsetDateTime::now_utc() - Duration::minutes(1))
-        .to_offset(UtcOffset::from_hms(9, 0, 0).expect("an offset"));
-    let seq = store
-        .add_event_now(expiring("expired-non-UTC", expires_at))
-        .expect("appended");
-
-    assert_eq!(
-        store.event_by_seq_now(seq).map(|event| event.metadata.seq),
-        Err(Error::EventNotFound { seq })
-    );
-    assert!(all_events(&store).is_empty());
 }
 
 #[test]

@@ -1,20 +1,17 @@
-//! Where a live stream starts, and how it goes on from there. Go: the live
-//! cases of `RunStartPositionContract`
-//! (`internal/testutil/start_position_contract.go`) and
-//! `RunFromLatestSchemaTypeContract`
-//! (`internal/testutil/from_latest_schema_type_contract.go`), which
-//! `memorystore/start_position_test.go` and
-//! `memorystore/from_latest_schema_type_test.go` run.
+//! Where a live stream starts, and how it goes on from there: the cases
+//! Go's `RunStartPositionContract` and `RunFromLatestSchemaTypeContract`
+//! do not have. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! through `gotoes-testkit`.
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{Clock, ErasureConfig, EventParams, EventStore, Filter, Owners, Payload, Seq, Start};
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use crate::MemoryStore;
 use crate::fixture_tests::{
-    Now, QuoteReceived, QuoteRevised, live_from, next, next_ids, quote_received, ready, started,
+    Now, QuoteRevised, live_from, next_ids, quote_received, ready, started,
 };
 use gotoes_testkit::ManualClock;
 
@@ -39,168 +36,6 @@ fn append_as<C: Clock + 'static, P: Payload + Send + 'static>(
 /// Go's `appendContractEvent` of a tail event.
 fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str) -> Seq {
     append_as(store, id, "scope-a", quote_received("acme", "1"))
-}
-
-// Go: RunStartPositionContract, "Given visible events when a live query starts from now then the
-// later event is delivered once"
-#[tokio::test]
-async fn given_an_event_before_when_a_live_read_starts_from_now_then_only_the_later_event_comes_once()
- {
-    let store = started();
-    append(&store, "before");
-    let mut stream = live_from(&store, Vec::new(), Start::Now);
-    append(&store, "after");
-
-    assert_eq!(next_ids(&mut stream, 1).await, ["after"]);
-    assert!(ready(&mut stream).is_pending(), "delivered twice");
-}
-
-// Go: RunStartPositionContract, "Given concurrent appends around query setup when live queries
-// start from now then before events are excluded or delivered once as the store allows and later
-// events are not missed", with FromNowAfterNewest, as the memory store's test passes
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn given_appends_racing_the_making_of_a_live_read_from_now_then_none_before_it_and_every_later_one_come()
- {
-    let store = started();
-    for iteration in 0..20 {
-        let before = format!("before-{iteration}");
-        let racing = format!("racing-{iteration}");
-        let after = format!("after-{iteration}");
-        append(&store, &before);
-        let writer = store.clone();
-        let racing_id = racing.clone();
-        let writing = tokio::spawn(async move { append(&writer, &racing_id) });
-
-        let mut stream = live_from(&store, Vec::new(), Start::Now);
-        writing.await.expect("the racing append finished");
-        append(&store, &after);
-
-        let mut seen = Vec::new();
-        while seen.last() != Some(&after) {
-            seen.push(next(&mut stream).await.expect("an event").event.metadata.id);
-        }
-        assert!(!seen.contains(&before), "{seen:?}");
-        assert!(
-            seen == [after.clone()] || seen == [racing, after],
-            "{seen:?}"
-        );
-    }
-}
-
-// Go: RunStartPositionContract, "Given more events than the latest window when queried with LatestN
-// then the existing initial window is retained"
-#[tokio::test]
-async fn given_more_events_than_the_latest_window_when_read_live_then_the_window_is_delivered() {
-    let store = started();
-    append(&store, "first");
-    append(&store, "second");
-    append(&store, "third");
-    let two = NonZeroU32::new(2).expect("not zero");
-
-    let mut stream = live_from(&store, Vec::new(), Start::LatestN(two));
-
-    assert_eq!(next_ids(&mut stream, 2).await, ["second", "third"]);
-}
-
-// Go: RunStartPositionContract, "Given a live LatestN stream when events are appended before its
-// first Next then it delivers the latest N at its open and then every one of them"
-#[tokio::test]
-async fn given_a_live_latest_one_when_events_are_appended_before_its_first_read_then_it_delivers_the_latest_and_then_each()
- {
-    let store = started();
-    append(&store, "first");
-    append(&store, "second");
-    let mut stream = live_from(&store, Vec::new(), Start::LatestN(NonZeroU32::MIN));
-    append(&store, "after-1");
-    append(&store, "after-2");
-
-    assert_eq!(
-        next_ids(&mut stream, 3).await,
-        ["second", "after-1", "after-2"]
-    );
-}
-
-// Go: RunStartPositionContract, "Given a live FromLatestSchemaType stream when events of the type
-// are appended before its first Next then it delivers from the latest one at its open and then
-// every one of them"
-#[tokio::test]
-async fn given_a_live_read_from_the_latest_schema_type_when_events_of_it_are_appended_before_its_first_read_then_it_delivers_from_the_latest_and_then_each()
- {
-    let store = started();
-    append(&store, "first");
-    append(&store, "second");
-    let start = Start::LatestOfSchemaType(QuoteReceived::SCHEMA_TYPE.to_owned());
-    let mut stream = live_from(&store, Vec::new(), start);
-    append(&store, "after-1");
-    append(&store, "after-2");
-
-    assert_eq!(
-        next_ids(&mut stream, 3).await,
-        ["second", "after-1", "after-2"]
-    );
-}
-
-// Go: RunStartPositionContract, "Given a time boundary when a live query catches up then it hands
-// off from matching history to later events", the boundary written seven hours west of UTC
-#[tokio::test]
-async fn given_a_live_read_from_an_events_creation_time_then_it_delivers_it_and_then_a_later_append()
- {
-    let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
-    store.start().expect("started");
-    append(&store, "earlier");
-    clock.advance(Duration::from_millis(2));
-    let boundary = append(&store, "boundary");
-    let created = store
-        .event_by_seq(boundary)
-        .now()
-        .expect("stored")
-        .metadata
-        .created;
-    let west = created.to_offset(UtcOffset::from_hms(-7, 0, 0).expect("an offset"));
-    let mut stream = live_from(&store, Vec::new(), Start::Time(west));
-
-    assert_eq!(next_ids(&mut stream, 1).await, ["boundary"]);
-    append(&store, "live");
-    assert_eq!(next_ids(&mut stream, 1).await, ["live"]);
-}
-
-// Go: RunStartPositionContract, "Given an event in the interval when reading a live stream later
-// then the query-start cut-off does not slide": window 100 ms, wait 150 ms (intervalCaseWindow,
-// intervalCaseSleep), on a clock the test moves
-#[tokio::test]
-async fn given_an_event_in_the_interval_when_the_live_read_is_made_later_then_the_cut_off_does_not_slide()
- {
-    let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
-    store.start().expect("started");
-    append(&store, "in-window-at-query-start");
-    let mut stream = live_from(
-        &store,
-        Vec::new(),
-        Start::Interval(Duration::from_millis(100)),
-    );
-    clock.advance(Duration::from_millis(150));
-
-    assert_eq!(next_ids(&mut stream, 1).await, ["in-window-at-query-start"]);
-    append(&store, "live-after-cut-off");
-    assert_eq!(next_ids(&mut stream, 1).await, ["live-after-cut-off"]);
-}
-
-// Go: RunFromLatestSchemaTypeContract, "Given a live rewind query when an event is appended after
-// boundary resolution then it is delivered exactly once"
-#[tokio::test]
-async fn given_a_live_rewind_when_an_event_is_appended_after_the_boundary_is_resolved_then_it_is_delivered_once()
- {
-    let store = started();
-    append_as(&store, "boundary", "scope-a", revised());
-    let scope_a = Filter::default().with_owners(Owners::Only(vec!["scope-a".to_owned()]));
-    let start = Start::LatestOfSchemaType(QuoteRevised::SCHEMA_TYPE.to_owned());
-    let mut stream = live_from(&store, vec![scope_a], start);
-    append(&store, "tail");
-
-    assert_eq!(next_ids(&mut stream, 2).await, ["boundary", "tail"]);
-    assert!(ready(&mut stream).is_pending(), "delivered twice");
 }
 
 fn revised() -> QuoteRevised {
