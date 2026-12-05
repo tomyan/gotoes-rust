@@ -95,10 +95,8 @@ struct Unmade;
 impl StoreFactory for Unmade {
     type Store = MemoryStore<ManualClock>;
 
-    async fn store(&self, clock: ManualClock) -> Self::Store {
-        let made = true;
-        assert!(!made, "a store was made before the runtime was checked");
-        MemoryStore::with_clock(clock)
+    async fn store(&self, _clock: ManualClock) -> Self::Store {
+        unreachable!("a store was made before the runtime was checked")
     }
 }
 
