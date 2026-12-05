@@ -178,7 +178,7 @@ fn data_expression(patched: &[String]) -> String {
 
 /// The statement's text around the input rows, the two names and the data
 /// expression. The white space is Go's, tabs included.
-fn statement_sql(values: &str, table: &TableName, sequence_name: &str, data: &str) -> String {
+fn statement_sql(values: &str, table_name: &TableName, sequence_name: &str, data: &str) -> String {
     format!(
         "\n\
          \t\tWITH input(idx, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data, erasure_expires_at, origin_actor, origin_agent) AS (\n\
@@ -186,7 +186,7 @@ fn statement_sql(values: &str, table: &TableName, sequence_name: &str, data: &st
          \t\t),\n\
          \t\texisting AS (\n\
          \t\t\tSELECT i.idx, e.seq, e.schema_type, e.data\n\
-         \t\t\tFROM input i JOIN {table} e ON e.owner = i.owner AND e.namespace = i.namespace\n\
+         \t\t\tFROM input i JOIN {table_name} e ON e.owner = i.owner AND e.namespace = i.namespace\n\
          \t\t\t\tAND e.aggregate_type = i.aggregate_type AND e.aggregate_id = i.aggregate_id AND e.id = i.id\n\
          \t\t),\n\
          \t\ttaken AS MATERIALIZED (\n\
@@ -197,7 +197,7 @@ fn statement_sql(values: &str, table: &TableName, sequence_name: &str, data: &st
          \t\t\tFROM input i JOIN (SELECT seq, row_number() OVER (ORDER BY seq) - 1 AS rank FROM taken) t ON t.rank = i.idx\n\
          \t\t),\n\
          \t\tinserted AS (\n\
-         \t\t\tINSERT INTO {table} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data, erasure_expires_at, origin_actor, origin_agent)\n\
+         \t\t\tINSERT INTO {table_name} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data, erasure_expires_at, origin_actor, origin_agent)\n\
          \t\t\tOVERRIDING SYSTEM VALUE\n\
          \t\t\tSELECT a.seq, i.id, i.owner, i.created, i.schema_type, i.aggregate_type, i.aggregate_id, i.namespace,\n\
          \t\t\t\t{data},\n\
