@@ -1,7 +1,10 @@
 //! Appends of one event: what is stored, the defaults applied, and the
 //! sequences assigned.
 
-use gotoes::{ErasureConfig, EventParams, Origin, PrepareCause, StoreError, StoreErrorKind};
+use gotoes::{
+    ErasureConfig, EventParams, Filter, Origin, PrepareCause, QueryOptions, StoreError,
+    StoreErrorKind,
+};
 use time::{Duration, OffsetDateTime};
 
 use crate::fixture_tests::{all_events, quote, quote_received, seq, stored_ids};
@@ -20,7 +23,10 @@ fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
         .expect("appended");
 
     assert_eq!(first, seq(1));
-    let events = all_events(&store);
+    let quotes = Filter::default().with_namespace("quotes");
+    let events = store
+        .query_events(&[quotes], &QueryOptions::default())
+        .expect("read");
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].metadata.seq, seq(1));
     assert_eq!(events[0].metadata.schema_type, "quote_received_v1");
@@ -257,4 +263,44 @@ fn given_a_payload_that_cannot_be_encoded_then_the_error_passes_the_preparations
     );
     assert!(refused.source().is_some());
     assert!(stored_ids(&store).is_empty());
+}
+
+#[test]
+fn given_the_highest_sequence_assigned_when_a_stored_event_is_retried_alone_or_in_a_batch_then_it_already_exists()
+ {
+    // Go's AddEvent is a batch of one: preparation and the key's
+    // comparison come before a sequence is given.
+    let store = MemoryStore::new();
+    store.write().highest = Some(seq(i64::MAX - 1));
+    let stored = store.add_event(quote("quote-1", "acme")).expect("appended");
+    assert_eq!(stored, seq(i64::MAX));
+
+    let alone = store.add_event(quote("quote-1", "acme"));
+    let in_batch = store.add_event_batch([quote("quote-1", "acme")]);
+
+    assert_eq!(alone, Err(Error::EventAlreadyExists { seq: Some(stored) }));
+    assert_eq!(
+        in_batch,
+        Err(Error::EventAlreadyExists { seq: Some(stored) })
+    );
+}
+
+#[test]
+fn given_the_highest_sequence_assigned_when_a_refused_event_is_appended_then_the_preparation_error_is_returned()
+ {
+    let store = MemoryStore::new();
+    store.write().highest = Some(seq(i64::MAX));
+
+    let refused = store
+        .add_event(EventParams::new(
+            "delivery",
+            "",
+            quote_received("acme", "12.50"),
+        ))
+        .expect_err("refused");
+
+    assert_eq!(
+        refused.to_string(),
+        "prepare event 0: aggregate ID is required"
+    );
 }

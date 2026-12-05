@@ -167,8 +167,6 @@ fn given_overlapping_filters_then_each_event_is_returned_once_in_sequence_order(
     );
 }
 
-// Go: "Given the boundary type is absent from the tail filter when queried from the latest schema
-// type then the boundary and later tail types are returned"
 #[test]
 fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_and_tail_are_returned()
  {
@@ -184,6 +182,8 @@ fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_a
     assert_eq!(read(&store, &[tails_of_a], &from_latest()), ["b-boundary"]);
 }
 
+// Go: "Given the boundary type is absent from the tail filter when queried from the latest schema
+// type then the boundary and later tail types are returned"
 #[test]
 fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_later_tails_are_returned() {
     let store = MemoryStore::new();
@@ -236,5 +236,24 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
     assert_eq!(
         read(&store, &[], &from_latest()),
         ["first-boundary", "between", "tail"]
+    );
+}
+
+#[test]
+fn given_an_event_of_one_filter_between_another_filters_boundary_and_its_own_then_it_is_not_returned()
+ {
+    let store = MemoryStore::new();
+    boundary(&store, "b-boundary", "scope-b", "rollup");
+    tail(&store, "a-between", "scope-a", "domain");
+    boundary(&store, "a-boundary", "scope-a", "rollup");
+    tail(&store, "a-tail", "scope-a", "domain");
+
+    assert_eq!(
+        read(
+            &store,
+            &[owner("scope-a"), owner("scope-b")],
+            &from_latest()
+        ),
+        ["b-boundary", "a-boundary", "a-tail"]
     );
 }

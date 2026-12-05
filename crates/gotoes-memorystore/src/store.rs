@@ -11,8 +11,7 @@ use gotoes::{DrawMarkerError, Event, EventKey, Seq, random_seq_ref_marker};
 /// batch is prepared. Go: `store.SeqRefMarkerSource`.
 pub(crate) type MarkerSource = dyn Fn() -> Result<i64, DrawMarkerError> + Send + Sync;
 
-/// An event store held in memory: for tests, development, and an
-/// application that keeps its events for the life of its process. Go:
+/// An event store held in memory, for tests and development. Go:
 /// `memorystore.Store`.
 ///
 /// A clone is another handle to the same events. Every method takes
@@ -108,7 +107,8 @@ impl MemoryStore {
 
     /// The state, for reading. A lock poisoned by a panic holds a
     /// consistent state: an append changes the state only in its commit,
-    /// which cannot panic part way.
+    /// and an erasure only by removing events with their keys, and neither
+    /// can panic part way.
     pub(crate) fn read(&self) -> RwLockReadGuard<'_, State> {
         self.state.read().unwrap_or_else(PoisonError::into_inner)
     }

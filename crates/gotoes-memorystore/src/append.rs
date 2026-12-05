@@ -18,6 +18,8 @@ mod batch_tests;
 #[cfg(test)]
 mod idempotency_tests;
 #[cfg(test)]
+mod random_seq_ref_tests;
+#[cfg(test)]
 mod seq_ref_tests;
 #[cfg(test)]
 mod tests;
@@ -54,10 +56,10 @@ impl MemoryStore {
     /// a stored event is [`Error::EventAlreadyExists`], which holds the
     /// stored event's sequence.
     pub fn add_event<P: Payload>(&self, params: EventParams<P>) -> Result<Seq, Error> {
-        let mut state = self.write();
-        let seq = next_seq(state.highest, 0)?;
-        self.append_locked(&mut state, [params])?;
-        Ok(seq)
+        let seqs = self.append_locked(&mut self.write(), [params])?;
+        // A batch of one that is stored has one sequence; an empty result
+        // cannot follow, and is read as no sequence left to give.
+        seqs.into_iter().next().ok_or(Error::SequencesExhausted)
     }
 
     /// Appends a batch, whole or not at all, and returns the sequences of
@@ -77,8 +79,9 @@ impl MemoryStore {
     /// [`Error::Prepare`], [`Error::SeqRef`] or [`Error::PatchedData`] for
     /// an event that cannot be prepared; [`Error::EventAlreadyExists`] or
     /// [`Error::IdempotencyConflict`] for a key that is stored or repeated;
-    /// [`Error::SequencesExhausted`] when the batch would need a sequence
-    /// above `i64::MAX`.
+    /// [`Error::SequencesExhausted`] when an event that is to be stored,
+    /// prepared and its key not refused, would need a sequence above
+    /// `i64::MAX`.
     pub fn add_event_batch<P: Payload>(
         &self,
         events: impl IntoIterator<Item = EventParams<P>>,

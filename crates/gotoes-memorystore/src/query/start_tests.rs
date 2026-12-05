@@ -209,3 +209,74 @@ fn given_a_latest_window_above_a_hundred_when_read_then_it_is_not_capped() {
     assert_eq!(events.len(), 120);
     assert_eq!(events[0].metadata.seq, seq(31));
 }
+
+fn scope(owner: &str) -> Filter {
+    Filter::default().with_owners(Owners::Only(vec![owner.to_owned()]))
+}
+
+#[test]
+fn given_a_start_after_a_sequence_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
+ {
+    let store = MemoryStore::new();
+    let boundary = append(&store, "a-first", "scope-a");
+    append(&store, "b-later", "scope-b");
+    append(&store, "a-later", "scope-a");
+
+    assert_eq!(
+        read(
+            &store,
+            &[scope("scope-a")],
+            &from(Start::AfterSeq(boundary))
+        ),
+        ["a-later"]
+    );
+}
+
+#[test]
+fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
+ {
+    let store = MemoryStore::new();
+    append(&store, "a-earlier", "scope-a");
+    std::thread::sleep(StdDuration::from_millis(2));
+    let boundary = append(&store, "a-boundary", "scope-a");
+    let created = store
+        .event_by_seq(boundary)
+        .expect("stored")
+        .metadata
+        .created;
+    append(&store, "b-later", "scope-b");
+    append(&store, "a-later", "scope-a");
+
+    assert_eq!(
+        read(&store, &[scope("scope-a")], &from(Start::Time(created))),
+        ["a-boundary", "a-later"]
+    );
+}
+
+#[test]
+fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned()
+ {
+    let store = MemoryStore::new();
+    append(&store, "a-outside", "scope-a");
+    std::thread::sleep(StdDuration::from_millis(150));
+    append(&store, "b-inside", "scope-b");
+    append(&store, "a-inside", "scope-a");
+
+    let window = from(Start::Interval(StdDuration::from_millis(100)));
+
+    assert_eq!(read(&store, &[scope("scope-a")], &window), ["a-inside"]);
+}
+
+#[test]
+fn given_a_latest_window_and_a_filter_when_events_it_leaves_out_are_the_newest_then_the_window_holds_the_last_n_it_accepts()
+ {
+    let store = MemoryStore::new();
+    append(&store, "a-first", "scope-a");
+    append(&store, "a-second", "scope-a");
+    append(&store, "b-newest", "scope-b");
+
+    assert_eq!(
+        read(&store, &[scope("scope-a")], &from(latest(2))),
+        ["a-first", "a-second"]
+    );
+}

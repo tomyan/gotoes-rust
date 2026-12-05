@@ -126,14 +126,19 @@ fn given_an_identical_key_with_another_schema_type_when_retried_then_it_conflict
     assert_eq!(events[0].metadata.schema_type, "quote_received_v1");
 }
 
-/// A payload whose JSON is a decoded value, so that two equal values can
-/// be written with keys in another order or numbers spelled another way.
+/// A payload whose JSON is the text given, byte for byte, so that two
+/// equal values can be written with keys in another order or numbers
+/// spelled another way.
 #[derive(serde::Serialize)]
 #[serde(transparent)]
-struct Json(serde_json::Value);
+struct Json(Box<serde_json::value::RawValue>);
 
 impl Payload for Json {
     const SCHEMA_TYPE: &'static str = "quote_received_v1";
+}
+
+fn json(text: &str) -> Json {
+    Json(serde_json::value::RawValue::from_string(text.to_owned()).expect("JSON"))
 }
 
 #[test]
@@ -142,17 +147,21 @@ fn given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_whe
     let store = MemoryStore::new();
     let first = store
         .add_event(keyed(
-            Json(serde_json::from_str(r#"{"carrier":"acme","price":12.5}"#).expect("JSON")),
+            json(r#"{"carrier":"acme","price":12.5}"#),
             Origin::default(),
         ))
         .expect("appended");
 
     let retry = store.add_event(keyed(
-        Json(serde_json::from_str(r#"{"price":12.50,"carrier":"acme"}"#).expect("JSON")),
+        json(r#"{"price":1.250e1, "carrier":"acme"}"#),
         Origin::default(),
     ));
 
     assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(first) }));
+    assert_eq!(
+        all_events(&store)[0].data.get(),
+        r#"{"carrier":"acme","price":12.5}"#
+    );
 }
 
 // Go: TestMemoryAddEventBatch_GivenAConflictingStoredDuplicate_WhenAppended_ThenWritesNothingFromTheBatch

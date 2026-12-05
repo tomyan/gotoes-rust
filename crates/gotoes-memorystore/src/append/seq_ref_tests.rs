@@ -307,54 +307,35 @@ fn given_a_repeat_of_a_stored_referencing_event_whose_literal_equals_its_stored_
     assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(seqs[1]) }));
 }
 
-/// A generator of numbers from a fixed seed, so that a failure can be
-/// repeated: the 64-bit multiplier and increment of Knuth's MMIX.
-struct Numbers(u64);
-
-impl Numbers {
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        usize::try_from(self.0 >> 33).expect("fits") % bound
-    }
-}
-
-// Go: RunSeqRefEncodingContract, "Given a long batch of random payloads with random references
-// when appended with random markers then nothing is refused and every reference reads back". The
-// markers are the store's own, drawn from the operating system; the payloads come from a fixed
-// seed.
 #[test]
-fn given_a_long_batch_with_references_to_random_earlier_events_then_every_reference_reads_back() {
+fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored_reference_then_it_conflicts()
+ {
+    // A repeat of a stored key is compared on the patched data: the
+    // retry's reference names position 1, as the stored one holds
+    // sequence 1, but it is patched to the sequence position 1 takes now.
     let store = MemoryStore::new();
-    store.add_event(quote("earlier", "acme")).expect("appended");
-    let mut numbers = Numbers(20_261_205);
-    let targets: Vec<Option<usize>> = (0..200)
-        .map(|position| (position > 0).then(|| numbers.below(position)))
-        .collect();
-    let batch: Vec<_> = targets
-        .iter()
-        .enumerate()
-        .map(|(position, target)| {
-            params(noted(*target, &format!("event {position}")))
-                .with_id(format!("event-{position}"))
+    let seqs = store
+        .add_event_batch([
+            params(any(AnyRef::Literal(serde_json::json!("first")))),
+            params(any(AnyRef::Reference(EventSeqRef::new(0)))).with_id("repeated"),
+        ])
+        .expect("appended");
+    assert_eq!(seqs, [seq(1), seq(2)]);
+
+    let retry = store.add_event_batch([
+        params(any(AnyRef::Literal(serde_json::json!("c")))).with_id("c"),
+        params(any(AnyRef::Literal(serde_json::json!("d")))).with_id("d"),
+        params(any(AnyRef::Reference(EventSeqRef::new(1)))).with_id("repeated"),
+    ]);
+
+    assert_eq!(
+        retry,
+        Err(Error::IdempotencyConflict {
+            seq: Some(seq(2)),
+            reason: IdempotencyConflictReason::PayloadDiffers,
         })
-        .collect();
-
-    let seqs = store.add_event_batch(batch).expect("appended");
-
-    assert_eq!(seqs.len(), 200);
-    for (position, target) in targets.iter().enumerate() {
-        let Some(target) = target else { continue };
-        let stored = store.event_by_seq(seqs[position]).expect("stored");
-        let read: Read = serde_json::from_str(stored.data.get()).expect("a reference");
-        assert_eq!(
-            read.reference.seq(),
-            Some(seqs[*target]),
-            "event {position}"
-        );
-    }
+    );
+    assert_eq!(all_events(&store).len(), 2);
 }
 
 // Go: RunReservedKeyContract, the AddEvent and AddEventBatch cases

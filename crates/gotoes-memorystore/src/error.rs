@@ -97,9 +97,10 @@ pub enum Error {
     SequencesExhausted,
     /// A live query, which the store does not serve before it is started.
     StoreNotStarted,
-    /// A query option this store does not know.
+    /// A query option this store does not know: a start or a delivery
+    /// that `gotoes` adds after this store was written.
     NotSupported {
-        /// What is not supported.
+        /// What is not supported: `this start` or `this delivery`.
         operation: &'static str,
     },
     /// An erasure scope with an empty parameter.

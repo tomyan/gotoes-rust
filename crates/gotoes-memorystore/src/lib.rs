@@ -1,5 +1,5 @@
-//! GoToES for Rust: an event store held in memory, for tests, development,
-//! and an application that keeps its events for the life of its process.
+//! GoToES for Rust: an event store held in memory, for tests and
+//! development.
 //! This crate is a port of the Go package
 //! `github.com/gotoesdev/gotoes/memorystore`; `MAPPING.md` at the
 //! repository root lists each Go item and its form here.

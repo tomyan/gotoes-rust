@@ -6,7 +6,7 @@
 
 use gotoes::{
     Delivery, ErasureConfig, EventParams, Filter, HistoricalRead, Owners, Payload, QueryOptions,
-    Seq, StoreError, StoreErrorKind,
+    Seq, Start, StoreError, StoreErrorKind,
 };
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, UtcOffset};
@@ -289,18 +289,86 @@ fn given_a_read_from_the_primary_then_it_reads_as_without() {
     assert_eq!(ids(&events), ["quote-1"]);
 }
 
+/// Go's `liveSelectors` (`internal/testutil/store_lifecycle_contract.go`),
+/// with `Now` for `FromNow`.
+fn live_selectors() -> Vec<(&'static str, Start)> {
+    vec![
+        ("plain", Start::Beginning),
+        ("after a sequence", Start::AfterSeq(seq(1))),
+        ("latest n", Start::LatestN(std::num::NonZeroU32::MIN)),
+        ("from now", Start::Now),
+        (
+            "from a time",
+            Start::Time(OffsetDateTime::now_utc() - Duration::hours(1)),
+        ),
+        (
+            "from an interval",
+            Start::Interval(std::time::Duration::from_mins(1)),
+        ),
+        (
+            "from the latest schema type",
+            Start::LatestOfSchemaType("contract_boundary_v1".to_owned()),
+        ),
+    ]
+}
+
+// Go: RunStoreLifecycleContract, "Given an unstarted store, when a live <selector> stream is read,
+// then Next returns ErrStoreNotStarted" (internal/testutil/store_lifecycle_cases.go), for each of
+// Go's live selectors. This slice has no Start, so every store is unstarted.
 #[test]
-fn given_a_live_query_then_it_is_refused_as_the_store_is_not_started() {
+fn given_an_unstarted_store_when_a_live_query_is_read_with_each_start_then_it_is_refused_as_not_started()
+ {
     let store = MemoryStore::new();
-    store.add_event(quote("quote-1", "acme")).expect("appended");
+    store.add_event(quote("before", "acme")).expect("appended");
 
-    let refused = store
-        .query_events(&[], &history().with_delivery(Delivery::Live))
-        .expect_err("refused");
+    for (name, start) in live_selectors() {
+        let live = history().with_start(start).with_delivery(Delivery::Live);
+        let refused = store.query_events(&[], &live).expect_err("refused");
 
-    assert_eq!(refused, Error::StoreNotStarted);
-    assert_eq!(refused.kind(), StoreErrorKind::StoreNotStarted);
-    assert_eq!(refused.to_string(), "store not started");
+        assert_eq!(refused, Error::StoreNotStarted, "{name}");
+        assert_eq!(refused.kind(), StoreErrorKind::StoreNotStarted, "{name}");
+        assert_eq!(refused.to_string(), "store not started", "{name}");
+    }
+}
+
+// Go: RunStoreLifecycleContract, "Given an unstarted store, when events are appended and read
+// historically, then both work" (internal/testutil/store_lifecycle_cases.go)
+#[test]
+fn given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work() {
+    let store = MemoryStore::new();
+
+    let first = store.add_event(quote("first", "acme")).expect("appended");
+    let second = store.add_event(quote("second", "acme")).expect("appended");
+
+    let seqs: Vec<Seq> = all_events(&store)
+        .iter()
+        .map(|event| event.metadata.seq)
+        .collect();
+    assert_eq!(seqs, [first, second]);
+}
+
+#[test]
+fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it() {
+    let at = OffsetDateTime::now_utc();
+    let mut event = all_events(&{
+        let store = MemoryStore::new();
+        store
+            .add_event(expiring("quote-1", at + Duration::hours(1)))
+            .expect("appended");
+        store
+    })
+    .remove(0);
+    event.metadata.erasure = Some(ErasureConfig {
+        expires_at: Some(at),
+    });
+
+    assert!(super::expired(&event, at));
+    assert!(super::expired(&event, at + Duration::nanoseconds(1)));
+    assert!(!super::expired(&event, at - Duration::nanoseconds(1)));
+    event.metadata.erasure = Some(ErasureConfig::default());
+    assert!(!super::expired(&event, at));
+    event.metadata.erasure = None;
+    assert!(!super::expired(&event, at));
 }
 
 #[test]
