@@ -76,7 +76,7 @@ src/lib.rs: pub use response_error::ResponseError;
 src/lib.rs: pub use settings::Settings;
 src/lib.rs: pub use transport_error::TransportError;
 src/read.rs: impl Client {
-src/read.rs: pub fn get_event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
+src/read.rs: pub fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
 src/read.rs: pub fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Error>> + Send {
 src/read.rs: pub fn health(&self) -> impl Future<Output = Result<HealthResponse, Error>> + Send {
 src/refusal.rs: #[derive(Debug, Clone, PartialEq, Eq)]

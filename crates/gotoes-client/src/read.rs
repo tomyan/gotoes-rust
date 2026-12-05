@@ -22,7 +22,7 @@ impl Client {
     /// event has that sequence; [`Error::Response`] when the event's
     /// sequence is not `seq`, is above 2^53 − 1, or the body is not an
     /// event object; and the errors every request can have.
-    pub fn get_event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
+    pub fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
         let request = Outgoing::get(format!("/v1/events/{seq}"));
         async move {
             let route = request.route();

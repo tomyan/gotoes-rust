@@ -63,7 +63,7 @@ use crate::{BaseUrlError, Settings};
 ///     .add_event(EventParams::new("delivery", "delivery-1", quote).with_namespace("quotes"))
 ///     .await?;
 /// client.wait_for_sequence(seq).await?;
-/// let stored = client.get_event_by_seq(seq).await?;
+/// let stored = client.event_by_seq(seq).await?;
 /// assert_eq!(stored.metadata.schema_type, "quote_received_v1");
 /// # Ok(())
 /// # }

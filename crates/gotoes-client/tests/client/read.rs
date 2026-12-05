@@ -22,7 +22,7 @@ const EVENT: &str = r#"{"metadata":{"seq":12346,"id":"01JDX3","owner":"team:demo
 
 async fn read(body: &'static str) -> (Result<gotoes::Event, Error>, Server) {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
-    let result = server.client().get_event_by_seq(seq(12346)).await;
+    let result = server.client().event_by_seq(seq(12346)).await;
     (result, server)
 }
 
@@ -118,7 +118,7 @@ async fn given_the_largest_sequence_then_the_event_is_read() {
     let largest = seq(9_007_199_254_740_991);
     let event = server
         .client()
-        .get_event_by_seq(largest)
+        .event_by_seq(largest)
         .await
         .expect("an event");
     assert_eq!(event.metadata.seq, largest);
@@ -129,7 +129,7 @@ async fn given_an_event_of_another_sequence_then_it_is_a_response_error() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, EVENT)]).await;
     let error = server
         .client()
-        .get_event_by_seq(seq(12345))
+        .event_by_seq(seq(12345))
         .await
         .expect_err("another sequence");
     assert!(matches!(error, Error::Response(_)), "{error:?}");
@@ -148,7 +148,7 @@ async fn given_no_visible_event_then_it_is_event_not_found_with_the_sequence_ask
     .await;
     let error = server
         .client()
-        .get_event_by_seq(seq(12346))
+        .event_by_seq(seq(12346))
         .await
         .expect_err("not found");
     assert_eq!(error.kind(), StoreErrorKind::EventNotFound);
