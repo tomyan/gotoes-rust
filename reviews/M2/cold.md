@@ -1,5 +1,50 @@
-Commit: f6b5d70bdd7f75b72766ce6bbed9980dd39ce444
-Verdict: fail
+Commit: 5f00740c6a427c67efe47c16a7023f737a4a274c
+Verdict: pass
+
+## Round 2 (5f00740): confirm pass
+
+I checked the findings of round 1 (f6b5d70) against 5f00740, reading
+`git diff f6b5d70 5f00740` (the slice's fixes, the new tests, and the merge of
+origin/main 3718020). HEAD was 5f00740 and the working tree was clean.
+`CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full gate passed"). No
+finding is open.
+
+1. **Resolved.** `start` (`src/lifecycle.rs:125-135`) now makes the loop's
+   first wait itself (`clock.sleep(EXPIRED_ERASURE_INTERVAL)`), before it
+   changes the lifecycle. With `SystemClock` on a runtime that has no timer,
+   the call panics in `start` and the store stays `New`. The lock poisoned by
+   that panic is read through `PoisonError::into_inner`, and the phase is
+   unchanged. The test
+   `given_a_runtime_without_its_timer_when_started_then_the_call_fails_and_the_store_is_not_started`
+   (`src/lifecycle/tests.rs`) checks this. The timing is the same as before:
+   the first run is due at `instant + 1 min`, and each later due time is
+   `next_due(due, now)`, which the new test of a late wake checks
+   (`[1 min, 30 s]`). The `Store.Start` row and `TIDY.md` "2026-12-05,
+   slice M2" item 2 now say this. The `start` documentation states the panic
+   in prose, outside `# Errors`, which is true.
+2. **Resolved.** The `query_events` documentation (`src/traits.rs:85-86`) says
+   a refused query's stream yields the refusal on every poll.
+3. **Resolved.** The documentation of `QueryStream::refused` (`src/stream.rs:44`)
+   says "yields `refusal` on every poll".
+4. **Resolved.** The `MemoryStore` documentation (`src/store.rs:26-29`) and the
+   module documentation of `traits.rs` (lines 7-9) now exclude
+   `append_event_from_snapshot`, which awaits the caller's builder.
+5. **Resolved.** The "new dependencies" row lists `time`'s `macros` feature
+   as a dependency, for `datetime!` in `Health`. It no longer appears among
+   the development dependencies, which agrees with `Cargo.toml`.
+
+The other changes since round 1 are tests only: `src/live/race_tests.rs`, the
+additions to `live/start_tests.rs`, `traits/tests.rs` and
+`lifecycle/tests.rs`, and the public-items test, which now reads under a
+deadline. They change no library code. Every wait in them is under
+`DEADLINE` or `recv_timeout(DEADLINE)`. The short `thread::sleep`s in
+`race_tests.rs` and `lifecycle/tests.rs` only give another thread time to
+reach a lock, and each of those tests passes whichever thread gets there
+first. The merge of 3718020 changes nothing in `gotoes-memorystore`.
+
+## Round 1 (f6b5d70): history
+
+Commit f6b5d70bdd7f75b72766ce6bbed9980dd39ce444, verdict fail.
 
 Cold review of slice M2 (`gotoes-memorystore`: the live half, `start` and
 `close` with the erasure loop, the snapshot append, `Health`, and slice A8's
@@ -25,7 +70,7 @@ loop's ticker arithmetic (`next_due`), `WaitForSequence`, the snapshot copy
 (`eventMatchesFilters` with empty options) and `Health`. I found no new
 `#[expect]` or `#[allow]`.
 
-## Findings
+### Findings
 
 1. **A runtime without timers stops the erasure with no report.**
    `crates/gotoes-memorystore/src/lifecycle.rs:116-129` (`start`) checks only
@@ -84,7 +129,7 @@ loop's ticker arithmetic (`next_due`), `WaitForSequence`, the snapshot copy
    without the macro. The row and `Cargo.toml` disagree on what the crate's
    users compile.
 
-## Checked and not findings
+### Checked and not findings
 
 - `cursorBeforeLatestN` returns the sequence of the stored event before the
   first of the last `n`; Rust uses that event's sequence minus 1

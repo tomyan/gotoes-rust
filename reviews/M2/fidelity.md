@@ -1,7 +1,123 @@
-Commit: f6b5d70bdd7f75b72766ce6bbed9980dd39ce444
-Verdict: fail
+Commit: 5f00740c6a427c67efe47c16a7023f737a4a274c
+Verdict: pass
 
-# Fidelity review, slice M2 (`crates/gotoes-memorystore`): the live half, start and close, and the store traits
+# Fidelity review, slice M2 (`crates/gotoes-memorystore`)
+
+Go reference: `/home/user/gotoes` at d9c89c7. Base: e162f16.
+
+## Round 2 (5f00740): confirm pass
+
+I read `git diff f6b5d70 5f00740` for `crates/gotoes-memorystore` and
+`MAPPING.md`. The commits are:
+- 0f702a8: the fixes for round 1;
+- 80e6d5d: new tests for the adversary's survivors;
+- d532b3d: the public-API test reads under a deadline;
+- 5f00740: the merge of origin/main 3718020.
+
+The merge itself (`git diff d532b3d 5f00740`) changes nothing in
+`crates/gotoes-memorystore`, `crates/gotoes` or `golden/`.
+
+Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
+ran 189 tests (175 in round 1). All passed on three runs out of three, each
+taking under 2.5 s.
+
+### Round 1's findings
+
+- **F1 (missing): resolved.** The new test is `live/start_tests.rs`
+  `given_more_events_than_the_latest_window_when_read_live_then_the_window_is_delivered`.
+  It uses Go's inputs: `first`, `second` and `third`, then a live
+  `Start::LatestN(2)` with no filters. It reads `["second", "third"]`, as
+  `start_position_contract.go:146-164` expects. Its comment names the Go case.
+- **F2 (weakened): resolved.** `live/tests.rs`
+  `given_a_reader_waiting_when_the_store_is_closed_then_it_is_woken` now polls
+  twice after `close`, and asserts `Err(StreamClosed)` each time. This is
+  Go's "and so does the next read".
+- **F3 (weakened): resolved.** `lifecycle/tests.rs`
+  `given_a_closed_store_when_events_are_appended_and_read_historically_then_both_work`
+  now reads `event_by_seq(seq(1))` and asserts the event's ID is `first` and
+  its sequence is 1. This is Go's `GetEventBySeq(seqs[0])` check in
+  `requireHistoricalRead`.
+- **The wording point: resolved.** The `MAPPING.md` row for slice M2's live
+  tests no longer names `RunTimeErasureContract`.
+
+### Changes to existing tests
+
+Between f6b5d70 and 5f00740, no test was removed and no assertion was dropped
+or loosened.
+- **The deadlock test (`live/tests.rs`)** builds its runtime with
+  `enable_time()`, because `start` now makes the erasure loop's first wait
+  itself.
+- **`tests/public_api.rs`** wraps its two live reads in a 1 s timeout. It
+  asserts the same values.
+
+### New tests: what each rests on
+
+None contradicts Go. Each rests on Go's source or on a `MAPPING.md` row.
+
+**`live/start_tests.rs`**
+- **`given_fewer_events_than_the_latest_window_when_read_live_...`:** Go's
+  `cursorBeforeLatestN` returns 0 when no more than n events match
+  (`memorystore/store.go`).
+- **`given_events_the_query_leaves_out_among_the_latest_when_read_live_latest_two_...`:**
+  the window counts only the events the query selects. Expired events and
+  another owner's events are not counted (Go's `cursorBeforeLatestN` with
+  `eventMatchesFilters`).
+- **`given_a_store_on_its_own_clock_when_read_live_...`:** expiry is judged on
+  the store's clock, where Go reads `time.Now()`. This follows the
+  `MemoryStore` row: the store reads the time from its `Clock`.
+
+**`traits/tests.rs`**
+- **The same rule for a read by sequence and for a snapshot.** Two tests
+  check that these also judge expiry on the store's clock, on the
+  `EventStore` and `ConsistentSnapshotStore` rows.
+
+**`live/race_tests.rs`**
+- **Every event of a batch is notified.** A batch whose middle event is the
+  only one the reader selects still wakes it once: Go's append notifies for
+  each event (`append.go`).
+- **No wake is lost between the scan and the wait.** Go's `wait` keeps a
+  signal sent between the two.
+- **A close is not lost when it comes during a poll.** It arrives while the
+  poll is past its check of the stream's state. Go's `wait` selects on
+  `done`.
+- **A close while a live query is being made.** The test accepts
+  `StreamClosed` or `StoreClosed`, as Go's `trackedLiveStream` gives one or
+  the other depending on the order.
+
+**`lifecycle/tests.rs`**
+- **The late first run.** A first run that wakes half a minute late is
+  followed by a 30 s wait: Go's `time.NewTicker` keeps its rate (the `start`
+  row).
+- **A run that wakes as the store closes removes nothing.** Go's
+  `expiredErasure.stop` and `Close` hold the erasure's lock (the `close` row).
+- **`start` checks the state first.** Outside a runtime, a second start or a
+  start after close names the state, not the missing runtime: Go's
+  `Lifecycle.Start` checks the state first (the `StartError` row).
+- **`start` on a runtime without its timer** fails in the call and leaves the
+  store unstarted. Go has no form of this. The `start` row records it: the
+  failure is in the call, as `tokio::time::sleep` fails.
+
+### Status of the round 1 table at 5f00740
+
+The table under round 1 holds, except for its three marked rows:
+- "LatestN … initial window retained": **ported**, by
+  `live/start_tests.rs`
+  `given_more_events_than_the_latest_window_when_read_live_then_the_window_is_delivered`;
+- "live stream blocked in Next … and so does the next read": **ported**, by
+  `live/tests.rs`
+  `given_a_reader_waiting_when_the_store_is_closed_then_it_is_woken`;
+- "closed store, appended and read historically": **ported**, by
+  `lifecycle/tests.rs`
+  `given_a_closed_store_when_events_are_appended_and_read_historically_then_both_work`.
+
+Nothing is missing or weakened.
+
+
+## Round 1 (f6b5d70): the report as written then
+
+Verdict then: fail.
+
+### Fidelity review, slice M2 (`crates/gotoes-memorystore`): the live half, start and close, and the store traits
 
 Base: e162f16. Go reference: `/home/user/gotoes` at d9c89c7.
 
@@ -23,7 +139,7 @@ Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 The `store.ValidateQueryOptions` row of "Query options (slice A4; reshaped by
 slice I1)" says that a second start selector cannot be written.
 
-## Findings
+### Findings
 
 Three findings: one missing and two weakened. Each is small and quick to
 fix, but the rules allow a pass only when nothing is missing or weakened.
@@ -77,7 +193,7 @@ That is a looser comparison. The unstarted twin in `query/tests.rs` makes the
 full check. Fix: assert `event_by_seq(first)` returns `first`'s event, for
 example by its ID or sequence, as the unstarted test does.
 
-## Slice M1's tests changed by this slice
+### Slice M1's tests changed by this slice
 
 I diffed every `*tests.rs` file under `src/` against e162f16 and compared the
 test names before and after.
@@ -111,7 +227,7 @@ test names before and after.
 
 None of slice M1's tests asserts less than before.
 
-## Go tests and their status
+### Go tests and their status
 
 | Go test / case | Status | Rust test / reason |
 |---|---|---|
@@ -177,7 +293,7 @@ None of slice M1's tests asserts less than before.
 | `TestFromLatestSchemaTypeContract`: "live rewind query, event appended after boundary resolution, delivered exactly once" | ported | `live/start_tests.rs` `given_a_live_rewind_when_an_event_is_appended_after_the_boundary_is_resolved_then_it_is_delivered_once` |
 | same: historical cases and conflicting-selector cases | slice M1 (ported; rejection row 28) | `query/latest_schema_tests.rs` |
 
-## Rust tests with no Go test
+### Rust tests with no Go test
 
 Each asserts behaviour that Go's source or a `MAPPING.md` row supports. None
 contradicts Go.
@@ -219,7 +335,7 @@ contradicts Go.
   subscription.
 - **`tests/public_api.rs`.** It uses the public items only.
 
-## Observation (not a finding)
+### Observation (not a finding)
 
 Row 58 lists "the live cases of `RunTimeErasureContract`". That contract has
 one case, and it is historical (`internal/testutil/time_erasure_contract.go`),
