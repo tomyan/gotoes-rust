@@ -1,9 +1,12 @@
-Commit: 54c85bf020f20c7d666022aefa7dc6c0747c78ba
+Commit: 48b999dc15c681b47ac8533778363836be213fd5
 Verdict: pass
 
 # Cold review of slice I2 (`gotoes-protocol`, the idiom pass)
 
-## Fifth pass, at `54c85bf` (the merge of main)
+Sixth pass, at `48b999d`. The commit merges origin/main `f77c894`. `git diff --stat 2699202 48b999d` shows only `PLAN.md`, one added line: founder decision 31. Decision 31 assigns the move of the section 11 limits out of `gotoes-protocol` to slice I3. That agrees with the I2 rows, which keep those limits in the crate until the founder decides, and with `TIDY.md` item 3. It keeps `DEFAULT_WAIT_TIMEOUT` in `gotoes-protocol`, as I2 does. It contradicts nothing in slice I2. No code changed, so the gate was not run again; it exited 0 at `54c85bf`. No new finding.
+
+
+## Fifth pass, at `54c85bf` (the merge of main; verdict was pass)
 
 `54c85bf` merges origin/main `458d056` (slice I5b) into the slice branch at `ee61802`. `ee61802` is `d20d1be` plus changes in `reviews/I2/` only. What this pass checked:
 

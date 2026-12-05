@@ -1,7 +1,9 @@
-Commit: 54c85bf020f20c7d666022aefa7dc6c0747c78ba
+Commit: 48b999dc15c681b47ac8533778363836be213fd5
 Verdict: pass
 
 # Fidelity review, slice I2 (`gotoes-protocol`, the idiom pass)
+
+Confirm pass at `48b999d` (the merge of origin/main `f77c894`, founder decision 31): `git diff --stat 2699202 48b999d` adds one line to `PLAN.md` and changes nothing else; `54c85bf..2699202` changes `reviews/I2/` only. No code or test changed, so the verdict holds.
 
 Confirm pass at `54c85bf` (the merge of origin/main `458d056`, slice I5b): `git diff d20d1be 54c85bf -- crates/gotoes-protocol` is empty. The merge does not touch `crates/gotoes`, `crates/gotoes-server`, the Cargo files or any `gotoes_protocol` row in MAPPING.md. `cargo test -p gotoes-protocol` passes: 127 tests and 6 doctests. The verdict holds.
 
