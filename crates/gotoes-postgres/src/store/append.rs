@@ -158,10 +158,11 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
                         source: Box::new(error),
                     })?,
             );
-        let guard = CancelOnDrop::new(Arc::clone(&connection), S::client, S::discard);
-        // Bound again after the guard, so that a drop of the future drops
-        // this `Arc` before the guard's, which then holds the connection
-        // alone ([`CancelOnDrop`]).
+        let mut guard = CancelOnDrop::new(Arc::clone(&connection), S::client, S::discard);
+        // Bound again after the guard, so that this `Arc` drops before the
+        // guard's, whether the future is dropped or returns: the guard then
+        // holds the connection alone, and either cancels and discards it
+        // or, disarmed, lets it go back to the source ([`CancelOnDrop`]).
         let connection = connection;
         let appender = Appender {
             client: S::client(&connection),

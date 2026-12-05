@@ -51,9 +51,10 @@ impl<C: Send + Sync + 'static> CancelOnDrop<C> {
         }
     }
 
-    /// Lets the connection go back to its source with no cancel request:
-    /// the append has returned, so no statement of it runs.
-    pub(super) fn disarm(mut self) {
+    /// Lets the connection go back to its source, with no cancel request,
+    /// when the guard drops: the append has returned, so no statement of
+    /// it runs.
+    pub(super) fn disarm(&mut self) {
         self.armed = false;
     }
 }
