@@ -1,4 +1,7 @@
-//! GoToES HTTP server: the event store boundary. This crate is a port of the Go package `sse` and of the server the wire protocol specifies; `MAPPING.md` at the repository root lists each Go item and its form here.
+//! GoToES HTTP server: the event store boundary. This crate is a port of
+//! the Go package `sse` and of the server the wire protocol specifies;
+//! `MAPPING.md` at the repository root lists each Go item and its form
+//! here.
 //!
 //! It holds the routes of `PROTOCOL.md` version 1 for a single append, a
 //! batch append, a historical query and the live stream of Server-Sent

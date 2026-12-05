@@ -12,8 +12,10 @@ mod tests;
 /// Why [`crate::stream_options`] refused a stream request: every reason a
 /// stream request is refused before streaming, whether the fault is the
 /// request's or the server's configuration's. [`StreamRequestError::status`]
-/// says which. The handler, which a later slice brings, is to answer with
-/// that status and the error's text, before any stream header.
+/// says which; a handler answers with that status and the error's text,
+/// before any stream header. The stream route of [`crate::Server`] reads
+/// only `Last-Event-ID` this way, and answers its refusal with 400 and kind
+/// `invalid_request`.
 ///
 /// # Examples
 ///

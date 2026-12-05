@@ -2,8 +2,10 @@
 //! `{"filters": [...], "options": {...}}`, which the historical route takes
 //! as its body and the live route as its `query` parameter (section 7).
 //!
-//! The wire form has no type in `gotoes-protocol` yet, because no server
-//! reads it; this one only writes it (`TIDY.md`, "2026-12-05, slice K2").
+//! The client writes the request with types of its own, beside
+//! `gotoes-protocol`'s `QueryRequest`, which the server reads; encoding
+//! `QueryRequest` here is a later slice's change (`TIDY.md`, "2026-12-05,
+//! factoring review 810a76f", entry 1).
 
 use std::fmt::Write as _;
 use std::time::Duration;
