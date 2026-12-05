@@ -1,9 +1,19 @@
-Commit: 0cf83ddab552b5b0293bbb1dc4def1996ab98697
+Commit: 7f39cd634d8989fba3724a1a8c860e554a430c97
 Verdict: capped
 
 # Slice A8: test adversary, confirming pass on the merge commit
 
-Reviewed commit: 0cf83ddab552b5b0293bbb1dc4def1996ab98697. It merges
+Reviewed commit: 7f39cd634d8989fba3724a1a8c860e554a430c97. It merges
+origin/main ea462d8 (the sixth factoring review, and slice M1, the new
+`gotoes-memorystore` crate) into slice-A8.
+`git diff 0cf83dd 7f39cd6 -- crates/gotoes` is empty. Of the shared
+build files (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `scripts/`),
+only `Cargo.lock` changed, and only by the new `gotoes-memorystore`
+package entry. No version or entry that `gotoes` resolves changes. No A8
+code or test changed, so the findings below stand unchanged for
+7f39cd6. I did not rerun them in a worktree.
+
+Previous confirm: 0cf83ddab552b5b0293bbb1dc4def1996ab98697. It merges
 origin/main 7c6238d (slice C2, `gotoes-authorise` only) into slice-A8.
 `git diff fba54fa 0cf83dd -- crates/gotoes` is empty. Outside the
 review files, the only other change to a shared file is one line in
