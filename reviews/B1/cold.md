@@ -1,42 +1,39 @@
-Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
+Commit: c8209b9b018675182e7b019d99d86a72e44b4885
 Verdict: pass
 
-This is the third confirm pass of the cold review of slice B1, rewritten now that the rows review of the `store_error_kind` row exists. The earlier passes were:
+Fourth confirm pass of the cold review of slice B1. The earlier passes:
 
-- `c868a96`: fail, findings 1 to 8;
-- `16eb9b1` (the same tree as `226ac44`): fail, findings 9 and 10;
-- `8cae22d`, before that rows review: fail, finding 10 open.
+- `c868a96`: fail, findings 1 to 8.
+- `16eb9b1`, the same tree as `226ac44`: fail, findings 9 and 10.
+- `8cae22d`: pass, once the rows review of the `store_error_kind` row passed.
 
-This pass reviews `8cae22d`. Neither the row nor the code has changed since: `git diff 8cae22d -- MAPPING.md TIDY.md crates` is empty in the working tree, and `HEAD` is `8cae22d`.
+This pass reviews `c8209b9`. Since `8cae22d` there are two commits. `6ed2e47` holds the review reports only. `c8209b9` changes one test file, `crates/gotoes-server/src/routes/support_tests.rs`: `git diff 8cae22d c8209b9 -- . ':!reviews'` touches no other file. No library code, `MAPPING.md` row or `TIDY.md` item has changed.
 
-What I ran:
+## What I ran
 
-- `git diff 16eb9b1 8cae22d -- . ':!reviews'`, which touches only `MAPPING.md`, `TIDY.md` and a 4-line doc comment in `kind.rs`;
-- `git show` and `grep` over `8cae22d`;
-- a reading of `reviews/B1/rows.md` in the working tree.
+All of it was run in my own worktree at `c8209b9`, since removed.
 
-I did not run the gate again, because no code changed. The last run, `scripts/check full` at `226ac44` (the same tree as `16eb9b1`), exited 0, with 1630 tests passed and 0 skipped.
+- `cargo nextest run -p gotoes-server`: 110 tests passed.
+- `scripts/check fast`: exit 0, 1630 tests passed and 0 skipped.
+- The mutant the commit message names. I replaced the body of `line_for` in `crates/gotoes-server/src/routes/query.rs` with `(Default::default(), false)` and ran `cargo nextest run -p gotoes-server --no-fail-fast`. The query tests now fail within about 0.1 s each, for example `given_an_empty_store_then_the_only_line_is_done` and `given_an_event_that_cannot_be_written_then_its_internal_line_is_the_last`. Before this commit the mutation gate's run hung on that mutant. I then restored the file.
+
+I did not run `scripts/check full` again. The only change is to test code, and the stages `full` adds to `fast` (docs, doc tests, dependencies) cannot be affected by a `#[cfg(test)]` module. The last full run, on `226ac44`, which has the same library code, exited 0.
+
+## The change
+
+`read_body` reads the response frame by frame and panics after `MOST_FRAMES` (1000) frames. The comment gives the reason: a body that is always ready never yields to the runtime, so the deadline at `RESPONSE_DEADLINE` cannot end it. That reason is true; the experiment above shows it. Every response in these tests has a few frames: the query tests write at most a handful of lines, and each line is one frame. So the bound changes no passing test. It adds no option, flag or timing knob to library code. Frames that are not data (trailers) are skipped, which matches what the previous `collect().to_bytes()` returned.
 
 ## Earlier findings
 
-1 to 8. **Resolved** at `226ac44`, as the previous passes recorded. Nothing since has changed the code they concern.
-
-9. **Resolved** at `f49f644`. The `ErrorKind::store_error_kind` row is the last row of area B, "Query request (slice B1)" (`MAPPING.md:787`). The §10 row of area S points to it there, and the pointer is true.
-
-10. **Resolved.** `reviews/B1/rows.md` (working tree, not yet committed) reads `Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32` and `Verdict: pass`. Its section "The row added after the second confirm pass" reviews the `store_error_kind` row, the §10 sentence that points to it, and `TIDY.md` item 13. It checks the row for idiom, for what the item does, and for public surface, and has no finding. That agrees with my own check in the earlier pass:
-
-    - the method borrows `self` and returns a `Copy` enum;
-    - it is a named method rather than `From`, because the mapping loses information;
-    - it pairs the twelve kinds of finding 64 by name, and every other kind becomes `Other`;
-    - it chooses no pair that Go or the protocol leaves open.
-
-    The rows review notes that the row's subsection is an odd place for it. That changes no statement, and I do not count it.
+1 to 10. **Resolved**, as the earlier passes recorded. No library code has changed since `8cae22d`.
 
 ## Observations, not counted against the verdict
 
-- `crates/gotoes-dev-server/src/main.rs:47`: if `local_addr` fails, the binary reports the address it was given, not the port it bound.
-- `error_body.rs` and `query.rs` keep `unwrap_or_default()` fallbacks for writing the `internal` `ErrorBody`. Writing that body cannot fail, so the fallbacks are never reached.
-- `TIDY.md` item 15 records the adversary's two capped survivors as tests still owed: the development binary that starts its store, and a repeated marker checked against every earlier reference. The code at `8cae22d` behaves correctly in both cases.
+These are unchanged from the earlier passes.
+
+- `crates/gotoes-dev-server/src/main.rs:47` reports the address it was given if `local_addr` fails.
+- `error_body.rs` and `query.rs` have `unwrap_or_default()` fallbacks that cannot be reached.
+- `TIDY.md` item 15 lists the adversary's capped survivors as tests still owed.
 
 ## New findings
 

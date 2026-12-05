@@ -1,4 +1,4 @@
-Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
+Commit: c8209b9b018675182e7b019d99d86a72e44b4885
 Verdict: capped
 
 # Test adversary, slice B1, round 2 of 2
@@ -9,6 +9,20 @@ entered as item 15) and the doc comment of
 `ErrorKind::store_error_kind` in `crates/gotoes-protocol/src/error_body/kind.rs`
 changed (`git diff 16eb9b1 8cae22d -- . ':!reviews'`). No code and no test
 changed, so the findings below hold at 8cae22d unchanged.
+
+Now names c8209b9. Between 8cae22d and c8209b9, outside `reviews/` only
+the test helper `crates/gotoes-server/src/routes/support_tests.rs`
+changed (`git diff 8cae22d c8209b9 -- . ':!reviews'`): `send` now reads a
+response frame by frame and panics after 1000 frames, where before it
+collected the whole body under the response deadline. No library code
+changed. At c8209b9 the unchanged `gotoes-server` suite passes (110 tests),
+and the variants whose failure depends on how a body is read are still
+refused:
+- `ended` never set in `Lines` (the response never ends) fails eight query tests, now by the frame limit and not by a timeout;
+- an unwritable event's `internal` line not taken as the last fails `query_tests::given_an_event_that_cannot_be_written_then_its_internal_line_is_the_last`;
+- `\r` not replaced fails `scripted_answer_tests::given_a_payload_with_carriage_returns_then_each_line_holds_one_json_value_and_none`.
+
+The two survivors below, and the verdict, are unchanged.
 
 Reviewed: 16eb9b1 (tree identical to 226ac44, bfed106; 9df21e8 reworded), against round 1's c868a96. The changes since round 1 are
 9df21e8 (tests for round 1's six survivors), 68b5415 (the cold review's

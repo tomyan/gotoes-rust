@@ -1,4 +1,4 @@
-Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
+Commit: c8209b9b018675182e7b019d99d86a72e44b4885
 Verdict: pass
 
 # Fidelity review, slice B1
@@ -11,6 +11,13 @@ From 16eb9b1 to 8cae22d (`git diff 16eb9b1 8cae22d -- . ':!reviews'`), no test c
 - `crates/gotoes-protocol/src/error_body/kind.rs`: one doc comment on `store_error_kind` is reworded.
 
 The MAPPING.md rows this report cites as not applicable are unchanged. The findings below therefore hold for 8cae22d.
+
+From 8cae22d to c8209b9 (`git diff 8cae22d c8209b9 -- . ':!reviews'`), only the test helper `crates/gotoes-server/src/routes/support_tests.rs` changed.
+- `send` now reads the response body frame by frame and panics after 1000 frames (`MOST_FRAMES`), instead of using `collect().to_bytes()`.
+- It keeps the data frames and skips every other frame, as `to_bytes` does. For every response under the bound the result is therefore the same bytes.
+- No assertion and no other test changed.
+
+In a worktree at c8209b9, `cargo test -p gotoes-server` passes (every test result ok). The findings below hold for c8209b9.
 
 Go reference: `gotoesdev/gotoes` at d9c89c7. Reviewed: `git diff 846a26c c868a96`, with the docs commits 0280ac7, 4e7f4ee and cd4a99f (first round, pass at c868a96). This round also reviews `git diff c868a96 226ac44`: 68b5415 (the review fixes and `ErrorKind::store_error_kind`), 675fe03 (the merge of origin/main), and 9df21e8 and 226ac44 (added tests). Go has no server for this protocol, so the Go tests below are the ones for the behaviour the routes and the query conversion expose. Ports that earlier slices made, which the worktree at 226ac44 still holds, count as ported. Since c868a96, none of `crates/gotoes-memorystore`, `crates/gotoes/src/filter` or `crates/gotoes/src/query_options` has changed. The MAPPING.md rows cited below as not applicable are unchanged. In a worktree at 226ac44, `cargo test -p gotoes -p gotoes-protocol -p gotoes-server -p gotoes-memorystore` passes (every test result ok).
 

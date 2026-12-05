@@ -1,4 +1,4 @@
-Commit: 8cae22d3db618161715394467a0a9d9ceab0bc32
+Commit: c8209b9b018675182e7b019d99d86a72e44b4885
 Verdict: pass
 
 Second confirm pass of the rows-first review (founder decision 24) of slice B1. The first pass reviewed `0280ac7` and the first confirm pass `4e7f4ee`. This pass reviews `cd4a99f`, read only from commits (`git show cd4a99f:MAPPING.md`, `git diff 4e7f4ee cd4a99f -- MAPPING.md TIDY.md`). `TIDY.md` items are those of "2026-12-05, slice B1".
