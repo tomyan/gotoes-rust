@@ -1,183 +1,160 @@
-Commit: d22b6c8519bffa9672c1f1f34259b2aec76c462f
-Verdict: fail
+Commit: 6d59a5426236f6efcbcce7f0141cafffe6124869
+Verdict: capped
 
-# Slice A8: test adversary, round 1
+# Slice A8: test adversary, round 2
 
-Base 795ec5c03b9c89651b2e5645548dd2ab9f100f1a. Each attempt was applied
-to a scratch worktree at the commit and run with
-`timeout 580 cargo nextest run -p gotoes --no-fail-fast` (420 tests;
+Round 2 of 2 (the cap). Reviewed 6d59a5426236f6efcbcce7f0141cafffe6124869
+against the round-1 report's commit 164be11 (`git diff 164be11 6d59a54`).
+Each attempt was applied to a scratch worktree at the commit and run with
+`timeout 580 cargo nextest run -p gotoes --no-fail-fast` (424 tests;
 all pass at the commit). Paths are under `crates/gotoes/`.
 
 ## Summary
 
-`EventBatch::push` can drop the owner, the erasure config or the origin
-of each event it is given, and no test notices: every batch test builds
-its events with `EventParams::new(..).with_id(..)` (and, in the store
-tests, `.with_namespace(..)`), so the batch tests' comparison with
-`PreparedEvent::prepare` one by one runs only on events whose owner,
-erasure and origin are already the defaults. Four variants of this kind
-passed, all class (a). Everything else tried (batch order, positions,
-stopping at the first refusal, `Extend`, the back-off rules, the
-back-off arithmetic) was caught.
+The four round-1 survivors (P1 to P4, `EventBatch::push` dropping the
+owner, erasure or origin) are now caught by
+`batch::tests::given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept`.
+The lazy `EventBatch::prepare` iterator and its end after a refusal held
+against every variant tried. One variant of the new doubling loop
+passed: plain `*=` in place of `saturating_mul`, which panics only when
+`max_backoff` is above half of `Duration::MAX` and only after a wait of
+more than 2^62 seconds. That is class (b). Round 2 is the last round, so
+the verdict is `capped`.
+
+## Round-1 survivors, retried
+
+| # | Wrong implementation (round-1 diff, unchanged) | Caught by |
+|---|---|---|
+| P1 | `push` rebuilds the params with `EventParams::new` and copies only owner, namespace and id | `batch::tests::given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept` |
+| P2 | `push` sets `erasure: None` | the same test |
+| P3 | `push` sets `origin: Default::default()` | the same test |
+| P4 | `push` sets `owner: None` | the same test |
+
+## New behaviours: attempts that were caught
+
+### i1. The iterator does not end after a refusal
+
+```diff
+-            refused = prepared.is_err();
++            let _ = &mut refused;
+             Some(prepared)
+```
+
+Caught by `batch::tests::given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended`.
+
+### i2. Every event is prepared on the first advance (eager, stopping at the first refusal)
+
+```diff
+-        let mut events = self.events.into_iter().enumerate();
+-        let mut refused = false;
+-        std::iter::from_fn(move || {
+-            if refused {
+-                return None;
+-            }
+-            let (position, params) = events.next()?;
++        let mut all = Vec::new();
++        for (position, params) in self.events.into_iter().enumerate() {
+             let prepared = prepare_at(position, params, default_owner, now, markers)
+                 .map_err(|cause| PrepareError::new(position, cause));
+-            refused = prepared.is_err();
+-            Some(prepared)
+-        })
++            let refused = prepared.is_err();
++            all.push(prepared);
++            if refused {
++                break;
++            }
++        }
++        all.into_iter()
+```
+
+Caught by `batch::tests::given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterator_reaches_it`.
+
+### i3. The refusal is not yielded; the iterator just ends
+
+```diff
+             refused = prepared.is_err();
+-            Some(prepared)
++            prepared.is_ok().then_some(prepared)
+```
+
+Caught by `batch::tests::given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended`,
+`given_a_refusal_at_one_position_...`, `given_a_reference_to_its_own_position_...`
+and `given_a_batch_from_one_event_an_iterator_or_an_extension_...`.
+
+### d1. The doubling loop has no early stop at `max_backoff`
+
+```diff
+         for _ in 1..count {
+-            if wait >= self.max_backoff {
+-                break;
+-            }
+             wait = wait.saturating_mul(2);
+         }
+```
+
+Caught (by nextest's 10 s timeout) by
+`backoff::tests::given_a_long_run_of_errors_then_the_doubling_saturates_at_the_longest`
+and `given_a_longest_wait_far_above_the_first_then_the_wait_doubles_past_32_doublings_as_gos_does`,
+which call `backoff(u32::MAX)`.
+
+### d2. One doubling too many
+
+```diff
+-        for _ in 1..count {
++        for _ in 0..count {
+```
+
+Caught by eight `backoff::tests` tests, among them
+`given_consecutive_errors_then_each_wait_doubles_up_to_the_longest`.
+
+The round-1 back-off variants (limit `>=`, cap before doubling, limit
+checked before `StreamClosed`, count reset after each error) test the
+code that this round did not change, and I did not run them again.
 
 ## Attempts that passed
 
-### P1. `push` rebuilds the params and copies only some fields (class a)
+### d5. The doubling overflows and panics in place of saturating (class b)
 
 ```diff
---- a/crates/gotoes/src/batch.rs
-+++ b/crates/gotoes/src/batch.rs
-     pub fn push<P: Payload + Send + 'static>(&mut self, params: EventParams<P>) {
--        let EventParams {
--            owner,
--            namespace,
--            aggregate_type,
--            aggregate_id,
--            payload,
--            id,
--            erasure,
--            origin,
--        } = params;
--        self.events.push(EventParams {
--            owner,
--            namespace,
--            aggregate_type,
--            aggregate_id,
--            payload: ErasedPayload::new(payload),
--            id,
--            erasure,
--            origin,
--        });
-+        let mut erased = EventParams::new(
-+            params.aggregate_type,
-+            params.aggregate_id,
-+            ErasedPayload::new(params.payload),
-+        );
-+        erased.owner = params.owner;
-+        erased.namespace = params.namespace;
-+        erased.id = params.id;
-+        self.events.push(erased);
-     }
+--- a/crates/gotoes/src/backoff/options.rs
++++ b/crates/gotoes/src/backoff/options.rs
+             if wait >= self.max_backoff {
+                 break;
+             }
+-            wait = wait.saturating_mul(2);
++            wait *= 2;
 ```
 
-Caught by: none (420 passed). An event appended in a batch loses its
-erasure expiry and its origin (actor, and whatever else `Origin` holds);
-an application that sets either on a batch event stores it without them.
-This is the shape a careless author writes when building the erased
-params through the constructor.
+Caught by: none (424 passed). `Duration`'s `*=` panics on overflow. The
+early stop keeps `wait` below `max_backoff` before each doubling, so an
+overflow needs `max_backoff` above `Duration::MAX / 2` and a wait above
+`Duration::MAX / 2` (for example `initial_backoff` of
+`Duration::MAX / 2 + 1 ns` with `max_backoff` of `Duration::MAX`, at the
+second consecutive error). The only test with a huge maximum, `huge` in
+`given_a_long_run_of_errors_...`, sets `initial_backoff` to
+`Duration::MAX` too, so it stops before doubling; `options(1, u64::MAX)`
+sets a maximum of `u64::MAX` ms, far below `Duration::MAX / 2`. Under
+the system clock the panic comes only after the previous wait, which is
+longer than 2^62 s, so no application reaches it; on a clock an
+application controls, it does. The variant is a plain mistake, made
+without intent, on inputs outside any realistic use: class (b).
 
-### P2. `push` drops the erasure config (class a)
-
-```diff
-             id,
--            erasure,
-+            erasure: None,
-             origin,
-```
-
-Caught by: none. Batch events are stored with no erasure expiry, so they
-are never eligible for erasure by expiry.
-
-### P3. `push` drops the origin (class a)
-
-```diff
-             erasure,
--            origin,
-+            origin: Default::default(),
-         });
-```
-
-Caught by: none. Batch events are stored with an empty origin.
-
-### P4. `push` drops the owner (class a)
-
-```diff
-+        let _ = owner;
-         self.events.push(EventParams {
--            owner,
-+            owner: None,
-             namespace,
-```
-
-Caught by: none. A batch event given an owner is stored under the
-store's default owner instead: a different owner scope, which changes
-which queries and erasures see it. (The same loss follows in P1's shape
-if the author also forgets `erased.owner = params.owner;`.)
-
-Test needed for P1 to P4: in `src/batch/tests.rs`, a batch whose event is
-built with every optional field set (`with_owner`, `with_namespace`,
-`with_id`, `with_erasure` with an expiry, `with_origin` with an actor),
-prepared, and compared field for field (or by `PartialEq`) with the same
-params prepared by `PreparedEvent::prepare` at the same position; or the
-existing `given_events_of_two_payload_types_when_prepared_...` test with
-its `request` helper changed to set all of them. Dropping the namespace
-was caught only incidentally, by the store erasure tests.
-
-## Attempts that were caught
-
-| # | Wrong implementation | Caught by |
-|---|---|---|
-| m4 | `push` swaps owner and namespace | `store::tests::given_a_scope_when_its_aggregate_is_erased_then_only_its_events_go_and_their_count_is_returned`, `store::tests::given_a_store_behind_an_arc_then_a_query_and_an_erasure_can_be_spawned_on_another_task` |
-| m6 | `push` drops the namespace (`namespace: None`) | the same two store tests |
-| m7 | `prepare` prepares every event, then returns the first refusal (`.collect::<Vec<_>>().into_iter().collect()`) | `batch::tests::given_a_refusal_at_one_position_when_prepared_then_it_names_that_position_and_prepares_nothing_after` |
-| m8 | `Extend` puts the new events before the existing ones | `batch::tests::given_a_batch_from_one_event_an_iterator_or_an_extension_then_the_events_keep_their_order` |
-| b1 | retry limit compared with `>=` in place of `>` | `backoff::tests::given_a_stream_that_keeps_failing_and_a_limit_of_two_...`, `..._past_the_limit_...`, `given_an_event_between_errors_...`, `public_api_store::given_a_failing_stream_then_the_back_off_passes_on_its_errors_and_gives_up` |
-| b2 | back-off capped at `max_backoff` before doubling (`initial.min(max).saturating_mul(factor)`) | `backoff::tests::given_consecutive_errors_then_each_wait_doubles_up_to_the_longest`, `given_a_first_wait_above_the_longest_...`, `given_a_long_run_of_errors_...` |
-| b3 | retry limit checked before the `StreamClosed` check | `backoff::tests::given_a_stream_closed_error_past_the_limit_then_it_is_passed_on_not_replaced` |
-| b4 | count of consecutive errors reset after each error passed on | `backoff::tests::given_consecutive_errors_...`, `given_an_event_between_errors_...`, `given_a_stream_that_keeps_failing_...`, `public_api_store::given_a_failing_stream_...` |
-
-Diffs for m4, m6 and b1 to b4:
-
-```diff
-# m4 (src/batch.rs, push)
-         self.events.push(EventParams {
--            owner,
--            namespace,
-+            owner: namespace.clone(),
-+            namespace: owner,
-# m6 (src/batch.rs, push)
-+        let _ = namespace;
-         self.events.push(EventParams {
-             owner,
--            namespace,
-+            namespace: None,
-# b1 (src/backoff.rs, on_error)
--        if limit.is_some_and(|limit| self.consecutive_errors > limit.get()) {
-+        if limit.is_some_and(|limit| self.consecutive_errors >= limit.get()) {
-# b2 (src/backoff/options.rs, backoff)
-         self.initial_backoff
--            .saturating_mul(factor)
--            .min(self.max_backoff)
-+            .min(self.max_backoff)
-+            .saturating_mul(factor)
-# b3 (src/backoff.rs, on_error): the StreamClosed block moved below the
-#    max_error_retries block, unchanged otherwise.
-# b4 (src/backoff.rs, poll_wait)
-         self.ended = self.options.close_on_error();
-+        self.consecutive_errors = 0;
-```
-
-Also reviewed without a separate run, because a test asserts the exact
-value the variant would change: `EraseScope::new` order and texts (every
-single-empty and several multi-empty cases, white space accepted), the
-`StreamState`/`StreamPosition` setters (each keeps the others), the
-`Clock` impls for `&C` and `Arc<C>` (now, instant and sleep each
-compared), `SystemClock` (now in UTC between two reads, sleep pending
-then ready), `SnapshotError` and `BackoffError` (text, kind,
-existing sequence, and source compared with the held error's source, so
-returning the held error itself as the source fails), `ZeroBackoff` on
-both setters with 1 ns accepted, the `ErrorBackoff` wait (pending at
-9 ms, ready at 10 ms), close-on-error (wait recorded, then end), and the
-`EventBatch` `Debug`, `len` and `is_empty`.
+Test needed: in `src/backoff/tests.rs`, with `max_backoff` set to
+`Duration::MAX` and `initial_backoff` set to `Duration::MAX / 2` plus one
+nanosecond (or a small `initial_backoff` and a count past 100), assert
+that `backoff(2)` (or `backoff(200)`) is `Duration::MAX`.
 
 ## Class (c) variants that passed
 
 None.
 
-## Note outside the adversary rules
+## Entries for TIDY.md
 
-Go's channel also ends after delivering a result whose `state.Done` is
-set, and treats `context.Canceled` and `context.DeadlineExceeded` as
-terminal; the Rust adapter ends on the wrapped stream's `None` and has no
-cancellation kind. This matches the slice's documented mapping of `Done`
-to the end of the stream and is not counted here.
+- `reviews/A8/adversary.md`, variant d5, class (b): `BackoffOptions::backoff`
+  doubling with `wait *= 2` in place of `wait.saturating_mul(2)` passes;
+  it panics when `max_backoff` is above `Duration::MAX / 2` and the wait
+  passes `Duration::MAX / 2`. Test that would refuse it: in
+  `crates/gotoes/src/backoff/tests.rs`, options with `max_backoff` of
+  `Duration::MAX` and `initial_backoff` of `Duration::MAX / 2 + 1 ns`,
+  asserting `backoff(2) == Duration::MAX`.
