@@ -1,5 +1,5 @@
-Commit: 9a462d65f31cfa27c2f48bb8778f67878e91a4ed
-Verdict: fail
+Commit: 260edb5fd6ac6589e3fb18a22817ba49f9905331
+Verdict: pass
 
 Confirm pass of the rows-first review of slice B3 (founder decision 24). The first pass was at 1d07781fc1e6919e5545a6780f28546fccc659a5 (verdict fail, 8 findings). Read from the commits only: `git diff 1d07781 9a462d6 -- MAPPING.md TIDY.md`, Area S "The live stream route (slice B3)" of `git show 9a462d6:MAPPING.md` (the §7 route row, MAPPING.md:399), and TIDY.md "2026-12-05, slice B3" items 7 and 9-13. Go reference: /home/user/gotoes at d9c89c7, package `sse`.
 
@@ -17,3 +17,6 @@ New finding:
 A. MAPPING.md:399 (the §7 route row, "Request") says "`Last-Event-ID` is read first, as Go's handler reads it before anything else of the request (`sse/handler.go:44`)". That is not true of Go: the handler calls `h.config.Subscriber(request)` (`sse/handler.go:39`), which reads the request to authenticate the subscriber, before `streamOptions` at line 44. TIDY B3 item 7 states it correctly ("before the narrowing and the query"). The row should say the same, for example "as Go's handler reads it before the narrowing and the query (`sse/handler.go:44`; the authentication Go does first is not part of this route)". This is a wording fix only; the order the row decides is right.
 
 No new idiom problem: the public items (`Server::with_stream_settings`, `Server::stream_settings`) did not change. The new choices in the row (items 11, 12, 13 and the order of item 7) are each recorded in TIDY B3.
+
+Second confirm pass, at 260edb5fd6ac6589e3fb18a22817ba49f9905331. Read from the commits only: `git diff 9a462d6 260edb5 -- MAPPING.md`. The only change to MAPPING.md is the route row's wording on Go's order, which now reads "as Go's handler reads it before the narrowing and the query (`sse/handler.go:44`; Go's earlier subscriber resolution is authorisation, phase C)".
+A. Answered. This is true of Go at d9c89c7: `h.config.Subscriber(request)` runs at `sse/handler.go:39`, before `streamOptions` at line 44, which runs before the narrowing (lines 51-57) and the query (lines 61-63). The phrase "phase C" agrees with the tests row, which leaves the authorisation tests to phase C. Nothing else in MAPPING.md or TIDY.md changed. I have no remaining finding.
