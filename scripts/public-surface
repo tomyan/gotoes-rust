@@ -7,26 +7,40 @@ Each recorded line is printed as the file, then the line with its white
 space collapsed. Test files are left out, as are `pub(crate)` and
 `pub(super)`. A line is recorded when it
 
-- holds the word `pub` outside a `//` comment, or begins `#[derive(` or
-  `impl`;
+- holds the word `pub` outside a `//` comment, or begins `impl`, unless
+  the impl's type, or for a trait impl its trait, is a crate-private name
+  (below);
 - continues such a line: a signature, derive or field that runs on past
   its first line, up to the `{` or `;` that ends an item (the `;` for a
   `use`), or the `,` that ends a field;
 - is an attribute (`#[...]`, other than `#[cfg(test)]`) written directly
-  above a recorded line, such as `#[doc(hidden)]` or `#[non_exhaustive]`;
+  above a recorded line, such as `#[derive(...)]`, `#[doc(hidden)]` or
+  `#[non_exhaustive]`;
 - is inside the body of a `pub enum` (its variants and their fields), or
   is a declaration at the top level of the body of a `pub trait` (its
   methods, types and constants; not the bodies of default methods).
 
+A crate-private name is one the crate's source (test files left out)
+declares as a `struct`, `enum`, `trait` or `union` only without `pub`
+(bare, or `pub(crate)` and the like); a name declared with `pub` anywhere
+in the crate is not one. A derive or impl of a crate-private type, or an
+impl of a crate-private trait, is not recorded: such a type cannot be
+named outside the crate, and cannot appear in a public signature, because
+the workspace's `-D warnings` makes the `private_interfaces` lint an
+error; such a trait cannot be used outside the crate. Leaving them out
+keeps a refactor of crate-private code from changing the file.
+
 The crate's public-surface.txt holds this output, so that a field, method,
 variant, type or re-export cannot become public or change its declared
-type, and a derive, attribute or trait implementation cannot be added or
-removed, without that file changing.
+type, and a derive, attribute or trait implementation of a public item
+cannot be added or removed, without that file changing.
 """
 import pathlib
 import re
 import sys
 
+DECLARATION = re.compile(r"^\s*(pub\b(\s*\([^)]*\))?\s*)?(unsafe\s+)?(struct|enum|trait|union)\s+(\w+)")
+IMPL = re.compile(r"^\s*(unsafe\s+)?impl\b")
 ITEM = re.compile(r"\b(fn|struct|enum|trait|impl|type|const|static|use|mod|union)\b")
 STRING = re.compile(r'"(\\.|[^"\\])*"' r"|'(\\.|[^'\\])'")
 
@@ -40,10 +54,57 @@ def depth_change(text, opening, closing):
     return sum(text.count(c) for c in opening) - sum(text.count(c) for c in closing)
 
 
-def starts_record(line):
+def starts_record(line, private):
     if re.search(r"\bpub\s+(?!\()", line) or re.search(r"\bpub$", line):
         return True
-    return bool(re.match(r"\s*(#\[derive\(|(unsafe\s+)?impl\b)", line))
+    return bool(IMPL.match(line)) and not impl_of_private(line, private)
+
+
+def skip_generics(text):
+    """The text after a leading `<...>`, or the text when there is none."""
+    text = text.lstrip()
+    if not text.startswith("<"):
+        return text
+    depth = 0
+    for index, char in enumerate(text):
+        depth += {"<": 1, ">": -1}.get(char, 0)
+        if depth == 0:
+            return text[index + 1 :]
+    return ""
+
+
+def base_name(path):
+    """The name a type or trait path ends in: `fmt::Display` is `Display`,
+    `&'a Error<C>` is `Error`."""
+    path = re.sub(r"^(&\s*('\w+\s*)?(mut\s+)?|dyn\s+)+", "", path.strip())
+    path = re.split(r"[<({\s]", path, maxsplit=1)[0]
+    return path.rsplit("::", 1)[-1]
+
+
+def impl_of_private(line, private):
+    """Whether an impl's first line names a crate-private type, or a
+    crate-private trait."""
+    header = skip_generics(IMPL.sub("", line, count=1))
+    header = re.split(r"\bwhere\b|\{", header, maxsplit=1)[0]
+    depth = 0
+    for index, char in enumerate(header):
+        depth += {"<": 1, ">": -1, "(": 1, ")": -1}.get(char, 0)
+        if depth == 0 and re.match(r"\sfor\s", header[index : index + 5]):
+            trait, self_type = header[:index], header[index + 5 :]
+            return base_name(trait.lstrip("!")) in private or base_name(self_type) in private
+    return base_name(header) in private
+
+
+def private_names(paths):
+    """The names the crate declares as a type or trait only without `pub`."""
+    public, private = set(), set()
+    for path in paths:
+        for line in path.read_text().splitlines():
+            found = DECLARATION.match(code(line))
+            if found:
+                bare_pub = found.group(1) and not found.group(2)
+                (public if bare_pub else private).add(found.group(5))
+    return private - public
 
 
 def ends_record(text, brackets, is_item, next_line):
@@ -59,8 +120,9 @@ def ends_record(text, brackets, is_item, next_line):
 
 
 class Surface:
-    def __init__(self, relative):
+    def __init__(self, relative, private):
         self.relative = relative
+        self.private = private
         self.braces = 0
         self.attributes = []
         self.attribute_brackets = 0
@@ -71,21 +133,9 @@ class Surface:
         print(f"{self.relative}: {' '.join(line.split())}")
 
     def drop_attributes(self):
-        """An attribute on an unrecorded line: only a derive is kept, as
-        every derive is recorded, whatever it is on."""
-        group = []
-        for attribute in self.attributes:
-            if attribute.lstrip().startswith("#[") and group:
-                self.emit_derive(group)
-                group = []
-            group.append(attribute)
-        self.emit_derive(group)
+        """The attributes of an unrecorded line, derives included, are not
+        recorded."""
         self.attributes = []
-
-    def emit_derive(self, group):
-        if group and group[0].lstrip().startswith("#[derive("):
-            for attribute in group:
-                self.emit(attribute)
 
     def flush_attributes(self):
         for attribute in self.attributes:
@@ -103,7 +153,7 @@ class Surface:
             self.continue_record(line, text, next_line)
         elif self.in_body(text):
             self.body_line(line, text, next_line)
-        elif starts_record(text):
+        elif starts_record(text, self.private):
             self.begin_record(line, text, next_line)
         else:
             self.drop_attributes()
@@ -155,12 +205,16 @@ class Surface:
 
 def main():
     crate = pathlib.Path(sys.argv[1])
+    paths = []
     for path in sorted((crate / "src").rglob("*.rs")):
         relative = path.relative_to(crate).as_posix()
-        if "/tests/" in f"/{relative}" or relative.endswith(("/tests.rs", "_tests.rs")):
-            continue
+        if not ("/tests/" in f"/{relative}" or relative.endswith(("/tests.rs", "_tests.rs"))):
+            paths.append(path)
+    private = private_names(paths)
+    for path in paths:
+        relative = path.relative_to(crate).as_posix()
         lines = path.read_text().splitlines()
-        surface = Surface(relative)
+        surface = Surface(relative, private)
         for index, line in enumerate(lines):
             surface.line(line, lines[index + 1] if index + 1 < len(lines) else "")
 

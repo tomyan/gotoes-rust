@@ -283,9 +283,6 @@ src/filter.rs: #[must_use]
 src/filter.rs: pub fn listed(&self) -> Option<&[String]> {
 src/filter.rs: #[must_use]
 src/filter.rs: pub fn matches_filters(metadata: &EventMetadata, filters: &[Filter]) -> bool {
-src/go_quote.rs: impl fmt::Display for GoQuoted<'_> {
-src/health/go_name.rs: impl GoName for HealthState {
-src/health/go_name.rs: impl GoName for HealthCondition {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct Health {
@@ -350,9 +347,6 @@ src/health.rs: impl fmt::Display for HealthCondition {
 src/health.rs: impl FromStr for HealthCondition {
 src/health.rs: pub trait HealthReporter: Send + Sync {
 src/health.rs: fn health(&self) -> Health;
-src/idempotency/number.rs: #[derive(PartialEq, Eq)]
-src/idempotency/parse.rs: impl Open {
-src/idempotency/parse.rs: impl Reader<'_> {
 src/idempotency.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/idempotency.rs: #[non_exhaustive]
 src/idempotency.rs: pub enum IdempotencyConflictReason {
@@ -406,9 +400,6 @@ src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
 src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
-src/object_only.rs: impl<'de, D: Deserializer<'de>> Deserializer<'de> for ObjectOnly<D> {
-src/payload/encoding.rs: impl ModeGuard {
-src/payload/encoding.rs: impl Drop for ModeGuard {
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
 src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
@@ -429,9 +420,6 @@ src/prepare/context.rs: impl<'a, S: FnMut() -> Result<i64, E>, E: From<DrawMarke
 src/prepare/context.rs: #[must_use]
 src/prepare/context.rs: pub fn new(default_owner: &'a str, now: OffsetDateTime, marker_source: S) -> Self {
 src/prepare/context.rs: impl<S> BatchContext<'_, S> {
-src/prepare/encode.rs: impl<P: Payload> EncodePayload for P {
-src/prepare/encode.rs: impl ErasedPayload {
-src/prepare/encode.rs: impl EncodePayload for ErasedPayload {
 src/prepare/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/prepare/error.rs: #[non_exhaustive]
 src/prepare/error.rs: pub struct PrepareError {
@@ -591,7 +579,6 @@ src/registry/error.rs: impl fmt::Display for DecodeError {
 src/registry/error.rs: impl StdError for DecodeError {
 src/registry/error.rs: impl StoreError for DecodeError {
 src/registry.rs: pub use error::{DecodeError, RegisterError};
-src/registry.rs: impl<T> Clone for Entry<T> {
 src/registry.rs: pub struct Registry<T> {
 src/registry.rs: #[derive(Debug, Clone)]
 src/registry.rs: pub enum Decoded<T> {
