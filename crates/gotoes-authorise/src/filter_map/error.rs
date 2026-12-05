@@ -6,13 +6,6 @@ use std::fmt;
 /// Go's text, `event filter/map failed: ` and the callback's error
 /// (`authorise/filter_map.go:89`); the source is the callback's error, as
 /// Go wraps it with `%w`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
-    )
-)]
 #[derive(Debug)]
 pub(crate) struct FilterMapError<E>(pub(crate) E);
 

@@ -9,8 +9,6 @@
 //! [`read_scope_fn`], [`write_scope_fn`] or [`origin_fn`], as Go's
 //! `...Func` types adapt a function.
 
-mod adapters;
-
 #[cfg(test)]
 mod tests;
 
@@ -18,8 +16,10 @@ use std::future::Future;
 
 use gotoes::Origin;
 
+pub use crate::adapters::{
+    OriginFn, ReadScopeFn, WriteScopeFn, origin_fn, read_scope_fn, write_scope_fn,
+};
 use crate::{EventFilterMap, ReadScope, WriteGrant, WriteIntent};
-pub use adapters::{OriginFn, ReadScopeFn, WriteScopeFn, origin_fn, read_scope_fn, write_scope_fn};
 
 /// Resolves the scope a subscriber may read: a validated grant, and an
 /// optional filter/map applied to each event the grant selects.

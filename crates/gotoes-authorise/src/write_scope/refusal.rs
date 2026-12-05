@@ -41,13 +41,6 @@ impl StoreError for EmptyScope {
 /// The refusal of a resolved origin whose actor is the empty string.
 /// `Display` gives Go's text after the prefix `origin resolution failed: `
 /// (`authorise/client.go:115-117`).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
-    )
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EmptyOriginActor;
 

@@ -3,9 +3,6 @@
 //! crate's public items, naming every public field and error variant.
 
 use std::convert::Infallible;
-use std::future::Future;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
 
 use gotoes::{EventMetadata, Filter, Origin, Owners, StoreError, StoreErrorKind};
 use gotoes_authorise::{
@@ -15,14 +12,11 @@ use gotoes_authorise::{
 };
 use serde_json::value::RawValue;
 
-/// The output of `future` when it is ready at its first poll; every
-/// future here is.
-fn ready<F: Future>(future: F) -> Option<F::Output> {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => Some(output),
-        Poll::Pending => None,
-    }
-}
+#[cfg(test)]
+#[path = "support/ready.rs"]
+mod ready;
+
+use ready::ready;
 
 fn owned_by(owner: &str) -> Result<ReadGrant, gotoes_authorise::ReadFilterError> {
     let owners = Owners::Only(vec![owner.to_owned()]);
@@ -108,14 +102,14 @@ fn given_only_public_items_then_closures_are_adapted_to_each_trait() {
         write_scope_fn(|carrier: &str, _| std::future::ready(WriteGrant::new(carrier)));
     let origin: OriginFn<_> =
         origin_fn(|carrier: &str| std::future::ready(Ok::<_, Infallible>(Origin::new(carrier))));
-    let scope = ready(read.resolve_read_scope("carrier:north")).expect("ready");
+    let scope = ready(read.resolve_read_scope("carrier:north"));
     let scope = scope.expect("a scope");
     assert_eq!(scope.grant, owned_by("carrier:north").expect("a grant"));
     assert!(scope.filter_map.is_some());
     let intent = WriteIntent::new("delivery", "delivery-1");
-    let grant = ready(write.resolve_write_scope("carrier:north", intent)).expect("ready");
+    let grant = ready(write.resolve_write_scope("carrier:north", intent));
     let grant = grant.expect("a grant");
     assert_eq!(grant.scope(), "carrier:north");
     let resolved = ready(origin.resolve_origin("carrier:north"));
-    assert_eq!(resolved, Some(Ok(Origin::new("carrier:north"))));
+    assert_eq!(resolved, Ok(Origin::new("carrier:north")));
 }

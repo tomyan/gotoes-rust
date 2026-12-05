@@ -9,8 +9,6 @@ mod refusal;
 pub use refusal::{FilterSource, ReadFilterError, Selector};
 
 #[cfg(test)]
-mod attack_tests;
-#[cfg(test)]
 mod intersection_tests;
 #[cfg(test)]
 mod owners_tests;
@@ -20,6 +18,8 @@ mod property_tests;
 mod table_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod validation_tests;
 #[cfg(test)]
 mod value_tests;
 

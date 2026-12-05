@@ -5,7 +5,7 @@
 
 use gotoes::{Filter, Owners};
 
-use super::tests::{narrow, strings, validate_client_filters, validate_read_grant};
+use super::tests::support::{narrow, strings, validate_client_filters, validate_read_grant};
 use crate::ReadFilterError;
 
 #[test]

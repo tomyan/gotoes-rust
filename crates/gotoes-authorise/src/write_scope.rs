@@ -169,7 +169,7 @@ impl WriteGrant {
         not(test),
         expect(
             dead_code,
-            reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+            reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `EmptyOriginActor` is used only here, so rustc does not report it either"
         )
     )]
     pub(crate) fn authorise<P>(

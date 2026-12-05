@@ -25,7 +25,7 @@ One script, three levels, cheapest checks first, stopping at the first failure. 
 | Level | Runs | When | Budget |
 |---|---|---|---|
 | `scripts/check fast` | format, structure, lints, tests | pre-commit hook; CI job `fast` | under 20 s warm; 3 s measured at slice A4 |
-| `scripts/check full` | fast, doc tests, docs, dependency check | before asking for review | under 60 s warm |
+| `scripts/check full` | fast, doc tests, docs, feature forms, dependency check | before asking for review | under 60 s warm |
 | `scripts/check deep` | full, commit rules, mutation gate | pre-push hook; CI job `deep`; `merge-slice` | minutes, grows with the diff |
 
 `scripts/install-hooks` installs the hooks, once per clone.
@@ -48,6 +48,7 @@ The budgets are targets, not yet measured against a workspace of real size. When
   Clippy has no cyclomatic complexity lint. `cognitive_complexity` is its nearest measure: it counts branches and adds weight for nesting. Library code may not `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or print. `unsafe` is forbidden. Every public item has documentation. A lint is relaxed only with `#[expect(lint, reason = "...")]` on the item it applies to; `#[expect]` fails the build when the lint stops firing, so a relaxation cannot outlive its cause.
 - **Tests.** `cargo nextest`. A test still running after 10 s is killed. The whole run has 30 s after the build, which includes starting PostgreSQL for the tests that need it (below).
 - **Docs and doc tests.** Rustdoc warnings are errors. Examples in documentation are compiled and run.
+- **Feature forms.** `gotoes-postgres` is also linted without its default `deadpool` feature, because its other form of `PostgresStore` is compiled only then (factoring finding 81). Its documentation is not yet built in that form: `connection_source.rs` links to `deadpool_postgres::Pool`, which does not resolve without the feature (TIDY, factoring review 7c6238d, entry 13).
 - **Dependencies.** `cargo deny`: licences from the list in `deny.toml`, no yanked crates, no unknown registries or git sources, security advisories.
 - **Commit rules** (`scripts/commit-check`).
 

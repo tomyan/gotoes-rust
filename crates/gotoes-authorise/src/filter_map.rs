@@ -2,7 +2,6 @@
 //! it leaves an event out, or replaces its data. Go:
 //! `authorise/filter_map.go`.
 
-mod adapter;
 mod error;
 
 #[cfg(test)]
@@ -14,7 +13,7 @@ use std::future::Future;
 use gotoes::{Event, EventMetadata};
 use serde_json::value::RawValue;
 
-pub use adapter::{FilterMapFn, filter_map_fn};
+pub use crate::adapters::{FilterMapFn, filter_map_fn};
 pub(crate) use error::FilterMapError;
 
 /// Leaves out, or replaces the data of, each event a read grant selects,
@@ -158,7 +157,7 @@ impl<C: ?Sized + Sync> EventFilterMap<C> for NoFilterMap {
     not(test),
     expect(
         dead_code,
-        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
     )
 )]
 pub(crate) async fn filter_map_event<C, M>(

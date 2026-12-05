@@ -1,34 +1,88 @@
+src/adapters.rs: #[derive(Clone, Copy)]
+src/adapters.rs: pub struct ReadScopeFn<F>(F);
+src/adapters.rs: #[derive(Clone, Copy)]
+src/adapters.rs: pub struct WriteScopeFn<F>(F);
+src/adapters.rs: #[derive(Clone, Copy)]
+src/adapters.rs: pub struct OriginFn<F>(F);
+src/adapters.rs: pub fn read_scope_fn<C, F, Fut, M, E>(f: F) -> ReadScopeFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<ReadScope<M>, E>> + Send,
+src/adapters.rs: M: EventFilterMap<C>,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: pub fn write_scope_fn<C, F, Fut, E>(f: F) -> WriteScopeFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C, WriteIntent) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<WriteGrant, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: pub fn origin_fn<C, F, Fut, E>(f: F) -> OriginFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<Origin, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: impl<C, F, Fut, M, E> ReadScopeResolver<C> for ReadScopeFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<ReadScope<M>, E>> + Send,
+src/adapters.rs: M: EventFilterMap<C>,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: impl<C, F, Fut, E> WriteScopeResolver<C> for WriteScopeFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C, WriteIntent) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<WriteGrant, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: impl<C, F, Fut, E> OriginResolver<C> for OriginFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<Origin, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: #[derive(Clone, Copy)]
+src/adapters.rs: pub struct FilterMapFn<F>(F);
+src/adapters.rs: pub fn filter_map_fn<C, F, Fut, E>(f: F) -> FilterMapFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C, &EventMetadata, Box<RawValue>) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<Option<Box<RawValue>>, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: impl<C, F, Fut, E> EventFilterMap<C> for FilterMapFn<F>
+src/adapters.rs: where
+src/adapters.rs: C: ?Sized + Sync,
+src/adapters.rs: F: Fn(&C, &EventMetadata, Box<RawValue>) -> Fut + Send + Sync,
+src/adapters.rs: Fut: Future<Output = Result<Option<Box<RawValue>>, E>> + Send,
+src/adapters.rs: E: std::error::Error + Send + Sync + 'static,
+src/adapters.rs: {
+src/adapters.rs: impl<F> fmt::Debug for ReadScopeFn<F> {
+src/adapters.rs: impl<F> fmt::Debug for WriteScopeFn<F> {
+src/adapters.rs: impl<F> fmt::Debug for OriginFn<F> {
+src/adapters.rs: impl<F> fmt::Debug for FilterMapFn<F> {
 src/error.rs: #[non_exhaustive]
 src/error.rs: #[derive(Debug)]
 src/error.rs: pub enum Error {
 src/error.rs: ReadFilter(ReadFilterError),
 src/error.rs: EmptyScope(EmptyScope),
+src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {}
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ReadFilterError> for Error {
 src/error.rs: impl From<EmptyScope> for Error {
-src/filter_map/adapter.rs: #[derive(Clone, Copy)]
-src/filter_map/adapter.rs: pub struct FilterMapFn<F>(F);
-src/filter_map/adapter.rs: pub fn filter_map_fn<C, F, Fut, E>(f: F) -> FilterMapFn<F>
-src/filter_map/adapter.rs: where
-src/filter_map/adapter.rs: C: ?Sized + Sync,
-src/filter_map/adapter.rs: F: Fn(&C, &EventMetadata, Box<RawValue>) -> Fut + Send + Sync,
-src/filter_map/adapter.rs: Fut: Future<Output = Result<Option<Box<RawValue>>, E>> + Send,
-src/filter_map/adapter.rs: E: std::error::Error + Send + Sync + 'static,
-src/filter_map/adapter.rs: {
-src/filter_map/adapter.rs: impl<C, F, Fut, E> EventFilterMap<C> for FilterMapFn<F>
-src/filter_map/adapter.rs: where
-src/filter_map/adapter.rs: C: ?Sized + Sync,
-src/filter_map/adapter.rs: F: Fn(&C, &EventMetadata, Box<RawValue>) -> Fut + Send + Sync,
-src/filter_map/adapter.rs: Fut: Future<Output = Result<Option<Box<RawValue>>, E>> + Send,
-src/filter_map/adapter.rs: E: std::error::Error + Send + Sync + 'static,
-src/filter_map/adapter.rs: {
-src/filter_map/adapter.rs: impl<F> fmt::Debug for FilterMapFn<F> {
 src/filter_map/error.rs: #[derive(Debug)]
 src/filter_map/error.rs: impl<E: fmt::Display> fmt::Display for FilterMapError<E> {
 src/filter_map/error.rs: impl<E: std::error::Error + 'static> std::error::Error for FilterMapError<E> {
-src/filter_map.rs: pub use adapter::{FilterMapFn, filter_map_fn};
+src/filter_map.rs: pub use crate::adapters::{FilterMapFn, filter_map_fn};
 src/filter_map.rs: pub trait EventFilterMap<C: ?Sized + Sync>: Send + Sync {
 src/filter_map.rs: type Error: std::error::Error + Send + Sync + 'static;
 src/filter_map.rs: fn filter_map(
@@ -55,7 +109,7 @@ src/filter_map.rs: #[cfg_attr(
 src/filter_map.rs: not(test),
 src/filter_map.rs: expect(
 src/filter_map.rs: dead_code,
-src/filter_map.rs: reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
+src/filter_map.rs: reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
 src/filter_map.rs: )
 src/filter_map.rs: )]
 src/filter_map.rs: pub(crate) async fn filter_map_event<C, M>(
@@ -157,60 +211,9 @@ src/read_scope.rs: pub const fn new(grant: ReadGrant) -> Self {
 src/read_scope.rs: #[must_use]
 src/read_scope.rs: pub fn with_filter_map(mut self, filter_map: M) -> Self {
 src/read_scope.rs: impl<M> From<ReadGrant> for ReadScope<M> {
-src/resolvers/adapters.rs: #[derive(Clone, Copy)]
-src/resolvers/adapters.rs: pub struct ReadScopeFn<F>(F);
-src/resolvers/adapters.rs: #[derive(Clone, Copy)]
-src/resolvers/adapters.rs: pub struct WriteScopeFn<F>(F);
-src/resolvers/adapters.rs: #[derive(Clone, Copy)]
-src/resolvers/adapters.rs: pub struct OriginFn<F>(F);
-src/resolvers/adapters.rs: pub fn read_scope_fn<C, F, Fut, M, E>(f: F) -> ReadScopeFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<ReadScope<M>, E>> + Send,
-src/resolvers/adapters.rs: M: EventFilterMap<C>,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: pub fn write_scope_fn<C, F, Fut, E>(f: F) -> WriteScopeFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C, WriteIntent) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<WriteGrant, E>> + Send,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: pub fn origin_fn<C, F, Fut, E>(f: F) -> OriginFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<Origin, E>> + Send,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: impl<C, F, Fut, M, E> ReadScopeResolver<C> for ReadScopeFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<ReadScope<M>, E>> + Send,
-src/resolvers/adapters.rs: M: EventFilterMap<C>,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: impl<C, F, Fut, E> WriteScopeResolver<C> for WriteScopeFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C, WriteIntent) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<WriteGrant, E>> + Send,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: impl<C, F, Fut, E> OriginResolver<C> for OriginFn<F>
-src/resolvers/adapters.rs: where
-src/resolvers/adapters.rs: C: ?Sized + Sync,
-src/resolvers/adapters.rs: F: Fn(&C) -> Fut + Send + Sync,
-src/resolvers/adapters.rs: Fut: Future<Output = Result<Origin, E>> + Send,
-src/resolvers/adapters.rs: E: std::error::Error + Send + Sync + 'static,
-src/resolvers/adapters.rs: {
-src/resolvers/adapters.rs: impl<F> fmt::Debug for ReadScopeFn<F> {
-src/resolvers/adapters.rs: impl<F> fmt::Debug for WriteScopeFn<F> {
-src/resolvers/adapters.rs: impl<F> fmt::Debug for OriginFn<F> {
-src/resolvers.rs: pub use adapters::{OriginFn, ReadScopeFn, WriteScopeFn, origin_fn, read_scope_fn, write_scope_fn};
+src/resolvers.rs: pub use crate::adapters::{
+src/resolvers.rs: OriginFn, ReadScopeFn, WriteScopeFn, origin_fn, read_scope_fn, write_scope_fn,
+src/resolvers.rs: };
 src/resolvers.rs: pub trait ReadScopeResolver<C: ?Sized + Sync>: Send + Sync {
 src/resolvers.rs: type FilterMap: EventFilterMap<C>;
 src/resolvers.rs: type Error: std::error::Error + Send + Sync + 'static;
