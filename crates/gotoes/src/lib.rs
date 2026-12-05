@@ -37,6 +37,7 @@
 mod backoff;
 mod batch;
 mod clock;
+mod encoded_payload;
 mod erase_scope;
 mod error;
 mod event;
@@ -66,6 +67,7 @@ mod stream_state;
 pub use backoff::{BackoffError, BackoffOptions, ErrorBackoff, ZeroBackoff};
 pub use batch::EventBatch;
 pub use clock::{Clock, SystemClock};
+pub use encoded_payload::EncodedPayload;
 pub use erase_scope::{EraseScope, EraseScopeError};
 pub use error::{Error, StoreError, StoreErrorKind};
 pub use event::{ErasureConfig, Event, EventMetadata, Origin};

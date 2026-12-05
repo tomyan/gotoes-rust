@@ -185,6 +185,7 @@ fn cause_name(cause: &PrepareCause) -> &'static str {
         PrepareCause::MarkerSource(_) => "marker source",
         PrepareCause::Markers(_) => "markers",
         PrepareCause::ExpiryOutOfRange(_) => "expiry",
+        PrepareCause::MarkerRepeated { marker: _ } => "marker repeated",
         _ => "a cause this test does not name",
     }
 }

@@ -59,6 +59,7 @@ src/batch.rs: impl EventBatch {
 src/batch.rs: #[must_use]
 src/batch.rs: pub fn new() -> Self {
 src/batch.rs: pub fn push<P: Payload + Send + 'static>(&mut self, params: EventParams<P>) {
+src/batch.rs: pub fn push_encoded(&mut self, params: EventParams<EncodedPayload>) {
 src/batch.rs: #[must_use]
 src/batch.rs: pub fn len(&self) -> usize {
 src/batch.rs: #[must_use]
@@ -85,6 +86,21 @@ src/clock.rs: pub struct SystemClock;
 src/clock.rs: impl Clock for SystemClock {
 src/clock.rs: impl<C: Clock + ?Sized> Clock for &C {
 src/clock.rs: impl<C: Clock + ?Sized> Clock for Arc<C> {
+src/encoded_payload.rs: #[derive(Debug, Clone)]
+src/encoded_payload.rs: pub struct EncodedPayload {
+src/encoded_payload.rs: impl EncodedPayload {
+src/encoded_payload.rs: #[must_use]
+src/encoded_payload.rs: pub fn new(
+src/encoded_payload.rs: schema_type: impl Into<String>,
+src/encoded_payload.rs: data: Box<RawValue>,
+src/encoded_payload.rs: seq_refs: Vec<SeqRefMarker>,
+src/encoded_payload.rs: ) -> Self {
+src/encoded_payload.rs: #[must_use]
+src/encoded_payload.rs: pub fn schema_type(&self) -> &str {
+src/encoded_payload.rs: #[must_use]
+src/encoded_payload.rs: pub fn data(&self) -> &RawValue {
+src/encoded_payload.rs: #[must_use]
+src/encoded_payload.rs: pub fn seq_refs(&self) -> &[SeqRefMarker] {
 src/erase_scope.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 src/erase_scope.rs: pub struct EraseScope {
 src/erase_scope.rs: impl EraseScope {
@@ -146,6 +162,8 @@ src/error/store_error.rs: fn is_sequence_not_committed(&self) -> bool {
 src/error/store_error.rs: fn is_event_already_exists(&self) -> bool {
 src/error/store_error.rs: fn is_idempotency_conflict(&self) -> bool {
 src/error/store_error.rs: fn existing_seq(&self) -> Option<Seq> {
+src/error/store_error.rs: fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+src/error/store_error.rs: fn batch_position(&self) -> Option<usize> {
 src/error.rs: pub use store_error::{StoreError, StoreErrorKind};
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
@@ -382,6 +400,7 @@ src/idempotency.rs: pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
 src/lib.rs: pub use backoff::{BackoffError, BackoffOptions, ErrorBackoff, ZeroBackoff};
 src/lib.rs: pub use batch::EventBatch;
 src/lib.rs: pub use clock::{Clock, SystemClock};
+src/lib.rs: pub use encoded_payload::EncodedPayload;
 src/lib.rs: pub use erase_scope::{EraseScope, EraseScopeError};
 src/lib.rs: pub use error::{Error, StoreError, StoreErrorKind};
 src/lib.rs: pub use event::{ErasureConfig, Event, EventMetadata, Origin};
@@ -429,6 +448,7 @@ src/prepare/context.rs: impl<'a, S: FnMut() -> Result<i64, E>, E: From<DrawMarke
 src/prepare/context.rs: #[must_use]
 src/prepare/context.rs: pub fn new(default_owner: &'a str, now: OffsetDateTime, marker_source: S) -> Self {
 src/prepare/context.rs: impl<S> BatchContext<'_, S> {
+src/prepare/encode.rs: impl<P: Payload> TypedEncoding for P {
 src/prepare/encode.rs: impl<P: Payload> EncodePayload for P {
 src/prepare/encode.rs: impl ErasedPayload {
 src/prepare/encode.rs: impl EncodePayload for ErasedPayload {
@@ -459,6 +479,9 @@ src/prepare/error.rs: },
 src/prepare/error.rs: MarkerSource(Arc<dyn StdError + Send + Sync>),
 src/prepare/error.rs: Markers(SeqRefError),
 src/prepare/error.rs: ExpiryOutOfRange(OffsetDateTime),
+src/prepare/error.rs: MarkerRepeated {
+src/prepare/error.rs: marker: i64,
+src/prepare/error.rs: },
 src/prepare/error.rs: impl PrepareCause {
 src/prepare/error.rs: impl fmt::Display for PrepareCause {
 src/prepare/error.rs: impl PartialEq for PrepareCause {

@@ -132,15 +132,7 @@ where
     )
     .map_err(PrepareCause::ReservedKey)?;
     let key = event_key(&params, batch.default_owner(), batch.now())?;
-    let written = params
-        .payload
-        .written_references()
-        .map_err(encode_failure)?;
-    let (replacements, references) = resolve(position, &written, batch.markers())?;
-    let data = params
-        .payload
-        .encode_with(replacements)
-        .map_err(encode_failure)?;
+    let (data, references) = params.payload.encode(position, batch.markers())?;
     let erasure_expires_at = expiry_in_utc(params.erasure)?;
     let markers =
         find_seq_ref_markers(data.as_bytes(), &references).map_err(PrepareCause::Markers)?;
@@ -182,15 +174,30 @@ fn event_key<P>(
     })
 }
 
-fn encode_failure(error: serde_json::Error) -> PrepareCause {
+pub(crate) fn encode_failure(error: serde_json::Error) -> PrepareCause {
     PrepareCause::Encode(Arc::new(error))
+}
+
+/// `batch_index` as a position, when it names an event before the one at
+/// `position`; the refusal otherwise, a negative `batch_index` included.
+/// The one statement of the rule that a reference names an earlier event,
+/// for typed and encoded payloads alike. Go: the check in the resolver
+/// `PrepareBatchEvent` hands `ResolveSeqRefsWith`.
+pub(crate) fn earlier_position(batch_index: i64, position: usize) -> Result<usize, PrepareCause> {
+    usize::try_from(batch_index)
+        .ok()
+        .filter(|index| *index < position)
+        .ok_or(PrepareCause::BatchIndexOutOfBounds {
+            batch_index,
+            sequences: position,
+        })
 }
 
 /// A marker for each reference, in the order written, and the reference
 /// each stands for; the first reference to a position not before
 /// `position`, or the marker source's first error, stops the walk. Go: the
 /// resolver `PrepareBatchEvent` hands `ResolveSeqRefsWith`.
-fn resolve<S, E>(
+pub(crate) fn resolve<S, E>(
     position: usize,
     written: &[i64],
     markers: &mut SeqRefMarkers<S>,
@@ -202,13 +209,7 @@ where
     let mut replacements = Vec::with_capacity(written.len());
     let mut references = Vec::with_capacity(written.len());
     for &batch_index in written {
-        let index = usize::try_from(batch_index)
-            .ok()
-            .filter(|index| *index < position)
-            .ok_or(PrepareCause::BatchIndexOutOfBounds {
-                batch_index,
-                sequences: position,
-            })?;
+        let index = earlier_position(batch_index, position)?;
         let marker = markers
             .draw()
             .map_err(|error| PrepareCause::MarkerSource(Arc::from(error.into())))?;

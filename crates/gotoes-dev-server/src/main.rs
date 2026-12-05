@@ -1,0 +1,57 @@
+//! The GoToES development server: the routes of `gotoes-server` over a
+//! memory store, with no authorisation, on a loopback address only.
+//!
+//! ```text
+//! gotoes-dev-server [ADDRESS]
+//! ```
+//!
+//! `ADDRESS` is a socket address on loopback, `127.0.0.1:8080` when it is
+//! not given. Any other address is refused before anything listens, with
+//! exit status 2.
+
+mod address;
+
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use gotoes_memorystore::MemoryStore;
+use gotoes_server::Server;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let address = match address::listen_address(std::env::args().skip(1)) {
+        Ok(address) => address,
+        Err(refusal) => {
+            report(&format!("gotoes-dev-server: {refusal}"));
+            return ExitCode::from(2);
+        }
+    };
+    let router = Server::new(Arc::new(MemoryStore::new())).into_router();
+    let listener = match tokio::net::TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            report(&format!(
+                "gotoes-dev-server: cannot listen on {address}: {error}"
+            ));
+            return ExitCode::FAILURE;
+        }
+    };
+    report(&format!("gotoes-dev-server: listening on http://{address}"));
+    match axum::serve(listener, router).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&format!("gotoes-dev-server: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Writes a line to standard error, where a program's messages to the
+/// person running it go.
+#[expect(
+    clippy::print_stderr,
+    reason = "a binary's messages to the person running it are its standard error"
+)]
+fn report(line: &str) {
+    eprintln!("{line}");
+}

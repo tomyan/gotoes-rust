@@ -17,3 +17,6 @@ http = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
+
+[dev-dependencies]
+time = { workspace = true, features = ["macros"] }

@@ -1,0 +1,3 @@
+src/address.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/address.rs: impl fmt::Display for AddressError {
+src/address.rs: impl std::error::Error for AddressError {}

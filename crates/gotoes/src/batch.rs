@@ -8,7 +8,10 @@ use std::fmt;
 
 use crate::prepare::encode::{EncodePayload, ErasedPayload};
 use crate::prepare::prepare_at;
-use crate::{BatchContext, DrawMarkerError, EventParams, Payload, PrepareError, PreparedEvent};
+use crate::{
+    BatchContext, DrawMarkerError, EncodedPayload, EventParams, Payload, PrepareError,
+    PreparedEvent,
+};
 
 #[cfg(test)]
 mod tests;
@@ -73,6 +76,19 @@ impl EventBatch {
 
     /// Adds an event after those already in the batch.
     pub fn push<P: Payload + Send + 'static>(&mut self, params: EventParams<P>) {
+        self.push_erased(params, ErasedPayload::new);
+    }
+
+    /// Adds an event whose payload is already encoded after those already
+    /// in the batch. It is prepared as [`push`](Self::push)'s events are,
+    /// except that its markers are the payload's own: none is drawn from
+    /// the store's marker source.
+    pub fn push_encoded(&mut self, params: EventParams<EncodedPayload>) {
+        self.push_erased(params, ErasedPayload::Encoded);
+    }
+
+    /// Adds `params` with its payload erased by `erase`.
+    fn push_erased<P>(&mut self, params: EventParams<P>, erase: impl FnOnce(P) -> ErasedPayload) {
         let EventParams {
             owner,
             namespace,
@@ -88,7 +104,7 @@ impl EventBatch {
             namespace,
             aggregate_type,
             aggregate_id,
-            payload: ErasedPayload::new(payload),
+            payload: erase(payload),
             id,
             erasure,
             origin,

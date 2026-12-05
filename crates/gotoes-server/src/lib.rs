@@ -31,6 +31,8 @@ mod non_zero_duration;
 mod observability;
 mod request_error;
 mod resume;
+mod routes;
+mod server;
 mod settings;
 #[cfg(test)]
 mod table_tests;
@@ -42,4 +44,5 @@ pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 pub use observability::{CloseReason, Observation, ObservationKind};
 pub use request_error::StreamRequestError;
 pub use resume::stream_options;
+pub use server::Server;
 pub use settings::StreamSettings;

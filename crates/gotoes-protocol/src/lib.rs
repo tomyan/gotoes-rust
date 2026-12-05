@@ -41,6 +41,7 @@ mod error_body;
 mod fields;
 mod health;
 mod limits;
+mod query;
 mod seq_ref;
 #[cfg(test)]
 mod support_tests;
@@ -53,5 +54,6 @@ pub use error::Error;
 pub use error_body::{ErrorBody, ErrorDecodeError, ErrorKind};
 pub use health::{HealthEntry, HealthResponse};
 pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
+pub use query::{QueryFilter, QueryOptionsError, QueryRequest, QueryRequestOptions};
 pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
 pub use wire_name::WireName;
