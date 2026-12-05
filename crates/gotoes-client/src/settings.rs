@@ -31,19 +31,26 @@ use std::time::Duration;
 pub struct Settings {
     /// The deadline of one attempt, from sending the request to reading
     /// the whole response. An attempt of
-    /// [`wait_for_sequence`](crate::Client::wait_for_sequence) has this
-    /// plus [`wait_timeout`](Self::wait_timeout).
+    /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence) has this
+    /// plus [`wait_timeout`](Self::wait_timeout). For a query, whose
+    /// response is read as it arrives, it is the deadline up to the
+    /// response's status and headers, and then the longest wait for each
+    /// piece of a historical response's body.
     pub request_timeout: Duration,
     /// No attempt starts once this has passed since the first attempt of
-    /// a call started.
+    /// a call started. It bounds the opening of a live stream, not its
+    /// reconnects (section 7).
     pub retry_deadline: Duration,
-    /// The wait that [`wait_for_sequence`](crate::Client::wait_for_sequence)
+    /// The wait that
+    /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence)
     /// asks of the server, sent as `timeout_ms` in whole milliseconds. A
     /// server caps it (`PROTOCOL.md` section 9). A fraction of a
     /// millisecond is dropped.
     pub wait_timeout: Duration,
     /// A response body longer than this, in bytes, is not read: it is an
-    /// [`Error::Response`](crate::Error::Response).
+    /// [`Error::Response`](crate::Error::Response). For a query, whose body
+    /// has no bound, it bounds each line of a historical response and each
+    /// frame of a live stream.
     pub max_response_bytes: usize,
 }
 

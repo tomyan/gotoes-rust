@@ -12,11 +12,25 @@ mod errors;
 #[cfg(test)]
 mod health;
 #[cfg(test)]
+mod live;
+#[cfg(test)]
+mod live_errors;
+#[cfg(test)]
+mod live_timing;
+#[cfg(test)]
+mod query;
+#[cfg(test)]
+mod query_request;
+#[cfg(test)]
 mod read;
+#[cfg(test)]
+mod reserved_key;
 #[cfg(test)]
 mod retry;
 #[cfg(test)]
 mod settings;
+#[cfg(test)]
+mod snapshot;
 #[cfg(test)]
 mod support;
 

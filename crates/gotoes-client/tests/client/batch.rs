@@ -2,51 +2,51 @@
 
 use std::time::Duration;
 
-use gotoes::{Seq, StoreError, StoreErrorKind};
+use gotoes::{
+    EventBatch, EventParams, EventSeqRef, EventStore, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER,
+    Payload, Seq, StoreError, StoreErrorKind,
+};
 use gotoes_client::{Client, Error, Settings};
-use gotoes_protocol::{AppendRequest, BatchEvent, BatchRequest, ErrorKind, SeqRef};
+use gotoes_protocol::{BatchRequest, ErrorKind};
 use http::StatusCode;
-use serde_json::value::RawValue;
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+use crate::QuoteAnswered;
 use crate::support::{Server, Step, Within};
 
-fn event(id: &str, schema_type: &str, data: &str) -> AppendRequest {
-    AppendRequest {
-        id: Some(id.to_owned()),
-        owner: None,
-        namespace: Some("quotes".to_owned()),
-        aggregate_type: "delivery".to_owned(),
-        aggregate_id: "delivery-1".to_owned(),
-        schema_type: schema_type.to_owned(),
-        data: RawValue::from_string(data.to_owned()).expect("JSON"),
-        erasure: None,
-    }
+/// A request for quotes for a delivery.
+#[derive(Debug, Clone, Serialize)]
+struct QuoteRequested {
+    weight_kg: u32,
+}
+
+impl Payload for QuoteRequested {
+    const SCHEMA_TYPE: &'static str = "quote_requested_v1";
 }
 
 /// Section 5's example: a quote request, and the quote that answers it,
-/// referring to the request by a marker.
-fn request_and_answer() -> BatchRequest {
-    BatchRequest {
-        events: vec![
-            BatchEvent {
-                event: event("request-1", "quote_requested_v1", r#"{"weight_kg":12}"#),
-                seq_refs: Vec::new(),
+/// referring to the request by its position in the batch.
+fn request_and_answer() -> EventBatch {
+    let mut batch = EventBatch::new();
+    batch.push(
+        EventParams::new("delivery", "delivery-1", QuoteRequested { weight_kg: 12 })
+            .with_namespace("quotes")
+            .with_id("request-1"),
+    );
+    batch.push(
+        EventParams::new(
+            "delivery",
+            "delivery-1",
+            QuoteAnswered {
+                request: EventSeqRef::new(0),
             },
-            BatchEvent {
-                event: event(
-                    "answer-1",
-                    "quote_answered_v1",
-                    r#"{"request":{"batch_index":4821093372651044}}"#,
-                ),
-                seq_refs: vec![SeqRef {
-                    marker: 4_821_093_372_651_044,
-                    batch_index: 0,
-                }],
-            },
-        ],
-    }
+        )
+        .with_namespace("quotes")
+        .with_id("answer-1"),
+    );
+    batch
 }
 
 fn seqs(values: &[i64]) -> Vec<Seq> {
@@ -66,7 +66,7 @@ async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_i
 
     let stored = server
         .client()
-        .append_batch(&request_and_answer())
+        .add_event_batch(request_and_answer())
         .within()
         .await
         .expect("appended");
@@ -81,6 +81,13 @@ async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_i
     let strict: Result<BatchRequest, _> = serde_json::from_slice(&request.body);
     assert!(strict.is_ok(), "{}", request.text());
     let body: Value = serde_json::from_slice(&request.body).expect("JSON");
+    let marker = body["events"][1]["seq_refs"][0]["marker"]
+        .as_i64()
+        .expect("a marker");
+    assert!(
+        (MIN_SEQ_REF_MARKER..=MAX_SEQ_REF_MARKER).contains(&marker),
+        "{marker}"
+    );
     assert_eq!(
         body,
         json!({"events": [
@@ -89,10 +96,58 @@ async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_i
              "data": {"weight_kg": 12}},
             {"id": "answer-1", "namespace": "quotes", "aggregate_type": "delivery",
              "aggregate_id": "delivery-1", "schema_type": "quote_answered_v1",
-             "data": {"request": {"batch_index": 4_821_093_372_651_044_i64}},
-             "seq_refs": [{"marker": 4_821_093_372_651_044_i64, "batch_index": 0}]}
+             "data": {"request": {"batch_index": marker}},
+             "seq_refs": [{"marker": marker, "batch_index": 0}]}
         ]})
     );
+}
+
+#[tokio::test]
+async fn given_a_batch_whose_events_have_no_id_then_each_is_sent_with_a_ulid() {
+    let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[1,2]}"#)]).await;
+    let batch: EventBatch = ["delivery-1", "delivery-2"]
+        .into_iter()
+        .map(|id| EventParams::new("delivery", id, QuoteRequested { weight_kg: 3 }))
+        .collect();
+    server
+        .client()
+        .add_event_batch(batch)
+        .within()
+        .await
+        .expect("appended");
+    let body: Value = serde_json::from_slice(&server.only().body).expect("JSON");
+    let ids: Vec<&str> = (0..2)
+        .map(|index| body["events"][index]["id"].as_str().expect("an id"))
+        .collect();
+    assert!(ids.iter().all(|id| id.len() == 26), "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(body["events"][0]["namespace"], "default");
+    assert!(body["events"][0].get("owner").is_none(), "{body}");
+    assert!(body["events"][0].get("seq_refs").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn given_a_batch_a_store_refuses_then_the_refusal_names_the_event_and_nothing_is_sent() {
+    let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[1,2]}"#)]).await;
+    let mut batch = request_and_answer();
+    batch.push(EventParams::new(
+        "delivery",
+        "delivery-1",
+        QuoteAnswered {
+            request: EventSeqRef::new(2),
+        },
+    ));
+    let error = server
+        .client()
+        .add_event_batch(batch)
+        .within()
+        .await
+        .expect_err("a reference to itself");
+    let Error::Prepare(prepare) = &error else {
+        panic!("not a refusal before sending: {error:?}")
+    };
+    assert_eq!(prepare.position(), 2, "{error}");
+    assert!(server.received().is_empty());
 }
 
 #[tokio::test]
@@ -100,7 +155,7 @@ async fn given_an_empty_batch_then_it_is_sent_and_no_sequence_is_returned() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[]}"#)]).await;
     let stored = server
         .client()
-        .append_batch(&BatchRequest { events: Vec::new() })
+        .add_event_batch(EventBatch::new())
         .within()
         .await
         .expect("appended");
@@ -118,7 +173,7 @@ async fn given_another_number_of_sequences_than_events_then_it_is_a_response_err
         let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
         let error = server
             .client()
-            .append_batch(&request_and_answer())
+            .add_event_batch(request_and_answer())
             .within()
             .await
             .expect_err(body);
@@ -146,7 +201,7 @@ async fn given_a_batch_answered_with_a_sequence_section_2_refuses_then_it_is_a_r
         let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;
         let error = server
             .client()
-            .append_batch(&request_and_answer())
+            .add_event_batch(request_and_answer())
             .within()
             .await
             .expect_err(body);
@@ -163,7 +218,7 @@ async fn given_a_batch_refused_at_a_position_then_the_refusal_names_it() {
     .await;
     let error = server
         .client()
-        .append_batch(&request_and_answer())
+        .add_event_batch(request_and_answer())
         .within()
         .await
         .expect_err("a conflict");
@@ -190,7 +245,7 @@ async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_ag
     .await;
     let error = server
         .client()
-        .append_batch(&request_and_answer())
+        .add_event_batch(request_and_answer())
         .within()
         .await
         .expect_err("not sent again");
@@ -222,7 +277,7 @@ async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
     });
 
     let stored = client
-        .append_batch(&request_and_answer())
+        .add_event_batch(request_and_answer())
         .within()
         .await
         .expect("appended");
@@ -245,7 +300,7 @@ async fn given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_aga
     let error = server
         .client()
         .with_settings(settings)
-        .append_batch(&request_and_answer())
+        .add_event_batch(request_and_answer())
         .within()
         .await
         .expect_err("timed out");

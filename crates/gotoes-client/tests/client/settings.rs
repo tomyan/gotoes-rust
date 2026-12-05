@@ -87,6 +87,13 @@ const REFUSED_URLS: &[(&str, BaseUrlReason, &str)] = &[
         BaseUrlReason::UserInformation,
         "http://<user information>@quotes.internal/",
     ),
+    // A password holding `@`: the user information runs to the last `@`
+    // (TIDY.md, "2026-12-05, slice K1", item 10, survivor C1).
+    (
+        "http://user:p@ss@quotes.internal",
+        BaseUrlReason::UserInformation,
+        "http://<user information>@quotes.internal/",
+    ),
     (
         "http://secret-token@quotes.internal:8080/quote-store",
         BaseUrlReason::UserInformation,

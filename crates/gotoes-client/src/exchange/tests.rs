@@ -4,12 +4,12 @@
 
 use std::time::Duration;
 
-use super::{FIRST_RETRY_DELAY, LAST_RETRY_DELAY, may_start, next_delay};
+use super::{FIRST_RETRY_DELAY, LONGEST_RETRY_DELAY, may_start, next_delay};
 
 #[test]
 fn given_each_wait_then_the_next_is_twice_it_up_to_5_s() {
     assert_eq!(FIRST_RETRY_DELAY, Duration::from_millis(100));
-    assert_eq!(LAST_RETRY_DELAY, Duration::from_secs(5));
+    assert_eq!(LONGEST_RETRY_DELAY, Duration::from_secs(5));
     let mut delay = FIRST_RETRY_DELAY;
     let mut waits = Vec::new();
     for _ in 0..8 {
@@ -23,8 +23,8 @@ fn given_each_wait_then_the_next_is_twice_it_up_to_5_s() {
 fn given_a_wait_just_under_half_the_last_then_the_next_is_twice_it() {
     let below = Duration::from_millis(2499);
     assert_eq!(next_delay(below), Duration::from_millis(4998));
-    assert_eq!(next_delay(Duration::from_millis(2500)), LAST_RETRY_DELAY);
-    assert_eq!(next_delay(Duration::MAX), LAST_RETRY_DELAY);
+    assert_eq!(next_delay(Duration::from_millis(2500)), LONGEST_RETRY_DELAY);
+    assert_eq!(next_delay(Duration::MAX), LONGEST_RETRY_DELAY);
 }
 
 #[test]
