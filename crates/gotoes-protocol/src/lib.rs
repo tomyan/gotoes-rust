@@ -4,9 +4,39 @@
 //!
 //! The event object of section 8 is [`gotoes::Event`]; this crate adds no
 //! type for it.
+//!
+//! # Examples
+//!
+//! A client reads the answer to an append of a carrier's quote: the
+//! sequence it was stored at, or the error a retry with other content gets.
+//!
+//! ```
+//! use gotoes::IdempotencyConflictReason;
+//! use gotoes_protocol::{AppendResponse, ErrorBody, ErrorKind, WireName};
+//! use http::StatusCode;
+//!
+//! let stored: AppendResponse = serde_json::from_str(r#"{"seq": 12345}"#)?;
+//! assert_eq!(stored.seq.get(), 12345);
+//!
+//! let body = br#"{"error": {"kind": "idempotency_conflict",
+//!     "message": "quote-event-1 holds another quote",
+//!     "sequence": 12345, "reason": "payload differs"}}"#;
+//! let refused = ErrorBody::decode(StatusCode::CONFLICT, body)?;
+//! assert_eq!(
+//!     refused.kind,
+//!     ErrorKind::IdempotencyConflict {
+//!         sequence: 12345,
+//!         reason: WireName::from(IdempotencyConflictReason::PayloadDiffers),
+//!         position: None,
+//!     }
+//! );
+//! assert_eq!(refused.kind.status(), StatusCode::CONFLICT);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod append;
 mod batch;
+mod crate_error;
 mod error;
 mod fields;
 mod health;
@@ -15,16 +45,16 @@ mod seq_ref;
 #[cfg(test)]
 mod support_tests;
 mod time_text;
+mod wire_name;
 
 pub use append::{AppendRequest, AppendResponse};
 pub use batch::{BatchEvent, BatchRequest, BatchResponse, SeqRef};
-pub use error::{
-    ErrorBody, ErrorDecodeError, ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS,
-};
-pub use health::{HealthReason, HealthResponse};
+pub use crate_error::Error;
+pub use error::{ErrorBody, ErrorDecodeError, ErrorKind};
+pub use health::{HealthEntry, HealthResponse};
 pub use limits::{
-    DEFAULT_WAIT_TIMEOUT_MS, FRAME_WRITE_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS,
-    MAX_FILTER_VALUES, MAX_LIVE_CONNECTION, MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES,
-    MAX_SEQUENCE, MAX_WAIT_TIMEOUT_MS, wait_timeout_ms,
+    DEFAULT_WAIT_TIMEOUT, HEARTBEAT_INTERVAL, MAX_BATCH_EVENTS, MAX_FILTER_VALUES,
+    MAX_QUERY_FILTERS, MAX_REQUEST_BODY_BYTES, MAX_SEQUENCE, MAX_WAIT_TIMEOUT, wait_timeout,
 };
-pub use seq_ref::{MARKER_MAX, MARKER_MIN, SeqRefError, SeqRefProblem};
+pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
+pub use wire_name::WireName;

@@ -1,6 +1,7 @@
 //! Appending a batch: the request and response of `POST /v1/events/batch`
 //! (`PROTOCOL.md` section 5).
 
+use gotoes::Seq;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -17,7 +18,7 @@ mod tests;
 /// `events` that is absent, `null` or not an array. Each refusal names the
 /// field with its position: `events[1].seq_refs[0].marker`. Decoding does
 /// not check the sequence references against each other or count the
-/// events: [`BatchRequest::validate_seq_refs`] and
+/// events: [`CheckedBatch`](crate::CheckedBatch) and
 /// [`MAX_BATCH_EVENTS`](crate::MAX_BATCH_EVENTS) are for that.
 #[derive(Debug, Clone, Serialize)]
 pub struct BatchRequest {
@@ -46,8 +47,9 @@ pub struct SeqRef {
     /// The number the client wrote where the sequence is to go.
     pub marker: i64,
     /// The zero-based position in the batch of the event referred to. A
-    /// negative one is refused by
-    /// [`BatchRequest::validate_seq_refs`], as one that is not earlier.
+    /// negative one decodes, and is refused by
+    /// [`CheckedBatch`](crate::CheckedBatch)'s `try_from` as one that is not
+    /// earlier.
     pub batch_index: i64,
 }
 
@@ -99,15 +101,28 @@ fn seq_ref(mut fields: Fields) -> Result<SeqRef, String> {
 /// The body of a 200 response to `POST /v1/events/batch`.
 ///
 /// Decoding refuses a body that is not one JSON object, a `seqs` that is
-/// absent, `null` or not an array of integers, and a sequence outside 1 to
+/// absent, `null` or not an array of JSON integers (`7.0`, `1e0` and `-0`
+/// are not), and a sequence outside 1 to
 /// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE), naming its position
 /// (`seqs[1]`). An empty `seqs` answers an empty batch. It ignores a field
 /// the protocol does not define and reads a field written twice as its last
 /// value, as [`AppendResponse`](crate::AppendResponse) does.
+///
+/// `#[non_exhaustive]`, as `AppendResponse` is; made with
+/// `From<Vec<Seq>>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct BatchResponse {
     /// The sequence of each event, in the order of the request.
-    pub seqs: Vec<i64>,
+    pub seqs: Vec<Seq>,
+}
+
+impl From<Vec<Seq>> for BatchResponse {
+    /// The response for the events stored at `seqs`, in the order of the
+    /// request.
+    fn from(seqs: Vec<Seq>) -> Self {
+        Self { seqs }
+    }
 }
 
 impl<'de> Deserialize<'de> for BatchResponse {
@@ -117,9 +132,10 @@ impl<'de> Deserialize<'de> for BatchResponse {
         let seqs: Vec<i64> = fields
             .required("seqs", "an array of integers")
             .map_err(D::Error::custom)?;
-        for (index, &seq) in seqs.iter().enumerate() {
-            issued_sequence(&format!("{path}[{index}]"), seq).map_err(D::Error::custom)?;
-        }
-        Ok(Self { seqs })
+        let issued = seqs.into_iter().enumerate();
+        let issued = issued.map(|(index, seq)| issued_sequence(&format!("{path}[{index}]"), seq));
+        Ok(Self {
+            seqs: issued.collect::<Result<_, _>>().map_err(D::Error::custom)?,
+        })
     }
 }

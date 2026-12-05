@@ -1,8 +1,11 @@
 //! Tests for the health response (`PROTOCOL.md` sections 2 and 9). The
 //! reference is the specification.
 
-use super::{HealthReason, HealthResponse};
+use gotoes::{Health, HealthCondition, HealthReason, HealthState};
+
+use super::{HealthEntry, HealthResponse};
 use crate::support_tests::{refusal, time, with};
+use crate::wire_name::WireName;
 
 const DEGRADED: &str = r#"{"state":"degraded","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"hole_open","since":"2026-11-29T09:59:30.5Z","detail":"sequence 12 has been open for 30s"},{"condition":"reader_failing","since":"2026-11-29T09:00:00Z","detail":""}]}"#;
 const REASON: &str =
@@ -19,16 +22,16 @@ fn with_reason(reason: &str) -> String {
 #[test]
 fn given_a_health_body_when_decoded_then_each_field_has_its_value() {
     let wanted = HealthResponse {
-        state: "degraded".to_owned(),
+        state: WireName::from(HealthState::Degraded),
         since: time("2026-11-29T10:00:00Z"),
         reasons: vec![
-            HealthReason {
-                condition: "hole_open".to_owned(),
+            HealthEntry {
+                condition: WireName::from(HealthCondition::HoleOpen),
                 since: time("2026-11-29T09:59:30.5Z"),
                 detail: "sequence 12 has been open for 30s".to_owned(),
             },
-            HealthReason {
-                condition: "reader_failing".to_owned(),
+            HealthEntry {
+                condition: WireName::from(HealthCondition::ReaderFailing),
                 since: time("2026-11-29T09:00:00Z"),
                 detail: String::new(),
             },
@@ -53,7 +56,7 @@ fn given_no_reasons_then_the_list_is_empty_and_is_encoded_as_an_empty_array() {
     ] {
         let health = decode(&body);
         assert_eq!(health.reasons, []);
-        assert_eq!(health.state, "ok");
+        assert_eq!(health.state, WireName::from(HealthState::Ok));
         assert_eq!(serde_json::to_string(&health).expect("it encodes"), ok);
     }
 }
@@ -61,12 +64,17 @@ fn given_no_reasons_then_the_list_is_empty_and_is_encoded_as_an_empty_array() {
 #[test]
 fn given_a_state_or_condition_go_does_not_define_then_it_is_kept_as_the_text_sent() {
     let body = with(DEGRADED, "state", Some("\"starting\""));
-    assert_eq!(decode(&body).state, "starting");
-    let reason = with(REASON, "condition", Some("\"disk_full\""));
+    let state = decode(&body).state;
     assert_eq!(
-        decode(&with_reason(&reason)).reasons[1].condition,
-        "disk_full"
+        (state.known(), state.to_string()),
+        (None, "starting".to_owned())
     );
+    let reason = with(REASON, "condition", Some("\"disk_full\""));
+    let condition = decode(&with_reason(&reason)).reasons.remove(1).condition;
+    let wanted = (None, "disk_full".to_owned());
+    assert_eq!((condition.known(), condition.to_string()), wanted);
+    let encoded = serde_json::to_string(&decode(&body)).expect("it encodes");
+    assert!(encoded.starts_with(r#"{"state":"starting","#), "{encoded}");
 }
 
 #[test]
@@ -233,10 +241,68 @@ fn given_a_field_the_protocol_does_not_define_then_it_is_ignored() {
 fn given_empty_text_or_a_field_written_twice_then_the_body_decodes() {
     let body = r#"{"state":"","since":"2026-11-29T10:00:00Z","reasons":[{"condition":"","since":"2026-11-29T10:00:00Z","detail":"a","detail":"b"}],"state":"failed","x":1,"x":2}"#;
     let health: HealthResponse = serde_json::from_str(body).expect("it decodes");
-    assert_eq!(health.state, "failed");
-    assert_eq!(health.reasons[0].condition, "");
+    assert_eq!(health.state, WireName::from(HealthState::Failed));
+    assert_eq!(health.reasons[0].condition.known(), None);
+    assert_eq!(health.reasons[0].condition.to_string(), "");
     assert_eq!(health.reasons[0].detail, "b");
     let empty = r#"{"state":"","since":"2026-11-29T10:00:00Z"}"#;
     let health: HealthResponse = serde_json::from_str(empty).expect("it decodes");
-    assert_eq!(health.state, "");
+    assert_eq!(
+        (health.state.known(), health.state.to_string()),
+        (None, String::new())
+    );
+}
+
+#[test]
+fn given_a_store_s_health_then_the_response_holds_its_state_time_and_reasons() {
+    let since = time("2026-12-03T09:30:00Z");
+    let began = time("2026-12-03T09:29:00.5+01:00");
+    let health = Health::new(
+        HealthState::Failed,
+        vec![
+            HealthReason::new(HealthCondition::ReaderStopped, began, "quotes".to_owned()),
+            HealthReason::new(HealthCondition::HoleOpen, since, String::new()),
+        ],
+        since,
+    );
+    let response = HealthResponse::from(&health);
+    let wanted = HealthResponse {
+        state: WireName::from(HealthState::Failed),
+        since,
+        reasons: vec![
+            HealthEntry {
+                condition: WireName::from(HealthCondition::ReaderStopped),
+                since: began,
+                detail: "quotes".to_owned(),
+            },
+            HealthEntry {
+                condition: WireName::from(HealthCondition::HoleOpen),
+                since,
+                detail: String::new(),
+            },
+        ],
+    };
+    assert_eq!(response, wanted);
+    let encoded = serde_json::to_string(&response).expect("it encodes");
+    assert_eq!(
+        encoded,
+        r#"{"state":"failed","since":"2026-12-03T09:30:00Z","reasons":[{"condition":"reader_stopped","since":"2026-12-03T08:29:00.5Z","detail":"quotes"},{"condition":"hole_open","since":"2026-12-03T09:30:00Z","detail":""}]}"#
+    );
+    let ok = Health::new(HealthState::Ok, Vec::new(), since);
+    let response = HealthResponse::from(&ok);
+    assert_eq!(response.state, WireName::from(HealthState::Ok));
+    assert_eq!(response.since, since);
+    assert_eq!(response.reasons, []);
+}
+
+// The times are copied as they are, offset and all; encoding converts them
+// to UTC (`given_a_store_s_health_then_the_response_holds_its_state_time_and_reasons`).
+#[test]
+fn given_a_store_s_health_with_offsets_then_the_response_keeps_them() {
+    let began = time("2026-12-03T09:29:00.5+01:00");
+    let since = time("2026-12-03T10:30:00-05:30");
+    let reason = HealthReason::new(HealthCondition::HoleOpen, began, String::new());
+    let response = HealthResponse::from(&Health::new(HealthState::Degraded, vec![reason], since));
+    assert_eq!(response.since.offset(), since.offset());
+    assert_eq!(response.reasons[0].since.offset(), began.offset());
 }

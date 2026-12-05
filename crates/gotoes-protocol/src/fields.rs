@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use gotoes::Seq;
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer, Error as _, MapAccess, Visitor};
 use serde_json::value::RawValue;
@@ -237,12 +238,11 @@ impl Fields {
 /// A sequence a server may issue in a success response: from 1 to
 /// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE) (`PROTOCOL.md` section 2).
 /// Refuses any other, naming `path`.
-pub(crate) fn issued_sequence(path: &str, sequence: i64) -> Result<i64, String> {
-    if (1..=crate::MAX_SEQUENCE).contains(&sequence) {
-        Ok(sequence)
-    } else {
-        Err(must_be(path, &sequence_range()))
-    }
+pub(crate) fn issued_sequence(path: &str, sequence: i64) -> Result<Seq, String> {
+    Seq::try_from(sequence)
+        .ok()
+        .filter(|seq| seq.get() <= crate::MAX_SEQUENCE)
+        .ok_or_else(|| must_be(path, &sequence_range()))
 }
 
 /// What a sequence of a success response must be, in the words of a

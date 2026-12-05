@@ -1,14 +1,18 @@
 //! Tests for the bodies `ErrorBody::decode` refuses (`PROTOCOL.md`
 //! section 10). The reference is the specification.
 
+use gotoes::IdempotencyConflictReason;
+
 use super::{ErrorBody, ErrorKind};
+use crate::support_tests::code;
+use crate::wire_name::WireName;
 
 fn body(name: &str, extra: &str) -> String {
     format!(r#"{{"error":{{"kind":"{name}","message":"a sentence for people"{extra}}}}}"#)
 }
 
 fn refusal(status: u16, json: &str) -> String {
-    ErrorBody::decode(status, json.as_bytes())
+    ErrorBody::decode(code(status), json.as_bytes())
         .expect_err(json)
         .to_string()
 }
@@ -301,14 +305,14 @@ fn given_a_sequence_out_of_the_success_range_in_an_error_body_then_it_is_kept() 
                 format!(r#","sequence":{sequence},"reason":"payload differs""#),
                 ErrorKind::IdempotencyConflict {
                     sequence,
-                    reason: "payload differs".to_owned(),
+                    reason: WireName::from(IdempotencyConflictReason::PayloadDiffers),
                     position: None,
                 },
             ),
         ];
         for (name, extra, wanted) in kinds {
             let json = body(name, &extra);
-            let decoded = ErrorBody::decode(409, json.as_bytes()).expect(&json);
+            let decoded = ErrorBody::decode(code(409), json.as_bytes()).expect(&json);
             assert_eq!(decoded.kind, wanted, "{json}");
         }
     }
@@ -320,7 +324,10 @@ fn given_a_sequence_out_of_the_success_range_in_an_error_body_then_it_is_kept() 
 #[test]
 fn given_a_413_from_a_proxy_without_an_error_body_then_it_is_refused() {
     for json in ["", "<html>413 Request Entity Too Large</html>", "{}"] {
-        assert!(ErrorBody::decode(413, json.as_bytes()).is_err(), "{json}");
+        assert!(
+            ErrorBody::decode(code(413), json.as_bytes()).is_err(),
+            "{json}"
+        );
     }
 }
 
@@ -330,7 +337,7 @@ fn given_a_413_from_a_proxy_without_an_error_body_then_it_is_refused() {
 fn given_body_too_large_with_another_status_then_the_kind_decides() {
     let json = body("body_too_large", "");
     for status in [400, 413, 500] {
-        let decoded = ErrorBody::decode(status, json.as_bytes()).expect("it decodes");
+        let decoded = ErrorBody::decode(code(status), json.as_bytes()).expect("it decodes");
         assert_eq!(decoded.kind, ErrorKind::BodyTooLarge);
         assert_eq!(decoded.kind.status(), 413);
     }
@@ -341,21 +348,55 @@ fn given_body_too_large_with_another_status_then_the_kind_decides() {
 // response is read as its last value.
 #[test]
 fn given_an_empty_kind_or_a_field_written_twice_then_the_body_decodes() {
-    let empty =
-        ErrorBody::decode(502, br#"{"error":{"kind":"","message":"m"}}"#).expect("it decodes");
+    let empty = ErrorBody::decode(code(502), br#"{"error":{"kind":"","message":"m"}}"#)
+        .expect("it decodes");
     assert_eq!(
         empty.kind,
         ErrorKind::Unknown {
-            status: 502,
+            status: code(502),
             kind: String::new()
         }
     );
     let twice = br#"{"error":{"kind":"internal","message":"a","kind":"not_found","message":"b","x":1,"x":2},"error":{"kind":"store_closed","message":"c"},"y":1,"y":2}"#;
-    let decoded = ErrorBody::decode(503, twice).expect("it decodes");
+    let decoded = ErrorBody::decode(code(503), twice).expect("it decodes");
     assert_eq!(decoded.kind, ErrorKind::StoreClosed);
     assert_eq!(decoded.message, "c");
     let inner = br#"{"error":{"kind":"internal","message":"a","kind":"not_found","message":"b"}}"#;
-    let decoded = ErrorBody::decode(404, inner).expect("it decodes");
+    let decoded = ErrorBody::decode(code(404), inner).expect("it decodes");
     assert_eq!(decoded.kind, ErrorKind::NotFound);
     assert_eq!(decoded.message, "b");
+}
+
+// Founder decision 8: a sequence written `7.0`, `1e0` or `-0` is refused.
+// Each sequence of an error body must be a JSON integer, and these three
+// are not, so the body is malformed.
+#[test]
+fn given_a_sequence_written_as_a_number_that_is_not_an_integer_then_the_body_is_refused() {
+    for written in ["7.0", "1e0", "-0", "0.0", "1E2"] {
+        for (name, field, extra) in [
+            ("event_not_found", "sequence", ""),
+            ("event_already_exists", "sequence", r#","position":1"#),
+            (
+                "idempotency_conflict",
+                "sequence",
+                r#","reason":"payload differs""#,
+            ),
+            ("sequence_not_committed", "wanted", r#","highest":3"#),
+            ("sequence_not_committed", "highest", r#","wanted":3"#),
+            (
+                "replica_behind",
+                "wanted",
+                r#","endpoint":"replica-1","reached":3"#,
+            ),
+            (
+                "replica_behind",
+                "reached",
+                r#","endpoint":"replica-1","wanted":3"#,
+            ),
+        ] {
+            let json = body(name, &format!(r#","{field}":{written}{extra}"#));
+            let wanted = format!("not an error body: field `error.{field}` must be an integer");
+            assert_eq!(refusal(409, &json), wanted, "{json}");
+        }
+    }
 }

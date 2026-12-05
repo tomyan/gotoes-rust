@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use gotoes::{StoreError, StoreErrorKind};
+use http::StatusCode;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -15,7 +17,7 @@ mod kind;
 #[cfg(test)]
 mod tests;
 
-pub use kind::{ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS};
+pub use kind::ErrorKind;
 
 /// An error as it crosses the wire: its kind, which a client turns back
 /// into the typed error, and a message for people, which is not parsed.
@@ -23,7 +25,11 @@ pub use kind::{ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS};
 /// Encoding writes `kind`, `message` and the kind's extra fields inside
 /// `error`. Decoding needs the response's status, which the body does not
 /// hold, so it is [`ErrorBody::decode`] and not a `Deserialize`.
+///
+/// `#[non_exhaustive]`: a server may add response fields (section 2). It is
+/// made with [`ErrorBody::new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ErrorBody {
     /// The machine-readable kind, with its extra fields.
     pub kind: ErrorKind,
@@ -32,6 +38,15 @@ pub struct ErrorBody {
 }
 
 impl ErrorBody {
+    /// The body of an error of kind `kind`, with `message` for people.
+    #[must_use]
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+
     /// Decodes the body of a response whose status is `status`.
     ///
     /// The kind decides the result and the status does not: a kind this
@@ -46,7 +61,7 @@ impl ErrorBody {
     /// an `error` object with a string `kind`, a string
     /// `message` and, for a kind this crate knows, the kind's extra fields
     /// with the right JSON types.
-    pub fn decode(status: u16, body: &[u8]) -> Result<Self, ErrorDecodeError> {
+    pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
         let Body(mut outer) = serde_json::from_slice(body).map_err(|error| ErrorDecodeError {
             message: error.to_string(),
         })?;
@@ -64,7 +79,7 @@ impl<'de> Deserialize<'de> for Body {
 }
 
 /// Reads the `error` object of the body.
-fn detail(status: u16, outer: &mut Fields) -> Result<ErrorBody, String> {
+fn detail(status: StatusCode, outer: &mut Fields) -> Result<ErrorBody, String> {
     let absent = is_required(&outer.path("error"));
     let mut fields = outer.optional_object("error")?.ok_or(absent)?;
     let name: String = fields.required("kind", "a string")?;
@@ -97,6 +112,14 @@ impl Serialize for Detail<'_> {
     }
 }
 
+impl fmt::Display for ErrorKind {
+    /// Writes [`ErrorKind::name`] as a string is written: a width, fill,
+    /// alignment or precision in the format is applied.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.pad(self.name())
+    }
+}
+
 /// A response body that is not an error body of the protocol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorDecodeError {
@@ -110,3 +133,11 @@ impl fmt::Display for ErrorDecodeError {
 }
 
 impl std::error::Error for ErrorDecodeError {}
+
+impl StoreError for ErrorDecodeError {
+    /// [`StoreErrorKind::Other`]: a malformed body stands for none of Go's
+    /// error values.
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::Other
+    }
+}

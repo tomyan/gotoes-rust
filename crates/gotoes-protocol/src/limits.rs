@@ -1,6 +1,7 @@
 //! The numbers of the protocol: the highest sequence (`PROTOCOL.md`
-//! section 2), the wait's time limit (section 9) and the Rust server's
-//! default limits (section 11).
+//! section 2), the wait's time limits (section 9) and the limits of
+//! section 11 that a client needs to know. The Rust server's limits on a
+//! live connection belong to `gotoes-server` (founder decision 13).
 
 use std::time::Duration;
 
@@ -27,29 +28,36 @@ pub const MAX_QUERY_FILTERS: usize = 64;
 /// filters are.
 pub const MAX_FILTER_VALUES: usize = 100;
 
-/// The `timeout_ms` of a wait when the request gives none.
-pub const DEFAULT_WAIT_TIMEOUT_MS: u64 = 5_000;
+/// The time limit of a wait when the request gives no `timeout_ms`:
+/// 5 seconds (section 9).
+pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The highest `timeout_ms` of a wait; a higher one is lowered to it.
-pub const MAX_WAIT_TIMEOUT_MS: u64 = 60_000;
-
-/// How long a live connection lasts before the server closes it and the
-/// client reconnects: 5 minutes.
-pub const MAX_LIVE_CONNECTION: Duration = Duration::from_mins(5);
+/// The highest time limit of a wait, the Rust server's cap: 60 seconds
+/// (section 11). A higher one is lowered to it.
+pub const MAX_WAIT_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// The time between heartbeats on a live connection: 15 seconds.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
-/// How long one frame may take to write before the server closes the
-/// connection: 15 seconds.
-pub const FRAME_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// The time limit of a wait, in milliseconds, for the `timeout_ms` the
-/// request gave: [`DEFAULT_WAIT_TIMEOUT_MS`] when it gave none, and at most
-/// [`MAX_WAIT_TIMEOUT_MS`].
+/// The time limit of a wait, for the `timeout_ms` the request gave, read as
+/// a `Duration`: [`DEFAULT_WAIT_TIMEOUT`] when it gave none, and at most
+/// [`MAX_WAIT_TIMEOUT`].
+///
+/// # Examples
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use gotoes_protocol::{DEFAULT_WAIT_TIMEOUT, MAX_WAIT_TIMEOUT, wait_timeout};
+///
+/// // A client waiting for the sequence of a carrier's quote.
+/// assert_eq!(wait_timeout(None), DEFAULT_WAIT_TIMEOUT);
+/// assert_eq!(wait_timeout(Some(Duration::from_millis(250))), Duration::from_millis(250));
+/// assert_eq!(wait_timeout(Some(Duration::from_secs(600))), MAX_WAIT_TIMEOUT);
+/// ```
 #[must_use]
-pub fn wait_timeout_ms(requested: Option<u64>) -> u64 {
+pub fn wait_timeout(requested: Option<Duration>) -> Duration {
     requested
-        .unwrap_or(DEFAULT_WAIT_TIMEOUT_MS)
-        .min(MAX_WAIT_TIMEOUT_MS)
+        .unwrap_or(DEFAULT_WAIT_TIMEOUT)
+        .min(MAX_WAIT_TIMEOUT)
 }

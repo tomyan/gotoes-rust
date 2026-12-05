@@ -35,3 +35,8 @@ pub(crate) fn with(base: &str, name: &str, value: Option<&str>) -> String {
     };
     serde_json::Value::Object(object).to_string()
 }
+
+/// The status `status`. Panics when it is not from 100 to 999.
+pub(crate) fn code(status: u16) -> http::StatusCode {
+    http::StatusCode::from_u16(status).expect("the test's status is from 100 to 999")
+}

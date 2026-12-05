@@ -1,17 +1,12 @@
 //! The table of error kinds (`PROTOCOL.md` section 10): each kind's name on
 //! the wire, its status and its extra fields.
 
+use gotoes::IdempotencyConflictReason;
+use http::StatusCode;
 use serde_json::Value;
 
 use crate::fields::Fields;
-
-/// The `reason` of an `idempotency_conflict` whose stored event has another
-/// schema type. Go's `store.IdempotencySchemaTypeReason`.
-pub const REASON_SCHEMA_TYPE_DIFFERS: &str = "schema type differs";
-
-/// The `reason` of an `idempotency_conflict` whose stored event has other
-/// data. Go's `store.IdempotencyPayloadReason`.
-pub const REASON_PAYLOAD_DIFFERS: &str = "payload differs";
+use crate::wire_name::{self, WireName};
 
 /// What a `position` must be, in the words of a refusal.
 const POSITION: &str = "a non-negative integer";
@@ -21,7 +16,11 @@ const INTEGER: &str = "an integer";
 const STRING: &str = "a string";
 
 /// The kind of an error, with the extra fields the kind carries.
+///
+/// `#[non_exhaustive]`: the table of section 10 grows when Go adds an
+/// error.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// `invalid_request`: the request does not have the stated shape.
     InvalidRequest,
@@ -51,9 +50,9 @@ pub enum ErrorKind {
     IdempotencyConflict {
         /// The stored event's sequence.
         sequence: i64,
-        /// [`REASON_SCHEMA_TYPE_DIFFERS`] or [`REASON_PAYLOAD_DIFFERS`],
-        /// as the text sent.
-        reason: String,
+        /// How the content differs: one of Go's two reasons, or any other
+        /// text sent, which a client must not refuse.
+        reason: WireName<IdempotencyConflictReason>,
         /// In a batch, the zero-based position of the event; `None` for
         /// an append of one event.
         position: Option<usize>,
@@ -108,7 +107,7 @@ pub enum ErrorKind {
     /// status.
     Unknown {
         /// The response's status.
-        status: u16,
+        status: StatusCode,
         /// The kind, as the text sent.
         kind: String,
     },
@@ -146,27 +145,27 @@ impl ErrorKind {
     /// The status the table of section 10 gives the kind; for
     /// [`ErrorKind::Unknown`], the status the response had.
     #[must_use]
-    pub fn status(&self) -> u16 {
+    pub fn status(&self) -> StatusCode {
         match self {
             Self::InvalidRequest
             | Self::InvalidQueryOptions
             | Self::InvalidSeqRef { .. }
-            | Self::ReservedKey => 400,
-            Self::Unauthenticated => 401,
-            Self::Forbidden => 403,
-            Self::NotFound | Self::EventNotFound { .. } => 404,
-            Self::WaitTimeout => 408,
-            Self::BodyTooLarge => 413,
+            | Self::ReservedKey => StatusCode::BAD_REQUEST,
+            Self::Unauthenticated => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotFound | Self::EventNotFound { .. } => StatusCode::NOT_FOUND,
+            Self::WaitTimeout => StatusCode::REQUEST_TIMEOUT,
+            Self::BodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::IdempotencyConflict { .. }
             | Self::EventAlreadyExists { .. }
-            | Self::SequenceNotCommitted { .. } => 409,
-            Self::Internal => 500,
-            Self::NotSupported { .. } => 501,
+            | Self::SequenceNotCommitted { .. } => StatusCode::CONFLICT,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::NotSupported { .. } => StatusCode::NOT_IMPLEMENTED,
             Self::StoreReadOnly
             | Self::PrimaryUnavailable
             | Self::ReplicaBehind { .. }
             | Self::StoreNotStarted
-            | Self::StoreClosed => 503,
+            | Self::StoreClosed => StatusCode::SERVICE_UNAVAILABLE,
             Self::Unknown { status, .. } => *status,
         }
     }
@@ -184,7 +183,7 @@ impl ErrorKind {
             } => with_position(
                 vec![
                     ("sequence", Value::from(*sequence)),
-                    ("reason", Value::from(reason.as_str())),
+                    ("reason", Value::from(reason.to_string())),
                 ],
                 *position,
             ),
@@ -214,7 +213,11 @@ impl ErrorKind {
     /// The kind named `name`, with its extra fields taken from `fields`.
     /// A name that is not in the table gives [`ErrorKind::Unknown`] with
     /// `status`.
-    pub(crate) fn read(status: u16, name: &str, fields: &mut Fields) -> Result<Self, String> {
+    pub(crate) fn read(
+        status: StatusCode,
+        name: &str,
+        fields: &mut Fields,
+    ) -> Result<Self, String> {
         if let Some(kind) = Self::without_fields(name) {
             return Ok(kind);
         }
@@ -227,7 +230,7 @@ impl ErrorKind {
             },
             "idempotency_conflict" => Self::IdempotencyConflict {
                 sequence: fields.required("sequence", INTEGER)?,
-                reason: fields.required("reason", STRING)?,
+                reason: wire_name::read(fields.required("reason", STRING)?),
                 position: fields.optional("position", POSITION)?,
             },
             "event_already_exists" => Self::EventAlreadyExists {

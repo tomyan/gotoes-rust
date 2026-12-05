@@ -2,9 +2,11 @@
 //! section 10). The reference is the specification's table; the reasons
 //! are Go's `internal/store/idempotency.go`.
 
-use super::{
-    ErrorBody, ErrorDecodeError, ErrorKind, REASON_PAYLOAD_DIFFERS, REASON_SCHEMA_TYPE_DIFFERS,
-};
+use gotoes::{IdempotencyConflictReason, StoreError, StoreErrorKind};
+
+use super::{ErrorBody, ErrorDecodeError, ErrorKind};
+use crate::support_tests::code;
+use crate::wire_name::{WireName, read};
 
 /// A kind of the table: the value, its name, its status and its extra
 /// fields as they are written after `message`.
@@ -41,7 +43,7 @@ const PLAIN: [Row; 13] = [
 fn append_kinds() -> Vec<Row> {
     let conflict = |position| ErrorKind::IdempotencyConflict {
         sequence: 12,
-        reason: "payload differs".to_owned(),
+        reason: WireName::from(IdempotencyConflictReason::PayloadDiffers),
         position,
     };
     let conflict_fields = r#","sequence":12,"reason":"payload differs""#;
@@ -126,6 +128,7 @@ fn given_the_table_of_section_10_then_each_kind_has_its_name_and_status() {
     assert_eq!(names.len(), 20, "the table of section 10 has 20 kinds");
     for (kind, name, status, _) in table {
         assert_eq!(kind.name(), name);
+        assert_eq!(kind.to_string(), name);
         assert_eq!(kind.status(), status, "{name}");
     }
 }
@@ -151,13 +154,13 @@ fn given_each_kind_when_decoded_then_it_is_the_typed_kind_whatever_the_status() 
         };
         let json = body(name, extra);
         assert_eq!(
-            ErrorBody::decode(status, json.as_bytes()).as_ref(),
+            ErrorBody::decode(code(status), json.as_bytes()).as_ref(),
             Ok(&wanted),
             "{json}"
         );
         for other in [200, 400, 404, 409, 418, 500, 503] {
             assert_eq!(
-                ErrorBody::decode(other, json.as_bytes()).as_ref(),
+                ErrorBody::decode(code(other), json.as_bytes()).as_ref(),
                 Ok(&wanted),
                 "{json}"
             );
@@ -167,7 +170,7 @@ fn given_each_kind_when_decoded_then_it_is_the_typed_kind_whatever_the_status() 
 
 #[test]
 fn given_a_kind_the_table_does_not_hold_then_it_decodes_to_unknown_with_status_kind_and_message() {
-    for status in [400, 404, 409, 429, 500, 503] {
+    for status in [200, 204, 302, 400, 404, 409, 429, 500, 503] {
         for name in [
             "rate_limited",
             "Invalid_Request",
@@ -181,9 +184,9 @@ fn given_a_kind_the_table_does_not_hold_then_it_decodes_to_unknown_with_status_k
                 name,
                 r#","sequence":12,"reason":"payload differs","retry_after_ms":50"#,
             );
-            let decoded = ErrorBody::decode(status, json.as_bytes()).expect("it decodes");
+            let decoded = ErrorBody::decode(code(status), json.as_bytes()).expect("it decodes");
             let kind = ErrorKind::Unknown {
-                status,
+                status: code(status),
                 kind: name.to_owned(),
             };
             assert_eq!(
@@ -202,7 +205,7 @@ fn given_a_kind_the_table_does_not_hold_then_it_decodes_to_unknown_with_status_k
 #[test]
 fn given_an_unknown_kind_when_encoded_then_the_body_holds_its_text_and_message_only() {
     let kind = ErrorKind::Unknown {
-        status: 429,
+        status: code(429),
         kind: "rate_limited".to_owned(),
     };
     let error = ErrorBody {
@@ -211,24 +214,50 @@ fn given_an_unknown_kind_when_encoded_then_the_body_holds_its_text_and_message_o
     };
     let encoded = serde_json::to_string(&error).expect("it encodes");
     assert_eq!(encoded, body("rate_limited", ""));
-    assert_eq!(ErrorBody::decode(429, encoded.as_bytes()), Ok(error));
+    assert_eq!(ErrorBody::decode(code(429), encoded.as_bytes()), Ok(error));
 }
 
 #[test]
 fn given_the_reasons_then_they_are_go_s_text() {
-    assert_eq!(REASON_SCHEMA_TYPE_DIFFERS, "schema type differs");
-    assert_eq!(REASON_PAYLOAD_DIFFERS, "payload differs");
-    let json = body(
-        "idempotency_conflict",
-        r#","sequence":1,"reason":"schema type differs""#,
-    );
-    let decoded = ErrorBody::decode(409, json.as_bytes()).expect("it decodes");
-    let kind = ErrorKind::IdempotencyConflict {
-        sequence: 1,
-        reason: REASON_SCHEMA_TYPE_DIFFERS.to_owned(),
-        position: None,
-    };
-    assert_eq!(decoded.kind, kind);
+    for (text, reason) in [
+        (
+            "schema type differs",
+            IdempotencyConflictReason::SchemaTypeDiffers,
+        ),
+        ("payload differs", IdempotencyConflictReason::PayloadDiffers),
+    ] {
+        let fields = format!(r#","sequence":1,"reason":"{text}""#);
+        let json = body("idempotency_conflict", &fields);
+        let decoded = ErrorBody::decode(code(409), json.as_bytes()).expect("it decodes");
+        let kind = ErrorKind::IdempotencyConflict {
+            sequence: 1,
+            reason: WireName::from(reason),
+            position: None,
+        };
+        assert_eq!(decoded.kind, kind);
+        let encoded = serde_json::to_string(&decoded).expect("it encodes");
+        assert_eq!(encoded, json);
+    }
+}
+
+// Section 10 and decision W12: "a client must not refuse a reason it does
+// not know"; it is kept as the text sent and written back as it was.
+#[test]
+fn given_a_reason_go_does_not_define_then_it_is_kept_as_the_text_sent() {
+    for text in ["owner differs", "Payload differs", "payload differs "] {
+        let fields = format!(r#","sequence":5,"reason":"{text}","position":1"#);
+        let json = body("idempotency_conflict", &fields);
+        let decoded = ErrorBody::decode(code(409), json.as_bytes()).expect("it decodes");
+        let ErrorKind::IdempotencyConflict { reason, .. } = &decoded.kind else {
+            panic!("{json} is not a conflict");
+        };
+        assert_eq!(
+            (reason.known(), reason.to_string()),
+            (None, text.to_owned())
+        );
+        let encoded = serde_json::to_string(&decoded).expect("it encodes");
+        assert_eq!(encoded, json);
+    }
 }
 
 #[test]
@@ -237,10 +266,10 @@ fn given_extra_fields_that_are_null_or_empty_text_then_null_is_absent_and_empty_
         "idempotency_conflict",
         r#","sequence":12,"reason":"","position":null"#,
     );
-    let decoded = ErrorBody::decode(409, json.as_bytes()).expect("it decodes");
+    let decoded = ErrorBody::decode(code(409), json.as_bytes()).expect("it decodes");
     let kind = ErrorKind::IdempotencyConflict {
         sequence: 12,
-        reason: String::new(),
+        reason: read(String::new()),
         position: None,
     };
     assert_eq!(decoded.kind, kind);
@@ -248,7 +277,7 @@ fn given_extra_fields_that_are_null_or_empty_text_then_null_is_absent_and_empty_
         "replica_behind",
         r#","endpoint":"","wanted":-1,"reached":0"#,
     );
-    let decoded = ErrorBody::decode(503, json.as_bytes()).expect("it decodes");
+    let decoded = ErrorBody::decode(code(503), json.as_bytes()).expect("it decodes");
     let kind = ErrorKind::ReplicaBehind {
         endpoint: String::new(),
         wanted: -1,
@@ -256,7 +285,7 @@ fn given_extra_fields_that_are_null_or_empty_text_then_null_is_absent_and_empty_
     };
     assert_eq!(decoded.kind, kind);
     let json = body("not_supported", r#","operation":"""#);
-    let decoded = ErrorBody::decode(501, json.as_bytes()).expect("it decodes");
+    let decoded = ErrorBody::decode(code(501), json.as_bytes()).expect("it decodes");
     assert_eq!(
         decoded.kind,
         ErrorKind::NotSupported {
@@ -268,7 +297,7 @@ fn given_extra_fields_that_are_null_or_empty_text_then_null_is_absent_and_empty_
 #[test]
 fn given_fields_the_kind_does_not_carry_then_they_are_ignored() {
     let json = r#"{"error":{"kind":"not_found","message":"m","sequence":"not a number","trace":[1]},"request_id":"r-1"}"#;
-    let decoded = ErrorBody::decode(404, json.as_bytes()).expect("it decodes");
+    let decoded = ErrorBody::decode(code(404), json.as_bytes()).expect("it decodes");
     assert_eq!(
         decoded,
         ErrorBody {
@@ -281,7 +310,7 @@ fn given_fields_the_kind_does_not_carry_then_they_are_ignored() {
 #[test]
 fn given_an_empty_message_then_it_is_kept() {
     let json = r#"{"error":{"kind":"internal","message":""}}"#;
-    let decoded = ErrorBody::decode(500, json.as_bytes()).expect("it decodes");
+    let decoded = ErrorBody::decode(code(500), json.as_bytes()).expect("it decodes");
     assert_eq!(
         decoded,
         ErrorBody {
@@ -294,8 +323,29 @@ fn given_an_empty_message_then_it_is_kept() {
 
 #[test]
 fn given_a_decode_error_then_it_is_an_error_with_no_source() {
-    let error: ErrorDecodeError = ErrorBody::decode(500, b"{}").expect_err("it is refused");
+    let error: ErrorDecodeError = ErrorBody::decode(code(500), b"{}").expect_err("it is refused");
     let as_error: &dyn std::error::Error = &error;
     assert!(as_error.source().is_none());
     assert_eq!(error.clone(), error);
+    assert_eq!(error.kind(), StoreErrorKind::Other);
+}
+
+#[test]
+fn given_a_kind_and_a_message_then_new_makes_the_body() {
+    let body = ErrorBody::new(ErrorKind::WaitTimeout, "sequence 7 was not visible in time");
+    assert_eq!(body.kind, ErrorKind::WaitTimeout);
+    assert_eq!(body.message, "sequence 7 was not visible in time");
+    let owned = ErrorBody::new(ErrorKind::Internal, String::from("the store failed"));
+    assert_eq!(owned.message, "the store failed");
+}
+
+#[test]
+fn given_a_width_then_the_kind_s_name_is_padded() {
+    let unknown = ErrorKind::Unknown {
+        status: code(429),
+        kind: "rate_limited".to_owned(),
+    };
+    assert_eq!(format!("[{unknown:>14}]"), "[  rate_limited]");
+    assert_eq!(format!("[{:<10}]", ErrorKind::Internal), "[internal  ]");
+    assert_eq!(format!("[{:.3}]", ErrorKind::NotFound), "[not]");
 }

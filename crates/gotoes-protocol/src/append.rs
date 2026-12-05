@@ -1,7 +1,7 @@
 //! Appending one event: the request and response of `POST /v1/events`
 //! (`PROTOCOL.md` section 4).
 
-use gotoes::ErasureConfig;
+use gotoes::{ErasureConfig, Seq};
 use serde::de::Error as _;
 use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -142,16 +142,27 @@ fn erasure_in_utc<S: Serializer>(
 /// The body of a 200 response to `POST /v1/events`.
 ///
 /// Decoding refuses a body that is not one JSON object, and a `seq` that is
-/// absent, `null`, not an integer, or outside 1 to
-/// [`MAX_SEQUENCE`](crate::MAX_SEQUENCE). It ignores a field the protocol
+/// absent, `null`, not a JSON integer (`7.0`, `1e0` and `-0` are not), or
+/// outside 1 to [`MAX_SEQUENCE`](crate::MAX_SEQUENCE). It ignores a field the protocol
 /// does not define and reads a field written twice as its last value
 /// (`PROTOCOL.md` section 2). An append whose key already
 /// holds an event is not a 200: it is an error body of kind
 /// `event_already_exists` or `idempotency_conflict`.
+///
+/// `#[non_exhaustive]`: a server may add response fields (section 2). A
+/// server makes one with `From<Seq>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct AppendResponse {
     /// The sequence of the stored event.
-    pub seq: i64,
+    pub seq: Seq,
+}
+
+impl From<Seq> for AppendResponse {
+    /// The response for the event stored at `seq`.
+    fn from(seq: Seq) -> Self {
+        Self { seq }
+    }
 }
 
 impl<'de> Deserialize<'de> for AppendResponse {

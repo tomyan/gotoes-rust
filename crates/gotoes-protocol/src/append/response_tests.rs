@@ -2,8 +2,15 @@
 //! decisions S4, S5, W4 and W14 of section 12). There is no Go
 //! implementation of the protocol: the reference is the specification.
 
+use gotoes::Seq;
+
 use super::AppendResponse;
 use crate::support_tests::refusal;
+
+/// The sequence `value`. Panics when it is below 1.
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("the test's sequence is 1 or above")
+}
 
 fn response(json: &str) -> AppendResponse {
     serde_json::from_str(json).unwrap_or_else(|error| panic!("{json} does not decode: {error}"))
@@ -22,13 +29,24 @@ const RESPONSES: &[(&str, i64)] = &[
 #[test]
 fn given_a_response_then_seq_decodes() {
     for &(json, seq) in RESPONSES {
-        assert_eq!(response(json), AppendResponse { seq }, "{json}");
+        assert_eq!(
+            response(json),
+            AppendResponse {
+                seq: self::seq(seq)
+            },
+            "{json}"
+        );
+        assert_eq!(
+            response(json),
+            AppendResponse::from(self::seq(seq)),
+            "{json}"
+        );
     }
 }
 
 #[test]
 fn given_a_response_then_it_encodes_as_seq_alone() {
-    let encoded = serde_json::to_string(&AppendResponse { seq: 12345 }).expect("it encodes");
+    let encoded = serde_json::to_string(&AppendResponse::from(seq(12345))).expect("it encodes");
     assert_eq!(encoded, r#"{"seq":12345}"#);
 }
 
@@ -44,6 +62,8 @@ const RESPONSE_REFUSALS: &[(&str, &str)] = &[
     (r#"{"seq":"7"}"#, SEQ_RANGE),
     (r#"{"seq":7.5}"#, SEQ_RANGE),
     (r#"{"seq":7.0}"#, SEQ_RANGE),
+    (r#"{"seq":1e0}"#, SEQ_RANGE),
+    (r#"{"seq":7E0}"#, SEQ_RANGE),
     (r#"{"seq":[7]}"#, SEQ_RANGE),
     (r#"{"seq":true}"#, SEQ_RANGE),
     (r#"{"seq":0}"#, SEQ_RANGE),
@@ -84,7 +104,7 @@ fn given_a_response_with_a_field_the_protocol_does_not_define_then_it_is_ignored
         r#"{"seq":7,"existing":"yes"}"#,
         r#"{"seq":7,"existing":null}"#,
     ] {
-        assert_eq!(response(json), AppendResponse { seq: 7 }, "{json}");
+        assert_eq!(response(json), AppendResponse::from(seq(7)), "{json}");
     }
 }
 
@@ -101,7 +121,7 @@ fn given_a_response_with_a_field_written_twice_then_the_last_value_counts() {
         (r#"{"seq":null,"seq":7}"#, 7),
     ] {
         let response: AppendResponse = serde_json::from_str(json).expect("it decodes");
-        assert_eq!(response.seq, seq, "{json}");
+        assert_eq!(response.seq.get(), seq, "{json}");
     }
 }
 
