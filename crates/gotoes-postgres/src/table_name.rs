@@ -12,6 +12,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use gotoes::{StoreError, StoreErrorKind};
+
 use crate::go_quote::{quote, quote_char};
 use crate::schema::{EVENT_CONSTRAINTS, EVENT_INDEXES, constraint_name, index_name};
 
@@ -166,6 +168,14 @@ impl fmt::Display for TableNameError {
 }
 
 impl std::error::Error for TableNameError {}
+
+/// The kind is [`StoreErrorKind::Other`]: Go's refusal is an untyped error,
+/// none of Go's sentinel errors.
+impl StoreError for TableNameError {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::Other
+    }
+}
 
 /// Checks that a table name is an unquoted identifier and that every
 /// identifier derived from it is at most [`MAX_IDENTIFIER_BYTES`]: Go's

@@ -4,9 +4,10 @@
 
 use serde::Deserialize;
 
+use gotoes::Seq;
+
 use super::super::reader_buffer::{BufferRead, ReadOutcome, ReaderBuffer};
-use super::super::stats::BufferStats;
-use super::{entry, payload, set};
+use super::{at, entry, floor_of, payload, set, stats};
 
 const GOLDEN: &str = include_str!("../../../../../golden/postgres_buffer.json");
 
@@ -101,6 +102,11 @@ struct Drained {
     last: Read,
 }
 
+/// Go's integer for a floor or watermark: 0 for `None`.
+fn go_int(seq: Option<Seq>) -> i64 {
+    seq.map_or(0, Seq::get)
+}
+
 /// One read, in the generator's form. A found entry must be the whole row
 /// the script gave: its metadata and every byte of its payload.
 fn read_at(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -> Read {
@@ -109,7 +115,7 @@ fn read_at(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -
         floor,
         queued,
         watermark,
-    } = reader.read(position, |metadata| {
+    } = reader.read(at(position), |metadata| {
         metadata.seq.get() % modulus == remainder
     });
     let mut read = Read {
@@ -117,9 +123,9 @@ fn read_at(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -
         seq: None,
         size: None,
         prefix: None,
-        floor,
+        floor: go_int(floor),
         queued,
-        watermark,
+        watermark: go_int(watermark),
     };
     match outcome {
         ReadOutcome::Found(found) => {
@@ -154,13 +160,16 @@ fn drain(reader: &ReaderBuffer, position: i64, modulus: i64, remainder: i64) -> 
     }
 }
 
-/// Runs one operation and returns what it read, if it was a read.
+/// Runs one operation and returns what it read, if it was a read. A read
+/// at a position below 0 has no Rust form (slice I5b): it is not made, and
+/// it changes nothing, so the script goes on.
 fn run(reader: &mut ReaderBuffer, op: &Op) -> (Option<Read>, Option<Drained>) {
     match *op {
+        Op::Read { position, .. } | Op::Drain { position, .. } if position < 0 => {}
         Op::BeginRead => reader.begin_read(),
         Op::EndRead => reader.end_read(),
         Op::Take { seq, size } => reader.take(entry(seq, size)),
-        Op::Cover { watermark } => reader.cover(watermark),
+        Op::Cover { watermark } => reader.cover(at(watermark)),
         Op::Prefill {
             ref rows,
             stopped_early,
@@ -168,7 +177,12 @@ fn run(reader: &mut ReaderBuffer, op: &Op) -> (Option<Read>, Option<Drained>) {
             rows.iter().map(|row| entry(row.seq, row.size)).collect(),
             stopped_early,
         ),
-        Op::Erase { ref seqs } => reader.drop_erased(&set(seqs)),
+        Op::Erase { ref seqs } => {
+            // No entry is below 1, so erasing a sequence below 1 removes
+            // nothing and no read could take it: it is left out.
+            let erasable: Vec<i64> = seqs.iter().copied().filter(|&seq| seq >= 1).collect();
+            reader.drop_erased(&set(&erasable));
+        }
         Op::Read {
             position,
             modulus,
@@ -187,56 +201,63 @@ fn run(reader: &mut ReaderBuffer, op: &Op) -> (Option<Read>, Option<Drained>) {
 fn check(reader: &mut ReaderBuffer, step: &Step, at: &str) {
     let (read, drained) = run(reader, &step.op);
 
-    let want = BufferStats {
-        entries: step.stats.entries,
-        bytes: step.stats.bytes,
-        oldest_seq: step.stats.oldest_seq,
-        newest_seq: step.stats.newest_seq,
-        watermark: step.stats.watermark,
-    };
+    let want = stats(
+        step.stats.entries,
+        step.stats.bytes,
+        step.stats.oldest_seq,
+        step.stats.newest_seq,
+        step.stats.watermark,
+    );
     assert_eq!(reader.stats(), want, "{at}");
-    assert_eq!(reader.buffer.floor, step.floor, "{at}");
-    assert_eq!(read, step.read, "{at}");
-    assert_eq!(drained, step.drained, "{at}");
+    assert_eq!(go_int(floor_of(reader)), step.floor, "{at}");
+    if !read_below_zero(&step.op) {
+        assert_eq!(read, step.read, "{at}");
+        assert_eq!(drained, step.drained, "{at}");
+    }
+}
+
+/// Whether the operation is a read at a position below 0.
+fn read_below_zero(op: &Op) -> bool {
+    matches!(*op, Op::Read { position, .. } | Op::Drain { position, .. } if position < 0)
 }
 
 /// Whether every entry the script takes or prefills is at sequence 1 or
-/// above.
-fn entries_from_one(script: &Script) -> bool {
+/// above, and every watermark it covers is at 0 or above.
+fn has_rust_form(script: &Script) -> bool {
     script.steps.iter().all(|step| match &step.op {
         Op::Take { seq, .. } => *seq >= 1,
         Op::Prefill { rows, .. } => rows.iter().all(|row| row.seq >= 1),
+        Op::Cover { watermark } => *watermark >= 0,
         _ => true,
     })
 }
 
 #[test]
-fn every_script_with_entries_from_one_gives_the_stats_floor_and_reads_go_recorded_after_each_step()
-{
+fn every_script_with_a_rust_form_gives_the_stats_floor_and_reads_go_recorded_after_each_step() {
     let golden: Golden = serde_json::from_str(GOLDEN).expect("golden/postgres_buffer.json decodes");
     assert_eq!(
         golden.scripts.len(),
         101,
         "the scripts the generator writes"
     );
-    let (mut scripts, mut steps) = (0, 0);
+    let (mut scripts, mut steps, mut reads_left_out) = (0, 0, 0);
 
-    // An entry's sequence is a `gotoes::Seq`, from 1 (slice I1): a script
-    // that puts one at 0 or below has no Rust form.
-    for script in golden
-        .scripts
-        .iter()
-        .filter(|script| entries_from_one(script))
-    {
+    // An entry's sequence is a `gotoes::Seq`, from 1 (slice I1), and a
+    // watermark or position is an `Option<Seq>`, Go's 0 being `None`
+    // (slice I5b): a script that puts an entry at 0 or below or covers a
+    // watermark below 0 has no Rust form.
+    for script in golden.scripts.iter().filter(|script| has_rust_form(script)) {
         scripts += 1;
         let mut reader = ReaderBuffer::new(script.bound);
         for (index, step) in script.steps.iter().enumerate() {
             let at = format!("script {:?}, step {index}: {:?}", script.name, step.op);
             check(&mut reader, step, &at);
             steps += 1;
+            reads_left_out += usize::from(read_below_zero(&step.op));
         }
     }
 
-    assert_eq!(scripts, 53, "the scripts whose entries are at 1 or above");
-    assert_eq!(steps, 1958, "the steps of those scripts");
+    assert_eq!(scripts, 51, "the scripts with a Rust form");
+    assert_eq!(steps, 1881, "the steps of those scripts");
+    assert_eq!(reads_left_out, 21, "their reads at a position below 0");
 }

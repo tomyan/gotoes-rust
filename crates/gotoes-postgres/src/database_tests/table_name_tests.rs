@@ -56,6 +56,7 @@ async fn given_a_valid_name_and_a_closed_connection_then_apply_schema_fails_crea
         .downcast_ref::<tokio_postgres::Error>()
         .expect("a tokio-postgres error");
     assert!(driver.is_closed());
+    super::apply_schema_failure_tests::assert_kind_other(error);
 }
 
 /// Go's cases with a name of their own, each with one of the substrings Go

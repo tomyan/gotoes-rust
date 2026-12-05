@@ -2,7 +2,7 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use gotoes::EventMetadata;
+use gotoes::{EventMetadata, Seq};
 
 use super::stats::BufferStats;
 
@@ -26,12 +26,13 @@ pub(crate) struct BufferEntry {
 #[derive(Debug)]
 pub(crate) struct EventBuffer {
     /// The entries, lowest sequence first.
-    pub(super) entries: VecDeque<BufferEntry>,
+    entries: VecDeque<BufferEntry>,
     bytes: usize,
     bound: usize,
     /// Every row above it and at or below the reader's watermark is an
-    /// entry. Eviction raises it to the evicted sequence.
-    pub(super) floor: i64,
+    /// entry; `None`, Go's zero, when that holds for every row. Eviction
+    /// raises it to the evicted sequence.
+    floor: Option<Seq>,
 }
 
 impl EventBuffer {
@@ -41,7 +42,7 @@ impl EventBuffer {
             entries: VecDeque::new(),
             bytes: 0,
             bound,
-            floor: 0,
+            floor: None,
         }
     }
 
@@ -61,19 +62,19 @@ impl EventBuffer {
                 return;
             };
             self.bytes -= oldest.data.len();
-            self.floor = oldest.metadata.seq.get();
+            self.floor = Some(oldest.metadata.seq);
         }
     }
 
     /// Every row above it and at or below the reader's watermark is an
     /// entry.
-    pub(crate) fn floor(&self) -> i64 {
+    pub(crate) fn floor(&self) -> Option<Seq> {
         self.floor
     }
 
     /// Sets the floor, whatever it was. The prefill at start sets it below
     /// the oldest row it read when older rows exist.
-    pub(crate) fn set_floor(&mut self, floor: i64) {
+    pub(crate) fn set_floor(&mut self, floor: Option<Seq>) {
         self.floor = floor;
     }
 
@@ -82,14 +83,15 @@ impl EventBuffer {
         self.entries.len()
     }
 
-    /// The first entry above `seq` that `matches`, with the number of
-    /// entries above it. `None` when no entry above `seq` matches.
+    /// The first entry above `position` that `matches`, with the number of
+    /// entries above it. `None` when no entry above `position` matches. A
+    /// `position` of `None`, Go's zero, is below every entry.
     pub(crate) fn first_matching_above(
         &self,
-        seq: i64,
+        position: Option<Seq>,
         matches: impl Fn(&EventMetadata) -> bool,
     ) -> Option<(&BufferEntry, usize)> {
-        let first = self.first_above(seq);
+        let first = self.first_above(position);
         let (offset, entry) = self
             .entries
             .range(first..)
@@ -98,19 +100,20 @@ impl EventBuffer {
         Some((entry, self.entries.len() - first - offset - 1))
     }
 
-    /// The index of the first entry above `seq`, or the number of entries.
-    pub(crate) fn first_above(&self, seq: i64) -> usize {
+    /// The index of the first entry above `position`, or the number of
+    /// entries. A `position` of `None` is below every entry.
+    pub(crate) fn first_above(&self, position: Option<Seq>) -> usize {
         self.entries
-            .partition_point(|entry| entry.metadata.seq.get() <= seq)
+            .partition_point(|entry| Some(entry.metadata.seq) <= position)
     }
 
     /// Removes the entries at the given sequences. The floor does not move:
     /// the erased rows are gone from the table too, so the buffer still
     /// holds every remaining row above it.
-    pub(crate) fn drop_erased(&mut self, erased: &HashSet<i64>) {
+    pub(crate) fn drop_erased(&mut self, erased: &HashSet<Seq>) {
         let mut dropped = 0;
         self.entries.retain(|entry| {
-            let erased = erased.contains(&entry.metadata.seq.get());
+            let erased = erased.contains(&entry.metadata.seq);
             if erased {
                 dropped += entry.data.len();
             }
@@ -119,16 +122,19 @@ impl EventBuffer {
         self.bytes -= dropped;
     }
 
-    /// The entries, bytes and sequence range held. The watermark is zero:
-    /// the buffer does not know it.
+    /// The entries, bytes and sequence range held. The watermark is `None`,
+    /// as Go's is zero: the buffer does not know it.
     pub(crate) fn stats(&self) -> BufferStats {
-        let seq = |entry: Option<&BufferEntry>| entry.map_or(0, |entry| entry.metadata.seq.get());
+        let held = self
+            .entries
+            .front()
+            .zip(self.entries.back())
+            .map(|(oldest, newest)| oldest.metadata.seq..=newest.metadata.seq);
         BufferStats {
             entries: self.entries.len(),
             bytes: self.bytes,
-            oldest_seq: seq(self.entries.front()),
-            newest_seq: seq(self.entries.back()),
-            watermark: 0,
+            held,
+            watermark: None,
         }
     }
 }

@@ -15,7 +15,18 @@ use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
 use super::{applied_table, cluster_config, connect, required_env};
-use crate::{ApplySchemaError, TableName, apply_schema};
+use gotoes::{StoreError, StoreErrorKind};
+
+use crate::{ApplySchemaError, Error as CrateError, TableName, apply_schema};
+
+/// Asserts that `error` is none of Go's sentinels, alone and in the
+/// crate's error, as no error of `ApplySchema` is in Go (slice I5b).
+pub(super) fn assert_kind_other(error: ApplySchemaError) {
+    assert_eq!(error.kind(), StoreErrorKind::Other, "{error:?}");
+    assert!(!error.is_store_closed() && !error.is_event_already_exists());
+    let error = CrateError::from(error);
+    assert_eq!(error.kind(), StoreErrorKind::Other, "{error:?}");
+}
 
 /// The driver's error under `error`, which must be there.
 fn driver_error(error: &ApplySchemaError) -> &tokio_postgres::Error {
@@ -72,6 +83,7 @@ async fn given_another_session_reading_the_table_when_applied_then_the_lock_step
         Some(&SqlState::LOCK_NOT_AVAILABLE)
     );
     drop(reading);
+    assert_kind_other(error);
 }
 
 // No Go test. A view selects the retired column, so dropping the column
@@ -111,6 +123,7 @@ async fn given_a_view_on_the_retired_column_when_applied_then_the_drop_step_fail
         driver_error(&error).code(),
         Some(&SqlState::DEPENDENT_OBJECTS_STILL_EXIST)
     );
+    assert_kind_other(error);
 }
 
 /// An event trigger that, when the test's table is altered, inserts into a
@@ -170,6 +183,7 @@ async fn given_a_commit_the_database_refuses_when_applied_then_the_commit_step_f
         driver_error(&error).code(),
         Some(&SqlState::RAISE_EXCEPTION)
     );
+    assert_kind_other(error);
 }
 
 /// A Unix socket to the run's cluster whose writes fail once one holds
@@ -254,4 +268,5 @@ async fn given_a_connection_lost_before_the_migration_begins_when_applied_then_t
         "{error:?}"
     );
     assert!(driver_error(&error).is_closed());
+    assert_kind_other(error);
 }

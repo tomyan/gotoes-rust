@@ -11,7 +11,7 @@ use tokio_postgres::error::SqlState;
 use super::{closed_client, connect};
 use crate::reader_error::golden_tests::golden;
 use crate::reader_error_log::default_log_record;
-use crate::{ReaderError, ReaderErrorCause};
+use crate::{ReaderErrorCause, ReaderFailure};
 
 /// The error the server sends for a read of a table that does not exist:
 /// SQLSTATE 42P01.
@@ -127,8 +127,8 @@ async fn given_a_joined_cause_then_its_sqlstate_is_the_first_found_in_gos_order(
 
 /// `input` with a cause of the same text that holds a server error, as
 /// every failure the server reports does.
-async fn with_sqlstate(input: &ReaderError) -> ReaderError {
-    ReaderError {
+async fn with_sqlstate(input: &ReaderFailure) -> ReaderFailure {
+    ReaderFailure {
         cause: ReaderErrorCause::new(input.cause.to_string(), missing_table_error().await),
         ..input.clone()
     }
@@ -138,7 +138,10 @@ async fn with_sqlstate(input: &ReaderError) -> ReaderError {
 // SQLSTATE gives the record of the same cause without one.
 #[tokio::test]
 async fn given_every_whole_record_then_a_sqlstate_in_the_cause_changes_nothing() {
-    for record in &golden().records {
+    // A watermark below 0 has no Rust form (decision 25, slice I5b).
+    let records = golden().records;
+    let with_rust_form = records.iter().filter(|record| record.input.watermark >= 0);
+    for record in with_rust_form {
         let input = record.input.to_rust();
         let coded = with_sqlstate(&input).await;
 

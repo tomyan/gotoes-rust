@@ -6,22 +6,23 @@ use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use gotoes::Seq;
 use gotoes_postgres::{
-    ApplySchemaError, ErasureOverdue, ErasureReport, Error, Next, ReaderError, ReaderErrorCause,
+    ApplySchemaError, ErasureOverdue, ErasureReport, Error, Next, ReaderErrorCause, ReaderFailure,
     ReaderStep, TableName, TableNameError,
 };
 use time::OffsetDateTime;
 use tokio_postgres::error::SqlState;
 
-// Only the store makes a `ReaderError`, a `ReaderErrorCause` or an
+// Only the store makes a `ReaderFailure`, a `ReaderErrorCause` or an
 // `ErasureReport`, so no value of them can be made here. The functions
 // below name every field with its type and every method's return type;
 // they are compiled, which is what fails when one stops being public or
 // changes shape.
 
 /// Every field of a reader error, named with its type.
-fn every_field(failure: Option<&ReaderError>) -> Option<String> {
-    let ReaderError {
+fn every_field(failure: Option<&ReaderFailure>) -> Option<String> {
+    let ReaderFailure {
         table,
         cause,
         watermark,
@@ -32,16 +33,18 @@ fn every_field(failure: Option<&ReaderError>) -> Option<String> {
         next,
         ..
     } = failure?;
+    let age: Duration = failure?.age();
     let typed: (
         &TableName,
         &ReaderErrorCause,
-        &i64,
+        &Option<Seq>,
         &OffsetDateTime,
         &OffsetDateTime,
         &NonZeroU32,
         &ReaderStep,
         &Next,
-    ) = (table, cause, watermark, since, at, attempt, step, next);
+        Duration,
+    ) = (table, cause, watermark, since, at, attempt, step, next, age);
     Some(format!("{typed:?}"))
 }
 
@@ -146,19 +149,28 @@ fn assert_shared_type<T: Clone + std::fmt::Debug + Send + Sync>() {}
 
 #[test]
 fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
-    assert_shared_type::<ReaderError>();
+    assert_shared_type::<ReaderFailure>();
     assert_shared_type::<ReaderErrorCause>();
-    assert_error_type::<ReaderErrorCause>();
+    assert_cause_type::<ReaderErrorCause>();
     assert_report_type::<ReaderStep>();
     assert_report_type::<Next>();
     assert_report_type::<ErasureReport>();
     assert_report_type::<ErasureOverdue>();
 }
 
-fn assert_error_type<T: std::error::Error + Send + Sync + 'static>() {}
+fn assert_error_type<T: gotoes::StoreError + Send + Sync + 'static>() {}
 
+fn assert_cause_type<T: std::error::Error + Send + Sync + 'static>() {}
+
+/// The shared error trait's kind, through a trait object as an application
+/// that handles every crate's errors holds one.
+fn store_kind(error: &dyn gotoes::StoreError) -> gotoes::StoreErrorKind {
+    error.kind()
+}
+
+// Founder decision 4: each error type implements `gotoes::StoreError`.
 #[test]
-fn given_the_error_types_then_each_is_an_error_an_application_can_send_and_box() {
+fn given_the_error_types_then_each_is_a_store_error_an_application_can_send_and_box() {
     assert_error_type::<gotoes_postgres::ApplySchemaError>();
     assert_error_type::<gotoes_postgres::TableNameError>();
     assert_error_type::<gotoes_postgres::Error>();
@@ -230,6 +242,21 @@ fn given_only_public_items_then_each_table_name_refusal_is_matched_and_converted
         assert_eq!(error_kind(error), "table name");
         assert_eq!(error.to_string(), refusal.to_string());
     }
+}
+
+// Founder decision 4: a table name refusal is none of Go's sentinels,
+// alone and in the crate's error.
+#[test]
+fn given_only_public_items_then_each_table_name_refusal_has_the_store_error_kind_other() {
+    let refusals =
+        ["", "Quotes", &"q".repeat(33)].map(|text| TableName::try_from(text).expect_err("refused"));
+
+    let kinds = refusals.each_ref().map(|refusal| store_kind(refusal));
+    let converted = refusals.map(Error::from);
+    let converted_kinds = converted.each_ref().map(|error| store_kind(error));
+
+    assert_eq!(kinds, [gotoes::StoreErrorKind::Other; 3]);
+    assert_eq!(converted_kinds, [gotoes::StoreErrorKind::Other; 3]);
 }
 
 /// The driver's error of each statement, reached by naming every variant
@@ -336,8 +363,16 @@ mod database_tests {
             matches!(&failed, ApplySchemaError::CreateTable { table_name, .. } if *table_name == table)
         );
         assert!(failed.source().is_some());
+        assert_eq!(
+            gotoes::StoreError::kind(&failed),
+            gotoes::StoreErrorKind::Other
+        );
         let text = failed.to_string();
         let error = gotoes_postgres::Error::from(failed);
+        assert_eq!(
+            gotoes::StoreError::kind(&error),
+            gotoes::StoreErrorKind::Other
+        );
         assert_eq!(error_kind(&error), "apply schema");
         assert_eq!(error.to_string(), text);
         assert!(
