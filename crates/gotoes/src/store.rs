@@ -99,8 +99,7 @@ pub trait EventStore: Send + Sync {
     ) -> impl Future<Output = Self::EventStream> + Send;
 
     /// The visible event with sequence `seq`. Go: `GetEventBySeq`.
-    fn get_event_by_seq(&self, seq: Seq)
-    -> impl Future<Output = Result<Event, Self::Error>> + Send;
+    fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Self::Error>> + Send;
 
     /// Waits until `seq` is visible to queries. How long it waits is the
     /// store's, and each store states its deadline. Go:

@@ -166,7 +166,7 @@ impl EventStore for QuoteStore {
         items
     }
 
-    async fn get_event_by_seq(&self, seq: Seq) -> Result<Event, QuoteStoreError> {
+    async fn event_by_seq(&self, seq: Seq) -> Result<Event, QuoteStoreError> {
         let events = self.events.lock().unwrap();
         let found = events.iter().find(|event| event.metadata.seq == seq);
         found.cloned().ok_or(QuoteStoreError {
@@ -176,7 +176,7 @@ impl EventStore for QuoteStore {
     }
 
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), QuoteStoreError> {
-        self.get_event_by_seq(seq).await.map(|_| ())
+        self.event_by_seq(seq).await.map(|_| ())
     }
 }
 
@@ -289,7 +289,7 @@ async fn given_a_store_behind_an_arc_then_each_appends_and_reads_future_can_be_s
         }),
         tokio::spawn({
             let store = Arc::clone(&store);
-            async move { store.get_event_by_seq(seq).await }
+            async move { store.event_by_seq(seq).await }
         }),
         tokio::spawn({
             let store = Arc::clone(&store);
@@ -346,7 +346,7 @@ async fn given_a_batch_of_payload_types_when_appended_then_the_store_returns_a_s
     let seqs = store.add_event_batch(batch).await.unwrap();
 
     assert_eq!(seqs, [Seq::try_from(1).unwrap(), Seq::try_from(2).unwrap()]);
-    let second = store.get_event_by_seq(seqs[1]).await.unwrap();
+    let second = store.event_by_seq(seqs[1]).await.unwrap();
     assert_eq!(second.metadata.schema_type, "transition_completed_v1");
 }
 
@@ -366,7 +366,7 @@ async fn given_a_builder_when_a_snapshot_is_appended_then_it_reads_the_snapshot_
 
     let seq = appended.unwrap();
     assert_eq!(seq, Seq::try_from(3).unwrap());
-    let built = store.get_event_by_seq(seq).await.unwrap();
+    let built = store.event_by_seq(seq).await.unwrap();
     assert_eq!(built.data.get(), r#"{"carrier":"cheapest-of","price":"2"}"#);
 }
 
@@ -449,10 +449,7 @@ async fn given_a_scope_when_its_aggregate_is_erased_then_only_its_events_go_and_
     let erased = store.erase_aggregate_events(&scope).await;
 
     assert_eq!(erased, Ok(2));
-    let left = store
-        .get_event_by_seq(Seq::try_from(2).unwrap())
-        .await
-        .unwrap();
+    let left = store.event_by_seq(Seq::try_from(2).unwrap()).await.unwrap();
     assert_eq!(left.metadata.namespace, "other");
 }
 

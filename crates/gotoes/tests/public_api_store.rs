@@ -137,7 +137,7 @@ impl<C: Clock> EventStore for CarrierStore<C> {
         )
     }
 
-    async fn get_event_by_seq(&self, seq: Seq) -> Result<Event, CarrierStoreError> {
+    async fn event_by_seq(&self, seq: Seq) -> Result<Event, CarrierStoreError> {
         let events = self.events.lock().map_err(other)?;
         let found = events
             .iter()
@@ -147,7 +147,7 @@ impl<C: Clock> EventStore for CarrierStore<C> {
     }
 
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), CarrierStoreError> {
-        self.get_event_by_seq(seq).await.map(|_| ())
+        self.event_by_seq(seq).await.map(|_| ())
     }
 }
 

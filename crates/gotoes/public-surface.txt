@@ -772,8 +772,7 @@ src/store.rs: &self,
 src/store.rs: filters: Vec<Filter>,
 src/store.rs: options: QueryOptions,
 src/store.rs: ) -> impl Future<Output = Self::EventStream> + Send;
-src/store.rs: fn get_event_by_seq(&self, seq: Seq)
-src/store.rs: -> impl Future<Output = Result<Event, Self::Error>> + Send;
+src/store.rs: fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Self::Error>> + Send;
 src/store.rs: fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Self::Error>> + Send;
 src/store.rs: pub trait ConsistentSnapshotStore: EventStore {
 src/store.rs: fn append_event_from_snapshot<B, F, P, E>(
