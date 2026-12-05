@@ -373,3 +373,37 @@ async fn given_the_longest_cap_and_timeout_then_the_wait_answers() {
         assert_eq!(store.asked(), vec![7]);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn given_a_store_error_then_it_is_measured_against_the_limit_the_route_waits() {
+    for (path, limits, fails_after, answer_kind) in [
+        // The default: a store whose own deadline is the same 5 s.
+        ("/v1/events/wait/7", cap(60), 5_000, Some(5_000)),
+        // Above the cap: the cap is the limit.
+        (
+            "/v1/events/wait/7?timeout_ms=5000",
+            cap(1),
+            1_000,
+            Some(1_000),
+        ),
+        // Before a limit above the default: the store's error.
+        ("/v1/events/wait/7?timeout_ms=10000", cap(60), 6_000, None),
+    ] {
+        let delay = Duration::from_millis(fails_after);
+        let store = Arc::new(Reading::waiting(Wait::FailsAfter(delay)));
+        let router = reading_router(&store, limits);
+
+        let answer = send_within(&router, Method::GET, path, "", Duration::from_hours(1)).await;
+
+        match answer_kind {
+            Some(limit) => {
+                let error = answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+                let text = format!("sequence 7 was not visible to queries within {limit} ms");
+                assert_eq!(error["message"], text.as_str(), "{path}");
+            }
+            None => {
+                answer.error("internal", StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        }
+    }
+}
