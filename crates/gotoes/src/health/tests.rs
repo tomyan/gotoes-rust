@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
+use super::go_name::GoName;
 use super::{Health, HealthCondition, HealthReason, HealthReporter, HealthState, ParseHealthError};
 
 const GOLDEN: &str = include_str!("../../../../golden/health.json");
