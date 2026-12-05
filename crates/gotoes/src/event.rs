@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::non_empty::non_empty;
 use crate::object_only::ObjectOnly;
 use crate::{EventKey, Seq};
 use serde_json::value::RawValue;
@@ -179,7 +180,7 @@ impl Origin {
     /// is empty.
     #[must_use]
     pub fn with_agent(mut self, agent: impl Into<String>) -> Self {
-        self.agent = Some(agent.into()).filter(|agent| !agent.is_empty());
+        self.agent = non_empty(agent.into());
         self
     }
 }
@@ -187,7 +188,7 @@ impl Origin {
 /// Decodes `origin.agent`: a string, the empty string being no agent.
 /// `null` is refused.
 fn agent<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(deserializer).map(|agent| Some(agent).filter(|agent| !agent.is_empty()))
+    String::deserialize(deserializer).map(non_empty)
 }
 
 /// True for an agent JSON leaves out: none, or empty.
