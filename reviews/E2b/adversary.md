@@ -1,17 +1,30 @@
-Commit: 8d57895b3292bed0a11b3251fcb3156aa2b07727
+Commit: 4316c06b74a901399f04f0e06564cd59c05d9a17
 Verdict: pass
 
-# Slice E2b: test adversary, round 2
+# Slice E2b: test adversary, round 2, confirmed on the merge
+
+This report confirms the round 2 result on the merge commit 4316c06.
+That commit merges origin/main (8fa936d, slice I7) into 8d57895, which
+round 2 passed. Within slice E2b, the only change the merge makes is in
+`database_tests/append_tests/order_tests.rs`: `quote_event` now builds
+`ErasureConfig::at(expires_at)` where it wrote the struct literal
+before. I7 made `ErasureConfig` `#[non_exhaustive]`, and `at` sets
+`expires_at: Some(expires_at)`, so the helper builds the same value.
+
+All 1096 tests pass on the merge. I ran every attempt below again on the
+merge, and each is caught by the same tests as on 8d57895, with S1 to S3
+among them. The merge adds no library code to slice E2b, so it leaves
+nothing new to attack.
 
 Round 1 reviewed ffa127d and failed it with three class (a) survivors
 (S1 to S3). Round 2 reviews 8d57895, which adds a test for each survivor
 and changes the prepare failure's text to Go's "append statement: prepare
 append statement: ...".
 
-Each attempt was applied in a scratch worktree at 8d57895. Then
+Each attempt was applied in a scratch worktree at 8d57895, and again at 4316c06. Then
 `cargo nextest run --workspace --no-fail-fast` ran under `timeout 600`
-with CARGO_BUILD_JOBS=4 and PostgreSQL 16. The unchanged commit passes
-all 1089 tests.
+with CARGO_BUILD_JOBS=4 and PostgreSQL 16. Unchanged, 8d57895 passes
+all 1089 tests and 4316c06 passes all 1096.
 
 ## Round 1's survivors are now refused
 
