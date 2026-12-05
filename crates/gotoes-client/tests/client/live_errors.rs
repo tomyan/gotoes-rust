@@ -156,3 +156,48 @@ async fn given_an_error_response_not_5xx_whose_body_is_not_read_then_it_is_not_m
     assert!(matches!(error, Error::Response(_)), "{error:?}");
     assert_eq!(server.received().len(), 1);
 }
+
+/// A 503 whose body is longer than the 500 bytes the next test reads.
+const LONG_UNAVAILABLE: &str = concat!(
+    r#"{"error":{"kind":"store_not_started","message":""#,
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    "starting; starting; starting; starting; starting; starting; starting; starting; ",
+    r#""}}"#
+);
+
+// The adversary's round-2 survivor n03 (reviews/K2/adversary.md): a 5xx is
+// made again whether or not its body can be read.
+#[tokio::test]
+async fn given_a_5xx_whose_body_is_not_read_then_it_is_made_again() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        Step::Reply(StatusCode::SERVICE_UNAVAILABLE, LONG_UNAVAILABLE),
+        connection(vec![start(1), event(2), stream_end()]),
+    ])
+    .await;
+    let client = short_reading(&server);
+    let mut stream = client
+        .query_events(Vec::new(), crate::live::live())
+        .within()
+        .await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2]);
+    assert_eq!(server.received().len(), 3);
+
+    let server = Server::start(vec![
+        Step::Reply(StatusCode::SERVICE_UNAVAILABLE, LONG_UNAVAILABLE),
+        connection(vec![start(0), event(1), stream_end()]),
+    ])
+    .await;
+    let client = short_reading(&server);
+    let mut stream = client
+        .query_events(Vec::new(), crate::live::live())
+        .within()
+        .await;
+    assert_eq!(read_to_end(&mut stream).await, [1]);
+    assert_eq!(server.received().len(), 2);
+}
