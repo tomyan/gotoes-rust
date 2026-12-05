@@ -1,5 +1,27 @@
-Commit: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8
+Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
 Verdict: fail
+
+Confirm pass on slice D1 at 9c528eb (`git diff 0ad8a5e 9c528eb`). Gate: `CARGO_BUILD_JOBS=4 scripts/check full` at 9c528eb exited 0 ("full gate passed"). Round 1 (0ad8a5e, verdict fail) is kept below as history.
+
+## Round 1 findings, checked at 9c528eb
+
+1. Array decoding: resolved for the `Deserialize` trait. `Rollup<S>` (`src/rollup.rs:71-77`) and the loader's `Stored<T>` (`src/loader/latest.rs:40-45`) now decode through a copy of `ObjectOnly` (`src/object_only.rs`). The copy is recorded as `TIDY.md` D1 item 7. Tests: `src/rollup/tests.rs` (`an_array_of_the_fields_is_refused`) and `tests/projection/errors.rs:170`, which shows the loader refusing an array as `DecodeRollup`. `serde_json::from_str::<Rollup<u32>>(r#"["p",1,0,3]"#)` now returns an error. But the fix introduces new finding A, below.
+2. `conflict_reason` and `batch_position`: resolved. `FoldError`, `WriteError` and `FastLoadError` pass all four `StoreError` details through a private `held_store_error`. `Reduce`, `DecodeRollup` and `RollupThroughSeq` give `Other` and `None`. Rows 882, 893 and 898 say so. Tested in `tests/projection/traits.rs:82-119`.
+3. Public impls outside the rows: resolved. Row 882 now lists `From<ReduceError<R>>`, and rows 882 and 893 state the `Display` bounds as built.
+4. SHA-256 comment: resolved (`src/sha256.rs:1-5` now says what the row says).
+
+## New finding
+
+A. **`remote = "Self"` adds public inherent `Rollup::serialize` and `Rollup::deserialize`, and that `deserialize` still accepts an array** (`crates/gotoes-projection/src/rollup.rs:45-49`). With `remote = "Self"`, serde's derive writes an inherent `impl Rollup<S> { pub fn serialize(..); pub fn deserialize(..) }`. The functions take the struct's visibility (`serde_derive-1.0.229/src/ser.rs:35-36`, `src/de.rs:50`, `#vis fn`), so for the public `Rollup` they are public, and they are not `#[doc(hidden)]`. These two public associated functions are in no row (`MAPPING.md:883` lists the derives, `Serialize`, `Deserialize` and `Payload`). An inherent function also takes precedence over the trait method of the same name. A caller who writes the usual `Rollup::<T>::deserialize(deserializer)`, with `serde::Deserialize` in scope, calls the inherent function, which does not go through `ObjectOnly`. I checked this with a scratch program built against 9c528eb, using `let mut de = serde_json::Deserializer::from_str(r#"["p",1,0,3]"#)`:
+   - `Rollup::<u32>::deserialize(&mut de)` returns `Ok(Rollup { projection: "p", version: 1, through_seq: None, state: 3 })`.
+   - `serde_json::from_str::<Rollup<u32>>` on the same text returns `Err("invalid type: sequence, expected struct Rollup")`.
+
+   So a public path still decodes a rollup from an array, against Go and `MAPPING.md:21`, and the crate exposes public items that are not in its rows. `Stored<T>` (`src/loader/latest.rs:29`) is private, so its inherent functions are not exposed. Fix: put the `remote` derive on a private type (for example a private `RollupFields<S>` with `#[serde(remote = "Rollup")]`, or a private module that holds the derived functions), so that `Rollup`'s only `serialize` and `deserialize` are the trait impls. The same pattern is in `gotoes` (`crates/gotoes/src/event.rs:244-276`, `payload.rs:68`): `Event`, `EventMetadata`, `Origin` and `ErasureConfig` have the same public inherent functions, which are not in their rows. That is outside this slice; I note it so that `TIDY.md` can record it for the factoring (D1 item 7 already touches this code).
+
+---
+
+# Round 1 (0ad8a5e, verdict fail), kept as history
+
 
 Cold review of slice D1 (`gotoes-projection`) at 0ad8a5e, a merge of origin/main (760c806) into the slice's code commit 979754f. Base 0aba94d (the rows commit). I read `git diff 0aba94d 979754f`, and `git diff 979754f 0ad8a5e` for what the merge brings in that affects the crate. Go reference: `gotoesdev/gotoes` at d9c89c7, `projection/` (`doc.go`, `fold.go`, `reducer.go`, `rollup.go`, `loader.go`, `writer.go` and the three test files). Rows: `MAPPING.md` Area D (lines 871-901 at 0ad8a5e); founder points: `TIDY.md` "2026-12-05, slice D1".
 

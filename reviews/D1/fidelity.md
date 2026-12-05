@@ -1,5 +1,40 @@
-Commit: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8
+Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
 Verdict: pass
+
+# Fidelity review, slice D1, round 2
+
+Reviewed: 9c528ebb36a62c3b7316d97a88644d6e25bf6717. The changes since round 1 (`git diff 0ad8a5e 9c528eb`) are three: rollups now decode from a JSON object only (`src/object_only.rs`, used by `Rollup` and by the loader's `Stored`); `FoldError`, `WriteError` and `FastLoadError` now also pass on `conflict_reason` and `batch_position`; and there are new tests. The MAPPING rows for `FoldError`, `Rollup`, `WriteError`, `Loader` and `FastLoadError` were updated to match, and TIDY.md "2026-12-05, slice D1" gained item 7.
+
+I ran `cargo test -p gotoes-projection` at 9c528eb with `CARGO_BUILD_JOBS=4` and a 600 s timeout. Every result was ok: 17 unit tests, 42 integration tests, 8 doc tests and 1 compile_fail doc test.
+
+## Ported Go tests
+
+The files that hold the ported Go tests are `tests/projection/fold.rs`, `loader.rs`, `writer.rs`, and their helpers `support.rs` and `counter.rs`. `git diff 0ad8a5e 9c528eb` shows no change to any of them. So the round 1 table below holds unchanged: all 13 Go test functions, and all 18 rows counting table cases, are ported. None is missing and none is weakened.
+
+`errors.rs` changed in two ways. Its helper `store_with_rollup` was split, and the append is now the public `append_rollup_payload`, which behaves the same. `a_rollup_of_another_state_type_is_refused` gained one payload. Every existing payload and assertion is kept.
+
+## The new tests, and what supports each
+
+| Rust test | Support |
+|---|---|
+| `adversary.rs::the_loader_delivers_an_event_appended_after_it_opened` | Go source: `loader.go`'s `FastLoad` opens its query with `QueryOptions{Stream: true}`. It is a live stream, so an event appended later is delivered. Position 2, total 7. |
+| `adversary.rs::a_write_carries_the_configured_version` | Go source: `writer.go`'s `Write` puts `w.version` in the `Rollup` and in `RollupID`. So version 2 is a new event with ID `rollup_id(..., 2, ..., 1)` and JSON `version` 2. |
+| `adversary.rs::the_configuration_checks_the_projection_then_the_actor` | Go source: `NewWriter` checks `Projection` before `Origin.Actor`. Rust has no form of the version check that Go runs between them: `NonZeroU32`, per the `WriterConfigError` row. |
+| `adversary.rs::a_stored_rollup_without_its_state_is_refused` | A recorded difference from Go: the MAPPING `Loader` row says `state` must be present, and TIDY D1 item 6 records it. Go would read an absent `state` as its zero value. |
+| `errors.rs::a_rollup_of_another_state_type_is_refused`, the new payload `["p",1,1,{...}]` | Go's `encoding/json` refuses a JSON array for a struct. The `Rollup` and `Loader` rows say "from a JSON object only". `DecodeRollup` and its text follow the `FastLoadError` row. |
+| `src/rollup/tests.rs::an_array_of_the_fields_is_refused` | Same: Go's decoder refuses an array for a struct, and the `Rollup` row says so. |
+| `traits.rs::a_held_store_errors_reason_and_position_pass_through` | Go source: `fold.go`, `loader.go` and `writer.go` wrap the store's error with `%w`, so `errors.As` reaches its reason and position. The updated `FoldError`, `WriteError` and `FastLoadError` rows give `conflict_reason` and `batch_position` as the held store error's, and `None` for the reducer's error, `DecodeRollup` and `RollupThroughSeq`. |
+
+No new test asserts behaviour that is supported by neither Go nor a MAPPING row. The three recorded differences that round 1 listed are unchanged and still covered by their rows.
+
+## Verdict
+
+Pass. Nothing is missing or weakened.
+
+---
+
+# Round 1 (history)
+
 
 # Fidelity review, slice D1
 

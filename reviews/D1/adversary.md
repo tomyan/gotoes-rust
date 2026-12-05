@@ -1,5 +1,110 @@
-Commit: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8
-Verdict: fail
+Commit: 9c528ebb36a62c3b7316d97a88644d6e25bf6717
+Verdict: capped
+
+# Test-adversary review of slice D1 (`gotoes-projection`), round 2 of 2
+
+Reviewed: 9c528ebb36a62c3b7316d97a88644d6e25bf6717 (`git diff 0ad8a5e 9c528eb`).
+That commit adds `tests/projection/adversary.rs` and
+`traits::a_held_store_errors_reason_and_position_pass_through`. It also
+makes `Rollup` and the loader's `Stored` decode from a JSON object only
+(`src/object_only.rs`), and it makes `FoldError`, `FastLoadError` and
+`WriteError` pass on a held store error's conflict reason and batch
+position. Each variant was applied in a fresh worktree and run with
+`timeout 300 cargo nextest run -p gotoes-projection --no-fail-fast`. The
+baseline runs 59 tests, all passing. The one survivor was also run against
+the doc tests, and none refused it.
+
+This is the last round (the cap is two rounds), and one variant of class (b)
+still passes, so the verdict is `capped`.
+
+## Round 1 survivors, re-run
+
+| Round 1 variant | Caught by at 9c528eb |
+|---|---|
+| 1. live query replaced by a historical one | `adversary::the_loader_delivers_an_event_appended_after_it_opened` |
+| 2. `rollup_id` given version 1 | `adversary::a_write_carries_the_configured_version` |
+| 3. rollup records version 1 | `adversary::a_write_carries_the_configured_version` |
+| 4. no check for an empty origin actor | `adversary::the_configuration_checks_the_projection_then_the_actor` |
+| 5. actor checked before projection | `adversary::the_configuration_checks_the_projection_then_the_actor` |
+| 6. `Stored::state` without `present` | `adversary::a_stored_rollup_without_its_state_is_refused` |
+| 7. SHA-256 length as 32 bits (bound rule) | still passes; listed below, does not fail the slice |
+
+## New variants of the changed code
+
+| # | Variant | Caught by | Class |
+|---|---------|-----------|-------|
+| R2-1 | `ObjectOnly::deserialize_struct` forwards to `deserialize_struct` (arrays accepted again) | `rollup::tests::an_array_of_the_fields_is_refused`, `errors::a_rollup_of_another_state_type_is_refused` | caught |
+| R2-2 | `Stored` decodes without `ObjectOnly` | `errors::a_rollup_of_another_state_type_is_refused` | caught |
+| R2-3 | `Rollup` decodes without `ObjectOnly` | `rollup::tests::an_array_of_the_fields_is_refused` | caught |
+| R2-4 | `FoldError::conflict_reason` returns `None` | `traits::a_held_store_errors_reason_and_position_pass_through` | caught |
+| R2-5 | `FoldError::batch_position` returns `None` | same | caught |
+| R2-6 | `FastLoadError::conflict_reason` returns `None` | same | caught |
+| R2-7 | `FastLoadError::batch_position` returns `None` | same | caught |
+| R2-8 | `WriteError::conflict_reason` reads only the `Store` arm | same | caught |
+| R2-9 | `WriteError::batch_position` reads only the `Store` arm | same | caught |
+| R2-10 | `FoldError::existing_seq` returns `None` | `traits::a_stream_error_passes_on_its_source_and_sequence` | caught |
+| R2-11 | `WriteError::kind` gives `Other` for the `Fold` arm | `errors::another_refusal_and_a_fold_error_are_write_errors` | caught |
+| R2-12 | `WriteError::existing_seq` reads only the `Store` arm | none (nor any doc test) | (b) |
+
+R2-1 to R2-11 are single edits at the line named in the table.
+
+## Surviving variant
+
+### R2-12. `WriteError::existing_seq` drops the `Fold` arm (class (b))
+
+```diff
+@@ impl StoreError for WriteError (src/writer/error.rs)
+     fn existing_seq(&self) -> Option<Seq> {
+-        self.held_store_error().existing_seq()
++        match self { Self::Store(e) => e.existing_seq(), Self::Fold(_) => None }
+     }
+```
+
+No test caught it. The tests check that `WriteError::Fold` passes on the
+stream error's `kind` (`errors.rs`), conflict reason and batch position
+(`traits.rs`). They check `existing_seq` only through the `Store` arm
+(`errors.rs`, lines 232 and 261) and through a bare `FoldError` and a bare
+`FastLoadError` (`traits.rs`). The doc says the method returns "the held
+error's", so `WriteError::Fold(FoldError::Stream(e))` should give
+`e.existing_seq()`. An author who thinks only a store refusal names an
+existing event could make this mistake without meaning to. It changes the
+result only when the snapshot stream's error names an existing sequence. A
+store's query stream does not give that error, so the input is outside
+realistic use: class (b).
+
+Test needed: in `traits::a_held_store_errors_reason_and_position_pass_through`,
+or beside `traits::a_stream_error_passes_on_its_source_and_sequence`, require
+`WriteError::Fold(FoldError::Stream(duplicate_at(7))).existing_seq()` to be
+`Some(7)`.
+
+## Bound beyond every size the tests use (does not fail the slice)
+
+Round 1 variant 7, SHA-256 writing the message length in bits as 32 bits,
+still passes. It is wrong only for messages of 512 MiB or more. The padding
+tests cover a range of sizes (3 to 128 bytes, the FIPS examples, and one
+million bytes). A test that would refuse it needs a message of 512 MiB or
+more, which is too large for the 30-second suite.
+
+## Class (c) variants that passed
+
+None.
+
+## Entries for TIDY.md
+
+- `reviews/D1/adversary.md`, round 2, variant R2-12: `WriteError::existing_seq`
+  returning `None` for `WriteError::Fold` passes the suite. Class (b). Test that
+  would refuse it: `WriteError::Fold(FoldError::Stream(e)).existing_seq()`
+  equals `e.existing_seq()` for a stream error that names a sequence
+  (`ScriptedError` with `EventAlreadyExists` and `Some(seq)`), in
+  `tests/projection/traits.rs`.
+
+---
+
+# Round 1 (history)
+
+The round 1 report follows unchanged. It was written at
+`Commit: 0ad8a5e7aa057c5bfce748553806ed701d25e9f8` with `Verdict: fail`.
+
 
 # Test-adversary review of slice D1 (`gotoes-projection`), round 1 of 2
 
