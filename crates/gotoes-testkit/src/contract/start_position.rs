@@ -24,8 +24,14 @@ use crate::{ManualClock, NowStart, StoreFactory};
 /// # Panics
 ///
 /// When a store breaks a case; the case's name is written to standard
-/// error.
+/// error. On a runtime of one thread, before any store is made: the race
+/// case needs a writer that runs beside its reader.
 pub async fn assert_start_position<F: StoreFactory>(factory: &F) {
+    let flavor = tokio::runtime::Handle::current().runtime_flavor();
+    assert!(
+        flavor == tokio::runtime::RuntimeFlavor::MultiThread,
+        "the suites need a runtime of more than one thread, so that a writer races the open: run them on the multi-thread flavour of the Tokio runtime"
+    );
     historical_cases(factory).await;
     live_cases(factory).await;
     start_time::time_cases(factory).await;
@@ -127,15 +133,10 @@ async fn first_after_open<F: StoreFactory>(events: &mut Events<F::Store>) -> Str
 pub(super) async fn live_from_now_racing_appends<F: StoreFactory>(factory: &F) {
     let name = "Given concurrent appends around query setup when live queries start from now then before events are excluded or delivered once as the store allows and later events are not missed";
     named(name, async {
-    let flavor = tokio::runtime::Handle::current().runtime_flavor();
-    assert!(
-        flavor == tokio::runtime::RuntimeFlavor::MultiThread,
-        "the suites need a runtime of more than one thread, so that a writer races the open: run them on the multi-thread flavour of the Tokio runtime"
-    );
-    let store = Arc::new(factory.store(ManualClock::default()).await);
-    for iteration in 0..20 {
-        start_race::race_once::<F>(&store, iteration).await;
-    }
+        let store = Arc::new(factory.store(ManualClock::default()).await);
+        for iteration in 0..20 {
+            start_race::race_once::<F>(&store, iteration).await;
+        }
     })
     .await;
 }

@@ -88,3 +88,22 @@ async fn the_memory_store_keeps_the_stream_ordering_contract() {
 async fn given_a_runtime_of_one_thread_then_the_start_position_suite_fails_at_once() {
     gotoes_testkit::assert_start_position(&Memory).await;
 }
+
+/// A factory whose stores are never to be made.
+struct Unmade;
+
+impl StoreFactory for Unmade {
+    type Store = MemoryStore<ManualClock>;
+
+    async fn store(&self, clock: ManualClock) -> Self::Store {
+        let made = true;
+        assert!(!made, "a store was made before the runtime was checked");
+        MemoryStore::with_clock(clock)
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[should_panic(expected = "the suites need a runtime of more than one thread")]
+async fn given_a_runtime_of_one_thread_then_the_start_position_suite_makes_no_store() {
+    gotoes_testkit::assert_start_position(&Unmade).await;
+}
