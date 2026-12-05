@@ -1,21 +1,11 @@
 //! Helpers the tests of this crate share.
 
-use std::future::Future;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
-
 use gotoes::Event;
 
-/// The output of `future`, which must be ready when first polled: every
-/// future these tests make completes without waiting, so a future that
-/// waits is a failure, not a hang.
-pub(crate) fn ready<F: Future>(future: F) -> F::Output {
-    let mut context = Context::from_waker(Waker::noop());
-    match pin!(future).poll(&mut context) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("the future waited; every future here completes at once"),
-    }
-}
+#[path = "../tests/support/ready.rs"]
+mod ready;
+
+pub(crate) use ready::ready;
 
 /// A carrier's quote for a delivery, as a store holds it: sequence `seq`,
 /// owned by `owner`, with `data` as its stored JSON. When `expires_at` is
