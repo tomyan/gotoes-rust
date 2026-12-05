@@ -1,9 +1,26 @@
-Commit: 4099a5f0b43531d8b9d56196da89457870b1e6ed
+Commit: b5feaac7c7abf240f52641f2e62148367d82a5d8
 Verdict: pass
 
 # Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
 
-Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. `cargo test -p gotoes-client` (CARGO_BUILD_JOBS=4, timeout 600 s): 64 integration tests, 3 unit tests, 2 public-API tests and 5 doc tests, all pass.
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), now confirmed at `b5feaac`.
+
+`cargo test -p gotoes-client` was run on an export of `b5feaac` (`git archive`; CARGO_BUILD_JOBS=4, timeout 900 s) because the working tree is in the middle of another merge. All 79 tests pass: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests.
+
+## Changes since `4099a5f` (`a79809e`, and the merge `b5feaac`)
+
+- No test was removed, and no assertion was removed or loosened. The ported Go tests in `append.rs` and `read.rs` are unchanged, as are `errors.rs` and the decoder tests of `gotoes-protocol` that this report relies on. The MAPPING row "Go's tests of `internal/eventclient` at `d9c89c7`" is unchanged.
+- `append_batch` now takes `&BatchRequest`; the batch tests changed only to pass a reference. Every client call in `batch.rs` and `retry.rs` is now wrapped in `support::Within`, a 5 s deadline, which adds a check and asserts nothing less.
+- Added or strengthened:
+  - `retry::given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again` now asserts two attempts (round-1 note 1).
+  - The base URL table adds `NoHost` (`http://:8080`), `ws`, `ftp`, a bare `?`, and user information written as `<user information>` in the error (round-1 note 3).
+  - `health::given_a_state_that_disagrees_with_the_status_then_the_health_is_returned_as_sent` covers 200 with `failed` and 503 with `ok` (round-1 note 4).
+  - `health::given_a_400_with_an_error_body_then_it_is_a_refusal`.
+  - `batch::given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again`.
+  - `retry::given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_ends_it`.
+  - `retry::given_a_first_attempt_longer_than_the_retry_deadline_then_no_other_attempt_is_made`.
+  - `append::given_a_base_url_with_a_path_then_the_route_is_under_it` adds `quote-store//`.
+- `prepare_one` uses `gotoes::BatchContext` (the API from `main`) in place of `SeqRefMarkers`. The append request tests and the refusal-before-sending tests are unchanged and pass.
 
 ## Go tests (`internal/eventclient`)
 
@@ -57,21 +74,19 @@ Missing: none. Weakened: none.
 
 Go's `eventclient` has no retry (its README) and no client of this protocol. Each item below is supported by a MAPPING.md row of this slice and by its `TIDY.md` entry for the founder, not by Go. They are listed as the brief requires. None is a fidelity failure.
 
-- Retries (MAPPING row "retries"). The whole of `retry.rs`, `batch::given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again`, `batch::given_no_server_until_later_...`, and `exchange/tests.rs` (backoff from 100 ms to 5 s, and the retry-deadline boundary).
+- Retries (MAPPING row "retries"). The whole of `retry.rs`, `batch::given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again`, `batch::given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again`, `batch::given_no_server_until_later_...`, and `exchange/tests.rs` (backoff from 100 ms to 5 s, and the retry-deadline boundary).
 - Success on a later attempt when the client made the event's ID and the answer is `event_already_exists` (append row): `retry::given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_...` and `given_an_empty_id_stored_by_an_earlier_attempt_...`. This departs from section 4 ("returns that sequence together with `ErrEventAlreadyExists`"), which the MAPPING row records and sends to the founder.
 - Refusal before sending of what a store refuses (`PreparedEvent::prepare`): `append::given_an_event_a_store_refuses_...`. Go's stores refuse these. Go's `eventclient` sends the request.
 - `EncodeError` for an erasure time with a year below 0: `append::given_an_erasure_time_rfc_3339_cannot_write_...`. MAPPING cites Go's `json.Marshal`.
 - A batch response with a different number of sequences from the request's events: `batch::given_another_number_of_sequences_than_events_...` (§5/batch row).
 - An event of a sequence other than the one requested: `read::given_an_event_of_another_sequence_...` (§9 row).
 - A status below 400 that the route does not answer with: `errors::given_a_status_below_400_...`, `read::given_a_wait_answered_200_...` and `health::given_a_status_below_400_other_than_200_...` (ResponseError row).
-- Health at 503 with an error body, or at another error status (health row): `health::given_a_503_with_an_error_body_...` and `health::given_another_error_status_...`
+- Health at 503 with an error body, at another error status, or with a state that does not match the status (health row): `health::given_a_503_with_an_error_body_...`, `health::given_another_error_status_...`, `health::given_a_400_with_an_error_body_...` and `health::given_a_state_that_disagrees_with_the_status_...`
 - Settings, base URL rules, `max_response_bytes`, the wait attempt's extra time, and `Debug` hiding the `Authorization` value (`settings.rs`, `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`).
 
 ## Notes, not fidelity failures
 
 These concern behaviour the slice adds (Rust-only), not Go or protocol behaviour, so they do not affect the verdict.
 
-1. `retry::given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again` asserts that the error is a non-timeout `Error::Transport` with the text "no answer to GET /v1/health: ". It does not assert "is made again": the hand-written server does not count connections, and nothing checks the number of attempts. The test asserts less than its name says.
-2. Commit `4099a5f` says "a request the client cannot build is never sent again" (`Failure::Build`, `may_retry` gives `false`). No test reaches `Failure::Build` or its `Display` text "no request for ...".
-3. `BaseUrlReason::NoHost` has no test. `settings::given_a_url_a_client_cannot_use_...` covers `SchemeNotHttp`, `UserInformation` and `Query`.
-4. The health row says a 200 whose `state` is `failed` (or a 503 whose `state` is `ok`) is returned as sent. Only 503 with `failed` is tested.
+1. Round-1 notes 1, 3 and 4 are resolved by `a79809e` (see "Changes since `4099a5f`").
+2. Round-1 note 2 remains: no test reaches `Failure::Build` ("no request for ..."), and `may_retry` returns `false` for it. The coordinator states that it cannot be reached through a base URL that `Client::new` has validated. With no test, nothing checks that claim.
