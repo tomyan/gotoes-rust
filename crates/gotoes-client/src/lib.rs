@@ -70,6 +70,7 @@ mod event_object;
 mod exchange;
 mod query;
 mod read;
+mod reconnect_waits;
 mod refusal;
 mod response;
 mod response_error;

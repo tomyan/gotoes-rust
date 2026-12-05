@@ -13,28 +13,15 @@ use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use tokio::time::Instant;
 
+use crate::reconnect_waits::{FIRST_WAIT, next_wait};
 use crate::transport_error::{Failure, TransportError};
 use crate::{Client, Error, ResponseError};
-
-/// The first wait between two attempts: `PROTOCOL.md` section 7's first
-/// wait between reconnects.
-pub(crate) const FIRST_RETRY_DELAY: Duration = Duration::from_millis(100);
-
-/// The longest wait between two attempts: `PROTOCOL.md` section 7's
-/// longest wait between reconnects.
-const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 mod outgoing;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use outgoing::{Outgoing, Retry};
-
-/// The wait after `delay` between two attempts: twice it, at most
-/// [`LONGEST_RETRY_DELAY`].
-pub(crate) fn next_delay(delay: Duration) -> Duration {
-    delay.saturating_mul(2).min(LONGEST_RETRY_DELAY)
-}
 
 /// Whether an attempt may start after waiting `delay`, `elapsed` after the
 /// first attempt started: when it would start no later than
@@ -89,9 +76,9 @@ impl Client {
 
     /// Runs `attempt`, again after a failure while `request.retry`
     /// allows it and no later than the retry deadline after the first,
-    /// waiting between attempts from [`FIRST_RETRY_DELAY`], doubled each
-    /// time, to at most [`LONGEST_RETRY_DELAY`]. Returns what the attempt
-    /// numbered in the result received.
+    /// waiting between attempts from [`FIRST_WAIT`], doubled each time, to
+    /// at most [`LONGEST_WAIT`](crate::reconnect_waits::LONGEST_WAIT).
+    /// Returns what the attempt numbered in the result received.
     async fn retrying<T, A, F>(
         &self,
         request: &Outgoing,
@@ -102,7 +89,7 @@ impl Client {
         F: Future<Output = Result<T, Failure>>,
     {
         let started = Instant::now();
-        let mut delay = FIRST_RETRY_DELAY;
+        let mut delay = FIRST_WAIT;
         let mut number = 1;
         loop {
             let failure = match attempt().await {
@@ -115,7 +102,7 @@ impl Client {
                 return Err(failure);
             }
             tokio::time::sleep(delay).await;
-            delay = next_delay(delay);
+            delay = next_wait(delay);
             number += 1;
         }
     }

@@ -4,7 +4,10 @@
 
 use std::time::Duration;
 
-use super::{FIRST_RETRY_DELAY, LONGEST_RETRY_DELAY, may_start, next_delay};
+use super::may_start;
+use crate::reconnect_waits::{
+    FIRST_WAIT as FIRST_RETRY_DELAY, LONGEST_WAIT as LONGEST_RETRY_DELAY, next_wait as next_delay,
+};
 
 #[test]
 fn given_each_wait_then_the_next_is_twice_it_up_to_5_s() {
