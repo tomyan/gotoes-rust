@@ -7,19 +7,16 @@
 use std::time::Duration;
 
 use futures_core::FusedStream;
-use gotoes::{Delivery, EventStore, Filter, QueryOptions, Seq, Start};
+use gotoes::{Delivery, EventStore, Filter, QueryOptions, Start};
 use gotoes_client::{Error, QueryStream, Settings};
 use gotoes_protocol::ErrorKind;
 use http::StatusCode;
 use serde_json::json;
 
+use crate::seq;
 use crate::support::{Piece, Server, Step, Within, event_object, next_item, query_parameter};
 
 pub(crate) const EVENT_STREAM: (&str, &str) = ("content-type", "text/event-stream");
-
-pub(crate) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
 
 pub(crate) fn send(text: &str) -> Piece {
     Piece::Send(text.to_owned())

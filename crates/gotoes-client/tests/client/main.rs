@@ -34,8 +34,14 @@ mod snapshot;
 #[cfg(test)]
 mod support;
 
-use gotoes::{EventSeqRef, Payload};
+use gotoes::{EventSeqRef, Payload, Seq};
 use serde::Serialize;
+
+/// The sequence `value`, which the test gives as 1 or above.
+#[cfg(test)]
+fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("the test's sequence is 1 or above")
+}
 
 /// A carrier's quote for a delivery.
 #[derive(Debug, Clone, Serialize)]

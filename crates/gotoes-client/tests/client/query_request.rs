@@ -12,7 +12,8 @@ use gotoes_client::{Error, UnsupportedReason};
 use serde_json::{Value, json};
 use time::macros::datetime;
 
-use crate::query::{answering, line, query, seq};
+use crate::query::{answering, line, query};
+use crate::seq;
 use crate::support::next_item;
 
 /// The body sent for `filters` and `options`.
