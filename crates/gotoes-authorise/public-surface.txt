@@ -79,9 +79,6 @@ src/error.rs: impl std::error::Error for Error {}
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ReadFilterError> for Error {
 src/error.rs: impl From<EmptyScope> for Error {
-src/filter_map/error.rs: #[derive(Debug)]
-src/filter_map/error.rs: impl<E: fmt::Display> fmt::Display for FilterMapError<E> {
-src/filter_map/error.rs: impl<E: std::error::Error + 'static> std::error::Error for FilterMapError<E> {
 src/filter_map.rs: pub use crate::adapters::{FilterMapFn, filter_map_fn};
 src/filter_map.rs: pub trait EventFilterMap<C: ?Sized + Sync>: Send + Sync {
 src/filter_map.rs: type Error: std::error::Error + Send + Sync + 'static;
@@ -238,9 +235,6 @@ src/write_scope/refusal.rs: pub struct EmptyScope;
 src/write_scope/refusal.rs: impl fmt::Display for EmptyScope {
 src/write_scope/refusal.rs: impl std::error::Error for EmptyScope {}
 src/write_scope/refusal.rs: impl StoreError for EmptyScope {
-src/write_scope/refusal.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/write_scope/refusal.rs: impl fmt::Display for EmptyOriginActor {
-src/write_scope/refusal.rs: impl std::error::Error for EmptyOriginActor {}
 src/write_scope.rs: pub use refusal::EmptyScope;
 src/write_scope.rs: #[non_exhaustive]
 src/write_scope.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]

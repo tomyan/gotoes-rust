@@ -6,13 +6,9 @@ use serde_json::value::RawValue;
 use time::macros::datetime;
 
 use super::{ErasureConfig, Event, EventMetadata, Origin};
-use crate::Seq;
 use crate::fixture_tests::quote_event;
 
-/// The sequence `value`, which the test knows is 1 or more.
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
+use crate::fixture_tests::seq;
 
 const GOLDEN: &str = include_str!("../../../../golden/events.json");
 

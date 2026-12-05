@@ -24,6 +24,7 @@ use time::OffsetDateTime;
 
 use crate::selection::Selection;
 use crate::store::{Shared, State};
+use crate::visibility::ReadRange;
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -80,7 +81,11 @@ impl<C: Clock + 'static> MemoryStore<C> {
             return QueryStream::refused(refusal);
         }
         let state = shared.read();
-        let selection = match Selection::new(&state, filters, &options.start, options.to_seq, now) {
+        let range = ReadRange {
+            to_seq: options.to_seq,
+            now,
+        };
+        let selection = match Selection::new(&state, filters, &options.start, &range) {
             Ok(selection) => selection,
             Err(refusal) => return QueryStream::refused(refusal),
         };

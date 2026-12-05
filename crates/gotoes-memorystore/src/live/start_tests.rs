@@ -9,8 +9,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use gotoes::{Clock, EventParams, EventStore, Filter, Owners, Payload, Seq, Start};
-use time::UtcOffset;
+use gotoes::{Clock, ErasureConfig, EventParams, EventStore, Filter, Owners, Payload, Seq, Start};
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::MemoryStore;
 use crate::fixture_tests::{
@@ -332,4 +332,80 @@ async fn given_a_store_on_its_own_clock_when_read_live_then_expiry_is_judged_on_
         next_ids(&mut stream, 1).await,
         ["expired-on-the-system-only"]
     );
+}
+
+/// Appends, as [`append_as`] does under the owner `scope-a`, an event that
+/// expires at `expires_at`.
+fn append_expiring<C: Clock + 'static, P: Payload + Send + 'static>(
+    store: &MemoryStore<C>,
+    id: &str,
+    payload: P,
+    expires_at: OffsetDateTime,
+) -> Seq {
+    store
+        .add_event(
+            EventParams::new("contract", "a", payload)
+                .with_id(id)
+                .with_owner("scope-a")
+                .with_namespace("domain")
+                .with_erasure(ErasureConfig::at(expires_at)),
+        )
+        .now()
+        .expect("appended")
+}
+
+/// A started store on a clock two days before the system's, as the
+/// clock stands still at 2026-12-03 09:30 UTC.
+fn started_on_its_own_clock() -> (MemoryStore<ManualClock>, ManualClock) {
+    let clock = ManualClock::new();
+    let store = MemoryStore::with_clock(clock.clone());
+    store.start().expect("started");
+    (store, clock)
+}
+
+// Not in Go's contract: Go's memory store reads time.Now() where this store reads its clock. The
+// live LatestN window is counted on that clock, where the last event, expired on the system's
+// clock only, is visible (the adversary of slice M2, live_selection_sysnow)
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_when_read_live_from_the_latest_two_then_the_window_is_counted_on_that_clock()
+ {
+    let (store, clock) = started_on_its_own_clock();
+    append(&store, "first");
+    append(&store, "second");
+    let expires_at = clock.now() + Duration::from_hours(1);
+    append_expiring(
+        &store,
+        "expired-on-the-system-only",
+        quote_received("acme", "1"),
+        expires_at,
+    );
+    let two = NonZeroU32::new(2).expect("not zero");
+
+    let mut stream = live_from(&store, Vec::new(), Start::LatestN(two));
+
+    assert_eq!(
+        next_ids(&mut stream, 2).await,
+        ["second", "expired-on-the-system-only"]
+    );
+    store.close();
+}
+
+// Not in Go's contract: Go's memory store reads time.Now() where this store reads its clock. A live
+// read's boundary is resolved on that clock, where the last boundary, expired on the system's
+// clock only, is visible (the adversary of slice M2, live_selection_new_sysnow)
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_clock_only_when_read_live_then_it_starts_from_it()
+ {
+    let (store, clock) = started_on_its_own_clock();
+    append_as(&store, "first-boundary", "scope-a", revised());
+    append(&store, "between");
+    let expires_at = clock.now() + Duration::from_hours(1);
+    append_expiring(&store, "late-boundary", revised(), expires_at);
+    append(&store, "tail");
+    let start = Start::LatestOfSchemaType(QuoteRevised::SCHEMA_TYPE.to_owned());
+
+    let mut stream = live_from(&store, Vec::new(), start);
+
+    assert_eq!(next_ids(&mut stream, 2).await, ["late-boundary", "tail"]);
+    store.close();
 }

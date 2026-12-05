@@ -99,15 +99,6 @@ src/resume.rs: pub fn stream_options(
 src/resume.rs: configured: &QueryOptions,
 src/resume.rs: last_event_id: Option<&HeaderValue>,
 src/resume.rs: ) -> Result<QueryOptions, StreamRequestError> {
-src/routes/error_body.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/routes/query.rs: impl<St, E> Unpin for Lines<St, E> {}
-src/routes/query.rs: impl<St, E> Stream for Lines<St, E>
-src/routes/query.rs: where
-src/routes/query.rs: St: Stream<Item = Result<StreamEvent, E>>,
-src/routes/query.rs: E: gotoes::StoreError,
-src/routes/query.rs: {
-src/routes/query.rs: #[derive(Serialize)]
-src/routes/query.rs: #[derive(Serialize)]
 src/server.rs: pub struct Server<S> {
 src/server.rs: impl<S: EventStore + 'static> Server<S> {
 src/server.rs: #[must_use]

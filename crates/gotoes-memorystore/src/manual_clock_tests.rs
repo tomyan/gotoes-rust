@@ -49,6 +49,19 @@ impl ManualClock {
         }
     }
 
+    /// A clock at 2026-12-03 09:30 UTC whose instant is `lag` before the
+    /// system's: a clock that has fallen behind real time.
+    pub(crate) fn behind(lag: Duration) -> Self {
+        let clock = Self::new();
+        Self {
+            start_instant: clock
+                .start_instant
+                .checked_sub(lag)
+                .expect("an instant before the system's"),
+            ..clock
+        }
+    }
+
     /// Moves the clock on by `duration` and wakes every sleep.
     pub(crate) fn advance(&self, duration: Duration) {
         let wakers = {

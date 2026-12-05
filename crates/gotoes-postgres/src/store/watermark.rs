@@ -32,7 +32,7 @@ use crate::{ConnectionSource, TableName};
 /// What the methods read the time from.
 pub(crate) type Now<'a> = &'a (dyn Fn() -> Timestamp + Sync);
 
-impl<S: ConnectionSource> PostgresStore<S> {
+impl<S: ConnectionSource, C> PostgresStore<S, C> {
     /// The persisted watermark through the cache: loaded at most once a
     /// `WATERMARK_REFRESH`, by one caller at a time. Go:
     /// `persistedWatermarkValue`.

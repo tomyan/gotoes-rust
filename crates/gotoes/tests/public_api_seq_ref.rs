@@ -10,6 +10,17 @@ use gotoes::{
     random_seq_ref_marker, seq_refs_as_written,
 };
 
+#[path = "support/assert_copied_default.rs"]
+mod assert_copied_default;
+#[path = "support/assert_copy_type.rs"]
+mod assert_copy_type;
+#[path = "support/assert_value_type.rs"]
+mod assert_value_type;
+
+use assert_copied_default::assert_copied_default;
+use assert_copy_type::assert_copy_type;
+use assert_value_type::assert_value_type;
+
 /// The sequences `values`.
 fn seqs(values: &[i64]) -> Result<Vec<Seq>, SeqOutOfRange> {
     values.iter().map(|&value| Seq::try_from(value)).collect()
@@ -300,12 +311,6 @@ fn given_markers_and_sequences_that_do_not_outlive_the_call_then_the_patched_dat
     assert_eq!(&*no_markers, br#"{"earlier":null}"#);
     assert!(matches!(no_markers, Cow::Borrowed(_)));
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync>() {}
-
-fn assert_copy_type<T: Copy>() {}
-
-fn assert_copied_default<T: Copy + Default>() {}
 
 fn assert_shared_debug<T: std::fmt::Debug + Send + Sync>() {}
 
