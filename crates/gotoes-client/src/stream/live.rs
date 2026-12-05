@@ -18,7 +18,8 @@ use super::historical::in_stream_error;
 use super::lines::LineTooLong;
 use super::{Item, Reader, stream_event};
 use crate::event_object::decode_event;
-use crate::exchange::{FIRST_RETRY_DELAY, Outgoing, may_start, next_delay};
+use crate::exchange::{Outgoing, may_start};
+use crate::reconnect_waits::{FIRST_WAIT, next_wait};
 use crate::response::refusal;
 use crate::transport_error::Failure;
 use crate::{Client, Error, ResponseError, TransportError};
@@ -65,7 +66,7 @@ impl Live {
             request,
             last_id: None,
             connection: None,
-            delay: FIRST_RETRY_DELAY,
+            delay: FIRST_WAIT,
             pending: None,
         };
         let started = Instant::now();
@@ -112,7 +113,7 @@ impl Live {
     /// Waits before the next connection, and doubles the next wait.
     async fn wait(&mut self) {
         tokio::time::sleep(self.delay).await;
-        self.delay = next_delay(self.delay);
+        self.delay = next_wait(self.delay);
     }
 
     /// The next frame, from the open connection or a new one.
@@ -203,7 +204,7 @@ impl Live {
                     return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
                 }
                 self.last_id = Some(id);
-                self.delay = FIRST_RETRY_DELAY;
+                self.delay = FIRST_WAIT;
                 ControlFlow::Continue(())
             }
             Frame::Event { id, event, data } => {
@@ -248,7 +249,7 @@ impl Live {
             return Err(self.malformed(problem, data));
         }
         self.last_id = Some(seq.get());
-        self.delay = FIRST_RETRY_DELAY;
+        self.delay = FIRST_WAIT;
         Ok(stream_event(event))
     }
 

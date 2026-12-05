@@ -4,17 +4,18 @@
 
 use std::time::Duration;
 
-use super::{FIRST_RETRY_DELAY, LONGEST_RETRY_DELAY, may_start, next_delay};
+use super::may_start;
+use crate::reconnect_waits::{FIRST_WAIT, LONGEST_WAIT, next_wait};
 
 #[test]
 fn given_each_wait_then_the_next_is_twice_it_up_to_5_s() {
-    assert_eq!(FIRST_RETRY_DELAY, Duration::from_millis(100));
-    assert_eq!(LONGEST_RETRY_DELAY, Duration::from_secs(5));
-    let mut delay = FIRST_RETRY_DELAY;
+    assert_eq!(FIRST_WAIT, Duration::from_millis(100));
+    assert_eq!(LONGEST_WAIT, Duration::from_secs(5));
+    let mut delay = FIRST_WAIT;
     let mut waits = Vec::new();
     for _ in 0..8 {
         waits.push(delay.as_millis());
-        delay = next_delay(delay);
+        delay = next_wait(delay);
     }
     assert_eq!(waits, [100, 200, 400, 800, 1600, 3200, 5000, 5000]);
 }
@@ -22,9 +23,9 @@ fn given_each_wait_then_the_next_is_twice_it_up_to_5_s() {
 #[test]
 fn given_a_wait_just_under_half_the_last_then_the_next_is_twice_it() {
     let below = Duration::from_millis(2499);
-    assert_eq!(next_delay(below), Duration::from_millis(4998));
-    assert_eq!(next_delay(Duration::from_millis(2500)), LONGEST_RETRY_DELAY);
-    assert_eq!(next_delay(Duration::MAX), LONGEST_RETRY_DELAY);
+    assert_eq!(next_wait(below), Duration::from_millis(4998));
+    assert_eq!(next_wait(Duration::from_millis(2500)), LONGEST_WAIT);
+    assert_eq!(next_wait(Duration::MAX), LONGEST_WAIT);
 }
 
 #[test]

@@ -5,17 +5,14 @@
 use std::time::Duration;
 
 use gotoes::EventStore;
-use gotoes::{Origin, Seq, StoreError, StoreErrorKind};
+use gotoes::{Origin, StoreError, StoreErrorKind};
 use gotoes_client::{Error, Settings};
 use gotoes_protocol::ErrorKind;
 use http::StatusCode;
 use time::macros::datetime;
 
+use crate::seq;
 use crate::support::{Server, Step};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
 
 /// Section 8's example, at sequence 12346, with its data written with
 /// spaces.

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_core::FusedStream;
 use gotoes::{
-    EventStore, Filter, QueryOptions, Seq, StoreError, StoreErrorKind, StreamPosition, StreamState,
+    EventStore, Filter, QueryOptions, StoreError, StoreErrorKind, StreamPosition, StreamState,
 };
 use gotoes_client::{Error, QueryStream, Settings};
 use gotoes_protocol::ErrorKind;
@@ -14,15 +14,12 @@ use http::StatusCode;
 use serde_json::{Value, json};
 use time::macros::datetime;
 
+use crate::seq;
 use crate::support::{
     Piece, Received, Server, Step, Within, event_object, event_object_of, next_item,
 };
 
 const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
-
-pub(crate) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
 
 pub(crate) fn line(text: &str) -> Piece {
     Piece::Send(format!("{text}\n"))
