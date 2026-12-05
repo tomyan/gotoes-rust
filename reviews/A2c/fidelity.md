@@ -1,7 +1,10 @@
-Commit: 231ec8112173349500fd95b5a40dbb20f8e2b6d8
+Commit: 920e7c65fcf82794e15a0f1ecf9c504d3d3b60e8
 Verdict: pass
 
-# Slice A2c: test fidelity review, round 3
+# Slice A2c: test fidelity review, round 4
+
+Round 4 reviews `920e7c6`, which merges origin/main at `4dc0204` (slice I2) into `231ec81` with no conflicts. `git diff 231ec81 920e7c6 -- . ':!reviews'` changes nothing under `crates/gotoes/`. The merge changes `gotoes-protocol`, `Cargo.lock`, `PLAN.md`, `TIDY.md` and three hunks of `MAPPING.md`: the `Seq` row of slice I1 and the protocol area. None of these touches the section "Payload typing (slice A2c)" or any row this report cites. `timeout 300 cargo nextest run -p gotoes`: 333 tests run, 333 passed, 0 skipped. The rounds 1 to 3 review below still holds unchanged.
+
 
 Base `ba372f0`, Go reference `d9c89c7`. Round 1 reviewed `10c72f7` and failed it. Round 2 reviewed `fb3c261` and passed it. This round reviews the changes since `fb3c261` (`git diff fb3c261 231ec81 -- . ':!reviews'`); the section "Round 3 changes" at the end covers them. The table below is round 2's and still holds at `231ec81`: no ported test or MAPPING row of this slice changed. `timeout 300 cargo nextest run -p gotoes`: 333 tests run, 333 passed, 0 skipped.
 
