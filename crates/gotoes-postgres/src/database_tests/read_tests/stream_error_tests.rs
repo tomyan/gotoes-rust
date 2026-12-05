@@ -95,3 +95,45 @@ async fn given_a_read_that_fails_once_then_the_next_poll_reads_again() {
     assert_eq!(next_item(&mut stream).await, Some(Ok("quote".to_owned())));
     assert_eq!(next_item(&mut stream).await, None);
 }
+
+// Go: orderedReader.failure (ordered_reader.go): once a row has failed to
+// read, every later Next returns that failure, even if the row is mended.
+#[tokio::test]
+async fn given_a_first_row_that_does_not_read_when_it_is_mended_then_the_stream_still_gives_its_error()
+ {
+    let table = ReadTable::new().await;
+    unreadable_row(&table).await;
+    let mut stream = table
+        .store
+        .query_events(Vec::new(), QueryOptions::default())
+        .await;
+    let failed = next_item(&mut stream)
+        .await
+        .expect("an item")
+        .expect_err("the row");
+    table
+        .execute("UPDATE {table} SET created = NOW() WHERE id = 'unreadable'")
+        .await;
+    assert_eq!(next_item(&mut stream).await, Some(Err(failed)));
+}
+
+// Go: refuseUncommitted on every Next until its check passes
+// (awaitAtLeast keeps only a passed outcome, at_least_sequence.go).
+#[tokio::test]
+async fn given_at_least_a_sequence_never_assigned_then_every_poll_is_refused() {
+    let table = ReadTable::new().await;
+    table.append("quote").await;
+    let read = gotoes::HistoricalRead::default().with_at_least(super::seq(5));
+    let options = QueryOptions::default().with_delivery(gotoes::Delivery::Historical(read));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    for _ in 0..2 {
+        let refused = next_item(&mut stream)
+            .await
+            .expect("an item")
+            .expect_err("refused");
+        assert!(
+            refused.starts_with("the read asked for at least sequence 5"),
+            "{refused}"
+        );
+    }
+}

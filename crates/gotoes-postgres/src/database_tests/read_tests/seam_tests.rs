@@ -18,11 +18,13 @@ use super::{ReadTable, WAIT, next, pool_of, quote, seq};
 use crate::database_tests::cluster_config;
 use crate::{ConnectionSource, PostgresStore};
 
-/// A pool that counts the connections it gives.
+/// A pool that counts the connections it is asked for, and refuses every
+/// one from the `refuse_from`-th on (counting from 0).
 #[derive(Clone)]
 struct CountingSource {
     pool: Pool,
     taken: Arc<AtomicUsize>,
+    refuse_from: usize,
 }
 
 impl ConnectionSource for CountingSource {
@@ -30,8 +32,14 @@ impl ConnectionSource for CountingSource {
     type Error = <Pool as ConnectionSource>::Error;
 
     fn connection(&self) -> impl Future<Output = Result<Self::Connection, Self::Error>> + Send {
-        self.taken.fetch_add(1, Ordering::SeqCst);
-        ConnectionSource::connection(&self.pool)
+        let refused = self.taken.fetch_add(1, Ordering::SeqCst) >= self.refuse_from;
+        let pool = self.pool.clone();
+        async move {
+            if refused {
+                return Err(deadpool_postgres::PoolError::Closed);
+            }
+            pool.get().await
+        }
     }
 
     fn client(connection: &Self::Connection) -> &Client {
@@ -99,10 +107,20 @@ impl Clock for StepClock {
 }
 
 fn counted(table: &ReadTable) -> (PostgresStore<CountingSource>, Arc<AtomicUsize>) {
+    refusing_from(table, usize::MAX)
+}
+
+/// A store on `table` whose source refuses its `refuse_from`-th connection
+/// and every later one.
+fn refusing_from(
+    table: &ReadTable,
+    refuse_from: usize,
+) -> (PostgresStore<CountingSource>, Arc<AtomicUsize>) {
     let taken = Arc::new(AtomicUsize::new(0));
     let source = CountingSource {
         pool: pool_of(cluster_config(), 4),
         taken: Arc::clone(&taken),
+        refuse_from,
     };
     (
         PostgresStore::new(source, cluster_config(), table.table.clone()),
@@ -279,5 +297,49 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
             .metadata
             .id,
         "held"
+    );
+}
+
+/// The first item of a read on `store`.
+async fn first_error(store: &PostgresStore<CountingSource>, options: QueryOptions) -> String {
+    let mut stream = store.query_events(Vec::new(), options).await;
+    let item = tokio::time::timeout(WAIT, next(&mut stream))
+        .await
+        .expect("in time");
+    item.expect("an item").expect_err("refused").to_string()
+}
+
+// Go: database/sql takes a connection inside each statement, so a pool
+// that gives none fails with the text of the call that needed it: the
+// fill's (`fill gap at sequence %d`, gap_fill.go) and the identity
+// sequence's lookup (`look up the sequence of %s.seq on %s`,
+// sequence_name.go).
+#[tokio::test]
+async fn given_a_source_that_refuses_then_each_read_names_the_call_that_needed_the_connection() {
+    let table = ReadTable::new().await;
+    table.append("first").await;
+    table.hold("rolled-back").await.rollback().await;
+    table.append("later").await;
+    // The persisted watermark's load, the sequences above 0, its reload at
+    // the first missing sequence, then the fill.
+    let (store, _) = refusing_from(&table, 3);
+    assert_eq!(
+        first_error(&store, QueryOptions::default()).await,
+        "fill gap at sequence 2: Pool has been closed"
+    );
+    let (store, _) = refusing_from(&table, 0);
+    let read = gotoes::HistoricalRead::default().with_at_least(seq(1));
+    let at_least = QueryOptions::default().with_delivery(gotoes::Delivery::Historical(read));
+    assert_eq!(
+        first_error(&store, at_least).await,
+        format!(
+            "look up the sequence of {}.seq on primary: Pool has been closed",
+            table.table
+        )
+    );
+    let failed = store.event_by_seq(seq(1)).await.expect_err("refused");
+    assert_eq!(
+        failed.to_string(),
+        "get event by sequence: Pool has been closed"
     );
 }
