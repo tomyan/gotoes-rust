@@ -1,13 +1,36 @@
-Commit: f857f8f21ab929dbbf2bba607e5b795b7106b2a5
+Commit: 9d4c2c29827f489803ccbee2dbcfda4696181a9e
 Verdict: pass
 
-Fidelity review of slice B3, the stream route `GET /v1/events/stream`, at f857f8f (base fab17f6). The Go reference is package `sse` at d9c89c7 (`/home/user/gotoes/sse`). The Rust tests are in `crates/gotoes-server/src/routes/stream/{frames,request,start,support}_tests.rs` and `crates/gotoes-server/tests/stream/{live,support,main}.rs`.
+Second fidelity review of slice B3, the stream route `GET /v1/events/stream`, at 9d4c2c2 (base fab17f6). The first review passed at f857f8f with two documentation notes. This review covers the slice's changes since then (`git diff f857f8f 9d4c2c2 -- crates MAPPING.md TIDY.md`). The merge of origin/main changes only `FACTORY.md` and `scripts/commit-check`. The Go reference is package `sse` at d9c89c7 (`/home/user/gotoes/sse`).
 
-`CARGO_BUILD_JOBS=4 timeout 900 cargo nextest run -p gotoes-server` at f857f8f: 151 tests run, 151 passed, 0 skipped. All 43 stream tests are among them.
+`CARGO_BUILD_JOBS=4 timeout 900 cargo nextest run -p gotoes-server` at 9d4c2c2: 157 tests run, 157 passed, 0 skipped. At f857f8f, 151 ran.
 
-Each ported test has a comment naming its Go test. No in-scope Go test is missing or weakened.
+No in-scope Go test is missing or weakened.
+
+## What changed since f857f8f
+
+- **No test was removed or renamed.** I compared the test function names of `gotoes-server` at both commits. All 151 earlier names are still there, plus 6 new ones.
+- **No ported test lost strength.** `frames_tests.rs` and `tests/stream/` are unchanged. In `request_tests.rs` and `start_tests.rs` the changes only add cases:
+  - `given_a_query_string_that_cannot_be_read_then_it_is_refused_before_any_query` gains five refused paths: `;` or a bad escape in another parameter's value or name, and `%+9` inside `query`. These match Go's `url.ParseQuery`, which refuses a malformed escape or `;` in any parameter.
+  - `given_a_query_parameter_then_it_is_read_as_go_reads_a_query_string` gains a raw `=` inside the value (`a=b`). This matches `ParseQuery`, which splits on the first `=`. The assertions are still exact.
+  - `given_a_read_for_the_start_that_fails_then_the_error_is_the_response` now checks `from_time` (future) and `latest_n` as well as `from_now`. Its assertions are unchanged.
+- **New tests**, all for behaviour that is not ported from Go. Each is backed by a recorded choice:
+  - `start_tests::given_from_now_and_a_to_sequence_below_the_newest_match_then_the_stream_ends_at_once`: TIDY B3 item 9 (`gotoes.stream_end` at `to_sequence`) and the start-frame row.
+  - `timing_tests::given_a_body_not_read_for_several_intervals_then_one_heartbeat_is_sent_and_the_next_keep_their_times` and `..._given_events_more_often_than_the_heartbeat_then_heartbeats_keep_their_interval`: the heartbeat ticks at a fixed interval, as Go's `time.NewTicker` does. Go's ticker drops missed ticks, and so does `MissedTickBehavior::Skip`.
+  - `timing_tests::given_a_store_that_answers_slowly_then_the_maximum_duration_is_counted_from_the_request`: TIDY B3 item 13. Go creates its `MaxConnectionDuration` context before the query.
+  - `timing_tests::given_a_store_with_an_event_always_ready_then_the_maximum_duration_still_ends_the_body`: the maximum duration is enforced, as Go's context deadline is.
+  - `timing_tests::given_the_longest_durations_then_a_stream_is_served`: TIDY B3 item 15 (new), the 30-year cap. Go takes any duration. The cap only applies to settings over 30 years, and the item records it.
+- The `test-util` development feature of `tokio` (the paused clock) is recorded in the MAPPING dependencies row.
+- `server.rs` routes `HEAD` on the stream path to `not_found`. TIDY B3 item 14 (new) records this. Go answers every method but `GET` with 405 and `Allow: GET` (`sse/handler.go:27-30`), and Go has no test of it. The existing `given_another_method_on_the_stream_path_then_it_is_not_found` checks `POST` only. No test sends `HEAD`. This is a coverage gap in Rust-only behaviour, not a lost Go test (see note A).
+
+## My two notes from f857f8f
+
+1. **Answered.** MAPPING's `sse.Config[C]: Store, Subscriber, ReadScope, Narrowing, MarshalData, Observe` row now says: `Store` is `Server::new`'s store (slice B3); `MarshalData` has no form because the route writes section 8's event object; the resolvers and `Observe` are phase C. The B3 tests row now gives the same split. Only "a missing resolver" is phase C, and "a missing store or data marshaller" has "no Rust form". The not-applicable reasons below now match MAPPING rows exactly. That row's status is still "not yet mapped", although part of it (`Store`) is now mapped. This is minor and does not affect fidelity.
+2. **Answered.** The B3 tests row now says config_test's "heartbeat, limit and conflicting-selector cases are slices S1 and I3's".
 
 ## Go tests and their status
+
+The ported tests named below are unchanged since f857f8f, except for the added cases described above.
 
 ### sse/handler_stream_test.go
 
@@ -62,10 +85,10 @@ The options-only part of this test was already ported in slice I3 (`resume/tests
 
 | Go test / case | Status | Notes |
 |---|---|---|
-| `TestNewHandler_GivenIncompleteConfig_...` / missing store | not applicable | MAPPING rows `sse.Config[C]: Store, Subscriber, ...` ("with the handler, in a later slice") and the B3 tests row ("Not ported, phase C"). See note 1. |
+| `TestNewHandler_GivenIncompleteConfig_...` / missing store | not applicable | No Rust form: `Server::new` takes a store (MAPPING row `sse.Config[C]: Store, ...` and the B3 tests row). |
 | / missing subscriber resolver | not applicable | Authorisation, phase C. The reason holds. |
 | / missing read-scope resolver | not applicable | Authorisation, phase C. The reason holds. |
-| / missing data marshaller | not applicable | The route writes section 8's event object and takes no marshaller (row 350 and the B3 route row). See note 1. |
+| / missing data marshaller | not applicable | No Rust form: the route writes section 8's event object (MAPPING row `sse.Config[C]: Store, ...` and the B3 tests row). |
 | / non-positive heartbeat | ported earlier (slice I3) | `non_zero_duration/tests.rs::given_zero_then_it_is_refused` and `table_tests.rs`; a type rules the value out. This slice does not change it. |
 | / negative maximum connection duration | not applicable (slice I3) | `Duration` cannot be negative (row `Config.validate`). |
 | / negative write timeout | not applicable (slice I3) | as above |
@@ -86,13 +109,11 @@ Every test below asserts behaviour backed by `PROTOCOL.md` section 7, Go source,
 - `to_sequence: 0` is refused with `QueryOptions.ToSequence must be 1 or above; it is 0`. This is this port's own text, not Go's: Go's `ValidateQueryOptions` accepts 0. It is recorded in MAPPING row `the errors ValidateQueryOptions returns` and was reviewed in B1.
 - A start above `MAX_SEQUENCE` is refused: TIDY B3 item 11.
 - The maximum duration bounds the reads before the 200 and ends a body with no final frame: TIDY B3 items 5 and 13.
-- `POST` on the path returns 404: the route table.
+- `POST` on the path returns 404: the route table and TIDY B3 item 14.
+- The six new tests listed above.
 - Client end-to-end tests (resume after the server closes, heartbeats keep an idle stream open): section 7 and slice K2.
 
 ## Notes (not failures)
 
-1. The B3 tests row puts config_test's "missing store" and "missing data marshaller" cases under "Not ported, phase C". The status not applicable holds, but the reason given is not accurate:
-   - Missing store has no Rust form: `Server::new` takes an `Arc<S>` and has no optional store.
-   - Missing marshaller has no Rust form either: the route has no marshaller and writes section 8's event object.
-   Only the two resolver cases are phase C. Row 362 (`sse.Config[C]: Store, ... MarshalData ...`, "not yet mapped") still says "with the handler, in a later slice", although B3 is the handler for the store part. The row should be updated when convenient.
-2. The B3 tests row does not list config_test's heartbeat, duration and conflicting-selector cases. Slices S1 and I3 have already dealt with them (`reviews/I3/fidelity.md`), so nothing is lost.
+A. TIDY B3 item 14 and the `server.rs` change state that `HEAD` on the stream path is 404 with no query. No test sends `HEAD`. If the `.head(not_found)` line were removed, axum would serve `HEAD` as a `GET`, which opens a stream and queries the store, and no test would fail. Go has no method test, so no Go test is lost. A `HEAD` case beside the `POST` one in `given_another_method_on_the_stream_path_then_it_is_not_found`, with a check that no query was made, would cover it.
+B. The status of the MAPPING `sse.Config[C]: Store, ...` row is still "not yet mapped", although its `Store` part is now mapped by slice B3.
