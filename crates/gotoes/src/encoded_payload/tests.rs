@@ -343,6 +343,8 @@ fn given_one_marker_for_two_references_of_an_event_when_prepared_then_it_is_refu
     let events = vec![quote("{}", vec![]), quote("{}", vec![]), quote(&data, refs)];
     let error = prepare(events).unwrap_err();
     assert_eq!(error.position(), 2);
+    assert_eq!(error.batch_position(), Some(2));
+    assert_eq!(crate::Error::from(error.clone()).batch_position(), Some(2));
     assert_eq!(
         error.cause(),
         &PrepareCause::MarkerRepeated { marker: MARKER }
@@ -450,4 +452,17 @@ fn given_an_error_that_gives_only_its_kind_then_it_has_no_reason_and_no_position
     assert_eq!(details(&KindOnly), (None, None));
     assert_eq!(KindOnly.existing_seq(), None);
     assert_eq!(KindOnly.to_string(), "the quote store refused");
+}
+
+#[test]
+fn given_a_marker_repeated_after_another_reference_when_prepared_then_it_is_refused() {
+    let data = format!(r#"{{"a":{MARKER},"b":{}}}"#, MARKER + 1);
+    let refs = vec![
+        reference(MARKER, 0),
+        reference(MARKER + 1, 0),
+        reference(MARKER, 0),
+    ];
+    let (at, cause) = refusal(vec![quote("{}", vec![]), quote(&data, refs)]);
+    assert_eq!(at, 1);
+    assert_eq!(cause, PrepareCause::MarkerRepeated { marker: MARKER });
 }

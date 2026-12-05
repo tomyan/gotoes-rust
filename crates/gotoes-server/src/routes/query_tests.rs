@@ -5,22 +5,12 @@
 //! (`TestQueryEvents_MultipleFilters`); over a scripted store, the lines a
 //! memory store cannot cause.
 
-use std::collections::VecDeque;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
-
-use futures_core::Stream;
-use gotoes::{
-    Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StoreErrorKind,
-    StreamEvent, StreamState,
-};
+use gotoes::{Event, StoreErrorKind};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::error_body_tests::Refused;
+use super::scripted_tests::{refused, scripted, stream_event};
 use super::support_tests::{Answer, post, serve};
-use crate::Server;
 
 fn lines(answer: &Answer) -> Vec<Value> {
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
@@ -203,81 +193,6 @@ async fn given_more_filters_or_values_than_the_limits_then_it_is_invalid_request
             "{message}"
         );
     }
-}
-
-/// A store that answers every query with the items it is given.
-struct Scripted {
-    items: Mutex<Vec<Result<StreamEvent, Refused>>>,
-}
-
-struct Items(VecDeque<Result<StreamEvent, Refused>>);
-
-impl Stream for Items {
-    type Item = Result<StreamEvent, Refused>;
-
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Poll::Ready(self.get_mut().0.pop_front())
-    }
-}
-
-impl EventStore for Scripted {
-    type Error = Refused;
-    type EventStream = Items;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        _: EventParams<P>,
-    ) -> Result<Seq, Refused> {
-        Err(Refused::default())
-    }
-
-    async fn add_event_batch(&self, _: EventBatch) -> Result<Vec<Seq>, Refused> {
-        Ok(vec![
-            Seq::try_from(gotoes_protocol::MAX_SEQUENCE + 1).unwrap(),
-        ])
-    }
-
-    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> Items {
-        Items(self.items.lock().unwrap().drain(..).collect())
-    }
-
-    async fn event_by_seq(&self, _: Seq) -> Result<Event, Refused> {
-        Err(Refused::default())
-    }
-
-    async fn wait_for_sequence(&self, _: Seq) -> Result<(), Refused> {
-        Ok(())
-    }
-}
-
-fn stream_event(seq: i64) -> StreamEvent {
-    let text = format!(
-        r#"{{"metadata": {{"seq": {seq}, "id": "q{seq}", "owner": "o", "created": "2026-12-05T09:00:00Z",
-            "schema_type": "quote_received_v1", "aggregate_type": "delivery", "aggregate_id": "d",
-            "namespace": "quotes", "origin": {{"actor": ""}}}},
-            "data": {{"lines":
-            [1,
-            2]}}}}"#
-    );
-    let event: Event = serde_json::from_str(&text).unwrap();
-    StreamEvent {
-        event,
-        state: StreamState::default(),
-    }
-}
-
-fn scripted(items: Vec<Result<StreamEvent, Refused>>) -> axum::Router {
-    let store = Scripted {
-        items: Mutex::new(items),
-    };
-    Server::new(Arc::new(store)).into_router()
-}
-
-fn refused(kind: StoreErrorKind) -> Result<StreamEvent, Refused> {
-    Err(Refused {
-        kind: Some(kind),
-        ..Refused::default()
-    })
 }
 
 #[tokio::test]

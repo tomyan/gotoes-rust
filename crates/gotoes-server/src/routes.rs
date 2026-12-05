@@ -16,6 +16,10 @@ mod error_body_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
+mod scripted_answer_tests;
+#[cfg(test)]
+mod scripted_tests;
+#[cfg(test)]
 mod support_tests;
 
 pub(crate) use append::{append, append_batch};
