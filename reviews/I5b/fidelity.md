@@ -1,5 +1,17 @@
-Commit: 50874b4cb4fb5a98d9014e25d3d1efdb9d50af81
+Commit: 596178ddd11e5f4e4726533228f31957cf0d7221
 Verdict: pass
+
+# Confirm pass at 596178d
+
+Reviewed `git diff 50874b4 596178d`. The only code change is test code and the doc comment of `ReaderFailure::age`. Ran `cargo nextest run -p gotoes-postgres` at 596178d, with the PostgreSQL setup script: 439 run, 439 passed (one more than at 50874b4, the new test).
+
+- **Note 1 is resolved.** `reader_error_log/table_tests.rs` `given_the_whole_records_with_a_watermark_below_zero_then_every_other_attribute_is_gos` builds each of the 3 records whose watermark is -3, through `GoReaderError::to_rust_with_watermark(None)`. Every other field is read from Go's input as `to_rust` reads it, the `Instant`s included. The test compares the level and the message with Go's. It compares every attribute except `watermark` by key and value, in Go's order: the same filter is applied to both sides, so their order is unchanged. It asserts the count 3. The values that only those records hold are compared with Go's again: the sub-microsecond time, attempt 9, the 90 s retry and the 120 s and 180 s overdue ages. Only the watermark, which has no Rust form, is left out. `to_rust` now calls `to_rust_with_watermark(watermark(self.watermark))`, which is the same as before.
+- **Note 2 is resolved.** The intro to MAPPING "Reader errors and back-off (slice P9)" now says the 3 records are compared on every attribute but the watermark. TIDY 2026-12-04 item 2 now says the same.
+- **3b511d6** changes only text. It rewrites the MAPPING row "Go's buffer driven with sequences of 0 and below" to state the replay's filter: entries at 1 or above, covered watermarks at 0 or above, 51 scripts, 1881 steps, 21 reads not made. That matches what `golden.rs` does and what I counted against the JSON in round 1. It also rewrites the doc of `ReaderFailure::age`, which states the rules of `default_log_level` (`problem_escalated` at five minutes for a recoverable read, fill or checkpoint attempt; `erasure_overdue_alerting` over an hour when the overdue age is unknown). Neither change touches a test.
+
+In the round-1 table below, the row for the 3 "other values" records is now **ported** (every attribute but the watermark; the watermark is not applicable). Round-1 notes 1 and 2 are resolved. No Go test or table case is missing or weakened.
+
+# Round 1, at 50874b4 (kept as written)
 
 # Fidelity review, slice I5b
 
