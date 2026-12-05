@@ -246,9 +246,11 @@ async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error()
     let limit = long.len();
     for (bound, read) in [(limit, true), (limit - 1, false)] {
         let server = answering(vec![line(&long), line(r#"{"done":true}"#)]).await;
-        let client = server
-            .client()
-            .with_settings(Settings::default().with_max_response_bytes(bound));
+        let client = server.client().with_settings(
+            Settings::default()
+                .with_retry_deadline(Duration::from_millis(500))
+                .with_max_response_bytes(bound),
+        );
         let mut stream = client
             .query_events(Vec::new(), QueryOptions::default())
             .within()
@@ -262,7 +264,9 @@ async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error()
 #[tokio::test]
 async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
     let server = answering(vec![event_line(1), Piece::Hold]).await;
-    let settings = Settings::default().with_request_timeout(Duration::from_millis(200));
+    let settings = Settings::default()
+        .with_retry_deadline(Duration::from_millis(500))
+        .with_request_timeout(Duration::from_millis(200));
     let client = server.client().with_settings(settings);
     let mut stream = client
         .query_events(Vec::new(), QueryOptions::default())

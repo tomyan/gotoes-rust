@@ -8,7 +8,7 @@ use hyper::body::Incoming;
 
 use super::body::{Body, media_type_is};
 use super::frame::{Fields, Frame, parse_id};
-use super::lines::{LineTooLong, Lines};
+use super::lines::{LineTooLong, Lines, Next};
 
 /// The media type of the response.
 pub(crate) const EVENT_STREAM: &str = "text/event-stream";
@@ -39,7 +39,7 @@ pub(crate) struct Connection {
 impl Connection {
     /// The next frame of the bytes received, or `None` until more arrive.
     pub(crate) fn frame(&mut self, limit: usize) -> Result<Option<Frame>, LineTooLong> {
-        while let Some(line) = self.lines.next_line()? {
+        while let Next::Line(line) = self.lines.next_line()? {
             if let Some(frame) = self.fields.line(&line, limit) {
                 return Ok(Some(frame));
             }

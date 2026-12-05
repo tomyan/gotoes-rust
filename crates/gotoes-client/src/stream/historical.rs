@@ -9,8 +9,8 @@ use gotoes_protocol::ErrorBody;
 use http::StatusCode;
 use serde_json::value::RawValue;
 
-use super::body::{Body, media_type_is};
-use super::lines::Lines;
+use super::body::{Body, Chunk, media_type_is};
+use super::lines::{Lines, Next};
 use super::{Item, Reader, stream_event};
 use crate::event_object::decode_event;
 use crate::exchange::{Outgoing, Retry};
@@ -74,13 +74,13 @@ impl Historical {
                         &[],
                     )));
                 }
-                Ok(Some(line)) => match self.read(&line) {
+                Ok(Next::Line(line)) => match self.read(&line) {
                     ControlFlow::Continue(()) => {}
                     ControlFlow::Break(item) => return item,
                 },
-                Ok(None) => match self.body.next().await {
-                    Ok(Some(bytes)) => self.lines.push(&bytes),
-                    Ok(None) => {
+                Ok(Next::More) => match self.body.next().await {
+                    Ok(Chunk::Data(bytes)) => self.lines.push(&bytes),
+                    Ok(Chunk::End) => {
                         let problem = "the response ended without a last line: it was cut off";
                         return Some(Err(self.malformed(problem, &[])));
                     }

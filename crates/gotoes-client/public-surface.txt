@@ -120,6 +120,7 @@ src/settings.rs: impl Default for Settings {
 src/store.rs: impl EventStore for Client {
 src/store.rs: impl ConsistentSnapshotStore for Client {
 src/stream/body.rs: #[derive(Debug)]
+src/stream/body.rs: #[derive(Debug)]
 src/stream/body.rs: impl Body {
 src/stream/connection.rs: #[derive(Debug)]
 src/stream/connection.rs: impl Connection {
@@ -130,6 +131,7 @@ src/stream/frame.rs: impl Fields {
 src/stream/historical.rs: #[derive(Debug)]
 src/stream/historical.rs: impl Historical {
 src/stream/lines.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/stream/lines.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/stream/lines.rs: #[derive(Debug)]
 src/stream/lines.rs: impl Lines {
 src/stream/live.rs: #[derive(Debug)]

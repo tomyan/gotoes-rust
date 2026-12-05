@@ -11,6 +11,7 @@ use http::header::HeaderName;
 use http::{HeaderValue, StatusCode};
 use tokio::time::Instant;
 
+use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
 use super::frame::{Frame, parse_id};
 use super::historical::in_stream_error;
@@ -139,8 +140,8 @@ impl Live {
                 return Err(Interruption::Retry(closed.into()));
             }
             match connection.body.next().await {
-                Ok(Some(bytes)) => connection.lines.push(&bytes),
-                Ok(None) => {
+                Ok(Chunk::Data(bytes)) => connection.lines.push(&bytes),
+                Ok(Chunk::End) => {
                     connection.ended = true;
                     connection.lines.end();
                 }

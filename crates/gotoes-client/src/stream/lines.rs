@@ -10,6 +10,15 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LineTooLong;
 
+/// What [`Lines::next_line`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Next {
+    /// A whole line, without its end.
+    Line(Vec<u8>),
+    /// No whole line until more bytes are received.
+    More,
+}
+
 /// The bytes received and not yet returned as a line.
 #[derive(Debug)]
 pub(crate) struct Lines {
@@ -51,15 +60,15 @@ impl Lines {
         }
     }
 
-    /// The next whole line, without its end, or `None` until more bytes
-    /// are received. A carriage return that is the last byte received is
+    /// The next whole line, without its end, or [`Next::More`] until more
+    /// bytes are received. A carriage return that is the last byte received is
     /// not yet read as an end, since a line feed may follow it.
     ///
     /// # Errors
     ///
     /// [`LineTooLong`] when the line, or what is buffered of a line not yet
     /// ended, is longer than the limit.
-    pub(crate) fn next_line(&mut self) -> Result<Option<Vec<u8>>, LineTooLong> {
+    pub(crate) fn next_line(&mut self) -> Result<Next, LineTooLong> {
         let end = self
             .pending
             .iter()
@@ -68,19 +77,19 @@ impl Lines {
             return if self.pending.len() > self.limit {
                 Err(LineTooLong)
             } else {
-                Ok(None)
+                Ok(Next::More)
             };
         };
         if end > self.limit {
             return Err(LineTooLong);
         }
-        let width = match self.pending.get(end..=end + 1) {
-            Some(b"\r\n") => 2,
-            None if self.pending[end] == b'\r' => return Ok(None),
-            _ => 1,
-        };
-        let mut line: Vec<u8> = self.pending.drain(..end + width).collect();
-        line.truncate(end);
-        Ok(Some(line))
+        if self.pending[end] == b'\r' && self.pending.get(end + 1).is_none() {
+            return Ok(Next::More);
+        }
+        let mut line: Vec<u8> = self.pending.drain(..=end).collect();
+        if line.pop() == Some(b'\r') && self.pending.first() == Some(&b'\n') {
+            self.pending.remove(0);
+        }
+        Ok(Next::Line(line))
     }
 }

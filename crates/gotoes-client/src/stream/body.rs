@@ -13,6 +13,15 @@ use hyper::body::{Frame, Incoming};
 use crate::TransportError;
 use crate::transport_error::Failure;
 
+/// What [`Body::next`] read.
+#[derive(Debug)]
+pub(crate) enum Chunk {
+    /// The next piece of the body.
+    Data(Bytes),
+    /// The end of the body.
+    End,
+}
+
 /// A response body read as it arrives.
 #[derive(Debug)]
 pub(crate) struct Body {
@@ -33,21 +42,21 @@ impl Body {
         }
     }
 
-    /// The next piece of the body, or `None` once it has ended.
+    /// The next piece of the body, or [`Chunk::End`] once it has ended.
     ///
     /// # Errors
     ///
     /// A [`TransportError`] when the connection broke, or when nothing
     /// arrived within the wait.
-    pub(crate) async fn next(&mut self) -> Result<Option<Bytes>, TransportError> {
+    pub(crate) async fn next(&mut self) -> Result<Chunk, TransportError> {
         loop {
             let frame = tokio::time::timeout(self.quiet, self.incoming.frame())
                 .await
                 .map_err(|_| self.failed(Failure::TimedOut(self.quiet)))?;
             match frame.map(|frame| frame.map(Frame::into_data)) {
-                None => return Ok(None),
+                None => return Ok(Chunk::End),
                 Some(Err(error)) => return Err(self.failed(Failure::Exchange(Arc::new(error)))),
-                Some(Ok(Ok(data))) => return Ok(Some(data)),
+                Some(Ok(Ok(data))) => return Ok(Chunk::Data(data)),
                 // A frame of trailers, which holds no data.
                 Some(Ok(Err(_))) => {}
             }

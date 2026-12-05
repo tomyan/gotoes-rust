@@ -418,9 +418,11 @@ async fn given_a_resumed_start_frame_that_is_not_the_last_id_sent_then_it_is_a_r
 #[tokio::test]
 async fn given_a_frame_longer_than_the_client_reads_then_it_is_a_response_error() {
     let server = Server::start(vec![connection(vec![start(0), event(1)])]).await;
-    let client = server
-        .client()
-        .with_settings(Settings::default().with_max_response_bytes(64));
+    let client = server.client().with_settings(
+        Settings::default()
+            .with_retry_deadline(Duration::from_millis(500))
+            .with_max_response_bytes(64),
+    );
     let mut stream = client.query_events(Vec::new(), live()).within().await;
     let error = read_to_error(&mut stream, &[]).await;
     assert!(
