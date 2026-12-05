@@ -1,11 +1,17 @@
-Commit: 2c1482472034b55578e8bba7040fe28ac122842e
-Verdict: fail
+Commit: 5c3fc20b7e2a5a4651827b7f396313183e6329e7
+Verdict: pass
 
 # Slice C2: test fidelity review
 
+Second round. The first round reviewed `2c14824` and failed on F1. This round reviews `5c3fc20` (`git diff 2c14824 5c3fc20`). Changes since the first round:
+- TIDY.md item 3 now sends the stream's skip to the client slice (F1 below).
+- `write_scope/tests.rs` gains four tests (see "Tests added in round 2" below).
+- A doc example loses an unused import.
+
+
 Base `8fa936d`, Go reference `/home/user/gotoes` at `d9c89c7`. Go files read: `authorise/write_scope_test.go`, `read_scope_test.go`, `filter_map_test.go`, `filter_map_isolation_test.go` and `client_write_test.go`, with `write_scope.go`, `read_scope.go`, `filter_map.go` and `client.go`. Rust tests read: `crates/gotoes-authorise/src/{write_scope,read_scope,resolvers,filter_map,error}/tests.rs`, `src/support_tests.rs`, `tests/public_api_resolvers.rs` and the doc examples on `EventFilterMap`.
 
-`CARGO_BUILD_JOBS=4 timeout 600 cargo test -p gotoes-authorise` at the reviewed commit: every test passes, including both `compile_fail` examples on `EventFilterMap` (lines 62 and 89 of `src/filter_map.rs`, codes E0594 and E0596).
+`CARGO_BUILD_JOBS=4 timeout 600 cargo test -p gotoes-authorise` at `5c3fc20`: every test passes, including both `compile_fail` examples on `EventFilterMap` (lines 60 and 87 of `src/filter_map.rs`, codes E0594 and E0596).
 
 The Rust tests use carrier and delivery values in place of some of Go's literals (`orders`/`order-1` becomes `delivery`/`delivery-1`), as `CLAUDE.md` asks. The values have the same role and the comparisons are the same, so this review does not count that as a change of input.
 
@@ -28,8 +34,8 @@ The Rust tests use carrier and delivery values in place of some of Go's literals
 
 | Go test / case | Status | Rust test / reason |
 |---|---|---|
-| `TestClient_GivenFilterMap_WhenEventIncludedUnchanged_ThenDeliversOriginalEvent` | ported (per-event step) | `filter_map::tests::given_a_filter_map_that_keeps_the_event_unchanged_then_the_original_is_delivered`. It asserts the subscriber, the metadata and the data. The stream only passes the event through, and the adapter is the client's (MAPPING row "`filterMapStream.apply`'s call ...", TIDY item 3). |
-| `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` | **weakened** | `filter_map::tests::given_a_filter_map_that_leaves_an_event_out_then_none_is_delivered_for_it` asserts that the per-event step returns `None` for seq 1 and returns seq 2 unchanged. Go's test asserts more: the stream skips the dropped event and the **first `Next` returns the second event** (the `continue` in `filterMapStream.Next`, `filter_map.go:65-67`). No Rust test checks that. No record defers it either. TIDY item 3's list of Go tests "ported with the client" names only `TestClient_GivenFilterMapError_...` and the isolation test's stored-event check. Its adapter bullet says the adapter calls `filter_map_event` on each event and ends after an error, but not that it skips an event left out and reads the next. As written, the client slice would not port this assertion. See finding F1. |
+| `TestClient_GivenFilterMap_WhenEventIncludedUnchanged_ThenDeliversOriginalEvent` | ported (per-event step) | `filter_map::tests::given_a_filter_map_that_keeps_the_event_unchanged_then_the_original_is_delivered`. It asserts the subscriber, the metadata and the data. Reading the event through the stream goes to the client slice (TIDY item 3, "the included and transformed events read through the stream"). |
+| `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` | ported (per-event step); remainder deferred | `filter_map::tests::given_a_filter_map_that_leaves_an_event_out_then_none_is_delivered_for_it` asserts that the per-event step returns `None` for seq 1 and returns seq 2 unchanged. The stream-level assertion (the first `Next` returns the second event) goes to the client slice: TIDY.md item 3 now names this test, and its adapter bullet says the adapter skips an event left out and reads the next one (`filter_map.go:65-67`). This was weakened in round 1 (F1) and is resolved at `5c3fc20`. |
 | `TestClient_GivenFilterMapTransformation_WhenReading_ThenDeliversChangedDataWithOriginalMetadata` | ported | `filter_map::tests::given_a_filter_map_that_replaces_the_data_then_it_is_delivered_with_the_original_metadata`. It compares the full metadata and the redacted data. |
 | `TestClient_GivenFilterMapChangesImmutableMetadata_WhenReading_ThenRejectsMappedEvent`, cases `sequence`, `ID`, `owner`, `created time`, `schema type`, `erasure added` | not applicable | MAPPING row "`errMetadataChanged` ... and the copy and comparison of `filterMapStream.apply`": none. The callback gets `&EventMetadata` and returns only data, so it cannot write a metadata change. TIDY item 2 records the difference for the founder. The `compile_fail,E0594` example on `EventFilterMap` covers every case: each is an assignment to a field through `&EventMetadata`, and the example assigns `owner`. The transformation test asserts that the delivered metadata equals the metadata read. |
 | `TestClient_GivenFilterMapError_WhenReading_ThenTerminatesWithCallbackError` | ported (per-event part); remainder deferred | `filter_map::tests::given_a_filter_map_that_fails_then_the_read_fails_with_its_error_as_source`. It asserts Go's text (`event filter/map failed: ...`) and that the source is the callback's error (Go's `errors.Is`). Ending the stream after the error, and `Done` on the next `Next`, go to the client slice: TIDY item 3 names this test, and the MAPPING row refers to it. |
@@ -62,10 +68,21 @@ None found. Each extra Rust test follows from Go source or from an approved row:
 - `Origin::default()` is refused. Its actor is `""`.
 - `EmptyScope` has the text `scope is required` and kind `Other` (`client.go:106`; row `EmptyScope`).
 - A closure's error is returned unchanged. Go's `...Func` adapters return `f`'s result.
+- Tests added in round 2:
+  - `given_a_grant_with_a_namespace_then_it_is_stored_whatever_the_caller_sent` follows `client.go:122-125`: the grant's non-empty namespace replaces whatever the caller sent, including `""` or none.
+  - `given_a_resolved_origin_without_an_agent_then_the_caller_s_agent_is_not_kept` follows `client.go:121`: `authoritative.Origin = origin` replaces the whole origin.
+  - `given_an_actor_of_white_space_then_it_is_stored_as_given` follows `client.go:115`: Go refuses only `origin.Actor == ""`.
+  - `given_white_space_then_the_intent_and_the_grant_keep_it` follows Go's empty-string checks only, at `client.go:96-100` and `123`, and the rows for `WriteIntent` and `WriteGrant`.
 - The `Debug` output of the adapters, the `ReadScope` constructors, `with_filter_map` replacing an earlier filter/map, and the resolver and filter/map types written with `async fn` are API shape from the approved rows. They assert no behaviour of their own.
 
 ## Findings
 
-**F1 (blocking): the stream-level assertion of `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` is neither ported nor recorded as deferred.** The Go test checks that the read skips an event the filter/map leaves out and returns the next one. Slice C2 ports only the per-event `None`. TIDY.md "2026-12-05, slice C2" item 3 lists the Go filter/map tests the client slice ports, and this test is not on the list. The adapter bullet does not say an event left out is skipped and the next one read. Fix: in TIDY item 3, add `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` (the skip) to the tests ported with the client, and state in the adapter bullet that it skips an event for which `filter_map_event` returns `None` and reads the next. For completeness, the bullet could also list `TestClient_GivenFilterMap_WhenEventIncludedUnchanged_...` and `TestClient_GivenFilterMapTransformation_...` through the stream, as the other Go tests that read through a client. No Rust code change is needed.
+**F1: resolved at `5c3fc20`.** The round-1 finding at `2c14824` (blocking): the stream-level assertion of `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` was neither ported nor recorded as deferred. Slice C2 ported only the per-event `None`. TIDY.md item 3 did not list the test, and its adapter bullet did not say the adapter skips an event left out.
 
-Nothing else is missing or weakened.
+Outcome: at `5c3fc20`, TIDY.md "2026-12-05, slice C2" item 3 makes two changes:
+- Its adapter bullet now says the adapter "skips an event for which it returns `None` and reads the next (the `continue` of `filterMapStream.Next`, `filter_map.go:65-67`)".
+- Its list of tests ported with the client now names `TestClient_GivenFilterMapDrop_WhenReading_ThenSkipsDroppedEvent` ("whose first `Next` returns the second event") and "the included and transformed events read through the stream".
+
+The deferral is now recorded, and the per-event part is ported.
+
+Nothing is missing or weakened at `5c3fc20`.
