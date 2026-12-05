@@ -210,3 +210,44 @@ async fn given_an_unknown_path_or_another_method_then_it_is_not_found() {
         assert!(error["message"].is_string(), "{method} {path}");
     }
 }
+
+/// A request body that breaks after its first bytes, as a dropped
+/// connection does.
+struct Broken(bool);
+
+impl futures_core::Stream for Broken {
+    type Item = Result<bytes::Bytes, std::io::Error>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        let item = if this.0 {
+            Err(std::io::Error::other("connection reset by the carrier"))
+        } else {
+            this.0 = true;
+            Ok(bytes::Bytes::from_static(b"{\"aggregate_type\""))
+        };
+        std::task::Poll::Ready(Some(item))
+    }
+}
+
+#[tokio::test]
+async fn given_a_body_that_breaks_then_it_is_invalid_request_not_body_too_large() {
+    let (_, router) = serve();
+
+    let answer = post(
+        &router,
+        "/v1/events",
+        axum::body::Body::from_stream(Broken(false)),
+    )
+    .await;
+
+    let error = answer.error("invalid_request", StatusCode::BAD_REQUEST);
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("the request body could not be read: "),
+        "{message}"
+    );
+}
