@@ -4,19 +4,15 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use gotoes::{EventMetadata, EventStore, Origin, Seq};
+use gotoes::{EventMetadata, EventStore, Origin};
 use gotoes_projection::rollup_id;
 
 use crate::counter::{CounterReducer, ROLLUP_SCHEMA};
 use crate::support::{
     BlockingReducer, CountingReducer, DEADLINE, append_counter_delta, collect_projection_events,
     counter_params, full_counter_fold, load_counter_updates, new_counter_loader,
-    new_counter_writer, new_rollup_store, scope_filter,
+    new_counter_writer, new_rollup_store, scope_filter, seq,
 };
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 /// The rollup event of the first write of scope-a's counter-a, through 2:
 /// the scope's identity, the writer's origin and the deterministic ID.

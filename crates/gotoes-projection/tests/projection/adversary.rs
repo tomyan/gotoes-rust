@@ -6,7 +6,7 @@
 use std::convert::Infallible;
 use std::num::NonZeroU32;
 
-use gotoes::{Event, EventStore, Origin, Seq};
+use gotoes::{Event, EventStore, Origin};
 use gotoes_memorystore::MemoryStore;
 use gotoes_projection::{
     FastLoadError, Loader, Reducer, RollupState, Writer, WriterConfig, WriterConfigError, rollup_id,
@@ -16,12 +16,8 @@ use serde::{Deserialize, Serialize};
 use crate::counter::CounterReducer;
 use crate::support::{
     append_counter_delta, counter_params, counter_scope, new_counter_loader, new_rollup_store,
-    next_step,
+    next_step, seq,
 };
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 /// Go's `FastLoad` opens a live stream (`Stream: true`): an event appended
 /// after the stored ones have been read is delivered.

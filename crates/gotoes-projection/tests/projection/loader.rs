@@ -4,18 +4,14 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use gotoes::{EventStore, Seq};
+use gotoes::EventStore;
 
 use crate::counter::{CounterReducer, ROLLUP_SCHEMA};
 use crate::support::{
     BlockingReducer, CountingReducer, DEADLINE, append_counter_delta, collect_projection_events,
     counter_params, full_counter_fold, load_counter_updates, new_counter_loader,
-    new_counter_writer, new_rollup_store, next_step, scope_filter,
+    new_counter_writer, new_rollup_store, next_step, scope_filter, seq,
 };
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 // Go: TestFastLoad_GivenNoRollup_WhenLoaded_ThenMatchesAFullFoldFromTheBeginning
 #[tokio::test]

@@ -6,7 +6,7 @@
 
 use std::error::Error as _;
 
-use gotoes::{Payload, Seq, StoreError, StoreErrorKind, StreamEvent, StreamState};
+use gotoes::{Payload, StoreError, StoreErrorKind, StreamEvent, StreamState};
 use gotoes_projection::{FastLoadError, FoldError, Loader, WriteError};
 use serde::Serialize;
 
@@ -14,12 +14,8 @@ use crate::counter::{CounterReducer, ROLLUP_SCHEMA, counter_event};
 use crate::scripted::{ScriptedError, ScriptedStore, ending};
 use crate::support::{
     append_counter_delta, counter_scope, new_counter_loader, new_counter_writer, new_rollup_store,
-    next_step,
+    next_step, seq,
 };
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 fn event(sequence: i64, change: i64) -> StreamEvent {
     StreamEvent {

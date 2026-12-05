@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use crate::counter::{CounterDelta, CounterReducer, CounterState, Refused, counter_event};
+use crate::support::seq;
 use futures_util::stream;
 use gotoes::{Event, EventParams, EventStore, QueryOptions, Seq, StreamEvent, StreamState};
 use gotoes_memorystore::MemoryStore;
@@ -13,10 +14,6 @@ use gotoes_projection::{Fold, FoldError, ReduceError, Reducer};
 /// channel arrives in microseconds, so a second is chosen, not measured,
 /// and a wait still going has failed.
 const DEADLINE: Duration = Duration::from_secs(1);
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
 
 /// Go: `stream.NewSliceStream`.
 fn slice_stream(

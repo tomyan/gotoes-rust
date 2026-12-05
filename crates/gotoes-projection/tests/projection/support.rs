@@ -22,6 +22,11 @@ use crate::counter::{COUNTER_SCHEMA, CounterDelta, CounterReducer, CounterState,
 /// measured", and the waits Go leaves without a bound take the same.
 pub const DEADLINE: Duration = Duration::from_secs(2);
 
+/// The sequence `value`, which the test knows is 1 or more.
+pub fn seq(value: i64) -> Seq {
+    Seq::try_from(value).expect("a sequence")
+}
+
 /// Go: `newRollupStore`. A started store, so that live queries are served.
 pub fn new_rollup_store() -> MemoryStore {
     let store = MemoryStore::new();
