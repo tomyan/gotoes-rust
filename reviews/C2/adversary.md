@@ -1,4 +1,4 @@
-Commit: 5c3fc20b7e2a5a4651827b7f396313183e6329e7
+Commit: b71e9fbbc717287de301dd1b723e94853ce3a4b4
 Verdict: pass
 
 # Test adversary, round 2: slice C2 (write scope, origin, read scope, filter/map)
@@ -6,6 +6,11 @@ Verdict: pass
 Base 8fa936d. Round 1 reviewed 2c1482472034b55578e8bba7040fe28ac122842e (verdict fail). Go
 reference `gotoesdev/gotoes` at d9c89c7: `authorise/write_scope.go`, `read_scope.go`,
 `filter_map.go`, `client.go` (`AddEvent`, lines 88-126).
+
+Re-stamped: round 2 searched 5c3fc20b7e2a5a4651827b7f396313183e6329e7. The report now names
+b71e9fbbc717287de301dd1b723e94853ce3a4b4 because the only change between them outside `reviews/` is one
+citation line in `TIDY.md`. No code or test changed (`git diff 5c3fc20 b71e9fb -- crates` is empty),
+so the findings below apply to it unchanged.
 
 Method: a scratch work tree at the reviewed commit. Each variant was applied to a file under
 `crates/gotoes-authorise/src` and judged by
