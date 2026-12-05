@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bytes = "1"
+futures-core = { workspace = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
 gotoes-protocol = { path = "../gotoes-protocol", version = "0.0.0" }
 # For `Uri`, `HeaderValue` and `StatusCode` (founder decision 23 (a)).

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use gotoes::EventStore;
 use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
 use gotoes_client::{Client, Error, Settings};
 use http::StatusCode;

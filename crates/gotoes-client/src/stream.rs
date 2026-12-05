@@ -1,0 +1,222 @@
+//! The stream of a query: a historical response (`PROTOCOL.md` section 6),
+//! a live stream (section 7), or events already read.
+
+mod body;
+mod connection;
+mod frame;
+mod historical;
+mod lines;
+mod live;
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+use futures_core::{FusedStream, Stream};
+use gotoes::{Event, Filter, QueryOptions, StreamEvent, StreamPosition, StreamState};
+
+use crate::query::{Route, route};
+use crate::{Client, Error};
+use historical::Historical;
+use live::Live;
+
+/// An item of a stream.
+type Item = Result<StreamEvent, Error>;
+
+/// The future of one item, which hands back the reader.
+type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
+
+/// What a stream reads its items from.
+#[derive(Debug)]
+enum Reader {
+    Historical(Historical),
+    Live(Box<Live>),
+    /// Events already read.
+    Read(VecDeque<StreamEvent>),
+    /// An error, the stream's one item.
+    Failed(Error),
+    Ended,
+}
+
+impl Reader {
+    /// The next item, and the reader for the items after it.
+    async fn step(self) -> (Option<Item>, Self) {
+        match self {
+            Self::Historical(mut historical) => {
+                let item = historical.next().await;
+                (item, Self::Historical(historical))
+            }
+            Self::Live(mut live) => {
+                let item = live.next().await;
+                (item, Self::Live(live))
+            }
+            Self::Read(mut events) => (events.pop_front().map(Ok), Self::Read(events)),
+            Self::Failed(error) => (Some(Err(error)), Self::Ended),
+            Self::Ended => (None, Self::Ended),
+        }
+    }
+
+    /// What the reader reads, for [`QueryStream`]'s `Debug`.
+    const fn reads(&self) -> &'static str {
+        match self {
+            Self::Historical(_) => "a historical response",
+            Self::Live(_) => "a live stream",
+            Self::Read(_) | Self::Failed(_) | Self::Ended => "events already read",
+        }
+    }
+}
+
+/// Where a stream is.
+enum State {
+    /// Waiting to be polled for its next item.
+    Idle(Reader),
+    /// Reading its next item.
+    Reading(Step),
+    /// Stopped at an error after which it reads nothing more, which it
+    /// yields again on every poll.
+    Failed(Error),
+    /// Ended: it yields no more items.
+    Ended,
+}
+
+/// The stream of a query of a [`Client`]: a historical query's response
+/// (`PROTOCOL.md` section 6), a live stream (section 7), or the snapshot
+/// a [`ConsistentSnapshotStore`](gotoes::ConsistentSnapshotStore) builder
+/// is given.
+///
+/// Each item is an event with its state, or an error. The state is
+/// [`StreamState::default`] with the event's sequence as its position:
+/// `online` is false and `queued` 0, which a remote stream does not carry
+/// (section 7). As in Go, an error does not end the stream: an error after
+/// which the stream reads nothing more (a refusal of the query, an error
+/// the server sent, a response the protocol does not allow, a response
+/// cut off) is yielded again on every poll, as Go's `ErrorStream` returns
+/// it from every `Next`. The stream ends (`None`) after a historical
+/// response's last line, a live stream's `gotoes.stream_end`, or the last
+/// of events already read. Dropping the stream closes its connection.
+///
+/// # Examples
+///
+/// Every quote received for a delivery, read from a quote store:
+///
+/// ```no_run
+/// use std::future::poll_fn;
+/// use std::pin::Pin;
+///
+/// use futures_core::Stream;
+/// use gotoes::{EventStore, Filter, QueryOptions};
+/// use gotoes_client::{Client, Error};
+///
+/// async fn quotes(client: &Client) -> Result<Vec<String>, Error> {
+///     let filter = Filter::default()
+///         .with_aggregate_type("delivery")
+///         .with_aggregate_ids(["delivery-1"])
+///         .with_schema_types(["quote_received_v1"]);
+///     let mut stream = client.query_events(vec![filter], QueryOptions::default()).await;
+///     let mut quotes = Vec::new();
+///     while let Some(item) = poll_fn(|context| Pin::new(&mut stream).poll_next(context)).await {
+///         quotes.push(item?.event.data.get().to_owned());
+///     }
+///     Ok(quotes)
+/// }
+/// # let _ = quotes;
+/// ```
+#[must_use = "a stream does nothing unless it is polled"]
+pub struct QueryStream {
+    state: State,
+    reads: &'static str,
+}
+
+impl QueryStream {
+    /// The stream of a query of `filters` with `options`, opened by
+    /// `client`.
+    pub(crate) async fn open(client: &Client, filters: &[Filter], options: &QueryOptions) -> Self {
+        let reader = match route(filters, options) {
+            Ok(Route::Historical(body)) => Historical::open(client, body).await,
+            Ok(Route::Live(path)) => Live::open(client, path).await,
+            Err(error) => Reader::Failed(error),
+        };
+        Self::new(reader)
+    }
+
+    /// A stream of `events`, already read.
+    pub(crate) fn read(events: VecDeque<StreamEvent>) -> Self {
+        Self::new(Reader::Read(events))
+    }
+
+    fn new(reader: Reader) -> Self {
+        Self {
+            reads: reader.reads(),
+            state: State::Idle(reader),
+        }
+    }
+}
+
+impl Stream for QueryStream {
+    type Item = Item;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Item>> {
+        let mut step = match std::mem::replace(&mut self.state, State::Ended) {
+            State::Idle(reader) => Box::pin(reader.step()),
+            State::Reading(step) => step,
+            State::Failed(error) => {
+                self.state = State::Failed(error.clone());
+                return Poll::Ready(Some(Err(error)));
+            }
+            State::Ended => return Poll::Ready(None),
+        };
+        match step.as_mut().poll(context) {
+            Poll::Pending => {
+                self.state = State::Reading(step);
+                Poll::Pending
+            }
+            Poll::Ready((Some(Ok(event)), reader)) => {
+                self.state = State::Idle(reader);
+                Poll::Ready(Some(Ok(event)))
+            }
+            Poll::Ready((Some(Err(error)), _)) => {
+                self.state = State::Failed(error.clone());
+                Poll::Ready(Some(Err(error)))
+            }
+            // The end: the state stays `Ended`.
+            Poll::Ready((None, _)) => Poll::Ready(None),
+        }
+    }
+}
+
+impl FusedStream for QueryStream {
+    /// Whether the stream has ended.
+    fn is_terminated(&self) -> bool {
+        matches!(self.state, State::Ended)
+    }
+}
+
+impl fmt::Debug for QueryStream {
+    /// What the stream reads, whether it is reading an item, whether it
+    /// has stopped at an error, and whether it has ended.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("QueryStream")
+            .field("reads", &self.reads)
+            .field("reading", &matches!(self.state, State::Reading(_)))
+            .field("failed", &matches!(self.state, State::Failed(_)))
+            .field("ended", &matches!(self.state, State::Ended))
+            .finish()
+    }
+}
+
+/// The item of `event`: its state as a remote stream reports it.
+fn stream_event(event: Event) -> StreamEvent {
+    let position = StreamPosition::default().with_seq(event.metadata.seq);
+    StreamEvent {
+        state: StreamState::default().with_position(position),
+        event,
+    }
+}
+
+/// The next item of `stream`.
+pub(crate) async fn next(stream: &mut QueryStream) -> Option<Item> {
+    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
+}

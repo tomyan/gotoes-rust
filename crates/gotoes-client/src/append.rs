@@ -5,10 +5,12 @@ use std::future::Future;
 
 use bytes::Bytes;
 use gotoes::{
-    BatchContext, ErasureConfig, EventParams, Payload, PreparedEvent, Seq, random_seq_ref_marker,
+    BatchContext, ErasureConfig, EventBatch, EventParams, Payload, PreparedEvent, Seq,
+    random_seq_ref_marker,
 };
 use gotoes_protocol::{
-    AppendRequest, AppendResponse, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
+    AppendRequest, AppendResponse, BatchEvent, BatchRequest, BatchResponse, ErrorBody, ErrorKind,
+    SeqRef,
 };
 use http::StatusCode;
 use serde_json::value::RawValue;
@@ -38,7 +40,7 @@ impl Client {
     /// success; [`Error::Refused`] with kind `idempotency_conflict` when
     /// the key holds another event; and the errors every request can
     /// have.
-    pub fn add_event<P>(
+    pub(crate) fn append_event<P>(
         &self,
         params: EventParams<P>,
     ) -> impl Future<Output = Result<Seq, Error>> + Send
@@ -60,27 +62,29 @@ impl Client {
         }
     }
 
-    /// Appends the events of `request` atomically, in order, and returns
+    /// Appends the events of `batch` atomically, in order, and returns
     /// their sequences in the same order: `POST /v1/events/batch`. Go:
-    /// `EventStore.AddEventBatch`, with the events already encoded.
+    /// `EventStore.AddEventBatch`.
     ///
-    /// The request is encoded before the future is made, and sent as
-    /// given; the server checks it. It is sent
-    /// again only when no connection was made ([`Client`], "Retries").
+    /// The batch is prepared as every store prepares one
+    /// ([`EventBatch::prepare`]) and encoded before the future is made.
+    /// It is sent again only when no connection was made ([`Client`],
+    /// "Retries").
     ///
     /// # Errors
     ///
-    /// [`Error::Refused`] for a refusal of the batch (`invalid_seq_ref`,
-    /// `event_already_exists`, `idempotency_conflict` with the event's
-    /// position among them); [`Error::Response`] when the response holds
-    /// another number of sequences than the request has events; and the
-    /// errors every request can have.
-    pub fn append_batch(
+    /// [`Error::Prepare`] for the first event a store refuses, before
+    /// anything is sent; [`Error::Refused`] for a refusal of the batch
+    /// (`invalid_seq_ref`, `event_already_exists`, `idempotency_conflict`
+    /// with the event's position among them); [`Error::Response`] when
+    /// the response holds another number of sequences than the batch has
+    /// events; and the errors every request can have.
+    pub(crate) fn append_events(
         &self,
-        request: &BatchRequest,
+        batch: EventBatch,
     ) -> impl Future<Output = Result<Vec<Seq>, Error>> + Send {
-        let events = request.events.len();
-        let body = encode(request);
+        let events = batch.len();
+        let body = prepare_batch(batch);
         async move {
             let request =
                 Outgoing::post("/v1/events/batch".to_owned(), body?, Retry::BeforeSending);
@@ -111,6 +115,32 @@ fn stored_by_an_earlier_attempt(answer: &Answer, id_given: bool) -> Option<Seq> 
         ErrorKind::EventAlreadyExists { sequence, .. } => Seq::try_from(sequence).ok(),
         _ => None,
     }
+}
+
+/// The body of `POST /v1/events/batch` for `batch`: each event prepared
+/// with no default owner, the client's clock and random markers, and sent
+/// with the markers located in its data as its `seq_refs`.
+fn prepare_batch(batch: EventBatch) -> Result<Bytes, Error> {
+    let mut context = BatchContext::new("", OffsetDateTime::now_utc(), random_seq_ref_marker);
+    let events = batch
+        .prepare(&mut context)
+        .map(|prepared| {
+            let prepared = prepared?;
+            let seq_refs = prepared
+                .markers
+                .iter()
+                .map(|marker| SeqRef {
+                    marker: marker.marker,
+                    batch_index: i64::try_from(marker.batch_index).unwrap_or(i64::MAX),
+                })
+                .collect();
+            Ok(BatchEvent {
+                event: wire_event(prepared)?,
+                seq_refs,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok(encode(&BatchRequest { events })?)
 }
 
 /// The body of `POST /v1/events` for `params`.

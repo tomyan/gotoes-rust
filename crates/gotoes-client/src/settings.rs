@@ -31,13 +31,14 @@ use std::time::Duration;
 pub struct Settings {
     /// The deadline of one attempt, from sending the request to reading
     /// the whole response. An attempt of
-    /// [`wait_for_sequence`](crate::Client::wait_for_sequence) has this
+    /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence) has this
     /// plus [`wait_timeout`](Self::wait_timeout).
     pub request_timeout: Duration,
     /// No attempt starts once this has passed since the first attempt of
     /// a call started.
     pub retry_deadline: Duration,
-    /// The wait that [`wait_for_sequence`](crate::Client::wait_for_sequence)
+    /// The wait that
+    /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence)
     /// asks of the server, sent as `timeout_ms` in whole milliseconds. A
     /// server caps it (`PROTOCOL.md` section 9). A fraction of a
     /// millisecond is dropped.

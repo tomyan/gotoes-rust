@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use gotoes::EventStore;
 use gotoes::{Origin, Seq, StoreError, StoreErrorKind};
 use gotoes_client::{Error, Settings};
 use gotoes_protocol::ErrorKind;

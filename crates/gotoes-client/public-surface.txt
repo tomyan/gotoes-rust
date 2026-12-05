@@ -1,15 +1,4 @@
 src/append.rs: impl Client {
-src/append.rs: pub fn add_event<P>(
-src/append.rs: &self,
-src/append.rs: params: EventParams<P>,
-src/append.rs: ) -> impl Future<Output = Result<Seq, Error>> + Send
-src/append.rs: where
-src/append.rs: P: Payload + Send + 'static,
-src/append.rs: {
-src/append.rs: pub fn append_batch(
-src/append.rs: &self,
-src/append.rs: request: &BatchRequest,
-src/append.rs: ) -> impl Future<Output = Result<Vec<Seq>, Error>> + Send {
 src/base_url.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/base_url.rs: #[non_exhaustive]
 src/base_url.rs: pub enum BaseUrlReason {
@@ -54,6 +43,7 @@ src/error.rs: Transport(TransportError),
 src/error.rs: Prepare(PrepareError),
 src/error.rs: Encode(EncodeError),
 src/error.rs: BaseUrl(BaseUrlError),
+src/error.rs: NotSupported(UnsupportedQuery),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
@@ -63,9 +53,11 @@ src/error.rs: impl From<ResponseError> for Error {
 src/error.rs: impl From<TransportError> for Error {
 src/error.rs: impl From<PrepareError> for Error {
 src/error.rs: impl From<EncodeError> for Error {
+src/error.rs: impl From<UnsupportedQuery> for Error {
 src/error.rs: impl From<BaseUrlError> for Error {
-src/exchange.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/exchange.rs: impl Outgoing {
+src/exchange/outgoing.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/exchange/outgoing.rs: #[derive(Debug)]
+src/exchange/outgoing.rs: impl Outgoing {
 src/exchange.rs: impl Client {
 src/lib.rs: pub use base_url::{BaseUrlError, BaseUrlReason};
 src/lib.rs: pub use client::Client;
@@ -74,10 +66,14 @@ src/lib.rs: pub use error::Error;
 src/lib.rs: pub use refusal::Refusal;
 src/lib.rs: pub use response_error::ResponseError;
 src/lib.rs: pub use settings::Settings;
+src/lib.rs: pub use stream::QueryStream;
 src/lib.rs: pub use transport_error::TransportError;
+src/lib.rs: pub use unsupported_query::{UnsupportedQuery, UnsupportedReason};
+src/query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/query.rs: #[derive(Serialize)]
+src/query.rs: #[derive(Serialize)]
+src/query.rs: #[derive(Serialize, Default)]
 src/read.rs: impl Client {
-src/read.rs: pub fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
-src/read.rs: pub fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Error>> + Send {
 src/read.rs: pub fn health(&self) -> impl Future<Output = Result<HealthResponse, Error>> + Send {
 src/refusal.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/refusal.rs: pub struct Refusal {
@@ -121,6 +117,31 @@ src/settings.rs: pub const fn with_wait_timeout(mut self, wait_timeout: Duration
 src/settings.rs: #[must_use]
 src/settings.rs: pub const fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Self {
 src/settings.rs: impl Default for Settings {
+src/store.rs: impl EventStore for Client {
+src/store.rs: impl ConsistentSnapshotStore for Client {
+src/stream/body.rs: #[derive(Debug)]
+src/stream/body.rs: impl Body {
+src/stream/connection.rs: #[derive(Debug)]
+src/stream/connection.rs: impl Connection {
+src/stream/connection.rs: impl Connection {
+src/stream/frame.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/stream/frame.rs: #[derive(Debug, Default)]
+src/stream/frame.rs: impl Fields {
+src/stream/historical.rs: #[derive(Debug)]
+src/stream/historical.rs: impl Historical {
+src/stream/lines.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/stream/lines.rs: #[derive(Debug)]
+src/stream/lines.rs: impl Lines {
+src/stream/live.rs: #[derive(Debug)]
+src/stream/live.rs: impl Live {
+src/stream.rs: #[derive(Debug)]
+src/stream.rs: impl Reader {
+src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/stream.rs: pub struct QueryStream {
+src/stream.rs: impl QueryStream {
+src/stream.rs: impl Stream for QueryStream {
+src/stream.rs: impl FusedStream for QueryStream {
+src/stream.rs: impl fmt::Debug for QueryStream {
 src/transport_error.rs: #[derive(Debug, Clone)]
 src/transport_error.rs: pub struct TransportError {
 src/transport_error.rs: #[derive(Debug, Clone)]
@@ -130,3 +151,22 @@ src/transport_error.rs: pub const fn is_timeout(&self) -> bool {
 src/transport_error.rs: impl fmt::Display for TransportError {
 src/transport_error.rs: impl StdError for TransportError {
 src/transport_error.rs: impl StoreError for TransportError {
+src/unsupported_query.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/unsupported_query.rs: #[non_exhaustive]
+src/unsupported_query.rs: pub enum UnsupportedReason {
+src/unsupported_query.rs: NoOwners {
+src/unsupported_query.rs: filter: usize,
+src/unsupported_query.rs: },
+src/unsupported_query.rs: EmptyNamespace {
+src/unsupported_query.rs: filter: usize,
+src/unsupported_query.rs: },
+src/unsupported_query.rs: UnknownStart,
+src/unsupported_query.rs: UnknownDelivery,
+src/unsupported_query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/unsupported_query.rs: pub struct UnsupportedQuery {
+src/unsupported_query.rs: impl UnsupportedQuery {
+src/unsupported_query.rs: #[must_use]
+src/unsupported_query.rs: pub const fn reason(&self) -> UnsupportedReason {
+src/unsupported_query.rs: impl fmt::Display for UnsupportedQuery {
+src/unsupported_query.rs: impl std::error::Error for UnsupportedQuery {}
+src/unsupported_query.rs: impl StoreError for UnsupportedQuery {

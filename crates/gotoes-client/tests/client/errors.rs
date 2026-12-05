@@ -1,6 +1,7 @@
 //! Error bodies read into the client's errors (`PROTOCOL.md` section 10,
 //! W10), and responses the protocol does not allow (sections 2 and 10).
 
+use gotoes::EventStore;
 use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 use gotoes_protocol::ErrorKind;

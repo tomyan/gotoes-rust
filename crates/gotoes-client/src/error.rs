@@ -5,7 +5,7 @@ use std::fmt;
 
 use gotoes::{PrepareError, Seq, StoreError, StoreErrorKind};
 
-use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError};
+use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError, UnsupportedQuery};
 
 /// An error of a [`Client`](crate::Client) method.
 ///
@@ -40,6 +40,8 @@ pub enum Error {
     /// A base URL a client cannot send requests to: the one error of
     /// [`Client::new`](crate::Client::new), which converts into this.
     BaseUrl(BaseUrlError),
+    /// A query the protocol cannot carry, so it was not sent.
+    NotSupported(UnsupportedQuery),
 }
 
 impl Error {
@@ -52,6 +54,7 @@ impl Error {
             Self::Prepare(error) => (error, error.kind()),
             Self::Encode(error) => (error, error.kind()),
             Self::BaseUrl(error) => (error, error.kind()),
+            Self::NotSupported(error) => (error, error.kind()),
         }
     }
 }
@@ -83,6 +86,7 @@ impl StoreError for Error {
             Self::Prepare(error) => error.existing_seq(),
             Self::Encode(error) => error.existing_seq(),
             Self::BaseUrl(error) => error.existing_seq(),
+            Self::NotSupported(error) => error.existing_seq(),
         }
     }
 }
@@ -114,6 +118,12 @@ impl From<PrepareError> for Error {
 impl From<EncodeError> for Error {
     fn from(error: EncodeError) -> Self {
         Self::Encode(error)
+    }
+}
+
+impl From<UnsupportedQuery> for Error {
+    fn from(error: UnsupportedQuery) -> Self {
+        Self::NotSupported(error)
     }
 }
 

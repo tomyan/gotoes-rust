@@ -39,7 +39,7 @@ use crate::{BaseUrlError, Settings};
 /// Recording a carrier's quote on a quote store at `127.0.0.1:8080`:
 ///
 /// ```no_run
-/// use gotoes::{EventParams, Payload};
+/// use gotoes::{EventParams, EventStore, Payload};
 /// use gotoes_client::Client;
 /// use http::{HeaderValue, Uri};
 /// use serde::Serialize;
