@@ -12,6 +12,7 @@ mod tests;
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -158,16 +159,7 @@ impl<T> Registry<T> {
     /// Returns an error naming the sequence and the schema type when the
     /// schema type is registered and the payload does not decode.
     pub fn decode(&self, event: Event) -> Result<Decoded<T>, DecodeError> {
-        let Some(entry) = self.entries.get(event.metadata.schema_type.as_str()) else {
-            return Ok(Decoded::Unknown(event));
-        };
-        match (entry.decode)(&event.data) {
-            Ok(data) => Ok(Decoded::Known(Event {
-                metadata: event.metadata,
-                data,
-            })),
-            Err(error) => Err(decode_error(&event.metadata, error)),
-        }
+        self.decode_with(event.metadata, event.data, |data| data)
     }
 
     /// [`Registry::decode`] for an event a store keeps and lends: the
@@ -182,18 +174,26 @@ impl<T> Registry<T> {
         metadata: &EventMetadata,
         data: &RawValue,
     ) -> Result<Decoded<T>, DecodeError> {
+        self.decode_with(metadata.clone(), data, ToOwned::to_owned)
+    }
+
+    /// The decode of [`Registry::decode`] and [`Registry::decode_borrowed`]:
+    /// the payload `data` in `T` when the schema type of `metadata` is
+    /// registered, and otherwise the event with the payload `unknown`
+    /// makes of `data`.
+    fn decode_with<D: Deref<Target = RawValue>>(
+        &self,
+        metadata: EventMetadata,
+        data: D,
+        unknown: impl FnOnce(D) -> Box<RawValue>,
+    ) -> Result<Decoded<T>, DecodeError> {
         let Some(entry) = self.entries.get(metadata.schema_type.as_str()) else {
-            return Ok(Decoded::Unknown(Event {
-                metadata: metadata.clone(),
-                data: data.to_owned(),
-            }));
+            let data = unknown(data);
+            return Ok(Decoded::Unknown(Event { metadata, data }));
         };
-        match (entry.decode)(data) {
-            Ok(data) => Ok(Decoded::Known(Event {
-                metadata: metadata.clone(),
-                data,
-            })),
-            Err(error) => Err(decode_error(metadata, error)),
+        match (entry.decode)(&data) {
+            Ok(data) => Ok(Decoded::Known(Event { metadata, data })),
+            Err(error) => Err(decode_error(&metadata, error)),
         }
     }
 }
