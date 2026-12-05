@@ -1,83 +1,93 @@
-Commit: 352e30c04e0d21066bae8c9ab7d5f6067c89e23b
+Commit: 7c0c599f9cb793c3e7ff72386df5b0e9538da52d
 Verdict: pass
 
-# Fidelity review, slice M1 (`crates/gotoes-memorystore`): commit 352e30c
+# Fidelity review, slice M1 (`crates/gotoes-memorystore`): commit 7c0c599
 
-This confirms commit 352e30c, read with `git diff ae93b3a 352e30c`. The
+This confirms commit 7c0c599, read with `git diff 352e30c 7c0c599`. The
 Go reference is `/home/user/gotoes` at d9c89c7.
 
 Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
-ran 122 tests and all passed. The crate has 122 `#[test]` functions: the
-120 of ae93b3a and the 2 new ones below.
+ran 122 tests and all passed. That is the same 122 `#[test]` functions as
+at 352e30c.
 
 Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 
 ## What the commit changes
 
-No library code changed, and no test was removed or changed. The two new
-tests are each backed by Go's source or by a `MAPPING.md` row.
+### The two interval tests (`query/start_tests.rs`)
 
-**1. A repeating marker source.** `append/seq_ref_tests.rs`
-`given_a_marker_source_that_repeats_when_two_events_of_a_batch_each_carry_a_reference_then_the_second_is_refused`.
+**1. The ported test:**
+`given_events_outside_and_inside_an_interval_when_read_then_only_the_window_is_returned`.
+It ports Go's case in `RunStartPositionContract` (`runTimeStartContract`):
+"Given events outside and inside an interval when queried FromInterval
+then only the current window is returned".
 
-The batch has three events, and two of them hold a reference. The
-store's marker source returns the same value every time. The test
-expects:
-- a preparation error at position 2;
-- whose cause is `PrepareCause::MarkerSource`;
-- and nothing stored.
+Go's case:
+1. append `outside`;
+2. sleep `intervalCaseSleep` (150 ms);
+3. append `inside`;
+4. read with `FromInterval` = `intervalCaseWindow` (100 ms) and no
+   filter;
+5. require the read to return exactly `["inside"]`.
 
-This is Go's behaviour. `memorystore/append.go` `appendBatchLocked`
-makes one `store.NewSeqRefMarkers` for the whole batch.
-`internal/store/seq_ref_markers.go` l.86-92 keeps the markers already
-handed out in that batch. It refuses a source that keeps returning a
-marker already in use, and the error comes from `PrepareBatchEvent` for
-the event that asked. So the first reference takes the marker and the
-second is refused.
+The Rust test now does the same with `INTERVAL_WAIT` (1.5 s) and
+`INTERVAL_WINDOW` (1 s). The events, their order, the filters (none), the
+start (`Start::Interval`) and the expected result (`["inside"]`, compared
+exactly) are unchanged.
 
-**2. A generated ID's time.** `append/tests.rs`
-`given_events_without_ids_when_appended_then_each_ids_time_is_the_appends`.
+What Go's case asserts is that the window excludes an event older than
+the interval and includes one inside it. The Rust test still asserts
+exactly this:
+- The wait is more than the window (1.5 s against 1 s), so `outside` is
+  older than the window at any read, however fast. Go's wait is also
+  more than its window (150 ms against 100 ms), and the comment on Go's
+  constants gives this reason.
+- `inside` is returned only if the read comes within the window of its
+  append, as in Go.
 
-It checks three things about two events appended without IDs:
+The ratio of wait to window is unchanged (3:2). The only change is the
+time scale, so the test still assumes the read comes within the window
+of the last append. That assumption now holds on a loaded machine, with
+1 s to spare instead of 50 ms. The test fails in the same cases as
+before: if `outside` were returned, or `inside` missing, it fails. It is
+not weakened.
 
-- *The ULID's time lies within the append.* This is Go's behaviour:
-  `internal/store/append.go` l.53 makes the ULID with `ulid.Make()`
-  during the append.
-- *The ULID's time equals the event's `created`, to the millisecond.*
-  Go does not guarantee this. Go reads the clock for `created` once per
-  batch (`appendBatchLocked`) and again inside `ulid.Make()` for each
-  event, so the two can be a millisecond apart. The Rust store gives
-  every ULID of a batch the batch's one time. This difference is recorded
-  in `MAPPING.md`, Area A, the `PreparedEvent::prepare` and
-  `BatchContext` rows (slice E2b, decision 46): "The time is read once
-  for the batch from the store's clock and used for the ULID of each
-  event without an id; Go's `ulid.Make()` reads the clock for each
-  event." The assertion is therefore backed by an approved difference,
-  not by Go.
-- *The two IDs differ.* This is Go's behaviour: monotonic entropy within
-  a millisecond.
+The reason for the change is in the constants' comments and in
+`TIDY.md` "2026-12-05, slice M1" item 10. The store reads its own clock,
+a test-only clock in library code is not allowed, and slice A8's clock
+will remove the wait.
 
-**`MAPPING.md` and `TIDY.md`.** The changes record founder decision 48:
-- `MAPPING.md`: the `AddEventBatch`, `AggregateScope` and
-  `EraseScopeError` rows of "Store core (slice M1)";
-- `TIDY.md`: items 1 and 2 of "2026-12-05, slice M1".
+**2. The test with no Go case:**
+`given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned`.
+It has the same change and still asserts exactly `["a-inside"]`.
 
-They say which types the later slice that implements the traits will
-replace. None of them changes a row that the table below cites as the
-reason a test is not applicable. The row of Go tests ported, the "no Rust
-form" rows and the "not yet mapped" row are unchanged.
+The suite took about 2 s, under the 30 s limit in `CLAUDE.md`.
+
+### `impl Default for MemoryStore` (`store.rs`)
+
+`default()` now builds the store directly, with `state: Arc::default()`
+and `markers: Arc::new(random_seq_ref_marker)`. This is the same value
+that `new()` builds through `with_marker_source(Arc::new(random_seq_ref_marker))`.
+Behaviour is unchanged, and
+`append/tests.rs` `given_a_default_store_then_it_is_empty_and_appends_from_sequence_1`
+still checks it.
+
+### `TIDY.md`
+
+Item 10 is added. It changes no `MAPPING.md` row: the "Store core
+(slice M1)" section is unchanged.
 
 ## Earlier rounds
 
 Every finding is still fixed:
 - first round: W1, W2, M-a, M-b, M-c, Q1, Q2, fixed in f365067;
 - second round: W3, fixed in 9f51a75;
-- the merge ae93b3a was confirmed with no change to what any test
-  checks.
+- the merge ae93b3a and commit 352e30c were confirmed.
 
 Nothing is missing or weakened. No Rust test asserts behaviour that Go
-contradicts. The one assertion that goes beyond Go, ULID time equal to
-`created`, rests on the recorded difference above.
+contradicts. The ULID-time assertion of 352e30c still rests on the
+recorded difference in `MAPPING.md` (the `BatchContext` row, decision
+46).
 
 ## Go tests and their status
 
@@ -134,7 +144,7 @@ contradicts. The one assertion that goes beyond Go, ULID time equal to
 | same: "lower and upper sequence bounds …" | ported | `given_lower_and_upper_sequence_bounds_when_read_then_the_upper_bound_is_inclusive` |
 | same, `runTimeStartContract`: "FromTime … boundary is inclusive" | ported | `given_a_start_at_an_events_creation_time_in_another_zone_...` |
 | same: "time boundary when a live query catches up …" | not yet mapped (live) | MAPPING row |
-| same: "FromInterval then only the current window" | ported | `given_events_outside_and_inside_an_interval_...` (100 ms / 150 ms as Go) |
+| same: "FromInterval then only the current window" | ported | `given_events_outside_and_inside_an_interval_...` (Go's 100 ms window and 150 ms wait, scaled to `INTERVAL_WINDOW` 1 s and `INTERVAL_WAIT` 1.5 s; same events, same read, same expected `["inside"]`) |
 | same: "interval … live stream later … does not slide" | not yet mapped (live) | MAPPING row |
 | same, `runStartSelectorRejectionContract` (10 pairs + 5 `LatestN` pairs) | not applicable | MAPPING row: `Start` holds one selector |
 | `start_position_test.go` `TestTimeErasureContract`: "expired event expressed in a non-UTC location …" | ported | `query/tests.rs` `given_an_expired_event_written_in_another_zone_...` |
