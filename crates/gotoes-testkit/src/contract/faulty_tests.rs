@@ -98,6 +98,16 @@ pub(super) enum Fault {
     NoExistingSeq,
     /// Errors keep their kind, text and fields but carry no detail.
     NoDetail,
+    /// Errors keep their kind, text and fields, but their detail is of
+    /// another of Go's types: a duplicate's is a conflict, a conflict's a
+    /// duplicate, and a not-found's a duplicate at the sequence not found.
+    DetailOfAnotherType,
+    /// Errors keep their kind, text and fields, but the detail of a
+    /// duplicate or a conflict at no sequence names the sequence 1.
+    DetailNamesASequence,
+    /// Errors keep their kind, text and fields, but a conflict's detail
+    /// gives the other reason.
+    DetailOtherReason,
     /// Errors with no existing sequence carry the sequence 1.
     InventedExistingSeq,
     /// Errors carry no conflict reason.

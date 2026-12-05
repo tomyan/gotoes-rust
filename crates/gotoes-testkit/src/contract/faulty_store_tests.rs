@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_core::Stream;
 use gotoes::{
-    ConsistentSnapshotStore, Delivery, Event, EventBatch, EventParams, EventStore, Filter,
-    IdempotencyConflictReason, Payload, QueryOptions, Seq, SnapshotError, Start, StoreError,
-    StoreErrorDetail, StoreErrorKind,
+    ConsistentSnapshotStore, Delivery, Event, EventAlreadyExists, EventBatch, EventParams,
+    EventStore, Filter, IdempotencyConflict, IdempotencyConflictReason, Payload, QueryOptions, Seq,
+    SnapshotError, Start, StoreError, StoreErrorDetail, StoreErrorKind,
 };
 use gotoes_memorystore::{MemoryStore, QueryStream};
 
@@ -142,12 +142,60 @@ impl FaultyStore {
 pub(in crate::contract) struct FaultyError {
     inner: gotoes_memorystore::Error,
     fault: Fault,
+    /// The detail the fault gives in place of the memory store's.
+    changed: Option<ChangedDetail>,
+}
+
+/// A detail of one of Go's types that the error owns.
+#[derive(Debug)]
+enum ChangedDetail {
+    AlreadyExists(EventAlreadyExists),
+    Conflict(IdempotencyConflict),
 }
 
 impl FaultyError {
-    pub(super) const fn new(inner: gotoes_memorystore::Error, fault: Fault) -> Self {
-        Self { inner, fault }
+    pub(super) fn new(inner: gotoes_memorystore::Error, fault: Fault) -> Self {
+        let changed = changed_detail(inner.detail(), fault);
+        Self {
+            inner,
+            fault,
+            changed,
+        }
     }
+}
+
+/// The detail an error whose detail is `detail` gives under `fault`, where
+/// the fault changes it.
+fn changed_detail(detail: Option<StoreErrorDetail<'_>>, fault: Fault) -> Option<ChangedDetail> {
+    let other = |reason| match reason {
+        IdempotencyConflictReason::PayloadDiffers => IdempotencyConflictReason::SchemaTypeDiffers,
+        _ => IdempotencyConflictReason::PayloadDiffers,
+    };
+    let named = |seq: Option<Seq>| seq.or(Some(crate::seq(1)));
+    Some(match (fault, detail?) {
+        (Fault::DetailOfAnotherType, StoreErrorDetail::EventAlreadyExists(error)) => {
+            ChangedDetail::Conflict(IdempotencyConflict::new(
+                error.seq,
+                IdempotencyConflictReason::PayloadDiffers,
+            ))
+        }
+        (Fault::DetailOfAnotherType, StoreErrorDetail::IdempotencyConflict(error)) => {
+            ChangedDetail::AlreadyExists(EventAlreadyExists::new(error.seq))
+        }
+        (Fault::DetailOfAnotherType, StoreErrorDetail::EventNotFound(error)) => {
+            ChangedDetail::AlreadyExists(EventAlreadyExists::new(Some(error.seq)))
+        }
+        (Fault::DetailNamesASequence, StoreErrorDetail::EventAlreadyExists(error)) => {
+            ChangedDetail::AlreadyExists(EventAlreadyExists::new(named(error.seq)))
+        }
+        (Fault::DetailNamesASequence, StoreErrorDetail::IdempotencyConflict(error)) => {
+            ChangedDetail::Conflict(IdempotencyConflict::new(named(error.seq), error.reason))
+        }
+        (Fault::DetailOtherReason, StoreErrorDetail::IdempotencyConflict(error)) => {
+            ChangedDetail::Conflict(IdempotencyConflict::new(error.seq, other(error.reason)))
+        }
+        _ => return None,
+    })
 }
 
 impl fmt::Display for FaultyError {
@@ -173,6 +221,15 @@ impl StoreError for FaultyError {
     }
 
     fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+        match &self.changed {
+            Some(ChangedDetail::AlreadyExists(error)) => {
+                return Some(StoreErrorDetail::EventAlreadyExists(error));
+            }
+            Some(ChangedDetail::Conflict(error)) => {
+                return Some(StoreErrorDetail::IdempotencyConflict(error));
+            }
+            None => {}
+        }
         let dropped = matches!(self.fault, Fault::ErrorsAsOther | Fault::NoDetail);
         self.inner.detail().filter(|_| !dropped)
     }

@@ -256,12 +256,18 @@ async fn repeated<F: StoreFactory>(factory: &F, repeat: Repeat) {
             &None,
             "the sequence of an event repeated within its batch",
         );
-        let carried = match refusal.detail() {
-            Some(StoreErrorDetail::EventAlreadyExists(error)) => Some(error.seq),
-            Some(StoreErrorDetail::IdempotencyConflict(error)) => Some(error.seq),
+        let carried = match (refusal.detail(), repeat.reason) {
+            (Some(StoreErrorDetail::EventAlreadyExists(error)), None) => Some((error.seq, None)),
+            (Some(StoreErrorDetail::IdempotencyConflict(error)), Some(_)) => {
+                Some((error.seq, Some(error.reason)))
+            }
             _ => None,
         };
-        same(&carried, &Some(None), "the sequence the refusal carries");
+        same(
+            &carried,
+            &Some((None, repeat.reason)),
+            "the refusal's detail",
+        );
         same(
             &refusal.conflict_reason(),
             &repeat.reason,
