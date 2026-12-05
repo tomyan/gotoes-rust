@@ -5,6 +5,7 @@
 //! Go reads the clock and draws a ULID inside `newGapMarkerRow`. Here both
 //! are given by the caller, so the functions are pure.
 
+use gotoes::Seq;
 use time::OffsetDateTime;
 
 use crate::TableName;
@@ -42,7 +43,7 @@ pub(crate) struct GapMarkerRow {
 /// The gap marker row for sequence `seq`, found by `processor_id` at
 /// `now`, with `ulid` making its id its own.
 pub(crate) fn new_gap_marker_row(
-    seq: i64,
+    seq: Seq,
     processor_id: &str,
     now: OffsetDateTime,
     ulid: &str,
@@ -69,7 +70,7 @@ pub(crate) fn new_gap_marker_row(
 /// quoted literal. The table name is written unquoted.
 pub(crate) fn no_wait_fill_message(
     table_name: &TableName,
-    seq: i64,
+    seq: Seq,
     now: OffsetDateTime,
     ulid: &str,
 ) -> Result<String, EncodeError> {

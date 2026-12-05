@@ -24,7 +24,8 @@ use tokio_postgres::{Client, Statement};
 /// keeps the 32 shapes used last).
 ///
 /// With the default feature `deadpool`, it is implemented for
-/// [`deadpool_postgres::Pool`], whose connections each keep the statements
+/// [`deadpool_postgres::Pool`](https://docs.rs/deadpool-postgres/0.14.2/deadpool_postgres/type.Pool.html),
+/// whose connections each keep the statements
 /// prepared on them. The methods return futures that are `Send`, and the
 /// store is generic over its source, so no call goes through `dyn`.
 pub trait ConnectionSource: Send + Sync {

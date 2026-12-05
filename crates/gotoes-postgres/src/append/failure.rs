@@ -4,10 +4,12 @@
 //! `sequenceTaken` (`sequence_taken.go`).
 
 use gotoes::EventKey;
+use tokio_postgres::Client;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::Type;
 
 use super::Appender;
+use super::catalogue::AppendCatalogue;
 use super::error::{AppendError, DriverStep, PrimaryKeyReadError};
 use super::prepared::{PreparedBatchEvent, RepeatedKey};
 use super::result::{JsonbText, StoredContent, duplicate_error};
@@ -38,6 +40,31 @@ pub(super) fn taken_sequence_in(detail: &str) -> Option<&str> {
         from = start;
     }
     None
+}
+
+/// The detail of a unique violation of `table_name`'s primary key, read
+/// through `catalogue` on `client`, or `None` for a violation of another
+/// constraint: a violation on the event key is a duplicate event and is
+/// not retried. The caller has checked SQLSTATE 23505. Go: `sequenceTaken`,
+/// after its check for SQLSTATE 23505; the append and the checkpoint's
+/// insert both use it.
+pub(crate) async fn sequence_taken(
+    catalogue: &AppendCatalogue,
+    client: &Client,
+    table_name: &TableName,
+    statement: &tokio_postgres::Error,
+) -> Result<Option<String>, PrimaryKeyReadError> {
+    let primary_key = catalogue.primary_key_name(client, table_name).await?;
+    let server = statement.as_db_error();
+    let constraint = server.and_then(|error| error.constraint()).unwrap_or("");
+    if constraint != primary_key {
+        return Ok(None);
+    }
+    let detail = server.and_then(|error| error.detail()).unwrap_or("");
+    Ok(Some(match taken_sequence_in(detail) {
+        Some(digits) => format!("sequence {digits}"),
+        None => format!("sequence not named by PostgreSQL: {detail}"),
+    }))
 }
 
 impl<R> Appender<'_, R> {
@@ -117,7 +144,7 @@ impl<R> Appender<'_, R> {
                 source: statement,
             };
         }
-        match self.sequence_taken(&statement).await {
+        match sequence_taken(self.catalogue, self.client, self.table_name, &statement).await {
             Err(cause) => {
                 return AppendError::Classify {
                     statement,
@@ -129,30 +156,6 @@ impl<R> Appender<'_, R> {
             Ok(None) => {}
         }
         self.duplicate_after_conflict(batch, statement).await
-    }
-
-    /// The detail of a unique violation on the table's primary key, or
-    /// `None` for a violation of another constraint: a violation on the
-    /// event key is a duplicate event and is not retried. Go:
-    /// `sequenceTaken`, after its check for SQLSTATE 23505.
-    async fn sequence_taken(
-        &self,
-        statement: &tokio_postgres::Error,
-    ) -> Result<Option<String>, PrimaryKeyReadError> {
-        let primary_key = self
-            .catalogue
-            .primary_key_name(self.client, self.table_name)
-            .await?;
-        let server = statement.as_db_error();
-        let constraint = server.and_then(|error| error.constraint()).unwrap_or("");
-        if constraint != primary_key {
-            return Ok(None);
-        }
-        let detail = server.and_then(|error| error.detail()).unwrap_or("");
-        Ok(Some(match taken_sequence_in(detail) {
-            Some(digits) => format!("sequence {digits}"),
-            None => format!("sequence not named by PostgreSQL: {detail}"),
-        }))
     }
 
     /// The duplicate for the first batch position whose key is stored,

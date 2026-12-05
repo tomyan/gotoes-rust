@@ -7,8 +7,18 @@ use gotoes::PreparedEvent;
 use time::OffsetDateTime;
 
 use crate::append::{AppendCatalogue, AppendError, Appended, Appender, Cached};
+use crate::persisted_watermark::PersistedWatermark;
 use crate::statement_cache::AppendStatementCache;
 use crate::{ConnectionSource, TableName};
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the store's readers, slices E3 and E5, call it; until then only its tests do"
+    )
+)]
+mod watermark;
 
 /// A GoToES event store on one PostgreSQL table. Go: `postgresstore.Store`.
 ///
@@ -73,6 +83,16 @@ struct StoreParts<S> {
     /// The shapes of append statement kept prepared. Go:
     /// `appendStatements`.
     statements: AppendStatementCache,
+    /// The highest persisted watermark the store has loaded or recorded.
+    /// Go: the endpoint's `persisted`; the store has one endpoint.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the store's readers, slices E3 and E5, read it; until then only its tests do"
+        )
+    )]
+    watermark: PersistedWatermark,
 }
 
 impl<S: ConnectionSource> PostgresStore<S> {
@@ -90,6 +110,7 @@ impl<S: ConnectionSource> PostgresStore<S> {
                 table_name,
                 catalogue: AppendCatalogue::default(),
                 statements: AppendStatementCache::default(),
+                watermark: PersistedWatermark::default(),
             },
         }
     }

@@ -1,6 +1,7 @@
 //! The erasure statements and rules against `golden/postgres_erasure.json`:
 //! every case the Go generator recorded, compared byte for byte.
 
+use gotoes::Seq;
 use serde::Deserialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -10,6 +11,7 @@ use super::expired::{ERASURE_BATCH_SIZE, erase_expired_statement, erasure_overdu
 use super::expiry::{EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_MARGIN, erasable_before};
 use super::scope::validate_erase_scope;
 use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
+use crate::fixture_tests::seq;
 
 #[derive(Deserialize)]
 struct Golden {
@@ -146,9 +148,13 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
         57,
         "the number of cases the generator writes"
     );
-    let mut refused = 0;
+    let (mut refused, mut below_zero) = (0, 0);
     for case in &golden.erase_expired {
         let Some(table) = accepted_table(&case.table, &mut refused) else {
+            continue;
+        };
+        let Ok(watermark) = as_seq(case.watermark) else {
+            below_zero += 1;
             continue;
         };
         // Go's store reads the clock itself, so the generator recorded its
@@ -156,7 +162,7 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
         // the erasable_before table stands in for it.
         for clock in &golden.erasable_before {
             let result =
-                erase_expired_statement(&table, time(&clock.now), case.watermark, case.batch_size);
+                erase_expired_statement(&table, time(&clock.now), watermark, case.batch_size);
 
             let expected = case.sent.as_ref().map(|sent| Sent {
                 sql: sent.sql.clone(),
@@ -171,7 +177,18 @@ fn given_each_erase_expired_call_go_was_given_then_the_statement_or_refusal_is_g
             assert_eq!(error_text(&result), case.error);
         }
     }
-    assert_eq!(refused, 15);
+    assert_eq!((refused, below_zero), (15, 12));
+}
+
+/// The watermark or bound Go was given, as this port takes it: 0 is none,
+/// and one below 0 has no form (founder decision 36), so the case goes:
+/// `Err` of it.
+fn as_seq(go: i64) -> Result<Option<Seq>, i64> {
+    match go {
+        ..0 => Err(go),
+        0 => Ok(None),
+        _ => Ok(Some(seq(go))),
+    }
 }
 
 fn expected_args(recorded: &[String], erasable_before: &str) -> Vec<String> {
@@ -185,12 +202,16 @@ fn expected_args(recorded: &[String], erasable_before: &str) -> Vec<String> {
 fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
     let cases = golden().erasure_overdue;
     assert_eq!(cases.len(), 40, "the number of cases the generator writes");
-    let mut refused = 0;
+    let (mut refused, mut below_zero) = (0, 0);
     for case in cases {
         let Some(table) = accepted_table(&case.table, &mut refused) else {
             continue;
         };
-        let statement = erasure_overdue_statement(&table, time(&case.now), case.bound);
+        let Ok(bound) = as_seq(case.bound) else {
+            below_zero += 1;
+            continue;
+        };
+        let statement = erasure_overdue_statement(&table, time(&case.now), bound);
 
         assert_eq!(
             sent(&statement),
@@ -200,7 +221,7 @@ fn given_each_erasure_overdue_read_go_was_given_then_the_statement_is_gos() {
             case.now
         );
     }
-    assert_eq!(refused, 15);
+    assert_eq!((refused, below_zero), (15, 2));
 }
 
 #[test]
