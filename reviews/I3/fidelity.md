@@ -1,30 +1,29 @@
-Commit: 5100690fcbbbc4517a30c0eb5e041c57cc595d05
-Verdict: fail
+Commit: a806511372123a9074d72d4e06cca10b17d62523
+Verdict: pass
 
-Fidelity review of slice I3 (idiom pass of `gotoes-server`, and decision 31's removal of limits from `gotoes-protocol`), at 5100690 against base a2189b5. Go checkout `/home/user/gotoes` at d9c89c7, read only.
+Second-round fidelity review of slice I3 at a806511, base a2189b5. The first round was at 5100690 (fail: F1, with lesser findings F2 and F3). Go checkout `/home/user/gotoes` at d9c89c7, read only. I read `git diff 5100690 a806511 -- crates MAPPING.md`.
 
-Run: `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-server -p gotoes-protocol`: 190 tests run, 190 passed, 0 skipped (0.57 s).
+Run: `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-server -p gotoes-protocol`: 190 tests run, 190 passed, 0 skipped.
 
-## Finding that fails the slice
+## First-round findings
 
-**F1. The golden stream table skips 36 cases it could check, and the stated reason does not cover them (weakened).** `crates/gotoes-server/src/table_tests.rs`, `given_each_configuration_and_last_event_id_then_the_stream_options_are_gos`, builds the header with `HeaderValue::from_str`, which accepts only visible ASCII and tab (http 1.x `is_valid_ascii`). The 90 cases it counts as `NOT_A_HEADER` are five IDs times the 18 masks with a form:
+- **F1 (fail): answered.** `table_tests.rs` builds the header with `HeaderValue::from_bytes(id.as_bytes())`. The 36 cases of `"٧"` and `"７"` are checked against Go again: they reach `StreamRequestError::LastEventIdNotText` and are compared by status (400) and text (`invalid Last-Event-ID`). Only the 54 cases holding a line feed or a NUL are skipped, and each of them is asserted to be refused by Go. I recomputed from `golden/sse_internal.json`: `NOT_A_HEADER` = 54 and `REFUSED` = 522, matching the constants.
+- **F2: answered.** The `MAPPING.md` row for `sse.streamOptions` now says 878 of 2972 cases (2972 − 2040 − 54 = 878), and gives the reason for the 54 skips correctly.
+- **F3: unchanged, and each point is recorded in `MAPPING.md` or `TIDY.md`.** The following are asserted without Go basis:
+  - status 500 for the historical-read refusals (`TIDY.md` 2026-12-05 items 1 and 2);
+  - `StreamRequestError`'s `Display` ignores a width, while the name enums honour width and precision;
+  - `DEFAULT_HEARTBEAT` is 15 s (`PROTOCOL.md` section 11, decision 31);
+  - the texts of `NonZeroDuration`, `ZeroDurationError` and `Error` (decisions 4 and 23 (b));
+  - `RequestLimits` (decision 31);
+  - `wait_timeout` lowering the default to a lower cap (`TIDY.md` item 3).
 
-- `"\n"`, `"7\n"`, `"\x00"` (54 cases): no `HeaderValue` can hold them. Justified.
-- `"٧"` (U+0667) and `"７"` (U+FF17) (36 cases): `HeaderValue::from_bytes` holds them, and the slice's own `resume/tests.rs` (`given_a_value_that_is_not_visible_ascii_then_it_is_refused_as_not_text`) builds exactly these two values that way. These are the inputs of the `LastEventIdNotText` path. Go answers 400 `invalid Last-Event-ID` for them.
+## Changes since the first round
 
-At base a2189b5 the table test passed the ID as `&str` and checked all 36 against Go. At this commit they are skipped. The assertion message ("the IDs no header holds") and the `MAPPING.md` row for `sse.streamOptions` ("whose header value `HeaderValue` can hold (it cannot hold a line feed or a NUL ...)") both give a reason that is false for these 36. The hand test covers the same two inputs and the same result, but only for `QueryOptions::default()`, not for the 18 configured masks. Fix: build the header with `HeaderValue::from_bytes(id.as_bytes())` so that only the LF and NUL IDs are skipped. The counts would then be `NOT_A_HEADER = 54` and `REFUSED = 522`. I recomputed both independently from `golden/sse_internal.json`.
+- `request_error/tests.rs` gains a `LastEventIdNotText` row (400, `invalid Last-Event-ID`, no source). This matches Go, whose `ParseInt` refuses such bytes with the same 400 and text.
+- `non_zero_duration/tests.rs` and `table_tests.rs` now name the Go config tests they stand for (`TestNewHandler_GivenIncompleteConfig_...` case "non-positive heartbeat"; `TestNewHandler_GivenConflictingStartSelectors_...`). This follows the `CLAUDE.md` rule.
+- The doc-comment changes in `limits.rs`, `observability.rs`, `request_error.rs` and `resume.rs` change no behaviour. The new wording (a tab is text, then refused by `Seq::from_str` as `InvalidLastEventId`) agrees with `resume/tests.rs`, which refuses `"\t"` and `"\t7"`. It also agrees with Go, whose `ParseInt` refuses them with the same 400.
 
-## Lesser findings (do not fail on their own)
-
-**F2. The `MAPPING.md` count is wrong.** The `sse.streamOptions` row says the function is "Checked against Go for the 2972 cases of `golden/sse_internal.json` whose configured options have a form here and whose header value `HeaderValue` can hold". 2972 is the table's total. Of those, 2040 have no configured form and 90 are skipped as not a header, so 842 are checked. After the F1 fix, 878 would be checked.
-
-**F3. Rust tests assert behaviour that no Go test or Go source supports.** Each item below is recorded in `MAPPING.md` or `TIDY.md`, so none is unsanctioned. I list them because the brief asks for them.
-- `StreamRequestError::FromPrimaryOnLiveQuery` and `AtLeastSequenceOnLiveQuery` give status 500 (`resume/tests.rs`, `request_error/tests.rs`, and `table_tests.rs` through `want_for`). Go has no status for these: it answers 200 and then closes with `stream_error`. Rust also refuses them before authorisation. Open for the founder in `TIDY.md` 2026-12-05 items 1 and 2.
-- `request_error/tests.rs::given_a_width_then_the_text_is_written_as_it_is` asserts that `Display` ignores a width. No Go basis. It is also the reverse of `ObservationKind`/`CloseReason`, whose `Display` honours width and precision (`observability/tests.rs::given_a_width_or_a_precision...`). That second behaviour is Rust-only too, though it matches Go `fmt` on string types. `MAPPING.md` records it.
-- `StreamSettings::DEFAULT_HEARTBEAT` is 15 s. Go has no default heartbeat. The value comes from `PROTOCOL.md` section 11 and decision 31.
-- `NonZeroDuration`, `ZeroDurationError` ("duration must be greater than zero"), and `Error`'s texts ("stream request refused", "duration refused") have no Go basis. They come from decisions 4 and 23 (b).
-- `RequestLimits` and its defaults (16 MiB, 1000, 60 s) have no Go basis. They come from `PROTOCOL.md` section 11 and decision 31.
-- `gotoes_protocol::wait_timeout(requested, cap)`: `given_a_cap_below_the_default_then_the_default_is_lowered_to_it` has no Go basis. See `TIDY.md` 2026-12-05 item 3.
+Nothing is missing or weakened.
 
 ## Go tests and their status
 
@@ -90,7 +89,7 @@ At base a2189b5 the table test passed the ID as `&str` and checked all 36 agains
 |---|---|---|
 | `sse_internal.json` `heartbeat_hex` | ported | `given_the_heartbeat_frame_then_it_is_gos` |
 | `sse_internal.json` `frames` (206) | ported | `given_each_event_then_its_frame_is_gos`. Skips 3 (sequences 0, -1, `i64::MIN`), which `Seq` cannot hold. Justified (row `sse.eventFrame`) |
-| `sse_internal.json` `stream` (2972) | **weakened** | `given_each_configuration_and_last_event_id_...`. `WITHOUT_FORM` 2040 (954 masks × 2, plus masks 31, 95, 1023 × 44) is justified. `HISTORICAL_REFUSED` 120 is checked by status and text. `NOT_A_HEADER` 90 is justified for only 54; see F1 |
+| `sse_internal.json` `stream` (2972) | ported | `given_each_configuration_and_last_event_id_...`: 878 checked. `WITHOUT_FORM` 2040 (954 masks × 2, plus masks 31, 95, 1023 × 44) is justified. `NOT_A_HEADER` 54 (`"\n"`, `"7\n"`, `"\x00"` × 18 masks with a form) is justified: no `HeaderValue` holds them, and each is asserted to be refused by Go. `REFUSED` 522, including the 36 cases of `"٧"` and `"７"` (now read through `HeaderValue::from_bytes`, so they reach `LastEventIdNotText`), is compared with Go by status and text. `HISTORICAL_REFUSED` 120 is checked by status and text. I recomputed every count from the golden file |
 | `sse_internal.json` `resume` (1044) | ported | `given_each_configuration_and_sequence_...` through `with_start`. `RESUME_WITHOUT_FORM` 959 and `RESUME_BELOW_ONE` 9 (masks 0, 1, 136 × sequences 0, -5, `i64::MIN`) are justified: `streamOptions` never passes a negative sequence, and sequence 0 is covered by the stream table's `"0"`, `"-0"`, `"+0"` IDs |
 | `sse.json` `close_reasons`, `observation_types` | ported | `given_each_close_reason_...`, `given_each_observation_type_...` |
 | `sse.json` default limits | ported | `given_the_default_limits_then_they_are_gos` |
