@@ -1,5 +1,12 @@
-Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
+Commit: 80e17d92a41323904a35f3a37c24c31932e4a050
 Verdict: pass
+
+This report is confirmed again on merge commit 80e17d9, which merges origin/main at 54f6a9d (tidy-T5) into slice-I3 at 9b3ffc0. 9b3ffc0 differs from 51eaeed only in `reviews/`. The merge changes nothing of slice I3's behaviour or surface:
+- `git diff 54f6a9d 80e17d9 -- crates` equals `git diff a2189b5 51eaeed -- crates`, except for the blob hashes and two context lines in `gotoes-protocol`'s `lib.rs` and `public-surface.txt`, which show T5's renames (`crate_error` to `error`, `error` to `error_body`);
+- the `MAPPING.md` changes are identical;
+- in `TIDY.md`, the merge adds only the I3 section (and drops one blank line).
+
+`CARGO_BUILD_JOBS=4 timeout 1500 scripts/check full` exited 0 at 80e17d9, run in a clean detached worktree.
 
 This report is confirmed on 51eaeed because `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, and 51eaeed adds item 6 to `TIDY.md` "2026-12-05, slice I3". `git diff --stat a806511 51eaeed` shows that 51eaeed differs from a806511 only in `TIDY.md` and `reviews/`. Item 6 records the adversary's capped survivor: no test asserts that a tab is refused as `InvalidLastEventId`. It states correctly what the documentation says (`request_error.rs:44-47`), and it changes no code, row or public item, so the verdict below stands.
 

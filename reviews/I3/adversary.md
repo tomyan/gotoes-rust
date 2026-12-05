@@ -1,9 +1,11 @@
-Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
+Commit: 80e17d92a41323904a35f3a37c24c31932e4a050
 Verdict: capped
 
 # Adversary review, slice I3, round 2 (the last round)
 
 This is a confirm, not a third round. The review of round 2 was made at a806511. Commit 51eaeed differs from a806511 only in `TIDY.md` and `reviews/`. Its `TIDY.md` adds item 6 of "2026-12-05, slice I3", the m22 entry below, and that entry names `reviews/I3/adversary.md`, class (b) and the test that would refuse the variant. `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, so this report is confirmed on the commit that holds the entry. The code and tests are those of a806511, so the findings below hold unchanged.
+
+A second confirm, also not a new round, was made on 80e17d9. That commit merges origin/main at 54f6a9d (tidy-T5) into slice-I3. `git diff 54f6a9d 80e17d9 -- crates` and `git diff a2189b5 51eaeed -- crates` add and remove the same lines. They differ only in unchanged context lines: two `pub use` lines of `crates/gotoes-protocol/src/lib.rs` and `public-surface.txt`, which tidy-T5 renamed on main. `TIDY.md` at 80e17d9 still holds item 6, which names `reviews/I3/adversary.md`, class (b) and the test. `cargo nextest run --workspace` at 80e17d9 runs 1032 tests and all pass. So the findings below hold unchanged.
 
 Base a2189b5. Round 1 reviewed 5100690 and passed with one class (c) survivor (m15). Since then, 3b3a39f has changed documentation and the golden stream test, which now builds the header with `HeaderValue::from_bytes`. a806511 has added a `LastEventIdNotText` row with no source. The library code's behaviour is unchanged.
 

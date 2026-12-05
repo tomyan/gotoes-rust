@@ -1,5 +1,7 @@
-Commit: 51eaeed1aa1eda70627e52d679a05d7b10b56c44
+Commit: 80e17d92a41323904a35f3a37c24c31932e4a050
 Verdict: pass
+
+Confirmed on the merge commit 80e17d9, which merges origin/main at 54f6a9d (branch tidy-T5) into slice-I3 at 9b3ffc0. `git diff 54f6a9d 80e17d9 -- crates` has the same 29 files and the same 1659 insertions and 757 deletions as `git diff a2189b5 9b3ffc0 -- crates`. The two diffs differ only in blob hashes and in two context lines of `crates/gotoes-protocol/src/lib.rs` and `crates/gotoes-protocol/public-surface.txt`, where main renamed `crate_error`/`error` to `error`/`error_body`. So no test of slice I3 was lost. `git diff a806511 9b3ffc0 -- crates MAPPING.md golden` is empty. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-server -p gotoes-protocol` at 80e17d9: 190 run, 190 passed, 0 skipped. The verdict stands.
 
 Confirmed on 51eaeed, which holds TIDY.md item 6 of "2026-12-05, slice I3". `scripts/review-check` refuses any change outside `reviews/` after the reviewed commit, so each reviewer confirms on the commit that holds that entry. `git diff a806511 51eaeed` changes only `TIDY.md` and `reviews/`; no code, test, golden table or `MAPPING.md` row changed. The verdict below was reached at a806511 and stands. Item 6 records the adversary's surviving mutant: a tab in `Last-Event-ID` refused as `LastEventIdNotText` in place of `InvalidLastEventId`. Go has no such variant, and both variants give Go's 400 and `invalid Last-Event-ID`, so the item changes no Go behaviour that the tests must keep.
 
