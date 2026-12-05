@@ -118,18 +118,12 @@ src/error_body.rs: impl ErrorBody {
 src/error_body.rs: #[must_use]
 src/error_body.rs: pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
 src/error_body.rs: pub fn decode(status: StatusCode, body: &[u8]) -> Result<Self, ErrorDecodeError> {
-src/error_body.rs: impl<'de> Deserialize<'de> for Body {
 src/error_body.rs: impl Serialize for ErrorBody {
-src/error_body.rs: impl Serialize for Detail<'_> {
 src/error_body.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body.rs: pub struct ErrorDecodeError {
 src/error_body.rs: impl fmt::Display for ErrorDecodeError {
 src/error_body.rs: impl std::error::Error for ErrorDecodeError {}
 src/error_body.rs: impl StoreError for ErrorDecodeError {
-src/fields.rs: impl<'de> Visitor<'de> for ObjectVisitor {
-src/fields.rs: impl<'de> Deserialize<'de> for Object {
-src/fields.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-src/fields.rs: impl Fields {
 src/health.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 src/health.rs: #[non_exhaustive]
 src/health.rs: pub struct HealthResponse {
@@ -202,7 +196,6 @@ src/seq_ref.rs: pub fn into_parts(self) -> (AppendRequest, Vec<SeqRefMarker>) {
 src/seq_ref.rs: impl TryFrom<BatchRequest> for CheckedBatch {
 src/wire_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 src/wire_name.rs: pub struct WireName<T>(Name<T>);
-src/wire_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 src/wire_name.rs: impl<T> WireName<T> {
 src/wire_name.rs: #[must_use]
 src/wire_name.rs: pub const fn known(&self) -> Option<&T> {

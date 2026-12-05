@@ -1,6 +1,4 @@
 src/append.rs: impl<C: Clock> MemoryStore<C> {
-src/append.rs: impl<'s> Batch<'s> {
-src/append.rs: impl Written {
 src/erasure.rs: impl<C> MemoryStore<C> {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
@@ -42,13 +40,10 @@ src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<PrepareError> for Error {
-src/latest_schema.rs: impl LatestSchemaBoundaries {
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use lifecycle::StartError;
 src/lib.rs: pub use store::MemoryStore;
 src/lib.rs: pub use stream::QueryStream;
-src/lifecycle.rs: #[derive(Default)]
-src/lifecycle.rs: #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 src/lifecycle.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/lifecycle.rs: #[non_exhaustive]
 src/lifecycle.rs: pub enum StartError {
@@ -57,23 +52,13 @@ src/lifecycle.rs: Closed,
 src/lifecycle.rs: NoRuntime,
 src/lifecycle.rs: impl fmt::Display for StartError {
 src/lifecycle.rs: impl std::error::Error for StartError {}
-src/lifecycle.rs: impl Lifecycle {
 src/lifecycle.rs: impl<C: Clock + 'static> MemoryStore<C> {
 src/lifecycle.rs: pub fn start(&self) -> Result<(), StartError> {
 src/lifecycle.rs: impl<C> MemoryStore<C> {
 src/lifecycle.rs: pub fn close(&self) {
-src/live.rs: #[derive(Default)]
 src/live.rs: impl<C: Clock + 'static> MemoryStore<C> {
-src/live.rs: impl Subscribers {
-src/live.rs: impl Subscription {
-src/live.rs: impl<C: Clock> LiveRead<C> {
-src/live.rs: impl<C> LiveRead<C> {
-src/live.rs: impl<C> Drop for LiveRead<C> {
 src/query.rs: impl<C: Clock + 'static> MemoryStore<C> {
-src/selection.rs: impl Selection {
 src/store.rs: pub struct MemoryStore<C = SystemClock> {
-src/store.rs: #[derive(Default)]
-src/store.rs: impl State {
 src/store.rs: impl MemoryStore {
 src/store.rs: #[must_use]
 src/store.rs: pub fn new() -> Self {
@@ -81,7 +66,6 @@ src/store.rs: impl<C: Clock> MemoryStore<C> {
 src/store.rs: #[must_use]
 src/store.rs: pub fn with_clock(clock: C) -> Self {
 src/store.rs: impl<C> MemoryStore<C> {
-src/store.rs: impl<C> Shared<C> {
 src/store.rs: impl<C: Clock + Default> Default for MemoryStore<C> {
 src/store.rs: impl<C> Clone for MemoryStore<C> {
 src/store.rs: impl<C> fmt::Debug for MemoryStore<C> {
