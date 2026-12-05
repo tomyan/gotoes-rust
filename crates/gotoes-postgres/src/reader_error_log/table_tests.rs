@@ -10,15 +10,15 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 use crate::reader_error::golden_tests::{
-    Attribute, LevelCase, NOT_DUE, after, cause, golden, moment, nanoseconds, next, report, since,
-    step_with,
+    Attribute, LevelCase, NOT_DUE, after, cause, golden, instant_of, moment, nanoseconds, next,
+    report, since, step_with, watermark,
 };
 use crate::reader_error_log::{
     ERASURE_OVERDUE_ALERT, LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level,
     default_log_record,
 };
 use crate::table_name::tests::table_name;
-use crate::{Next, ReaderError, ReaderStep};
+use crate::{Next, ReaderFailure, ReaderStep};
 
 /// The name Go's `slog.Level.String` gives each level, matched with no
 /// wildcard.
@@ -29,18 +29,20 @@ fn go_name(level: LogLevel) -> &'static str {
     }
 }
 
-/// The `ReaderError` the generator's `zzLevels` builds for a case.
-fn reader_error(case: &LevelCase) -> ReaderError {
+/// The `ReaderFailure` the generator's `zzLevels` builds for a case.
+fn reader_error(case: &LevelCase) -> ReaderFailure {
     let (step_name, unrecoverable, lasted, overdue, previous, unknown, ..) = case;
-    ReaderError {
+    ReaderFailure {
         table: table_name("quote_events"),
         cause: cause("carrier database refused the connection"),
-        watermark: 7,
+        watermark: watermark(7),
         since: since(),
         at: after(*lasted),
         attempt: NonZeroU32::new(4).expect("not zero"),
         step: step_with(step_name, report(*overdue, *previous, *unknown)),
         next: next(8_000_000_000, *unrecoverable),
+        since_instant: instant_of(since()),
+        at_instant: instant_of(after(*lasted)),
     }
 }
 
@@ -121,7 +123,12 @@ fn value(attribute: &Attribute, step: ReaderStep) -> LogValue {
 fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_order() {
     let records = golden().records;
     let mut steps = BTreeSet::new();
-    for record in &records {
+    // A watermark below 0 has no Rust form (decision 25, slice I5b).
+    let with_rust_form: Vec<_> = records
+        .iter()
+        .filter(|record| record.input.watermark >= 0)
+        .collect();
+    for record in &with_rust_form {
         let input = record.input.to_rust();
         let logged = default_log_record(&input);
         let expected: Vec<(&str, LogValue)> = record
@@ -135,7 +142,7 @@ fn given_every_whole_record_then_each_attribute_has_gos_key_and_value_in_gos_ord
         assert_eq!(logged.attributes, expected, "{}", record.name);
         steps.insert(input.step.as_str());
     }
-    assert_eq!(records.len(), 15);
+    assert_eq!((records.len(), with_rust_form.len()), (15, 12));
     assert_eq!(
         steps,
         BTreeSet::from(["read", "fill", "checkpoint", "erase"])

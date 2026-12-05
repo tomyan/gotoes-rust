@@ -10,13 +10,13 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use crate::reader_error::golden_tests::{NOT_DUE, cause};
+use crate::reader_error::golden_tests::{NOT_DUE, cause, instant_of, watermark};
 use crate::reader_error_log::{
     ERASURE_OVERDUE_ALERT, LogLevel, LogRecord, LogValue, READER_ERROR_ESCALATION,
     default_log_level, default_log_record, erasure_overdue_alerting, problem_escalated,
 };
 use crate::table_name::tests::table_name;
-use crate::{ErasureOverdue, ErasureReport, Next, ReaderError, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderStep};
 
 const SECOND: Duration = Duration::from_secs(1);
 const NANOSECOND: Duration = Duration::from_nanos(1);
@@ -33,16 +33,18 @@ fn less(duration: Duration, by: Duration) -> Duration {
 /// before this attempt. Go's helper leaves `Step` empty, which this type
 /// cannot hold; the default handler treats the empty step as it treats
 /// `read`, so the step here is `Read`.
-fn failed_for(lasted: Duration) -> ReaderError {
-    ReaderError {
+fn failed_for(lasted: Duration) -> ReaderFailure {
+    ReaderFailure {
         table: table_name("events"),
         cause: cause("fill gap at sequence 8: refused"),
-        watermark: 7,
+        watermark: watermark(7),
         since: SINCE,
         at: SINCE + lasted,
         attempt: NonZeroU32::new(4).expect("not zero"),
         step: ReaderStep::Read,
         next: Next::RetryIn(8 * SECOND),
+        since_instant: instant_of(SINCE),
+        at_instant: instant_of(SINCE + lasted),
     }
 }
 
@@ -89,15 +91,15 @@ fn given_a_problem_younger_than_the_threshold_then_it_logs_at_warn_naming_the_fa
 // is checked in `database_tests::reader_error_tests`, which can make one.
 #[test]
 fn given_a_cause_then_the_error_attribute_is_its_text_in_every_record() {
-    let retried = ReaderError {
+    let retried = ReaderFailure {
         cause: cause("erase expired quotes: permission denied"),
         ..failed_for(SECOND)
     };
-    let stopped = ReaderError {
+    let stopped = ReaderFailure {
         next: Next::Stopped,
         ..retried.clone()
     };
-    let run = ReaderError {
+    let run = ReaderFailure {
         step: ReaderStep::Erase(NOT_DUE),
         ..retried.clone()
     };
@@ -115,7 +117,7 @@ fn given_a_cause_then_the_error_attribute_is_its_text_in_every_record() {
 // holds; the erasure loop sets a minute.
 #[test]
 fn given_a_failed_erasure_run_with_another_delay_then_retry_in_is_that_delay() {
-    let run = ReaderError {
+    let run = ReaderFailure {
         step: ReaderStep::Erase(NOT_DUE),
         next: Next::RetryIn(90 * SECOND),
         ..failed_for(SECOND)
@@ -132,7 +134,7 @@ fn given_a_failed_erasure_run_with_another_delay_then_retry_in_is_that_delay() {
 // Go: TestDefaultOnReaderError_GivenACheckpointFailure_ThenItSaysLiveReadsGoOn
 #[test]
 fn given_a_checkpoint_failure_then_it_says_live_reads_go_on() {
-    let reader_error = ReaderError {
+    let reader_error = ReaderFailure {
         step: ReaderStep::Checkpoint,
         ..failed_for(SECOND)
     };
@@ -151,7 +153,7 @@ fn given_a_checkpoint_failure_then_it_says_live_reads_go_on() {
 // Go: TestDefaultOnReaderError_GivenAReadFailure_ThenItSaysLiveReadsWait
 #[test]
 fn given_a_read_failure_then_it_says_live_reads_wait() {
-    let reader_error = ReaderError {
+    let reader_error = ReaderFailure {
         step: ReaderStep::Fill,
         ..failed_for(SECOND)
     };
@@ -178,7 +180,7 @@ fn given_a_problem_that_has_lasted_the_threshold_then_it_logs_at_error() {
 // Go: TestDefaultOnReaderError_GivenAnUnrecoverableFailure_ThenItLogsAtErrorThatTheReaderStopped
 #[test]
 fn given_an_unrecoverable_failure_then_it_logs_at_error_that_the_reader_stopped() {
-    let reader_error = ReaderError {
+    let reader_error = ReaderFailure {
         next: Next::Stopped,
         ..failed_for(Duration::ZERO)
     };
@@ -207,7 +209,7 @@ fn failed_run(
     previous: Duration,
     unknown: bool,
     lasted: Duration,
-) -> ReaderError {
+) -> ReaderFailure {
     let report = ErasureReport {
         overdue: if unknown {
             ErasureOverdue::Unknown
@@ -216,7 +218,7 @@ fn failed_run(
         },
         previous: (!previous.is_zero()).then(|| measured(previous)),
     };
-    ReaderError {
+    ReaderFailure {
         step: ReaderStep::Erase(report),
         next: Next::RetryIn(60 * SECOND),
         ..failed_for(lasted)
@@ -303,14 +305,16 @@ fn given_a_failed_erasure_run_then_it_names_the_overdue_age() {
 const AGREEMENT_SINCE: OffsetDateTime = datetime!(2026-10-15 12:00:00 UTC);
 
 /// The fields the Go agreement tests give every attempt.
-fn agreement(reader_error: &ReaderError, cause: &str, lasted: Duration) -> ReaderError {
-    ReaderError {
+fn agreement(reader_error: &ReaderFailure, cause: &str, lasted: Duration) -> ReaderFailure {
+    ReaderFailure {
         table: table_name("agreement_events"),
         cause: self::cause(cause),
-        watermark: 0,
+        watermark: None,
         since: AGREEMENT_SINCE,
         at: AGREEMENT_SINCE + lasted,
         attempt: NonZeroU32::new(2).expect("not zero"),
+        since_instant: instant_of(AGREEMENT_SINCE),
+        at_instant: instant_of(AGREEMENT_SINCE + lasted),
         ..reader_error.clone()
     }
 }
@@ -330,7 +334,7 @@ fn given_an_attempt_of_a_reader_problem_then_it_is_logged_at_error_exactly_when_
     ];
     for step in [ReaderStep::Read, ReaderStep::Fill, ReaderStep::Checkpoint] {
         for (lasted, level) in lasted {
-            let attempt = ReaderError {
+            let attempt = ReaderFailure {
                 next: Next::RetryIn(SECOND),
                 step,
                 ..failed_for(lasted)
@@ -343,7 +347,7 @@ fn given_an_attempt_of_a_reader_problem_then_it_is_logged_at_error_exactly_when_
                 level,
                 "{step} {lasted:?}"
             );
-            let escalated = problem_escalated(reader_error.since, reader_error.at);
+            let escalated = problem_escalated(reader_error.since_instant, reader_error.at_instant);
             assert_eq!(escalated, level == LogLevel::Error, "{step} {lasted:?}");
         }
     }
@@ -387,17 +391,18 @@ fn given_a_failed_erasure_run_then_it_is_logged_at_error_exactly_when_the_overdu
 #[test]
 fn given_a_problem_then_it_has_escalated_once_it_has_lasted_five_minutes() {
     assert_eq!(READER_ERROR_ESCALATION, 5 * 60 * SECOND);
-    let just_under = SINCE + less(READER_ERROR_ESCALATION, NANOSECOND);
-    assert!(!problem_escalated(SINCE, SINCE));
-    assert!(!problem_escalated(SINCE, just_under));
-    assert!(problem_escalated(SINCE, SINCE + READER_ERROR_ESCALATION));
+    let since = instant_of(SINCE);
+    let just_under = since + less(READER_ERROR_ESCALATION, NANOSECOND);
+    assert!(!problem_escalated(since, since));
+    assert!(!problem_escalated(since, just_under));
+    assert!(problem_escalated(since, since + READER_ERROR_ESCALATION));
     assert!(problem_escalated(
-        SINCE,
-        SINCE + READER_ERROR_ESCALATION + NANOSECOND
+        since,
+        since + READER_ERROR_ESCALATION + NANOSECOND
     ));
-    // An attempt that ended before the problem began, as a clock set back
-    // gives, has not escalated.
-    assert!(!problem_escalated(SINCE + READER_ERROR_ESCALATION, SINCE));
+    // Readings taken out of order count as no time, as Go's negative
+    // duration is below the escalation.
+    assert!(!problem_escalated(since + READER_ERROR_ESCALATION, since));
 }
 
 // Go: erasureOverdueAlerting (health_evaluate.go). When the age is unknown
@@ -423,7 +428,7 @@ fn given_a_failed_run_then_the_rule_reads_the_measurements_or_the_time_failing_a
 #[test]
 fn given_a_step_other_than_erase_then_the_overdue_rule_does_not_hold() {
     for step in [ReaderStep::Read, ReaderStep::Fill, ReaderStep::Checkpoint] {
-        let failing_long = ReaderError {
+        let failing_long = ReaderFailure {
             step,
             ..failed_for(10 * ERASURE_OVERDUE_ALERT)
         };
@@ -448,7 +453,7 @@ fn given_a_failed_erasure_run_then_the_previous_age_is_written_as_go_writes_its_
             overdue: ErasureOverdue::By(TWO_HOURS),
             previous: measured,
         };
-        let run = ReaderError {
+        let run = ReaderFailure {
             step: ReaderStep::Erase(report),
             ..failed_for(Duration::ZERO)
         };
@@ -475,7 +480,7 @@ fn given_a_failed_erasure_run_then_the_previous_age_is_written_as_go_writes_its_
 // which Go never stops on.
 #[test]
 fn given_a_stopped_erase_step_then_it_is_logged_as_the_reader_stopped() {
-    let run = ReaderError {
+    let run = ReaderFailure {
         next: Next::Stopped,
         ..failed_run(Duration::ZERO, Duration::ZERO, false, Duration::ZERO)
     };
@@ -487,3 +492,5 @@ fn given_a_stopped_erase_step_then_it_is_logged_as_the_reader_stopped() {
     let keys: Vec<&str> = record.attributes.iter().map(|(key, _)| *key).collect();
     assert_eq!(keys, ["table", "watermark", "error"]);
 }
+
+mod clock_tests;

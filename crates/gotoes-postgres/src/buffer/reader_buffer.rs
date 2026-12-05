@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use gotoes::EventMetadata;
+use gotoes::{EventMetadata, Seq};
 
 use super::event_buffer::{BufferEntry, EventBuffer};
 use super::stats::BufferStats;
@@ -14,13 +14,15 @@ use super::stats::BufferStats;
 pub(crate) struct BufferRead {
     /// The entry found, or why there is none.
     pub(crate) outcome: ReadOutcome,
-    /// The buffer's floor.
-    pub(crate) floor: i64,
+    /// The buffer's floor; `None`, Go's zero, when the buffer holds every
+    /// row at or below the watermark.
+    pub(crate) floor: Option<Seq>,
     /// The number of entries above the entry found, or every entry when
     /// the position is below the floor; zero when nothing was found.
     pub(crate) queued: usize,
-    /// Every matching row at or below it has been read into the buffer.
-    pub(crate) watermark: i64,
+    /// Every matching row at or below it has been read into the buffer;
+    /// `None`, Go's zero, before a row has been.
+    pub(crate) watermark: Option<Seq>,
 }
 
 /// The three results of a read.
@@ -40,21 +42,22 @@ pub(crate) enum ReadOutcome {
 /// into the buffer is in progress.
 #[derive(Debug)]
 pub(crate) struct ReaderBuffer {
-    pub(super) buffer: EventBuffer,
-    /// The highest sequence whose rows the buffer has taken.
-    watermark: i64,
+    buffer: EventBuffer,
+    /// The highest sequence whose rows the buffer has taken; `None` before
+    /// any.
+    watermark: Option<Seq>,
     /// True while a read of rows into the buffer is in progress.
     reading: bool,
     /// The sequences erased during that read, which it must not take.
-    erased_while_reading: HashSet<i64>,
+    erased_while_reading: HashSet<Seq>,
 }
 
 impl ReaderBuffer {
-    /// An empty buffer of the given bound, with the watermark at zero.
+    /// An empty buffer of the given bound, with no watermark.
     pub(crate) fn new(bound: usize) -> Self {
         Self {
             buffer: EventBuffer::new(bound),
-            watermark: 0,
+            watermark: None,
             reading: false,
             erased_while_reading: HashSet::new(),
         }
@@ -76,30 +79,29 @@ impl ReaderBuffer {
     /// Adds one row of a newly proven range, unless it was erased during
     /// the read in progress, and raises the watermark to it either way.
     pub(crate) fn take(&mut self, entry: BufferEntry) {
-        let seq = entry.metadata.seq.get();
+        let seq = entry.metadata.seq;
         self.add_unless_erased(entry);
-        self.watermark = seq;
+        self.watermark = Some(seq);
     }
 
     /// Sets the watermark: to the end of a range whose rows the buffer has
     /// taken (the rows above the last one taken are internal), or to what
     /// the proof at start reached. It is not compared with the watermark
     /// held.
-    pub(crate) fn cover(&mut self, watermark: i64) {
+    pub(crate) fn cover(&mut self, watermark: Option<Seq>) {
         self.watermark = watermark;
     }
 
     /// Fills the buffer at start from the newest rows at or below the
     /// watermark, given newest first, leaving out those erased during the
     /// read. `stopped_early` says the read stopped at a limit, so older
-    /// rows exist: the floor is then one below the oldest row given
-    /// (wrapping at the lowest sequence, as Go's subtraction does), whatever
-    /// the floor was. A read that stopped early gave at least one row; with
+    /// rows exist: the floor is then one below the oldest row given,
+    /// `None` when that row is at 1, whatever the floor was. A read that stopped early gave at least one row; with
     /// none, the floor is left as it is.
     pub(crate) fn prefill(&mut self, newest_first: Vec<BufferEntry>, stopped_early: bool) {
         if let (true, Some(oldest)) = (stopped_early, newest_first.last()) {
-            self.buffer
-                .set_floor(oldest.metadata.seq.get().wrapping_sub(1));
+            let below = Seq::try_from(oldest.metadata.seq.get() - 1).ok();
+            self.buffer.set_floor(below);
         }
         for entry in newest_first.into_iter().rev() {
             self.add_unless_erased(entry);
@@ -108,7 +110,7 @@ impl ReaderBuffer {
 
     /// Removes the erased sequences from the buffer and, while a read is in
     /// progress, keeps them so that the read does not take them.
-    pub(crate) fn drop_erased(&mut self, erased: &HashSet<i64>) {
+    pub(crate) fn drop_erased(&mut self, erased: &HashSet<Seq>) {
         self.buffer.drop_erased(erased);
         if self.reading {
             self.erased_while_reading.extend(erased);
@@ -117,10 +119,11 @@ impl ReaderBuffer {
 
     /// The first entry above `position` that `matches`, or that the
     /// position is below the floor, or that nothing matching is buffered
-    /// above it, with the floor and the watermark of the same state.
+    /// above it, with the floor and the watermark of the same state. A
+    /// `position` of `None`, Go's zero, is below every sequence.
     pub(crate) fn read(
         &self,
-        position: i64,
+        position: Option<Seq>,
         matches: impl Fn(&EventMetadata) -> bool,
     ) -> BufferRead {
         let floor = self.buffer.floor();
@@ -150,10 +153,7 @@ impl ReaderBuffer {
 
     /// Adds the entry unless it was erased during the read in progress.
     fn add_unless_erased(&mut self, entry: BufferEntry) {
-        if !self
-            .erased_while_reading
-            .contains(&entry.metadata.seq.get())
-        {
+        if !self.erased_while_reading.contains(&entry.metadata.seq) {
             self.buffer.add(entry);
         }
     }

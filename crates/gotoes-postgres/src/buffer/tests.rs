@@ -8,6 +8,8 @@ use gotoes::{EventMetadata, Origin, Seq};
 use time::OffsetDateTime;
 
 use super::event_buffer::BufferEntry;
+use super::reader_buffer::ReaderBuffer;
+use super::stats::BufferStats;
 
 mod erasure;
 mod event_buffer;
@@ -48,8 +50,35 @@ fn entries(first: i64, last: i64, size: usize) -> Vec<BufferEntry> {
     (first..=last).map(|seq| entry(seq, size)).collect()
 }
 
-fn set(seqs: &[i64]) -> HashSet<i64> {
-    seqs.iter().copied().collect()
+fn set(seqs: &[i64]) -> HashSet<Seq> {
+    seqs.iter().map(|&seq| self::seq(seq)).collect()
+}
+
+/// The sequence `seq`, which must be 1 or above.
+fn seq(seq: i64) -> Seq {
+    Seq::try_from(seq).expect("a sequence is 1 or more")
+}
+
+/// A position, floor or watermark written as Go writes it: 0 is `None`,
+/// Go's "before the first sequence" (decision 25).
+fn at(seq: i64) -> Option<Seq> {
+    (seq != 0).then(|| self::seq(seq))
+}
+
+/// The buffer's stats, with Go's zeros for "none": `oldest` and `newest`
+/// of 0 are an empty buffer, a `watermark` of 0 is none.
+fn stats(entries: usize, bytes: usize, oldest: i64, newest: i64, watermark: i64) -> BufferStats {
+    BufferStats {
+        entries,
+        bytes,
+        held: (oldest != 0).then(|| seq(oldest)..=seq(newest)),
+        watermark: at(watermark),
+    }
+}
+
+/// The reader's floor, as a read gives it.
+fn floor_of(reader: &ReaderBuffer) -> Option<Seq> {
+    reader.read(None, |_| false).floor
 }
 
 fn every(_: &EventMetadata) -> bool {

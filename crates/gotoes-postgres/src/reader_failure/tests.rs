@@ -7,17 +7,18 @@
 
 use std::error::Error as _;
 use std::num::NonZeroU32;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use crate::reader_error::golden_tests::{Fields, cause, fields};
+use crate::reader_error::golden_tests::{Fields, cause, fields, timestamp, watermark};
 use crate::reader_failure::{
-    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, reader_retry_delay,
+    FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, Timestamp,
+    reader_retry_delay,
 };
 use crate::table_name::tests::table_name;
-use crate::{ErasureOverdue, ErasureReport, Next, ReaderError, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderStep};
 
 const SECOND: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_mins(1);
@@ -70,7 +71,7 @@ fn given_an_attempt_on_another_table_then_the_error_names_that_table() {
         ..quote_read_failure()
     };
 
-    let recorded = ReaderProblem::default().record(attempt, START, false);
+    let recorded = ReaderProblem::default().record(attempt, timestamp(START), false);
 
     assert_eq!(recorded.table, table_name("carrier_quote_events"));
 }
@@ -79,7 +80,7 @@ fn quote_read_failure() -> FailedAttempt {
     FailedAttempt {
         table_name: table_name("quote_events"),
         cause: cause("read quotes above sequence 7: connection refused"),
-        watermark: 7,
+        watermark: watermark(7),
         step: ReaderStep::Read,
         retry: Retry::BackOff,
     }
@@ -89,8 +90,8 @@ fn attempt(count: u32) -> NonZeroU32 {
     NonZeroU32::new(count).expect("not zero")
 }
 
-fn fail(problem: &mut ReaderProblem, after: Duration, progressed: bool) -> ReaderError {
-    problem.record(quote_read_failure(), START + after, progressed)
+fn fail(problem: &mut ReaderProblem, after: Duration, progressed: bool) -> ReaderFailure {
+    problem.record(quote_read_failure(), timestamp(START + after), progressed)
 }
 
 // Go: readerProblem.record returns the attempt's ReaderError, and the
@@ -107,9 +108,10 @@ fn given_a_first_failure_then_the_error_carries_the_attempt_and_the_problem_bega
         table_name("quote_events"),
         "read quotes above sequence 7: connection refused".to_owned(),
         None,
-        7,
+        watermark(7),
         START + 3 * SECOND,
         START + 3 * SECOND,
+        Duration::ZERO,
         attempt(1),
         ReaderStep::Read,
         Next::RetryIn(SECOND),
@@ -141,8 +143,8 @@ fn given_an_attempt_with_its_next_and_its_measurement_then_the_error_carries_the
         ..quote_read_failure()
     };
 
-    let erased = problem.record(erase, START + SECOND, false);
-    let stopped = problem.record(stop, START + 2 * SECOND, false);
+    let erased = problem.record(erase, timestamp(START + SECOND), false);
+    let stopped = problem.record(stop, timestamp(START + 2 * SECOND), false);
 
     assert_eq!(erased.step, ReaderStep::Erase(report));
     assert_eq!(erased.next, Next::RetryIn(MINUTE));
@@ -251,12 +253,12 @@ fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_w
     let fill = FailedAttempt {
         table_name: table_name("quote_events"),
         cause: cause("fill gap at sequence 9: refused"),
-        watermark: 8,
+        watermark: watermark(8),
         step: ReaderStep::Fill,
         retry: Retry::BackOff,
     };
 
-    let recorded = problem.record(fill.clone(), START + SECOND, false);
+    let recorded = problem.record(fill.clone(), timestamp(START + SECOND), false);
 
     assert_eq!((recorded.attempt.get(), recorded.since), (2, START));
     assert_eq!(recorded.step, fill.step);
@@ -266,4 +268,39 @@ fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_w
     assert!(std::ptr::addr_eq(held, given), "the same error value");
     assert_eq!(recorded.watermark, fill.watermark);
     assert_eq!(recorded.table, fill.table_name);
+}
+
+// Founder decision 29: Go's `time.Now()` carries a wall-clock and a
+// monotonic reading; `Timestamp::now` reads both.
+#[test]
+fn now_reads_the_wall_clock_and_the_monotonic_clock_at_once() {
+    let (wall_before, monotonic_before) = (OffsetDateTime::now_utc(), Instant::now());
+
+    let now = Timestamp::now();
+
+    let (wall_after, monotonic_after) = (OffsetDateTime::now_utc(), Instant::now());
+    assert!(wall_before <= now.wall && now.wall <= wall_after, "{now:?}");
+    assert!(monotonic_before <= now.monotonic && now.monotonic <= monotonic_after);
+    assert_eq!(now.wall.offset(), time::UtcOffset::UTC);
+}
+
+// Founder decision 29: the problem's start and each attempt's end are
+// kept on both clocks, so its age is the monotonic time between them
+// whatever the wall clock says.
+#[test]
+fn given_a_wall_clock_set_back_between_attempts_then_the_age_is_the_monotonic_time_since_the_first()
+{
+    let mut problem = ReaderProblem::default();
+    let first = timestamp(START);
+    let set_back = Timestamp {
+        wall: START - Duration::from_hours(1),
+        monotonic: first.monotonic + 6 * MINUTE,
+    };
+
+    let recorded_first = problem.record(quote_read_failure(), first, false);
+    let recorded = problem.record(quote_read_failure(), set_back, false);
+
+    assert_eq!(recorded_first.age(), Duration::ZERO);
+    assert_eq!((recorded.since, recorded.at), (START, set_back.wall));
+    assert_eq!(recorded.age(), 6 * MINUTE);
 }

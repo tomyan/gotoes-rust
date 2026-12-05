@@ -5,13 +5,13 @@
 //! failures and successes, with the delay the problem's owner then sets.
 
 use crate::reader_error::golden_tests::{
-    Event, NOT_DUE, after, cause, fields, golden, nanoseconds, step_with,
+    Event, NOT_DUE, after, cause, fields, golden, nanoseconds, step_with, timestamp, watermark,
 };
 use crate::reader_failure::{
     FailedAttempt, READER_RETRY_FIRST, READER_RETRY_MAX, ReaderProblem, Retry, reader_retry_delay,
 };
 use crate::table_name::tests::table_name;
-use crate::{Next, ReaderError};
+use crate::{Next, ReaderFailure};
 
 // Go: readerRetryDelay, called by the generator.
 #[test]
@@ -60,7 +60,7 @@ fn attempt(event: &Event) -> FailedAttempt {
     FailedAttempt {
         table_name: table_name("quote_events"),
         cause: cause(&event.err),
-        watermark: event.watermark,
+        watermark: watermark(event.watermark),
         step: step_with(&event.step, NOT_DUE),
         retry: Retry::BackOff,
     }
@@ -80,7 +80,11 @@ fn given_every_run_then_each_failed_attempt_is_recorded_as_go_records_it() {
                 successes += 1;
                 continue;
             }
-            let recorded = problem.record(attempt(event), after(event.after_ns), event.progressed);
+            let recorded = problem.record(
+                attempt(event),
+                timestamp(after(event.after_ns)),
+                event.progressed,
+            );
             let expected = event
                 .recorded
                 .as_ref()
@@ -110,7 +114,7 @@ fn given_every_run_then_each_failed_attempt_is_recorded_as_go_records_it() {
 /// Go's record of an attempt, which leaves `RetryIn` zero, with the delay
 /// its owner then sets from the back-off count: the generator writes that
 /// delay beside the record.
-fn with_back_off(mut recorded: ReaderError, delay_ns: i64) -> ReaderError {
+fn with_back_off(mut recorded: ReaderFailure, delay_ns: i64) -> ReaderFailure {
     assert_eq!(recorded.next, Next::RetryIn(nanoseconds(0)));
     recorded.next = Next::RetryIn(nanoseconds(delay_ns));
     recorded

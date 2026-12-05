@@ -1,18 +1,17 @@
 //! Tests for removing erased sequences, with and without a read in progress.
 
 use super::super::reader_buffer::{ReadOutcome, ReaderBuffer};
-use super::super::stats::BufferStats;
 use super::reader_buffer::taken;
-use super::{entries, entry, every, set};
+use super::{at, entries, entry, every, floor_of, set, stats};
 
 fn held(reader: &ReaderBuffer) -> Vec<i64> {
     let mut seqs = Vec::new();
-    let mut position = reader.buffer.floor;
+    let mut position = floor_of(reader);
     while let ReadOutcome::Found(found) = reader.read(position, every).outcome {
-        let seq = found.metadata.seq.get();
-        assert!(seq > position, "a read from {position} found {seq}");
-        position = seq;
-        seqs.push(seq);
+        let seq = found.metadata.seq;
+        assert!(Some(seq) > position, "a read from {position:?} found {seq}");
+        position = Some(seq);
+        seqs.push(seq.get());
     }
     seqs
 }
@@ -24,17 +23,8 @@ fn given_no_read_in_progress_then_erased_entries_go_and_the_watermark_and_floor_
     reader.drop_erased(&set(&[2, 4, 9]));
 
     assert_eq!(held(&reader), [1, 3, 5]);
-    assert_eq!(
-        reader.stats(),
-        BufferStats {
-            entries: 3,
-            bytes: 30,
-            oldest_seq: 1,
-            newest_seq: 5,
-            watermark: 5,
-        }
-    );
-    assert_eq!(reader.buffer.floor, 0);
+    assert_eq!(reader.stats(), stats(3, 30, 1, 5, 5));
+    assert_eq!(floor_of(&reader), at(0));
 }
 
 // Go: postgresstore/buffer_erase_test.go,
@@ -49,15 +39,19 @@ fn given_a_read_in_progress_when_a_row_is_erased_before_it_is_taken_then_the_buf
 
     reader.drop_erased(&set(&[1]));
     reader.take(entry(1, 10));
-    reader.cover(1);
+    reader.cover(at(1));
     reader.end_read();
 
     assert_eq!(reader.stats().entries, 0);
-    assert_eq!(reader.stats().watermark, 1, "the watermark passes the row");
+    assert_eq!(
+        reader.stats().watermark,
+        at(1),
+        "the watermark passes the row"
+    );
 
     reader.begin_read();
     reader.take(entry(2, 10));
-    reader.cover(2);
+    reader.cover(at(2));
     reader.end_read();
 
     assert_eq!(held(&reader), [2]);
@@ -77,7 +71,7 @@ fn given_a_read_in_progress_then_erasures_remove_held_entries_and_keep_out_later
     }
 
     assert_eq!(held(&reader), [1, 3, 5, 7]);
-    assert_eq!(reader.stats().watermark, 7);
+    assert_eq!(reader.stats().watermark, at(7));
     assert_eq!(reader.stats().bytes, 40);
 }
 
@@ -128,8 +122,8 @@ fn given_an_erased_row_larger_than_the_bound_then_it_evicts_nothing() {
     reader.take(entry(4, 500));
 
     assert_eq!(held(&reader), [1, 2, 3]);
-    assert_eq!(reader.buffer.floor, 0);
-    assert_eq!(reader.stats().watermark, 4);
+    assert_eq!(floor_of(&reader), at(0));
+    assert_eq!(reader.stats().watermark, at(4));
 }
 
 #[test]
@@ -191,18 +185,12 @@ fn given_cover_during_a_read_then_the_erasures_before_and_after_it_keep_their_ro
     reader.begin_read();
 
     reader.drop_erased(&set(&[5]));
-    reader.cover(4);
+    reader.cover(at(4));
     reader.drop_erased(&set(&[6]));
     reader.take(entry(5, 10));
     reader.take(entry(6, 10));
     reader.end_read();
 
     assert_eq!(held(&reader), [0_i64; 0]);
-    assert_eq!(
-        reader.stats(),
-        BufferStats {
-            watermark: 6,
-            ..BufferStats::default()
-        }
-    );
+    assert_eq!(reader.stats(), stats(0, 0, 0, 0, 6));
 }

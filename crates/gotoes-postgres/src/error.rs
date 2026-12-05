@@ -3,13 +3,15 @@
 
 use std::fmt;
 
+use gotoes::{StoreError, StoreErrorKind};
+
 use crate::{ApplySchemaError, TableNameError};
 
 /// Every error the crate's public functions return, in one type, for a
 /// caller that handles them in one place. A function that can fail in one
 /// way returns that way's own type, which converts into this one with
-/// `From` (and so with `?`). `Display` and `source` are those of the error
-/// held.
+/// `From` (and so with `?`). `Display`, `source` and the [`StoreError`]
+/// kind are those of the error held.
 ///
 /// # Examples
 ///
@@ -59,6 +61,15 @@ impl std::error::Error for Error {
         match self {
             Self::TableName(error) => std::error::Error::source(error),
             Self::ApplySchema(error) => std::error::Error::source(error),
+        }
+    }
+}
+
+impl StoreError for Error {
+    fn kind(&self) -> StoreErrorKind {
+        match self {
+            Self::TableName(error) => error.kind(),
+            Self::ApplySchema(error) => error.kind(),
         }
     }
 }

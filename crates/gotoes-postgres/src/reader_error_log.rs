@@ -1,4 +1,4 @@
-//! What the default handler of reader errors logs for a [`ReaderError`]:
+//! What the default handler of reader errors logs for a [`ReaderFailure`]:
 //! the level, the message and the attributes. Port of `logReaderError`,
 //! `logErasureError` and `readerErrorMessage` of Go's
 //! `postgresstore/reader_error.go`, and of the two rules they call,
@@ -6,11 +6,12 @@
 //! (`postgresstore/health_evaluate.go`). Nothing here logs: the functions
 //! return the record Go passes to its logger.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use gotoes::Seq;
 use time::OffsetDateTime;
 
-use crate::{ErasureOverdue, ErasureReport, Next, ReaderError, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderStep};
 
 /// How long a problem lasts before the default handler logs its attempts
 /// at Error and not Warn: five minutes. Go's `readerErrorEscalation`
@@ -69,12 +70,12 @@ pub(crate) struct LogRecord {
 
 /// Says whether a problem that began at `since` has lasted
 /// [`READER_ERROR_ESCALATION`] at `at`. It is the rule for logging a
-/// recoverable attempt at Error. Go's `problemEscalated`. The time lasted
-/// is the difference of two wall-clock times: Go's `at.Sub(since)` uses
-/// the monotonic readings its times carry when both have one, which these
-/// times do not have (`MAPPING.md`, slice P9).
-pub(crate) fn problem_escalated(since: OffsetDateTime, at: OffsetDateTime) -> bool {
-    at - since >= READER_ERROR_ESCALATION
+/// recoverable attempt at Error. Go's `problemEscalated`, whose
+/// `at.Sub(since)` uses the monotonic readings Go's times carry; here the
+/// times are monotonic readings (founder decision 29). `at` before `since`
+/// counts as no time.
+pub(crate) fn problem_escalated(since: Instant, at: Instant) -> bool {
+    at.saturating_duration_since(since) >= READER_ERROR_ESCALATION
 }
 
 /// Says whether a failed erasure run is one the default handler logs at
@@ -83,12 +84,12 @@ pub(crate) fn problem_escalated(since: OffsetDateTime, at: OffsetDateTime) -> bo
 /// when this run could not measure it, the runs have been failing longer
 /// than that. False for every other step, which has no measurement, as Go's
 /// zero values give. Go's `erasureOverdueAlerting`.
-pub(crate) fn erasure_overdue_alerting(reader_error: &ReaderError) -> bool {
-    let ReaderStep::Erase(report) = reader_error.step else {
+pub(crate) fn erasure_overdue_alerting(failure: &ReaderFailure) -> bool {
+    let ReaderStep::Erase(report) = failure.step else {
         return false;
     };
     if report.overdue == ErasureOverdue::Unknown {
-        return reader_error.at - reader_error.since > ERASURE_OVERDUE_ALERT;
+        return failure.age() > ERASURE_OVERDUE_ALERT;
     }
     overdue_age(Some(report.overdue)) > ERASURE_OVERDUE_ALERT
         && overdue_age(report.previous) > ERASURE_OVERDUE_ALERT
@@ -104,17 +105,17 @@ fn overdue_age(measured: Option<ErasureOverdue>) -> Duration {
     }
 }
 
-/// The level the default handler logs `reader_error` at: an unrecoverable
+/// The level the default handler logs `failure` at: an unrecoverable
 /// failure at Error; a failed erasure run at Error when
 /// [`erasure_overdue_alerting`] says so, otherwise at Warn; another
 /// recoverable failure at Warn, or at Error once its problem has lasted
 /// [`READER_ERROR_ESCALATION`]. The levels of Go's `logReaderError` and
 /// `logErasureError`.
-pub(crate) fn default_log_level(reader_error: &ReaderError) -> LogLevel {
-    let at_error = match (reader_error.next, reader_error.step) {
+pub(crate) fn default_log_level(failure: &ReaderFailure) -> LogLevel {
+    let at_error = match (failure.next, failure.step) {
         (Next::Stopped, _) => true,
-        (Next::RetryIn(_), ReaderStep::Erase(_)) => erasure_overdue_alerting(reader_error),
-        (Next::RetryIn(_), _) => problem_escalated(reader_error.since, reader_error.at),
+        (Next::RetryIn(_), ReaderStep::Erase(_)) => erasure_overdue_alerting(failure),
+        (Next::RetryIn(_), _) => problem_escalated(failure.since_instant, failure.at_instant),
     };
     if at_error {
         LogLevel::Error
@@ -139,19 +140,19 @@ pub(crate) fn reader_error_message(step: ReaderStep) -> &'static str {
     }
 }
 
-/// The record the default handler logs for `reader_error`: the level,
+/// The record the default handler logs for `failure`: the level,
 /// message and attributes Go's `logReaderError` passes to its logger.
-pub(crate) fn default_log_record(reader_error: &ReaderError) -> LogRecord {
-    let message = reader_error_message(reader_error.step);
-    let (message, attributes) = match (reader_error.next, reader_error.step) {
-        (Next::Stopped, _) => (READER_STOPPED_MESSAGE, stopped_attributes(reader_error)),
+pub(crate) fn default_log_record(failure: &ReaderFailure) -> LogRecord {
+    let message = reader_error_message(failure.step);
+    let (message, attributes) = match (failure.next, failure.step) {
+        (Next::Stopped, _) => (READER_STOPPED_MESSAGE, stopped_attributes(failure)),
         (Next::RetryIn(delay), ReaderStep::Erase(report)) => {
-            (message, erasure_attributes(reader_error, report, delay))
+            (message, erasure_attributes(failure, report, delay))
         }
-        (Next::RetryIn(delay), _) => (message, retried_attributes(reader_error, delay)),
+        (Next::RetryIn(delay), _) => (message, retried_attributes(failure, delay)),
     };
     LogRecord {
-        level: default_log_level(reader_error),
+        level: default_log_level(failure),
         message,
         attributes,
     }
@@ -159,44 +160,46 @@ pub(crate) fn default_log_record(reader_error: &ReaderError) -> LogRecord {
 
 type Attributes = Vec<(&'static str, LogValue)>;
 
-fn table(reader_error: &ReaderError) -> LogValue {
-    LogValue::Text(reader_error.table.to_string())
+fn table(failure: &ReaderFailure) -> LogValue {
+    LogValue::Text(failure.table.to_string())
 }
 
-fn error(reader_error: &ReaderError) -> LogValue {
-    LogValue::Error(reader_error.cause.to_string())
+/// The watermark as Go logs it: an integer, 0 for none.
+fn watermark(failure: &ReaderFailure) -> LogValue {
+    LogValue::Int(failure.watermark.map_or(0, Seq::get))
+}
+
+fn error(failure: &ReaderFailure) -> LogValue {
+    LogValue::Error(failure.cause.to_string())
 }
 
 /// The attributes for an unrecoverable failure.
-fn stopped_attributes(reader_error: &ReaderError) -> Attributes {
+fn stopped_attributes(failure: &ReaderFailure) -> Attributes {
     vec![
-        ("table", table(reader_error)),
-        ("watermark", LogValue::Int(reader_error.watermark)),
-        ("error", error(reader_error)),
+        ("table", table(failure)),
+        ("watermark", watermark(failure)),
+        ("error", error(failure)),
     ]
 }
 
 /// The attributes for a recoverable failure of the reader or the
 /// checkpoint.
-fn retried_attributes(reader_error: &ReaderError, retry_in: Duration) -> Attributes {
+fn retried_attributes(failure: &ReaderFailure, retry_in: Duration) -> Attributes {
     vec![
-        ("table", table(reader_error)),
-        ("watermark", LogValue::Int(reader_error.watermark)),
-        (
-            "attempt",
-            LogValue::Int(i64::from(reader_error.attempt.get())),
-        ),
-        ("step", LogValue::Step(reader_error.step)),
-        ("since", LogValue::Time(reader_error.since)),
+        ("table", table(failure)),
+        ("watermark", watermark(failure)),
+        ("attempt", LogValue::Int(i64::from(failure.attempt.get()))),
+        ("step", LogValue::Step(failure.step)),
+        ("since", LogValue::Time(failure.since)),
         ("retry_in", LogValue::Duration(retry_in)),
-        ("error", error(reader_error)),
+        ("error", error(failure)),
     ]
 }
 
 /// The attributes for a failed erasure run. `overdue` is the text
 /// `unknown` when the age could not be measured. Go's `logErasureError`.
 fn erasure_attributes(
-    reader_error: &ReaderError,
+    failure: &ReaderFailure,
     report: ErasureReport,
     retry_in: Duration,
 ) -> Attributes {
@@ -207,17 +210,14 @@ fn erasure_attributes(
     };
     let previous = LogValue::Duration(overdue_age(report.previous));
     vec![
-        ("table", table(reader_error)),
+        ("table", table(failure)),
         ("overdue", overdue),
         ("previous_overdue", previous),
-        (
-            "attempt",
-            LogValue::Int(i64::from(reader_error.attempt.get())),
-        ),
-        ("since", LogValue::Time(reader_error.since)),
+        ("attempt", LogValue::Int(i64::from(failure.attempt.get()))),
+        ("since", LogValue::Time(failure.since)),
         ("retry_in", LogValue::Duration(retry_in)),
-        ("step", LogValue::Step(reader_error.step)),
-        ("error", error(reader_error)),
+        ("step", LogValue::Step(failure.step)),
+        ("error", error(failure)),
     ]
 }
 
