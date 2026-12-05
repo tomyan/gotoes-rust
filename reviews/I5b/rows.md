@@ -1,11 +1,37 @@
-Commit: a23cfbde6f0b0eb0ac3a56ed3c29bf386b1b8592
+Commit: fceca22b93a238355e039d1593b5933d0743a4dd
 Verdict: fail
+
+## Confirm pass at `fceca22`
+
+I read `git diff a23cfbd fceca22 -- MAPPING.md TIDY.md` and checked each round-1 finding against the rows at `fceca22`. I checked the new sentences against Go at `d9c89c7`. I did not review the uncommitted code in the working tree. Line numbers in `MAPPING.md` are those at `fceca22`.
+
+Five findings are resolved. One is still open (round-1 finding 5), and one new sentence is untrue (C-1). Both change the truth of a row, so the verdict is fail. Each needs only a few words changed.
+
+### Round-1 findings
+
+1. **Resolved.** The erasure statements (`:264`, `:266`) have main's text again and keep Go's `i64`. The false sentences are gone.
+2. **Resolved.** `BufferStats` (`:284`) and `ReaderFailure` (`:314`) now say `None` "while the reader covers no sequence", and name Go's start from the persisted watermark (`shared_reader.go:128-133`). That is what Go does.
+3. **Resolved.** The rows no longer settle the case, and `TIDY.md` "2026-12-04, slice I5b" items 1 and 2 send it to the founder before slice E4. Their Go references are correct (`persisted_watermark.go:109-122`, `watermark_checkpoint.go:76-78`, `erase_expired.go:52-56`, `:81`). `golden/postgres_records.json` does hold a watermark of -5 and values of `i64::MIN`, as item 1 says.
+4. **Resolved, with a new inaccuracy:** see C-1. "At or below which the buffer may lack rows" is now correct.
+5. **Still open.** `MAPPING.md:284` now says: "any caller can make that value, and only the store makes one with entries or a watermark, since the struct is `#[non_exhaustive]`". That is untrue. `#[non_exhaustive]` forbids a struct literal outside the crate, not assigning a public field. Every field of `BufferStats` is `pub`, so a caller can write `let mut stats = BufferStats::default(); stats.entries = 3; stats.watermark = Some(seq);`. The row's last sentence still says "only the store makes one". Fix: say that a caller can make any value from `Default` by setting the public fields, and give `#[non_exhaustive]` only the reason that Go's struct may grow. The alternative is to drop `Default`. (`ReaderFailure`'s "only the store makes one" is true: it has private fields and no `Default`.)
+6. **Resolved.** `lasted` is now `age` in every row that named it (`:314`, `:317`, and the `erasure_overdue_alerting` row).
+7. **Resolved.** `retry_at` is gone. The row says the reader (slices E4 and E6) measures the checkpoint's back-off from `at`'s `Instant`, and that the overflow case is decided there.
+
+### New finding
+
+C-1. **The floor row says the buffer holds every row in (floor, watermark]** (`MAPPING.md:289`). Go's buffer holds "the non-internal rows in (floor, covered]", and "every row in (floor, covered] that is neither internal nor erased is an entry" (`buffer.go:20-26`). Gap markers and checkpoints are not held, and erased rows are dropped. Write "every row in (floor, watermark] that is neither internal nor erased".
+
+### Note
+
+The `TIDY.md` entry's items 3 and 4 are the lead's, and leave sequences in the append and notification code as `i64` until after slice A2c. No row of this slice depends on them. This does not change the verdict.
+
+## Round 1, rows at `a23cfbde6f0b0eb0ac3a56ed3c29bf386b1b8592` (verdict: fail)
 
 Rows review (founder decision 24) of slice I5b. I read `git diff ba372f0 a23cfbd -- MAPPING.md` (25 rows and the section paragraph changed), `PLAN.md` sections 10 and 11 (decisions 4, 19, 23, 25, 29, 30), `TIDY.md` "2026-12-03, idiom review b4b35f6" item 5 and "2026-12-03, slice I5a", and findings E-3 and E-5 of `reviews/idiom/2026-12-03-b4b35f6.md`. I checked each sentence that says what an item does against Go at `d9c89c7` (`/home/user/gotoes`). The code at `ba372f0` shows the state before the slice. Line numbers in `MAPPING.md` are those at `a23cfbd`. The working tree holds uncommitted changes to the crate; I did not review them.
 
 Findings 1 to 3 change the truth of a row or leave a behaviour undecided, so the verdict is fail. Findings 4 to 7 are smaller.
 
-## Findings
+### Findings
 
 ### 1. The erasure watermark is not the reader's watermark (`MAPPING.md:264`, also `:266`)
 
@@ -39,7 +65,7 @@ Rust names a getter after the value it returns (the API guidelines' C-GETTER; `I
 
 `ReaderFailure::retry_at` (crate-private) is "`at`'s `Instant` plus the delay of `Next::RetryIn`". `Instant + Duration` panics on overflow, where Go's `Time.Add` does not panic. The method is defined for every step, including the erase step, whose `RetryIn` is the erasure interval, not the bounded retry delay. State whether it uses `checked_add`, and what `None` then means beside `Next::Stopped`, or limit the method to the checkpoint step, whose delay is at most `READER_RETRY_MAX`.
 
-## Checked and found sound
+### Checked and found sound
 
 - `BufferStats.held: Option<RangeInclusive<Seq>>` and `watermark: Option<Seq>`, not `Copy`, `#[non_exhaustive]`. These are E-5 and decision 25. They match Go's `eventBuffer.stats` (`buffer.go:80-87`): oldest and newest are both zero, or both set.
 - The buffer rows (`first_above`, `drop_erased`, `stats`, `cover`, `prefill`, `read`, `BufferRead`) with `Option<Seq>`. `None < Some(_)` gives Go's ordering of 0 below every sequence, so `BelowFloor` comes out as Go's `position < floor` does. The prefill's floor of `None` for an oldest row at 1 is Go's 0.
@@ -49,6 +75,6 @@ Rust names a getter after the value it returns (the API guidelines' C-GETTER; `I
 - `gotoes::StoreError` with `StoreErrorKind::Other` for `TableNameError`, `ApplySchemaError` and `Error` (decision 4; `TIDY.md` "2026-12-03, slice I5a" item 3). Go's `ApplySchema` returns a `validateTableName` error or the driver's error wrapped with `%w` (`apply_schema.go:25-38`), and neither is one of the seven sentinels of `errors.go:14-44`.
 - `erase_expired_statement`'s `batch_size: i64`. The function is crate-private (module `erasure` is private), so item 4 does not apply.
 
-## Note, not a finding
+### Note, not a finding
 
 The rows call the callback "the reader error callback" (`:366`) and "the reader failure callback" (`:314`). Neither callback is built yet. Give it one name when its row is written. `ReaderErrorCause` keeps the old prefix beside `ReaderFailure`. `TIDY.md` named that pairing when the founder chose the rename, so I do not report it.
