@@ -1,5 +1,61 @@
-Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
+Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
 Verdict: pass
+
+# Test adversary, slice I6, confirmation on the merge 64c0d22
+
+64c0d22ceee2228b22c7fa30af8cf8f57d3ed463 merges origin/main at e2e18a6
+(slices I3 and tidy T5) into `slice-I6` (dd367a7). The conflicts were
+`TIDY.md` and `crates/gotoes-postgres/src/append/prepared.rs`.
+
+## What the merge changes for this slice's tests
+
+`git diff dd367a7 64c0d22` leaves `crates/gotoes` and
+`crates/gotoes-authorise` unchanged. It reorganises `gotoes-postgres`
+(`reader_error` becomes `reader_failure` and `reader_problem`; the
+`append` module's imports and several test files are edited; in
+`append/prepared.rs` the `pub(crate) use gotoes::{EventKey, PreparedEvent}`
+re-export becomes a private import) and `gotoes-protocol` (the error body
+and its tests move from `error` to `error_body`, `crate_error` is folded
+into `error`). Round 2 named a `gotoes-protocol` test as
+`error::tests::given_each_kind_when_decoded_...`; at the merge that test is
+`error_body::tests::given_each_kind_when_decoded_...`.
+
+## The unmodified suite
+
+`cargo nextest run --workspace --all-targets --no-fail-fast`,
+CARGO_BUILD_JOBS=4, under `timeout`, PostgreSQL set-up included: 1069
+tests run, 1069 passed (18.9 s). (1055 at dd367a7; the 14 more come from
+I3 and T5.)
+
+## Earlier attempts rerun at the merge
+
+Each was applied to a clean checkout of 64c0d22, run as above, and the
+file restored with `git checkout --` afterwards; the worktree was clean at
+the end. All nine were refused.
+
+| Attempt (round) | Diff (in short) | Refused by at 64c0d22 |
+|---|---|---|
+| Empty `Only` gives no SQL owner condition (1) | `filter_sql.rs`: `owners.and_then(\|owners\| is_one_of("owner", owners, args))` | `filter_sql::tests::given_an_empty_list_of_owners_then_the_owner_condition_is_false_with_no_parameter` |
+| Namespace `Some("")` dropped from SQL (1) | `filter_sql.rs`: `filter.namespace.as_deref().filter(\|n\| !n.is_empty())` | `filter_sql::tests::given_an_empty_namespace_value_then_it_is_a_namespace_condition_with_an_empty_parameter` |
+| Wildcard list sent as `owner IN (...)` (1) | `filter_sql.rs`: `let owners = match &filter.owners { Only(o) => Some(o.as_slice()), Any => None };` | `filter_sql::tests::given_the_wildcard_among_owners_then_no_owner_condition_and_no_owner_parameter` +3 |
+| No agent sent as NULL (1) | `append/parameters.rs`: `event.origin.agent.clone(),` | `append::tests::parameter_tests::given_a_batch_then_each_value_is_the_one_its_parameter_describes` and 39 database tests |
+| `FromStr` knows only the first reason (2) | `idempotency.rs`: `const ALL: [Self; 1] = [Self::SchemaTypeDiffers];` | `idempotency::reason_tests::given_each_reason_then_its_text_is_gos_and_reads_back`, `public_api_idempotency::given_only_public_items_then_a_reason_is_read_from_its_text`, `gotoes-protocol` `error_body::tests::given_each_kind_when_decoded_then_it_is_the_typed_kind_whatever_the_status` +6 |
+| Protocol knows only `payload differs` (1) | `wire_name.rs`: `(name == "payload differs").then_some(Self::PayloadDiffers)` | `wire_name::tests::given_each_reason_go_defines_then_it_is_read_as_known`, `error_body::tests::given_the_reasons_then_they_are_go_s_text` +1 |
+| Protocol trims a reason before reading it (variant of round 1's case-and-blanks attempt) | `wire_name.rs`: `name.trim().parse().ok()` | `error_body::tests::given_a_reason_go_does_not_define_then_it_is_kept_as_the_text_sent` |
+| Own position given a value (1) | `patch.rs`: `(0..=position)` | `seq_ref::patch_tests::given_a_marker_naming_the_event_itself_or_later_when_written_then_it_has_no_sequence`, `append::tests::prepare_tests::given_a_marker_naming_its_own_position_when_prepared_then_it_is_refused_naming_the_event`, `database_tests::append_tests::failure_tests::given_a_marker_that_cannot_be_written_as_a_position_when_appended_then_it_is_refused_before_anything_runs` +1 |
+| New, at the conflict file: `prepared.rs` passes one position too many | `append/prepared.rs`: `seq_refs_as_written(.., &event.markers, position + 1)` | `append::tests::prepare_tests::given_a_marker_naming_its_own_position_when_prepared_then_it_is_refused_naming_the_event`, `database_tests::append_tests::failure_tests::given_a_marker_that_cannot_be_written_as_a_position_when_appended_then_it_is_refused_before_anything_runs` |
+
+The round-1 and round-2 conclusions hold at the merge: no class (a), (b)
+or (c) survivor, so the verdict stays `pass` and there are no entries for
+`TIDY.md`.
+
+## Class (c) variants that passed (merge)
+
+None.
+
+---
+
+# Round 2 report (at dd367a71cb905a682e12074e5eb43e6ca8a9ee83, verdict pass), kept as written
 
 # Test adversary, slice I6, round 2 of 2 (confirm pass)
 
