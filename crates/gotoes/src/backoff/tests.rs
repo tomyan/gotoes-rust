@@ -386,8 +386,14 @@ fn given_a_long_run_of_errors_then_the_doubling_saturates_at_the_longest() {
     assert_eq!(defaults.backoff(33), Duration::from_secs(5));
     assert_eq!(defaults.backoff(u32::MAX), Duration::from_secs(5));
     assert_eq!(huge.backoff(2), Duration::MAX);
+}
+
+#[test]
+fn given_a_longest_wait_far_above_the_first_then_the_wait_doubles_past_32_doublings_as_gos_does() {
     assert_eq!(options(1, u64::MAX).backoff(32), ms(1 << 31));
-    assert_eq!(options(1, u64::MAX).backoff(33), ms(u64::from(u32::MAX)));
+    assert_eq!(options(1, u64::MAX).backoff(33), ms(1 << 32));
+    assert_eq!(options(1, u64::MAX).backoff(41), ms(1 << 40));
+    assert_eq!(options(1, 1 << 40).backoff(u32::MAX), ms(1 << 40));
 }
 
 #[test]

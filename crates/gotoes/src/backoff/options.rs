@@ -120,13 +120,18 @@ impl BackoffOptions {
 
     /// The wait before passing on the `count`th consecutive error:
     /// `initial_backoff` doubled `count - 1` times, at most `max_backoff`.
+    /// The doubling stops once the wait reaches `max_backoff`, so it
+    /// cannot overflow.
     /// Go: the back-off of `StreamToChannelWithOptions`.
     pub(crate) fn backoff(&self, count: u32) -> Duration {
-        let doublings = count.saturating_sub(1);
-        let factor = 1_u32.checked_shl(doublings).unwrap_or(u32::MAX);
-        self.initial_backoff
-            .saturating_mul(factor)
-            .min(self.max_backoff)
+        let mut wait = self.initial_backoff;
+        for _ in 1..count {
+            if wait >= self.max_backoff {
+                break;
+            }
+            wait = wait.saturating_mul(2);
+        }
+        wait.min(self.max_backoff)
     }
 }
 

@@ -143,6 +143,7 @@ impl EventStore for QuoteStore {
         });
         let prepared = batch
             .prepare("team:demo", NOW, &mut markers)
+            .collect::<Result<Vec<_>, _>>()
             .map_err(|_| QuoteStoreError::other())?;
         let mut events = self.events.lock().unwrap();
         let mut seqs = Vec::new();

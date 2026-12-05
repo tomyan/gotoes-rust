@@ -98,6 +98,7 @@ impl<C: Clock> EventStore for CarrierStore<C> {
         let mut markers = SeqRefMarkers::new(gotoes::random_seq_ref_marker);
         let prepared = batch
             .prepare("team:demo", now, &mut markers)
+            .collect::<Result<Vec<_>, _>>()
             .map_err(other)?;
         let mut events = self.events.lock().map_err(other)?;
         let mut seqs = Vec::new();

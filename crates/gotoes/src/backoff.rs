@@ -39,7 +39,7 @@ type Item<E> = Result<StreamEvent, BackoffError<E>>;
 ///   with [`BackoffError::RetriesExceeded`] in place of the error, and
 ///   ends this stream; any other error is passed on once the clock has
 ///   slept `initial_backoff` doubled once for each consecutive error
-///   before it (saturating), at most `max_backoff`, and ends this stream
+///   before it, at most `max_backoff`, and ends this stream
 ///   when [`close_on_error`](BackoffOptions::close_on_error) is set.
 ///
 /// Once ended it yields `None`. It does its work when polled, so it needs

@@ -56,7 +56,8 @@ fn counting(draws: &mut i64) -> impl FnMut() -> Result<i64, DrawMarkerError> + '
 }
 
 fn prepare_batch(batch: EventBatch, draws: &mut i64) -> Result<Vec<PreparedEvent>, PrepareError> {
-    batch.prepare("shipper-1", NOW, &mut SeqRefMarkers::new(counting(draws)))
+    let mut markers = SeqRefMarkers::new(counting(draws));
+    batch.prepare("shipper-1", NOW, &mut markers).collect()
 }
 
 #[test]
@@ -197,4 +198,91 @@ fn given_a_batch_then_it_can_be_sent_to_another_thread() {
     let len = std::thread::spawn(move || batch.len()).join().unwrap();
 
     assert_eq!(len, 1);
+}
+
+#[test]
+fn given_a_batch_when_prepared_then_each_event_is_prepared_only_when_the_iterator_reaches_it() {
+    let mut batch = EventBatch::new();
+    batch.push(request("request-1"));
+    batch.push(transition("transition-1", 0));
+    batch.push(transition("transition-2", 0));
+    let mut draws = 0;
+    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+
+    let mut prepared = batch.prepare("shipper-1", NOW, &mut markers);
+    let first = prepared.next();
+    let second = prepared.next();
+    drop(prepared);
+    drop(markers);
+
+    assert_eq!(
+        first.map(|event| event.map(|event| event.key.id)),
+        Some(Ok("request-1".to_owned()))
+    );
+    assert_eq!(
+        second.map(|event| event.map(|event| event.key.id)),
+        Some(Ok("transition-1".to_owned()))
+    );
+    assert_eq!(
+        draws, 1,
+        "the third event was prepared before it was asked for"
+    );
+}
+
+#[test]
+fn given_a_refusal_when_the_iterator_is_advanced_past_it_then_it_has_ended() {
+    let mut batch = EventBatch::new();
+    batch.push(EventParams::new(
+        "delivery",
+        "",
+        QuoteRequested { weight_grams: 1 },
+    ));
+    batch.push(request("request-1"));
+    let mut draws = 0;
+    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+
+    let items: Vec<_> = batch.prepare("shipper-1", NOW, &mut markers).collect();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].as_ref().map_err(PrepareError::position), Err(0));
+    assert!(matches!(
+        items[0].as_ref().map_err(PrepareError::cause),
+        Err(PrepareCause::AggregateIdRequired)
+    ));
+}
+
+/// Parameters with every optional value set to something other than its
+/// default.
+fn fully_given(id: &str) -> EventParams<QuoteRequested> {
+    let expiry = crate::ErasureConfig {
+        expires_at: Some(datetime!(2027-01-01 12:00 +1)),
+    };
+    request(id)
+        .with_owner("team:quotes")
+        .with_namespace("carriers")
+        .with_erasure(expiry)
+        .with_origin(crate::Origin::new("carrier:acme").with_agent("quote-bot"))
+}
+
+#[test]
+fn given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_value_is_kept() {
+    let mut batch = EventBatch::new();
+    batch.push(request("request-1"));
+    batch.push(fully_given("request-2"));
+
+    let prepared = prepare_batch(batch, &mut 0).unwrap();
+
+    let mut draws = 0;
+    let mut markers = SeqRefMarkers::new(counting(&mut draws));
+    let alone = PreparedEvent::prepare(1, fully_given("request-2"), "shipper-1", NOW, &mut markers)
+        .unwrap();
+    assert_eq!(prepared[1], alone);
+    assert_eq!(prepared[1].key.owner, "team:quotes");
+    assert_eq!(prepared[1].key.namespace, "carriers");
+    assert_eq!(
+        prepared[1].erasure_expires_at,
+        Some(datetime!(2027-01-01 11:00 UTC))
+    );
+    assert_eq!(prepared[1].origin.actor, "carrier:acme");
+    assert_eq!(prepared[1].origin.agent.as_deref(), Some("quote-bot"));
 }

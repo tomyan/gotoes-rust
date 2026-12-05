@@ -110,30 +110,39 @@ impl EventBatch {
     }
 
     /// Prepares each event as [`PreparedEvent::prepare`] does, at
-    /// positions 0, 1, ... in order, as every store does before it stores
-    /// a batch.
+    /// positions 0, 1, ... in order, one event each time the iterator is
+    /// advanced, so that a store can check each prepared event (for an
+    /// identical retry or a conflict) before the next is prepared, as Go's
+    /// stores do in their loop over the batch (`memorystore/append.go:52-69`,
+    /// `postgresstore/append_statement.go:94-104`). After a refusal the
+    /// iterator ends: no later event is prepared.
     ///
     /// # Errors
     ///
-    /// The first refusal, with its position; no later event is prepared.
-    pub fn prepare<S, E>(
+    /// An item is the refusal of the event at its position, with that
+    /// position and its cause.
+    pub fn prepare<'a, S, E>(
         self,
-        default_owner: &str,
+        default_owner: &'a str,
         now: OffsetDateTime,
-        markers: &mut SeqRefMarkers<S>,
-    ) -> Result<Vec<PreparedEvent>, PrepareError>
+        markers: &'a mut SeqRefMarkers<S>,
+    ) -> impl Iterator<Item = Result<PreparedEvent, PrepareError>> + 'a
     where
-        S: FnMut() -> Result<i64, E>,
-        E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
+        S: FnMut() -> Result<i64, E> + 'a,
+        E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>> + 'a,
     {
-        self.events
-            .into_iter()
-            .enumerate()
-            .map(|(position, params)| {
-                prepare_at(position, params, default_owner, now, markers)
-                    .map_err(|cause| PrepareError::new(position, cause))
-            })
-            .collect()
+        let mut events = self.events.into_iter().enumerate();
+        let mut refused = false;
+        std::iter::from_fn(move || {
+            if refused {
+                return None;
+            }
+            let (position, params) = events.next()?;
+            let prepared = prepare_at(position, params, default_owner, now, markers)
+                .map_err(|cause| PrepareError::new(position, cause));
+            refused = prepared.is_err();
+            Some(prepared)
+        })
     }
 }
 

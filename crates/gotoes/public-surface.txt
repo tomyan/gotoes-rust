@@ -63,15 +63,15 @@ src/batch.rs: #[must_use]
 src/batch.rs: pub fn len(&self) -> usize {
 src/batch.rs: #[must_use]
 src/batch.rs: pub fn is_empty(&self) -> bool {
-src/batch.rs: pub fn prepare<S, E>(
+src/batch.rs: pub fn prepare<'a, S, E>(
 src/batch.rs: self,
-src/batch.rs: default_owner: &str,
+src/batch.rs: default_owner: &'a str,
 src/batch.rs: now: OffsetDateTime,
-src/batch.rs: markers: &mut SeqRefMarkers<S>,
-src/batch.rs: ) -> Result<Vec<PreparedEvent>, PrepareError>
+src/batch.rs: markers: &'a mut SeqRefMarkers<S>,
+src/batch.rs: ) -> impl Iterator<Item = Result<PreparedEvent, PrepareError>> + 'a
 src/batch.rs: where
-src/batch.rs: S: FnMut() -> Result<i64, E>,
-src/batch.rs: E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
+src/batch.rs: S: FnMut() -> Result<i64, E> + 'a,
+src/batch.rs: E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>> + 'a,
 src/batch.rs: {
 src/batch.rs: impl<P: Payload + Send + 'static> From<EventParams<P>> for EventBatch {
 src/batch.rs: impl<P: Payload + Send + 'static> Extend<EventParams<P>> for EventBatch {
