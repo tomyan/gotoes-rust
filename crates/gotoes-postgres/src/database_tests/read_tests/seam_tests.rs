@@ -343,3 +343,32 @@ async fn given_a_source_that_refuses_then_each_read_names_the_call_that_needed_t
         "get event by sequence: Pool has been closed"
     );
 }
+
+// Go: persistedWatermarkValue (persisted_watermark.go): a read takes the
+// persisted watermark through the store's one cache, loaded at most once a
+// second, so a second read on the same store within that second sends no
+// load. Each stream shares the store's cache (adversary c03,
+// reviews/E3/adversary.md).
+#[tokio::test]
+async fn given_two_reads_on_one_store_within_a_second_then_the_second_does_not_load_the_watermark_again()
+ {
+    let table = ReadTable::new().await;
+    table.append_batch("quote", 3).await;
+    let (store, taken) = counted(&table);
+    let started = Instant::now();
+    assert_eq!(
+        count_of(&store, Vec::new(), QueryOptions::default()).await,
+        3
+    );
+    let first = taken.swap(0, Ordering::SeqCst);
+    assert_eq!(
+        count_of(&store, Vec::new(), QueryOptions::default()).await,
+        3
+    );
+    let second = taken.load(Ordering::SeqCst);
+    assert!(
+        started.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
+        "the reads outlasted the cache's second, so this run cannot tell"
+    );
+    assert_eq!(second + 1, first, "first {first}, second {second}");
+}
