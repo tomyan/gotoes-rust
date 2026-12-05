@@ -184,6 +184,6 @@ pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::stats::BufferStats;
 pub use error::Error;
 pub use reader_error::{
-    ErasureOverdue, ErasureReport, Next, ReaderError, ReaderErrorCause, ReaderStep,
+    ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep,
 };
 pub use table_name::{TableName, TableNameError};

@@ -5,17 +5,20 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::time::Duration;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
+use gotoes::Seq;
 use serde::Deserialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use tokio_postgres::error::SqlState;
 
+use crate::reader_failure::Timestamp;
 use crate::table_name::tests::table_name;
 use crate::{
-    ErasureOverdue, ErasureReport, Next, ReaderError, ReaderErrorCause, ReaderStep, TableName,
+    ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep, TableName,
 };
 
 const GOLDEN: &str = include_str!("../../../../golden/postgres_reader_error.json");
@@ -119,6 +122,34 @@ pub(crate) fn moment(text: &str) -> OffsetDateTime {
     OffsetDateTime::parse(text, &Rfc3339).expect("the time is RFC 3339")
 }
 
+/// The wall time the tests' monotonic clock starts at: every time the
+/// tests give is after it.
+const CLOCK_START: OffsetDateTime = time::macros::datetime!(2000-01-01 00:00:00 UTC);
+
+/// The monotonic reading at [`CLOCK_START`].
+static CLOCK_START_INSTANT: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// The monotonic reading the tests pair with `wall`: as far after one
+/// fixed reading as `wall` is after [`CLOCK_START`], so that two readings
+/// are as far apart as their wall times, as on a clock nobody set.
+pub(crate) fn instant_of(wall: OffsetDateTime) -> Instant {
+    let since_start = Duration::try_from(wall - CLOCK_START).expect("the time is after 2000");
+    *CLOCK_START_INSTANT + since_start
+}
+
+/// `wall` with its monotonic reading from [`instant_of`].
+pub(crate) fn timestamp(wall: OffsetDateTime) -> Timestamp {
+    Timestamp {
+        wall,
+        monotonic: instant_of(wall),
+    }
+}
+
+/// A watermark as Go writes it: 0 is `None`. Below 0 has no Rust form.
+pub(crate) fn watermark(go: i64) -> Option<Seq> {
+    (go != 0).then(|| Seq::try_from(go).expect("a watermark of 0 or more"))
+}
+
 /// The steps with no data, and the erase step with `report`, in Go's
 /// order.
 pub(crate) fn steps(report: ErasureReport) -> [ReaderStep; 4] {
@@ -190,16 +221,17 @@ pub(crate) type Fields = (
     TableName,
     String,
     Option<SqlState>,
-    i64,
+    Option<Seq>,
     OffsetDateTime,
     OffsetDateTime,
+    Duration,
     NonZeroU32,
     ReaderStep,
     Next,
 );
 
-pub(crate) fn fields(reader_error: &ReaderError) -> Fields {
-    let ReaderError {
+pub(crate) fn fields(reader_error: &ReaderFailure) -> Fields {
+    let ReaderFailure {
         table,
         cause,
         watermark,
@@ -208,6 +240,7 @@ pub(crate) fn fields(reader_error: &ReaderError) -> Fields {
         attempt,
         step,
         next,
+        ..
     } = reader_error;
     (
         table.clone(),
@@ -216,6 +249,7 @@ pub(crate) fn fields(reader_error: &ReaderError) -> Fields {
         *watermark,
         *since,
         *at,
+        reader_error.age(),
         *attempt,
         *step,
         *next,
@@ -223,21 +257,29 @@ pub(crate) fn fields(reader_error: &ReaderError) -> Fields {
 }
 
 impl GoReaderError {
-    pub(crate) fn to_rust(&self) -> ReaderError {
+    pub(crate) fn to_rust(&self) -> ReaderFailure {
+        self.to_rust_with_watermark(watermark(self.watermark))
+    }
+
+    /// The value with `watermark` in place of Go's, for a Go watermark
+    /// below 0, which has no Rust form.
+    pub(crate) fn to_rust_with_watermark(&self, watermark: Option<Seq>) -> ReaderFailure {
         let report = report(
             self.erasure_overdue_ns,
             self.erasure_overdue_previous_ns,
             self.erasure_overdue_unknown,
         );
-        ReaderError {
+        ReaderFailure {
             table: table_name(&self.table),
             cause: cause(&self.err),
-            watermark: self.watermark,
+            watermark,
             since: moment(&self.since),
             at: moment(&self.at),
             attempt: NonZeroU32::new(self.attempt).expect("Go counts attempts from 1"),
             step: step_with(&self.step, report),
             next: next(self.retry_in_ns, self.unrecoverable),
+            since_instant: instant_of(moment(&self.since)),
+            at_instant: instant_of(moment(&self.at)),
         }
     }
 }

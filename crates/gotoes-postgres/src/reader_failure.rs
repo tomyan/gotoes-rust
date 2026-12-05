@@ -2,14 +2,16 @@
 //! of one problem: when it began and how many attempts have failed. Port
 //! of `readerRetryDelay` (Go's `postgresstore/reader_error.go`) and of
 //! `readerProblem` (`postgresstore/shared_reader_failure.go`). Nothing here
-//! reads a clock or waits: the caller passes the time.
+//! waits, and nothing but [`Timestamp::now`] reads a clock: the caller
+//! passes the time.
 
 use std::num::NonZeroU32;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use gotoes::Seq;
 use time::OffsetDateTime;
 
-use crate::{Next, ReaderError, ReaderErrorCause, ReaderStep, TableName};
+use crate::{Next, ReaderErrorCause, ReaderFailure, ReaderStep, TableName};
 
 /// The delay after a problem's first failed attempt: one second. Go's
 /// `readerRetryFirst` (`postgresstore/reader_error.go`), chosen, not
@@ -31,7 +33,29 @@ pub(crate) fn reader_retry_delay(attempt: u32) -> Duration {
         .map_or(READER_RETRY_MAX, |delay| delay.min(READER_RETRY_MAX))
 }
 
-/// What one failed attempt carries into its [`ReaderError`] besides the
+/// A moment read from both clocks: the wall clock, which a person reads,
+/// and the monotonic clock, which measures how long a problem has lasted.
+/// Go's `time.Time` from `time.Now()`, which carries both readings
+/// (founder decision 29).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Timestamp {
+    /// The wall-clock reading.
+    pub(crate) wall: OffsetDateTime,
+    /// The monotonic reading.
+    pub(crate) monotonic: Instant,
+}
+
+impl Timestamp {
+    /// Now, by both clocks.
+    pub(crate) fn now() -> Self {
+        Self {
+            wall: OffsetDateTime::now_utc(),
+            monotonic: Instant::now(),
+        }
+    }
+}
+
+/// What one failed attempt carries into its [`ReaderFailure`] besides the
 /// problem's own counts.
 #[derive(Debug, Clone)]
 pub(crate) struct FailedAttempt {
@@ -39,12 +63,13 @@ pub(crate) struct FailedAttempt {
     pub(crate) table_name: TableName,
     /// The attempt's error.
     pub(crate) cause: ReaderErrorCause,
-    /// The reader's watermark when the attempt failed.
-    pub(crate) watermark: i64,
+    /// The reader's watermark when the attempt failed; `None` while it
+    /// covers no sequence.
+    pub(crate) watermark: Option<Seq>,
     /// The step that failed, with the erasure run's measurement for the
     /// erase step.
     pub(crate) step: ReaderStep,
-    /// What the attempt's [`ReaderError::next`] is.
+    /// What the attempt's [`ReaderFailure::next`] is.
     pub(crate) retry: Retry,
 }
 
@@ -65,14 +90,14 @@ pub(crate) enum Retry {
 /// count the retry delay is set from. Go's `readerProblem`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ReaderProblem {
-    since: Option<OffsetDateTime>,
+    since: Option<Timestamp>,
     attempts: Option<NonZeroU32>,
     back_off: u32,
 }
 
 impl ReaderProblem {
     /// Counts a failed attempt that ended at `now` and returns its
-    /// [`ReaderError`]. `progressed` says the attempt moved the watermark
+    /// [`ReaderFailure`]. `progressed` says the attempt moved the watermark
     /// before it failed; the count the retry delay is set from then starts
     /// again at this attempt. Go's `readerProblem.record`, after which Go's
     /// caller sets `RetryIn`, `Unrecoverable` and the erasure fields; here
@@ -80,9 +105,9 @@ impl ReaderProblem {
     pub(crate) fn record(
         &mut self,
         attempt: FailedAttempt,
-        now: OffsetDateTime,
+        now: Timestamp,
         progressed: bool,
-    ) -> ReaderError {
+    ) -> ReaderFailure {
         let since = *self.since.get_or_insert(now);
         let count = self
             .attempts
@@ -96,15 +121,17 @@ impl ReaderProblem {
             Retry::BackOff => Next::RetryIn(self.retry_delay()),
             Retry::Then(next) => next,
         };
-        ReaderError {
+        ReaderFailure {
             table: attempt.table_name,
             cause: attempt.cause,
             watermark: attempt.watermark,
-            since,
-            at: now,
+            since: since.wall,
+            at: now.wall,
             attempt: count,
             step: attempt.step,
             next,
+            since_instant: since.monotonic,
+            at_instant: now.monotonic,
         }
     }
 

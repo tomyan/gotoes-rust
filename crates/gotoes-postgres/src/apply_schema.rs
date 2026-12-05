@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+use gotoes::{StoreError, StoreErrorKind};
 use tokio_postgres::Client;
 
 use crate::TableName;
@@ -165,6 +166,14 @@ impl fmt::Display for ApplySchemaError {
             }
         }?;
         write!(formatter, ": {}", cause_text(self.driver_error()))
+    }
+}
+
+/// Every step's kind is [`StoreErrorKind::Other`]: Go wraps the driver's
+/// error, which is none of Go's sentinel errors.
+impl StoreError for ApplySchemaError {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::Other
     }
 }
 

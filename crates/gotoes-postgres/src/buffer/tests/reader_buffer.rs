@@ -4,7 +4,7 @@ use gotoes::EventMetadata;
 
 use super::super::reader_buffer::{BufferRead, ReadOutcome, ReaderBuffer};
 use super::super::stats::BufferStats;
-use super::{entries, entry, every};
+use super::{at, entries, entry, every, stats};
 
 /// A buffer that has taken `rows` as one range ending at `to`.
 pub(super) fn taken(
@@ -17,7 +17,7 @@ pub(super) fn taken(
     for row in rows {
         reader.take(row);
     }
-    reader.cover(to);
+    reader.cover(at(to));
     reader.end_read();
     reader
 }
@@ -25,27 +25,27 @@ pub(super) fn taken(
 fn found(seq: i64, size: usize, floor: i64, queued: usize, watermark: i64) -> BufferRead {
     BufferRead {
         outcome: ReadOutcome::Found(Box::new(entry(seq, size))),
-        floor,
+        floor: at(floor),
         queued,
-        watermark,
+        watermark: at(watermark),
     }
 }
 
 fn nothing(floor: i64, watermark: i64) -> BufferRead {
     BufferRead {
         outcome: ReadOutcome::Nothing,
-        floor,
+        floor: at(floor),
         queued: 0,
-        watermark,
+        watermark: at(watermark),
     }
 }
 
 fn below(floor: i64, queued: usize, watermark: i64) -> BufferRead {
     BufferRead {
         outcome: ReadOutcome::BelowFloor,
-        floor,
+        floor: at(floor),
         queued,
-        watermark,
+        watermark: at(watermark),
     }
 }
 
@@ -60,7 +60,7 @@ fn given_a_new_buffer_then_every_stat_is_zero_and_a_read_finds_nothing() {
     let reader = ReaderBuffer::new(100);
 
     assert_eq!(reader.stats(), BufferStats::default());
-    assert_eq!(reader.read(0, every), nothing(0, 0));
+    assert_eq!(reader.read(at(0), every), nothing(0, 0));
 }
 
 // Go: postgresstore/buffer_stats_test.go,
@@ -69,16 +69,7 @@ fn given_a_new_buffer_then_every_stat_is_zero_and_a_read_finds_nothing() {
 fn given_three_rows_taken_then_the_watermark_is_the_last_and_the_stats_count_them() {
     let reader = taken(100, vec![entry(7, 11), entry(8, 12), entry(9, 13)], 9);
 
-    assert_eq!(
-        reader.stats(),
-        BufferStats {
-            entries: 3,
-            bytes: 36,
-            oldest_seq: 7,
-            newest_seq: 9,
-            watermark: 9,
-        }
-    );
+    assert_eq!(reader.stats(), stats(3, 36, 7, 9, 9));
 }
 
 #[test]
@@ -87,16 +78,10 @@ fn each_row_taken_raises_the_watermark_to_its_sequence() {
     reader.begin_read();
 
     reader.take(entry(3, 5));
-    assert_eq!(
-        (reader.stats().watermark, reader.stats().newest_seq),
-        (3, 3)
-    );
+    assert_eq!(reader.stats(), stats(1, 5, 3, 3, 3));
 
     reader.take(entry(6, 5));
-    assert_eq!(
-        (reader.stats().watermark, reader.stats().newest_seq),
-        (6, 6)
-    );
+    assert_eq!(reader.stats(), stats(2, 10, 3, 6, 6));
 }
 
 #[test]
@@ -104,29 +89,20 @@ fn given_internal_rows_at_the_end_of_a_range_then_cover_raises_the_watermark_abo
  {
     let reader = taken(100, entries(1, 2, 5), 6);
 
-    assert_eq!(
-        reader.stats(),
-        BufferStats {
-            entries: 2,
-            bytes: 10,
-            oldest_seq: 1,
-            newest_seq: 2,
-            watermark: 6,
-        }
-    );
-    assert_eq!(reader.read(2, every), nothing(0, 6));
+    assert_eq!(reader.stats(), stats(2, 10, 1, 2, 6));
+    assert_eq!(reader.read(at(2), every), nothing(0, 6));
 }
 
 #[test]
 fn cover_sets_the_watermark_it_is_given_and_changes_nothing_else() {
     let mut reader = taken(100, entries(1, 3, 5), 3);
 
-    reader.cover(2);
-    assert_eq!(reader.stats().watermark, 2);
-    assert_eq!(reader.read(2, every), found(3, 5, 0, 0, 2));
+    reader.cover(at(2));
+    assert_eq!(reader.stats().watermark, at(2));
+    assert_eq!(reader.read(at(2), every), found(3, 5, 0, 0, 2));
 
-    reader.cover(40);
-    assert_eq!(reader.stats().watermark, 40);
+    reader.cover(at(40));
+    assert_eq!(reader.stats().watermark, at(40));
     assert_eq!(reader.stats().entries, 3);
 }
 
@@ -150,7 +126,7 @@ fn a_read_finds_the_first_entry_above_the_position() {
         (i64::MAX, nothing(0, 6)),
     ];
     for (position, want) in wanted {
-        assert_eq!(reader.read(position, every), want, "from {position}");
+        assert_eq!(reader.read(at(position), every), want, "from {position}");
     }
 }
 
@@ -165,8 +141,11 @@ fn given_an_entry_at_the_highest_sequence_then_a_read_at_it_finds_nothing_and_on
     let mut buffer = ReaderBuffer::new(100);
     buffer.take(entry(i64::MAX - 1, 1));
     buffer.take(entry(i64::MAX, 1));
-    assert_eq!(buffer.read(i64::MAX, every).outcome, ReadOutcome::Nothing);
-    let ReadOutcome::Found(found) = buffer.read(i64::MAX - 1, every).outcome else {
+    assert_eq!(
+        buffer.read(at(i64::MAX), every).outcome,
+        ReadOutcome::Nothing
+    );
+    let ReadOutcome::Found(found) = buffer.read(at(i64::MAX - 1), every).outcome else {
         panic!("a read one below the highest sequence finds the entry there");
     };
     assert_eq!(found.metadata.seq.get(), i64::MAX);
@@ -179,12 +158,12 @@ fn given_five_rows_when_a_stream_reads_each_in_turn_then_each_reports_the_entrie
 
     let mut position = 0;
     for (index, seq) in (11..=15).enumerate() {
-        let read = reader.read(position, every);
+        let read = reader.read(at(position), every);
 
         assert_eq!(read, found(seq, 20, 0, 4 - index, 15));
         position = seq;
     }
-    assert_eq!(reader.read(position, every), nothing(0, 15));
+    assert_eq!(reader.read(at(position), every), nothing(0, 15));
 }
 
 // Go: postgresstore/buffer_queued_count_test.go,
@@ -194,19 +173,19 @@ fn given_a_filter_matching_only_the_first_of_four_rows_then_the_three_above_it_a
     let reader = taken(1000, entries(21, 24, 20), 24);
     let wanted = |metadata: &EventMetadata| metadata.aggregate_id == "quote-21";
 
-    assert_eq!(reader.read(0, wanted), found(21, 20, 0, 3, 24));
-    assert_eq!(reader.read(21, wanted), nothing(0, 24));
+    assert_eq!(reader.read(at(0), wanted), found(21, 20, 0, 3, 24));
+    assert_eq!(reader.read(at(21), wanted), nothing(0, 24));
 }
 
 #[test]
 fn a_read_passes_over_entries_that_do_not_match() {
     let reader = taken(1000, entries(1, 6, 3), 7);
 
-    assert_eq!(reader.read(0, even), found(2, 3, 0, 4, 7));
-    assert_eq!(reader.read(2, even), found(4, 3, 0, 2, 7));
-    assert_eq!(reader.read(5, even), found(6, 3, 0, 0, 7));
-    assert_eq!(reader.read(6, even), nothing(0, 7));
-    assert_eq!(reader.read(0, |_| false), nothing(0, 7));
+    assert_eq!(reader.read(at(0), even), found(2, 3, 0, 4, 7));
+    assert_eq!(reader.read(at(2), even), found(4, 3, 0, 2, 7));
+    assert_eq!(reader.read(at(5), even), found(6, 3, 0, 0, 7));
+    assert_eq!(reader.read(at(6), even), nothing(0, 7));
+    assert_eq!(reader.read(at(0), |_| false), nothing(0, 7));
 }
 
 #[test]
@@ -214,7 +193,7 @@ fn the_filter_is_asked_only_about_entries_above_the_position() {
     let reader = taken(1000, entries(1, 6, 3), 6);
     let asked = std::cell::RefCell::new(Vec::new());
 
-    let read = reader.read(3, |metadata| {
+    let read = reader.read(at(3), |metadata| {
         asked.borrow_mut().push(metadata.seq.get());
         metadata.seq.get() == 5
     });
@@ -231,22 +210,23 @@ fn the_filter_is_asked_only_about_entries_above_the_position() {
 fn given_evicted_rows_then_a_read_below_the_floor_says_so_and_one_at_the_floor_finds_the_oldest_entry()
  {
     let reader = taken(30, entries(1, 5, 10), 5);
-    assert_eq!(reader.stats().oldest_seq, 3);
+    assert_eq!(reader.stats(), stats(3, 30, 3, 5, 5));
 
-    assert_eq!(reader.read(-1, every), below(2, 3, 5));
-    assert_eq!(reader.read(0, every), below(2, 3, 5));
-    assert_eq!(reader.read(1, every), below(2, 3, 5));
-    assert_eq!(reader.read(1, |_| false), below(2, 3, 5));
-    assert_eq!(reader.read(2, every), found(3, 10, 2, 2, 5));
-    assert_eq!(reader.read(3, every), found(4, 10, 2, 1, 5));
+    assert_eq!(reader.read(at(0), every), below(2, 3, 5));
+    assert_eq!(reader.read(at(1), every), below(2, 3, 5));
+    assert_eq!(reader.read(at(1), |_| false), below(2, 3, 5));
+    assert_eq!(reader.read(at(2), every), found(3, 10, 2, 2, 5));
+    assert_eq!(reader.read(at(3), every), found(4, 10, 2, 1, 5));
 }
 
+// Go's floor of zero has only negative positions below it; a position is
+// an `Option<Seq>` from slice I5b and none is below `None`.
 #[test]
-fn given_a_floor_of_zero_then_only_a_negative_position_is_below_it() {
+fn given_no_floor_then_no_position_is_below_it() {
     let reader = taken(100, entries(1, 2, 10), 2);
 
-    assert_eq!(reader.read(-1, every), below(0, 2, 2));
-    assert_eq!(reader.read(0, every), found(1, 10, 0, 1, 2));
+    assert_eq!(reader.read(None, every), found(1, 10, 0, 1, 2));
+    assert_eq!(reader.read(at(1), every), found(2, 10, 0, 0, 2));
 }
 
 // Go: BUFFERING_PLAN.md, section 2.7, "payload isolation between
@@ -256,14 +236,14 @@ fn given_a_floor_of_zero_then_only_a_negative_position_is_below_it() {
 fn given_a_consumer_that_changes_what_it_read_then_the_next_read_is_unchanged() {
     let reader = taken(100, vec![entry(1, 8)], 1);
 
-    let ReadOutcome::Found(mut first) = reader.read(0, every).outcome else {
+    let ReadOutcome::Found(mut first) = reader.read(at(0), every).outcome else {
         panic!("the entry is buffered");
     };
     first.data.fill(b'!');
     first.data.push(b'!');
     first.metadata.owner = "team:other".to_owned();
 
-    assert_eq!(reader.read(0, every), found(1, 8, 0, 0, 1));
+    assert_eq!(reader.read(at(0), every), found(1, 8, 0, 0, 1));
     assert_eq!(reader.stats().bytes, 8);
 }
 
@@ -275,14 +255,14 @@ fn given_a_consumer_that_changes_what_it_read_then_the_next_read_is_unchanged() 
 fn given_one_row_taken_then_nothing_is_counted_above_it_until_the_next_row_is_taken() {
     let mut reader = taken(1000, vec![entry(1, 8)], 1);
 
-    assert_eq!(reader.read(0, every), found(1, 8, 0, 0, 1));
-    assert_eq!(reader.read(1, every), nothing(0, 1));
+    assert_eq!(reader.read(at(0), every), found(1, 8, 0, 0, 1));
+    assert_eq!(reader.read(at(1), every), nothing(0, 1));
 
     reader.begin_read();
     reader.take(entry(3, 8));
     reader.end_read();
 
-    assert_eq!(reader.read(1, every), found(3, 8, 0, 0, 3));
+    assert_eq!(reader.read(at(1), every), found(3, 8, 0, 0, 3));
 }
 
 #[test]
@@ -290,10 +270,10 @@ fn take_sets_the_watermark_to_its_row_with_no_read_in_progress_and_when_the_wate
     let mut reader = ReaderBuffer::new(100);
 
     reader.take(entry(3, 10));
-    assert_eq!(reader.stats().watermark, 3);
+    assert_eq!(reader.stats().watermark, at(3));
 
-    reader.cover(20);
+    reader.cover(at(20));
     reader.take(entry(7, 10));
-    assert_eq!(reader.stats().watermark, 7);
+    assert_eq!(reader.stats().watermark, at(7));
     assert_eq!(reader.stats().entries, 2);
 }

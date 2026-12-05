@@ -4,8 +4,8 @@ ErasureOverdue
 ErasureReport
 Error
 Next
-ReaderError
 ReaderErrorCause
+ReaderFailure
 ReaderStep
 TableName
 TableNameError
