@@ -355,7 +355,9 @@ async fn given_two_reads_on_one_store_within_a_second_then_the_second_does_not_l
     let table = ReadTable::new().await;
     table.append_batch("quote", 3).await;
     let (store, taken) = counted(&table);
-    let started = Instant::now();
+    // The store's monotonic time does not move, so the second read is
+    // within the cache's second however long the first took.
+    let store = store.with_clock(StepClock::new(Duration::ZERO));
     assert_eq!(
         count_of(&store, Vec::new(), QueryOptions::default()).await,
         3
@@ -366,9 +368,5 @@ async fn given_two_reads_on_one_store_within_a_second_then_the_second_does_not_l
         3
     );
     let second = taken.load(Ordering::SeqCst);
-    assert!(
-        started.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
-        "the reads outlasted the cache's second, so this run cannot tell"
-    );
     assert_eq!(second + 1, first, "first {first}, second {second}");
 }

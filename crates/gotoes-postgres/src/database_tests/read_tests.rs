@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use deadpool_postgres::{Manager, Pool, Runtime};
 use futures_core::Stream;
-use gotoes::{EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent};
+use gotoes::{Clock, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent};
 use serde::Serialize;
 use tokio_postgres::{Client, NoTls};
 
@@ -312,8 +312,8 @@ async fn ids_or_error(store: PostgresStore, options: QueryOptions) -> Result<Vec
 }
 
 /// Every item of a query, read to its end within [`READ_DEADLINE`].
-async fn read_all(
-    store: &PostgresStore,
+async fn read_all<C: Clock + Clone + 'static>(
+    store: &PostgresStore<Pool, C>,
     filters: Vec<Filter>,
     options: QueryOptions,
 ) -> Result<Vec<StreamEvent>, Error> {
@@ -331,7 +331,11 @@ async fn read_all(
 }
 
 /// The ids a query returns, read to its end.
-async fn ids_of(store: &PostgresStore, filters: Vec<Filter>, options: QueryOptions) -> Vec<String> {
+async fn ids_of<C: Clock + Clone + 'static>(
+    store: &PostgresStore<Pool, C>,
+    filters: Vec<Filter>,
+    options: QueryOptions,
+) -> Vec<String> {
     read_all(store, filters, options)
         .await
         .expect("the read succeeds")

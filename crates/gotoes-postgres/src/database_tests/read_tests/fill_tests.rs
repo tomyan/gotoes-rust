@@ -3,11 +3,12 @@
 
 use std::time::{Duration, Instant};
 
-use gotoes::{EventStore, QueryOptions};
+use gotoes::{Clock, EventStore, QueryOptions};
 use time::OffsetDateTime;
 
-use super::{ReadTable, WINDOW, seq};
-use crate::database_tests::connect;
+use super::{ReadTable, WINDOW, ids_of, pool_of, seq};
+use crate::PostgresStore;
+use crate::database_tests::{cluster_config, connect};
 use crate::gap_fill::{fill_gap, fill_gap_without_waiting};
 
 /// A table with `first`, a sequence held open, and `later`; the held
@@ -17,6 +18,40 @@ async fn with_a_hole(table: &ReadTable) -> super::Held {
     let held = table.hold("held").await;
     table.append("later").await;
     held
+}
+
+/// The system's wall time and a monotonic time that does not move, so
+/// that a store's cached persisted watermark stays fresh however long a
+/// test takes between its reads.
+#[derive(Clone)]
+struct HeldInstant(Instant);
+
+impl Clock for HeldInstant {
+    type Sleep = tokio::time::Sleep;
+
+    fn now(&self) -> OffsetDateTime {
+        OffsetDateTime::now_utc()
+    }
+
+    fn instant(&self) -> Instant {
+        self.0
+    }
+
+    fn sleep(&self, duration: Duration) -> Self::Sleep {
+        tokio::time::sleep(duration)
+    }
+}
+
+/// A store on the table whose monotonic time does not move: the
+/// persisted watermark it loads at its first read is the one every later
+/// read uses.
+fn cached_reader(table: &ReadTable) -> PostgresStore<deadpool_postgres::Pool, HeldInstant> {
+    PostgresStore::new(
+        pool_of(cluster_config(), 4),
+        cluster_config(),
+        table.table.clone(),
+    )
+    .with_clock(HeldInstant(Instant::now()))
 }
 
 async fn schema_type_at(table: &ReadTable, at: i64) -> Option<String> {
@@ -161,15 +196,15 @@ async fn given_a_cached_watermark_below_an_erased_sequence_then_the_read_passes_
  {
     let table = ReadTable::new().await;
     let erased = table.append("to-erase").await;
+    let reader = cached_reader(&table);
     assert_eq!(
-        table.ids(Vec::new(), QueryOptions::default()).await,
+        ids_of(&reader, Vec::new(), QueryOptions::default()).await,
         ["to-erase"]
     );
-    let loaded = Instant::now();
     let bulk = table.append_batch("bulk", 1000).await;
     let second = table.other_store();
     assert_eq!(
-        super::ids_of(&second, Vec::new(), QueryOptions::default())
+        ids_of(&second, Vec::new(), QueryOptions::default())
             .await
             .len(),
         1001
@@ -186,13 +221,12 @@ async fn given_a_cached_watermark_below_an_erased_sequence_then_the_read_passes_
             erased.get()
         ))
         .await;
-    assert!(
-        loaded.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
-        "the setup outlasted the reader's cached persisted watermark, so this run cannot tell"
+    assert_eq!(
+        ids_of(&reader, Vec::new(), QueryOptions::default()).await,
+        bulk
     );
-    assert_eq!(table.ids(Vec::new(), QueryOptions::default()).await, bulk);
     assert_eq!(table.count(&format!("seq = {}", erased.get())).await, 0);
-    let read = table.store.event_by_seq(erased).await;
+    let read = reader.event_by_seq(erased).await;
     assert!(read.is_err());
 }
 
@@ -245,17 +279,17 @@ async fn given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_water
  {
     let table = ReadTable::new().await;
     table.append("first").await;
+    let reader = cached_reader(&table);
     assert_eq!(
-        table.ids(Vec::new(), QueryOptions::default()).await,
+        ids_of(&reader, Vec::new(), QueryOptions::default()).await,
         ["first"]
     );
-    let loaded = Instant::now();
     let mut want = vec!["first".to_owned()];
     want.extend(table.append_batch("bulk", 999).await);
     let erased = table.append("to-erase").await;
     let second = table.other_store();
     assert_eq!(
-        super::ids_of(&second, Vec::new(), QueryOptions::default())
+        ids_of(&second, Vec::new(), QueryOptions::default())
             .await
             .len(),
         1001
@@ -277,11 +311,10 @@ async fn given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_water
             erased.get()
         ))
         .await;
-    assert!(
-        loaded.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
-        "the setup outlasted the reader's cached persisted watermark, so this run cannot tell"
+    assert_eq!(
+        ids_of(&reader, Vec::new(), QueryOptions::default()).await,
+        want
     );
-    assert_eq!(table.ids(Vec::new(), QueryOptions::default()).await, want);
     assert_eq!(table.count(&format!("seq = {}", erased.get())).await, 0);
 }
 
