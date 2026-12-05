@@ -1,98 +1,86 @@
-Commit: 0353d0bf57a559318dca0a22d01319d9b6418f5a
-Verdict: fail
+Commit: f27d751c119625d5b4571bf9d7026122b1824db1
+Verdict: pass
 
-# Slice E3: test fidelity review
+# Slice E3: test fidelity review, round 2
 
-Go reference: `/home/user/gotoes` at d9c89c7. Rust: branch `slice-E3` at the commit above. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 620 tests passed, none skipped.
+Go reference: `/home/user/gotoes` at d9c89c7. Rust: branch `slice-E3` at the commit above. `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres`: 641 tests passed, none skipped.
 
-Scope: the test table of MAPPING.md, Area E, "Historical reads, gap fill and the store traits (slice E3)"; the rows this slice changed in "Append (slice E2a)", "The store's append (slice E2c)" and "Persisted watermark (slice E4)"; the historical cases in `internal/testutil/stream_ordering_*.go`; and every other test function in the Go files those rows name.
+Checked: `git diff 0353d0b f27d751 -- crates/gotoes-postgres MAPPING.md TIDY.md`. The commits since round 1 are 5d40f04 (the answers), e0c5195 (the tests for the adversary's survivors), 1372901 (main's slice B1) and f27d751 (B1's `StoreError` methods on this crate's errors).
 
-## Findings that decide the verdict
+## Round 1 findings, now answered
 
-1. **Weakened: `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter`** (`query_builder_time_test.go`). Go passes 05:30 at a -07:00 offset and asserts that the argument is `fromTime.UTC()`. The Rust port (`src/query_sql/tests.rs`, `given_a_time_start_when_built_then_it_uses_an_inclusive_utc_parameter`) passes a time that is already UTC (`2026-07-19 12:30:00 UTC`), so the conversion to UTC is not exercised. `ReadQuery::select` does not convert: `pq_timestamp` writes the time in its own offset, so Go's input would give `2026-07-19 05:30:00-07:00`. The conversion happens only by side effect in `round_time::round_to_microsecond`, where `from_unix_timestamp_nanos` returns UTC. No test covers it: `src/round_time/tests.rs` uses UTC inputs only, and `OffsetDateTime`'s `==` compares instants, not offsets. A port with Go's input that asserts the parameter text `2026-07-19 12:30:00Z` on the path that does the conversion is needed.
-2. **Weakened: `runPartialProgressCases`, historical** (`stream_ordering_progress_cases.go`). Go's `requireNext`/`requireNextWithin` checks each event's ID **and its sequence** (first, second, held, later). `contract_tests.rs::given_events_below_a_held_sequence_then_the_read_gives_them_before_it_waits` checks the IDs only.
-3. **Weakened: `TestBatchedHistoricalQueries`, case "ToSequence bounds the read across batches"** (`batched_historical_test.go`). Go asserts 150 events and that every `Seq <= 150`. `basic_tests.rs::given_250_events_when_read_in_batches_then_every_range_is_read_whole_and_in_order` asserts only that 150 IDs come back.
-4. **Weakened: `TestWatermark_GivenAReadOnlyConnection_WhenReadsPassSeveralCheckpointIntervals_*`** (`checkpoint_refusal_test.go`). Leaving out the INSERT count is recorded in MAPPING. But Go also asserts exactly one `level=WARN` line across the two reads, which counts every warning. `refusal_tests.rs::given_a_read_only_connection_when_reads_pass_several_intervals_then_the_store_warns_once` counts only `Warning::CheckpointRefused`, so a second warning of another kind would pass. Assert on `table.warnings().len() == 1`.
-5. **Missing: four tests of `postgresstore/store_extended_test.go`**, a file the slice claims (for `TestStore_WaitForSequence`). Each tests this slice's historical read on PostgreSQL. None has a Rust test or a MAPPING row:
-   - `TestStore_QueryEvents_ComplexFilters` (4 table cases: schema type; namespace and aggregate type; aggregate IDs id1, id4; aggregate IDs id1, id3, id5);
-   - `TestStore_QueryEvents_Pagination` (`LatestN` 3 gives 3 events; `SinceSequence` 5 gives sequences 5 or above);
-   - `TestStore_StreamPosition` (5 events; each state's position sequence equals the event's sequence, and the positions are consecutive). `basic_tests.rs::given_a_historical_read_then_each_event_carries_its_sequence_and_time_as_its_position` says "no Go test" and checks one event;
-   - `TestStore_ConcurrentOperations` (5 writers of 10 appends beside 3 `LatestN` 20 readers, with no errors within 5 s).
+1. `TestBuildQuery_GivenFromTime_*`: answered. The test now passes Go's input, `2026-07-19 05:30:00 -07:00`, and asserts the parameter `2026-07-19 12:30:00Z`. `ReadQuery::select` converts to UTC itself (`checked_to_offset(UtcOffset::UTC)`).
+2. `runPartialProgressCases`, historical: answered. Each of first, second, held and later is checked by ID and sequence, as Go's `requireNext` checks them.
+3. `TestBatchedHistoricalQueries`, "ToSequence bounds the read across batches": answered. It asserts 150 events, each with a sequence of at most 150.
+4. `..._WhenReadsPassSeveralCheckpointIntervals_*`: answered. It asserts exactly one warning of any kind (`table.warnings().len() == 1`), as Go counts `level=WARN`.
+5. `store_extended_test.go`: answered. `read_tests/extended_tests.rs` ports the four tests:
+   - `TestStore_QueryEvents_ComplexFilters`: all 4 cases, with Go's inputs. It compares exact order where Go uses `ElementsMatch`, which is stronger.
+   - `TestStore_QueryEvents_Pagination`: `LatestN` 3 gives 3 events; after 5, the read is not empty and every sequence is above 5. Go asserts `>= 5` on `SinceSequence`, which excludes 5, so the Rust assertion is stronger.
+   - `TestStore_StreamPosition`: positions are [1..5], and each state's position is its event's sequence and time.
+   - `TestStore_ConcurrentOperations`: 5 writers of 10 and 3 `LatestN` 20 readers, each finishing within 5 s with no error; it also asserts 50 rows.
 
-## Table: Go tests and their status
+## Round 1 observations, now answered
+
+- The `erased_below_persisted_test.go` row now gives the right reason for its other test: slices E5 and E6, and Go's full sweep.
+- `TestStore_New`, `TestStore_AddEventRaw` and `TestStore_CreateLiveStream` are recorded in the `store_extended_test.go` row. `AddEventRaw` is an alias of `AddEvent` (Go's `store.go:142`); its unregistered-type refusal has no form here, since Rust payloads are typed.
+- The `FastLoad` half of `snapshot_append_test.go` is now assigned to `gotoes-projection` (phase D).
+- A row covers Go's contract suites on PostgreSQL ("with the test kit", `PLAN.md` phase E step 9; TIDY "2026-12-05, slice E3" item 9).
+- `drop_tests.rs` names its Go test in a comment above the test.
+
+## Tests added since round 1
+
+I read each new test against the Go source it cites. Each asserts behaviour that source has; none asserts beyond it:
+
+- `fill_tests.rs`: `persistedBound.covers` at the watermark itself, and a fill that fails other than as a refused write ends the read (`unfilledOrFailure`).
+- `seam_tests.rs`: the waiting fill directly above the watermark sleeps on no clock.
+- `refusal_tests.rs`: the fill-refused warning is given once per read (`fillRefusalWarned` is the reader's).
+- `snapshot_tests.rs`: the snapshot holds only what the append's filters match.
+- `selection_tests.rs`: `startBeforeLatestN` with filters; boundaries with `ToSequence`; deferred boundaries; the boundary failure as the stream's error; `readSequenceBounds`' assigned value; `roundFromTime` half up; `scanStored`'s columns; the stream staying ended.
+- `stream_error_tests.rs`: an unreadable row; a failed read followed by a fresh read on the next `Next`. This matches `historical_stream.go`, which has no sticky error.
+- `error/tests.rs`: `conflict_reason` and `batch_position`. These are B1's trait methods; no Go test.
+
+The relay change in `watermark_read_tests.rs` makes the counted store connect through the relay. Before it, `host` added a second host beside the cluster's socket. The byte bound is unchanged.
+
+## Table: Go tests and their status at f27d751
 
 | Go test (file) | Status | Rust test / reason |
 |---|---|---|
-| `TestBuildQuery_GivenPerBranchBoundariesWhenBuildingTheTailQueryThenBranchesAreCombinedWithOr` (`query_builder_latest_schema_test.go`) | ported | `query_sql/tests.rs::given_per_branch_boundaries_when_building_the_tail_query_then_branches_are_combined_with_or` (same SQL fragment; arguments as text plus INT8 types) |
-| `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter` (`query_builder_time_test.go`) | **weakened** | finding 1 |
-| `TestQueryBuilder_SingleFilter` (`query_builder_test.go`) | ported | `basic_tests.rs::given_three_aggregates_when_one_aggregate_id_is_asked_for_then_only_its_event_is_read` |
-| `TestQueryBuilder_MultipleAggregateIDs` | ported | `basic_tests.rs::given_four_aggregates_when_two_aggregate_ids_are_asked_for_then_both_are_read` |
-| `TestPostgresGetEventBySeq_GivenAMissingSequence_*` (`append_get_by_seq_test.go`) | ported | `basic_tests.rs::given_a_missing_sequence_when_read_by_sequence_then_it_is_not_found` |
-| `TestPostgresGetEventBySeq_GivenAnExpiredEvent_*` | ported | `basic_tests.rs::given_an_expired_event_when_read_by_sequence_then_it_is_not_found` |
-| the other six tests of `append_get_by_seq_test.go` | not in this slice | MAPPING, "The store's append (slice E2c)" |
-| `TestSnapshotAppend_GivenAGapFillerTookTheBuiltEventsSequence_*` (`snapshot_retry_test.go`) | ported | `snapshot_tests.rs::given_a_gap_filler_took_the_built_events_sequence_then_it_rebuilds_and_succeeds` |
-| `TestPostgresSnapshotAppend_GivenAScopeAppendBetweenTheSnapshotAndTheRollup_*` (`snapshot_append_test.go`) | ported, the `FastLoad` half not applicable (MAPPING row) | `snapshot_tests.rs::given_an_append_while_the_builder_runs_then_it_does_not_wait_and_falls_below_the_built_event`. It checks the through-sequence (the snapshot is [1, 2]), that the append does not wait (2 s), that `between < built`, and the scope read. See observation 3. |
-| `TestAppendEventFromSnapshot_GivenAStoreOnItsOwnTable_*Notified` (`notification_channel_test.go`) | ported | `notify_tests.rs::given_a_store_on_its_own_table_when_a_snapshot_append_stores_then_the_tables_channel_is_notified` (stronger: exactly one notification) |
-| `TestAppendEventFromSnapshot_GivenPgNotifyFails_*` (`notify_failure_test.go`) | ported | `notify_tests.rs::given_pg_notify_fails_when_a_snapshot_append_stores_then_it_commits_and_a_warning_names_it` |
+| `TestBuildQuery_GivenPerBranchBoundaries*` | ported | `query_sql/tests.rs::given_per_branch_boundaries_*` |
+| `TestBuildQuery_GivenFromTime_*` | ported | `query_sql/tests.rs::given_a_time_start_when_built_then_it_uses_an_inclusive_utc_parameter` |
+| `TestQueryBuilder_SingleFilter`, `_MultipleAggregateIDs` | ported | `basic_tests.rs` |
+| `TestPostgresGetEventBySeq_*` (2) | ported | `basic_tests.rs` |
+| `snapshot_retry_test.go` | ported | `snapshot_tests.rs::given_a_gap_filler_took_the_built_events_sequence_*` |
+| `snapshot_append_test.go` | ported; `FastLoad` half with `gotoes-projection` (MAPPING row) | `snapshot_tests.rs::given_an_append_while_the_builder_runs_*` |
+| `TestAppendEventFromSnapshot_*Notified`, `_GivenPgNotifyFails_*` | ported | `notify_tests.rs` |
 | `snapshot_pool_test.go` | not applicable (MAPPING row: slice E7) | |
-| `TestGapFill_GivenAReaderFrozenAfterItsNoWaitFillReachedTheServer_*` (`gap_fill_hold_test.go`) | ported at the fill (MAPPING row: Start is slice E5, the freezing proxy is slice E8) | `fill_tests.rs::given_a_no_wait_fill_then_a_waiting_fill_at_its_sequence_does_not_wait` (< 200 ms, as Go) |
-| `TestGapFill_GivenANoWaitFill_ThenItIsOneMessageHoldingSetLocalAndTheInsertWithNoBindParameters` | ported at the fill (MAPPING row) | `fill_tests.rs::given_a_rolled_back_sequence_when_filled_without_waiting_then_one_message_commits_a_marker`. The message text (`SET LOCAL`, the insert, the sequence as a literal) is pinned by `gap_marker/tests.rs` from an earlier slice, and `batch_execute` sends one simple query. Go's count of one fill per `Start` goes with slice E5. |
-| `TestHistoricalRead_GivenAWritableStoreOnAReadOnlyConnection_*` (`historical_refused_fill_test.go`) | ported | `refusal_tests.rs::given_a_read_only_connection_when_its_fill_is_refused_then_it_waits_warns_once_and_goes_on` |
-| `TestHistoricalRead_GivenARoleWithoutInsert_*` | ported | `refusal_tests.rs::given_a_role_without_insert_when_its_fill_is_refused_then_it_retries_until_insert_is_granted` |
-| `TestWatermark_GivenAReadOnlyConnection_WhenAReadWouldRecordACheckpoint_*` (`checkpoint_refusal_test.go`) | ported | `refusal_tests.rs::given_a_read_only_connection_when_a_read_would_record_a_checkpoint_then_it_succeeds_and_warns` |
-| `TestWatermark_GivenAReadOnlyConnection_WhenReadsPassSeveralCheckpointIntervals_*` | **weakened** | finding 4. The INSERT count is not applicable (MAPPING row). |
-| `TestWatermark_GivenARoleWithoutInsert_WhenAHistoricalReadPassesACheckpointInterval_*` | ported | `refusal_tests.rs::given_a_role_without_insert_when_a_read_passes_an_interval_then_every_event_is_read_and_it_warns` (1,000 events where Go has 1,001; the checkpoint is due at 1,000 in Go too, `watermark_checkpoint.go:143`) |
-| `TestWatermark_GivenAStartedStoreOnARoleWithoutInsert_*Health*` | not applicable (MAPPING row: slice E6) | |
-| `TestSharedReader_GivenAReadOnlyConnection_*` (2) | not applicable (MAPPING E4 row: slices E5, E6) | |
-| `TestWatermark_GivenAReaderStartingAboveAnUnprovenSequence_*` (`watermark_guard_test.go`) | ported | `watermark_read_tests.rs::given_a_read_starting_above_a_held_sequence_when_it_reads_far_then_it_records_no_checkpoint` |
-| `TestWatermark_GivenPersistedCheckpoints_WhenReadHistoricallyOrBySequence_*` | ported | `watermark_read_tests.rs::given_persisted_checkpoints_when_read_historically_or_by_sequence_then_none_is_returned` |
-| `TestWatermark_GivenCheckpointsWithDifferentDigitCounts_*` | ported | `watermark_read_tests.rs::given_four_and_five_digit_checkpoints_when_a_new_store_reads_then_it_starts_from_the_highest` (byte bound 3,000 × 19-byte binary `DataRow` in place of Go's row bound, MAPPING row) |
-| `TestWatermark_GivenAPersistedWatermark_WhenANewStoreReads_*` (`watermark_persistence_test.go`) | ported | `watermark_read_tests.rs::given_a_persisted_watermark_when_a_new_store_reads_then_it_starts_from_it` |
-| `TestWatermark_GivenAnEventErasedBelowTheWatermark_*` | ported | `watermark_read_tests.rs::given_an_event_erased_below_the_watermark_when_read_then_the_hole_is_not_filled` (`DELETE` in place of `EraseAggregateEvents`, MAPPING row) |
-| `TestWatermark_GivenAPersistedWatermarkNearTheTip_*`, `TestWatermark_GivenOneThousandHolesInOneHundredThousandRows_*` | not applicable (MAPPING row "not ported"; Go runs them only in its full sweep; TIDY item 7) | |
-| `TestWatermark_GivenConcurrentReaders_*`, `TestWatermark_GivenTheFirstLoadIsBlocked_*`, `TestWatermark_GivenAGapFillerTookTheCheckpointsSequence_*` | not in this slice | MAPPING, "Persisted watermark (slice E4)" |
-| `TestAdvanceWatermark_GivenAReaderWhoseCachedPersistedWatermarkIsBelowAnErasedSequence_*` (`erased_below_persisted_test.go`) | ported | `fill_tests.rs::given_a_cached_watermark_below_an_erased_sequence_then_the_read_passes_it_without_a_marker` (asserts all 1,001 IDs where Go asserts the count; `DELETE` and a second store's read stand in for `EraseExpiredRun` and a started store, MAPPING row) |
-| `TestAdvanceWatermark_GivenAReadOnlyReaderBehindAnErasureBelowThePersistedWatermark_*` | not applicable (MAPPING row) | see observation 1 on the reason the row gives |
-| `runHistoricalOrderingCases`: more events than one page | ported | `contract_tests.rs::given_more_events_than_one_page_when_read_then_each_is_returned_once_in_order` |
-| `runHistoricalOrderingCases`: append in flight at a page boundary | ported | `contract_tests.rs::given_an_append_in_flight_at_a_page_boundary_then_the_read_waits_for_it` |
-| `runHistoricalOrderingCases`: rolled-back sequence at a page boundary | ported | `contract_tests.rs::given_a_rolled_back_sequence_at_a_page_boundary_then_every_committed_event_is_read` |
-| `runGapMarkerCases` | ported, the live part not applicable (MAPPING row: slice E5) | `contract_tests.rs::given_a_gap_marker_when_read_every_way_but_live_then_it_is_never_returned` |
-| `runPartialProgressCases`, historical | **weakened** | finding 2 |
-| `runConcurrentOrderingCases`, historical | ported | `contract_tests.rs::given_four_readers_waiting_on_one_sequence_when_it_rolls_back_then_each_reads_the_rest` |
-| `runLiveOrderingCases`, `runLatestNOrderingCases`, `runFilteredOrderingCases`, `runResumeOrderingCases`, the live cases of `runConcurrentOrderingCases` and `runPartialProgressCases` | not applicable (MAPPING row: slice E5) | |
-| `TestFilterContract_GivenAPostgresStore_WhenQueriedHistorically_*` (`filter_contract_test.go`, 15 cases) | ported | `filter_contract_tests.rs::given_the_contracts_fixtures_when_each_case_is_read_historically_then_it_selects_its_events` (all 15 golden cases, exact order) |
-| `TestFilterContract_GivenAPostgresStore_WhenStreamed_*` | not in this slice (slice E5) | |
-| `TestBatchedHistoricalQueries`: "batched queries return all events" | ported | `basic_tests.rs::given_250_events_when_read_in_batches_then_every_range_is_read_whole_and_in_order` |
-| `TestBatchedHistoricalQueries`: "ToSequence bounds the read across batches" | **weakened** | finding 3 |
-| `TestBatchedHistoricalQueries`: "empty results stop iteration" | ported | same test |
-| `TestBatchedHistoricalQueries`: "SinceSequence with ToSequence" | ported | same test (asserts every sequence from 101 to 200) |
-| `TestStore_WaitForSequence` (`store_extended_test.go`) | ported | `basic_tests.rs::given_an_appended_sequence_then_the_wait_returns_and_for_a_later_one_it_waits` (the context error is a dropped future, decision 7) |
-| `TestStore_QueryEvents_ComplexFilters` (4 cases) | **missing** | finding 5 |
-| `TestStore_QueryEvents_Pagination` | **missing** | finding 5 |
-| `TestStore_StreamPosition` | **missing** | finding 5 |
-| `TestStore_ConcurrentOperations` | **missing** | finding 5 |
-| `TestStore_New`, `TestStore_AddEventRaw`, `TestStore_CreateLiveStream` | not this slice's behaviour; no MAPPING row anywhere | observation 2 |
-| `TestStoreCall_GivenAStatementBlockedOnALock_*` (`context_error_test.go`): `GetEventBySeq`, `WaitForSequence`, `QueryEvents`, each `/cancel` and `/deadline` | ported as decision 7 restates them (MAPPING row) | `drop_tests.rs::given_reads_blocked_on_a_lock_when_their_deadline_passes_then_they_end_and_the_store_reads_again`. The Go name is in the module doc, not in a comment above the test. What the dropped statement leaves is TIDY item 2, for the founder. |
-| the `AddEvent`, `AddEventBatch` cases of the same test | not in this slice | `append_tests/store_append_tests/cancel_tests.rs` |
+| `gap_fill_hold_test.go` (2) | ported at the fill (MAPPING row: E5, E8) | `fill_tests.rs` |
+| `historical_refused_fill_test.go` (2) | ported | `refusal_tests.rs` |
+| `checkpoint_refusal_test.go`: the three historical-read tests | ported (INSERT count not applicable, MAPPING row) | `refusal_tests.rs` |
+| `checkpoint_refusal_test.go`: `TestSharedReader_*` (2), the started store's `Health` | not applicable (MAPPING rows: E5, E6) | |
+| `watermark_guard_test.go` (3) | ported | `watermark_read_tests.rs` |
+| `watermark_persistence_test.go`: `_WhenANewStoreReads_*`, `_GivenAnEventErasedBelowTheWatermark_*` | ported | `watermark_read_tests.rs` |
+| `_GivenAPersistedWatermarkNearTheTip_*`, `_GivenOneThousandHolesInOneHundredThousandRows_*` | not applicable (MAPPING row; Go full sweep only; TIDY item 7) | |
+| `erased_below_persisted_test.go` (2) | first ported (`fill_tests.rs`); second not applicable (MAPPING row: E5, E6) | |
+| stream ordering contract, historical cases (page; append in flight; rolled back; gap marker but live; partial progress; concurrent readers) | ported | `contract_tests.rs` |
+| stream ordering contract, live cases | not applicable (MAPPING row: E5) | |
+| `TestFilterContract_GivenAPostgresStore_WhenQueriedHistorically_*` (15 cases) | ported | `filter_contract_tests.rs` |
+| `TestBatchedHistoricalQueries` (4 cases) | ported | `basic_tests.rs::given_250_events_*` |
+| `TestStore_WaitForSequence` | ported | `basic_tests.rs` |
+| `TestStore_QueryEvents_ComplexFilters` (4), `_Pagination`, `_StreamPosition`, `_ConcurrentOperations` | ported | `extended_tests.rs` |
+| `TestStore_New`, `TestStore_AddEventRaw`, `TestStore_CreateLiveStream` | not applicable (MAPPING row) | |
+| `TestStoreCall_GivenAStatementBlockedOnALock_*`: the `GetEventBySeq`, `WaitForSequence`, `QueryEvents` cases | ported as decision 7 restates them (MAPPING row) | `drop_tests.rs` |
+| Go's contract suites on PostgreSQL | not applicable (MAPPING row: the test kit, PLAN phase E step 9) | |
 
-## Rust tests with no Go test
+Nothing is missing or weakened.
 
-I checked each against the Go source it cites. Each is supported by that source:
+## Round 1 record (0353d0bf57a559318dca0a22d01319d9b6418f5a)
 
-- `basic_tests.rs`: positions, the start selectors, the at-least refusal (Go's `SequenceNotCommittedError` text), live refusal on a store not started, the held sequence above `ToSequence`, deferred boundaries, the batch through the trait, and the `get event by sequence:` failure.
-- `fill_tests.rs`: the fills on their own, and `gapFillError`.
-- `refusal_tests.rs::given_a_checkpoint_that_fails_otherwise_*` (`recordIfAnchored`, and `record watermark checkpoint %d:` in `watermark_checkpoint.go:176`).
-- `seam_tests.rs`: statement counts, the `WaitForSequence` deadline and its text, and the 100 ms `livePollInterval`.
-- `snapshot_tests.rs`: five attempts and their text (`snapshot_append.go:43`), the builder error, `read snapshot events:`.
-- `query_sql/tests.rs`, `read_sql/tests.rs`: SQL text, spot-checked against `query_builder.go:27,62`, `latest_schema.go:34`, `ordered_reader.go:170` and `contiguity.go:204`.
-- `event_row/tests.rs`, `round_time/tests.rs`, `query_stream/tests.rs`, `tests/read_api.rs`.
+The verdict was fail, with four weakened and one missing:
 
-`Error::NotSupported` (a start or delivery this store does not know) has no Go form. Its MAPPING row records it as Rust-only. None found that asserts behaviour Go does not have.
+- Weakened: the `FromTime` UTC test used a UTC input.
+- Weakened: the partial-progress case checked IDs only.
+- Weakened: the batched `ToSequence` case had no bound check.
+- Weakened: the several-intervals case counted only checkpoint warnings.
+- Missing: four `store_extended_test.go` tests had no port.
 
-## Observations (they do not decide the verdict)
-
-1. MAPPING's row for `erased_below_persisted_test.go` says the read-only half "is a declared replica's (phase G)". Go's `TestAdvanceWatermark_GivenAReadOnlyReaderBehindAnErasureBelowThePersistedWatermark_*` is a writable store started on read-only connections, with the shared reader, `OnReaderError` and its back-off (slices E5 and E6), and Go runs it only in the full sweep. The deferral is recorded, but its reason is wrong.
-2. `store_extended_test.go`'s `TestStore_New`, `TestStore_AddEventRaw` and `TestStore_CreateLiveStream` have no row in any MAPPING section (Area E's start, append and live slices).
-3. `snapshot_append_test.go`'s `FastLoad` half (state total 12, sequences [1, 2, between]) is the projection package's. MAPPING calls that package "not ported", but PLAN.md has `gotoes-projection` (phase D). The `FastLoad` half belongs to that crate's tests, not "not ported".
-4. Go runs these contracts on PostgreSQL: `TestStartPositionContract`, `TestFromLatestSchemaTypeContract`, `TestTimeErasureContract`, `TestSnapshotAppendContract`, `TestReservedKeyContract` (its snapshot case) and `TestPayloadDecodeContract`. Their historical cases test this slice's reads and snapshot append. Area E has no row for them; PLAN.md phase E step 9 defers the contract suites on PostgreSQL. `basic_tests.rs` comments name two of them. A row naming where they go is needed.
-5. `drop_tests.rs`'s test names its Go test only in the module doc (CLAUDE.md: "A ported test names the Go test it came from in a comment").
+There were five observations (a MAPPING reason, unmapped `store_extended` tests, the `FastLoad` attribution, no row for Go's contract suites on PostgreSQL, and a Go name only in a module doc). All are answered above.
