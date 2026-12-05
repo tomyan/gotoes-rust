@@ -1,52 +1,63 @@
-Commit: 9f51a75982ba8f07deee78a7fb599e6934914c16
+Commit: ae93b3a613e42ca6cbd2045d850bba34a7ef1504
 Verdict: pass
 
-# Fidelity review, slice M1 (`crates/gotoes-memorystore`), third round
+# Fidelity review, slice M1 (`crates/gotoes-memorystore`): the merge with origin/main
 
-This is the confirm pass of commit 9f51a75. I read the changes with
-`git diff f365067 9f51a75`; in the crate they touch test files only. The
-Go reference is `/home/user/gotoes` at d9c89c7.
+This confirms the merge commit ae93b3a, where slice M1 took in origin/main
+at 2b013f6 (slices E2b and I7). The Go reference is `/home/user/gotoes`
+at d9c89c7.
 
 Tests: `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-memorystore`
-ran 120 tests and all passed.
+ran 120 tests and all passed. The crate still has 120 `#[test]`
+functions, the same as at 9f51a75.
 
 Rust paths below are relative to `crates/gotoes-memorystore/src/`.
 
-Nothing is missing or weakened. Every Go test and table case in scope is
-either ported or covered by a `MAPPING.md` row that gives its reason. The
-first-round findings were fixed in f365067 (see the second-round report,
-committed at f28caf6). The one second-round finding, W3, is fixed here.
+## What the merge changes in the crate
 
-## W3: fixed
+I read `git diff 9f51a75 ae93b3a -- crates/gotoes-memorystore`. It
+touches five files.
 
-The Rust test is `query/tests.rs`
-`given_an_unstarted_store_when_events_are_appended_and_read_historically_then_both_work`.
-It now checks all three things Go's `requireHistoricalRead` checks:
-1. the historical query returns exactly the two sequences;
-2. the query then ends (through `all_events`);
-3. `event_by_seq(first)` returns the first event.
+**`append.rs`.**
+- The append now prepares through `gotoes::BatchContext::new(DEFAULT_OWNER, batch.now, self.markers())`
+  and `PreparedEvent::prepare(position, params, &mut context)`. These are
+  the same three inputs it passed before (the default owner, the time
+  read once for the batch, and the store's marker source), now held in
+  one context.
+- The stored erasure is built with `ErasureConfig::at(expires_at)`.
+  `gotoes/src/event.rs` l.237 defines that as
+  `ErasureConfig { expires_at: Some(expires_at) }`, the literal it
+  replaces.
 
-For the third check, Go compares the returned event's sequence. Rust
-compares its ID, `"first"`. That pins the same event and checks no less.
+**`append/tests.rs`, `erasure/expired_tests.rs`,
+`query/latest_schema_tests.rs`, `query/tests.rs`.** Every struct literal
+`ErasureConfig { expires_at: Some(t) }` is replaced by
+`ErasureConfig::at(t)`, which builds the same value. The assertions are
+unchanged.
 
-## New tests in this round, with no Go test
+The two tests that use `ErasureConfig::default()`, an erasure without an
+expiry, are untouched:
+- `append/tests.rs` `given_an_erasure_without_an_expiry_when_appended_then_no_erasure_is_stored`;
+- the expiry-boundary test in `query/tests.rs`.
 
-Both are supported by the Go source:
+No test was added, removed or loosened. The behaviour each test checks,
+with its inputs and expected result, is the same as at 9f51a75.
 
-- `erasure/aggregate_tests.rs`
-  `given_neighbours_whose_parts_extend_or_differ_in_case_from_the_targets_when_erased_then_each_is_kept`.
-  Go's `EraseAggregateEvents` (`memorystore/erase_aggregate.go`
-  l.32-35) compares each of the four parts with `==`. So a part is
-  matched exactly: not as a prefix, and with its case.
-- `query/latest_schema_tests.rs`
-  `given_later_events_whose_schema_types_extend_or_differ_in_case_from_the_boundarys_then_neither_is_a_boundary`.
-  Go's `resolveLatestSchemaBoundaries` compares the schema type with
-  `!=`. So `contract_boundary_v10` and `CONTRACT_BOUNDARY_V1` are not
-  boundaries, and with no filter they are returned as tail events after
-  the boundary.
+## `MAPPING.md`
 
-The library code is unchanged since f365067, and the second-round review
-of it still holds. No Rust test asserts behaviour that Go contradicts.
+The merge changes rows of other sections only: registry, authorise,
+SSE, PostgreSQL buffer and reader, append (E2a), and protocol. The
+section "Store core (slice M1)" is unchanged, so the rows the table below
+cites still hold.
+
+## Earlier rounds
+
+Every finding is still fixed:
+- first round: W1, W2, M-a, M-b, M-c, Q1, Q2, fixed in f365067;
+- second round: W3, fixed in 9f51a75.
+
+Nothing is missing or weakened. No Rust test asserts behaviour that Go
+contradicts.
 
 ## Go tests and their status
 
