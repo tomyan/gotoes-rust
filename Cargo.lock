@@ -282,10 +282,13 @@ dependencies = [
 name = "gotoes-memorystore"
 version = "0.0.0"
 dependencies = [
+ "futures-core",
+ "futures-util",
  "gotoes",
  "serde",
  "serde_json",
  "time",
+ "tokio",
 ]
 
 [[package]]

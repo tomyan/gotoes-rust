@@ -7,8 +7,9 @@ use gotoes::{
 };
 use time::{Duration, OffsetDateTime};
 
+use crate::fixture_tests::{Blocking, scope};
 use crate::fixture_tests::{all_events, quote, quote_received, seq, stored_ids};
-use crate::{AggregateScope, Error, MemoryStore};
+use crate::{Error, MemoryStore};
 
 // Go: TestMemoryStore_BasicOperations (memorystore/store_test.go)
 #[test]
@@ -16,7 +17,7 @@ fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
     let store = MemoryStore::new();
 
     let first = store
-        .add_event(
+        .add_event_now(
             EventParams::new("delivery", "delivery-1", quote_received("acme", "12.50"))
                 .with_namespace("quotes"),
         )
@@ -25,7 +26,7 @@ fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
     assert_eq!(first, seq(1));
     let quotes = Filter::default().with_namespace("quotes");
     let events = store
-        .query_events(&[quotes], &QueryOptions::default())
+        .read_events(&[quotes], &QueryOptions::default())
         .expect("read");
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].metadata.seq, seq(1));
@@ -40,9 +41,9 @@ fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
 #[test]
 fn given_an_event_with_an_id_when_appended_twice_then_the_second_reports_the_first_sequence() {
     let store = MemoryStore::new();
-    assert_eq!(store.add_event(quote("quote-1", "acme")), Ok(seq(1)));
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 
-    let retry = store.add_event(quote("quote-1", "acme"));
+    let retry = store.add_event_now(quote("quote-1", "acme"));
 
     assert_eq!(retry, Err(Error::EventAlreadyExists { seq: Some(seq(1)) }));
 }
@@ -53,7 +54,7 @@ fn given_events_appended_one_by_one_then_each_takes_the_next_sequence() {
 
     let seqs: Vec<_> = ["a", "b", "c"]
         .into_iter()
-        .map(|id| store.add_event(quote(id, "acme")).expect("appended"))
+        .map(|id| store.add_event_now(quote(id, "acme")).expect("appended"))
         .collect();
 
     assert_eq!(seqs, [seq(1), seq(2), seq(3)]);
@@ -66,7 +67,7 @@ fn given_parameters_without_owner_namespace_or_id_when_appended_then_the_default
     let before = OffsetDateTime::now_utc();
 
     store
-        .add_event(EventParams::new(
+        .add_event_now(EventParams::new(
             "delivery",
             "delivery-1",
             quote_received("acme", "12.50"),
@@ -98,7 +99,7 @@ fn given_parameters_with_every_field_when_appended_then_each_is_stored() {
     let origin = Origin::new("carrier:acme").with_agent("gateway:edi");
 
     store
-        .add_event(
+        .add_event_now(
             quote("quote-1", "acme")
                 .with_owner("team:demo")
                 .with_erasure(ErasureConfig::at(expires_at))
@@ -119,7 +120,7 @@ fn given_an_erasure_without_an_expiry_when_appended_then_no_erasure_is_stored() 
     let store = MemoryStore::new();
 
     store
-        .add_event(quote("quote-1", "acme").with_erasure(ErasureConfig::default()))
+        .add_event_now(quote("quote-1", "acme").with_erasure(ErasureConfig::default()))
         .expect("appended");
 
     assert_eq!(all_events(&store)[0].metadata.erasure, None);
@@ -131,7 +132,7 @@ fn given_a_refused_event_when_appended_then_the_preparation_error_is_returned_an
     let store = MemoryStore::new();
 
     let refused = store
-        .add_event(EventParams::new(
+        .add_event_now(EventParams::new(
             "delivery",
             "",
             quote_received("acme", "12.50"),
@@ -148,7 +149,7 @@ fn given_a_refused_event_when_appended_then_the_preparation_error_is_returned_an
         "prepare event 0: aggregate ID is required"
     );
     assert!(stored_ids(&store).is_empty());
-    assert_eq!(store.add_event(quote("quote-1", "acme")), Ok(seq(1)));
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 }
 
 #[test]
@@ -157,7 +158,7 @@ fn given_the_highest_sequence_assigned_when_an_event_is_appended_then_it_is_refu
     let store = MemoryStore::new();
     store.write().highest = Some(seq(i64::MAX));
 
-    let refused = store.add_event(quote("quote-1", "acme"));
+    let refused = store.add_event_now(quote("quote-1", "acme"));
 
     assert_eq!(refused, Err(Error::SequencesExhausted));
     assert_eq!(refused.expect_err("refused").kind(), StoreErrorKind::Other);
@@ -170,28 +171,21 @@ fn given_one_sequence_left_when_a_batch_of_two_is_appended_then_it_is_refused_an
     let store = MemoryStore::new();
     store.write().highest = Some(seq(i64::MAX - 1));
 
-    let refused = store.add_event_batch([quote("a", "acme"), quote("b", "acme")]);
+    let refused = store.add_batch_now([quote("a", "acme"), quote("b", "acme")]);
 
     assert_eq!(refused, Err(Error::SequencesExhausted));
     assert!(stored_ids(&store).is_empty());
-    assert_eq!(store.add_event(quote("a", "acme")), Ok(seq(i64::MAX)));
+    assert_eq!(store.add_event_now(quote("a", "acme")), Ok(seq(i64::MAX)));
 }
 
 #[test]
 fn given_events_erased_when_another_is_appended_then_its_sequence_follows_the_highest_assigned() {
     let store = MemoryStore::new();
-    store.add_event(quote("a", "acme")).expect("appended");
-    store.add_event(quote("b", "acme")).expect("appended");
-    store
-        .erase_aggregate_events(AggregateScope {
-            owner: "default",
-            namespace: "quotes",
-            aggregate_type: "delivery",
-            aggregate_id: "delivery-1",
-        })
-        .expect("erased");
+    store.add_event_now(quote("a", "acme")).expect("appended");
+    store.add_event_now(quote("b", "acme")).expect("appended");
+    store.erase_now(&scope("default", "quotes", "delivery", "delivery-1"));
 
-    assert_eq!(store.add_event(quote("c", "acme")), Ok(seq(3)));
+    assert_eq!(store.add_event_now(quote("c", "acme")), Ok(seq(3)));
 }
 
 #[test]
@@ -199,7 +193,9 @@ fn given_a_clone_of_a_store_when_one_appends_then_the_other_reads_the_event() {
     let store = MemoryStore::new();
     let other = store.clone();
 
-    store.add_event(quote("quote-1", "acme")).expect("appended");
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
 
     assert_eq!(stored_ids(&other), ["quote-1"]);
     assert_eq!(
@@ -211,10 +207,10 @@ fn given_a_clone_of_a_store_when_one_appends_then_the_other_reads_the_event() {
 
 #[test]
 fn given_a_default_store_then_it_is_empty_and_appends_from_sequence_1() {
-    let store = MemoryStore::default();
+    let store: MemoryStore = MemoryStore::default();
 
     assert!(all_events(&store).is_empty());
-    assert_eq!(store.add_event(quote("quote-1", "acme")), Ok(seq(1)));
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 }
 
 /// A payload that cannot be encoded: JSON object keys must be strings.
@@ -237,7 +233,7 @@ fn given_a_payload_that_cannot_be_encoded_then_the_error_passes_the_preparations
     };
 
     let refused = store
-        .add_event(EventParams::new("delivery", "delivery-1", payload))
+        .add_event_now(EventParams::new("delivery", "delivery-1", payload))
         .expect_err("refused");
 
     let Error::Prepare(prepare) = &refused else {
@@ -265,11 +261,13 @@ fn given_the_highest_sequence_assigned_when_a_stored_event_is_retried_alone_or_i
     // comparison come before a sequence is given.
     let store = MemoryStore::new();
     store.write().highest = Some(seq(i64::MAX - 1));
-    let stored = store.add_event(quote("quote-1", "acme")).expect("appended");
+    let stored = store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
     assert_eq!(stored, seq(i64::MAX));
 
-    let alone = store.add_event(quote("quote-1", "acme"));
-    let in_batch = store.add_event_batch([quote("quote-1", "acme")]);
+    let alone = store.add_event_now(quote("quote-1", "acme"));
+    let in_batch = store.add_batch_now([quote("quote-1", "acme")]);
 
     assert_eq!(alone, Err(Error::EventAlreadyExists { seq: Some(stored) }));
     assert_eq!(
@@ -285,7 +283,7 @@ fn given_the_highest_sequence_assigned_when_a_refused_event_is_appended_then_the
     store.write().highest = Some(seq(i64::MAX));
 
     let refused = store
-        .add_event(EventParams::new(
+        .add_event_now(EventParams::new(
             "delivery",
             "",
             quote_received("acme", "12.50"),
@@ -314,7 +312,7 @@ fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
     let before = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
 
     store
-        .add_event_batch([
+        .add_batch_now([
             EventParams::new("delivery", "delivery-1", quote_received("acme", "12.50")),
             EventParams::new("delivery", "delivery-1", quote_received("swift", "11.75")),
         ])
@@ -336,11 +334,11 @@ fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
 
 #[test]
 fn given_two_default_stores_then_each_holds_its_own_events_and_resolves_references() {
-    let store = MemoryStore::default();
-    let other = MemoryStore::default();
+    let store: MemoryStore = MemoryStore::default();
+    let other: MemoryStore = MemoryStore::default();
 
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             EventParams::new(
                 "delivery",
                 "delivery-1",
@@ -361,7 +359,7 @@ fn given_two_default_stores_then_each_holds_its_own_events_and_resolves_referenc
 
     assert_eq!(seqs, [seq(1), seq(2), seq(3)]);
     for (position, accepted) in [(1, 1), (2, 2)] {
-        let stored = store.event_by_seq(seqs[position]).expect("stored");
+        let stored = store.event_by_seq_now(seqs[position]).expect("stored");
         let expected = format!(r#""accepts":{{"batch_index":{accepted}}}"#);
         assert!(
             stored.data.get().contains(&expected),
@@ -370,6 +368,6 @@ fn given_two_default_stores_then_each_holds_its_own_events_and_resolves_referenc
         );
     }
     assert!(all_events(&other).is_empty());
-    assert_eq!(other.add_event(quote("quote-1", "acme")), Ok(seq(1)));
+    assert_eq!(other.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
     assert_eq!(stored_ids(&store).len(), 3);
 }

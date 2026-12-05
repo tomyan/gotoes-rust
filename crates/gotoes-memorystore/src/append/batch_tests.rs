@@ -3,6 +3,7 @@
 use gotoes::{EventParams, EventSeqRef, IdempotencyConflictReason, Seq};
 use serde::Deserialize;
 
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{
     DeliveryStep, accepting, all_events, ids, quote, quote_received, seq, step, stored_ids,
 };
@@ -28,11 +29,11 @@ struct StepRead {
 fn given_an_empty_batch_when_appended_then_it_returns_no_sequences() {
     let store = MemoryStore::new();
 
-    let seqs = store.add_event_batch(Vec::<EventParams<DeliveryStep>>::new());
+    let seqs = store.add_batch_now(Vec::<EventParams<DeliveryStep>>::new());
 
     assert_eq!(seqs, Ok(Vec::new()));
     assert!(stored_ids(&store).is_empty());
-    assert_eq!(store.add_event(quote("first", "acme")), Ok(seq(1)));
+    assert_eq!(store.add_event_now(quote("first", "acme")), Ok(seq(1)));
 }
 
 // Go: TestAddEventBatch_GivenALaterValidationFailure_WhenAppended_ThenLeavesEventsAndSequenceUnchanged
@@ -45,7 +46,7 @@ fn given_a_later_event_that_is_refused_when_appended_then_nothing_is_stored_and_
         .with_id("invalid-event");
 
     let refused = store
-        .add_event_batch([step_params("valid-event", step("valid")), invalid])
+        .add_batch_now([step_params("valid-event", step("valid")), invalid])
         .expect_err("refused");
 
     assert!(
@@ -58,7 +59,7 @@ fn given_a_later_event_that_is_refused_when_appended_then_nothing_is_stored_and_
     );
     assert!(all_events(&store).is_empty());
     assert_eq!(
-        store.add_event(step_params("next-event", step("next"))),
+        store.add_event_now(step_params("next-event", step("next"))),
         Ok(seq(1))
     );
 }
@@ -69,7 +70,7 @@ fn given_an_id_repeated_with_another_payload_within_the_batch_when_appended_then
  {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch([
+    let refused = store.add_batch_now([
         step_params("duplicate", step("first")),
         step_params("duplicate", step("second")),
     ]);
@@ -89,7 +90,7 @@ fn given_an_id_repeated_with_the_same_payload_within_the_batch_when_appended_the
  {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch([
+    let refused = store.add_batch_now([
         step_params("duplicate", step("same")),
         step_params("duplicate", step("same")),
     ]);
@@ -108,10 +109,10 @@ fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_
  {
     let store = MemoryStore::new();
     store
-        .add_event(step_params("existing", step("existing")))
+        .add_event_now(step_params("existing", step("existing")))
         .expect("appended");
 
-    let refused = store.add_event_batch([
+    let refused = store.add_batch_now([
         step_params("new", step("new")),
         step_params("existing", step("duplicate")),
     ]);
@@ -125,7 +126,7 @@ fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_
     );
     assert_eq!(ids(&all_events(&store)), ["existing"]);
     assert_eq!(
-        store.add_event(step_params("after-failure", step("after"))),
+        store.add_event_now(step_params("after-failure", step("after"))),
         Ok(seq(2))
     );
 }
@@ -135,10 +136,12 @@ fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_
 fn given_a_reference_to_an_earlier_event_when_appended_then_it_reads_back_as_that_events_sequence()
 {
     let store = MemoryStore::new();
-    store.add_event(quote("earlier", "acme")).expect("appended");
+    store
+        .add_event_now(quote("earlier", "acme"))
+        .expect("appended");
 
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             step_params("domain-event", step("domain")),
             EventParams::new("workflow", "workflow-1", accepting("reference", 0))
                 .with_namespace("batch-tests")
@@ -147,7 +150,7 @@ fn given_a_reference_to_an_earlier_event_when_appended_then_it_reads_back_as_tha
         .expect("appended");
 
     assert_eq!(seqs, [seq(2), seq(3)]);
-    let stored = store.event_by_seq(seqs[1]).expect("stored");
+    let stored = store.event_by_seq_now(seqs[1]).expect("stored");
     let read: StepRead = serde_json::from_str(stored.data.get()).expect("a step");
     assert_eq!(read.accepts.and_then(EventSeqRef::seq), Some(seqs[0]));
     assert_eq!(
@@ -159,7 +162,9 @@ fn given_a_reference_to_an_earlier_event_when_appended_then_it_reads_back_as_tha
 #[test]
 fn given_references_to_each_earlier_event_when_appended_then_each_reads_back_as_its_sequence() {
     let store = MemoryStore::new();
-    store.add_event(quote("earlier", "acme")).expect("appended");
+    store
+        .add_event_now(quote("earlier", "acme"))
+        .expect("appended");
     let batch: Vec<_> = (0..5)
         .map(|position| {
             let payload = if position == 0 {
@@ -171,11 +176,11 @@ fn given_references_to_each_earlier_event_when_appended_then_each_reads_back_as_
         })
         .collect();
 
-    let seqs = store.add_event_batch(batch).expect("appended");
+    let seqs = store.add_batch_now(batch).expect("appended");
 
     assert_eq!(seqs, [seq(2), seq(3), seq(4), seq(5), seq(6)]);
     for pair in seqs.windows(2) {
-        let stored = store.event_by_seq(pair[1]).expect("stored");
+        let stored = store.event_by_seq_now(pair[1]).expect("stored");
         let read: StepRead = serde_json::from_str(stored.data.get()).expect("a step");
         assert_eq!(read.accepts.and_then(EventSeqRef::seq), Some(pair[0]));
     }
@@ -188,12 +193,12 @@ fn given_one_event_when_appended_alone_or_as_a_batch_then_the_stored_events_are_
     let batch_store = MemoryStore::new();
     let params = || step_params("same-event", step("same payload"));
 
-    let single_seq = single_store.add_event(params()).expect("appended");
-    let batch_seqs = batch_store.add_event_batch([params()]).expect("appended");
+    let single_seq = single_store.add_event_now(params()).expect("appended");
+    let batch_seqs = batch_store.add_batch_now([params()]).expect("appended");
 
     assert_eq!(batch_seqs, [single_seq]);
-    let mut single = single_store.event_by_seq(single_seq).expect("stored");
-    let batch = batch_store.event_by_seq(batch_seqs[0]).expect("stored");
+    let mut single = single_store.event_by_seq_now(single_seq).expect("stored");
+    let batch = batch_store.event_by_seq_now(batch_seqs[0]).expect("stored");
     single.metadata.created = batch.metadata.created;
     assert_eq!(single.metadata, batch.metadata);
     assert_eq!(single.data.get(), batch.data.get());
@@ -204,7 +209,7 @@ fn given_a_batch_when_appended_then_its_events_share_one_created_time() {
     let store = MemoryStore::new();
 
     store
-        .add_event_batch([quote("a", "acme"), quote("b", "swift"), quote("c", "acme")])
+        .add_batch_now([quote("a", "acme"), quote("b", "swift"), quote("c", "acme")])
         .expect("appended");
 
     let events = all_events(&store);
@@ -221,7 +226,7 @@ fn given_a_batch_from_a_lazy_iterator_when_appended_then_each_event_is_stored_in
     let carriers = ["acme", "swift", "parcel"];
 
     let seqs = store
-        .add_event_batch(carriers.iter().map(|carrier| {
+        .add_batch_now(carriers.iter().map(|carrier| {
             EventParams::new("delivery", "delivery-1", quote_received(carrier, "9.99"))
                 .with_id(*carrier)
         }))
