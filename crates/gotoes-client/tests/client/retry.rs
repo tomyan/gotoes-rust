@@ -7,18 +7,15 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use gotoes::{EventParams, Seq, StoreError, StoreErrorKind};
+use gotoes::EventStore;
+use gotoes::{EventParams, StoreError, StoreErrorKind};
 use gotoes_client::{Client, Error, Settings};
 use http::StatusCode;
 use tokio::net::TcpListener;
 use tokio::time::Instant;
 
-use crate::acme_quote;
 use crate::support::{Server, Step, Within};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
+use crate::{acme_quote, seq};
 
 fn with_retry_deadline(client: Client, deadline: Duration) -> Client {
     let settings = *client.settings();

@@ -4,17 +4,15 @@
 
 use std::time::Duration;
 
-use gotoes::{Origin, Seq, StoreError, StoreErrorKind};
+use gotoes::EventStore;
+use gotoes::{Origin, StoreError, StoreErrorKind};
 use gotoes_client::{Error, Settings};
 use gotoes_protocol::ErrorKind;
 use http::StatusCode;
 use time::macros::datetime;
 
+use crate::seq;
 use crate::support::{Server, Step};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
 
 /// Section 8's example, at sequence 12346, with its data written with
 /// spaces.
@@ -136,6 +134,23 @@ async fn given_an_event_of_another_sequence_then_it_is_a_response_error() {
     assert_eq!(
         error.to_string(),
         "unexpected response to GET /v1/events/12345 with status 200 OK: the event's sequence is 12346"
+    );
+}
+
+/// An event below the sequence asked for is not the event asked for
+/// either (`TIDY.md`, "2026-12-05, slice K1", item 10, survivor C2).
+#[tokio::test]
+async fn given_an_event_below_the_sequence_asked_for_then_it_is_a_response_error() {
+    let server = Server::start(vec![Step::Reply(StatusCode::OK, EVENT)]).await;
+    let error = server
+        .client()
+        .event_by_seq(seq(12347))
+        .await
+        .expect_err("a lower sequence");
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        "unexpected response to GET /v1/events/12347 with status 200 OK: the event's sequence is 12346"
     );
 }
 

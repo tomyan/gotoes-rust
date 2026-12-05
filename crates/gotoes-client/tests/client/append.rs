@@ -2,7 +2,8 @@
 //! protocol; `internal/eventclient`'s tests are ported where they apply
 //! (MAPPING.md, slice K1).
 
-use gotoes::{ErasureConfig, EventParams, EventSeqRef, Origin, Seq, StoreError, StoreErrorKind};
+use gotoes::EventStore;
+use gotoes::{ErasureConfig, EventParams, EventSeqRef, Origin, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 use gotoes_protocol::{AppendRequest, ErrorKind};
 use http::{HeaderValue, StatusCode};
@@ -10,13 +11,9 @@ use serde_json::{Value, json};
 use time::macros::datetime;
 
 use crate::support::{Received, Server, Step};
-use crate::{QuoteAnswered, acme_quote};
+use crate::{QuoteAnswered, acme_quote, seq};
 
 const STORED: Step = Step::Reply(StatusCode::OK, r#"{"seq":12345}"#);
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("the test's sequence is 1 or above")
-}
 
 /// The request as a server decodes it, strictly (section 2), and as JSON.
 fn decoded(request: &Received) -> (AppendRequest, Value) {

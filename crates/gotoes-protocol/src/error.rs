@@ -43,18 +43,19 @@ pub enum Error {
 }
 
 impl Error {
-    /// The error held, as a standard error, and its kind.
-    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+    /// The error held, as a store error: its text, source and kind are this
+    /// error's.
+    fn held(&self) -> &(dyn StoreError + 'static) {
         match self {
-            Self::MalformedErrorBody(error) => (error, error.kind()),
-            Self::SeqRef(error) => (error, error.kind()),
+            Self::MalformedErrorBody(error) => error,
+            Self::SeqRef(error) => error,
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.held().0, formatter)
+        fmt::Display::fmt(self.held(), formatter)
     }
 }
 
@@ -62,7 +63,7 @@ impl std::error::Error for Error {}
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        self.held().1
+        self.held().kind()
     }
 }
 

@@ -29,8 +29,11 @@ pub(crate) enum Failure {
     /// The request may have been sent: the connection broke, or the
     /// response could not be read.
     Exchange(Arc<dyn StdError + Send + Sync>),
-    /// The attempt did not complete within its deadline.
+    /// The attempt did not complete within its deadline, or a stream sent
+    /// nothing for this long.
     TimedOut(Duration),
+    /// A stream's connection closed before the stream ended.
+    Closed,
 }
 
 impl TransportError {
@@ -53,7 +56,9 @@ impl TransportError {
         match self.failure {
             Failure::Build(_) => false,
             Failure::Connect(_) => true,
-            Failure::Exchange(_) | Failure::TimedOut(_) => retry == Retry::AfterAnyFailure,
+            Failure::Exchange(_) | Failure::TimedOut(_) | Failure::Closed => {
+                retry == Retry::AfterAnyFailure
+            }
         }
     }
 }
@@ -71,6 +76,11 @@ impl fmt::Display for TransportError {
             Failure::TimedOut(deadline) => {
                 write!(formatter, "no answer to {} within {deadline:?}", self.route)
             }
+            Failure::Closed => write!(
+                formatter,
+                "the connection of {} closed before the stream ended",
+                self.route
+            ),
         }
     }
 }
@@ -82,7 +92,7 @@ impl StdError for TransportError {
             Failure::Build(error) | Failure::Connect(error) | Failure::Exchange(error) => {
                 Some(&**error)
             }
-            Failure::TimedOut(_) => None,
+            Failure::TimedOut(_) | Failure::Closed => None,
         }
     }
 }

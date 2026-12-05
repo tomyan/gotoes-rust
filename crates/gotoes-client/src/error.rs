@@ -5,7 +5,7 @@ use std::fmt;
 
 use gotoes::{PrepareError, Seq, StoreError, StoreErrorKind};
 
-use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError};
+use crate::{BaseUrlError, EncodeError, Refusal, ResponseError, TransportError, UnsupportedQuery};
 
 /// An error of a [`Client`](crate::Client) method.
 ///
@@ -40,50 +40,47 @@ pub enum Error {
     /// A base URL a client cannot send requests to: the one error of
     /// [`Client::new`](crate::Client::new), which converts into this.
     BaseUrl(BaseUrlError),
+    /// A query the protocol cannot carry, so it was not sent.
+    NotSupported(UnsupportedQuery),
 }
 
 impl Error {
-    /// The error held, as a standard error, and its kind.
-    fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
+    /// The error held, as a store error: its text, source, kind and
+    /// existing sequence are this error's.
+    fn held(&self) -> &(dyn StoreError + 'static) {
         match self {
-            Self::Refused(error) => (error, error.kind()),
-            Self::Response(error) => (error, error.kind()),
-            Self::Transport(error) => (error, error.kind()),
-            Self::Prepare(error) => (error, error.kind()),
-            Self::Encode(error) => (error, error.kind()),
-            Self::BaseUrl(error) => (error, error.kind()),
+            Self::Refused(error) => error,
+            Self::Response(error) => error,
+            Self::Transport(error) => error,
+            Self::Prepare(error) => error,
+            Self::Encode(error) => error,
+            Self::BaseUrl(error) => error,
+            Self::NotSupported(error) => error,
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.held().0, formatter)
+        fmt::Display::fmt(self.held(), formatter)
     }
 }
 
 impl std::error::Error for Error {
     /// The source of the error held.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.held().0.source()
+        self.held().source()
     }
 }
 
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
-        self.held().1
+        self.held().kind()
     }
 
     /// The stored sequence the error held names.
     fn existing_seq(&self) -> Option<Seq> {
-        match self {
-            Self::Refused(error) => error.existing_seq(),
-            Self::Response(error) => error.existing_seq(),
-            Self::Transport(error) => error.existing_seq(),
-            Self::Prepare(error) => error.existing_seq(),
-            Self::Encode(error) => error.existing_seq(),
-            Self::BaseUrl(error) => error.existing_seq(),
-        }
+        self.held().existing_seq()
     }
 }
 
@@ -114,6 +111,12 @@ impl From<PrepareError> for Error {
 impl From<EncodeError> for Error {
     fn from(error: EncodeError) -> Self {
         Self::Encode(error)
+    }
+}
+
+impl From<UnsupportedQuery> for Error {
+    fn from(error: UnsupportedQuery) -> Self {
+        Self::NotSupported(error)
     }
 }
 

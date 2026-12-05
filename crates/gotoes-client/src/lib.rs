@@ -1,11 +1,14 @@
-//! GoToES HTTP client: an application's side of `PROTOCOL.md` version 1,
-//! for the requests that are not streams. The specification is
-//! `PROTOCOL.md` in the gotoes-meta repository; `MAPPING.md` at the
-//! repository root lists each item here.
+//! GoToES HTTP client: an application's side of `PROTOCOL.md` version 1.
+//! The specification is `PROTOCOL.md` in the gotoes-meta repository;
+//! `MAPPING.md` at the repository root lists each item here.
 //!
-//! [`Client`] appends events, reads one event by its sequence, waits for
-//! a sequence and reads the server's health. Every error is an [`Error`],
-//! which implements [`gotoes::StoreError`]: a refusal from the server
+//! [`Client`] implements [`gotoes::EventStore`] and
+//! [`gotoes::ConsistentSnapshotStore`] over the protocol: it appends
+//! events one at a time and in batches, queries them as a historical read
+//! or a live stream ([`QueryStream`]), reads one event by its sequence and
+//! waits for a sequence; it also reads the server's health. Every error
+//! is an [`Error`], which implements [`gotoes::StoreError`]: a refusal
+//! from the server
 //! keeps the kind it was sent with, so a caller tells an identical retry
 //! from a conflict as it would with an embedded store.
 //!
@@ -15,7 +18,7 @@
 //! retry as done:
 //!
 //! ```no_run
-//! use gotoes::{EventParams, Payload, Seq, StoreError};
+//! use gotoes::{EventParams, EventStore, Payload, Seq, StoreError};
 //! use gotoes_client::{Client, Error};
 //! use gotoes_protocol::ErrorKind;
 //! use http::Uri;
@@ -65,12 +68,17 @@ mod encode_error;
 mod error;
 mod event_object;
 mod exchange;
+mod query;
 mod read;
+mod reconnect_waits;
 mod refusal;
 mod response;
 mod response_error;
 mod settings;
+mod store;
+mod stream;
 mod transport_error;
+mod unsupported_query;
 
 pub use base_url::{BaseUrlError, BaseUrlReason};
 pub use client::Client;
@@ -79,4 +87,6 @@ pub use error::Error;
 pub use refusal::Refusal;
 pub use response_error::ResponseError;
 pub use settings::Settings;
+pub use stream::QueryStream;
 pub use transport_error::TransportError;
+pub use unsupported_query::{UnsupportedQuery, UnsupportedReason};

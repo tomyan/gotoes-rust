@@ -22,7 +22,7 @@ impl Client {
     /// event has that sequence; [`Error::Response`] when the event's
     /// sequence is not `seq`, is above 2^53 − 1, or the body is not an
     /// event object; and the errors every request can have.
-    pub fn event_by_seq(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
+    pub(crate) fn read_event(&self, seq: Seq) -> impl Future<Output = Result<Event, Error>> + Send {
         let request = Outgoing::get(format!("/v1/events/{seq}"));
         async move {
             let route = request.route();
@@ -47,7 +47,7 @@ impl Client {
     ///
     /// [`Error::Refused`] with kind `wait_timeout` when the wait passed
     /// first, and the errors every request can have.
-    pub fn wait_for_sequence(&self, seq: Seq) -> impl Future<Output = Result<(), Error>> + Send {
+    pub(crate) fn wait_for(&self, seq: Seq) -> impl Future<Output = Result<(), Error>> + Send {
         let wait = self.settings.wait_timeout;
         // A server reads `timeout_ms` as a 64-bit integer, and caps it.
         let timeout_ms = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);

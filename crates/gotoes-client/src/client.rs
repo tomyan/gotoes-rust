@@ -23,23 +23,28 @@ use crate::{BaseUrlError, Settings};
 ///
 /// # Retries
 ///
-/// `PROTOCOL.md` specifies no retry for these requests; this one is the
-/// client's (`TIDY.md`, "2026-12-05, slice K1"). Only an attempt that got
-/// no response is made again; a response, of any status, never is. A
-/// `GET` and a single append are made again after any such failure: every
+/// `PROTOCOL.md` specifies no retry for requests other than a live
+/// stream's; this one is the client's (`TIDY.md`, "2026-12-05, slice K1").
+/// Only an attempt that got no response is made again; a response, of any
+/// status, never is, except in opening and reconnecting a live stream,
+/// which [`QueryStream`](crate::QueryStream) describes. A `GET`, a
+/// historical query and a single append are made again after any such
+/// failure: every
 /// append carries an event ID, and an append whose key already holds the
 /// same event writes nothing and is answered with its sequence (sections
 /// 4 and 5). A batch is made again only when no connection was made, so
 /// that the request was not sent. Between attempts the client waits
 /// 100 ms, doubling to at most 5 s, the waits of section 7; no attempt
-/// starts once [`Settings::retry_deadline`] has passed since the first.
+/// starts once [`Settings::retry_deadline`] has passed since the first;
+/// that deadline also bounds the opening of a live stream, but not its
+/// reconnects, which section 7 makes without end.
 ///
 /// # Examples
 ///
 /// Recording a carrier's quote on a quote store at `127.0.0.1:8080`:
 ///
 /// ```no_run
-/// use gotoes::{EventParams, Payload};
+/// use gotoes::{EventParams, EventStore, Payload};
 /// use gotoes_client::Client;
 /// use http::{HeaderValue, Uri};
 /// use serde::Serialize;

@@ -1,0 +1,101 @@
+//! A query the protocol cannot carry.
+
+use std::fmt;
+
+use gotoes::{StoreError, StoreErrorKind};
+
+/// What makes a query one the protocol cannot carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum UnsupportedReason {
+    /// The filter at this position is `Owners::Only` with no owners, which
+    /// matches no owner; on the wire an empty list matches every owner.
+    NoOwners {
+        /// The filter's position in the query's filters.
+        filter: usize,
+    },
+    /// The filter at this position has the namespace `Some("")`, which
+    /// matches only `""`; on the wire an empty namespace matches every
+    /// namespace.
+    EmptyNamespace {
+        /// The filter's position in the query's filters.
+        filter: usize,
+    },
+    /// A [`Start`](gotoes::Start) this crate does not know.
+    UnknownStart,
+    /// A [`Delivery`](gotoes::Delivery) this crate does not know.
+    UnknownDelivery,
+}
+
+/// A query the protocol cannot carry, refused before anything is sent
+/// rather than sent as a query that selects other events. Go:
+/// `gotoes.ErrNotSupported`, as Go's `eventclient` returns it for an
+/// option it cannot send.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::{StoreError, StoreErrorKind};
+/// use gotoes_client::{Error, UnsupportedReason};
+///
+/// fn filter_refused(error: &Error) -> Option<usize> {
+///     let Error::NotSupported(unsupported) = error else {
+///         return None;
+///     };
+///     assert_eq!(unsupported.kind(), StoreErrorKind::NotSupported);
+///     match unsupported.reason() {
+///         UnsupportedReason::NoOwners { filter } | UnsupportedReason::EmptyNamespace { filter } => {
+///             Some(filter)
+///         }
+///         _ => None,
+///     }
+/// }
+/// # let _ = filter_refused;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedQuery {
+    reason: UnsupportedReason,
+}
+
+impl UnsupportedQuery {
+    pub(crate) const fn new(reason: UnsupportedReason) -> Self {
+        Self { reason }
+    }
+
+    /// What the protocol cannot carry.
+    #[must_use]
+    pub const fn reason(&self) -> UnsupportedReason {
+        self.reason
+    }
+}
+
+impl fmt::Display for UnsupportedQuery {
+    /// Go's form, `<operation> is not supported`.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.reason {
+            UnsupportedReason::NoOwners { filter } => write!(
+                formatter,
+                "a filter listing no owners (filter {filter}) is not supported"
+            ),
+            UnsupportedReason::EmptyNamespace { filter } => write!(
+                formatter,
+                "a filter whose namespace is empty (filter {filter}) is not supported"
+            ),
+            UnsupportedReason::UnknownStart => {
+                formatter.write_str("a query start this client does not know is not supported")
+            }
+            UnsupportedReason::UnknownDelivery => {
+                formatter.write_str("a query delivery this client does not know is not supported")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UnsupportedQuery {}
+
+impl StoreError for UnsupportedQuery {
+    /// [`StoreErrorKind::NotSupported`], Go's `ErrNotSupported`.
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::NotSupported
+    }
+}

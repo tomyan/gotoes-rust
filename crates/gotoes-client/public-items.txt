@@ -3,7 +3,10 @@ BaseUrlReason
 Client
 EncodeError
 Error
+QueryStream
 Refusal
 ResponseError
 Settings
 TransportError
+UnsupportedQuery
+UnsupportedReason
