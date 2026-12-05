@@ -21,6 +21,18 @@ impl Payload for QuoteReceived {
     const SCHEMA_TYPE: &'static str = "quote_received_v1";
 }
 
+/// How long the test waits for a stream's item: a memory stream delivers in
+/// microseconds once the event is appended, so a second is chosen, not
+/// measured, and a read still waiting has failed.
+const DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// `future`'s output, or the failure of a wait past [`DEADLINE`].
+async fn within<F: std::future::Future>(
+    future: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    tokio::time::timeout(DEADLINE, future).await
+}
+
 fn quote(id: &str) -> EventParams<QuoteReceived> {
     let payload = QuoteReceived {
         carrier: "acme".to_owned(),
@@ -94,7 +106,12 @@ async fn given_the_public_items_then_a_store_appends_reads_streams_erases_and_cl
         .await?;
     assert_eq!(seqs, [Seq::try_from(1)?, Seq::try_from(2)?]);
     assert_eq!(
-        live.next().await.ok_or("no event")??.event.metadata.id,
+        within(live.next())
+            .await?
+            .ok_or("no event")??
+            .event
+            .metadata
+            .id,
         "quote-1"
     );
 
@@ -129,7 +146,7 @@ async fn snapshot_erase_and_close(
 
     store.close();
     assert_eq!(
-        live.next().await.ok_or("ended")?.map(|_| ()),
+        within(live.next()).await?.ok_or("ended")?.map(|_| ()),
         Err(Error::StreamClosed)
     );
     assert_eq!(kind(&Error::StreamClosed), StoreErrorKind::StreamClosed);
