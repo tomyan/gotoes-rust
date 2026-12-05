@@ -24,6 +24,7 @@ pub(in crate::contract) struct FaultyStore {
     lock: tokio::sync::Mutex<()>,
     first_now: AtomicBool,
     dropped: Dropped,
+    closes: std::sync::atomic::AtomicUsize,
 }
 
 impl FaultyStore {
@@ -34,11 +35,17 @@ impl FaultyStore {
             lock: tokio::sync::Mutex::new(()),
             first_now: AtomicBool::new(true),
             dropped: Dropped::default(),
+            closes: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     pub(super) const fn inner(&self) -> &MemoryStore<ManualClock> {
         &self.inner
+    }
+
+    /// How many times the factory has closed the store.
+    pub(super) const fn closes(&self) -> &std::sync::atomic::AtomicUsize {
+        &self.closes
     }
 
     /// Whether a stream of the store has been dropped.
@@ -88,6 +95,10 @@ impl FaultyStore {
         let first_now = now && self.first_now.swap(false, Ordering::SeqCst);
         match self.fault {
             Fault::IgnoreStart => Start::Beginning,
+            Fault::OffsetsAsUtc => match start {
+                Start::Time(time) => Start::Time(time.replace_offset(time::UtcOffset::UTC)),
+                other => other,
+            },
             Fault::IgnoreTimeStart if time => Start::Beginning,
             Fault::FirstNowFromBeginning if first_now => Start::Beginning,
             _ => start,
@@ -141,8 +152,10 @@ impl FaultyError {
 
 impl fmt::Display for FaultyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.fault == Fault::ErrorTextReplaced {
-            return formatter.write_str("the store refused");
+        match self.fault {
+            Fault::ErrorTextReplaced => return formatter.write_str("the store refused"),
+            Fault::ErrorTextWithoutKey => return formatter.write_str("the key is reserved"),
+            _ => {}
         }
         self.inner.fmt(formatter)
     }
@@ -197,6 +210,15 @@ impl EventStore for FaultyStore {
             Fault::AppendsNothing => return Ok(crate::seq(1)),
             Fault::AcceptsSystemType if system => return Ok(crate::seq(1)),
             Fault::DropErasure => params.erasure = None,
+            Fault::OffsetsAsUtc => {
+                if let Some(expires_at) = params
+                    .erasure
+                    .as_mut()
+                    .and_then(|erasure| erasure.expires_at.as_mut())
+                {
+                    *expires_at = expires_at.replace_offset(time::UtcOffset::UTC);
+                }
+            }
             Fault::ErasureWritesAnother if params.erasure.is_some() => {
                 let _ = self.inner.add_event(ordering("visible", "a")).await;
             }
@@ -280,6 +302,11 @@ impl ConsistentSnapshotStore for FaultyStore {
         let snapshot = self.query_events(filters, QueryOptions::default()).await;
         let params = build(snapshot).await.map_err(SnapshotError::Build)?;
         drop(held);
+        if self.fault == Fault::SnapshotFails {
+            return Err(SnapshotError::Store(
+                self.error(gotoes_memorystore::Error::StoreClosed),
+            ));
+        }
         self.add_event(params).await.map_err(SnapshotError::Store)
     }
 }

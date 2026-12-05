@@ -354,3 +354,70 @@ fn given_an_ended_sleep_then_its_debug_form_says_it_ended() {
         "ManualSleep { end: 2s, ended: true, .. }"
     );
 }
+
+#[test]
+fn given_two_sleeps_ending_together_and_a_shorter_one_when_the_clock_passes_them_then_each_is_woken_and_ready()
+ {
+    let clock = ManualClock::default();
+    let counted: Vec<Arc<Counted>> = (0..3).map(|_| Arc::new(Counted::default())).collect();
+    let mut first = pin!(clock.sleep(Duration::from_secs(2)));
+    let mut second = pin!(clock.sleep(Duration::from_secs(2)));
+    let mut shorter = pin!(clock.sleep(Duration::from_secs(1)));
+    let _ = poll_with(first.as_mut(), &Waker::from(Arc::clone(&counted[0])));
+    let _ = poll_with(second.as_mut(), &Waker::from(Arc::clone(&counted[1])));
+    let _ = poll_with(shorter.as_mut(), &Waker::from(Arc::clone(&counted[2])));
+
+    clock.advance(Duration::from_secs(2));
+
+    let woken: Vec<usize> = counted.iter().map(|counted| counted.count()).collect();
+    assert_eq!(woken, [1, 1, 1]);
+    assert_eq!(clock.pending_sleeps(), 0);
+    assert_eq!(poll_with(first.as_mut(), Waker::noop()), Poll::Ready(()));
+    assert_eq!(poll_with(second.as_mut(), Waker::noop()), Poll::Ready(()));
+    assert_eq!(poll_with(shorter.as_mut(), Waker::noop()), Poll::Ready(()));
+}
+
+#[test]
+fn given_a_time_part_of_a_second_ahead_when_advanced_to_then_both_readings_move_by_it() {
+    let clock = ManualClock::new(datetime!(2024-01-01 12:00 UTC));
+    let instant = clock.instant();
+
+    clock.advance_to(datetime!(2024-01-01 12:00:01.5 UTC));
+    clock.advance_to(datetime!(2024-01-01 12:00:01.75 UTC));
+
+    assert_eq!(clock.now(), datetime!(2024-01-01 12:00:01.75 UTC));
+    assert_eq!(clock.instant(), instant + Duration::from_millis(1750));
+}
+
+#[test]
+fn given_a_move_past_the_longest_duration_then_the_clock_stays_at_its_latest_time_and_wakes_its_sleeps()
+ {
+    let clock = ManualClock::default();
+    let counted = Arc::new(Counted::default());
+    let mut sleep = pin!(clock.sleep(Duration::from_secs(5)));
+    let _ = poll_with(sleep.as_mut(), &Waker::from(Arc::clone(&counted)));
+    clock.advance(Duration::from_secs(1));
+
+    clock.advance(Duration::MAX);
+
+    assert_eq!(counted.count(), 1);
+    assert_eq!(
+        clock.now(),
+        ManualClock::DEFAULT_START.saturating_add(time::Duration::MAX)
+    );
+}
+
+#[test]
+fn given_a_moved_clock_with_a_dropped_sleep_then_its_debug_form_shows_its_time_and_what_is_pending()
+{
+    let clock = ManualClock::default();
+    drop(clock.sleep(Duration::from_secs(1)));
+    let _kept = clock.sleep(Duration::from_secs(9));
+
+    clock.advance(Duration::from_secs(90));
+
+    assert_eq!(
+        format!("{clock:?}"),
+        "ManualClock { now: 2026-12-03 9:31:30.0 +00:00:00, pending_sleeps: 0 }"
+    );
+}

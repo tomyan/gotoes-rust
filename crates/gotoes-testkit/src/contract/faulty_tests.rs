@@ -100,6 +100,15 @@ pub(super) enum Fault {
     InventedExistingSeq,
     /// Errors carry no conflict reason.
     NoConflictReason,
+    /// Errors read `the key is reserved`, which names no key.
+    ErrorTextWithoutKey,
+    /// The snapshot append fails after its builder has run.
+    SnapshotFails,
+    /// The factory's second close of a store panics.
+    SecondClosePanics,
+    /// Every time an application gives is read with its offset replaced
+    /// by UTC: a query's start, and an expiry.
+    OffsetsAsUtc,
     /// Errors read `the store refused`.
     ErrorTextReplaced,
     /// The data read is `{}`.
@@ -240,6 +249,11 @@ impl<const BUFFERED: bool, const READER: bool> LifecycleFactory for Faulty<BUFFE
     async fn close(&self, store: &FaultyStore) {
         let blocked =
             self.fault == Fault::DroppedStreamBlocksClose && store.dropped().load(Ordering::SeqCst);
+        let closed_before = store.closes().fetch_add(1, Ordering::SeqCst) > 0;
+        assert!(
+            !(self.fault == Fault::SecondClosePanics && closed_before),
+            "the store was closed twice"
+        );
         if blocked {
             let _ = store
                 .inner()

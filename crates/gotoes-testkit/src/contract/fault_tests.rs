@@ -196,6 +196,20 @@ refused!(live_rewind_refuses_a_second_delivery: Plain(Fault::DuplicateSecond), l
 refused!(historical_without_start_refuses_an_event_after_the_last: Plain(Fault::DuplicateLast), lifecycle::historical_without_start);
 refused!(historical_without_start_reads_by_sequence: Plain(Fault::NotFoundBySeq), lifecycle::historical_without_start);
 
+// The faults of the second adversary review (reviews/TK1/adversary.md, round 2).
+refused!(reserved_keys_refuse_a_text_that_names_no_key: Plain(Fault::ErrorTextWithoutKey), super::assert_reserved_keys);
+refused!(snapshot_append_refuses_a_failed_snapshot_append: Plain(Fault::SnapshotFails), super::assert_snapshot_append);
+refused!(closed_twice_closes_twice: Plain(Fault::SecondClosePanics), lifecycle_close::closed_twice);
+refused!(from_a_time_writes_its_boundary_away_from_utc: Plain(Fault::OffsetsAsUtc), start_time::from_a_time);
+refused!(live_from_a_time_writes_its_boundary_away_from_utc: Plain(Fault::OffsetsAsUtc), start_time::live_from_a_time);
+refused!(time_erasure_writes_its_expiry_away_from_utc: Plain(Fault::OffsetsAsUtc), super::assert_time_erasure);
+refused!(live_from_a_time_hands_off_to_live: Plain(Fault::LiveAsHistorical), start_time::live_from_a_time);
+refused!(more_than_a_page_reads_past_the_first_page: Plain(Fault::StopAfter(200)), ordering::more_than_a_page);
+refused!(latest_then_burst_waits_for_the_reader: Plain(Fault::CaughtUpPanics), ordering::latest_then_burst);
+refused!(delivered_while_started_reads_a_second_event: Plain(Fault::StopAfter(1)), lifecycle::delivered_while_started);
+refused!(since_below_the_buffer_reads_the_append_after: Plain(Fault::StopAfter(290)), behind::since_below_the_buffer);
+refused!(since_at_the_boundary_reads_the_append_after: Plain(Fault::StopAfter(151)), behind::since_at_the_boundary);
+
 #[test]
 fn refused_before_start_refuses_another_kind() {
     let failure = failure(Plain::new(Fault::ErrorsAsOther), |factory| {

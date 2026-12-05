@@ -134,16 +134,14 @@ impl Drop for FaultyStream {
 /// `data` as a store under `fault` gives it back.
 pub(super) fn changed_data(data: Box<RawValue>, fault: Fault) -> Box<RawValue> {
     let changed = match fault {
-        Fault::DataReplaced => Some(Value::Object(serde_json::Map::new())),
-        Fault::RefsAsFirstSeq => serde_json::from_str(data.get()).ok().map(first_seq_refs),
-        Fault::Changed(field) => serde_json::from_str(data.get())
+        Fault::DataReplaced => Some("{}".to_owned()),
+        Fault::RefsAsFirstSeq => serde_json::from_str(data.get())
             .ok()
-            .map(|value| changed_field(value, field)),
+            .map(|value| first_seq_refs(value).to_string()),
+        Fault::Changed(field) => changed_field(data.get(), field),
         _ => None,
     };
-    changed.map_or(data, |value| {
-        serde_json::value::to_raw_value(&value).expect("JSON")
-    })
+    changed.map_or(data, |text| RawValue::from_string(text).expect("JSON"))
 }
 
 /// `value` with every `batch_index` set to 1.
@@ -168,24 +166,35 @@ fn first_seq_refs(mut value: Value) -> Value {
     value
 }
 
-/// `value`, a random payload, with the first entry of `field` changed.
-fn changed_field(mut value: Value, field: Field) -> Value {
-    let entry = match field {
-        Field::Refs => value.pointer_mut("/refs/0/batch_index"),
-        Field::Nested => value.pointer_mut("/Nested/ref/batch_index"),
-        Field::Ints => value.pointer_mut("/ints/0"),
-        Field::Floats => value.pointer_mut("/floats/0"),
-        Field::Strings => value.pointer_mut("/strings/0"),
+/// The text of a random payload, `text`, with the first entry of `field`
+/// changed and every other byte as stored; `None` when `field` holds
+/// nothing.
+fn changed_field(text: &str, field: Field) -> Option<String> {
+    let (marker, change): (&str, fn(&str) -> String) = match field {
+        Field::Refs => (r#""refs":[{"batch_index":"#, one_more),
+        Field::Nested => (r#""Nested":{"ref":{"batch_index":"#, one_more),
+        Field::Ints => (r#""ints":["#, one_more),
+        Field::Floats => (r#""floats":["#, |number| format!("9{number}")),
+        Field::Strings => (r#""strings":[""#, |_| "x".to_owned()),
     };
-    if let Some(entry) = entry {
-        *entry = match entry.take() {
-            Value::Number(number) if number.is_i64() => {
-                Value::from(number.as_i64().map_or(0, |n| n.wrapping_add(1)))
-            }
-            Value::Number(number) => Value::from(number.as_f64().map_or(0.0, |n| n * 2.0 + 1.0)),
-            Value::String(text) => Value::from(text + "x"),
-            other => other,
-        };
-    }
-    value
+    let start = text.find(marker)? + marker.len();
+    let rest = &text[start..];
+    let end = if field == Field::Strings {
+        0
+    } else {
+        rest.find([',', ']', '}']).unwrap_or(rest.len())
+    };
+    Some(format!(
+        "{}{}{}",
+        &text[..start],
+        change(&rest[..end]),
+        &rest[end..]
+    ))
+}
+
+/// The integer `number` plus one, as text.
+fn one_more(number: &str) -> String {
+    number
+        .parse::<i64>()
+        .map_or_else(|_| format!("1{number}"), |n| n.wrapping_add(1).to_string())
 }
