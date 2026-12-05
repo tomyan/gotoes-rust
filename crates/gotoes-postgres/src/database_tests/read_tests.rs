@@ -9,6 +9,7 @@ mod drop_tests;
 mod fill_tests;
 mod filter_contract_tests;
 mod refusal_tests;
+mod seam_tests;
 mod snapshot_tests;
 mod watermark_read_tests;
 

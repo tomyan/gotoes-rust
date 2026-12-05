@@ -280,3 +280,75 @@ async fn given_an_appended_sequence_then_the_wait_returns_and_for_a_later_one_it
         "the wait for a later sequence did not end before its deadline"
     );
 }
+
+// Go: nextBatch's return once the watermark has reached ToSequence
+// (ordered_reader.go): a held sequence above the bound is not waited for.
+#[tokio::test]
+async fn given_a_held_sequence_above_the_upper_bound_then_the_read_ends_without_waiting() {
+    let table = ReadTable::new().await;
+    table.append("q1").await;
+    let held = table.hold("held").await;
+    table.append("q3").await;
+    let bounded = QueryOptions::default().with_to_seq(seq(1));
+    let read = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        table.ids(Vec::new(), bounded),
+    )
+    .await;
+    assert_eq!(read.expect("did not wait for the held sequence"), ["q1"]);
+    held.rollback().await;
+}
+
+// Go: resolveDeferredBoundaries (ordered_reader.go), for a read with
+// AtLeastSequence, which resolves its boundaries after its check.
+#[tokio::test]
+async fn given_at_least_and_a_start_at_a_schema_type_then_the_boundary_is_resolved_at_the_first_poll()
+ {
+    let table = five_events().await;
+    let read = HistoricalRead::default().with_at_least(seq(5));
+    let options = QueryOptions::default()
+        .with_delivery(Delivery::Historical(read))
+        .with_start(Start::LatestOfSchemaType("quote_withdrawn_v1".to_owned()));
+    assert_eq!(table.ids(Vec::new(), options).await, ["w4", "q5"]);
+}
+
+// Go: AddEventBatch through gotoes.EventStore; no Go test of the trait's
+// path alone.
+#[tokio::test]
+async fn given_a_batch_through_the_trait_then_its_sequences_are_returned() {
+    let table = ReadTable::new().await;
+    let batch: EventBatch = [quote("b1", "delivery-1"), quote("b2", "delivery-1")]
+        .into_iter()
+        .collect();
+    let seqs = EventStore::add_event_batch(&table.store, batch)
+        .await
+        .expect("appended");
+    assert_eq!(seqs, [seq(1), seq(2)]);
+}
+
+// Go: GetEventBySeq's failure, "get event by sequence: %w" (store.go).
+#[tokio::test]
+async fn given_no_table_when_read_by_sequence_then_the_error_names_the_read_and_holds_the_cause() {
+    let table = ReadTable::new().await;
+    table.execute("DROP TABLE {table}").await;
+    let failed = table
+        .store
+        .event_by_seq(seq(1))
+        .await
+        .expect_err("no table");
+    assert_eq!(
+        failed.to_string(),
+        format!(
+            "get event by sequence: relation \"{}\" does not exist",
+            table.table
+        )
+    );
+    let code = std::error::Error::source(&failed)
+        .and_then(|source| source.downcast_ref::<tokio_postgres::Error>())
+        .and_then(tokio_postgres::Error::code);
+    assert_eq!(
+        code,
+        Some(&tokio_postgres::error::SqlState::UNDEFINED_TABLE)
+    );
+    assert_eq!(failed.kind(), StoreErrorKind::Other);
+}

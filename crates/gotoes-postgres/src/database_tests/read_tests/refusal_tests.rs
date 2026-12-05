@@ -200,3 +200,32 @@ async fn given_a_role_without_insert_when_a_read_passes_an_interval_then_every_e
         0
     );
 }
+
+// Go: recordIfAnchored (ordered_reader.go): a checkpoint that fails other
+// than by a refused write ends the read; no Go test.
+#[tokio::test]
+async fn given_a_checkpoint_that_fails_otherwise_then_the_read_fails_naming_it() {
+    let table = ReadTable::new().await;
+    table.append_batch("bulk", 1000).await;
+    table
+        .execute(
+            "CREATE FUNCTION {table}_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN IF NEW.schema_type = 'gap_filled_checkpoint_v1' THEN RAISE EXCEPTION 'no checkpoints here'; END IF; RETURN NEW; END $$;
+             CREATE TRIGGER {table}_refuse BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION {table}_refuse()",
+        )
+        .await;
+    let failed = read_all(&table.store, Vec::new(), QueryOptions::default())
+        .await
+        .expect_err("fails");
+    assert!(
+        failed
+            .to_string()
+            .starts_with("record watermark checkpoint 1000: "),
+        "{failed}"
+    );
+    assert!(
+        failed.to_string().contains("no checkpoints here"),
+        "{failed}"
+    );
+    assert!(checkpoint_refusals(&table).is_empty());
+}

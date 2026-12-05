@@ -195,3 +195,45 @@ async fn given_a_cached_watermark_below_an_erased_sequence_then_the_read_passes_
     let read = table.store.event_by_seq(erased).await;
     assert!(read.is_err());
 }
+
+/// A client whose transactions are read only.
+async fn read_only_client() -> tokio_postgres::Client {
+    let client = connect().await;
+    client
+        .batch_execute("SET default_transaction_read_only = on")
+        .await
+        .expect("read only");
+    client
+}
+
+// Go: gapFillError (gap_fill.go) for a fill the server refuses: its text,
+// its cause and refusedFill's reading of it; no Go test of the fill alone.
+#[tokio::test]
+async fn given_a_read_only_connection_then_each_fill_fails_naming_the_sequence_and_the_refusal() {
+    let table = ReadTable::new().await;
+    let held = with_a_hole(&table).await;
+    let at = held.seq;
+    held.rollback().await;
+    let client = read_only_client().await;
+    let now = OffsetDateTime::now_utc();
+    let without_waiting = fill_gap_without_waiting(&client, &table.table, seq(at), now).await;
+    let waiting = fill_gap(&client, &table.table, seq(at), now).await;
+    for failure in [
+        without_waiting.expect_err("refused"),
+        waiting.expect_err("refused"),
+    ] {
+        assert_eq!(
+            failure.to_string(),
+            format!("fill gap at sequence {at}: cannot execute INSERT in a read-only transaction")
+        );
+        let source = std::error::Error::source(&failure)
+            .and_then(|source| source.downcast_ref::<tokio_postgres::Error>())
+            .and_then(tokio_postgres::Error::code);
+        assert_eq!(
+            source,
+            Some(&tokio_postgres::error::SqlState::READ_ONLY_SQL_TRANSACTION)
+        );
+        assert_eq!(failure.refused_seq(), Some(seq(at)));
+    }
+    assert_eq!(table.count(&format!("seq = {at}")).await, 0);
+}

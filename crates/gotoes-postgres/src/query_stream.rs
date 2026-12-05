@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -159,62 +160,73 @@ where
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         loop {
-            if let Some(poll) = this.step(context) {
+            if let ControlFlow::Break(poll) = this.step(context) {
                 return poll;
             }
         }
     }
 }
 
+/// What one step of the stream gives: what `poll_next` returns, or
+/// `Continue` when the state changed and the stream steps again.
+type Step = ControlFlow<Poll<Option<Result<StreamEvent, Error>>>>;
+
 impl<S, C> QueryStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
 {
-    /// One step of the stream: what `poll_next` returns, or `None` when
-    /// the state changed and the stream steps again.
-    fn step(
-        &mut self,
-        context: &mut Context<'_>,
-    ) -> Option<Poll<Option<Result<StreamEvent, Error>>>> {
+    /// One step of the stream.
+    fn step(&mut self, context: &mut Context<'_>) -> Step {
         match std::mem::replace(&mut self.state, State::Ended) {
-            State::Ended => Some(Poll::Ready(None)),
+            State::Ended => ControlFlow::Break(Poll::Ready(None)),
             State::Refused(refusal) => {
                 let error = refusal.to_error();
                 self.state = State::Refused(refusal);
-                Some(Poll::Ready(Some(Err(error))))
+                ControlFlow::Break(Poll::Ready(Some(Err(error))))
             }
             State::Events(mut events) => {
-                let event = events.pop_front()?;
+                let Some(event) = events.pop_front() else {
+                    return ControlFlow::Break(Poll::Ready(None));
+                };
                 self.state = State::Events(events);
                 let state = StreamState::default();
-                Some(Poll::Ready(Some(Ok(StreamEvent { event, state }))))
+                ControlFlow::Break(Poll::Ready(Some(Ok(StreamEvent { event, state }))))
             }
-            State::Idle(reader, mut batch) => {
-                if let Some(event) = batch.pop_front() {
-                    self.state = State::Idle(reader, batch);
-                    return Some(Poll::Ready(Some(Ok(positioned(event)))));
-                }
-                self.state = State::Fetching(fetch(*reader));
-                None
-            }
+            State::Idle(reader, batch) => self.next_of(*reader, batch),
             State::Fetching(mut pending) => match pending.as_mut().poll(context) {
                 Poll::Pending => {
                     self.state = State::Fetching(pending);
-                    Some(Poll::Pending)
+                    ControlFlow::Break(Poll::Pending)
                 }
                 Poll::Ready((reader, Err(error))) => {
                     // Go's next `Next` reads again from where the read was.
                     self.state = State::Idle(Box::new(reader), VecDeque::new());
-                    Some(Poll::Ready(Some(Err(error))))
+                    ControlFlow::Break(Poll::Ready(Some(Err(error))))
                 }
-                Poll::Ready((_, Ok(events))) if events.is_empty() => Some(Poll::Ready(None)),
-                Poll::Ready((reader, Ok(events))) => {
-                    self.state = State::Idle(Box::new(reader), events.into());
-                    None
-                }
+                Poll::Ready((reader, Ok(events))) => self.first_of(reader, events.into()),
             },
         }
+    }
+
+    /// The next event of `batch`, or, when it has none, the read's next
+    /// batch, which the next step polls.
+    fn next_of(&mut self, reader: OrderedReader<S, C>, batch: VecDeque<Event>) -> Step {
+        if batch.is_empty() {
+            self.state = State::Fetching(fetch(reader));
+            return ControlFlow::Continue(());
+        }
+        self.first_of(reader, batch)
+    }
+
+    /// The first event of a batch the read gave; none ends the stream, as
+    /// Go's stream is done when a batch is empty.
+    fn first_of(&mut self, reader: OrderedReader<S, C>, mut batch: VecDeque<Event>) -> Step {
+        let Some(event) = batch.pop_front() else {
+            return ControlFlow::Break(Poll::Ready(None));
+        };
+        self.state = State::Idle(Box::new(reader), batch);
+        ControlFlow::Break(Poll::Ready(Some(Ok(positioned(event)))))
     }
 }
 

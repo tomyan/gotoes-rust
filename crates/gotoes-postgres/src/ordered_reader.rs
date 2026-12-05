@@ -26,6 +26,15 @@ pub(crate) const READ_BATCH_SIZE: usize = 100;
 /// looks again. Go: `livePollInterval`, chosen, not measured.
 const UNFILLED_POLL: Duration = Duration::from_millis(100);
 
+/// What one advance leaves the read to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Advanced {
+    /// Nothing above the watermark is visible: the read has ended.
+    Ended,
+    /// Read again from the new watermark.
+    Again,
+}
+
 /// What the read selects, fixed when it is made.
 #[derive(Debug, Clone)]
 pub(crate) struct Selection {
@@ -106,18 +115,20 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             if limit > 0 && self.watermark >= limit {
                 return Ok(Vec::new());
             }
-            if !self.advance().await? {
+            if self.advance().await? == Advanced::Ended {
                 return Ok(Vec::new());
             }
         }
     }
 
     /// One advance of the watermark, then the checkpoint when it moved, or
-    /// the wait at a sequence it could not fill. `false` when nothing above
-    /// the watermark is visible. Go: the body of `nextBatch`'s loop.
-    async fn advance(&mut self) -> Result<bool, Error> {
+    /// the wait at a sequence it could not fill. [`Advanced::Ended`] when
+    /// nothing above the watermark is visible. Go: the body of
+    /// `nextBatch`'s loop.
+    async fn advance(&mut self) -> Result<Advanced, Error> {
         let advanced = self.store.advance_watermark(self.watermark).await;
-        let progressed = advanced.advance.watermark > self.watermark;
+        // An advance never moves the watermark down.
+        let progressed = advanced.advance.watermark != self.watermark;
         self.watermark = advanced.advance.watermark;
         let unfilled = match advanced.failure {
             None => advanced.advance.unfilled,
@@ -126,11 +137,11 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         if progressed {
             self.record_if_anchored().await?;
         } else if unfilled.is_none() {
-            return Ok(false);
+            return Ok(Advanced::Ended);
         } else {
             self.store.sleep(UNFILLED_POLL).await;
         }
-        Ok(true)
+        Ok(Advanced::Again)
     }
 
     /// The sequence of a fill the server refused as a write, handing the
@@ -183,33 +194,34 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// has reached `upper`, which must be at or below a contiguous
     /// watermark. Go: `nextBatchBelow` and `readMatching`.
     async fn next_batch_below(&mut self, upper: i64) -> Result<Vec<Event>, Error> {
-        while self.position < upper {
-            if let Some(failure) = &self.failure {
-                return Err(Error::Read(failure.clone()));
-            }
-            let query = ReadQuery {
-                filters: &self.selection.filters,
-                boundaries: self.selection.boundaries.as_deref(),
-                after: Some(self.position),
-                from_time: self.time_start(),
-                to_seq: Some(upper),
-                latest_n: None,
-            };
-            let (events, failure) = self.store.read_matching(&query, READ_BATCH_SIZE).await?;
-            if failure.is_some() {
-                // Go returns the events before the row, then the failure.
-                self.failure = failure;
-                return Ok(events);
-            }
-            self.position = match events.last() {
-                Some(last) if events.len() == READ_BATCH_SIZE => last.metadata.seq.get(),
-                _ => upper,
-            };
-            if !events.is_empty() {
-                return Ok(events);
-            }
+        if let Some(failure) = &self.failure {
+            return Err(Error::Read(failure.clone()));
         }
-        Ok(Vec::new())
+        if self.position >= upper {
+            return Ok(Vec::new());
+        }
+        let query = ReadQuery {
+            filters: &self.selection.filters,
+            boundaries: self.selection.boundaries.as_deref(),
+            after: Some(self.position),
+            from_time: self.time_start(),
+            to_seq: Some(upper),
+            latest_n: None,
+        };
+        let (events, failure) = self.store.read_matching(&query, READ_BATCH_SIZE).await?;
+        if failure.is_some() {
+            // Go returns the events before the row, then the failure.
+            self.failure = failure;
+            return Ok(events);
+        }
+        // A batch shorter than the limit read every match up to `upper`; a
+        // read that finds none ends there, as Go's loop does on its next
+        // turn.
+        self.position = match events.last() {
+            Some(last) if events.len() == READ_BATCH_SIZE => last.metadata.seq.get(),
+            _ => upper,
+        };
+        Ok(events)
     }
 }
 

@@ -11,7 +11,6 @@ use gotoes::{
     Clock, ConsistentSnapshotStore, Delivery, EventBatch, EventParams, EventStore, Filter, Payload,
     QueryOptions, Seq, SnapshotError, Start,
 };
-use time::OffsetDateTime;
 
 use super::PostgresStore;
 use crate::ordered_reader::{OrderedReader, Selection};
@@ -74,7 +73,7 @@ where
     async fn historical(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
         let at_least = options.at_least_target();
         let options = options.resolve_time_start(self.parts.clock.now());
-        let start = match round_time_start(options.start) {
+        let start = match crate::round_time::round_time_start(options.start) {
             Start::Now => return QueryStream::of_events(Vec::new()),
             start @ (Start::Beginning
             | Start::AfterSeq(_)
@@ -101,24 +100,6 @@ where
         }
         QueryStream::reading(OrderedReader::new(self.handle(), selection))
     }
-}
-
-/// A start by time rounded to the microsecond, the precision of a
-/// `PostgreSQL` timestamp, so that the read compares with one value. Go:
-/// `roundFromTime`.
-fn round_time_start(start: Start) -> Start {
-    let Start::Time(time) = start else {
-        return start;
-    };
-    let nanoseconds = time.unix_timestamp_nanos();
-    // Go's `Round` takes a half up.
-    let remainder = nanoseconds.rem_euclid(1_000);
-    let rounded = if remainder >= 500 {
-        nanoseconds - remainder + 1_000
-    } else {
-        nanoseconds - remainder
-    };
-    Start::Time(OffsetDateTime::from_unix_timestamp_nanos(rounded).unwrap_or(time))
 }
 
 impl<S, C> ConsistentSnapshotStore for PostgresStore<S, C>

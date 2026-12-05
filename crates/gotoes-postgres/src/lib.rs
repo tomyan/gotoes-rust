@@ -151,6 +151,7 @@ mod reader_failure;
     )
 )]
 mod reader_problem;
+mod round_time;
 mod schema;
 #[cfg_attr(
     not(test),

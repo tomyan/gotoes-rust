@@ -148,12 +148,9 @@ impl StdError for ReadError {
 }
 
 impl StoreError for ReadError {
-    /// `Other`, but for a snapshot's read, whose kind is the read's
-    /// error's, as Go's `errors.Is` sees through its `%w`.
+    /// `Other`: a snapshot's read, whose error Go wraps with `%w`, fails
+    /// only with errors of that kind, since it reads historically.
     fn kind(&self) -> StoreErrorKind {
-        match &*self.0 {
-            Failure::Snapshot(error) => error.kind(),
-            _ => StoreErrorKind::Other,
-        }
+        StoreErrorKind::Other
     }
 }

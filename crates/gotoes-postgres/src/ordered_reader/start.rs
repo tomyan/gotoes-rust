@@ -81,7 +81,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
                     after: None,
                     from_time: self.time_start(),
                     to_seq: self.selection.to_seq.map(gotoes::Seq::get),
-                    latest_n: Some(latest_n.get()),
+                    latest_n: Some(latest_n),
                 };
                 Ok(self.store.start_before_latest_n(&query).await?)
             }

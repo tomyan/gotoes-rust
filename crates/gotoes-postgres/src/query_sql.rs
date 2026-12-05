@@ -4,6 +4,8 @@
 //! schema type. Go: `postgresstore/query_builder.go` and
 //! `latest_schema.go` at commit d9c89c7. The text is Go's byte for byte.
 
+use std::num::NonZeroU32;
+
 use gotoes::{Filter, Seq};
 use time::OffsetDateTime;
 use tokio_postgres::types::Type;
@@ -46,7 +48,7 @@ pub(crate) struct ReadQuery<'a> {
     /// Only events at or below this sequence. Go: `ToSequence`.
     pub(crate) to_seq: Option<i64>,
     /// Only the latest this many events. Go: `LatestN`.
-    pub(crate) latest_n: Option<u32>,
+    pub(crate) latest_n: Option<NonZeroU32>,
 }
 
 impl ReadQuery<'_> {
@@ -54,12 +56,15 @@ impl ReadQuery<'_> {
     /// parameters. Go: `buildQueryAndArgsWithBoundaries` with
     /// `isCountQuery` false.
     pub(crate) fn select(&self, table_name: &TableName) -> (String, QueryArgs) {
-        let (where_clause, args) = self.where_clause();
+        let WhereClause {
+            text: where_clause,
+            args,
+        } = self.where_clause();
         let query = match self.latest_n {
-            Some(latest_n) if latest_n > 0 => format!(
+            Some(latest_n) => format!(
                 "SELECT * FROM (SELECT {EVENT_COLUMNS} FROM {table_name}{where_clause} ORDER BY seq DESC LIMIT {latest_n}) AS subq ORDER BY seq"
             ),
-            _ => format!("SELECT {EVENT_COLUMNS} FROM {table_name}{where_clause} ORDER BY seq"),
+            None => format!("SELECT {EVENT_COLUMNS} FROM {table_name}{where_clause} ORDER BY seq"),
         };
         (query, args)
     }
@@ -72,7 +77,7 @@ impl ReadQuery<'_> {
     }
 
     /// ` WHERE` and the conditions, in Go's order, with their parameters.
-    fn where_clause(&self) -> (String, QueryArgs) {
+    fn where_clause(&self) -> WhereClause {
         let mut args = QueryArgs::default();
         let mut conditions = Vec::new();
         if let Some(branches) = self.branches_condition(&mut args) {
@@ -90,7 +95,10 @@ impl ReadQuery<'_> {
         }
         conditions.push(NOT_EXPIRED.to_owned());
         conditions.push(EXCLUDE_INTERNAL_ROWS.to_owned());
-        (format!(" WHERE {}", conditions.join(" AND ")), args)
+        WhereClause {
+            text: format!(" WHERE {}", conditions.join(" AND ")),
+            args,
+        }
     }
 
     /// Each branch's conditions joined with `AND`, or `TRUE`, and inside
@@ -132,6 +140,13 @@ impl ReadQuery<'_> {
             None => ordinary,
         }
     }
+}
+
+/// A `WHERE` clause and its parameters.
+#[derive(Debug)]
+struct WhereClause {
+    text: String,
+    args: QueryArgs,
 }
 
 /// Adds a sequence as lib/pq sends an `int64`: its decimal digits, as

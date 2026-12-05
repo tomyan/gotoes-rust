@@ -113,7 +113,7 @@ fn given_every_range_then_the_conditions_follow_gos_order_and_numbering() {
 #[test]
 fn given_latest_n_then_the_select_is_gos_sub_select_and_its_start_query_wraps_it() {
     let query = ReadQuery {
-        latest_n: Some(3),
+        latest_n: std::num::NonZeroU32::new(3),
         ..ReadQuery::default()
     };
     let (sql, _) = query.select(&table());

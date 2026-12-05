@@ -26,11 +26,10 @@ pub(crate) struct PgTimestamp(pub(crate) OffsetDateTime);
 const POSTGRES_EPOCH_UNIX_SECONDS: i128 = 946_684_800;
 
 impl PgTimestamp {
-    /// The time `microseconds` after `PostgreSQL`'s epoch, in UTC.
+    /// The time `microseconds` after `PostgreSQL`'s epoch, in UTC; `None`
+    /// past the years a time holds, where `infinity` (`i64::MAX`) and
+    /// `-infinity` (`i64::MIN`) are.
     pub(crate) fn from_microseconds(microseconds: i64) -> Option<Self> {
-        if microseconds == i64::MAX || microseconds == i64::MIN {
-            return None;
-        }
         let nanoseconds =
             (POSTGRES_EPOCH_UNIX_SECONDS * 1_000_000 + i128::from(microseconds)) * 1_000;
         OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)

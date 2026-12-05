@@ -98,3 +98,10 @@ fn given_events_already_read_then_each_is_given_in_order_without_a_position_then
     assert_eq!(ends, [false, true, true, true]);
     assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "ended" }"#);
 }
+
+// Go: no form; the stream's Debug.
+#[test]
+fn given_no_events_already_read_then_the_stream_is_written_as_ended() {
+    let stream: Stream_ = QueryStream::of_events(Vec::new());
+    assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "ended" }"#);
+}
