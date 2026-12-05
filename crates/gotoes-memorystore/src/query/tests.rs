@@ -309,3 +309,22 @@ fn given_an_event_expiring_later_when_read_then_it_is_returned_by_sequence_and_q
     );
     assert_eq!(ids(&all_events(&store)), ["later"]);
 }
+
+// Not in Go's contract, which the kit's assert_time_erasure runs: the memory store's own refusal,
+// by value, of an expired event written in another zone.
+#[test]
+fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query()
+ {
+    let store = MemoryStore::new();
+    let expires_at = (OffsetDateTime::now_utc() - Duration::minutes(1))
+        .to_offset(time::UtcOffset::from_hms(9, 0, 0).expect("an offset"));
+    let seq = store
+        .add_event_now(expiring("expired-non-UTC", expires_at))
+        .expect("appended");
+
+    assert_eq!(
+        store.event_by_seq_now(seq).map(|event| event.metadata.seq),
+        Err(Error::EventNotFound { seq })
+    );
+    assert!(all_events(&store).is_empty());
+}

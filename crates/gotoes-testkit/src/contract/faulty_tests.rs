@@ -54,6 +54,8 @@ pub(super) enum Fault {
     StreamsOutliveClose,
     /// Appends report success and store nothing.
     AppendsNothing,
+    /// A read of an event that is not found names a sequence ten above.
+    OtherSeqNotFound,
     /// Appends drop the event's expiry.
     DropErasure,
     /// Errors are of kind `Other` and carry no details.
@@ -343,11 +345,18 @@ impl EventStore for FaultyStore {
     }
 
     async fn event_by_seq(&self, seq: Seq) -> Result<Event, FaultyError> {
-        let event = self
-            .inner
-            .event_by_seq(seq)
-            .await
-            .map_err(|error| self.error(error))?;
+        let read = self.inner.event_by_seq(seq).await;
+        let read = match read {
+            Err(gotoes_memorystore::Error::EventNotFound { .. })
+                if self.fault == Fault::OtherSeqNotFound =>
+            {
+                Err(gotoes_memorystore::Error::EventNotFound {
+                    seq: crate::seq(seq.get() + 10),
+                })
+            }
+            other => other,
+        };
+        let event = read.map_err(|error| self.error(error))?;
         Ok(self.event(event))
     }
 

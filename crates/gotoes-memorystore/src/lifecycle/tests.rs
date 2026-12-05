@@ -9,11 +9,14 @@ use std::time::Duration;
 
 use gotoes::{
     Clock, ErasureConfig, EventParams, EventStore, HealthReporter, HealthState, Seq, Start,
+    StoreError, StoreErrorKind,
 };
 use time::macros::datetime;
 
 use super::{EXPIRED_ERASURE_INTERVAL, next_due};
-use crate::fixture_tests::{Now, live_from, quote_received, ready, stored_ids};
+use crate::fixture_tests::{
+    Now, live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
+};
 use crate::{Error, MemoryStore, StartError};
 use gotoes_testkit::ManualClock;
 
@@ -270,4 +273,95 @@ async fn given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next
         [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL]
     );
     store.close();
+}
+
+/// Go's `liveSelectors` (`internal/testutil/store_lifecycle_contract.go`),
+/// with `Interval` beside `Time`.
+fn live_selectors() -> Vec<Start> {
+    vec![
+        Start::Beginning,
+        Start::AfterSeq(seq(1)),
+        Start::LatestN(std::num::NonZeroU32::MIN),
+        Start::Now,
+        Start::Time(time::OffsetDateTime::now_utc() - Duration::from_hours(1)),
+        Start::Interval(Duration::from_hours(1)),
+        Start::LatestOfSchemaType("contract_boundary_v1".to_owned()),
+    ]
+}
+
+// Not in Go's contract, which the kit's assert_store_lifecycle runs: the memory store's own
+// refusals, by value and text, for each of Go's live selectors.
+#[tokio::test]
+async fn given_an_unstarted_or_a_closed_store_when_a_live_read_is_made_with_each_start_then_every_read_is_refused()
+ {
+    for start in live_selectors() {
+        let unstarted = MemoryStore::new();
+        unstarted
+            .add_event(ordering("before", "a"))
+            .await
+            .expect("appended");
+        assert_live_refused(&unstarted, &start, &Error::StoreNotStarted);
+
+        let closed = MemoryStore::new();
+        closed
+            .add_event(ordering("before", "a"))
+            .await
+            .expect("appended");
+        closed.start().expect("started");
+        closed.close();
+        assert_live_refused(&closed, &start, &Error::StoreClosed);
+    }
+    assert_eq!(Error::StoreClosed.kind(), StoreErrorKind::StoreClosed);
+    assert_eq!(Error::StoreClosed.to_string(), "store closed");
+}
+
+// Not in Go's contract: a close ends each kept stream with the store's own StreamClosed, on
+// every read, and removes every registration.
+#[tokio::test]
+async fn given_live_streams_with_unread_events_and_one_dropped_when_the_store_is_closed_then_each_reads_stream_closed()
+ {
+    let store = started();
+    let mut streams: Vec<_> = (0..3)
+        .map(|_| live_from(&store, Vec::new(), Start::Beginning))
+        .collect();
+    drop(streams.remove(1));
+    store
+        .add_event(ordering("unread", "a"))
+        .await
+        .expect("appended");
+
+    store.close();
+
+    assert_eq!(store.shared().subscribers().len(), 0);
+    for stream in &mut streams {
+        for _ in 0..2 {
+            assert_eq!(next(stream).await.map(|_| ()), Err(Error::StreamClosed));
+        }
+    }
+    assert_eq!(Error::StreamClosed.kind(), StoreErrorKind::StreamClosed);
+    assert_eq!(Error::StreamClosed.to_string(), "stream closed");
+}
+
+// Not in Go's contract: the memory store's own start refusals, by value and text, and a store
+// closed without being started refuses a start as closed.
+#[tokio::test]
+async fn given_each_state_when_started_or_closed_then_go_s_transitions_hold() {
+    let store = started();
+    assert_eq!(store.start(), Err(StartError::AlreadyStarted));
+    assert_eq!(
+        StartError::AlreadyStarted.to_string(),
+        "memorystore: store already started"
+    );
+    store.close();
+    store.close();
+    assert_eq!(store.start(), Err(StartError::Closed));
+    assert_eq!(
+        StartError::Closed.to_string(),
+        "memorystore: store closed; a closed store cannot be started"
+    );
+
+    let never_started = MemoryStore::new();
+    never_started.close();
+    assert_live_refused(&never_started, &Start::Beginning, &Error::StoreClosed);
+    assert_eq!(never_started.start(), Err(StartError::Closed));
 }

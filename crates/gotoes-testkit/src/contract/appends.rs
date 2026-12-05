@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, ErasureConfig, EventBatch, EventParams, EventStore, Filter,
-    QueryOptions, StoreError, StoreErrorKind,
+    QueryOptions, Seq, StoreError, StoreErrorKind,
 };
 use time::UtcOffset;
 
@@ -53,10 +53,7 @@ pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
                     &StoreErrorKind::EventNotFound,
                     "the read's refusal",
                 );
-                assert!(
-                    error.to_string().contains(&seq.to_string()),
-                    "{error} names no {seq}"
-                );
+                assert!(names_seq(&error.to_string(), seq), "{error} names no {seq}");
             }
             Ok(event) => panic!("the expired event was read: {:?}", event.metadata),
         }
@@ -64,6 +61,14 @@ pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
         same_ids(&all, &[], "the events a query reads");
     })
     .await;
+}
+
+/// Whether `text` holds `seq` as a whole number, not as a part of
+/// another: Go compares the sequence the error carries.
+fn names_seq(text: &str, seq: Seq) -> bool {
+    let wanted = seq.to_string();
+    text.split(|character: char| !character.is_ascii_digit())
+        .any(|number| number == wanted)
 }
 
 /// The three public append paths of Go's `reservedKeyAppends`.
