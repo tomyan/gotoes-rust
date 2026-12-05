@@ -3,9 +3,11 @@
 
 use std::fmt;
 
-use gotoes::{Seq, StoreError, StoreErrorKind};
+use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind};
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use http::StatusCode;
+
+use crate::refusal_detail::Held;
 
 /// A response of status 400 or above whose body is an error body of the
 /// protocol: the status, and the kind and message the server wrote.
@@ -43,11 +45,16 @@ use http::StatusCode;
 pub struct Refusal {
     status: StatusCode,
     body: ErrorBody,
+    /// The `gotoes` type of Go's error the body's kind and fields stand
+    /// for, when the type can hold them; boxed, so that the client's error
+    /// stays small.
+    held: Option<Box<Held>>,
 }
 
 impl Refusal {
-    pub(crate) const fn new(status: StatusCode, body: ErrorBody) -> Self {
-        Self { status, body }
+    pub(crate) fn new(status: StatusCode, body: ErrorBody) -> Self {
+        let held = Held::of(&body.kind).map(Box::new);
+        Self { status, body, held }
     }
 
     /// The response's status.
@@ -98,6 +105,25 @@ impl StoreError for Refusal {
         match self.body.kind {
             ErrorKind::EventAlreadyExists { sequence, .. }
             | ErrorKind::IdempotencyConflict { sequence, .. } => Seq::try_from(sequence).ok(),
+            _ => None,
+        }
+    }
+
+    /// The `gotoes` type of Go's error that the body stands for, built from
+    /// its fields: `None` for a kind with no such type, and for fields the
+    /// type cannot hold (a sequence below 0, or 0 where the type needs a
+    /// sequence; a conflict reason other than Go's two).
+    fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+        self.held.as_deref().map(Held::detail)
+    }
+
+    /// The `position` of an `invalid_seq_ref`, `event_already_exists` or
+    /// `idempotency_conflict` body.
+    fn batch_position(&self) -> Option<usize> {
+        match self.body.kind {
+            ErrorKind::InvalidSeqRef { position } => Some(position),
+            ErrorKind::EventAlreadyExists { position, .. }
+            | ErrorKind::IdempotencyConflict { position, .. } => position,
             _ => None,
         }
     }

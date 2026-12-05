@@ -54,26 +54,10 @@ where
         }
     }
 
-    /// The store error's.
-    fn existing_seq(&self) -> Option<crate::Seq> {
+    /// The store error, for `Store`; `None` otherwise.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
         match self {
-            Self::Store(error) => error.existing_seq(),
-            Self::Build(_) => None,
-        }
-    }
-
-    /// The store error's.
-    fn conflict_reason(&self) -> Option<crate::IdempotencyConflictReason> {
-        match self {
-            Self::Store(error) => error.conflict_reason(),
-            Self::Build(_) => None,
-        }
-    }
-
-    /// The store error's.
-    fn batch_position(&self) -> Option<usize> {
-        match self {
-            Self::Store(error) => error.batch_position(),
+            Self::Store(error) => Some(error),
             Self::Build(_) => None,
         }
     }

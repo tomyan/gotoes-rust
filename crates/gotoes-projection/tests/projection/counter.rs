@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use gotoes::{Event, EventKey, EventMetadata, Origin, Payload, Seq};
+use gotoes::{Event, EventKey, EventMetadata, Payload, Seq};
 use gotoes_projection::{Reducer, RollupState};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -86,7 +86,6 @@ pub fn counter_event(sequence: i64, change: i64) -> Event {
         key,
         datetime!(2026-12-05 09:30 UTC),
         COUNTER_SCHEMA,
-        Origin::default(),
     );
     let data = serde_json::to_string(&CounterDelta { change }).expect("encoded");
     Event {

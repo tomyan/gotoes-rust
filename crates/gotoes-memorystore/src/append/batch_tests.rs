@@ -77,10 +77,9 @@ fn given_an_id_repeated_with_another_payload_within_the_batch_when_appended_then
 
     assert_eq!(
         refused,
-        Err(Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(None, IdempotencyConflictReason::PayloadDiffers)
+        ))
     );
     assert!(all_events(&store).is_empty());
 }
@@ -95,7 +94,12 @@ fn given_an_id_repeated_with_the_same_payload_within_the_batch_when_appended_the
         step_params("duplicate", step("same")),
     ]);
 
-    assert_eq!(refused, Err(Error::EventAlreadyExists { seq: None }));
+    assert_eq!(
+        refused,
+        Err(Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(
+            None
+        )))
+    );
     assert_eq!(
         refused.expect_err("refused").to_string(),
         "event already exists at sequence 0"
@@ -119,10 +123,12 @@ fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_
 
     assert_eq!(
         refused,
-        Err(Error::IdempotencyConflict {
-            seq: Some(seq(1)),
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        })
+        Err(Error::IdempotencyConflict(
+            gotoes::IdempotencyConflict::new(
+                Some(seq(1)),
+                IdempotencyConflictReason::PayloadDiffers
+            )
+        ))
     );
     assert_eq!(ids(&all_events(&store)), ["existing"]);
     assert_eq!(

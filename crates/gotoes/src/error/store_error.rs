@@ -3,7 +3,10 @@
 
 use std::fmt;
 
-use crate::{IdempotencyConflictReason, Seq};
+use crate::{
+    EventAlreadyExists, EventEvicted, EventNotFound, IdempotencyConflict,
+    IdempotencyConflictReason, NotSupported, ReplicaBehind, Seq, SequenceNotCommitted,
+};
 
 /// Which of Go's error values an error stands for. Go's callers test for
 /// these with `errors.Is` and `errors.As`.
@@ -154,26 +157,64 @@ pub trait StoreError: std::error::Error {
         self.kind() == StoreErrorKind::IdempotencyConflict
     }
 
+    /// Which of Go's error types this error is or holds, with its data:
+    /// Go's `errors.As` with a target of one of them, and the typed value
+    /// `IsEventAlreadyExists` and `IsIdempotencyConflict` return. The
+    /// variant agrees with [`kind`](Self::kind). `None` for an error that
+    /// is none of them and holds none, a sentinel kind among them.
+    ///
+    /// Provided as the detail of
+    /// [`held_store_error`](Self::held_store_error), so a wrapper does not
+    /// write it; each of Go's error types gives itself.
+    fn detail(&self) -> Option<StoreErrorDetail<'_>> {
+        self.held_store_error()?.detail()
+    }
+
+    /// The store error this error holds and passes through, as Go's
+    /// `fmt.Errorf("...: %w")` wraps one: the error whose
+    /// [`detail`](Self::detail) and [`batch_position`](Self::batch_position)
+    /// are this error's. Not [`source`](std::error::Error::source): a
+    /// wrapper that writes the held error's text gives the held error's
+    /// source as its own. Provided as `None`, for an error that holds no
+    /// store error.
+    fn held_store_error(&self) -> Option<&dyn StoreError> {
+        None
+    }
+
     /// The sequence of the stored event an
     /// [`EventAlreadyExists`](StoreErrorKind::EventAlreadyExists) or
     /// [`IdempotencyConflict`](StoreErrorKind::IdempotencyConflict) error
     /// names: Go's `Sequence` of `ErrEventAlreadyExists` and
     /// `ErrIdempotencyConflict`, which code generic over a store reads.
     /// `None` for every other error, and where Go's `Sequence` is 0 (an
-    /// event repeated inside one batch). Provided as `None`; a store's
-    /// error returns the sequence for those two kinds.
+    /// event repeated inside one batch). Provided as the held error's
+    /// ([`held_store_error`](Self::held_store_error)), and for an error that
+    /// holds none, the `seq` of its [`detail`](Self::detail).
     fn existing_seq(&self) -> Option<Seq> {
-        None
+        if let Some(held) = self.held_store_error() {
+            return held.existing_seq();
+        }
+        match self.detail()? {
+            StoreErrorDetail::EventAlreadyExists(error) => error.seq,
+            StoreErrorDetail::IdempotencyConflict(error) => error.seq,
+            _ => None,
+        }
     }
 
     /// How the stored event of an
     /// [`IdempotencyConflict`](StoreErrorKind::IdempotencyConflict) error
     /// differs: Go's `Reason` of `ErrIdempotencyConflict`, which an error
     /// body of the wire protocol carries. `None` for every other error.
-    /// Provided as `None`; a store's error returns the reason for that
-    /// kind.
+    /// Provided as the held error's, and for an error that holds none, the
+    /// `reason` of its [`detail`](Self::detail).
     fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
-        None
+        if let Some(held) = self.held_store_error() {
+            return held.conflict_reason();
+        }
+        match self.detail()? {
+            StoreErrorDetail::IdempotencyConflict(error) => Some(error.reason),
+            _ => None,
+        }
     }
 
     /// The position in a batch of the event the error is about, for an
@@ -181,9 +222,50 @@ pub trait StoreError: std::error::Error {
     /// body of the wire protocol carries. Go has no such value; its stores
     /// name the position only in the text of a preparing error. `None` when
     /// the error is not about one event, or the store does not know which.
-    /// Provided as `None`; a store's error returns the position where it
-    /// knows it.
+    /// Provided as the position of
+    /// [`held_store_error`](Self::held_store_error); an error that knows a
+    /// position returns it.
     fn batch_position(&self) -> Option<usize> {
-        None
+        self.held_store_error()?.batch_position()
     }
+}
+
+/// One of the error types of Go's `errors.go`, borrowed from the error
+/// that is it or holds it: what [`StoreError::detail`] returns. A caller
+/// matches the variant and reads the type's fields, as Go's caller reads
+/// the struct `errors.As` filled.
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::{ReplicaBehind, Seq, StoreError, StoreErrorDetail};
+///
+/// fn how_far_behind(error: &dyn StoreError) -> Option<String> {
+///     match error.detail()? {
+///         StoreErrorDetail::ReplicaBehind(behind) => Some(behind.endpoint.clone()),
+///         _ => None,
+///     }
+/// }
+///
+/// let behind = ReplicaBehind::new("quotes replica", Seq::try_from(12)?, None);
+/// assert_eq!(how_far_behind(&behind).as_deref(), Some("quotes replica"));
+/// # Ok::<(), gotoes::SeqOutOfRange>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoreErrorDetail<'a> {
+    /// Go's `ErrEventAlreadyExists`.
+    EventAlreadyExists(&'a EventAlreadyExists),
+    /// Go's `ErrIdempotencyConflict`.
+    IdempotencyConflict(&'a IdempotencyConflict),
+    /// Go's `ErrEventNotFound`.
+    EventNotFound(&'a EventNotFound),
+    /// Go's `ErrNotSupported`.
+    NotSupported(&'a NotSupported),
+    /// Go's `ErrEventEvicted`.
+    EventEvicted(&'a EventEvicted),
+    /// Go's `ReplicaBehindError`.
+    ReplicaBehind(&'a ReplicaBehind),
+    /// Go's `SequenceNotCommittedError`.
+    SequenceNotCommitted(&'a SequenceNotCommitted),
 }

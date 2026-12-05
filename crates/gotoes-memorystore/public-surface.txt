@@ -12,20 +12,10 @@ src/error.rs: PatchedData {
 src/error.rs: position: usize,
 src/error.rs: detail: String,
 src/error.rs: },
-src/error.rs: EventAlreadyExists {
-src/error.rs: seq: Option<Seq>,
-src/error.rs: },
-src/error.rs: IdempotencyConflict {
-src/error.rs: seq: Option<Seq>,
-src/error.rs: reason: IdempotencyConflictReason,
-src/error.rs: },
-src/error.rs: EventNotFound {
-src/error.rs: seq: Seq,
-src/error.rs: },
-src/error.rs: SequenceNotCommitted {
-src/error.rs: wanted: Seq,
-src/error.rs: highest: Option<Seq>,
-src/error.rs: },
+src/error.rs: EventAlreadyExists(EventAlreadyExists),
+src/error.rs: IdempotencyConflict(IdempotencyConflict),
+src/error.rs: EventNotFound(EventNotFound),
+src/error.rs: SequenceNotCommitted(SequenceNotCommitted),
 src/error.rs: SequencesExhausted,
 src/error.rs: SequenceNotAvailable {
 src/error.rs: seq: Seq,
@@ -33,9 +23,8 @@ src/error.rs: },
 src/error.rs: StoreNotStarted,
 src/error.rs: StoreClosed,
 src/error.rs: StreamClosed,
-src/error.rs: NotSupported {
-src/error.rs: operation: &'static str,
-src/error.rs: },
+src/error.rs: NotSupported(NotSupported),
+src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
 src/error.rs: impl StoreError for Error {

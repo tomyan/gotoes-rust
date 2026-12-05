@@ -105,7 +105,8 @@ impl<C: Clock> EventStore for CarrierStore<C> {
         for event in prepared {
             let count = i64::try_from(events.len()).map_err(other)?;
             let seq = Seq::try_from(count + 1).map_err(other)?;
-            let metadata = EventMetadata::new(seq, event.key, now, event.schema_type, event.origin);
+            let metadata = EventMetadata::new(seq, event.key, now, event.schema_type)
+                .with_origin(event.origin);
             let data = RawValue::from_string(event.data).map_err(other)?;
             events.push(Event { metadata, data });
             seqs.push(seq);

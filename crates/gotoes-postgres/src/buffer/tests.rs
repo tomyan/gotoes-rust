@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use gotoes::{EventKey, EventMetadata, Origin, Seq};
+use gotoes::{EventKey, EventMetadata, Seq};
 use time::OffsetDateTime;
 
 use super::event_buffer::BufferEntry;
@@ -40,7 +40,6 @@ fn entry(seq: i64, size: usize) -> BufferEntry {
             },
             OffsetDateTime::UNIX_EPOCH,
             "quote_received_v1",
-            Origin::default(),
         ),
         data: payload(seq, size),
     }

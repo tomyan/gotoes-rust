@@ -229,7 +229,8 @@ fn quote_event(seq: Seq) -> Event {
         id: "quote-1".to_owned(),
     };
     let created = time::macros::datetime!(2026-12-05 09:30 UTC);
-    let metadata = EventMetadata::new(seq, key, created, "quote_received_v1", Origin::new("a"));
+    let metadata =
+        EventMetadata::new(seq, key, created, "quote_received_v1").with_origin(Origin::new("a"));
     let data = serde_json::value::RawValue::from_string("{}".to_owned()).expect("raw JSON");
     Event { metadata, data }
 }

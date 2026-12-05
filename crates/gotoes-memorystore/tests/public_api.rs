@@ -57,17 +57,29 @@ fn kind(error: &Error) -> StoreErrorKind {
         }
         | Error::SequenceNotAvailable { seq: _ }
         | Error::SequencesExhausted => StoreErrorKind::Other,
-        Error::EventAlreadyExists { seq: _ } => StoreErrorKind::EventAlreadyExists,
-        Error::IdempotencyConflict { seq: _, reason: _ } => StoreErrorKind::IdempotencyConflict,
-        Error::EventNotFound { seq: _ } => StoreErrorKind::EventNotFound,
-        Error::SequenceNotCommitted {
-            wanted: _,
-            highest: _,
-        } => StoreErrorKind::SequenceNotCommitted,
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists { seq: _seq, .. }) => {
+            StoreErrorKind::EventAlreadyExists
+        }
+        Error::IdempotencyConflict(gotoes::IdempotencyConflict {
+            seq: _seq,
+            reason: _reason,
+            ..
+        }) => StoreErrorKind::IdempotencyConflict,
+        Error::EventNotFound(gotoes::EventNotFound { seq: _seq, .. }) => {
+            StoreErrorKind::EventNotFound
+        }
+        Error::SequenceNotCommitted(gotoes::SequenceNotCommitted {
+            wanted: _wanted,
+            highest: _highest,
+            ..
+        }) => StoreErrorKind::SequenceNotCommitted,
         Error::StoreNotStarted => StoreErrorKind::StoreNotStarted,
         Error::StoreClosed => StoreErrorKind::StoreClosed,
         Error::StreamClosed => StoreErrorKind::StreamClosed,
-        Error::NotSupported { operation: _ } => StoreErrorKind::NotSupported,
+        Error::NotSupported(gotoes::NotSupported {
+            operation: _operation,
+            ..
+        }) => StoreErrorKind::NotSupported,
         _ => error.kind(),
     }
 }

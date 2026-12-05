@@ -2,7 +2,10 @@
 //! `memorystore/store.go` (`QueryEvents`, `GetEventBySeq`,
 //! `refuseUncommitted`) and the historical answer of `from_now.go`.
 
-use gotoes::{Clock, Delivery, Event, Filter, QueryOptions, Seq, Start};
+use gotoes::{
+    Clock, Delivery, Event, EventNotFound, Filter, NotSupported, QueryOptions, Seq,
+    SequenceNotCommitted, Start,
+};
 use time::OffsetDateTime;
 
 use crate::selection::Selection;
@@ -29,9 +32,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
                 .historical(filters, &options, now)
                 .map_or_else(QueryStream::refused, QueryStream::historical),
             Delivery::Live => self.live(filters, &options, now),
-            _ => QueryStream::refused(Error::NotSupported {
-                operation: "this delivery",
-            }),
+            _ => QueryStream::refused(Error::NotSupported(NotSupported::new("this delivery"))),
         }
     }
 
@@ -71,7 +72,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
             .event(seq)
             .filter(|event| !expired(event, now))
             .cloned()
-            .ok_or(Error::EventNotFound { seq })
+            .ok_or(Error::EventNotFound(EventNotFound::new(seq)))
     }
 }
 
@@ -79,10 +80,9 @@ impl<C: Clock + 'static> MemoryStore<C> {
 /// highest sequence assigned. Go: `refuseUncommitted`.
 fn refuse_uncommitted(state: &State, options: &QueryOptions) -> Result<(), Error> {
     match options.at_least_target() {
-        Some(wanted) if state.highest < Some(wanted) => Err(Error::SequenceNotCommitted {
-            wanted,
-            highest: state.highest,
-        }),
+        Some(wanted) if state.highest < Some(wanted) => Err(Error::SequenceNotCommitted(
+            SequenceNotCommitted::new(wanted, state.highest),
+        )),
         _ => Ok(()),
     }
 }
