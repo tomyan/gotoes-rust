@@ -2,9 +2,10 @@
 //! rules (`internal/store/query_options.go` at d9c89c7), and how Go's
 //! stores read the values it accepts (`memorystore/store.go:198,230`,
 //! `postgresstore/query_builder.go:40`; `MAPPING.md`, area A, "Query
-//! options"). Go: `TestValidateQueryOptions*` in `query_options_test.go`
-//! and `query_options_at_least_test.go`, each a case below or of
-//! `table_tests.rs`.
+//! options"). Go: the tests of `ValidateQueryOptions` in
+//! `internal/store/query_options_at_least_test.go`, each a case below or of
+//! `table_tests.rs` (`query_options_test.go` holds only
+//! `TestResolveTimeStart`, ported in `gotoes`).
 
 use std::num::NonZeroU32;
 use std::time::Duration;

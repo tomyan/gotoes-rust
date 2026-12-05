@@ -2,6 +2,7 @@
 //! (`PLAN.md` section 1, decision 9: "a development binary with no
 //! authorisation that binds to loopback only").
 
+use std::ffi::OsString;
 use std::fmt;
 use std::net::SocketAddr;
 
@@ -16,7 +17,8 @@ pub(crate) const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 pub(crate) enum AddressError {
     /// More than one argument.
     TooManyArguments(usize),
-    /// The argument is not a socket address.
+    /// The argument is not a socket address; the text is the argument with
+    /// any bytes that are not UTF-8 replaced.
     NotAnAddress(String),
     /// The address is not a loopback address.
     NotLoopback(SocketAddr),
@@ -43,23 +45,23 @@ impl fmt::Display for AddressError {
 
 impl std::error::Error for AddressError {}
 
-/// The address the arguments after the program's name give: the one
-/// argument, or [`DEFAULT_ADDRESS`] when there is none. Refused when there
+/// The address the arguments after the program's name give, which need not
+/// be UTF-8: the one argument, or [`DEFAULT_ADDRESS`] when there is none. Refused when there
 /// is more than one, when it is not a socket address, and when it is not a
 /// loopback address.
 pub(crate) fn listen_address<I>(arguments: I) -> Result<SocketAddr, AddressError>
 where
-    I: IntoIterator<Item = String>,
+    I: IntoIterator<Item = OsString>,
 {
-    let arguments: Vec<String> = arguments.into_iter().collect();
+    let arguments: Vec<OsString> = arguments.into_iter().collect();
     let text = match arguments.as_slice() {
-        [] => DEFAULT_ADDRESS,
-        [one] => one.as_str(),
+        [] => DEFAULT_ADDRESS.into(),
+        [one] => one.to_string_lossy(),
         more => return Err(AddressError::TooManyArguments(more.len())),
     };
     let address: SocketAddr = text
         .parse()
-        .map_err(|_| AddressError::NotAnAddress(text.to_owned()))?;
+        .map_err(|_| AddressError::NotAnAddress(text.clone().into_owned()))?;
     if address.ip().is_loopback() {
         Ok(address)
     } else {

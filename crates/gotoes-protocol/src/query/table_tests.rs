@@ -3,10 +3,10 @@
 //! negative sequences (`golden/query_options.json`, written from Go at
 //! d9c89c7 by `golden/gen/main.go`), replayed through the conversion.
 //!
-//! Go: `internal/store/query_options_test.go` and
-//! `query_options_at_least_test.go`, every test of `ValidateQueryOptions`
-//! and `AtLeastTarget`: each rule they check is a combination of this
-//! table.
+//! Go: `internal/store/query_options_at_least_test.go`, every test of
+//! `ValidateQueryOptions` and `AtLeastTarget`: each rule they check is a
+//! combination of this table. (`query_options_test.go` holds only
+//! `TestResolveTimeStart`, ported in `gotoes`.)
 
 use gotoes::QueryOptions;
 use serde::Deserialize;

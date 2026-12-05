@@ -71,3 +71,16 @@ fn given_only_public_items_then_every_refusal_is_read_through_the_crate_error() 
         assert_eq!(error.kind(), StoreErrorKind::Other);
     }
 }
+
+#[test]
+fn given_only_public_items_then_a_wire_kind_gives_the_store_kind_it_stands_for() {
+    use gotoes_protocol::ErrorKind;
+    assert_eq!(
+        ErrorKind::StoreClosed.store_error_kind(),
+        StoreErrorKind::StoreClosed
+    );
+    assert_eq!(
+        ErrorKind::InvalidQueryOptions.store_error_kind(),
+        StoreErrorKind::Other
+    );
+}

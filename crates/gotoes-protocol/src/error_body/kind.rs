@@ -139,6 +139,32 @@ impl ErrorKind {
         }
     }
 
+    /// The kind of `gotoes` error the kind stands for: one of the twelve
+    /// whose Go error section 10 names, and
+    /// [`StoreErrorKind::Other`](gotoes::StoreErrorKind::Other) for every
+    /// other kind, a kind this crate does not know included. A server's
+    /// error body of a store's error has the store error's kind here; a
+    /// client gives its error this kind.
+    #[must_use]
+    pub fn store_error_kind(&self) -> gotoes::StoreErrorKind {
+        use gotoes::StoreErrorKind as Kind;
+        match self {
+            Self::EventAlreadyExists { .. } => Kind::EventAlreadyExists,
+            Self::IdempotencyConflict { .. } => Kind::IdempotencyConflict,
+            Self::EventNotFound { .. } => Kind::EventNotFound,
+            Self::SequenceNotCommitted { .. } => Kind::SequenceNotCommitted,
+            Self::NotSupported { .. } => Kind::NotSupported,
+            Self::StoreReadOnly => Kind::StoreReadOnly,
+            Self::PrimaryUnavailable => Kind::PrimaryUnavailable,
+            Self::ReplicaBehind { .. } => Kind::ReplicaBehind,
+            Self::StoreNotStarted => Kind::StoreNotStarted,
+            Self::StoreClosed => Kind::StoreClosed,
+            Self::ReservedKey => Kind::ReservedKey,
+            Self::InvalidSeqRef { .. } => Kind::InvalidSeqRef,
+            _ => Kind::Other,
+        }
+    }
+
     /// The status the table of section 10 gives the kind; for
     /// [`ErrorKind::Unknown`], the status the response had.
     #[must_use]

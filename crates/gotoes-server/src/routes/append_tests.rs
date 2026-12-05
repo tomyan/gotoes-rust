@@ -104,16 +104,24 @@ async fn given_a_retry_with_other_content_then_it_is_idempotency_conflict_with_t
     assert_eq!(error["reason"], "schema type differs");
 }
 
-// Go: TestReservedKeyContract (`internal/testutil/reserved_key_contract.go`).
+// Go: TestReservedKeyContract (`internal/testutil/reserved_key_contract.go`):
+// both reserved keys, refused with the store's text naming the key.
 #[tokio::test]
-async fn given_the_reserved_key_then_it_is_reserved_key_and_nothing_is_stored() {
+async fn given_a_reserved_key_then_it_is_reserved_key_naming_it_and_nothing_is_stored() {
     let (store, router) = serve();
-    let body = r#"{"namespace": "system", "aggregate_type": "watermark", "aggregate_id": "w",
-        "schema_type": "quote_received_v1", "data": {}}"#;
+    for aggregate_type in ["system", "watermark"] {
+        let body = format!(
+            r#"{{"namespace": "system", "aggregate_type": "{aggregate_type}", "aggregate_id": "w",
+                "schema_type": "quote_received_v1", "data": {{}}}}"#
+        );
 
-    let answer = post(&router, "/v1/events", body).await;
+        let answer = post(&router, "/v1/events", body).await;
 
-    answer.error("reserved_key", StatusCode::BAD_REQUEST);
+        let error = answer.error("reserved_key", StatusCode::BAD_REQUEST);
+        let message = error["message"].as_str().unwrap();
+        let key = format!(r#"namespace "system", aggregate type "{aggregate_type}" is reserved"#);
+        assert!(message.contains(&key), "{message}");
+    }
     assert!(store.event_by_seq(seq(1)).await.is_err());
 }
 

@@ -26,3 +26,16 @@ fn given_two_arguments_then_the_binary_exits_with_status_2() {
         .expect("the binary runs");
     assert_eq!(output.status.code(), Some(2));
 }
+
+#[cfg(unix)]
+#[test]
+fn given_an_argument_that_is_not_utf8_then_the_binary_exits_with_status_2() {
+    use std::os::unix::ffi::OsStringExt;
+    let output = Command::new(env!("CARGO_BIN_EXE_gotoes-dev-server"))
+        .arg(std::ffi::OsString::from_vec(b"127.0.0.1:\xff".to_vec()))
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("is not a socket address"), "{stderr}");
+}

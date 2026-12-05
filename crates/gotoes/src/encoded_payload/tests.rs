@@ -426,3 +426,28 @@ fn given_an_error_of_this_crate_then_it_has_no_conflict_reason() {
     assert_eq!(error.conflict_reason(), None);
     assert_eq!(error.existing_seq(), None);
 }
+
+/// A store error that gives only its kind.
+#[derive(Debug)]
+struct KindOnly;
+
+impl std::fmt::Display for KindOnly {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the quote store refused")
+    }
+}
+
+impl std::error::Error for KindOnly {}
+
+impl StoreError for KindOnly {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::IdempotencyConflict
+    }
+}
+
+#[test]
+fn given_an_error_that_gives_only_its_kind_then_it_has_no_reason_and_no_position() {
+    assert_eq!(details(&KindOnly), (None, None));
+    assert_eq!(KindOnly.existing_seq(), None);
+    assert_eq!(KindOnly.to_string(), "the quote store refused");
+}

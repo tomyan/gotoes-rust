@@ -7,7 +7,7 @@
 //!
 //! `ADDRESS` is a socket address on loopback, `127.0.0.1:8080` when it is
 //! not given. Any other address is refused before anything listens, with
-//! exit status 2.
+//! exit status 2. The store is started, so that it erases expired events.
 
 mod address;
 
@@ -19,14 +19,21 @@ use gotoes_server::Server;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let address = match address::listen_address(std::env::args().skip(1)) {
+    let address = match address::listen_address(std::env::args_os().skip(1)) {
         Ok(address) => address,
         Err(refusal) => {
             report(&format!("gotoes-dev-server: {refusal}"));
             return ExitCode::from(2);
         }
     };
-    let router = Server::new(Arc::new(MemoryStore::new())).into_router();
+    let store = MemoryStore::new();
+    // Started, so that expired events are erased with their keys, as a
+    // started Go memory store erases them.
+    if let Err(error) = store.start() {
+        report(&format!("gotoes-dev-server: {error}"));
+        return ExitCode::FAILURE;
+    }
+    let router = Server::new(Arc::new(store)).into_router();
     let listener = match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => listener,
         Err(error) => {
@@ -36,7 +43,9 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    report(&format!("gotoes-dev-server: listening on http://{address}"));
+    // The address bound, which names the port the system chose for port 0.
+    let bound = listener.local_addr().unwrap_or(address);
+    report(&format!("gotoes-dev-server: listening on http://{bound}"));
     match axum::serve(listener, router).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

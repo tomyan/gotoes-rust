@@ -51,7 +51,10 @@ pub struct EncodedPayload {
 impl EncodedPayload {
     /// A payload of `schema_type` whose JSON is `data`, holding the markers
     /// of `seq_refs`. The `start` and `end` of each reference are ignored:
-    /// preparing the event sets them.
+    /// preparing the event sets them. A `batch_index` above `i64::MAX`,
+    /// which no batch can reach, is named `i64::MAX` in the refusal of a
+    /// reference that does not name an earlier event, as
+    /// [`EventSeqRef::new`](crate::EventSeqRef::new) holds one.
     #[must_use]
     pub fn new(
         schema_type: impl Into<String>,

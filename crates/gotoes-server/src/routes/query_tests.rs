@@ -124,16 +124,30 @@ async fn given_options_go_refuses_then_it_is_invalid_query_options_with_gos_text
             r#"{"options": {"at_least_sequence": -3}}"#,
             "QueryOptions.AtLeastSequence must not be negative; it is -3",
         ),
-        (
-            r#"{"options": {"to_sequence": 0}}"#,
-            "QueryOptions.ToSequence must be 1 or above; it is 0",
-        ),
     ];
     for (body, text) in cases {
         let answer = post(&router, "/v1/events/query", body).await;
         let error = answer.error("invalid_query_options", StatusCode::BAD_REQUEST);
         assert_eq!(error["message"], text, "{body}");
     }
+}
+
+// No Go test: Go accepts a `ToSequence` of 0; this port refuses it with
+// its own text (`TIDY.md`, "2026-12-05, slice B1", item 2).
+#[tokio::test]
+async fn given_a_to_sequence_of_0_then_it_is_invalid_query_options_with_this_ports_text() {
+    let (_, router) = serve();
+    let answer = post(
+        &router,
+        "/v1/events/query",
+        r#"{"options": {"to_sequence": 0}}"#,
+    )
+    .await;
+    let error = answer.error("invalid_query_options", StatusCode::BAD_REQUEST);
+    assert_eq!(
+        error["message"],
+        "QueryOptions.ToSequence must be 1 or above; it is 0"
+    );
 }
 
 #[tokio::test]
@@ -343,4 +357,31 @@ async fn given_an_empty_store_then_the_only_line_is_done() {
     let router = scripted(Vec::new());
     let answer = post(&router, "/v1/events/query", "{}").await;
     assert_eq!(answer.text(), "{\"done\":true}\n");
+}
+
+#[tokio::test]
+async fn given_an_event_that_cannot_be_written_then_its_internal_line_is_the_last() {
+    let mut unwritable = stream_event(2);
+    let year_before_0 = time::Date::from_calendar_date(-1, time::Month::January, 1)
+        .unwrap()
+        .midnight()
+        .assume_utc();
+    unwritable.event.metadata.erasure = Some(gotoes::ErasureConfig::at(year_before_0));
+    let router = scripted(vec![
+        Ok(stream_event(1)),
+        Ok(unwritable),
+        Ok(stream_event(3)),
+    ]);
+
+    let answer = post(&router, "/v1/events/query", "{}").await;
+
+    let lines = lines(&answer);
+    assert_eq!(lines.len(), 2, "{}", answer.text());
+    assert_eq!(lines[0]["event"]["metadata"]["seq"], 1);
+    assert_eq!(lines[1]["error"]["kind"], "internal");
+    let message = lines[1]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("the line could not be written: "),
+        "{message}"
+    );
 }

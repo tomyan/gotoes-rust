@@ -108,6 +108,8 @@ src/error_body/kind.rs: impl ErrorKind {
 src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn name(&self) -> &str {
 src/error_body/kind.rs: #[must_use]
+src/error_body/kind.rs: pub fn store_error_kind(&self) -> gotoes::StoreErrorKind {
+src/error_body/kind.rs: #[must_use]
 src/error_body/kind.rs: pub fn status(&self) -> StatusCode {
 src/error_body/kind.rs: impl fmt::Display for ErrorKind {
 src/error_body.rs: pub use kind::ErrorKind;

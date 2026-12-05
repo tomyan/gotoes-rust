@@ -1,12 +1,13 @@
 //! The development server's address rule. No Go test: Go has no such
 //! binary (`PLAN.md` section 1, decision 9).
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
 
 use super::{AddressError, DEFAULT_ADDRESS, listen_address};
 
 fn given(arguments: &[&str]) -> Result<SocketAddr, AddressError> {
-    listen_address(arguments.iter().map(|text| (*text).to_owned()))
+    listen_address(arguments.iter().map(OsString::from))
 }
 
 fn address(text: &str) -> SocketAddr {
@@ -77,5 +78,17 @@ fn given_more_than_one_argument_then_it_is_refused() {
     assert_eq!(
         refusal.to_string(),
         "expected at most one argument, the address to listen on; got 2"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn given_an_argument_that_is_not_utf8_then_it_is_refused_with_its_bytes_replaced() {
+    use std::os::unix::ffi::OsStringExt;
+    let argument = OsString::from_vec(b"127.0.0.1:\xff".to_vec());
+    let refusal = listen_address([argument]).unwrap_err();
+    assert_eq!(
+        refusal,
+        AddressError::NotAnAddress("127.0.0.1:\u{fffd}".to_owned())
     );
 }

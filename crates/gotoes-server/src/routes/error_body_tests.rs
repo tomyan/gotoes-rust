@@ -197,3 +197,34 @@ fn given_an_invalid_reference_then_its_position_is_the_errors_in_a_batch_and_0_a
         ErrorKind::InvalidSeqRef { position: 0 }
     );
 }
+
+// Finding 86: the server's mapping agrees with the protocol's pairing of
+// a wire kind with a store kind, for every kind it does not answer
+// `internal`.
+#[test]
+fn given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it() {
+    for store in [
+        StoreErrorKind::EventAlreadyExists,
+        StoreErrorKind::IdempotencyConflict,
+        StoreErrorKind::InvalidSeqRef,
+        StoreErrorKind::ReservedKey,
+        StoreErrorKind::StoreReadOnly,
+        StoreErrorKind::PrimaryUnavailable,
+        StoreErrorKind::StoreNotStarted,
+        StoreErrorKind::StoreClosed,
+    ] {
+        let error = Refused {
+            kind: Some(store),
+            seq: Some(5),
+            reason: Some(IdempotencyConflictReason::PayloadDiffers),
+            position: Some(1),
+        };
+        for request in [Request::Single, Request::Batch] {
+            assert_eq!(
+                kind_of(&error, request).store_error_kind(),
+                store,
+                "{store}"
+            );
+        }
+    }
+}

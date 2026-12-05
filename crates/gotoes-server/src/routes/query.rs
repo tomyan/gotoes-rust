@@ -92,9 +92,6 @@ fn check_filter_limits(filters: &[QueryFilter]) -> Result<(), ErrorBody> {
     Ok(())
 }
 
-/// The lines of the response: an event line for each event, then the
-/// `done` line at the end of the store's stream, or an `error` line as the
-/// last.
 /// Where the next line's item comes from.
 enum Next<T> {
     /// The stream's first item, already read: an item, or the end.
@@ -103,6 +100,9 @@ enum Next<T> {
     Stream,
 }
 
+/// The lines of the response: an event line for each event, then the
+/// `done` line at the end of the store's stream, or an `error` line as the
+/// last.
 struct Lines<St, E> {
     /// The stream's first item, read before the response began, until it
     /// is sent.
@@ -140,18 +140,22 @@ where
     }
 }
 
-/// The line for one item of the store's stream, and whether it is the last.
+/// The line for one item of the store's stream, and whether it is the last:
+/// an error line always is, the `internal` line of an event that cannot be
+/// written among them.
 fn line_for<E: gotoes::StoreError>(item: Option<Result<StreamEvent, E>>) -> (Bytes, bool) {
-    match item {
+    let written = match item {
         Some(Ok(StreamEvent { event, .. })) if may_issue(event.metadata.seq) => {
-            (line(&EventLine { event: &event }), false)
+            return match line(&EventLine { event: &event }) {
+                Ok(line) => (line, false),
+                Err(internal) => (internal, true),
+            };
         }
-        Some(Ok(StreamEvent { event, .. })) => {
-            (line(&sequence_too_large(event.metadata.seq)), true)
-        }
-        Some(Err(error)) => (line(&store_error_body(&error, Request::Single)), true),
-        None => (line(&DoneLine { done: true }), true),
-    }
+        Some(Ok(StreamEvent { event, .. })) => line(&sequence_too_large(event.metadata.seq)),
+        Some(Err(error)) => line(&store_error_body(&error, Request::Single)),
+        None => line(&DoneLine { done: true }),
+    };
+    (written.unwrap_or_else(|internal| internal), true)
 }
 
 #[derive(Serialize)]
@@ -168,15 +172,23 @@ struct DoneLine {
 /// written as a space, and a line feed at the end. In JSON text those two
 /// bytes can stand only as white space between tokens (inside a string
 /// they are escaped), so the value is unchanged (E5). A value that cannot
-/// be written is the `internal` error line.
-fn line<T: Serialize>(value: &T) -> Bytes {
-    let mut json = serde_json::to_vec(value).unwrap_or_else(|error| {
-        let body = ErrorBody::new(
-            ErrorKind::Internal,
-            format!("the line could not be written: {error}"),
-        );
-        serde_json::to_vec(&body).unwrap_or_default()
-    });
+/// be written is refused with the `internal` error line in its place.
+fn line<T: Serialize>(value: &T) -> Result<Bytes, Bytes> {
+    match serde_json::to_vec(value) {
+        Ok(json) => Ok(as_line(json)),
+        Err(error) => {
+            let body = ErrorBody::new(
+                ErrorKind::Internal,
+                format!("the line could not be written: {error}"),
+            );
+            Err(as_line(serde_json::to_vec(&body).unwrap_or_default()))
+        }
+    }
+}
+
+/// `json` with its line feeds and carriage returns written as spaces, and a
+/// line feed after it.
+fn as_line(mut json: Vec<u8>) -> Bytes {
     for byte in &mut json {
         if matches!(*byte, b'\n' | b'\r') {
             *byte = b' ';
