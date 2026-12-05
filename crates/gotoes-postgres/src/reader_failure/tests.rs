@@ -7,7 +7,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use crate::reader_failure::golden_tests::{NOT_DUE, golden, steps};
-use crate::{ErasureOverdue, ErasureReport, ReaderErrorCause, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, ReaderFailureCause, ReaderStep};
 
 /// Each step with the name of its Go constant, matched with no wildcard so
 /// that a new variant must be given one.
@@ -48,6 +48,25 @@ fn given_each_step_then_it_is_displayed_as_its_name() {
     assert_eq!(names, ["read", "fill", "checkpoint", "erase"]);
 }
 
+// No Go test: Go's ReaderStep is a string, which %10s pads. Finding 63:
+// the name is padded, as the other name types' are.
+#[test]
+fn given_a_width_then_the_step_s_name_is_padded() {
+    let padded: Vec<String> = STEPS
+        .into_iter()
+        .map(|step| format!("[{step:>10}|{step:<6}|{step:^9}|{step:.2}]"))
+        .collect();
+    assert_eq!(
+        padded,
+        [
+            "[      read|read  |  read   |re]",
+            "[      fill|fill  |  fill   |fi]",
+            "[checkpoint|checkpoint|checkpoint|ch]",
+            "[     erase|erase |  erase  |er]",
+        ]
+    );
+}
+
 // The name is a constant, whatever the erase step's report holds.
 #[test]
 fn given_the_erase_step_with_any_report_then_its_name_is_erase_and_known_at_compile_time() {
@@ -71,7 +90,7 @@ fn given_the_erase_step_with_any_report_then_its_name_is_erase_and_known_at_comp
 #[test]
 fn given_a_cause_then_it_is_displayed_as_its_text_and_its_source_is_its_error() {
     let text = "read quotes above sequence 7: connection refused";
-    let cause = ReaderErrorCause::new(
+    let cause = ReaderFailureCause::new(
         text.to_owned(),
         std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused"),
     );
@@ -91,7 +110,7 @@ fn given_a_cause_then_it_is_displayed_as_its_text_and_its_source_is_its_error() 
 
 #[test]
 fn given_a_cause_when_cloned_then_the_clone_shares_its_error_values() {
-    let cause = ReaderErrorCause::new("fill gap".to_owned(), std::io::Error::other("refused"));
+    let cause = ReaderFailureCause::new("fill gap".to_owned(), std::io::Error::other("refused"));
 
     let clone = cause.clone();
 
@@ -106,7 +125,7 @@ fn given_a_cause_when_cloned_then_the_clone_shares_its_error_values() {
 // separated by a line feed.
 #[test]
 fn given_a_failed_run_whose_measurement_failed_then_the_cause_holds_both_errors_in_gos_order() {
-    let cause = ReaderErrorCause::joined(
+    let cause = ReaderFailureCause::joined(
         "erase expired events: connection reset",
         std::io::Error::other("connection reset"),
         "measure the oldest row due for erasure: connection reset",

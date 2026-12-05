@@ -11,7 +11,7 @@ use tokio_postgres::error::SqlState;
 use super::{closed_client, connect};
 use crate::reader_error_log::default_log_record;
 use crate::reader_failure::golden_tests::golden;
-use crate::{ReaderErrorCause, ReaderFailure};
+use crate::{ReaderFailure, ReaderFailureCause};
 
 /// The error the server sends for a read of a table that does not exist:
 /// SQLSTATE 42P01.
@@ -53,7 +53,7 @@ impl Error for Wrapped {
 #[tokio::test]
 async fn given_a_cause_made_from_a_server_error_then_its_sqlstate_is_the_servers_and_its_source_the_error()
  {
-    let cause = ReaderErrorCause::new("read: missing".to_owned(), missing_table_error().await);
+    let cause = ReaderFailureCause::new("read: missing".to_owned(), missing_table_error().await);
 
     let source = cause.source().expect("the error value");
 
@@ -69,12 +69,12 @@ async fn given_a_cause_whose_chain_holds_a_server_error_then_its_sqlstate_is_fou
     let driver = missing_table_error().await;
     let server = driver.as_db_error().expect("a server error").clone();
 
-    let wrapped = ReaderErrorCause::new("read".to_owned(), Wrapped(Box::new(driver)));
-    let wrapped_twice = ReaderErrorCause::new(
+    let wrapped = ReaderFailureCause::new("read".to_owned(), Wrapped(Box::new(driver)));
+    let wrapped_twice = ReaderFailureCause::new(
         "read".to_owned(),
         Wrapped(Box::new(Wrapped(Box::new(read_only_error().await)))),
     );
-    let server_error = ReaderErrorCause::new("read".to_owned(), server);
+    let server_error = ReaderFailureCause::new("read".to_owned(), server);
 
     assert_eq!(wrapped.sqlstate(), Some(&SqlState::UNDEFINED_TABLE));
     assert_eq!(
@@ -93,7 +93,7 @@ async fn given_a_cause_whose_chain_holds_no_server_error_then_it_has_no_sqlstate
         .await
         .expect_err("the connection is closed");
 
-    let cause = ReaderErrorCause::new("read".to_owned(), Wrapped(Box::new(closed)));
+    let cause = ReaderFailureCause::new("read".to_owned(), Wrapped(Box::new(closed)));
 
     assert_eq!(cause.sqlstate(), None);
 }
@@ -104,13 +104,13 @@ async fn given_a_cause_whose_chain_holds_no_server_error_then_it_has_no_sqlstate
 #[tokio::test]
 async fn given_a_joined_cause_then_its_sqlstate_is_the_first_found_in_gos_order() {
     let run_without_code = std::io::Error::other("connection reset");
-    let both = ReaderErrorCause::joined(
+    let both = ReaderFailureCause::joined(
         "erase",
         missing_table_error().await,
         "measure",
         read_only_error().await,
     );
-    let measurement_only = ReaderErrorCause::joined(
+    let measurement_only = ReaderFailureCause::joined(
         "erase",
         run_without_code,
         "measure",
@@ -129,7 +129,7 @@ async fn given_a_joined_cause_then_its_sqlstate_is_the_first_found_in_gos_order(
 /// every failure the server reports does.
 async fn with_sqlstate(input: &ReaderFailure) -> ReaderFailure {
     ReaderFailure {
-        cause: ReaderErrorCause::new(input.cause.to_string(), missing_table_error().await),
+        cause: ReaderFailureCause::new(input.cause.to_string(), missing_table_error().await),
         ..input.clone()
     }
 }

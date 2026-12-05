@@ -106,14 +106,14 @@ src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use reader_failure::{
-src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderErrorCause, ReaderFailure, ReaderStep,
+src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
 src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/reader_error_log.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_error_log.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
-src/reader_failure/cause.rs: pub struct ReaderErrorCause {
+src/reader_failure/cause.rs: pub struct ReaderFailureCause {
 src/reader_failure/cause.rs: #[cfg_attr(
 src/reader_failure/cause.rs: not(test),
 src/reader_failure/cause.rs: expect(
@@ -121,18 +121,18 @@ src/reader_failure/cause.rs: dead_code,
 src/reader_failure/cause.rs: reason = "the store makes causes, which later slices add; until then only its tests do"
 src/reader_failure/cause.rs: )
 src/reader_failure/cause.rs: )]
-src/reader_failure/cause.rs: impl ReaderErrorCause {
+src/reader_failure/cause.rs: impl ReaderFailureCause {
 src/reader_failure/cause.rs: #[must_use]
 src/reader_failure/cause.rs: pub fn sqlstate(&self) -> Option<&SqlState> {
 src/reader_failure/cause.rs: pub fn errors(&self) -> impl Iterator<Item = &(dyn Error + Send + Sync + 'static)> {
-src/reader_failure/cause.rs: impl fmt::Display for ReaderErrorCause {
-src/reader_failure/cause.rs: impl Error for ReaderErrorCause {
-src/reader_failure.rs: pub use cause::ReaderErrorCause;
+src/reader_failure/cause.rs: impl fmt::Display for ReaderFailureCause {
+src/reader_failure/cause.rs: impl Error for ReaderFailureCause {
+src/reader_failure.rs: pub use cause::ReaderFailureCause;
 src/reader_failure.rs: #[derive(Debug, Clone)]
 src/reader_failure.rs: #[non_exhaustive]
 src/reader_failure.rs: pub struct ReaderFailure {
 src/reader_failure.rs: pub table: TableName,
-src/reader_failure.rs: pub cause: ReaderErrorCause,
+src/reader_failure.rs: pub cause: ReaderFailureCause,
 src/reader_failure.rs: pub watermark: Option<Seq>,
 src/reader_failure.rs: pub since: OffsetDateTime,
 src/reader_failure.rs: pub at: OffsetDateTime,

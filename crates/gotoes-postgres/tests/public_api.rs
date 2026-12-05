@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use gotoes::Seq;
 use gotoes_postgres::{
-    ApplySchemaError, ErasureOverdue, ErasureReport, Error, Next, ReaderErrorCause, ReaderFailure,
-    ReaderStep, TableName, TableNameError,
+    ApplySchemaError, ErasureOverdue, ErasureReport, Error, Next, ReaderFailure,
+    ReaderFailureCause, ReaderStep, TableName, TableNameError,
 };
 use time::OffsetDateTime;
 use tokio_postgres::error::SqlState;
 
-// Only the store makes a `ReaderFailure`, a `ReaderErrorCause` or an
+// Only the store makes a `ReaderFailure`, a `ReaderFailureCause` or an
 // `ErasureReport`, so no value of them can be made here. The functions
 // below name every field with its type and every method's return type;
 // they are compiled, which is what fails when one stops being public or
@@ -36,7 +36,7 @@ fn every_field(failure: Option<&ReaderFailure>) -> Option<String> {
     let age: Duration = failure?.age();
     let typed: (
         &TableName,
-        &ReaderErrorCause,
+        &ReaderFailureCause,
         &Option<Seq>,
         &OffsetDateTime,
         &OffsetDateTime,
@@ -50,7 +50,7 @@ fn every_field(failure: Option<&ReaderFailure>) -> Option<String> {
 
 /// What a cause gives: its text, its SQLSTATE, its error values and its
 /// source.
-fn cause_parts(cause: Option<&ReaderErrorCause>) -> Option<(String, Option<&SqlState>, usize)> {
+fn cause_parts(cause: Option<&ReaderFailureCause>) -> Option<(String, Option<&SqlState>, usize)> {
     let cause = cause?;
     let sqlstate: Option<&SqlState> = cause.sqlstate();
     let errors: Vec<&(dyn std::error::Error + Send + Sync + 'static)> = cause.errors().collect();
@@ -150,8 +150,8 @@ fn assert_shared_type<T: Clone + std::fmt::Debug + Send + Sync>() {}
 #[test]
 fn given_each_public_type_then_it_has_the_traits_an_application_relies_on() {
     assert_shared_type::<ReaderFailure>();
-    assert_shared_type::<ReaderErrorCause>();
-    assert_cause_type::<ReaderErrorCause>();
+    assert_shared_type::<ReaderFailureCause>();
+    assert_cause_type::<ReaderFailureCause>();
     assert_report_type::<ReaderStep>();
     assert_report_type::<Next>();
     assert_report_type::<ErasureReport>();
