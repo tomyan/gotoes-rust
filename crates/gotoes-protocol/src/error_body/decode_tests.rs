@@ -400,3 +400,23 @@ fn given_a_sequence_written_as_a_number_that_is_not_an_integer_then_the_body_is_
         }
     }
 }
+
+// Founder decision 33: `7.0`, `1e0` and `-0` are refused wherever the
+// protocol carries an integer, a position included.
+#[test]
+fn given_a_position_written_7_0_1e0_or_minus_0_then_the_body_is_refused() {
+    for written in ["7.0", "1e0", "-0"] {
+        for (name, extra) in [
+            ("invalid_seq_ref", String::new()),
+            ("event_already_exists", r#","sequence":9"#.to_owned()),
+            (
+                "idempotency_conflict",
+                r#","sequence":12,"reason":"payload differs""#.to_owned(),
+            ),
+        ] {
+            let json = body(name, &format!(r#"{extra},"position":{written}"#));
+            let wanted = "not an error body: field `error.position` must be a non-negative integer";
+            assert_eq!(refusal(409, &json), wanted, "{json}");
+        }
+    }
+}

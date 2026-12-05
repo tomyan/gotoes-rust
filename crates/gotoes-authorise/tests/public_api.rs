@@ -219,13 +219,12 @@ fn read_filter(error: &Error) -> Option<&ReadFilterError> {
 }
 
 #[test]
-fn given_a_refusal_then_the_crate_error_holds_it_as_its_source() {
+fn given_a_refusal_then_the_crate_error_holds_it_and_writes_its_text() {
     let refusal = ReadFilterError::EmptyIntersection;
     let error: Error = Error::from(refusal.clone());
-    assert_eq!(error.to_string(), "read filters refused");
+    assert_eq!(error.to_string(), "read filter intersection is empty");
     let standard: &dyn std::error::Error = &error;
-    let source = standard.source().map(ToString::to_string);
-    assert_eq!(source.as_deref(), Some("read filter intersection is empty"));
+    assert!(standard.source().is_none());
     assert_eq!(read_filter(&error), Some(&refusal));
 }
 

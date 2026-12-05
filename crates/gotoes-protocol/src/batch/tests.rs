@@ -356,6 +356,29 @@ fn given_a_wrong_field_in_a_reference_then_it_is_refused_with_its_path() {
     }
 }
 
+// Founder decision 33: `7.0`, `1e0` and `-0` are refused wherever the
+// protocol carries an integer. A Go server decoding into `int64` reads
+// `-0` as 0; that is a recorded difference from Go.
+#[test]
+fn given_a_marker_or_batch_index_written_7_0_1e0_or_minus_0_then_it_is_refused() {
+    for written in ["7.0", "1e0", "-0"] {
+        for (seq_ref, field) in [
+            (
+                format!(r#"{{"marker":{written},"batch_index":0}}"#),
+                "marker",
+            ),
+            (
+                format!(r#"{{"marker":1,"batch_index":{written}}}"#),
+                "batch_index",
+            ),
+        ] {
+            let body = with_seq_ref(&seq_ref);
+            let wanted = format!("field `events[1].seq_refs[0].{field}` {INTEGER}");
+            assert_eq!(refusal::<BatchRequest>(&body), wanted, "{body}");
+        }
+    }
+}
+
 #[test]
 fn given_an_undefined_field_in_a_reference_then_it_is_refused_with_its_path() {
     for name in ["batchIndex", "Marker", "BatchIndex", "path", "seq"] {

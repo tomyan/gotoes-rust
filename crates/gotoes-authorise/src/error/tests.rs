@@ -1,5 +1,5 @@
-//! The crate's error enum: each refusal is a variant, and is the error's
-//! source.
+//! The crate's error enum: each refusal is a variant, and the error's
+//! text, source and kind are the refusal's (founder decision 43).
 
 use std::error::Error as _;
 
@@ -40,23 +40,25 @@ fn given_a_read_filter_refusal_then_the_error_holds_it_unchanged() {
 }
 
 #[test]
-fn given_a_read_filter_refusal_then_it_is_the_source_and_its_text_is_not_repeated() {
+fn given_a_read_filter_refusal_then_its_text_and_source_are_the_refusal_s() {
     for refusal in refusals() {
-        let text = refusal.to_string();
         let error = Error::from(refusal.clone());
-        assert_eq!(error.to_string(), "read filters refused");
-        let source = error.source().expect("the refusal is the source");
-        assert_eq!(source.to_string(), text);
-        let held = source.downcast_ref::<ReadFilterError>();
-        assert_eq!(held, Some(&refusal));
-        assert!(source.source().is_none(), "{error:?}");
+        assert_eq!(error.to_string(), refusal.to_string());
+        assert_eq!(error.source().is_none(), refusal.source().is_none());
+        assert!(error.source().is_none(), "{error:?}");
     }
 }
 
+// The formatter is passed on: a refusal's text is written whole whatever
+// the width or precision, as `ReadFilterError` writes it.
 #[test]
-fn given_a_width_and_a_precision_then_the_error_is_written_whole_and_unpadded() {
+fn given_a_width_and_a_precision_then_the_error_is_written_as_the_refusal_is() {
+    for refusal in refusals() {
+        let error = Error::from(refusal.clone());
+        assert_eq!(format!("{error:>200.3}"), format!("{refusal:>200.3}"));
+        assert_eq!(format!("{error:<200}"), refusal.to_string());
+    }
     let error = Error::from(ReadFilterError::EmptyGrant);
-    assert_eq!(format!("{error:>80.3}"), "read filters refused");
     assert!(format!("{error:?}").contains("EmptyGrant"));
 }
 

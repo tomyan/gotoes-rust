@@ -145,9 +145,7 @@ fn quote_event(id: &str, carrier: &str, expires: Option<time::OffsetDateTime>) -
         .with_id(id);
     if let Some(expires_at) = expires {
         params = params
-            .with_erasure(ErasureConfig {
-                expires_at: Some(expires_at),
-            })
+            .with_erasure(ErasureConfig::at(expires_at))
             .with_origin(origin.with_agent(format!("agent:{carrier}")));
     } else {
         params = params.with_origin(origin);

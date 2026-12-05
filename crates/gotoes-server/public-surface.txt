@@ -3,6 +3,7 @@ src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
 src/error.rs: StreamRequest(StreamRequestError),
 src/error.rs: ZeroDuration(ZeroDurationError),
+src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
 src/error.rs: impl StoreError for Error {

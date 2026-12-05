@@ -346,6 +346,9 @@ fn given_a_width_then_the_kind_s_name_is_padded() {
         kind: "rate_limited".to_owned(),
     };
     assert_eq!(format!("[{unknown:>14}]"), "[  rate_limited]");
+    // TIDY "2026-12-04, slice I2" item 6 (the adversary's survivor ek4):
+    // with no width, an unknown kind is its name alone, without its status.
+    assert_eq!(unknown.to_string(), "rate_limited");
     assert_eq!(format!("[{:<10}]", ErrorKind::Internal), "[internal  ]");
     assert_eq!(format!("[{:.3}]", ErrorKind::NotFound), "[not]");
 }
