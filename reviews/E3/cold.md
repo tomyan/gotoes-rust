@@ -1,5 +1,27 @@
-Commit: 25a54d4916b992845c30e7624afaa1c149362700
+Commit: 6fa5de669328ae3c1694c278aef79a19b3a4371d
 Verdict: pass
+
+Confirm at 6fa5de6 (2026-12-05), the merge of `origin/main` at 9eca694
+(slice B2) into `slice-E3`. `git diff 25a54d4 6fa5de6 --
+crates/gotoes-postgres` changes four files. `buffer/tests.rs` and
+`internal_row/tests.rs` come from B2 as on main. The merge's own changes:
+`event_row.rs` builds the metadata with `EventMetadata::new(seq, key,
+created, schema_type).with_origin(origin)`, the origin still read from
+columns 10 and 11 (`with_origin` replaces the default origin,
+`gotoes/src/event/builder.rs`), and `query_stream/tests.rs` drops the
+`Origin` argument. Behaviour is unchanged; the every-field test in
+`database_tests/read_tests/selection_tests.rs` asserts the read origin
+(`user:dispatcher`, agent `agent:pricing`) and passes. `MAPPING.md` is
+exactly the clean three-way merge of 0df1daf and 9eca694 (`git
+merge-file`, no conflict, identical to the file at 6fa5de6), so E3's rows
+are intact. `TIDY.md`: the E3 section differs from 25a54d4's only by the
+new item 12, and the B2 section is identical to 9eca694's. Item 12 is
+accurate: `gotoes_postgres::Error` still overrides `existing_seq`,
+`conflict_reason` and `batch_position` and gives no `held_store_error`, so
+its `detail()` is `None`. One wording note, not a finding: item 12's
+"`EventMetadata::new`'s fourth-argument form" means its four-argument form.
+`timeout 900 scripts/check full` exited 0 (2006 tests, all passing). The
+review at 25a54d4 below stands.
 
 Confirm at 25a54d4 (2026-12-05). `git diff --stat 9798fe0 25a54d4`
 touches, besides `reviews/E3/` (commit 7bb76f7), only three test files:

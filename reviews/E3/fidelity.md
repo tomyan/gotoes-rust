@@ -1,7 +1,9 @@
-Commit: 25a54d4916b992845c30e7624afaa1c149362700
+Commit: 6fa5de669328ae3c1694c278aef79a19b3a4371d
 Verdict: pass
 
 # Slice E3: test fidelity review, round 4
+
+Confirmed at 6fa5de6 (merge of main 9eca694, slice B2): `git diff 25a54d4 6fa5de6 -- crates/gotoes-postgres` changes only `event_row.rs` (origin set with `EventMetadata::with_origin`) and drops the `Origin::default()` argument from the test helpers in buffer/tests.rs, internal_row/tests.rs and query_stream/tests.rs; no test is removed and no assertion changed; the verdict stands.
 
 Confirmed at 25a54d4: the `test:` commit gives the two cached-watermark fill tests and the seam cache test a store clock whose monotonic time does not move, in place of the wall-time check Go keeps (`require.Less(time.Since(loaded), cacheRefresh)`); the two fill tests still read through the store that loaded the watermark first and assert the same events and no row at the erased sequence, the seam test still asserts one load fewer on the second read, and each names its Go source (TestAdvanceWatermark_GivenAReaderWhoseCachedPersistedWatermarkIsBelowAnErasedSequence_ThenItPassesOverItWithoutAGapMarker; persistedBound.covers; persistedWatermarkValue); all three pass; the verdict stands.
 

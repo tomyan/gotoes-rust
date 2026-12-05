@@ -1,5 +1,7 @@
-Commit: 25a54d4916b992845c30e7624afaa1c149362700
+Commit: 6fa5de669328ae3c1694c278aef79a19b3a4371d
 Verdict: pass
+
+Confirm at 6fa5de6 (2026-12-05, merge of main at 9eca694): dropping `.with_origin(origin)` in event_row.rs fails `given_an_event_with_every_field_then_the_read_gives_each_as_appended`; c03 (`Arc::default()` in `StoreParts::handle`) still fails `given_two_reads_on_one_store_within_a_second_then_the_second_does_not_load_the_watermark_again`; the verdict stands.
 
 Confirm at 25a54d4 (2026-12-05): the `test:` commit swaps wall-time checks for a held monotonic clock in two fill tests and the c03 seam test; c03 (`Arc::default()` in `StoreParts::handle`) still fails the seam test (first 4, second 4), `missing < bound` in pass_or_fill fails `given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_watermark_then_it_is_passed`, and `persisted_watermark_value` in place of the reload fails both cached-watermark fill tests; the verdict stands.
 
