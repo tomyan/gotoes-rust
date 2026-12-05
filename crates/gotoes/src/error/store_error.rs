@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::Seq;
+
 /// Which of Go's error values an error stands for. Go's callers test for
 /// these with `errors.Is` and `errors.As`.
 ///
@@ -151,5 +153,17 @@ pub trait StoreError: std::error::Error {
     /// Whether Go's `IsIdempotencyConflict` reports true.
     fn is_idempotency_conflict(&self) -> bool {
         self.kind() == StoreErrorKind::IdempotencyConflict
+    }
+
+    /// The sequence of the stored event an
+    /// [`EventAlreadyExists`](StoreErrorKind::EventAlreadyExists) or
+    /// [`IdempotencyConflict`](StoreErrorKind::IdempotencyConflict) error
+    /// names: Go's `Sequence` of `ErrEventAlreadyExists` and
+    /// `ErrIdempotencyConflict`, which code generic over a store reads.
+    /// `None` for every other error, and where Go's `Sequence` is 0 (an
+    /// event repeated inside one batch). Provided as `None`; a store's
+    /// error returns the sequence for those two kinds.
+    fn existing_seq(&self) -> Option<Seq> {
+        None
     }
 }

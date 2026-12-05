@@ -4,6 +4,7 @@
 //! and `copyAndResolvePayload` (`append.go`), and the reference walk of
 //! `internal/registry/seq_ref.go`.
 
+pub(crate) mod encode;
 mod error;
 mod id;
 mod params;
@@ -22,11 +23,11 @@ use std::sync::Arc;
 
 use time::{OffsetDateTime, UtcOffset};
 
-use crate::payload::encoding::{encode_collecting, encode_replacing};
 use crate::{
     DrawMarkerError, ErasureConfig, Origin, Payload, SeqRefMarker, SeqRefMarkers,
     check_reserved_key, find_seq_ref_markers,
 };
+use encode::EncodePayload;
 pub use error::{PrepareCause, PrepareError};
 pub use params::EventParams;
 
@@ -112,7 +113,7 @@ impl PreparedEvent {
 }
 
 /// [`PreparedEvent::prepare`] with the refusal's position not yet added.
-fn prepare_at<P, S, E>(
+pub(crate) fn prepare_at<P, S, E>(
     position: usize,
     params: EventParams<P>,
     default_owner: &str,
@@ -120,7 +121,7 @@ fn prepare_at<P, S, E>(
     markers: &mut SeqRefMarkers<S>,
 ) -> Result<PreparedEvent, PrepareCause>
 where
-    P: Payload,
+    P: EncodePayload,
     S: FnMut() -> Result<i64, E>,
     E: From<DrawMarkerError> + Into<Box<dyn StdError + Send + Sync>>,
 {
@@ -130,15 +131,21 @@ where
     )
     .map_err(PrepareCause::ReservedKey)?;
     let key = event_key(&params, default_owner, now)?;
-    let written = encode_collecting(&params.payload).map_err(encode_failure)?;
+    let written = params
+        .payload
+        .written_references()
+        .map_err(encode_failure)?;
     let (replacements, references) = resolve(position, &written, markers)?;
-    let data = encode_replacing(&params.payload, replacements).map_err(encode_failure)?;
+    let data = params
+        .payload
+        .encode_with(replacements)
+        .map_err(encode_failure)?;
     let erasure_expires_at = expiry_in_utc(params.erasure)?;
     let markers =
         find_seq_ref_markers(data.as_bytes(), &references).map_err(PrepareCause::Markers)?;
     Ok(PreparedEvent {
         key,
-        schema_type: P::SCHEMA_TYPE.to_owned(),
+        schema_type: params.payload.schema_type().to_owned(),
         data,
         erasure_expires_at,
         origin: params.origin,

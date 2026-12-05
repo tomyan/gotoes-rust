@@ -6,8 +6,9 @@ mod store_error;
 use std::fmt;
 
 use crate::{
-    DecodeError, DrawMarkerError, ParseConflictReasonError, ParseHealthError, ParseSeqError,
-    PrepareError, RegisterError, ReservedKeyError, SeqOutOfRange, SeqRefError,
+    DecodeError, DrawMarkerError, EraseScopeError, ParseConflictReasonError, ParseHealthError,
+    ParseSeqError, PrepareError, RegisterError, ReservedKeyError, SeqOutOfRange, SeqRefError,
+    ZeroBackoff,
 };
 
 #[cfg(test)]
@@ -54,6 +55,10 @@ pub enum Error {
     Register(RegisterError),
     /// A stored payload that does not decode as its registered type.
     Decode(DecodeError),
+    /// An erase scope with an empty value.
+    EraseScope(EraseScopeError),
+    /// A back-off of zero.
+    ZeroBackoff(ZeroBackoff),
 }
 
 impl Error {
@@ -70,6 +75,8 @@ impl Error {
             Self::Prepare(error) => (error, error.kind()),
             Self::Register(error) => (error, error.kind()),
             Self::Decode(error) => (error, error.kind()),
+            Self::EraseScope(error) => (error, error.kind()),
+            Self::ZeroBackoff(error) => (error, error.kind()),
         }
     }
 }
@@ -149,5 +156,17 @@ impl From<RegisterError> for Error {
 impl From<DecodeError> for Error {
     fn from(error: DecodeError) -> Self {
         Self::Decode(error)
+    }
+}
+
+impl From<EraseScopeError> for Error {
+    fn from(error: EraseScopeError) -> Self {
+        Self::EraseScope(error)
+    }
+}
+
+impl From<ZeroBackoff> for Error {
+    fn from(error: ZeroBackoff) -> Self {
+        Self::ZeroBackoff(error)
     }
 }

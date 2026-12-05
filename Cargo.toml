@@ -9,6 +9,7 @@ repository = "https://github.com/tomyan/gotoes-rust"
 publish = false
 
 [workspace.dependencies]
+futures-core = "0.3"
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
