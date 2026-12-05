@@ -1,7 +1,16 @@
-Commit: fceca22b93a238355e039d1593b5933d0743a4dd
-Verdict: fail
+Commit: 141796be84c582efa626485e5fab41ffa72b914b
+Verdict: pass
 
-## Confirm pass at `fceca22`
+## Second confirm pass at `141796b`
+
+I read `git diff fceca22 141796b -- MAPPING.md TIDY.md`. The commit changes two rows of `MAPPING.md`; `TIDY.md` is unchanged. I checked both rows against Go at `d9c89c7` and against the open points of the first confirm pass. I did not review the uncommitted code in the working tree.
+
+1. **Round-1 finding 5 (`BufferStats` and `Default`): resolved.** `MAPPING.md:284` now says that every field is public, so a caller can start from `Default` and set any field. That is true. `#[non_exhaustive]` is now justified only by growth ("Go's struct may grow"), and the untrue "only the store makes one" is gone from the row.
+2. **C-1 (the floor): resolved.** `MAPPING.md:289` now says the buffer "holds every row in (floor, watermark] that is neither internal nor erased". That matches `buffer.go:20-26`.
+
+None of the earlier findings is open, and the commit changes no other row. The verdict is pass.
+
+## First confirm pass at `fceca22b93a238355e039d1593b5933d0743a4dd` (verdict: fail)
 
 I read `git diff a23cfbd fceca22 -- MAPPING.md TIDY.md` and checked each round-1 finding against the rows at `fceca22`. I checked the new sentences against Go at `d9c89c7`. I did not review the uncommitted code in the working tree. Line numbers in `MAPPING.md` are those at `fceca22`.
 
