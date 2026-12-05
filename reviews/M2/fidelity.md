@@ -1,11 +1,36 @@
-Commit: 5f00740c6a427c67efe47c16a7023f737a4a274c
+Commit: 0c544741b3d9a940308dd5a737d0731946be0cda
 Verdict: pass
+
+## Round 3 (0c54474): the merge of origin/main 5e22f1b
+
+The merge 0c54474 takes in origin/main at 5e22f1b: slice K1, the new crate
+`gotoes-client`, and tidy-T7's changes in `gotoes`. Its first parent is
+ba6bb98. Between 5f00740, which round 2 passed, and ba6bb98 the commits
+change only review documents (`git diff --stat 5f00740 ba6bb98 -- crates
+golden` is empty).
+
+I read the merge with `git diff ba6bb98 0c54474`:
+- **`crates/gotoes-memorystore`:** no change, in code or tests. Every test of
+  slice M2 is as round 2 confirmed it.
+- **`golden/`:** no change.
+- **`MAPPING.md`:** two hunks, at lines 714 and 742, both outside Area M
+  (lines 169-231). The rows this review cites are unchanged.
+- **`crates/gotoes`:** tidy-T7's refactor of `health`, `seq_ref`, `prepare`,
+  `filter`, `event` and `store_error`, and changes to its own tests. No
+  memory store test needed a change.
+
+Tests: `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-memorystore`
+at 0c54474 ran 189 tests. All passed on three runs out of three, each taking
+under 2.7 s. That is the same 189 tests as at 5f00740.
+
+Nothing is missing or weakened. Round 2's conclusions hold.
+
 
 # Fidelity review, slice M2 (`crates/gotoes-memorystore`)
 
 Go reference: `/home/user/gotoes` at d9c89c7. Base: e162f16.
 
-## Round 2 (5f00740): confirm pass
+## Round 2 (5f00740): confirm pass (verdict then: pass)
 
 I read `git diff f6b5d70 5f00740` for `crates/gotoes-memorystore` and
 `MAPPING.md`. The commits are:

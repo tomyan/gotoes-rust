@@ -1,7 +1,34 @@
-Commit: 5f00740c6a427c67efe47c16a7023f737a4a274c
+Commit: 0c544741b3d9a940308dd5a737d0731946be0cda
 Verdict: capped
 
-# Adversary review, slice M2, round 2 (the last)
+# Adversary review, slice M2: the round 2 verdict re-confirmed on the merge
+
+This is not a new round. Commit 0c54474 merges origin/main 5e22f1b (slice K1, the new crate
+`gotoes-client`, and tidy-T7) into slice-M2 at ba6bb98. I reviewed that branch's code at 5f00740 (round 2, capped).
+
+- `crates/gotoes-memorystore`: no change between 5f00740 and 0c54474
+  (`git diff --stat 5f00740 0c54474 -- crates/gotoes-memorystore` is empty).
+- `crates/gotoes`: the library changes are refactors that keep behaviour.
+  - `non_empty`/`given` collect the same empty-string filters (`Filter::with_namespace`,
+    `Origin::with_agent`, the `agent` decoder, `prepare`'s `given`).
+  - `HealthState`/`HealthCondition` parse through a shared `GoName` trait over the same lists.
+  - `draw_marker`/`marker_from_random_bits` lose `pub(super)`.
+  - One doc comment changes.
+
+  The other `gotoes` changes are tests. Nothing the memory store or its tests use
+  (`Filter`, `matches_filters`, `Health`, `random_seq_ref_marker`, prepare) behaves differently.
+- `Cargo.lock`: only adds packages, for `gotoes-client`; no existing package changes version.
+- `cargo nextest run -p gotoes-memorystore` at 0c54474 passes 189 tests, as at 5f00740.
+- I applied the five round 2 survivors at 0c54474, each alone. All five still pass:
+  `hist_selection_sysnow`, `live_selection_sysnow`, `live_selection_new_sysnow` and
+  `hist_selection_new_sysnow` (class (a)), and `next_due_system_instant` (class (b)).
+
+The verdict and the survivors stand, as listed under "Entries for TIDY.md" at the end. TIDY.md
+holds them under "2026-12-05, slice M2" item 4.
+
+# Round 2 report at 5f00740 (history)
+
+## Round 2 (the last), verdict capped
 
 Base e162f16, with origin/main 3718020 merged in. Go reference `gotoesdev/gotoes` d9c89c7. The
 round 1 report is kept below as history.
@@ -470,7 +497,7 @@ diff --git a/crates/gotoes-memorystore/src/query.rs b/crates/gotoes-memorystore/
 
 The round 1 attempts used the same diffs as in round 1, below; they applied unchanged.
 
-# Round 1 (history)
+## Round 1 (history)
 
 Commit: f6b5d70bdd7f75b72766ce6bbed9980dd39ce444, verdict: fail.
 

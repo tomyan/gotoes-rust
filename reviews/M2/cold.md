@@ -1,7 +1,40 @@
-Commit: 5f00740c6a427c67efe47c16a7023f737a4a274c
+Commit: 0c544741b3d9a940308dd5a737d0731946be0cda
 Verdict: pass
 
-## Round 2 (5f00740): confirm pass
+## Round 3 (0c54474): the merge of origin/main, re-confirmed
+
+0c54474 merges origin/main 5e22f1b (slice K1, the new crate
+`gotoes-client`, and tidy-T7) into slice-M2 at ba6bb98. Between 5f00740,
+which round 2 passed, and ba6bb98, only `TIDY.md` and `reviews/M2/` change.
+HEAD was 0c54474. `CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full
+gate passed"). No finding is open.
+
+`git diff ba6bb98 0c54474 -- crates/gotoes crates/gotoes-memorystore`:
+
+- `crates/gotoes-memorystore`: no change.
+- `crates/gotoes`, library code: refactors with the same behaviour.
+  - `non_empty`/`given` collect two copies of the empty-string rule
+    (`event.rs`, `filter.rs`, `prepare.rs`).
+  - `health/go_name.rs` takes over the `ALL` lists and the name lookup of
+    `HealthState` and `HealthCondition`, with the same variants in the same
+    order. `as_str`, `FromStr`, `Health::new` and `HealthState::Ok`, which
+    M2's `Health` uses, are unchanged.
+  - `draw_marker` and `marker_from_random_bits` go from `pub(super)` to
+    private.
+  - Two documentation sentences are brought up to date.
+  - The two lines added to `public-surface.txt` are `impl`s of the private
+    trait `GoName`, not public items.
+- `crates/gotoes`, everything else: tests that were moved or added.
+
+Nothing M2 uses (`Clock`, `SystemClock`, the store traits, `EventBatch`,
+`BatchContext`, `EraseScope`, `StoreError`, `Health`, `random_seq_ref_marker`)
+changes signature or behaviour, so M2's behaviour and public surface are as
+round 2 passed them.
+
+
+## Round 2 (5f00740): confirm pass, history
+
+Commit 5f00740c6a427c67efe47c16a7023f737a4a274c, verdict pass.
 
 I checked the findings of round 1 (f6b5d70) against 5f00740, reading
 `git diff f6b5d70 5f00740` (the slice's fixes, the new tests, and the merge of
