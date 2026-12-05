@@ -1,7 +1,127 @@
-Commit: 06860f6f57abd1a043e6ba994baaa234aa9c8eef
-Verdict: fail
+Commit: 9beae30caeaa1e15afc8c08086b90e3e1bd3f35d
+Verdict: capped
 
-# Test adversary, slice E2c, round 1
+# Test adversary, slice E2c, round 2
+
+Reviewed 9beae30 in a fresh detached worktree, which has since been
+removed. Each attempt was applied alone and run with
+`cargo nextest run -p gotoes-postgres --no-fail-fast` (550 tests,
+PostgreSQL through the setup script). The unchanged commit passes.
+
+Six of the seven round-1 survivors are now refused. One class (a)
+survivor remains, A5, the cancel deadline in milliseconds. This is round
+two, so the verdict is `capped`. A5 is already recorded in `TIDY.md`
+("2026-12-05, slice E2c", item 13); its entry is below.
+
+## Round-1 survivors
+
+| Survivor | Class | Now |
+|---|---|---|
+| A1, clock read once (`&\|\| at`) | (a) | refused by `owner_and_clock_tests::given_a_sequence_taken_by_a_gap_marker_when_appended_then_the_retry_stores_the_clock_s_reading_for_it` |
+| A2, `Error::Prepare` kind `Other` | (a) | refused by `store::tests::given_an_event_under_a_reserved_key_when_appended_then_the_error_keeps_the_refusal_s_kind_and_cause` |
+| A3, `Error::Prepare` source `Some(error)` | (a) | refused by the same test |
+| A4, `Error::Prepare` source `None` | (a) | refused by the same test |
+| A5, `CANCEL_DEADLINE` = `from_millis(10)` | (a) | **passes**: 1 full-suite run and 10 runs of `cancel_tests`, all green |
+| A6, `drop` in place of `discard` outside a runtime | (b) | refused by `cancel_tests::given_a_call_dropped_on_a_lock_outside_a_runtime_then_its_connection_is_discarded_at_once` |
+| A7, `FromStr` trims | (b) | refused by `default_owner::tests::given_an_owner_or_none_when_made_then_any_text_but_the_empty_string_is_accepted` |
+
+## New attempts
+
+### N1. The task discards only when it ends (refused)
+
+`Discarding::drop` does nothing, and the task takes the connection out of
+`held` and calls `discard` after the request, as the round-1 code did.
+
+```diff
+-            drop(held);
++            let mut held = held;
++            if let Some(connection) = held.connection.take() {
++                discard(connection);
++            }
+@@ impl<C> Drop for Discarding<C>
+-        if let Some(connection) = self.connection.take() {
+-            (self.discard)(connection);
+-        }
++        let _ = self.discard;
+```
+
+Refused by
+`cancel_tests::given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_runs_then_the_connection_is_discarded`.
+
+### N2. `held` is not moved into the task (passes; changes nothing observable)
+
+```diff
+-        let held = Discarding {
++        let _held = Discarding {
+@@
+-            drop(held);
++            let _ = &discard;
+```
+
+Every test passed. The connection is now discarded when the task is
+spawned, before the cancel request is sent. This is round 1's "discard,
+then cancel". The request travels on a connection of its own, and the
+backend does not notice the closed socket while it waits on the lock, so
+the caller sees the same result. It is not counted.
+
+### N3. The first attempt reuses the preparation's time (refused)
+
+```diff
++        let at = parts.clock.now();
++        let first = std::sync::atomic::AtomicBool::new(true);
+         let mut context = BatchContext::new(
+             parts.default_owner.as_str(),
+-            parts.clock.now(),
++            at,
+@@
+-            .append_batch(&prepared, &|| parts.clock.now())
++            .append_batch(&prepared, &|| if first.swap(false, SeqCst) { at } else { parts.clock.now() })
+```
+
+Refused by the A1 test above: the stored time is the clock's reading 1,
+and the test expects reading 2.
+
+### Round-1 refusals, rechecked
+
+- No cancel request: refused by all three lock tests (the dropped-future
+  test, the deadline test and the TCP-relay test). Each now fails within
+  `WAIT`, because the statement never stops while the lock is held.
+- `guard.disarm()` removed: refused by
+  `given_appends_that_return_when_the_pool_is_used_again_then_their_connection_is_reused`
+  and two `statement_cache_tests`.
+
+## The cancel flake, re-measured
+
+On 9beae30, `cargo nextest run -p gotoes-postgres cancel_tests` failed
+0 of 40 runs, and the full suite failed 0 of 10. In round 1 the cancel
+tests failed 3 of 30 runs. `after_the_lock` now waits, with the lock
+held, until the statement has stopped.
+
+## Class (c) variants that passed
+
+None.
+
+## Entries for TIDY.md
+
+- `reviews/E2c/adversary.md`, round 2, A5, class (a): `CANCEL_DEADLINE`
+  written as `Duration::from_millis(10)` passes every test. `TIDY.md`
+  ("2026-12-05, slice E2c", item 13) already records it as not refusable
+  in-process. I have not tried the following, so it is only a suggestion.
+  The test that would refuse it sends the store's connections through a
+  local TCP relay that, after the store's first append, stops calling
+  `accept` and fills its listen backlog. While the backlog is full, Linux
+  drops new SYNs, so the cancel request's TCP connection cannot open for
+  about a second (the SYN is retried). The relay resumes accepting after
+  about 300 ms. The test then checks, as
+  `given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server`
+  does, that the statement stops while the lock is held. With a 10 s
+  deadline the request reaches the server after the retried SYN; with
+  10 ms it is never sent. If this works, item 13's claim that no
+  in-process test can refuse A5 is wrong.
+
+---
+
+# Round 1 (06860f6f57abd1a043e6ba994baaa234aa9c8eef, verdict fail)
 
 Reviewed 06860f6 against base e162f16, in a detached worktree. Each
 attempt was applied alone and run with
