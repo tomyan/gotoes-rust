@@ -1,7 +1,23 @@
-Commit: 1164bd36e536a52887311f314c8175f12144b730
+Commit: 0273e81ae0397df4fa4bb0b561546f6c3454a9e0
 Verdict: pass
 
-# Fidelity review, slice I7
+# Fidelity review, slice I7, round 2
+
+Changes since round 1 (`git diff 1164bd3 0273e81 -- . ':!reviews'`): `fe954e9` (`test:`) and `0273e81` (`docs:`).
+Ran `cargo test -p gotoes -p gotoes-protocol` (`CARGO_BUILD_JOBS=4`, with a timeout) at `0273e81`: every test passed.
+
+| Change | Status |
+|---|---|
+| `gotoes-protocol/src/append/tests.rs`, `given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encodes_it_in_utc`: adds an assertion that the decoded `expires_at` keeps the sent offset `+01:30`. | Strengthens the test and asserts nothing was removed. `OffsetDateTime`'s `==` ignores the offset, so the existing equality did not check it. Go source supports it: `time.Time`'s `UnmarshalJSON` keeps the offset sent, and the `MAPPING.md` §4 request row says that encoding alone converts to UTC (W3). |
+| same file, `given_an_erasure_time_past_year_9999_in_utc_then_encoding_fails`: adds that `"9999-12-31T23:59:59-01:00"` decodes to the same erasure, before the existing encoding refusal. | Strengthens the test and asserts nothing was removed. Supported by the §4 request row: decoding accepts any RFC 3339 offset, and encoding writes UTC. |
+| `MAPPING.md` §5 request row: now states that `7.0`, `1e0` and `-0` are refused in `marker` and `batch_index` (decision 33), and that refusing `-0` is a recorded difference from Go. | Resolves round 1's note on the `-0` difference. The `batch/tests.rs` test for these values is now backed by its row. |
+| `MAPPING.md` `EventParams` row: `Some(ErasureConfig { expires_at: None })` reworded as `Some(ErasureConfig::default())`, "which has no time". | Wording only. The behaviour is the same, and Go's `internal/store/append.go:82` still supports it. |
+
+No Rust test was removed or loosened. Round 1's table still holds: no other test file changed. The round 1 note on `TestErasureHelpers` (`WithRetention`, no `MAPPING.md` row) still stands. It is out of this slice's scope and does not fail the review.
+
+Nothing is missing or weakened.
+
+# Round 1 (commit 1164bd36e536a52887311f314c8175f12144b730, verdict pass)
 
 Base `795ec5c`, reviewed `1164bd3`, Go reference `/home/user/gotoes` at `d9c89c7`.
 Ran `cargo test -p gotoes -p gotoes-protocol -p gotoes-authorise -p gotoes-server`

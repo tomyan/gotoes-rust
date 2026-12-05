@@ -1,7 +1,44 @@
-Commit: 1164bd36e536a52887311f314c8175f12144b730
-Verdict: fail
+Commit: 0273e81ae0397df4fa4bb0b561546f6c3454a9e0
+Verdict: pass
 
-# Slice I7: test adversary, round 1
+# Slice I7: test adversary, round 2
+
+Since round 1 (1164bd3), fe954e9 adds the assertions proposed for m12 to
+crates/gotoes-protocol/src/append/tests.rs, and 0273e81 changes
+MAPPING.md only. Each attempt was applied alone in a fresh worktree of
+0273e81 and run with `cargo nextest run -p <crate>`. No class (a), (b)
+or (c) variant passed.
+
+## m12 re-checked
+
+| # | Wrong implementation | Caught by |
+|---|---|---|
+| m12 | decode: `ErasureConfig::at(time_text::in_utc(time)?)` | `append::tests::given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encodes_in_utc`, `append::tests::given_an_erasure_time_past_year_9999_in_utc_then_encoding_fails` |
+| m12b | decode: `ErasureConfig::at(time_text::in_utc(time).unwrap_or(time))` | `append::tests::given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encodes_in_utc` |
+
+## New attempts, and round-1 attempts re-run
+
+| # | Wrong implementation | Caught by |
+|---|---|---|
+| m13 | encode: `ErasureConfig::at(time)` (no conversion to UTC) | both `append::tests` erasure tests above |
+| m13b | encode: `ErasureConfig::at(time_text::in_utc(time).unwrap_or(time))` | `append::tests::given_an_erasure_time_past_year_9999_in_utc_then_encoding_fails` |
+| m14 | `Some(ErasureConfig::default())` encoded as absent | `append::tests::given_an_erasure_time_with_an_offset_or_a_fraction_then_it_decodes_and_encodes_in_utc` |
+| m20 | `ErrorKind::Unknown` without a width writes `kind (status)` | `error_body::tests::given_a_width_then_the_kind_s_name_is_padded` |
+| m21 | `idempotency_conflict` `position` read as `f64` and cast | `decode_tests::given_a_position_written_7_0_1e0_or_minus_0_then_the_body_is_refused` |
+| m22 | server `Error::source` returns `Some(held)` for `ZeroDuration` | `error::tests::given_each_variant_then_its_text_and_source_are_the_held_error_s` |
+| m23 | `Last-Event-ID` with spaces trimmed before parsing | `resume::tests::given_text_that_is_not_a_sequence_then_it_is_refused`, `table_tests::given_each_configuration_and_last_event_id_then_the_stream_options_are_gos` |
+
+m1 and m5 (see round 1) still pass. Both are equivalent to the commit:
+the held errors ignore width and precision, so dropping the formatter
+changes no output. The code of m7 is unchanged, and it stays equivalent
+for the same reason as in round 1.
+
+## Class (c) survivors
+
+None.
+
+# Round 1 (commit 1164bd36e536a52887311f314c8175f12144b730, verdict fail)
+
 
 Base 795ec5c03b9c89651b2e5645548dd2ab9f100f1a. Each attempt was applied
 alone in a worktree of the commit and run with `cargo nextest run -p
@@ -10,9 +47,9 @@ the workspace, so its own suite is the whole of what could catch it).
 Baseline: gotoes-authorise 75, gotoes-server 64, gotoes-protocol 131,
 gotoes 365, all passed.
 
-## Survivor of class (a)
+### Survivor of class (a)
 
-### m12: decoding converts the erasure time to UTC
+#### m12: decoding converts the erasure time to UTC
 
 ```diff
 --- a/crates/gotoes-protocol/src/append.rs
@@ -49,11 +86,11 @@ assert
 Also assert that a request whose time has no UTC form
 (`9999-12-31T23:59:59-01:00`) decodes, and is refused only on encoding.
 
-## Class (c) survivors
+### Class (c) survivors
 
 None.
 
-## Equivalent: they passed, but no output differs today
+### Equivalent: they passed, but no output differs today
 
 These pass and change nothing an application can observe with the
 commit's types. Each test that compares with the held error formatted the
@@ -75,7 +112,7 @@ slice.
   `match self { Self::StreamRequest(StreamRequestError::InvalidLastEventId(r)) => Some(r), _ => None }`.
   Only that variant has a source today.
 
-## Caught
+### Caught
 
 | # | Wrong implementation | Caught by |
 |---|---|---|
