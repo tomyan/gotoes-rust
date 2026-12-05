@@ -1,8 +1,11 @@
-//! Payload types more than one test module uses.
+//! Fixtures more than one test module uses: an event's metadata and a
+//! payload type.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EventSeqRef, Payload};
+use time::macros::datetime;
+
+use crate::{EventMetadata, EventSeqRef, Origin, Payload, Seq};
 
 /// Go's `TransitionCompleted` of `internal/event/event_seq_ref_test.go`
 /// and `internal/registry/seq_ref_test.go`: a workflow transition naming
@@ -19,4 +22,20 @@ pub(crate) struct TransitionCompleted {
 
 impl Payload for TransitionCompleted {
     const SCHEMA_TYPE: &'static str = "transition_completed_v1";
+}
+
+/// The metadata of a delivery quote received.
+pub(crate) fn quote_event() -> EventMetadata {
+    EventMetadata {
+        seq: Seq::try_from(1).expect("1 is a sequence"),
+        id: "test-1".to_owned(),
+        owner: "team:demo".to_owned(),
+        created: datetime!(2026-10-11 0:00 UTC),
+        schema_type: "quote_received_v1".to_owned(),
+        aggregate_type: "quote".to_owned(),
+        aggregate_id: "quote-123".to_owned(),
+        namespace: "delivery".to_owned(),
+        erasure: None,
+        origin: Origin::default(),
+    }
 }

@@ -1,9 +1,10 @@
 //! Filter tests over ranges: the matching value at every position of lists
 //! of every length up to eight, and an event with each field empty.
 
-use super::tests::{aggregate_ids, aggregate_type, namespace, owners, quote_event, schema_types};
+use super::tests::{aggregate_ids, aggregate_type, namespace, owners, schema_types};
 use super::{Filter, Owners, matches_filters};
 use crate::EventMetadata;
+use crate::fixture_tests::quote_event;
 
 /// A list of `length` values that match nothing, with `value` at `position`.
 fn list_with(value: &str, position: usize, length: usize) -> Vec<String> {
