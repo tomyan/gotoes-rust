@@ -1,4 +1,4 @@
-Commit: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57
+Commit: 28a47c93d5f831a60329e5bc5a4cc6c22ae02550
 Verdict: pass
 
 # Slice C2: test fidelity review
@@ -16,6 +16,8 @@ Fourth round, at the merge `2d129ca`. Its parents are `3c43d33` (slice-C2: `b71e
 - The merge changes `crates/gotoes` and `crates/gotoes-postgres`, which come from slice E2b. `CARGO_BUILD_JOBS=4 timeout 600 cargo test -p gotoes-authorise` at `2d129ca` passes with the same counts as at `5c3fc20`: 100 unit tests, then 10, 4 and 18 in the remaining test targets, and 4 doc tests, including both `compile_fail` examples on `EventFilterMap` (lines 60 and 87). So E2b's changes to the core crate change no result of this slice's tests.
 
 Every finding below holds at `2d129ca`.
+
+Re-stamp, at the merge `28a47c9` (parents `9a70292` and origin/main `2b013f6`). `git diff 9a70292 28a47c9` changes one line, in PLAN.md. `git diff 2d129ca 28a47c9 -- . ':!reviews'` is the same single line. No code, test, MAPPING.md or TIDY.md line changed, so the findings and the verdict hold at `28a47c9`. I did not run the tests again.
 
 
 Base `8fa936d`, Go reference `/home/user/gotoes` at `d9c89c7`. Go files read: `authorise/write_scope_test.go`, `read_scope_test.go`, `filter_map_test.go`, `filter_map_isolation_test.go` and `client_write_test.go`, with `write_scope.go`, `read_scope.go`, `filter_map.go` and `client.go`. Rust tests read: `crates/gotoes-authorise/src/{write_scope,read_scope,resolvers,filter_map,error}/tests.rs`, `src/support_tests.rs`, `tests/public_api_resolvers.rs` and the doc examples on `EventFilterMap`.

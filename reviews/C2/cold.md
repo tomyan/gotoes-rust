@@ -1,5 +1,17 @@
-Commit: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57
+Commit: 28a47c93d5f831a60329e5bc5a4cc6c22ae02550
 Verdict: pass
+
+Re-stamp on 28a47c9. That commit merges origin/main at 2b013f6 into slice-C2; its first parent is 9a70292, which is 2d129ca plus one commit that changes only `reviews/C2/`.
+- **The change.** `git diff 9a70292 28a47c9` is one added line of `PLAN.md`, founder decision 48. `git diff 2d129ca 28a47c9 -- . ':!reviews'` is that line only. No file of the crate, `MAPPING.md` or `TIDY.md` changed.
+- **The gate.** `CARGO_BUILD_JOBS=4 timeout 1500 scripts/check full` at 28a47c9 exited 0 ("full gate passed").
+- **Decision 48.** It accepts slice A8's store and stream traits. It contradicts no statement of slice C2; it confirms the ones that rely on A8:
+  - The shape note in `MAPPING.md` Area C, section "Write scope, origin, read scope and filter/map (slice C2)", says the resolvers have "async methods, as the store traits of slice A8 are": `Send` futures, `Send + Sync` traits, not used as `dyn`, the client generic over them. Decision 48 describes the store traits the same way.
+  - The client row (`MAPPING.md:144`) says the client is built "on the store traits of slice A8", and `TIDY.md` item 3 says the same. Those traits are now accepted.
+  - The stream adapter in `TIDY.md` item 3 ends with `None` and clears `StreamState::queued`. Decision 48 says a query's stream is a `futures_core::Stream` of `Result<StreamEvent, Error>`, ended by `None`. `StreamState::queued` is a field in A8's row of `MAPPING.md`, which decision 48 accepts.
+
+  No C2 statement needs to change.
+
+The confirm pass on the merge 2d129ca follows, unchanged.
 
 Confirm pass of the cold review of slice C2, on the merge commit 2d129ca. That commit merges origin/main at 31008eb (slice E2b) into slice-C2. Its parents are 3c43d33 and 31008eb, and 3c43d33 is b71e9fb plus one commit that changes only `reviews/C2/` (`git diff --stat b71e9fb 3c43d33`). Go reference: gotoesdev/gotoes d9c89c7.
 

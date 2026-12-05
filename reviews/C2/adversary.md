@@ -1,4 +1,4 @@
-Commit: 2d129cae2603c9f87cd0ae01772fd7b0dbe49f57
+Commit: 28a47c93d5f831a60329e5bc5a4cc6c22ae02550
 Verdict: pass
 
 # Test adversary, round 2: slice C2 (write scope, origin, read scope, filter/map)
@@ -17,6 +17,11 @@ slice E2b) into slice C2. `git diff b71e9fb 2d129ca -- crates/gotoes-authorise` 
 changes only other crates (`gotoes`, `gotoes-postgres`). At the merge, `cargo nextest run -p
 gotoes-authorise` passes 114 of 114 and the crate's doc tests pass, so the findings below apply
 to it unchanged.
+
+Re-stamped a third time: 28a47c93d5f831a60329e5bc5a4cc6c22ae02550 merges origin/main's docs commit
+2b013f6 (founder decision 48, one line of `PLAN.md`). Since 2d129ca the only change outside
+`reviews/` is that line (`git diff 2d129ca 28a47c9 -- . ':!reviews'` and `git diff 9a70292 28a47c9`
+are `PLAN.md` only); no code or test changed, so the findings below apply to it unchanged.
 
 Method: a scratch work tree at the reviewed commit. Each variant was applied to a file under
 `crates/gotoes-authorise/src` and judged by
