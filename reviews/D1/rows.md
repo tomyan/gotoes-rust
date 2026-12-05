@@ -1,5 +1,34 @@
-Commit: b9743e4186588a38ca6ce723c127c9250ea16b95
+Commit: e42abaf2fdc63d2a2785e0c4593da171311c82c1
 Verdict: fail
+
+Confirm pass (founder decision 24) on slice D1's proposed rows at e42abaf: `MAPPING.md` lines 832-861 and `TIDY.md` "2026-12-05, slice D1" (`git diff b9743e4 e42abaf -- MAPPING.md TIDY.md`). Go reference `gotoesdev/gotoes` at d9c89c7, `projection/`. No code exists; the gate was not run. Round 1 (b9743e4) is kept below as history.
+
+## Round 1 findings, checked at e42abaf
+
+1. `state: null`: resolved. The `Rollup` row refuses `state` absent only, and leaves `null` to `S`, as `Event::data` does.
+2. Decoding differences: resolved, apart from what new finding A below covers. The loader reads the version as any `i64` and `through_sequence` as any `i64`, and `FastLoadError::RollupThroughSeq { through_seq: i64, seq }` covers Go's two cases with Go's text (`loader.go:88-90`). Versions above `u32::MAX` that cannot be written are `TIDY.md` D1 item 3.
+3. `EventAlreadyExists` with no sequence: resolved. The row returns `WriteError::Store`, and `TIDY.md` D1 item 2 puts it to the founder. The claim that `gotoes-memorystore` always gives the sequence holds for a single-event snapshot append: `seq` is `None` only for an earlier event of the same batch (`crates/gotoes-memorystore/src/error.rs:73-77`, `append.rs:193`).
+4. `Loader::next` after `None`: resolved. Every later call returns `None` without polling the stream. `Fold::apply_stream` also does not poll after `None`.
+5. SHA-256: resolved. The statement is corrected, and `TIDY.md` D1 item 1 gives the founder both options, with `sha2` recommended.
+6. Missing `TIDY.md` entries: resolved. Section "2026-12-05, slice D1" exists, and both rows cite it.
+7. Crate error: resolved by a new `gotoes_projection::Error` row, whose reason for leaving the generic errors out holds (it matches `gotoes::SnapshotError` and `BackoffError`). See new finding B.
+8. Shared store: resolved. The `Writer` row now says the store must be cheap to clone, and why it is held by value. The `Loader` row says why it borrows.
+9. `'static` bound: resolved. `R::State: RollupState + Clone + Send + Sync + 'static`.
+10. `Loader` parameters: resolved. It is now `Loader<S: EventStore, R: Reducer>`, and `Unpin` holds where `R` and `R::State` are.
+11. Empty rollup schema: resolved. `Rollup<S>::SCHEMA_TYPE` asserts at compile time, both `Writer` and `Loader` use it, `RollupSchemaRequired` is gone, and `TIDY.md` D1 item 5 records the difference.
+12. Waits in the tests: resolved. Every wait has 2 s. The blocking reducer uses `recv_timeout` on a multi-threaded runtime.
+13. Wording: resolved ("once for each call of the builder").
+
+## New findings
+
+A. **What the loader does with an absent or `null` field of a rollup is left open** (MAPPING.md:857, the `Loader` row). The row says the rollup's payload "is decoded as Go decodes it, with the version any integer of `i64` and `through_sequence` any `i64`, and `state` as `R::State`". Go's decoder reads an absent or `null` `projection`, `version`, `through_sequence` or `state` as the zero value (`rollup.go:9-14`, `encoding/json`). A missing `through_sequence` is then 0, and the load starts from the beginning with the state set to `S`'s zero value. Rust has no zero value for an arbitrary `R::State`, so "as Go decodes it" cannot hold for `state`. For the other three fields, the row does not say whether it follows Go or the workspace rule that refuses an absent field (MAPPING.md:19), which `Rollup`'s own `Deserialize` follows (row 844). Two rows on the same document now point in different directions, and the slice would have to choose. State what the loader does with each field absent and `null`. Where it differs from Go, record it in `TIDY.md` D1, as item 3 does for versions.
+
+B. **`gotoes_projection::Error` derives `Copy`** (MAPPING.md:850, the new crate-error row). The enum is `#[non_exhaustive]` because it is meant to grow (decision 19). `Copy` holds today only because both wrapped errors are fieldless. Any later variant that holds a `String`, an `Arc` or a store error would force `Copy` to be removed, which breaks callers. `gotoes::Error`, the precedent the row cites, derives `Debug, Clone, PartialEq, Eq` and not `Copy` (MAPPING.md:82). Drop `Copy` from the crate error. (`ScopeError` and `WriterConfigError` are fieldless sets of refusal reasons, where `Copy` is the usual choice; I raise no finding on those.)
+
+---
+
+# Round 1 (b9743e4), kept as history
+
 
 Rows-first review (founder decision 24) of slice D1's proposed rows: `MAPPING.md` lines 830-859 at b9743e4 (section "Area D: projection (`gotoes-projection` crate)"), the only change of `git diff b9743e4^ b9743e4`. Go reference `gotoesdev/gotoes` at d9c89c7, package `projection/`. No code exists; the gate was not run. Each row was checked for Rust idiom (item 4) and, where it states behaviour, against Go (items 1 to 3), and against the A8 traits in `crates/gotoes/src/store.rs`.
 
