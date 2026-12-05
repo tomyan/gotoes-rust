@@ -86,7 +86,8 @@ impl Numbers {
     }
 }
 
-/// Go's `randomSeqRefPayload`.
+/// Go's `randomSeqRefPayload`. Each count is held to its range, so that a
+/// generator that draws out of range cannot make a payload without end.
 pub(super) fn random_content(numbers: &mut Numbers, position: usize) -> RandomContent {
     let mut content = RandomContent {
         refs: Vec::new(),
@@ -96,7 +97,7 @@ pub(super) fn random_content(numbers: &mut Numbers, position: usize) -> RandomCo
         strings: Vec::new(),
     };
     if position > 0 {
-        for _ in 0..numbers.below(4) {
+        for _ in 0..numbers.below(4).min(3) {
             content
                 .refs
                 .push(EventSeqRef::new(numbers.position_below(position)));
@@ -106,7 +107,7 @@ pub(super) fn random_content(numbers: &mut Numbers, position: usize) -> RandomCo
             content.nested.insert("ref".to_owned(), reference);
         }
     }
-    for _ in 0..numbers.below(20) {
+    for _ in 0..numbers.below(20).min(19) {
         content.ints.push(numbers.marker_like());
         #[expect(
             clippy::cast_precision_loss,
