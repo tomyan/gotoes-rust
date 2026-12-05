@@ -1,11 +1,18 @@
-Commit: 3358f31e7060570e83380053f6850389550f3c55
+Commit: 199ef833921799b8921c8cb32d7cb1b2caa6c0f2
 Verdict: pass
 
 # Fidelity review, slice K1 (`gotoes-client`, the requests that are not streams)
 
-Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac` and at `3358f31`. `3358f31` merges origin/main `ea462d8` (slice M1). `git diff b5feaac 3358f31` is empty for `crates/gotoes-client`, `crates/gotoes`, `crates/gotoes-protocol` and `Cargo.toml`.
+Base `8fa936d`. Go reference `gotoesdev/gotoes` at `d9c89c7`; protocol reference `PROTOCOL.md` at gotoes-meta `fa21491`. Round 2: first reviewed at `4099a5f` (pass), then confirmed at `b5feaac`, `3358f31`, `af9a761` and `199ef83`. `3358f31` merges origin/main `ea462d8` (slice M1); `af9a761` merges origin/main `7d85a78` (tidy-T6); `199ef83` merges main's `9dfc22e`, which changes only `FACTORY.md`, `TIDY.md` and `scripts/check` (a clippy stage for `gotoes-postgres` without its default features). None of these merges changes `crates/gotoes-client`, `crates/gotoes` or `Cargo.toml`.
 
-`cargo test -p gotoes-client` was run on an export of `3358f31` (`git archive`; CARGO_BUILD_JOBS=4, timeout 900 s), so that the run is of that commit exactly. All 79 tests pass: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests.
+`af9a761` changes `gotoes-protocol`, whose decoder tests some rows below rely on. I checked each change:
+- The batch response tests moved from `src/batch/tests.rs` to `src/batch/tests/response_tests.rs`. Every removed line reappears there verbatim, apart from the module header and an import.
+- `ErrorKind::read` and its constants moved from `src/error_body/kind.rs` to `src/error_body/kind/read.rs`, unchanged.
+- `impl Display for ErrorKind` moved from `error_body.rs` to `kind.rs`, unchanged.
+- `wire_name::read` now uses `FromStr` in place of the private `KnownName` trait, whose implementations each called `parse`, so its behaviour is the same.
+- The test files for error bodies, health and the append response are unchanged. Every `gotoes-protocol` test this report cites exists at `af9a761` and passes.
+
+`cargo test -p gotoes-client -p gotoes-protocol` was run at `af9a761` in the clean tree (CARGO_BUILD_JOBS=4, timeout 900 s), and `cargo test -p gotoes-client` again at `199ef83`. All pass. `gotoes-client` has 79 tests: 69 integration (64 at `4099a5f`), 3 unit, 2 public-API and 5 doc tests. `gotoes-protocol` has 137, in four suites of 115, 4, 12 and 6.
 
 ## Changes since `4099a5f` (`a79809e`, and the merge `b5feaac`)
 
@@ -47,7 +54,7 @@ Missing: none. Weakened: none.
 
 | Requirement | Status | Rust tests |
 |---|---|---|
-| §2 / W4: ignore response fields the protocol does not define | asserted | Client: `read::given_fields_the_protocol_does_not_define_then_they_are_ignored` (event object) and `errors::given_an_append_response_with_fields_..._read_leniently` (append). Protocol crate: `batch/tests.rs` `given_a_response_then_seqs_decode_and_encode_in_order` (`served_by`); `health/tests.rs` `given_a_field_the_protocol_does_not_define_then_it_is_ignored`; `error_body/tests.rs` `given_fields_the_kind_does_not_carry_then_they_are_ignored`. |
+| §2 / W4: ignore response fields the protocol does not define | asserted | Client: `read::given_fields_the_protocol_does_not_define_then_they_are_ignored` (event object) and `errors::given_an_append_response_with_fields_..._read_leniently` (append). Protocol crate: `batch/tests/response_tests.rs` `given_a_response_then_seqs_decode_and_encode_in_order` (`served_by`); `health/tests.rs` `given_a_field_the_protocol_does_not_define_then_it_is_ignored`; `error_body/tests.rs` `given_fields_the_kind_does_not_carry_then_they_are_ignored`. |
 | §2 / W18: a defined field written twice in a response is read as its last value | asserted | Client: `read::given_fields_written_twice_then_each_is_read_as_its_last_value` (top level, `metadata`, nested `origin`, and an undefined field written twice) and the append leniency test above (`{"seq":7,"seq":9}`). Protocol crate: batch `given_a_response_with_a_field_written_twice_then_the_last_value_counts`, health `given_empty_text_or_a_field_written_twice_then_the_body_decodes`, error body `given_an_empty_kind_or_a_field_written_twice_then_the_body_decodes`. |
 | §2 / S5 / W14: refuse a success sequence below 1 or above 2^53 − 1, and accept 2^53 − 1 | asserted | Client: `errors::given_an_append_answered_200_with_a_body_section_2_refuses_...` (0, −1, 2^53); `read::given_an_event_object_section_2_refuses_...` (2^53, 0); `read::given_the_largest_sequence_then_the_event_is_read`; append leniency (2^53 − 1); `batch::given_a_batch_answered_with_a_sequence_section_2_refuses_...` (0). Protocol crate: batch `given_a_sequence_out_of_range_at_any_position_...` (above the maximum). Error-body sequences are not bounded: protocol crate `given_a_sequence_out_of_the_success_range_in_an_error_body_then_it_is_kept`. |
 | §2 / W19: refuse `7.0`, `1e0` and `-0` in integer fields of a response | asserted | Client: append (`7.0`, `1e0`, `-0`); event object (`12346.0`, `1.2346e4`, `-0`); batch (`12347.0`); error body (`sequence: 7.0` gives `Error::Response`). Protocol crate: batch `seqs` (`-0`, `7.0`, `1e0`); error body `given_a_sequence_written_as_a_number_that_is_not_an_integer_...` and `given_a_position_written_7_0_1e0_or_minus_0_...`. |

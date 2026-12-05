@@ -1,9 +1,15 @@
-Commit: 3358f31e7060570e83380053f6850389550f3c55
+Commit: 199ef833921799b8921c8cb32d7cb1b2caa6c0f2
 Verdict: capped
 
 Test adversary, round 2 of at most two, for slice K1 (`crates/gotoes-client`).
 
-The work was done on `b5feaac7c7abf240f52641f2e62148367d82a5d8`. `3358f31` merges origin/main (`ea462d8`, slice M1). `git diff b5feaac 3358f31 -- crates/gotoes-client` is empty, and the only other change is a new `gotoes-memorystore` entry in `Cargo.lock`, so the results below apply to `3358f31`.
+The work was done on `b5feaac7c7abf240f52641f2e62148367d82a5d8`. Three merges of origin/main followed:
+
+- `3358f31` (`ea462d8`, slice M1): `git diff b5feaac 3358f31 -- crates/gotoes-client` is empty, and the only other change is a new `gotoes-memorystore` entry in `Cargo.lock`.
+- `af9a761` (`7d85a78`, tidy-T6): `git diff 3358f31 af9a761 -- crates/gotoes-client` is also empty. This merge does change `gotoes-protocol`, which the client uses, so I re-checked the result. In a worktree of `af9a761`, the client's tests pass (74 of 74), and C1 and C2 below were applied again: both still pass all 74 tests.
+- `199ef83` (`9dfc22e`): `git diff af9a761 199ef83 --stat` lists only `FACTORY.md`, `TIDY.md` and `scripts/check`. Nothing under `crates/`, `Cargo.toml` or `Cargo.lock` changed. The `scripts/check` change adds a clippy stage for `gotoes-postgres` without its default feature. The `TIDY.md` change is to an entry about `gotoes-postgres` and leaves item 10 of "2026-12-05, slice K1" as it was. No code or test the client runs changed, so I did not run the tests again.
+
+The results below therefore apply to `199ef83`. This check is not a third round. C1 and C2 are recorded in `TIDY.md`, "2026-12-05, slice K1", item 10.
 
 Each attempt was applied alone to a worktree of `b5feaac` and run with `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client --no-fail-fast`. The unchanged commit passes all 74 tests.
 
