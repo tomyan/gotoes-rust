@@ -33,6 +33,12 @@ use crate::{Error, PostgresStore, TableName, Warning};
 /// `deliveryDeadline`, chosen, not measured.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// How long a read to its end may take. Each read of these tables takes
+/// well under a second here; Go's contract allows 5 s (`deliveryDeadline`),
+/// and 3 s leaves CI room while a read that never ends, which a wrong
+/// implementation can give, fails sooner.
+const READ_DEADLINE: Duration = Duration::from_secs(3);
+
 /// How long a test waits to show that a read does not finish. Go's
 /// contract: `orderingWindow`; the reader looks again every 100 ms.
 const WINDOW: Duration = Duration::from_millis(300);
@@ -305,7 +311,7 @@ async fn ids_or_error(store: PostgresStore, options: QueryOptions) -> Result<Vec
         .collect())
 }
 
-/// Every item of a query, read to its end within [`WAIT`].
+/// Every item of a query, read to its end within [`READ_DEADLINE`].
 async fn read_all(
     store: &PostgresStore,
     filters: Vec<Filter>,
@@ -319,7 +325,7 @@ async fn read_all(
         }
         Ok(events)
     };
-    tokio::time::timeout(WAIT, read)
+    tokio::time::timeout(READ_DEADLINE, read)
         .await
         .expect("the read finishes in time")
 }
