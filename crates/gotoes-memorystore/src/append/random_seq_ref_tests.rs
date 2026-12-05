@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::MemoryStore;
+use crate::fixture_tests::Blocking;
 
 /// Go's `randomSeqRefBatchSize`.
 const BATCH_SIZE: usize = 200;
@@ -159,9 +160,10 @@ fn given_a_long_batch_of_random_content_and_references_with_random_markers_then_
             u64::try_from(elapsed.as_nanos() % u128::from(u64::MAX)).expect("fits")
         });
     let markers = Arc::new(Mutex::new(Numbers(seed ^ 0x5EED)));
-    let store = MemoryStore::with_marker_source(Arc::new(move || {
-        Ok(markers.lock().expect("not poisoned").marker())
-    }));
+    let store = MemoryStore::with_parts(
+        gotoes::SystemClock,
+        Arc::new(move || Ok(markers.lock().expect("not poisoned").marker())),
+    );
     let mut numbers = Numbers(seed);
     let contents: Vec<RandomContent> = (0..BATCH_SIZE)
         .map(|position| random_content(&mut numbers, position))
@@ -176,12 +178,12 @@ fn given_a_long_batch_of_random_content_and_references_with_random_markers_then_
         .collect();
 
     let seqs = store
-        .add_event_batch(batch)
+        .add_batch_now(batch)
         .unwrap_or_else(|error| panic!("seed {seed}: {error}"));
 
     assert_eq!(seqs.len(), BATCH_SIZE, "seed {seed}");
     for (position, written) in contents.iter().enumerate() {
-        let stored = store.event_by_seq(seqs[position]).expect("stored");
+        let stored = store.event_by_seq_now(seqs[position]).expect("stored");
         let context = format!("seed {seed}, event {position}");
         check_read_back(written, stored.data.get(), &seqs, &context);
     }

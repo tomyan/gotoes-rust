@@ -5,8 +5,9 @@ use gotoes::{
     Delivery, EventParams, HistoricalRead, QueryOptions, Seq, StoreError, StoreErrorKind,
 };
 
+use crate::fixture_tests::{Blocking, scope};
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
-use crate::{AggregateScope, Error, MemoryStore};
+use crate::{Error, MemoryStore};
 
 fn params(aggregate_id: &str) -> EventParams<QuoteReceived> {
     EventParams::new("a", aggregate_id, quote_received("acme", "1")).with_namespace("n")
@@ -15,7 +16,7 @@ fn params(aggregate_id: &str) -> EventParams<QuoteReceived> {
 /// Go's `atLeastStore`: one event, at sequence 1.
 fn store_of_one() -> MemoryStore {
     let store = MemoryStore::new();
-    store.add_event(params("1")).expect("appended");
+    store.add_event_now(params("1")).expect("appended");
     store
 }
 
@@ -26,7 +27,7 @@ fn at_least(wanted: Seq) -> QueryOptions {
 }
 
 fn seqs(store: &MemoryStore, options: &QueryOptions) -> Result<Vec<Seq>, Error> {
-    let events = store.query_events(&[], options)?;
+    let events = store.read_events(&[], options)?;
     Ok(events.iter().map(|event| event.metadata.seq).collect())
 }
 
@@ -93,15 +94,8 @@ fn given_an_upper_bound_at_the_highest_and_at_least_above_it_then_the_read_retur
 fn given_the_highest_event_erased_when_a_read_asks_for_its_sequence_then_it_returns_the_events_below()
  {
     let store = store_of_one();
-    let erased = store.add_event(params("2")).expect("appended");
-    store
-        .erase_aggregate_events(AggregateScope {
-            owner: "default",
-            namespace: "n",
-            aggregate_type: "a",
-            aggregate_id: "2",
-        })
-        .expect("erased");
+    let erased = store.add_event_now(params("2")).expect("appended");
+    store.erase_now(&scope("default", "n", "a", "2"));
 
     assert_eq!(seqs(&store, &at_least(erased)), Ok(vec![seq(1)]));
 }
@@ -114,5 +108,5 @@ fn given_a_read_from_now_asking_for_an_unassigned_sequence_then_it_returns_nothi
     let options = at_least(seq(6)).with_start(gotoes::Start::Now);
 
     assert_eq!(seqs(&store, &options), Ok(Vec::new()));
-    assert!(ids(&store.query_events(&[], &options).expect("read")).is_empty());
+    assert!(ids(&store.read_events(&[], &options).expect("read")).is_empty());
 }

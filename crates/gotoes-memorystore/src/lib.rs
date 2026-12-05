@@ -4,20 +4,24 @@
 //! `github.com/gotoesdev/gotoes/memorystore`; `MAPPING.md` at the
 //! repository root lists each Go item and its form here.
 //!
-//! So far it holds the store's core: appends of one event and of a batch,
-//! with idempotency and sequence references; historical reads with filters
-//! and start positions; reads by sequence; and erasure, of one aggregate
-//! and of expired events. Live streams, starting and closing the store,
-//! and the store traits of `gotoes` come in later slices.
+//! The store, [`MemoryStore`], implements the store traits of `gotoes`:
+//! appends of one event and of a batch, with idempotency and sequence
+//! references; historical and live queries with filters and start
+//! positions, as a [`QueryStream`]; reads by sequence; the snapshot
+//! append; and erasure of one aggregate. Live queries are served between
+//! [`MemoryStore::start`] and [`MemoryStore::close`], which also run the
+//! erasure of expired events.
 //!
 //! # Examples
 //!
-//! Two carriers' quotes for one delivery, and the read of the latest one:
+//! Two carriers' quotes for one delivery, the read of the latest one, and
+//! a live read that sees a third:
 //!
 //! ```
 //! use std::num::NonZeroU32;
 //!
-//! use gotoes::{EventParams, Filter, Payload, QueryOptions, Start};
+//! use futures_util::StreamExt;
+//! use gotoes::{Delivery, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Start};
 //! use gotoes_memorystore::MemoryStore;
 //!
 //! #[derive(serde::Serialize)]
@@ -35,26 +39,48 @@
 //!     EventParams::new("delivery", "delivery-1", payload).with_namespace("quotes")
 //! };
 //!
+//! # tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 //! let store = MemoryStore::new();
-//! store.add_event_batch([quote("acme", "12.50"), quote("swift", "11.75")])?;
+//! store.start()?;
+//! let batch: EventBatch = [quote("acme", "12.50"), quote("swift", "11.75")].into_iter().collect();
+//! store.add_event_batch(batch).await?;
 //!
 //! let delivery = Filter::default().with_aggregate_ids(["delivery-1"]);
-//! let latest = QueryOptions::default().with_start(Start::LatestN(NonZeroU32::MIN));
-//! let events = store.query_events(&[delivery], &latest)?;
-//! assert_eq!(events.len(), 1);
-//! assert_eq!(events[0].data.get(), r#"{"carrier":"swift","price":"11.75"}"#);
-//! # Ok::<(), gotoes_memorystore::Error>(())
+//! let latest = QueryOptions::default()
+//!     .with_start(Start::LatestN(NonZeroU32::MIN))
+//!     .with_delivery(Delivery::Live);
+//! let mut quotes = store.query_events(vec![delivery], latest).await;
+//! let swift = quotes.next().await.expect("an event")?;
+//! assert_eq!(swift.event.data.get(), r#"{"carrier":"swift","price":"11.75"}"#);
+//!
+//! store.add_event(quote("rapid", "10.90")).await?;
+//! let rapid = quotes.next().await.expect("an event")?;
+//! assert!(rapid.state.online);
+//! store.close();
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # })?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 mod append;
 mod erasure;
 mod error;
 #[cfg(test)]
+mod filter_contract_tests;
+#[cfg(test)]
 mod fixture_tests;
 mod latest_schema;
+mod lifecycle;
+mod live;
+#[cfg(test)]
+mod manual_clock_tests;
 mod query;
+mod selection;
 mod store;
+mod stream;
+mod traits;
 
-pub use erasure::{AggregateScope, EraseScopeError};
 pub use error::Error;
+pub use lifecycle::StartError;
 pub use store::MemoryStore;
+pub use stream::QueryStream;

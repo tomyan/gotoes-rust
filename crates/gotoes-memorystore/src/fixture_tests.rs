@@ -1,12 +1,19 @@
 //! Payloads and helpers the crate's tests share: quotes from carriers for
 //! a delivery, as the Go repository's examples use.
 
+use std::future::Future;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
-use gotoes::{Event, EventParams, EventSeqRef, Payload, QueryOptions, Seq};
+use futures_core::Stream;
+use gotoes::{
+    Clock, EraseScope, EraserStore, Event, EventParams, EventSeqRef, EventStore, Filter, Payload,
+    QueryOptions, Seq, StreamEvent, SystemClock,
+};
 use serde::Serialize;
 
-use crate::MemoryStore;
+use crate::{Error, MemoryStore, QueryStream};
 
 /// A carrier's quote.
 #[derive(Debug, Clone, Serialize)]
@@ -82,9 +89,9 @@ pub(crate) fn seq(value: i64) -> Seq {
 
 /// Every event a historical read from the beginning returns. Go:
 /// `collectMemoryEvents`.
-pub(crate) fn all_events(store: &MemoryStore) -> Vec<Event> {
+pub(crate) fn all_events<C: Clock + 'static>(store: &MemoryStore<C>) -> Vec<Event> {
     store
-        .query_events(&[], &QueryOptions::default())
+        .read_events(&[], &QueryOptions::default())
         .expect("a historical read")
 }
 
@@ -98,17 +105,175 @@ pub(crate) fn ids(events: &[Event]) -> Vec<String> {
 
 /// The IDs of every event the store holds, expired or not, in sequence
 /// order. Go: `StoredIDs` (`export_test.go`).
-pub(crate) fn stored_ids(store: &MemoryStore) -> Vec<String> {
+pub(crate) fn stored_ids<C>(store: &MemoryStore<C>) -> Vec<String> {
     ids(&store.read().events)
 }
 
 /// The number of keys in the store's idempotency index.
-pub(crate) fn stored_keys(store: &MemoryStore) -> usize {
+pub(crate) fn stored_keys<C>(store: &MemoryStore<C>) -> usize {
     store.read().keys.len()
 }
 
 /// A store whose every marker is `marker`. Go: `NewWithSeqRefMarkers`
 /// with a fixed source.
 pub(crate) fn store_with_marker(marker: i64) -> MemoryStore {
-    MemoryStore::with_marker_source(Arc::new(move || Ok(marker)))
+    MemoryStore::with_parts(SystemClock, Arc::new(move || Ok(marker)))
+}
+
+/// The aggregate `owner`, `namespace`, `aggregate_type`, `aggregate_id`.
+pub(crate) fn scope(
+    owner: &str,
+    namespace: &str,
+    aggregate_type: &str,
+    aggregate_id: &str,
+) -> EraseScope {
+    EraseScope::new(owner, namespace, aggregate_type, aggregate_id).expect("a scope")
+}
+
+/// A future polled once, for the memory store's futures, which complete
+/// the first time they are polled. A future that is pending fails the
+/// test.
+pub(crate) trait Now: Future + Sized {
+    fn now(self) -> Self::Output {
+        let mut future = pin!(self);
+        match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("the store's future waited"),
+        }
+    }
+}
+
+impl<F: Future> Now for F {}
+
+/// `stream` polled once: `Pending` when it is waiting.
+pub(crate) fn ready<C: Clock>(
+    stream: &mut QueryStream<C>,
+) -> Poll<Option<Result<StreamEvent, Error>>> {
+    Pin::new(stream).poll_next(&mut Context::from_waker(Waker::noop()))
+}
+
+/// The store's operations called from a test that does not run on a
+/// runtime: each future completes the first time it is polled.
+pub(crate) trait Blocking {
+    fn add_event_now<P: Payload + Send + 'static>(
+        &self,
+        params: EventParams<P>,
+    ) -> Result<Seq, Error>;
+    fn add_batch_now<P: Payload + Send + 'static>(
+        &self,
+        events: impl IntoIterator<Item = EventParams<P>>,
+    ) -> Result<Vec<Seq>, Error>;
+    /// A historical read's events, or the stream's refusal.
+    fn read_events(&self, filters: &[Filter], options: &QueryOptions) -> Result<Vec<Event>, Error>;
+    fn event_by_seq_now(&self, seq: Seq) -> Result<Event, Error>;
+    fn erase_now(&self, scope: &EraseScope) -> u64;
+}
+
+impl<C: Clock + 'static> Blocking for MemoryStore<C> {
+    fn add_event_now<P: Payload + Send + 'static>(
+        &self,
+        params: EventParams<P>,
+    ) -> Result<Seq, Error> {
+        self.add_event(params).now()
+    }
+
+    fn add_batch_now<P: Payload + Send + 'static>(
+        &self,
+        events: impl IntoIterator<Item = EventParams<P>>,
+    ) -> Result<Vec<Seq>, Error> {
+        self.add_event_batch(events.into_iter().collect()).now()
+    }
+
+    fn read_events(&self, filters: &[Filter], options: &QueryOptions) -> Result<Vec<Event>, Error> {
+        let mut stream = self.query_events(filters.to_vec(), options.clone()).now();
+        let mut events = Vec::new();
+        loop {
+            match ready(&mut stream) {
+                Poll::Ready(Some(item)) => events.push(item?.event),
+                Poll::Ready(None) => return Ok(events),
+                Poll::Pending => panic!("a historical stream waited"),
+            }
+        }
+    }
+
+    fn event_by_seq_now(&self, seq: Seq) -> Result<Event, Error> {
+        self.event_by_seq(seq).now()
+    }
+
+    fn erase_now(&self, scope: &EraseScope) -> u64 {
+        self.erase_aggregate_events(scope)
+            .now()
+            .expect("an erasure")
+    }
+}
+
+/// How long a test waits for a stream's item that must come. Go's
+/// `deliveryDeadline`, which it says was chosen, not measured: a memory
+/// stream delivers in microseconds, and a read still waiting after it has
+/// failed.
+pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The next item of `stream`, which must come within [`DEADLINE`].
+pub(crate) async fn next<C: Clock>(stream: &mut QueryStream<C>) -> Result<StreamEvent, Error> {
+    use futures_util::StreamExt;
+    tokio::time::timeout(DEADLINE, stream.next())
+        .await
+        .expect("an item within the deadline")
+        .expect("the stream has not ended")
+}
+
+/// The sequences of the next `count` events of `stream`.
+pub(crate) async fn next_seqs<C: Clock>(stream: &mut QueryStream<C>, count: usize) -> Vec<i64> {
+    let mut seqs = Vec::with_capacity(count);
+    while seqs.len() < count {
+        let event = next(stream).await.expect("an event");
+        seqs.push(event.event.metadata.seq.get());
+    }
+    seqs
+}
+
+/// The IDs of the next `count` events of `stream`.
+pub(crate) async fn next_ids<C: Clock>(stream: &mut QueryStream<C>, count: usize) -> Vec<String> {
+    let mut read = Vec::with_capacity(count);
+    while read.len() < count {
+        read.push(next(stream).await.expect("an event").event.metadata.id);
+    }
+    read
+}
+
+/// The sequences `from` to `to`, both included.
+pub(crate) fn seqs(from: i64, to: i64) -> Vec<i64> {
+    (from..=to).collect()
+}
+
+/// A live read from `start` of `filters`.
+pub(crate) fn live_from<C: Clock + 'static>(
+    store: &MemoryStore<C>,
+    filters: Vec<Filter>,
+    start: gotoes::Start,
+) -> QueryStream<C> {
+    let options = QueryOptions::default()
+        .with_start(start)
+        .with_delivery(gotoes::Delivery::Live);
+    store.query_events(filters, options).now()
+}
+
+/// A started store on the system clock, which the test closes when it
+/// drops the store's last handle or calls `close`.
+pub(crate) fn started() -> MemoryStore {
+    let store = MemoryStore::new();
+    store.start().expect("started");
+    store
+}
+
+/// Go's `orderingParams`: an event of aggregate `aggregate_id` with the ID
+/// `id`, under the owner and namespace `ordering`.
+pub(crate) fn ordering(id: &str, aggregate_id: &str) -> EventParams<QuoteReceived> {
+    EventParams::new("contract", aggregate_id, quote_received(id, "1"))
+        .with_owner("ordering")
+        .with_namespace("ordering")
+        .with_id(id)
 }

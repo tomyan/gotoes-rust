@@ -1,0 +1,125 @@
+//! The stream a query gives: a refusal, the events of a historical read,
+//! or a live read. Go: the three streams the memory store's `QueryEvents`
+//! returns, `stream.ErrorStream`, `deliveringStream` (`delivery.go`) over
+//! a `stream.SliceStream`, and `liveEventStream` (`live_stream.go`).
+
+use std::fmt;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::vec;
+
+use futures_core::{FusedStream, Stream};
+use gotoes::{Clock, Event, StreamEvent, StreamPosition, StreamState, SystemClock};
+
+use crate::Error;
+use crate::live::LiveRead;
+
+/// The stream [`gotoes::EventStore::query_events`] gives on a
+/// [`MemoryStore`](crate::MemoryStore): each item an event with its
+/// state, or an error.
+///
+/// A refused query yields its refusal on every poll, as Go's stream
+/// returns it from every `Next`. A historical read yields each event it
+/// selected, in sequence order, offline and with its sequence as its
+/// position, then ends. A live read yields every event the query
+/// selects, in sequence order, as it is appended, and does not end: once
+/// the store is closed it yields [`Error::StreamClosed`] on every poll,
+/// before any event it has not delivered. An error does not end the
+/// stream, so a consumer stops at one, or reads through
+/// [`gotoes::ErrorBackoff`], which ends at [`Error::StreamClosed`].
+/// Dropping the stream releases what it holds.
+#[must_use = "a stream does nothing unless it is polled"]
+pub struct QueryStream<C = SystemClock> {
+    inner: Inner<C>,
+}
+
+enum Inner<C> {
+    Refused(Error),
+    Historical(vec::IntoIter<Event>),
+    Live(LiveRead<C>),
+    Ended,
+}
+
+impl<C> QueryStream<C> {
+    /// A stream whose only item is `refusal`.
+    pub(crate) fn refused(refusal: Error) -> Self {
+        Self {
+            inner: Inner::Refused(refusal),
+        }
+    }
+
+    /// A stream of `events`, offline.
+    pub(crate) fn historical(events: Vec<Event>) -> Self {
+        Self {
+            inner: Inner::Historical(events.into_iter()),
+        }
+    }
+
+    /// A stream of `read`.
+    pub(crate) fn live(read: LiveRead<C>) -> Self {
+        Self {
+            inner: Inner::Live(read),
+        }
+    }
+}
+
+impl<C: Clock> FusedStream for QueryStream<C> {
+    /// Whether the stream has ended: only a historical stream does, once
+    /// it has yielded its last event.
+    fn is_terminated(&self) -> bool {
+        matches!(self.inner, Inner::Ended)
+    }
+}
+
+impl<C: Clock> Stream for QueryStream<C> {
+    type Item = Result<StreamEvent, Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let inner = &mut self.inner;
+        let item = match inner {
+            Inner::Refused(refusal) => Some(Err(refusal.clone())),
+            Inner::Historical(events) => {
+                let next = events.next().map(|event| Ok(offline(event)));
+                if next.is_none() {
+                    *inner = Inner::Ended;
+                }
+                next
+            }
+            Inner::Live(read) => return read.poll_next(context).map(Some),
+            Inner::Ended => None,
+        };
+        Poll::Ready(item)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match &self.inner {
+            Inner::Refused(_) | Inner::Live(_) => (0, None),
+            Inner::Historical(events) => events.size_hint(),
+            Inner::Ended => (0, Some(0)),
+        }
+    }
+}
+
+/// A historical event with its state: offline, its sequence its position.
+fn offline(event: Event) -> StreamEvent {
+    let position = StreamPosition::default().with_seq(event.metadata.seq);
+    StreamEvent {
+        event,
+        state: StreamState::default().with_position(position),
+    }
+}
+
+impl<C> fmt::Debug for QueryStream<C> {
+    /// Writes what the stream holds: a refusal, how many historical
+    /// events are left, a live position, or nothing once it has ended.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = formatter.debug_struct("QueryStream");
+        match &self.inner {
+            Inner::Refused(refusal) => debug.field("refused", refusal),
+            Inner::Historical(events) => debug.field("historical_left", &events.len()),
+            Inner::Live(read) => debug.field("live_after", &read.position()),
+            Inner::Ended => debug.field("ended", &true),
+        };
+        debug.finish()
+    }
+}

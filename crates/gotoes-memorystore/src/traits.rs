@@ -1,0 +1,188 @@
+//! The store traits of `gotoes`, implemented on the memory store. Go: the
+//! assertions `var _ gotoes.EventStore = (*Store)(nil)` and the other two
+//! (`memorystore/store.go`), `Store.WaitForSequence` (`store.go`),
+//! `AppendEventFromSnapshot` and `snapshotOf` (`snapshot_append.go`), and
+//! `Health` (`health.go`).
+//!
+//! No method awaits anything: the store's work is done under its locks,
+//! in memory, so each future completes the first time it is polled.
+
+use gotoes::{
+    Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,
+    EventStore, Filter, Health, HealthReporter, HealthState, Payload, QueryOptions, Seq,
+    SnapshotError,
+};
+use time::macros::datetime;
+
+use crate::selection::Selection;
+use crate::{Error, MemoryStore, QueryStream};
+
+#[cfg(test)]
+mod tests;
+
+impl<C: Clock + 'static> EventStore for MemoryStore<C> {
+    type Error = Error;
+    type EventStream = QueryStream<C>;
+
+    /// Appends one event, as a batch of one, and returns its sequence. Go:
+    /// `Store.AddEvent`.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_event_batch`](Self::add_event_batch). An identical retry of
+    /// a stored event is [`Error::EventAlreadyExists`], which holds the
+    /// stored event's sequence.
+    async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
+    where
+        P: Payload + Send + 'static,
+    {
+        let seqs = self.append(EventBatch::from(params))?;
+        // A batch of one that is stored has one sequence; an empty result
+        // cannot follow, and is read as no sequence left to give.
+        seqs.into_iter().next().ok_or(Error::SequencesExhausted)
+    }
+
+    /// Appends a batch, whole or not at all, and returns the sequences of
+    /// its events in batch order. Go: `Store.AddEventBatch`.
+    ///
+    /// Each event is prepared ([`EventBatch::prepare`]) with the owner
+    /// `default` for one without an owner and the time read once for the
+    /// batch; its sequence references are given the sequences of the
+    /// batch's earlier events. An event whose key is stored is refused as
+    /// an identical retry or a conflict, compared with the stored event;
+    /// then one whose key is an earlier event's of the batch, compared
+    /// with that event as written, before sequences were given.
+    ///
+    /// # Errors
+    ///
+    /// The first refusal, after which nothing is stored:
+    /// [`Error::Prepare`], [`Error::SeqRef`] or [`Error::PatchedData`] for
+    /// an event that cannot be prepared; [`Error::EventAlreadyExists`] or
+    /// [`Error::IdempotencyConflict`] for a key that is stored or repeated;
+    /// [`Error::SequencesExhausted`] when an event that is to be stored,
+    /// prepared and its key not refused, would need a sequence above
+    /// `i64::MAX`.
+    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+        self.append(batch)
+    }
+
+    /// The events `filters` and `options` select, as a [`QueryStream`].
+    /// Go: `Store.QueryEvents`.
+    ///
+    /// A historical read selects an event when its expiry, if it has one,
+    /// is after the clock's time read at the call,
+    /// [`gotoes::matches_filters`] accepts it, it is not above
+    /// `options.to_seq`, and it is at or after the start: after the
+    /// sequence of `AfterSeq`; created at or after the time of `Time`, or
+    /// within the `Interval` before the call; the last `n` selected for
+    /// `LatestN`; from each filter's last event of the schema type for
+    /// `LatestOfSchemaType`; none for `Now`. A live read selects in the
+    /// same way, and starts before the first event, after the sequence of
+    /// `AfterSeq`, after the last event assigned for `Now`, or before the
+    /// last `n` selected for `LatestN`.
+    ///
+    /// The stream's first item is the refusal, and its only one:
+    /// [`Error::StoreNotStarted`] or [`Error::StoreClosed`] for a live read
+    /// before [`start`](MemoryStore::start) or after
+    /// [`close`](MemoryStore::close); [`Error::SequenceNotCommitted`] when
+    /// a historical read asks for at least a sequence the store has not
+    /// assigned ([`QueryOptions::at_least_target`]);
+    /// [`Error::NotSupported`] for a start or delivery this store does not
+    /// know.
+    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
+        self.query(filters, options)
+    }
+
+    /// The stored event with sequence `seq`, the caller's own copy. Go:
+    /// `Store.GetEventBySeq`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EventNotFound`] when no stored event has the sequence, or
+    /// its expiry is not after the clock's time read at the call.
+    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
+        self.event(seq)
+    }
+
+    /// Returns at once: the store's events are visible to queries when
+    /// their append returns, so it never waits, and has no deadline. Go:
+    /// `Store.WaitForSequence`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SequenceNotAvailable`] when the store has not assigned
+    /// `seq`.
+    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
+        if self.read().highest >= Some(seq) {
+            Ok(())
+        } else {
+            Err(Error::SequenceNotAvailable { seq })
+        }
+    }
+}
+
+impl<C: Clock + 'static> ConsistentSnapshotStore for MemoryStore<C> {
+    /// Copies the visible events `filters` accept, calls `build` once with
+    /// a historical [`QueryStream`] over the copy, and appends the event it
+    /// returns as a batch of one. The store's lock is not held while
+    /// `build` runs, so other appends go on. Go:
+    /// `Store.AppendEventFromSnapshot`.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Build`] with the error `build` returns;
+    /// [`SnapshotError::Store`] with the append's, as
+    /// [`add_event`](EventStore::add_event).
+    async fn append_event_from_snapshot<B, F, P, E>(
+        &self,
+        filters: Vec<Filter>,
+        mut build: B,
+    ) -> Result<Seq, SnapshotError<Error, E>>
+    where
+        B: FnMut(QueryStream<C>) -> F + Send,
+        F: Future<Output = Result<EventParams<P>, E>> + Send,
+        P: Payload + Send + 'static,
+        E: Send,
+    {
+        let snapshot = self.snapshot(filters);
+        let params = build(QueryStream::historical(snapshot))
+            .await
+            .map_err(SnapshotError::Build)?;
+        self.add_event(params).await.map_err(SnapshotError::Store)
+    }
+}
+
+impl<C: Clock> MemoryStore<C> {
+    /// The visible events `filters` accept, copied. Go: `snapshotOf`.
+    fn snapshot(&self, filters: Vec<Filter>) -> Vec<Event> {
+        let now = self.shared().clock.now();
+        let selection = Selection::filters_only(filters);
+        let state = self.read();
+        selection.select(&state.events, now).cloned().collect()
+    }
+}
+
+impl<C: Clock + 'static> EraserStore for MemoryStore<C> {
+    /// Removes every event of exactly the aggregate `scope` names, with
+    /// its idempotency key, so that its ID can be appended again, and
+    /// returns the number removed. A live stream that has not reached them
+    /// goes on with the next event it would deliver. Go:
+    /// `Store.EraseAggregateEvents`.
+    ///
+    /// # Errors
+    ///
+    /// None: the scope was checked when it was made.
+    async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
+        Ok(self.erase_aggregate(scope))
+    }
+}
+
+impl<C: Clock> HealthReporter for MemoryStore<C> {
+    /// [`HealthState::Ok`] with no reasons, before `start`, while started
+    /// and after `close`: nothing in the store can be degraded. `since` is
+    /// Go's zero time, 0001-01-01 00:00 UTC: the state never changes. Go:
+    /// `Store.Health`.
+    fn health(&self) -> Health {
+        Health::new(HealthState::Ok, Vec::new(), datetime!(0001-01-01 00:00 UTC))
+    }
+}

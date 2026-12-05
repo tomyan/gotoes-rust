@@ -9,6 +9,7 @@ use gotoes::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{all_events, quote, seq, step, store_with_marker};
 use crate::{Error, MemoryStore};
 
@@ -95,7 +96,7 @@ fn given_a_marker_whose_digits_are_in_another_field_when_appended_then_it_is_ref
     let store = store_with_marker(FIXED_MARKER);
 
     let refused = store
-        .add_event_batch([
+        .add_batch_now([
             params(noted(None, "first")),
             params(noted(Some(0), "order 1234567890123456")),
         ])
@@ -114,16 +115,18 @@ fn given_a_marker_whose_digits_are_in_another_field_when_appended_then_it_is_ref
 #[test]
 fn given_a_shown_reference_when_appended_then_it_reads_back_with_the_first_events_sequence() {
     let store = MemoryStore::new();
-    store.add_event(quote("earlier", "acme")).expect("appended");
+    store
+        .add_event_now(quote("earlier", "acme"))
+        .expect("appended");
 
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             params(noted(None, "first")),
             params(noted(Some(0), "second")),
         ])
         .expect("appended");
 
-    let stored = store.event_by_seq(seqs[1]).expect("stored");
+    let stored = store.event_by_seq_now(seqs[1]).expect("stored");
     let read: Read = serde_json::from_str(stored.data.get()).expect("a reference");
     assert_eq!(read.reference.seq(), Some(seqs[0]));
     assert_eq!(seqs[0], seq(2));
@@ -134,20 +137,22 @@ fn given_a_shown_reference_when_appended_then_it_reads_back_with_the_first_event
 #[test]
 fn given_an_embedded_reference_when_appended_then_it_reads_back_with_the_first_events_sequence() {
     let store = MemoryStore::new();
-    store.add_event(quote("earlier", "acme")).expect("appended");
+    store
+        .add_event_now(quote("earlier", "acme"))
+        .expect("appended");
     let embedded = |reference: Option<usize>, note: &str| Embedded {
         reference: reference.map(EventSeqRef::new),
         note: note.to_owned(),
     };
 
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             params(embedded(None, "first")),
             params(embedded(Some(0), "second")),
         ])
         .expect("appended");
 
-    let stored = store.event_by_seq(seqs[1]).expect("stored");
+    let stored = store.event_by_seq_now(seqs[1]).expect("stored");
     assert_eq!(stored.data.get(), r#"{"batch_index":2,"note":"second"}"#);
 }
 
@@ -163,9 +168,9 @@ fn given_a_batch_with_a_reference_appended_twice_then_the_retry_already_exists_a
             params(noted(Some(0), "second")).with_id("second"),
         ]
     };
-    let seqs = store.add_event_batch(batch()).expect("appended");
+    let seqs = store.add_batch_now(batch()).expect("appended");
 
-    let retry = store.add_event_batch(batch()).expect_err("a retry");
+    let retry = store.add_batch_now(batch()).expect_err("a retry");
 
     assert_eq!(retry, Error::EventAlreadyExists { seq: Some(seqs[0]) });
     assert_eq!(all_events(&store).len(), 2);
@@ -176,17 +181,19 @@ fn given_a_stored_referencing_event_when_retried_with_another_target_then_it_con
  {
     let store = MemoryStore::new();
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             params(noted(None, "first")).with_id("first"),
             params(noted(Some(0), "second")).with_id("second"),
         ])
         .expect("appended");
-    store.add_event(quote("between", "acme")).expect("appended");
+    store
+        .add_event_now(quote("between", "acme"))
+        .expect("appended");
 
     // The retry's reference is patched with the sequence its first event
     // takes in the retried batch, which is the stored one only if that
     // event is new: here it is the quote's, so the stored payload differs.
-    let retry = store.add_event_batch([
+    let retry = store.add_batch_now([
         params(noted(None, "other")).with_id("other"),
         params(noted(Some(0), "second")).with_id("second"),
     ]);
@@ -207,7 +214,7 @@ fn given_a_referencing_events_key_repeated_with_the_same_payload_then_it_already
  {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch(with_repeat(
+    let refused = store.add_batch_now(with_repeat(
         noted(None, "first"),
         noted(Some(0), "same"),
         noted(Some(0), "same"),
@@ -223,7 +230,7 @@ fn given_a_referencing_events_key_repeated_with_the_same_payload_then_it_already
 fn given_a_referencing_events_key_repeated_with_another_payload_then_it_conflicts_at_no_sequence() {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch(with_repeat(
+    let refused = store.add_batch_now(with_repeat(
         noted(None, "first"),
         noted(Some(0), "one"),
         noted(Some(0), "two"),
@@ -251,7 +258,7 @@ fn given_a_repeat_whose_literal_equals_the_reference_as_written_then_it_already_
  {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch(with_repeat(
+    let refused = store.add_batch_now(with_repeat(
         any(AnyRef::Literal(serde_json::json!("first"))),
         any(AnyRef::Reference(EventSeqRef::new(0))),
         any(AnyRef::Literal(serde_json::json!({"batch_index": 0}))),
@@ -268,7 +275,7 @@ fn given_a_repeat_whose_literal_equals_the_sequence_it_would_take_then_it_confli
 {
     let store = MemoryStore::new();
 
-    let refused = store.add_event_batch(with_repeat(
+    let refused = store.add_batch_now(with_repeat(
         any(AnyRef::Literal(serde_json::json!("first"))),
         any(AnyRef::Reference(EventSeqRef::new(0))),
         any(AnyRef::Literal(serde_json::json!({"batch_index": 1}))),
@@ -291,13 +298,13 @@ fn given_a_repeat_of_a_stored_referencing_event_whose_literal_equals_its_stored_
     // in which the reference is the sequence it was given.
     let store = MemoryStore::new();
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             params(any(AnyRef::Literal(serde_json::json!("first")))),
             params(any(AnyRef::Reference(EventSeqRef::new(0)))).with_id("repeated"),
         ])
         .expect("appended");
 
-    let retry = store.add_event(
+    let retry = store.add_event_now(
         params(any(AnyRef::Literal(
             serde_json::json!({"batch_index": seqs[0].get()}),
         )))
@@ -315,14 +322,14 @@ fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored
     // sequence 1, but it is patched to the sequence position 1 takes now.
     let store = MemoryStore::new();
     let seqs = store
-        .add_event_batch([
+        .add_batch_now([
             params(any(AnyRef::Literal(serde_json::json!("first")))),
             params(any(AnyRef::Reference(EventSeqRef::new(0)))).with_id("repeated"),
         ])
         .expect("appended");
     assert_eq!(seqs, [seq(1), seq(2)]);
 
-    let retry = store.add_event_batch([
+    let retry = store.add_batch_now([
         params(any(AnyRef::Literal(serde_json::json!("c")))).with_id("c"),
         params(any(AnyRef::Literal(serde_json::json!("d")))).with_id("d"),
         params(any(AnyRef::Reference(EventSeqRef::new(1)))).with_id("repeated"),
@@ -350,9 +357,9 @@ fn given_an_event_under_a_reserved_key_when_appended_alone_or_in_a_batch_then_it
         };
         let store = MemoryStore::new();
 
-        let alone = store.add_event(reserved()).expect_err("refused");
+        let alone = store.add_event_now(reserved()).expect_err("refused");
         let in_batch = store
-            .add_event_batch([
+            .add_batch_now([
                 EventParams::new("ordering", "a", step("ordinary")),
                 reserved(),
             ])
@@ -382,7 +389,7 @@ fn given_a_marker_source_that_repeats_when_two_events_of_a_batch_each_carry_a_re
     let store = store_with_marker(FIXED_MARKER);
 
     let refused = store
-        .add_event_batch([
+        .add_batch_now([
             params(noted(None, "first")),
             params(noted(Some(0), "second")).with_id("second"),
             params(noted(Some(0), "third")).with_id("third"),

@@ -3,9 +3,8 @@
 use std::collections::HashMap;
 
 use gotoes::{
-    BatchContext, ErasureConfig, Event, EventContent, EventKey, EventMetadata, EventParams,
-    Payload, PreparedEvent, Seq, idempotency_conflict_reason, patch_seq_ref_markers,
-    seq_refs_as_written,
+    BatchContext, Clock, ErasureConfig, Event, EventBatch, EventContent, EventKey, EventMetadata,
+    PreparedEvent, Seq, idempotency_conflict_reason, patch_seq_ref_markers, seq_refs_as_written,
 };
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
@@ -46,68 +45,35 @@ struct Batch<'s> {
     written: HashMap<EventKey, Written>,
 }
 
-impl MemoryStore {
-    /// Appends one event and returns its sequence. Go: `Store.AddEvent`, a
-    /// batch of one.
+impl<C: Clock> MemoryStore<C> {
+    /// Appends `batch`, whole or not at all, and returns the sequences of
+    /// its events in batch order. Go: `Store.AddEventBatch`, whose
+    /// `AddEvent` appends a batch of one.
     ///
-    /// # Errors
-    ///
-    /// As [`add_event_batch`](Self::add_event_batch). An identical retry of
-    /// a stored event is [`Error::EventAlreadyExists`], which holds the
-    /// stored event's sequence.
-    pub fn add_event<P: Payload>(&self, params: EventParams<P>) -> Result<Seq, Error> {
-        let seqs = self.append_locked(&mut self.write(), [params])?;
-        // A batch of one that is stored has one sequence; an empty result
-        // cannot follow, and is read as no sequence left to give.
-        seqs.into_iter().next().ok_or(Error::SequencesExhausted)
-    }
-
-    /// Appends a batch, whole or not at all, and returns the sequences of
-    /// its events in batch order. Go: `Store.AddEventBatch`.
-    ///
-    /// Each event is prepared ([`PreparedEvent::prepare`]) with the owner
+    /// Each event is prepared ([`EventBatch::prepare`]) with the owner
     /// `default` for one without an owner and the time read once for the
     /// batch; its sequence references are given the sequences of the
     /// batch's earlier events. An event whose key is stored is refused as
     /// an identical retry or a conflict, compared with the stored event;
     /// then one whose key is an earlier event's of the batch, compared
-    /// with that event as written, before sequences were given.
-    ///
-    /// # Errors
-    ///
-    /// The first refusal, after which nothing is stored:
-    /// [`Error::Prepare`], [`Error::SeqRef`] or [`Error::PatchedData`] for
-    /// an event that cannot be prepared; [`Error::EventAlreadyExists`] or
-    /// [`Error::IdempotencyConflict`] for a key that is stored or repeated;
-    /// [`Error::SequencesExhausted`] when an event that is to be stored,
-    /// prepared and its key not refused, would need a sequence above
-    /// `i64::MAX`.
-    pub fn add_event_batch<P: Payload>(
-        &self,
-        events: impl IntoIterator<Item = EventParams<P>>,
-    ) -> Result<Vec<Seq>, Error> {
-        let events: Vec<EventParams<P>> = events.into_iter().collect();
-        self.append_locked(&mut self.write(), events)
-    }
-
-    /// Appends a batch under the lock `state` is held by. Go:
-    /// `appendBatchLocked`.
-    fn append_locked<P: Payload>(
-        &self,
-        state: &mut State,
-        events: impl IntoIterator<Item = EventParams<P>>,
-    ) -> Result<Vec<Seq>, Error> {
-        // The caller collected `events` before it took the lock, or passes
-        // an array: no code of the caller's runs here but a payload's
-        // `Serialize`.
-        let mut batch = Batch::new(state, OffsetDateTime::now_utc());
-        let mut context = BatchContext::new(DEFAULT_OWNER, batch.now, self.markers());
-        for (position, params) in events.into_iter().enumerate() {
-            let prepared = PreparedEvent::prepare(position, params, &mut context)?;
-            batch.accept(prepared, position)?;
+    /// with that event as written, before sequences were given. Once
+    /// stored, the events wake every live stream that would deliver one.
+    pub(crate) fn append(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+        let shared = self.shared();
+        let mut state = shared.write();
+        let now = shared.clock.now();
+        let mut accepting = Batch::new(&state, now);
+        let mut context = BatchContext::new(DEFAULT_OWNER, now, shared.markers.as_ref());
+        for (position, prepared) in batch.prepare(&mut context).enumerate() {
+            accepting.accept(prepared?, position)?;
         }
-        let accepted = batch.accepted;
-        Ok(commit(state, accepted))
+        let accepted = accepting.accepted;
+        let first = state.events.len();
+        let seqs = commit(&mut state, accepted);
+        shared
+            .subscribers()
+            .wake(state.events.get(first..).unwrap_or_default(), now);
+        Ok(seqs)
     }
 }
 

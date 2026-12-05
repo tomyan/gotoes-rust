@@ -6,8 +6,8 @@ use std::error::Error as _;
 
 use gotoes::{IdempotencyConflictReason, SeqRefError, StoreError, StoreErrorKind};
 
+use crate::Error;
 use crate::fixture_tests::seq;
-use crate::{EraseScopeError, Error};
 
 // Go: TestErrEventAlreadyExists, "error message" and "error message with zero sequence"
 #[test]
@@ -126,14 +126,4 @@ fn given_a_refused_reference_then_the_text_names_the_position_and_the_source_is_
         error.source().map(ToString::to_string),
         Some(refusal.to_string())
     );
-}
-
-#[test]
-fn given_an_erase_scope_refusal_then_the_error_passes_its_text_source_and_kind_through() {
-    let error = Error::from(EraseScopeError::NamespaceRequired);
-
-    assert_eq!(error, Error::EraseScope(EraseScopeError::NamespaceRequired));
-    assert_eq!(error.to_string(), "erase namespace is required");
-    assert_eq!(error.kind(), StoreErrorKind::Other);
-    assert!(error.source().is_none());
 }

@@ -5,6 +5,8 @@ use gotoes::{ErasureConfig, EventParams, Seq};
 use time::{Duration, OffsetDateTime};
 
 use crate::MemoryStore;
+use crate::erasure::erase_expired_at;
+use crate::fixture_tests::Blocking;
 use crate::fixture_tests::{QuoteReceived, quote_received, stored_ids, stored_keys};
 
 fn expiring_params(id: &str, expires_at: OffsetDateTime) -> EventParams<QuoteReceived> {
@@ -18,7 +20,7 @@ fn expiring_params(id: &str, expires_at: OffsetDateTime) -> EventParams<QuoteRec
 /// Go's `appendExpiring`.
 fn append_expiring(store: &MemoryStore, id: &str, expires_at: OffsetDateTime) -> Seq {
     store
-        .add_event(expiring_params(id, expires_at))
+        .add_event_now(expiring_params(id, expires_at))
         .expect("appended")
 }
 
@@ -40,7 +42,7 @@ fn given_events_expired_before_and_within_the_margin_and_unexpired_then_only_tho
     );
     append_expiring(&store, "expires-later", now + Duration::hours(1));
     store
-        .add_event(
+        .add_event_now(
             EventParams::new("fact", "kept", quote_received("acme", "kept"))
                 .with_owner("o")
                 .with_namespace("n")
@@ -48,7 +50,7 @@ fn given_events_expired_before_and_within_the_margin_and_unexpired_then_only_tho
         )
         .expect("appended");
 
-    let erased = store.erase_expired_at(now);
+    let erased = erase_expired_at(&mut store.write(), now);
 
     assert_eq!(erased, 1);
     assert_eq!(
@@ -73,7 +75,7 @@ fn given_an_event_that_expired_exactly_the_margin_ago_then_it_is_kept() {
         now - Duration::minutes(5) - Duration::nanoseconds(1),
     );
 
-    assert_eq!(store.erase_expired_at(now), 1);
+    assert_eq!(erase_expired_at(&mut store.write(), now), 1);
     assert_eq!(stored_ids(&store), ["at-the-margin"]);
 }
 
@@ -83,7 +85,7 @@ fn given_a_removed_event_then_its_id_can_be_appended_again() {
     let now = OffsetDateTime::now_utc();
     let store = MemoryStore::new();
     let first = append_expiring(&store, "reused", now - Duration::minutes(10));
-    store.erase_expired_at(now);
+    erase_expired_at(&mut store.write(), now);
 
     let second = append_expiring(&store, "reused", now + Duration::hours(1));
 
@@ -99,7 +101,13 @@ fn given_events_expired_long_ago_when_erased_on_demand_then_they_are_removed_and
     append_expiring(&store, "b", now + Duration::hours(2));
     append_expiring(&store, "c", now - Duration::hours(1));
 
-    assert_eq!(store.erase_expired_events(), 2);
+    assert_eq!(
+        erase_expired_at(&mut store.write(), OffsetDateTime::now_utc()),
+        2
+    );
     assert_eq!(stored_ids(&store), ["b"]);
-    assert_eq!(store.erase_expired_events(), 0);
+    assert_eq!(
+        erase_expired_at(&mut store.write(), OffsetDateTime::now_utc()),
+        0
+    );
 }
