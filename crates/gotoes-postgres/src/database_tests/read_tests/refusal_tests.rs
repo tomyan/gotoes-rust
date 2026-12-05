@@ -230,3 +230,27 @@ async fn given_a_checkpoint_that_fails_otherwise_then_the_read_fails_naming_it()
     );
     assert!(checkpoint_refusals(&table).is_empty());
 }
+
+// Go: warnFillRefusedOnce, once for each read (its fillRefusalWarned is
+// the reader's): two reads on one store warn twice.
+#[tokio::test]
+async fn given_two_reads_on_one_store_when_each_fill_is_refused_then_each_read_warns_once() {
+    let table = ReadTable::new().await;
+    table.append("below-hole").await;
+    let held = table.hold("held").await;
+    table.append("above-hole").await;
+    let store = table.read_only_store();
+    let first = read_after_the_first(store.handle()).await;
+    let second = read_after_the_first(store).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fill_refusals(&table).len(), 2);
+    held.commit().await;
+    for reading in [first, second] {
+        let got = tokio::time::timeout(WAIT, reading)
+            .await
+            .expect("in time")
+            .expect("the read");
+        assert_eq!(got.as_deref(), Some("held"));
+    }
+    assert_eq!(fill_refusals(&table).len(), 2);
+}

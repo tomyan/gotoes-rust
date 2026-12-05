@@ -11,6 +11,7 @@ mod fill_tests;
 mod filter_contract_tests;
 mod refusal_tests;
 mod seam_tests;
+mod selection_tests;
 mod snapshot_tests;
 mod stream_error_tests;
 mod watermark_read_tests;

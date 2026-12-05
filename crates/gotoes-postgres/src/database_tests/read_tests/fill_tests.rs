@@ -237,3 +237,75 @@ async fn given_a_read_only_connection_then_each_fill_fails_naming_the_sequence_a
     }
     assert_eq!(table.count(&format!("seq = {at}")).await, 0);
 }
+
+// Go: persistedBound.covers (contiguity.go): a missing sequence at the
+// persisted watermark itself is passed over, as one below it is.
+#[tokio::test]
+async fn given_a_cached_watermark_below_a_sequence_erased_at_the_persisted_watermark_then_it_is_passed()
+ {
+    let table = ReadTable::new().await;
+    table.append("first").await;
+    assert_eq!(
+        table.ids(Vec::new(), QueryOptions::default()).await,
+        ["first"]
+    );
+    let loaded = Instant::now();
+    let mut want = vec!["first".to_owned()];
+    want.extend(table.append_batch("bulk", 999).await);
+    let erased = table.append("to-erase").await;
+    let second = table.other_store();
+    assert_eq!(
+        super::ids_of(&second, Vec::new(), QueryOptions::default())
+            .await
+            .len(),
+        1001
+    );
+    let sql = format!(
+        "SELECT (data->>'checkpoint_seq')::bigint FROM {} WHERE schema_type = 'gap_filled_checkpoint_v1'",
+        table.table
+    );
+    let checkpoint: i64 = table
+        .client
+        .query_one(&sql, &[])
+        .await
+        .expect("one checkpoint")
+        .get(0);
+    assert_eq!(checkpoint, erased.get());
+    table
+        .execute(&format!(
+            "DELETE FROM {{table}} WHERE seq = {}",
+            erased.get()
+        ))
+        .await;
+    assert!(
+        loaded.elapsed() < crate::persisted_watermark::WATERMARK_REFRESH,
+        "the setup outlasted the reader's cached persisted watermark, so this run cannot tell"
+    );
+    assert_eq!(table.ids(Vec::new(), QueryOptions::default()).await, want);
+    assert_eq!(table.count(&format!("seq = {}", erased.get())).await, 0);
+}
+
+// Go: gapFillError for a fill that fails other than as a refused write:
+// the read ends with it (unfilledOrFailure, ordered_reader_refusals.go).
+#[tokio::test]
+async fn given_a_fill_that_fails_otherwise_then_the_read_fails_naming_the_sequence() {
+    let table = ReadTable::new().await;
+    let held = with_a_hole(&table).await;
+    let at = held.seq;
+    held.rollback().await;
+    table
+        .execute(
+            "CREATE FUNCTION {table}_no_markers() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN IF NEW.schema_type = 'gap_marker_v1' THEN RAISE EXCEPTION 'no markers here'; END IF; RETURN NEW; END $$;
+             CREATE TRIGGER {table}_no_markers BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION {table}_no_markers()",
+        )
+        .await;
+    let failed = super::read_all(&table.store, Vec::new(), QueryOptions::default())
+        .await
+        .expect_err("the fill fails");
+    assert_eq!(
+        failed.to_string(),
+        format!("fill gap at sequence {at}: no markers here")
+    );
+    assert!(table.warnings().is_empty());
+}

@@ -102,8 +102,15 @@ async fn count_into(
 /// starting would, and its byte count.
 async fn counted_store(table: &ReadTable) -> (PostgresStore, Arc<AtomicU64>) {
     let (port, received) = counting_relay().await;
-    let mut config = cluster_config();
-    config.host("127.0.0.1").port(port);
+    // A new configuration: `host` adds a host to those a configuration
+    // has, and the cluster's is its Unix socket.
+    let cluster = cluster_config();
+    let mut config = tokio_postgres::Config::new();
+    config
+        .host("127.0.0.1")
+        .port(port)
+        .user(cluster.get_user().expect("the cluster's user"))
+        .dbname("postgres");
     (table.store_with(config), received)
 }
 

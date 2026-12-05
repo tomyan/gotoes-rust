@@ -233,3 +233,51 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     );
     held.commit().await;
 }
+
+// Go: advanceWatermark's fill directly above the watermark, which waits
+// for the transaction holding it (fillMissing with wait): no poll while
+// it waits.
+#[tokio::test]
+async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_in_its_fill_not_by_polling()
+ {
+    let table = ReadTable::new().await;
+    table.append("first").await;
+    let held = table.hold("held").await;
+    table.append("later").await;
+    let clock = StepClock::new(Duration::ZERO);
+    let store = PostgresStore::new(
+        pool_of(cluster_config(), 2),
+        cluster_config(),
+        table.table.clone(),
+    )
+    .with_clock(clock.clone());
+    let mut stream = store
+        .query_events(Vec::new(), QueryOptions::default())
+        .await;
+    let first = tokio::time::timeout(WAIT, next(&mut stream))
+        .await
+        .expect("in time");
+    assert_eq!(
+        first.expect("an item").expect("an event").event.metadata.id,
+        "first"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), next(&mut stream))
+            .await
+            .is_err()
+    );
+    assert!(clock.sleeps().is_empty(), "{:?}", clock.sleeps());
+    held.commit().await;
+    let held_read = tokio::time::timeout(WAIT, next(&mut stream))
+        .await
+        .expect("in time");
+    assert_eq!(
+        held_read
+            .expect("an item")
+            .expect("an event")
+            .event
+            .metadata
+            .id,
+        "held"
+    );
+}

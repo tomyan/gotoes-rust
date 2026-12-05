@@ -192,3 +192,37 @@ async fn given_an_append_while_the_builder_runs_then_it_does_not_wait_and_falls_
     let ids = table.ids(scope, QueryOptions::default()).await;
     assert_eq!(ids, ["source-1", "source-2", "between"]);
 }
+
+// Go: readSnapshot's QueryEvents with the append's filters: the builder
+// is given only the events they match.
+#[tokio::test]
+async fn given_filters_then_the_snapshot_holds_only_the_events_they_match() {
+    let table = ReadTable::new().await;
+    table
+        .store
+        .add_event(quote("out-of-scope", "delivery-9"))
+        .await
+        .expect("append");
+    table.append("in-scope").await;
+    let scope = vec![Filter::default().with_aggregate_ids(["delivery-1"])];
+    let snapshot = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&snapshot);
+    in_time(
+        table
+            .store
+            .append_event_from_snapshot(scope, move |events| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    let ids = drain(events)
+                        .await
+                        .into_iter()
+                        .map(|event| event.metadata.id);
+                    seen.lock().expect("lock").extend(ids);
+                    Ok::<_, std::convert::Infallible>(quote("rollup", "delivery-rollups"))
+                }
+            }),
+    )
+    .await
+    .expect("appended");
+    assert_eq!(*snapshot.lock().expect("lock"), ["in-scope"]);
+}
