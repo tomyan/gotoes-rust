@@ -1,6 +1,5 @@
-use serde::{Deserialize, Serialize};
-
 use super::EventSeqRef;
+use crate::fixture_tests::TransitionCompleted;
 
 // Go: TestEventSeqRef_JSONMarshaling (internal/event/event_seq_ref_test.go).
 #[test]
@@ -16,16 +15,6 @@ fn given_a_reference_when_encoded_and_decoded_then_it_is_its_batch_index_as_an_o
     assert_eq!(encoded, r#"{"batch_index":1}"#);
     assert_eq!(decoded.get(), 1);
     assert_eq!(decoded, reference);
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[expect(
-    non_snake_case,
-    reason = "the field names are Go's, which the JSON keeps"
-)]
-struct TransitionCompleted {
-    TransitionID: String,
-    DomainEventSeq: EventSeqRef,
 }
 
 // Go: TestEventSeqRef_InStruct (internal/event/event_seq_ref_test.go).

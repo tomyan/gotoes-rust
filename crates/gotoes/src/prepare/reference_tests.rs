@@ -7,16 +7,14 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
-use time::OffsetDateTime;
-use time::macros::datetime;
 
+use super::tests::prepare_using;
 use crate::error::{StoreError, StoreErrorKind};
 use crate::{
     DrawMarkerError, EventParams, EventSeqRef, Payload, PrepareCause, PrepareError, PreparedEvent,
     SeqRefError, SeqRefMarker, SeqRefMarkers,
 };
 
-const NOW: OffsetDateTime = datetime!(2026-12-04 09:30:00 UTC);
 pub(super) const MARKER_A: i64 = 1_234_567_890_123_456;
 pub(super) const MARKER_B: i64 = 6_543_210_987_654_321;
 
@@ -43,11 +41,9 @@ pub(super) fn prepare_with<P: Payload>(
     draws: &Cell<usize>,
 ) -> Result<PreparedEvent, PrepareError> {
     let params = EventParams::new("a", "1", payload);
-    PreparedEvent::prepare(
+    prepare_using(
         position,
         params,
-        "default",
-        NOW,
         &mut SeqRefMarkers::new(spent_markers(values, draws)),
     )
 }
@@ -223,14 +219,8 @@ fn given_a_marker_source_that_fails_when_prepared_then_refuses_naming_the_event(
     let mut markers = SeqRefMarkers::new(|| Err(SourceError::Entropy(EntropyUnavailable)));
 
     // When
-    let error = PreparedEvent::prepare(
-        1,
-        EventParams::new("a", "1", payload),
-        "default",
-        NOW,
-        &mut markers,
-    )
-    .expect_err("refused");
+    let error =
+        prepare_using(1, EventParams::new("a", "1", payload), &mut markers).expect_err("refused");
 
     // Then
     assert_eq!(

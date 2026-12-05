@@ -334,9 +334,9 @@ New entries:
 10. `gotoes-postgres`: delete the re-exports of `gotoes::{EventKey, PreparedEvent}` in `append/prepared.rs:16` and `append.rs:51-53`, and import from `gotoes` (finding 66). Refactor now, low. Rename the parameter `table` of `append_statement_sql.rs:181` to `table_name` (finding 56's remnant). Tidy now.
 11. Tests (finding 67), test-only:
     - build the `gotoes-postgres` append fixtures with `PreparedEvent::prepare` from Go's payload types (`append/tests.rs:15`, `database_tests/append_tests.rs:227,241`, `order_tests.rs:137`, `duplicate_tests.rs:143`);
-    - give the two `fixed_markers` (`seq_ref/markers_tests.rs:20`, `prepare/reference_tests.rs:24`) different names or one home;
-    - define `TransitionCompleted` once (`payload/tests.rs:26`, `prepare/resolve_tests.rs:18`);
-    - keep one `prepare` helper for the `prepare` tests (`prepare/tests.rs:48`, `reference_tests.rs:38`).
+    - give the two `fixed_markers` (`seq_ref/markers_tests.rs:20`, `prepare/reference_tests.rs:24`) different names or one home; **done** by slice I6: `repeating_markers` and `spent_markers`;
+    - define `TransitionCompleted` once (`payload/tests.rs:26`, `prepare/resolve_tests.rs:18`); **done** by slice I6, in `src/fixture_tests.rs`;
+    - keep one `prepare` helper for the `prepare` tests (`prepare/tests.rs:48`, `reference_tests.rs:38`). **Done** by slice I6: `prepare/tests.rs`'s `prepare_using`, which `prepare` and `prepare_with` call.
 12. `PreparedEvent::prepare` takes five arguments, four of them the store's batch context (`gotoes/src/prepare.rs:97`). Group them, for example in a `BatchPreparation` holding the default owner, the time and the marker source, while the row (`MAPPING.md:155`) is proposed; slice E2b is the natural place (finding 68). Founder.
 
 ## 2026-12-05, slice I6

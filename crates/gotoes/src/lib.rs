@@ -38,6 +38,8 @@ mod error;
 mod event;
 mod filter;
 #[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
 mod generated_tests;
 mod go_quote;
 mod health;

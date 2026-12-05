@@ -8,21 +8,8 @@ use std::cell::Cell;
 use serde::Serialize;
 
 use super::reference_tests::{MARKER_A, MARKER_B, MarkerNested, prepare_with, without_spans};
+use crate::fixture_tests::TransitionCompleted;
 use crate::{EventSeqRef, Payload, PrepareCause};
-
-#[derive(Debug, Serialize)]
-#[expect(
-    non_snake_case,
-    reason = "the field names are Go's test's, which the JSON keeps"
-)]
-struct TransitionCompleted {
-    TransitionID: String,
-    DomainEventSeq: EventSeqRef,
-}
-
-impl Payload for TransitionCompleted {
-    const SCHEMA_TYPE: &'static str = "transition_completed_v1";
-}
 
 // Go: TestResolveSeqRefs_SimpleStruct (internal/registry/seq_ref_test.go).
 #[test]

@@ -48,13 +48,22 @@ fn prepare<P: Payload>(
     position: usize,
     params: EventParams<P>,
 ) -> Result<PreparedEvent, PrepareError> {
-    PreparedEvent::prepare(
-        position,
-        params,
-        "shipper-1",
-        NOW,
-        &mut SeqRefMarkers::new(no_draws),
-    )
+    prepare_using(position, params, &mut SeqRefMarkers::new(no_draws))
+}
+
+/// The one way these tests prepare an event: at `position`, for the
+/// default owner `shipper-1`, at `NOW`, with markers from `markers`.
+pub(super) fn prepare_using<P, S, E>(
+    position: usize,
+    params: EventParams<P>,
+    markers: &mut SeqRefMarkers<S>,
+) -> Result<PreparedEvent, PrepareError>
+where
+    P: Payload,
+    S: FnMut() -> Result<i64, E>,
+    E: From<DrawMarkerError> + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    PreparedEvent::prepare(position, params, "shipper-1", NOW, markers)
 }
 
 fn refusal<P: Payload>(position: usize, params: EventParams<P>) -> PrepareError {
