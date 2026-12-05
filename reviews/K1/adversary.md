@@ -1,21 +1,22 @@
-Commit: aba12fe3075c9b2620d3121ef2d9a96904b94c9b
+Commit: 543ed343013a0f1f04072cfafed0f69519e99452
 Verdict: capped
 
 Test adversary, round 2 of at most two, for slice K1 (`crates/gotoes-client`).
 
-The work was done on `b5feaac7c7abf240f52641f2e62148367d82a5d8`. Three merges of origin/main, one rename and one addition followed:
+The work was done on `b5feaac7c7abf240f52641f2e62148367d82a5d8`. Three merges of origin/main, one rename and two later commits followed:
 
 - `3358f31` (`ea462d8`, slice M1): `git diff b5feaac 3358f31 -- crates/gotoes-client` is empty, and the only other change is a new `gotoes-memorystore` entry in `Cargo.lock`.
 - `af9a761` (`7d85a78`, tidy-T6): `git diff 3358f31 af9a761 -- crates/gotoes-client` is also empty. This merge does change `gotoes-protocol`, which the client uses, so I re-checked the result. In a worktree of `af9a761`, the client's tests pass (74 of 74), and C1 and C2 below were applied again: both still pass all 74 tests.
 - `199ef83` (`9dfc22e`): `git diff af9a761 199ef83 --stat` lists only `FACTORY.md`, `TIDY.md` and `scripts/check`. Nothing under `crates/`, `Cargo.toml` or `Cargo.lock` changed. The `scripts/check` change adds a clippy stage for `gotoes-postgres` without its default feature. The `TIDY.md` change is to an entry about `gotoes-postgres` and leaves item 10 of "2026-12-05, slice K1" as it was. No code or test the client runs changed, so I did not run the tests again.
 - `2522af8` merges main `e162f16` (slice A8, the store traits in `gotoes`, which the client uses). `13d347d` then renames `Client::get_event_by_seq` to `Client::event_by_seq`. `git diff 199ef83 13d347d -- crates/gotoes-client` holds only that rename: in `public-surface.txt`, `src/client.rs`, `src/read.rs` and `tests/client/read.rs`, seven lines each way. Because `gotoes` changed, I re-checked in a worktree of `13d347d`: the client's tests pass (74 of 74), and C1 and C2 below, applied again, both still pass all 74 tests. C2's method is now `event_by_seq`.
 - `aba12fe` adds code: `StoreError::existing_seq` on `Refusal` (the `sequence` of `event_already_exists` or `idempotency_conflict`, when 1 or above) and on `Error` (forwarded to the error held), with two new tests and an extended kinds table in `tests/client/errors.rs`. In a worktree of `aba12fe`, the client's tests pass (76 of 76), and C1 and C2, applied again, both still pass all 76 tests. The new code was attacked as well (section "existing_seq, added at aba12fe").
+- `543ed34` changes no library code. `git diff aba12fe 543ed34 -- crates` holds a reworded doc example in `src/refusal.rs` and two added `existing_seq` assertions in the ported idempotency tests in `tests/client/append.rs`. The rest of the commit is a wording fix in `TIDY.md`. In a worktree of `543ed34`, the client's tests pass (76 of 76), and C1 and C2, applied again, both still pass all 76 tests.
 
-The results below therefore apply to `aba12fe`. This check is not a third round. C1 and C2 are recorded in `TIDY.md`, "2026-12-05, slice K1", item 10.
+The results below therefore apply to `543ed34`. This check is not a third round. C1 and C2 are recorded in `TIDY.md`, "2026-12-05, slice K1", item 10.
 
-Each attempt was applied alone to a worktree of `b5feaac` and run with `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client --no-fail-fast`. The unchanged commit passes all 74 tests.
+In the round-2 run, each attempt was applied alone to a worktree of `b5feaac` and run with `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client --no-fail-fast`; `b5feaac` unchanged passed all 74 of its tests. The later checks above used the same command.
 
-Result: every round-1 survivor is now refused. Of the new attempts, two pass: one of class (a) and one of class (b).
+Result of the round-2 run: every round-1 survivor was refused, and of that run's new attempts two passed, one of class (a) and one of class (b). Both still pass at `543ed34`. No attempt on the `existing_seq` code added at `aba12fe` passed.
 
 ## Round-1 survivors, re-run
 
