@@ -35,6 +35,7 @@
 //! # Ok::<(), gotoes_authorise::ReadFilterError>(())
 //! ```
 
+mod adapters;
 mod error;
 mod filter_map;
 mod read_filters;
