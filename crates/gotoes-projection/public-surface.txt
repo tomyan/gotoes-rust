@@ -1,0 +1,230 @@
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Scope(ScopeError),
+src/error.rs: WriterConfig(WriterConfigError),
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {}
+src/error.rs: impl From<ScopeError> for Error {
+src/error.rs: impl From<WriterConfigError> for Error {
+src/fold/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/fold/error.rs: #[non_exhaustive]
+src/fold/error.rs: pub struct ReduceError<E> {
+src/fold/error.rs: pub seq: Seq,
+src/fold/error.rs: pub source: E,
+src/fold/error.rs: impl<E: fmt::Display> fmt::Display for ReduceError<E> {
+src/fold/error.rs: impl<E: Error + 'static> Error for ReduceError<E> {
+src/fold/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/fold/error.rs: #[non_exhaustive]
+src/fold/error.rs: pub enum FoldError<E, R> {
+src/fold/error.rs: Stream(E),
+src/fold/error.rs: Reduce(ReduceError<R>),
+src/fold/error.rs: impl<E, R> From<ReduceError<R>> for FoldError<E, R> {
+src/fold/error.rs: impl<E: fmt::Display, R: fmt::Display> fmt::Display for FoldError<E, R> {
+src/fold/error.rs: impl<E, R> Error for FoldError<E, R>
+src/fold/error.rs: where
+src/fold/error.rs: E: Error + 'static,
+src/fold/error.rs: R: Error + 'static,
+src/fold/error.rs: {
+src/fold/error.rs: impl<E, R> StoreError for FoldError<E, R>
+src/fold/error.rs: where
+src/fold/error.rs: E: StoreError + 'static,
+src/fold/error.rs: R: Error + 'static,
+src/fold/error.rs: {
+src/fold/error.rs: impl<E, R> FoldError<E, R>
+src/fold/error.rs: where
+src/fold/error.rs: E: StoreError + 'static,
+src/fold/error.rs: R: Error + 'static,
+src/fold/error.rs: {
+src/fold.rs: pub use error::{FoldError, ReduceError};
+src/fold.rs: pub struct Fold<R: Reducer> {
+src/fold.rs: impl<R: Reducer> Fold<R> {
+src/fold.rs: #[must_use]
+src/fold.rs: pub fn new(reducer: R) -> Self {
+src/fold.rs: #[must_use]
+src/fold.rs: pub const fn state(&self) -> &R::State {
+src/fold.rs: #[must_use]
+src/fold.rs: pub const fn position(&self) -> Option<Seq> {
+src/fold.rs: #[must_use]
+src/fold.rs: pub fn into_state(self) -> R::State {
+src/fold.rs: pub fn apply(&mut self, event: &Event) -> Result<(), ReduceError<R::Error>> {
+src/fold.rs: pub async fn apply_stream<St, E>(&mut self, events: St) -> Result<(), FoldError<E, R::Error>>
+src/fold.rs: where
+src/fold.rs: St: Stream<Item = Result<StreamEvent, E>>,
+src/fold.rs: {
+src/fold.rs: impl<R> Clone for Fold<R>
+src/fold.rs: where
+src/fold.rs: R: Reducer + Clone,
+src/fold.rs: R::State: Clone,
+src/fold.rs: {
+src/fold.rs: impl<R> fmt::Debug for Fold<R>
+src/fold.rs: where
+src/fold.rs: R: Reducer + fmt::Debug,
+src/fold.rs: R::State: fmt::Debug,
+src/fold.rs: {
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use fold::{Fold, FoldError, ReduceError};
+src/lib.rs: pub use loader::{FastLoadError, Loader};
+src/lib.rs: pub use reducer::Reducer;
+src/lib.rs: pub use rollup::{Rollup, RollupState};
+src/lib.rs: pub use rollup_id::rollup_id;
+src/lib.rs: pub use scope::{ProjectionScope, ScopeError};
+src/lib.rs: pub use writer::{WriteError, WriteResult, Writer, WriterConfig, WriterConfigError};
+src/loader/error.rs: #[derive(Debug, Clone)]
+src/loader/error.rs: #[non_exhaustive]
+src/loader/error.rs: pub enum FastLoadError<E> {
+src/loader/error.rs: ReadRollup(E),
+src/loader/error.rs: DecodeRollup(Arc<serde_json::Error>),
+src/loader/error.rs: RollupThroughSeq {
+src/loader/error.rs: through_seq: i64,
+src/loader/error.rs: seq: Seq,
+src/loader/error.rs: },
+src/loader/error.rs: impl<E: fmt::Display> fmt::Display for FastLoadError<E> {
+src/loader/error.rs: impl<E: Error + 'static> Error for FastLoadError<E> {
+src/loader/error.rs: impl<E> StoreError for FastLoadError<E>
+src/loader/error.rs: where
+src/loader/error.rs: E: StoreError + 'static,
+src/loader/error.rs: {
+src/loader/error.rs: impl<E> FastLoadError<E>
+src/loader/error.rs: where
+src/loader/error.rs: E: StoreError + 'static,
+src/loader/error.rs: {
+src/loader.rs: pub use error::FastLoadError;
+src/loader.rs: pub struct Loader<S: EventStore, R: Reducer> {
+src/loader.rs: impl<S: EventStore, R: Reducer> Loader<S, R> {
+src/loader.rs: pub async fn fast_load(
+src/loader.rs: store: &S,
+src/loader.rs: reducer: R,
+src/loader.rs: scope: &ProjectionScope,
+src/loader.rs: ) -> Result<Self, FastLoadError<S::Error>>
+src/loader.rs: where
+src/loader.rs: R::State: RollupState,
+src/loader.rs: {
+src/loader.rs: #[must_use]
+src/loader.rs: pub const fn state(&self) -> &R::State {
+src/loader.rs: #[must_use]
+src/loader.rs: pub const fn position(&self) -> Option<Seq> {
+src/loader.rs: pub async fn next(&mut self) -> Option<Result<StreamState, FoldError<S::Error, R::Error>>> {
+src/loader.rs: impl<S, R> fmt::Debug for Loader<S, R>
+src/loader.rs: where
+src/loader.rs: S: EventStore,
+src/loader.rs: R: Reducer + fmt::Debug,
+src/loader.rs: R::State: fmt::Debug,
+src/loader.rs: {
+src/reducer.rs: pub trait Reducer {
+src/reducer.rs: type State;
+src/reducer.rs: type Error;
+src/reducer.rs: fn initial(&self) -> Self::State;
+src/reducer.rs: fn reduce(&self, state: &Self::State, event: &Event) -> Result<Self::State, Self::Error>;
+src/reducer.rs: impl<R: Reducer + ?Sized> Reducer for &R {
+src/rollup.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/rollup.rs: pub struct Rollup<S> {
+src/rollup.rs: pub projection: String,
+src/rollup.rs: pub version: NonZeroU32,
+src/rollup.rs: pub through_seq: Option<Seq>,
+src/rollup.rs: pub state: S,
+src/rollup.rs: impl<S: Serialize> Serialize for Rollup<S> {
+src/rollup.rs: impl<'de, S: Deserialize<'de>> Deserialize<'de> for Rollup<S> {
+src/rollup.rs: pub trait RollupState: Serialize + DeserializeOwned {
+src/rollup.rs: const ROLLUP_SCHEMA_TYPE: &'static str;
+src/rollup.rs: impl<S: RollupState> Payload for Rollup<S> {
+src/rollup_id.rs: #[must_use]
+src/rollup_id.rs: pub fn rollup_id(
+src/rollup_id.rs: projection: &str,
+src/rollup_id.rs: version: NonZeroU32,
+src/rollup_id.rs: owner: &str,
+src/rollup_id.rs: through_seq: Option<Seq>,
+src/rollup_id.rs: ) -> String {
+src/scope.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/scope.rs: pub struct ProjectionScope {
+src/scope.rs: impl ProjectionScope {
+src/scope.rs: #[must_use]
+src/scope.rs: pub fn owner(&self) -> &str {
+src/scope.rs: #[must_use]
+src/scope.rs: pub fn namespace(&self) -> &str {
+src/scope.rs: #[must_use]
+src/scope.rs: pub fn aggregate_type(&self) -> &str {
+src/scope.rs: #[must_use]
+src/scope.rs: pub fn aggregate_id(&self) -> &str {
+src/scope.rs: #[must_use]
+src/scope.rs: pub fn source_schema_types(&self) -> &[String] {
+src/scope.rs: #[must_use]
+src/scope.rs: pub const fn filter(&self) -> &Filter {
+src/scope.rs: impl TryFrom<Filter> for ProjectionScope {
+src/scope.rs: impl From<ProjectionScope> for Filter {
+src/scope.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/scope.rs: #[non_exhaustive]
+src/scope.rs: pub enum ScopeError {
+src/scope.rs: Owner,
+src/scope.rs: Namespace,
+src/scope.rs: AggregateType,
+src/scope.rs: AggregateId,
+src/scope.rs: NoSourceSchemaTypes,
+src/scope.rs: EmptySourceSchemaType,
+src/scope.rs: impl fmt::Display for ScopeError {
+src/scope.rs: impl std::error::Error for ScopeError {}
+src/writer/config.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/writer/config.rs: pub struct WriterConfig {
+src/writer/config.rs: impl WriterConfig {
+src/writer/config.rs: pub fn new(
+src/writer/config.rs: projection: impl Into<String>,
+src/writer/config.rs: version: NonZeroU32,
+src/writer/config.rs: scope: ProjectionScope,
+src/writer/config.rs: origin: Origin,
+src/writer/config.rs: ) -> Result<Self, WriterConfigError> {
+src/writer/config.rs: #[must_use]
+src/writer/config.rs: pub fn projection(&self) -> &str {
+src/writer/config.rs: #[must_use]
+src/writer/config.rs: pub const fn version(&self) -> NonZeroU32 {
+src/writer/config.rs: #[must_use]
+src/writer/config.rs: pub const fn scope(&self) -> &ProjectionScope {
+src/writer/config.rs: #[must_use]
+src/writer/config.rs: pub const fn origin(&self) -> &Origin {
+src/writer/config.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/writer/config.rs: #[non_exhaustive]
+src/writer/config.rs: pub enum WriterConfigError {
+src/writer/config.rs: EmptyProjection,
+src/writer/config.rs: EmptyOriginActor,
+src/writer/config.rs: impl fmt::Display for WriterConfigError {
+src/writer/config.rs: impl std::error::Error for WriterConfigError {}
+src/writer/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/writer/error.rs: pub struct WriteResult<S> {
+src/writer/error.rs: pub seq: Seq,
+src/writer/error.rs: pub rollup: Rollup<S>,
+src/writer/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/writer/error.rs: #[non_exhaustive]
+src/writer/error.rs: pub enum WriteError<E, R> {
+src/writer/error.rs: Store(E),
+src/writer/error.rs: Fold(FoldError<E, R>),
+src/writer/error.rs: impl<E: fmt::Display, R: fmt::Display> fmt::Display for WriteError<E, R> {
+src/writer/error.rs: impl<E, R> Error for WriteError<E, R>
+src/writer/error.rs: where
+src/writer/error.rs: E: Error + 'static,
+src/writer/error.rs: R: Error + 'static,
+src/writer/error.rs: {
+src/writer/error.rs: impl<E, R> StoreError for WriteError<E, R>
+src/writer/error.rs: where
+src/writer/error.rs: E: StoreError + 'static,
+src/writer/error.rs: R: Error + 'static,
+src/writer/error.rs: {
+src/writer/error.rs: impl<E, R> WriteError<E, R>
+src/writer/error.rs: where
+src/writer/error.rs: E: StoreError + 'static,
+src/writer/error.rs: R: Error + 'static,
+src/writer/error.rs: {
+src/writer.rs: pub use config::{WriterConfig, WriterConfigError};
+src/writer.rs: pub use error::{WriteError, WriteResult};
+src/writer.rs: pub struct Writer<S, R> {
+src/writer.rs: impl<S: ConsistentSnapshotStore, R: Reducer> Writer<S, R> {
+src/writer.rs: #[must_use]
+src/writer.rs: pub fn new(store: S, reducer: R, config: WriterConfig) -> Self {
+src/writer.rs: #[must_use]
+src/writer.rs: pub const fn config(&self) -> &WriterConfig {
+src/writer.rs: pub async fn write(&self) -> Result<WriteResult<R::State>, WriteError<S::Error, R::Error>>
+src/writer.rs: where
+src/writer.rs: R: Send + Sync,
+src/writer.rs: R::State: RollupState + Clone + Send + Sync + 'static,
+src/writer.rs: R::Error: Send,
+src/writer.rs: {
+src/writer.rs: impl<S: fmt::Debug, R: fmt::Debug> fmt::Debug for Writer<S, R> {

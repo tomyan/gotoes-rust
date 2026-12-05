@@ -106,7 +106,11 @@ src/server.rs: pub fn new(store: Arc<S>) -> Self {
 src/server.rs: #[must_use]
 src/server.rs: pub fn with_limits(self, limits: RequestLimits) -> Self {
 src/server.rs: #[must_use]
+src/server.rs: pub fn with_stream_settings(self, settings: StreamSettings) -> Self {
+src/server.rs: #[must_use]
 src/server.rs: pub fn limits(&self) -> RequestLimits {
+src/server.rs: #[must_use]
+src/server.rs: pub fn stream_settings(&self) -> &StreamSettings {
 src/server.rs: pub fn into_router(self) -> Router {
 src/server.rs: impl<S> Clone for Server<S> {
 src/server.rs: impl<S> fmt::Debug for Server<S> {
