@@ -1,21 +1,17 @@
-Commit: 4ebe992fee8211424c26768f18d5f6899ce165d5
+Commit: 210248dc5cc4306dc1d9652172a3b059434a4769
 Verdict: pass
 
-This is the confirm pass of the cold review of slice M1, on 4ebe992. The pass at 7c0c599f9cb793c3e7ff72386df5b0e9538da52d had no findings, and its verdict was pass. This pass checks `git diff 7c0c599 4ebe992`. That diff changes `crates/gotoes-memorystore/src/store.rs`, `append/tests.rs` and `reviews/M1`.
+This is the confirm pass of the cold review of slice M1, on the merge of origin/main 7c6238d (slice C2) into the slice. The pass at 4ebe992fee8211424c26768f18d5f6899ce165d5 had no findings, and its verdict was pass.
 
 `CARGO_BUILD_JOBS=4 scripts/check full` exits 0 ("full gate passed").
 
-## Changes
+## The merge
 
-- **`store.rs`.** `with_marker_source` (`store.rs:95-100`) now builds `Self { markers, ..Self::default() }`, and `Default` (`store.rs:122-131`) is unchanged from 7c0c599.
-  - **What each constructor builds.** `new` passes `Arc::new(random_seq_ref_marker)` to `with_marker_source`, so `new()` and `default()` build the same value: an empty state and the random marker source. The `MAPPING.md` row's "`impl Default` (the same store as `new`)" still holds.
-  - **The fixed source in tests.** A store built through `with_marker_source` keeps the source it is given, because the source given overrides the default's. The default's own `Arc` is dropped unused.
-  - **No call cycle.** `Default` calls no other constructor, so there is no cycle, under any mutant of `new` or `with_marker_source` either.
-  - **The doc comment.** "`new` and its private constructor start from it, and it calls neither" is what the code does.
-- **`append/tests.rs:337-375`.** Two default stores are separate:
-  - references in a batch on one resolve to that batch's sequences;
-  - the other store is empty and starts at sequence 1.
+- **The memory store.** `git diff 4ebe992 210248d -- crates/gotoes-memorystore crates/gotoes` is empty. The memory store and the `gotoes` crate it depends on are unchanged.
+- **`MAPPING.md`.** The diff touches only area C: the `authorise.Client` row and the new section "Write scope, origin, read scope and filter/map (slice C2)". The section "Store core (slice M1)" is unchanged, and nothing in C2's rows names an item of the memory store.
+- **`TIDY.md`.** It adds "2026-12-05, slice C2" and leaves "2026-12-05, slice M1" as it was at 4ebe992.
+- **`Cargo.lock`.** It adds `time` to one package's dependencies, which is C2's. The memory store's dependencies are unchanged.
 
-  The expected text `"accepts":{"batch_index":N}` is the encoding the earlier batch test reads back (`batch_tests.rs`). The test adds coverage and loosens nothing.
+Every statement checked at 4ebe992 still holds.
 
 No findings.
