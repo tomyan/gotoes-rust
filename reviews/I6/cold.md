@@ -1,7 +1,48 @@
-Commit: dd367a71cb905a682e12074e5eb43e6ca8a9ee83
-Verdict: pass
+Commit: 64c0d22ceee2228b22c7fa30af8cf8f57d3ed463
+Verdict: fail
 
-## Confirm pass at `dd367a7`
+## Confirm pass on the merge `64c0d22`
+
+`64c0d22` merges `origin/main` at `e2e18a6` (slices I3 and T5) into `slice-I6` at `916b998`. Between `dd367a7` and `916b998` there are only three commits, and they change only `reviews/I6/`.
+
+### How the merge was checked
+
+- **Each side's changes, line by line.** For every file outside `reviews/`, the sorted added and removed lines were compared in two pairs:
+  - slice I6's own diff (`git diff a2189b5 916b998`) against what the merge adds to main (`git diff e2e18a6 64c0d22`);
+  - main's diff (`git diff a2189b5 e2e18a6`) against what the merge adds to slice I6 (`git diff 916b998 64c0d22`).
+
+  Both pairs touch the same files, and their lines are the same in every file but one, `crates/gotoes-postgres/src/append/prepared.rs`. In the other three files both sides changed (`MAPPING.md`, `TIDY.md`, `database_tests/append_tests/order_tests.rs`), neither side lost a line.
+- **`prepared.rs`.** Line 11 is `use gotoes::{EventKey, PreparedEvent, seq_refs_as_written};`. That combines main's T5 change (import `EventKey` and `PreparedEvent` from `gotoes`, with the crate's re-exports removed) with I6's change (`seq_refs_as_written` in place of `patch_seq_ref_markers`). The body, `prepare_batch_event` (`:83-92`), is I6's call to `seq_refs_as_written(..., position)`, word for word.
+- **`TIDY.md`.** `git show --remerge-diff 64c0d22` shows the following:
+  - Entries 1, 3, 4, 5 and 10 of "2026-12-05, factoring review cbd0def" are main's (T5).
+  - Entries 2 and 9 carry I6's "**Done** by slice I6".
+  - Entry 11 keeps I6's two "done" marks.
+  - The sections "2026-12-05, slice I6", "slice I3" and "branch tidy-T5" are all present, and their text is unchanged.
+- **Main's code that uses items I6 changed.** Main does not touch `crates/gotoes`. Where main's diff uses `gotoes` items, it moves `use` lines only, from `crate::append::{EventKey, PreparedEvent}` to `gotoes::`, with `Origin`, `SeqRefMarker`, `SeqRefError`, `IdempotencyConflictReason`, `patch_seq_ref_markers` and `find_seq_ref_markers` named unchanged.
+  - Main's diff contains no `Filter`, `Owners`, `EventMetadata`, `check_reserved_key`, marker-error or `idempotency_conflict_reason` code.
+  - Main's new `gotoes-server` and `gotoes-protocol` code uses `Seq`, `QueryOptions`, `Start`, `Delivery`, `HistoricalRead`, `StoreError` and `StoreErrorKind`. Slice I6 changes none of these.
+  - Main's only use of `patch_seq_ref_markers` is the conflicting import, and the merge replaced it.
+  - `public-items.txt` and `public-surface.txt` merged with no conflict, and the gate checks them.
+- **Stale names.** None of `OWNER_WILDCARD`, `refuse_reserved_key` or the old marker variants appears in `crates/`. Where `MAPPING.md` and `TIDY.md` name them, they do so only as history.
+- **Gate.** `scripts/check full` at `64c0d22`:
+  - The first run failed in the tests step: three tests got SIGTERM at the 30-second budget (`Summary [29.226s] 746/1069`). At the time, another `cargo`/`rustc` build was running on the machine, with load average 8.3 on 4 CPUs.
+  - Run again once the machine was idle, the gate ended with "full gate passed", exit code 0.
+
+  I take the first failure as caused by load, not by the merge. The lead may wish to rerun the gate once more to confirm.
+
+### Findings
+
+1. **`TIDY.md:349`** ("2026-12-05, slice I6", item 4) cites lines that are wrong after the merge. It says `gotoes-protocol` builds `ErasureConfig` with struct literals at `src/append.rs:120,139` and `src/time_text.rs:49`. Those numbers were true at `dd367a7`. T5's `time_text` refactor moved the literals, and at `64c0d22` they are at `src/append.rs:117,136` and `src/time_text.rs:66` (`git grep -n "ErasureConfig {" 64c0d22 -- crates/gotoes-protocol/src`). Correct the line numbers, or cite the functions instead.
+2. **`MAPPING.md:17`** (the `ErasureConfig` row) and **`TIDY.md:349`** give a reason that no longer holds. They leave `ErasureConfig` exhaustive because "slice I3 is changing that crate at the same time" / "slice I3 is changing that crate now". With this merge, slice I3 is on main and in this branch, so the reason as written is false.
+   - The plan still stands: the next slice that changes `gotoes-protocol` adds the attribute.
+   - What has changed is the reason that this slice does not add it. That reason now has to be something like "slice I6 does not change `gotoes-protocol`", or the slice adds `#[non_exhaustive]` and `ErasureConfig::at` now, which is what `reviews/I6/rows.md` finding 6 asked for.
+   - Rewording is the smaller change. Adding the attribute changes public API and needs the row's change approved.
+
+Neither finding changes behaviour. Both are statements that the merge made untrue. Slice I6's behaviour, rows and public items are otherwise intact after the merge, and the conflicts are resolved correctly.
+
+## Earlier round: confirm pass at `dd367a7` (verdict pass)
+
+
 
 The first round reviewed `a0e5fe7`. This confirm pass reviews `dd367a7`. It checked `git diff a0e5fe7 dd367a7 -- . ':!reviews'`, and that diff changes only these places:
 
