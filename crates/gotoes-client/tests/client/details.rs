@@ -145,8 +145,27 @@ async fn given_a_value_the_type_cannot_hold_then_there_is_no_detail_and_the_kind
         let error = refused(status, fields).await;
         assert_eq!(error.detail(), None, "{fields}");
         assert_eq!(error.kind(), kind, "{fields}");
-        assert_eq!(error.conflict_reason(), None, "{fields}");
     }
+}
+
+// The cold review of slice B2: the reason is read from the body, so a
+// conflict whose sequence the type cannot hold still gives its known
+// reason, and one with another reason gives none.
+#[tokio::test]
+async fn given_a_conflict_whose_detail_cannot_be_held_then_only_a_known_reason_is_given() {
+    let below = r#""kind":"idempotency_conflict","sequence":-1,"reason":"payload differs""#;
+    let error = refused(409, below).await;
+    assert_eq!(error.detail(), None);
+    assert_eq!(
+        error.conflict_reason(),
+        Some(IdempotencyConflictReason::PayloadDiffers)
+    );
+    let other = r#""kind":"idempotency_conflict","sequence":7,"reason":"carrier differs""#;
+    assert_eq!(refused(409, other).await.conflict_reason(), None);
+    assert_eq!(
+        refused(500, r#""kind":"internal""#).await.conflict_reason(),
+        None
+    );
 }
 
 // The rows review of slice B2: a conflict whose reason is not one of Go's

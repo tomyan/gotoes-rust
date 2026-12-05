@@ -96,7 +96,7 @@ impl fmt::Display for StoreErrorKind {
 /// compares it with one kind. There is one `is_*` method for each of Go's
 /// sentinel errors and one for each of Go's functions
 /// `IsEventAlreadyExists` and `IsIdempotencyConflict`; the data those carry
-/// is on the concrete error.
+/// is read through [`detail`](Self::detail).
 ///
 /// # Examples
 ///

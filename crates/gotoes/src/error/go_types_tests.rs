@@ -250,3 +250,42 @@ fn given_a_wrapped_read_error_then_its_detail_is_the_held_one() {
         Some(StoreErrorDetail::ReplicaBehind(&behind))
     );
 }
+
+/// Whether `detail` lends exactly `held`, not a copy of it.
+fn lends(detail: Option<StoreErrorDetail<'_>>, held: &EventAlreadyExists) -> bool {
+    matches!(detail, Some(StoreErrorDetail::EventAlreadyExists(lent)) if std::ptr::eq(lent, held))
+}
+
+// Go: TestIsEventAlreadyExists ("with ErrEventAlreadyExists",
+// `assert.Same`), TestIsEventAlreadyExists_GivenAWrappedPointer_WhenClassified_ThenReturnsThatSamePointer
+// and TestIsIdempotencyConflict_GivenAConflict_WhenInspected_ThenReturnsItsTypedFields:
+// the error found is the one held, not a copy.
+#[test]
+fn given_an_error_held_directly_once_or_twice_then_detail_lends_that_value() {
+    let direct = EventAlreadyExists::new(Some(seq(100)));
+    assert!(lends(direct.detail(), &direct));
+
+    let once = Backoff::Stream(EventAlreadyExists::new(Some(seq(3))));
+    let Backoff::Stream(held) = &once else {
+        panic!("held")
+    };
+    assert!(lends(once.detail(), held));
+
+    let twice: SnapshotError<Backoff<EventAlreadyExists>, std::fmt::Error> =
+        SnapshotError::Store(Backoff::Stream(EventAlreadyExists::new(Some(seq(3)))));
+    let SnapshotError::Store(Backoff::Stream(held)) = &twice else {
+        panic!("held")
+    };
+    assert!(lends(twice.detail(), held));
+    assert!(!lends(
+        twice.detail(),
+        &EventAlreadyExists::new(Some(seq(3)))
+    ));
+
+    let conflict =
+        IdempotencyConflict::new(Some(seq(42)), IdempotencyConflictReason::SchemaTypeDiffers);
+    let Some(StoreErrorDetail::IdempotencyConflict(lent)) = conflict.detail() else {
+        panic!("a conflict")
+    };
+    assert!(std::ptr::eq(lent, &raw const conflict));
+}

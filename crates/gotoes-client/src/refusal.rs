@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind};
+use gotoes::{IdempotencyConflictReason, Seq, StoreError, StoreErrorDetail, StoreErrorKind};
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use http::StatusCode;
 
@@ -105,6 +105,16 @@ impl StoreError for Refusal {
         match self.body.kind {
             ErrorKind::EventAlreadyExists { sequence, .. }
             | ErrorKind::IdempotencyConflict { sequence, .. } => Seq::try_from(sequence).ok(),
+            _ => None,
+        }
+    }
+
+    /// The `reason` of an `idempotency_conflict` body when it is one of
+    /// Go's two, whatever its `sequence`; `None` for another reason and for
+    /// every other kind.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        match &self.body.kind {
+            ErrorKind::IdempotencyConflict { reason, .. } => reason.known().copied(),
             _ => None,
         }
     }

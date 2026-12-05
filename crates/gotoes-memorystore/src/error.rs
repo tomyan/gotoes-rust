@@ -145,7 +145,12 @@ impl fmt::Display for Error {
             Self::StoreNotStarted => formatter.write_str("store not started"),
             Self::StoreClosed => formatter.write_str("store closed"),
             Self::StreamClosed => formatter.write_str("stream closed"),
-            _ => Ok(()),
+            Self::Prepare(_)
+            | Self::EventAlreadyExists(_)
+            | Self::IdempotencyConflict(_)
+            | Self::EventNotFound(_)
+            | Self::SequenceNotCommitted(_)
+            | Self::NotSupported(_) => Ok(()),
         }
     }
 }
@@ -169,7 +174,15 @@ impl StoreError for Error {
             Self::StoreNotStarted => StoreErrorKind::StoreNotStarted,
             Self::StoreClosed => StoreErrorKind::StoreClosed,
             Self::StreamClosed => StoreErrorKind::StreamClosed,
-            _ => StoreErrorKind::Other,
+            Self::PatchedData { .. }
+            | Self::SequencesExhausted
+            | Self::SequenceNotAvailable { .. }
+            | Self::Prepare(_)
+            | Self::EventAlreadyExists(_)
+            | Self::IdempotencyConflict(_)
+            | Self::EventNotFound(_)
+            | Self::SequenceNotCommitted(_)
+            | Self::NotSupported(_) => StoreErrorKind::Other,
         }
     }
 
