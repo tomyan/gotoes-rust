@@ -176,7 +176,7 @@ impl Appender<'_> {
             })
             .collect();
         let text = append_statement_text(self.table_name, sequence_name, &references);
-        let values = parameters::parameter_values(prepared, created);
+        let values = parameters::parameter_values(&text.parameters, prepared, created);
         let bound: Vec<(&(dyn ToSql + Sync), Type)> = values
             .iter()
             .map(|value| (value as &(dyn ToSql + Sync), Type::TEXT))
