@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use gotoes::{Seq, StoreError};
+use gotoes::{IdempotencyConflictReason, Seq, StoreError, StoreErrorKind};
 
 use crate::{FoldError, Rollup};
 
@@ -58,18 +58,36 @@ where
     R: Error + 'static,
 {
     /// The held error's kind.
-    fn kind(&self) -> gotoes::StoreErrorKind {
-        match self {
-            Self::Store(error) => error.kind(),
-            Self::Fold(error) => error.kind(),
-        }
+    fn kind(&self) -> StoreErrorKind {
+        self.held_store_error().kind()
     }
 
     /// The held error's.
     fn existing_seq(&self) -> Option<Seq> {
+        self.held_store_error().existing_seq()
+    }
+
+    /// The held error's.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        self.held_store_error().conflict_reason()
+    }
+
+    /// The held error's.
+    fn batch_position(&self) -> Option<usize> {
+        self.held_store_error().batch_position()
+    }
+}
+
+impl<E, R> WriteError<E, R>
+where
+    E: StoreError + 'static,
+    R: Error + 'static,
+{
+    /// The error held, as a store error.
+    fn held_store_error(&self) -> &(dyn StoreError + 'static) {
         match self {
-            Self::Store(error) => error.existing_seq(),
-            Self::Fold(error) => error.existing_seq(),
+            Self::Store(error) => error,
+            Self::Fold(error) => error,
         }
     }
 }

@@ -99,3 +99,10 @@ fn the_payload_schema_type_is_the_states() {
         "lowest_quote_rollup_v1"
     );
 }
+
+/// Go's decoder refuses an array for a struct, as the workspace does.
+#[test]
+fn an_array_of_the_fields_is_refused() {
+    let refused = serde_json::from_str::<Rollup<u32>>(r#"["p",1,0,3]"#);
+    assert!(refused.is_err());
+}

@@ -4,8 +4,8 @@
 
 use std::error::Error as _;
 
-use gotoes::{Seq, StoreError, StoreErrorKind};
-use gotoes_projection::{FastLoadError, Fold, FoldError, Loader, WriterConfigError};
+use gotoes::{IdempotencyConflictReason, Seq, StoreError, StoreErrorKind};
+use gotoes_projection::{FastLoadError, Fold, FoldError, Loader, WriteError, WriterConfigError};
 
 use crate::counter::{CounterReducer, Refused, counter_event};
 use crate::scripted::{ScriptedError, ScriptedStore, ending};
@@ -71,4 +71,78 @@ fn a_stream_error_passes_on_its_source_and_sequence() {
     let load = FastLoadError::ReadRollup(duplicate_at(8));
     assert_eq!(load.existing_seq(), Some(Seq::try_from(8).expect("seq")));
     assert_eq!(load.kind(), StoreErrorKind::EventAlreadyExists);
+}
+
+/// The idempotency conflict reason and the batch position of a store error
+/// pass through every error that holds one, as `gotoes::SnapshotError`'s
+/// do.
+#[test]
+fn a_held_store_errors_reason_and_position_pass_through() {
+    let conflict = Conflict;
+    let reason = conflict.conflict_reason();
+    assert!(reason.is_some());
+    let fold: FoldError<Conflict, Refused> = FoldError::Stream(Conflict);
+    assert_eq!(
+        (fold.conflict_reason(), fold.batch_position()),
+        (reason, Some(3))
+    );
+    let write: WriteError<Conflict, Refused> = WriteError::Store(Conflict);
+    assert_eq!(
+        (write.conflict_reason(), write.batch_position()),
+        (reason, Some(3))
+    );
+    let write: WriteError<Conflict, Refused> = WriteError::Fold(fold);
+    assert_eq!(
+        (write.conflict_reason(), write.batch_position()),
+        (reason, Some(3))
+    );
+    let load = FastLoadError::ReadRollup(Conflict);
+    assert_eq!(
+        (load.conflict_reason(), load.batch_position()),
+        (reason, Some(3))
+    );
+
+    let reduce: FoldError<Conflict, Refused> = FoldError::Reduce(
+        Fold::new(crate::fold_refusing::Refusing)
+            .apply(&counter_event(1, 1))
+            .expect_err("refused"),
+    );
+    assert_eq!(
+        (reduce.conflict_reason(), reduce.batch_position()),
+        (None, None)
+    );
+    let through: FastLoadError<Conflict> = FastLoadError::RollupThroughSeq {
+        through_seq: 1,
+        seq: Seq::try_from(1).expect("seq"),
+    };
+    assert_eq!(
+        (through.conflict_reason(), through.batch_position()),
+        (None, None)
+    );
+}
+
+/// A store error with a conflict reason and a batch position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Conflict;
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("conflict")
+    }
+}
+
+impl std::error::Error for Conflict {}
+
+impl StoreError for Conflict {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::IdempotencyConflict
+    }
+
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        Some(IdempotencyConflictReason::PayloadDiffers)
+    }
+
+    fn batch_position(&self) -> Option<usize> {
+        Some(3)
+    }
 }

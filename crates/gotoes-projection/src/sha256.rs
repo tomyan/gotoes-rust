@@ -1,6 +1,7 @@
-//! SHA-256 (FIPS 180-4), for the rollup ID. The workspace has no SHA-256
-//! dependency, and adding one is the founder's decision (`TIDY.md`,
-//! "2026-12-05, slice D1"), so the function is written here. Go:
+//! SHA-256 (FIPS 180-4), for the rollup ID. No crate of the workspace
+//! depends on a SHA-256 crate, and adding one is the founder's decision
+//! (`sha2` is in `Cargo.lock` through `postgres-protocol`; `TIDY.md`,
+//! "2026-12-05, slice D1", item 1), so the function is written here. Go:
 //! `crypto/sha256.Sum256`.
 
 #[cfg(test)]

@@ -95,6 +95,7 @@ mod error;
 mod fold;
 mod go_json;
 mod loader;
+mod object_only;
 mod reducer;
 mod rollup;
 mod rollup_id;

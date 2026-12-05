@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use gotoes::{Seq, StoreError, StoreErrorKind};
+use gotoes::{IdempotencyConflictReason, Seq, StoreError, StoreErrorKind};
 
 /// Why a fast load could not start. Go: the errors `FastLoad` returns,
 /// whose texts `Display` gives.
@@ -53,19 +53,41 @@ impl<E: Error + 'static> Error for FastLoadError<E> {
     }
 }
 
-impl<E: StoreError + 'static> StoreError for FastLoadError<E> {
+impl<E> StoreError for FastLoadError<E>
+where
+    E: StoreError + 'static,
+{
     /// The store error's kind; [`StoreErrorKind::Other`] for the others.
     fn kind(&self) -> StoreErrorKind {
-        match self {
-            Self::ReadRollup(error) => error.kind(),
-            Self::DecodeRollup(_) | Self::RollupThroughSeq { .. } => StoreErrorKind::Other,
-        }
+        self.held_store_error()
+            .map_or(StoreErrorKind::Other, StoreError::kind)
     }
 
-    /// The store error's; `None` for the others.
+    /// The held store error's; `None` for the others.
     fn existing_seq(&self) -> Option<Seq> {
+        self.held_store_error().and_then(StoreError::existing_seq)
+    }
+
+    /// The held store error's; `None` for the others.
+    fn conflict_reason(&self) -> Option<IdempotencyConflictReason> {
+        self.held_store_error()
+            .and_then(StoreError::conflict_reason)
+    }
+
+    /// The held store error's; `None` for the others.
+    fn batch_position(&self) -> Option<usize> {
+        self.held_store_error().and_then(StoreError::batch_position)
+    }
+}
+
+impl<E> FastLoadError<E>
+where
+    E: StoreError + 'static,
+{
+    /// The store error this error holds, if it holds one.
+    fn held_store_error(&self) -> Option<&(dyn StoreError + 'static)> {
         match self {
-            Self::ReadRollup(error) => error.existing_seq(),
+            Self::ReadRollup(error) => Some(error),
             Self::DecodeRollup(_) | Self::RollupThroughSeq { .. } => None,
         }
     }

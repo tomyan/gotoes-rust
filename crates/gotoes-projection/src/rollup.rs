@@ -8,7 +8,9 @@ use std::num::NonZeroU32;
 
 use gotoes::{Payload, Seq};
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::object_only::ObjectOnly;
 
 /// Projection state derived from source events up to a sequence: the
 /// payload of a rollup event. Its JSON is Go's:
@@ -41,7 +43,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(bound(deserialize = "S: Deserialize<'de>"))]
+#[serde(
+    remote = "Self",
+    bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>")
+)]
 pub struct Rollup<S> {
     /// The projection's name.
     pub projection: String,
@@ -55,6 +60,20 @@ pub struct Rollup<S> {
     /// the JSON; whether it may be `null` is `S`'s to decide.
     #[serde(deserialize_with = "present")]
     pub state: S,
+}
+
+impl<S: Serialize> Serialize for Rollup<S> {
+    fn serialize<Z: Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de, S: Deserialize<'de>> Deserialize<'de> for Rollup<S> {
+    /// Decodes from a JSON object only, as Go's decoder does; a derived
+    /// decoder would also read an array of the fields in order.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::deserialize(ObjectOnly(deserializer))
+    }
 }
 
 /// A projection state that rollups are written for: it names the schema

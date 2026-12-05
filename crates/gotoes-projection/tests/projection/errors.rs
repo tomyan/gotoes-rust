@@ -109,13 +109,21 @@ async fn store_with_rollup(payload: serde_json::Value) -> gotoes_memorystore::Me
     let store = new_rollup_store();
     append_counter_delta(&store, "scope-a", "counter-a", "source-1", 2).await;
     append_counter_delta(&store, "scope-a", "counter-a", "source-2", 3).await;
+    append_rollup_payload(&store, payload).await;
+    store
+}
+
+/// Appends a rollup event of scope-a's counter-a holding `payload`.
+pub async fn append_rollup_payload(
+    store: &gotoes_memorystore::MemoryStore,
+    payload: serde_json::Value,
+) {
     let params = gotoes::EventParams::new("counter", "counter-a", StoredRollup(payload))
         .with_owner("scope-a")
         .with_namespace("projection-tests");
-    gotoes::EventStore::add_event(&store, params)
+    gotoes::EventStore::add_event(store, params)
         .await
         .expect("appended");
-    store
 }
 
 async fn fast_load_error(payload: serde_json::Value) -> FastLoadError<gotoes_memorystore::Error> {
@@ -159,6 +167,7 @@ async fn a_rollup_through_its_own_sequence_or_below_zero_is_refused() {
 async fn a_rollup_of_another_state_type_is_refused() {
     let payloads = [
         serde_json::json!({"wrong": 1}),
+        serde_json::json!(["p", 1, 1, counter(1)]),
         rollup(1, &serde_json::json!("not a counter")),
         serde_json::json!({"projection": "p", "version": 1, "through_sequence": 1}),
         serde_json::json!({"projection": "p", "version": null, "through_sequence": 1, "state": counter(1)}),

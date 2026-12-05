@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use gotoes::{EventStore, Payload, QueryOptions, Seq, Start};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::FastLoadError;
+use crate::object_only::ObjectOnly;
 use crate::rollup::present;
 use crate::{ProjectionScope, Rollup, RollupState};
 
@@ -25,7 +26,7 @@ pub(super) struct Boundary<T> {
 /// `through_sequence` any `i64`, and the projection's name, which it does
 /// not use.
 #[derive(Deserialize)]
-#[serde(bound(deserialize = "T: Deserialize<'de>"))]
+#[serde(remote = "Self", bound(deserialize = "T: Deserialize<'de>"))]
 struct Stored<T> {
     #[serde(rename = "projection")]
     _projection: String,
@@ -34,6 +35,13 @@ struct Stored<T> {
     through_sequence: i64,
     #[serde(deserialize_with = "present")]
     state: T,
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Stored<T> {
+    /// Decodes from a JSON object only, as Go's decoder does.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::deserialize(ObjectOnly(deserializer))
+    }
 }
 
 /// The scope's rollup with the highest sequence, or `None` when it has
