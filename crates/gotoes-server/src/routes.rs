@@ -5,7 +5,9 @@
 mod append;
 mod body;
 mod error_body;
+mod one_line;
 mod query;
+mod stream;
 
 #[cfg(test)]
 mod append_tests;
@@ -25,3 +27,4 @@ mod support_tests;
 pub(crate) use append::{append, append_batch};
 pub(crate) use error_body::not_found;
 pub(crate) use query::query;
+pub(crate) use stream::stream;

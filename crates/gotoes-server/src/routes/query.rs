@@ -21,6 +21,7 @@ use serde::Serialize;
 
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
+use super::one_line::one_line;
 use crate::server::Shared;
 
 /// Answers a historical query. A refusal of the request, and an error that
@@ -65,7 +66,7 @@ async fn read_query(
 /// The filter limits of section 11, which hold with or without
 /// authorisation (W9): at most [`ReadGrant::MAX_BRANCHES`] filters, and at
 /// most [`ReadGrant::MAX_SELECTOR_VALUES`] values in each list of one.
-fn check_filter_limits(filters: &[QueryFilter]) -> Result<(), ErrorBody> {
+pub(super) fn check_filter_limits(filters: &[QueryFilter]) -> Result<(), ErrorBody> {
     let refused = |message: String| Err(ErrorBody::new(ErrorKind::InvalidRequest, message));
     if filters.len() > ReadGrant::MAX_BRANCHES {
         return refused(format!(
@@ -188,12 +189,8 @@ fn line<T: Serialize>(value: &T) -> Result<Bytes, Bytes> {
 
 /// `json` with its line feeds and carriage returns written as spaces, and a
 /// line feed after it.
-fn as_line(mut json: Vec<u8>) -> Bytes {
-    for byte in &mut json {
-        if matches!(*byte, b'\n' | b'\r') {
-            *byte = b' ';
-        }
-    }
-    json.push(b'\n');
-    Bytes::from(json)
+fn as_line(json: Vec<u8>) -> Bytes {
+    let mut line = one_line(json);
+    line.push(b'\n');
+    Bytes::from(line)
 }

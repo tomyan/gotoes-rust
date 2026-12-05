@@ -72,7 +72,9 @@ pub fn stream_options(
 
 /// The start a `Last-Event-ID` value names, or `None` when there is no
 /// value.
-fn resume_start(last_event_id: Option<&HeaderValue>) -> Result<Option<Start>, StreamRequestError> {
+pub(crate) fn resume_start(
+    last_event_id: Option<&HeaderValue>,
+) -> Result<Option<Start>, StreamRequestError> {
     let Some(value) = last_event_id.filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
