@@ -1,67 +1,59 @@
-Commit: 83103a0a692750dd3d7e0dd30fb078e862ec40ca
+Commit: ba476a7000ca3d32a6c8cdb37b8ee07188ac3f17
 Verdict: fail
 
-Rows review (founder decision 24) of slice C2's proposed rows: `MAPPING.md` Area C, the client row replaced at `:144` and the section "Write scope, origin, read scope and filter/map (slice C2)", `:146-174`, at 83103a0 (base 8fa936d, `origin/main`). Go reference: gotoesdev/gotoes d9c89c7, `authorise/write_scope.go`, `read_scope.go`, `filter_map.go`, `client.go` and their tests (`write_scope_test.go`, `read_scope_test.go`, `filter_map_test.go`, `filter_map_isolation_test.go`, `client_write_test.go`). No code exists yet, so the gate was not run. I checked the trait shapes by compiling a prototype of the rows' signatures on cargo 1.97, edition 2024. The prototype stands in a `Box<str>` for `Box<RawValue>` and has no dependencies. The findings below that say "compiled" rest on that prototype.
+Confirm pass, rows review (founder decision 24) of slice C2's rows: `MAPPING.md` Area C, the client row (`:144`) and the section "Write scope, origin, read scope and filter/map (slice C2)" (`:146-174`), with `TIDY.md` "2026-12-05, slice C2" (`:380-391`), at ba476a7. Earlier pass: 83103a0 (fail, F1 to F7). Go reference: gotoesdev/gotoes d9c89c7, `authorise/write_scope.go`, `read_scope.go`, `filter_map.go`, `client.go` and their tests.
 
-## Findings
+No code is reviewed. The draft code in the working tree under `crates/gotoes-authorise` was ignored, and the gate was not run. I compiled the new rows' signatures in a stand-in crate (cargo 1.97, edition 2024, `Box<str>` for `Box<RawValue>`, no dependencies), as in round 1. "Compiled" below refers to that crate.
 
-### F1. `ReadScope` cannot be built with no filter/map once the resolver has one (`MAPPING.md:168`, `:166`, `:167`)
+## Round-1 findings, checked against ba476a7
 
-`ReadScope::new` and `From<ReadGrant>` are defined only for `ReadScope<NoFilterMap>`. `ReadScope` is `#[non_exhaustive]`, so another crate cannot write a struct literal. Take a resolver whose `FilterMap` is a real type `M`. It cannot return a `ReadScope<M>` whose `filter_map` is `None` unless it first makes a value of `M`, calls `with_filter_map` and then clears the public field. In Go, `ReadGrant[C].FilterMap` is an interface value that each call sets or leaves nil (`read_scope.go:19-26`), and the client skips the wrapper when it is nil (`client.go:81`). So "one subscriber gets a filter/map, another gets none" is ordinary Go. The rows give no way to write it. Row `:166` says "a resolver that gives different subscribers different filter/maps gives one type that covers them", but that does not cover "none". Compiled: `ReadScope::<Redact>::new(grant)` gives E0599 ("no associated function named `new` found for `ReadScope<Redact>`").
+- **F1 (`ReadScope` with no filter/map for a real `M`): resolved, but the change introduced F8.** `:168` now defines `ReadScope::new` and `From<ReadGrant>` for every `M`. A resolver whose filter/map type is `Redact` can return `ReadScope::new(grant)` in one branch and a scope with a `Redact` in the other, provided the setter is fixed (see F8). The row explains that a default type parameter does not drive inference.
+- **F2 (`from_params` and a namespace `Some("")`): resolved.** `:158`: "both `None` and `Some("")` read as `None` (Go hands the resolver `""` for either)".
+- **F3 (`TIDY.md` entries missing): resolved.** `TIDY.md:380-391` holds items 1 to 3, and the rows cite them by number (`:144`, `:158`, `:172`, `:173`). Item 1 (the intent's schema type) and item 2 (no run-time metadata refusal) are put to the founder, and item 2 states the behaviour that differs.
+- **F4 (blanket `Fn` impls): resolved.** The shared notes at `:154` and the rows at `:162`, `:164`, `:167` and `:171` now use `write_scope_fn`/`WriteScopeFn` and their siblings. Compiled: an unannotated `write_scope_fn(|actor, intent| ...)` and `read_scope_fn(|s| ...)` passed to a client constructor that is generic over the traits is accepted. A forwarding `impl<R: WriteScopeResolver<C>> WriteScopeResolver<C> for &R` now compiles alongside the wrapper.
+- **F5 (`async fn` needs `C: Sync`): resolved.** Every trait and wrapper is now bounded `C: ?Sized + Sync` (`:152`, `:161-171`), with the reason stated. Compiled: `NoFilterMap`'s implementation written as `async fn` is accepted.
+- **F6 (`Error::EmptyScope` has no producer): resolved.** `:160` says the variant is for a resolver whose error type is `gotoes_authorise::Error`, so that `WriteGrant::new(scope)?` and `ReadGrant::try_from(filters)?` both convert.
+- **F7 ("the client's prefix makes Go's text"): resolved.** The "Errors" note (`:153`) now states the condition: the resolver returns the refusal in an error whose `Display` is the refusal's. It also says that in Go the client writes the texts itself (`client.go:67-69,105-107`). `:159` and `:168` refer to that note.
 
-Change: add a constructor of `ReadScope<M>` for every `M` with no filter/map (for example `impl<M> ReadScope<M> { fn without_filter_map(grant: ReadGrant) -> Self }`, or make `new` generic). Keep in mind that a type parameter's default does not drive inference, so a `new` for every `M` makes `ReadScope::new(grant)` ambiguous in a closure resolver. Say in the row which form is chosen and why.
+## New findings
 
-### F2. `WriteIntent::from_params` does not say what a namespace `Some("")` becomes (`MAPPING.md:158`)
+### F8. `ReadScope::new(grant).with_filter_map(f)` no longer compiles (`MAPPING.md:168`)
 
-`EventParams::namespace` can be `Some("")`, either through `with_namespace("")` (`crates/gotoes/src/prepare/params.rs:72-76`) or through the field. `EventParams` documents that `Some("")` takes the default namespace (`params.rs:9-11`). Go passes that case to the resolver as `Namespace: ""` (`client.go:96-100`), which is `WriteIntent`'s `None` under this row ("Go's empty string is `None`"). The row says only that `from_params` takes "the namespace ... of the parameters". If it copies `Some("")`, the resolver sees a value Go cannot give it, and two appends that Go treats alike give intents that are not equal. Decision 42 keeps `Some("")` as a value for `Filter`, not for `EventParams`.
+With `new` defined for every `M` and `with_filter_map<N>(self, N) -> ReadScope<N>` changing the type, nothing fixes the `M` of the intermediate `ReadScope::new(grant)`. That `M` is thrown away, so inference has no way to find it. Compiled:
 
-Change: state that `from_params` turns `None` and `Some("")` into `None`. The built slice should test both.
+    Ok::<_, MyErr>(ReadScope::new(grant()).with_filter_map(Redact))
+    error[E0282]: type annotations needed ... cannot infer type of the type parameter `M` declared on the struct `ReadScope`
 
-### F3. The rows cite `TIDY.md` entries that do not exist at this commit (`MAPPING.md:144`, `:158`, `:172`)
+The same error comes with `ReadScope::from(grant)` and with a `FilterMapFn` from `filter_map_fn`. This chain is the one way the rows give to attach a filter/map. The row's statement that a caller names `M` only "where nothing else fixes `M` (a closure resolver with no filter/map)" is therefore untrue: every caller that adds a filter/map would have to write `ReadScope::<NoFilterMap>::new(grant)`.
 
-Three statements point to `TIDY.md`:
-- `:144`: "`TIDY.md` ("2026-12-05, slice C2") lists what that slice takes from slice C2";
-- `:158`: "`TIDY.md` asks the founder whether it should" (set `SchemaType`);
-- `:172`: "`TIDY.md` records it for the founder" (the metadata-change refusal Rust cannot express).
+Change: make the setter keep the type, `with_filter_map(self, filter_map: M) -> Self` (`#[must_use]`). Then `M` comes from the argument. Compiled with that change:
+- `ReadScope::new(grant).with_filter_map(Redact)` works;
+- `ReadScope::new(grant).with_filter_map(filter_map_fn(...))` works;
+- a resolver that gives one subscriber `ReadScope::new(grant)` and another `ReadScope::new(grant).with_filter_map(Redact)` works, with unannotated closures;
+- the closure resolver with no filter/map still needs the return type named (`let scope: ReadScope = ReadScope::new(grant)`), as the row says.
 
-83103a0 changes only `MAPPING.md` (`git show --stat 83103a0`), and `TIDY.md` has no "slice C2" text (`grep -n "slice C2" TIDY.md` finds nothing). Two of the three are questions for the founder about a difference from Go (CLAUDE.md: "Where Go leaves a behaviour open ... stop and report it"). Leaving out the metadata refusal is a difference from Go's documented behaviour (`filter_map.go:14-18`: "The stream fails if Apply changed that copy, whether or not it includes the event"), so it needs that entry before it is built.
+Nothing in the rows needs to change a scope's filter/map type after it is built. Then correct the row's sentence on where `M` must be named.
 
-Change: add the `TIDY.md` section the rows name, with the two founder questions, in the commit that holds the rows.
+### F9. Line citations into `client.go` that do not match d9c89c7 (`MAPPING.md:148`, `:158`, `:159`, `:165`; `TIDY.md:384`, `:390`)
 
-### F4. The closure impls lose type inference and rule out `&R`/`Box<R>` forwarding impls (`MAPPING.md:154`, `:162`, `:164`, `:167`, `:171`)
+I checked against `git -C /home/user/gotoes show d9c89c7:authorise/client.go`:
+- `:158` and `TIDY.md:384` cite `client.go:94-98` for the intent Go builds. The `WriteIntent{...}` literal is at lines 96-100; lines 94-95 are the end of the nil-resolver check and a blank line.
+- `:165` cites `client.go:116-123` for the origin check and stamping. The check starts at 115 (`if origin.Actor == ""`), and the namespace override ends at 125.
+- `:159` cites `client.go:120-123` for "Go's empty `Namespace` keeps the namespace the caller gave". The lines are 122-125 (`authoritative.Namespace = params.Namespace` to the closing brace of the override).
+- `TIDY.md:390` cites `client.go:58-60,87-89,109-111` for the resolver-is-required checks. They are at 59-61 (`read-scope resolver is required`), 92-94 (`write-scope resolver is required`) and 108-110 (`origin resolver is required`). Lines 87-89 are the `AddEvent` doc comment and the store's nil check.
+- `:148` gives `AddEvent`'s stamping as "lines 94-123". `AddEvent` is lines 88-127, and the intent and stamping it ports are lines 96-125.
 
-The rows implement each trait for every `F: Fn(&C, ...) -> Fut`. I compiled them. Two things follow that the rows do not say:
+The citations at 83103a0 already held `94-98`, `116-123` and `120-123`. Round 1 should have caught them.
 
-1. **A closure must name its reference argument types.** Callers pass a resolver where the bound is the trait, not `Fn`, for example to the client's constructor. There the compiler gets no expected signature, so `|actor, intent| async move { ... }` is refused with "implementation of `Fn` is not general enough". Only `|actor: &Ctx, intent: WriteIntent| ...` is accepted. `:162` says "A closure is a resolver" without this condition.
-2. **Coherence.** `&F` and `Box<F>` implement `Fn` when `F` does. So the blanket impl conflicts with any later `impl<R: WriteScopeResolver<C>> WriteScopeResolver<C> for &R` (compiled: E0119, "conflicting implementations ... for type `&_`"), and the same holds for `Box<R>`. `Arc<R>` is still possible. The workspace already gives forwarding impls for `&C` and `Arc<C>` to slice A8's `Clock`, so this is a real limit on the API's future shape.
+Change: correct the line numbers.
 
-The usual Rust form of Go's `...Func` adapter is a wrapper constructor, as in `tower::service_fn` or `futures::stream::poll_fn`. It would be `write_scope_fn(f) -> WriteScopeFn<F>`, with the `Fn` bound on the function. The bound on the function lets an unannotated closure infer its higher-ranked signature (compiled), and it leaves `&R`, `Box<R>` and `Arc<R>` free. Either adopt that shape, or keep the blanket impls and say in the shared notes (`:154`) that closure arguments must be annotated and that `&R`/`Box<R>` forwarding is ruled out.
+## Checked again for idiom, no finding
 
-### F5. "An implementation writes it as `async fn`" holds only when `C: Sync` (`MAPPING.md:151-152`)
+- The wrapper types (`:154`, `:162`, `:164`, `:167`, `:171`) follow the `tower::service_fn` form. They have a private field, `Clone` and `Copy` when the closure has them, and a `Debug` with no bound on the closure. Exhaustive with the reason stated (private field). Their names, `WriteScopeFn`, `OriginFn`, `ReadScopeFn` and `FilterMapFn`, do not repeat the crate's name.
+- The resolver traits and `EventFilterMap` with `C: ?Sized + Sync`; the owned `WriteIntent`; the associated `Error` and `FilterMap` types.
+- `WriteIntent`, `WriteGrant`, `EmptyScope` and `NoFilterMap`: unchanged apart from the wording checked under F2, F6 and F7.
+- `ReadScope` `#[non_exhaustive]` with public fields; `new` as a `const fn` for every `M`. Coherence: `impl<M> From<ReadGrant> for ReadScope<M>` does not overlap the reflexive `From` impl (compiled).
 
-Each method returns `impl Future + Send` and takes `&C` with `C: ?Sized` and no `Sync` bound. An `async fn` body captures `&C`, and `&C` is `Send` only when `C: Sync`. So a generic implementation written as `async fn` is refused. Compiled: the row's own `impl<C> EventFilterMap<C> for NoFilterMap` (`:169`) written as `async fn` fails with "future returned by `filter_map` is not `Send` ... because `C` is not `Sync`". It compiles only as a plain `fn` whose future does not capture `C`. An implementation for one concrete `Sync` context type is fine.
+## Observation (no change asked of this slice)
 
-Change: either bound the context `C: ?Sized + Sync` on the traits (the client needs `C: Sync` anyway to send its futures between tasks), or state in `:151-152` that a generic implementation written as `async fn` needs `C: Sync`.
-
-### F6. `Error::EmptyScope` has no producer and its row says nothing about one (`MAPPING.md:160`)
-
-`WriteGrant::new` returns `EmptyScope` (`:159`). Each resolver returns its own `Self::Error` (`:161`), and the client wraps that error (`:153`). No row says which operation returns `gotoes_authorise::Error::EmptyScope`. If the reason is that a resolver may use `gotoes_authorise::Error` as its error type, so that `WriteGrant::new(scope)?` works, say so. Otherwise the variant adds public API with no use (item 3).
-
-### F7. "The client's prefix makes Go's text" depends on the resolver (`MAPPING.md:159`, `:160`, `:168`)
-
-In Go the client writes `write authorisation failed: scope is required` itself, whatever the resolver does (`client.go:105-107`). The same holds for `read authorisation failed: <validateReadGrant's text>` (`client.go:67-69`). Under these rows the refusal comes from inside the resolver, as an `EmptyScope` or a `ReadFilterError`. The client then writes its prefix before the resolver's error's `Display`. The text is Go's only when the resolver returns that refusal unchanged, or in an error whose `Display` is its `Display`. A resolver that maps it into its own error with other text changes what callers see. That is the cost of decision 20's validated types, and I accept the shape, but the statement as written is unconditional.
-
-Change: write "when the resolver returns the refusal as its error, or an error whose `Display` is the refusal's", in both rows.
-
-## Checked, no finding
-
-- `WriteIntent` (`:158`): `#[non_exhaustive]` with a reason, `new` with the two values Go's client always sets, and setters that read `""` as `None`, as `Filter::with_namespace` does. Go never sets `SchemaType` (`client.go:96-100`, `client_write_test.go:202-235`); the row reports this rather than settling it, subject to F3.
-- `WriteGrant` (`:159`): a validated type in decision 20's form; private fields, so `#[non_exhaustive]` would add nothing; no `Default`, since a scope is required. `with_namespace("")` giving `None` matches `client.go:123`.
-- `EmptyScope` (`:160`): `#[non_exhaustive]` error unit struct as `ZeroBackoff`; kind `Other`.
-- The stamping (`:165`, crate-private) follows Go's order and fields, `client.go:115-125`: owner `Some(scope)`, origin replaced, namespace from the grant only when it has one, every other field kept.
-- The resolver traits (`:161`, `:163`, `:166`): owned `WriteIntent` and borrowed context are justified; associated `Error` types follow decision 4 and slice A8.
-- `NoFilterMap` (`:169`): an uninhabited enum, exhaustive with a stated reason.
-- `EventFilterMap` (`:170`): taking metadata by shared reference and returning `Option<Box<RawValue>>` makes Go's run-time refusal (`filter_map.go:83-101`) impossible to write. This is a Rust-shaped answer to the same rule. `None` and `Some` replace Go's `(Event, bool)` pair. Go's test cases for the refusal move to `compile_fail` examples, which keeps them traceable.
-- The crate-private `FilterMapError` (`:173`) writes the callback's text in `Display` and also returns the callback's error from `source()`. The workspace already does the same for `%w` (`PrepareError`, `MAPPING.md:189`).
-- The `serde_json` dependency (`:174`) is already a public dependency of `gotoes` through `Event`'s default payload.
-- The replaced client row (`:144`) lists the remaining Go items, apart from its `TIDY.md` reference (F3). `sanitiseStreamState` and `filterMapStream`'s ending after an error are left to the client slice by `:173`.
+`TIDY.md:387` plans each of the client's prefixes as "a variant of `gotoes_authorise::Error` that keeps the held error as its source". Such a variant's `Display` writes a prefix before the held error's text. Decision 43 says each crate's `Error` passes through the held error's `Display` and `source`. The client slice's rows will need to say how the two fit: for example, a prefixed error type held by a transparent `Error` variant.
