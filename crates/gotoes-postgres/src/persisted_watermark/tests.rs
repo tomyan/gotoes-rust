@@ -378,3 +378,43 @@ async fn a_dropped_load_lets_the_next_caller_load() {
     assert_eq!(next, Ok(Some(seq(4))));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+// Go: checkpointDue returns at once when the proven watermark is an
+// interval past, before it sets the time the minute counts from; so a
+// check due by the interval does not start the minute.
+#[test]
+fn a_check_due_by_the_interval_does_not_start_the_minute() {
+    let start = Instant::now();
+    let watermark = PersistedWatermark::default();
+
+    let by_interval = watermark.checkpoint_due(seq(1100), Some(seq(100)), start);
+    let a_minute_later =
+        watermark.checkpoint_due(seq(102), Some(seq(100)), start + CHECKPOINT_MAX_AGE);
+
+    assert!(by_interval);
+    assert!(!a_minute_later, "the later check is the first by time");
+}
+
+// Go: loadAndCache sets loadedAt after the load ends, so a slow load is
+// not stale when it returns.
+#[tokio::test]
+async fn the_second_counts_from_the_end_of_the_load() {
+    let (clock, calls) = (TestClock::new(), AtomicUsize::new(0));
+    let watermark = PersistedWatermark::default();
+    let now = || clock.now();
+
+    let slow = watermark
+        .value(&now, || {
+            clock.advance(Duration::from_millis(800));
+            counted(&calls, Some(seq(1)))
+        })
+        .await;
+    clock.advance(Duration::from_millis(500));
+    let later = watermark
+        .value(&now, || counted(&calls, Some(seq(2))))
+        .await;
+
+    assert_eq!(slow, Ok(Some(seq(1))));
+    assert_eq!(later, Ok(Some(seq(1))));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

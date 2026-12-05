@@ -303,3 +303,56 @@ async fn given_the_first_load_is_blocked_when_another_caller_has_a_short_deadlin
     );
     assert_eq!(first.expect("the first load ends once the lock goes"), None);
 }
+
+// Go: loadPersistedWatermark returns a malformed checkpoint unwrapped, and
+// its cause is the decoder's error, which Rust gives as the source.
+#[tokio::test]
+async fn given_an_undecodable_checkpoint_when_loaded_then_the_source_is_the_decoders_error() {
+    let table = WatermarkTable::new().await;
+    table
+        .insert_under_checkpoint_key(
+            "contiguous-bad",
+            "gap_filled_checkpoint_v1",
+            r#"{"checkpoint_seq":"x"}"#,
+        )
+        .await;
+
+    let error = table
+        .store()
+        .load_persisted_watermark()
+        .await
+        .expect_err("bad");
+
+    let source = error.source().expect("the decoder's error");
+    assert!(
+        source.downcast_ref::<serde_json::Error>().is_some(),
+        "{source:?}"
+    );
+}
+
+// Go: `load the persisted watermark: %w`, with the driver's error as
+// lib/pq writes it (`cause_text`).
+#[tokio::test]
+async fn given_a_table_that_is_gone_when_loaded_then_the_text_is_gos() {
+    let table = WatermarkTable::new().await;
+    let store = table.store();
+    table
+        .client
+        .batch_execute(&format!("DROP TABLE {}", table.table))
+        .await
+        .expect("drop the table");
+
+    let error = store
+        .load_persisted_watermark()
+        .await
+        .expect_err("no table");
+
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "load the persisted watermark: relation \"{}\" does not exist",
+            table.table
+        )
+    );
+    assert!(matches!(error, WatermarkLoadError::Query(_)), "{error:?}");
+}

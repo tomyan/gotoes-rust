@@ -1,6 +1,7 @@
 //! When the store records a checkpoint: `record_watermark_if_due` and
 //! `observe_persisted_watermark`.
 
+use std::error::Error as _;
 use std::time::Duration;
 
 use gotoes::Seq;
@@ -10,7 +11,9 @@ use super::{TestClock, WAIT, WatermarkTable, real_now};
 use crate::PostgresStore;
 use crate::database_tests::cluster_config;
 use crate::fixture_tests::seq;
-use crate::persisted_watermark::{CHECKPOINT_MAX_AGE, WATERMARK_REFRESH};
+use crate::persisted_watermark::{
+    CHECKPOINT_MAX_AGE, CheckpointError, WATERMARK_REFRESH, WatermarkLoadError,
+};
 
 // Go: recordWatermarkIfDue with checkpointDue's two rules, as a reader
 // calls it after each advance: an interval past is recorded at once; less
@@ -261,4 +264,179 @@ async fn given_a_watermark_at_most_one_past_the_cache_when_observed_then_nothing
     assert_eq!(cached_after_one_past, Some(seq(1000)));
     two_past.expect("loads");
     assert_eq!(store.cached_persisted_watermark(), Some(seq(2000)));
+}
+
+/// A checkpoint row of `watermark` written by direct SQL, which can write
+/// one that no store would reach.
+async fn insert_checkpoint(table: &WatermarkTable, watermark: i64) {
+    table
+        .insert_under_checkpoint_key(
+            &format!("contiguous-{watermark:020}"),
+            "gap_filled_checkpoint_v1",
+            &format!(
+                r#"{{"checkpoint_seq":{watermark},"checkpoint_time":"2026-12-05T09:00:00Z","node_id":""}}"#
+            ),
+        )
+        .await;
+}
+
+// Go's sums are int64 and wrap. Near the largest sequence a store records
+// at once, since the interval's sum is negative, and does not reload.
+#[tokio::test]
+async fn given_a_checkpoint_near_the_largest_sequence_when_due_then_the_sums_wrap_as_gos_do() {
+    let table = WatermarkTable::new().await;
+    insert_checkpoint(&table, i64::MAX - 10).await;
+    let store = table.store();
+
+    store
+        .record_watermark_if_due(seq(i64::MAX - 5), &real_now)
+        .await
+        .expect("records");
+
+    assert_eq!(
+        table.checkpoint_watermarks().await,
+        [i64::MAX - 10, i64::MAX - 5]
+    );
+}
+
+// Go's observePersistedWatermark: at the largest sequence, the cached value
+// plus one wraps, so the store reads through the cache.
+#[tokio::test]
+async fn given_a_checkpoint_at_the_largest_sequence_when_observed_then_the_sum_wraps_as_gos_does() {
+    let table = WatermarkTable::new().await;
+    insert_checkpoint(&table, i64::MAX).await;
+    let store = table.store();
+    store
+        .persisted_watermark_value(&real_now)
+        .await
+        .expect("loads");
+
+    let observed = store
+        .observe_persisted_watermark(seq(i64::MAX), &real_now)
+        .await;
+
+    observed.expect("reads through the cache");
+    assert_eq!(store.cached_persisted_watermark(), Some(seq(i64::MAX)));
+}
+
+// Go's observePersistedWatermark reads through the cache: within the
+// second of the last load it sends no query, so a checkpoint another store
+// recorded is not seen yet.
+#[tokio::test]
+async fn given_a_fresh_cache_when_observed_then_it_reads_through_the_cache() {
+    let table = WatermarkTable::new().await;
+    let (store, clock) = (table.store(), TestClock::new());
+    let now = || clock.now();
+    store
+        .persisted_watermark_value(&now)
+        .await
+        .expect("loads none");
+    table
+        .store()
+        .record_watermark(seq(2000), &real_now)
+        .await
+        .expect("records");
+
+    store
+        .observe_persisted_watermark(seq(5), &now)
+        .await
+        .expect("observes");
+
+    assert_eq!(store.cached_persisted_watermark(), None);
+}
+
+// Go: recordWatermarkIfDue returns the load's error, and records nothing.
+#[tokio::test]
+async fn given_a_source_that_gives_no_connection_when_due_then_the_loads_error_is_returned() {
+    let table = WatermarkTable::new().await;
+    let mut config = cluster_config();
+    config.port(1);
+
+    let error = table
+        .store_with(config)
+        .record_watermark_if_due(seq(5), &real_now)
+        .await
+        .expect_err("no connection");
+
+    assert!(
+        matches!(
+            error,
+            CheckpointError::Load(WatermarkLoadError::Connection { .. })
+        ),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .to_string()
+            .starts_with("load the persisted watermark: "),
+        "{error}"
+    );
+    let source = error
+        .source()
+        .expect("the pool's error, not the load's own");
+    assert!(
+        source
+            .downcast_ref::<deadpool_postgres::PoolError>()
+            .is_some(),
+        "{source:?}"
+    );
+}
+
+// Go: recordWatermarkIfDue returns the reload's error, and records nothing.
+#[tokio::test]
+async fn given_a_reload_that_fails_when_due_by_time_then_its_error_is_returned_and_nothing_recorded()
+ {
+    let table = WatermarkTable::new().await;
+    let (store, clock) = (table.store(), TestClock::new());
+    let now = || clock.now();
+    store
+        .record_watermark_if_due(seq(5), &now)
+        .await
+        .expect("first check");
+    clock.advance(Duration::from_millis(59_500));
+    store
+        .persisted_watermark_value(&now)
+        .await
+        .expect("loads none");
+    table
+        .insert_under_checkpoint_key(
+            "contiguous-zzz",
+            "gap_filled_checkpoint_v1",
+            r#"{"checkpoint_seq":"x"}"#,
+        )
+        .await;
+    clock.advance(Duration::from_millis(500));
+
+    let error = store
+        .record_watermark_if_due(seq(7), &now)
+        .await
+        .expect_err("the reload fails");
+
+    assert!(
+        matches!(
+            error,
+            CheckpointError::Load(WatermarkLoadError::Malformed(_))
+        ),
+        "{error:?}"
+    );
+    assert!(recorded_ids(&table).await.is_empty(), "nothing recorded");
+}
+
+/// The ids of the checkpoints a store recorded, which begin with a digit;
+/// a row written by direct SQL may not.
+async fn recorded_ids(table: &WatermarkTable) -> Vec<String> {
+    table
+        .client
+        .query(
+            &format!(
+                "SELECT id FROM {} WHERE id LIKE 'contiguous-0%'",
+                table.table
+            ),
+            &[],
+        )
+        .await
+        .expect("read the checkpoint ids")
+        .iter()
+        .map(|row| row.get(0))
+        .collect()
 }

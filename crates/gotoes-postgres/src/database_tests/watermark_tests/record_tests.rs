@@ -247,3 +247,35 @@ async fn checkpoint_row(table: &WatermarkTable, columns: &str) -> tokio_postgres
         .await
         .expect("one checkpoint")
 }
+
+// Go: recordWatermark joins the insert's error and the failure to read the
+// primary key's name (`errors.Join`), one on each line. Here the table's
+// primary key is replaced by a unique index on `seq`, so a taken sequence
+// is a unique violation and the primary key cannot be read.
+#[tokio::test]
+async fn given_a_table_with_no_primary_key_when_a_sequence_is_taken_then_both_errors_are_written() {
+    let table = WatermarkTable::new().await;
+    let name = &table.table;
+    table
+        .client
+        .batch_execute(&format!(
+            "ALTER TABLE {name} DROP CONSTRAINT {name}_pkey; CREATE UNIQUE INDEX {name}_seq_unique ON {name} (seq)"
+        ))
+        .await
+        .expect("replace the primary key");
+    let next = table.next_identity_value().await;
+    table.insert_gap_marker(next).await;
+
+    let error = table
+        .store()
+        .record_watermark(seq(2000), &real_now)
+        .await
+        .expect_err("fails");
+
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "record watermark checkpoint 2000: duplicate key value violates unique constraint \"{name}_seq_unique\"\nread primary key name of {name}: sql: no rows in result set"
+        )
+    );
+}
