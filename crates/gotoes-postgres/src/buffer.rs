@@ -8,7 +8,7 @@ pub(crate) mod reader_buffer;
 pub(crate) mod stats;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The bound a store's buffer has when its configuration names none: 64 MiB
 /// of stored payload (Go's `DefaultBufferBytes`).

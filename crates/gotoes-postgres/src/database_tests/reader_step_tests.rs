@@ -4,7 +4,9 @@
 //! the Go test whose assertions on the buffer it ports; Go makes them
 //! through `Start`, whose other assertions are in `start_tests.rs`.
 
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gotoes::Seq;
 use tokio_postgres::Client;
@@ -13,6 +15,18 @@ use super::{applied_table, cluster_config, connect};
 use crate::fixture_tests::seq;
 use crate::shared_reader::SharedReader;
 use crate::{PostgresStore, TableName};
+
+/// How long one step may take. Each takes milliseconds here; a step that
+/// never ends, which a wrong loop gives, fails at 3 s, before nextest's
+/// 10 s.
+const STEP_DEADLINE: Duration = Duration::from_secs(3);
+
+/// `step`'s outcome, which must come within [`STEP_DEADLINE`].
+async fn within<T>(step: impl Future<Output = T>) -> T {
+    tokio::time::timeout(STEP_DEADLINE, step)
+        .await
+        .expect("the step ends within its deadline")
+}
 
 /// A table, a client on it, a store on it and a reader of the default
 /// bound.
@@ -210,4 +224,54 @@ async fn given_appends_and_a_hole_when_advanced_then_the_buffer_takes_every_row_
         panic!("an entry above 2: {found:?}");
     };
     assert_eq!(entry.metadata.seq, Seq::try_from(4).expect("4"));
+}
+
+// No Go test: the proof and the advance on an empty table end at once,
+// move no watermark and wake no stream, as Go's loops end when an advance
+// does not move.
+#[tokio::test]
+async fn given_an_empty_table_when_proven_and_advanced_then_nothing_moves_and_no_stream_is_woken() {
+    let table = ReaderTable::new().await;
+    let mut moved = table.reader.subscribe();
+    moved.borrow_and_update();
+    within(table.store.prove_to_tip(&table.reader))
+        .await
+        .expect("the proof");
+    within(table.store.advance_to_tip(&table.reader))
+        .await
+        .expect("the advance");
+    assert_eq!(table.reader.current(), None);
+    assert!(!moved.has_changed().expect("held"), "no stream is woken");
+}
+
+// No Go test: a proof from a watermark already held reads on from it, and
+// one with nothing above it publishes nothing.
+#[tokio::test]
+async fn given_a_proven_table_when_more_rows_come_then_the_next_proof_goes_on_from_the_watermark() {
+    let table = ReaderTable::new().await;
+    table.append(2, 8).await;
+    within(table.store.prove_to_tip(&table.reader))
+        .await
+        .expect("the proof");
+    table.append(3, 8).await;
+    within(table.store.advance_to_tip(&table.reader))
+        .await
+        .expect("the advance");
+    assert_eq!(
+        table.reader.stats().held,
+        Some(seq(3)..=seq(5)),
+        "only the rows above 2 are read"
+    );
+    let mut moved = table.reader.subscribe();
+    moved.borrow_and_update();
+    within(table.store.prove_to_tip(&table.reader))
+        .await
+        .expect("the proof");
+    within(table.store.advance_to_tip(&table.reader))
+        .await
+        .expect("the advance");
+    assert!(
+        !moved.has_changed().expect("held"),
+        "nothing above the watermark: no wake"
+    );
 }

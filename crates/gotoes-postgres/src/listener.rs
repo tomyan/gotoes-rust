@@ -240,8 +240,14 @@ async fn reconnect(target: &Target) -> (Client, Messages) {
             Err(failure) => (target.report)(Lapse::Reconnecting, failure),
         }
         tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(MAX_RECONNECT);
+        wait = next_wait(wait);
     }
+}
+
+/// The wait after a failed attempt that followed a wait of `wait`: twice
+/// as long, at most [`MAX_RECONNECT`]. lib/pq's doubling.
+fn next_wait(wait: Duration) -> Duration {
+    (wait * 2).min(MAX_RECONNECT)
 }
 
 impl fmt::Debug for Target {

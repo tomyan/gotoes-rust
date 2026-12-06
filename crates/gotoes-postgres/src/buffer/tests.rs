@@ -27,7 +27,7 @@ fn payload(seq: i64, size: usize) -> Vec<u8> {
 }
 
 /// A quote event's row at `seq` with a payload of `size` bytes.
-fn entry(seq: i64, size: usize) -> BufferEntry {
+pub(crate) fn entry(seq: i64, size: usize) -> BufferEntry {
     BufferEntry {
         metadata: EventMetadata::new(
             Seq::try_from(seq).expect("a buffer entry's sequence is 1 or more"),

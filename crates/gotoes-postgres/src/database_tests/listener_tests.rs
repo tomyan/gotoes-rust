@@ -88,10 +88,46 @@ async fn given_the_connection_is_lost_after_it_opened_then_the_loss_is_reported_
     let reported = lapses.lock().expect("lock").clone();
     assert_eq!(reported.len(), 1, "{reported:?}");
     assert_eq!(reported[0].0, Lapse::Lost);
-    // It waits to connect again, 10 s after the connect, and reports
-    // no failed attempt meanwhile.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // It waits to connect again, 10 s after the connect: no new LISTEN
+    // backend meanwhile, and no failed attempt reported.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        listening(&client, &channel).await,
+        0,
+        "no reconnect before 10 s"
+    );
     assert_eq!(lapses.lock().expect("lock").len(), 1);
+}
+
+/// The client backends listening on `channel`.
+async fn listening(client: &tokio_postgres::Client, channel: &str) -> i64 {
+    client
+        .query_one(
+            "SELECT COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND query = $1",
+            &[&format!("LISTEN \"{channel}\"")],
+        )
+        .await
+        .expect("count the listening backends")
+        .get(0)
+}
+
+// Go: the listener's `Close` (`notification_listener.go`), which the
+// store's `Close` calls: dropping the listener closes its connection.
+#[tokio::test]
+async fn given_an_open_listener_when_it_is_dropped_then_its_connection_closes() {
+    let (target, _) = target();
+    let channel = target.table_name.to_string();
+    let listener = Listener::open(target).await.expect("the listener opens");
+    let client = connect().await;
+    assert_eq!(listening(&client, &channel).await, 1);
+    drop(listener);
+    tokio::time::timeout(WAIT, async {
+        while listening(&client, &channel).await > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the connection closes");
 }
 
 // No Go test: lib/pq's `Listen` reports the first attempt's failure, as

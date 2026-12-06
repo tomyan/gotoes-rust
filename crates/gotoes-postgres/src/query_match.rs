@@ -4,6 +4,8 @@
 //! commit d9c89c7. `Start::LatestN` is not judged here: a live stream
 //! resolves it to its start position.
 
+use std::cmp::Ordering;
+
 use gotoes::{EventMetadata, Filter, Seq, Start};
 use time::OffsetDateTime;
 
@@ -58,9 +60,11 @@ fn boundary_of(selection: &Selection, index: usize) -> Option<Seq> {
 fn matches_branch(metadata: &EventMetadata, branch: &Filter, boundary: Option<Seq>) -> bool {
     match boundary {
         None => branch.matches(metadata),
-        Some(boundary) => {
-            metadata.seq == boundary || metadata.seq > boundary && branch.matches(metadata)
-        }
+        Some(boundary) => match metadata.seq.cmp(&boundary) {
+            Ordering::Equal => true,
+            Ordering::Greater => branch.matches(metadata),
+            Ordering::Less => false,
+        },
     }
 }
 

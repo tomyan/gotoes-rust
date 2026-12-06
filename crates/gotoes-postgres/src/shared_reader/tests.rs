@@ -57,3 +57,30 @@ async fn given_the_reader_fails_then_its_failure_is_kept_and_the_streams_are_wok
         "prove contiguity: relation does not exist"
     );
 }
+
+// No Go test of its own: Go's `beginRead`, `endRead` and `addUnlessErased`
+// (`buffer_erase.go`), whose store tests are slice E7's. A row erased
+// while a read is in progress is not taken by that read; once the read
+// has ended, a later read takes what it finds.
+#[test]
+fn given_a_row_erased_during_a_read_then_that_read_does_not_take_it_and_a_later_read_does() {
+    let reader = SharedReader::new(1024);
+    let erased = std::collections::HashSet::from([seq(5)]);
+    reader.begin_read();
+    reader.lock().buffer.drop_erased(&erased);
+    reader.take(crate::buffer::tests::entry(5, 8));
+    reader.end_read();
+    assert_eq!(reader.stats().entries, 0, "the erased row is not taken");
+    reader
+        .lock()
+        .buffer
+        .drop_erased(&std::collections::HashSet::from([seq(6)]));
+    reader.begin_read();
+    reader.take(crate::buffer::tests::entry(6, 8));
+    reader.end_read();
+    assert_eq!(
+        reader.stats().entries,
+        1,
+        "an erasure outside a read is forgotten"
+    );
+}
