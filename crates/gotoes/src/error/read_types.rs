@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::go_types::go_seq;
+use super::go_seq;
 use super::{StoreError, StoreErrorDetail, StoreErrorKind};
 use crate::Seq;
 

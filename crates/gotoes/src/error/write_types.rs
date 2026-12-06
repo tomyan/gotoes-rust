@@ -5,13 +5,8 @@
 
 use std::fmt;
 
-use super::{StoreError, StoreErrorDetail, StoreErrorKind};
+use super::{StoreError, StoreErrorDetail, StoreErrorKind, go_seq};
 use crate::{IdempotencyConflictReason, Seq};
-
-/// A sequence as Go writes it: 0 for none.
-pub(super) fn go_seq(seq: Option<Seq>) -> i64 {
-    seq.map_or(0, Seq::get)
-}
 
 /// Go's `ErrEventAlreadyExists`: an identical retry of a stored event, or
 /// of an earlier event of the same batch.

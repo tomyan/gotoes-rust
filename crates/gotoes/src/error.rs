@@ -1,26 +1,31 @@
 //! Errors: the crate's error, and the trait through which a caller asks an
 //! error of any GoToES crate which of Go's error values it stands for.
 
-mod go_types;
 mod read_types;
 mod store_error;
+mod write_types;
 
 use std::fmt;
 
 use crate::{
     DecodeError, DrawMarkerError, EraseScopeError, ParseConflictReasonError, ParseHealthError,
-    ParseSeqError, PrepareError, RegisterError, ReservedKeyError, SeqOutOfRange, SeqRefError,
+    ParseSeqError, PrepareError, RegisterError, ReservedKeyError, Seq, SeqOutOfRange, SeqRefError,
     ZeroBackoff,
 };
 
 #[cfg(test)]
-mod go_types_tests;
-#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_types_tests;
 
-pub use go_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
 pub use read_types::{EventEvicted, EventNotFound, ReplicaBehind, SequenceNotCommitted};
 pub use store_error::{StoreError, StoreErrorDetail, StoreErrorKind};
+pub use write_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
+
+/// A sequence as Go writes it: 0 for none.
+fn go_seq(seq: Option<Seq>) -> i64 {
+    seq.map_or(0, Seq::get)
+}
 
 /// An error of this crate: one of the errors its functions return. Its
 /// text, its source and its kind are those of the error it holds.

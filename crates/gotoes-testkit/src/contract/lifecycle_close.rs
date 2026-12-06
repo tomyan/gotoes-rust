@@ -5,9 +5,9 @@
 use futures_core::Stream;
 use gotoes::{Start, StoreErrorKind};
 
-use super::lifecycle::{WAKE, live_refused, refusal, started};
+use super::lifecycle::{live_refused, refusal, started};
 use super::start_position::live;
-use super::support::{DEADLINE, append, named, open, ordering, same};
+use super::support::{CLOSE_WAKE_BOUND, DEADLINE, append, named, open, ordering, same};
 use crate::{LifecycleFactory, ManualClock};
 
 pub(crate) async fn close_cases<F: LifecycleFactory>(factory: &F) {
@@ -43,9 +43,11 @@ pub(super) async fn blocked_read_woken<F: LifecycleFactory>(factory: &F) {
 
         factory.close(&store).await;
 
-        let (first, mut events) = tokio::time::timeout(WAKE, reading)
+        let (first, mut events) = tokio::time::timeout(CLOSE_WAKE_BOUND, reading)
             .await
-            .unwrap_or_else(|_| panic!("the blocked read was not woken within {WAKE:?}"))
+            .unwrap_or_else(|_| {
+                panic!("the blocked read was not woken within {CLOSE_WAKE_BOUND:?}")
+            })
             .unwrap_or_else(|error| panic!("the reading task failed: {error}"));
         same(
             &first,
