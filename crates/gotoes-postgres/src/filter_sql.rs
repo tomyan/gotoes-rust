@@ -3,6 +3,7 @@
 //! the filter part of `postgresstore/query_builder.go`.
 
 use gotoes::Filter;
+use tokio_postgres::types::Type;
 
 #[cfg(test)]
 mod tests;
@@ -12,19 +13,33 @@ mod tests;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct QueryArgs {
     values: Vec<String>,
+    types: Vec<Type>,
 }
 
 impl QueryArgs {
-    /// Appends `value` and returns its placeholder: `$1` for the first
-    /// parameter of the statement, `$2` for the second. Go: `queryArgs.add`.
+    /// Appends `value` as text and returns its placeholder: `$1` for the
+    /// first parameter of the statement, `$2` for the second. Go:
+    /// `queryArgs.add`.
     pub(crate) fn add(&mut self, value: &str) -> String {
-        self.values.push(value.to_owned());
+        self.add_typed(value.to_owned(), Type::TEXT)
+    }
+
+    /// Appends `text`, the text form of a value of type `ty`, as lib/pq
+    /// sends a Go value, and returns its placeholder.
+    pub(crate) fn add_typed(&mut self, text: String, ty: Type) -> String {
+        self.values.push(text);
+        self.types.push(ty);
         format!("${}", self.values.len())
     }
 
-    /// The parameters added so far, in order.
+    /// The parameters added so far, in order, as text.
     pub(crate) fn values(&self) -> &[String] {
         &self.values
+    }
+
+    /// The type of each parameter, in order.
+    pub(crate) fn types(&self) -> &[Type] {
+        &self.types
     }
 }
 

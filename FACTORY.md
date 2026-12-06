@@ -32,6 +32,8 @@ One script, three levels, cheapest checks first, stopping at the first failure. 
 
 The budgets are targets, not yet measured against a workspace of real size. When the fast gate passes 20 s on the development machine, that is a defect to fix (split a crate, speed a test) before more slices are added.
 
+The CI job `deep` has a time limit of 60 minutes (30 until slice E3, 2026-12-05). On E3's head 8e86c8a the mutation gate had 252 mutants in `gotoes-postgres`, whose tests start a PostgreSQL cluster; the gate runs half as many jobs as there are processors, two on a four-processor machine. GitHub cancelled the CI job at 30 minutes with the gate still running; on the development machine one run was still in the gate at 55 minutes while other work ran, and the run that landed E3 took 27 minutes in the gate. The limit stops a hung run; it does not judge the slice, so raising it loosens no check. Whether to split slices with diffs this size, or to run the gate on more jobs, is open.
+
 ### What each stage enforces
 
 - **Format.** `cargo fmt --check`.

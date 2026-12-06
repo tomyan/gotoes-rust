@@ -145,3 +145,40 @@ fn given_an_append_failure_then_the_public_error_keeps_its_text_source_and_kind(
     assert!(taken.source().is_none());
     assert!(Error::from(taken).existing_seq().is_none());
 }
+
+// No Go test: StoreError's conflict_reason and batch_position (slice B1),
+// which the server reads into an error body. A conflict carries its reason;
+// a reference refused at a position carries the position; every other
+// error carries neither.
+#[test]
+fn given_each_error_then_its_conflict_reason_and_batch_position_are_what_it_holds() {
+    let conflict = Error::IdempotencyConflict {
+        seq: None,
+        reason: IdempotencyConflictReason::PayloadDiffers,
+    };
+    let reference = Error::from(AppendError::new(Failure::Prepare {
+        position: 3,
+        source: SeqRefError::MarkerMissing {
+            batch_index: 1,
+            marker: 77,
+        },
+    }));
+    let taken = Error::from(AppendError::new(Failure::SequenceTakenOnEveryAttempt {
+        lost: Vec::new(),
+    }));
+    let stored = Error::EventAlreadyExists { seq: None };
+    let all = [&conflict, &reference, &taken, &stored];
+    assert_eq!(
+        all.map(StoreError::conflict_reason),
+        [
+            Some(IdempotencyConflictReason::PayloadDiffers),
+            None,
+            None,
+            None
+        ]
+    );
+    assert_eq!(
+        all.map(StoreError::batch_position),
+        [None, Some(3), None, None]
+    );
+}

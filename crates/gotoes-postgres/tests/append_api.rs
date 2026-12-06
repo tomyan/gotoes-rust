@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use deadpool_postgres::{Manager, Pool};
 use gotoes::{
-    Clock, EventBatch, EventParams, IdempotencyConflictReason, Payload, PrepareError, Seq,
-    StoreError, SystemClock,
+    Clock, EventBatch, EventParams, EventStore, IdempotencyConflictReason, Payload, PrepareError,
+    Seq, StoreError, SystemClock,
 };
 use gotoes_postgres::{
     AppendError, DefaultOwner, EmptyOwner, Error, NotifyFailure, PostgresStore, TableName, Warning,

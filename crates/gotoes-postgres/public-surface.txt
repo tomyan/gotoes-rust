@@ -72,7 +72,14 @@ src/error/append.rs: impl AppendError {
 src/error/append.rs: impl fmt::Display for AppendError {
 src/error/append.rs: impl std::error::Error for AppendError {
 src/error/append.rs: impl StoreError for AppendError {
+src/error/read.rs: #[derive(Debug, Clone)]
+src/error/read.rs: pub struct ReadError(Arc<Failure>);
+src/error/read.rs: impl ReadError {
+src/error/read.rs: impl fmt::Display for ReadError {
+src/error/read.rs: impl StdError for ReadError {
+src/error/read.rs: impl StoreError for ReadError {
 src/error.rs: pub use append::AppendError;
+src/error.rs: pub use read::ReadError;
 src/error.rs: #[derive(Debug)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
@@ -88,6 +95,19 @@ src/error.rs: seq: Option<Seq>,
 src/error.rs: reason: IdempotencyConflictReason,
 src/error.rs: },
 src/error.rs: Append(AppendError),
+src/error.rs: EventNotFound {
+src/error.rs: seq: Seq,
+src/error.rs: },
+src/error.rs: SequenceNotCommitted {
+src/error.rs: wanted: Seq,
+src/error.rs: highest: Option<Seq>,
+src/error.rs: },
+src/error.rs: StoreNotStarted,
+src/error.rs: NotSupported {
+src/error.rs: operation: &'static str,
+src/error.rs: },
+src/error.rs: Read(ReadError),
+src/error.rs: impl From<ReadError> for Error {
 src/error.rs: impl From<TableNameError> for Error {
 src/error.rs: impl From<ApplySchemaError> for Error {
 src/error.rs: impl From<EmptyOwner> for Error {
@@ -100,13 +120,38 @@ src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use connection_source::ConnectionSource;
 src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
-src/lib.rs: pub use error::{AppendError, Error};
+src/lib.rs: pub use error::{AppendError, Error, ReadError};
+src/lib.rs: pub use query_stream::QueryStream;
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
 src/lib.rs: pub use store::PostgresStore;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
-src/lib.rs: pub use warning::{NotifyFailure, Warning};
+src/lib.rs: pub use warning::{CheckpointRefusal, FillRefusal, NotifyFailure, Warning};
+src/query_stream.rs: #[cfg(feature = "deadpool")]
+src/query_stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/query_stream.rs: pub struct QueryStream<S = deadpool_postgres::Pool, C = SystemClock> {
+src/query_stream.rs: #[cfg(not(feature = "deadpool"))]
+src/query_stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/query_stream.rs: pub struct QueryStream<S, C = SystemClock> {
+src/query_stream.rs: impl<S, C> QueryStream<S, C> {
+src/query_stream.rs: impl<S, C> Unpin for QueryStream<S, C> {}
+src/query_stream.rs: impl<S, C> FusedStream for QueryStream<S, C>
+src/query_stream.rs: where
+src/query_stream.rs: S: ConnectionSource + 'static,
+src/query_stream.rs: C: Clock + 'static,
+src/query_stream.rs: {
+src/query_stream.rs: impl<S, C> Stream for QueryStream<S, C>
+src/query_stream.rs: where
+src/query_stream.rs: S: ConnectionSource + 'static,
+src/query_stream.rs: C: Clock + 'static,
+src/query_stream.rs: {
+src/query_stream.rs: impl<S, C> QueryStream<S, C>
+src/query_stream.rs: where
+src/query_stream.rs: S: ConnectionSource + 'static,
+src/query_stream.rs: C: Clock + 'static,
+src/query_stream.rs: {
+src/query_stream.rs: impl<S, C> fmt::Debug for QueryStream<S, C> {
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
 src/reader_failure/cause.rs: pub struct ReaderFailureCause {
 src/reader_failure/cause.rs: #[cfg_attr(
@@ -163,11 +208,30 @@ src/reader_failure.rs: #[must_use]
 src/reader_failure.rs: pub const fn as_str(self) -> &'static str {
 src/reader_failure.rs: impl fmt::Display for ReaderStep {
 src/store/append.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/append.rs: pub async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
-src/store/append.rs: where
-src/store/append.rs: P: Payload + Send + 'static,
-src/store/append.rs: {
-src/store/append.rs: pub async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+src/store/contiguity.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+src/store/refusals.rs: impl<S, C: Clock> PostgresStore<S, C> {
+src/store/snapshot.rs: impl<S, C> PostgresStore<S, C>
+src/store/snapshot.rs: where
+src/store/snapshot.rs: S: ConnectionSource + Clone + 'static,
+src/store/snapshot.rs: C: Clock + Clone + 'static,
+src/store/snapshot.rs: {
+src/store/traits.rs: impl<S, C> EventStore for PostgresStore<S, C>
+src/store/traits.rs: where
+src/store/traits.rs: S: ConnectionSource + Clone + 'static,
+src/store/traits.rs: C: Clock + Clone + 'static,
+src/store/traits.rs: {
+src/store/traits.rs: impl<S, C> PostgresStore<S, C>
+src/store/traits.rs: where
+src/store/traits.rs: S: ConnectionSource + Clone + 'static,
+src/store/traits.rs: C: Clock + Clone + 'static,
+src/store/traits.rs: {
+src/store/traits.rs: impl<S, C> ConsistentSnapshotStore for PostgresStore<S, C>
+src/store/traits.rs: where
+src/store/traits.rs: S: ConnectionSource + Clone + 'static,
+src/store/traits.rs: C: Clock + Clone + 'static,
+src/store/traits.rs: {
 src/store/watermark.rs: impl<S: ConnectionSource, C> PostgresStore<S, C> {
 src/store.rs: #[cfg(feature = "deadpool")]
 src/store.rs: #[derive(Debug)]
@@ -178,6 +242,7 @@ src/store.rs: pub struct PostgresStore<S, C = SystemClock> {
 src/store.rs: impl<S: ConnectionSource> PostgresStore<S> {
 src/store.rs: #[must_use]
 src/store.rs: pub fn new(source: S, listen_config: tokio_postgres::Config, table_name: TableName) -> Self {
+src/store.rs: impl<S: Clone, C: Clone> PostgresStore<S, C> {
 src/store.rs: impl<S, C> PostgresStore<S, C> {
 src/store.rs: #[must_use]
 src/store.rs: pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<S, D> {
@@ -218,6 +283,8 @@ src/warning.rs: #[derive(Debug, Clone)]
 src/warning.rs: #[non_exhaustive]
 src/warning.rs: pub enum Warning {
 src/warning.rs: NotifyFailed(NotifyFailure),
+src/warning.rs: FillRefused(FillRefusal),
+src/warning.rs: CheckpointRefused(CheckpointRefusal),
 src/warning.rs: impl fmt::Display for Warning {
 src/warning.rs: #[derive(Debug, Clone)]
 src/warning.rs: #[non_exhaustive]
@@ -228,3 +295,17 @@ src/warning.rs: pub seq: Seq,
 src/warning.rs: pub batch_size: usize,
 src/warning.rs: pub error: Arc<tokio_postgres::Error>,
 src/warning.rs: impl fmt::Display for NotifyFailure {
+src/warning.rs: #[derive(Debug, Clone)]
+src/warning.rs: #[non_exhaustive]
+src/warning.rs: pub struct FillRefusal {
+src/warning.rs: pub table: TableName,
+src/warning.rs: pub seq: Seq,
+src/warning.rs: pub error: Arc<tokio_postgres::Error>,
+src/warning.rs: impl fmt::Display for FillRefusal {
+src/warning.rs: #[derive(Debug, Clone)]
+src/warning.rs: #[non_exhaustive]
+src/warning.rs: pub struct CheckpointRefusal {
+src/warning.rs: pub table: TableName,
+src/warning.rs: pub watermark: Seq,
+src/warning.rs: pub error: Arc<tokio_postgres::Error>,
+src/warning.rs: impl fmt::Display for CheckpointRefusal {

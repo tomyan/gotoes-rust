@@ -23,6 +23,11 @@ impl AppendError {
     pub(crate) const fn new(failure: Failure) -> Self {
         Self(failure)
     }
+
+    /// What failed.
+    pub(crate) const fn failure(&self) -> &Failure {
+        &self.0
+    }
 }
 
 impl fmt::Display for AppendError {
@@ -38,6 +43,14 @@ impl std::error::Error for AppendError {
 }
 
 impl StoreError for AppendError {
+    /// The position of the event whose sequence reference was refused.
+    fn batch_position(&self) -> Option<usize> {
+        match &self.0 {
+            Failure::Prepare { position, .. } => Some(*position),
+            _ => None,
+        }
+    }
+
     fn kind(&self) -> StoreErrorKind {
         match &self.0 {
             Failure::Prepare { source, .. } => source.kind(),

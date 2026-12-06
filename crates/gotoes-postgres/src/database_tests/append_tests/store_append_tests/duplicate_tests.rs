@@ -175,6 +175,7 @@ async fn given_a_later_validation_failure_when_a_batch_is_appended_then_nothing_
     // Then
     let error = result.expect_err("refused");
     assert!(matches!(&error, Error::Prepare(refusal) if refusal.position() == 1));
+    assert_eq!(gotoes::StoreError::batch_position(&error), Some(1));
     assert_eq!(
         error.to_string(),
         "prepare event 1: aggregate ID is required"

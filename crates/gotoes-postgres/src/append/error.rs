@@ -46,6 +46,8 @@ pub(crate) enum AppendError {
     /// A gap marker took a sequence on each of the attempts; each text is a
     /// [`Self::SequenceTaken`] detail. Go's error from `appendBatch`.
     SequenceTakenOnEveryAttempt { lost: Vec<String> },
+    /// Each snapshot attempt lost its sequence. Go: `appendEventFromSnapshot`.
+    SnapshotSequenceTakenOnEveryAttempt { lost: Vec<String> },
     /// A row of the result names a batch position the batch does not have.
     /// Go: "append result names batch position %d of %d".
     PositionOutOfRange { position: i32, batch_len: usize },
@@ -164,6 +166,11 @@ impl AppendError {
                 "append failed: a gap marker took its sequence on all {MAX_SEQUENCE_ATTEMPTS} attempts ({})",
                 lost.join("; ")
             ),
+            Self::SnapshotSequenceTakenOnEveryAttempt { lost } => write!(
+                formatter,
+                "snapshot append failed: a gap marker took its sequence on all {MAX_SEQUENCE_ATTEMPTS} attempts ({})",
+                lost.join("; ")
+            ),
             Self::Connection { source } => write!(formatter, "take a connection: {source}"),
             Self::PositionOutOfRange { .. }
             | Self::InsertedCount { .. }
@@ -263,6 +270,7 @@ impl std::error::Error for AppendError {
             Self::NoIdentitySequence { .. }
             | Self::SequenceTaken { .. }
             | Self::SequenceTakenOnEveryAttempt { .. }
+            | Self::SnapshotSequenceTakenOnEveryAttempt { .. }
             | Self::PositionOutOfRange { .. }
             | Self::InsertedCount { .. }
             | Self::Duplicate(_)
