@@ -14,9 +14,14 @@ use gotoes::{
     StoreErrorKind, StreamEvent,
 };
 use gotoes_client::Client;
+
 use gotoes_memorystore::{MemoryStore, QueryStream};
 use gotoes_server::Server;
 use serde::Serialize;
+use serve::serve_router;
+
+#[path = "../support/serve.rs"]
+mod serve;
 
 /// How long a test waits for a query's first item before it fails. The
 /// store is in memory and the server on loopback, so this is far above
@@ -154,14 +159,8 @@ impl gotoes::HealthReporter for StandIn {
 /// Serves the routes over `store` on a loopback port, and returns a
 /// client of them.
 pub(crate) async fn serve<S: EventStore + gotoes::HealthReporter + 'static>(store: S) -> Client {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
     let router = Server::new(Arc::new(store)).into_router();
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    let base = format!("http://{address}").parse().expect("a URI");
-    Client::new(base).expect("a base URL")
+    serve_router(router).await
 }
 
 /// The first item of a query of every event with `options`, within the
