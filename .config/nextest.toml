@@ -6,6 +6,9 @@
 experimental = ["setup-scripts"]
 
 [profile.default]
+# Eight threads on a 4-core machine: many tests wait rather than compute.
+# FACTORY.md, "Gates", records the measurement.
+test-threads = 8
 slow-timeout = { period = "5s", terminate-after = 2 }
 fail-fast = true
 status-level = "fail"
