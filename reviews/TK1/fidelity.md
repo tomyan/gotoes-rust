@@ -1,5 +1,32 @@
-Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
+Commit: 72e1969e4233f67e985570841e1b3734cdfa3b19
 Verdict: pass
+
+# Fidelity review, slice TK1 (round ten, re-confirm at 72e1969)
+
+Base 760c806; Go reference /home/user/gotoes at d9c89c7 (unchanged).
+Commits since round nine's 8930a3e: fc3293a (review reports only) and
+72e1969 (merge of origin/main bdbbf5f, slice E3: `gotoes-postgres`,
+`FACTORY.md`, CI, `MAPPING.md`, `TIDY.md`, `reviews/E3`; `Cargo.lock` adds
+`futures-core` and `ulid` to `gotoes-postgres` only).
+`git diff fc3293a 72e1969 -- crates/gotoes-testkit crates/gotoes-memorystore
+crates/gotoes` is empty, so no ported test changed.
+
+At 72e1969, `CARGO_BUILD_JOBS=4 cargo test -p gotoes-testkit -p
+gotoes-memorystore` passes with a private target directory
+(`/tmp/claude-0/s/462971707729/scratchpad/tk1-target`): kit 154 unit, 11
+and 4 integration; memory store 155 unit, 9, 1 and 4 integration. The counts
+match round nine.
+
+## Round ten: verdict
+
+Pass. No Go test or table case of TK1 is lost or weakened; the table in the
+earlier record below stands unchanged. No new Rust test asserts behaviour
+without Go support.
+
+---
+
+Earlier record (round nine and before), kept unchanged:
+
 
 # Fidelity review, slice TK1 (round nine, re-confirm at 8930a3e)
 

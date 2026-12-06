@@ -1,5 +1,22 @@
-Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
+Commit: 72e1969e4233f67e985570841e1b3734cdfa3b19
 Verdict: pass
+
+# Cold review, slice TK1: eighth confirm pass (the merge of main bdbbf5f)
+
+Reviewed `8930a3e..72e1969`: fc3293a (`docs:`, `reviews/TK1` only) and 72e1969 (merge of origin/main bdbbf5f: slice E3, cb515c4, bdbbf5f). `scripts/check fast` exits 0 at 72e1969 (own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=4`; 2186 tests, all passed).
+
+**Nothing of main is lost.** `git diff bdbbf5f 72e1969 --stat` lists only TK1's files: `crates/gotoes-testkit`, the moved tests of `gotoes-memorystore` and `gotoes`, `reviews/TK1`, `Cargo.lock` (+15, the kit), `MAPPING.md` (+42, 0 removed) and `TIDY.md` (+57, 0 removed). No E3 file (`crates/gotoes-postgres`, `reviews/E3`, `.github/workflows/ci.yml`, `FACTORY.md`) differs from bdbbf5f, and every line of `MAPPING.md` and `TIDY.md` on bdbbf5f is present at 72e1969.
+
+**Nothing of TK1 is lost.** `git diff fc3293a 72e1969 -- crates/gotoes-testkit crates/gotoes-memorystore crates/gotoes` is empty. The `MAPPING.md` and `TIDY.md` additions are area T and TK1's section as they stood.
+
+**E3 against TK1's rows and items.** `gotoes-postgres` does not depend on the kit and uses none of the items TK1 removed from `gotoes` (`ManualClock`, `assert_value_type` support), so nothing of E3 reaches area T's rows. E3's `MAPPING.md` row for Go's contract suites on PostgreSQL ("with the test kit, `PLAN.md` phase E step 9") and its TIDY item 9 agree with TK1's TIDY items 7 and 8, which leave running the suites on PostgreSQL to phase E step 9. The paths TK1's item 7 names in `gotoes-postgres` all exist at 72e1969.
+
+Note (not a finding; no change to behaviour, API or the truth of a statement): E3 adds three more test clocks in `gotoes-postgres` (`src/database_tests/read_tests/selection_tests.rs:129` `FixedClock`, `fill_tests.rs:29` `HeldInstant`, `seam_tests.rs:92` `StepClock`). TK1's TIDY item 13 ("`gotoes-postgres`'s five clocks") records the eighth factoring review's list as taken at 810a76f, so it stays true as a record, but the next factoring pass over that crate should count eight.
+
+Findings: none. Every earlier finding stays as recorded below.
+
+---
+
 
 # Cold review, slice TK1: seventh confirm pass (the merge of main ee439ff)
 

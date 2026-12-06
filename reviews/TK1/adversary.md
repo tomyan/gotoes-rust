@@ -1,7 +1,15 @@
-Commit: 8930a3e51496aff18a51fe4464acaf3efa679a24
+Commit: 72e1969e4233f67e985570841e1b3734cdfa3b19
 Verdict: capped
 
-# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e, d1b7248 and 8930a3e
+# Test adversary, slice TK1, round 2, re-checked at 7de5239, confirmed at a2bc2b6, 4aa7abc, 14c086e, d1b7248, 8930a3e and 72e1969
+
+## Confirmed at 72e1969 (not a third round)
+
+A confirm-only pass over `git diff fc3293a 72e1969`: the merge of origin/main bdbbf5f (slice E3). `git diff fc3293a 72e1969 -- crates/gotoes-testkit crates/gotoes-memorystore crates/gotoes` is empty. The merge changes `gotoes-postgres` (code, tests and its `Cargo.toml`, which adds `futures-core`, `getrandom` and `ulid`), `Cargo.lock` for `gotoes-postgres` only, `.github/workflows/ci.yml`, `FACTORY.md`, `MAPPING.md`, `TIDY.md` and review files. `gotoes-postgres` does not depend on the kit, and no dependency of the kit or the memory store changes.
+
+**No survivor becomes worse.** No survivor touches a changed file, and the kit's code, its tests and the tests that refuse its variants are byte-for-byte the same, so each survivor has the same reach and class as at 8930a3e. No variant was run again: the diff does not touch the kit or the memory store.
+
+The verdict stays `capped`: 25 variants of class (a) or (b) pass (14 of class (a), 11 of class (b)).
 
 ## Confirmed at 8930a3e (not a third round)
 
