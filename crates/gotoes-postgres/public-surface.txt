@@ -211,6 +211,7 @@ src/store/append.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
 src/store/contiguity.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
 src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
 src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+src/store/reader.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
 src/store/refusals.rs: impl<S, C: Clock> PostgresStore<S, C> {
 src/store/snapshot.rs: impl<S, C> PostgresStore<S, C>
 src/store/snapshot.rs: where

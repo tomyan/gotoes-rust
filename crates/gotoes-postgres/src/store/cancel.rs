@@ -7,7 +7,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio_postgres::{CancelToken, Client, NoTls};
+use tokio_postgres::CancelToken;
+
+use crate::ConnectionSource;
+use crate::connector::Connector;
 
 /// The deadline of the whole cancel request. lib/pq's
 /// `watchCancelDialContextTimeout` (v1.10.9, `conn_go18.go:14`) is 10 s and
@@ -36,6 +39,8 @@ pub(super) struct CancelOnDrop<C: Send + Sync + 'static> {
     connection: Option<Arc<C>>,
     /// The driver's token for the connection's backend.
     token: CancelToken,
+    /// The store's settings and TLS choice, with which the request is sent.
+    connector: Connector,
     /// How the connection is discarded: the source's `discard`.
     discard: fn(C),
     /// Whether a drop cancels.
@@ -43,13 +48,18 @@ pub(super) struct CancelOnDrop<C: Send + Sync + 'static> {
 }
 
 impl<C: Send + Sync + 'static> CancelOnDrop<C> {
-    /// Holds `connection`, armed.
-    pub(super) fn new(connection: Arc<C>, client: fn(&C) -> &Client, discard: fn(C)) -> Self {
-        let token = client(&connection).cancel_token();
+    /// Holds `connection` of the source `S`, armed; a cancel request goes
+    /// with `connector`'s settings and TLS choice.
+    pub(super) fn of<S: ConnectionSource<Connection = C>>(
+        connection: Arc<C>,
+        connector: &Connector,
+    ) -> Self {
+        let token = S::client(&connection).cancel_token();
         Self {
             connection: Some(connection),
             token,
-            discard,
+            connector: connector.clone(),
+            discard: S::discard,
             armed: true,
         }
     }
@@ -81,7 +91,7 @@ impl<C: Send + Sync + 'static> Drop for CancelOnDrop<C> {
             discard(connection);
             return;
         };
-        let token = self.token.clone();
+        let request = self.connector.cancel(self.token.clone());
         let held = Discarding {
             connection: Some(connection),
             discard,
@@ -91,7 +101,7 @@ impl<C: Send + Sync + 'static> Drop for CancelOnDrop<C> {
             // to be reported to. `held` discards the connection when the
             // task ends, and also when the task is dropped before it ends
             // (a runtime shutting down) or panics.
-            let _ = tokio::time::timeout(CANCEL_DEADLINE, token.cancel_query(NoTls)).await;
+            let _ = tokio::time::timeout(CANCEL_DEADLINE, request).await;
             drop(held);
         });
     }

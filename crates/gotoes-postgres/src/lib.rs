@@ -50,6 +50,14 @@ mod buffer;
 )]
 mod checkpoint;
 mod connection_source;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "some of its items are used only by its tests until later slices use them"
+    )
+)]
+mod connector;
 #[cfg(test)]
 mod database_tests;
 mod default_owner;
@@ -98,6 +106,14 @@ mod golden_tests;
     )
 )]
 mod internal_row;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "some of its items are used only by its tests until later slices use them"
+    )
+)]
+mod listener;
 mod literal;
 #[cfg_attr(
     not(test),
@@ -110,6 +126,14 @@ mod notification;
 mod ordered_reader;
 mod persisted_watermark;
 mod pq_text;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "some of its items are used only by its tests until later slices use them"
+    )
+)]
+mod query_match;
 mod query_sql;
 mod query_stream;
 mod read_sql;
@@ -141,6 +165,14 @@ mod schema;
 )]
 mod schema_check;
 mod send;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "some of its items are used only by its tests until later slices use them"
+    )
+)]
+mod shared_reader;
 mod statement_cache;
 mod store;
 mod system;

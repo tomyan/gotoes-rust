@@ -2,8 +2,8 @@
 //! `postgresstore` at d9c89c7.
 
 use super::{
-    WATERMARK_PAGE_SIZE, event_by_seq_query, fill_statement, sequence_bounds_query,
-    sequence_exists_query, visible_sequences_query,
+    WATERMARK_PAGE_SIZE, event_by_seq_query, fill_statement, newest_rows_query, proven_rows_query,
+    sequence_bounds_query, sequence_exists_query, visible_sequences_query,
 };
 use crate::TableName;
 use crate::query_sql::{EVENT_COLUMNS, EXCLUDE_INTERNAL_ROWS};
@@ -36,5 +36,23 @@ fn given_a_table_then_each_statement_is_gos_text() {
     assert_eq!(
         sequence_exists_query(&table()),
         "SELECT EXISTS(SELECT 1 FROM carrier_quotes WHERE seq = $1)"
+    );
+}
+
+// No Go test: the shared reader's two queries, transcribed from
+// `shared_reader_buffer.go` (`takeRows`, `readNewest`).
+#[test]
+fn given_a_table_then_the_shared_readers_queries_are_gos_text() {
+    assert_eq!(
+        proven_rows_query(&table()),
+        format!(
+            "SELECT {EVENT_COLUMNS} FROM carrier_quotes WHERE seq > $1 AND seq <= $2 AND {EXCLUDE_INTERNAL_ROWS} ORDER BY seq"
+        )
+    );
+    assert_eq!(
+        newest_rows_query(&table()),
+        format!(
+            "SELECT {EVENT_COLUMNS} FROM carrier_quotes WHERE seq <= $1 AND {EXCLUDE_INTERNAL_ROWS} ORDER BY seq DESC LIMIT 1000"
+        )
     );
 }

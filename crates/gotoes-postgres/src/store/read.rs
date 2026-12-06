@@ -52,7 +52,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// failure, of the statement or of the source, is written
     /// `context: cause`, as Go writes the statement's, whose `database/sql`
     /// takes the connection inside the statement.
-    async fn rows_in(
+    pub(super) async fn rows_in(
         &self,
         context: impl Into<String>,
         sql: &str,

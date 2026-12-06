@@ -1,0 +1,213 @@
+//! Tests of the shared reader's steps that query the table: the proof at
+//! start, the prefill and the advance that reads rows into the buffer, on
+//! a table of their own in the run's cluster. The comment above each names
+//! the Go test whose assertions on the buffer it ports; Go makes them
+//! through `Start`, whose other assertions are in `start_tests.rs`.
+
+use std::sync::Arc;
+
+use gotoes::Seq;
+use tokio_postgres::Client;
+
+use super::{applied_table, cluster_config, connect};
+use crate::fixture_tests::seq;
+use crate::shared_reader::SharedReader;
+use crate::{PostgresStore, TableName};
+
+/// A table, a client on it, a store on it and a reader of the default
+/// bound.
+struct ReaderTable {
+    client: Client,
+    table: TableName,
+    store: PostgresStore,
+    reader: Arc<SharedReader>,
+}
+
+impl ReaderTable {
+    async fn new() -> Self {
+        let mut client = connect().await;
+        let table = applied_table(&mut client, "test_reader_").await;
+        let config = cluster_config();
+        let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
+            config.clone(),
+            tokio_postgres::NoTls,
+        ))
+        .max_size(2)
+        .runtime(deadpool_postgres::Runtime::Tokio1)
+        .build()
+        .expect("build a pool");
+        let store = PostgresStore::new(pool, config, table.clone());
+        Self {
+            client,
+            table,
+            store,
+            reader: Arc::new(SharedReader::new(64 << 20)),
+        }
+    }
+
+    /// Appends `count` quotes, each with a payload of `bytes` bytes, in one
+    /// statement.
+    async fn append(&self, count: i64, bytes: usize) {
+        let payload = format!("{{\"note\": \"{}\"}}", "x".repeat(bytes));
+        self.client
+            .execute(
+                &format!(
+                    "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                     SELECT 'quote-' || gen_random_uuid() || '-' || $2::text, 'default', now(), 'quote_received_v1', 'delivery', 'd1', 'quotes', $1::text::jsonb
+                     FROM generate_series(1, $3::bigint) AS n",
+                    self.table
+                ),
+                &[&payload, &bytes.to_string(), &count],
+            )
+            .await
+            .expect("append the quotes");
+    }
+
+    async fn count(&self, condition: &str) -> i64 {
+        self.client
+            .query_one(
+                &format!("SELECT COUNT(*) FROM {} WHERE {condition}", self.table),
+                &[],
+            )
+            .await
+            .expect("count")
+            .get(0)
+    }
+}
+
+// Go: TestBufferPrefill_GivenATableOfFifteenHundredRows_WhenStarted_ThenTheBufferHoldsTheLastThousandEndingAtTheTip
+#[tokio::test]
+async fn given_fifteen_hundred_rows_when_proven_and_prefilled_then_the_buffer_holds_the_last_thousand()
+ {
+    let table = ReaderTable::new().await;
+    table.append(1500, 8).await;
+    table
+        .store
+        .prove_to_tip(&table.reader)
+        .await
+        .expect("the proof");
+    table
+        .store
+        .prefill(&table.reader)
+        .await
+        .expect("the prefill");
+    let stats = table.reader.stats();
+    assert_eq!(stats.entries, 1000);
+    assert_eq!(stats.held, Some(seq(501)..=seq(1500)));
+    assert_eq!(stats.watermark, Some(seq(1500)));
+    let below = table.reader.read(None, |_| true);
+    assert_eq!(
+        below.floor,
+        Some(seq(500)),
+        "the rows below the floor are left to the table"
+    );
+}
+
+// Go: TestBufferPrefill_GivenFiveRowsOfOneMegabyte_WhenStarted_ThenTheBufferHoldsFour
+#[tokio::test]
+async fn given_five_rows_of_one_megabyte_when_prefilled_then_the_buffer_holds_four() {
+    let table = ReaderTable::new().await;
+    table.append(5, 1 << 20).await;
+    table
+        .store
+        .prove_to_tip(&table.reader)
+        .await
+        .expect("the proof");
+    table
+        .store
+        .prefill(&table.reader)
+        .await
+        .expect("the prefill");
+    let stats = table.reader.stats();
+    assert_eq!(stats.entries, 4);
+    assert_eq!(stats.held, Some(seq(2)..=seq(5)));
+    assert!(stats.bytes >= 4 << 20, "{}", stats.bytes);
+    assert_eq!(table.reader.read(None, |_| true).floor, Some(seq(1)));
+}
+
+// No Go test: a prefill that reads every row leaves no floor, so a stream
+// from the beginning reads the buffer alone.
+#[tokio::test]
+async fn given_fewer_rows_than_the_limits_when_prefilled_then_the_buffer_holds_every_row_and_has_no_floor()
+ {
+    let table = ReaderTable::new().await;
+    table.append(3, 8).await;
+    table
+        .store
+        .prove_to_tip(&table.reader)
+        .await
+        .expect("the proof");
+    table
+        .store
+        .prefill(&table.reader)
+        .await
+        .expect("the prefill");
+    assert_eq!(table.reader.stats().held, Some(seq(1)..=seq(3)));
+    assert_eq!(table.reader.read(None, |_| true).floor, None);
+}
+
+// Go: TestBufferPrefill_GivenARolledBackHoleAndNoCheckpoint_WhenStarted_ThenTheProofFillsTheHoleAndTheReaderRecordsACheckpoint
+// (the proof's half; the reader's checkpoint is in `start_tests.rs`).
+#[tokio::test]
+async fn given_a_rolled_back_hole_when_proven_then_the_hole_is_filled_and_the_watermark_passes_it()
+{
+    let table = ReaderTable::new().await;
+    table.append(6, 8).await;
+    table
+        .client
+        .batch_execute(&format!(
+            "BEGIN; SELECT nextval(pg_get_serial_sequence('{0}', 'seq')); ROLLBACK",
+            table.table
+        ))
+        .await
+        .expect("take a sequence and roll it back");
+    table.append(6, 8).await;
+    table
+        .store
+        .prove_to_tip(&table.reader)
+        .await
+        .expect("the proof");
+    assert_eq!(
+        table
+            .count("schema_type = 'gap_marker_v1' AND seq = 7")
+            .await,
+        1
+    );
+    assert_eq!(table.reader.current(), Some(seq(13)));
+    assert_eq!(table.reader.stats().entries, 0, "the proof reads no rows");
+}
+
+// No Go test of its own: Go's `advanceToTip` and `takeRows`, which every
+// live stream test drives. The rows of the proven range are taken, the gap
+// marker is not, and the watermark is the tip.
+#[tokio::test]
+async fn given_appends_and_a_hole_when_advanced_then_the_buffer_takes_every_row_but_the_marker() {
+    let table = ReaderTable::new().await;
+    table.append(2, 8).await;
+    table
+        .client
+        .batch_execute(&format!(
+            "BEGIN; SELECT nextval(pg_get_serial_sequence('{0}', 'seq')); ROLLBACK",
+            table.table
+        ))
+        .await
+        .expect("take a sequence and roll it back");
+    table.append(2, 8).await;
+    let mut moved = table.reader.subscribe();
+    moved.borrow_and_update();
+    table
+        .store
+        .advance_to_tip(&table.reader)
+        .await
+        .expect("the advance");
+    let stats = table.reader.stats();
+    assert_eq!(stats.held, Some(seq(1)..=seq(5)));
+    assert_eq!(stats.entries, 4, "the gap marker at 3 is not taken");
+    assert_eq!(stats.watermark, Some(seq(5)));
+    assert!(moved.has_changed().expect("held"), "the streams are woken");
+    let found = table.reader.read(Some(seq(2)), |_| true);
+    let crate::buffer::reader_buffer::ReadOutcome::Found(entry) = found.outcome else {
+        panic!("an entry above 2: {found:?}");
+    };
+    assert_eq!(entry.metadata.seq, Seq::try_from(4).expect("4"));
+}

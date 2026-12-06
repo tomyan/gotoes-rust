@@ -28,8 +28,10 @@ serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 # To spawn the cancel request when an append's future is dropped, and for
 # its deadline (slice E2c, founder decision 7); for `tokio::sync::Mutex`,
-# the persisted watermark's load (slice E4).
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# the persisted watermark's load (slice E4); `select!` and `pin!`, for the
+# listener's wait for its LISTEN reply beside the connection's messages
+# (slice E5).
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-postgres = { workspace = true }
 ulid = { workspace = true }
 

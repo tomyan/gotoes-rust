@@ -10,6 +10,14 @@ mod append;
 mod cancel;
 mod contiguity;
 mod read;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the reader's steps are called by `start`, which waits for the founder's approval of slice E5's rows"
+    )
+)]
+mod reader;
 mod refusals;
 mod snapshot;
 mod traits;
@@ -26,6 +34,7 @@ use std::sync::atomic::AtomicBool;
 use gotoes::{Clock, SystemClock};
 
 use crate::append::AppendCatalogue;
+use crate::connector::Connector;
 use crate::persisted_watermark::PersistedWatermark;
 use crate::statement_cache::AppendStatementCache;
 use crate::warning::WarningHandler;
@@ -101,11 +110,10 @@ pub struct PostgresStore<S, C = SystemClock> {
 struct StoreParts<S, C> {
     /// Where connections come from. Go: the write endpoint's `*sql.DB`.
     source: S,
-    /// The `LISTEN` connection's configuration. Go: the connection string.
-    /// The listener, slice E5, connects with it; until then it is only
-    /// moved by [`PostgresStore::with_clock`] and cloned into a stream's
-    /// handle.
-    listen_config: tokio_postgres::Config,
+    /// The connection settings and the TLS choice of the connections the
+    /// store makes itself: the `LISTEN` connection and each cancel
+    /// request. Go: the connection string.
+    connector: Connector,
     /// The table. Go: `tableName`.
     table_name: TableName,
     /// Where the time comes from. Go calls `time.Now()`.
@@ -143,7 +151,7 @@ impl<S: Clone, C: Clone> StoreParts<S, C> {
     fn handle(&self) -> Self {
         Self {
             source: self.source.clone(),
-            listen_config: self.listen_config.clone(),
+            connector: self.connector.clone(),
             table_name: self.table_name.clone(),
             clock: self.clock.clone(),
             default_owner: self.default_owner.clone(),
@@ -166,7 +174,7 @@ impl<S: ConnectionSource> PostgresStore<S> {
         Self {
             parts: StoreParts {
                 source,
-                listen_config,
+                connector: Connector::new(listen_config, tokio_postgres::NoTls),
                 table_name,
                 clock: SystemClock,
                 default_owner: DefaultOwner::default(),
@@ -196,7 +204,7 @@ impl<S, C> PostgresStore<S, C> {
     pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<S, D> {
         let StoreParts {
             source,
-            listen_config,
+            connector,
             table_name,
             default_owner,
             warnings,
@@ -207,7 +215,7 @@ impl<S, C> PostgresStore<S, C> {
         PostgresStore {
             parts: StoreParts {
                 source,
-                listen_config,
+                connector,
                 table_name,
                 clock,
                 default_owner,

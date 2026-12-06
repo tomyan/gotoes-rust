@@ -3,6 +3,7 @@
 
 use crate::TableName;
 use crate::query_sql::{EVENT_COLUMNS, EXCLUDE_INTERNAL_ROWS, NOT_EXPIRED};
+use crate::shared_reader::PREFILL_EVENTS;
 
 #[cfg(test)]
 mod tests;
@@ -48,4 +49,36 @@ pub(crate) fn sequence_bounds_query(table_name: &TableName) -> String {
 /// (`wait_for_sequence.go`).
 pub(crate) fn sequence_exists_query(table_name: &TableName) -> String {
     format!("SELECT EXISTS(SELECT 1 FROM {table_name} WHERE seq = $1)")
+}
+
+/// The rows of a newly proven range `($1, $2]`, but internal rows, in
+/// sequence order. Go: the query of `sharedReader.takeRows`
+/// (`shared_reader_buffer.go`).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "called by the reader's steps, which `start` calls once the founder approves slice E5's rows"
+    )
+)]
+pub(crate) fn proven_rows_query(table_name: &TableName) -> String {
+    format!(
+        "SELECT {EVENT_COLUMNS} FROM {table_name} WHERE seq > $1 AND seq <= $2 AND {EXCLUDE_INTERNAL_ROWS} ORDER BY seq"
+    )
+}
+
+/// The newest rows at or below `$1`, but internal rows, newest first, at
+/// most [`PREFILL_EVENTS`]. Go: the query of `sharedReader.readNewest`
+/// (`shared_reader_buffer.go`).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "called by the reader's steps, which `start` calls once the founder approves slice E5's rows"
+    )
+)]
+pub(crate) fn newest_rows_query(table_name: &TableName) -> String {
+    format!(
+        "SELECT {EVENT_COLUMNS} FROM {table_name} WHERE seq <= $1 AND {EXCLUDE_INTERNAL_ROWS} ORDER BY seq DESC LIMIT {PREFILL_EVENTS}"
+    )
 }

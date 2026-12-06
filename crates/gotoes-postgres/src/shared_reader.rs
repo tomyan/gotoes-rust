@@ -1,0 +1,143 @@
+//! The state of the store's one shared reader: its buffer and watermark
+//! under one lock, the signal that wakes the streams waiting for the
+//! watermark to move, and the failure
+//! that ended it. Go: `sharedReader`'s fields and the methods that only
+//! change them (`shared_reader.go`, `shared_reader_buffer.go`) at commit
+//! d9c89c7. The reader's steps, which query the database, are the store's
+//! (`store/reader.rs`).
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use gotoes::{EventMetadata, Seq};
+use tokio::sync::watch;
+
+use crate::ReadError;
+use crate::buffer::event_buffer::BufferEntry;
+use crate::buffer::reader_buffer::{BufferRead, ReaderBuffer};
+use crate::buffer::stats::BufferStats;
+
+#[cfg(test)]
+mod tests;
+
+/// The most recent rows the prefill reads at start. Go: `prefillEvents`,
+/// chosen, not measured (a small initial load, for startup speed).
+pub(crate) const PREFILL_EVENTS: usize = 1000;
+
+/// The most stored payload the prefill reads at start. Go:
+/// `prefillBytes`, 4 MiB, chosen, not measured.
+pub(crate) const PREFILL_BYTES: usize = 4 << 20;
+
+/// What the reader's lock guards. Go: the fields `sharedReader.mu` guards.
+#[derive(Debug)]
+struct Guarded {
+    buffer: ReaderBuffer,
+    /// The failure that ended the reader. Go: `failure`.
+    failure: Option<ReadError>,
+}
+
+/// The shared reader's state, shared by the reader's task and every live
+/// stream.
+#[derive(Debug)]
+pub(crate) struct SharedReader {
+    guarded: Mutex<Guarded>,
+    /// Sent each time the watermark moves or the reader ends. Go: `moved`,
+    /// closed and replaced on each move.
+    moved: watch::Sender<()>,
+}
+
+impl SharedReader {
+    /// A reader whose buffer is bounded by `bound` bytes of stored
+    /// payload, with no watermark.
+    pub(crate) fn new(bound: usize) -> Self {
+        Self {
+            guarded: Mutex::new(Guarded {
+                buffer: ReaderBuffer::new(bound),
+                failure: None,
+            }),
+            moved: watch::Sender::new(()),
+        }
+    }
+
+    /// The lock. A poisoned lock is used as it stands: each change under it
+    /// is one call of the buffer's, which leaves it whole.
+    fn lock(&self) -> MutexGuard<'_, Guarded> {
+        self.guarded.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The watermark. Go: `current`.
+    pub(crate) fn current(&self) -> Option<Seq> {
+        self.lock().buffer.stats().watermark
+    }
+
+    /// Marks a read of rows into the buffer as in progress. Go:
+    /// `beginRead`.
+    pub(crate) fn begin_read(&self) {
+        self.lock().buffer.begin_read();
+    }
+
+    /// Ends the read. Go: `endRead`.
+    pub(crate) fn end_read(&self) {
+        self.lock().buffer.end_read();
+    }
+
+    /// Adds one row and raises the watermark to it. Go: `take`.
+    pub(crate) fn take(&self, entry: BufferEntry) {
+        self.lock().buffer.take(entry);
+    }
+
+    /// Sets the watermark. Go: `cover`.
+    pub(crate) fn cover(&self, watermark: Option<Seq>) {
+        self.lock().buffer.cover(watermark);
+    }
+
+    /// Fills the buffer at start. Go: the statements of `prefill` after
+    /// its query.
+    pub(crate) fn prefill(&self, newest_first: Vec<BufferEntry>, stopped_early: bool) {
+        self.lock().buffer.prefill(newest_first, stopped_early);
+    }
+
+    /// Sets the watermark and wakes the waiting streams. Go: `publish`.
+    pub(crate) fn publish(&self, watermark: Option<Seq>) {
+        self.cover(watermark);
+        self.wake_streams();
+    }
+
+    /// Wakes every stream waiting for the watermark to move. Go: `wake`.
+    pub(crate) fn wake_streams(&self) {
+        self.moved.send_replace(());
+    }
+
+    /// A receiver that sees each move from now on. A stream marks the
+    /// current state seen before it reads, so that a move after the read
+    /// is not missed. Go: the `moved` channel `read` returns.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+        self.moved.subscribe()
+    }
+
+    /// The first matching entry above `position`, read under the lock.
+    /// Go: `read`.
+    pub(crate) fn read(
+        &self,
+        position: Option<Seq>,
+        matches: impl Fn(&EventMetadata) -> bool,
+    ) -> BufferRead {
+        self.lock().buffer.read(position, matches)
+    }
+
+    /// The buffer and the watermark, as one state. Go: `stats`.
+    pub(crate) fn stats(&self) -> BufferStats {
+        self.lock().buffer.stats()
+    }
+
+    /// Ends the reader on `failure` and wakes every stream, which then
+    /// yields it. Go: the failure set and `ended` closed.
+    pub(crate) fn fail(&self, failure: ReadError) {
+        self.lock().failure = Some(failure);
+        self.wake_streams();
+    }
+
+    /// The failure that ended the reader, if one has. Go: `failed`.
+    pub(crate) fn failed(&self) -> Option<ReadError> {
+        self.lock().failure.clone()
+    }
+}

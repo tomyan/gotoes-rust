@@ -1,0 +1,114 @@
+//! Tests of the store's `LISTEN` connection on the run's cluster. The
+//! comment above each names the Go test it was ported from, or says that
+//! it has none.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::Notify;
+use tokio_postgres::NoTls;
+
+use super::{cluster_config, connect, fresh_table_name};
+use crate::connector::Connector;
+use crate::listener::{Failure, Lapse, Listener, Target};
+
+/// How long a wake-up or a report may take. A local cluster delivers a
+/// notification in milliseconds; 2 s leaves CI room and fails well
+/// before nextest's 10 s.
+const WAIT: Duration = Duration::from_secs(2);
+
+/// A listener's target on a fresh table's channel, and the lapses it
+/// reports.
+/// The lapses a listener reported, each with its failure's text.
+type Lapses = Arc<Mutex<Vec<(Lapse, String)>>>;
+
+fn target() -> (Target, Lapses) {
+    let lapses = Arc::new(Mutex::new(Vec::new()));
+    let reported = Arc::clone(&lapses);
+    let target = Target {
+        connector: Connector::new(cluster_config(), NoTls),
+        table_name: fresh_table_name("test_listen_"),
+        wake: Arc::new(Notify::new()),
+        report: Arc::new(move |lapse, failure: Failure| {
+            reported
+                .lock()
+                .expect("lock")
+                .push((lapse, failure.to_string()));
+        }),
+    };
+    (target, lapses)
+}
+
+// No Go test: the wake-up a notification on the table's channel gives.
+// Go's `TestAddEvent_*Notified` listen with their own lib/pq listener.
+#[tokio::test]
+async fn given_an_open_listener_when_the_tables_channel_is_notified_then_the_reader_is_woken() {
+    let (target, _) = target();
+    let wake = Arc::clone(&target.wake);
+    let channel = target.table_name.to_string();
+    let _listener = Listener::open(target).await.expect("the listener opens");
+    let client = connect().await;
+    client
+        .execute("SELECT pg_notify($1, '7')", &[&channel])
+        .await
+        .expect("notify");
+    tokio::time::timeout(WAIT, wake.notified())
+        .await
+        .expect("the notification wakes the reader");
+}
+
+// Go: TestNotificationListener_GivenTheConnectionIsLostAfterListenReturned_ThenTheListenerStaysOpen
+// The reconnect itself comes 10 s after the connect (lib/pq's timing),
+// longer than a test may run; here the loss is reported and the listener
+// is still running.
+#[tokio::test]
+async fn given_the_connection_is_lost_after_it_opened_then_the_loss_is_reported_and_the_listener_stays_open()
+ {
+    let (target, lapses) = target();
+    let channel = target.table_name.to_string();
+    let _listener = Listener::open(target).await.expect("the listener opens");
+    let client = connect().await;
+    let ended: bool = client
+        .query_one(
+            "SELECT bool_or(pg_terminate_backend(pid)) FROM pg_stat_activity
+             WHERE backend_type = 'client backend' AND query = $1",
+            &[&format!("LISTEN \"{channel}\"")],
+        )
+        .await
+        .expect("end the listener's backend")
+        .get(0);
+    assert!(ended, "the listener's backend was found");
+    tokio::time::timeout(WAIT, async {
+        while lapses.lock().expect("lock").is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the loss is reported");
+    let reported = lapses.lock().expect("lock").clone();
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    assert_eq!(reported[0].0, Lapse::Lost);
+    // It waits to connect again, 10 s after the connect, and reports
+    // no failed attempt meanwhile.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(lapses.lock().expect("lock").len(), 1);
+}
+
+// No Go test: lib/pq's `Listen` reports the first attempt's failure, as
+// Go's `connectionAttemptFailed` does while `Listen` is outstanding.
+#[tokio::test]
+async fn given_nothing_listens_on_the_port_when_opened_then_the_attempt_fails() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
+    let port = closed.local_addr().expect("its address").port();
+    drop(closed);
+    let (mut target, lapses) = target();
+    let mut config = tokio_postgres::Config::new();
+    config.host("127.0.0.1").port(port).user("quotes");
+    target.connector = Connector::new(config, NoTls);
+    let failure = Listener::open(target).await.expect_err("nothing listens");
+    assert!(failure.to_string().contains("connect"), "{failure}");
+    assert!(
+        lapses.lock().expect("lock").is_empty(),
+        "an open's failure is returned, not reported"
+    );
+}
