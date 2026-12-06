@@ -1,35 +1,59 @@
-Commit: 5f16a450f8567184e72685ecc23bb114f67added
+Commit: 709fa091a72ff4686d22ce803fd93a78b88f3742
 Verdict: pass
 
-Cold review of slice T12 (`git diff origin/main...5f16a45`, main at c92c29f), against Go at d9c89c7 and the rows `reviews/T12/rows.md` passed at e94e802. `MAPPING.md` is unchanged between e94e802 and 5f16a45, so the built items are checked against the approved rows as they stand.
+Confirm pass of the cold review of slice T12. It covers `git diff 5f16a45 709fa09` in full, and `git diff origin/main...709fa09` where the new changes touch it. Go is at d9c89c7.
+
+## First round (5f16a45)
+
+Verdict: pass, with no findings. It left four notes that do not affect the verdict:
+
+1. `StreamRequestError` keeps parts that only its tests read.
+2. TK1 items marked settled with no record of a lead decision.
+3. The wait row of `MAPPING.md` says "reported to Go".
+4. A wrong line citation for `HeldInstant`.
+
+Their state at 709fa09:
+
+- **Note 1.** Recorded for the lead as `TIDY.md` "2026-12-06, slice T12" item 4. The type is unchanged. That is acceptable: decision 52 allows the type to be crate-private.
+- **Note 2.** Items 5, 6, 9, 10 and 11 now read "Proposed as settled ... for the lead to record under decision 56". `TIDY.md` "2026-12-06, slice T12" item 5 lists them, and names item 9 as a choice. The merge keeps main's decisions 59 and 62 on items 1 to 4.
+- **Note 3.** The row now cites `GO-FINDINGS.md` section 11 (`MAPPING.md:433`). I checked that section: it covers the wait for a sequence below 1, with the same Go citations.
+- **Note 4.** The citation is now `fill_tests.rs:27-44`.
 
 ## Gate
 
-`scripts/check full` at 5f16a45, run twice by this review:
+I ran `scripts/check full` at 709fa09 in this checkout. Exit 0: 2179 tests passed in 25.4 s, and the log ends `full gate passed` (`/tmp/claude-0/s/315819705380/scratchpad/my-full3.log`).
 
-- First run: exit 1. The `tests` step hit its 30 s cap and nextest sent SIGTERM to four `gotoes-testkit` `contract::fault_tests` tests. The load average was 9.9 on 4 CPUs at the time, with two other `cargo nextest run --workspace` processes from other runs on the machine. This slice does not change `gotoes-testkit`.
-- Second run, straight after: exit 0. 2179 tests passed in 19.8 s, `full gate passed` (`/tmp/claude-0/s/315819705380/scratchpad/my-full2.log`).
+## Commits since 5f16a45
 
-I judge the gate passed. The first failure was the suite's time cap under outside load, not a test this slice changed.
+- **d9edf83 `test:` (finding 111(a)).**
+  - It changes only `gotoes-testkit/src/contract/faulty_store_tests.rs`, `faulty_stream_tests.rs` and `faulty_tests.rs`. These are `#[cfg(test)]` test files, so the commit touches only tests.
+  - `Fault::LiveFromNow` now ends a live stream from the beginning when seq 1 exists. The check `self.fault == Fault::LiveFromNow && ...` comes first, so no other fault makes the extra `event_by_seq` call.
+  - `LiveFromNow` has one user: `fault_tests.rs:106`, `refused!` on `lifecycle::delivered_while_started`. That case appends `first` before it opens the stream (`lifecycle.rs:119-121`), so the fault still applies, and `next_is` now fails at once on the ended stream. The test still asserts that the case fails, and it passes in the gate run.
+  - The doc comment on `Fault::LiveFromNow` (`faulty_tests.rs:82-86`) says what the code does.
+- **3fd0c04 `refactor:` (finding 119).**
+  - `STREAM_END_FRAME`, `start_frame` and `error_frame` move from `routes/stream/frames.rs` to `frame.rs` with the same bodies, now `pub(crate)`.
+  - `one_line` moves from `routes/one_line.rs` to the crate root, unchanged apart from `pub(super)` becoming `pub(crate)`.
+  - `check_filter_limits` moves from `routes/query.rs` to `routes/filter_limits.rs` with the same body.
+  - Nothing is added to the public surface: `frame` is a private module.
+  - No behaviour changes.
+- **719c2fc `test:` (finding 120(a)).** Only files under `gotoes-server/tests/` change. `serve_router` (`tests/support/serve.rs`) is the three removed bodies, line for line.
+- **92316bc `refactor:` (finding 122).**
+  - `go_types.rs` is renamed `write_types.rs`, and `go_types_tests.rs` is renamed with it, its content unchanged.
+  - `go_seq` moves to `error.rs` with the same body.
+  - `public-surface.txt` changes only the file name in each line. I checked this by replacing both names with one token: every line then cancels against another.
+  - The re-exports from `error.rs` are the same three items.
+  - `lifecycle::WAKE` is removed and `CLOSE_WAKE_BOUND` is used in its place, which is the same value.
+  - No `go_types` or `lifecycle::WAKE` is left in `crates/`. The one in `TIDY.md` is the finding's own text.
+  - No behaviour or public API changes.
+- **92c0794 `test:` (finding 121).** It changes only `write_types_tests.rs`, which now takes `crate::fixture_tests::seq`. `TIDY.md`'s claim that `routes/support_tests.rs` re-exports the kit's `seq` holds (`support_tests.rs:25`). No `fn seq(` copy is left outside `gotoes-postgres`, `gotoes-projection`'s one shared support file, `gotoes/tests/support/seq.rs` and the kit's.
+- **61f55a4 `docs:` and the merges 324f80f and 709fa09.**
+  - The conflicts are resolved in `MAPPING.md` (the wait row: the slice's text with the `GO-FINDINGS.md` citation) and `TIDY.md` (main's decisions on TK1 items 1 to 4, the slice's text on items 5 and 6).
+  - The merges change no code.
+  - The other `MAPPING.md` rows the slice touches are as approved at e94e802.
 
 ## Requirements
 
-- **Decision 52.** Met.
-  - `stream_options`, `StreamSettings::query_options` and `with_query_options` are removed.
-  - `StreamRequestError` is `pub(crate)` with only the two `Last-Event-ID` variants. Its `status`, its `StoreError` impl, the two historical-read variants and `Error::StreamRequest` with its `From` are gone.
-  - `public-items.txt` and `public-surface.txt` match.
-  - No reference to the removed items is left in `crates/`.
-  - The golden table test (`table_tests.rs:277`) still checks the header reading against Go's `streamOptions` (`sse/query_options.go:24-36`), now for every case, including those whose configured options had no form.
-  - The two Go handler tests that `resume/tests.rs` dropped are still ported at the route (`routes/stream/request_tests.rs:31`, `:69`).
-- **Decision 54.** Met. The wait route refuses a sequence below 1 with 400 `invalid_request` (`routes/read.rs:86-87`; `wait_tests.rs:297-313`). The Go disagreement is recorded as `TIDY.md` "2026-12-06, slice T12" item 1. I checked its Go citations: `memorystore/store.go:151-161` and `postgresstore/wait_for_sequence.go:52`.
-- **Decision 55.** Met in `gotoes`, `gotoes-protocol`, `gotoes-server` and `gotoes-client`.
-  - `StoreErrorKind::WaitTimeout` (`gotoes/src/error/store_error.rs:57-61`).
-  - The protocol pairs it with the `wait_timeout` kind (`gotoes-protocol/src/error_body/kind.rs:166`).
-  - The server's error body gives `wait_timeout` for it (`routes/error_body.rs:64`), which is 408.
-  - A store error of that kind that comes before the route's limit is answered 408 with the store's text, and one that comes at or after the limit gets the route's text. The test is `wait_tests.rs:417`, with the stand-in `read_support_tests.rs:99`.
-  - The client reads 408 `wait_timeout` as `WaitTimeout`.
-  - `gotoes-postgres` was off limits, so it still answers its own deadline 500. The approved rows and `TIDY.md` "2026-12-06, slice T12" item 2 state this.
-- **TK1 items 5 to 13.** Item 7: no copy of `seq` or `assert_value_type` is left in `gotoes-protocol`, `gotoes-server`, `gotoes-client` or `gotoes-authorise`. The ones left are in `gotoes-postgres` (off limits), `gotoes-projection` (one shared `support.rs`, which item 9 allows) and `gotoes`'s own tests (item 6). The kit depends only on `gotoes`, so taking it as a development dependency raises no two-copy problem of the item 6 kind. I checked the eight `gotoes-postgres` clocks that item 13 counts: all eight exist.
+Decisions 52, 54 and 55 and TK1 items 5 to 13 are as at 5f16a45 (see the first round). None of the new commits touches the code that meets them.
 
 ## Findings
 
@@ -37,14 +61,5 @@ None that changes behaviour, public API or the truth of a statement.
 
 ## Notes (do not affect the verdict)
 
-1. **`StreamRequestError` keeps parts that only tests read** (`crates/gotoes-server/src/request_error.rs:15-40`).
-   - The stream route uses only its `Display` text (`routes/stream.rs:137-138`).
-   - These are read only by `request_error/tests.rs`: the split between `InvalidLastEventId` and `LastEventIdNotText`, the `ParseSeqError` it carries, the `std::error::Error` impl with its `source()`, and the derived `Clone, PartialEq, Eq`.
-   - Decision 52 allows "made crate-private", and the whole type now is, so I do not count this as a finding.
-   - A later tidy could make it a unit refusal with Go's text: Go's `requestError` keeps no reason (`sse/query_options.go:33`). That would also leave no library code whose only reader is a test.
-2. **TK1 items settled without a recorded lead decision** (`TIDY.md`, TK1 items 5, 6, 9, 10 and 11).
-   - These items are marked "Settled by slice T12". Item 9 makes a choice ("both runs stay").
-   - Decision 56 (`PLAN.md`, section 12) asks the lead to record each item it settles as a lead decision in that section, and `PLAN.md` is not changed.
-   - If the lead settled them through the slice's brief, the record belongs in `PLAN.md`.
-3. **"Reported to Go" in the wait row of `MAPPING.md`.** The row says the sequence-below-1 disagreement is "reported to Go". `TIDY.md` "2026-12-06, slice T12" item 1 says "To report to Go", so the report is written but not yet sent. The row was approved at e94e802. Its wording could say "recorded for Go".
-4. **A line citation** (`TIDY.md`, TK1 item 13). It cites `fill_tests.rs:29` for `HeldInstant`. The struct is at line 27; line 29 is its `impl Clock`. The other clocks are cited at their `struct` line.
+1. **A commit subject says more than the commit does.** 719c2fc's subject says the integration tests "share one server on a loopback port". They share one helper: each test still starts its own server. The body describes it correctly. This is commit history only, so nothing in the tree is wrong.
+2. **A blank line splits an import group** (`gotoes-server/tests/{errors,reads,stream}/support.rs`). In each file, 719c2fc put a blank line between `use gotoes_client::Client;` and `use gotoes_memorystore::...`, which divides one group of external imports into two. The gate accepts it.

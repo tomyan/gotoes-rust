@@ -1,252 +1,295 @@
-Commit: 5f16a450f8567184e72685ecc23bb114f67added
-Verdict: pass
+Commit: 709fa091a72ff4686d22ce803fd93a78b88f3742
+Verdict: capped
 
-# Test adversary, slice T12, round 1
+# Test adversary, slice T12, round 2 (the last round)
 
-Scope: what the slice changed, from `git diff origin/main...5f16a45`:
-`gotoes::StoreErrorKind::WaitTimeout` and its name;
-`gotoes_protocol::ErrorKind::store_error_kind` pairing `wait_timeout`;
-gotoes-server's `wire_kind` (`src/routes/error_body.rs`) and the wait route
-(`src/routes/read.rs`, decision 55); the crate-private `resume_start`
-(`src/resume.rs`) and `StreamRequestError` (`src/request_error.rs`); and
-the client's refusal kind.
+Scope: the code changed since round 1 (`git diff 5f16a45 709fa09 -- crates`):
+gotoes-server's `src/frame.rs` (`start_frame`, `error_frame`,
+`STREAM_END_FRAME`, moved from `routes/stream/frames.rs`), `src/one_line.rs`
+(moved to the crate root), `src/routes/filter_limits.rs` (moved from
+`routes/query.rs`, now used by both the query and the stream route);
+gotoes's `go_seq` in `src/error.rs` and `src/error/write_types.rs`
+(`go_types.rs` renamed); gotoes-testkit's `lifecycle_close.rs` (now naming
+`CLOSE_WAKE_BOUND`) and the D6 fault change (`Fault::LiveFromNow` in
+`faulty_store_tests.rs` and `faulty_stream_tests.rs`). The test-support
+`serve_router` in gotoes-server's `tests/support/serve.rs` was read; it is
+test code with no behaviour of the crate to weaken.
 
-Method: worktree at 5f16a45. Baseline: `cargo nextest run --workspace`
-ran 2179 tests and all passed. Each variant was applied on its own and
-the packages it affects were run with `cargo nextest run -p ... --no-fail-fast`
-under `timeout 590`, with `CARGO_BUILD_JOBS=4`. The worktree was reset
-after each run.
+Method: worktree at 709fa09. Baseline: `cargo nextest run --workspace`
+ran 2179 tests and all passed. Each variant was applied on its own and the
+packages it affects were run with `cargo nextest run --no-fail-fast -p ...`
+under `timeout 590`, with `CARGO_BUILD_JOBS=4`. The worktree was reset after
+each run.
 
-## Attempts
+## D6 check
 
-Every attempt below was refused by at least one test. No variant
-survived.
-
-### 1. `StoreErrorKind::WaitTimeout` misspelt name
+D6, `delivered_while_started` opening its stream before it stores the first
+event:
 
 ```diff
-diff --git a/crates/gotoes/src/error/store_error.rs b/crates/gotoes/src/error/store_error.rs
---- a/crates/gotoes/src/error/store_error.rs
-+++ b/crates/gotoes/src/error/store_error.rs
-@@ -82,7 +82,7 @@ impl StoreErrorKind {
-             Self::EventEvicted => "event_evicted",
-             Self::ReservedKey => "reserved_key",
-             Self::InvalidSeqRef => "invalid_seq_ref",
--            Self::WaitTimeout => "wait_timeout",
-+            Self::WaitTimeout => "wait_time_out",
-             Self::Other => "other",
-         }
-     }
+--- a/crates/gotoes-testkit/src/contract/lifecycle.rs
++++ b/crates/gotoes-testkit/src/contract/lifecycle.rs
+@@ -116,8 +116,8 @@ pub(super) async fn delivered_while_started<F: LifecycleFactory>(factory: &F) {
+             let store = factory.unstarted(ManualClock::default()).await;
+             started(factory, &store).await;
+             // Go's order: the first event is stored before the stream opens.
+-            let first = append(&store, ordering("first", "a")).await;
+             let mut events = open(&store, Vec::new(), live(Start::Beginning)).await;
++            let first = append(&store, ordering("first", "a")).await;
+             next_is::<F::Store>(&mut events, "first", first).await;
 ```
 
 Refused by:
-- `gotoes` `error::tests::given_each_kind_then_its_name_is_the_variant_in_snake_case`
+- `gotoes-testkit` `contract::fault_tests::delivered_while_started_reads_what_was_stored_before_the_open`
+  (the gotoes-testkit and gotoes-memorystore run took 4.6 s in all; the
+  case fails at once on the ended stream, not at its deadline).
 
-### 2. `ErrorKind::WaitTimeout` left unpaired (`store_error_kind` gives `Other`, so the client's refusal kind stays `Other`)
+Note, not a survivor: the fault applies only when event 1 is already stored
+when the query opens (`self.inner.event_by_seq(crate::seq(1)).await.is_ok()`).
+That guard is what lets the test tell the two orders apart. Without it,
+the fault ends every live query from the beginning, and D6 is no longer
+refused (the run with both edits passed, 330 of 330). Removing only the
+guard changes no test result (165 of 165 passed). This is test scaffolding,
+not behaviour of the crate, and the guard is correct as it stands. The only
+check on it is putting D6 back, as done here.
+
+## Attempts on the changed code
+
+### F1. `start_frame` writes 1, not 0, before the first event
 
 ```diff
-diff --git a/crates/gotoes-protocol/src/error_body/kind.rs b/crates/gotoes-protocol/src/error_body/kind.rs
---- a/crates/gotoes-protocol/src/error_body/kind.rs
-+++ b/crates/gotoes-protocol/src/error_body/kind.rs
-@@ -163,7 +163,6 @@ impl ErrorKind {
-             Self::StoreClosed => Kind::StoreClosed,
-             Self::ReservedKey => Kind::ReservedKey,
-             Self::InvalidSeqRef { .. } => Kind::InvalidSeqRef,
--            Self::WaitTimeout => Kind::WaitTimeout,
-             _ => Kind::Other,
-         }
-     }
+--- a/crates/gotoes-server/src/frame.rs
++++ b/crates/gotoes-server/src/frame.rs
+-    let id = start.map_or(0, Seq::get);
++    let id = start.map_or(1, Seq::get);
+```
+
+Refused by (23 tests), among them:
+- `routes::stream::start_tests::given_no_start_then_the_stream_starts_after_0_and_makes_one_query`
+- `routes::stream::start_tests::given_from_now_on_an_empty_store_then_the_stream_starts_after_0`
+- `routes::stream::request_tests::given_an_empty_or_zero_last_event_id_then_it_is_no_resume_or_a_resume_from_the_first_event`
+
+### F2. `start_frame` without the blank line that ends the frame
+
+```diff
+-    Bytes::from(format!("id: {id}\n\n"))
++    Bytes::from(format!("id: {id}\n"))
+```
+
+Refused by (35 tests), among them:
+- `routes::stream::frames_tests::given_a_stored_event_then_the_frames_and_headers_are_the_protocols`
+- `routes::stream::start_tests::given_a_since_sequence_then_the_stream_starts_after_it`
+
+### F3. `STREAM_END_FRAME` with empty data in place of `{}`
+
+```diff
+-pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
++pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: \n\n";
 ```
 
 Refused by:
-- `gotoes-client::client` `errors::given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_it_stands_for`
-- `gotoes-client::client` `read::given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_error`
-- `gotoes-protocol` `error_body::tests::given_each_kind_then_its_store_kind_is_the_go_error_section_10_names`
+- `routes::stream::frames_tests::given_a_store_that_ends_then_stream_end_is_sent`
+- `routes::stream::frames_tests::given_a_start_at_or_after_to_sequence_then_stream_end_follows_the_start_frame`
+- `routes::stream::frames_tests::given_a_to_sequence_when_it_is_reached_then_stream_end_is_sent_and_the_body_ends`
+- `routes::stream::start_tests::given_from_now_and_a_to_sequence_below_the_newest_match_then_the_stream_ends_at_once`
 
-### 3. `wire_kind` lacks the `WaitTimeout` arm (store's deadline answered 500 `internal`)
+### F4. `error_frame` names the event `error`, not `gotoes.error`
 
 ```diff
-diff --git a/crates/gotoes-server/src/routes/error_body.rs b/crates/gotoes-server/src/routes/error_body.rs
---- a/crates/gotoes-server/src/routes/error_body.rs
-+++ b/crates/gotoes-server/src/routes/error_body.rs
-@@ -61,7 +61,6 @@ fn wire_kind<E: StoreError>(error: &E, request: Request) -> Option<ErrorKind> {
-         StoreErrorKind::PrimaryUnavailable => ErrorKind::PrimaryUnavailable,
-         StoreErrorKind::StoreNotStarted => ErrorKind::StoreNotStarted,
-         StoreErrorKind::StoreClosed => ErrorKind::StoreClosed,
--        StoreErrorKind::WaitTimeout => ErrorKind::WaitTimeout,
-         _ => return None,
-     })
- }
+-    let mut frame = b"event: gotoes.error\ndata: ".to_vec();
++    let mut frame = b"event: error\ndata: ".to_vec();
 ```
 
 Refused by:
-- `gotoes-server` `routes::error_body_tests::given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it`
-- `gotoes-server` `routes::wait_tests::given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text`
+- `routes::stream::frames_tests::given_an_unstarted_store_then_gotoes_error_is_sent_and_the_body_ends`
+- `routes::stream::frames_tests::given_a_sequence_above_the_protocols_highest_then_gotoes_error_internal_is_sent`
+- `gotoes-server::errors` `stand_in::given_an_error_on_a_live_stream_then_the_client_has_its_fields`
+- `gotoes-server::stream` `live::given_an_unstarted_store_then_the_client_returns_gotoes_error_and_does_not_reconnect`
 
-### 4. `wire_kind` maps `WaitTimeout` only off the batch route
+(Dropping `one_line` from `error_frame` was not tried as a wrong
+implementation: `serde_json::to_vec` writes compact JSON, which holds no raw
+CR or LF, so the bytes do not change.)
+
+### F5. `one_line` replaces LF but not CR
 
 ```diff
-diff --git a/crates/gotoes-server/src/routes/error_body.rs b/crates/gotoes-server/src/routes/error_body.rs
---- a/crates/gotoes-server/src/routes/error_body.rs
-+++ b/crates/gotoes-server/src/routes/error_body.rs
-@@ -61,7 +61,7 @@ fn wire_kind<E: StoreError>(error: &E, request: Request) -> Option<ErrorKind> {
-         StoreErrorKind::PrimaryUnavailable => ErrorKind::PrimaryUnavailable,
-         StoreErrorKind::StoreNotStarted => ErrorKind::StoreNotStarted,
-         StoreErrorKind::StoreClosed => ErrorKind::StoreClosed,
--        StoreErrorKind::WaitTimeout => ErrorKind::WaitTimeout,
-+        StoreErrorKind::WaitTimeout if !batch => ErrorKind::WaitTimeout,
-         _ => return None,
-     })
- }
+--- a/crates/gotoes-server/src/one_line.rs
++++ b/crates/gotoes-server/src/one_line.rs
+-        if matches!(*byte, b'\n' | b'\r') {
++        if matches!(*byte, b'\n') {
 ```
 
 Refused by:
-- `gotoes-server` `routes::error_body_tests::given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it`
+- `routes::scripted_answer_tests::given_a_payload_with_carriage_returns_then_each_line_holds_one_json_value_and_none`
 
-### 5. Wait route treats the store's `WaitTimeout` as its own limit (the route's text in place of the store's)
+### F6. The stream route writes event data without `one_line`
 
 ```diff
-diff --git a/crates/gotoes-server/src/routes/read.rs b/crates/gotoes-server/src/routes/read.rs
---- a/crates/gotoes-server/src/routes/read.rs
-+++ b/crates/gotoes-server/src/routes/read.rs
-@@ -92,7 +92,7 @@ pub(crate) async fn wait<S: EventStore>(
-         let waited = tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await;
-         match waited {
-             Ok(Ok(())) => Ok(()),
--            Ok(Err(error)) if started.elapsed() < limit => {
-+            Ok(Err(error)) if started.elapsed() < limit && gotoes::StoreError::kind(&error) != gotoes::StoreErrorKind::WaitTimeout => {
-                 Err(store_error_body(&error, Request::Single))
-             }
-             Ok(Err(_)) | Err(_) => Err(ErrorBody::new(
+--- a/crates/gotoes-server/src/routes/stream/frames.rs
++++ b/crates/gotoes-server/src/routes/stream/frames.rs
+-    Ok(event_frame(seq, schema_type, &one_line(data)))
++    Ok(event_frame(seq, schema_type, &data))
 ```
 
 Refused by:
-- `gotoes-server` `routes::wait_tests::given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text`
+- `routes::stream::frames_tests::given_an_error_after_an_event_then_gotoes_error_carries_its_kind_and_the_body_ends`
 
-### 6. Wait route compares the store's error time with `<=` in place of `<` (store error at exactly the limit keeps its own body)
+### L1. Filter count compared with `>=`
 
 ```diff
-diff --git a/crates/gotoes-server/src/routes/read.rs b/crates/gotoes-server/src/routes/read.rs
---- a/crates/gotoes-server/src/routes/read.rs
-+++ b/crates/gotoes-server/src/routes/read.rs
-@@ -92,7 +92,7 @@ pub(crate) async fn wait<S: EventStore>(
-         let waited = tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await;
-         match waited {
-             Ok(Ok(())) => Ok(()),
--            Ok(Err(error)) if started.elapsed() < limit => {
-+            Ok(Err(error)) if started.elapsed() <= limit => {
-                 Err(store_error_body(&error, Request::Single))
-             }
-             Ok(Err(_)) | Err(_) => Err(ErrorBody::new(
+--- a/crates/gotoes-server/src/routes/filter_limits.rs
++++ b/crates/gotoes-server/src/routes/filter_limits.rs
+-    if filters.len() > ReadGrant::MAX_BRANCHES {
++    if filters.len() >= ReadGrant::MAX_BRANCHES {
 ```
 
 Refused by:
-- `gotoes-server` `routes::wait_tests::given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it`
-- `gotoes-server` `routes::wait_tests::given_a_store_error_then_it_is_measured_against_the_limit_the_route_waits`
-- `gotoes-server` `routes::wait_tests::given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text`
+- `routes::query_tests::given_more_filters_or_values_than_the_limits_then_it_is_invalid_request`
 
-### 7. `resume_start` reads an empty `Last-Event-ID` as a value, not as no header
+### L2. Values per list compared with `>=`
 
 ```diff
-diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
---- a/crates/gotoes-server/src/resume.rs
-+++ b/crates/gotoes-server/src/resume.rs
-@@ -25,7 +25,7 @@ mod tests;
- pub(crate) fn resume_start(
-     last_event_id: Option<&HeaderValue>,
- ) -> Result<Option<Start>, StreamRequestError> {
--    let Some(value) = last_event_id.filter(|value| !value.is_empty()) else {
-+    let Some(value) = last_event_id else {
-         return Ok(None);
-     };
-     let text = value
+-            if values > ReadGrant::MAX_SELECTOR_VALUES {
++            if values >= ReadGrant::MAX_SELECTOR_VALUES {
 ```
 
 Refused by:
-- `gotoes-server` `resume::tests::given_no_header_or_an_empty_one_then_there_is_no_resume`
-- `gotoes-server` `routes::stream::request_tests::given_an_empty_or_zero_last_event_id_then_it_is_no_resume_or_a_resume_from_the_first_event`
-- `gotoes-server` `table_tests::given_each_last_event_id_then_it_is_read_as_go_reads_it`
+- `routes::query_tests::given_more_filters_or_values_than_the_limits_then_it_is_invalid_request`
 
-### 8. `resume_start` reads any value below 1, not only 0, as the beginning
+### L3. `aggregate_ids` not counted
 
 ```diff
-diff --git a/crates/gotoes-server/src/resume.rs b/crates/gotoes-server/src/resume.rs
---- a/crates/gotoes-server/src/resume.rs
-+++ b/crates/gotoes-server/src/resume.rs
-@@ -33,7 +33,7 @@ pub(crate) fn resume_start(
-         .map_err(|_| StreamRequestError::LastEventIdNotText)?;
-     match text.parse::<Seq>() {
-         Ok(seq) => Ok(Some(Start::AfterSeq(seq))),
--        Err(ParseSeqError::OutOfRange(below_one)) if below_one.value() == 0 => {
-+        Err(ParseSeqError::OutOfRange(below_one)) if below_one.value() <= 0 => {
-             Ok(Some(Start::Beginning))
-         }
-         Err(reason) => Err(StreamRequestError::InvalidLastEventId(reason)),
+-            ("aggregate_ids", filter.aggregate_ids.len()),
 ```
 
 Refused by:
-- `gotoes-server` `resume::tests::given_an_invalid_last_event_id_then_it_is_refused_with_go_s_text`
-- `gotoes-server` `resume::tests::given_an_invalid_last_event_id_then_the_reason_is_seq_s_and_is_the_source`
-- `gotoes-server` `resume::tests::given_text_that_is_not_a_sequence_then_it_is_refused`
-- `gotoes-server` `routes::stream::request_tests::given_an_invalid_last_event_id_then_it_is_refused_before_any_query`
-- `gotoes-server` `table_tests::given_each_last_event_id_then_it_is_read_as_go_reads_it`
+- `routes::query_tests::given_more_filters_or_values_than_the_limits_then_it_is_invalid_request`
 
-### 9. `StreamRequestError::InvalidLastEventId` drops its source
+### L4. Only the first filter's lists are counted
 
 ```diff
-diff --git a/crates/gotoes-server/src/request_error.rs b/crates/gotoes-server/src/request_error.rs
---- a/crates/gotoes-server/src/request_error.rs
-+++ b/crates/gotoes-server/src/request_error.rs
-@@ -33,7 +33,7 @@ impl fmt::Display for StreamRequestError {
- impl std::error::Error for StreamRequestError {
-     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-         match self {
--            Self::InvalidLastEventId(reason) => Some(reason),
-+            Self::InvalidLastEventId(_) => None,
-             Self::LastEventIdNotText => None,
-         }
-     }
+-    for (position, filter) in filters.iter().enumerate() {
++    for (position, filter) in filters.iter().enumerate().take(1) {
 ```
 
 Refused by:
-- `gotoes-server` `request_error::tests::given_an_invalid_last_event_id_then_its_source_is_the_reason_it_carries`
-- `gotoes-server` `request_error::tests::given_each_refusal_then_its_text_and_source_are_as_go_answers`
-- `gotoes-server` `resume::tests::given_a_last_event_id_holding_a_tab_then_it_is_refused_as_not_a_sequence_with_a_source`
-- `gotoes-server` `resume::tests::given_an_invalid_last_event_id_then_the_reason_is_seq_s_and_is_the_source`
+- `routes::query_tests::given_more_filters_or_values_than_the_limits_then_it_is_invalid_request`
 
-### 10. `StreamRequestError::LastEventIdNotText` given its own text, not Go's `invalid Last-Event-ID`
+### L5. The message counts filters from 1
 
 ```diff
-diff --git a/crates/gotoes-server/src/request_error.rs b/crates/gotoes-server/src/request_error.rs
---- a/crates/gotoes-server/src/request_error.rs
-+++ b/crates/gotoes-server/src/request_error.rs
-@@ -26,7 +26,7 @@ pub(crate) enum StreamRequestError {
- impl fmt::Display for StreamRequestError {
-     /// Go's text for both, `invalid Last-Event-ID` (`sse/query_options.go`).
-     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
--        formatter.write_str("invalid Last-Event-ID")
-+        match self { Self::LastEventIdNotText => formatter.write_str("Last-Event-ID is not text"), Self::InvalidLastEventId(_) => formatter.write_str("invalid Last-Event-ID") }
-     }
- }
+-                    "field `filters[{position}].{name}` has {values} values; at most {} are accepted",
++                    "field `filters[{}].{name}` has {values} values; at most {} are accepted", position + 1,
+```
+
+Refused by:
+- `routes::query_tests::given_more_filters_or_values_than_the_limits_then_it_is_invalid_request`
+
+### S1. The stream route no longer checks the filter limits
+
+```diff
+--- a/crates/gotoes-server/src/routes/stream.rs
++++ b/crates/gotoes-server/src/routes/stream.rs
+-    check_filter_limits(&request.filters)?;
++    let _ = check_filter_limits;
+```
+
+Refused by:
+- `routes::stream::request_tests::given_a_query_string_that_cannot_be_read_then_it_is_refused_before_any_query`
+  (65 filters, `65 filters` in the message)
+
+### G1, G2. `go_seq` writes -1 or 1 for no sequence
+
+```diff
+--- a/crates/gotoes/src/error.rs
++++ b/crates/gotoes/src/error.rs
+-    seq.map_or(0, Seq::get)
++    seq.map_or(-1, Seq::get)
+```
+
+```diff
+-    seq.map_or(0, Seq::get)
++    seq.map_or(1, Seq::get)
+```
+
+Each refused by:
+- `gotoes` `error::write_types_tests::given_an_existing_event_then_the_text_names_its_sequence_or_0_for_none`
+- `gotoes` `error::write_types_tests::given_a_conflict_then_the_text_names_the_sequence_and_reason_and_both_are_read_back`
+- `gotoes` `error::write_types_tests::given_a_replica_behind_then_the_text_names_the_endpoint_and_both_sequences`
+- `gotoes` `error::write_types_tests::given_a_sequence_above_the_highest_then_the_text_names_both`
+
+### K1. `blocked_read_woken` waits the kit's 5 s `DEADLINE` in place of `CLOSE_WAKE_BOUND` (1 s). PASSED.
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/lifecycle_close.rs
++++ b/crates/gotoes-testkit/src/contract/lifecycle_close.rs
+@@ -43,7 +43,7 @@ pub(super) async fn blocked_read_woken<F: LifecycleFactory>(factory: &F) {
  
+         factory.close(&store).await;
+ 
+-        let (first, mut events) = tokio::time::timeout(CLOSE_WAKE_BOUND, reading)
++        let (first, mut events) = tokio::time::timeout(DEADLINE, reading)
+             .await
+             .unwrap_or_else(|_| {
+                 panic!("the blocked read was not woken within {CLOSE_WAKE_BOUND:?}")
 ```
 
-Refused by:
-- `gotoes-server` `request_error::tests::given_each_refusal_then_its_text_and_source_are_as_go_answers`
-- `gotoes-server` `resume::tests::given_a_value_that_is_not_visible_ascii_then_it_is_refused_as_not_text`
-- `gotoes-server` `routes::stream::request_tests::given_an_invalid_last_event_id_then_it_is_refused_before_any_query`
-- `gotoes-server` `table_tests::given_each_last_event_id_then_it_is_read_as_go_reads_it`
+No test caught it: gotoes-testkit and gotoes-memorystore, 330 of 330
+passed. The two fault tests on this case
+(`blocked_read_refuses_a_stream_that_outlives_the_close`, under
+`Fault::StreamsOutliveClose`, and `blocked_read_reads_again_after_the_close`,
+under `Fault::EndAfterError`) use stores that never wake the read, or that
+wake it with the wrong item, so 5 s fails them just as 1 s does. No fault
+wakes the read late, after the bound and before `DEADLINE`.
 
-The client's refusal kind (`Refusal::kind`, `src/refusal.rs`) is
-`self.body.kind.store_error_kind()`, so attempt 2 also tests it: the
-client tests failed. A hard-coded `Other` there fails
-`errors::given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_it_stands_for`
-(`wait_timeout` maps to `StoreErrorKind::WaitTimeout`).
+Class (a). `DEADLINE` is imported in the same file and used a few lines
+below for the next read, so an author can type it here without meaning to.
+The case is part of the published kit: once weakened, it passes a store
+whose close wakes a blocked live read up to 5 s late, against Go's
+`closeWakeBound` of 1 s (`stream_lifecycle_contract.go`). A store that
+polls for close every 2 s is a realistic store of that kind, and its
+implementer relies on the kit to refuse it.
+
+Test needed: a fault in `faulty_tests.rs` and `faulty_store_tests.rs`
+(e.g. `Fault::LateCloseWake`) whose close wakes a blocked live read only
+after a delay between `CLOSE_WAKE_BOUND` and `DEADLINE` (2 s, say), and
+`refused!(blocked_read_refuses_a_store_that_wakes_it_after_the_bound: Plain(Fault::LateCloseWake), lifecycle_close::blocked_read_woken);`
+in `fault_tests.rs`. On the correct case it fails at 1 s, so the test takes
+about a second.
+
+## Round 1's ten variants, re-checked
+
+Each was put back at 709fa09 (the same edits as in round 1, the files
+unmoved) and run on gotoes, gotoes-protocol, gotoes-server and
+gotoes-client. All ten are still refused:
+
+1. `WaitTimeout` name misspelt: `gotoes` `error::tests::given_each_kind_then_its_name_is_the_variant_in_snake_case`.
+2. `ErrorKind::WaitTimeout` unpaired: `gotoes-protocol` `error_body::tests::given_each_kind_then_its_store_kind_is_the_go_error_section_10_names`, `gotoes-client::client` `errors::given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_it_stands_for`.
+3. `wire_kind` without `WaitTimeout`: `routes::error_body_tests::given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it`, `routes::wait_tests::given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text`.
+4. `WaitTimeout` only off the batch route: `routes::error_body_tests::given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it`.
+5. Store's `WaitTimeout` treated as the route's limit: `routes::wait_tests::given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text`.
+6. `<=` against the limit: `routes::wait_tests::given_a_store_error_then_it_is_its_kind_before_the_limit_and_wait_timeout_at_it` and two others.
+7. Empty `Last-Event-ID` read as a value: `resume::tests::given_no_header_or_an_empty_one_then_there_is_no_resume` and two others.
+8. Any value below 1 read as the beginning: `resume::tests::given_an_invalid_last_event_id_then_it_is_refused_with_go_s_text` and others.
+9. `InvalidLastEventId` drops its source: `request_error::tests::given_an_invalid_last_event_id_then_its_source_is_the_reason_it_carries` and others.
+10. `LastEventIdNotText` given its own text: `request_error::tests::given_each_refusal_then_its_text_and_source_are_as_go_answers` and others.
 
 ## Surviving variants
 
-None of class (a) or (b).
+- K1, class (a): `blocked_read_woken` waiting `DEADLINE` in place of
+  `CLOSE_WAKE_BOUND`. Test needed: the late-wake fault test described under K1.
 
 ## Class (c) variants that passed
 
 None were written or found.
+
+## Entries for TIDY.md
+
+- `reviews/T12/adversary.md`, K1, class (a): gotoes-testkit's
+  `lifecycle_close::blocked_read_woken` can wait the kit's `DEADLINE` (5 s)
+  in place of `CLOSE_WAKE_BOUND` (1 s) and every test still passes, so the
+  kit would accept a store whose close wakes a blocked live read late. Test
+  needed: a fault (e.g. `Fault::LateCloseWake`) that wakes the blocked read
+  about 2 s after the close, and
+  `refused!(blocked_read_refuses_a_store_that_wakes_it_after_the_bound: Plain(Fault::LateCloseWake), lifecycle_close::blocked_read_woken);`
+  in `fault_tests.rs`.
