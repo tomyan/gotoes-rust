@@ -54,6 +54,12 @@ impl FaultyStream {
         }
     }
 
+    /// This stream, ended before it yields anything.
+    pub(super) const fn ended_at_once(mut self) -> Self {
+        self.ended = true;
+        self
+    }
+
     /// `item` as the fault yields it; `None` when it is held back.
     fn changed(&mut self, mut item: StreamEvent) -> Option<StreamEvent> {
         item.event.data = changed_data(item.event.data, self.fault);
