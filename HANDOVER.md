@@ -19,6 +19,8 @@ The lead paused the port at main 432777f with nothing in progress. Every slice s
 
 Settle each by the recommendation already written in `TIDY.md`, recording it as a decision in `PLAN.md` section 12. These are B2 item 1; B3 items 1, 2, 9 and 10; D1 items 2 to 8; E3 items 1 to 4 and 8; TK1 items 1 to 4; B4 item 7; factoring findings 98, 99, 101, 102, 109 and 110; finding 78; C2's two items; M2's items; E2c items 1 to 7; K2 items 2 to 9 and 16; B1 items 1 to 5, 7 and 8; findings 86, 91 and 94. Bring the founder only what decision 56 keeps for them. B3 items 2 and 9 and B4 item 2 are Go findings; collect them for a report to the Go project.
 
+Drafted on the branch `docs-decisions` (2026-12-06), for the lead to check: decisions 58 to 64 settle D1 items 2 to 6, E3 items 3, 4 and 8, TK1 items 1 to 4, B3 item 10, E2c items 5 to 7, K2 items 3 to 9 and findings 86, 98 and 99, each marked in `TIDY.md`; E2c item 2 is marked answered by decision 57. `GO-FINDINGS.md` holds every Go finding recorded so far. The other listed items go to the founder or are unclear; the lead has the list.
+
 ## How the lead works
 
 - Work in scratch worktrees, not the founder's checkout. Land a slice with `scripts/merge-slice ID` from a `land-ID` worktree, in the background with a long timeout (the gate can take 30 minutes), then remove the worktree.
