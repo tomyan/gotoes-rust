@@ -29,9 +29,7 @@ impl Payload for Quote {
     const SCHEMA_TYPE: &'static str = "quote_received_v1";
 }
 
-pub(crate) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
+pub(crate) use gotoes_testkit::seq;
 
 /// `call`, failing the test when it takes longer than [`CALL_DEADLINE`].
 pub(crate) async fn within<T>(call: impl Future<Output = T>) -> T {

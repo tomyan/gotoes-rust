@@ -5,14 +5,9 @@
 
 use std::collections::HashSet;
 
-use gotoes::Seq;
+use gotoes_testkit::seq;
 
 use super::{CloseReason, Observation, ObservationKind};
-
-/// The sequence `value`, which the test knows is 1 or more.
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
 
 #[test]
 fn given_two_observations_then_they_are_equal_only_when_every_field_is() {

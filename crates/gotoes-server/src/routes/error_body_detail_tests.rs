@@ -5,16 +5,13 @@
 //! server of this protocol.
 
 use gotoes::{
-    BackoffError, EventEvicted, EventNotFound, NotSupported, ReplicaBehind, Seq,
-    SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
+    BackoffError, EventEvicted, EventNotFound, NotSupported, ReplicaBehind, SequenceNotCommitted,
+    StoreError, StoreErrorDetail, StoreErrorKind,
 };
 use gotoes_protocol::ErrorKind;
+use gotoes_testkit::seq;
 
 use super::error_body::{Request, store_error_body};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).unwrap()
-}
 
 /// The body's kind for `error` on both routes, which must agree; the
 /// message is the error's text.

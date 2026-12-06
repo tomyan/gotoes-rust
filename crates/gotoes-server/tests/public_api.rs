@@ -13,6 +13,7 @@ use gotoes_server::{
     RequestLimits, StreamRequestError, StreamSettings, ZeroDurationError, event_frame,
     stream_options,
 };
+use gotoes_testkit::assert_value_type;
 use http::{HeaderValue, StatusCode};
 
 /// The heartbeat is a constant an application can use in its own.
@@ -209,8 +210,6 @@ fn given_only_public_items_then_request_limits_are_defaulted_and_changed() {
         Duration::from_mins(1)
     );
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync + 'static>() {}
 
 fn assert_name_type<T: Copy + Hash + std::fmt::Display>() {}
 

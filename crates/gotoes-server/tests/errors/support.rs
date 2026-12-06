@@ -33,9 +33,7 @@ impl Payload for Quote {
     const SCHEMA_TYPE: &'static str = "quote_received_v1";
 }
 
-pub(crate) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
+pub(crate) use gotoes_testkit::seq;
 
 /// A store error a test gives the stand-in: one the memory store returns,
 /// or one of Go's types it does not. It holds the error and passes it

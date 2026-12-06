@@ -4,6 +4,7 @@
 
 use gotoes::{Filter, Owners, StoreError, StoreErrorKind};
 use gotoes_authorise::{ClientFilters, Error, FilterSource, ReadFilterError, ReadGrant, Selector};
+use gotoes_testkit::assert_value_type;
 
 fn owned_by(owner: &str) -> Filter {
     Filter::default().with_owners(Owners::Only(vec![owner.to_owned()]))
@@ -240,8 +241,6 @@ fn given_a_refusal_then_its_kind_as_a_store_error_is_other() {
     assert_eq!(as_store.kind(), StoreErrorKind::Other);
     assert!(!as_store.is_idempotency_conflict());
 }
-
-fn assert_value_type<T: Clone + std::fmt::Debug + PartialEq + Eq + Send + Sync + 'static>() {}
 
 fn assert_word<T: Copy + std::fmt::Display + std::hash::Hash + Eq>() {}
 

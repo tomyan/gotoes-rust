@@ -2,17 +2,13 @@
 //! careless implementation could write.
 
 use gotoes::Seq;
+use gotoes_testkit::seq;
 
 use super::{HEARTBEAT_FRAME, event_frame};
 
 /// The frame for `seq`, as a byte vector, for comparing with literals.
 fn frame(seq: Seq, schema_type: &str, data: &[u8]) -> Vec<u8> {
     event_frame(seq, schema_type, data).to_vec()
-}
-
-/// The sequence `value`, which the test knows is 1 or more.
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
 }
 
 /// Whether `needle` occurs in `haystack`.
