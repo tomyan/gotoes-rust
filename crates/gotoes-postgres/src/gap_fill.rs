@@ -15,7 +15,7 @@ use ulid::Ulid;
 
 use crate::TableName;
 use crate::driver_error::cause_text;
-use crate::error_class::{ErrorFacts, is_write_refusal};
+use crate::error_class::is_driver_write_refusal;
 use crate::filter_sql::QueryArgs;
 use crate::gap_marker::{new_gap_marker_row, no_wait_fill_message};
 use crate::pq_text::pq_timestamp;
@@ -49,11 +49,7 @@ impl GapFillError {
         let Self::Statement { seq, source } = self else {
             return None;
         };
-        let facts = ErrorFacts {
-            sqlstate: source.code().map(SqlState::code),
-            kinds: &[],
-        };
-        is_write_refusal(&facts).then_some(*seq)
+        is_driver_write_refusal(source).then_some(*seq)
     }
 }
 

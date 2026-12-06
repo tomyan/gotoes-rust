@@ -30,11 +30,11 @@ use crate::persisted_watermark::{CheckpointError, WatermarkLoadError};
 /// # let _ = kind_of;
 /// ```
 #[derive(Debug, Clone)]
-pub struct ReadError(Arc<Failure>);
+pub struct ReadError(Arc<ReadFailure>);
 
 /// What failed, with the text Go writes before the cause.
 #[derive(Debug)]
-pub(crate) enum Failure {
+pub(crate) enum ReadFailure {
     /// A statement failed; `context` is Go's text before the cause, empty
     /// where Go returns the driver's error as it is.
     Statement {
@@ -69,14 +69,14 @@ pub(crate) enum Failure {
 
 impl ReadError {
     /// The error for `failure`.
-    pub(crate) fn new(failure: Failure) -> Self {
+    pub(crate) fn new(failure: ReadFailure) -> Self {
         Self(Arc::new(failure))
     }
 
     /// A failed statement, written `context: cause`, or the cause alone
     /// when `context` is empty.
     pub(crate) fn statement(context: impl Into<String>, source: tokio_postgres::Error) -> Self {
-        Self::new(Failure::Statement {
+        Self::new(ReadFailure::Statement {
             context: context.into(),
             source,
         })
@@ -88,7 +88,7 @@ impl ReadError {
         context: impl Into<String>,
         source: Box<dyn StdError + Send + Sync>,
     ) -> Self {
-        Self::new(Failure::Scan {
+        Self::new(ReadFailure::Scan {
             context: context.into(),
             source,
         })
@@ -99,7 +99,7 @@ impl ReadError {
         context: impl Into<String>,
         source: impl StdError + Send + Sync + 'static,
     ) -> Self {
-        Self::new(Failure::Connection {
+        Self::new(ReadFailure::Connection {
             context: context.into(),
             source: Box::new(source),
         })
@@ -131,26 +131,26 @@ fn with_context(formatter: &mut fmt::Formatter<'_>, context: &str, cause: &str) 
 impl fmt::Display for ReadError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.0 {
-            Failure::Statement { context, source } => {
+            ReadFailure::Statement { context, source } => {
                 with_context(formatter, context, &cause_text(source))
             }
             // A driver's error leaves its cause out of its text.
-            Failure::Scan { context, source } => {
+            ReadFailure::Scan { context, source } => {
                 with_context(formatter, context, &chain_text(&**source))
             }
             // A source's error writes its cause itself, as deadpool's does.
-            Failure::Connection { context, source } => {
+            ReadFailure::Connection { context, source } => {
                 with_context(formatter, context, &source.to_string())
             }
-            Failure::Fill(error) => fmt::Display::fmt(error, formatter),
-            Failure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),
-            Failure::Checkpoint(error) => fmt::Display::fmt(error, formatter),
-            Failure::Catalogue(error) => fmt::Display::fmt(error, formatter),
-            Failure::Timeout { seq } => write!(
+            ReadFailure::Fill(error) => fmt::Display::fmt(error, formatter),
+            ReadFailure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),
+            ReadFailure::Checkpoint(error) => fmt::Display::fmt(error, formatter),
+            ReadFailure::Catalogue(error) => fmt::Display::fmt(error, formatter),
+            ReadFailure::Timeout { seq } => write!(
                 formatter,
                 "timeout waiting for sequence {seq} to become visible on primary"
             ),
-            Failure::Snapshot(error) => write!(formatter, "read snapshot events: {error}"),
+            ReadFailure::Snapshot(error) => write!(formatter, "read snapshot events: {error}"),
         }
     }
 }
@@ -158,15 +158,17 @@ impl fmt::Display for ReadError {
 impl StdError for ReadError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match &*self.0 {
-            Failure::Statement { source, .. } => Some(source),
-            Failure::Scan { source, .. } | Failure::Connection { source, .. } => Some(&**source),
+            ReadFailure::Statement { source, .. } => Some(source),
+            ReadFailure::Scan { source, .. } | ReadFailure::Connection { source, .. } => {
+                Some(&**source)
+            }
             // Written as they are, so their source is their own.
-            Failure::Fill(error) => error.source(),
-            Failure::WatermarkLoad(error) => error.source(),
-            Failure::Checkpoint(error) => error.source(),
-            Failure::Catalogue(error) => error.source(),
-            Failure::Snapshot(error) => Some(&**error),
-            Failure::Timeout { .. } => None,
+            ReadFailure::Fill(error) => error.source(),
+            ReadFailure::WatermarkLoad(error) => error.source(),
+            ReadFailure::Checkpoint(error) => error.source(),
+            ReadFailure::Catalogue(error) => error.source(),
+            ReadFailure::Snapshot(error) => Some(&**error),
+            ReadFailure::Timeout { .. } => None,
         }
     }
 }

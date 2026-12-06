@@ -113,6 +113,16 @@ pub(crate) fn classify_reader_error(error: &ErrorFacts<'_>) -> FailureClass {
     }
 }
 
+/// Reports whether the driver's `error` is the server refusing a write
+/// the store makes for itself ([`is_write_refusal`] of its SQLSTATE alone).
+pub(crate) fn is_driver_write_refusal(error: &tokio_postgres::Error) -> bool {
+    let facts = ErrorFacts {
+        sqlstate: error.code().map(tokio_postgres::error::SqlState::code),
+        kinds: &[],
+    };
+    is_write_refusal(&facts)
+}
+
 /// Reports whether the server refused a write the store makes for itself:
 /// the connection is read-only, or the role lacks the privilege. Go:
 /// `isWriteRefusal`.

@@ -12,7 +12,7 @@ use gotoes::{Clock, Event, Filter, Seq};
 use tokio_postgres::types::Type;
 
 use super::PostgresStore;
-use crate::error::read::Failure;
+use crate::error::read::ReadFailure;
 use crate::event_row::event_of_row;
 use crate::filter_sql::QueryArgs;
 use crate::query_sql::{ReadQuery, boundary_query, latest_n_start_query};
@@ -208,7 +208,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
         catalogue
             .identity_sequence_name(S::client(&connection), &self.parts.table_name)
             .await
-            .map_err(|error| ReadError::new(Failure::Catalogue(error)))
+            .map_err(|error| ReadError::new(ReadFailure::Catalogue(error)))
     }
 
     /// Waits until `seq` has a row, waiting 10 ms before each look, for at most
@@ -231,7 +231,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
                 return Ok(());
             }
             if clock.instant() > deadline {
-                return Err(ReadError::new(Failure::Timeout { seq }));
+                return Err(ReadError::new(ReadFailure::Timeout { seq }));
             }
         }
     }

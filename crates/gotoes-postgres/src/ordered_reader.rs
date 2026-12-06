@@ -12,7 +12,8 @@ use std::time::Duration;
 use gotoes::{Clock, Event, Filter, Seq, Start};
 use time::OffsetDateTime;
 
-use crate::error::read::Failure;
+use crate::error::read::ReadFailure;
+use crate::error_class::is_driver_write_refusal;
 use crate::gap_fill::GapFillError;
 use crate::persisted_watermark::CheckpointError;
 use crate::query_sql::ReadQuery;
@@ -28,7 +29,7 @@ const UNFILLED_POLL: Duration = Duration::from_millis(100);
 
 /// What one advance leaves the read to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Advanced {
+enum AfterAdvance {
     /// Nothing above the watermark is visible: the read has ended.
     Ended,
     /// Read again from the new watermark.
@@ -115,17 +116,17 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             if limit > 0 && self.watermark >= limit {
                 return Ok(Vec::new());
             }
-            if self.advance().await? == Advanced::Ended {
+            if self.advance().await? == AfterAdvance::Ended {
                 return Ok(Vec::new());
             }
         }
     }
 
     /// One advance of the watermark, then the checkpoint when it moved, or
-    /// the wait at a sequence it could not fill. [`Advanced::Ended`] when
+    /// the wait at a sequence it could not fill. [`AfterAdvance::Ended`] when
     /// nothing above the watermark is visible. Go: the body of
     /// `nextBatch`'s loop.
-    async fn advance(&mut self) -> Result<Advanced, Error> {
+    async fn advance(&mut self) -> Result<AfterAdvance, Error> {
         let advanced = self.store.advance_watermark(self.watermark).await;
         // An advance never moves the watermark down.
         let progressed = advanced.advance.watermark != self.watermark;
@@ -137,11 +138,11 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         if progressed {
             self.record_if_anchored().await?;
         } else if unfilled.is_none() {
-            return Ok(Advanced::Ended);
+            return Ok(AfterAdvance::Ended);
         } else {
             self.store.sleep(UNFILLED_POLL).await;
         }
-        Ok(Advanced::Again)
+        Ok(AfterAdvance::Again)
     }
 
     /// The sequence of a fill the server refused as a write, handing the
@@ -152,7 +153,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             return Err(Error::Read(failure.into_read_error()));
         };
         let Some(seq) = fill.refused_seq() else {
-            return Err(Error::Read(ReadError::new(Failure::Fill(fill))));
+            return Err(Error::Read(ReadError::new(ReadFailure::Fill(fill))));
         };
         if !self.fill_refusal_warned {
             self.fill_refusal_warned = true;
@@ -182,11 +183,11 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             Ok(()) => Ok(()),
             Err(CheckpointError::Insert {
                 watermark, source, ..
-            }) if is_refusal(&source) => {
+            }) if is_driver_write_refusal(&source) => {
                 store.warn_checkpoint_refused_once(watermark, source);
                 Ok(())
             }
-            Err(error) => Err(Error::Read(ReadError::new(Failure::Checkpoint(error)))),
+            Err(error) => Err(Error::Read(ReadError::new(ReadFailure::Checkpoint(error)))),
         }
     }
 
@@ -227,14 +228,4 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         };
         Ok(events)
     }
-}
-
-/// Whether a checkpoint's insert was refused as a write. Go:
-/// `isWriteRefusal`.
-fn is_refusal(error: &tokio_postgres::Error) -> bool {
-    let facts = crate::error_class::ErrorFacts {
-        sqlstate: error.code().map(tokio_postgres::error::SqlState::code),
-        kinds: &[],
-    };
-    crate::error_class::is_write_refusal(&facts)
 }

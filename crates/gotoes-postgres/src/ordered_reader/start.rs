@@ -7,7 +7,7 @@
 use gotoes::{Clock, Start};
 
 use super::OrderedReader;
-use crate::error::read::Failure;
+use crate::error::read::ReadFailure;
 use crate::query_sql::ReadQuery;
 use crate::{ConnectionSource, Error, ReadError};
 
@@ -28,7 +28,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         let persisted = store
             .persisted_watermark_value(&|| store.timestamp())
             .await
-            .map_err(|error| Error::Read(ReadError::new(Failure::WatermarkLoad(error))))?;
+            .map_err(|error| Error::Read(ReadError::new(ReadFailure::WatermarkLoad(error))))?;
         let persisted = persisted.map_or(0, gotoes::Seq::get);
         self.position = start;
         self.watermark = start.max(persisted);

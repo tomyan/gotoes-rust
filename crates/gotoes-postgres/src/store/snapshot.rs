@@ -13,7 +13,7 @@ use gotoes::{
 use super::PostgresStore;
 use super::append::Attempts;
 use crate::append::{AppendError as Failure, MAX_SEQUENCE_ATTEMPTS};
-use crate::error::read::Failure as ReadFailure;
+use crate::error::read::ReadFailure;
 use crate::{AppendError, ConnectionSource, Error, QueryStream, ReadError};
 
 impl<S, C> PostgresStore<S, C>

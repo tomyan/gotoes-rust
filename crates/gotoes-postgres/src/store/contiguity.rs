@@ -8,7 +8,7 @@
 use gotoes::{Clock, Seq};
 
 use super::PostgresStore;
-use crate::error::read::Failure;
+use crate::error::read::ReadFailure;
 use crate::gap_fill::{GapFillError, fill_missing};
 use crate::{ConnectionSource, ReadError};
 
@@ -56,7 +56,7 @@ impl AdvanceFailure {
     /// The failure as a read's error.
     pub(crate) fn into_read_error(self) -> ReadError {
         match self {
-            Self::Fill(error) => ReadError::new(Failure::Fill(error)),
+            Self::Fill(error) => ReadError::new(ReadFailure::Fill(error)),
             Self::Read(error) => error,
         }
     }
@@ -73,6 +73,56 @@ struct PersistedBound {
     value: Option<Seq>,
 }
 
+/// One advance in progress: where it started, how far it has got, and
+/// the persisted watermark once loaded. Go: the locals of
+/// `advanceWatermark`.
+#[derive(Debug)]
+struct Advancing {
+    /// The watermark the advance started from.
+    from: i64,
+    /// Every sequence in `(from, watermark]` has a committed row.
+    watermark: i64,
+    /// The persisted watermark, loaded at the first missing sequence.
+    persisted: PersistedBound,
+}
+
+impl Advancing {
+    /// The advance as it ends: at its watermark, with the sequence it
+    /// could not fill and the failure that stopped it, if any.
+    const fn stopped(&self, unfilled: Option<Seq>, failure: Option<AdvanceFailure>) -> Advanced {
+        Advanced {
+            advance: Advance {
+                watermark: self.watermark,
+                unfilled,
+            },
+            failure,
+        }
+    }
+
+    /// Passes or fills each missing sequence above the watermark and below
+    /// `seq`, a visible one, raising the watermark past each. An `Err`
+    /// stops the advance: with the sequence it could not fill, or with the
+    /// failure.
+    async fn pass_gaps_below<S: ConnectionSource, C: Clock>(
+        &mut self,
+        store: &PostgresStore<S, C>,
+        seq: i64,
+    ) -> Result<(), (Option<Seq>, Option<AdvanceFailure>)> {
+        // Every missing sequence is above `from`, which is at least 0.
+        let missing_seqs =
+            (self.watermark + 1..seq).filter_map(|missing| Seq::try_from(missing).ok());
+        for missing in missing_seqs {
+            let wait = self.watermark == self.from;
+            match store.pass_or_fill(&mut self.persisted, missing, wait).await {
+                Ok(true) => self.watermark = missing.get(),
+                Ok(false) => return Err((Some(missing), None)),
+                Err(failure) => return Err((None, Some(failure))),
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// Returns the highest `W >= from` such that every sequence in
     /// `(from, W]` has a committed row, reading at most one page of
@@ -83,54 +133,22 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
     /// page is filled without waiting, and the advance stops below the
     /// first sequence it could not fill. Go: `advanceWatermark`.
     pub(crate) async fn advance_watermark(&self, from: i64) -> Advanced {
-        let mut watermark = from;
-        let stopped = |watermark, unfilled, failure| Advanced {
-            advance: Advance {
-                watermark,
-                unfilled,
-            },
-            failure,
+        let mut advancing = Advancing {
+            from,
+            watermark: from,
+            persisted: PersistedBound::default(),
         };
         let visible = match self.visible_sequences_above(from).await {
             Ok(visible) => visible,
-            Err(failure) => return stopped(from, None, Some(failure.into())),
+            Err(failure) => return advancing.stopped(None, Some(failure.into())),
         };
-        let mut persisted = PersistedBound::default();
         for seq in visible {
-            match self
-                .pass_gaps_below(&mut persisted, from, watermark, seq)
-                .await
-            {
-                Ok(None) => watermark = seq,
-                Ok(Some((reached, unfilled))) => return stopped(reached, Some(unfilled), None),
-                Err((reached, failure)) => return stopped(reached, None, Some(failure)),
+            if let Err((unfilled, failure)) = advancing.pass_gaps_below(self, seq).await {
+                return advancing.stopped(unfilled, failure);
             }
+            advancing.watermark = seq;
         }
-        stopped(watermark, None, None)
-    }
-
-    /// Passes or fills each missing sequence above `watermark` and below
-    /// `seq`, a visible one. `None` when every one was passed; otherwise
-    /// how far the advance got and the sequence it could not fill. A
-    /// failure carries how far the advance got before it.
-    async fn pass_gaps_below(
-        &self,
-        persisted: &mut PersistedBound,
-        from: i64,
-        mut watermark: i64,
-        seq: i64,
-    ) -> Result<Option<(i64, Seq)>, (i64, AdvanceFailure)> {
-        // Every missing sequence is above `from`, which is at least 0.
-        let missing_seqs = (watermark + 1..seq).filter_map(|missing| Seq::try_from(missing).ok());
-        for missing in missing_seqs {
-            let wait = watermark == from;
-            match self.pass_or_fill(persisted, missing, wait).await {
-                Ok(true) => watermark = missing.get(),
-                Ok(false) => return Ok(Some((watermark, missing))),
-                Err(failure) => return Err((watermark, failure)),
-            }
-        }
-        Ok(None)
+        advancing.stopped(None, None)
     }
 
     /// Whether the advance may pass `missing`: it is at or below the
@@ -147,7 +165,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
             persisted.value = self
                 .reload_persisted_watermark(&|| self.timestamp())
                 .await
-                .map_err(|error| ReadError::new(Failure::WatermarkLoad(error)))?;
+                .map_err(|error| ReadError::new(ReadFailure::WatermarkLoad(error)))?;
             persisted.loaded = true;
         }
         let bound = persisted.value;

@@ -73,7 +73,7 @@ src/error/append.rs: impl fmt::Display for AppendError {
 src/error/append.rs: impl std::error::Error for AppendError {
 src/error/append.rs: impl StoreError for AppendError {
 src/error/read.rs: #[derive(Debug, Clone)]
-src/error/read.rs: pub struct ReadError(Arc<Failure>);
+src/error/read.rs: pub struct ReadError(Arc<ReadFailure>);
 src/error/read.rs: impl ReadError {
 src/error/read.rs: impl fmt::Display for ReadError {
 src/error/read.rs: impl StdError for ReadError {
