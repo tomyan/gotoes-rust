@@ -61,6 +61,7 @@ fn wire_kind<E: StoreError>(error: &E, request: Request) -> Option<ErrorKind> {
         StoreErrorKind::PrimaryUnavailable => ErrorKind::PrimaryUnavailable,
         StoreErrorKind::StoreNotStarted => ErrorKind::StoreNotStarted,
         StoreErrorKind::StoreClosed => ErrorKind::StoreClosed,
+        StoreErrorKind::WaitTimeout => ErrorKind::WaitTimeout,
         _ => return None,
     })
 }

@@ -68,7 +68,9 @@ fn not_found_text(number: i64) -> String {
 /// returns an error once the limit has passed, as Go's prototype answers
 /// 408 for any error once its context's deadline has passed
 /// (`internal/eventserver/server.go:340-347`); otherwise the error body of
-/// the store's refusal.
+/// the store's refusal, which for a store's own deadline
+/// ([`gotoes::StoreErrorKind::WaitTimeout`], founder decision 55) is also
+/// 408 `wait_timeout`, with the store's text.
 ///
 /// The time limit is the request's `timeout_ms`, section 9's default when
 /// it gives none, at most the server's `max_wait_timeout` (section 11).

@@ -220,6 +220,7 @@ src/error/store_error.rs: NotSupported,
 src/error/store_error.rs: EventEvicted,
 src/error/store_error.rs: ReservedKey,
 src/error/store_error.rs: InvalidSeqRef,
+src/error/store_error.rs: WaitTimeout,
 src/error/store_error.rs: Other,
 src/error/store_error.rs: impl StoreErrorKind {
 src/error/store_error.rs: #[must_use]

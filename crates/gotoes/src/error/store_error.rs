@@ -14,8 +14,9 @@ use crate::{
 /// The first twelve variants are the values and types of Go's `errors.go`,
 /// in Go's order. [`ReservedKey`](Self::ReservedKey) and
 /// [`InvalidSeqRef`](Self::InvalidSeqRef) are refusals of this crate that a
-/// store passes on. [`Other`](Self::Other) is every error Go has no value
-/// for.
+/// store passes on. [`WaitTimeout`](Self::WaitTimeout) is a wait the store's
+/// own deadline ended, which Go returns untyped. [`Other`](Self::Other) is
+/// every error Go has no value for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StoreErrorKind {
@@ -53,6 +54,11 @@ pub enum StoreErrorKind {
     ReservedKey,
     /// A sequence reference of a batch append that is refused.
     InvalidSeqRef,
+    /// A wait for a sequence that the store's own deadline ended before
+    /// the sequence was visible to queries. Go's PostgreSQL store returns
+    /// an untyped error for it (founder decision 55); a server answers it
+    /// as it answers its own time limit.
+    WaitTimeout,
     /// An error none of Go's error values stands for.
     Other,
 }
@@ -76,6 +82,7 @@ impl StoreErrorKind {
             Self::EventEvicted => "event_evicted",
             Self::ReservedKey => "reserved_key",
             Self::InvalidSeqRef => "invalid_seq_ref",
+            Self::WaitTimeout => "wait_timeout",
             Self::Other => "other",
         }
     }

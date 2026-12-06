@@ -46,7 +46,7 @@ const KINDS: &[(u16, &str, StoreErrorKind)] = &[
         r#""kind":"event_not_found","sequence":7"#,
         StoreErrorKind::EventNotFound,
     ),
-    (408, r#""kind":"wait_timeout""#, StoreErrorKind::Other),
+    (408, r#""kind":"wait_timeout""#, StoreErrorKind::WaitTimeout),
     (
         409,
         r#""kind":"idempotency_conflict","sequence":7,"reason":"schema type differs""#,

@@ -407,3 +407,40 @@ async fn given_a_store_error_then_it_is_measured_against_the_limit_the_route_wai
         }
     }
 }
+
+// Founder decision 55 (slice T12): a store whose own deadline ends the wait
+// before the route's limit gives `StoreErrorKind::WaitTimeout`, which is
+// 408 `wait_timeout` with the store's text, as the route's own limit is.
+// Go's PostgreSQL store returns an untyped error at its 5 s deadline, which
+// Go's prototype answers 500.
+#[tokio::test(start_paused = true)]
+async fn given_the_stores_own_deadline_before_the_limit_then_it_is_wait_timeout_with_its_text() {
+    for (deadline, limit, message) in [
+        (5_000, 10_000, "the quote store refused: Some(WaitTimeout)"),
+        (0, 1, "the quote store refused: Some(WaitTimeout)"),
+        (
+            5_000,
+            5_000,
+            "sequence 7 was not visible to queries within 5000 ms",
+        ),
+        (
+            6_000,
+            5_000,
+            "sequence 7 was not visible to queries within 5000 ms",
+        ),
+    ] {
+        let delay = Duration::from_millis(deadline);
+        let store = Arc::new(Reading::waiting(Wait::DeadlineAfter(delay)));
+        let router = reading_router(&store, cap(60));
+        let path = format!("/v1/events/wait/7?timeout_ms={limit}");
+        let started = Instant::now();
+
+        let answer = send_within(&router, Method::GET, &path, "", Duration::from_hours(1)).await;
+
+        let error = answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(error["message"], message, "{path}");
+        let waited = Duration::from_millis(deadline.min(limit));
+        assert_eq!(started.elapsed(), waited, "{path}");
+        assert_eq!(store.asked(), vec![7], "{path}");
+    }
+}
