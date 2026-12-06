@@ -41,7 +41,8 @@ jobs:
   deep:
     needs: fast
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 60 minutes: FACTORY.md, "Gates", records why.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
