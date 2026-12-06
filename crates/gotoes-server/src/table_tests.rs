@@ -12,16 +12,14 @@ use time::OffsetDateTime;
 
 use http::HeaderValue;
 
+use crate::resume::resume_start;
 use crate::{
-    CloseReason, HEARTBEAT_FRAME, NonZeroDuration, ObservationKind, StreamRequestError,
-    StreamSettings, event_frame, stream_options,
+    CloseReason, HEARTBEAT_FRAME, NonZeroDuration, ObservationKind, StreamSettings, event_frame,
 };
 
 /// Counts of the cases each table test runs and skips, from the tables.
-const REFUSED: usize = 522;
-const WITHOUT_FORM: usize = 2040;
-const HISTORICAL_REFUSED: usize = 120;
-const NOT_A_HEADER: usize = 54;
+const REFUSED: usize = 609;
+const NOT_A_HEADER: usize = 63;
 const RESUME_WITHOUT_FORM: usize = 959;
 const RESUME_BELOW_ONE: usize = 9;
 const FRAME_BELOW_ONE: usize = 3;
@@ -243,49 +241,43 @@ fn given_each_event_then_its_frame_is_gos() {
     );
 }
 
-/// What `stream_options` gives where Go hands the store `recorded`: the
-/// refusal Go's store makes when `Stream` has `FromPrimary` (checked
-/// first) or `AtLeastSequence` beside it (decision 26), and otherwise the
-/// options.
-fn want_for(recorded: Recorded) -> Result<QueryOptions, StreamRequestError> {
-    if recorded.8 {
-        return Err(StreamRequestError::FromPrimaryOnLiveQuery);
+/// What Go's `streamOptions` did with the case's `Last-Event-ID`: `None`
+/// when it gave no resume (no header, or an empty one), the sequence its
+/// `resumeAfter` set, or its refusal's status and text.
+fn go_resume(case: &StreamCase) -> Result<Option<i64>, (u16, String)> {
+    let Some(recorded) = &case.options else {
+        return Err((case.status, case.message.clone()));
+    };
+    if case.last_event_id.as_deref().unwrap_or_default().is_empty() {
+        return Ok(None);
     }
-    if recorded.9.is_some() {
-        return Err(StreamRequestError::AtLeastSequenceOnLiveQuery);
-    }
-    Ok(from_recorded(recorded).expect("Go's options for a connection have a form"))
+    Ok(Some(
+        recorded.0.expect("Go resumed after the header's sequence"),
+    ))
 }
 
-/// Compares a result with Go's: options as they are, a refusal by its
-/// status and text.
-fn same_as_go(
-    got: &Result<QueryOptions, StreamRequestError>,
-    case: &StreamCase,
-) -> Result<(), String> {
-    let as_go = |result: &Result<QueryOptions, StreamRequestError>| match result {
-        Ok(options) => Ok(options.clone()),
-        Err(refusal) => Err((refusal.status().as_u16(), refusal.to_string())),
-    };
-    let want = match case.options.clone() {
-        Some(recorded) => as_go(&want_for(recorded)),
-        None => Err((case.status, case.message.clone())),
-    };
-    if as_go(got) == want {
-        Ok(())
-    } else {
-        Err(format!("{got:?}, Go: {want:?}"))
+/// What the route's reading of the header gives, in the form of
+/// [`go_resume`]: a start from the beginning is Go's `SinceSequence: 0`,
+/// and a refusal is answered 400 with its text.
+fn rust_resume(header: Option<&HeaderValue>) -> Result<Option<i64>, (u16, String)> {
+    match resume_start(header) {
+        Ok(None) => Ok(None),
+        Ok(Some(Start::Beginning)) => Ok(Some(0)),
+        Ok(Some(Start::AfterSeq(after))) => Ok(Some(after.get())),
+        Ok(Some(other)) => panic!("a header gave the start {other:?}"),
+        Err(refusal) => Err((400, refusal.to_string())),
     }
 }
 
+// Go's `streamOptions` reads `Last-Event-ID` whatever the configured
+// options; founder decision 52 removed those options (slice T12), so each
+// case checks the reading alone: Go refuses the header exactly when the
+// route does, with the same status and text, and otherwise resumes after
+// the same sequence.
 #[test]
-fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() {
-    let (mut refused, mut without_form, mut historical, mut not_a_header) = (0, 0, 0, 0);
+fn given_each_last_event_id_then_it_is_read_as_go_reads_it() {
+    let (mut refused, mut not_a_header) = (0, 0);
     for case in internal().stream {
-        let Some(configured) = options_for(case.mask) else {
-            without_form += 1;
-            continue;
-        };
         let header = match case
             .last_event_id
             .as_deref()
@@ -303,21 +295,19 @@ fn given_each_configuration_and_last_event_id_then_the_stream_options_are_gos() 
             Some(Ok(value)) => Some(value),
             None => None,
         };
-        let got = stream_options(&configured, header.as_ref());
         refused += usize::from(case.options.is_none());
-        historical += usize::from(
-            case.options
-                .as_ref()
-                .is_some_and(|go| go.8 || go.9.is_some()),
+        assert_eq!(
+            rust_resume(header.as_ref()),
+            go_resume(&case),
+            "mask {} with {:?}",
+            case.mask,
+            case.last_event_id
         );
-        if let Err(problem) = same_as_go(&got, &case) {
-            panic!("{configured:?} with {:?}: {problem}", case.last_event_id);
-        }
     }
     assert_eq!(
-        (refused, without_form, historical, not_a_header),
-        (REFUSED, WITHOUT_FORM, HISTORICAL_REFUSED, NOT_A_HEADER),
-        "the IDs Go refuses; the configurations with no form; those Go's store refuses; the IDs no header value holds (a line feed or a NUL)"
+        (refused, not_a_header),
+        (REFUSED, NOT_A_HEADER),
+        "the IDs Go refuses; the IDs no header value holds (a line feed or a NUL)"
     );
 }
 
@@ -426,20 +416,14 @@ fn limit_or(nanoseconds: u64, default: NonZeroDuration) -> NonZeroDuration {
 
 /// Builds the settings for a configuration Go accepts, with each zero
 /// limit read as its default, and checks that only a zero limit changed.
-fn assert_limits_read_as_go(
-    heartbeat: NonZeroDuration,
-    maximum: u64,
-    write: u64,
-    query_options: QueryOptions,
-) {
+fn assert_limits_read_as_go(heartbeat: NonZeroDuration, maximum: u64, write: u64) {
     let settings = StreamSettings::default()
         .with_heartbeat(heartbeat)
         .with_max_connection_duration(limit_or(
             maximum,
             StreamSettings::DEFAULT_MAX_CONNECTION_DURATION,
         ))
-        .with_write_timeout(limit_or(write, StreamSettings::DEFAULT_WRITE_TIMEOUT))
-        .with_query_options(query_options);
+        .with_write_timeout(limit_or(write, StreamSettings::DEFAULT_WRITE_TIMEOUT));
     assert_eq!(
         settings.max_connection_duration.get().as_nanos() == u128::from(maximum),
         maximum != 0
@@ -465,11 +449,11 @@ fn given_each_configuration_then_go_accepts_exactly_those_that_can_be_built() {
     let (mut without_form, mut zero_heartbeat) = (0, 0);
     for &(heartbeat, maximum, write, mask, error) in &table.config {
         let refusal = &table.errors[error];
-        let Some(query_options) = options_for(mask) else {
+        if options_for(mask).is_none() {
             assert_go_refused(heartbeat, mask, refusal);
             without_form += 1;
             continue;
-        };
+        }
         let Some(heartbeat) = NonZeroDuration::new(Duration::from_nanos(heartbeat)) else {
             assert!(
                 refusal.starts_with("SSE heartbeat"),
@@ -482,7 +466,7 @@ fn given_each_configuration_then_go_accepts_exactly_those_that_can_be_built() {
             refusal, "",
             "mask {mask}: Go refused a configuration Rust can build"
         );
-        assert_limits_read_as_go(heartbeat, maximum, write, query_options);
+        assert_limits_read_as_go(heartbeat, maximum, write);
     }
     assert_eq!(
         (without_form, zero_heartbeat),

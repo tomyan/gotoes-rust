@@ -6,8 +6,6 @@ Observation
 ObservationKind
 RequestLimits
 Server
-StreamRequestError
 StreamSettings
 ZeroDurationError
 event_frame
-stream_options

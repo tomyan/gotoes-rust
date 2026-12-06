@@ -1,7 +1,5 @@
 //! The settings of a stream handler that can be checked without a store:
-//! the heartbeat interval, the two limits and the configured query options.
-
-use gotoes::QueryOptions;
+//! the heartbeat interval and the two limits.
 
 use crate::NonZeroDuration;
 
@@ -19,14 +17,12 @@ mod tests;
 /// ```
 /// use std::time::Duration;
 ///
-/// use gotoes::{QueryOptions, Start};
 /// use gotoes_server::{NonZeroDuration, StreamSettings};
 ///
-/// // A stream of carriers' quotes that starts from now and sends a
-/// // heartbeat every five seconds.
+/// // A stream of carriers' quotes that sends a heartbeat every five
+/// // seconds.
 /// let settings = StreamSettings::default()
-///     .with_heartbeat(NonZeroDuration::try_from(Duration::from_secs(5))?)
-///     .with_query_options(QueryOptions::default().with_start(Start::Now));
+///     .with_heartbeat(NonZeroDuration::try_from(Duration::from_secs(5))?);
 /// assert_eq!(settings.heartbeat.get(), Duration::from_secs(5));
 /// assert_eq!(settings.write_timeout, StreamSettings::DEFAULT_WRITE_TIMEOUT);
 /// # Ok::<(), gotoes_server::ZeroDurationError>(())
@@ -41,10 +37,6 @@ pub struct StreamSettings {
     pub max_connection_duration: NonZeroDuration,
     /// The limit on each write and flush.
     pub write_timeout: NonZeroDuration,
-    /// The first connection's rewind options. Each connection's query is
-    /// live, and a valid `Last-Event-ID` replaces the start (see
-    /// [`crate::stream_options`]).
-    pub query_options: QueryOptions,
 }
 
 impl StreamSettings {
@@ -80,24 +72,15 @@ impl StreamSettings {
         self.write_timeout = limit;
         self
     }
-
-    /// The settings with `query_options` as the first connection's rewind
-    /// options.
-    #[must_use]
-    pub fn with_query_options(mut self, query_options: QueryOptions) -> Self {
-        self.query_options = query_options;
-        self
-    }
 }
 
 impl Default for StreamSettings {
-    /// The three `DEFAULT_` limits and [`QueryOptions::default`].
+    /// The three `DEFAULT_` limits.
     fn default() -> Self {
         Self {
             heartbeat: Self::DEFAULT_HEARTBEAT,
             max_connection_duration: Self::DEFAULT_MAX_CONNECTION_DURATION,
             write_timeout: Self::DEFAULT_WRITE_TIMEOUT,
-            query_options: QueryOptions::default(),
         }
     }
 }
