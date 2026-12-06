@@ -22,12 +22,10 @@ use gotoes_protocol::{ErrorBody, ErrorKind};
 use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
 use super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
-use super::super::one_line::one_line;
 use super::{LONGEST_WAIT, after};
+use crate::frame::{STREAM_END_FRAME, error_frame, start_frame};
+use crate::one_line::one_line;
 use crate::{HEARTBEAT_FRAME, NonZeroDuration, event_frame};
-
-/// The control frame sent when the store's stream ends.
-const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
 
 /// The frames of one connection.
 pub(super) struct Frames<St> {
@@ -138,13 +136,6 @@ fn reaches(seq: Option<Seq>, to_seq: Option<Seq>) -> bool {
     matches!((seq, to_seq), (Some(seq), Some(to_seq)) if seq >= to_seq)
 }
 
-/// `id: N` alone, the sequence the stream starts after; 0 before the
-/// first event.
-fn start_frame(start: Option<Seq>) -> Bytes {
-    let id = start.map_or(0, Seq::get);
-    Bytes::from(format!("id: {id}\n\n"))
-}
-
 /// The event frame and the sequence of an event; or, as `Err`, the last
 /// frame: for an event that cannot be written, an error, or the end of the
 /// store's stream.
@@ -181,13 +172,4 @@ fn written(event: &Event) -> Result<Bytes, ErrorBody> {
         )
     })?;
     Ok(event_frame(seq, schema_type, &one_line(data)))
-}
-
-/// `event: gotoes.error` with `body` on one line.
-fn error_frame(body: &ErrorBody) -> Bytes {
-    let json = serde_json::to_vec(body).unwrap_or_default();
-    let mut frame = b"event: gotoes.error\ndata: ".to_vec();
-    frame.extend_from_slice(&one_line(json));
-    frame.extend_from_slice(b"\n\n");
-    Bytes::from(frame)
 }

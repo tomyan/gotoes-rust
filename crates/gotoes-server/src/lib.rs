@@ -33,6 +33,7 @@ mod frame;
 mod limits;
 mod non_zero_duration;
 mod observability;
+mod one_line;
 mod request_error;
 mod resume;
 mod routes;

@@ -1,8 +1,12 @@
 //! Server-Sent Events frames: the bytes written to a stream for one event
-//! and for one heartbeat.
+//! and for one heartbeat, and the control frames of `PROTOCOL.md` section
+//! 7 (the start frame, `gotoes.stream_end` and `gotoes.error`).
 
 use bytes::Bytes;
 use gotoes::Seq;
+use gotoes_protocol::ErrorBody;
+
+use crate::one_line::one_line;
 
 #[cfg(test)]
 mod tests;
@@ -45,6 +49,25 @@ pub const HEARTBEAT_FRAME: &[u8] = b": heartbeat\n\n";
 pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
     let mut frame = format!("id: {seq}\nevent: {schema_type}\ndata: ").into_bytes();
     frame.extend_from_slice(data);
+    frame.extend_from_slice(b"\n\n");
+    Bytes::from(frame)
+}
+
+/// The control frame sent when the store's stream ends.
+pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
+
+/// `id: N` alone, the sequence the stream starts after; 0 before the
+/// first event.
+pub(crate) fn start_frame(start: Option<Seq>) -> Bytes {
+    let id = start.map_or(0, Seq::get);
+    Bytes::from(format!("id: {id}\n\n"))
+}
+
+/// `event: gotoes.error` with `body` on one line.
+pub(crate) fn error_frame(body: &ErrorBody) -> Bytes {
+    let json = serde_json::to_vec(body).unwrap_or_default();
+    let mut frame = b"event: gotoes.error\ndata: ".to_vec();
+    frame.extend_from_slice(&one_line(json));
     frame.extend_from_slice(b"\n\n");
     Bytes::from(frame)
 }

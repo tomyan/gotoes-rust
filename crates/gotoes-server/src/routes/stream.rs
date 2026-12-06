@@ -30,8 +30,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
+use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
-use super::query::check_filter_limits;
 use crate::NonZeroDuration;
 use crate::resume::resume_start;
 use crate::routes::Shared;
