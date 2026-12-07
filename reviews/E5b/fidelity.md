@@ -1,7 +1,33 @@
-Commit: 43f5c5f71013bb7cf8bbbd1c97a1506796ca775a
+Commit: 03722dd8c125ab9994a2177217ffbfe9a9709a7e
 Verdict: pass
 
-# Slice E5b: fidelity review, round 3
+# Slice E5b: fidelity review, round 4 (confirm)
+
+## The change since round 3 (`43f5c5f..03722dd`)
+
+The range has three commits outside `reviews/`. Nothing in
+`crates/gotoes-postgres` changes (`git diff 43f5c5f 03722dd --
+crates/gotoes-postgres` is empty).
+
+- **`7068411`** merges main at `71c320c` (slice T13). It changes test timing
+  in `gotoes-testkit` (`contract/fault_tests.rs`) and `gotoes`
+  (`idempotency.rs`). Main already holds `71c320c`, so neither file is in
+  the slice's own diff (`git diff origin/main...03722dd -- crates/gotoes
+  crates/gotoes-testkit` is empty). Slice T13's reviews cover them.
+- **`2edf982`** removes the gate's "feature forms" and "feature docs"
+  stages (`scripts/check`, `FACTORY.md`; decision 70). They linted and
+  documented with `--no-default-features`. No test is removed or loosened:
+  the `deadpool` feature no longer exists, so those stages built the same
+  crate as the default stages.
+- **`03722dd`** and the merge reword `MAPPING.md`, `TIDY.md` and `PLAN.md`.
+  `MAPPING.md` changes only the E5b section's opening paragraph (citing
+  decisions 67 and 70) and the gate-stages row ("removed by this slice").
+  No Go-tests row changes.
+
+All findings below, from round 3 at `43f5c5f`, stand unchanged at
+`03722dd`.
+
+# Round 3 (at `43f5c5f`)
 
 Reviewed: `git diff origin/main...43f5c5f` (crate `gotoes-postgres`,
 `MAPPING.md`), against Go `gotoesdev/gotoes` at `d9c89c7`, package
@@ -38,4 +64,4 @@ that no Go test, Go source or `MAPPING.md` row supports.
 
 ## Verdict
 
-Pass: nothing is missing or weakened.
+Pass at `03722dd`: nothing is missing or weakened.

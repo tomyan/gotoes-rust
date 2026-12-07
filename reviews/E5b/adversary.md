@@ -1,5 +1,20 @@
-Commit: 43f5c5f71013bb7cf8bbbd1c97a1506796ca775a
+Commit: 03722dd8c125ab9994a2177217ffbfe9a9709a7e
 Verdict: pass
+
+## Confirmation at 03722dd
+
+`git diff 43f5c5f 03722dd -- crates/gotoes-postgres` is empty. The rest of the change since 43f5c5f is:
+- the merge of main (slice T13): `crates/gotoes/src/idempotency.rs`, where `equal_json` is rewritten with the same result, and test code in `crates/gotoes-testkit/src/contract/fault_tests.rs`;
+- the removal of the gate's feature stages from `scripts/check` (decision 70);
+- wording in `FACTORY.md`, `PLAN.md`, `MAPPING.md` and `TIDY.md`.
+
+None of these touches the wrappers or their tests.
+
+To confirm, I re-ran both round-1 survivors against the full suite (747 tests) in a scratch worktree at 03722dd:
+- `with_warning_handler` as `drop(handler); self` is refused by `given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_fill`.
+- `filters` replaced by `Vec::new()` in `append_event_from_snapshot` is refused by `given_filters_on_the_public_store_then_the_snapshot_holds_only_the_events_they_match`.
+
+The findings below stand unchanged.
 
 ## Confirmation at 43f5c5f
 
