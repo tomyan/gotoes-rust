@@ -1,5 +1,17 @@
-Commit: b88bc76a5a2f597850a63926591afa867fd15956
+Commit: 250f48b4056c567589a5304088f4013c78544a78
 Verdict: pass
+
+# Fidelity review, slice E5, round 4 (confirm at 250f48b)
+
+250f48b merges main (1b3a1fb) into slice-E5. `git diff b88bc76 250f48b` changes only:
+- `Cargo.lock`: `serde_json` 1.0.154 to 1.0.157;
+- `PLAN.md`: decisions 67 to 69;
+- `TIDY.md`: E5 item 13, the adversary's survivors;
+- the review files.
+
+`crates/` and `MAPPING.md` are byte-identical to b88bc76, so no test and no mapping row changed. Test run: `CARGO_BUILD_JOBS=4 timeout 580 cargo nextest run -p gotoes-postgres` at 250f48b gave 745 tests, 745 passed, 0 skipped (14.0 s).
+
+The round-3 review below therefore still holds for 250f48b: no Go test is missing or weakened.
 
 # Fidelity review, slice E5, round 3
 

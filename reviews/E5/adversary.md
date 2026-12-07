@@ -1,7 +1,15 @@
-Commit: b88bc76a5a2f597850a63926591afa867fd15956
+Commit: 250f48b4056c567589a5304088f4013c78544a78
 Verdict: capped
 
 # Slice E5, test adversary, confirm pass after round 2
+
+Updated at 250f48b, which merges main (1b3a1fb) into slice-E5. Between
+b88bc76 and 250f48b no file under `crates/` changed
+(`git diff --stat b88bc76 250f48b -- crates` is empty). Outside the review
+files and `TIDY.md`, only `Cargo.lock` (serde_json 1.0.154 to 1.0.157) and
+`PLAN.md` changed. None of the code or tests below differ, so the findings
+of the pass at b88bc76 stand unchanged and no new search was made. The rest
+of this report is that pass.
 
 This is a confirm pass at b88bc76, not a new round of search. The round 2
 report (capped, at ea76ec1) is committed at 3a131ee. I checked the answer to
