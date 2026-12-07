@@ -18,7 +18,7 @@ use http::request::Parts;
 
 use super::error_body::{Request, store_error_body};
 use super::visible::Visible;
-use crate::gate::{BATCH_REFUSED, Identified, ReadAccess, forbidden};
+use crate::authorisation::{BATCH_REFUSED, Identified, ReadAccess, forbidden};
 use crate::routes::Shared;
 
 /// The caller of an authorised server's request, `None` when the server
@@ -28,7 +28,7 @@ pub(super) async fn identify<S>(
     request: &Parts,
 ) -> Result<Option<Arc<dyn Identified>>, ErrorBody> {
     match &shared.authorisation {
-        Some(gate) => Arc::clone(gate).identify(request).await.map(Some),
+        Some(authorisation) => Arc::clone(authorisation).identify(request).await.map(Some),
         None => Ok(None),
     }
 }

@@ -17,7 +17,7 @@ use super::authorised_support_tests::{
     Denied, FeedOrigin, OwnScope, authorised_router, own_router, send_as,
 };
 use super::support_tests::{Answer, seq};
-use crate::gate::{BATCH_REFUSED, UNAUTHENTICATED};
+use crate::authorisation::{BATCH_REFUSED, UNAUTHENTICATED};
 
 /// An append of a carrier's quote, with the owner and namespace a caller
 /// might try to give.

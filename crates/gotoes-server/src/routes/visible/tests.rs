@@ -9,7 +9,7 @@ use futures_core::Stream;
 use gotoes::{Event, IdempotencyConflictReason, StoreError, StoreErrorKind, StreamEvent};
 
 use super::{FilterMapFailure, Served, Visible};
-use crate::gate::{BoxError, BoxFuture, FilterMap};
+use crate::authorisation::{BoxError, BoxFuture, FilterMap};
 use crate::routes::error_body_tests::Refused;
 use crate::routes::scripted_tests::{Items, stream_event};
 

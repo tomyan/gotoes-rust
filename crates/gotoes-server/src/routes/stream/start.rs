@@ -18,7 +18,7 @@ use futures_core::Stream;
 use gotoes::{Delivery, EventStore, HistoricalRead, QueryOptions, Seq, Start};
 
 use super::super::visible::{Served, Visible};
-use crate::gate::ReadAccess;
+use crate::authorisation::ReadAccess;
 
 /// The sequence the stream of `access` and `options` starts after, or
 /// `None` for a stream from the first event (the start frame's `id: 0`).

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use http::request::Parts;
 
-use crate::gate::Gate;
+use crate::authorisation::Authorisation;
 use crate::{Observation, RequestLimits, StreamSettings};
 
 mod append;
@@ -70,7 +70,7 @@ pub(crate) struct Shared<S> {
     /// stream connection.
     pub(crate) stream: StreamSettings,
     /// The resolvers, when the server is authorised.
-    pub(crate) authorisation: Option<Arc<dyn Gate>>,
+    pub(crate) authorisation: Option<Arc<dyn Authorisation>>,
     /// The observer of stream connections, when one is set.
     pub(crate) observer: Option<Arc<Observer>>,
 }

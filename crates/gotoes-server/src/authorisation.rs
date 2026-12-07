@@ -51,7 +51,7 @@ pub(crate) const UNAUTHENTICATED: &str = "subscriber authentication failed";
 pub(crate) const BATCH_REFUSED: &str = "authorise.Client does not support batch append; use AddEvent so write scope and origin are enforced";
 
 /// The resolvers of an authorised server.
-pub(crate) trait Gate: Send + Sync {
+pub(crate) trait Authorisation: Send + Sync {
     /// The caller of the request whose head is `request`, or the 401 that
     /// answers it.
     fn identify(
@@ -112,7 +112,7 @@ pub(crate) fn forbidden(message: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorKind::Forbidden, message)
 }
 
-impl<I, R, W, O> Gate for Resolvers<I, R, W, O>
+impl<I, R, W, O> Authorisation for Resolvers<I, R, W, O>
 where
     I: CallerResolver + 'static,
     R: ReadScopeResolver<I::Caller> + 'static,

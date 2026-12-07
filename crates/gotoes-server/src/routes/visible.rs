@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 use futures_core::Stream;
 use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState};
 
-use crate::gate::{Answer, BoxError, FilterMap};
+use crate::authorisation::{Answer, BoxError, FilterMap};
 
 #[cfg(test)]
 mod tests;
