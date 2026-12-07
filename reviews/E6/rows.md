@@ -1,5 +1,11 @@
-Commit: 1be3fbd381e863ee9b911fffeb3cf942a8d90905
-Verdict: fail
+Commit: ecc29e899a85ef0d1c13e199c57f21316f7a972f
+Verdict: pass
+
+## Confirm pass at ecc29e8
+
+Between 1be3fbd and ecc29e8, `MAPPING.md` changes in one line and no other file changes but this report (`git diff 1be3fbd ecc29e8`). Row 610 no longer lists derives for `LogLevel`. It says the type is made public as `gotoes_postgres::LogLevel` by slice E6, with the derives and `Display` of its row in the slice E6 section (row 972). Finding 11 is resolved. Findings 1 to 10 were resolved at 1be3fbd (below), and nothing since changes them. The one point left is to be checked on the built code, not on the rows: replacing a handler after `start` must not wait for a call of the old one (finding 5's note).
+
+Previous pass: Commit 1be3fbd381e863ee9b911fffeb3cf942a8d90905, verdict fail.
 
 ## Confirm pass at 1be3fbd
 
