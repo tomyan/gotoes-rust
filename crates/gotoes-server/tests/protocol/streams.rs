@@ -7,7 +7,7 @@ use http::Method;
 use serde_json::{Value, json};
 
 use crate::events::{append, quote, stored};
-use crate::refusals::{any_refusal, refused};
+use crate::refusals::{any_refusal, names_field, refused};
 use crate::target::{base_url, unique};
 use crate::wire::{DEADLINE, Open, get, media_type, open};
 
@@ -293,10 +293,23 @@ pub(crate) async fn refused_streams(base_url: &str) {
     let malformed = [
         "/v1/events/stream?query=%7B".to_owned(),
         "/v1/events/stream?query=%5B%5D".to_owned(),
-        path(&json!({"carriers": []})),
     ];
     for target in malformed {
         refused(&get(base_url, &target).await, "invalid_request");
+    }
+    named_in_the_query(base_url).await;
+}
+
+/// Section 2's strictness in the `query` of section 7, which is section
+/// 6's object: an undefined field, and an integer written `7.0`, `1e0` or
+/// `-0`, are refused naming the field.
+async fn named_in_the_query(base_url: &str) {
+    let undefined = get(base_url, &path(&json!({"carriers": []}))).await;
+    names_field(&undefined, "carriers");
+    for written in ["7.0", "1e0", "-0"] {
+        let query = format!(r#"{{"options": {{"since_sequence": {written}}}}}"#);
+        let target = format!("/v1/events/stream?query={}", encoded(&query));
+        names_field(&get(base_url, &target).await, "since_sequence");
     }
 }
 
