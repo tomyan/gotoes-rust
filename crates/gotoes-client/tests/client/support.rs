@@ -196,10 +196,12 @@ impl Server {
 /// [`Server::stop`] are bound with it, so that a server can be restarted
 /// on the port; while no server listens on such a port, another socket
 /// that sets `SO_REUSEADDR` and names the port could bind it too. A bind
-/// to port 0 is never given a port that a socket holds. `Server::stop`
-/// binds the port before the closed connections release it, so the port
-/// is not freed between the stop and the new server, provided the server
-/// accepted a connection.
+/// to port 0 is never given a port that a socket holds. A connection the
+/// server accepted and still has open when `Server::stop` closes it holds
+/// the port until after the new bind, as the closing side does; so the
+/// port is not freed between the stop and the new server, provided such
+/// a connection is open when the server stops. A connection the client
+/// closed first holds nothing once the server closes it too.
 pub struct Reserved(TcpSocket);
 
 impl Reserved {
