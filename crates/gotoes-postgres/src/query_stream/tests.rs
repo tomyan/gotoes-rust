@@ -61,7 +61,7 @@ fn given_a_refused_query_then_every_poll_gives_its_error_and_the_stream_never_en
         assert_eq!(error.to_string(), "store not started");
     }
     assert!(!stream.is_terminated());
-    assert_eq!(format!("{stream:?}"), r#"StoreStream { state: "refused" }"#);
+    assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "refused" }"#);
 }
 
 // Go: no form; an option this store does not know (rows review finding 7).
@@ -80,7 +80,7 @@ fn given_an_option_not_supported_then_each_poll_names_it() {
 #[test]
 fn given_events_already_read_then_each_is_given_in_order_without_a_position_then_the_end() {
     let mut stream: Stream_ = StoreStream::of_events(vec![event(3), event(5)]);
-    assert_eq!(format!("{stream:?}"), r#"StoreStream { state: "reading" }"#);
+    assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "reading" }"#);
     let read = [ready_event(&mut stream), ready_event(&mut stream)]
         .map(|read| (read.event.metadata.seq.get(), read.state));
     assert_eq!(
@@ -94,12 +94,12 @@ fn given_events_already_read_then_each_is_given_in_order_without_a_position_then
         matches!(poll(&mut stream), Poll::Ready(None)),
     ];
     assert_eq!(ends, [false, true, true, true]);
-    assert_eq!(format!("{stream:?}"), r#"StoreStream { state: "ended" }"#);
+    assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "ended" }"#);
 }
 
 // Go: no form; the stream's Debug.
 #[test]
 fn given_no_events_already_read_then_the_stream_is_written_as_ended() {
     let stream: Stream_ = StoreStream::of_events(Vec::new());
-    assert_eq!(format!("{stream:?}"), r#"StoreStream { state: "ended" }"#);
+    assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "ended" }"#);
 }

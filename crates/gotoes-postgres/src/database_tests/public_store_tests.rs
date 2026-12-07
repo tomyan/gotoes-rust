@@ -2,17 +2,21 @@
 //! through from the store core that no other test reads through them.
 
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{Clock, EventStore, QueryOptions, Seq};
+use gotoes::{
+    Clock, ConsistentSnapshotStore, EventParams, EventStore, Filter, Payload, QueryOptions, Seq,
+};
+use serde::Serialize;
 use time::OffsetDateTime;
 use tokio_postgres::NoTls;
 
+use super::read_tests::hold;
 use super::{applied_table, cluster_config, connect};
-use crate::PostgresStore;
+use crate::{PostgresStore, QueryStream, TableName, Warning};
 
 /// The longest either test may take; each ends in milliseconds here.
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -73,7 +77,9 @@ async fn given_a_historical_read_of_an_empty_table_through_the_public_store_then
     let mut events = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
+    assert!(format!("{store:?}").starts_with("PostgresStore { parts: StoreParts {"));
     assert!(!events.is_terminated());
+    assert_eq!(format!("{events:?}"), "QueryStream { state: \"reading\" }");
     let item = tokio::time::timeout(
         DEADLINE,
         std::future::poll_fn(|context| Pin::new(&mut events).poll_next(context)),
@@ -82,4 +88,123 @@ async fn given_a_historical_read_of_an_empty_table_through_the_public_store_then
     .expect("the read ends");
     assert!(item.is_none(), "an empty table has no events");
     assert!(events.is_terminated());
+}
+
+/// A carrier's quote.
+#[derive(Serialize)]
+struct Quote {}
+
+impl Payload for Quote {
+    const SCHEMA_TYPE: &'static str = "quote_received_v1";
+}
+
+fn quote(id: &str, delivery: &str) -> EventParams<Quote> {
+    EventParams::new("delivery", delivery, Quote {})
+        .with_namespace("quotes")
+        .with_id(id)
+}
+
+/// The next item of `events`, within [`DEADLINE`]; `None` when none came.
+async fn next_within(
+    events: &mut QueryStream,
+) -> Option<Option<Result<gotoes::StreamEvent, crate::Error>>> {
+    tokio::time::timeout(
+        DEADLINE,
+        std::future::poll_fn(|context| Pin::new(&mut *events).poll_next(context)),
+    )
+    .await
+    .ok()
+}
+
+/// The ids of every event `events` gives until it ends.
+async fn ids_of(mut events: QueryStream) -> Vec<String> {
+    let mut ids = Vec::new();
+    while let Some(Some(item)) = next_within(&mut events).await {
+        ids.push(item.expect("an event").event.metadata.id);
+    }
+    ids
+}
+
+/// A new table holding `below-hole`, a sequence rolled back, and
+/// `above-hole`.
+async fn table_with_a_hole() -> TableName {
+    let mut client = connect().await;
+    let table: TableName = applied_table(&mut client, "test_public_").await;
+    let insert = |id: &str| {
+        format!(
+            "INSERT INTO {table} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+             VALUES ('{id}', 'default', now(), 'quote_received_v1', 'delivery', 'delivery-1', 'quotes', '{{}}')"
+        )
+    };
+    client
+        .batch_execute(&insert("below-hole"))
+        .await
+        .expect("insert");
+    hold(&table, "rolled-back", "delivery-1")
+        .await
+        .rollback()
+        .await;
+    client
+        .batch_execute(&insert("above-hole"))
+        .await
+        .expect("insert");
+    table
+}
+
+// Go: warnFillRefusedOnce (historical_refused_fill_test.go), through the
+// public store: the handler `with_warning_handler` set is given the
+// warning of a fill the read-only connection refused.
+#[tokio::test]
+async fn given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_fill() {
+    let table = table_with_a_hole().await;
+    let mut read_only = cluster_config();
+    read_only.options("-c default_transaction_read_only=on");
+    let warned = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&warned);
+    let store = PostgresStore::new(read_only, NoTls, table)
+        .with_warning_handler(move |warning| kept.lock().expect("lock").push(warning));
+    let mut events = store
+        .query_events(Vec::new(), QueryOptions::default())
+        .await;
+    let first = next_within(&mut events)
+        .await
+        .expect("in time")
+        .expect("an item");
+    assert_eq!(first.expect("an event").event.metadata.id, "below-hole");
+    assert!(
+        next_within(&mut events).await.is_none(),
+        "the read waits at the hole"
+    );
+    let warnings = warned.lock().expect("lock");
+    assert!(
+        matches!(warnings.as_slice(), [Warning::FillRefused(_)]),
+        "{warnings:?}"
+    );
+}
+
+// Go: readSnapshot's QueryEvents with the append's filters, through the
+// public store: the builder is given, in the public stream, only the
+// events the filters match.
+#[tokio::test]
+async fn given_filters_on_the_public_store_then_the_snapshot_holds_only_the_events_they_match() {
+    let store = store_with(gotoes::SystemClock).await;
+    for (id, delivery) in [("out-of-scope", "delivery-9"), ("in-scope", "delivery-1")] {
+        store.add_event(quote(id, delivery)).await.expect("append");
+    }
+    let scope = vec![Filter::default().with_aggregate_ids(["delivery-1"])];
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&seen);
+    let built = store.append_event_from_snapshot(scope, move |events| {
+        let kept = Arc::clone(&kept);
+        async move {
+            let ids = ids_of(events).await;
+            kept.lock().expect("lock").extend(ids);
+            Ok::<_, std::convert::Infallible>(quote("rollup", "delivery-rollups"))
+        }
+    });
+    tokio::time::timeout(DEADLINE, built)
+        .await
+        .expect("the append ends")
+        .expect("appended");
+    assert_eq!(*seen.lock().expect("lock"), ["in-scope"]);
 }

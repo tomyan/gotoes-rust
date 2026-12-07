@@ -27,6 +27,7 @@ pub(crate) use contiguity::AdvanceFailure;
 #[cfg(test)]
 mod tests;
 
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -44,9 +45,18 @@ use lifecycle::{CloseOnDrop, Live};
 /// The store core of [`PostgresStore`](crate::PostgresStore), on any
 /// connection source; the public store wraps it on a pool. Go:
 /// `postgresstore.Store`.
-#[derive(Debug)]
 pub(crate) struct Store<S = deadpool_postgres::Pool, C = SystemClock> {
     parts: StoreParts<S, C>,
+}
+
+/// Written as the public store's: `PostgresStore` and its fields.
+impl<S: fmt::Debug, C: fmt::Debug> fmt::Debug for Store<S, C> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PostgresStore")
+            .field("parts", &self.parts)
+            .finish()
+    }
 }
 
 /// The store's fields.

@@ -211,7 +211,7 @@ impl<S, C> fmt::Debug for StoreStream<S, C> {
             State::Events(_) | State::Ended => "ended",
         };
         formatter
-            .debug_struct("StoreStream")
+            .debug_struct("QueryStream")
             .field("state", &state)
             .finish()
     }

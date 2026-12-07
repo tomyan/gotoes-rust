@@ -151,8 +151,8 @@ src/postgres_store/stream.rs: impl<C: Clock + 'static> Stream for QueryStream<C>
 src/postgres_store/stream.rs: impl<C: Clock + 'static> FusedStream for QueryStream<C> {
 src/postgres_store/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
 src/postgres_store.rs: pub use stream::QueryStream;
-src/postgres_store.rs: #[derive(Debug)]
 src/postgres_store.rs: pub struct PostgresStore<C = SystemClock> {
+src/postgres_store.rs: impl<C: fmt::Debug> fmt::Debug for PostgresStore<C> {
 src/postgres_store.rs: impl<C> PostgresStore<C> {
 src/postgres_store.rs: #[must_use]
 src/postgres_store.rs: pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<D> {

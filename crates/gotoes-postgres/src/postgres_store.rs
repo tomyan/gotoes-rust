@@ -3,6 +3,7 @@
 //! adding nothing (founder decision 67; `MAPPING.md`, "The store on its
 //! pool alone (slice E5b)").
 
+use std::fmt;
 use std::future::Future;
 use std::num::NonZeroUsize;
 
@@ -66,9 +67,14 @@ pub use stream::QueryStream;
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug)]
 pub struct PostgresStore<C = SystemClock> {
     core: Store<Pool, C>,
+}
+
+impl<C: fmt::Debug> fmt::Debug for PostgresStore<C> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.core.fmt(formatter)
+    }
 }
 
 impl<C> PostgresStore<C> {
