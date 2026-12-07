@@ -20,7 +20,7 @@ use tokio_postgres::Client;
 use super::{AppendTable, WAIT, batch_params, pool_from, store_on};
 use crate::database_tests::append_tests::drop_tests::await_lock_wait;
 use crate::database_tests::{cluster_config, connect};
-use crate::{Error, PostgresStore};
+use crate::{Error, Store};
 
 /// The two calls Go's test cases name.
 #[derive(Debug, Clone, Copy)]
@@ -31,7 +31,7 @@ enum Call {
 
 impl Call {
     /// The call on `store`, appending one event under `id`.
-    async fn run(self, store: &PostgresStore, id: &str) -> Result<(), Error> {
+    async fn run(self, store: &Store, id: &str) -> Result<(), Error> {
         let params = batch_params(id, "blocked");
         match self {
             Self::AddEvent => store.add_event(params).await.map(drop),
@@ -48,7 +48,7 @@ impl Call {
 /// append statement, and another session holding the table in `ACCESS
 /// EXCLUSIVE` mode: the store's next append statement waits on it. Go:
 /// `lockedStore`.
-async fn locked_store(prefix: &str) -> (AppendTable, PostgresStore, Pool, Client) {
+async fn locked_store(prefix: &str) -> (AppendTable, Store, Pool, Client) {
     locked_store_through(prefix, cluster_config()).await
 }
 
@@ -56,10 +56,10 @@ async fn locked_store(prefix: &str) -> (AppendTable, PostgresStore, Pool, Client
 async fn locked_store_through(
     prefix: &str,
     config: tokio_postgres::Config,
-) -> (AppendTable, PostgresStore, Pool, Client) {
+) -> (AppendTable, Store, Pool, Client) {
     let table = AppendTable::new(prefix).await;
     let pool = pool_from(config, 1);
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool.clone(),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -126,7 +126,7 @@ async fn await_no_statement_on(table: &str) {
 /// still held, which only a cancel makes it do; then lets the lock go,
 /// checks that only the first event is stored, and that the store
 /// appends again.
-async fn after_the_lock(table: &AppendTable, store: &PostgresStore, holder: &Client, call: Call) {
+async fn after_the_lock(table: &AppendTable, store: &Store, holder: &Client, call: Call) {
     await_no_statement_on(table.table.as_str()).await;
     holder
         .batch_execute("ROLLBACK")

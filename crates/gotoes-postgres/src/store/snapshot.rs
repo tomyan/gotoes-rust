@@ -10,13 +10,13 @@ use gotoes::{
     QueryOptions, Seq, SnapshotError,
 };
 
-use super::PostgresStore;
+use super::Store;
 use super::append::Attempts;
 use crate::append::{AppendError as Failure, MAX_SEQUENCE_ATTEMPTS};
 use crate::error::read::ReadFailure;
-use crate::{AppendError, ConnectionSource, Error, QueryStream, ReadError};
+use crate::{AppendError, ConnectionSource, Error, ReadError, StoreStream};
 
-impl<S, C> PostgresStore<S, C>
+impl<S, C> Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
@@ -31,7 +31,7 @@ where
         mut build: B,
     ) -> Result<Seq, SnapshotError<Error, E>>
     where
-        B: FnMut(QueryStream<S, C>) -> F + Send,
+        B: FnMut(StoreStream<S, C>) -> F + Send,
         F: Future<Output = Result<EventParams<P>, E>> + Send,
         P: Payload + Send + 'static,
         E: Send,
@@ -42,7 +42,7 @@ where
                 .read_snapshot(filters.clone())
                 .await
                 .map_err(SnapshotError::Store)?;
-            let params = build(QueryStream::of_events(snapshot))
+            let params = build(StoreStream::of_events(snapshot))
                 .await
                 .map_err(SnapshotError::Build)?;
             match self

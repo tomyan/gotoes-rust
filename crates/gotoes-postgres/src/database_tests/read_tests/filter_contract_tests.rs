@@ -181,7 +181,7 @@ async fn streamed(fixtures: &[Fixture], case: &Case, filters: Vec<Filter>) -> Ve
 }
 
 /// The ids `events` delivers before `sentinel`.
-async fn ids_before(events: &mut crate::QueryStream, sentinel: &str) -> Vec<String> {
+async fn ids_before(events: &mut crate::StoreStream, sentinel: &str) -> Vec<String> {
     let mut ids = Vec::new();
     loop {
         let item = std::future::poll_fn(|context| {

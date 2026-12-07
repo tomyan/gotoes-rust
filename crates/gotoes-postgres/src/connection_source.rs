@@ -3,7 +3,6 @@
 //! whose `PrepareContext` prepares a statement on each connection that
 //! runs it.
 
-#[cfg(feature = "deadpool")]
 mod deadpool;
 
 use std::future::Future;
@@ -11,9 +10,8 @@ use std::future::Future;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Statement};
 
-/// A source of connections for a
-/// [`PostgresStore`](crate::PostgresStore), and the statements kept on
-/// them.
+/// A source of connections for the store core, and the statements kept
+/// on them.
 ///
 /// The store takes one connection for the whole of an append, runs its
 /// statements on the connection's [`client`](Self::client), and returns
@@ -23,12 +21,12 @@ use tokio_postgres::{Client, Statement};
 /// [`remove_cached`](Self::remove_cached) (founder decision 2: the store
 /// keeps the 32 shapes used last).
 ///
-/// With the default feature `deadpool`, it is implemented for
-/// [`deadpool_postgres::Pool`](https://docs.rs/deadpool-postgres/0.14.2/deadpool_postgres/type.Pool.html),
-/// whose connections each keep the statements
-/// prepared on them. The methods return futures that are `Send`, and the
+/// It is crate-private (founder decision 67): the public store is always
+/// on a [`deadpool_postgres::Pool`], whose connections each keep the
+/// statements prepared on them; the crate's tests implement it to count
+/// and refuse connections. The methods return futures that are `Send`, and the
 /// store is generic over its source, so no call goes through `dyn`.
-pub trait ConnectionSource: Send + Sync {
+pub(crate) trait ConnectionSource: Send + Sync {
     /// A connection taken from the source. It goes back to the source when
     /// dropped, unless it is given to [`discard`](Self::discard). It is
     /// `'static` because an append whose future is dropped while a

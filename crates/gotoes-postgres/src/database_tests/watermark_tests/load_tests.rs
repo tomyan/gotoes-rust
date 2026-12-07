@@ -4,7 +4,7 @@ use std::error::Error as _;
 use std::time::{Duration, Instant};
 
 use super::{TestClock, WAIT, WatermarkTable, await_lock_wait, pool_of, real_now};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::{cluster_config, connect};
 use crate::fixture_tests::seq;
 use crate::persisted_watermark::WatermarkLoadError;
@@ -273,7 +273,7 @@ async fn given_the_first_load_is_blocked_when_another_caller_has_a_short_deadlin
     ))
     .await
     .expect("lock the table");
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_of(cluster_config()),
         cluster_config(),
         tokio_postgres::NoTls,

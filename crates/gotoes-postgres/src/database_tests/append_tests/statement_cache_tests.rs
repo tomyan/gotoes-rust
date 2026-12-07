@@ -17,7 +17,7 @@ use super::store_tests::{pool_of, store_of};
 use super::{AppendTable, fixed_now, test_event};
 use crate::database_tests::cluster_config;
 use crate::statement_cache::{AppendStatementCache, MAX_PREPARED_APPEND_SHAPES};
-use crate::{ConnectionSource, PostgresStore};
+use crate::{ConnectionSource, Store};
 
 const TEXT: [Type; 1] = [Type::TEXT];
 
@@ -269,7 +269,7 @@ async fn given_preparing_fails_when_asked_then_the_error_is_returned_and_nothing
 async fn given_preparing_fails_when_appended_then_the_error_is_gos_and_nothing_is_stored() {
     // Given
     let table = AppendTable::new("test_events_refused_").await;
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         RefusingPool(pool_of(1)),
         cluster_config(),
         tokio_postgres::NoTls,

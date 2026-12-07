@@ -7,7 +7,7 @@ use deadpool_postgres::{Manager, Pool, Runtime};
 use tokio_postgres::NoTls;
 
 use super::{AppendTable, WAIT, fixed_now, sequence_of, test_event};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::cluster_config;
 
 /// A pool of `size` connections to the run's cluster, whose wait for a
@@ -23,9 +23,9 @@ pub(super) fn pool_of(size: usize) -> Pool {
 
 /// A store on `table`'s table, on a pool of `size` connections, and the
 /// pool, which the store shares.
-pub(super) fn store_of(table: &AppendTable, size: usize) -> (PostgresStore, Pool) {
+pub(super) fn store_of(table: &AppendTable, size: usize) -> (Store, Pool) {
     let pool = pool_of(size);
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool.clone(),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -79,8 +79,7 @@ async fn given_a_source_that_gives_no_connection_then_a_batch_fails_and_an_empty
         .runtime(Runtime::Tokio1)
         .build()
         .expect("build a pool");
-    let store =
-        PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table.table.clone());
+    let store = Store::from_source(pool, config, tokio_postgres::NoTls, table.table.clone());
 
     // When
     let empty = store.append_batch(&[], &fixed_now).await;

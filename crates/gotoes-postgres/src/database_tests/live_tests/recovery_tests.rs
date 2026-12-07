@@ -47,7 +47,7 @@ async fn given_a_refused_fill_while_running_then_the_reader_tries_again_after_1_
 
 /// A store on `table` whose connections are read-only, so that every fill
 /// it tries is refused (25006), and whose `LISTEN` connection is not.
-fn read_only_store(table: &LiveTable) -> crate::PostgresStore {
+fn read_only_store(table: &LiveTable) -> crate::Store {
     let mut read_only = cluster_config();
     read_only.options("-c default_transaction_read_only=on");
     let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
@@ -58,7 +58,7 @@ fn read_only_store(table: &LiveTable) -> crate::PostgresStore {
     .runtime(deadpool_postgres::Runtime::Tokio1)
     .build()
     .expect("build a pool");
-    crate::PostgresStore::from_source(
+    crate::Store::from_source(
         pool,
         cluster_config(),
         tokio_postgres::NoTls,
@@ -77,7 +77,7 @@ async fn insert_later(table: &LiveTable, id: &str) {
 }
 
 /// The sequence of `stream`'s next event, which must come within `wait`.
-async fn next_within(stream: &mut crate::QueryStream, wait: Duration) -> gotoes::Seq {
+async fn next_within(stream: &mut crate::StoreStream, wait: Duration) -> gotoes::Seq {
     tokio::time::timeout(wait, poll_next(stream))
         .await
         .expect("an event in time")

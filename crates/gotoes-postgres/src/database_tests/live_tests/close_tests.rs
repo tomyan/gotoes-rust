@@ -19,7 +19,7 @@ async fn given_the_reader_waiting_on_a_held_sequence_when_closed_then_close_retu
  {
     let table = LiveTable::new().await;
     let pool = super::pool();
-    let store = crate::PostgresStore::from_source(
+    let store = crate::Store::from_source(
         pool.clone(),
         super::cluster_config(),
         tokio_postgres::NoTls,
@@ -65,7 +65,7 @@ async fn given_the_reader_waiting_on_a_held_sequence_when_closed_then_close_retu
 async fn given_a_stream_reading_the_table_below_the_floor_when_closed_then_its_poll_ends_at_once() {
     let table = LiveTable::new().await;
     let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
-    let store = crate::PostgresStore::from_source(
+    let store = crate::Store::from_source(
         super::pool(),
         super::cluster_config(),
         tokio_postgres::NoTls,
@@ -125,7 +125,7 @@ async fn given_a_first_poll_waiting_for_a_connection_when_closed_then_it_ends_at
     )
     .max_connections(std::num::NonZeroUsize::MIN)
     .build();
-    super::start(&store).await.expect("the store starts");
+    super::start_public(&store).await;
     let first = store
         .add_event(super::quote("first"))
         .await

@@ -7,7 +7,7 @@ use gotoes::{Clock, EventStore, QueryOptions};
 use time::OffsetDateTime;
 
 use super::{ReadTable, WINDOW, ids_of, pool_of, seq};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::{cluster_config, connect};
 use crate::gap_fill::{fill_gap, fill_gap_without_waiting};
 
@@ -45,8 +45,8 @@ impl Clock for HeldInstant {
 /// A store on the table whose monotonic time does not move: the
 /// persisted watermark it loads at its first read is the one every later
 /// read uses.
-fn cached_reader(table: &ReadTable) -> PostgresStore<deadpool_postgres::Pool, HeldInstant> {
-    PostgresStore::from_source(
+fn cached_reader(table: &ReadTable) -> Store<deadpool_postgres::Pool, HeldInstant> {
+    Store::from_source(
         pool_of(cluster_config(), 4),
         cluster_config(),
         tokio_postgres::NoTls,

@@ -7,7 +7,7 @@
 use gotoes::{EventStore, QueryOptions};
 
 use super::{ReadTable, WAIT, next};
-use crate::QueryStream;
+use crate::StoreStream;
 
 /// A row whose `created` is `infinity`, which no time holds, so that it
 /// does not read as an event.
@@ -21,7 +21,7 @@ async fn unreadable_row(table: &ReadTable) {
 }
 
 /// The next item: an event's id, or an error's text.
-async fn next_item(stream: &mut QueryStream) -> Option<Result<String, String>> {
+async fn next_item(stream: &mut StoreStream) -> Option<Result<String, String>> {
     let item = tokio::time::timeout(WAIT, next(stream))
         .await
         .expect("in time")?;

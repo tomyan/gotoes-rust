@@ -18,7 +18,7 @@ use tokio_postgres::NoTls;
 
 use super::{ReadTable, WAIT, next, pool_of, quote, seq};
 use crate::database_tests::cluster_config;
-use crate::{ConnectionSource, PostgresStore};
+use crate::{ConnectionSource, Store};
 
 /// A pool that counts the connections it is asked for, and refuses every
 /// one from the `refuse_from`-th on (counting from 0).
@@ -112,7 +112,7 @@ impl Clock for StepClock {
     }
 }
 
-fn counted(table: &ReadTable) -> (PostgresStore<CountingSource>, Arc<AtomicUsize>) {
+fn counted(table: &ReadTable) -> (Store<CountingSource>, Arc<AtomicUsize>) {
     refusing_from(table, usize::MAX)
 }
 
@@ -121,7 +121,7 @@ fn counted(table: &ReadTable) -> (PostgresStore<CountingSource>, Arc<AtomicUsize
 fn refusing_from(
     table: &ReadTable,
     refuse_from: usize,
-) -> (PostgresStore<CountingSource>, Arc<AtomicUsize>) {
+) -> (Store<CountingSource>, Arc<AtomicUsize>) {
     let taken = Arc::new(AtomicUsize::new(0));
     let source = CountingSource {
         pool: pool_of(cluster_config(), 4),
@@ -129,7 +129,7 @@ fn refusing_from(
         refuse_from,
     };
     (
-        PostgresStore::from_source(
+        Store::from_source(
             source,
             cluster_config(),
             tokio_postgres::NoTls,
@@ -205,7 +205,7 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 {
     let table = ReadTable::new().await;
     let clock = StepClock::new(Duration::from_secs(5));
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_of(cluster_config(), 2),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -240,7 +240,7 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() {
     let table = ReadTable::new().await;
     let clock = StepClock::new(Duration::from_millis(2500));
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_of(cluster_config(), 2),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -268,7 +268,7 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     let clock = StepClock::new(Duration::ZERO);
     let mut config = cluster_config();
     config.options("-c default_transaction_read_only=on");
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_of(config.clone(), 2),
         config,
         tokio_postgres::NoTls,
@@ -313,7 +313,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     table.append("later").await;
     let clock = StepClock::new(Duration::ZERO);
     let pool = pool_of(cluster_config(), 2);
-    let store = PostgresStore::from_source(pool, cluster_config(), NoTls, table.table.clone())
+    let store = Store::from_source(pool, cluster_config(), NoTls, table.table.clone())
         .with_clock(clock.clone());
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
@@ -347,7 +347,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
 }
 
 /// The first item of a read on `store`.
-async fn first_error(store: &PostgresStore<CountingSource>, options: QueryOptions) -> String {
+async fn first_error(store: &Store<CountingSource>, options: QueryOptions) -> String {
     let mut stream = store.query_events(Vec::new(), options).await;
     let item = tokio::time::timeout(WAIT, next(&mut stream))
         .await

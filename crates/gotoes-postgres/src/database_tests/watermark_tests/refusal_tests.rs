@@ -14,7 +14,7 @@ use super::{WatermarkTable, real_now};
 use crate::database_tests::{cluster_config, fresh_table_name};
 use crate::fixture_tests::seq;
 use crate::persisted_watermark::CheckpointError;
-use crate::{PostgresStore, TableName};
+use crate::{Store, TableName};
 
 /// The SQLSTATE of the driver's error a refused checkpoint holds.
 fn refused_with(error: &CheckpointError) -> SqlState {
@@ -113,7 +113,7 @@ async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_refused
 
 /// A store on `table` as a new role with SELECT only on it, and the role's
 /// name.
-async fn store_as_select_only_role(table: &WatermarkTable) -> (PostgresStore, TableName) {
+async fn store_as_select_only_role(table: &WatermarkTable) -> (Store, TableName) {
     let role = fresh_table_name("role_");
     table
         .client

@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 
 use super::{Quote, ReadTable, WAIT, Withdrawn, ids_of, next, pool_of, seq};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::cluster_config;
 
 /// Three quotes, a withdrawal and a quote: sequences 1 to 5.
@@ -150,7 +150,7 @@ impl Clock for FixedClock {
 async fn given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded_up_past_it() {
     let table = ReadTable::new().await;
     let created = datetime!(2026-12-05 09:00:00.000_002 UTC);
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_of(cluster_config(), 2),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -170,7 +170,7 @@ async fn given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded
 }
 
 async fn ids_of_on(
-    store: &PostgresStore<deadpool_postgres::Pool, FixedClock>,
+    store: &Store<deadpool_postgres::Pool, FixedClock>,
     options: QueryOptions,
 ) -> Vec<String> {
     let mut stream = store.query_events(Vec::new(), options).await;

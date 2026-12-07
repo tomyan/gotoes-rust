@@ -6,16 +6,16 @@ use std::num::NonZeroUsize;
 
 use gotoes::Clock;
 
-use super::{PostgresStore, StoreParts};
+use super::{Store, StoreParts};
 use crate::warning::WarningHandler;
 use crate::{DefaultOwner, Warning};
 
-impl<S, C> PostgresStore<S, C> {
+impl<S, C> Store<S, C> {
     /// The store with `clock` in place of its clock: the time of `created`
     /// and of an id the store makes is read from it (founder decision 6).
     /// Go calls `time.Now()`.
     #[must_use]
-    pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<S, D> {
+    pub(crate) fn with_clock<D: Clock>(self, clock: D) -> Store<S, D> {
         let StoreParts {
             source,
             connector,
@@ -28,7 +28,7 @@ impl<S, C> PostgresStore<S, C> {
             closer,
             clock: _,
         } = self.parts;
-        PostgresStore {
+        Store {
             parts: StoreParts {
                 source,
                 connector,
@@ -48,7 +48,7 @@ impl<S, C> PostgresStore<S, C> {
     /// one, in place of `default`. Go: `NewWithOwner` and `Config.Owner`,
     /// whose refusal of an empty owner is [`DefaultOwner`]'s.
     #[must_use]
-    pub fn with_default_owner(mut self, owner: DefaultOwner) -> Self {
+    pub(crate) fn with_default_owner(mut self, owner: DefaultOwner) -> Self {
         self.parts.default_owner = owner;
         self
     }
@@ -61,7 +61,7 @@ impl<S, C> PostgresStore<S, C> {
     /// Either way the handler should not block. With no
     /// handler, a warning is dropped (founder decision 3).
     #[must_use]
-    pub fn with_warning_handler(
+    pub(crate) fn with_warning_handler(
         mut self,
         handler: impl Fn(Warning) + Send + Sync + 'static,
     ) -> Self {
@@ -76,7 +76,7 @@ impl<S, C> PostgresStore<S, C> {
     /// [`start`](Self::start), which reads this then. Go:
     /// `Config.BufferBytes`.
     #[must_use]
-    pub const fn with_buffer_bytes(mut self, bytes: NonZeroUsize) -> Self {
+    pub(crate) const fn with_buffer_bytes(mut self, bytes: NonZeroUsize) -> Self {
         self.parts.buffer_bytes = bytes;
         self
     }

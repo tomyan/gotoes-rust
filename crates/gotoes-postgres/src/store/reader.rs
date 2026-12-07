@@ -8,7 +8,7 @@ use gotoes::{Clock, Seq};
 use tokio_postgres::Row;
 use tokio_postgres::types::Type;
 
-use super::PostgresStore;
+use super::Store;
 use super::contiguity::AdvanceFailure;
 use crate::buffer::event_buffer::BufferEntry;
 use crate::event_row::event_of_row;
@@ -41,7 +41,7 @@ fn entry_of_row(row: &Row) -> Result<BufferEntry, Box<dyn std::error::Error + Se
     })
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// Advances the reader's watermark page by page until nothing above it
     /// is visible, reading no rows, and publishes each new watermark. A
     /// failure leaves the watermark where the proof stopped. Go:

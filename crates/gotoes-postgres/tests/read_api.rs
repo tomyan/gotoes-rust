@@ -6,7 +6,6 @@
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use deadpool_postgres::{Manager, Pool};
 use futures_core::{FusedStream, Stream};
 use gotoes::{
     ConsistentSnapshotStore, Delivery, EventStore, QueryOptions, Seq, StoreError, StoreErrorKind,
@@ -21,11 +20,9 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn store() -> Result<PostgresStore, Box<dyn std::error::Error>> {
     let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes".parse()?;
-    let pool = Pool::builder(Manager::new(config.clone(), NoTls)).build()?;
-    Ok(PostgresStore::from_source(
-        pool,
+    Ok(PostgresStore::new(
         config,
-        tokio_postgres::NoTls,
+        NoTls,
         TableName::try_from("carrier_quotes")?,
     ))
 }

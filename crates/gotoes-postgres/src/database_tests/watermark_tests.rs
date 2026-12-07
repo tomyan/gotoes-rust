@@ -21,7 +21,7 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use super::{applied_table, cluster_config, connect};
 use crate::reader_problem::Timestamp;
-use crate::{PostgresStore, TableName};
+use crate::{Store, TableName};
 
 /// The bound on every wait in these tests for something the server does: a
 /// load, an insert, a backend reaching a lock wait. Chosen as the append
@@ -48,8 +48,8 @@ impl WatermarkTable {
 
     /// A store on the table, as a process starting would make one, on a
     /// pool of connections made from `config`.
-    fn store_with(&self, config: Config) -> PostgresStore {
-        PostgresStore::from_source(
+    fn store_with(&self, config: Config) -> Store {
+        Store::from_source(
             pool_of(config.clone()),
             config,
             tokio_postgres::NoTls,
@@ -58,7 +58,7 @@ impl WatermarkTable {
     }
 
     /// A store on the table, on the run's cluster.
-    fn store(&self) -> PostgresStore {
+    fn store(&self) -> Store {
         self.store_with(cluster_config())
     }
 

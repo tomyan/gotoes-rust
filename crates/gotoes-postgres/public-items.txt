@@ -2,7 +2,6 @@ AppendError
 ApplySchemaError
 BufferStats
 CheckpointRefusal
-ConnectionSource
 DEFAULT_BUFFER_BYTES
 DefaultOwner
 EmptyOwner

@@ -98,6 +98,7 @@ mod live_stream;
 mod notification;
 mod ordered_reader;
 mod persisted_watermark;
+mod postgres_store;
 mod pq_text;
 mod query_match;
 mod query_sql;
@@ -141,16 +142,16 @@ mod warning;
 pub use apply_schema::{ApplySchemaError, apply_schema};
 pub use buffer::DEFAULT_BUFFER_BYTES;
 pub use buffer::stats::BufferStats;
-pub use connection_source::ConnectionSource;
+use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
 pub use error::{AppendError, Error, ReadError, StartError, StartStep};
-pub use query_stream::QueryStream;
+pub use postgres_store::{PostgresStore, QueryStream};
+use query_stream::StoreStream;
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
-pub use store::PostgresStore;
-#[cfg(feature = "deadpool")]
 pub use store::PostgresStoreBuilder;
+use store::Store;
 pub use table_name::{TableName, TableNameError};
 pub use warning::{
     CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,

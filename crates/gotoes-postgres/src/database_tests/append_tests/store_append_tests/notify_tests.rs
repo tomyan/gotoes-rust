@@ -7,7 +7,7 @@ use super::{AppendTable, TestEvent, Warnings, batch_params, pool_from, store_on}
 use crate::database_tests::append_tests::{listen_to, notifications_until};
 use crate::database_tests::{cluster_config, fresh_table_name};
 use crate::driver_error::cause_text;
-use crate::{PostgresStore, Warning};
+use crate::{Store, Warning};
 
 /// Go's `tenEventBatch`: ten events of one aggregate.
 fn ten_event_batch(prefix: &str) -> EventBatch {
@@ -101,12 +101,9 @@ async fn table_whose_pg_notify_fails() -> (AppendTable, tokio_postgres::Config) 
 
 /// A store on `table` whose connections are made from `config`, and the
 /// warnings its handler is given.
-fn store_with_warnings(
-    table: &AppendTable,
-    config: tokio_postgres::Config,
-) -> (PostgresStore, Warnings) {
+fn store_with_warnings(table: &AppendTable, config: tokio_postgres::Config) -> (Store, Warnings) {
     let warnings = Warnings::default();
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_from(config, 1),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -178,7 +175,7 @@ async fn given_pg_notify_fails_when_ten_events_are_appended_then_one_warning_nam
 async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_stands() {
     // Given
     let (table, config) = table_whose_pg_notify_fails().await;
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_from(config, 1),
         cluster_config(),
         tokio_postgres::NoTls,
@@ -194,7 +191,7 @@ async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_sta
 }
 
 /// Appends `id` through the snapshot append, its builder reading nothing.
-async fn snapshot_append(store: &PostgresStore, id: &str) -> Result<Seq, crate::Error> {
+async fn snapshot_append(store: &Store, id: &str) -> Result<Seq, crate::Error> {
     use gotoes::ConsistentSnapshotStore as _;
     let id = id.to_owned();
     let appended = store.append_event_from_snapshot(Vec::new(), move |_| {

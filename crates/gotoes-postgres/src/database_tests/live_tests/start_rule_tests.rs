@@ -43,7 +43,7 @@ impl LiveTable {
 }
 
 /// The ids of the next three events of `stream`.
-async fn next_three(stream: &mut crate::QueryStream) -> Vec<String> {
+async fn next_three(stream: &mut crate::StoreStream) -> Vec<String> {
     let mut ids = Vec::new();
     for _ in 0..3 {
         ids.push(next(stream).await.expect("an event").event.metadata.id);
