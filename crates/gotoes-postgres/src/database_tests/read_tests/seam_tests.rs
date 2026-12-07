@@ -89,6 +89,10 @@ impl StepClock {
     fn sleeps(&self) -> Vec<Duration> {
         self.sleeps.lock().expect("lock").clone()
     }
+
+    fn readings(&self) -> u32 {
+        self.readings.load(Ordering::SeqCst)
+    }
 }
 
 impl Clock for StepClock {
@@ -226,6 +230,31 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
         gotoes::StoreErrorKind::WaitTimeout
     );
     assert_eq!(clock.sleeps(), Vec::<Duration>::new());
+}
+
+// Go: WaitForSequence's `time.Now().After(deadline)`: a look that ends at
+// the deadline itself is not past it. On a clock that moves 2.5 s at each
+// reading, the first look ends at the deadline and a second is made; the
+// clock is read at the start, then before and after each look.
+#[tokio::test]
+async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() {
+    let table = ReadTable::new().await;
+    let clock = StepClock::new(Duration::from_millis(2500));
+    let store = PostgresStore::from_source(
+        pool_of(cluster_config(), 2),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    )
+    .with_clock(clock.clone());
+    let waited = tokio::time::timeout(
+        WAIT,
+        store.wait_for_sequence(Seq::try_from(99).expect("99")),
+    )
+    .await
+    .expect("in time");
+    assert!(waited.is_err());
+    assert_eq!(clock.readings(), 5, "two looks");
 }
 
 // Go: waitAtUnfilled's wait of livePollInterval (ordered_reader_unfilled.go)
