@@ -17,9 +17,9 @@ use crate::shared_reader::SharedReader;
 use crate::{PostgresStore, TableName};
 
 /// How long one step may take. Each takes milliseconds here; a step that
-/// never ends, which a wrong loop gives, fails at 3 s, before nextest's
-/// 10 s.
-const STEP_DEADLINE: Duration = Duration::from_secs(3);
+/// never ends, which a wrong loop gives, fails at 1.5 s, well within the
+/// mutation gate's time for the whole run.
+const STEP_DEADLINE: Duration = Duration::from_millis(1500);
 
 /// `step`'s outcome, which must come within [`STEP_DEADLINE`].
 async fn within<T>(step: impl Future<Output = T>) -> T {

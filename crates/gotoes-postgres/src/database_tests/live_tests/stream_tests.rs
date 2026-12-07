@@ -231,13 +231,18 @@ async fn given_a_reader_that_covers_no_sequence_when_latest_streams_open_then_th
 }
 
 // Go: `upperBound` of the floor with `ToSequence` (`live_stream.go`): a
-// stream whose `to_seq` is below the buffer's floor reads the table up to
-// `to_seq` and then waits, reading nothing more.
+// stream whose `to_seq` is below the buffer's floor (here 1, below a floor
+// of 2) reads the table up to `to_seq` and then waits, reading nothing
+// more, where a read of an empty page at each turn would never wait.
 #[tokio::test]
 async fn given_a_to_seq_below_the_floor_then_the_stream_reads_the_table_up_to_it_and_then_waits() {
     let table = LiveTable::new().await;
-    table.append_rows(5, 1 << 20).await;
+    table.append_rows(6, 1 << 20).await;
     super::start(&table.store).await.expect("the store starts");
+    assert_eq!(
+        table.store.buffer_stats().expect("started").held,
+        Some(seq(3)..=seq(6))
+    );
     let options = live(Start::Beginning).with_to_seq(seq(1));
     let mut stream = table.store.query_events(Vec::new(), options).await;
     let first = next(&mut stream).await.expect("the row below the floor");

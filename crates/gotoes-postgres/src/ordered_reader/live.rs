@@ -45,19 +45,16 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// `LatestOfSchemaType` from the latest event of the type at or below
     /// `bound`, per branch, one query each; any other start where it says.
     /// `bound` is the reader's watermark when the stream opened, `None`
-    /// when it covered no sequence, which has no event at or below it. Go:
-    /// `bufferedLiveStream.startLive`.
+    /// when it covered no sequence, which has no event at or below it: a
+    /// `LatestN` stream then starts before the first sequence, and a
+    /// `LatestOfSchemaType` stream's branches have no boundary, as Go's do
+    /// with a bound of 0. Go: `bufferedLiveStream.startLive`.
     pub(crate) async fn start_live(&mut self, bound: Option<Seq>) -> Result<(), Error> {
         if self.started {
             return Ok(());
         }
         let position = match (&self.selection.start, bound) {
             (Start::Now, _) => bound.map_or(0, Seq::get),
-            (Start::LatestOfSchemaType(_), None) => {
-                let branches = self.selection.filters.len().max(1);
-                self.selection.boundaries = Some(vec![None; branches]);
-                0
-            }
             (Start::LatestN(_), None) => 0,
             (Start::LatestN(_) | Start::LatestOfSchemaType(_), Some(bound)) => {
                 self.start_below(bound).await?

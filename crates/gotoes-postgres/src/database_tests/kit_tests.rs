@@ -19,10 +19,11 @@ use tokio_postgres::NoTls;
 use super::{applied_table, cluster_config, connect};
 use crate::{PostgresStore, StartError};
 
-/// How long a case may wait for the reader to pass every event appended.
-/// The kit's own deadline is 5 s, Go's; the reader wakes on each append's
-/// notification, in milliseconds here.
-const CAUGHT_UP: Duration = Duration::from_secs(5);
+/// How long a case may wait for the reader to pass every event appended:
+/// the reader wakes on each append's notification, in milliseconds here.
+/// The kit's own deadline is 5 s, Go's; a reader that never catches up
+/// fails sooner here, within the mutation gate's time for the run.
+const CAUGHT_UP: Duration = Duration::from_secs(2);
 
 /// The store each case runs on.
 type Store = PostgresStore<Pool, ManualClock>;
@@ -54,10 +55,10 @@ impl StoreFactory for Postgres {
     async fn store(&self, clock: ManualClock) -> Store {
         let store = Self::unstarted_store(clock).await;
         // A start that never ends, which a broken reader gives, fails at
-        // 2 s, so that the case fails before nextest's 10 s.
-        let started = tokio::time::timeout(Duration::from_secs(2), store.start())
+        // 1.5 s, so that the case fails well before nextest's 10 s.
+        let started = tokio::time::timeout(Duration::from_millis(1500), store.start())
             .await
-            .expect("the start ends within 2 s");
+            .expect("the start ends within 1.5 s");
         assert!(started.is_ok(), "a new store starts: {started:?}");
         store
     }
@@ -107,9 +108,9 @@ impl LifecycleFactory for Postgres {
     }
 
     async fn start(&self, store: &Store) -> Result<(), StartError> {
-        tokio::time::timeout(Duration::from_secs(2), store.start())
+        tokio::time::timeout(Duration::from_millis(1500), store.start())
             .await
-            .expect("the start ends within 2 s")
+            .expect("the start ends within 1.5 s")
     }
 
     async fn close(&self, store: &Store) {

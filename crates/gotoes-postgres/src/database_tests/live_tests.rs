@@ -24,10 +24,12 @@ use super::{applied_table, cluster_config, connect};
 use crate::{Error, PostgresStore, QueryStream, TableName, Warning};
 
 /// How long a live read that must deliver may take: the reader wakes on
-/// the append's notification in milliseconds here, or on its 100 ms poll.
-/// Go's tests allow 5 s (`channelWait`); 3 s leaves CI room and fails
-/// before nextest's 10 s.
-const DELIVERY: Duration = Duration::from_secs(3);
+/// the append's notification in milliseconds here, or on its 100 ms poll,
+/// so 1 s is ten polls. Go's tests allow 5 s (`channelWait`). A read that
+/// never delivers, which a broken reader gives, must fail well within
+/// the mutation gate's time for the whole run (`.cargo/mutants.toml`),
+/// which every live test waits out at once.
+const DELIVERY: Duration = Duration::from_secs(1);
 
 /// How long a test waits to show that a read does not deliver: three of
 /// the reader's polls.
@@ -151,8 +153,9 @@ impl LiveTable {
 
 /// How long a start may take: it reads a new table and connects twice, in
 /// milliseconds here. A start that never ends, which a broken reader
-/// gives, fails at 2 s, so that a test does not wait for nextest's 10 s.
-const START: Duration = Duration::from_secs(2);
+/// gives, fails at 1.5 s, as a read that never delivers does at
+/// [`DELIVERY`].
+const START: Duration = Duration::from_millis(1500);
 
 /// `store`'s start, which must end within [`START`].
 async fn start<S, C>(store: &PostgresStore<S, C>) -> Result<(), crate::StartError>
