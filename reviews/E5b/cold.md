@@ -1,51 +1,37 @@
-Commit: 80f82137fb5923fe754b25d94b865b32620140cf
+Commit: dc82ca8217a48a0581c9f8d4829113c31d25529e
 Verdict: fail
 
-Cold review of slice E5b: `git diff origin/main...80f8213`. Requirements: `PLAN.md` decisions 67 and 68. Rows: `MAPPING.md`, "The store on its pool alone (slice E5b)" (lines 948-961), which passed rows review at cc555ae. Go reference: `gotoesdev/gotoes` at d9c89c7.
+This is the cold review of slice E5b, round 2. It confirms the round-1 finding (made at `80f82137fb5923fe754b25d94b865b32620140cf`, report committed at 7cee797) against dc82ca8, and reads all of `git diff 80f8213 dc82ca8`. Requirements: `PLAN.md` decisions 67 and 68. Rows: `MAPPING.md`, "The store on its pool alone (slice E5b)". Go reference: `gotoesdev/gotoes` at d9c89c7.
 
 ## Gate
 
-The first run of `scripts/check full` exited 1. Its "tests" stage hit the 30 s limit at 29.25 s, with 2037 of 2397 tests run, while two other reviewers were running tests. The tests it stopped were `gotoes-server` route tests that this slice does not touch. A second run under the same load exited 0: format, structure, lints, tests (2397 passed in 28.4 s), doc tests, docs, feature forms, feature docs and dependencies all passed. Run alone, `cargo nextest run -p gotoes-postgres` passed 745 of 745 tests in 14 s.
+- `scripts/check full` ran three times on dc82ca8, under the load of the other reviewers (load average 8). Each run exited 1 at the "tests" stage's 30 s limit, with tests the slice does not touch killed by SIGTERM at the limit:
+  - 1631 of 2399 tests run (the `system::` and `schema_check::golden_tests` tests);
+  - 1772 of 2399 run;
+  - 2398 of 2399 passed, and the last, `gotoes-testkit contract::fault_tests::snapshot_append_refuses_a_lock`, was killed at 29.4 s.
+- The full suite without the 30 s limit ran 2399 tests. 2398 passed; the one other, `gotoes idempotency::table_tests::..._share_2_of_6`, hit nextest's 10 s timeout. That is the same load-only timeout as round 1, and that test passed when run alone then.
+- Doc tests, docs, feature forms, feature docs and dependencies each passed (exit 0).
+- So no run of the gate passed for me. The caller reports a passing deep gate on the push. The suite now sits close to its budget, and this round adds a test that waits 2 s (finding 2).
 
-## What was checked and holds
+## Round-1 finding
 
-- **The wrappers add no behaviour of their own** (`src/postgres_store.rs`, `src/postgres_store/stream.rs`). Each public method is one of the five kinds of row 954:
-  - `start`, `close`, `buffer_stats`, `add_event`, `add_event_batch`, `event_by_seq` and `wait_for_sequence` call the core's method of the same name with the same arguments. `add_event`, `add_event_batch` and `start` resolve to the core's inherent methods, which the core's own `EventStore` implementation also calls (`src/store/traits.rs:34,38`), so the result is the same.
-  - `query_events` wraps the core's stream.
-  - The four `with_*` steps unwrap the core and wrap it again.
-  - `PostgresStoreBuilder::build` (`src/store/construct.rs:175`) wraps `Store::from_source` on the pool it built, and `new` is `builder(..).build()`.
-  - `append_event_from_snapshot` wraps each stream before calling `build` (`postgres_store.rs:226`).
-  - Neither `EventStore` nor `ConsistentSnapshotStore` has a provided method (`crates/gotoes/src/store.rs:65-142`), so no default method takes the place of one the core overrode.
-  - `Stream`, `FusedStream` and `Unpin` are the core's. `Unpin` is automatic, because `StoreStream` is `Unpin` for every `S` and `C` (`query_stream.rs:93`).
-- **Bounds** match the earlier rows, less `S`:
-  - `close`, `buffer_stats` and the `with_*` steps have no bound on `C`.
-  - `start`, `EventStore` and `ConsistentSnapshotStore` have `C: Clock + Clone + 'static`.
-  - `Stream` and `FusedStream` have `C: Clock + 'static`.
-  - `Debug` on the store holds where `C` is `Debug`.
-- **Documentation:** each public method's documentation matches the core's text, less `S`.
-  - The `wait_for_sequence` text changed, in the core and in the wrapper. It now says "at each 10 ms mark from the start (founder decision 61)" and "of kind `WaitTimeout`". Both are true of the code: `next_look` is at `src/store/read.rs:39-50`, and `ReadFailure::Timeout` has kind `WaitTimeout` (`src/error/read.rs:206`).
-  - The cadence is Go's ticker: `wait_for_sequence.go:29-53` at d9c89c7.
-- **Removed from the public surface:** `ConnectionSource`, `from_source`, `S` and the feature `deadpool` (`public-surface.txt`, `public-items.txt`, `Cargo.toml`). Nothing outside the approved rows was added. No source, crate-level documentation or Cargo file still names them as public.
-- **Decision 68:** row 7 (`MAPPING.md:904`) now says "Dropping the last handle on the store closes it as `close` does, without waiting for the tasks to end (founder decision 68)", with no "provisional". `PostgresStore` holds the core by value, so dropping it drops the core's `CloseOnDrop` as before.
-- **The `TestSharedReader_WhenItFails_*` record** (`MAPPING.md:936-937`) is correct against Go. `shared_reader_failure_test.go` has six tests (lines 39, 74, 140, 157, 175 and 201):
-  - two are ported on the row before;
-  - the connection half of `WhenItFails` is ported in `live_tests/failure_tests.rs:89-90`;
-  - "the other three" are the remaining three.
-- **`TIDY.md`:** E2c item 3, E5 items 1 and 12, and the new "2026-12-07, slice E5b" item 1 are true of the tree.
-- **`#[expect]`:** no attribute was added or changed.
-- **Commit messages:** both commits record the Go commit d9c89c7.
-- **The new tests** (`database_tests/public_store_tests.rs`) end within their 2 s deadline. With `LeapingClock`, the wait's deadline passes after one look (`read.rs:238-259`).
+1. **The public stream's `Debug` wrote `StoreStream` (resolved).**
+   - The core writes `debug_struct("QueryStream")` again (`src/query_stream.rs:214`), and the unit tests expect `QueryStream { .. }` again (`src/query_stream/tests.rs:64,83,97,105`).
+   - `public_store_tests.rs:82` checks the public stream's text, `QueryStream { state: "reading" }`.
+   - The store, which round 1 did not flag, now has a written `Debug` on the core. It writes `PostgresStore { parts: .. }` (`src/store.rs:52-60`), as the store wrote before the slice. The wrapper hands its `Debug` to the core (`src/postgres_store.rs:74-78`), with the bound `C: Debug` that row 954 states. `S: Debug` holds for `Pool`. `public_store_tests.rs:80` checks the text. `public-surface.txt` records the change.
+
+## The rest of the change
+
+- **The dropped-table test** (`live_tests/failure_tests.rs:73-75`) now checks that one `LISTEN` backend is open before the drop, as Go's `awaitListenOn` does. That makes the later check that the connection has closed meaningful.
+- **The refused-fill test** (`public_store_tests.rs:155-181`) reaches the handler set by `with_warning_handler` through `PostgresStore::new` on a read-only connection. It expects exactly one `Warning::FillRefused`, which matches Go's `warnFillRefusedOnce`.
+- **The snapshot test** (`public_store_tests.rs:186-210`) checks that the filters reach the stream that `build` is given.
+- Neither test adds behaviour to the wrappers, and the wrappers are otherwise unchanged since round 1. Round 1's other checks still hold: the five kinds of pass-through, the bounds, the documentation, the removals and decision 68.
 
 ## Findings
 
-1. **The public `QueryStream`'s `Debug` writes the crate-private name `StoreStream`.**
-   - `src/postgres_store/stream.rs:69-72` passes `Debug` through to the core. The core now writes `formatter.debug_struct("StoreStream")` (`src/query_stream.rs:214`; it was `"QueryStream"` at `origin/main`). So `format!("{stream:?}")` on a public `gotoes_postgres::QueryStream` now gives `StoreStream { state: "reading" }`, where before this slice it gave `QueryStream { state: "reading" }`.
-   - The unit tests were edited to expect the new text (`src/query_stream/tests.rs:64,83,97,105`), and no test reads the public type's `Debug`.
-   - This changes a public type's output, which the slice says it does not do ("adding no behaviour of their own", `MAPPING.md:950`). It also names a type an application cannot name, which goes against Rust's `Debug` convention (API guideline C-DEBUG), and against `gotoes_memorystore::QueryStream`, which writes `QueryStream {..}` (`crates/gotoes-memorystore/src/stream.rs:116`).
-   - Row 956's "written as the core writes it" holds only literally: the core's name was chosen in this build.
-   - Fix: have the core keep writing `"QueryStream"`, or have the wrapper write its own name. Then add a test of the public type's `Debug`.
+2. **A comment states what the code does not do** (`src/database_tests/public_store_tests.rs:21`). It reads "The longest either test may take; each ends in milliseconds here." Neither half is true at dc82ca8:
+   - The file now has four tests, not two.
+   - `given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_fill` uses `DEADLINE` as a quiet window: `next_within(..).is_none()` at line 172 holds only after the full 2 s has passed. So that test always takes 2 s. Measured: 2.076 s, against about 0.06 s for each of the other three.
+   - Fix: say what the constant is for in each use. It is the deadline for an item that must come, and the window in which none may come. Better, give the quiet window a constant of its own, with where its number came from (CLAUDE.md, "Every wait has a deadline, and the code says where the number came from"). A shorter window would also take 2 s less from a suite that is near its 30 s budget.
 
-No other finding. Not findings, and already recorded:
-- the gate's feature stages now check nothing more (`TIDY.md`, "2026-12-07, slice E5b", item 1);
-- the public `with_buffer_bytes` is no longer `const` (row 954 does not say `const`);
-- the record under decision 67 in `PLAN.md` is the lead's.
+No other finding.
