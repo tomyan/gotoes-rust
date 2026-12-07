@@ -1,7 +1,307 @@
-Commit: 15bc4ab684c274632931b8287b58bd89ac906259
-Verdict: fail
+Commit: f18877425838f0075a82d4f8e1ba928951e1aad3
+Verdict: capped
 
-# Adversary review of slice T16, round 1
+# Adversary review of slice T16, round 2
+
+Base 319daa7 (origin/main), commit f188774. Since round 1 (15bc4ab), commit
+4e5110c adds tests to `live_errors.rs`, `live_timing.rs` and `retry.rs`,
+and `Server::stop`, `Reserved::reusable` and `Within::within_for` to
+`support.rs`. No file in `crates/gotoes-client/src` changes.
+
+I worked in a scratch worktree at f188774 with its own target directory and
+`CARGO_BUILD_JOBS=4`. I applied each variant below to
+`crates/gotoes-client/src` and ran it with
+`timeout 900 cargo nextest run -p gotoes-client --no-fail-fast`. On the
+base, all 195 tests pass. I ran the two tests that rebind a port
+(`given_a_server_that_restarts_...` and `given_no_server_until_later_...`)
+20 times on the base, and every run passed.
+
+## Earlier survivors
+
+Each of the eleven is now refused. I applied each one with its diff in
+`reviews/T14/adversary.md` or in round 1 below.
+
+| Variant | Refused at f188774 by |
+|---|---|
+| n01 live open waits, then checks the retry deadline | `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`, `live_errors::given_an_error_response_whose_body_stops_partway_...`, `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again` |
+| n02 live wait doubled with no 5 s bound | `live_timing::given_eight_reconnects_that_fail_one_after_another_then_the_waits_double_to_5_s`, `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s` |
+| n03 retry wait doubled with no 5 s bound | `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` |
+| n07 error body read with no deadline | `query::given_a_refusal_whose_body_stops_partway_...`, `live_errors::given_an_error_response_whose_body_stops_partway_...`, `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again` |
+| n11 attempt deadline `max` in place of the sum | `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`, `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum` |
+| n12 the wait counted twice | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum` |
+| n13 a live connect failure ends the stream | `live_errors::given_no_server_until_later_then_the_live_stream_opens_once_it_listens`, `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens` |
+| q01 a connect failure on a reconnect ends the stream | `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens` |
+| q02 live open's wait doubled with no 5 s bound | `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s` |
+| q03 a transport failure reading a 5xx body ends the live stream | `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again` |
+| q08 live open counts the retry deadline from the first failure | `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again` |
+
+## Further variants
+
+| Variant | Area | Result | Class |
+|---|---|---|---|
+| r01 a stalled 5xx body ends the open (not a reconnect) | live connect, open | passes | (a) |
+| r02 open checks the deadline with no wait (`Duration::ZERO`) | live open deadline | caught | |
+| r03 a start frame does not reset the wait | live waits | caught | |
+| r04 an event frame does not reset the wait | live waits | caught | |
+| r05 `next` gives up once the wait passes 400 ms | live reconnect | caught | |
+| r06 `Last-Event-ID` set once and never updated | live connect | caught | |
+| r07 `retrying` does not count its attempts | retry loop | caught | |
+| r08 historical refusal whose body fails is `Ended` | historical refusal | caught | |
+| r09 open sleeps `delay.min(5 s)`, deadline check unbounded | live open waits | caught | |
+| r10 open checks the deadline with the wait after next | live open deadline | passes | (a) |
+| r11 `retrying` checks the deadline with the wait after next | retry deadline | caught | |
+| r12 `attempt` ignores `extra_time` | attempt deadline | caught | |
+| r13 `wait` doubles before it sleeps | live waits | caught | |
+| r14 `may_start` with `<` | retry deadline | caught | |
+| r15 a timed-out head on a live connect ends the stream | live connect | passes | (a) |
+| r16 r15 on a reconnect only | live connect, `next` | passes | (a), subsumed by r15 |
+| r17 a too-long 5xx body ends the open | live connect, open | caught | |
+| r18 a 429 on a live connect is retried | live connect status | passes | (c) |
+| r19 a 4xx on a reconnect other than 403 is retried | live connect status | caught | |
+| r20 open after an id received loops without a deadline | live open | equivalent | |
+| r21 a connection closed before its head ends the stream | live connect | caught | |
+| r22 r21 on the open only | live connect, open | passes | (a) |
+| r23 `retrying` restarts its clock on each attempt | retry deadline | caught | |
+| r24 a broken connection mid-stream ends it | live `frame` | caught | |
+| r25 historical refusal read as attempt 1 | historical refusal | equivalent | |
+
+Four variants of class (a) pass: r01, r10, r15 (with r16, its reconnect-only
+form) and r22. All are in `crates/gotoes-client/src/stream/live.rs`, and
+none comes from this slice, which adds tests only. As in round 1, each new
+test covers one path of two. The reconnect path now has tests for a refused
+connection, a stalled 5xx body and an exchange failure; the open path
+does not have all of them. Neither path has a test of a head that times out.
+
+The same holds for every probe below. I wrote it in the scratch worktree
+(not committed); it passed on the base and failed under its variant.
+
+### r01: a stalled 5xx body ends the open (class a)
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -186,7 +186,10 @@ impl Live {
+             .client
+             .read_whole(&self.request, response, 1)
+             .await
+-            .map_err(interruption)?;
++            .map_err(|error| match error {
++                Error::Transport(_) if self.last_id.is_none() => Interruption::Final(error),
++                error => interruption(error),
++            })?;
+```
+
+Caught by: no test. The new q03 test stalls the body on a reconnect. The
+open's stalled-body test
+(`live_errors::given_an_error_response_whose_body_stops_partway_...`) sets
+the retry deadline to zero, so it cannot tell `Retry` from `Final`, as
+round 1 said. This variant is q03 limited to the open, as q01 was n13
+limited to `next`. I class it (a), as round 1 classed q01. Under it, a live
+open answered by a proxy or server that sends a 503 and then stalls its
+body fails at once. It should retry until the retry deadline (`MAPPING.md`,
+the section 7 live stream row: "a 5xx error response" is made again).
+
+Test needed (the probe `probe_r01_an_open_answered_5xx_whose_body_stops_partway_is_made_again`):
+steps `Step::Stalled(503, INTERNAL)`, then
+`connection([start(0), event(1), stream_end()])`, using the test client with
+a request timeout of 150 ms. The stream reads [1], and
+`gaps(&server) == [250 ms]` (150 ms, then a 100 ms wait). A 503 row with a
+non-zero retry deadline and a good second step in the existing n07 test
+would also do.
+
+### r10: the open checks its deadline with the wait after next (class a)
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -84,7 +84,7 @@ impl Live {
+-            if !may_start(started.elapsed(), live.delay, deadline) {
++            if !may_start(started.elapsed(), next_wait(live.delay), deadline) {
+```
+
+Caught by: no test. The same variant in `retrying` (r11) is refused by the
+`retry.rs` deadline table. `Live::open` has its own loop, and only two of
+its tests reach the retry deadline: 500 ms (attempts at 0, 100 and 300 ms)
+and 12 s. At both deadlines the two forms give the same attempts. At 500 ms,
+300 + 400 and 300 + 800 are both past the deadline. At 12 s, the waits have
+reached the 5 s bound. The variant is an off-by-one about which wait the
+check reads, and an author can make it without meaning to.
+`Settings::with_retry_deadline` is public. With a retry deadline of 1 s, a
+live open against a server that answers 503 makes 3 attempts in place of
+4. With 150 ms it makes 1 in place of 2. The default of 10 s gives the same
+attempts either way.
+
+Test needed (the probe `probe_r10_an_open_answered_5xx_with_a_retry_deadline_of_1_s_is_made_four_times`):
+a live open against a server that answers 503 every time, with a retry
+deadline of 1 s. The open fails with `Error::Refused`, and
+`gaps(&server) == [100, 200, 400] ms`.
+
+### r15: a head that times out on a live connect ends the stream (class a)
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -163,7 +163,10 @@ impl Live {
+             .client
+             .attempt_head(&self.request)
+             .await
+-            .map_err(|failure| Interruption::Retry(self.failed(failure)))?;
++            .map_err(|failure| match failure {
++                Failure::TimedOut(_) => Interruption::Final(self.failed(failure)),
++                failure => Interruption::Retry(self.failed(failure)),
++            })?;
+```
+
+r16 is the same change with `if self.last_id.is_some()` on the first arm.
+
+Caught by: no test. No live test has an attempt whose head does not come
+within the request timeout. The q08 test's `Step::Late` of 600 ms is inside
+the 2 s request timeout, so its failure is a 503, not a timeout. This is
+n13 with a timeout in place of a refused connection, and I class it (a), as
+n13 was. An author can reason that "the server accepted and then said
+nothing, so it is broken" and give up. The `MAPPING.md` row says otherwise:
+an open "is made again after an attempt with no response", and after the
+stream opens "this goes on without end while the server is not reached".
+Under this variant, a live stream whose server is overloaded or hung for
+longer than the request timeout ends with a transport error, at the open
+or on any reconnect.
+
+Tests needed (the probes):
+- `probe_r15_an_open_whose_head_times_out_is_made_again`: steps
+  `Step::Late(3 s, 503, INTERNAL)`, then
+  `connection([start(0), event(1), stream_end()])`, using the test client
+  (request timeout 2 s) with a retry deadline of 3 s. The stream reads [1],
+  and `gaps(&server) == [2100 ms]`. This refuses r15.
+- `probe_r16_a_reconnect_whose_head_times_out_is_made_again`: steps
+  `connection([start(0), event(1)])`, `Step::Late(3 s, 503, INTERNAL)`,
+  `connection([start(1), event(2), stream_end()])`, using the test client.
+  The stream reads [1, 2], and `gaps(&server) == [100 ms, 2200 ms]`. This
+  refuses r15 and r16.
+
+### r22: a connection closed before its head ends the open (class a)
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -163,7 +163,12 @@ impl Live {
+             .client
+             .attempt_head(&self.request)
+             .await
+-            .map_err(|failure| Interruption::Retry(self.failed(failure)))?;
++            .map_err(|failure| match failure {
++                Failure::Exchange(_) if self.last_id.is_none() => {
++                    Interruption::Final(self.failed(failure))
++                }
++                failure => Interruption::Retry(self.failed(failure)),
++            })?;
+```
+
+Caught by: no test. Without its condition (r21), this variant is refused by
+the reconnect tests that use `Step::Hang`. No open test has an attempt that
+is accepted and closed before a status: the open tests use a 503, a 200
+that closes, a refused connection and a late 503. Like q01 and r01, it
+singles out a state, not a test's input, so I class it (a). An open is
+retried for a refused connection and for a 5xx. An author can believe that
+those are the only two cases the open retries ("the server is not reached
+or answers 5xx"). Under this variant, a live open through a proxy or load
+balancer that resets the connection while the server restarts fails at
+once. It should be made again ("an attempt with no response").
+
+Test needed (the probe `probe_r22_an_open_whose_connection_closes_before_its_head_is_made_again`):
+steps `Step::Hang`, then `connection([start(0), event(1), stream_end()])`,
+using the test client. The stream reads [1], and
+`gaps(&server) == [100 ms]`.
+
+A single test can refuse r01, r15, r16 and r22 together: a live open and a
+live reconnect that each meet, in turn, every failure the client retries
+(a refused connection, a closed connection, a head that times out, a 5xx
+with a stalled body, a 5xx with a body that is too long). Each half then
+reads its events, and the test asserts its gaps.
+
+## Variants that were caught
+
+- r02: `live_errors::given_an_open_interrupted_...`, `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_...`.
+- r03: `live_timing::given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again`.
+- r04: `live_timing::given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms`.
+- r05: `live_timing::given_eight_reconnects_that_fail_one_after_another_then_the_waits_double_to_5_s`.
+- r06: `live_timing::given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again`.
+- r07: `retry::given_an_empty_id_stored_by_an_earlier_attempt_...`, `retry::given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_...`.
+- r08: `query::given_a_refusal_whose_body_stops_partway_...`.
+- r09: `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_...` (7 attempts in place of 8).
+- r11: `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline`, `retry::given_a_response_cut_off_inside_its_body_...`.
+- r12: both `read.rs` wait tests.
+- r13: twelve live tests, among them the new restart and q03 tests.
+- r14: `exchange::tests::given_an_attempt_that_would_start_at_the_retry_deadline_...`.
+- r17: `live_errors::given_a_5xx_whose_body_is_not_read_then_it_is_made_again` (its second half).
+- r19: `live_errors::given_a_reconnect_answered_400_then_it_is_the_refusal_it_holds`.
+- r21: `live_errors::given_a_reconnect_answered_5xx_then_the_client_reconnects_again`, `live_timing::given_reconnects_that_fail_one_after_another_then_the_waits_double`.
+- r23: `retry::given_no_answer_then_attempts_are_made_100_ms_apart_...`.
+- r24: four live tests, the new restart test among them.
+
+## Equivalent variants
+
+- r20: a `continue` without a deadline check in `Live::open` once
+  `last_id` is set. The open returns `Reader::Live` as soon as a start
+  frame sets `last_id`, so no interruption in the open's loop ever has
+  `last_id` set.
+- r25: `read_whole(&request, response, 1)` in the historical refusal path.
+  `Answer::attempt` is read only by `append.rs`.
+
+## Class (c) variants that passed
+
+### r18: a 429 on a live connect is retried
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -177,7 +177,7 @@ impl Live {
+-        let interruption = if status.is_server_error() {
++        let interruption = if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+```
+
+Caught by: no test. The live tests of an error that is not 5xx use 403 and
+400 only. This variant singles out one status, a deliberate departure from
+section 7 ("the client gives up only on an error response that is not
+5xx"). No kind in section 10 is answered with 429, so only an intermediary
+would send it. I class it (c), but it is close to the line: retrying 429 is
+a common convention in HTTP clients, not a mistake made by accident.
+
+Test that would refuse it (the probe `probe_r18_a_reconnect_answered_429_ends_the_stream`,
+which passed on the base and failed under r18): steps
+`connection([start(0), event(1)])`, `Step::Reply(429, FORBIDDEN)`,
+`connection([start(1), event(2), stream_end()])`. The stream yields 1, then
+`Error::Refused`, and the server receives 2 requests. A table over several
+statuses of 400 to 499 (400, 401, 403, 404, 408, 409, 429) would refuse any
+single status singled out this way.
+
+## The new tests themselves
+
+- `given_a_server_that_restarts_...` (q01): `Server::stop` aborts the
+  accepting task. That drops its `JoinSet`, which closes every connection.
+  It then binds the port again before it returns, so the client's next
+  connect is refused and not accepted. The timing assertion (300 ms after
+  the stop) refuses a reconnect after a refused connection with no wait,
+  or with a wait that does not double. The `Last-Event-ID` check refuses a
+  reconnect from no id. Twenty repeated runs passed. The test covers a
+  refused connection on a reconnect only. The open's counterpart is the
+  n13 test.
+- `given_a_reconnect_answered_5xx_whose_body_stops_partway_...` (q03): the
+  gaps [100 ms, 2200 ms] fix both the body's deadline (the request timeout)
+  and the wait after it. It is on the reconnect path only (r01).
+- `given_an_open_whose_first_attempt_fails_after_the_retry_deadline_...`
+  (q08): `server.only()` asserts one request, and the 600 ms check refuses
+  a wait after the last attempt. The late answer is inside the request
+  timeout, so the test does not reach a head that times out (r15).
+- `given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_...` (q02):
+  the test discards the stream and does not check the open's error. That
+  is not a weakness here, because the gaps are exact and
+  `within_for(17 s)` refuses an open that does not end. A 12 s deadline
+  meets the waits at their bound, so it cannot tell r10 from the right
+  check.
+- `Within::within_for` and the `retry.rs` change only move the deadline
+  into the helper. No assertion is loosened.
+
+## Round 1 (at 15bc4ab, verdict fail)
 
 Base 319daa7 (origin/main), commit 15bc4ab. The slice changes tests only:
 `live_errors.rs`, `live_timing.rs`, `query.rs`, `read.rs`, `retry.rs` and
@@ -14,7 +314,7 @@ I worked in a scratch worktree at 15bc4ab with its own target directory and
 `timeout 600 cargo nextest run -p gotoes-client --no-fail-fast`. The
 baseline run passed all 191 tests.
 
-## T14's survivors
+### T14's survivors
 
 Each of the seven is now refused. Each was applied with the diff in
 `reviews/T14/adversary.md`.
@@ -29,7 +329,7 @@ Each of the seven is now refused. Each was applied with the diff in
 | n12 the wait counted twice | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum` |
 | n13 a live connect failure ends the stream | `live_errors::given_no_server_until_later_then_the_live_stream_opens_once_it_listens` |
 
-## Further variants
+### Further variants
 
 | Variant | Area | Result | Class |
 |---|---|---|---|
@@ -52,7 +352,7 @@ For q02, q03 and q08 I wrote a probe test in the scratch worktree (not
 committed). Each probe passed against 15bc4ab and failed against its
 variant. These probes are the "test needed" entries below.
 
-### q01: a connect failure on a reconnect ends the stream (class a)
+#### q01: a connect failure on a reconnect ends the stream (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
@@ -88,7 +388,7 @@ listening and then listen again on the same port. On Linux, `shutdown` on a
 listening socket stops it listening and keeps the port bound. A rebind
 risks the port being taken in between, as `Reserved`'s comment records.
 
-### q02: live open's wait doubled with no 5 s bound (class a)
+#### q02: live open's wait doubled with no 5 s bound (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
@@ -115,7 +415,7 @@ every time, with a retry deadline of 12 s, under
 fails with `Error::Refused` and that `gaps(&server) == [100, 200, 400, 800,
 1600, 3200, 5000] ms`.
 
-### q03: a transport failure reading a 5xx body ends the live stream (class a)
+#### q03: a transport failure reading a 5xx body ends the live stream (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
@@ -148,7 +448,7 @@ deadline. Assert that `read_to_end` gives [1, 2] and that there are 3
 requests. A 503 row with a non-zero retry deadline and a good second step
 in the new n07 test would also do.
 
-### q08: live open counts the retry deadline from the first failure (class a)
+#### q08: live open counts the retry deadline from the first failure (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
@@ -180,7 +480,7 @@ Test needed (the probe): a live open whose server answers 503 after 600 ms
 `Error::Refused` and exactly one request. This is the live counterpart of
 the `retry.rs` test above.
 
-## Variants that were caught
+### Variants that were caught
 
 - q04, a 5xx on a reconnect resets the wait:
   `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`,
@@ -213,7 +513,7 @@ The other ideas in the brief need no variant of their own here:
   `request_timeout`: this is equivalent today. The requests that reach
   `read_whole` (historical query, live open) have no `extra_time`.
 
-## The new tests themselves
+### The new tests themselves
 
 - `live_errors::given_an_error_response_whose_body_stops_partway_...`: the
   retry deadline of zero makes its 503 case unable to check that the
@@ -240,11 +540,11 @@ The other ideas in the brief need no variant of their own here:
   The 12 s row has one wait at the 5 s bound. "Stays at 5 s" is checked by
   the live test only, which is enough because `next_wait` is shared.
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None.
 
-## Tests needed
+### Tests needed
 
 1. q01: a live stream across a server restart. The server stops
    listening after event 1 and listens again on the same port. The stream
@@ -256,3 +556,29 @@ None.
    connection. The stream reads [1, 2].
 4. q08: a live open whose first answer, a 503, comes after the 500 ms
    retry deadline. One request only.
+
+## Entries for TIDY.md
+
+- `reviews/T16/adversary.md` round 2, r01, class (a): a 5xx with a stalled
+  body ends a live open (`stream/live.rs`, `connect`, with `last_id` not
+  set). Test needed: a live open answered `Step::Stalled(503)`, then a good
+  connection, with a request timeout of 150 ms. The stream reads [1] and
+  the gaps are [250 ms].
+- `reviews/T16/adversary.md` round 2, r10, class (a): `Live::open` checks
+  the retry deadline with `next_wait(live.delay)` in place of
+  `live.delay`. Test needed: a live open against 503s with a retry deadline
+  of 1 s. `Error::Refused`, and the gaps are [100, 200, 400] ms.
+- `reviews/T16/adversary.md` round 2, r15 (and r16, its reconnect-only
+  form), class (a): a head that times out (`Failure::TimedOut`) on a live
+  connect ends the stream. Tests needed: an open whose first attempt is
+  `Step::Late(3 s)` with a request timeout of 2 s and a retry deadline of
+  3 s (reads [1], gaps [2100 ms]); and a reconnect answered `Step::Late(3 s)`
+  (reads [1, 2], gaps [100 ms, 2200 ms]).
+- `reviews/T16/adversary.md` round 2, r22, class (a): a connection closed
+  before its head (`Failure::Exchange`) ends a live open (with `last_id`
+  not set). Test needed: a live open whose first step is `Step::Hang`, then
+  a good connection. Reads [1], gaps [100 ms].
+- `reviews/T16/adversary.md` round 2, r18, class (c), listed and not
+  failing: a 429 on a live connect is retried. Test that would refuse it: a
+  reconnect answered 429 ends the stream with `Error::Refused` after 2
+  requests, or a table of statuses from 400 to 499.
