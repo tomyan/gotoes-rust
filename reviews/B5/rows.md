@@ -1,7 +1,9 @@
-Commit: c1e1973cda043b72caad3ebfa1b641057fff3aa9
-Verdict: fail
+Commit: 0ea91270ee9e157a100ab63795ea0195b989e4bb
+Verdict: pass
 
-Rows-first review (founder decision 24) of slice B5, confirm pass. Round 1 reviewed 246497d (`246497dcbdab8b81ffb1e1fe0896a94724012f5c`) and failed it with eight findings. This pass reads `git diff 246497d c1e1973 -- MAPPING.md TIDY.md` and checks each of those findings against the rows at c1e1973. Where a row's claim depends on code or configuration already in the tree, I read that too: `crates/gotoes-client/tests/contracts/lifecycle.rs` at c1e1973, `.config/nextest.toml`, and the slice B4 rows (`MAPPING.md:248`, `:436`). `scripts/check` was not run, because this is a rows review.
+Rows-first review (founder decision 24) of slice B5, second confirm pass at 0ea9127 (`0ea91270ee9e157a100ab63795ea0195b989e4bb`), reading `git diff c1e1973 0ea9127 -- MAPPING.md`. Every finding of both earlier rounds is resolved; see "Second confirm pass" at the end. The first confirm pass, at c1e1973 (`c1e1973cda043b72caad3ebfa1b641057fff3aa9`), follows as it was written.
+
+First confirm pass: Round 1 reviewed 246497d (`246497dcbdab8b81ffb1e1fe0896a94724012f5c`) and failed it with eight findings. This pass reads `git diff 246497d c1e1973 -- MAPPING.md TIDY.md` and checks each of those findings against the rows at c1e1973. Where a row's claim depends on code or configuration already in the tree, I read that too: `crates/gotoes-client/tests/contracts/lifecycle.rs` at c1e1973, `.config/nextest.toml`, and the slice B4 rows (`MAPPING.md:248`, `:436`). `scripts/check` was not run, because this is a rows review.
 
 Item 4 (Rust idiom): the section still adds no public item, and none of its rows describes one, so there is nothing to check for idiom. Using `GOTOES_PROTOCOL_BASE_URL` to point the suite at another server is test-crate input, not a library option, so it is not test-only behaviour in library code. The row hands that choice to the lead (`TIDY.md` "2026-12-07, slice B5", item 2), and it names the alternative that would need rows.
 
@@ -25,7 +27,7 @@ Item 4 (Rust idiom): the section still adds no public item, and none of its rows
    But the row's claim about a run against a server stating 15 s is not true under the command it gives. That is new finding A.
 8. **What happens when the server fails to serve was not stated: resolved.** The row now says that if the serving task ends, the client's requests fail with `Error::Transport` and the case fails on that error.
 
-## New findings
+## New findings at c1e1973
 
 A. **The command the row gives for pointing the suite at another server kills the heartbeat check against a server with a 15 s interval (items 5 and 7; `MAPPING.md:980`).** The row gives `GOTOES_PROTOCOL_BASE_URL=http://host:port cargo nextest run -p gotoes-server --test protocol` as the way to point the suite at another server. It says that against "section 11's 15 s it waits up to 50 s, which is a run outside the gate". That command uses nextest's default profile. In that profile, `slow-timeout = { period = "5s", terminate-after = 2 }` (`.config/nextest.toml:12`, with the comment at lines 1-2) kills every test still running after 10 s, whether or not the gate is the one running it. The first heartbeat from a server whose interval is 15 s comes at about 15 s, so nextest kills the check before then. That is exactly the case PLAN step 5 has in mind, the Go server, whose heartbeat is 15 s (`PROTOCOL.md` section 11, from Go's `sse` defaults). So the check fails against that server whatever the server does. The row should do one of these:
    - name a nextest profile with a longer deadline for that run. A new profile is a change under `.config/` that `CLAUDE.md` asks to be recorded in `FACTORY.md`.
@@ -39,3 +41,9 @@ B. **The 408 row cites a `TIDY.md` entry that does not record it (item 7; `MAPPI
 - The section still adds no public item. The rows that could have needed one (the lifecycle gap, and a public entry point for the protocol suite) now name the public alternative and give the choice to the founder or the lead.
 - `sequence_not_committed` can be caused on the memory store (`crates/gotoes-memorystore/src/query.rs:80-87`). It can also be caused on any store without assuming what the store holds.
 - The 5 s source is correct: `.config/nextest.toml:12` reports a test as slow at 5 s.
+
+## Second confirm pass, at 0ea9127
+
+- **A, resolved.** The command for another server is now `GOTOES_PROTOCOL_BASE_URL=http://host:port cargo test -p gotoes-server --test protocol`, and the row gives the reason: against a server stating 15 s, the heartbeat check waits up to 50 s, past the 10 s at which the workspace's nextest profile kills a test (`.config/nextest.toml:12`). `cargo test`'s libtest harness only reports a long-running test and never kills one. The check's own wait is still bounded: three stated intervals plus 5 s. So the wait has a deadline, and the documented run can complete. The gate's run serves the Rust server with a 100 ms heartbeat and stays under nextest's limit.
+- **B, resolved.** The 408 `wait_timeout` exclusion now cites area S, slice B4's rows, and Go's `TestServer_WaitForSequence_Timeout`. That matches `MAPPING.md:248` (the memory store's wait refuses at once) and `MAPPING.md:436` (500 with the store's text, plus the 408 checked through a stand-in store). It no longer cites the B5 `TIDY.md` entry. The clause "which `gotoes-server`'s tests check through stand-in stores" now follows the list of kinds it covers.
+- No other line of the section changed between c1e1973 and 0ea9127. The section still adds no public item, so there is nothing to check for idiom, and I have no remaining finding that changes behaviour, the public API or the truth of a statement. The questions the rows send on are for the founder (`TIDY.md` "2026-12-07, slice B5", item 1, the lifecycle suite on the client) and the lead (item 2, the environment variable). They are not open findings of this review.
