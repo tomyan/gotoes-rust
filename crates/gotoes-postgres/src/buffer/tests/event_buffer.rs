@@ -41,7 +41,7 @@ fn buffer_stats(entries: usize, bytes: usize, oldest: i64, newest: i64) -> Buffe
 // payload"); docs/design/streaming.md gives it as 67,108,864 bytes.
 #[test]
 fn the_default_bound_is_64_mebibytes() {
-    assert_eq!(DEFAULT_BUFFER_BYTES, 67_108_864);
+    assert_eq!(DEFAULT_BUFFER_BYTES.get(), 67_108_864);
 }
 
 // Go: postgresstore/buffer_stats_test.go,
@@ -221,18 +221,21 @@ fn given_every_entry_erased_then_the_stats_are_zero_and_later_rows_are_bounded_a
 #[test]
 fn given_two_hundred_mebibytes_added_then_bytes_never_exceed_the_default_bound() {
     const MEBIBYTE: usize = 1 << 20;
-    let mut buffer = EventBuffer::new(DEFAULT_BUFFER_BYTES);
+    let mut buffer = EventBuffer::new(DEFAULT_BUFFER_BYTES.get());
 
     for seq in 1..=200 {
         let mut row = entry(seq, 0);
         row.data = vec![b'x'; MEBIBYTE];
         buffer.add(row);
-        assert!(buffer.stats().bytes <= DEFAULT_BUFFER_BYTES, "at {seq}");
+        assert!(
+            buffer.stats().bytes <= DEFAULT_BUFFER_BYTES.get(),
+            "at {seq}"
+        );
     }
 
     assert_eq!(
         buffer.stats(),
-        buffer_stats(64, DEFAULT_BUFFER_BYTES, 137, 200)
+        buffer_stats(64, DEFAULT_BUFFER_BYTES.get(), 137, 200)
     );
     assert_eq!(buffer.floor(), at(136));
 }

@@ -182,3 +182,27 @@ pub(crate) fn server_not_accepting_connections(code: &str) -> Result<bool, SqlSt
             .ok_or(SqlStateTooShort),
     }
 }
+
+/// Whether the shared reader must stop on `error`: a stored checkpoint
+/// that does not read, or the first SQLSTATE in the error's chain one Go
+/// calls unrecoverable. Go: `classifyReaderError` of the error itself.
+pub(crate) fn is_unrecoverable_read(error: &crate::ReadError) -> bool {
+    let mut sqlstate = None;
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(next) = cause {
+        if let Some(code) = next
+            .downcast_ref::<tokio_postgres::Error>()
+            .and_then(tokio_postgres::Error::code)
+        {
+            sqlstate = Some(code.code());
+            break;
+        }
+        cause = next.source();
+    }
+    let kinds: &[ErrorKind] = if error.is_malformed_checkpoint() {
+        &[ErrorKind::MalformedCheckpoint]
+    } else {
+        &[]
+    };
+    classify_reader_error(&ErrorFacts { sqlstate, kinds }) == FailureClass::Unrecoverable
+}

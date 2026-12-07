@@ -50,13 +50,15 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             self.selection.at_least = None;
             return Ok(());
         }
-        Err(Error::SequenceNotCommitted { wanted, highest })
+        Err(Error::SequenceNotCommitted(
+            gotoes::SequenceNotCommitted::new(wanted, highest),
+        ))
     }
 
     /// Resolves the boundaries of a read that starts at the latest event
     /// of a schema type, when the query left them to the first poll (a
     /// read with `at_least`). Go: `resolveDeferredBoundaries`.
-    async fn resolve_boundaries(&mut self) -> Result<(), Error> {
+    pub(super) async fn resolve_boundaries(&mut self) -> Result<(), Error> {
         let Start::LatestOfSchemaType(schema_type) = &self.selection.start else {
             return Ok(());
         };
@@ -74,7 +76,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// The position the read starts after: the sequence of `AfterSeq`, the
     /// one before the first of the latest N matching events for `LatestN`,
     /// or 0. Go: `resolveStart`.
-    async fn resolve_start(&self) -> Result<i64, Error> {
+    pub(super) async fn resolve_start(&self) -> Result<i64, Error> {
         match self.selection.start {
             Start::AfterSeq(seq) => Ok(seq.get()),
             Start::LatestN(latest_n) => {

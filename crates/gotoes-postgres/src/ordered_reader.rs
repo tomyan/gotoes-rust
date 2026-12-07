@@ -5,6 +5,7 @@
 //! `ordered_reader_unfilled.go`) at commit d9c89c7, for a writable store
 //! with one endpoint.
 
+pub(crate) mod live;
 mod start;
 
 use std::time::Duration;

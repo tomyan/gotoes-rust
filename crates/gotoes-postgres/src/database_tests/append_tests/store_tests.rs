@@ -25,7 +25,12 @@ pub(super) fn pool_of(size: usize) -> Pool {
 /// pool, which the store shares.
 pub(super) fn store_of(table: &AppendTable, size: usize) -> (PostgresStore, Pool) {
     let pool = pool_of(size);
-    let store = PostgresStore::new(pool.clone(), cluster_config(), table.table.clone());
+    let store = PostgresStore::from_source(
+        pool.clone(),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
     (store, pool)
 }
 
@@ -74,7 +79,8 @@ async fn given_a_source_that_gives_no_connection_then_a_batch_fails_and_an_empty
         .runtime(Runtime::Tokio1)
         .build()
         .expect("build a pool");
-    let store = PostgresStore::new(pool, config, table.table.clone());
+    let store =
+        PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table.table.clone());
 
     // When
     let empty = store.append_batch(&[], &fixed_now).await;

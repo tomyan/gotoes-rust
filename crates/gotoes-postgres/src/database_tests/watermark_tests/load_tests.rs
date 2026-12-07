@@ -273,9 +273,10 @@ async fn given_the_first_load_is_blocked_when_another_caller_has_a_short_deadlin
     ))
     .await
     .expect("lock the table");
-    let store = PostgresStore::new(
+    let store = PostgresStore::from_source(
         pool_of(cluster_config()),
         cluster_config(),
+        tokio_postgres::NoTls,
         table.table.clone(),
     );
     let first = store.persisted_watermark_value(&real_now);

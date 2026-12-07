@@ -269,9 +269,10 @@ async fn given_preparing_fails_when_asked_then_the_error_is_returned_and_nothing
 async fn given_preparing_fails_when_appended_then_the_error_is_gos_and_nothing_is_stored() {
     // Given
     let table = AppendTable::new("test_events_refused_").await;
-    let store = PostgresStore::new(
+    let store = PostgresStore::from_source(
         RefusingPool(pool_of(1)),
         cluster_config(),
+        tokio_postgres::NoTls,
         table.table.clone(),
     );
 

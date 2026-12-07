@@ -1,0 +1,198 @@
+//! Live streams: what they deliver, in what order, with what state.
+
+use gotoes::{EventBatch, EventStore, Filter, Start};
+use time::OffsetDateTime;
+
+use super::{LiveTable, live, next, quiet, quote};
+use crate::fixture_tests::seq;
+use crate::pq_text::pq_timestamp;
+use crate::query_match::tests::to_microsecond;
+
+impl LiveTable {
+    /// Appends `count` quotes of `bytes` bytes of payload each, in one
+    /// statement, with no notification.
+    async fn append_rows(&self, count: i64, bytes: usize) {
+        let payload = format!("{{\"note\": \"{}\"}}", "x".repeat(bytes));
+        self.client
+            .execute(
+                &format!(
+                    "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                     SELECT 'row-' || n, 'default', now(), 'quote_received_v1', 'delivery', 'd1', 'quotes', $1::text::jsonb
+                     FROM generate_series(1, $2::bigint) AS n",
+                    self.table
+                ),
+                &[&payload, &count],
+            )
+            .await
+            .expect("append the rows");
+    }
+}
+
+// Go: TestAddEventBatch_GivenALiveStream_WhenTenEventsAreAppended_ThenTheStreamDeliversAllTenInOrder
+#[tokio::test]
+async fn given_a_live_stream_when_ten_events_are_appended_in_one_batch_then_it_delivers_all_ten_in_order()
+ {
+    let table = LiveTable::started().await;
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    let batch: EventBatch = (0..10)
+        .map(|index| quote(&format!("live-{index}")))
+        .collect();
+    let seqs = table
+        .store
+        .add_event_batch(batch)
+        .await
+        .expect("append the batch");
+    let mut delivered = Vec::new();
+    for _ in 0..10 {
+        delivered.push(
+            next(&mut stream)
+                .await
+                .expect("an event")
+                .event
+                .metadata
+                .seq,
+        );
+    }
+    assert_eq!(delivered, seqs);
+    assert!(quiet(&mut stream).await, "nothing more");
+}
+
+// Go: TestBufferPrefill_GivenFiveRowsOfOneMegabyte_WhenStarted_ThenTheBufferHoldsFour
+// (the stream's half; the buffer's is in `reader_step_tests.rs`), and
+// TestBufferBound_GivenAStreamBelowTheBuffer_ThenItReportsOfflineUntilItReachesTheBufferAndOnlineAfter
+#[tokio::test]
+async fn given_a_row_below_the_buffer_when_streamed_from_the_beginning_then_it_is_read_offline_and_the_rest_online()
+ {
+    let table = LiveTable::new().await;
+    table.append_rows(5, 1 << 20).await;
+    table.store.start().await.expect("the store starts");
+    assert_eq!(
+        table.store.buffer_stats().expect("started").held,
+        Some(seq(2)..=seq(5))
+    );
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    for expected in 1..=5 {
+        let event = next(&mut stream).await.expect("an event");
+        assert_eq!(event.event.metadata.seq, seq(expected));
+        assert_eq!(event.state.online, expected >= 2, "online at {expected}");
+        assert_eq!(event.state.position.seq, Some(seq(expected)));
+    }
+}
+
+// Go: TestQueuedCount_GivenFiveEventsCommittedTogether_WhenALiveStreamReadsThem_ThenEachReportsTheEntriesAboveIt
+#[tokio::test]
+async fn given_five_events_committed_together_when_read_live_then_each_reports_the_entries_above_it()
+ {
+    let table = LiveTable::started().await;
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    let batch: EventBatch = (0..5)
+        .map(|index| quote(&format!("queued-{index}")))
+        .collect();
+    table
+        .store
+        .add_event_batch(batch)
+        .await
+        .expect("append the batch");
+    let first = next(&mut stream).await.expect("an event");
+    // The reader takes the five rows in one read, so the first read sees
+    // the four above it once the reader has taken them all.
+    let mut queued = vec![first.state.queued];
+    for _ in 1..5 {
+        queued.push(next(&mut stream).await.expect("an event").state.queued);
+    }
+    assert_eq!(queued, [4, 3, 2, 1, 0]);
+}
+
+// Go: TestQueuedCount_GivenAFilteredStream_WhenItDeliversAMatchingEvent_ThenNonMatchingEntriesAboveItAreCounted,
+// and a filter applied to buffered rows.
+#[tokio::test]
+async fn given_a_filtered_stream_then_it_delivers_the_matching_event_and_counts_the_entries_above_it()
+ {
+    let table = LiveTable::started().await;
+    let filter = Filter::default().with_aggregate_ids(vec!["delivery-2".to_owned()]);
+    let mut stream = table.stream(vec![filter], Start::Beginning).await;
+    let batch: EventBatch = [
+        gotoes::EventParams::new(
+            "delivery",
+            "delivery-2",
+            super::Quote {
+                carrier: "acme".to_owned(),
+            },
+        )
+        .with_namespace("quotes")
+        .with_id("match"),
+        quote("other-1"),
+        quote("other-2"),
+    ]
+    .into_iter()
+    .collect();
+    table
+        .store
+        .add_event_batch(batch)
+        .await
+        .expect("append the batch");
+    let event = next(&mut stream).await.expect("the matching event");
+    assert_eq!(event.event.metadata.id, "match");
+    assert_eq!(event.state.queued, 2);
+    assert!(quiet(&mut stream).await, "no other event matches");
+}
+
+// Go: TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_WhenReadLiveAndHistorically_ThenBothDeliverTheRowAtItsMicrosecond
+#[tokio::test]
+async fn given_a_time_start_400_ns_after_a_row_when_read_live_and_historically_then_both_deliver_the_row()
+ {
+    let table = LiveTable::new().await;
+    let created = to_microsecond(OffsetDateTime::now_utc() - time::Duration::minutes(1));
+    table
+        .client
+        .execute(
+            &format!(
+                "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                 VALUES ('row-1', 'default', $1::text::timestamptz, 'quote_received_v1', 'delivery', 'd1', 'quotes', '{{}}')",
+                table.table
+            ),
+            &[&pq_timestamp(created)],
+        )
+        .await
+        .expect("insert the row");
+    table.store.start().await.expect("the store starts");
+    assert_eq!(table.store.buffer_stats().expect("started").entries, 1);
+    let from = Start::Time(created + time::Duration::nanoseconds(400));
+    let mut live_read = table
+        .store
+        .query_events(Vec::new(), live(from.clone()))
+        .await;
+    let historical = gotoes::QueryOptions::default().with_start(from);
+    let mut historical_read = table.store.query_events(Vec::new(), historical).await;
+    for read in [&mut live_read, &mut historical_read] {
+        assert_eq!(
+            next(read).await.expect("the row").event.metadata.id,
+            "row-1"
+        );
+    }
+}
+
+// Go: the live `LatestN` start of `RunStartPositionContract` with an event
+// appended after the open: the start is resolved at the bound fixed at the
+// open, and the later event is delivered.
+#[tokio::test]
+async fn given_a_live_latest_n_stream_when_an_event_comes_after_the_open_then_it_delivers_the_last_n_and_the_new_one()
+ {
+    let table = LiveTable::started().await;
+    for id in ["q1", "q2", "q3"] {
+        table.append(id).await;
+    }
+    let mut caught_up = table.stream(Vec::new(), Start::Beginning).await;
+    for _ in 0..3 {
+        next(&mut caught_up).await.expect("an event");
+    }
+    let mut stream = table
+        .stream(Vec::new(), Start::LatestN(2.try_into().expect("2")))
+        .await;
+    table.append("q4").await;
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(next(&mut stream).await.expect("an event").event.metadata.id);
+    }
+    assert_eq!(ids, ["q2", "q3", "q4"]);
+}

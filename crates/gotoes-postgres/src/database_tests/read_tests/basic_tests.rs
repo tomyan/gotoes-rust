@@ -239,7 +239,7 @@ async fn given_a_missing_sequence_when_read_by_sequence_then_it_is_not_found() {
         .event_by_seq(seq(42))
         .await
         .expect_err("not found");
-    assert!(matches!(missing, Error::EventNotFound { seq: found } if found == seq(42)));
+    assert!(matches!(&missing, Error::EventNotFound(found) if found.seq == seq(42)));
     assert_eq!(missing.to_string(), "event with sequence 42 not found");
     assert_eq!(missing.kind(), StoreErrorKind::EventNotFound);
 }
@@ -256,7 +256,7 @@ async fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
         .event_by_seq(stored)
         .await
         .expect_err("not found");
-    assert!(matches!(missing, Error::EventNotFound { seq: found } if found == stored));
+    assert!(matches!(&missing, Error::EventNotFound(found) if found.seq == stored));
     let kept = table.append("kept").await;
     let event = table.store.event_by_seq(kept).await.expect("found");
     assert_eq!(event.metadata.id, "kept");

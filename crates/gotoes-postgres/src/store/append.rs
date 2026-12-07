@@ -226,11 +226,11 @@ fn into_error(failure: Failure) -> Error {
     };
     match duplicate {
         Duplicate::EventAlreadyExists { sequence } => match duplicate_seq(sequence) {
-            Ok(seq) => Error::EventAlreadyExists { seq },
+            Ok(seq) => Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(seq)),
             Err(error) => error,
         },
         Duplicate::IdempotencyConflict { sequence, reason } => match duplicate_seq(sequence) {
-            Ok(seq) => Error::IdempotencyConflict { seq, reason },
+            Ok(seq) => Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(seq, reason)),
             Err(error) => error,
         },
     }

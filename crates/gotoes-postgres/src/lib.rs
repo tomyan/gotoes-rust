@@ -98,13 +98,6 @@ mod go_quote_table;
 mod go_time;
 #[cfg(test)]
 mod golden_tests;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod internal_row;
 #[cfg_attr(
     not(test),
@@ -115,24 +108,11 @@ mod internal_row;
 )]
 mod listener;
 mod literal;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
+mod live_stream;
 mod notification;
 mod ordered_reader;
 mod persisted_watermark;
 mod pq_text;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod query_match;
 mod query_sql;
 mod query_stream;
@@ -165,13 +145,6 @@ mod schema;
 )]
 mod schema_check;
 mod send;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod shared_reader;
 mod statement_cache;
 mod store;
@@ -180,14 +153,19 @@ mod table_name;
 mod warning;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
+pub use buffer::DEFAULT_BUFFER_BYTES;
 pub use buffer::stats::BufferStats;
 pub use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
-pub use error::{AppendError, Error, ReadError};
+pub use error::{AppendError, Error, ReadError, StartError, StartStep};
 pub use query_stream::QueryStream;
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
 pub use store::PostgresStore;
+#[cfg(feature = "deadpool")]
+pub use store::PostgresStoreBuilder;
 pub use table_name::{TableName, TableNameError};
-pub use warning::{CheckpointRefusal, FillRefusal, NotifyFailure, Warning};
+pub use warning::{
+    CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,
+};

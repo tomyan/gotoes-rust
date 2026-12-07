@@ -55,24 +55,26 @@ fn store() -> Result<PostgresStore<Pool, LateClock>, Box<dyn std::error::Error>>
         .build()?;
     let table = TableName::try_from("carrier_quotes")?;
     let owner: DefaultOwner = "parcel_co".parse()?;
-    Ok(PostgresStore::new(pool, config, table)
-        .with_default_owner(owner)
-        .with_warning_handler(|warning: Warning| match warning {
-            Warning::NotifyFailed(NotifyFailure {
-                table,
-                channel,
-                seq,
-                batch_size,
-                error,
-                ..
-            }) => {
-                let error: Arc<tokio_postgres::Error> = error;
-                let text = format!("{table} {channel} {seq} {batch_size}: {error}");
-                drop(text);
-            }
-            other => drop(other.to_string()),
-        })
-        .with_clock(LateClock))
+    Ok(
+        PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table)
+            .with_default_owner(owner)
+            .with_warning_handler(|warning: Warning| match warning {
+                Warning::NotifyFailed(NotifyFailure {
+                    table,
+                    channel,
+                    seq,
+                    batch_size,
+                    error,
+                    ..
+                }) => {
+                    let error: Arc<tokio_postgres::Error> = error;
+                    let text = format!("{table} {channel} {seq} {batch_size}: {error}");
+                    drop(text);
+                }
+                other => drop(other.to_string()),
+            })
+            .with_clock(LateClock),
+    )
 }
 
 #[test]
@@ -100,8 +102,10 @@ fn given_the_builder_steps_when_a_store_is_made_then_its_appends_take_params_and
 /// What an application does with each error of an append.
 fn describe(error: &Error) -> String {
     match error {
-        Error::EventAlreadyExists { seq } => format!("retried {seq:?}"),
-        Error::IdempotencyConflict { seq, reason } => format!("conflict {seq:?} {reason}"),
+        Error::EventAlreadyExists(retried) => format!("retried {:?}", retried.seq),
+        Error::IdempotencyConflict(conflict) => {
+            format!("conflict {:?} {}", conflict.seq, conflict.reason)
+        }
         Error::Prepare(refusal) => format!("refused {}", refusal.position()),
         Error::Append(failure) => format!("failed {failure}"),
         Error::EmptyOwner(refusal) => format!("owner {refusal}"),
@@ -115,11 +119,11 @@ fn describe(error: &Error) -> String {
 fn given_the_append_errors_then_each_names_what_a_caller_reads() -> TestResult {
     let seq = Seq::try_from(7)?;
     let errors = [
-        Error::EventAlreadyExists { seq: Some(seq) },
-        Error::IdempotencyConflict {
-            seq: None,
-            reason: IdempotencyConflictReason::PayloadDiffers,
-        },
+        Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seq))),
+        Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+            None,
+            IdempotencyConflictReason::PayloadDiffers,
+        )),
         Error::from(DefaultOwner::try_from("").expect_err("an empty owner is refused")),
     ];
 

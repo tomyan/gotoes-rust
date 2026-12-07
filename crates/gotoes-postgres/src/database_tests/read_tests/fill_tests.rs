@@ -46,9 +46,10 @@ impl Clock for HeldInstant {
 /// persisted watermark it loads at its first read is the one every later
 /// read uses.
 fn cached_reader(table: &ReadTable) -> PostgresStore<deadpool_postgres::Pool, HeldInstant> {
-    PostgresStore::new(
+    PostgresStore::from_source(
         pool_of(cluster_config(), 4),
         cluster_config(),
+        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_clock(HeldInstant(Instant::now()))

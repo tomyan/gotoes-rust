@@ -22,9 +22,10 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn store() -> Result<PostgresStore, Box<dyn std::error::Error>> {
     let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes".parse()?;
     let pool = Pool::builder(Manager::new(config.clone(), NoTls)).build()?;
-    Ok(PostgresStore::new(
+    Ok(PostgresStore::from_source(
         pool,
         config,
+        tokio_postgres::NoTls,
         TableName::try_from("carrier_quotes")?,
     ))
 }
@@ -39,10 +40,15 @@ fn reads<S: EventStore<Error = Error, EventStream = QueryStream> + ConsistentSna
 /// What an application does with each read error.
 fn describe(error: &Error) -> String {
     match error {
-        Error::EventNotFound { seq } => format!("no quote at {seq}"),
-        Error::SequenceNotCommitted { wanted, highest } => format!("{wanted} above {highest:?}"),
+        Error::EventNotFound(missing) => format!("no quote at {}", missing.seq),
+        Error::SequenceNotCommitted(refused) => {
+            format!("{} above {:?}", refused.wanted, refused.highest)
+        }
         Error::StoreNotStarted => "not started".to_owned(),
-        Error::NotSupported { operation } => format!("{operation} unsupported"),
+        Error::StoreClosed => "closed".to_owned(),
+        Error::StreamClosed => "stream closed".to_owned(),
+        Error::NotSupported(refused) => format!("{} unsupported", refused.operation),
+        Error::Start(failure) => format!("start failed: {failure}"),
         Error::Read(failure) => format!("read failed: {failure}"),
         _ => "other".to_owned(),
     }
@@ -91,15 +97,10 @@ async fn given_a_store_not_started_when_a_live_query_is_made_then_its_stream_ref
 fn given_the_read_errors_then_each_names_what_a_caller_reads() -> TestResult {
     let seq = Seq::try_from(7)?;
     let errors = [
-        Error::EventNotFound { seq },
-        Error::SequenceNotCommitted {
-            wanted: seq,
-            highest: None,
-        },
+        Error::EventNotFound(gotoes::EventNotFound::new(seq)),
+        Error::SequenceNotCommitted(gotoes::SequenceNotCommitted::new(seq, None)),
         Error::StoreNotStarted,
-        Error::NotSupported {
-            operation: "this start",
-        },
+        Error::NotSupported(gotoes::NotSupported::new("this start")),
     ];
     let texts = errors.each_ref().map(ToString::to_string);
     assert_eq!(

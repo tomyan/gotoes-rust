@@ -79,7 +79,7 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
             )
             .await?;
         let Some(row) = rows.first() else {
-            return Err(Error::EventNotFound { seq });
+            return Err(Error::EventNotFound(gotoes::EventNotFound::new(seq)));
         };
         event_of_row(row).map_err(|source| Error::Read(ReadError::scan(context, source)))
     }

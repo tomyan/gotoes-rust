@@ -37,4 +37,6 @@ ulid = { workspace = true }
 
 [dev-dependencies]
 getrandom = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "time", "net", "sync", "io-util"] }
+# Go's contract suites, run on the store (slice E5).
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }

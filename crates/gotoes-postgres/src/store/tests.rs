@@ -25,7 +25,7 @@ fn unconnected_pool() -> (Pool, tokio_postgres::Config) {
 fn store_on(table: &str) -> PostgresStore {
     let (pool, config) = unconnected_pool();
     let table = TableName::try_from(table).expect("an accepted table name");
-    PostgresStore::new(pool, config, table)
+    PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table)
 }
 
 // Go: the constructor half of TestTableName_GivenAnUnquotedIdentifierThatFits_IsAccepted

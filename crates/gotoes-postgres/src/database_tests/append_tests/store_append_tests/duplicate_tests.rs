@@ -26,7 +26,7 @@ async fn given_an_identical_event_key_and_content_when_retried_then_the_error_ca
 
     // Then
     let error = retry.expect_err("a duplicate");
-    assert!(matches!(error, Error::EventAlreadyExists { seq: Some(stored) } if stored == first));
+    assert!(matches!(&error, Error::EventAlreadyExists(stored) if stored.seq == Some(first)));
     assert_eq!(error.existing_seq(), Some(first));
     let rows = table.rows().await;
     assert_eq!(data_of(&rows), [r#"{"message": "original"}"#]);
@@ -61,7 +61,7 @@ async fn given_an_identical_event_key_and_payload_with_another_origin_when_retri
 
     // Then
     let error = retry.expect_err("a duplicate");
-    assert!(matches!(error, Error::EventAlreadyExists { seq: Some(stored) } if stored == first));
+    assert!(matches!(&error, Error::EventAlreadyExists(stored) if stored.seq == Some(first)));
     let rows = table.rows().await;
     assert_eq!(rows.len(), 1);
     assert_eq!(
@@ -105,10 +105,8 @@ async fn given_an_identical_event_key_with_other_content_when_retried_then_it_co
 
         // Then
         let error = retry.expect_err("a conflict");
-        let expected = Error::IdempotencyConflict {
-            seq: Some(first),
-            reason,
-        };
+        let expected =
+            Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(Some(first), reason));
         assert_eq!(error.to_string(), expected.to_string(), "{case}");
         assert!(error.is_idempotency_conflict(), "{case}");
         assert_eq!(error.existing_seq(), Some(first), "{case}");
@@ -144,9 +142,7 @@ async fn given_a_conflicting_stored_duplicate_when_a_batch_is_appended_then_noth
 
     // Then
     let error = result.expect_err("a conflict");
-    assert!(
-        matches!(error, Error::IdempotencyConflict { seq: Some(stored), .. } if stored == first)
-    );
+    assert!(matches!(&error, Error::IdempotencyConflict(stored) if stored.seq == Some(first)));
     let rows = table.rows().await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "stable-event-id");
@@ -209,16 +205,15 @@ async fn given_a_key_repeated_before_a_refused_event_when_appended_then_the_repe
 
     // Then
     assert!(
-        matches!(same, Err(Error::EventAlreadyExists { seq: None })),
+        matches!(&same, Err(Error::EventAlreadyExists(stored)) if stored.seq.is_none()),
         "{same:?}"
     );
     assert!(
         matches!(
-            other,
-            Err(Error::IdempotencyConflict {
-                seq: None,
-                reason: IdempotencyConflictReason::PayloadDiffers
-            })
+            &other,
+            Err(Error::IdempotencyConflict(conflict))
+                if conflict.seq.is_none()
+                    && conflict.reason == IdempotencyConflictReason::PayloadDiffers
         ),
         "{other:?}"
     );

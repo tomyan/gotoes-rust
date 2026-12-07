@@ -75,3 +75,28 @@ async fn given_a_handler_or_none_when_warned_then_the_handler_alone_receives_eac
     assert_eq!(format!("{handler:?}"), "set");
     assert_eq!(format!("{:?}", WarningHandler::default()), "none");
 }
+
+// Go: the listener's three `slog.Warn` calls (`shared_reader.go` at Start,
+// `notification_listener.go` after), each message with its attributes: at
+// start the endpoint, after it the channel, which is the table's name.
+#[test]
+fn given_a_listener_failure_at_each_stage_then_its_text_is_gos_message_and_attributes() {
+    use crate::{ListenFailure, ListenStage};
+    let failure = |stage| ListenFailure {
+        table: crate::TableName::try_from("carrier_quotes").expect("a table name"),
+        stage,
+        error: Arc::new(std::io::Error::other("connection refused")),
+    };
+    assert_eq!(
+        Warning::ListenFailed(failure(ListenStage::AtStart)).to_string(),
+        "postgresstore: the store's LISTEN connection could not be opened at Start; the reader wakes on its 100 ms poll until it opens, and tries again 1 s later, doubling to a minute: table carrier_quotes, endpoint primary: connection refused"
+    );
+    assert_eq!(
+        failure(ListenStage::Lost).to_string(),
+        "listener connection lost; live reads continue by polling until it reconnects: table carrier_quotes, channel carrier_quotes: connection refused"
+    );
+    assert_eq!(
+        failure(ListenStage::Reconnecting).to_string(),
+        "listener connection attempt failed; live reads continue by polling until it reconnects: table carrier_quotes, channel carrier_quotes: connection refused"
+    );
+}

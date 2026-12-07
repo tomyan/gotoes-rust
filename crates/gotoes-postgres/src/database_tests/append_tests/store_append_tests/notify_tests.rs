@@ -106,8 +106,13 @@ fn store_with_warnings(
     config: tokio_postgres::Config,
 ) -> (PostgresStore, Warnings) {
     let warnings = Warnings::default();
-    let store = PostgresStore::new(pool_from(config, 1), cluster_config(), table.table.clone())
-        .with_warning_handler(warnings.handler());
+    let store = PostgresStore::from_source(
+        pool_from(config, 1),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    )
+    .with_warning_handler(warnings.handler());
     (store, warnings)
 }
 
@@ -173,7 +178,12 @@ async fn given_pg_notify_fails_when_ten_events_are_appended_then_one_warning_nam
 async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_stands() {
     // Given
     let (table, config) = table_whose_pg_notify_fails().await;
-    let store = PostgresStore::new(pool_from(config, 1), cluster_config(), table.table.clone());
+    let store = PostgresStore::from_source(
+        pool_from(config, 1),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
 
     // When
     let seq = store.add_event(owned_event("one")).await;

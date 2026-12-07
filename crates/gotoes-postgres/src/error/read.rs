@@ -63,6 +63,9 @@ pub(crate) enum ReadFailure {
     Catalogue(AppendFailure),
     /// `wait_for_sequence` passed its deadline.
     Timeout { seq: Seq },
+    /// No reply came within the deadline of a check at start. Go:
+    /// `errNoReply`.
+    NoReply { deadline: std::time::Duration },
     /// The snapshot of a snapshot append did not read.
     Snapshot(Box<crate::Error>),
 }
@@ -151,6 +154,9 @@ impl fmt::Display for ReadError {
                 "timeout waiting for sequence {seq} to become visible on primary"
             ),
             ReadFailure::Snapshot(error) => write!(formatter, "read snapshot events: {error}"),
+            ReadFailure::NoReply { deadline } => {
+                write!(formatter, "no reply within {}s", deadline.as_secs())
+            }
         }
     }
 }
@@ -168,7 +174,7 @@ impl StdError for ReadError {
             ReadFailure::Checkpoint(error) => error.source(),
             ReadFailure::Catalogue(error) => error.source(),
             ReadFailure::Snapshot(error) => Some(&**error),
-            ReadFailure::Timeout { .. } => None,
+            ReadFailure::Timeout { .. } | ReadFailure::NoReply { .. } => None,
         }
     }
 }
@@ -178,5 +184,17 @@ impl StoreError for ReadError {
     /// only with errors of that kind, since it reads historically.
     fn kind(&self) -> StoreErrorKind {
         StoreErrorKind::Other
+    }
+}
+
+impl ReadError {
+    /// Whether the failure is a stored checkpoint that does not read,
+    /// which the reader cannot pass. Go: `malformedCheckpointError`.
+    pub(crate) fn is_malformed_checkpoint(&self) -> bool {
+        matches!(
+            &*self.0,
+            ReadFailure::WatermarkLoad(WatermarkLoadError::Malformed(_))
+                | ReadFailure::Checkpoint(CheckpointError::Load(WatermarkLoadError::Malformed(_)))
+        )
     }
 }

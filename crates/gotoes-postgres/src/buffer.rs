@@ -3,6 +3,8 @@
 //! database. Nothing here locks: the shared reader, a later slice, is to hold
 //! one [`reader_buffer::ReaderBuffer`] under its mutex.
 
+use std::num::NonZeroUsize;
+
 pub(crate) mod event_buffer;
 pub(crate) mod reader_buffer;
 pub(crate) mod stats;
@@ -10,6 +12,8 @@ pub(crate) mod stats;
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// The bound a store's buffer has when its configuration names none: 64 MiB
-/// of stored payload (Go's `DefaultBufferBytes`).
-pub(crate) const DEFAULT_BUFFER_BYTES: usize = 64 << 20;
+/// The bound of a store's buffer of recent events when
+/// [`PostgresStore::with_buffer_bytes`](crate::PostgresStore::with_buffer_bytes)
+/// names none: 64 MiB of stored payload. Go: `DefaultBufferBytes`, chosen,
+/// not measured (founder decision of 2026-10-12 in Go).
+pub const DEFAULT_BUFFER_BYTES: NonZeroUsize = NonZeroUsize::MIN.saturating_add((64 << 20) - 1);

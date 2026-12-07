@@ -1,0 +1,148 @@
+//! Tests of the store's live half: `start`, `close`, the shared reader and
+//! live streams, on a table of their own in the run's cluster. The comment
+//! above each names the Go test it was ported from, or says that it has
+//! none. Go's contract suites run on the store in `kit_tests.rs`.
+
+mod failure_tests;
+mod lifecycle_tests;
+mod stream_tests;
+
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use deadpool_postgres::{Manager, Pool, Runtime};
+use futures_core::Stream;
+use gotoes::{Delivery, EventParams, EventStore, Filter, Payload, QueryOptions, StreamEvent};
+use serde::Serialize;
+use tokio_postgres::{Client, NoTls};
+
+use super::{applied_table, cluster_config, connect};
+use crate::{Error, PostgresStore, QueryStream, TableName, Warning};
+
+/// How long a live read that must deliver may take: the reader wakes on
+/// the append's notification in milliseconds here, or on its 100 ms poll.
+/// Go's tests allow 5 s (`channelWait`); 3 s leaves CI room and fails
+/// before nextest's 10 s.
+const DELIVERY: Duration = Duration::from_secs(3);
+
+/// How long a test waits to show that a read does not deliver: three of
+/// the reader's polls.
+const WINDOW: Duration = Duration::from_millis(300);
+
+/// A carrier's quote, the payload of every event these tests append.
+#[derive(Serialize)]
+struct Quote {
+    carrier: String,
+}
+
+impl Payload for Quote {
+    const SCHEMA_TYPE: &'static str = "quote_received_v1";
+}
+
+/// A quote with event id `id`.
+fn quote(id: &str) -> EventParams<Quote> {
+    let carrier = "parcel_co".to_owned();
+    EventParams::new("delivery", "delivery-1", Quote { carrier })
+        .with_namespace("quotes")
+        .with_id(id)
+}
+
+/// Live options from `start`.
+fn live(start: gotoes::Start) -> QueryOptions {
+    QueryOptions::default()
+        .with_delivery(Delivery::Live)
+        .with_start(start)
+}
+
+/// A pool of at most four connections on the run's cluster.
+fn pool() -> Pool {
+    Pool::builder(Manager::new(cluster_config(), NoTls))
+        .max_size(4)
+        .runtime(Runtime::Tokio1)
+        .build()
+        .expect("build a pool")
+}
+
+/// A table, a client on it, and a store on it, not started, whose warnings
+/// are kept.
+struct LiveTable {
+    client: Client,
+    table: TableName,
+    store: PostgresStore,
+    warnings: Arc<Mutex<Vec<Warning>>>,
+}
+
+impl LiveTable {
+    async fn new() -> Self {
+        Self::listening_with(cluster_config()).await
+    }
+
+    /// A table whose store makes its `LISTEN` connection from `listen`.
+    async fn listening_with(listen: tokio_postgres::Config) -> Self {
+        let mut client = connect().await;
+        let table = applied_table(&mut client, "test_live_").await;
+        let warnings = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&warnings);
+        let store = PostgresStore::from_source(pool(), listen, NoTls, table.clone())
+            .with_warning_handler(move |warning| kept.lock().expect("lock").push(warning));
+        Self {
+            client,
+            table,
+            store,
+            warnings,
+        }
+    }
+
+    /// A table whose store has been started.
+    async fn started() -> Self {
+        let table = Self::new().await;
+        table.store.start().await.expect("the store starts");
+        table
+    }
+
+    async fn append(&self, id: &str) -> gotoes::Seq {
+        self.store
+            .add_event(quote(id))
+            .await
+            .expect("append a quote")
+    }
+
+    async fn execute(&self, sql: &str) {
+        let sql = sql.replace("{table}", self.table.as_str());
+        self.client
+            .batch_execute(&sql)
+            .await
+            .expect("run the statement");
+    }
+
+    /// A live stream of `filters` from `start`.
+    async fn stream(&self, filters: Vec<Filter>, start: gotoes::Start) -> QueryStream {
+        self.store.query_events(filters, live(start)).await
+    }
+
+    /// The warnings handed on so far, as text.
+    fn warned(&self) -> Vec<String> {
+        let warnings = self.warnings.lock().expect("lock");
+        warnings.iter().map(ToString::to_string).collect()
+    }
+}
+
+/// The next item of `stream`, which must come within [`DELIVERY`].
+async fn next(stream: &mut QueryStream) -> Result<StreamEvent, Error> {
+    let item = tokio::time::timeout(DELIVERY, poll_next(stream)).await;
+    item.expect("an item in time")
+        .expect("the stream has not ended")
+}
+
+/// The next item of `stream`, or `None` when it has ended.
+async fn poll_next(stream: &mut QueryStream) -> Option<Result<StreamEvent, Error>> {
+    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
+}
+
+/// Whether `stream` delivers nothing within [`WINDOW`].
+async fn quiet(stream: &mut QueryStream) -> bool {
+    tokio::time::timeout(WINDOW, poll_next(stream))
+        .await
+        .is_err()
+}

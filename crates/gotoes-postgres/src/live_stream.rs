@@ -1,0 +1,210 @@
+//! One live query, read from the store's shared reader and its buffer.
+//! Go: `bufferedLiveStream` (`live_stream.go`) and `fixOpenBound`
+//! (`live_start.go`) at commit d9c89c7, for a ready reader.
+//!
+//! At or above the buffer's floor the stream takes the next matching entry
+//! from the buffer, its own copy; below the floor it reads the table
+//! through its own ordered reader up to the floor, a page at a time. Both
+//! are at or below the reader's watermark, so the stream passes no
+//! sequence that can still commit and fills no gap itself (Go's
+//! `docs/design/event-storage.md`, "Stream ordering invariant"). With
+//! nothing to read it waits for the watermark to move.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use gotoes::{Clock, Event, Seq, StreamEvent, StreamPosition, StreamState};
+use serde_json::value::RawValue;
+use tokio::sync::watch;
+
+use crate::buffer::event_buffer::BufferEntry;
+use crate::buffer::reader_buffer::{BufferRead, ReadOutcome};
+use crate::ordered_reader::OrderedReader;
+use crate::ordered_reader::live::needs_open_bound;
+use crate::query_match::matches_query;
+use crate::shared_reader::SharedReader;
+use crate::{ConnectionSource, Error, ReadError};
+
+#[cfg(test)]
+mod tests;
+
+/// A live query in progress. Go: `bufferedLiveStream`.
+#[derive(Debug)]
+pub(crate) struct LiveStream<S, C> {
+    shared: Arc<SharedReader>,
+    /// Resolves the start and reads the table below the floor; its
+    /// position is the stream's.
+    table: OrderedReader<S, C>,
+    /// The reader's watermark when the stream opened, for a start that
+    /// depends on what the table holds. Go: `openBound`.
+    bound: Option<Seq>,
+    /// The table page being delivered, and the buffer's entry count when
+    /// it was read. Go: `tablePage`, `tableQueued`.
+    page: VecDeque<Event>,
+    page_queued: usize,
+    /// The failure that ended the stream: a buffered payload that did not
+    /// read. Go: `failure`.
+    failure: Option<ReadError>,
+    /// Sees each move of the reader's watermark.
+    moved: watch::Receiver<()>,
+    /// True once the store is closed.
+    closed: watch::Receiver<bool>,
+}
+
+/// An event with its live state. Go: `liveState`.
+fn live_state(event: Event, online: bool, queued: usize) -> StreamEvent {
+    let position = StreamPosition::default()
+        .with_seq(event.metadata.seq)
+        .with_timestamp(event.metadata.created);
+    let state = StreamState::default()
+        .with_online(online)
+        .with_queued(queued)
+        .with_position(position);
+    StreamEvent { event, state }
+}
+
+/// The stream's own event from a buffered entry. Go:
+/// `registry.DecodeCopy`, less the decode: the store hands on the JSON.
+fn event_of(entry: BufferEntry) -> Result<Event, ReadError> {
+    let seq = entry.metadata.seq;
+    let failed = |source: Box<dyn std::error::Error + Send + Sync>| {
+        ReadError::scan(
+            format!("read the buffered payload of sequence {seq}"),
+            source,
+        )
+    };
+    let text = String::from_utf8(entry.data).map_err(|error| failed(Box::new(error)))?;
+    let data = RawValue::from_string(text).map_err(|error| failed(Box::new(error)))?;
+    Ok(Event {
+        metadata: entry.metadata,
+        data,
+    })
+}
+
+impl<S, C> LiveStream<S, C> {
+    /// A stream that reads `shared` and, below its floor, the table
+    /// through `table`; `closed` turns true when the store closes. A start
+    /// that depends on what the table holds fixes its bound now, at the
+    /// reader's watermark, with no query. Go: `createLiveStream` and
+    /// `fixOpenBound` on a ready reader.
+    pub(crate) fn new(
+        shared: Arc<SharedReader>,
+        table: OrderedReader<S, C>,
+        closed: watch::Receiver<bool>,
+    ) -> Self {
+        let bound = needs_open_bound(&table.selection().start)
+            .then(|| shared.current())
+            .flatten();
+        let moved = shared.subscribe();
+        Self {
+            shared,
+            table,
+            bound,
+            page: VecDeque::new(),
+            page_queued: 0,
+            failure: None,
+            moved,
+            closed,
+        }
+    }
+
+    /// The error every later poll yields, if the stream can deliver
+    /// nothing more: closed first, then its own failure, then the
+    /// reader's. Go: the gate's `ended`, then `ended`.
+    fn ended(&self) -> Option<Error> {
+        if *self.closed.borrow() {
+            return Some(Error::StreamClosed);
+        }
+        self.failure
+            .clone()
+            .or_else(|| self.shared.failed())
+            .map(Error::Read)
+    }
+
+    /// `limit`, or the stream's `to_seq` when that is lower. Go:
+    /// `upperBound`.
+    fn upper(&self, limit: Option<Seq>) -> Option<Seq> {
+        match (limit, self.table.selection().to_seq) {
+            (Some(limit), Some(to_seq)) => Some(limit.min(to_seq)),
+            (limit, _) => limit,
+        }
+    }
+}
+
+impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
+    /// The next event. Go: `next`.
+    pub(crate) async fn next(&mut self) -> Result<StreamEvent, Error> {
+        if let Some(ended) = self.ended() {
+            return Err(ended);
+        }
+        self.table.start_live(self.bound).await?;
+        loop {
+            if let Some(ended) = self.ended() {
+                return Err(ended);
+            }
+            if let Some(event) = self.page.pop_front() {
+                return Ok(live_state(event, false, self.page_queued));
+            }
+            self.moved.borrow_and_update();
+            let now = self.table.now();
+            let selection = self.table.selection();
+            let read = self.shared.read(self.table.position(), |metadata| {
+                matches_query(metadata, selection, now)
+            });
+            if let Some(delivered) = self.step(read).await? {
+                return delivered;
+            }
+        }
+    }
+
+    /// What one read of the buffer leads to: an event to deliver, a table
+    /// page read, or a wait for the watermark to move.
+    async fn step(
+        &mut self,
+        read: BufferRead,
+    ) -> Result<Option<Result<StreamEvent, Error>>, Error> {
+        match read.outcome {
+            ReadOutcome::Found(entry) => Ok(Some(self.deliver(*entry, read.queued))),
+            ReadOutcome::BelowFloor => match self.upper(read.floor) {
+                Some(upper) if self.table.position() < Some(upper) => {
+                    self.page = self.table.page_below(upper).await?.into();
+                    self.page_queued = read.queued;
+                    Ok(None)
+                }
+                _ => {
+                    self.wait().await;
+                    Ok(None)
+                }
+            },
+            ReadOutcome::Nothing => {
+                let watermark = self.upper(read.watermark);
+                self.table.raise_to(watermark);
+                self.wait().await;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Delivers the stream's own copy of a buffered entry; one that does
+    /// not read ends the stream, since its position is already past it.
+    /// Go: `deliver`.
+    fn deliver(&mut self, entry: BufferEntry, queued: usize) -> Result<StreamEvent, Error> {
+        self.table.deliver_at(entry.metadata.seq);
+        match event_of(entry) {
+            Ok(event) => Ok(live_state(event, true, queued)),
+            Err(failure) => {
+                self.failure = Some(failure.clone());
+                Err(Error::Read(failure))
+            }
+        }
+    }
+
+    /// Waits for the watermark to move, the reader to end or the store to
+    /// close. Go: `waitAbove`'s wait.
+    async fn wait(&mut self) {
+        tokio::select! {
+            _ = self.moved.changed() => {}
+            _ = self.closed.changed() => {}
+        }
+    }
+}

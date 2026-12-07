@@ -33,7 +33,8 @@ fn given_a_pool_when_a_store_is_made_then_it_takes_the_default_source_and_can_be
     let (config, pool, table) = parts()?;
 
     // When
-    let store: PostgresStore = PostgresStore::new(pool, config, table);
+    let store: PostgresStore =
+        PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table);
 
     // Then
     let store = shared(store);
@@ -79,7 +80,8 @@ fn given_a_source_written_by_an_application_when_a_store_is_made_then_it_takes_i
     let (config, pool, table) = parts()?;
 
     // When
-    let store = PostgresStore::new(UncachedPool(pool), config, table);
+    let store =
+        PostgresStore::from_source(UncachedPool(pool), config, tokio_postgres::NoTls, table);
 
     // Then
     let store = shared(store);

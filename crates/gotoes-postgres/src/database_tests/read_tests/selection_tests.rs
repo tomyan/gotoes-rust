@@ -150,9 +150,10 @@ impl Clock for FixedClock {
 async fn given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded_up_past_it() {
     let table = ReadTable::new().await;
     let created = datetime!(2026-12-05 09:00:00.000_002 UTC);
-    let store = PostgresStore::new(
+    let store = PostgresStore::from_source(
         pool_of(cluster_config(), 2),
         cluster_config(),
+        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_clock(FixedClock(created));

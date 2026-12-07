@@ -50,7 +50,7 @@ impl ReaderTable {
         .runtime(deadpool_postgres::Runtime::Tokio1)
         .build()
         .expect("build a pool");
-        let store = PostgresStore::new(pool, config, table.clone());
+        let store = PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table.clone());
         Self {
             client,
             table,

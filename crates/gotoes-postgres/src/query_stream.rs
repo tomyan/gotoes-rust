@@ -13,8 +13,14 @@ use std::task::{Context, Poll};
 use futures_core::{FusedStream, Stream};
 use gotoes::{Clock, Event, StreamEvent, StreamPosition, StreamState, SystemClock};
 
+use crate::live_stream::LiveStream;
 use crate::ordered_reader::OrderedReader;
-use crate::{ConnectionSource, Error, ReadError};
+use crate::{ConnectionSource, Error};
+
+mod live;
+mod refusal;
+
+pub(crate) use refusal::Refusal;
 
 #[cfg(test)]
 mod tests;
@@ -66,27 +72,6 @@ pub struct QueryStream<S, C = SystemClock> {
     state: State<S, C>,
 }
 
-/// Why a query was refused, from which each item's error is made.
-#[derive(Debug, Clone)]
-pub(crate) enum Refusal {
-    /// A live query on a store not started.
-    NotStarted,
-    /// An option the store does not know.
-    NotSupported(&'static str),
-    /// A read the query made before it returned failed.
-    Read(ReadError),
-}
-
-impl Refusal {
-    fn to_error(&self) -> Error {
-        match self {
-            Self::NotStarted => Error::StoreNotStarted,
-            Self::NotSupported(operation) => Error::NotSupported { operation },
-            Self::Read(error) => Error::Read(error.clone()),
-        }
-    }
-}
-
 /// Where the stream is.
 enum State<S, C> {
     /// Refused: the same error from every poll, as Go's `ErrorStream`.
@@ -97,6 +82,10 @@ enum State<S, C> {
     Idle(Box<OrderedReader<S, C>>, VecDeque<Event>),
     /// A historical read waiting for its next batch.
     Fetching(Fetch<S, C>),
+    /// A live read, between events.
+    Live(Box<LiveStream<S, C>>),
+    /// A live read waiting for its next event.
+    LiveFetching(live::LiveFetch<S, C>),
     /// Ended.
     Ended,
 }
@@ -169,7 +158,7 @@ where
 
 /// What one step of the stream gives: what `poll_next` returns, or
 /// `Continue` when the state changed and the stream steps again.
-type Step = ControlFlow<Poll<Option<Result<StreamEvent, Error>>>>;
+pub(super) type Step = ControlFlow<Poll<Option<Result<StreamEvent, Error>>>>;
 
 impl<S, C> QueryStream<S, C>
 where
@@ -194,6 +183,11 @@ where
                 ControlFlow::Break(Poll::Ready(Some(Ok(StreamEvent { event, state }))))
             }
             State::Idle(reader, batch) => self.next_of(*reader, batch),
+            State::Live(stream) => {
+                self.state = State::LiveFetching(live::fetch(*stream));
+                ControlFlow::Continue(())
+            }
+            State::LiveFetching(pending) => self.live_step(pending, context),
             State::Fetching(mut pending) => match pending.as_mut().poll(context) {
                 Poll::Pending => {
                     self.state = State::Fetching(pending);
@@ -243,12 +237,13 @@ where
 }
 
 impl<S, C> fmt::Debug for QueryStream<S, C> {
-    /// What the stream is doing: refused, reading or ended.
+    /// What the stream is doing: refused, reading, live or ended.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = match &self.state {
             State::Refused(_) => "refused",
             State::Events(events) if !events.is_empty() => "reading",
             State::Idle(..) | State::Fetching(_) => "reading",
+            State::Live(_) | State::LiveFetching(_) => "live",
             State::Events(_) | State::Ended => "ended",
         };
         formatter

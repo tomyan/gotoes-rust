@@ -120,8 +120,13 @@ impl ReadTable {
         warnings: &Arc<Mutex<Vec<Warning>>>,
     ) -> PostgresStore {
         let warnings = Arc::clone(warnings);
-        PostgresStore::new(pool_of(config.clone(), 4), config, table.clone())
-            .with_warning_handler(move |warning| warnings.lock().expect("lock").push(warning))
+        PostgresStore::from_source(
+            pool_of(config.clone(), 4),
+            config,
+            tokio_postgres::NoTls,
+            table.clone(),
+        )
+        .with_warning_handler(move |warning| warnings.lock().expect("lock").push(warning))
     }
 
     /// A store on the table over connections made from `config`, handing

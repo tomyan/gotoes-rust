@@ -125,7 +125,12 @@ async fn given_a_pool_that_cannot_connect_when_a_refused_or_empty_batch_is_appen
     let table = AppendTable::new("store_no_connection_").await;
     let mut config = cluster_config();
     config.port(1);
-    let store = PostgresStore::new(pool_from(config.clone(), 1), config, table.table.clone());
+    let store = PostgresStore::from_source(
+        pool_from(config.clone(), 1),
+        config,
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
     let invalid = EventParams::new("", "order-1", test_payload("no aggregate type"));
 
     // When

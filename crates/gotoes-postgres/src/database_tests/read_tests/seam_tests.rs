@@ -14,6 +14,8 @@ use time::OffsetDateTime;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Statement};
 
+use tokio_postgres::NoTls;
+
 use super::{ReadTable, WAIT, next, pool_of, quote, seq};
 use crate::database_tests::cluster_config;
 use crate::{ConnectionSource, PostgresStore};
@@ -123,7 +125,12 @@ fn refusing_from(
         refuse_from,
     };
     (
-        PostgresStore::new(source, cluster_config(), table.table.clone()),
+        PostgresStore::from_source(
+            source,
+            cluster_config(),
+            tokio_postgres::NoTls,
+            table.table.clone(),
+        ),
         taken,
     )
 }
@@ -193,9 +200,10 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 {
     let table = ReadTable::new().await;
     let clock = StepClock::new(Duration::from_secs(5));
-    let store = PostgresStore::new(
+    let store = PostgresStore::from_source(
         pool_of(cluster_config(), 2),
         cluster_config(),
+        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_clock(clock.clone());
@@ -224,8 +232,13 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     let clock = StepClock::new(Duration::ZERO);
     let mut config = cluster_config();
     config.options("-c default_transaction_read_only=on");
-    let store = PostgresStore::new(pool_of(config.clone(), 2), config, table.table.clone())
-        .with_clock(clock.clone());
+    let store = PostgresStore::from_source(
+        pool_of(config.clone(), 2),
+        config,
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    )
+    .with_clock(clock.clone());
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
@@ -263,12 +276,9 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     let held = table.hold("held").await;
     table.append("later").await;
     let clock = StepClock::new(Duration::ZERO);
-    let store = PostgresStore::new(
-        pool_of(cluster_config(), 2),
-        cluster_config(),
-        table.table.clone(),
-    )
-    .with_clock(clock.clone());
+    let pool = pool_of(cluster_config(), 2);
+    let store = PostgresStore::from_source(pool, cluster_config(), NoTls, table.table.clone())
+        .with_clock(clock.clone());
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;

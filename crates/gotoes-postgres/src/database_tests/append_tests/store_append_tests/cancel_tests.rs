@@ -59,7 +59,12 @@ async fn locked_store_through(
 ) -> (AppendTable, PostgresStore, Pool, Client) {
     let table = AppendTable::new(prefix).await;
     let pool = pool_from(config, 1);
-    let store = PostgresStore::new(pool.clone(), cluster_config(), table.table.clone());
+    let store = PostgresStore::from_source(
+        pool.clone(),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
     store
         .add_event(batch_params("before", "stored"))
         .await

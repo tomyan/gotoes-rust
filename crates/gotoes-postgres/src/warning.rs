@@ -11,6 +11,10 @@ use gotoes::Seq;
 use crate::TableName;
 use crate::driver_error::cause_text;
 
+mod listen;
+
+pub use listen::{ListenFailure, ListenStage};
+
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +51,10 @@ pub enum Warning {
     /// a write; reads go on without it. Handed on once per store. Go:
     /// `warnCheckpointRefusedOnce`'s `slog.Warn`.
     CheckpointRefused(CheckpointRefusal),
+    /// The store's `LISTEN` connection could not be opened, was lost, or
+    /// could not be opened again; live streams go on reading at the
+    /// reader's 100 ms poll. Go: the listener's `slog.Warn` calls.
+    ListenFailed(ListenFailure),
 }
 
 impl fmt::Display for Warning {
@@ -55,6 +63,7 @@ impl fmt::Display for Warning {
             Self::NotifyFailed(failure) => fmt::Display::fmt(failure, formatter),
             Self::FillRefused(refused) => fmt::Display::fmt(refused, formatter),
             Self::CheckpointRefused(refused) => fmt::Display::fmt(refused, formatter),
+            Self::ListenFailed(failure) => fmt::Display::fmt(failure, formatter),
         }
     }
 }

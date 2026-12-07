@@ -45,7 +45,12 @@ fn pool_from(config: tokio_postgres::Config, size: usize) -> Pool {
 /// A store on `table`'s table on a pool of one connection, and the pool.
 fn store_on(table: &AppendTable) -> (PostgresStore, Pool) {
     let pool = pool_from(cluster_config(), 1);
-    let store = PostgresStore::new(pool.clone(), cluster_config(), table.table.clone());
+    let store = PostgresStore::from_source(
+        pool.clone(),
+        cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
     (store, pool)
 }
 

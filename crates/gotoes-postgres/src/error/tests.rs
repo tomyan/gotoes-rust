@@ -61,16 +61,16 @@ fn given_each_refused_table_name_then_its_kind_is_other_alone_and_in_the_crate_e
 #[test]
 fn given_the_two_duplicates_then_each_has_go_s_text_its_kind_and_its_stored_sequence() {
     let seq = Seq::try_from(7).expect("a sequence");
-    let stored = Error::EventAlreadyExists { seq: Some(seq) };
-    let repeated = Error::EventAlreadyExists { seq: None };
-    let conflict = Error::IdempotencyConflict {
-        seq: Some(seq),
-        reason: IdempotencyConflictReason::PayloadDiffers,
-    };
-    let repeated_conflict = Error::IdempotencyConflict {
-        seq: None,
-        reason: IdempotencyConflictReason::SchemaTypeDiffers,
-    };
+    let stored = Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(Some(seq)));
+    let repeated = Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(None));
+    let conflict = Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+        Some(seq),
+        IdempotencyConflictReason::PayloadDiffers,
+    ));
+    let repeated_conflict = Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+        None,
+        IdempotencyConflictReason::SchemaTypeDiffers,
+    ));
 
     let all = [&stored, &repeated, &conflict, &repeated_conflict];
 
@@ -152,10 +152,10 @@ fn given_an_append_failure_then_the_public_error_keeps_its_text_source_and_kind(
 // error carries neither.
 #[test]
 fn given_each_error_then_its_conflict_reason_and_batch_position_are_what_it_holds() {
-    let conflict = Error::IdempotencyConflict {
-        seq: None,
-        reason: IdempotencyConflictReason::PayloadDiffers,
-    };
+    let conflict = Error::IdempotencyConflict(gotoes::IdempotencyConflict::new(
+        None,
+        IdempotencyConflictReason::PayloadDiffers,
+    ));
     let reference = Error::from(AppendError::new(Failure::Prepare {
         position: 3,
         source: SeqRefError::MarkerMissing {
@@ -166,7 +166,7 @@ fn given_each_error_then_its_conflict_reason_and_batch_position_are_what_it_hold
     let taken = Error::from(AppendError::new(Failure::SequenceTakenOnEveryAttempt {
         lost: Vec::new(),
     }));
-    let stored = Error::EventAlreadyExists { seq: None };
+    let stored = Error::EventAlreadyExists(gotoes::EventAlreadyExists::new(None));
     let all = [&conflict, &reference, &taken, &stored];
     assert_eq!(
         all.map(StoreError::conflict_reason),

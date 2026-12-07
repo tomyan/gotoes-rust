@@ -13,6 +13,8 @@ use gotoes::{
 };
 
 use super::PostgresStore;
+use super::lifecycle::Serving;
+use crate::live_stream::LiveStream;
 use crate::ordered_reader::{OrderedReader, Selection};
 use crate::query_stream::Refusal;
 use crate::{ConnectionSource, Error, QueryStream};
@@ -39,12 +41,15 @@ where
     /// A historical query reads as its stream is polled. A start at the
     /// latest event of a schema type reads each branch's boundary first,
     /// unless the read has `at_least`, which reads them at its first poll,
-    /// after its check. A live query is refused with
-    /// [`Error::StoreNotStarted`]: the store has no `start` yet.
+    /// after its check. A live query reads the shared reader's buffer, and
+    /// the table below it; before `start` it is refused with
+    /// [`Error::StoreNotStarted`], after `close` with
+    /// [`Error::StoreClosed`], and once the reader has failed with its
+    /// failure.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
         match options.delivery {
             Delivery::Historical(_) => self.historical(filters, options).await,
-            Delivery::Live => QueryStream::refused(Refusal::NotStarted),
+            Delivery::Live => self.live(filters, options),
             _ => QueryStream::refused(Refusal::NotSupported("this delivery")),
         }
     }
@@ -100,6 +105,46 @@ where
             }
         }
         QueryStream::reading(OrderedReader::new(self.handle(), selection))
+    }
+}
+
+impl<S, C> PostgresStore<S, C>
+where
+    S: ConnectionSource + Clone + 'static,
+    C: Clock + Clone + 'static,
+{
+    /// A live query's stream, its time start resolved and rounded, its
+    /// bound fixed now when its start needs one. Go: the live half of
+    /// `QueryEvents`, `liveRefusal` and `createLiveStream`.
+    fn live(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
+        let (reader, closed) = match self.serving() {
+            Serving::NotStarted => return QueryStream::refused(Refusal::NotStarted),
+            Serving::Closed => return QueryStream::refused(Refusal::Closed),
+            Serving::Reader(reader, closed) => (reader, closed),
+        };
+        if let Some(failure) = reader.failed() {
+            return QueryStream::refused(Refusal::Read(failure));
+        }
+        let options = options.resolve_time_start(self.parts.clock.now());
+        let start = crate::round_time::round_time_start(options.start);
+        let (Start::Beginning
+        | Start::AfterSeq(_)
+        | Start::Time(_)
+        | Start::Now
+        | Start::LatestOfSchemaType(_)
+        | Start::LatestN(_)) = start
+        else {
+            return QueryStream::refused(Refusal::NotSupported("this start"));
+        };
+        let selection = Selection {
+            filters,
+            start,
+            to_seq: options.to_seq,
+            at_least: None,
+            boundaries: None,
+        };
+        let table = OrderedReader::new(self.handle(), selection);
+        QueryStream::live(LiveStream::new(reader, table, closed))
     }
 }
 
