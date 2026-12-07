@@ -1,3 +1,104 @@
+Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
+Verdict: fail
+
+Cold review of slice T16, third round, a confirm pass (base
+319daa71349690fd3cf324bad9e5ef0c3bbfba0e, Go reference gotoesdev/gotoes
+d9c89c7, `internal/eventclient`). `git diff f188774 c722ac3` was read line
+by line, and the whole slice (`git diff 319daa7 c722ac3`) was checked again.
+
+## What was checked
+
+- `scripts/check full` at c722ac3: exit 0 ("full gate passed", 2418 tests
+  in 27.4 s). A first run failed with exit 1: the test stage hit its 30 s
+  limit (2296 of 2418 tests run, the rest cancelled by the signal, none
+  failed) while another agent's build was using the machine's four CPUs
+  (load average 6.8, later 10.2). The second run, under the same load,
+  passed. This is not a finding about the slice, but the suite is near its
+  limit under load.
+- Scope: the slice changes only `crates/gotoes-client/tests/client/*.rs`,
+  `TIDY.md` and `reviews/T16/`. Commits are `test:` and `docs:`. 3b6f3f8
+  names the Go commit. No library code, public item or `MAPPING.md` row
+  changes.
+- The second-round finding is fixed. `Reserved`'s comment
+  (support.rs:186-202) now says that `new`'s socket is bound without
+  SO_REUSEADDR, and that `reusable`'s and `Server::stop`'s are bound with
+  it. This holds for the code: `bound(.., false)` at support.rs:207 and
+  `bound(.., true)` at support.rs:213 and 144. "A bind to port 0 is never
+  given a port that a socket holds" holds for Linux with the default
+  `ip_autobind_reuse` of 0. Under that setting, `inet_csk_find_open_port`
+  treats a port held by a socket that is not listening as in conflict, even
+  when both sockets set SO_REUSEADDR. Finding 1 is about the last sentence.
+- Each of the six round-2 variants was applied by itself to
+  `crates/gotoes-client/src/stream/live.rs` in a scratch worktree of
+  c722ac3, using the diff that `reviews/T16/adversary.md` gives for it.
+  The `client` target was then run. Each variant is refused, and only by
+  its new test:
+  - r01: `given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again`;
+  - r10: `given_an_open_answered_5xx_with_a_retry_deadline_of_1_s_then_it_is_made_four_times`;
+  - r15: both `..._head_passes_the_request_timeout_then_it_is_made_again` tests;
+  - r16: `given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again`;
+  - r22: `given_an_open_whose_connection_closes_before_its_head_then_it_is_made_again`;
+  - r18: `given_a_reconnect_answered_429_then_the_stream_stops_at_it`.
+  The unmodified target passed 30 runs in a row.
+- I recomputed the figures in `live_failures.rs`'s comments. r01: 150 ms
+  for the body, then a 100 ms wait, 250 ms in all. r10: attempts at 0,
+  100, 300 and 700 ms. The next would come at 1.5 s, after the 1 s
+  deadline, which is counted from the first failure, at 0. r15: 2 s
+  (`Server::client`'s request timeout), then 100 ms. r16: 100 ms, then
+  2 s plus a 200 ms wait. r22: 100 ms. Each figure is right, and each test
+  asserts the approved behaviour (`MAPPING.md` line 1058: an open is made
+  again after no response or a 5xx until `retry_deadline`, and a reconnect
+  likewise without end; line 1033: the request timeout covers reading the
+  whole response).
+- r18 is class (c) only because the variant is a deliberate edit. The
+  behaviour its test pins down is not left open. Section 7, as
+  `stream.rs:110` and live.rs:174-175 restate it, ends the stream on any
+  error response that is not 5xx. So the test decides nothing that Go or
+  the rows leave open. The kind `rate_limited` in its body is not a
+  section 10 kind. The client accepts unknown kinds (`gotoes-protocol`'s
+  `error_body` tests), and the test checks only the status.
+- The module comment of `live_failures.rs` and the comment of each test
+  state what the test does.
+
+## Findings
+
+1. `crates/gotoes-client/tests/client/support.rs:199-202`: "`Server::stop`
+   binds the port before the closed connections release it, so the port
+   is not freed between the stop and the new server, provided the server
+   accepted a connection." This is also `TIDY.md:1057` (item 7): "holds the
+   port again before the closed connections release it only when the
+   server accepted one". Accepting a connection is not enough. A connection
+   holds the server's port after `stop` only if the server's side is still
+   open when `stop` closes it. That side then closes first and waits in
+   FIN_WAIT or TIME_WAIT. Some connections are not like that: the client
+   closed them first, and the server then closed its side before the stop.
+   The server's side of such a connection passes through LAST_ACK to CLOSED
+   and holds nothing. The client's TIME_WAIT is on the client's own port.
+   So a server whose accepted connections all ended that way frees its port
+   between the listener's close and the new bind, as a server with no
+   connection does.
+   How I know: a loopback check in the scratch directory
+   (`/tmp/claude-0/s/816780026977/scratchpad/cold/tw.py`) works as follows.
+   It binds a listener with SO_REUSEADDR, accepts one connection, closes
+   both ends and then the listener, and binds the port again without
+   SO_REUSEADDR. That bind succeeds ("port free") when the client closed
+   first. It fails with EADDRINUSE ("port held") when the server closed
+   first.
+   The one test that calls `stop` (live_errors.rs:294-307) holds its
+   connection open with `Piece::Hold`, so that test is not affected. The
+   statement in the comment is still untrue. My second-round report gave
+   the same condition in its closing remark ("a server stopped with no
+   connection ever accepted"), and item 7 took it from there. That remark
+   was not precise either.
+   Fix: give the condition as "provided a connection the server accepted is
+   still open when it stops", in both places.
+
+No other finding. No behaviour differs from Go or from the approved rows.
+No public item is added. No lint is relaxed. Every new wait has a deadline:
+the new tests use `within` (5 s), and each of their waits is shorter.
+
+# Second round, at f188774
+
 Commit: f18877425838f0075a82d4f8e1ba928951e1aad3
 Verdict: fail
 

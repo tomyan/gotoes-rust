@@ -1,16 +1,16 @@
-Commit: f18877425838f0075a82d4f8e1ba928951e1aad3
+Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
 Verdict: pass
 
-# Slice T16: fidelity review (second round)
+# Slice T16: fidelity review (third round)
 
 Base 319daa71349690fd3cf324bad9e5ef0c3bbfba0e. Go reference `/home/user/gotoes` at d9c89c7.
-The first round reviewed 15bc4ab and passed. Since then, 4e5110c (`test:`) adds four tests and changes `support.rs`, `retry.rs` and `live_timing.rs`. f188774 changes `TIDY.md` only.
-The slice still changes test files only: `crates/gotoes-client/tests/client/{live_errors,live_timing,query,read,retry,support}.rs`. It changes no library code.
-`cargo test -p gotoes-client --test client` at f188774, in a scratch worktree with its own target directory: 157 passed, 0 failed, 0 ignored. That is 153 at 15bc4ab plus the four new tests. The four new tests were also run five more times, and passed each time.
+The second round reviewed f188774 and passed. Since then, 3b6f3f8 (`test:`) adds `crates/gotoes-client/tests/client/live_failures.rs` with six tests, registers it in `main.rs`, and changes only a doc comment of `support::Reserved` in `support.rs`. 027d1ea and c722ac3 change `reviews/` and `TIDY.md` only.
+The slice still changes test files only: `crates/gotoes-client/tests/client/{live_errors,live_failures,live_timing,main,query,read,retry,support}.rs`. It changes no library code (`git diff 319daa7 c722ac3 -- crates/gotoes-client/src` is empty).
+`cargo test -p gotoes-client --test client` at c722ac3, in a scratch worktree with its own target directory: 163 passed, 0 failed, 0 ignored. That is 157 at f188774 plus the six new tests. The six new tests were run five more times, and passed each time.
 
 ## Go tests of `internal/eventclient` at d9c89c7
 
-The diff from 319daa7 to f188774 does not touch `append.rs`, `live.rs` or `query_request.rs`. In `read.rs` and `query.rs` it is unchanged since 15bc4ab. So every port that existed before the slice is still there unchanged. Go's test list at d9c89c7 is the same ten functions. None of them has table cases.
+The diff from 319daa7 to c722ac3 does not touch `append.rs`, `live.rs` or `query_request.rs`. In `read.rs` and `query.rs` it is unchanged since 15bc4ab. So every port that existed before the slice is still there unchanged. Go's test list at d9c89c7 is the same ten functions. None of them has table cases.
 
 | Go test | File | Status | Rust test |
 |---|---|---|---|
@@ -42,16 +42,21 @@ All lines that the diff from 319daa7 removes were checked. Each one is either ke
 | `support::Within` | `within` is now `within_for(5 s)`. The doc comment no longer claims 5 s exceeds every retry deadline. | Same 5 s bound for every existing caller. |
 | `support::Server` | The connection tasks now live in a `JoinSet` held by the accept task. `stop` aborts that task, which closes the listener and the connections, and then binds the port again with `SO_REUSEADDR`. | Helper only. Tests that never call `stop` behave as before: dropping a `JoinHandle` does not abort its task. |
 | `support::Reserved` | `new` is now `bound(addr 0, reuse false)`, which is what it did before. `reusable` and `bound` are added. | `new` is unchanged, so slice T14's port-hijack guard holds for every existing caller. |
+| `support::Reserved` doc comment (3b6f3f8) | Comment only: states that `reusable` and `Server::stop` bind with `SO_REUSEADDR`, and what that allows. | No code changed. Not weakened. |
 
 ## New assertions and what supports them
 
-First-round rows (n01, n02, n03, n07, n11, n12, n13) are unchanged since 15bc4ab. Their support is as stated in the first-round report: the retries row, the §7 row, the `Settings` row and `PLAN.md` decision 63. The four tests added by 4e5110c:
+The rows of the first two rounds (n01, n02, n03, n07, n11, n12, n13; q01, q02, q03, q08) are unchanged since f188774, and their support is as stated in the earlier reports: `MAPPING.md`'s retries row, the §7 live stream row, the §2/§9 `Settings` row and `PLAN.md` decision 63. The six tests added by 3b6f3f8 (`live_failures.rs`):
 
-| Assertion (survivor) | Support |
-|---|---|
-| A live stream open on a server that stops after event 1 reads event 2 from a server started 250 ms later on the same port. The new connection is made 300 ms after the stop (refused at 100 ms), with `Last-Event-ID: 1` (q01). | §7 row: a connection that "breaks" is made again "with `Last-Event-ID` holding the last `id` received". The first wait is 100 ms, reset "after a connection that sent a frame with an `id`", then doubled. Reconnecting "goes on without end while the server is not reached". |
-| An open answered 503 under a retry deadline of 12 s has gaps 100, 200, 400, 800, 1600, 3200 and 5000 ms, which is 8 attempts (q02). | §7 row: the open is made again after "a 5xx error response ... as slice K1's retries, until `retry_deadline`". Retries row: "100 ms, doubling to at most 5 s; no attempt starts once `retry_deadline` has passed since the first". Checked by hand: the next start would be 16.3 s, which is past 12 s. |
-| A reconnect answered 503 whose body stalls is made again 2.2 s after it started: the test client's 2 s request timeout, then a 200 ms wait (q03). | §7 row: a reconnect answered 5xx is made again without end. The wait doubles from 100 ms because the stalled attempt sent no `id`. The 2 s deadline on the error body rests on the `Settings` row ("from sending the request to reading the whole response"). The first round noted this same point for n07, and `TIDY.md` "2026-12-07, slice T16" item 5 now records it for the lead. It is wording, not a behaviour in doubt. |
-| An open whose first attempt is answered 503 at 600 ms, under a 500 ms retry deadline, is not made again. Its `Error::Refused` is returned at 600 ms (q08). | Retries row: "no attempt starts once `retry_deadline` has passed since the first", meaning the start of the first attempt. §7 row: "then the last failure is the stream's first item". |
+| Test (survivor) | Assertion | Support |
+|---|---|---|
+| `given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` (r01) | An open answered 503 whose body stalls, with a request timeout of 150 ms, is made again 250 ms after it started, and the stream then reads event 1 to its end. | §7 row: "Opening is made again after an attempt with no response, a 5xx error response, ..." with K1's waits (first wait 100 ms, retries row). The deadline on the error body rests on the `Settings` row ("from sending the request to reading the whole response"; the §6 row reads a refusal "as slice K1 reads a response"). This is the same reading as n07 and q03, recorded in `TIDY.md` "2026-12-07, slice T16" item 5. |
+| `given_an_open_answered_5xx_with_a_retry_deadline_of_1_s_then_it_is_made_four_times` (r10) | Under a retry deadline of 1 s, an open answered 503 each time has gaps 100, 200 and 400 ms (attempts at 0, 100, 300, 700 ms), and the stream's first item is `Error::Refused`. | Retries row: "no attempt starts once `retry_deadline` has passed since the first"; the next start would be 1.5 s, past 1 s. §7 row: "then the last failure is the stream's first item". Checked by hand. |
+| `given_an_open_whose_head_passes_the_request_timeout_then_it_is_made_again` (r15) | An open whose 503 head arrives after 3 s is cut at the test client's 2 s request timeout and made again 100 ms later (gap 2.1 s), within a 3 s retry deadline. | §7 row: "Each attempt has `Settings::request_timeout` up to the response's status and headers"; an attempt with no response is made again. The test client's 2 s is `support.rs:167`. |
+| `given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` (r15, r16) | After a connection that sent `id` 1 and closed, the reconnect comes 100 ms later; its head passes 2 s, and the next attempt comes 200 ms after that (gap 2.2 s); the stream resumes with event 2. | §7 row: the per-attempt deadline applies to each attempt; a connection that closes without `gotoes.stream_end` is made again "after waiting 100 ms, doubling to at most 5 s, the wait starting at 100 ms again after a connection that sent a frame with an `id`"; reconnecting "goes on without end while the server is not reached". The timed-out attempt sent no `id`, so the wait doubles to 200 ms. |
+| `given_a_reconnect_answered_429_then_the_stream_stops_at_it` (r18) | A reconnect answered 429 yields `Error::Refused` with status 429 after event 1, and no further request is made (two requests in all). | §7 row: "an error response that is not 5xx" is "an error after which the stream reads nothing more"; section 7's client "gives up only on an error response that is not 5xx". `Error::Refused` for an error response is K1's reading. |
+| `given_an_open_whose_connection_closes_before_its_head_then_it_is_made_again` (r22) | An open whose connection is closed with no answer (`Step::Hang`) is made again 100 ms later, and the stream reads event 1. | §7 row: opening is made again after "an attempt with no response"; retries row: first wait 100 ms. |
 
-None of these assertions goes beyond Go, the approved rows or the `PLAN.md` decisions. Each new test names the adversary survivor it refuses (`reviews/T16/adversary.md`). None claims a Go origin.
+None of these assertions goes beyond Go, `PROTOCOL.md` section 7 as the approved rows quote it, the approved `MAPPING.md` rows or the `PLAN.md` decisions. Go's client has no retry or reconnect, so no Go test covers them, and none of the six claims a Go origin; each names the adversary survivor it refuses. `PROTOCOL.md` is not in this environment; its section 7 numbers were read from the rows that quote them.
+
+Missing: none. Weakened: none. Unsupported assertions: none.

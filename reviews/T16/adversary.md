@@ -1,7 +1,86 @@
-Commit: f18877425838f0075a82d4f8e1ba928951e1aad3
-Verdict: capped
+Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
+Verdict: pass
 
-# Adversary review of slice T16, round 2
+# Adversary review of slice T16, confirm pass
+
+Base 319daa7 (origin/main), commit c722ac3. This is not a third round: the
+two rounds are spent (round 2 at f188774, verdict `capped`), and this pass
+writes no new variants. Since f188774, commit 3b6f3f8 adds
+`crates/gotoes-client/tests/client/live_failures.rs` (six tests) and
+changes only a comment in `support.rs`; c722ac3 changes `TIDY.md`. No file
+in `crates/gotoes-client/src` changes.
+
+I worked in a scratch worktree at c722ac3 with its own target directory and
+`CARGO_BUILD_JOBS=4`. The baseline, `timeout 1200 cargo nextest run
+--workspace --no-fail-fast`, passed all 2418 tests. I applied each
+survivor of every round, one at a time, with the diff kept from its round
+(`reviews/T14/adversary.md`, round 1 and round 2 below), and ran
+`timeout 900 cargo nextest run -p gotoes-client --no-fail-fast` (201
+tests). Each variant built and failed only on test assertions. The
+worktree's source was restored after each one.
+
+## Survivors of every round at c722ac3
+
+| Variant | Round, class | Refused at c722ac3 by |
+|---|---|---|
+| n01 live open waits, then checks the retry deadline | T14, (a) | `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again`, `live_errors::given_an_error_response_whose_body_stops_partway_then_it_is_a_timeout_one_request_timeout_after_the_request`, `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline` |
+| n02 live wait doubled with no 5 s bound | T14, (a) | `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s`, `live_timing::given_eight_reconnects_that_fail_one_after_another_then_the_waits_double_to_5_s` |
+| n03 retry wait doubled with no 5 s bound | T14, (a) | `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` |
+| n07 error body read with no deadline | T14, (a) | `live_errors::given_an_error_response_whose_body_stops_partway_...`, `query::given_a_refusal_whose_body_stops_partway_...`, `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again`, `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| n11 attempt deadline `max` in place of the sum | T14, (a) | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum`, `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout` |
+| n12 the wait counted twice | T14, (a) | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum` |
+| n13 a live connect failure ends the stream | T14, (a) | `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens`, `live_errors::given_no_server_until_later_then_the_live_stream_opens_once_it_listens` |
+| q01 a connect failure on a reconnect ends the stream | 1, (a) | `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens` |
+| q02 live open's wait doubled with no 5 s bound | 1, (a) | `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s` |
+| q03 a transport failure reading a 5xx body ends the live stream | 1, (a) | `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again`, `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| q08 live open counts the retry deadline from the first failure | 1, (a) | `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again` |
+| r01 a stalled 5xx body ends the open | 2, (a) | `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| r10 the open checks its deadline with the wait after next | 2, (a) | `live_failures::given_an_open_answered_5xx_with_a_retry_deadline_of_1_s_then_it_is_made_four_times` |
+| r15 a head that times out on a live connect ends the stream | 2, (a) | `live_failures::given_an_open_whose_head_passes_the_request_timeout_then_it_is_made_again`, `live_failures::given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` |
+| r16 r15 on a reconnect only | 2, (a) | `live_failures::given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` |
+| r18 a 429 on a live connect is retried | 2, (c) | `live_failures::given_a_reconnect_answered_429_then_the_stream_stops_at_it` |
+| r22 a connection closed before its head ends the open | 2, (a) | `live_failures::given_an_open_whose_connection_closes_before_its_head_then_it_is_made_again` |
+
+No survivor of class (a) or (b) remains. The one class (c) survivor, r18,
+is also refused now.
+
+## The new tests themselves
+
+I compared each test in `live_failures.rs` with my round-2 probe of the
+same name (kept in the scratch directory, not committed). Each has the
+same steps, settings and assertions:
+
+- r01: `Step::Stalled(503)`, then a good connection, with a request timeout
+  of 150 ms. The stream reads [1], and the gaps are [250 ms].
+- r10: 503s with a retry deadline of 1 s. The open fails with
+  `Error::Refused`, and the gaps are [100, 200, 400] ms.
+- r15: `Step::Late(3 s, 503)`, then a good connection, with a retry
+  deadline of 3 s. The stream reads [1], and the gaps are [2100 ms].
+- r16: a connection, `Step::Late(3 s, 503)`, then a good connection. The
+  stream reads [1, 2], and the gaps are [100 ms, 2200 ms].
+- r22: `Step::Hang`, then a good connection. The stream reads [1], and the
+  gaps are [100 ms].
+- r18: a connection, `Step::Reply(429)`, then a good connection. The
+  probe asserted `Error::Refused` and 2 requests. The test also asserts
+  that the refusal's status is 429, so it is stricter than the probe. Its
+  body is a `rate_limited` error, not the probe's `FORBIDDEN` body, which
+  does not change what the test refuses.
+
+None is weaker than its probe. On the clean tree, the six tests in
+`live_failures` passed in each of 10 repeated runs.
+
+The test for r18 refuses one status of 400 to 499. A table over several
+such statuses, which round 2 suggested, would refuse a variant that
+singles out another status (for example 408). That variant would be of
+class (c), like r18, and does not affect the verdict.
+
+## Class (c) variants that passed
+
+None at c722ac3. r18 (round 2, class (c)) is refused by
+`live_failures::given_a_reconnect_answered_429_then_the_stream_stops_at_it`.
+
+# Round 2 (at f188774, verdict capped)
+
 
 Base 319daa7 (origin/main), commit f188774. Since round 1 (15bc4ab), commit
 4e5110c adds tests to `live_errors.rs`, `live_timing.rs` and `retry.rs`,
