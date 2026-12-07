@@ -16,26 +16,39 @@ use gotoes::{Event, EventStore, Filter, QueryOptions, StreamEvent};
 use gotoes_protocol::{ErrorBody, ErrorKind, QueryRequest};
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
+use http::request::Parts;
 use serde::Serialize;
 
+use super::authorised::{identify, read_access};
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
+use super::visible::Visible;
 use crate::one_line::one_line;
 use crate::routes::Shared;
 
 /// Answers a historical query. A refusal of the request, and an error that
 /// is the stream's first item, are error responses; once the first line is
-/// sent, an error is the last line.
+/// sent, an error is the last line. On an authorised server the caller is
+/// resolved first (401), and the query runs with the caller's read scope
+/// narrowed by the request's filters (403 when refused), its events passed
+/// through the scope's filter/map.
 pub(crate) async fn query<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
+    head: Parts,
     body: Body,
 ) -> Response {
-    let (filters, options) = match read_query(body, shared.limits.max_body_bytes.get()).await {
-        Ok(query) => query,
+    let opened = async {
+        let caller = identify(&shared, &head).await?;
+        let (filters, options) = read_query(body, shared.limits.max_body_bytes.get()).await?;
+        let access = read_access(caller.as_ref(), filters).await?;
+        let events = shared.store.query_events(access.filters, options).await;
+        Ok(Visible::new(events, access.filter_map))
+    };
+    let mut events = match opened.await {
+        Ok(events) => Box::pin(events),
         Err(body) => return error_response(&body),
     };
-    let mut events = Box::pin(shared.store.query_events(filters, options).await);
     let first = poll_fn(|context| events.as_mut().poll_next(context)).await;
     if let Some(Err(error)) = &first {
         return error_response(&store_error_body(error, Request::Single));

@@ -1,3 +1,27 @@
+src/caller.rs: pub trait CallerResolver: Send + Sync {
+src/caller.rs: type Caller: Send + Sync + 'static;
+src/caller.rs: type Error: std::error::Error + Send + Sync + 'static;
+src/caller.rs: fn resolve_caller(
+src/caller.rs: &self,
+src/caller.rs: request: &Parts,
+src/caller.rs: ) -> impl Future<Output = Result<Self::Caller, Self::Error>> + Send;
+src/caller.rs: #[derive(Clone, Copy)]
+src/caller.rs: pub struct CallerFn<F>(F);
+src/caller.rs: pub fn caller_fn<F, Fut, C, E>(f: F) -> CallerFn<F>
+src/caller.rs: where
+src/caller.rs: F: Fn(&Parts) -> Fut + Send + Sync,
+src/caller.rs: Fut: Future<Output = Result<C, E>> + Send,
+src/caller.rs: C: Send + Sync + 'static,
+src/caller.rs: E: std::error::Error + Send + Sync + 'static,
+src/caller.rs: {
+src/caller.rs: impl<F, Fut, C, E> CallerResolver for CallerFn<F>
+src/caller.rs: where
+src/caller.rs: F: Fn(&Parts) -> Fut + Send + Sync,
+src/caller.rs: Fut: Future<Output = Result<C, E>> + Send,
+src/caller.rs: C: Send + Sync + 'static,
+src/caller.rs: E: std::error::Error + Send + Sync + 'static,
+src/caller.rs: {
+src/caller.rs: impl<F> fmt::Debug for CallerFn<F> {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
@@ -10,6 +34,7 @@ src/error.rs: impl From<ZeroDurationError> for Error {
 src/frame.rs: pub const HEARTBEAT_FRAME: &[u8] = b": heartbeat\n\n";
 src/frame.rs: #[must_use]
 src/frame.rs: pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
+src/lib.rs: pub use caller::{CallerFn, CallerResolver, caller_fn};
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use frame::{HEARTBEAT_FRAME, event_frame};
 src/lib.rs: pub use limits::RequestLimits;
@@ -17,6 +42,7 @@ src/lib.rs: pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 src/lib.rs: pub use observability::{CloseReason, Observation, ObservationKind};
 src/lib.rs: pub use server::Server;
 src/lib.rs: pub use settings::StreamSettings;
+src/lib.rs: pub use write_timeout::{WriteTimeoutIo, WriteTimeoutListener};
 src/limits.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/limits.rs: #[non_exhaustive]
 src/limits.rs: pub struct RequestLimits {
@@ -87,11 +113,33 @@ src/server.rs: pub fn with_limits(self, limits: RequestLimits) -> Self {
 src/server.rs: #[must_use]
 src/server.rs: pub fn with_stream_settings(self, settings: StreamSettings) -> Self {
 src/server.rs: #[must_use]
+src/server.rs: pub fn with_authorisation<I, R, W, O>(
+src/server.rs: self,
+src/server.rs: caller: I,
+src/server.rs: read_scope: R,
+src/server.rs: write_scope: W,
+src/server.rs: origin: O,
+src/server.rs: ) -> Self
+src/server.rs: where
+src/server.rs: I: CallerResolver + 'static,
+src/server.rs: R: ReadScopeResolver<I::Caller> + 'static,
+src/server.rs: R::FilterMap: 'static,
+src/server.rs: W: WriteScopeResolver<I::Caller> + 'static,
+src/server.rs: O: OriginResolver<I::Caller> + 'static,
+src/server.rs: {
+src/server.rs: #[must_use]
+src/server.rs: pub fn with_observer<F>(self, observer: F) -> Self
+src/server.rs: where
+src/server.rs: F: Fn(&Parts, Observation) + Send + Sync + 'static,
+src/server.rs: {
+src/server.rs: #[must_use]
 src/server.rs: pub fn limits(&self) -> RequestLimits {
 src/server.rs: #[must_use]
 src/server.rs: pub fn stream_settings(&self) -> &StreamSettings {
 src/server.rs: impl<S: EventStore + HealthReporter + 'static> Server<S> {
 src/server.rs: pub fn into_router(self) -> Router {
+src/server.rs: #[must_use]
+src/server.rs: pub fn write_timeout_listener<L: Listener>(&self, listener: L) -> WriteTimeoutListener<L> {
 src/server.rs: impl<S> Clone for Server<S> {
 src/server.rs: impl<S> fmt::Debug for Server<S> {
 src/settings.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,3 +159,14 @@ src/settings.rs: pub const fn with_max_connection_duration(mut self, limit: NonZ
 src/settings.rs: #[must_use]
 src/settings.rs: pub const fn with_write_timeout(mut self, limit: NonZeroDuration) -> Self {
 src/settings.rs: impl Default for StreamSettings {
+src/write_timeout.rs: #[derive(Debug)]
+src/write_timeout.rs: pub struct WriteTimeoutListener<L> {
+src/write_timeout.rs: impl<L> WriteTimeoutListener<L> {
+src/write_timeout.rs: impl<L: Listener> Listener for WriteTimeoutListener<L> {
+src/write_timeout.rs: pub struct WriteTimeoutIo<T> {
+src/write_timeout.rs: impl<T> WriteTimeoutIo<T> {
+src/write_timeout.rs: #[must_use]
+src/write_timeout.rs: pub const fn get_ref(&self) -> &T {
+src/write_timeout.rs: impl<T> fmt::Debug for WriteTimeoutIo<T> {
+src/write_timeout.rs: impl<T: AsyncRead + Unpin> AsyncRead for WriteTimeoutIo<T> {
+src/write_timeout.rs: impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {

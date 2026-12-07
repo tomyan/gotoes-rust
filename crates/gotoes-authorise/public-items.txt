@@ -1,4 +1,5 @@
 ClientFilters
+EmptyOriginActor
 EmptyScope
 Error
 EventFilterMap

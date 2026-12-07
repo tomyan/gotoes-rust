@@ -11,7 +11,7 @@ mod tests;
 
 use gotoes::{EventParams, Origin};
 
-pub(crate) use refusal::EmptyOriginActor;
+pub use refusal::EmptyOriginActor;
 pub use refusal::EmptyScope;
 
 /// The routing fields of an append, as the caller gave them. They carry no
@@ -165,14 +165,7 @@ impl WriteGrant {
     /// # Errors
     ///
     /// [`EmptyOriginActor`] when the origin's actor is the empty string.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `EmptyOriginActor` is used only here, so rustc does not report it either"
-        )
-    )]
-    pub(crate) fn authorise<P>(
+    pub fn stamp<P>(
         &self,
         mut params: EventParams<P>,
         origin: Origin,

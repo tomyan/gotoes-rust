@@ -133,7 +133,7 @@ src/lib.rs: pub use resolvers::{
 src/lib.rs: OriginFn, OriginResolver, ReadScopeFn, ReadScopeResolver, WriteScopeFn, WriteScopeResolver,
 src/lib.rs: origin_fn, read_scope_fn, write_scope_fn,
 src/lib.rs: };
-src/lib.rs: pub use write_scope::{EmptyScope, WriteGrant, WriteIntent};
+src/lib.rs: pub use write_scope::{EmptyOriginActor, EmptyScope, WriteGrant, WriteIntent};
 src/read_filters/refusal.rs: #[non_exhaustive]
 src/read_filters/refusal.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/read_filters/refusal.rs: pub enum ReadFilterError {
@@ -235,6 +235,13 @@ src/write_scope/refusal.rs: pub struct EmptyScope;
 src/write_scope/refusal.rs: impl fmt::Display for EmptyScope {
 src/write_scope/refusal.rs: impl std::error::Error for EmptyScope {}
 src/write_scope/refusal.rs: impl StoreError for EmptyScope {
+src/write_scope/refusal.rs: #[non_exhaustive]
+src/write_scope/refusal.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/write_scope/refusal.rs: pub struct EmptyOriginActor;
+src/write_scope/refusal.rs: impl fmt::Display for EmptyOriginActor {
+src/write_scope/refusal.rs: impl std::error::Error for EmptyOriginActor {}
+src/write_scope/refusal.rs: impl StoreError for EmptyOriginActor {
+src/write_scope.rs: pub use refusal::EmptyOriginActor;
 src/write_scope.rs: pub use refusal::EmptyScope;
 src/write_scope.rs: #[non_exhaustive]
 src/write_scope.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -260,3 +267,8 @@ src/write_scope.rs: #[must_use]
 src/write_scope.rs: pub fn scope(&self) -> &str {
 src/write_scope.rs: #[must_use]
 src/write_scope.rs: pub fn namespace(&self) -> Option<&str> {
+src/write_scope.rs: pub fn stamp<P>(
+src/write_scope.rs: &self,
+src/write_scope.rs: mut params: EventParams<P>,
+src/write_scope.rs: origin: Origin,
+src/write_scope.rs: ) -> Result<EventParams<P>, EmptyOriginActor> {

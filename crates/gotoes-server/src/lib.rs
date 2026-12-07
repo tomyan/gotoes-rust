@@ -9,7 +9,8 @@
 //! and the store's health ([`Server`]), the server's limits of section 11,
 //! and the parts of `sse` that need no HTTP: the frames, the observation
 //! values and the settings.
-//! Authorisation comes in a later slice.
+//! With [`Server::with_authorisation`] every route but health is
+//! authorised by the four resolvers an application supplies.
 //!
 //! # Examples
 //!
@@ -28,8 +29,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod caller;
 mod error;
 mod frame;
+mod gate;
 mod limits;
 mod non_zero_duration;
 mod observability;
@@ -41,7 +44,9 @@ mod server;
 mod settings;
 #[cfg(test)]
 mod table_tests;
+mod write_timeout;
 
+pub use caller::{CallerFn, CallerResolver, caller_fn};
 pub use error::Error;
 pub use frame::{HEARTBEAT_FRAME, event_frame};
 pub use limits::RequestLimits;
@@ -49,3 +54,4 @@ pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 pub use observability::{CloseReason, Observation, ObservationKind};
 pub use server::Server;
 pub use settings::StreamSettings;
+pub use write_timeout::{WriteTimeoutIo, WriteTimeoutListener};

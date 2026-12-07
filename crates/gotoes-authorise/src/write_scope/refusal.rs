@@ -38,11 +38,30 @@ impl StoreError for EmptyScope {
     }
 }
 
-/// The refusal of a resolved origin whose actor is the empty string.
-/// `Display` gives Go's text after the prefix `origin resolution failed: `
-/// (`authorise/client.go:115-117`).
+/// The refusal of a resolved origin whose actor is the empty string, by
+/// [`WriteGrant::stamp`](crate::WriteGrant::stamp).
+///
+/// `Display` gives Go's text after the prefix `origin resolution failed: `,
+/// which the caller writes (`authorise/client.go:115-117`).
+///
+/// # Examples
+///
+/// ```
+/// use gotoes::{EncodedPayload, EventParams, Origin};
+/// use gotoes_authorise::WriteGrant;
+/// use serde_json::value::RawValue;
+///
+/// // A carrier's quote, from an origin that names no actor.
+/// let data = RawValue::from_string(r#"{"carrier":"north"}"#.to_owned())?;
+/// let quote = EncodedPayload::new("quote_received_v1", data, Vec::new());
+/// let params = EventParams::new("delivery", "delivery-1", quote);
+/// let refusal = WriteGrant::new("carrier:north")?.stamp(params, Origin::new("")).unwrap_err();
+/// assert_eq!(refusal.to_string(), "origin actor is required");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct EmptyOriginActor;
+pub struct EmptyOriginActor;
 
 impl fmt::Display for EmptyOriginActor {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -51,3 +70,10 @@ impl fmt::Display for EmptyOriginActor {
 }
 
 impl std::error::Error for EmptyOriginActor {}
+
+/// Kind `Other`: no Go sentinel stands for it.
+impl StoreError for EmptyOriginActor {
+    fn kind(&self) -> StoreErrorKind {
+        StoreErrorKind::Other
+    }
+}

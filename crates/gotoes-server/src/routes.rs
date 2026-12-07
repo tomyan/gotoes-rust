@@ -4,9 +4,13 @@
 
 use std::sync::Arc;
 
-use crate::{RequestLimits, StreamSettings};
+use http::request::Parts;
+
+use crate::gate::Gate;
+use crate::{Observation, RequestLimits, StreamSettings};
 
 mod append;
+mod authorised;
 mod body;
 mod error_body;
 mod filter_limits;
@@ -15,9 +19,16 @@ mod parameter;
 mod query;
 mod read;
 mod stream;
+mod visible;
 
 #[cfg(test)]
 mod append_tests;
+#[cfg(test)]
+mod authorised_read_tests;
+#[cfg(test)]
+mod authorised_support_tests;
+#[cfg(test)]
+mod authorised_write_tests;
 #[cfg(test)]
 mod batch_tests;
 #[cfg(test)]
@@ -46,13 +57,21 @@ pub(crate) use error_body::not_found;
 pub(crate) use health::health;
 pub(crate) use query::query;
 pub(crate) use read::{event, wait};
-pub(crate) use stream::stream;
+pub(crate) use stream::{LONGEST_WAIT, stream};
+pub(crate) use visible::{BoxError, BoxFuture, FilterMap};
 
-/// What every route reads. Phase C adds the authorisation resolvers here,
-/// so no route's signature changes.
+/// The observer the stream route reports to (`Server::with_observer`).
+pub(crate) type Observer = dyn Fn(&Parts, Observation) + Send + Sync;
+
+/// What every route reads.
 pub(crate) struct Shared<S> {
     pub(crate) store: Arc<S>,
     pub(crate) limits: RequestLimits,
-    /// The heartbeat and the maximum duration of a stream connection.
+    /// The heartbeat, the maximum duration and the write timeout of a
+    /// stream connection.
     pub(crate) stream: StreamSettings,
+    /// The resolvers, when the server is authorised.
+    pub(crate) authorisation: Option<Arc<dyn Gate>>,
+    /// The observer of stream connections, when one is set.
+    pub(crate) observer: Option<Arc<Observer>>,
 }

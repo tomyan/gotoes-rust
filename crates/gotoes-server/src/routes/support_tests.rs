@@ -92,6 +92,19 @@ pub(super) async fn send_within(
         .header("content-type", "application/json")
         .body(body.into())
         .expect("a request");
+    send_request_within(router, request, deadline).await
+}
+
+/// Sends `request` and reads the whole response.
+pub(super) async fn send_request(router: &Router, request: Request<Body>) -> Answer {
+    send_request_within(router, request, RESPONSE_DEADLINE).await
+}
+
+async fn send_request_within(
+    router: &Router,
+    request: Request<Body>,
+    deadline: Duration,
+) -> Answer {
     let read = async {
         let response = router.clone().oneshot(request).await.expect("an answer");
         let status = response.status();
