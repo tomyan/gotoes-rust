@@ -1,7 +1,15 @@
-Commit: 709fa091a72ff4686d22ce803fd93a78b88f3742
+Commit: fcc11be9ac6c69becf3459e3a10b07db41cabb4e
 Verdict: capped
 
 # Test adversary, slice T12, round 2 (the last round)
+
+Confirm at fcc11be (no new round): `git diff --stat 709fa09 fcc11be` lists
+only `PLAN.md`, `TIDY.md` and `reviews/T12/` (`adversary.md`, `cold.md`,
+`fidelity.md`), from the merge of main 63c571c that adds decisions 65 and
+66. No code or test changed, so the attempts and results below, made at
+709fa09, hold at fcc11be. `TIDY.md`, "2026-12-06, slice T12" item 7, names
+`reviews/T12/adversary.md` for K1, class (a), with the test that would
+refuse it. The verdict stays `capped`.
 
 Scope: the code changed since round 1 (`git diff 5f16a45 709fa09 -- crates`):
 gotoes-server's `src/frame.rs` (`start_frame`, `error_frame`,

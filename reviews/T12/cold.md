@@ -1,5 +1,27 @@
-Commit: 709fa091a72ff4686d22ce803fd93a78b88f3742
+Commit: fcc11be9ac6c69becf3459e3a10b07db41cabb4e
 Verdict: pass
+
+Second confirm pass of the cold review of slice T12, at fcc11be. It covers `git diff 709fa09 fcc11be`. The round at 709fa09 is kept below, as is its summary of the first round.
+
+## Third round (fcc11be)
+
+- **Scope.** `git diff --stat 709fa09 fcc11be` lists `PLAN.md`, `TIDY.md`, `reviews/T12/adversary.md`, `reviews/T12/cold.md` and `reviews/T12/fidelity.md`, and nothing else. No file under `crates/` or `scripts/` changed, nor `MAPPING.md` or `Cargo.lock`. Main's 63c571c changes only `PLAN.md` (2 lines added).
+- **Decision 66 agrees with the build.** It approves `wait_timeout` in `gotoes::StoreErrorKind`, paired with the protocol's `wait_timeout` in `ErrorKind::store_error_kind`, so that the store's own wait deadline is answered 408 (decision 55). The code at fcc11be does this:
+  - `StoreErrorKind::WaitTimeout` is at `crates/gotoes/src/error/store_error.rs:61`, and its `as_str` is `"wait_timeout"` (line 85).
+  - The pairing is at `crates/gotoes-protocol/src/error_body/kind.rs:166`, and its status is `StatusCode::REQUEST_TIMEOUT` (line 183).
+  - The server maps the kind to `ErrorKind::WaitTimeout` at `crates/gotoes-server/src/routes/error_body.rs:64`, and at `routes/read.rs:99`.
+  - The `MAPPING.md` rows at lines 80, 407, 433, 926 and 941 say the same.
+- **The new `TIDY.md` item 7** ("2026-12-06, slice T12") is accurate:
+  - `DEADLINE` is 5 s (`gotoes-testkit/src/contract/support.rs:24`) and `CLOSE_WAKE_BOUND` is 1 s (line 34).
+  - `lifecycle_close.rs:46` is the timeout on the blocked read.
+  - It matches `reviews/T12/adversary.md` K1, whose verdict is `capped` at fcc11be.
+- **The `PLAN.md` merge** adds decisions 65 and 66 after 64, with no conflict text left.
+- **Gate.** I ran `scripts/check full` at fcc11be. Exit 0, and the log ends `full gate passed` (`/tmp/claude-0/s/315819705380/scratchpad/my-full4.log`).
+
+No findings. The `MAPPING.md` rows still read `proposed` after decision 66. That is the state of every row in the file (607 of them), so this slice should not change it.
+
+## Second round (709fa09)
+
 
 Confirm pass of the cold review of slice T12. It covers `git diff 5f16a45 709fa09` in full, and `git diff origin/main...709fa09` where the new changes touch it. Go is at d9c89c7.
 

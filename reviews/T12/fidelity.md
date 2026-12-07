@@ -1,5 +1,11 @@
-Commit: 709fa091a72ff4686d22ce803fd93a78b88f3742
+Commit: fcc11be9ac6c69becf3459e3a10b07db41cabb4e
 Verdict: pass
+
+## Re-confirmation at fcc11be
+
+`git diff 709fa09 fcc11be` changes only `PLAN.md`, `TIDY.md` and `reviews/T12/` (`adversary.md`, `cold.md`, `fidelity.md`). It comes from the merge of `origin/main` at `63c571c`. No `.rs` file, `Cargo.toml`, `.config/` file, `MAPPING.md` or `scripts/` file changed, so every ported test and its assertions are as they were at 709fa09. The `PLAN.md` change adds decisions 65 and 66. Decision 65 approves slice E5's rows and touches no test of this slice. Decision 66 approves `StoreErrorKind::WaitTimeout` paired with the protocol's `wait_timeout`, so the founder has now approved the `wait_timeout` tests listed under "Rust tests that assert behaviour beyond Go", together with decision 55. The `TIDY.md` change adds item 7, the test adversary's survivor K1 in `gotoes-testkit`. K1 is a gap in the kit's self-tests, not a Go test that was lost or weakened. The verdict stays pass.
+
+The review at 709fa09 follows, unchanged.
 
 Fidelity review of slice T12, second round. It covers the changes since the first round passed at `5f16a45` (`git diff 5f16a45 709fa09`), against Go at `d9c89c7` (`/home/user/gotoes`). Row numbers are of `MAPPING.md` at 709fa09.
 
