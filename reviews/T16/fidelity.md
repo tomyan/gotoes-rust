@@ -1,7 +1,16 @@
-Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
+Commit: cdc87f1aa13a60cc2969c0205be29e01fa70b305
 Verdict: pass
 
-# Slice T16: fidelity review (third round)
+# Slice T16: fidelity review (fourth round)
+
+Base 319daa71349690fd3cf324bad9e5ef0c3bbfba0e. Go reference `/home/user/gotoes` at d9c89c7.
+
+The third round reviewed c722ac3 and passed. `git diff c722ac3 cdc87f1 -- crates/` changes only the doc comment of `support::Reserved` in `crates/gotoes-client/tests/client/support.rs` (lines 199-204): it now states that a connection the server accepted and still has open when `Server::stop` closes it holds the port until after the new bind, and that a connection the client closed first holds nothing. Outside `crates/`, the commits change `TIDY.md` and `reviews/T16/` only. No test function, assertion, helper body or library code changed, so the analysis of the third round below holds at cdc87f1 unchanged. Not built or run in this round, as instructed (another reviewer runs the gate).
+
+Missing: none. Weakened: none. Unsupported assertions: none.
+
+# Third-round analysis (at c722ac304dd0dc42d71f75b1fa2baa7486bb8c30)
+
 
 Base 319daa71349690fd3cf324bad9e5ef0c3bbfba0e. Go reference `/home/user/gotoes` at d9c89c7.
 The second round reviewed f188774 and passed. Since then, 3b6f3f8 (`test:`) adds `crates/gotoes-client/tests/client/live_failures.rs` with six tests, registers it in `main.rs`, and changes only a doc comment of `support::Reserved` in `support.rs`. 027d1ea and c722ac3 change `reviews/` and `TIDY.md` only.

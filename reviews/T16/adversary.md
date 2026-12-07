@@ -1,7 +1,56 @@
-Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
+Commit: cdc87f1aa13a60cc2969c0205be29e01fa70b305
 Verdict: pass
 
-# Adversary review of slice T16, confirm pass
+# Adversary review of slice T16, second confirm pass
+
+Base 319daa7 (origin/main), commit cdc87f1. This is not a third round: the
+two rounds are spent (round 2 at f188774, verdict `capped`), and this pass
+writes no new variants. Since c722ac3 (the first confirm pass, verdict
+pass), the only change under `crates/` is the doc comment on
+`support::Reserved` in `crates/gotoes-client/tests/client/support.rs`
+(`git diff c722ac3 cdc87f1 -- crates/`). No file in
+`crates/gotoes-client/src` and no test body changes.
+
+I worked in a scratch worktree at cdc87f1 with its own target directory
+and `CARGO_BUILD_JOBS=4`. The baseline, `timeout 1200 cargo nextest run
+-p gotoes-client --no-fail-fast`, passed all 201 tests. I applied each of
+the 17 survivors of every round, one at a time, with the diff kept from
+its round, and ran `timeout 900 cargo nextest run -p gotoes-client
+--no-fail-fast`. Each variant built (no compiler errors) and failed only on
+test assertions. The worktree's source was restored after each one, and
+the worktree was removed at the end.
+
+## Survivors of every round at cdc87f1
+
+| Variant | Round, class | Refused at cdc87f1 by |
+|---|---|---|
+| n01 | T14, (a) | `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again`, `live_errors::given_an_error_response_whose_body_stops_partway_then_it_is_a_timeout_one_request_timeout_after_the_request`, `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline` |
+| n02 | T14, (a) | `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s`, `live_timing::given_eight_reconnects_that_fail_one_after_another_then_the_waits_double_to_5_s` |
+| n03 | T14, (a) | `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` |
+| n07 | T14, (a) | `live_errors::given_an_error_response_whose_body_stops_partway_...`, `query::given_a_refusal_whose_body_stops_partway_...`, `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again`, `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| n11 | T14, (a) | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum`, `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout` |
+| n12 | T14, (a) | `read::given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum` |
+| n13 | T14, (a) | `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens`, `live_errors::given_no_server_until_later_then_the_live_stream_opens_once_it_listens` |
+| q01 | 1, (a) | `live_errors::given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_listens` |
+| q02 | 1, (a) | `live_timing::given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s` |
+| q03 | 1, (a) | `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again`, `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| q08 | 1, (a) | `live_errors::given_an_open_whose_first_attempt_fails_after_the_retry_deadline_then_it_is_not_made_again` |
+| r01 | 2, (a) | `live_failures::given_an_open_answered_5xx_whose_body_stops_partway_then_it_is_made_again` |
+| r10 | 2, (a) | `live_failures::given_an_open_answered_5xx_with_a_retry_deadline_of_1_s_then_it_is_made_four_times` |
+| r15 | 2, (a) | `live_failures::given_an_open_whose_head_passes_the_request_timeout_then_it_is_made_again`, `live_failures::given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` |
+| r16 | 2, (a) | `live_failures::given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` |
+| r18 | 2, (c) | `live_failures::given_a_reconnect_answered_429_then_the_stream_stops_at_it` |
+| r22 | 2, (a) | `live_failures::given_an_open_whose_connection_closes_before_its_head_then_it_is_made_again` |
+
+Each variant is refused by the same tests as at c722ac3. No survivor of
+class (a) or (b) remains.
+
+## Class (c) variants that passed
+
+None at cdc87f1. r18 (round 2, class (c)) is refused by
+`live_failures::given_a_reconnect_answered_429_then_the_stream_stops_at_it`.
+
+# Confirm pass at c722ac3 (verdict pass)
 
 Base 319daa7 (origin/main), commit c722ac3. This is not a third round: the
 two rounds are spent (round 2 at f188774, verdict `capped`), and this pass
@@ -19,7 +68,7 @@ survivor of every round, one at a time, with the diff kept from its round
 tests). Each variant built and failed only on test assertions. The
 worktree's source was restored after each one.
 
-## Survivors of every round at c722ac3
+### Survivors of every round at c722ac3
 
 | Variant | Round, class | Refused at c722ac3 by |
 |---|---|---|
@@ -44,7 +93,7 @@ worktree's source was restored after each one.
 No survivor of class (a) or (b) remains. The one class (c) survivor, r18,
 is also refused now.
 
-## The new tests themselves
+### The new tests themselves
 
 I compared each test in `live_failures.rs` with my round-2 probe of the
 same name (kept in the scratch directory, not committed). Each has the
@@ -74,10 +123,11 @@ such statuses, which round 2 suggested, would refuse a variant that
 singles out another status (for example 408). That variant would be of
 class (c), like r18, and does not affect the verdict.
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None at c722ac3. r18 (round 2, class (c)) is refused by
 `live_failures::given_a_reconnect_answered_429_then_the_stream_stops_at_it`.
+
 
 # Round 2 (at f188774, verdict capped)
 

@@ -1,5 +1,50 @@
+Commit: cdc87f1aa13a60cc2969c0205be29e01fa70b305
+Verdict: pass
+
+Cold review of slice T16, fourth round, a confirm pass (base
+319daa71349690fd3cf324bad9e5ef0c3bbfba0e, Go reference gotoesdev/gotoes
+d9c89c7). `git diff c722ac3 cdc87f1` was read line by line.
+
+## What was checked
+
+- Scope of the change since c722ac3: 404842d (`test:`) changes only the
+  doc comment of `support::Reserved` (support.rs:197-204); cdc87f1
+  (`docs:`) rewrites `TIDY.md` "2026-12-07, slice T16" item 7 and adds
+  item 8; 81fb75a records the c722ac3 reviews in `reviews/T16/`. No other
+  test file, no library code, no `MAPPING.md` row and no public item
+  changes, so the rest of the slice is as reviewed at c722ac3. The whole
+  slice (`git diff 319daa7 cdc87f1 --name-only`) still touches only
+  `crates/gotoes-client/tests/client/*.rs`, `TIDY.md` and `reviews/T16/`.
+- `scripts/check full` at cdc87f1: exit 0 ("full gate passed"; 2418 tests
+  run, 2418 passed, in 17.95 s; load average 2.0 at the start).
+- Finding 1 of the third round is fixed. The comment now gives the
+  condition as a connection the server accepted that is still open when
+  `Server::stop` closes it, and says that a connection the client closed
+  first holds nothing once the server closes it. This agrees with the
+  loopback check of the third round (`tw.py`: port held when the server
+  closed first, free when the client closed first). `stop` (support.rs:144-148)
+  aborts the accept task and awaits it, so the listener is dropped, and
+  then binds with `SO_REUSEADDR` before any await; the connection tasks,
+  aborted when the `JoinSet` is dropped, close their sockets no earlier
+  than that, so an open connection still holds the port at the new bind,
+  as the comment says. `TIDY.md` item 7 states the same condition, and
+  that the one test that stops a server (live_errors.rs:294-307) holds its
+  connection open with `Piece::Hold`, which is so.
+- `TIDY.md` item 8: its account of the third round's first gate run
+  matches that report. "This slice adds 15 tests to `gotoes-client`" is
+  right: 186 test attributes in the crate at 319daa7, 201 at cdc87f1.
+
+## Findings
+
+None. No behaviour differs from Go or from the approved rows, no public
+item is added, no lint is relaxed, and the new text states what the code
+does.
+
+# Third round, at c722ac3
+
 Commit: c722ac304dd0dc42d71f75b1fa2baa7486bb8c30
 Verdict: fail
+
 
 Cold review of slice T16, third round, a confirm pass (base
 319daa71349690fd3cf324bad9e5ef0c3bbfba0e, Go reference gotoesdev/gotoes
