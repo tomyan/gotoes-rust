@@ -1,36 +1,31 @@
-Commit: 906eb9473433d03f8c401f9653e213aac9999a93
-Verdict: fail
+Commit: cc555ae2ffadae75f13cd0abe85715b580a42365
+Verdict: pass
 
-Rows review of slice E5b (founder decision 24), on `git diff origin/main...906eb94` (`MAPPING.md`, `TIDY.md`). Requirements: `PLAN.md` decisions 67 and 68. Code read for completeness: `crates/gotoes-postgres` (`public-items.txt`, `public-surface.txt`, `Cargo.toml`, `src/store.rs`, `src/store/*.rs`, `src/query_stream.rs`, `src/connection_source.rs`, `tests/*.rs`), `scripts/check`, `FACTORY.md`. Go reference for the test record: `/home/user/gotoes/postgresstore/shared_reader_failure_test.go`.
+Rows review of slice E5b (founder decision 24), round 2. It checks the five round-1 findings, made at 906eb9473433d03f8c401f9653e213aac9999a93 and committed at aa3a648, against cc555ae. It also reads every row that `git diff 906eb94 cc555ae -- MAPPING.md TIDY.md` changes. Requirements: `PLAN.md` decisions 67 and 68.
 
-What holds. The new section adds no public item: `PostgresStore<C = SystemClock>` and `QueryStream<C = SystemClock>` lose `S`; `from_source`, the public `ConnectionSource` and the feature `deadpool` go; every other item keeps its name and shape. The idiom of what remains is unchanged from approved rows (private fields, defaulted clock parameter, `#[must_use]` stream, `Debug` without a bound on the stream). `Debug where C is` holds on the pool: `deadpool` 0.13.1 `managed/pool.rs:36-41` implements `Debug` for `Pool<Manager>`, and `deadpool-postgres` `lib.rs:132` for `Manager`. Row 7's sentence on dropping the store now matches decision 68. The `shared_reader_failure_test.go` record is right: Go has six tests (lines 39, 74, 140, 157, 175, 201); `live_tests/failure_tests.rs:89-91` ports the `LISTEN` half of `TestSharedReader_WhenItFails_*` in the dropped-table test, and "the other three" are lines 74, 157 and 175.
+## Round-1 findings against cc555ae
 
-Findings
+1. **The lead's record (resolved).** `MAPPING.md` line 950 now says the lead confirmed the consequences on 2026-12-07 and is to record them under decision 67 in `PLAN.md`. That statement is true of the tree: `PLAN.md` is outside what this slice may change. The record in `PLAN.md` is still owed by the lead.
+2. **The pass-throughs (resolved).** Row 954 now sorts every public method into five kinds:
+   - the same call with the same arguments;
+   - `query_events`, which wraps the stream it returns;
+   - the four by-value `with_*` steps, which unwrap the core and wrap it again;
+   - `new`, `builder` and `build`, where `build` gives its pool to the core's crate-private constructor;
+   - `append_event_from_snapshot`, whose `build` is replaced by a closure that wraps each stream before calling it.
 
-1. The section cites a record that is not in the tree. `MAPPING.md` line 950 says "The lead recorded under decision 67 (2026-12-07) what follows from it: rustc refuses a public type generic over a crate-private trait, so the type parameter `S` goes ... and the cargo feature `deadpool` goes". At 906eb94, `PLAN.md` line 263 (decision 67) holds only the founder's text: drop `from_source`, and make `ConnectionSource` crate-private or remove it. Nothing about `S` or the feature appears there, and `git grep` finds no such record anywhere else in the tree. The removal of `S` and of the feature rests on that record. Either the record goes into `PLAN.md` under decision 67 with these rows, or the section must not say it is recorded there.
+   This matches what the code needs. The trait asks `B: FnMut(Self::EventStream) -> F` (`crates/gotoes/src/store.rs:138`), and the core calls `build` with its own stream (`src/store/snapshot.rs:34,45`). A wrapping closure over a `Send` `build` is `FnMut + Send`, so the core's bound is met. Nothing else is listed as added, so the cold review can check the code against this list.
+3. **Stale rows (resolved).** Lines 760 (`with_clock`), 775 (`discard` and `'static`), 853 (`ConsistentSnapshotStore`), 899 (the builder) and 903 (`start`'s bound) are now `replaced`. Each says what changes and that the rest stands.
+4. **TIDY E2c item 3 (resolved).** The item is now "In part answered": only the public-trait sentence is answered, by decision 67. Discarding the connection, and the future dropped outside a runtime, stay the founder's to confirm.
+5. **The gate's feature stages (resolved).** Two places now cover them:
+   - a row in the E5b section (line 961, "unchanged by this slice");
+   - `TIDY.md` "2026-12-07, slice E5b" item 1, which hands their removal and `FACTORY.md`'s "Feature forms" line to the lead.
 
-2. Row 954's claim that the wrappers only pass calls through is not true as written, and it does not name the adaptations the wrappers need. The row says each public method "calls the core's method of the same name with the same arguments and returns what it returns", and it lists `ConsistentSnapshotStore`. That cannot hold for `append_event_from_snapshot`. The trait asks `B: FnMut(Self::EventStream) -> F` (`crates/gotoes/src/store.rs:138`), so on the public type `build` takes the public `QueryStream<C>`. The core calls `build` with its own stream (`src/store/snapshot.rs:34` and `:45`, `build(QueryStream::of_events(snapshot))`). So the wrapper has to pass the core a different closure, one that wraps each stream before it calls `build`. The other mismatches:
-   - `new` and `builder` have no core method of the same name: row 957 says `build` calls the core's constructor.
-   - `with_clock`, `with_default_owner`, `with_warning_handler` and `with_buffer_bytes` take `self` by value, so each one unwraps the core and wraps the result again.
-   - Row 955 mentions only that `query_events` wraps the stream.
+   Once the feature is gone, cargo still accepts `--no-default-features`, so the stages build the default crate and pass. The row says so. `FACTORY.md:53` stays inaccurate until the lead acts, and the TIDY item records that.
 
-   The lead asked that the wrappers add no behaviour of their own, so the row should list every adaptation exactly: wrapping the stream that `query_events` returns, wrapping the stream passed to `build`, unwrapping and rewrapping in the by-value steps, and `new`/`builder` reaching the core through `PostgresStoreBuilder::build`. "Same name, same arguments" should then hold for everything else, and the cold review can check the code against that list.
+## New findings
 
-3. Rows that this change makes false are still `proposed`, while their siblings are marked `replaced`. Each one names `S`, the public trait or the feature:
-   - line 760: `with_clock<D>(self, clock: D) -> PostgresStore<S, D>`. Row 954 gives a second, different signature for the same item.
-   - line 775: the public `ConnectionSource` gains `'static` on `Connection` and a required method `discard`. Line 744's trait row is marked replaced (crate-private); this one is not.
-   - line 853: `impl<S, C> gotoes::ConsistentSnapshotStore for PostgresStore<S, C>`. Line 847, its `EventStore` sibling, is marked replaced; this one is not.
-   - line 899 (`PostgresStoreBuilder`): still says "with the feature `deadpool`" and "so a store from `from_source` takes them too". Line 898 (`new`) was edited to drop the feature; this row was not.
-   - line 903 (`start`): still says "where `S: ConnectionSource + Clone + 'static`".
+None. The changed rows add no public item and name no `S`, no public `ConnectionSource` and no feature `deadpool` outside rows marked `replaced`.
 
-   Row 959's general sentence does not correct these rows. Each should be marked `replaced` or edited, as lines 741, 759, 847, 850, 898, 900 and 910 were.
+Observation, outside this slice's rows: line 767 (`Store.AddEvent`, slice E2c) still reads `impl<S: ConnectionSource, C: Clock> PostgresStore<S, C>` and is still `proposed`. Since slice E3, `add_event` has not been a public inherent method (line 847; `public-surface.txt` lists no `pub fn add_event`). So the row was already stale before slice E5b, and row 954 (1) now states the public path. The lead may want it marked `replaced` too, but it does not change this slice's surface.
 
-4. `TIDY.md` "2026-12-05, slice E2c" item 3 is marked **Closed** without the founder. The item is "Founder, to confirm" and covers two things:
-   - that the store discards the connection of a dropped append (decision 7);
-   - that a future dropped outside a Tokio runtime discards its connection at once, while a running statement may finish.
-
-   Adding a method to a public trait was only part of it. Decision 67 settles that part only. The confirmation of the behaviour stays the founder's. Mark only the public-trait sentence as answered by decision 67, and leave the item open.
-
-5. The rows do not say what happens to the gate stage that exists only for the feature. `scripts/check:52-54` ("feature forms", `--no-default-features` clippy and doc) and `FACTORY.md:53` ("`gotoes-postgres` is also linted and documented without its default `deadpool` feature, because its other form of `PostgresStore` is compiled only then") describe a form that slice E5b removes. Once the feature is gone the stage only repeats the default build, and `FACTORY.md:53` will be false. `CLAUDE.md` asks that changes to `scripts/` be recorded in `FACTORY.md`. The rows, or the slice's `TIDY.md` entry, should say whether the stage goes and that `FACTORY.md:53` (and the `full` row of its table, line 28) changes with it. The rows must also cover every feature the change touches.
-
-Not run: `scripts/check full`, since 906eb94 changes only `MAPPING.md` and `TIDY.md`.
+Not run: `scripts/check full`, since cc555ae changes only `MAPPING.md`, `TIDY.md` and this review.
