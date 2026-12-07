@@ -1,5 +1,33 @@
-Commit: 5138718cbb350382999a5a35b0c4c0feb47fddc5
+Commit: 1be3fbd381e863ee9b911fffeb3cf942a8d90905
 Verdict: fail
+
+## Confirm pass at 1be3fbd
+
+I checked each round-1 finding against 1be3fbd (`git diff 5138718 1be3fbd -- MAPPING.md TIDY.md`). I also checked again that `readerErrorMessage` gives static texts (`reader_error.go:169-180`), so `log_message(&self) -> &'static str` holds, and that `WARN` and `ERROR` are `slog.Level`'s names. Nine findings are resolved and one is resolved in part (finding 3); the revision brings one new finding (11), a stale statement in row 610.
+
+1. Resolved. Rows 971 and 973 now use Go's words (`config.go:38-40`, `100-102`): one call may still start after `close` returns, for a failure handed to the pool or a change published before `close`, and they say that `spawn_blocking` only queues the call.
+2. Resolved as a question for the founder. Row 971 states the rule and the difference from Go, and row 973 applies it to the health handler. Both cite `TIDY.md` "2026-12-07, slice E6" item 2, which gives the founder the options.
+3. Resolved in part. `LogRecord` and `LogValue` stay crate-private, so no sentinel or stringified cause is made public. `ReaderFailure::log_level` and `log_message` replace them, and `LogLevel` gains `PartialOrd, Ord, Hash` and `Display` (`WARN`, `ERROR`, padded). Row 610 still describes `LogLevel` with its old derives (finding 11).
+4. Resolved as a question for the founder. Row 973 states that decision 3 does not cover health changes, records the difference from Go and cites `TIDY.md` item 3.
+5. Resolved. Row 971 now says the handlers are held in the store's shared state, so a step made after `start` applies from the next failure; row 973 refers to it. One point to check on the built code, not on the rows: replacing a handler while a call of the old one is running must not make the step wait for that call. A step is synchronous, and the call has no deadline.
+6. Resolved. Both handlers are `impl FnMut(..) + Send + 'static`.
+7. Resolved. Row 971 documents reaching the store through a `Weak` (a `OnceLock<Weak<PostgresStore>>`), says why an `Arc` would break decision 68, and says the documentation and an example will show it.
+8. Resolved. Row 982 records that an endpoint unreachable during the role query fails `start` where Go marks it down (`endpoint_checks.go:117-128`), and points it at slice E8 with `TIDY.md` item 4.
+9. Resolved. `TIDY.md` "2026-12-07, slice E6" items 1 and 5 hold the two records that rows 971 and 982 cite.
+10. Resolved. The step is renamed `with_health_change_handler` in row 973 and in the `NewWithConfig` row (763). `with_health_handler` no longer appears in `MAPPING.md`.
+
+New finding:
+
+11. **Row 610 still gives `LogLevel`'s old derives.** (Item 7.)
+    - Row 610 (slice P9's `logReaderError` row) still says `LogLevel { Warn, Error }` derives `Debug, Clone, Copy, PartialEq, Eq` and lives in `reader_error_log`.
+    - Row 972 makes the same type public as `gotoes_postgres::LogLevel`, `#[non_exhaustive]`, deriving `PartialOrd, Ord, Hash`, with `Display`.
+    - Row 610 already points to row 972 for the level and message, but its derive list will be untrue once the slice is built.
+    - The fix is to strike `LogLevel` from row 610's list, or have it say "made public by slice E6 (row 972)".
+
+## Round 1, at 5138718
+
+Commit: 5138718cbb350382999a5a35b0c4c0feb47fddc5, verdict fail.
+
 
 Rows review (founder decision 24) of slice E6's proposed rows: `git diff 043d866 5138718`, `MAPPING.md` only. It covers the new section "Reader failure, the reader failure handler and health (slice E6)" (`MAPPING.md:963-989` at 5138718) and the Area E rows it repoints (`MAPPING.md:528-529`, `610-614`, `763`, `837`, `927`, `938`). The Go reference is `gotoesdev/gotoes` at `d9c89c7`, at `/home/user/gotoes`. No code is built, so `scripts/check` was not run. Line numbers are of `MAPPING.md` at 5138718 unless a Go file is named.
 
