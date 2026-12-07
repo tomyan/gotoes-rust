@@ -18,7 +18,7 @@ use super::super::authorised_support_tests::{
     own_router,
 };
 use super::support_tests::{Spy, stream_as};
-use crate::gate::UNAUTHENTICATED;
+use crate::authorisation::UNAUTHENTICATED;
 
 /// The router over `store` with the carrier's own events through
 /// `filter_map`.

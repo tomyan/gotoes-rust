@@ -3,7 +3,9 @@
 //! "Authorisation, the observer and the write timeout (slice C3)"). Each
 //! step is Go's `authorise.Client`'s (`authorise/client.go`), written by
 //! the routes' rules: a caller not identified is 401, and a refusal of
-//! the authorised path is 403 with Go's text.
+//! the authorised path is 403 with Go's text. The read scope's filter/map
+//! is here too, with its caller bound ([`FilterMap`]); the routes only
+//! apply it.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -18,10 +20,27 @@ use gotoes_protocol::{ErrorBody, ErrorKind};
 use http::request::Parts;
 
 use crate::CallerResolver;
-use crate::routes::{BoxError, BoxFuture, FilterMap};
 
 /// A future that borrows what made it.
 type Borrowing<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A future that can be held across polls of the stream that awaits it.
+pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// An error of an application's callback, kept as its source.
+pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// A filter/map's answer for one event.
+pub(crate) type Answer = BoxFuture<Result<Option<Event>, BoxError>>;
+
+/// A read scope's filter/map, with the caller it was resolved for: what
+/// [`Identified::read`] gives a read whose scope has one. The routes
+/// apply it to each event they read (`routes::visible`).
+pub(crate) trait FilterMap: Send + Sync {
+    /// The event to deliver in place of `event`, with the metadata it was
+    /// read with; or `None` to leave it out.
+    fn apply(&self, event: Event) -> Answer;
+}
 
 /// Go's text for a caller that could not be identified
 /// (`sse/handler.go:40`). The resolver's error is not written.
@@ -32,7 +51,7 @@ pub(crate) const UNAUTHENTICATED: &str = "subscriber authentication failed";
 pub(crate) const BATCH_REFUSED: &str = "authorise.Client does not support batch append; use AddEvent so write scope and origin are enforced";
 
 /// The resolvers of an authorised server.
-pub(crate) trait Gate: Send + Sync {
+pub(crate) trait Authorisation: Send + Sync {
     /// The caller of the request whose head is `request`, or the 401 that
     /// answers it.
     fn identify(
@@ -89,11 +108,11 @@ struct Caller<I: CallerResolver, R, W, O> {
 }
 
 /// The 403 of a refusal on the authorised path.
-fn forbidden(message: String) -> ErrorBody {
+pub(crate) fn forbidden(message: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorKind::Forbidden, message)
 }
 
-impl<I, R, W, O> Gate for Resolvers<I, R, W, O>
+impl<I, R, W, O> Authorisation for Resolvers<I, R, W, O>
 where
     I: CallerResolver + 'static,
     R: ReadScopeResolver<I::Caller> + 'static,
@@ -199,7 +218,7 @@ where
     M: EventFilterMap<C> + 'static,
     C: Send + Sync + 'static,
 {
-    fn apply(&self, event: Event) -> BoxFuture<Result<Option<Event>, BoxError>> {
+    fn apply(&self, event: Event) -> Answer {
         let filter_map = Arc::clone(&self.filter_map);
         let caller = Arc::clone(&self.caller);
         Box::pin(async move {

@@ -8,6 +8,10 @@ use gotoes_memorystore::{MemoryStore, StartError};
 use gotoes_server::Server;
 use gotoes_testkit::{LifecycleFactory, ManualClock, NowStart, StoreFactory};
 use http::Uri;
+use serve::serve_router;
+
+#[path = "../../../gotoes-server/tests/support/serve.rs"]
+mod serve;
 
 /// Makes each case's store: a client of a server, on a loopback port,
 /// over a new memory store on the case's clock. Keeps each served store
@@ -22,18 +26,11 @@ impl Remote {
     /// Serves the routes over `store` and returns a client of them.
     pub(crate) async fn serve(&self, store: MemoryStore<ManualClock>) -> Client {
         let store = Arc::new(store);
-        let router = Server::new(Arc::clone(&store)).into_router();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("a loopback port");
-        let address = listener.local_addr().expect("an address");
-        tokio::spawn(async move { axum::serve(listener, router).await });
-        let base: Uri = format!("http://{address}").parse().expect("a URI");
-        let client = Client::new(base.clone()).expect("a base URL");
+        let client = serve_router(Server::new(Arc::clone(&store)).into_router()).await;
         self.served
             .lock()
             .expect("not poisoned")
-            .push((base, store));
+            .push((client.base_url().clone(), store));
         client
     }
 

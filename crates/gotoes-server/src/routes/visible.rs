@@ -3,32 +3,17 @@
 //! `authorise/filter_map.go`'s `filterMapStream`.
 
 use std::fmt;
-use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
-use gotoes::{Event, Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState};
+use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState};
+
+use crate::authorisation::{Answer, BoxError, FilterMap};
 
 #[cfg(test)]
 mod tests;
-
-/// A future that can be held across polls of the stream that awaits it.
-pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
-
-/// An error of an application's callback, kept as its source.
-pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
-
-/// A filter/map's answer for one event.
-type Answer = BoxFuture<Result<Option<Event>, BoxError>>;
-
-/// A read scope's filter/map, with the caller it was resolved for.
-pub(crate) trait FilterMap: Send + Sync {
-    /// The event to deliver in place of `event`, with the metadata it was
-    /// read with; or `None` to leave it out.
-    fn apply(&self, event: Event) -> Answer;
-}
 
 /// The failure of a filter/map: Go's `event filter/map failed: %w`.
 #[derive(Debug)]

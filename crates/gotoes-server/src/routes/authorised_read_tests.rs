@@ -19,7 +19,7 @@ use super::authorised_support_tests::{
 };
 use super::stream::support_tests::Spy;
 use super::support_tests::Answer;
-use crate::gate::UNAUTHENTICATED;
+use crate::authorisation::UNAUTHENTICATED;
 
 /// The router over `store` whose read scope is `filters`.
 fn granting(store: &Arc<Spy>, filters: Vec<Filter>) -> axum::Router {

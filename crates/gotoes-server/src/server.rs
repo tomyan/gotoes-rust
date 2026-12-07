@@ -11,7 +11,7 @@ use gotoes::{EventStore, HealthReporter};
 use gotoes_authorise::{OriginResolver, ReadScopeResolver, WriteScopeResolver};
 use http::request::Parts;
 
-use crate::gate::{Gate, Resolvers};
+use crate::authorisation::{Authorisation, Resolvers};
 use crate::routes::{
     Observer, Shared, append, append_batch, event, health, not_found, query, stream, wait,
 };
@@ -106,13 +106,13 @@ impl<S: EventStore + 'static> Server<S> {
         W: WriteScopeResolver<I::Caller> + 'static,
         O: OriginResolver<I::Caller> + 'static,
     {
-        let gate: Arc<dyn Gate> = Arc::new(Resolvers {
+        let authorisation: Arc<dyn Authorisation> = Arc::new(Resolvers {
             caller,
             read_scope,
             write_scope,
             origin,
         });
-        self.changed(|shared| shared.authorisation = Some(gate))
+        self.changed(|shared| shared.authorisation = Some(authorisation))
     }
 
     /// The routes with `observer` in place of any given before: the stream
