@@ -955,3 +955,54 @@ Slice T13, a faster test suite (finding 111). Measurements are in `FACTORY.md`, 
 Slice E5b (`gotoes-postgres`: founder decisions 67 and 68; `MAPPING.md`, "The store on its pool alone (slice E5b)").
 
 1. **The gate's feature stages (lead).** `scripts/check`'s "feature forms" and "feature docs" stages, and `FACTORY.md`'s "Feature forms" line, exist for `gotoes-postgres`'s `deadpool` feature, which this slice removes. With `--no-default-features` they now build the same crate as the default stages, pass, and check nothing more. **Settled** by decision 70 (lead, 2026-12-07): this slice removes the two stages and `FACTORY.md`'s line, in a `factory:` commit.
+
+## 2026-12-07, factoring review 043d866
+
+From `reviews/factoring/2026-12-07-043d866.md`, the tenth factoring review, of `main` at `043d866` (findings 123 to 131). Slice T14 was in flight. Each entry says whether it is small and mechanical (a `refactor:` or `test:` commit the lead makes now) or a design question, with the review's recommendation; under decision 56 the lead settles a design question by that recommendation unless it adds public surface, which goes to the founder.
+
+Changes to earlier entries:
+- "2026-12-06, factoring review c92c29f" entry 1 (finding 111): the run at 043d866 is 19.20 s and 19.44 s with `RUST_BACKTRACE=1`, 18.61 s and 19.04 s with it unset (nextest's summary, 2399 tests, none slow); test time 133 s to 141 s.
+- "2026-12-06, factoring review c92c29f" entries 2 and 5 (findings 112 and 115): what slice E5 left is still open: `append::Duplicate` writes Go's two duplicate texts (`append/error.rs` still 280 of 280 lines), and `append::AppendError` is still imported `as Failure` and `as AppendFailure`. E5 added a third crate-private `Failure`, `listener.rs:60`.
+- "2026-12-06, factoring review c92c29f" entries 6 and 7 (findings 116 and 117's first rule): unchanged.
+- "2026-12-06, factoring review c92c29f" entry 10 (b) (finding 120): slice C3 changed `gotoes-server` and added no stand-in; the crate still has eight test stores.
+- "2026-12-06, factoring review c92c29f" entry 11 (finding 121): `gotoes-postgres`'s part has grown (new entry 5).
+- "2026-12-05, factoring review 7c6238d" entry 13 (finding 81): **done** by slice E5b, which removed the feature, the two cfg forms of the doc comments and the gate's two feature stages (decision 70). The wrapper doubles other doc comments (new entry 1).
+- "2026-12-06, factoring review c92c29f", "Changes to earlier entries", first item (finding 74): `schema_check`'s expectation now does nothing too (new entry 4).
+- "2026-12-07, slice T13" item 3: its premise no longer holds. Slice E5b kept `from_source` as the store core's crate-private constructor (decision 67), and the slow tests still build their core with it. New entry 7 takes up two of them.
+
+New entries:
+1. **The public wrapper and the store core write the same documentation; the public type is built in the core's module** (finding 123). Ten doc comments are written word for word on `PostgresStore` (`postgres_store.rs:86-220`) and on the core (`store/settings.rs:14-77`, `store/lifecycle.rs:165,174,197`, `store/traits.rs:41-66,157-163`). `new`, `builder` and the public `PostgresStoreBuilder` are in `store/construct.rs:44-182`. The TLS bound is written five times (`connector.rs:47-51,96-100`, `store/construct.rs:32-36,71-75,134-138`). `store/traits.rs:6-8` still calls the live half slice E5's. Small and mechanical, refactor now:
+   - delete the core's ten copies, leaving one line each that points to the public method;
+   - move the public half of `construct.rs` to `postgres_store/builder.rs`;
+   - have `from_source` take a built `Connector`;
+   - fix the module comment.
+   The core keeps its implementations of the store traits, which about 21 test sites use.
+2. **`gotoes-server`: `gate` and `write_timeout` depend on `routes`, which depends on them** (finding 124). `gate.rs:21` imports `FilterMap`, `BoxFuture` and `BoxError` from `routes::visible`; `write_timeout.rs:21` imports `LONGEST_WAIT` from `routes::stream`. `routes/authorised.rs:63-68` builds the 403 that `gate.rs:92-95`'s `forbidden` builds. The module `gate`, the route module `authorised` and the method `with_authorisation` name one thing three ways. Small and mechanical, refactor now:
+   - move the three filter/map items into `gate.rs`;
+   - move `LONGEST_WAIT` and `after` to a crate-root module;
+   - have `batch_allowed` call `forbidden`;
+   - optionally rename `gate.rs` to `authorisation.rs`.
+3. **Go's `livePollInterval` written twice** (finding 125): `ordered_reader.rs:29` (`UNFILLED_POLL`) and `store/run.rs:33` (`LIVE_POLL_INTERVAL`). Small and mechanical, refactor now: one constant.
+4. **Two `dead_code` expectations that do nothing, unreported** (finding 126). `gotoes-postgres/src/lib.rs`'s expectations on `bound_statement` (`:28-35`) and `schema_check` (`:128-135`) give no warning when removed, and clippy with `-D warnings` is then clean. rustc does not report them unfulfilled, so such an expectation does not expire by itself. The other seven hold.
+   - Small and mechanical, refactor now: delete the two.
+   - Design question (factory): check the seven at each factoring review, or have `scripts/structure-check` refuse module-level `dead_code` expectations. Recommendation: the review's check, recorded in `FACTORY.md`.
+5. **`gotoes-postgres`'s test helpers written many times** (finding 127):
+   - a pool of the cluster built by hand ten times (`Pool::builder` in `database_tests/` and `src/store/tests.rs`), with about 30 `Store::from_source` calls after them;
+   - a loopback relay to the cluster's socket written three times (`cancel_tests.rs:270-299`, `watermark_read_tests.rs:55-80`, `reader_tests.rs:209-229`);
+   - three identical `FixedClock`s (`owner_and_clock_tests.rs:66`, `selection_tests.rs:127`, `live_tests/settings_tests.rs:19`, the last from E5), among eight test clocks;
+   - `next`, `next_within` and `ids_of` twice each;
+   - a hand-written `ulid_millis` (`owner_and_clock_tests.rs:84-92`) where the crate depends on `ulid`;
+   - `kit_tests.rs:28`'s `type Store`, which shadows the core's name.
+
+   Small and mechanical, test-only, now: `pool`, `core_store` and `relay` in `database_tests.rs`; one test clock in `fixture_tests.rs`; the readers moved to `database_tests.rs`; `ulid::Ulid::from_string`; rename the alias `KitStore`. `gotoes-memorystore/src/append/tests.rs:310-318` has the same decoder, and using `ulid` there is a development dependency (founder, low).
+6. **Store-generic tests and helpers that belong in the kit** (finding 128). Go's `RunWithAllStores` tests are in `gotoes-client/tests/contracts/all_stores.rs`, generic over `EventStore`, and phase E step 9 needs them on PostgreSQL. "The next item within a deadline" is written in about twelve places across six crates. Design question (founder: new public items of `gotoes-testkit`). Recommendation: an `assert_all_stores` suite and a public `next_within`, with their rows, before phase E step 9.
+7. **Tests with the pattern of slice T14's two** (finding 129):
+   - a port freed and bound again: `gotoes-client/tests/client/batch.rs:257` and `gotoes-postgres/src/database_tests/live_tests/reader_tests.rs:270`, the latter also with a 500 ms real-time margin;
+   - a port freed and expected to refuse: `retry.rs:189`, `read_tests/basic_tests.rs:363`, `live_tests/lifecycle_tests.rs:190`, `listener_tests.rs:135`;
+   - a count of attempts in a real-time window: `gotoes-client/tests/client/retry.rs:325` (2 attempts in 150 ms, a 50 ms margin), `retry.rs:116`;
+   - real-time back-off windows: `live_tests/recovery_tests.rs:26,96` (margins of 200 ms to 400 ms);
+   - real-time bounds of 250 ms and more over one wait: `live_timing.rs:16,63`, `read_tests/fill_tests.rs:124,148`.
+
+   Test-only, with or after T14: apply T14's remedy to `batch.rs:257` and `retry.rs:325`. Design question (lead) for `gotoes-postgres`: the reader's back-off on the store's clock (T13 item 3), and a relay that refuses until told to accept in place of a freed port. Recommendation: in the next slice that changes the reader (E6). Leave the others, and look at them first if one fails.
+8. **"Serve a router on a loopback port" written five times** (finding 130): `gotoes-server/tests/support/serve.rs`, `tests/protocol/target.rs:27-36`, `gotoes-client/tests/contracts/remote.rs:24-30`, and two scripted servers. Small and mechanical, test-only, now: split `serve.rs` into `serve_on_loopback(router) -> SocketAddr` and `serve_router`, and have `target.rs` include it by `#[path]`. The protocol suite still does not name `gotoes-client`.
+9. **`query_stream` no longer holds `QueryStream`** (finding 131). The public `QueryStream` is in `postgres_store/stream.rs`, and `query_stream.rs` holds the crate-private `StoreStream`. Small and mechanical, refactor now: rename the module `store_stream`.
