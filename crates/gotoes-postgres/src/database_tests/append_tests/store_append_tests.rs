@@ -18,7 +18,7 @@ use tokio_postgres::NoTls;
 
 use super::{AppendTable, StoredRow, TestEvent, WAIT};
 use crate::database_tests::cluster_config;
-use crate::{PostgresStore, Warning};
+use crate::{Store, Warning};
 
 /// Go's `AlternativeTestEvent`, registered as
 /// `alternative_test_event_v1`.
@@ -43,9 +43,9 @@ fn pool_from(config: tokio_postgres::Config, size: usize) -> Pool {
 }
 
 /// A store on `table`'s table on a pool of one connection, and the pool.
-fn store_on(table: &AppendTable) -> (PostgresStore, Pool) {
+fn store_on(table: &AppendTable) -> (Store, Pool) {
     let pool = pool_from(cluster_config(), 1);
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool.clone(),
         cluster_config(),
         tokio_postgres::NoTls,

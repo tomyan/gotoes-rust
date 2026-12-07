@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use gotoes::{Clock, Seq};
 
-use super::PostgresStore;
+use super::Store;
 use crate::{CheckpointRefusal, FillRefusal, Warning};
 
-impl<S, C: Clock> PostgresStore<S, C> {
+impl<S, C: Clock> Store<S, C> {
     /// Waits `duration` on the store's clock.
     pub(crate) async fn sleep(&self, duration: Duration) {
         self.parts.clock.sleep(duration).await;

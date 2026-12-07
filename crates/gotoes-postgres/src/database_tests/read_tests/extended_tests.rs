@@ -110,7 +110,7 @@ async fn given_five_events_then_each_carries_its_sequence_as_its_position() {
 }
 
 /// Go's writer goroutine: ten appends.
-async fn write_ten(store: crate::PostgresStore, writer: usize) -> Result<(), String> {
+async fn write_ten(store: crate::Store, writer: usize) -> Result<(), String> {
     for index in 0..10 {
         let params = quote(
             &format!("write-{writer}-{index}"),

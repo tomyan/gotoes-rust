@@ -70,6 +70,9 @@ async fn given_the_listener_connection_is_terminated_then_a_warning_names_it_and
 async fn given_its_table_is_dropped_then_every_live_poll_and_every_later_live_query_yield_the_readers_error()
  {
     let table = LiveTable::started().await;
+    // Go's `awaitListenOn`: the store's LISTEN connection is open first, so
+    // that its closing below is the failure's doing.
+    assert_eq!(super::listening_backends(&table).await, 1);
     let mut waiting = table.stream(Vec::new(), Start::Now).await;
     table.execute("DROP TABLE {table}").await;
     let failed = next(&mut waiting).await.expect_err("the reader's failure");

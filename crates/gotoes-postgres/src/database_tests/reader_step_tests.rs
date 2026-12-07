@@ -15,7 +15,7 @@ use tokio_postgres::Client;
 use super::{applied_table, cluster_config, connect};
 use crate::fixture_tests::seq;
 use crate::shared_reader::SharedReader;
-use crate::{PostgresStore, TableName};
+use crate::{Store, TableName};
 
 /// How long one step may take. Each takes milliseconds here; a step that
 /// never ends, which a wrong loop gives, fails at 1.5 s, well within the
@@ -34,7 +34,7 @@ async fn within<T>(step: impl Future<Output = T>) -> T {
 struct ReaderTable {
     client: Client,
     table: TableName,
-    store: PostgresStore,
+    store: Store,
     reader: Arc<SharedReader>,
 }
 
@@ -51,7 +51,7 @@ impl ReaderTable {
         .runtime(deadpool_postgres::Runtime::Tokio1)
         .build()
         .expect("build a pool");
-        let store = PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table.clone());
+        let store = Store::from_source(pool, config, tokio_postgres::NoTls, table.clone());
         Self {
             client,
             table,

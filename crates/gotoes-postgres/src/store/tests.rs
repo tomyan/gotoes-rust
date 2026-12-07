@@ -7,7 +7,7 @@ use gotoes::{EventBatch, EventParams, Payload, StoreError, StoreErrorKind, Syste
 use serde::Serialize;
 use tokio_postgres::NoTls;
 
-use crate::{DefaultOwner, Error, PostgresStore, TableName};
+use crate::{DefaultOwner, Error, Store, TableName};
 
 /// A pool that has not connected: building a store connects nothing. Go:
 /// `unconnectedDB` (`validate_test.go`).
@@ -22,10 +22,10 @@ fn unconnected_pool() -> (Pool, tokio_postgres::Config) {
     (pool, config)
 }
 
-fn store_on(table: &str) -> PostgresStore {
+fn store_on(table: &str) -> Store {
     let (pool, config) = unconnected_pool();
     let table = TableName::try_from(table).expect("an accepted table name");
-    PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table)
+    Store::from_source(pool, config, tokio_postgres::NoTls, table)
 }
 
 // Go: the constructor half of TestTableName_GivenAnUnquotedIdentifierThatFits_IsAccepted

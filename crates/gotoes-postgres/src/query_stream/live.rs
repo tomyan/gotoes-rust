@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use gotoes::{Clock, StreamEvent};
 
-use super::{QueryStream, State, Step};
+use super::{State, Step, StoreStream};
 use crate::live_stream::LiveStream;
 use crate::{ConnectionSource, Error};
 
@@ -31,7 +31,7 @@ where
     })
 }
 
-impl<S, C> QueryStream<S, C> {
+impl<S, C> StoreStream<S, C> {
     /// A stream of what `stream` reads live.
     pub(crate) fn live(stream: LiveStream<S, C>) -> Self {
         Self {
@@ -40,7 +40,7 @@ impl<S, C> QueryStream<S, C> {
     }
 }
 
-impl<S, C> QueryStream<S, C>
+impl<S, C> StoreStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,

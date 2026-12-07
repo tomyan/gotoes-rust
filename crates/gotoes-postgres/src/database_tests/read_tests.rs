@@ -28,7 +28,7 @@ use serde::Serialize;
 use tokio_postgres::{Client, NoTls};
 
 use super::{applied_table, cluster_config, connect};
-use crate::{Error, PostgresStore, TableName, Warning};
+use crate::{Error, Store, TableName, Warning};
 
 /// How long a read that must finish may take. Go's contract:
 /// `deliveryDeadline`, chosen, not measured.
@@ -92,7 +92,7 @@ fn pool_of(config: tokio_postgres::Config, size: usize) -> Pool {
 struct ReadTable {
     client: Client,
     table: TableName,
-    store: PostgresStore,
+    store: Store,
     warnings: Arc<Mutex<Vec<Warning>>>,
 }
 
@@ -110,7 +110,7 @@ impl ReadTable {
         }
     }
 
-    fn store_on(table: &TableName, warnings: &Arc<Mutex<Vec<Warning>>>) -> PostgresStore {
+    fn store_on(table: &TableName, warnings: &Arc<Mutex<Vec<Warning>>>) -> Store {
         Self::store_over(cluster_config(), table, warnings)
     }
 
@@ -118,9 +118,9 @@ impl ReadTable {
         config: tokio_postgres::Config,
         table: &TableName,
         warnings: &Arc<Mutex<Vec<Warning>>>,
-    ) -> PostgresStore {
+    ) -> Store {
         let warnings = Arc::clone(warnings);
-        PostgresStore::from_source(
+        Store::from_source(
             pool_of(config.clone(), 4),
             config,
             tokio_postgres::NoTls,
@@ -131,13 +131,13 @@ impl ReadTable {
 
     /// A store on the table over connections made from `config`, handing
     /// its warnings to the table's list.
-    fn store_with(&self, config: tokio_postgres::Config) -> PostgresStore {
+    fn store_with(&self, config: tokio_postgres::Config) -> Store {
         Self::store_over(config, &self.table, &self.warnings)
     }
 
     /// A store on the table over connections whose transactions are read
     /// only (SQLSTATE 25006 for a write).
-    fn read_only_store(&self) -> PostgresStore {
+    fn read_only_store(&self) -> Store {
         let mut config = cluster_config();
         config.options("-c default_transaction_read_only=on");
         self.store_with(config)
@@ -145,7 +145,7 @@ impl ReadTable {
 
     /// A store on the table as a new role with SELECT only (SQLSTATE
     /// 42501 for a write), and the statement that grants it INSERT.
-    async fn select_only_store(&self) -> (PostgresStore, String) {
+    async fn select_only_store(&self) -> (Store, String) {
         let role = super::fresh_table_name("role_");
         self.execute(&format!(
             "CREATE ROLE {role} LOGIN; GRANT SELECT ON {{table}} TO {role}"
@@ -171,7 +171,7 @@ impl ReadTable {
     }
 
     /// A second store on the table, with caches of its own.
-    fn other_store(&self) -> PostgresStore {
+    fn other_store(&self) -> Store {
         Self::store_on(&self.table, &self.warnings)
     }
 
@@ -279,7 +279,7 @@ async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
 
 /// The events of a stream already read, as the snapshot builder drains
 /// it.
-async fn drain(mut events: crate::QueryStream) -> Vec<gotoes::Event> {
+async fn drain(mut events: crate::StoreStream) -> Vec<gotoes::Event> {
     let mut drained = Vec::new();
     while let Some(item) = next(&mut events).await {
         drained.push(item.expect("an event").event);
@@ -294,7 +294,7 @@ async fn in_time<F: Future>(call: F) -> F::Output {
 
 /// The ids of the snapshot a snapshot append hands its builder, which
 /// builds a quote.
-async fn snapshot_ids(store: &PostgresStore) -> Vec<String> {
+async fn snapshot_ids(store: &Store) -> Vec<String> {
     use gotoes::ConsistentSnapshotStore as _;
     let snapshot = Arc::new(Mutex::new(Vec::new()));
     let snapshot_append = store.append_event_from_snapshot(Vec::new(), |events| {
@@ -313,7 +313,7 @@ async fn snapshot_ids(store: &PostgresStore) -> Vec<String> {
 }
 
 /// The ids a query returns, or its error's text.
-async fn ids_or_error(store: PostgresStore, options: QueryOptions) -> Result<Vec<String>, String> {
+async fn ids_or_error(store: Store, options: QueryOptions) -> Result<Vec<String>, String> {
     let read = read_all(&store, Vec::new(), options)
         .await
         .map_err(|error| error.to_string())?;
@@ -325,7 +325,7 @@ async fn ids_or_error(store: PostgresStore, options: QueryOptions) -> Result<Vec
 
 /// Every item of a query, read to its end within [`READ_DEADLINE`].
 async fn read_all<C: Clock + Clone + 'static>(
-    store: &PostgresStore<Pool, C>,
+    store: &Store<Pool, C>,
     filters: Vec<Filter>,
     options: QueryOptions,
 ) -> Result<Vec<StreamEvent>, Error> {
@@ -344,7 +344,7 @@ async fn read_all<C: Clock + Clone + 'static>(
 
 /// The ids a query returns, read to its end.
 async fn ids_of<C: Clock + Clone + 'static>(
-    store: &PostgresStore<Pool, C>,
+    store: &Store<Pool, C>,
     filters: Vec<Filter>,
     options: QueryOptions,
 ) -> Vec<String> {

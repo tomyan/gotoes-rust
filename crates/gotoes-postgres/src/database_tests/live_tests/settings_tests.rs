@@ -14,7 +14,7 @@ use tokio_postgres::tls::{MakeTlsConnect, NoTlsStream};
 use tokio_postgres::{NoTls, Socket};
 
 use super::{DELIVERY, LiveTable, live, next, quiet, quote, start};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::cluster_config;
 
 /// A clock whose wall time is fixed, with the system's monotonic time and
@@ -46,9 +46,8 @@ impl Clock for FixedClock {
 #[tokio::test]
 async fn given_a_clock_past_an_events_erasure_time_then_a_live_stream_does_not_deliver_it() {
     let table = LiveTable::new().await;
-    let store =
-        PostgresStore::from_source(super::pool(), cluster_config(), NoTls, table.table.clone())
-            .with_clock(FixedClock(datetime!(2100-01-01 00:00 UTC)));
+    let store = Store::from_source(super::pool(), cluster_config(), NoTls, table.table.clone())
+        .with_clock(FixedClock(datetime!(2100-01-01 00:00 UTC)));
     start(&store).await.expect("the store starts");
     let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
     table
@@ -70,7 +69,7 @@ async fn given_a_clock_past_an_events_erasure_time_then_a_live_stream_does_not_d
 async fn given_a_builder_of_one_connection_and_a_short_wait_then_a_second_append_fails_while_the_first_holds_it()
  {
     let table = LiveTable::new().await;
-    let store = PostgresStore::builder(cluster_config(), NoTls, table.table.clone())
+    let store = crate::PostgresStore::builder(cluster_config(), NoTls, table.table.clone())
         .max_connections(NonZeroUsize::MIN)
         .connection_wait(Duration::from_millis(100))
         .build();
@@ -116,11 +115,11 @@ impl MakeTlsConnect<Socket> for CountingTls {
 async fn given_a_tls_choice_then_the_pool_and_the_listen_connection_use_it() {
     let table = LiveTable::new().await;
     let tls = CountingTls::default();
-    let store = PostgresStore::new(cluster_config(), tls.clone(), table.table.clone());
+    let store = crate::PostgresStore::new(cluster_config(), tls.clone(), table.table.clone());
     store.add_event(quote("first")).await.expect("append");
     let pooled = tls.0.load(Ordering::SeqCst);
     assert!(pooled >= 1, "the pool's connection");
-    start(&store).await.expect("the store starts");
+    super::start_public(&store).await;
     assert!(
         tls.0.load(Ordering::SeqCst) > pooled,
         "the LISTEN connection"

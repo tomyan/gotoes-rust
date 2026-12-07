@@ -192,7 +192,7 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
  {
     let table = LiveTable::new().await;
     let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
-    let store = crate::PostgresStore::from_source(
+    let store = crate::Store::from_source(
         super::pool(),
         super::cluster_config(),
         tokio_postgres::NoTls,

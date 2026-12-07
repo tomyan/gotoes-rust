@@ -29,46 +29,10 @@ mod tests;
 type Fetch<S, C> =
     Pin<Box<dyn Future<Output = (OrderedReader<S, C>, Result<Vec<Event>, Error>)> + Send>>;
 
-/// The events a query returns, in sequence order, each with its position.
-/// A historical read reads 100 matching events at a time as it is polled,
-/// never past the contiguous watermark (Go's `docs/design/event-storage.md`,
-/// section "Stream ordering invariant"), and waits for a transaction that
-/// holds a sequence below the highest it can see. An error does not end
-/// the stream: a refusal is every item, a row that does not read is
-/// every item once the events before it have been given, and any other
-/// failure is given once, the next poll reading again from where the read
-/// was. Dropping the stream drops the read in progress.
-/// Go: the `EventStream` `QueryEvents` returns.
-///
-/// # Examples
-///
-/// ```no_run
-/// use gotoes::{EventStore, QueryOptions};
-/// use gotoes_postgres::PostgresStore;
-///
-/// # async fn read(store: PostgresStore) -> Result<(), gotoes_postgres::Error> {
-/// let mut quotes = store.query_events(Vec::new(), QueryOptions::default()).await;
-/// while let Some(item) =
-///     std::future::poll_fn(|context| std::pin::Pin::new(&mut quotes).poll_next(context)).await
-/// {
-///     let event = item?.event;
-///     println!("quote {} at {}", event.metadata.id, event.metadata.seq);
-/// }
-/// # Ok(())
-/// # }
-/// # use futures_core::{FusedStream, Stream};
-/// ```
-#[cfg(feature = "deadpool")]
+/// The stream core of [`QueryStream`](crate::QueryStream), on any
+/// connection source; the public stream wraps it on a pool.
 #[must_use = "a stream does nothing unless it is polled"]
-pub struct QueryStream<S = deadpool_postgres::Pool, C = SystemClock> {
-    state: State<S, C>,
-}
-
-/// The events a query returns, in sequence order, each with its position.
-/// Go: the `EventStream` `QueryEvents` returns.
-#[cfg(not(feature = "deadpool"))]
-#[must_use = "a stream does nothing unless it is polled"]
-pub struct QueryStream<S, C = SystemClock> {
+pub(crate) struct StoreStream<S = deadpool_postgres::Pool, C = SystemClock> {
     state: State<S, C>,
 }
 
@@ -90,7 +54,7 @@ enum State<S, C> {
     Ended,
 }
 
-impl<S, C> QueryStream<S, C> {
+impl<S, C> StoreStream<S, C> {
     /// A stream whose every item is `refusal`'s error.
     pub(crate) const fn refused(refusal: Refusal) -> Self {
         Self {
@@ -126,9 +90,9 @@ fn positioned(event: Event) -> StreamEvent {
     }
 }
 
-impl<S, C> Unpin for QueryStream<S, C> {}
+impl<S, C> Unpin for StoreStream<S, C> {}
 
-impl<S, C> FusedStream for QueryStream<S, C>
+impl<S, C> FusedStream for StoreStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
@@ -139,7 +103,7 @@ where
     }
 }
 
-impl<S, C> Stream for QueryStream<S, C>
+impl<S, C> Stream for StoreStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
@@ -160,7 +124,7 @@ where
 /// `Continue` when the state changed and the stream steps again.
 pub(super) type Step = ControlFlow<Poll<Option<Result<StreamEvent, Error>>>>;
 
-impl<S, C> QueryStream<S, C>
+impl<S, C> StoreStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
@@ -236,7 +200,7 @@ where
     })
 }
 
-impl<S, C> fmt::Debug for QueryStream<S, C> {
+impl<S, C> fmt::Debug for StoreStream<S, C> {
     /// What the stream is doing: refused, reading, live or ended.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = match &self.state {

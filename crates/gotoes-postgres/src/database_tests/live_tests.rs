@@ -24,7 +24,7 @@ use serde::Serialize;
 use tokio_postgres::{Client, NoTls};
 
 use super::{applied_table, cluster_config, connect};
-use crate::{Error, PostgresStore, QueryStream, TableName, Warning};
+use crate::{Error, Store, StoreStream, TableName, Warning};
 
 /// How long a live read that must deliver may take: the reader wakes on
 /// the append's notification in milliseconds here, or on its 100 ms poll,
@@ -77,7 +77,7 @@ fn pool() -> Pool {
 struct LiveTable {
     client: Client,
     table: TableName,
-    store: PostgresStore,
+    store: Store,
     warnings: Arc<Mutex<Vec<Warning>>>,
 }
 
@@ -92,7 +92,7 @@ impl LiveTable {
         let table = applied_table(&mut client, "test_live_").await;
         let warnings = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&warnings);
-        let store = PostgresStore::from_source(pool(), listen, NoTls, table.clone())
+        let store = Store::from_source(pool(), listen, NoTls, table.clone())
             .with_warning_handler(move |warning| kept.lock().expect("lock").push(warning));
         Self {
             client,
@@ -143,7 +143,7 @@ impl LiveTable {
     }
 
     /// A live stream of `filters` from `start`.
-    async fn stream(&self, filters: Vec<Filter>, start: gotoes::Start) -> QueryStream {
+    async fn stream(&self, filters: Vec<Filter>, start: gotoes::Start) -> StoreStream {
         self.store.query_events(filters, live(start)).await
     }
 
@@ -161,7 +161,7 @@ impl LiveTable {
 const START: Duration = Duration::from_millis(1500);
 
 /// `store`'s start, which must end within [`START`].
-async fn start<S, C>(store: &PostgresStore<S, C>) -> Result<(), crate::StartError>
+async fn start<S, C>(store: &Store<S, C>) -> Result<(), crate::StartError>
 where
     S: crate::ConnectionSource + Clone + 'static,
     C: gotoes::Clock + Clone + 'static,
@@ -171,28 +171,41 @@ where
         .expect("the start ends within its deadline")
 }
 
-/// The next item of `stream`, which must come within [`DELIVERY`].
-async fn next<S, C>(stream: &mut QueryStream<S, C>) -> Result<StreamEvent, Error>
+/// The public `store`'s start, which must succeed within [`START`].
+async fn start_public<C>(store: &crate::PostgresStore<C>)
 where
-    S: crate::ConnectionSource + 'static,
-    C: gotoes::Clock + 'static,
+    C: gotoes::Clock + Clone + 'static,
+{
+    tokio::time::timeout(START, store.start())
+        .await
+        .expect("the start ends within its deadline")
+        .expect("the store starts");
+}
+
+/// The next item of `stream`, which must come within [`DELIVERY`].
+async fn next<T>(stream: &mut T) -> Result<StreamEvent, Error>
+where
+    T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
 {
     let item = tokio::time::timeout(DELIVERY, poll_next(stream)).await;
     item.expect("an item in time")
         .expect("the stream has not ended")
 }
 
-/// The next item of `stream`, or `None` when it has ended.
-async fn poll_next<S, C>(stream: &mut QueryStream<S, C>) -> Option<Result<StreamEvent, Error>>
+/// The next item of `stream`, or `None` when it has ended. The store core's
+/// stream and the public one are both read through it.
+async fn poll_next<T>(stream: &mut T) -> Option<Result<StreamEvent, Error>>
 where
-    S: crate::ConnectionSource + 'static,
-    C: gotoes::Clock + 'static,
+    T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
 {
     std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
 }
 
 /// Whether `stream` delivers nothing within [`WINDOW`].
-async fn quiet(stream: &mut QueryStream) -> bool {
+async fn quiet<T>(stream: &mut T) -> bool
+where
+    T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
+{
     tokio::time::timeout(WINDOW, poll_next(stream))
         .await
         .is_err()

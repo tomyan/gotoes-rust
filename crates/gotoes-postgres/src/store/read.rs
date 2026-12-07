@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use gotoes::{Clock, Event, Filter, Seq};
 use tokio_postgres::types::Type;
 
-use super::PostgresStore;
+use super::Store;
 use crate::error::read::ReadFailure;
 use crate::event_row::event_of_row;
 use crate::filter_sql::QueryArgs;
@@ -56,7 +56,7 @@ fn seq_args(seq: i64) -> QueryArgs {
     args
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// Both readings of the store's clock, for the persisted watermark's
     /// methods.
     pub(crate) fn timestamp(&self) -> Timestamp {
@@ -179,7 +179,7 @@ fn first_seq(context: &str, rows: &[tokio_postgres::Row]) -> Result<Option<Seq>,
         .map_err(|source| ReadError::scan(context, source.into()))
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// The position before the first event of a `LatestN` read's window,
     /// or 0 when nothing matches. Go: `startBeforeLatestN`.
     pub(crate) async fn start_before_latest_n(

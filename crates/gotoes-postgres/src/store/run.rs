@@ -16,7 +16,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::PostgresStore;
+use super::Store;
 use super::start::Waking;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
@@ -63,7 +63,7 @@ impl Problem {
     }
 }
 
-impl<S, C> PostgresStore<S, C>
+impl<S, C> Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,

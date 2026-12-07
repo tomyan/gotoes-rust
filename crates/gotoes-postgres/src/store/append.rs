@@ -11,7 +11,7 @@ use gotoes::{
 };
 use time::OffsetDateTime;
 
-use super::PostgresStore;
+use super::Store;
 use super::cancel::CancelOnDrop;
 use crate::append::{
     AppendError as Failure, Appended, Appender, Cached, Duplicate, NotifyFailure as Notified,
@@ -30,7 +30,7 @@ pub(crate) enum Attempts {
     Once,
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// Appends one event and returns its sequence: a batch of one, as in
     /// Go. Go: `AddEvent`.
     ///

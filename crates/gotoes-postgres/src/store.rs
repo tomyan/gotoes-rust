@@ -21,13 +21,13 @@ mod start;
 mod traits;
 mod watermark;
 
-#[cfg(feature = "deadpool")]
 pub use construct::PostgresStoreBuilder;
 pub(crate) use contiguity::AdvanceFailure;
 
 #[cfg(test)]
 mod tests;
 
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -42,74 +42,24 @@ use crate::warning::WarningHandler;
 use crate::{DefaultOwner, TableName};
 use lifecycle::{CloseOnDrop, Live};
 
-/// A GoToES event store on one PostgreSQL table. Go: `postgresstore.Store`.
-///
-/// It takes its connections from `S`, a [`ConnectionSource`](crate::ConnectionSource): by default,
-/// with the feature `deadpool`, a [`deadpool_postgres::Pool`]. It reads the
-/// time from `C`, a [`Clock`](gotoes::Clock): by default the [`SystemClock`]. The store is
-/// not `Clone`: share it by reference or in an `Arc`. The streams it
-/// returns share its caches (the statement shapes, the names read from the
-/// table's catalogue and the persisted watermark) and do not borrow it.
-/// Dropping the store closes it, as [`close`](Self::close) does, but
-/// without waiting for the reader's tasks to end.
-///
-/// # Examples
-///
-/// A store of carrier quotes, which appends a quote and then reads the
-/// quotes appended from now on as they come:
-///
-/// ```no_run
-/// use gotoes::{Delivery, EventParams, EventStore, Payload, QueryOptions, Start};
-/// use gotoes_postgres::{DefaultOwner, PostgresStore, TableName};
-/// use serde::Serialize;
-/// use tokio_postgres::NoTls;
-///
-/// #[derive(Serialize)]
-/// struct QuoteReceived {
-///     carrier: String,
-///     price: String,
-/// }
-///
-/// impl Payload for QuoteReceived {
-///     const SCHEMA_TYPE: &'static str = "quote_received_v1";
-/// }
-///
-/// # async fn build() -> Result<(), Box<dyn std::error::Error>> {
-/// let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes".parse()?;
-/// let store = PostgresStore::new(config, NoTls, TableName::try_from("carrier_quotes")?)
-///     .with_default_owner(DefaultOwner::try_from("parcel_co")?);
-/// store.start().await?;
-///
-/// let quotes = store.query_events(Vec::new(), QueryOptions::default().with_delivery(Delivery::Live).with_start(Start::Now)).await;
-/// let quote = QuoteReceived { carrier: "acme".to_owned(), price: "12.50".to_owned() };
-/// store
-///     .add_event(EventParams::new("delivery", "delivery-1", quote).with_namespace("quotes"))
-///     .await?;
-/// # drop(quotes);
-/// store.close().await;
-/// # Ok(())
-/// # }
-/// ```
-#[cfg(feature = "deadpool")]
-#[derive(Debug)]
-pub struct PostgresStore<S = deadpool_postgres::Pool, C = SystemClock> {
+/// The store core of [`PostgresStore`](crate::PostgresStore), on any
+/// connection source; the public store wraps it on a pool. Go:
+/// `postgresstore.Store`.
+pub(crate) struct Store<S = deadpool_postgres::Pool, C = SystemClock> {
     parts: StoreParts<S, C>,
 }
 
-/// A GoToES event store on one PostgreSQL table. Go: `postgresstore.Store`.
-///
-/// It takes its connections from `S`, a [`ConnectionSource`](crate::ConnectionSource). It reads the
-/// time from `C`, a [`Clock`](gotoes::Clock): by default the [`SystemClock`]. The store is
-/// not `Clone`: share it by reference or in an `Arc`. The streams it
-/// returns share its caches (the statement shapes, the names read from the
-/// table's catalogue and the persisted watermark) and do not borrow it.
-#[cfg(not(feature = "deadpool"))]
-#[derive(Debug)]
-pub struct PostgresStore<S, C = SystemClock> {
-    parts: StoreParts<S, C>,
+/// Written as the public store's: `PostgresStore` and its fields.
+impl<S: fmt::Debug, C: fmt::Debug> fmt::Debug for Store<S, C> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PostgresStore")
+            .field("parts", &self.parts)
+            .finish()
+    }
 }
 
-/// The store's fields, written once for both forms of [`PostgresStore`].
+/// The store's fields.
 #[derive(Debug)]
 struct StoreParts<S, C> {
     /// Where connections come from. Go: the write endpoint's `*sql.DB`.
@@ -196,7 +146,7 @@ impl<S> StoreParts<S, SystemClock> {
     }
 }
 
-impl<S: Clone, C: Clone> PostgresStore<S, C> {
+impl<S: Clone, C: Clone> Store<S, C> {
     /// A second handle on this store, for a stream to hold: the source,
     /// the clock and the settings cloned, the caches shared.
     pub(crate) fn handle(&self) -> Self {

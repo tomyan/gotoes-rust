@@ -2,10 +2,10 @@
 //! them: the builder steps, the warning and its record, and every variant
 //! of the crate error the append returns. Nothing here connects.
 
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deadpool_postgres::{Manager, Pool};
 use gotoes::{
     Clock, EventBatch, EventParams, EventStore, IdempotencyConflictReason, Payload, PrepareError,
     Seq, StoreError, SystemClock,
@@ -48,33 +48,30 @@ impl Clock for LateClock {
     }
 }
 
-fn store() -> Result<PostgresStore<Pool, LateClock>, Box<dyn std::error::Error>> {
+fn store() -> Result<PostgresStore<LateClock>, Box<dyn std::error::Error>> {
     let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes".parse()?;
-    let pool = Pool::builder(Manager::new(config.clone(), NoTls))
-        .max_size(1)
-        .build()?;
     let table = TableName::try_from("carrier_quotes")?;
     let owner: DefaultOwner = "parcel_co".parse()?;
-    Ok(
-        PostgresStore::from_source(pool, config, tokio_postgres::NoTls, table)
-            .with_default_owner(owner)
-            .with_warning_handler(|warning: Warning| match warning {
-                Warning::NotifyFailed(NotifyFailure {
-                    table,
-                    channel,
-                    seq,
-                    batch_size,
-                    error,
-                    ..
-                }) => {
-                    let error: Arc<tokio_postgres::Error> = error;
-                    let text = format!("{table} {channel} {seq} {batch_size}: {error}");
-                    drop(text);
-                }
-                other => drop(other.to_string()),
-            })
-            .with_clock(LateClock),
-    )
+    Ok(PostgresStore::builder(config, NoTls, table)
+        .max_connections(NonZeroUsize::MIN)
+        .build()
+        .with_default_owner(owner)
+        .with_warning_handler(|warning: Warning| match warning {
+            Warning::NotifyFailed(NotifyFailure {
+                table,
+                channel,
+                seq,
+                batch_size,
+                error,
+                ..
+            }) => {
+                let error: Arc<tokio_postgres::Error> = error;
+                let text = format!("{table} {channel} {seq} {batch_size}: {error}");
+                drop(text);
+            }
+            other => drop(other.to_string()),
+        })
+        .with_clock(LateClock))
 }
 
 #[test]

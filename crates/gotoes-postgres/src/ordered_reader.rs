@@ -19,7 +19,7 @@ use crate::gap_fill::GapFillError;
 use crate::persisted_watermark::CheckpointError;
 use crate::query_sql::ReadQuery;
 use crate::store::AdvanceFailure;
-use crate::{ConnectionSource, Error, PostgresStore, ReadError};
+use crate::{ConnectionSource, Error, ReadError, Store};
 
 /// How many matching events one query reads. Go: `readBatchSize`.
 pub(crate) const READ_BATCH_SIZE: usize = 100;
@@ -56,7 +56,7 @@ pub(crate) struct Selection {
 /// A historical read in progress. Go: `orderedReader`.
 #[derive(Debug)]
 pub(crate) struct OrderedReader<S, C> {
-    store: PostgresStore<S, C>,
+    store: Store<S, C>,
     selection: Selection,
     started: bool,
     /// Every matching event at or below it has been returned.
@@ -75,7 +75,7 @@ pub(crate) struct OrderedReader<S, C> {
 
 impl<S, C> OrderedReader<S, C> {
     /// A read of `selection` through `store`.
-    pub(crate) const fn new(store: PostgresStore<S, C>, selection: Selection) -> Self {
+    pub(crate) const fn new(store: Store<S, C>, selection: Selection) -> Self {
         Self {
             store,
             selection,

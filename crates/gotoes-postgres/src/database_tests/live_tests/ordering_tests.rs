@@ -14,7 +14,7 @@ use crate::fixture_tests::seq;
 
 /// The id and the sequence of the next event of `stream`. Go:
 /// `requireNext`.
-async fn id_and_seq(stream: &mut crate::QueryStream) -> (String, Seq) {
+async fn id_and_seq(stream: &mut crate::StoreStream) -> (String, Seq) {
     let event = next(stream).await.expect("an event").event;
     (event.metadata.id, event.metadata.seq)
 }

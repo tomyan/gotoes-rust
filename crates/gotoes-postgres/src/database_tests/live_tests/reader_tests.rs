@@ -13,7 +13,7 @@ use super::{DELIVERY, LiveTable, next, pool, quote, start};
 use crate::database_tests::read_tests::hold;
 use crate::database_tests::read_tests::seam_tests::CountingSource;
 use crate::database_tests::{cluster_config, fresh_table_name};
-use crate::{Error, PostgresStore, StartError};
+use crate::{Error, StartError, Store};
 
 /// A store on `table` whose source counts the connections it gives, over
 /// connections whose settings `options` and `user` change, and which
@@ -23,7 +23,7 @@ fn counted_store(
     options: Option<&str>,
     user: Option<&str>,
     listen: tokio_postgres::Config,
-) -> (PostgresStore<CountingSource>, Arc<AtomicUsize>) {
+) -> (Store<CountingSource>, Arc<AtomicUsize>) {
     let mut config = cluster_config();
     if let Some(options) = options {
         config.options(options);
@@ -42,7 +42,7 @@ fn counted_store(
         taken: Arc::clone(&taken),
         refuse_from: usize::MAX,
     };
-    let store = PostgresStore::from_source(source, listen, NoTls, table.table.clone());
+    let store = Store::from_source(source, listen, NoTls, table.table.clone());
     (store, taken)
 }
 
@@ -160,7 +160,7 @@ async fn given_a_close_during_the_start_when_the_start_ends_then_it_is_refused_a
 #[tokio::test]
 async fn given_a_started_store_when_it_is_dropped_then_its_streams_end() {
     let table = LiveTable::new().await;
-    let store = PostgresStore::from_source(pool(), cluster_config(), NoTls, table.table.clone());
+    let store = Store::from_source(pool(), cluster_config(), NoTls, table.table.clone());
     start(&store).await.expect("the store starts");
     let mut stream = store
         .query_events(Vec::new(), super::live(Start::Now))
@@ -231,7 +231,7 @@ async fn relay(mut inbound: tokio::net::TcpStream, socket: String) {
 /// Appends a quote and reads it, until the read yields the reader's
 /// failure, which is returned. The reader loads the persisted watermark
 /// at most once a second.
-async fn append_until_it_fails(table: &LiveTable, stream: &mut crate::QueryStream) -> Error {
+async fn append_until_it_fails(table: &LiveTable, stream: &mut crate::StoreStream) -> Error {
     for appended in 0.. {
         let id = format!("event-{appended}");
         table.store.add_event(quote(&id)).await.expect("append");

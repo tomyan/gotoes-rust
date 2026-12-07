@@ -36,20 +36,6 @@ src/buffer/stats.rs: pub bytes: usize,
 src/buffer/stats.rs: pub held: Option<RangeInclusive<Seq>>,
 src/buffer/stats.rs: pub watermark: Option<Seq>,
 src/buffer.rs: pub const DEFAULT_BUFFER_BYTES: NonZeroUsize = NonZeroUsize::MIN.saturating_add((64 << 20) - 1);
-src/connection_source/deadpool.rs: impl ConnectionSource for Pool {
-src/connection_source.rs: pub trait ConnectionSource: Send + Sync {
-src/connection_source.rs: type Connection: Send + Sync + 'static;
-src/connection_source.rs: type Error: std::error::Error + Send + Sync + 'static;
-src/connection_source.rs: fn connection(&self) -> impl Future<Output = Result<Self::Connection, Self::Error>> + Send;
-src/connection_source.rs: fn client(connection: &Self::Connection) -> &Client;
-src/connection_source.rs: fn prepare_cached(
-src/connection_source.rs: &self,
-src/connection_source.rs: connection: &Self::Connection,
-src/connection_source.rs: text: &str,
-src/connection_source.rs: types: &[Type],
-src/connection_source.rs: ) -> impl Future<Output = Result<Statement, tokio_postgres::Error>> + Send;
-src/connection_source.rs: fn remove_cached(&self, text: &str, types: &[Type]);
-src/connection_source.rs: fn discard(connection: Self::Connection);
 src/default_owner.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 src/default_owner.rs: pub struct DefaultOwner(String);
 src/default_owner.rs: impl DefaultOwner {
@@ -147,50 +133,42 @@ src/error.rs: impl StoreError for Error {
 src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::DEFAULT_BUFFER_BYTES;
 src/lib.rs: pub use buffer::stats::BufferStats;
-src/lib.rs: pub use connection_source::ConnectionSource;
 src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
 src/lib.rs: pub use error::{AppendError, Error, ReadError, StartError, StartStep};
-src/lib.rs: pub use query_stream::QueryStream;
+src/lib.rs: pub use postgres_store::{PostgresStore, QueryStream};
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
-src/lib.rs: pub use store::PostgresStore;
-src/lib.rs: #[cfg(feature = "deadpool")]
 src/lib.rs: pub use store::PostgresStoreBuilder;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/lib.rs: pub use warning::{
 src/lib.rs: CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,
 src/lib.rs: };
-src/query_stream/live.rs: impl<S, C> QueryStream<S, C> {
-src/query_stream/live.rs: impl<S, C> QueryStream<S, C>
-src/query_stream/live.rs: where
-src/query_stream/live.rs: S: ConnectionSource + 'static,
-src/query_stream/live.rs: C: Clock + 'static,
-src/query_stream/live.rs: {
-src/query_stream.rs: #[cfg(feature = "deadpool")]
-src/query_stream.rs: #[must_use = "a stream does nothing unless it is polled"]
-src/query_stream.rs: pub struct QueryStream<S = deadpool_postgres::Pool, C = SystemClock> {
-src/query_stream.rs: #[cfg(not(feature = "deadpool"))]
-src/query_stream.rs: #[must_use = "a stream does nothing unless it is polled"]
-src/query_stream.rs: pub struct QueryStream<S, C = SystemClock> {
-src/query_stream.rs: impl<S, C> QueryStream<S, C> {
-src/query_stream.rs: impl<S, C> Unpin for QueryStream<S, C> {}
-src/query_stream.rs: impl<S, C> FusedStream for QueryStream<S, C>
-src/query_stream.rs: where
-src/query_stream.rs: S: ConnectionSource + 'static,
-src/query_stream.rs: C: Clock + 'static,
-src/query_stream.rs: {
-src/query_stream.rs: impl<S, C> Stream for QueryStream<S, C>
-src/query_stream.rs: where
-src/query_stream.rs: S: ConnectionSource + 'static,
-src/query_stream.rs: C: Clock + 'static,
-src/query_stream.rs: {
-src/query_stream.rs: impl<S, C> QueryStream<S, C>
-src/query_stream.rs: where
-src/query_stream.rs: S: ConnectionSource + 'static,
-src/query_stream.rs: C: Clock + 'static,
-src/query_stream.rs: {
-src/query_stream.rs: impl<S, C> fmt::Debug for QueryStream<S, C> {
+src/postgres_store/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/postgres_store/stream.rs: pub struct QueryStream<C = SystemClock> {
+src/postgres_store/stream.rs: impl<C> QueryStream<C> {
+src/postgres_store/stream.rs: impl<C: Clock + 'static> Stream for QueryStream<C> {
+src/postgres_store/stream.rs: impl<C: Clock + 'static> FusedStream for QueryStream<C> {
+src/postgres_store/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
+src/postgres_store.rs: pub use stream::QueryStream;
+src/postgres_store.rs: pub struct PostgresStore<C = SystemClock> {
+src/postgres_store.rs: impl<C: fmt::Debug> fmt::Debug for PostgresStore<C> {
+src/postgres_store.rs: impl<C> PostgresStore<C> {
+src/postgres_store.rs: #[must_use]
+src/postgres_store.rs: pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<D> {
+src/postgres_store.rs: #[must_use]
+src/postgres_store.rs: pub fn with_default_owner(self, owner: DefaultOwner) -> Self {
+src/postgres_store.rs: #[must_use]
+src/postgres_store.rs: pub fn with_warning_handler(self, handler: impl Fn(Warning) + Send + Sync + 'static) -> Self {
+src/postgres_store.rs: #[must_use]
+src/postgres_store.rs: pub fn with_buffer_bytes(self, bytes: NonZeroUsize) -> Self {
+src/postgres_store.rs: #[must_use]
+src/postgres_store.rs: pub fn buffer_stats(&self) -> Option<BufferStats> {
+src/postgres_store.rs: pub async fn close(&self) {
+src/postgres_store.rs: impl<C: Clock + Clone + 'static> PostgresStore<C> {
+src/postgres_store.rs: pub async fn start(&self) -> Result<(), StartError> {
+src/postgres_store.rs: impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
+src/postgres_store.rs: impl<C: Clock + Clone + 'static> ConsistentSnapshotStore for PostgresStore<C> {
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
 src/reader_failure/cause.rs: pub struct ReaderFailureCause {
 src/reader_failure/cause.rs: #[cfg_attr(
@@ -246,22 +224,6 @@ src/reader_failure.rs: impl ReaderStep {
 src/reader_failure.rs: #[must_use]
 src/reader_failure.rs: pub const fn as_str(self) -> &'static str {
 src/reader_failure.rs: impl fmt::Display for ReaderStep {
-src/store/append.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/construct.rs: impl<S: ConnectionSource> PostgresStore<S> {
-src/store/construct.rs: #[must_use]
-src/store/construct.rs: pub fn from_source<T>(
-src/store/construct.rs: source: S,
-src/store/construct.rs: config: tokio_postgres::Config,
-src/store/construct.rs: tls: T,
-src/store/construct.rs: table_name: TableName,
-src/store/construct.rs: ) -> Self
-src/store/construct.rs: where
-src/store/construct.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
-src/store/construct.rs: T::Stream: Send + Sync,
-src/store/construct.rs: T::TlsConnect: Send + Sync,
-src/store/construct.rs: <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
-src/store/construct.rs: {
-src/store/construct.rs: #[cfg(feature = "deadpool")]
 src/store/construct.rs: impl PostgresStore {
 src/store/construct.rs: #[must_use]
 src/store/construct.rs: pub fn new<T>(config: tokio_postgres::Config, tls: T, table_name: TableName) -> Self
@@ -276,11 +238,9 @@ src/store/construct.rs: config: tokio_postgres::Config,
 src/store/construct.rs: tls: T,
 src/store/construct.rs: table_name: TableName,
 src/store/construct.rs: ) -> PostgresStoreBuilder<T> {
-src/store/construct.rs: #[cfg(feature = "deadpool")]
 src/store/construct.rs: #[derive(Debug)]
 src/store/construct.rs: #[must_use = "a builder makes no store until `build` is called"]
 src/store/construct.rs: pub struct PostgresStoreBuilder<T> {
-src/store/construct.rs: #[cfg(feature = "deadpool")]
 src/store/construct.rs: impl<T> PostgresStoreBuilder<T>
 src/store/construct.rs: where
 src/store/construct.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
@@ -295,74 +255,7 @@ src/store/construct.rs: clippy::expect_used,
 src/store/construct.rs: reason = "deadpool's `build` fails only when a timeout is set without a runtime (`BuildError::NoRuntimeSpecified`), and the runtime is always set here"
 src/store/construct.rs: )]
 src/store/construct.rs: pub fn build(self) -> PostgresStore {
-src/store/contiguity.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/lifecycle.rs: impl<S, C> PostgresStore<S, C> {
-src/store/lifecycle.rs: #[must_use]
-src/store/lifecycle.rs: pub fn buffer_stats(&self) -> Option<BufferStats> {
-src/store/lifecycle.rs: pub async fn close(&self) {
-src/store/lifecycle.rs: impl<S, C> PostgresStore<S, C>
-src/store/lifecycle.rs: where
-src/store/lifecycle.rs: S: ConnectionSource + Clone + 'static,
-src/store/lifecycle.rs: C: Clock + Clone + 'static,
-src/store/lifecycle.rs: {
-src/store/lifecycle.rs: pub async fn start(&self) -> Result<(), StartError> {
-src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/read.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/reader.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/refusals.rs: impl<S, C: Clock> PostgresStore<S, C> {
-src/store/run.rs: impl<S, C> PostgresStore<S, C>
-src/store/run.rs: where
-src/store/run.rs: S: ConnectionSource + Clone + 'static,
-src/store/run.rs: C: Clock + Clone + 'static,
-src/store/run.rs: {
-src/store/settings.rs: impl<S, C> PostgresStore<S, C> {
-src/store/settings.rs: #[must_use]
-src/store/settings.rs: pub fn with_clock<D: Clock>(self, clock: D) -> PostgresStore<S, D> {
-src/store/settings.rs: #[must_use]
-src/store/settings.rs: pub fn with_default_owner(mut self, owner: DefaultOwner) -> Self {
-src/store/settings.rs: #[must_use]
-src/store/settings.rs: pub fn with_warning_handler(
-src/store/settings.rs: mut self,
-src/store/settings.rs: handler: impl Fn(Warning) + Send + Sync + 'static,
-src/store/settings.rs: ) -> Self {
-src/store/settings.rs: #[must_use]
-src/store/settings.rs: pub const fn with_buffer_bytes(mut self, bytes: NonZeroUsize) -> Self {
-src/store/snapshot.rs: impl<S, C> PostgresStore<S, C>
-src/store/snapshot.rs: where
-src/store/snapshot.rs: S: ConnectionSource + Clone + 'static,
-src/store/snapshot.rs: C: Clock + Clone + 'static,
-src/store/snapshot.rs: {
-src/store/start.rs: impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
-src/store/traits.rs: impl<S, C> EventStore for PostgresStore<S, C>
-src/store/traits.rs: where
-src/store/traits.rs: S: ConnectionSource + Clone + 'static,
-src/store/traits.rs: C: Clock + Clone + 'static,
-src/store/traits.rs: {
-src/store/traits.rs: impl<S, C> PostgresStore<S, C>
-src/store/traits.rs: where
-src/store/traits.rs: S: ConnectionSource + Clone + 'static,
-src/store/traits.rs: C: Clock + Clone + 'static,
-src/store/traits.rs: {
-src/store/traits.rs: impl<S, C> PostgresStore<S, C>
-src/store/traits.rs: where
-src/store/traits.rs: S: ConnectionSource + Clone + 'static,
-src/store/traits.rs: C: Clock + Clone + 'static,
-src/store/traits.rs: {
-src/store/traits.rs: impl<S, C> ConsistentSnapshotStore for PostgresStore<S, C>
-src/store/traits.rs: where
-src/store/traits.rs: S: ConnectionSource + Clone + 'static,
-src/store/traits.rs: C: Clock + Clone + 'static,
-src/store/traits.rs: {
-src/store/watermark.rs: impl<S: ConnectionSource, C> PostgresStore<S, C> {
-src/store.rs: #[cfg(feature = "deadpool")]
 src/store.rs: pub use construct::PostgresStoreBuilder;
-src/store.rs: #[cfg(feature = "deadpool")]
-src/store.rs: #[derive(Debug)]
-src/store.rs: pub struct PostgresStore<S = deadpool_postgres::Pool, C = SystemClock> {
-src/store.rs: #[cfg(not(feature = "deadpool"))]
-src/store.rs: #[derive(Debug)]
-src/store.rs: pub struct PostgresStore<S, C = SystemClock> {
-src/store.rs: impl<S: Clone, C: Clone> PostgresStore<S, C> {
 src/table_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 src/table_name.rs: pub struct TableName(String);
 src/table_name.rs: impl TableName {

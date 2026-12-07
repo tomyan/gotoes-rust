@@ -12,20 +12,20 @@ use gotoes::{
     QueryOptions, Seq, SnapshotError, Start,
 };
 
-use super::PostgresStore;
+use super::Store;
 use super::lifecycle::Serving;
 use crate::live_stream::LiveStream;
 use crate::ordered_reader::{OrderedReader, Selection};
 use crate::query_stream::Refusal;
-use crate::{ConnectionSource, Error, QueryStream};
+use crate::{ConnectionSource, Error, StoreStream};
 
-impl<S, C> EventStore for PostgresStore<S, C>
+impl<S, C> EventStore for Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
 {
     type Error = Error;
-    type EventStream = QueryStream<S, C>;
+    type EventStream = StoreStream<S, C>;
 
     async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
     where
@@ -46,11 +46,11 @@ where
     /// [`Error::StoreNotStarted`], after `close` with
     /// [`Error::StoreClosed`], and once the reader has failed with its
     /// failure.
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
+    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         match options.delivery {
             Delivery::Historical(_) => self.historical(filters, options).await,
             Delivery::Live => self.live(filters, options),
-            _ => QueryStream::refused(Refusal::NotSupported("this delivery")),
+            _ => StoreStream::refused(Refusal::NotSupported("this delivery")),
         }
     }
 
@@ -58,17 +58,18 @@ where
         self.read_event_by_seq(seq).await
     }
 
-    /// Waits until `seq` has a row, waiting 10 ms before each look, for at
-    /// most 5 s (Go's `waitForSequenceDeadline`, chosen, not measured),
-    /// measured on the store's clock and checked after each look; after
-    /// that, an [`Error::Read`]. Dropping the
-    /// future stops the wait.
+    /// Waits until `seq` has a row, looking at each 10 ms mark from the
+    /// start (founder decision 61), for at most 5 s (Go's
+    /// `waitForSequenceDeadline`, chosen, not measured), measured on the
+    /// store's clock and checked after each look; after that, an
+    /// [`Error::Read`] of kind `WaitTimeout`. Dropping the future stops
+    /// the wait.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.wait_until_visible(seq).await.map_err(Error::Read)
     }
 }
 
-impl<S, C> PostgresStore<S, C>
+impl<S, C> Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
@@ -76,17 +77,17 @@ where
     /// A historical query's stream: its start resolved, and its
     /// boundaries read unless it has `at_least`. Go: the historical half of
     /// `QueryEvents` and `createHistoricalStream`.
-    async fn historical(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
+    async fn historical(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         let at_least = options.at_least_target();
         let options = options.resolve_time_start(self.parts.clock.now());
         let start = match crate::round_time::round_time_start(options.start) {
-            Start::Now => return QueryStream::of_events(Vec::new()),
+            Start::Now => return StoreStream::of_events(Vec::new()),
             start @ (Start::Beginning
             | Start::AfterSeq(_)
             | Start::Time(_)
             | Start::LatestOfSchemaType(_)
             | Start::LatestN(_)) => start,
-            _ => return QueryStream::refused(Refusal::NotSupported("this start")),
+            _ => return StoreStream::refused(Refusal::NotSupported("this start")),
         };
         let mut selection = Selection {
             filters,
@@ -101,14 +102,14 @@ where
                 .await;
             match resolved {
                 Ok(boundaries) => selection.boundaries = Some(boundaries),
-                Err(error) => return QueryStream::refused(Refusal::Read(error)),
+                Err(error) => return StoreStream::refused(Refusal::Read(error)),
             }
         }
-        QueryStream::reading(OrderedReader::new(self.handle(), selection))
+        StoreStream::reading(OrderedReader::new(self.handle(), selection))
     }
 }
 
-impl<S, C> PostgresStore<S, C>
+impl<S, C> Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
@@ -116,14 +117,14 @@ where
     /// A live query's stream, its time start resolved and rounded, its
     /// bound fixed now when its start needs one. Go: the live half of
     /// `QueryEvents`, `liveRefusal` and `createLiveStream`.
-    fn live(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<S, C> {
+    fn live(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         let (reader, closed) = match self.serving() {
-            Serving::NotStarted => return QueryStream::refused(Refusal::NotStarted),
-            Serving::Closed => return QueryStream::refused(Refusal::Closed),
+            Serving::NotStarted => return StoreStream::refused(Refusal::NotStarted),
+            Serving::Closed => return StoreStream::refused(Refusal::Closed),
             Serving::Reader(reader, closed) => (reader, closed),
         };
         if let Some(failure) = reader.failed() {
-            return QueryStream::refused(Refusal::Read(failure));
+            return StoreStream::refused(Refusal::Read(failure));
         }
         let options = options.resolve_time_start(self.parts.clock.now());
         let start = crate::round_time::round_time_start(options.start);
@@ -134,7 +135,7 @@ where
         | Start::LatestOfSchemaType(_)
         | Start::LatestN(_)) = start
         else {
-            return QueryStream::refused(Refusal::NotSupported("this start"));
+            return StoreStream::refused(Refusal::NotSupported("this start"));
         };
         let selection = Selection {
             filters,
@@ -144,11 +145,11 @@ where
             boundaries: None,
         };
         let table = OrderedReader::new(self.handle(), selection);
-        QueryStream::live(LiveStream::new(reader, table, closed))
+        StoreStream::live(LiveStream::new(reader, table, closed))
     }
 }
 
-impl<S, C> ConsistentSnapshotStore for PostgresStore<S, C>
+impl<S, C> ConsistentSnapshotStore for Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
@@ -166,7 +167,7 @@ where
         build: B,
     ) -> Result<Seq, SnapshotError<Error, E>>
     where
-        B: FnMut(QueryStream<S, C>) -> F + Send,
+        B: FnMut(StoreStream<S, C>) -> F + Send,
         F: Future<Output = Result<EventParams<P>, E>> + Send,
         P: Payload + Send + 'static,
         E: Send,

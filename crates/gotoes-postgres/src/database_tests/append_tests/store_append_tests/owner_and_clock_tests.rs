@@ -12,7 +12,7 @@ use time::macros::datetime;
 
 use super::{AppendTable, batch_params, pool_from, seq, store_on, test_payload};
 use crate::database_tests::cluster_config;
-use crate::{DefaultOwner, Error, PostgresStore};
+use crate::{DefaultOwner, Error, Store};
 
 // Go: the owner `NewWithOwner` and `Config.Owner` set, which
 // store.PrepareBatchEvent applies to an event with none (no Go test
@@ -125,7 +125,7 @@ async fn given_a_pool_that_cannot_connect_when_a_refused_or_empty_batch_is_appen
     let table = AppendTable::new("store_no_connection_").await;
     let mut config = cluster_config();
     config.port(1);
-    let store = PostgresStore::from_source(
+    let store = Store::from_source(
         pool_from(config.clone(), 1),
         config,
         tokio_postgres::NoTls,

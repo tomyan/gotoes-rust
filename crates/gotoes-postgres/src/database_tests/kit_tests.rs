@@ -9,7 +9,6 @@
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use deadpool_postgres::Pool;
 use gotoes::{EventStore, QueryOptions, Start};
 use gotoes_testkit::{
     BEHIND_CONSUMER_BOUND_BYTES, Buffer, LifecycleFactory, ManualClock, NowStart, StoreFactory,
@@ -26,7 +25,7 @@ use crate::{PostgresStore, StartError};
 const CAUGHT_UP: Duration = Duration::from_secs(2);
 
 /// The store each case runs on.
-type Store = PostgresStore<Pool, ManualClock>;
+type Store = PostgresStore<ManualClock>;
 
 /// New stores for the suites: each on a new table, on the clock the suite
 /// gives it, with the buffer bound of the behind-consumer contract.

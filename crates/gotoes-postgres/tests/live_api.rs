@@ -38,16 +38,6 @@ fn given_the_settings_and_a_tls_choice_then_a_store_is_made_by_new_or_by_the_bui
     Ok(())
 }
 
-#[test]
-fn given_a_pool_of_the_applications_then_a_store_is_made_from_it() -> TestResult {
-    let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(config()?, NoTls))
-        .runtime(deadpool_postgres::Runtime::Tokio1)
-        .build()?;
-    let store = PostgresStore::from_source(pool, config()?, NoTls, TableName::try_from("quotes")?);
-    assert!(store.buffer_stats().is_none());
-    Ok(())
-}
-
 /// What an application does with each refused start.
 fn advice(error: &StartError) -> String {
     match error {

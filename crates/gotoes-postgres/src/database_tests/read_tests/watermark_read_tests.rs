@@ -14,7 +14,7 @@ use super::{ReadTable, WAIT, ids_of, read_all, seq};
 use crate::database_tests::cluster_config;
 use gotoes::StoreError as _;
 
-use crate::PostgresStore;
+use crate::Store;
 
 /// The most a read that starts at a watermark near the tip may receive.
 /// Go's bound is 3,000 rows (`rowsAboveWatermarkBound`); a row of one
@@ -38,12 +38,12 @@ fn aggregate(id: &str) -> Vec<Filter> {
 }
 
 /// Reads the events of aggregate `id` to the end. Go: `readAll`.
-async fn read_aggregate(store: &PostgresStore, id: &str) -> Vec<String> {
+async fn read_aggregate(store: &Store, id: &str) -> Vec<String> {
     ids_of(store, aggregate(id), QueryOptions::default()).await
 }
 
 /// Appends `count` events of aggregate `target`. Go: `appendTargets`.
-async fn append_targets(store: &PostgresStore, count: usize) {
+async fn append_targets(store: &Store, count: usize) {
     for index in 0..count {
         let params = super::quote(&format!("target-{index}"), "target");
         store.add_event(params).await.expect("append a target");
@@ -100,7 +100,7 @@ async fn count_into(
 
 /// A new store on the table through a counting relay, as a process
 /// starting would, and its byte count.
-async fn counted_store(table: &ReadTable) -> (PostgresStore, Arc<AtomicU64>) {
+async fn counted_store(table: &ReadTable) -> (Store, Arc<AtomicU64>) {
     let (port, received) = counting_relay().await;
     // A new configuration: `host` adds a host to those a configuration
     // has, and the cluster's is its Unix socket.

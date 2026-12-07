@@ -8,7 +8,7 @@ use gotoes::Seq;
 use tokio::task::JoinSet;
 
 use super::{TestClock, WAIT, WatermarkTable, real_now};
-use crate::PostgresStore;
+use crate::Store;
 use crate::database_tests::cluster_config;
 use crate::fixture_tests::seq;
 use crate::persisted_watermark::{
@@ -201,7 +201,7 @@ async fn given_concurrent_stores_when_they_record_then_the_watermark_never_moves
 
 /// What a reader proving a thousand sequences at a time would record, and
 /// the store's cached value after each call.
-async fn record_each_thousand(store: PostgresStore) -> Vec<Option<Seq>> {
+async fn record_each_thousand(store: Store) -> Vec<Option<Seq>> {
     let mut seen = Vec::new();
     for proven in (1..=8).map(|step| seq(step * 1000)) {
         let recorded = store.record_watermark_if_due(proven, &real_now).await;

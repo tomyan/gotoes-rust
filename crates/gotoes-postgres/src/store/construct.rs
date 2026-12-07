@@ -1,32 +1,29 @@
 //! Making a store: from the connection settings and one TLS choice, with a
-//! builder for the pool (founder decision 57), or from a source of
-//! connections the application made. Go: `New`, `NewWithTable` and
-//! `NewWithConfig` (`store.go`, `config.go`) at commit d9c89c7.
+//! builder for the pool (founder decision 57); the pool is the only source
+//! (founder decision 67). Go: `New`, `NewWithTable` and `NewWithConfig`
+//! (`store.go`, `config.go`) at commit d9c89c7.
 
-#[cfg(feature = "deadpool")]
 use std::num::NonZeroUsize;
-#[cfg(feature = "deadpool")]
 use std::time::Duration;
 
 use tokio_postgres::Socket;
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 
-use super::{PostgresStore, StoreParts};
+use super::{Store, StoreParts};
+use crate::PostgresStore;
 use crate::connector::Connector;
 use crate::{ConnectionSource, TableName};
 
-impl<S: ConnectionSource> PostgresStore<S> {
-    /// A store on `table_name` that takes its connections from `source`,
-    /// and makes its `LISTEN` connection and its cancel requests from
-    /// `config` with `tls`, which must reach the database `source` does.
-    /// The source's connections use whatever TLS the application gave the
-    /// source. The owner of an event without one is `default`, the clock
-    /// is the system's, there is no warning handler, and the buffer's bound
-    /// is [`DEFAULT_BUFFER_BYTES`](crate::DEFAULT_BUFFER_BYTES). Nothing
-    /// connects until the store is used. Go: `NewWithTable` with a
-    /// `*sql.DB` of the application's.
-    #[must_use]
-    pub fn from_source<T>(
+impl<S: ConnectionSource> Store<S> {
+    /// A store core on `table_name` that takes its connections from
+    /// `source`, and makes its `LISTEN` connection and its cancel requests
+    /// from `config` with `tls`. The owner of an event without one is
+    /// `default`, the clock is the system's, there is no warning handler,
+    /// and the buffer's bound is [`DEFAULT_BUFFER_BYTES`](crate::DEFAULT_BUFFER_BYTES).
+    /// Nothing connects until the store is used. [`PostgresStoreBuilder::build`]
+    /// calls it with the pool it built; the crate's tests call it with
+    /// sources of their own. Go: `NewWithTable`.
+    pub(crate) fn from_source<T>(
         source: S,
         config: tokio_postgres::Config,
         tls: T,
@@ -44,13 +41,14 @@ impl<S: ConnectionSource> PostgresStore<S> {
     }
 }
 
-#[cfg(feature = "deadpool")]
 impl PostgresStore {
     /// A store on `table_name` whose every connection, the pool's, the
     /// `LISTEN` connection and each cancel request, is made from `config`
-    /// with `tls`, and whose pool has deadpool's defaults. The rest is as
-    /// [`from_source`](Self::from_source) says. Nothing connects until the
-    /// store is used. Go: `NewWithTable`.
+    /// with `tls`, and whose pool has deadpool's defaults. The owner of an
+    /// event without one is `default`, the clock is the system's, there is
+    /// no warning handler, and the buffer's bound is
+    /// [`DEFAULT_BUFFER_BYTES`](crate::DEFAULT_BUFFER_BYTES). Nothing
+    /// connects until the store is used. Go: `NewWithTable`.
     ///
     /// # Examples
     ///
@@ -122,7 +120,6 @@ impl PostgresStore {
 /// # Ok(())
 /// # }
 /// ```
-#[cfg(feature = "deadpool")]
 #[derive(Debug)]
 #[must_use = "a builder makes no store until `build` is called"]
 pub struct PostgresStoreBuilder<T> {
@@ -133,7 +130,6 @@ pub struct PostgresStoreBuilder<T> {
     connection_wait: Option<Duration>,
 }
 
-#[cfg(feature = "deadpool")]
 impl<T> PostgresStoreBuilder<T>
 where
     T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
@@ -176,6 +172,11 @@ where
             pool = pool.max_size(max.get());
         }
         let pool = pool.build().expect("a pool with its runtime set builds");
-        PostgresStore::from_source(pool, self.config, self.tls, self.table_name)
+        PostgresStore::wrapping(Store::from_source(
+            pool,
+            self.config,
+            self.tls,
+            self.table_name,
+        ))
     }
 }

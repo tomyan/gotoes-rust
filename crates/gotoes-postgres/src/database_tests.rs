@@ -15,6 +15,7 @@ mod check_table_failure_tests;
 mod kit_tests;
 mod listener_tests;
 mod live_tests;
+mod public_store_tests;
 pub(super) mod read_tests;
 mod reader_error_tests;
 mod reader_step_tests;

@@ -8,7 +8,7 @@ use std::time::Duration;
 use gotoes::{EventStore, Filter, QueryOptions};
 
 use super::{ReadTable, WAIT, next, read_all};
-use crate::{PostgresStore, Warning};
+use crate::{Store, Warning};
 
 /// Inserts `count` rows with SQL, as Go's `bulkInsert`.
 async fn bulk_insert(table: &ReadTable, count: i64) {
@@ -44,7 +44,7 @@ fn checkpoint_refusals(table: &ReadTable) -> Vec<String> {
 }
 
 /// Reads past `below-hole` and returns the task that reads the next item.
-async fn read_after_the_first(store: PostgresStore) -> tokio::task::JoinHandle<Option<String>> {
+async fn read_after_the_first(store: Store) -> tokio::task::JoinHandle<Option<String>> {
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;

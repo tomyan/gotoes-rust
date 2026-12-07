@@ -13,7 +13,7 @@ use tokio_postgres::Client;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
 
-use super::PostgresStore;
+use super::Store;
 use crate::append::AppendCatalogue;
 use crate::append::{JsonbText, MAX_SEQUENCE_ATTEMPTS, sequence_taken};
 use crate::checkpoint::{
@@ -30,7 +30,7 @@ use crate::{ConnectionSource, TableName};
 /// What the methods read the time from.
 pub(crate) type Now<'a> = &'a (dyn Fn() -> Timestamp + Sync);
 
-impl<S: ConnectionSource, C> PostgresStore<S, C> {
+impl<S: ConnectionSource, C> Store<S, C> {
     /// The persisted watermark through the cache: loaded at most once a
     /// `WATERMARK_REFRESH`, by one caller at a time. Go:
     /// `persistedWatermarkValue`.

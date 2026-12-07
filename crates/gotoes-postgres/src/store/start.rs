@@ -10,7 +10,7 @@ use std::time::Duration;
 use gotoes::Clock;
 use tokio::sync::Notify;
 
-use super::PostgresStore;
+use super::Store;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
 use crate::listener::{Failure, Lapse, Listener, Target};
@@ -32,7 +32,7 @@ pub(super) struct Waking {
     pub(super) listener: Option<Listener>,
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// The schema check on one connection from the source, within
     /// [`START_CHECK_DEADLINE`]. Go: `checkSchema` under `checkEndpoint`.
     pub(super) async fn check_table_at_start(&self) -> Result<(), StartError> {

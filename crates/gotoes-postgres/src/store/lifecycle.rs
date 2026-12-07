@@ -9,7 +9,7 @@ use gotoes::Clock;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::{PostgresStore, Shared};
+use super::{Shared, Store};
 use crate::shared_reader::SharedReader;
 use crate::{BufferStats, ConnectionSource, StartError};
 
@@ -156,7 +156,7 @@ impl Drop for CloseOnDrop {
     }
 }
 
-impl<S, C> PostgresStore<S, C> {
+impl<S, C> Store<S, C> {
     /// What a live query made now is served from.
     pub(crate) fn serving(&self) -> Serving {
         self.parts.shared.live.serving()
@@ -167,7 +167,7 @@ impl<S, C> PostgresStore<S, C> {
     /// last state the reader reached. Go: `BufferStats`, which returns the
     /// zero value before `Start`.
     #[must_use]
-    pub fn buffer_stats(&self) -> Option<BufferStats> {
+    pub(crate) fn buffer_stats(&self) -> Option<BufferStats> {
         self.parts.shared.live.stats()
     }
 
@@ -180,7 +180,7 @@ impl<S, C> PostgresStore<S, C> {
     /// cancelled, and runs to its end on the server. A second `close` does
     /// nothing; `close` before `start` closes the store all the same.
     /// Appends and historical reads still work. Go: `Close`.
-    pub async fn close(&self) {
+    pub(crate) async fn close(&self) {
         for task in self.parts.shared.live.close() {
             // An aborted task ends with `JoinError::Cancelled`, which says
             // nothing more; one that panicked has nobody to report it to.
@@ -189,7 +189,7 @@ impl<S, C> PostgresStore<S, C> {
     }
 }
 
-impl<S, C> PostgresStore<S, C>
+impl<S, C> Store<S, C>
 where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
@@ -211,7 +211,7 @@ where
     /// # Errors
     ///
     /// [`StartError`] says which step refused or failed.
-    pub async fn start(&self) -> Result<(), StartError> {
+    pub(crate) async fn start(&self) -> Result<(), StartError> {
         let live = &self.parts.shared.live;
         live.startable()?;
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;

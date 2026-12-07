@@ -10,10 +10,10 @@ use gotoes::{Clock, Event, EventKey, EventMetadata, Seq, StoreError, StoreErrorK
 use serde_json::value::RawValue;
 use time::macros::datetime;
 
-use super::{QueryStream, Refusal};
+use super::{Refusal, StoreStream};
 use crate::{ConnectionSource, Error};
 
-fn poll<S, C>(stream: &mut QueryStream<S, C>) -> Poll<Option<Result<gotoes::StreamEvent, Error>>>
+fn poll<S, C>(stream: &mut StoreStream<S, C>) -> Poll<Option<Result<gotoes::StreamEvent, Error>>>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
@@ -46,13 +46,13 @@ fn ready_event(stream: &mut Stream_) -> gotoes::StreamEvent {
     }
 }
 
-type Stream_ = QueryStream<deadpool_postgres::Pool, gotoes::SystemClock>;
+type Stream_ = StoreStream<deadpool_postgres::Pool, gotoes::SystemClock>;
 
 // Go: stream.ErrorStream returns its error from every Next; no Go test of
 // the PostgreSQL store's refused stream.
 #[test]
 fn given_a_refused_query_then_every_poll_gives_its_error_and_the_stream_never_ends() {
-    let mut stream: Stream_ = QueryStream::refused(Refusal::NotStarted);
+    let mut stream: Stream_ = StoreStream::refused(Refusal::NotStarted);
     for _ in 0..3 {
         let Poll::Ready(Some(Err(error))) = poll(&mut stream) else {
             panic!("a refusal");
@@ -67,7 +67,7 @@ fn given_a_refused_query_then_every_poll_gives_its_error_and_the_stream_never_en
 // Go: no form; an option this store does not know (rows review finding 7).
 #[test]
 fn given_an_option_not_supported_then_each_poll_names_it() {
-    let mut stream: Stream_ = QueryStream::refused(Refusal::NotSupported("this start"));
+    let mut stream: Stream_ = StoreStream::refused(Refusal::NotSupported("this start"));
     let Poll::Ready(Some(Err(error))) = poll(&mut stream) else {
         panic!("a refusal");
     };
@@ -79,7 +79,7 @@ fn given_an_option_not_supported_then_each_poll_names_it() {
 // (snapshot_append.go:71); no Go test.
 #[test]
 fn given_events_already_read_then_each_is_given_in_order_without_a_position_then_the_end() {
-    let mut stream: Stream_ = QueryStream::of_events(vec![event(3), event(5)]);
+    let mut stream: Stream_ = StoreStream::of_events(vec![event(3), event(5)]);
     assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "reading" }"#);
     let read = [ready_event(&mut stream), ready_event(&mut stream)]
         .map(|read| (read.event.metadata.seq.get(), read.state));
@@ -100,6 +100,6 @@ fn given_events_already_read_then_each_is_given_in_order_without_a_position_then
 // Go: no form; the stream's Debug.
 #[test]
 fn given_no_events_already_read_then_the_stream_is_written_as_ended() {
-    let stream: Stream_ = QueryStream::of_events(Vec::new());
+    let stream: Stream_ = StoreStream::of_events(Vec::new());
     assert_eq!(format!("{stream:?}"), r#"QueryStream { state: "ended" }"#);
 }

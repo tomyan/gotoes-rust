@@ -7,7 +7,7 @@
 
 use gotoes::{Clock, Seq};
 
-use super::PostgresStore;
+use super::Store;
 use crate::error::read::ReadFailure;
 use crate::gap_fill::{GapFillError, fill_missing};
 use crate::{ConnectionSource, ReadError};
@@ -105,7 +105,7 @@ impl Advancing {
     /// failure.
     async fn pass_gaps_below<S: ConnectionSource, C: Clock>(
         &mut self,
-        store: &PostgresStore<S, C>,
+        store: &Store<S, C>,
         seq: i64,
     ) -> Result<(), (Option<Seq>, Option<AdvanceFailure>)> {
         // Every missing sequence is above `from`, which is at least 0.
@@ -123,7 +123,7 @@ impl Advancing {
     }
 }
 
-impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// Returns the highest `W >= from` such that every sequence in
     /// `(from, W]` has a committed row, reading at most one page of
     /// sequences above `from`. A missing sequence at or below the persisted
