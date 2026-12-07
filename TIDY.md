@@ -954,4 +954,4 @@ Slice T13, a faster test suite (finding 111). Measurements are in `FACTORY.md`, 
 
 Slice E5b (`gotoes-postgres`: founder decisions 67 and 68; `MAPPING.md`, "The store on its pool alone (slice E5b)").
 
-1. **The gate's feature stages (lead).** `scripts/check`'s "feature forms" and "feature docs" stages, and `FACTORY.md`'s "Feature forms" line, exist for `gotoes-postgres`'s `deadpool` feature, which this slice removes. With `--no-default-features` they now build the same crate as the default stages, pass, and check nothing more. This slice changes neither `scripts/` nor `FACTORY.md`; removing the two stages and the line is the lead's.
+1. **The gate's feature stages (lead).** `scripts/check`'s "feature forms" and "feature docs" stages, and `FACTORY.md`'s "Feature forms" line, exist for `gotoes-postgres`'s `deadpool` feature, which this slice removes. With `--no-default-features` they now build the same crate as the default stages, pass, and check nothing more. **Settled** by decision 70 (lead, 2026-12-07): this slice removes the two stages and `FACTORY.md`'s line, in a `factory:` commit.
