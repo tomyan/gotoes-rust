@@ -18,8 +18,15 @@ use super::read_tests::hold;
 use super::{applied_table, cluster_config, connect};
 use crate::{PostgresStore, QueryStream, TableName, Warning};
 
-/// The longest either test may take; each ends in milliseconds here.
+/// How long a read or an append that must end may take: each ends in
+/// milliseconds here, and one that never ends fails at 2 s, well within
+/// the run's 30 s.
 const DEADLINE: Duration = Duration::from_secs(2);
+
+/// How long a read that must wait is watched: three of the read's 100 ms
+/// waits at a refused fill (Go's `livePollInterval`), as the read tests
+/// watch it (`read_tests/refusal_tests.rs`).
+const QUIET: Duration = Duration::from_millis(300);
 
 /// The system's wall time and waits, and a monotonic time that moves 5 s
 /// at each reading, so that a wait's 5 s deadline passes after one look.
@@ -104,12 +111,13 @@ fn quote(id: &str, delivery: &str) -> EventParams<Quote> {
         .with_id(id)
 }
 
-/// The next item of `events`, within [`DEADLINE`]; `None` when none came.
+/// The next item of `events`, within `wait`; `None` when none came.
 async fn next_within(
     events: &mut QueryStream,
+    wait: Duration,
 ) -> Option<Option<Result<gotoes::StreamEvent, crate::Error>>> {
     tokio::time::timeout(
-        DEADLINE,
+        wait,
         std::future::poll_fn(|context| Pin::new(&mut *events).poll_next(context)),
     )
     .await
@@ -119,7 +127,7 @@ async fn next_within(
 /// The ids of every event `events` gives until it ends.
 async fn ids_of(mut events: QueryStream) -> Vec<String> {
     let mut ids = Vec::new();
-    while let Some(Some(item)) = next_within(&mut events).await {
+    while let Some(Some(item)) = next_within(&mut events, DEADLINE).await {
         ids.push(item.expect("an event").event.metadata.id);
     }
     ids
@@ -166,13 +174,13 @@ async fn given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_
     let mut events = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = next_within(&mut events)
+    let first = next_within(&mut events, DEADLINE)
         .await
         .expect("in time")
         .expect("an item");
     assert_eq!(first.expect("an event").event.metadata.id, "below-hole");
     assert!(
-        next_within(&mut events).await.is_none(),
+        next_within(&mut events, QUIET).await.is_none(),
         "the read waits at the hole"
     );
     let warnings = warned.lock().expect("lock");
