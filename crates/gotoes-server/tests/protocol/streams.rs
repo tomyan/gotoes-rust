@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::events::{append, quote, stored};
 use crate::refusals::{any_refusal, refused};
 use crate::target::{base_url, unique};
-use crate::wire::{DEADLINE, Open, get, open};
+use crate::wire::{DEADLINE, Open, get, media_type, open};
 
 /// A frame of the stream: a comment, or its fields in order.
 #[derive(Debug, PartialEq)]
@@ -25,7 +25,7 @@ struct Frames {
 }
 
 impl Frames {
-    /// The next frame within `within` (at least [`DEADLINE`]), or `None`
+    /// The next frame, each piece of it within `within`, or `None`
     /// when the body ends.
     async fn next(&mut self, within: Duration) -> Option<Frame> {
         loop {
@@ -77,9 +77,10 @@ fn parse(text: &str) -> Frame {
     let fields = text
         .lines()
         .map(|line| {
-            let (name, value) = line
-                .split_once(": ")
-                .unwrap_or_else(|| panic!("a field: {line}"));
+            // The event stream format: a field's name, and after the first
+            // colon its value, less one leading space.
+            let (name, value) = line.split_once(':').unwrap_or((line, ""));
+            let value = value.strip_prefix(' ').unwrap_or(value);
             (name.to_owned(), value.to_owned())
         })
         .collect();
@@ -116,7 +117,8 @@ async fn stream(base_url: &str, query: &Value, headers: &[(&str, &str)]) -> Fram
             .get(name)
             .map(|value| value.to_str().expect("ASCII"))
     };
-    assert_eq!(header("content-type"), Some("text/event-stream"));
+    let content_type = header("content-type").expect("a Content-Type");
+    assert_eq!(media_type(content_type), "text/event-stream");
     assert_eq!(header("cache-control"), Some("no-cache, no-transform"));
     assert_eq!(header("x-accel-buffering"), Some("no"));
     Frames {
@@ -154,13 +156,21 @@ async fn assert_event(base_url: &str, frames: &mut Frames, seq: i64) {
     let (Frame::Fields(got), Frame::Fields(want)) =
         (frames.frame().await, event_frame(base_url, seq).await)
     else {
-        panic!("not an event frame")
+        unreachable!("frame() reads no comment, and event_frame() writes fields")
     };
-    assert_eq!(got[..2], want[..2]);
-    assert_eq!(got.len(), 3, "{got:?}");
-    let data =
-        |fields: &[(String, String)]| serde_json::from_str::<Value>(&fields[2].1).expect("JSON");
-    assert_eq!(got[2].0, "data");
+    let field = |fields: &[(String, String)], name: &str| {
+        let mut values = fields.iter().filter(|(field, _)| field == name);
+        let (_, value) = values
+            .next()
+            .unwrap_or_else(|| panic!("no {name}: {fields:?}"));
+        assert!(values.next().is_none(), "{name} twice: {fields:?}");
+        value.clone()
+    };
+    assert_eq!(field(&got, "id"), field(&want, "id"));
+    assert_eq!(field(&got, "event"), field(&want, "event"));
+    let data = |fields: &[(String, String)]| {
+        serde_json::from_str::<Value>(&field(fields, "data")).expect("JSON")
+    };
     assert_eq!(data(&got), data(&want));
 }
 
@@ -245,13 +255,18 @@ fn stated_interval(frames: &Frames) -> Duration {
     Duration::from_millis(interval)
 }
 
+/// What the heartbeat check allows beyond three intervals, for the frame to
+/// be written and read on a loaded machine: a tenth of nextest's 5 s.
+const HEARTBEAT_MARGIN: Duration = Duration::from_millis(500);
+
 /// A heartbeat comment comes within three of the intervals the server
-/// states in `GoToES-Heartbeat-Ms`.
+/// states in `GoToES-Heartbeat-Ms` (section 7's rule for a client), plus
+/// [`HEARTBEAT_MARGIN`].
 pub(crate) async fn heartbeats(base_url: &str) {
     let filters = [json!({"namespace": unique("quotes")})];
     let query = json!({"filters": filters, "options": {"from_now": true}});
     let mut frames = stream(base_url, &query, &[]).await;
-    let within = stated_interval(&frames) * 3 + DEADLINE;
+    let within = stated_interval(&frames) * 3 + HEARTBEAT_MARGIN;
     let Frame::Fields(start) = frames.frame().await else {
         unreachable!("frame() reads no comment")
     };
@@ -273,8 +288,9 @@ pub(crate) async fn refused_streams(base_url: &str) {
         let response = get(base_url, &path(&json!({"options": options}))).await;
         refused(&response, "invalid_query_options");
     }
+    // A request with no `query` is not checked: section 7 does not say
+    // what it gets (`TIDY.md`, "2026-12-07, slice B5" item 7).
     let malformed = [
-        "/v1/events/stream".to_owned(),
         "/v1/events/stream?query=%7B".to_owned(),
         "/v1/events/stream?query=%5B%5D".to_owned(),
         path(&json!({"carriers": []})),

@@ -58,11 +58,7 @@ pub(crate) async fn waits(base_url: &str) {
 /// `failed`.
 pub(crate) async fn health(base_url: &str) {
     let response = get(base_url, "/v1/health").await;
-    assert!(
-        response
-            .header("content-type")
-            .starts_with("application/json")
-    );
+    assert_eq!(response.media_type(), "application/json");
     let body = response.json();
     let state = body["state"].as_str().expect("a state");
     let status = if state == "failed" { 503 } else { 200 };

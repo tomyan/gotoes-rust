@@ -13,13 +13,15 @@ use crate::wire::post;
 pub(crate) async fn query_lines(base_url: &str, body: &str) -> Vec<Value> {
     let response = post(base_url, "/v1/events/query", body).await;
     assert_eq!(response.status, 200, "{response:?}");
-    assert_eq!(response.header("content-type"), "application/x-ndjson");
+    assert_eq!(response.media_type(), "application/x-ndjson");
     let text = std::str::from_utf8(&response.body).expect("UTF-8");
     let lines: Vec<Value> = text
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{error}: {line}")))
         .collect();
-    assert_eq!(lines.last(), Some(&json!({"done": true})), "{text}");
+    let last = lines.last().expect("a line");
+    assert_eq!(last["done"], true, "{text}");
+    assert!(last.get("event").is_none(), "{text}");
     lines
 }
 
@@ -64,8 +66,6 @@ pub(crate) async fn event_lines(base_url: &str) {
     let lines = query_lines(base_url, &body).await;
     assert_eq!(lines.len(), 5);
     for (line, seq) in lines.iter().zip(&seqs) {
-        let keys: Vec<&String> = line.as_object().expect("an object").keys().collect();
-        assert_eq!(keys, ["event"]);
         assert_eq!(line["event"], Value::Object(stored(base_url, *seq).await));
     }
 }

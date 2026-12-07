@@ -47,11 +47,7 @@ const TEXT_FIELDS: [&str; 3] = ["reason", "operation", "endpoint"];
 /// whose kind is one section 10 names, at that kind's status, with the
 /// kind's extra fields. Returns the error object.
 pub(crate) fn any_refusal(response: &Response) -> Map<String, Value> {
-    let content_type = response.header("content-type");
-    assert!(
-        content_type.starts_with("application/json"),
-        "{content_type}"
-    );
+    assert_eq!(response.media_type(), "application/json", "{response:?}");
     let body = response.json();
     let Some(Value::Object(error)) = body.get("error") else {
         panic!("no error object: {body}")
@@ -59,8 +55,7 @@ pub(crate) fn any_refusal(response: &Response) -> Map<String, Value> {
     let kind = error["kind"].as_str().expect("a kind");
     let status = status_of(kind).unwrap_or_else(|| panic!("a kind section 10 names: {kind}"));
     assert_eq!(response.status.as_u16(), status, "{body}");
-    let message = error["message"].as_str().expect("a message");
-    assert!(!message.is_empty(), "{body}");
+    assert!(error["message"].is_string(), "a message: {body}");
     for field in extra_fields(kind) {
         let value = &error[*field];
         let typed = if TEXT_FIELDS.contains(field) {

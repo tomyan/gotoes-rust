@@ -11,7 +11,7 @@ use crate::remote::Remote;
 // want StreamClosed. The cases before the first of them pass: a live query
 // is refused before a start and after a close, with StoreNotStarted and
 // StoreClosed carried by the wire, and a stream opened while started
-// delivers. TIDY.md, "2026-12-07, slice B5", for the founder.
+// delivers. TIDY.md, "2026-12-07, slice B5" item 1, for the founder.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[should_panic(
     expected = "contract case failed: Given a live stream blocked in Next, when the store is closed, then Next returns ErrStreamClosed within the wake bound and so does the next read: the blocked read: Some(Err(Other)), want Some(Err(StreamClosed))"

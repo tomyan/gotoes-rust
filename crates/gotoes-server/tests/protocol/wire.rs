@@ -35,6 +35,12 @@ impl Response {
         })
     }
 
+    /// The media type of `Content-Type`, without its parameters, in lower
+    /// case.
+    pub(crate) fn media_type(&self) -> String {
+        media_type(self.header("content-type"))
+    }
+
     /// The value of header `name`, which must be present once.
     pub(crate) fn header(&self, name: &str) -> &str {
         let mut values = self.headers.get_all(name).iter();
@@ -55,10 +61,10 @@ pub(crate) struct Open {
 
 impl Open {
     /// The next piece of the body, `None` when it has ended; within
-    /// [`DEADLINE`] unless `within` is longer.
+    /// `within`.
     pub(crate) async fn piece(&mut self, within: Duration) -> Option<Bytes> {
         loop {
-            let frame = tokio::time::timeout(within.max(DEADLINE), self.body.frame())
+            let frame = tokio::time::timeout(within, self.body.frame())
                 .await
                 .expect("a piece of the body within the deadline")?;
             let frame = frame.expect("the body is read");
@@ -81,6 +87,13 @@ impl Open {
             body,
         }
     }
+}
+
+/// The media type of the `Content-Type` value `value`, without its
+/// parameters, in lower case.
+pub(crate) fn media_type(value: &str) -> String {
+    let essence = value.split(';').next().unwrap_or_default();
+    essence.trim().to_ascii_lowercase()
 }
 
 /// The scheme-less address and the path prefix of `base_url`.

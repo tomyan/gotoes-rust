@@ -35,11 +35,7 @@ pub(crate) fn sequence(value: &Value) -> i64 {
 /// (section 4), and returns N.
 pub(crate) fn appended(response: &Response) -> i64 {
     assert_eq!(response.status, 200, "{response:?}");
-    assert!(
-        response
-            .header("content-type")
-            .starts_with("application/json")
-    );
+    assert_eq!(response.media_type(), "application/json");
     sequence(&response.json()["seq"])
 }
 
@@ -52,11 +48,7 @@ pub(crate) async fn append(base_url: &str, request: &Value) -> i64 {
 pub(crate) async fn stored(base_url: &str, seq: i64) -> Map<String, Value> {
     let response = get(base_url, &format!("/v1/events/{seq}")).await;
     assert_eq!(response.status, 200, "{response:?}");
-    assert!(
-        response
-            .header("content-type")
-            .starts_with("application/json")
-    );
+    assert_eq!(response.media_type(), "application/json");
     let Value::Object(event) = response.json() else {
         panic!("not an object: {response:?}")
     };
@@ -87,18 +79,11 @@ pub(crate) fn event_object(
     id: &str,
     owner: &str,
 ) {
-    let keys: Vec<&str> = event.keys().map(String::as_str).collect();
-    assert_eq!(keys, ["data", "metadata"], "{event:?}");
+    // Section 2: a server may add response fields, so only the defined
+    // ones are compared.
     assert_eq!(event["data"], request["data"], "the stored JSON value");
-    let mut metadata = event["metadata"].clone();
-    let created = metadata
-        .as_object_mut()
-        .expect("metadata")
-        .remove("created")
-        .expect("created");
-    utc_time(&created);
-    // Section 3: a server without authorisation stores an empty origin;
-    // section 8: `origin.agent` and `erasure` are absent when empty.
+    let metadata = event["metadata"].as_object().expect("metadata");
+    utc_time(&metadata["created"]);
     let want = json!({
         "seq": seq,
         "id": id,
@@ -107,9 +92,16 @@ pub(crate) fn event_object(
         "aggregate_type": request["aggregate_type"],
         "aggregate_id": request["aggregate_id"],
         "namespace": request["namespace"],
-        "origin": {"actor": ""},
     });
-    assert_eq!(metadata, want);
+    for (field, value) in want.as_object().expect("an object") {
+        assert_eq!(&metadata[field], value, "{field}");
+    }
+    // Section 8: `erasure` is absent when the event has none; section 3: a
+    // server without authorisation stores an empty origin, whose `agent`
+    // is absent (section 8).
+    assert!(metadata.get("erasure").is_none(), "{metadata:?}");
+    assert_eq!(metadata["origin"]["actor"], "", "{metadata:?}");
+    assert!(metadata["origin"].get("agent").is_none(), "{metadata:?}");
 }
 
 /// Section 8 and section 3 on a server without authorisation: the event an

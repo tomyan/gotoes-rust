@@ -2,7 +2,7 @@
 //! `example_migration_test.go`, under `RunWithAllStores`), each run on the
 //! memory store and on the client of a server over a memory store: Go's
 //! `memory` and `memory-client-server` stores. The PostgreSQL pair is
-//! phase E step 9. `TestWaitForSequence`'s client-server form is slice
+//! phase E step 9. `TestWaitForSequence`'s client-server form is also slice
 //! B4's, in `gotoes-server`'s `tests/reads/read.rs`.
 
 use std::future::poll_fn;
@@ -224,6 +224,26 @@ async fn aggregate_type_query<S: EventStore>(store: &S) {
 async fn given_two_aggregate_types_on_every_store_then_a_filter_returns_only_one() {
     aggregate_type_query(&memory()).await;
     aggregate_type_query(&remote().await).await;
+}
+
+// Go: TestWaitForSequence (internal/testutil/eventstore_test.go): a wait for
+// an appended sequence returns; a wait for one 1000 later fails within Go's
+// 100 ms deadline, by the store's refusal or by the deadline.
+async fn waits<S: EventStore>(store: &S) {
+    let params = test_event("wait-test", "test", "test-1", json!({}));
+    let seq = store.add_event(params).await.expect("appended");
+    let returned = tokio::time::timeout(ITEM_DEADLINE, store.wait_for_sequence(seq)).await;
+    assert!(matches!(returned, Ok(Ok(()))), "the wait for {seq} returns");
+    let later = Seq::try_from(seq.get() + 1000).expect("a sequence");
+    let waited =
+        tokio::time::timeout(Duration::from_millis(100), store.wait_for_sequence(later)).await;
+    assert!(!matches!(waited, Ok(Ok(()))), "the wait for {later} fails");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_an_appended_sequence_on_every_store_then_its_wait_returns_and_a_later_one_fails() {
+    waits(&memory()).await;
+    waits(&remote().await).await;
 }
 
 // Go: TestStreaming (internal/testutil/eventstore_test.go). Go appends 50 ms
