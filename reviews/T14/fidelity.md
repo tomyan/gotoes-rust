@@ -1,9 +1,12 @@
-Commit: c27783c165c673a45fbc383cb79daa0cd0299d45
+Commit: 2840e74ec6970e592c048f0b19a7485358018cfc
 Verdict: pass
 
 # Fidelity review, slice T14
 
-Base 1d3b20e, commit c27783c (`git diff 1d3b20e c27783c`). Go checkout
+Base 1d3b20e, commit 2840e74 (`git diff 1d3b20e 2840e74`). Second review;
+the first passed at c27783c. Changes since then (`git diff c27783c 2840e74`)
+are in "Since c27783c" below; the sections before it describe the slice up
+to c27783c and still hold at 2840e74. Go checkout
 /home/user/gotoes at d9c89c7. Go tests in scope:
 `internal/eventclient/{client,idempotency,unsupported}_test.go`.
 
@@ -82,7 +85,55 @@ them (e.g. `query.rs` `given_events_sent_one_at_a_time_...`: 1 s timeout vs a
 upper bounds `elapsed() < 2 s`). `Received::at` is `tokio::time::Instant`,
 so the gaps are measured on the paused clock.
 
+## Since c27783c
+
+Commits ccdbfa5 (`test:`) and 2840e74 (`docs:`, TIDY.md only), plus db8d274
+(the first reviews). Library source and `tests/contracts` are unchanged
+against the base (`git diff --quiet 1d3b20e 2840e74 -- crates/gotoes-client/src
+crates/gotoes-client/tests/contracts`).
+
+Test functions in `tests/client`: 144 at the base, 148 at 2840e74. Every
+base name is still present (sorted name lists compared); the four new names
+are all in `live_timing.rs`. The lines removed between c27783c and 2840e74
+are one `use` list (extended with `send`), the module doc of `main.rs`
+(reworded), the doc and tuple return of `attempts_within` (replaced by the
+struct `Attempts`, which still carries `starts` and `error`), `received[0]`
+(now `received.first().expect(..)`, same value) and the tuple destructuring
+in the spacing test. No assertion, table case or test was removed; the
+spacing test's table `[(0,1),(50,1),(200,2),(450,3),(850,4)]` and its count,
+offset and transport-error assertions are unchanged. Against the base, no
+removed diff line contains `assert`.
+
+Note: the brief speaks of five new timing tests; the commit adds four
+tests to `live_timing.rs` and one assertion to `retry.rs`. Nothing is
+missing for that: the fifth item of TIDY.md's list (the call's return at
+the start of its last attempt) is the `retry.rs` assertion.
+
+### New or changed Rust tests and their support
+
+None has a Go counterpart: Go's client has no retry and no section 7
+reconnect (`internal/eventclient` at d9c89c7 is a long-poll client).
+Each is checked against MAPPING.md rows "retries" (line 1045) and
+"§7 live stream" (line 1058). `gaps` measures the time between requests
+received by the test server; in each test the connections close at once
+(no `Pause`), so the gaps are the client's waits.
+
+| Rust test | Asserts | Support |
+|---|---|---|
+| `retry.rs` `given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` (added assertion) | the call returns at the start of its last attempt, for each deadline (`Step::Hang` closes the connection without answer, so each attempt fails at once) | "retries": the client waits *between* attempts and starts none once `retry_deadline` has passed, so no wait follows the last attempt; "§7 live stream" likewise: "then the last failure is the stream's first item". Supported |
+| `live_timing.rs` `given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again` | gaps `[100 ms; 3]` when reconnects send only `start(0)` | "§7 live stream": `Last-Event-ID` holds "the last `id` received (start frame or event frame)" and the wait starts at 100 ms again "after a connection that sent a frame with an `id`"; `start(0)` matches the `Last-Event-ID` 0 sent. Supported |
+| `live_timing.rs` `given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms` | items `[1,2,3]`, gaps `[100 ms; 2]` | same row: an event frame is an item when its `id` is above the last received, and resets the wait (frame with an `id`); the row makes only a wrong start frame an error, not its absence. Supported |
+| `live_timing.rs` `given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` | gaps `[100, 200, 400] ms` when two reconnects answer 200 with only a `gotoes.progress` frame and close | same row: a control frame of another name is skipped; the reset is only after a frame with an `id`; waits double from 100 ms. Supported |
+| `live_timing.rs` `given_reconnects_that_fail_one_after_another_then_the_waits_double` | gaps `[100, 200, 400] ms` across a 503 and a closed connection | same row: reconnecting "goes on without end while the server is not reached or answers 5xx", waits 100 ms doubling. Supported |
+
+No new or changed Rust test asserts behaviour that neither a Go test, the
+Go source, nor an approved MAPPING.md row supports. The `main.rs` change is
+a module doc only (it now states that paused time over loopback relies on
+behaviour Linux usually, not always, gives); it changes no test. The TIDY.md
+change is documentation only.
+
 ## Runs
 
-`CARGO_BUILD_JOBS=4 timeout ... cargo nextest run -p gotoes-client --test client`
-at c27783c: six runs, each 144 passed, 0 skipped (about 0.2 s each).
+`CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-client --test client`
+at c27783c: six runs, each 144 passed, 0 skipped. At 2840e74 (HEAD, clean
+tree): three runs, each 148 passed, 0 skipped (0.25 s to 0.28 s).

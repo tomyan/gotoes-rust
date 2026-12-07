@@ -1,294 +1,316 @@
-Commit: c27783c165c673a45fbc383cb79daa0cd0299d45
-Verdict: fail
+Commit: 2840e74ec6970e592c048f0b19a7485358018cfc
+Verdict: capped
 
-# Adversary review of slice T14, round 1
+# Adversary review of slice T14, round 2
 
-Base 1d3b20e, commit c27783c. The slice changes only gotoes-client's
-tests: the paused clock, `TCP_NODELAY` on the test server, `support::Reserved`,
-and exact-time assertions in three timing tests. Each wrong implementation
-below was applied to `crates/gotoes-client/src` in a scratch worktree and
-`cargo nextest run -p gotoes-client` (182 tests) was run against the tests
-at c27783c. Survivors were also run against the tests at 1d3b20e.
+Base 1d3b20e, commit 2840e74. Round 1 reviewed c27783c and left six
+survivors (m01, m02, m03, m06, m11 and m13). Since then a `test:` commit has
+added four tests to `tests/client/live_timing.rs` and a check in
+`tests/client/retry.rs` that the call returns when its last attempt starts.
+No library code changed. I applied each wrong implementation below to
+`crates/gotoes-client/src` in a scratch worktree at 2840e74. Against each
+one I ran `cargo nextest run -p gotoes-client --no-fail-fast` (186 tests,
+with a 600 s timeout). The baseline run passed all 186. I also ran every
+new survivor against the tests at 1d3b20e (182 tests), and each one passed
+there too.
 
-## Summary
+## Round-1 survivors
 
-| Variant | Area | c27783c | 1d3b20e | Class |
+All six are now refused.
+
+| Variant | Refused by |
+|---|---|
+| m01 no wait reset on a start frame | `live_timing::given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again` |
+| m02 no wait reset on an event frame | `live_timing::given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms` |
+| m03 reset on a 200 connection, not on a frame with an id | `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+| m06 wait first, then check the retry deadline | `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` (its new `returned` check) |
+| m11 live `next` does not double its reconnect wait | `live_timing::given_reconnects_that_fail_one_after_another_then_the_waits_double`, `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+| m13 any frame resets the wait | `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+
+For each one I used the same diff as in round 1.
+
+## Further variants, round 2
+
+| Variant | Area | 2840e74 | 1d3b20e | Class |
 |---|---|---|---|---|
-| m01 no wait reset on a start frame | live reconnect wait reset | passes | passes | (a) |
-| m02 no wait reset on an event frame | live reconnect wait reset | passes | not run | (b) |
-| m03 reset on a 200 connection, not on a frame with an id | live reconnect wait reset | passes | passes | (a) |
-| m05 retry deadline counted from the end of the first attempt | retry deadline | caught | | |
-| m06 wait first, then check the retry deadline | retry deadline | passes | passes | (a) |
-| m07 attempt deadline without the request's extra time | per-attempt deadline | caught | | |
-| m08 attempt deadline covers the head only | per-attempt deadline | caught | | |
-| m09 connect failure retried only for idempotent requests | connect retry | caught | | |
-| m10 retry deadline counted from the latest attempt | retry deadline | caught | | |
-| m11 live `next` does not double its reconnect wait | live reconnect waits | passes | passes | (a) |
-| m12 live `next` gives up at the retry deadline | live reconnects | caught | | |
-| m13 any frame resets the wait, with or without an id | live reconnect wait reset | passes | passes | (b) |
-| m14 live open ignores the wait in its deadline check | live open deadline | caught | | |
-| m15 quiet deadline of six heartbeats | heartbeat deadline | caught | | |
-| m16 live open does not wait between connections | live open waits | caught | | |
-| m17 wait doubled before the first wait | retry waits | caught | | |
-| m18 heartbeat bound applied after the multiplication | heartbeat deadline | caught | | |
-| m19 no wait after a connect failure | connect retry | caught | caught | |
-| m20 `std::thread::sleep` for the live wait | live reconnect waits | caught | passes | |
+| n01 live open waits first, then checks the retry deadline | live open deadline | passes | passes | (a) |
+| n02 live wait doubled with no 5 s bound | live reconnect waits | passes | passes | (a) |
+| n03 retry wait doubled with no 5 s bound | retry waits | passes | passes | (a) |
+| n04 live open checks the deadline with the first wait, not the current one | live open deadline | caught | | |
+| n05 live open counts the retry deadline from the latest attempt | live open deadline | caught | | |
+| n06 `may_start` with `<` in place of `<=` | retry deadline | caught | | |
+| n07 the body of an error response read with no deadline | per-attempt deadline | passes | passes | (a) |
+| n08 quiet deadline counted from the connection's start, not per piece | heartbeat deadline | caught | | |
+| n09 a timed-out attempt retried for every request | retry after failure | caught | | |
+| n10 a broken exchange retried for every request | retry after failure | caught | | |
+| n11 attempt deadline the larger of timeout and wait, not their sum | per-attempt deadline | passes | passes | (a) |
+| n12 the wait counted twice in the attempt deadline | per-attempt deadline | passes | passes | (a) |
+| n13 a live connect failure ends the stream | retry of a connect failure | passes | passes | (a) |
+| n14 a start frame resets the wait only before the first id | live reconnect wait reset | caught | | |
+| n15 live open checks `elapsed > deadline` with no wait | live open deadline | caught | | |
+| n16 `std::thread::sleep` for the retry wait | retry waits | caught | | |
 
-None of the survivors comes from the move to the paused clock: each also
-passes the base commit's tests. So they were gaps in the tests before
-this slice too. I looked for a weakening and found none (see "Did the paused
-clock weaken a test" below). Survivors m01, m03, m06 and m11 are class (a), and
-m02 and m13 are class (b), so the verdict is fail.
+Seven variants survived: n01, n02, n03, n07, n11, n12 and n13. All seven are
+class (a). This is round two, so the verdict is capped. None of them comes
+from the slice's changes: each also passes the tests at 1d3b20e. They are
+gaps that were already in the tests before T14.
 
 ## Survivors
 
-### m01: a start frame does not reset the reconnect wait (class a)
+### n01: live open waits, then checks the retry deadline (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
 +++ b/crates/gotoes-client/src/stream/live.rs
-@@ -203,7 +203,6 @@ impl Live {
-                     return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
-                 }
-                 self.last_id = Some(id);
--                self.delay = FIRST_WAIT;
-                 ControlFlow::Continue(())
+@@ -84,10 +84,10 @@ impl Live {
+                 Err(Interruption::Final(error)) => return Reader::Failed(error),
+                 Err(Interruption::Retry(error)) => error,
+             };
+-            if !may_start(started.elapsed(), live.delay, deadline) {
++            live.wait().await;
++            if !may_start(started.elapsed(), Duration::ZERO, deadline) {
+                 return Reader::Failed(error);
              }
-             Frame::Event { id, event, data } => {
-```
-
-Caught by: no test. `live_timing::given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again`
-sends an event frame on every connection, and that event resets the wait.
-`live::given_a_connection_closed_after_its_start_frame_then_the_reconnect_sends_its_id`
-has a connection with only a start frame, but it checks no times.
-
-Class (a). Resetting only when an event arrives is an easy mistake to make.
-An idle live stream whose server closes the connection after its longest
-live connection (section 11) gets a start frame and no event on each
-connection. Under this variant its reconnect waits grow 100, 200, 400 ms
-and on to 5 s, when they should stay at 100 ms.
-
-Test needed: several connections, each sending only a start frame and then
-closing, followed by one that ends the stream. Assert
-`gaps == [100 ms; n]` on the paused clock.
-
-### m02: an event frame does not reset the reconnect wait (class b)
-
-```diff
---- a/crates/gotoes-client/src/stream/live.rs
-+++ b/crates/gotoes-client/src/stream/live.rs
-@@ -248,7 +248,6 @@ impl Live {
-             return Err(self.malformed(problem, data));
+-            live.wait().await;
          }
-         self.last_id = Some(seq.get());
--        self.delay = FIRST_WAIT;
-         Ok(stream_event(event))
      }
- 
 ```
 
-Caught by: no test. Every connection in the tests starts with a start
-frame, and that frame resets the wait.
-
-Class (b). The result changes only when a connection's events come
-without a start frame before them. Section 7 rules this out, but the client
-accepts it (`Live::event` checks the id only against the last id).
-
-Test needed: a reconnect whose connection sends an event with no start
-frame and then closes. Assert that the next gap is 100 ms.
-
-### m03: the wait resets when a connection is answered 200, not when a frame with an id arrives (class a)
-
-```diff
---- a/crates/gotoes-client/src/stream/live.rs
-+++ b/crates/gotoes-client/src/stream/live.rs
-@@ -166,7 +166,10 @@ impl Live {
-             .map_err(|failure| Interruption::Retry(self.failed(failure)))?;
-         let limit = self.client.settings.max_response_bytes;
-         let response = match Connection::open(response, &self.route, limit) {
--            Ok(connection) => return Ok(connection),
-+            Ok(connection) => {
-+                self.delay = FIRST_WAIT;
-+                return Ok(connection);
-+            }
-             Err(response) => response,
-         };
-         let status = response.status();
-@@ -203,7 +206,6 @@ impl Live {
-                     return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
-                 }
-                 self.last_id = Some(id);
--                self.delay = FIRST_WAIT;
-                 ControlFlow::Continue(())
-             }
-             Frame::Event { id, event, data } => {
-@@ -248,7 +250,6 @@ impl Live {
-             return Err(self.malformed(problem, data));
-         }
-         self.last_id = Some(seq.get());
--        self.delay = FIRST_WAIT;
-         Ok(stream_event(event))
-     }
- 
-```
-
-Caught by: no test. In the gaps test every connection is a 200 that also
-sends frames with an id, so both rules give 100 ms.
+Caught by: no test. This is m06 in `Live::open`, which has its own loop
+and does not go through `Client::retrying`. The new `returned` check in
+`retry.rs` covers `retrying` only. Connections still start at 0, 100 and
+300 ms, but the stream's error comes one wait after the last attempt.
 `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`
-has a 200 connection with no frame (heartbeat only), but it counts requests
-and checks no times.
+counts the requests (3) and does not check when the error comes.
 
-Class (a). Resetting the backoff on a successful connect is a common pattern
-in SSE clients. A server or proxy that answers 200 `text/event-stream` and
-then closes before the start frame, for example during a restart, gets a
-reconnect every 100 ms with no backoff.
+Class (a). This is the same easy reordering as m06. With the default 10 s
+retry deadline, a live stream whose server is down reports its error at
+11.3 s instead of 6.3 s.
 
-Test needed: three connections, each answered 200 `text/event-stream`, each
-sending a heartbeat comment (or nothing) and then closing, followed by a
-good connection. Assert `gaps == [100, 200, 400] ms`.
+Test needed: in the second half of
+`given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`,
+record `Instant::now()` when `read_to_error` returns. On the paused clock,
+assert that it equals the time of the third request (300 ms after the
+first).
 
-### m06: wait first, then check the retry deadline (class a)
+### n02: live reconnect wait doubled with no 5 s bound (class a)
+
+```diff
+--- a/crates/gotoes-client/src/stream/live.rs
++++ b/crates/gotoes-client/src/stream/live.rs
+@@ -18,7 +18,7 @@
+-use crate::reconnect_waits::{FIRST_WAIT, next_wait};
++use crate::reconnect_waits::FIRST_WAIT;
+@@ -112,7 +112,7 @@ impl Live {
+     async fn wait(&mut self) {
+         tokio::time::sleep(self.delay).await;
+-        self.delay = next_wait(self.delay);
++        self.delay = self.delay.saturating_mul(2);
+     }
+```
+
+Caught by: no test. The unit tests of `next_wait` check the 5 s bound, but
+this variant does not call `next_wait`. No live test has more than three
+waits in a row, so the bound is never reached, and it only matters from the
+seventh wait on.
+
+Class (a). Here the author leaves out a bound that section 7 sets. The
+variant does not add an arbitrary limit, so the exception for a "bound
+beyond every size the tests use" does not apply. A server outage longer
+than about 6 s is a normal event. During one, a live stream's waits go 6.4 s,
+12.8 s, 25.6 s and on with no end, when each should be 5 s.
+
+Test needed: a stream that opens, then eight reconnects in a row that fail
+(503 or `Step::Hang`), then a good connection. On the paused clock, assert
+`gaps == [100, 200, 400, 800, 1600, 3200, 5000, 5000, 5000] ms`.
+
+### n03: retry wait doubled with no 5 s bound (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/exchange.rs
 +++ b/crates/gotoes-client/src/exchange.rs
-@@ -96,12 +96,13 @@ impl Client {
-                 Ok(received) => return Ok((received, number)),
-                 Err(failure) => TransportError::new(&request.route(), failure),
-             };
--            if !request.retry.allows(&failure)
--                || !may_start(started.elapsed(), delay, self.settings.retry_deadline)
--            {
-+            if !request.retry.allows(&failure) {
-                 return Err(failure);
-             }
+@@ -13,7 +13,7 @@
+-use crate::reconnect_waits::{FIRST_WAIT, next_wait};
++use crate::reconnect_waits::FIRST_WAIT;
+@@ -102,7 +102,7 @@ impl Client {
              tokio::time::sleep(delay).await;
-+            if !may_start(started.elapsed(), Duration::ZERO, self.settings.retry_deadline) {
-+                return Err(failure);
-+            }
-             delay = next_wait(delay);
+-            delay = next_wait(delay);
++            delay = delay.saturating_mul(2);
              number += 1;
-         }
 ```
 
-Caught by: no test. Attempts still start at 0, 100, 300 and 700 ms and stop
-at the same retry deadline. The only change is that after the last attempt
-the call waits one more wait (100 ms up to 5 s) before it returns the
-error. `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline`
-checks when each attempt starts but not when the error returns. The tests
-that use `with_retry_deadline(Duration::ZERO)` check no times, and on the
-paused clock the extra wait takes no real time.
+Caught by: no test. The longest retry deadline in
+`given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline`
+is 850 ms, which allows four attempts.
 
-Class (a). Writing "sleep, then check the deadline" is an easy reordering
-to make. It holds every failing call for one more wait. With
-`retry_deadline` zero, which is meant to give no second attempt, every
-failing call takes an extra 100 ms. With the default settings it can take
-up to 5 s more.
+Class (a). With the default 10 s retry deadline there is no difference: the
+eighth attempt would start after 10 s either way. With a deadline above
+11.3 s there is one, and `Settings::with_retry_deadline` is public. With a
+30 s deadline, for example, attempts start at 6.3, 12.7 and 25.5 s instead
+of 6.3, 11.3, 16.3, 21.3 and 26.3 s.
 
-Test needed: in `attempts_within`, record `Instant::now()` when the error
-returns. On the paused clock, assert that it is the start of the last
-attempt (for example 0 ms for a deadline of 0 or 50 ms, and 300 ms for
-450 ms).
+Test needed: add a row to that table with a deadline of 12 s. The starts are
+0, 0.1, 0.3, 0.7, 1.5, 3.1, 6.3 and 11.3 s, so eight attempts. On the paused
+clock this takes no real time.
 
-### m11: live `next` does not double its reconnect wait (class a)
+### n07: the body of an error response read with no deadline (class a)
 
 ```diff
---- a/crates/gotoes-client/src/stream/live.rs
-+++ b/crates/gotoes-client/src/stream/live.rs
-@@ -104,7 +104,7 @@ impl Live {
-                     ControlFlow::Break(item) => return item,
-                 },
-                 Err(Interruption::Final(error)) => return Some(Err(error)),
--                Err(Interruption::Retry(_)) => self.wait().await,
-+                Err(Interruption::Retry(_)) => tokio::time::sleep(self.delay).await,
-             }
-         }
+--- a/crates/gotoes-client/src/exchange.rs
++++ b/crates/gotoes-client/src/exchange.rs
+@@ -204,10 +204,8 @@ impl Client {
+         response: Response<Incoming>,
+         attempt: u32,
+     ) -> Result<Answer, Error> {
+-        let deadline = self.settings.request_timeout;
+-        let received = tokio::time::timeout(deadline, self.collect(response))
++        let received = self.collect(response)
+             .await
+-            .unwrap_or(Err(Failure::TimedOut(deadline)))
+             .map_err(|failure| TransportError::new(&request.route(), failure))?;
+```
+
+Caught by: no test. `read_whole` reads the body of a response that is not
+the stream's, both in a historical query's open (`stream/historical.rs`)
+and in a live connection answered with an error status
+(`Live::connect`). In no test does the body of such a response stop
+partway.
+
+Class (a). This is the deadline an author forgets when a read is split from
+the attempt that got the head. If a server or proxy sends an error status
+and then stalls its body, a historical query or a live stream waits
+forever, when it should fail after the request timeout.
+
+Test needed: a server step that answers 503 (or 403) with a
+`Content-Length` and sends only part of the body. With a request timeout of
+150 ms, assert that the historical query and the live open return a
+transport error with `is_timeout()` 150 ms after their request (paused
+clock). `support::Step` needs a variant for this. The change is to test
+code only.
+
+### n11: attempt deadline the larger of the request timeout and the wait, not their sum (class a)
+
+```diff
+--- a/crates/gotoes-client/src/exchange.rs
++++ b/crates/gotoes-client/src/exchange.rs
+@@ -135,9 +135,7 @@ impl Client {
+     fn attempt_deadline(&self, request: &Outgoing) -> Duration {
+-        self.settings
+-            .request_timeout
+-            .saturating_add(request.extra_time)
++        self.settings.request_timeout.max(request.extra_time)
      }
 ```
 
-Caught by: no test. Doubling is tested only while the stream opens
-(`given_an_open_interrupted_...` counts three attempts in 500 ms). No test
-times two or more reconnects in a row after the stream has opened.
-`live_errors::given_a_reconnect_answered_5xx_then_the_client_reconnects_again`
-makes two failed reconnects but checks only the request count.
+Caught by: no test.
+`read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`
+uses a request timeout of 150 ms and a wait of 400 ms. Its server answers
+at 300 ms, which is inside both 550 ms and max(150, 400) = 400 ms. Its
+second half uses a wait of zero, where max and sum are the same.
 
-Class (a). The author writes the reconnect branch of `next` with its own
-sleep instead of `wait()`. A live stream whose server is down then
-reconnects every 100 ms for as long as the outage lasts, when the waits
-should grow to 5 s.
+Class (a). Taking the larger value in place of the sum is an easy mistake.
+A server answers a wait that ran out with the `wait_timeout` refusal at
+about the end of the wait. Under this variant the client's deadline is that
+same moment. `wait_for_sequence` then often returns a transport timeout in
+place of the refusal.
 
-Test needed: a stream that opens, then a connection that closes, then two
-reconnects answered 5xx (or `Step::Hang`), then a good connection. Assert
-`gaps == [100, 200, 400] ms` on the paused clock. The connection that
-closes first must send no frame with an id after its start, so the 5xx
-reconnects come in a row.
+Test needed: in that test, have the server answer at 500 ms (after the wait,
+within the wait plus the request timeout). Assert that the call succeeds.
 
-### m13: any frame resets the wait, with or without an id (class b)
+### n12: the wait counted twice in the attempt deadline (class a)
+
+```diff
+--- a/crates/gotoes-client/src/exchange.rs
++++ b/crates/gotoes-client/src/exchange.rs
+@@ -138,6 +138,7 @@ impl Client {
+         self.settings
+             .request_timeout
+             .saturating_add(request.extra_time)
++            .saturating_add(request.extra_time)
+     }
+```
+
+Caught by: no test. No test times out a request whose wait is not zero.
+
+Class (a). Counting the wait twice is a careless error. For example, the
+author sets `extra_time` to the wait and also adds `wait_timeout` where the
+deadline is computed. A `wait_for_sequence` sent to a server that has hung
+then fails after the request timeout plus twice the wait. With the defaults
+that is a long extra delay.
+
+Test needed: a request timeout of 150 ms, a wait of 400 ms, and a server
+that answers only after 2 s (`Step::Late`). Assert that `is_timeout()` is
+true and that the error returns 550 ms after the request, on the paused
+clock.
+
+### n13: a failed connect ends a live stream (class a)
 
 ```diff
 --- a/crates/gotoes-client/src/stream/live.rs
 +++ b/crates/gotoes-client/src/stream/live.rs
-@@ -130,6 +130,7 @@ impl Live {
-                     return Err(Interruption::Final(self.malformed(problem, "")));
-                 }
-                 Ok(Some(frame)) => {
-+                    self.delay = FIRST_WAIT;
-                     self.connection = Some(connection);
-                     return Ok(frame);
-                 }
+@@ -163,7 +163,10 @@ impl Live {
+             .client
+             .attempt_head(&self.request)
+             .await
+-            .map_err(|failure| Interruption::Retry(self.failed(failure)))?;
++            .map_err(|failure| match failure {
++                Failure::Connect(_) => Interruption::Final(self.failed(failure)),
++                failure => Interruption::Retry(self.failed(failure)),
++            })?;
 ```
 
-Caught by: no test.
+Caught by: no test. Connect failures are retried in the tests only through
+`Client::retrying` (`retry.rs` and `batch.rs`, `given_no_server_until_later_...`).
+Every live test's server is listening for every connection. `Step::Hang`
+accepts the connection and then closes it, which is an exchange failure,
+not a connect failure.
 
-Class (b). The result changes only when a connection sends a frame
-without an id (such as `gotoes.progress`) and then closes before its start
-frame, again and again. A conforming server sends the start frame first,
-and that frame resets the wait anyway.
+Class (a). The variant singles out a kind of failure, not one input. An
+author can reason that "no server at that address" means a wrong URL and
+give up. A server restart refuses connections for a moment, so under this
+variant every live stream open across a restart ends with an error and does
+not reconnect.
 
-Test needed: connections that each send `event: gotoes.progress\ndata: {}\n\n`
-and then close, followed by a good one. Assert `gaps == [100, 200, ...] ms`.
+Test needed: a live open aimed at a `support::Reserved` port, with the
+server told to listen 250 ms later (as the `given_no_server_until_later_...`
+tests do). Assert that the stream opens and reads its events. `Live::open`
+and `Live::next` both reach `Live::connect`, so this one test refuses the
+variant.
 
 ## Variants that were caught
 
-- m05, retry deadline counted from the end of the first attempt: `retry::given_a_first_attempt_longer_than_the_retry_deadline_then_no_other_attempt_is_made`.
-- m07, attempt deadline without `extra_time`: `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout`.
-- m08, attempt deadline covers the head only: `retry::given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_ends_it`.
-- m09, connect failures retried only after any failure (`BeforeSending` not retried): `batch::given_no_server_until_later_then_the_batch_is_sent_once_it_listens`.
-- m10, retry deadline counted from the latest attempt: `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline`.
-- m12, live `next` gives up after the retry deadline: `live_errors::given_a_reconnect_answered_5xx_then_the_client_reconnects_again`.
-- m14, live open checks `elapsed > deadline` without the wait: `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`.
-- m15, quiet deadline doubled (six heartbeats): `live_timing::given_a_connection_quiet_for_three_heartbeats_then_it_is_closed_soon_after` (its new exact 400 ms).
-- m16, live open does not wait between connections: `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`.
-- m17, wait doubled before the first wait: `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` (its new exact starts).
-- m18, heartbeat bound applied after multiplying by three: unit test `stream::connection::tests::given_each_stated_interval_then_three_of_it_are_waited_bounded_to_15_minutes`.
-- m19, no wait after a connect failure: both `given_no_server_until_later_...` tests (retry.rs and batch.rs), at both commits.
-- m20, live wait with `std::thread::sleep`: refused at c27783c by `live_timing::given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again`, `live_timing::given_a_connection_quiet_for_three_heartbeats_then_it_is_closed_soon_after` and `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`. Accepted at 1d3b20e. The slice made the tests stronger here.
+- n04, live open checks the deadline with `FIRST_WAIT`: `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`.
+- n05, live open restarts the deadline clock at each attempt: `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`.
+- n06, `may_start` with `<`: unit test `exchange::tests::given_an_attempt_that_would_start_at_the_retry_deadline_then_it_may_and_after_it_it_may_not`.
+- n08, one quiet deadline per connection in place of one per piece: `live::given_heartbeats_within_the_interval_then_the_connection_is_kept`, `live_timing::given_frames_two_and_a_half_heartbeats_apart_then_the_connection_is_kept`, `query::given_a_body_whose_pieces_together_take_longer_than_the_request_timeout_then_it_is_read`.
+- n09, `TimedOut` retried for `BeforeSending`: `batch::given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again`.
+- n10, `Exchange` retried for `BeforeSending`: `batch::given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again`.
+- n14, start frame resets the wait only while no id was received: `live_timing::given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again`.
+- n15, live open checks `elapsed > deadline`: `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`.
+- n16, `std::thread::sleep` between attempts: `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` and both `given_no_server_until_later_...` tests.
 
-## Did the paused clock weaken a test
+## Did the new tests weaken anything
 
-I found no variant that the base commit's tests refuse and the commit's
-tests accept. Every survivor above also passes at 1d3b20e. The exact
-assertions the slice adds (attempt starts of 0, 100, 300 and 700 ms; gaps of
-100 ms; a quiet gap of 400 ms) refuse m15, m17 and m20. The base commit's
-loose bounds accepted m20, and they allowed some variation in the waits.
-
-Variants that measure time with `std::time` and would act differently on
-the paused clock are still refused:
-- `std::thread::sleep` in the live wait (m20) is refused now.
-- The retry deadline measured with `std::time::Instant` would read an
-  elapsed time near zero. That gives an extra attempt in the doubling test
-  (four attempts where three are expected at 450 ms) and in the live-open
-  test, so it is refused. Reasoned from those tests; this variant was not
-  run.
-
-The `within()` deadline of 5 s and the 2 s poll in
-`live::given_a_stream_dropped_then_its_connection_is_closed` now run on the
-virtual clock. A client that hangs or never closes still trips them,
-because the clock moves on as soon as every task is waiting.
-`support::Reserved` and `TCP_NODELAY` do not change what a test accepts:
-a bound port that is not listening still refuses connections, and the
-server sends each piece separately.
+No. The `test:` commit only adds tests, and the `returned` check in
+`retry.rs`. The change from `received[0]` to `received.first().expect(...)`
+does not change what the test accepts. The new tests use the paused clock
+and exact gaps, which is what round 1 asked for. The rewritten comment in
+`main.rs` says when paused time over a loopback socket may not hold. It
+changes no assertion.
 
 ## Class (c) variants that passed
 
-None. No variant of class (c) was written or passed.
+None. I did not write a variant that needs intent, and I found no survivor
+whose only fault is an arbitrary bound beyond every size the tests use.
+I judged n02 and n03 not to be that kind: they leave out section 7's bound,
+they do not add a limit of their own.
+
+## Entries for TIDY.md
+
+1. `reviews/T14/adversary.md` n01, class (a): `Live::open` may wait once more after its last attempt before it reports the error. Test that would refuse it: in `live_errors::given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline`, assert on the paused clock that the error returns when the third request starts (300 ms after the first).
+2. `reviews/T14/adversary.md` n02, class (a): the live reconnect wait doubled with no 5 s bound. Test that would refuse it: a stream that opens, then eight reconnects in a row that fail, then a good one, asserting `gaps == [100, 200, 400, 800, 1600, 3200, 5000, 5000, 5000] ms` on the paused clock.
+3. `reviews/T14/adversary.md` n03, class (a): the retry wait doubled with no 5 s bound. Test that would refuse it: a row in `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` with a 12 s retry deadline, expecting starts of 0, 0.1, 0.3, 0.7, 1.5, 3.1, 6.3 and 11.3 s.
+4. `reviews/T14/adversary.md` n07, class (a): `Client::read_whole` reads an error response's body with no deadline. Test that would refuse it: a historical query and a live open answered 503 with part of the body sent and the rest held, asserting a transport timeout one request timeout after the request (needs a new `support::Step`).
+5. `reviews/T14/adversary.md` n11, class (a): attempt deadline `max(request_timeout, wait)` in place of their sum. Test that would refuse it: `read::given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout` with the server answering at 500 ms in place of 300 ms (timeout 150 ms, wait 400 ms).
+6. `reviews/T14/adversary.md` n12, class (a): the wait counted twice in the attempt deadline. Test that would refuse it: a `wait_for_sequence` with timeout 150 ms and wait 400 ms against a server that answers at 2 s, asserting a timeout returned at 550 ms on the paused clock.
+7. `reviews/T14/adversary.md` n13, class (a): a failed connect ends a live stream in place of being retried. Test that would refuse it: a live open aimed at a `support::Reserved` port that starts listening 250 ms later, asserting that the stream opens and reads its events.
