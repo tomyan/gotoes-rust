@@ -1,9 +1,12 @@
-Commit: 250f48b4056c567589a5304088f4013c78544a78
+Commit: e02d5a9ac6a79aec7d7746bcc774264a2a862ed7
 Verdict: capped
 
 # Slice E5, test adversary, confirm pass after round 2
 
-Updated at 250f48b, which merges main (1b3a1fb) into slice-E5. Between
+Updated at e02d5a9, which merges main at 742b75e (slice C3, other crates)
+into slice-E5. `git diff 250f48b e02d5a9 -- crates/gotoes-postgres Cargo.lock`
+is empty, so the findings carry over unchanged. Before that, at 250f48b,
+main (1b3a1fb) was merged into slice-E5. Between
 b88bc76 and 250f48b no file under `crates/` changed
 (`git diff --stat b88bc76 250f48b -- crates` is empty). Outside the review
 files and `TIDY.md`, only `Cargo.lock` (serde_json 1.0.154 to 1.0.157) and

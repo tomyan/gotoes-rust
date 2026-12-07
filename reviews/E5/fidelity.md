@@ -1,5 +1,15 @@
-Commit: 250f48b4056c567589a5304088f4013c78544a78
+Commit: e02d5a9ac6a79aec7d7746bcc774264a2a862ed7
 Verdict: pass
+
+# Fidelity review, slice E5, round 5 (confirm at e02d5a9)
+
+e02d5a9 merges main at 742b75e (slice C3) into slice-E5. Nothing that this review rests on changed since 250f48b:
+- `git diff 250f48b e02d5a9` is empty for `crates/gotoes-postgres`, `crates/gotoes-testkit`, `crates/gotoes` and `Cargo.lock`;
+- `MAPPING.md`'s E5 section is identical.
+
+Test run: `CARGO_BUILD_JOBS=4 timeout 580 cargo nextest run -p gotoes-postgres` at e02d5a9 gave 745 tests, 745 passed, 0 skipped (13.6 s).
+
+The review below still holds: no Go test is missing or weakened.
 
 # Fidelity review, slice E5, round 4 (confirm at 250f48b)
 
