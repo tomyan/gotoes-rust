@@ -108,7 +108,7 @@ struct Caller<I: CallerResolver, R, W, O> {
 }
 
 /// The 403 of a refusal on the authorised path.
-fn forbidden(message: String) -> ErrorBody {
+pub(crate) fn forbidden(message: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorKind::Forbidden, message)
 }
 
