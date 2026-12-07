@@ -191,9 +191,7 @@ async fn given_a_malformed_checkpoint_when_started_then_start_fails_naming_the_s
 #[tokio::test]
 async fn given_the_listener_is_refused_when_started_then_start_succeeds_warns_and_streams_deliver_by_polling()
  {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
-    let port = closed.local_addr().expect("its address").port();
-    drop(closed);
+    let (_refusing, port) = crate::database_tests::refusing_port();
     let mut listen = tokio_postgres::Config::new();
     listen.host("127.0.0.1").port(port).user("quotes");
     let table = LiveTable::listening_with(listen).await;

@@ -362,9 +362,7 @@ async fn given_no_table_when_read_by_sequence_then_the_error_names_the_read_and_
 #[tokio::test]
 async fn given_a_source_that_cannot_connect_then_the_read_names_the_call_and_the_cause_once() {
     let table = ReadTable::new().await;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("its address").port();
-    drop(listener);
+    let (_refusing, port) = crate::database_tests::refusing_port();
     let mut config = tokio_postgres::Config::new();
     config
         .host("127.0.0.1")

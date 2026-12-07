@@ -134,9 +134,7 @@ async fn given_an_open_listener_when_it_is_dropped_then_its_connection_closes() 
 // Go's `connectionAttemptFailed` does while `Listen` is outstanding.
 #[tokio::test]
 async fn given_nothing_listens_on_the_port_when_opened_then_the_attempt_fails() {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
-    let port = closed.local_addr().expect("its address").port();
-    drop(closed);
+    let (_refusing, port) = crate::database_tests::refusing_port();
     let (mut target, lapses) = target();
     let mut config = tokio_postgres::Config::new();
     config.host("127.0.0.1").port(port).user("quotes");

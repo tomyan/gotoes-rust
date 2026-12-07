@@ -206,15 +206,13 @@ async fn given_a_checkpoint_that_does_not_decode_when_the_reader_loads_it_then_e
     }
 }
 
-/// Relays connections on `port` of the loopback interface to the run's
-/// cluster, from when it is called until the test ends.
-async fn relay_to_the_cluster(port: u16) {
+/// Relays connections to `bound`'s port, which refused them until now, to
+/// the run's cluster, from when it is called until the test ends.
+fn relay_to_the_cluster(bound: tokio::net::TcpSocket) {
     let host = std::env::var("GOTOES_TEST_PGHOST").expect("the cluster's socket directory");
     let cluster_port = std::env::var("GOTOES_TEST_PGPORT").expect("the cluster's port");
     let socket = format!("{host}/.s.PGSQL.{cluster_port}");
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-        .await
-        .expect("bind the relay's port");
+    let listener = bound.listen(64).expect("listen on the held port");
     tokio::spawn(async move {
         while let Ok((inbound, _)) = listener.accept().await {
             tokio::spawn(relay(inbound, socket.clone()));
@@ -285,9 +283,7 @@ fn relayed_config(port: u16) -> tokio_postgres::Config {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn given_the_listener_refused_at_start_when_its_server_comes_up_then_it_opens_on_the_reader_back_off()
  {
-    let reserved = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
-    let port = reserved.local_addr().expect("its address").port();
-    drop(reserved);
+    let (refusing, port) = crate::database_tests::refusing_port();
     let table = LiveTable::new().await;
     let relayed = relayed_config(port);
     let clock = ManualClock::default();
@@ -303,7 +299,7 @@ async fn given_the_listener_refused_at_start_when_its_server_comes_up_then_it_op
         [Duration::from_secs(1), Duration::from_secs(2)],
         "the second attempt comes 2 s after the first"
     );
-    relay_to_the_cluster(port).await;
+    relay_to_the_cluster(refusing);
     tokio::time::sleep(WINDOW).await;
     assert_eq!(listening(&table).await, 0, "it waits for its 2 s");
     clock.advance(Duration::from_secs(2));

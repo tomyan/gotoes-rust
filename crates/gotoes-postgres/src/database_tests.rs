@@ -96,6 +96,18 @@ async fn connect_in_new_schema() -> Client {
 /// of the run uses. Go: `internalTestTableName`, which takes the tail of a
 /// ULID; the tail is cut so that the name passes the check, which makes
 /// the `TableName`.
+/// A loopback port held by a socket that is bound and does not listen, so
+/// that every connection to it is refused, and no other test can take the
+/// port while the socket is kept. `TcpSocket::listen` serves it later.
+fn refusing_port() -> (tokio::net::TcpSocket, u16) {
+    let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+    socket
+        .bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+        .expect("bind a loopback port");
+    let port = socket.local_addr().expect("its address").port();
+    (socket, port)
+}
+
 fn fresh_table_name(prefix: &str) -> TableName {
     let random = getrandom::u64().expect("random bits for a table name");
     let tail = format!("{random:016x}");
