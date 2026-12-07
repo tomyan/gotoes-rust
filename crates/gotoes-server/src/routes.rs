@@ -57,7 +57,7 @@ pub(crate) use error_body::not_found;
 pub(crate) use health::health;
 pub(crate) use query::query;
 pub(crate) use read::{event, wait};
-pub(crate) use stream::{LONGEST_WAIT, stream};
+pub(crate) use stream::stream;
 
 /// The observer the stream route reports to (`Server::with_observer`).
 pub(crate) type Observer = dyn Fn(&Parts, Observation) + Send + Sync;

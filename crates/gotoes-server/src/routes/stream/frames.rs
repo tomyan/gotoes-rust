@@ -24,8 +24,8 @@ use http::request::Parts;
 use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
 use super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
-use super::{LONGEST_WAIT, after};
 use crate::frame::{STREAM_END_FRAME, error_frame, start_frame};
+use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::one_line::one_line;
 use crate::routes::Observer;
 use crate::write_timeout::take_timed_out;

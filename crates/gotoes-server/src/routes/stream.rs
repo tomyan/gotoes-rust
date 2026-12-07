@@ -32,9 +32,6 @@ use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, QueryRequest, QueryReq
 use http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use http::request::Parts;
 use http::{HeaderName, HeaderValue};
-use std::time::Duration;
-
-use tokio::time::Instant;
 
 use super::authorised::{identify, read_access};
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
@@ -42,6 +39,7 @@ use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
 use super::visible::Visible;
 use crate::NonZeroDuration;
+use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
 use frames::{Frames, Observing, Timing};
@@ -196,16 +194,6 @@ fn without_start(mut options: QueryRequestOptions) -> QueryRequestOptions {
     options.from_latest_schema_type = None;
     options.latest_n = None;
     options
-}
-
-/// The longest time a timer of the route waits: 30 years, as `tokio` caps
-/// a sleep it cannot otherwise reach. A longer setting is read as this, so
-/// that no instant overflows; no connection lasts as long.
-pub(crate) const LONGEST_WAIT: Duration = Duration::from_hours(24 * 365 * 30);
-
-/// The instant `duration` from now, at most [`LONGEST_WAIT`] from now.
-pub(super) fn after(duration: Duration) -> Instant {
-    Instant::now() + duration.min(LONGEST_WAIT)
 }
 
 /// The heartbeat interval in whole milliseconds, rounded up.
