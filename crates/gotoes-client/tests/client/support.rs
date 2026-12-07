@@ -18,7 +18,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc;
 
 /// What the server does with one request.
@@ -159,6 +159,40 @@ impl Server {
         let received = self.received();
         assert_eq!(received.len(), 1, "requests: {received:?}");
         received[0].clone()
+    }
+}
+
+/// A loopback port held with no server listening on it: a connection to
+/// it is refused until [`serve`](Self::serve) starts a server on it.
+///
+/// The port stays held from [`new`](Self::new) to the end of the test.
+/// A port freed and bound again later can be given to another test's
+/// server in between, and that test's client then reaches this test's
+/// server, as happened on 2026-12-07: `retry.rs`'s count of attempts saw
+/// two requests of another test's client, and the other test could not
+/// bind its port again (`TIDY.md`, "2026-12-07, slice T14"). The socket is
+/// bound without `SO_REUSEADDR`, so no other socket can bind the port.
+pub struct Reserved(TcpSocket);
+
+impl Reserved {
+    /// Holds a new loopback port.
+    pub fn new() -> Self {
+        let socket = TcpSocket::new_v4().expect("a socket");
+        socket
+            .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .expect("a port");
+        Self(socket)
+    }
+
+    /// The address of the port.
+    pub fn address(&self) -> SocketAddr {
+        self.0.local_addr().expect("an address")
+    }
+
+    /// Starts a server on the port, answering with `steps` as
+    /// [`Server::start`]'s does.
+    pub fn serve(self, steps: Vec<Step>) -> Server {
+        Server::serve(self.0.listen(1024).expect("listening"), steps)
     }
 }
 

@@ -14,7 +14,7 @@ use http::StatusCode;
 use tokio::net::TcpListener;
 use tokio::time::Instant;
 
-use crate::support::{Server, Step, Within};
+use crate::support::{Reserved, Server, Step, Within};
 use crate::{acme_quote, seq};
 
 fn with_retry_deadline(client: Client, deadline: Duration) -> Client {
@@ -154,23 +154,15 @@ async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_aga
 
 #[tokio::test]
 async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .within()
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
-    drop(listener);
+    let port = Reserved::new();
+    let address = port.address();
     let client = Client::new(format!("http://{address}").parse().expect("a URL"))
         .expect("a client")
         .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
     let started = Instant::now();
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let listener = TcpListener::bind(address)
-            .within()
-            .await
-            .expect("the same port");
-        Server::serve(listener, vec![Step::Reply(StatusCode::OK, r#"{"seq":7}"#)])
+        port.serve(vec![Step::Reply(StatusCode::OK, r#"{"seq":7}"#)])
     });
 
     let appended = client
@@ -187,12 +179,8 @@ async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() 
 
 #[tokio::test]
 async fn given_no_server_then_the_error_says_no_connection_was_made() {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .within()
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
-    drop(listener);
+    let port = Reserved::new();
+    let address = port.address();
     let client = Client::new(format!("http://{address}/").parse().expect("a URL"))
         .expect("a client")
         .with_settings(Settings::default().with_retry_deadline(Duration::ZERO));

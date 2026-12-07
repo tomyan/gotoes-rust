@@ -11,10 +11,9 @@ use gotoes_protocol::{BatchRequest, ErrorKind};
 use http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
 
 use crate::QuoteAnswered;
-use crate::support::{Server, Step, Within};
+use crate::support::{Reserved, Server, Step, Within};
 
 /// A request for quotes for a delivery.
 #[derive(Debug, Clone, Serialize)]
@@ -255,25 +254,17 @@ async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_ag
 
 #[tokio::test]
 async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .within()
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
-    drop(listener);
+    let port = Reserved::new();
+    let address = port.address();
     let client = Client::new(format!("http://{address}").parse().expect("a URL"))
         .expect("a client")
         .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let listener = TcpListener::bind(address)
-            .within()
-            .await
-            .expect("the same port");
-        Server::serve(
-            listener,
-            vec![Step::Reply(StatusCode::OK, r#"{"seqs":[12346,12347]}"#)],
-        )
+        port.serve(vec![Step::Reply(
+            StatusCode::OK,
+            r#"{"seqs":[12346,12347]}"#,
+        )])
     });
 
     let stored = client
