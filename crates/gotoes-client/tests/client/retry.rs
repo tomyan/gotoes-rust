@@ -91,15 +91,13 @@ struct Attempts {
 async fn attempts_within(deadline: Duration) -> Attempts {
     let server = Server::start(vec![Step::Hang]).await;
     let client = with_retry_deadline(server.client(), deadline);
-    // The retry deadline and the 5 s that `Within` gives a call: a
+    // The retry deadline and the 5 s that `within` gives a call: a
     // deadline past 5 s would otherwise end the call before its retries.
-    let error = tokio::time::timeout(
-        deadline.saturating_add(Duration::from_secs(5)),
-        client.wait_for_sequence(seq(7)),
-    )
-    .await
-    .expect("the call ended")
-    .expect_err("never answered");
+    let error = client
+        .wait_for_sequence(seq(7))
+        .within_for(deadline.saturating_add(Duration::from_secs(5)))
+        .await
+        .expect_err("never answered");
     let returned = Instant::now();
     let received = server.received();
     let first = received.first().expect("at least one attempt").at;

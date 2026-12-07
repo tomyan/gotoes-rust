@@ -204,9 +204,7 @@ async fn given_eight_reconnects_that_fail_one_after_another_then_the_waits_doubl
         }
         seqs
     };
-    let seqs = tokio::time::timeout(Duration::from_mins(1), read)
-        .await
-        .expect("the stream ended within 60 s");
+    let seqs = read.within_for(Duration::from_mins(1)).await;
     assert_eq!(seqs, [1, 2]);
     let longest = Duration::from_secs(5);
     assert_eq!(
@@ -221,6 +219,38 @@ async fn given_eight_reconnects_that_fail_one_after_another_then_the_waits_doubl
             longest,
             longest,
             longest,
+        ]
+    );
+}
+
+// The adversary's survivor q02 of slice T16 (reviews/T16/adversary.md):
+// the open's waits double to 5 s, as the reconnects' do.
+#[tokio::test(start_paused = true)]
+async fn given_an_open_answered_5xx_until_a_retry_deadline_of_12_s_then_its_waits_double_to_5_s() {
+    let internal = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
+    let server = Server::start(vec![Step::Reply(StatusCode::SERVICE_UNAVAILABLE, internal)]).await;
+    let settings = server
+        .client()
+        .settings()
+        .with_retry_deadline(Duration::from_secs(12));
+    let client = server.client().with_settings(settings);
+    // Attempts start at 0, 0.1, 0.3, 0.7, 1.5, 3.1, 6.3 and 11.3 s, past
+    // the 5 s of `within`; without the bound the eighth would start at
+    // 12.7 s, after the retry deadline.
+    let _stream = client
+        .query_events(Vec::new(), live())
+        .within_for(Duration::from_secs(17))
+        .await;
+    assert_eq!(
+        gaps(&server),
+        [
+            MS_100,
+            MS_200,
+            MS_400,
+            Duration::from_millis(800),
+            Duration::from_millis(1600),
+            Duration::from_millis(3200),
+            Duration::from_secs(5),
         ]
     );
 }

@@ -96,6 +96,8 @@ impl Received {
 /// `TCP_NODELAY` (`main.rs`).
 pub struct Server {
     pub address: SocketAddr,
+    /// The task that accepts connections and holds them.
+    accepting: tokio::task::JoinHandle<()>,
     received: Arc<Mutex<Vec<Received>>>,
     /// How many streamed bodies the client closed before their end.
     closed: Arc<AtomicUsize>,
@@ -118,16 +120,31 @@ impl Server {
             record: Arc::clone(&received),
             closed: Arc::clone(&closed),
         };
-        tokio::spawn(async move {
+        let accepting = tokio::spawn(async move {
+            let mut connections = tokio::task::JoinSet::new();
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(connection(stream, shared.clone()));
+                connections.spawn(connection(stream, shared.clone()));
             }
         });
         Self {
             address,
+            accepting,
             received,
             closed,
         }
+    }
+
+    /// Stops the server, as a restart does: closes its listener and every
+    /// connection, and holds its port again with no server listening, so
+    /// that a connection is refused until [`Reserved::serve`] starts a new
+    /// one. The port is held again before this returns, with
+    /// `SO_REUSEADDR`, which the connections just closed need; a server
+    /// started by [`Server::start`] or on a [`Reserved::reusable`] port
+    /// has it too.
+    pub async fn stop(self) -> Reserved {
+        self.accepting.abort();
+        let _aborted = self.accepting.await;
+        Reserved::bound(self.address, true)
     }
 
     /// How many streamed bodies the client closed before their end.
@@ -180,10 +197,22 @@ pub struct Reserved(TcpSocket);
 impl Reserved {
     /// Holds a new loopback port.
     pub fn new() -> Self {
+        Self::bound(SocketAddr::from(([127, 0, 0, 1], 0)), false)
+    }
+
+    /// Holds a new loopback port with `SO_REUSEADDR`, so that a server on
+    /// it can be stopped and the port held again ([`Server::stop`]). While
+    /// no server listens on it, another socket with `SO_REUSEADDR` could
+    /// bind the port too; a test holds it so only while it stops a server.
+    pub fn reusable() -> Self {
+        Self::bound(SocketAddr::from(([127, 0, 0, 1], 0)), true)
+    }
+
+    /// Holds `address`, with `SO_REUSEADDR` when `reuse` is set.
+    fn bound(address: SocketAddr, reuse: bool) -> Self {
         let socket = TcpSocket::new_v4().expect("a socket");
-        socket
-            .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
-            .expect("a port");
+        socket.set_reuseaddr(reuse).expect("SO_REUSEADDR set");
+        socket.bind(address).expect("a port");
         Self(socket)
     }
 
@@ -333,13 +362,20 @@ fn stalled(
 /// A future with a deadline of 5 s, so that a client that retries without
 /// end, or waits for something that never comes, fails its test rather
 /// than holding it until the test runner's deadline. 5 s is longer than
-/// any retry deadline a test sets. On the paused clock the 5 s pass as
-/// soon as every task is waiting.
+/// the waits of every call given it; a call whose waits add up to more
+/// is given a deadline of its own with [`within_for`](Self::within_for).
+/// On the paused clock the deadline passes as soon as every task is
+/// waiting, and takes no real time.
 pub trait Within: std::future::Future + Sized {
     async fn within(self) -> Self::Output {
-        tokio::time::timeout(std::time::Duration::from_secs(5), self)
+        self.within_for(Duration::from_secs(5)).await
+    }
+
+    /// The output, within `deadline`.
+    async fn within_for(self, deadline: Duration) -> Self::Output {
+        tokio::time::timeout(deadline, self)
             .await
-            .expect("the call ended within 5 s")
+            .unwrap_or_else(|_| panic!("the call did not end within {deadline:?}"))
     }
 }
 
