@@ -7,7 +7,6 @@
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gotoes::Clock;
 use tokio::runtime::Handle;
@@ -20,15 +19,8 @@ use super::start::Waking;
 use crate::listener::{Listener, Target};
 use crate::reader_problem::{Timestamp, reader_retry_delay};
 use crate::reader_reports::Reports;
-use crate::shared_reader::SharedReader;
+use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
 use crate::{ConnectionSource, ReadError};
-
-/// How often the reader looks at the table when no notification arrives:
-/// the fallback when one is missed or the listener is reconnecting. Go:
-/// `livePollInterval`, chosen, not measured. It is a wait on Tokio's
-/// timer, not on the store's clock: it is the reader's cadence, not a time
-/// the application reads.
-pub(crate) const LIVE_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 impl<S, C> Store<S, C>
 where

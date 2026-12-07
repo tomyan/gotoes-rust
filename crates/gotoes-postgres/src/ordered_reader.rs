@@ -8,8 +8,6 @@
 pub(crate) mod live;
 mod start;
 
-use std::time::Duration;
-
 use gotoes::{Clock, Event, Filter, Seq, Start};
 use time::OffsetDateTime;
 
@@ -18,15 +16,12 @@ use crate::error_class::is_driver_write_refusal;
 use crate::gap_fill::GapFillError;
 use crate::persisted_watermark::CheckpointError;
 use crate::query_sql::ReadQuery;
+use crate::shared_reader::LIVE_POLL_INTERVAL;
 use crate::store::AdvanceFailure;
 use crate::{ConnectionSource, Error, ReadError, Store};
 
 /// How many matching events one query reads. Go: `readBatchSize`.
 pub(crate) const READ_BATCH_SIZE: usize = 100;
-
-/// How long a read waits at a sequence whose fill was refused before it
-/// looks again. Go: `livePollInterval`, chosen, not measured.
-const UNFILLED_POLL: Duration = Duration::from_millis(100);
 
 /// What one advance leaves the read to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +136,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         } else if unfilled.is_none() {
             return Ok(AfterAdvance::Ended);
         } else {
-            self.store.sleep(UNFILLED_POLL).await;
+            self.store.sleep(LIVE_POLL_INTERVAL).await;
         }
         Ok(AfterAdvance::Again)
     }

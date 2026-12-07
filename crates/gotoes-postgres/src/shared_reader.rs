@@ -20,6 +20,15 @@ use crate::{ReadError, TableName};
 #[cfg(test)]
 mod tests;
 
+/// How often the reader looks at the table when no notification arrives:
+/// the fallback when one is missed or the listener is reconnecting; and
+/// how long a historical read waits at a sequence whose fill was refused
+/// before it looks again. Go: `livePollInterval`, chosen, not measured.
+/// The reader waits on Tokio's timer, not on the store's clock: it is the
+/// reader's cadence, not a time the application reads. A historical read
+/// waits on the store's clock, as Go's reads wait on `time`.
+pub(crate) const LIVE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// The most recent rows the prefill reads at start. Go: `prefillEvents`,
 /// chosen, not measured (a small initial load, for startup speed).
 pub(crate) const PREFILL_EVENTS: usize = 1000;
