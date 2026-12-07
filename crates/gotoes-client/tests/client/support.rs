@@ -88,7 +88,8 @@ impl Received {
 }
 
 /// A server on a loopback port that answers the requests it receives
-/// with its steps, in order, the last one repeated.
+/// with its steps, in order, the last one repeated. Its connections set
+/// `TCP_NODELAY` (`main.rs`).
 pub struct Server {
     pub address: SocketAddr,
     received: Arc<Mutex<Vec<Received>>>,
@@ -136,11 +137,9 @@ impl Server {
     }
 
     /// A client of the server, whose attempts have 2 s and which makes no
-    /// attempt after 500 ms, enough for three attempts (at about 0, 100
-    /// and 300 ms), so that a test that fails ends within the test
-    /// deadline of 10 s (`.config/nextest.toml`), and a table of twenty
-    /// requests that are each retried until the deadline ends within the
-    /// mutation gate's 20 s.
+    /// attempt after 500 ms, enough for three attempts (at 0, 100 and
+    /// 300 ms on the paused clock). On the paused clock a test that waits
+    /// out these deadlines takes no real time for it.
     pub fn client(&self) -> Client {
         Client::new(self.url()).expect("a client").with_settings(
             Settings::default()
@@ -218,6 +217,9 @@ struct Shared {
 
 /// Serves one connection until it closes.
 async fn connection(stream: TcpStream, shared: Shared) {
+    // Each piece of a streamed body is sent at once, not held by the
+    // kernel until the client acknowledges the one before (`main.rs`).
+    stream.set_nodelay(true).expect("TCP_NODELAY set");
     let service = service_fn(move |request| answer(request, shared.clone()));
     let _closed = http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
@@ -307,8 +309,10 @@ fn streamed(
 }
 
 /// A future with a deadline of 5 s, so that a client that retries without
-/// end fails its test rather than holding it until the test runner's
-/// deadline. 5 s is longer than any retry deadline a test sets.
+/// end, or waits for something that never comes, fails its test rather
+/// than holding it until the test runner's deadline. 5 s is longer than
+/// any retry deadline a test sets. On the paused clock the 5 s pass as
+/// soon as every task is waiting.
 pub trait Within: std::future::Future + Sized {
     async fn within(self) -> Self::Output {
         tokio::time::timeout(std::time::Duration::from_secs(5), self)

@@ -167,7 +167,7 @@ fn given_an_authorization_value_then_debug_says_one_is_set_and_never_writes_it()
     assert!(!with.contains("secret-token"), "{with}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_body_longer_than_the_client_reads_then_it_is_a_response_error_holding_no_body() {
     let body = r#"{"state":"ok","since":"2026-11-29T10:00:00Z","reasons":[]}"#;
     let server = Server::start(vec![Step::Reply(StatusCode::OK, body)]).await;

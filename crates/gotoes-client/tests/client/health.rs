@@ -14,7 +14,7 @@ async fn health(status: StatusCode, body: &'static str) -> (Result<HealthRespons
     (result, server)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_degraded_server_then_its_state_and_reasons_are_read() {
     let (result, server) = health(
         StatusCode::OK,
@@ -37,7 +37,7 @@ async fn given_a_degraded_server_then_its_state_and_reasons_are_read() {
     assert_eq!(reason.detail, "sequence 12 is missing");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_failed_server_answering_503_then_its_health_is_read() {
     let (result, _) = health(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -50,7 +50,7 @@ async fn given_a_failed_server_answering_503_then_its_health_is_read() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_state_and_condition_this_crate_does_not_know_then_their_text_is_kept() {
     let (result, _) = health(
         StatusCode::OK,
@@ -68,7 +68,7 @@ async fn given_a_state_and_condition_this_crate_does_not_know_then_their_text_is
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_reasons_absent_or_null_then_there_are_none() {
     for body in [
         r#"{"state":"ok","since":"2026-11-29T10:00:00Z"}"#,
@@ -79,7 +79,7 @@ async fn given_reasons_absent_or_null_then_there_are_none() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_503_with_an_error_body_then_it_is_a_refusal() {
     let (result, _) = health(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -91,7 +91,7 @@ async fn given_a_503_with_an_error_body_then_it_is_a_refusal() {
     assert_eq!(error.kind(), StoreErrorKind::StoreClosed);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_another_error_status_then_it_is_read_as_any_error_response_is() {
     let (result, _) = health(
         StatusCode::UNAUTHORIZED,
@@ -104,7 +104,7 @@ async fn given_another_error_status_then_it_is_read_as_any_error_response_is() {
     assert!(matches!(error, Error::Response(_)), "{error:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_body_that_is_neither_health_nor_an_error_then_it_is_a_response_error() {
     for (status, body) in [
         (StatusCode::SERVICE_UNAVAILABLE, "<html>maintenance</html>"),
@@ -129,7 +129,7 @@ async fn given_a_body_that_is_neither_health_nor_an_error_then_it_is_a_response_
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_status_below_400_other_than_200_then_it_is_a_response_error() {
     let (result, _) = health(StatusCode::NO_CONTENT, "").await;
     assert_eq!(
@@ -138,7 +138,7 @@ async fn given_a_status_below_400_other_than_200_then_it_is_a_response_error() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_authorization_value_then_health_sends_it_too() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::OK,
@@ -157,7 +157,7 @@ async fn given_an_authorization_value_then_health_sends_it_too() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_state_that_disagrees_with_the_status_then_the_health_is_returned_as_sent() {
     for (status, body, state) in [
         (
@@ -176,7 +176,7 @@ async fn given_a_state_that_disagrees_with_the_status_then_the_health_is_returne
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_400_with_an_error_body_then_it_is_a_refusal() {
     let (result, _) = health(
         StatusCode::BAD_REQUEST,

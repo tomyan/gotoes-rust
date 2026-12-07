@@ -78,7 +78,7 @@ async fn build(
     Ok(EventParams::new("delivery", "delivery-1", quote).with_id("cheapest-1"))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_snapshot_then_it_is_read_from_the_primary_and_the_built_event_appended() {
     let server = Server::start(vec![
         quotes(&[3, 8]),
@@ -110,7 +110,7 @@ async fn given_a_snapshot_then_it_is_read_from_the_primary_and_the_built_event_a
     assert_eq!(append["id"], "cheapest-1");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_snapshot_whose_read_fails_then_the_builder_is_not_called() {
     let cut_off = Step::Stream(
         vec![("content-type", "application/x-ndjson")],
@@ -132,7 +132,7 @@ async fn given_a_snapshot_whose_read_fails_then_the_builder_is_not_called() {
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_builder_that_fails_then_its_error_is_returned_and_nothing_is_appended() {
     let server = Server::start(vec![quotes(&[])]).await;
     let calls = AtomicUsize::new(0);
@@ -146,7 +146,7 @@ async fn given_a_builder_that_fails_then_its_error_is_returned_and_nothing_is_ap
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_refused_then_it_is_the_stores_error() {
     let server = Server::start(vec![
         quotes(&[3]),
@@ -179,7 +179,7 @@ async fn given_an_append_refused_then_it_is_the_stores_error() {
 // requests, so the client holds nothing while the builder runs. The kit's
 // run of the contract on a real server is in tests/contracts/suites.rs;
 // this test checks the requests the client sends.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_builder_running_then_an_ordinary_append_completes_before_it_returns() {
     let server = Server::start(vec![
         quotes(&[3]),
@@ -228,7 +228,7 @@ async fn given_a_builder_running_then_an_ordinary_append_completes_before_it_ret
 // client refuses it before sending. The kit's run of the contract on a
 // real server is in tests/contracts/suites.rs; this test checks that
 // nothing is sent.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent() {
     for aggregate_type in ["system", "watermark"] {
         let server = Server::start(vec![

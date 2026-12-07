@@ -2,6 +2,19 @@
 //! says (`support`), with each request checked against the document. Each
 //! module is marked `#[cfg(test)]` so that clippy reads its helpers as test
 //! code.
+//!
+//! Every test runs on Tokio's paused clock (`start_paused`): the clock
+//! moves only when every task of the test is waiting, and then straight
+//! to the next timer. The waits a test measures (the client's retry and
+//! reconnect waits, its deadlines, the server's pauses) are therefore
+//! exact, however loaded the machine. The server and the client talk over
+//! a loopback socket, on which a write reaches the other end before the
+//! write returns, so no task is waiting on the socket when the clock
+//! moves. One exception is the kernel's own: a small write sent while an
+//! earlier one is not yet acknowledged is held for up to about 40 ms of
+//! real time (Nagle's algorithm with delayed acknowledgement), which the
+//! paused clock would pass over; the server's connections set
+//! `TCP_NODELAY` (`support::Server`).
 
 #[cfg(test)]
 mod append;

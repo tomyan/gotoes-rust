@@ -24,7 +24,7 @@ fn with_retry_deadline(client: Client, deadline: Duration) -> Client {
 
 const NO_CONTENT: Step = Step::Reply(StatusCode::NO_CONTENT, "");
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_read_whose_connection_closes_unanswered_then_it_is_sent_again() {
     let server = Server::start(vec![Step::Hang, Step::Hang, NO_CONTENT]).await;
     server
@@ -36,7 +36,7 @@ async fn given_a_read_whose_connection_closes_unanswered_then_it_is_sent_again()
     assert_eq!(server.received().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_whose_connection_closes_unanswered_then_the_same_request_is_sent_again() {
     let server = Server::start(vec![
         Step::Hang,
@@ -58,7 +58,7 @@ async fn given_an_append_whose_connection_closes_unanswered_then_the_same_reques
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_response_of_any_status_then_it_is_not_sent_again() {
     let server = Server::start(vec![
         Step::Reply(
@@ -78,9 +78,10 @@ async fn given_a_response_of_any_status_then_it_is_not_sent_again() {
     assert_eq!(server.received().len(), 1);
 }
 
-/// The number of attempts made against a server that never answers, with
-/// `deadline` as the retry deadline, and the error returned.
-async fn attempts_within(deadline: Duration) -> (usize, Error) {
+/// When each attempt made against a server that never answers started,
+/// after the first started, with `deadline` as the retry deadline, and
+/// the error returned.
+async fn attempts_within(deadline: Duration) -> (Vec<Duration>, Error) {
     let server = Server::start(vec![Step::Hang]).await;
     let client = with_retry_deadline(server.client(), deadline);
     let error = client
@@ -88,16 +89,26 @@ async fn attempts_within(deadline: Duration) -> (usize, Error) {
         .within()
         .await
         .expect_err("never answered");
-    (server.received().len(), error)
+    let received = server.received();
+    let first = received[0].at;
+    let starts = received.iter().map(|request| request.at - first);
+    (starts.collect(), error)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline() {
-    // Attempts start at about 0, 100, 300 and 700 ms; one starts only
-    // while its start is within the deadline.
+    // Attempts start at 0, 100, 300 and 700 ms on the paused clock; one
+    // starts only while its start is within the deadline.
+    let all_starts = [0, 100, 300, 700].map(Duration::from_millis);
     for (deadline, attempts) in [(0, 1), (50, 1), (200, 2), (450, 3), (850, 4)] {
-        let (made, error) = attempts_within(Duration::from_millis(deadline)).await;
+        let (starts, error) = attempts_within(Duration::from_millis(deadline)).await;
+        let made = starts.len();
         assert_eq!(made, attempts, "retry deadline {deadline} ms");
+        assert_eq!(
+            starts,
+            all_starts[..attempts],
+            "retry deadline {deadline} ms"
+        );
         let Error::Transport(transport) = &error else {
             panic!("not a transport error: {error:?}")
         };
@@ -113,7 +124,7 @@ async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_again() {
     let late = Step::Late(Duration::from_millis(400), StatusCode::NO_CONTENT, "");
     let server = Server::start(vec![
@@ -152,7 +163,7 @@ async fn given_an_attempt_past_its_deadline_then_it_is_a_timeout_and_is_made_aga
     assert_eq!(server.received().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() {
     let port = Reserved::new();
     let address = port.address();
@@ -177,7 +188,7 @@ async fn given_no_server_until_later_then_the_request_is_sent_once_it_listens() 
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_server_then_the_error_says_no_connection_was_made() {
     let port = Reserved::new();
     let address = port.address();
@@ -198,7 +209,7 @@ const ALREADY_EXISTS: Step = Step::Reply(
     r#"{"error":{"kind":"event_already_exists","message":"event already exists at sequence 12345","sequence":12345}}"#,
 );
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_then_its_sequence_is_success()
  {
     let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
@@ -212,7 +223,7 @@ async fn given_an_append_whose_id_the_client_made_stored_by_an_earlier_attempt_t
     assert_eq!(server.received().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_whose_id_the_caller_gave_answered_already_exists_on_a_later_attempt_then_it_is_a_refusal()
  {
     let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
@@ -225,7 +236,7 @@ async fn given_an_append_whose_id_the_caller_gave_answered_already_exists_on_a_l
     assert!(error.is_event_already_exists(), "{error:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_whose_id_the_client_made_answered_already_exists_on_its_first_attempt_then_it_is_a_refusal()
  {
     let server = Server::start(vec![ALREADY_EXISTS]).await;
@@ -244,7 +255,7 @@ async fn given_an_append_whose_id_the_client_made_answered_already_exists_on_its
     assert!(error.is_event_already_exists(), "{error:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_whose_id_the_client_made_answered_a_conflict_on_a_later_attempt_then_it_is_a_refusal()
  {
     let server = Server::start(vec![
@@ -264,7 +275,7 @@ async fn given_an_append_whose_id_the_client_made_answered_a_conflict_on_a_later
     assert!(error.is_idempotency_conflict(), "{error:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_empty_id_stored_by_an_earlier_attempt_then_the_client_made_the_id_and_it_is_success()
  {
     let server = Server::start(vec![Step::Hang, ALREADY_EXISTS]).await;
@@ -310,7 +321,7 @@ fn client_of(address: std::net::SocketAddr, settings: Settings) -> Client {
         .with_settings(settings)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_made_again() {
     let (address, requests) = cut_off("{\"state\"", false).await;
     let client = client_of(
@@ -337,7 +348,7 @@ async fn given_a_response_cut_off_inside_its_body_then_it_is_no_answer_and_is_ma
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_ends_it() {
     let (address, requests) = cut_off("{\"state\"", true).await;
     let settings = Settings::default()
@@ -359,7 +370,7 @@ async fn given_a_response_that_stops_inside_its_body_then_the_attempt_deadline_e
     assert_eq!(requests.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_first_attempt_longer_than_the_retry_deadline_then_no_other_attempt_is_made() {
     let late = Step::Late(Duration::from_millis(600), StatusCode::NO_CONTENT, "");
     let server = Server::start(vec![late]).await;

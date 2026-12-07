@@ -24,7 +24,7 @@ async fn read(body: &'static str) -> (Result<gotoes::Event, Error>, Server) {
     (result, server)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_then_it_is_read_with_its_data_as_the_bytes_sent() {
     let (event, server) = read(EVENT).await;
     let event = event.expect("an event");
@@ -56,7 +56,7 @@ async fn given_an_event_then_it_is_read_with_its_data_as_the_bytes_sent() {
     assert_eq!(event.data.get(), r#"{ "carrier" : "acme" }"#);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_fields_written_twice_then_each_is_read_as_its_last_value() {
     let body = r#"{"data":{"carrier":"first"},"metadata":{"seq":1,"id":"first","owner":"o","created":"2026-11-29T10:15:30Z","schema_type":"quote_received_v1","aggregate_type":"delivery","aggregate_id":"delivery-1","namespace":"quotes","origin":{"actor":"first","actor":"user:42"}},"metadata":{"seq":12346,"seq":12346,"id":"01JDX3","id":"last","owner":"o","created":"2026-11-29T10:15:30Z","schema_type":"quote_received_v1","aggregate_type":"delivery","aggregate_id":"delivery-1","namespace":"quotes","origin":{"actor":"first","actor":"user:42"}},"data":{"carrier":"last"},"extra":1,"extra":2}"#;
     let (event, _) = read(body).await;
@@ -66,7 +66,7 @@ async fn given_fields_written_twice_then_each_is_read_as_its_last_value() {
     assert_eq!(event.data.get(), r#"{"carrier":"last"}"#);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_fields_the_protocol_does_not_define_then_they_are_ignored() {
     let body = r#"{"metadata":{"seq":12346,"id":"01JDX3","owner":"o","created":"2026-11-29T10:15:30Z","schema_type":"s","aggregate_type":"a","aggregate_id":"b","namespace":"n","origin":{"actor":""},"shard":3},"data":7,"links":{}}"#;
     let (event, _) = read(body).await;
@@ -88,7 +88,7 @@ const REFUSED: &[&str] = &[
     "",
 ];
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_object_section_2_refuses_then_it_is_a_response_error() {
     for &body in REFUSED {
         let (result, _) = read(body).await;
@@ -106,7 +106,7 @@ async fn given_an_event_object_section_2_refuses_then_it_is_a_response_error() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_the_largest_sequence_then_the_event_is_read() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::OK,
@@ -122,7 +122,7 @@ async fn given_the_largest_sequence_then_the_event_is_read() {
     assert_eq!(event.metadata.seq, largest);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_of_another_sequence_then_it_is_a_response_error() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, EVENT)]).await;
     let error = server
@@ -139,7 +139,7 @@ async fn given_an_event_of_another_sequence_then_it_is_a_response_error() {
 
 /// An event below the sequence asked for is not the event asked for
 /// either (`TIDY.md`, "2026-12-05, slice K1", item 10, survivor C2).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_below_the_sequence_asked_for_then_it_is_a_response_error() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, EVENT)]).await;
     let error = server
@@ -154,7 +154,7 @@ async fn given_an_event_below_the_sequence_asked_for_then_it_is_a_response_error
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_visible_event_then_it_is_event_not_found_with_the_sequence_asked_for() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::NOT_FOUND,
@@ -179,7 +179,7 @@ async fn given_no_visible_event_then_it_is_event_not_found_with_the_sequence_ask
 // Go: TestClient_WaitForSequence (internal/eventclient/client_test.go): a
 // visible sequence is waited for, and a wait the server does not answer
 // 204 is an error.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_error() {
     let server = Server::start(vec![
         Step::Reply(StatusCode::NO_CONTENT, ""),
@@ -222,7 +222,7 @@ async fn given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_e
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_wait_timeout_then_it_is_sent_in_whole_milliseconds() {
     let server = Server::start(vec![Step::Reply(StatusCode::NO_CONTENT, "")]).await;
     for wait in [
@@ -253,7 +253,7 @@ async fn given_a_wait_timeout_then_it_is_sent_in_whole_milliseconds() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_wait_answered_200_then_it_is_a_response_error() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, "")]).await;
     let error = server
@@ -267,7 +267,7 @@ async fn given_a_wait_answered_200_then_it_is_a_response_error() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout() {
     let late = Step::Late(Duration::from_millis(300), StatusCode::NO_CONTENT, "");
     let server = Server::start(vec![late]).await;

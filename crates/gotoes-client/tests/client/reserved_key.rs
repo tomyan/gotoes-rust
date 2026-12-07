@@ -35,7 +35,7 @@ fn appended() -> Step {
     Step::Reply(StatusCode::OK, r#"{"seq":1}"#)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_add_event_under_a_reserved_key_then_it_is_refused_and_not_sent() {
     for aggregate_type in RESERVED {
         let server = Server::start(vec![appended()]).await;
@@ -50,7 +50,7 @@ async fn given_add_event_under_a_reserved_key_then_it_is_refused_and_not_sent() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_whose_second_event_is_under_a_reserved_key_then_it_is_refused_and_not_sent()
 {
     for aggregate_type in RESERVED {
@@ -73,7 +73,7 @@ async fn given_a_batch_whose_second_event_is_under_a_reserved_key_then_it_is_ref
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_snapshot_append_under_a_reserved_key_then_it_is_refused_and_not_sent() {
     for aggregate_type in RESERVED {
         let done = Piece::Send("{\"done\":true}\n".to_owned());

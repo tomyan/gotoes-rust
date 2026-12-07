@@ -14,7 +14,7 @@ use crate::support::{Server, Step, Within};
 const INTERNAL: &str = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
 const FORBIDDEN: &str = r#"{"error":{"kind":"forbidden","message":"no read grant"}}"#;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_reconnect_answered_5xx_then_the_client_reconnects_again() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
@@ -28,7 +28,7 @@ async fn given_a_reconnect_answered_5xx_then_the_client_reconnects_again() {
     assert_eq!(server.received().len(), 4);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_reconnect_answered_with_an_error_that_is_not_5xx_then_the_stream_stops_at_it() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
@@ -46,7 +46,7 @@ async fn given_a_reconnect_answered_with_an_error_that_is_not_5xx_then_the_strea
     assert_eq!(server.received().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_reconnect_answered_400_then_it_is_the_refusal_it_holds() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
@@ -68,7 +68,7 @@ async fn given_a_reconnect_answered_400_then_it_is_the_refusal_it_holds() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_reconnect_answered_with_another_response_then_the_stream_stops_at_it() {
     for step in [
         Step::Reply(StatusCode::NO_CONTENT, ""),
@@ -88,7 +88,7 @@ async fn given_a_reconnect_answered_with_another_response_then_the_stream_stops_
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_open_answered_with_an_error_that_is_not_5xx_then_it_is_the_streams_item() {
     let server = Server::start(vec![Step::Reply(StatusCode::FORBIDDEN, FORBIDDEN)]).await;
     let mut stream = open(&server).await;
@@ -97,7 +97,7 @@ async fn given_an_open_answered_with_an_error_that_is_not_5xx_then_it_is_the_str
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadline() {
     let server = Server::start(vec![
         Step::Reply(StatusCode::SERVICE_UNAVAILABLE, INTERNAL),
@@ -129,7 +129,7 @@ fn short_reading(server: &Server) -> gotoes_client::Client {
         .with_settings(settings.with_max_response_bytes(500))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_error_response_not_5xx_whose_body_is_not_read_then_it_is_not_made_again() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
@@ -172,7 +172,7 @@ const LONG_UNAVAILABLE: &str = concat!(
 
 // The adversary's round-2 survivor n03 (reviews/K2/adversary.md): a 5xx is
 // made again whether or not its body can be read.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_5xx_whose_body_is_not_read_then_it_is_made_again() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),

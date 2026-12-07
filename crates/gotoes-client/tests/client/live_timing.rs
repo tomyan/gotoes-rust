@@ -12,7 +12,7 @@ use crate::live::{
 };
 use crate::support::{Piece, Server, Step, Within, event_object};
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
@@ -23,12 +23,14 @@ async fn given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again()
     .await;
     let mut stream = open(&server).await;
     assert_eq!(read_to_end(&mut stream).await, [1, 2, 3, 4]);
-    // Without the reset the waits are 100, 200 and 400 ms.
+    // Without the reset the waits are 100, 200 and 400 ms. On the paused
+    // clock each gap is the wait alone.
     let gaps = gaps(&server);
     assert!(
         gaps.iter().all(|gap| *gap < Duration::from_millis(350)),
         "{gaps:?}"
     );
+    assert_eq!(gaps, [Duration::from_millis(100); 3]);
     assert_eq!(
         last_event_ids(&server),
         [
@@ -40,7 +42,7 @@ async fn given_reconnects_after_frames_with_an_id_then_each_waits_100_ms_again()
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_frames_two_and_a_half_heartbeats_apart_then_the_connection_is_kept() {
     let pause = || Piece::Pause(Duration::from_millis(250));
     let server = Server::start(vec![Step::Stream(
@@ -59,7 +61,7 @@ async fn given_frames_two_and_a_half_heartbeats_apart_then_the_connection_is_kep
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_connection_quiet_for_three_heartbeats_then_it_is_closed_soon_after() {
     let server = Server::start(vec![
         Step::Stream(
@@ -75,9 +77,10 @@ async fn given_a_connection_quiet_for_three_heartbeats_then_it_is_closed_soon_af
     let gaps = gaps(&server);
     assert!(gaps[0] >= Duration::from_millis(300), "{gaps:?}");
     assert!(gaps[0] < Duration::from_millis(800), "{gaps:?}");
+    assert_eq!(gaps, [Duration::from_millis(400)], "on the paused clock");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_frames_each_within_the_limit_then_together_they_may_pass_it() {
     let server = Server::start(vec![connection(vec![
         start(0),
