@@ -4,7 +4,11 @@
 //! their own; these show that the kit's cases can fail.
 
 use std::future::Future;
+use std::io::{self, Write as _};
+use std::panic;
 use std::pin::Pin;
+use std::sync::Once;
+use std::thread;
 
 use gotoes::Start;
 
@@ -21,19 +25,54 @@ type Reader = Faulty<false, true>;
 /// A case or suite run on a factory.
 type Run<F> = for<'a> fn(&'a F) -> Pin<Box<dyn Future<Output = ()> + 'a>>;
 
+/// The name of the threads a case runs on in [`failure`]: its own thread
+/// and the runtime's threads, its workers and its blocking pool.
+const CASE_THREAD: &str = "contract-case";
+
+/// Installs, once in the process, a panic hook that writes a panic on a
+/// [`CASE_THREAD`] as its place and message only, with no backtrace, and
+/// passes every other panic to the hook it replaces. Most of these tests
+/// expect the case to panic, and with `RUST_BACKTRACE` set the standard
+/// hook resolves a backtrace of this binary for each panic: about 70 ms of
+/// processor time against 3 ms for the whole test (measured for slice T13
+/// on `from_the_beginning_refuses_ignored_filters`). What a test asserts is
+/// unchanged: [`failure`] still returns the panic's message, or `None`. The
+/// hook writes to standard error directly, so a plain `cargo test` shows
+/// these lines for tests that pass; nextest, which the gate runs, keeps
+/// them with the test's output.
+fn quiet_case_panics() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        let replaced = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if thread::current().name() == Some(CASE_THREAD) {
+                // A failed write to standard error leaves the panic as it is.
+                let _ = writeln!(io::stderr(), "{CASE_THREAD} thread {info}");
+            } else {
+                replaced(info);
+            }
+        }));
+    });
+}
+
 /// The panic message of `run` on `factory`, or `None` when it passed. Run
 /// on a runtime of its own, of two threads, as the suites ask, on a thread
 /// of its own, so that a panic is seen here.
 fn failure<F: Send + 'static>(factory: F, run: Run<F>) -> Option<String> {
-    let joined = std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(run(&factory));
-    })
-    .join();
+    quiet_case_panics();
+    let case = thread::Builder::new().name(CASE_THREAD.to_owned());
+    let joined = case
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name(CASE_THREAD)
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(run(&factory));
+        })
+        .expect("a thread for the case")
+        .join();
     joined.err().map(|payload| {
         payload
             .downcast_ref::<String>()

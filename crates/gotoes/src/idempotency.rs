@@ -170,10 +170,10 @@ pub fn idempotency_conflict_reason(
 ///   escapes that are not a pair, decode to U+FFFD.
 #[must_use]
 pub fn equal_json(left: &[u8], right: &[u8]) -> bool {
-    match (parse::document(left), parse::document(right)) {
-        (Some(left), Some(right)) => same_value(&left, &right),
-        _ => false,
-    }
+    let Some(left) = parse::document(left) else {
+        return false;
+    };
+    parse::document(right).is_some_and(|right| same_value(&left, &right))
 }
 
 /// Compares two values node by node. `pending` holds the pairs of nodes
