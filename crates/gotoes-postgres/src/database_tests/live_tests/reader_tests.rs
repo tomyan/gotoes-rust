@@ -88,11 +88,28 @@ async fn given_a_read_only_connection_and_a_hole_when_started_then_start_succeed
     );
 }
 
+/// The largest rise in `taken` between two looks 20 ms apart, over
+/// `window`. A poll that finds nothing new takes one connection; one that
+/// also tries a checkpoint takes three within a few milliseconds.
+async fn largest_rise(taken: &AtomicUsize, window: Duration) -> usize {
+    let mut largest = 0;
+    let mut last = taken.load(Ordering::SeqCst);
+    let ends = tokio::time::Instant::now() + window;
+    while tokio::time::Instant::now() < ends {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let now = taken.load(Ordering::SeqCst);
+        largest = largest.max(now - last);
+        last = now;
+    }
+    largest
+}
+
 // No Go test: Go's `checkpointIfDue` and its back-off, as
 // TestSharedReader_GivenARoleWithoutInsert_WhenACheckpointIsDue_ThenItsFailuresAccumulateOnTheirOwnBackOff…
 // (slice E6, which ports its reports) sets them up: a checkpoint refused
-// (42501) is tried again only after its back-off,
-// while the reader goes on polling.
+// (42501) is tried again once its back-off of 1 s has passed on the
+// store's clock, at the first poll at or after it, and not before, while
+// the reader goes on polling.
 #[tokio::test]
 async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_tried_again_only_after_its_back_off()
  {
@@ -104,15 +121,17 @@ async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_tried_a
             "CREATE ROLE {role} LOGIN; GRANT SELECT ON {{table}} TO {role}"
         ))
         .await;
+    let clock = ManualClock::default();
     let (store, taken) = counted_store(&table, None, Some(role.as_str()), cluster_config());
+    let store = store.with_clock(clock.clone());
     start(&store).await.expect("the store starts");
-    tokio::time::sleep(Duration::from_millis(250)).await;
-    let before = taken.load(Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let polls = taken.load(Ordering::SeqCst) - before;
-    // One connection for each poll's advance, every 100 ms: about six. A
-    // checkpoint tried at each poll would take one more each.
-    assert!((3..=8).contains(&polls), "{polls} connections in 600 ms");
+    tokio::time::sleep(WINDOW).await;
+    clock.advance(Duration::from_millis(999));
+    let before = largest_rise(&taken, 2 * WINDOW).await;
+    assert_eq!(before, 1, "polls only, before the back-off has passed");
+    clock.advance(Duration::from_millis(1));
+    let at = largest_rise(&taken, 2 * WINDOW).await;
+    assert!(at >= 2, "the checkpoint is tried at its back-off: {at}");
     let checkpoints: i64 = table
         .client
         .query_one(

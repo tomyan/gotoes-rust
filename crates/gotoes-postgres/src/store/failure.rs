@@ -16,18 +16,15 @@ use super::Store;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
 use crate::reader_problem::{FailedAttempt, ReaderProblem, Retry, Timestamp};
-use crate::reader_reports::Reports;
 use crate::shared_reader::SharedReader;
 use crate::{ConnectionSource, Next, ReadError, ReaderFailure, ReaderFailureCause, ReaderStep};
 
 /// What the running reader acts through: its state, what wakes it, the
-/// `LISTEN` connection's task, which an unrecoverable failure stops, and
-/// where its failures are reported.
+/// `LISTEN` connection's task, which an unrecoverable failure stops.
 pub(super) struct Running<'a> {
     pub(super) reader: &'a SharedReader,
     pub(super) wake: &'a Notify,
     pub(super) stop_listening: Option<AbortHandle>,
-    pub(super) reports: &'a Reports,
 }
 
 /// A failed advance: its failure, when it ended, and whether it moved the
@@ -100,11 +97,12 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         let attempt = self.failed_attempt(running.reader, &failure, failure.reader_step());
         let report = problems.reads.record(attempt, at, progressed);
         if let Next::RetryIn(delay) = report.next {
-            running.reports.report(report).await;
+            // Reported nowhere until the handler of slice E6's rows is built.
+            drop(report);
             self.wait_for_retry(running.wake, delay).await;
             return ControlFlow::Continue(());
         }
-        self.stop(running, failure, report).await
+        self.stop(running, failure, report)
     }
 
     /// Records the watermark checkpoint when one is due and the last
@@ -139,18 +137,19 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         let attempt = self.failed_attempt(running.reader, &failure, ReaderStep::Checkpoint);
         let report = problems.checkpoints.record(attempt, at, false);
         let Next::RetryIn(delay) = report.next else {
-            return self.stop(running, failure, report).await;
+            return self.stop(running, failure, report);
         };
         // A retry time past `Instant`'s range is never reached.
         problems.checkpoint_retry_at = at.monotonic.checked_add(delay).or(Some(at.monotonic));
-        running.reports.report(report).await;
+        // Reported nowhere until the handler of slice E6's rows is built.
+        drop(report);
         ControlFlow::Continue(())
     }
 
     /// Ends the reader on `failure`: every waiting stream is woken to yield
     /// it and the `LISTEN` connection closes; then `report` is reported.
     /// Go: `stopIfUnrecoverable` and `fail`.
-    async fn stop(
+    fn stop(
         &self,
         running: &Running<'_>,
         failure: ReadError,
@@ -160,7 +159,8 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         if let Some(listening) = &running.stop_listening {
             listening.abort();
         }
-        running.reports.report(report).await;
+        // Reported nowhere until the handler of slice E6's rows is built.
+        drop(report);
         ControlFlow::Break(())
     }
 

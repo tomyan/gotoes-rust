@@ -18,7 +18,6 @@ use super::failure::{FailedAdvance, Problems, Running};
 use super::start::Waking;
 use crate::listener::{Listener, Target};
 use crate::reader_problem::{Timestamp, reader_retry_delay};
-use crate::reader_reports::Reports;
 use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
 use crate::{ConnectionSource, ReadError};
 
@@ -51,12 +50,10 @@ where
         tasks.extend(listening);
         let store = self.handle();
         tasks.push(runtime.spawn(async move {
-            let reports = Reports;
             let running = Running {
                 reader: &reader,
                 wake: &wake,
                 stop_listening,
-                reports: &reports,
             };
             store.run(&running, start_failure).await;
         }));

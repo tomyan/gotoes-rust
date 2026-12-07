@@ -184,6 +184,8 @@ impl StoreError for Error {
 #[cfg(test)]
 mod detail_tests;
 #[cfg(test)]
+mod reader_step_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod tests;
