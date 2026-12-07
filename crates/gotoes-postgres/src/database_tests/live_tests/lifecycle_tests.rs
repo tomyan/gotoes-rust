@@ -190,3 +190,40 @@ async fn given_the_listener_is_refused_when_started_then_start_succeeds_warns_an
     let event = next(&mut stream).await.expect("delivered by the poll");
     assert_eq!(event.event.metadata.id, "polled");
 }
+
+// Go: TestBufferPrefill_GivenARolledBackHoleAndNoCheckpoint_WhenStarted_ThenTheProofFillsTheHoleAndTheReaderRecordsACheckpoint
+// (the reader's half; the proof's is in `reader_step_tests.rs`): with no
+// checkpoint and 1,001 rows, the running reader records one, 1,000 past
+// the persisted watermark of none.
+#[tokio::test]
+async fn given_a_thousand_rows_and_no_checkpoint_when_started_then_the_running_reader_records_one()
+{
+    let table = LiveTable::new().await;
+    table.append_rows(1001, 8).await;
+    table.store.start().await.expect("the store starts");
+    let count = || async {
+        table
+            .client
+            .query_one(
+                &format!(
+                    "SELECT COUNT(*) FROM {} WHERE aggregate_type = 'watermark'",
+                    table.table
+                ),
+                &[],
+            )
+            .await
+            .expect("count the checkpoints")
+            .get::<_, i64>(0)
+    };
+    let recorded = tokio::time::timeout(super::DELIVERY, async {
+        while count().await == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        recorded.is_ok(),
+        "no checkpoint 1,000 past the persisted value"
+    );
+    assert_eq!(count().await, 1);
+}

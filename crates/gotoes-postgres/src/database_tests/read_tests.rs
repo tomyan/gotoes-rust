@@ -212,19 +212,7 @@ impl ReadTable {
     /// Inserts an event in a transaction left open, as an append between
     /// its insert and its commit. Go's contract: `HoldAppend`.
     async fn hold(&self, id: &str) -> Held {
-        let client = connect().await;
-        client.batch_execute("BEGIN").await.expect("begin");
-        let sql = format!(
-            "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-             VALUES ($1, 'ordering', NOW(), 'quote_received_v1', 'delivery', 'delivery-1', 'quotes', '{{}}') RETURNING seq",
-            self.table
-        );
-        let seq = client
-            .query_one(&sql, &[&id])
-            .await
-            .expect("hold an append")
-            .get(0);
-        Held { client, seq }
+        hold(&self.table, id, "delivery-1").await
     }
 
     /// Writes a gap marker at `seq`, as a reader's fill does. Go's
@@ -247,18 +235,36 @@ impl ReadTable {
     }
 }
 
+/// Inserts an event with id `id` on the delivery `delivery` into `table` in
+/// a transaction left open, as an append between its insert and its
+/// commit. Go's contract: `HoldAppend`.
+pub(super) async fn hold(table: &TableName, id: &str, delivery: &str) -> Held {
+    let client = connect().await;
+    client.batch_execute("BEGIN").await.expect("begin");
+    let sql = format!(
+        "INSERT INTO {table} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+         VALUES ($1, 'ordering', NOW(), 'quote_received_v1', 'delivery', $2, 'quotes', '{{}}') RETURNING seq"
+    );
+    let seq = client
+        .query_one(&sql, &[&id, &delivery])
+        .await
+        .expect("hold an append")
+        .get(0);
+    Held { client, seq }
+}
+
 /// An append held open in its own transaction.
-struct Held {
+pub(super) struct Held {
     client: Client,
-    seq: i64,
+    pub(super) seq: i64,
 }
 
 impl Held {
-    async fn commit(self) {
+    pub(super) async fn commit(self) {
         self.client.batch_execute("COMMIT").await.expect("commit");
     }
 
-    async fn rollback(self) {
+    pub(super) async fn rollback(self) {
         self.client
             .batch_execute("ROLLBACK")
             .await

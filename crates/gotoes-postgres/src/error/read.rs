@@ -180,10 +180,16 @@ impl StdError for ReadError {
 }
 
 impl StoreError for ReadError {
-    /// `Other`: a snapshot's read, whose error Go wraps with `%w`, fails
-    /// only with errors of that kind, since it reads historically.
+    /// `WaitTimeout` for `wait_for_sequence`'s own deadline, so that a
+    /// server answers it as it answers its own time limit (founder
+    /// decisions 55 and 66); `Other` for every other failure: a
+    /// snapshot's read, whose error Go wraps with `%w`, fails only with
+    /// errors of that kind, since it reads historically.
     fn kind(&self) -> StoreErrorKind {
-        StoreErrorKind::Other
+        match &*self.0 {
+            ReadFailure::Timeout { .. } => StoreErrorKind::WaitTimeout,
+            _ => StoreErrorKind::Other,
+        }
     }
 }
 

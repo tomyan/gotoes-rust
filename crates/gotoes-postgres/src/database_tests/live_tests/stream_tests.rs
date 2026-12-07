@@ -8,26 +8,6 @@ use crate::fixture_tests::seq;
 use crate::pq_text::pq_timestamp;
 use crate::query_match::tests::to_microsecond;
 
-impl LiveTable {
-    /// Appends `count` quotes of `bytes` bytes of payload each, in one
-    /// statement, with no notification.
-    async fn append_rows(&self, count: i64, bytes: usize) {
-        let payload = format!("{{\"note\": \"{}\"}}", "x".repeat(bytes));
-        self.client
-            .execute(
-                &format!(
-                    "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-                     SELECT 'row-' || n, 'default', now(), 'quote_received_v1', 'delivery', 'd1', 'quotes', $1::text::jsonb
-                     FROM generate_series(1, $2::bigint) AS n",
-                    self.table
-                ),
-                &[&payload, &count],
-            )
-            .await
-            .expect("append the rows");
-    }
-}
-
 // Go: TestAddEventBatch_GivenALiveStream_WhenTenEventsAreAppended_ThenTheStreamDeliversAllTenInOrder
 #[tokio::test]
 async fn given_a_live_stream_when_ten_events_are_appended_in_one_batch_then_it_delivers_all_ten_in_order()
@@ -195,4 +175,32 @@ async fn given_a_live_latest_n_stream_when_an_event_comes_after_the_open_then_it
         ids.push(next(&mut stream).await.expect("an event").event.metadata.id);
     }
     assert_eq!(ids, ["q2", "q3", "q4"]);
+}
+
+// Go: TestBufferBound_GivenMoreThanTheBoundAppended_ThenBytesStayAtOrBelowItAndTheOldestEntryMoved
+#[tokio::test]
+async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_and_the_oldest_entry_moves()
+ {
+    let table = LiveTable::new().await;
+    let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
+    let store = crate::PostgresStore::from_source(
+        super::pool(),
+        super::cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    )
+    .with_buffer_bytes(bound);
+    store.start().await.expect("the store starts");
+    let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
+    table.append_rows(48, 1 << 10).await;
+    for _ in 0..48 {
+        next(&mut stream).await.expect("an event");
+    }
+    let stats = store.buffer_stats().expect("started");
+    assert!(stats.bytes <= bound.get(), "{} bytes", stats.bytes);
+    let held = stats.held.expect("the buffer holds rows");
+    assert!(*held.start() > seq(1), "the first rows were evicted");
+    assert_eq!(*held.end(), seq(48));
+    assert_eq!(stats.watermark, Some(seq(48)));
+    assert!(stats.entries >= 8, "{} entries", stats.entries);
 }

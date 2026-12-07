@@ -218,6 +218,12 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
         waited.to_string(),
         "timeout waiting for sequence 99 to become visible on primary"
     );
+    // Decision 66: the store's own wait deadline is of kind `WaitTimeout`,
+    // which a server answers 408 (decision 55).
+    assert_eq!(
+        gotoes::StoreError::kind(&waited),
+        gotoes::StoreErrorKind::WaitTimeout
+    );
     assert_eq!(clock.sleeps(), [Duration::from_millis(10); 2]);
 }
 

@@ -5,6 +5,8 @@
 
 mod failure_tests;
 mod lifecycle_tests;
+mod ordering_tests;
+mod start_rule_tests;
 mod stream_tests;
 
 use std::pin::Pin;
@@ -114,6 +116,24 @@ impl LiveTable {
             .batch_execute(&sql)
             .await
             .expect("run the statement");
+    }
+
+    /// Appends `count` quotes of `bytes` bytes of payload each, in one
+    /// statement, with no notification.
+    async fn append_rows(&self, count: i64, bytes: usize) {
+        let payload = format!("{{\"note\": \"{}\"}}", "x".repeat(bytes));
+        self.client
+            .execute(
+                &format!(
+                    "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                     SELECT 'row-' || n, 'default', now(), 'quote_received_v1', 'delivery', 'd1', 'quotes', $1::text::jsonb
+                     FROM generate_series(1, $2::bigint) AS n",
+                    self.table
+                ),
+                &[&payload, &count],
+            )
+            .await
+            .expect("append the rows");
     }
 
     /// A live stream of `filters` from `start`.
