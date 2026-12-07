@@ -32,6 +32,10 @@ pub enum Step {
     Hang,
     /// Answers 200 with these headers and a body sent piece by piece.
     Stream(Vec<(&'static str, &'static str)>, Vec<Piece>),
+    /// Answers with this status and a `Content-Length` of this body,
+    /// sends the body's first half, and then sends nothing more until the
+    /// client closes the connection.
+    Stalled(StatusCode, &'static str),
 }
 
 /// A part of a streamed body.
@@ -256,6 +260,7 @@ async fn answer(
         }
         Step::Hang => return Err(Hung),
         Step::Stream(headers, pieces) => return Ok(streamed(&headers, pieces, shared.closed)),
+        Step::Stalled(status, body) => return Ok(stalled(status, body, shared.closed)),
     };
     let whole = Full::new(Bytes::from_static(body.as_bytes())).map_err(|never| match never {});
     let mut response = Response::new(whole.boxed());
@@ -305,6 +310,23 @@ fn streamed(
             .headers_mut()
             .insert(*name, value.parse().expect("a header value"));
     }
+    response
+}
+
+/// A response with `status` and a `Content-Length` of `body` whose body
+/// is the first half of `body`, then nothing until the client closes it.
+fn stalled(
+    status: StatusCode,
+    body: &'static str,
+    closed: Arc<AtomicUsize>,
+) -> Response<ResponseBody> {
+    let half = body[..body.len() / 2].to_owned();
+    let length = body.len().to_string();
+    let mut response = streamed(&[], vec![Piece::Send(half), Piece::Hold], closed);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert("content-type", "application/json".parse().expect("a value"));
+    headers.insert("content-length", length.parse().expect("a value"));
     response
 }
 

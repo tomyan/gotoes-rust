@@ -91,11 +91,15 @@ struct Attempts {
 async fn attempts_within(deadline: Duration) -> Attempts {
     let server = Server::start(vec![Step::Hang]).await;
     let client = with_retry_deadline(server.client(), deadline);
-    let error = client
-        .wait_for_sequence(seq(7))
-        .within()
-        .await
-        .expect_err("never answered");
+    // The retry deadline and the 5 s that `Within` gives a call: a
+    // deadline past 5 s would otherwise end the call before its retries.
+    let error = tokio::time::timeout(
+        deadline.saturating_add(Duration::from_secs(5)),
+        client.wait_for_sequence(seq(7)),
+    )
+    .await
+    .expect("the call ended")
+    .expect_err("never answered");
     let returned = Instant::now();
     let received = server.received();
     let first = received.first().expect("at least one attempt").at;
@@ -109,10 +113,12 @@ async fn attempts_within(deadline: Duration) -> Attempts {
 
 #[tokio::test(start_paused = true)]
 async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline() {
-    // Attempts start at 0, 100, 300 and 700 ms on the paused clock; one
-    // starts only while its start is within the deadline.
-    let all_starts = [0, 100, 300, 700].map(Duration::from_millis);
-    for (deadline, attempts) in [(0, 1), (50, 1), (200, 2), (450, 3), (850, 4)] {
+    // Attempts start at 0, 100, 300 and 700 ms on the paused clock, the
+    // waits doubling to 5 s (the adversary's round-2 survivor n03,
+    // reviews/T14/adversary.md: without that bound the eighth would start
+    // at 12.7 s); one starts only while its start is within the deadline.
+    let all_starts = [0, 100, 300, 700, 1500, 3100, 6300, 11_300].map(Duration::from_millis);
+    for (deadline, attempts) in [(0, 1), (50, 1), (200, 2), (450, 3), (850, 4), (12_000, 8)] {
         let Attempts {
             starts,
             returned,

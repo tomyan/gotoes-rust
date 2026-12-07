@@ -3,13 +3,16 @@
 //! fixed list of answers, so a client that reconnects without end gets
 //! the last one again and is stopped by the test's deadline.
 
+use std::time::Duration;
+
 use gotoes::StoreErrorKind;
 use gotoes::{EventStore, StoreError};
-use gotoes_client::Error;
+use gotoes_client::{Error, Settings};
 use http::StatusCode;
+use tokio::time::Instant;
 
 use crate::live::{connection, event, open, read_to_end, read_to_error, send, start, stream_end};
-use crate::support::{Server, Step, Within};
+use crate::support::{Reserved, Server, Step, Within};
 
 const INTERNAL: &str = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
 const FORBIDDEN: &str = r#"{"error":{"kind":"forbidden","message":"no read grant"}}"#;
@@ -111,11 +114,17 @@ async fn given_an_open_interrupted_then_it_is_made_again_until_the_retry_deadlin
 
     let server = Server::start(vec![Step::Reply(StatusCode::SERVICE_UNAVAILABLE, INTERNAL)]).await;
     let mut stream = open(&server).await;
+    let returned = Instant::now();
     let error = read_to_error(&mut stream, &[]).await;
     assert!(matches!(error, Error::Refused(_)), "{error:?}");
-    // The test client's retry deadline of 500 ms allows attempts at about
-    // 0, 100 and 300 ms (support::Server::client).
-    assert_eq!(server.received().len(), 3);
+    // The test client's retry deadline of 500 ms allows attempts at 0, 100
+    // and 300 ms (support::Server::client).
+    let received = server.received();
+    assert_eq!(received.len(), 3);
+    // The last attempt's error is the stream's at once, with no wait after
+    // it (the adversary's round-2 survivor n01, reviews/T14/adversary.md).
+    assert_eq!(returned - received[0].at, Duration::from_millis(300));
+    assert_eq!(returned, received[2].at);
 }
 
 /// A 403 whose body is longer than the 500 bytes the next tests read.
@@ -200,4 +209,75 @@ async fn given_a_5xx_whose_body_is_not_read_then_it_is_made_again() {
         .await;
     assert_eq!(read_to_end(&mut stream).await, [1]);
     assert_eq!(server.received().len(), 2);
+}
+
+// The adversary's round-2 survivor n07 (reviews/T14/adversary.md): the
+// body of an error response to an open is read within the request
+// timeout, whether the response is 5xx, after which the open may be made
+// again, or not.
+#[tokio::test(start_paused = true)]
+async fn given_an_error_response_whose_body_stops_partway_then_it_is_a_timeout_one_request_timeout_after_the_request()
+ {
+    for (status, body) in [
+        (StatusCode::SERVICE_UNAVAILABLE, INTERNAL),
+        (StatusCode::FORBIDDEN, FORBIDDEN),
+    ] {
+        let server = Server::start(vec![Step::Stalled(status, body)]).await;
+        let settings = Settings::default()
+            .with_request_timeout(Duration::from_millis(150))
+            .with_retry_deadline(Duration::ZERO);
+        let client = server.client().with_settings(settings);
+        let mut stream = client
+            .query_events(Vec::new(), crate::live::live())
+            .within()
+            .await;
+        let returned = Instant::now();
+        let error = read_to_error(&mut stream, &[]).await;
+        assert!(
+            matches!(&error, Error::Transport(transport) if transport.is_timeout()),
+            "{status}: {error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "no answer to GET /v1/events/stream within 150ms",
+            "{status}"
+        );
+        assert_eq!(
+            returned - server.only().at,
+            Duration::from_millis(150),
+            "{status}"
+        );
+    }
+}
+
+// The adversary's round-2 survivor n13 (reviews/T14/adversary.md): a
+// connection refused is an interruption, after which the stream connects
+// again, as after a 5xx.
+#[tokio::test(start_paused = true)]
+async fn given_no_server_until_later_then_the_live_stream_opens_once_it_listens() {
+    let port = Reserved::new();
+    let client =
+        gotoes_client::Client::new(format!("http://{}", port.address()).parse().expect("a URL"))
+            .expect("a client")
+            .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
+    let started = Instant::now();
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        port.serve(vec![connection(vec![
+            start(0),
+            event(1),
+            event(2),
+            stream_end(),
+        ])])
+    });
+
+    let mut stream = client
+        .query_events(Vec::new(), crate::live::live())
+        .within()
+        .await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2]);
+
+    let server = later.within().await.expect("the server started");
+    // Connections refused at 0 and 100 ms, and made at 300 ms.
+    assert_eq!(server.only().at - started, Duration::from_millis(300));
 }

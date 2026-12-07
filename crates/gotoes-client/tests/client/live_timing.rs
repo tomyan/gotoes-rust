@@ -174,3 +174,53 @@ async fn given_reconnects_that_fail_one_after_another_then_the_waits_double() {
     assert_eq!(read_to_end(&mut stream).await, [1, 2]);
     assert_eq!(gaps(&server), [MS_100, MS_200, MS_400]);
 }
+
+// The adversary's round-2 survivor n02 (reviews/T14/adversary.md): the
+// waits double to section 7's longest wait, 5 s, and stay there.
+#[tokio::test(start_paused = true)]
+async fn given_eight_reconnects_that_fail_one_after_another_then_the_waits_double_to_5_s() {
+    let internal = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
+    let mut steps = vec![connection(vec![start(0), event(1)])];
+    steps.extend(vec![
+        Step::Reply(StatusCode::SERVICE_UNAVAILABLE, internal);
+        8
+    ]);
+    steps.push(connection(vec![start(1), event(2), stream_end()]));
+    let server = Server::start(steps).await;
+    let mut stream = open(&server).await;
+
+    // The waits add up to 21.3 s, past the 5 s that `next_item` allows an
+    // item. 60 s is above 51.1 s, the sum of the waits doubled with no
+    // bound, so that such waits are reported by the gaps compared below.
+    // On the paused clock it takes no real time.
+    let read = async {
+        let mut seqs = Vec::new();
+        while let Some(item) = std::future::poll_fn(|context| {
+            futures_core::Stream::poll_next(std::pin::Pin::new(&mut stream), context)
+        })
+        .await
+        {
+            seqs.push(item.expect("an event").event.metadata.seq.get());
+        }
+        seqs
+    };
+    let seqs = tokio::time::timeout(Duration::from_mins(1), read)
+        .await
+        .expect("the stream ended within 60 s");
+    assert_eq!(seqs, [1, 2]);
+    let longest = Duration::from_secs(5);
+    assert_eq!(
+        gaps(&server),
+        [
+            MS_100,
+            MS_200,
+            MS_400,
+            Duration::from_millis(800),
+            Duration::from_millis(1600),
+            Duration::from_millis(3200),
+            longest,
+            longest,
+            longest,
+        ]
+    );
+}

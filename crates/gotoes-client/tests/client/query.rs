@@ -407,3 +407,38 @@ async fn given_a_body_whose_pieces_together_take_longer_than_the_request_timeout
         .await;
     assert_read(&mut stream, &[1, 2, 3, 4, 5]).await;
 }
+
+// The adversary's round-2 survivor n07 (reviews/T14/adversary.md): the
+// body of a refusal is read within the request timeout, as a body of
+// events is.
+#[tokio::test(start_paused = true)]
+async fn given_a_refusal_whose_body_stops_partway_then_it_is_a_timeout_one_request_timeout_after_the_request()
+ {
+    let server = Server::start(vec![Step::Stalled(
+        StatusCode::SERVICE_UNAVAILABLE,
+        r#"{"error":{"kind":"store_not_started","message":"starting"}}"#,
+    )])
+    .await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(150))
+        .with_retry_deadline(Duration::ZERO);
+    let client = server.client().with_settings(settings);
+    let mut stream = client
+        .query_events(Vec::new(), QueryOptions::default())
+        .within()
+        .await;
+    let error = next_item(&mut stream)
+        .await
+        .expect("an item")
+        .expect_err("stalled");
+    let returned = tokio::time::Instant::now();
+    assert!(
+        matches!(&error, Error::Transport(transport) if transport.is_timeout()),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "no answer to POST /v1/events/query within 150ms"
+    );
+    assert_eq!(returned - server.only().at, Duration::from_millis(150));
+}

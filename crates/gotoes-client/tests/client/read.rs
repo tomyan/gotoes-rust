@@ -269,7 +269,10 @@ async fn given_a_wait_answered_200_then_it_is_a_response_error() {
 
 #[tokio::test(start_paused = true)]
 async fn given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout() {
-    let late = Step::Late(Duration::from_millis(300), StatusCode::NO_CONTENT, "");
+    // After the wait of 400 ms and within the wait and the request timeout
+    // together, 550 ms (the adversary's round-2 survivor n11,
+    // reviews/T14/adversary.md: not the larger of the two).
+    let late = Step::Late(Duration::from_millis(500), StatusCode::NO_CONTENT, "");
     let server = Server::start(vec![late]).await;
     let settings = Settings::default()
         .with_request_timeout(Duration::from_millis(150))
@@ -298,4 +301,35 @@ async fn given_a_wait_then_the_attempt_has_the_wait_beyond_the_request_timeout()
         error.to_string(),
         "no answer to GET /v1/events/wait/7 within 150ms"
     );
+}
+
+// The adversary's round-2 survivor n12 (reviews/T14/adversary.md): the
+// wait is added to the request timeout once.
+#[tokio::test(start_paused = true)]
+async fn given_a_wait_not_answered_within_it_and_the_request_timeout_then_it_is_a_timeout_at_their_sum()
+ {
+    let late = Step::Late(Duration::from_secs(2), StatusCode::NO_CONTENT, "");
+    let server = Server::start(vec![late]).await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(150))
+        .with_retry_deadline(Duration::ZERO)
+        .with_wait_timeout(Duration::from_millis(400));
+
+    let error = server
+        .client()
+        .with_settings(settings)
+        .wait_for_sequence(seq(7))
+        .await
+        .expect_err("not within 550 ms");
+    let returned = tokio::time::Instant::now();
+
+    let Error::Transport(transport) = &error else {
+        panic!("not a transport error: {error:?}")
+    };
+    assert!(transport.is_timeout());
+    assert_eq!(
+        error.to_string(),
+        "no answer to GET /v1/events/wait/7 within 550ms"
+    );
+    assert_eq!(returned - server.only().at, Duration::from_millis(550));
 }
