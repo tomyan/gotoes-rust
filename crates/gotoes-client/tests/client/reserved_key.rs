@@ -1,7 +1,9 @@
 //! Go: `RunReservedKeyContract` (`internal/testutil/reserved_key_contract.go`),
 //! over the client's three append paths: an event under the reserved key
 //! (owner and namespace `system`, aggregate type `system` or `watermark`)
-//! is refused, naming the key, and the client sends no append.
+//! is refused, naming the key, and the client sends no append. The kit's
+//! run of the contract on a real server is in `tests/contracts/suites.rs`;
+//! these tests check what it cannot, that nothing is sent.
 
 use gotoes::{
     ConsistentSnapshotStore, EventBatch, EventParams, EventStore, StoreError, StoreErrorKind,

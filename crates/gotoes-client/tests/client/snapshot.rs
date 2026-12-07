@@ -176,7 +176,9 @@ async fn given_an_append_refused_then_it_is_the_stores_error() {
 // Go: RunSnapshotAppendContract (internal/testutil/snapshot_append_contract.go):
 // an ordinary append made while the builder runs completes before the
 // builder returns. Behind the protocol the snapshot append is two
-// requests, so the client holds nothing while the builder runs.
+// requests, so the client holds nothing while the builder runs. The kit's
+// run of the contract on a real server is in tests/contracts/suites.rs;
+// this test checks the requests the client sends.
 #[tokio::test]
 async fn given_a_builder_running_then_an_ordinary_append_completes_before_it_returns() {
     let server = Server::start(vec![
@@ -223,7 +225,9 @@ async fn given_a_builder_running_then_an_ordinary_append_completes_before_it_ret
 // Go: RunReservedKeyContract's AppendEventFromSnapshot cases
 // (internal/testutil/reserved_key_contract.go): a built event under a
 // reserved key is refused, naming the key, and nothing is appended; the
-// client refuses it before sending.
+// client refuses it before sending. The kit's run of the contract on a
+// real server is in tests/contracts/suites.rs; this test checks that
+// nothing is sent.
 #[tokio::test]
 async fn given_a_built_event_under_a_reserved_key_then_it_is_refused_and_not_sent() {
     for aggregate_type in ["system", "watermark"] {

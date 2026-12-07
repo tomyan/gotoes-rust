@@ -36,5 +36,9 @@ tokio = { workspace = true, features = ["time"] }
 gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
 gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
 gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+# The protocol suite's plain HTTP/1.1 requests (tests/protocol), apart from
+# gotoes-client.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { workspace = true, features = ["macros", "net", "rt", "test-util", "time"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
