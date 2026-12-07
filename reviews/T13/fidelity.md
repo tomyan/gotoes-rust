@@ -1,9 +1,13 @@
-Commit: 34e420ca7a4cee890d3dbaf841739036572af0e0
+Commit: b92c90468f503cdba0b785d8c4094580474d94fc
 Verdict: pass
 
 # Fidelity review of slice T13
 
-Base c5e285a, reviewed commit 34e420c (branch slice-T13), Go checkout /home/user/gotoes at d9c89c7.
+Base c5e285a, reviewed commit b92c904 (branch slice-T13), Go checkout /home/user/gotoes at d9c89c7. The first round reviewed 34e420c; this round re-checks the slice at b92c904.
+
+## Change since the first round (34e420c to b92c904)
+
+`git diff --stat 34e420c b92c904` lists `reviews/T13/` files and one file under `crates/`: `crates/gotoes-testkit/src/contract/fault_tests.rs`, 5 lines added and 2 removed. All seven changed lines are `///` doc comments: on `CASE_THREAD` (the threads named are the case thread and the runtime's threads, its workers and its blocking pool) and on `quiet_case_panics` (`failure` returns the panic's message or `None`; the hook writes to standard error directly). No code line, test function, test attribute, input, expected message or assertion changed. Commit b92c904 changes no file under `crates/gotoes/` and no file under `golden/`.
 
 ## What the slice changes
 
@@ -11,12 +15,13 @@ Base c5e285a, reviewed commit 34e420c (branch slice-T13), Go checkout /home/user
 
 ## Test count
 
-| Measure | c5e285a | 34e420c |
-|---|---|---|
-| `cargo nextest list --workspace --all-targets` | 2397 | 2397 |
-| `git grep` of test attributes under `crates/` | 2278 | 2278 |
+| Measure | c5e285a | 34e420c | b92c904 |
+|---|---|---|---|
+| `cargo nextest list --workspace --all-targets` | 2397 | 2397 | 2397 (not re-run: b92c904 changes comments only) |
+| `git grep` of test attributes under `crates/` | 2278 | 2278 | 2278 |
+| `git grep` of test attributes in `fault_tests.rs` | | 8 | 8 |
 
-The two `nextest list` outputs are identical line for line (`diff` reports no difference), so no test was added, removed or renamed.
+The two `nextest list` outputs of the first round are identical line for line, so no test was added, removed or renamed by the slice. Commit b92c904 changes doc comments only, so it cannot add, remove or rename a test; the attribute counts confirm it.
 
 ## Go behaviour touched
 
@@ -38,6 +43,8 @@ These tests are not ported from Go: they check that the kit's own contract cases
 
 ## Run
 
+First round only; not repeated for b92c904, whose change is comments only.
+
 `cargo nextest run -p gotoes -p gotoes-testkit -E 'test(idempotency) | test(/fault/)'` at 34e420c: 177 tests run, 177 passed (127 fault tests and 34 idempotency tests in the list, plus others matching the filter).
 
 ## Findings
@@ -45,3 +52,4 @@ These tests are not ported from Go: they check that the kit's own contract cases
 - Missing: none.
 - Weakened: none.
 - Rust tests asserting behaviour no Go test or source supports: none introduced by this slice.
+- Commit b92c904: comments only; every ported Go test listed above keeps its equivalent unchanged.

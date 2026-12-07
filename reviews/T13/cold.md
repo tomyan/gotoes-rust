@@ -1,11 +1,44 @@
-Commit: 34e420ca7a4cee890d3dbaf841739036572af0e0
+Commit: b92c90468f503cdba0b785d8c4094580474d94fc
 Verdict: pass
+
+## Confirm pass at b92c904
+
+The only change since 34e420c outside reviews/ is b92c904, which changes
+5 lines of comments in crates/gotoes-testkit/src/contract/fault_tests.rs
+and nothing else under crates/, golden/ or scripts/.
+
+- `CARGO_BUILD_JOBS=4 scripts/check full` at b92c904, with nothing else
+  building: exit 0 (2397 tests run, 2397 passed, 0 skipped; nextest
+  summary 17.7 s).
+- `scripts/commit-check`: exit 0. b92c904 is a `test:` commit that
+  changes one test file, as the rule asks. Its message is true: it names
+  the two notes it answers and says the change is to comments only, which
+  the diff confirms.
+- The rest of the slice (`git diff c5e285a b92c904`) is the first round's
+  diff plus this commit and the review files; the first-round findings
+  below still hold.
+
+Outcome of the first-round notes:
+
+- N1 (hook lines not captured under plain `cargo test`): answered. The
+  comment on `quiet_case_panics` (fault_tests.rs:39-42) now says the hook
+  writes to standard error directly, that a plain `cargo test` shows its
+  lines for tests that pass, and that nextest keeps them with the test's
+  output. That matches what I saw in the first round under both runners.
+- N2 (what a test reads): resolved. The comment (fault_tests.rs:39-40)
+  now says "[`failure`] still returns the panic's message, or `None`",
+  which is true and no longer claims that every test reads the text.
+- N3 (blocking-pool threads): resolved. `CASE_THREAD`'s doc
+  (fault_tests.rs:28-29) now names the runtime's workers and its blocking
+  pool, which is what `Builder::thread_name` names.
+
+## First round, at 34e420c
 
 Cold review of slice T13 (a faster test suite, factoring finding 111), base
 c5e285a, Go reference d9c89c7. Commits read: 10b2a2f (test), 7b0b43e
 (refactor), 53f14c5 (factory), 34e420c (docs).
 
-## Gate
+### Gate
 
 `CARGO_BUILD_JOBS=4 scripts/check full` at 34e420c: exit 0 (tests 2397
 passed, 0 skipped; nextest summary 28.97 s on a machine still loaded by
@@ -20,7 +53,7 @@ so the binaries that ran were the base's. The run is not evidence about
 measurements below I used two worktrees, each with its own target
 directory.
 
-## What was checked
+### What was checked
 
 1. `equal_json` (crates/gotoes/src/idempotency.rs:172-177). Before, both
    texts were read and `false` returned unless both were `Some`. After,
@@ -85,11 +118,11 @@ directory.
    (source-file limits) passed. `fault_tests.rs` is 295 lines and
    `idempotency.rs` 199. No MAPPING.md or public-surface change.
 
-## Findings
+### Findings
 
 None that changes behaviour, public API or the truth of a statement.
 
-## Notes (do not block)
+### Notes (do not block; outcome above)
 
 - N1. Under plain `cargo test`, the hook's lines skip libtest's output
   capture (fault_tests.rs:47). It writes with

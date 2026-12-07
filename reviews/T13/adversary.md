@@ -1,7 +1,34 @@
-Commit: 34e420ca7a4cee890d3dbaf841739036572af0e0
+Commit: b92c90468f503cdba0b785d8c4094580474d94fc
 Verdict: pass
 
-# Adversary review of slice T13, round 1
+# Adversary review of slice T13, round 2
+
+## Round 2: confirm pass at b92c904
+
+Round 1 reviewed 34e420c and passed. Between 34e420c and b92c904 the only
+change outside `reviews/` is b92c904, which edits two doc comments in
+`crates/gotoes-testkit/src/contract/fault_tests.rs`: the comment on
+`CASE_THREAD` and the comment on `quiet_case_panics`. It adds three lines.
+`git diff 34e420c b92c904 -- crates` has no changed line that is not a
+`///` comment, and `crates/gotoes` is identical between the two commits.
+Neither comment holds a code block, and both are on private items in a
+test module, so no doctest is added. The compiled code and the tests are
+the same as at 34e420c.
+
+How this was checked: each of the thirteen round-1 diffs below was taken
+from this report and applied with `git apply --check` to a worktree at
+b92c904. All thirteen apply. The six `equal_json` diffs apply unchanged.
+The seven fault-test diffs apply three lines lower than their hunk headers
+say, because of the three added comment lines; their content is
+unchanged. Since the code each variant replaces is the same, and the tests
+that ran against it are the same, the variants were not rebuilt or rerun:
+the round-1 results below hold at b92c904. No new behaviour was added, so
+no new variant was needed.
+
+The round-1 text follows unchanged. Its line numbers in fault-test hunk
+headers refer to 34e420c.
+
+# Round 1, at 34e420c
 
 Reviewed against base c5e285a in a separate worktree. Each variant was
 applied to the commit, and `cargo nextest run` was run on the crate it
