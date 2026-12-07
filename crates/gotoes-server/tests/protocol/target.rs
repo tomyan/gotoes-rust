@@ -6,6 +6,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gotoes_memorystore::MemoryStore;
 use gotoes_server::{NonZeroDuration, Server, StreamSettings};
+use loopback::serve_on_loopback;
+
+#[path = "../support/loopback.rs"]
+mod loopback;
 
 /// The environment variable that points the suite at another server.
 const BASE_URL_VARIABLE: &str = "GOTOES_PROTOCOL_BASE_URL";
@@ -27,11 +31,7 @@ pub(crate) async fn base_url() -> String {
     let router = Server::new(Arc::new(store))
         .with_stream_settings(StreamSettings::default().with_heartbeat(heartbeat))
         .into_router();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port");
-    let address = listener.local_addr().expect("an address");
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    let address = serve_on_loopback(router).await;
     format!("http://{address}")
 }
 
