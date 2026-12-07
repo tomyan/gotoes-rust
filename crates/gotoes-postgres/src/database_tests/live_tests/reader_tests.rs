@@ -46,8 +46,10 @@ fn counted_store(
     (store, taken)
 }
 
-// Go: TestStart_GivenAReadOnlyConnectionAndAnAppendInFlightBelowACommittedOne_ThenStartSucceeds…
-// (a rolled-back hole in place of the held append): a fill refused as a
+// No Go test: Go's `startup` and `handleReadFailure`, as
+// TestStart_GivenAReadOnlyConnectionAndAnAppendInFlightBelowACommittedOne_ThenStartSucceeds…
+// (slice E6) sets them up, with a rolled-back hole in place of the held
+// append and no check of the delivery that test makes: a fill refused as a
 // write (25006) is recoverable, so `start` succeeds, and the running
 // reader tries again only after Go's back-off of 1 s (`readerRetryDelay`),
 // taking no connection before it.
@@ -84,8 +86,10 @@ async fn given_a_read_only_connection_and_a_hole_when_started_then_start_succeed
     );
 }
 
-// Go: TestSharedReader_GivenARoleWithoutInsert_WhenACheckpointIsDue_ThenItsFailuresAccumulateOnTheirOwnBackOff…:
-// a checkpoint refused (42501) is tried again only after its back-off,
+// No Go test: Go's `checkpointIfDue` and its back-off, as
+// TestSharedReader_GivenARoleWithoutInsert_WhenACheckpointIsDue_ThenItsFailuresAccumulateOnTheirOwnBackOff…
+// (slice E6, which ports its reports) sets them up: a checkpoint refused
+// (42501) is tried again only after its back-off,
 // while the reader goes on polling.
 #[tokio::test]
 async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_tried_again_only_after_its_back_off()
@@ -145,6 +149,9 @@ async fn given_a_close_during_the_start_when_the_start_ends_then_it_is_refused_a
         .expect("the start ends")
         .expect("the start's task");
     assert!(matches!(started, Err(StartError::Closed)), "{started:?}");
+    // Nothing the refused start began is left running: its `LISTEN`
+    // connection closes.
+    super::no_listening_backend(&table).await;
 }
 
 // No Go test: Go's store is closed by `Close` alone; dropping the Rust
@@ -193,6 +200,7 @@ async fn given_a_checkpoint_that_does_not_decode_when_the_reader_loads_it_then_e
         let text = error.to_string();
         assert!(text.starts_with(&prefix), "{text}");
         assert!(text.contains("contiguous-99999999999999999999"), "{text}");
+        assert!(text.contains("does not decode"), "{text}");
     }
 }
 

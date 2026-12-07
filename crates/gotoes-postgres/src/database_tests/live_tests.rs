@@ -3,10 +3,13 @@
 //! above each names the Go test it was ported from, or says that it has
 //! none. Go's contract suites run on the store in `kit_tests.rs`.
 
+mod close_tests;
 mod failure_tests;
 mod lifecycle_tests;
 mod ordering_tests;
 mod reader_tests;
+mod recovery_tests;
+mod settings_tests;
 mod start_rule_tests;
 mod stream_tests;
 
@@ -169,14 +172,22 @@ where
 }
 
 /// The next item of `stream`, which must come within [`DELIVERY`].
-async fn next(stream: &mut QueryStream) -> Result<StreamEvent, Error> {
+async fn next<S, C>(stream: &mut QueryStream<S, C>) -> Result<StreamEvent, Error>
+where
+    S: crate::ConnectionSource + 'static,
+    C: gotoes::Clock + 'static,
+{
     let item = tokio::time::timeout(DELIVERY, poll_next(stream)).await;
     item.expect("an item in time")
         .expect("the stream has not ended")
 }
 
 /// The next item of `stream`, or `None` when it has ended.
-async fn poll_next(stream: &mut QueryStream) -> Option<Result<StreamEvent, Error>> {
+async fn poll_next<S, C>(stream: &mut QueryStream<S, C>) -> Option<Result<StreamEvent, Error>>
+where
+    S: crate::ConnectionSource + 'static,
+    C: gotoes::Clock + 'static,
+{
     std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
 }
 
@@ -185,4 +196,30 @@ async fn quiet(stream: &mut QueryStream) -> bool {
     tokio::time::timeout(WINDOW, poll_next(stream))
         .await
         .is_err()
+}
+
+/// The server's backends that are listening on `table`'s channel.
+async fn listening_backends(table: &LiveTable) -> i64 {
+    table
+        .client
+        .query_one(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE backend_type = 'client backend' AND query = $1",
+            &[&format!("LISTEN \"{}\"", table.table)],
+        )
+        .await
+        .expect("count the listening backends")
+        .get(0)
+}
+
+/// Waits, within [`DELIVERY`], until no backend is listening on `table`'s
+/// channel: the store's `LISTEN` connection has closed.
+async fn no_listening_backend(table: &LiveTable) {
+    let closed = tokio::time::timeout(DELIVERY, async {
+        while listening_backends(table).await > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "a LISTEN connection is still open");
 }

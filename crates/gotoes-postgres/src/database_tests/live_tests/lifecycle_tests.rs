@@ -123,6 +123,32 @@ async fn given_a_table_that_is_missing_or_differs_when_started_then_start_refuse
     assert!(table.store.buffer_stats().is_none(), "not started");
 }
 
+// Go: TestStart_GivenAFailedStart_WhenTheSchemaIsFixed_ThenStartSucceeds,
+// with an index dropped where Go drops `origin_agent`: `apply_schema` has
+// no origin migration to add the column back (MAPPING.md, `migrateOrigin`).
+#[tokio::test]
+async fn given_a_refused_start_when_the_schema_is_fixed_then_live_reads_wait_for_a_start_that_succeeds()
+ {
+    let table = LiveTable::new().await;
+    table.execute("DROP INDEX idx_{table}_namespace").await;
+    super::start(&table.store)
+        .await
+        .expect_err("an index is missing");
+    let mut refused = table.stream(Vec::new(), Start::Beginning).await;
+    assert!(matches!(
+        next(&mut refused).await,
+        Err(Error::StoreNotStarted)
+    ));
+    let mut client = crate::database_tests::connect().await;
+    crate::apply_schema(&mut client, &table.table)
+        .await
+        .expect("the schema applies");
+    super::start(&table.store)
+        .await
+        .expect("the store starts once the schema is fixed");
+    table.store.close().await;
+}
+
 // Go: TestStart_GivenAMalformedCheckpoint_ThenStartFailsNamingIt
 #[tokio::test]
 async fn given_a_malformed_checkpoint_when_started_then_start_fails_naming_the_step() {
@@ -231,5 +257,15 @@ async fn given_a_thousand_rows_and_no_checkpoint_when_started_then_the_running_r
         recorded.is_ok(),
         "no checkpoint 1,000 past the persisted value"
     );
-    assert_eq!(count().await, 1);
+    // Go's `require.Never` of a second checkpoint, over 300 ms at 50 ms.
+    for _ in 0..6 {
+        assert_eq!(count().await, 1, "a second checkpoint");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let stats = table.store.buffer_stats().expect("started");
+    assert!(stats.watermark >= Some(seq(1001)), "{stats:?}");
+    assert_eq!(
+        stats.entries, 1000,
+        "the checkpoint is internal and not buffered"
+    );
 }

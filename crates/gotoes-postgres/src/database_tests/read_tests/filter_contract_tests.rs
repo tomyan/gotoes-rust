@@ -1,8 +1,11 @@
 //! The filter contract of `golden/filter_contract.json`, which
 //! `golden/gen/main.go` writes from Go's `internal/filtercontract`, read
-//! historically from the store.
+//! historically and live from the store.
 
-use gotoes::{EventParams, Filter, Owners, Payload, QueryOptions};
+use std::pin::Pin;
+use std::time::Duration;
+
+use gotoes::{Delivery, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Start};
 use serde::{Deserialize, Serialize};
 
 use super::ReadTable;
@@ -34,7 +37,7 @@ struct Case {
 
 /// A Go `Filter` as the generator writes it: a nil slice is `null`, and
 /// an empty namespace is none.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct GoFilter {
     owners: Option<Vec<String>>,
     namespace: String,
@@ -118,6 +121,100 @@ async fn given_the_contracts_fixtures_when_each_case_is_read_historically_then_i
     for case in contract.cases {
         let filters = case.filters.into_iter().map(Filter::from).collect();
         let got = table.ids(filters, QueryOptions::default()).await;
+        assert_eq!(got, case.want_ids, "case {}", case.name);
+    }
+}
+
+/// The event a streamed case appends last: one its first filter accepts.
+/// Go: `filtercontract.Sentinel`.
+fn sentinel(case: &Case) -> Fixture {
+    let mut sentinel = Fixture {
+        id: "sentinel".to_owned(),
+        owner: "sentinel-owner".to_owned(),
+        namespace: "sentinel-namespace".to_owned(),
+        aggregate_type: "sentinel".to_owned(),
+        aggregate_id: "sentinel-1".to_owned(),
+        schema_type: Alpha::SCHEMA_TYPE.to_owned(),
+    };
+    let Some(filter) = case.filters.first() else {
+        return sentinel;
+    };
+    if let Some(owner) = filter.owners.iter().flatten().find(|owner| *owner != "*") {
+        sentinel.owner.clone_from(owner);
+    }
+    if !filter.namespace.is_empty() {
+        sentinel.namespace.clone_from(&filter.namespace);
+    }
+    if let Some(aggregate_type) = &filter.aggregate_type {
+        sentinel.aggregate_type.clone_from(aggregate_type);
+    }
+    if let Some(aggregate_id) = filter.aggregate_ids.iter().flatten().next() {
+        sentinel.aggregate_id.clone_from(aggregate_id);
+    }
+    if let Some(schema_type) = filter.schema_types.iter().flatten().next() {
+        sentinel.schema_type.clone_from(schema_type);
+    }
+    sentinel
+}
+
+/// How long a live case may take, from the store's start to the sentinel:
+/// a notified stream delivers in milliseconds, a polled one within 100 ms.
+/// Go's `filterContractWait` is 10 s, headroom for a loaded `-race` host;
+/// 2 s is ours, within the run's 30 s.
+const LIVE_CASE: Duration = Duration::from_secs(2);
+
+/// The ids a live stream of `case` delivers before its sentinel, on a
+/// table of its own holding the contract's fixtures.
+async fn streamed(fixtures: &[Fixture], case: &Case, filters: Vec<Filter>) -> Vec<String> {
+    let table = ReadTable::new().await;
+    for fixture in fixtures {
+        append(&table, fixture).await;
+    }
+    table.store.start().await.expect("the store starts");
+    let options = QueryOptions::default()
+        .with_delivery(Delivery::Live)
+        .with_start(Start::Beginning);
+    let mut events = table.store.query_events(filters, options).await;
+    let sentinel = sentinel(case);
+    append(&table, &sentinel).await;
+    ids_before(&mut events, &sentinel.id).await
+}
+
+/// The ids `events` delivers before `sentinel`.
+async fn ids_before(events: &mut crate::QueryStream, sentinel: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    loop {
+        let item = std::future::poll_fn(|context| {
+            futures_core::Stream::poll_next(Pin::new(&mut *events), context)
+        })
+        .await;
+        let id = item
+            .expect("the stream has not ended")
+            .unwrap_or_else(|error| panic!("an event before the sentinel (have {ids:?}): {error}"))
+            .event
+            .metadata
+            .id;
+        if id == sentinel {
+            return ids;
+        }
+        ids.push(id);
+    }
+}
+
+// Go: TestFilterContract_GivenAPostgresStore_WhenStreamed_ThenItSelectsTheContractsEventsBeforeTheSentinel
+#[tokio::test]
+async fn given_the_contracts_fixtures_when_each_case_is_streamed_then_it_selects_its_events_before_the_sentinel()
+ {
+    let contract: Contract = serde_json::from_str(FILTER_CONTRACT).expect("the contract decodes");
+    for case in &contract.cases {
+        let filters = case
+            .filters
+            .iter()
+            .map(|filter| Filter::from(filter.clone()))
+            .collect();
+        let got = tokio::time::timeout(LIVE_CASE, streamed(&contract.fixtures, case, filters))
+            .await
+            .unwrap_or_else(|_| panic!("case {} reached its sentinel in time", case.name));
         assert_eq!(got, case.want_ids, "case {}", case.name);
     }
 }

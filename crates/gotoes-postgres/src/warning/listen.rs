@@ -63,7 +63,7 @@ impl fmt::Display for ListenFailure {
         match self.stage {
             ListenStage::AtStart => write!(
                 formatter,
-                "postgresstore: the store's LISTEN connection could not be opened at Start; the reader wakes on its 100 ms poll until it opens, and tries again 1 s later, doubling to a minute: table {table}, endpoint primary: {error}"
+                "postgresstore: the store's LISTEN connection could not be opened at Start; the reader wakes on its 100 ms poll until it opens, and tries again 1 s later, doubling to a minute: table {table}, endpoint primary: failed to listen on channel \"{table}\": {error}"
             ),
             ListenStage::Lost => write!(
                 formatter,

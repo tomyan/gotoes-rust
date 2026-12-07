@@ -89,7 +89,7 @@ fn given_a_listener_failure_at_each_stage_then_its_text_is_gos_message_and_attri
     };
     assert_eq!(
         Warning::ListenFailed(failure(ListenStage::AtStart)).to_string(),
-        "postgresstore: the store's LISTEN connection could not be opened at Start; the reader wakes on its 100 ms poll until it opens, and tries again 1 s later, doubling to a minute: table carrier_quotes, endpoint primary: connection refused"
+        "postgresstore: the store's LISTEN connection could not be opened at Start; the reader wakes on its 100 ms poll until it opens, and tries again 1 s later, doubling to a minute: table carrier_quotes, endpoint primary: failed to listen on channel \"carrier_quotes\": connection refused"
     );
     assert_eq!(
         failure(ListenStage::Lost).to_string(),

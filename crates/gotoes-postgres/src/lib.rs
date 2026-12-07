@@ -50,13 +50,6 @@ mod buffer;
 )]
 mod checkpoint;
 mod connection_source;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod connector;
 #[cfg(test)]
 mod database_tests;
@@ -99,13 +92,6 @@ mod go_time;
 #[cfg(test)]
 mod golden_tests;
 mod internal_row;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod listener;
 mod literal;
 mod live_stream;

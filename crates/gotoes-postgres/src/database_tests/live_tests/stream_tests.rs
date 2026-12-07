@@ -56,6 +56,10 @@ async fn given_a_row_below_the_buffer_when_streamed_from_the_beginning_then_it_i
         assert_eq!(event.event.metadata.seq, seq(expected));
         assert_eq!(event.state.online, expected >= 2, "online at {expected}");
         assert_eq!(event.state.position.seq, Some(seq(expected)));
+        // The row read from the table counts the buffer's four entries
+        // above it, as each buffered one counts those above it.
+        let above = usize::try_from(5 - expected).expect("not negative");
+        assert_eq!(event.state.queued, above, "queued at {expected}");
     }
 }
 
@@ -68,19 +72,21 @@ async fn given_five_events_committed_together_when_read_live_then_each_reports_t
     let batch: EventBatch = (0..5)
         .map(|index| quote(&format!("queued-{index}")))
         .collect();
-    table
+    let seqs = table
         .store
         .add_event_batch(batch)
         .await
         .expect("append the batch");
-    let first = next(&mut stream).await.expect("an event");
-    // The reader takes the five rows in one read, so the first read sees
-    // the four above it once the reader has taken them all.
-    let mut queued = vec![first.state.queued];
-    for _ in 1..5 {
-        queued.push(next(&mut stream).await.expect("an event").state.queued);
+    // Go waits until the buffer holds all five before the first read.
+    table.reader_at(seqs[4].get()).await;
+    assert_eq!(table.store.buffer_stats().expect("started").entries, 5);
+    let mut delivered = Vec::new();
+    for _ in 0..5 {
+        let event = next(&mut stream).await.expect("an event");
+        delivered.push((event.event.metadata.seq, event.state.queued));
     }
-    assert_eq!(queued, [4, 3, 2, 1, 0]);
+    let want: Vec<_> = seqs.iter().copied().zip([4, 3, 2, 1, 0]).collect();
+    assert_eq!(delivered, want);
 }
 
 // Go: TestQueuedCount_GivenAFilteredStream_WhenItDeliversAMatchingEvent_ThenNonMatchingEntriesAboveItAreCounted,
@@ -103,17 +109,20 @@ async fn given_a_filtered_stream_then_it_delivers_the_matching_event_and_counts_
         .with_id("match"),
         quote("other-1"),
         quote("other-2"),
+        quote("other-3"),
     ]
     .into_iter()
     .collect();
-    table
+    let seqs = table
         .store
         .add_event_batch(batch)
         .await
         .expect("append the batch");
+    table.reader_at(seqs[3].get()).await;
+    assert_eq!(table.store.buffer_stats().expect("started").entries, 4);
     let event = next(&mut stream).await.expect("the matching event");
     assert_eq!(event.event.metadata.id, "match");
-    assert_eq!(event.state.queued, 2);
+    assert_eq!(event.state.queued, 3);
     assert!(quiet(&mut stream).await, "no other event matches");
 }
 
@@ -193,13 +202,29 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
     super::start(&store).await.expect("the store starts");
     let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
     table.append_rows(48, 1 << 10).await;
+    let mut delivered = Vec::new();
     for _ in 0..48 {
-        next(&mut stream).await.expect("an event");
+        let event = next(&mut stream).await.expect("an event");
+        delivered.push((event.event.metadata.seq, event.state.online));
     }
     let stats = store.buffer_stats().expect("started");
     assert!(stats.bytes <= bound.get(), "{} bytes", stats.bytes);
     let held = stats.held.expect("the buffer holds rows");
     assert!(*held.start() > seq(1), "the first rows were evicted");
+    // Go: TestBufferBound_GivenAStreamBelowTheBuffer_ThenItReportsOfflineUntilItReachesTheBufferAndOnlineAfter.
+    // The stream opened on an empty buffer, and eviction moved the floor
+    // past it: each event in order, those read from the table offline and
+    // then those from the buffer online, every one still buffered online.
+    let seqs: Vec<_> = delivered.iter().map(|(at, _)| *at).collect();
+    assert_eq!(seqs, (1..=48).map(seq).collect::<Vec<_>>());
+    assert!(!delivered[0].1, "the first event was read from the table");
+    let online_from = delivered.iter().position(|(_, online)| *online);
+    let online_from = online_from.expect("the stream reached the buffer");
+    assert!(
+        delivered[online_from..].iter().all(|(_, online)| *online),
+        "{delivered:?}"
+    );
+    assert!(seqs[online_from] <= *held.start(), "{delivered:?}");
     assert_eq!(*held.end(), seq(48));
     assert_eq!(stats.watermark, Some(seq(48)));
     assert!(stats.entries >= 8, "{} entries", stats.entries);

@@ -46,7 +46,9 @@ fn the_wait_after_a_failed_attempt_doubles_up_to_a_minute() {
 }
 
 // No Go test: the texts of the listener's own failures, which a warning
-// writes. Go's: `no reply within 10s` (`deadlineConn.Read`).
+// writes. Go's is `no reply within 10s` (`deadlineConn.Read`); the whole
+// attempt's deadline here is 20 s (MAPPING.md, the listener row; TIDY.md,
+// "2026-12-06, slice E5", item 3).
 #[test]
 fn the_listeners_own_failures_say_what_happened() {
     assert_eq!(NoReply.to_string(), "no reply within 20s");

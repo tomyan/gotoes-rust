@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gotoes::Clock;
 use tokio::runtime::Handle;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -32,8 +32,9 @@ use crate::{ConnectionSource, ReadError};
 /// the application reads.
 pub(crate) const LIVE_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// The failed attempts of one problem in a row, and when the next attempt
-/// may be made. Go: `readerProblem`'s `backOff` and `checkpointRetryAt`.
+/// The failed attempts of one problem since it began or since one moved the
+/// watermark before it failed, and when the next attempt may be made. Go:
+/// `readerProblem`'s `backOff` and `checkpointRetryAt`.
 #[derive(Debug, Default)]
 struct Problem {
     attempts: u32,
@@ -41,8 +42,14 @@ struct Problem {
 }
 
 impl Problem {
-    /// Records a failed attempt and returns the wait before the next.
-    fn failed(&mut self) -> Duration {
+    /// Records a failed attempt and returns the wait before the next; an
+    /// attempt that `progressed`, moving the watermark before it failed,
+    /// starts the count again, so a reader still making progress tries
+    /// again after the first wait. Go: `readerProblem.record`.
+    fn failed(&mut self, progressed: bool) -> Duration {
+        if progressed {
+            self.attempts = 0;
+        }
         self.attempts = self.attempts.saturating_add(1);
         let delay = reader_retry_delay(self.attempts);
         self.retry_at = Some(Instant::now() + delay);
@@ -72,73 +79,72 @@ where
         start_failed: bool,
     ) -> Vec<JoinHandle<()>> {
         let mut tasks = Vec::with_capacity(2);
-        let retry = if waking.listener.is_none() {
-            let (opened, received) = oneshot::channel();
-            let target = self.listen_target(Arc::clone(&waking.wake));
-            tasks.push(runtime.spawn(listen_again(target, opened)));
-            Some(received)
+        let Waking { wake, listener } = waking;
+        // The `LISTEN` connection's task is the store's, so that `close`
+        // waits for it to end, and the connection to close.
+        if let Some(mut listener) = listener {
+            tasks.extend(listener.task.take());
         } else {
-            None
-        };
+            let target = self.listen_target(Arc::clone(&wake));
+            tasks.push(runtime.spawn(listen_again(target)));
+        }
         let store = self.handle();
         tasks.push(runtime.spawn(async move {
-            store.run(&reader, waking, retry, start_failed).await;
+            store.run(&reader, &wake, start_failed).await;
         }));
         tasks
     }
 
     /// The reader's loop, until the task is dropped or an unrecoverable
     /// failure ends the reader. Go: `run`.
-    async fn run(
-        &self,
-        reader: &SharedReader,
-        waking: Waking,
-        mut retry: Option<oneshot::Receiver<Listener>>,
-        start_failed: bool,
-    ) {
-        // The `LISTEN` connection is held for as long as the task runs, and
-        // closed when it ends or is dropped.
-        let Waking {
-            wake,
-            listener: mut _listening,
-        } = waking;
+    async fn run(&self, reader: &SharedReader, wake: &Notify, start_failed: bool) {
         let mut reads = Problem::default();
         let mut checkpoints = Problem::default();
         if start_failed {
-            tokio::time::sleep(reads.failed()).await;
+            tokio::time::sleep(reads.failed(false)).await;
         }
         loop {
-            match self.advance(reader, &mut reads).await {
-                ControlFlow::Break(()) => return,
-                ControlFlow::Continue(false) => continue,
-                ControlFlow::Continue(true) => {}
-            }
-            if let Err(failure) = self.checkpoint_if_due(reader, &mut checkpoints).await {
-                reader.fail(&self.parts.table_name, failure);
+            // After a failed advance and its back-off, as after a success,
+            // the reader waits for the next wake-up. Go: `run`.
+            if self
+                .advance(reader, &mut reads, &mut checkpoints)
+                .await
+                .is_break()
+            {
                 return;
             }
-            if let Some(opened) = wait_for_wake_up(&wake, &mut retry).await {
-                _listening = Some(opened);
-            }
+            wait_for_wake_up(wake).await;
         }
     }
 
-    /// One advance to the tip. `Continue(true)` when it succeeded;
-    /// `Continue(false)` after a recoverable failure and its back-off;
+    /// One advance to the tip, then, when it succeeded, the checkpoint if
+    /// one is due. After a recoverable failure, waits out its back-off.
     /// `Break` when an unrecoverable failure ended the reader. Go: the
-    /// advance of `run` and `handleReadFailure`.
-    async fn advance(&self, reader: &SharedReader, reads: &mut Problem) -> ControlFlow<(), bool> {
+    /// advance of `run`, `handleReadFailure` and `checkpointIfDue`.
+    async fn advance(
+        &self,
+        reader: &SharedReader,
+        reads: &mut Problem,
+        checkpoints: &mut Problem,
+    ) -> ControlFlow<()> {
+        let from = reader.current();
         let Err(failure) = self.advance_to_tip(reader).await else {
             *reads = Problem::default();
-            return ControlFlow::Continue(true);
+            return match self.checkpoint_if_due(reader, checkpoints).await {
+                Ok(()) => ControlFlow::Continue(()),
+                Err(failure) => {
+                    reader.fail(&self.parts.table_name, failure);
+                    ControlFlow::Break(())
+                }
+            };
         };
         let failure = failure.into_read_error();
         if is_unrecoverable_read(&failure) {
             reader.fail(&self.parts.table_name, failure);
             return ControlFlow::Break(());
         }
-        tokio::time::sleep(reads.failed()).await;
-        ControlFlow::Continue(false)
+        tokio::time::sleep(reads.failed(reader.current() > from)).await;
+        ControlFlow::Continue(())
     }
 
     /// Records the watermark checkpoint when one is due and the last failed
@@ -169,50 +175,35 @@ where
                 if is_unrecoverable_read(&failure) {
                     return Err(failure);
                 }
-                checkpoints.failed();
+                checkpoints.failed(false);
                 Ok(())
             }
         }
     }
 }
 
-/// Waits for a notification, the poll interval, or the `LISTEN`
-/// connection a retry opened, which it returns; once that has come, no
-/// retry is waited for. Go: `waitForWakeUp`, whose drain of queued
-/// notifications is `Notify`'s single permit.
-async fn wait_for_wake_up(
-    wake: &Notify,
-    retry: &mut Option<oneshot::Receiver<Listener>>,
-) -> Option<Listener> {
-    let opened = async {
-        match retry.as_mut() {
-            Some(received) => received.await.ok(),
-            None => std::future::pending().await,
-        }
-    };
-    let listener = tokio::select! {
-        () = wake.notified() => None,
-        () = tokio::time::sleep(LIVE_POLL_INTERVAL) => None,
-        Some(opened) = opened => Some(opened),
-    };
-    if listener.is_some() {
-        *retry = None;
+/// Waits for a notification or the poll interval. Go: `waitForWakeUp`,
+/// whose drain of queued notifications is `Notify`'s single permit.
+async fn wait_for_wake_up(wake: &Notify) {
+    tokio::select! {
+        () = wake.notified() => {}
+        () = tokio::time::sleep(LIVE_POLL_INTERVAL) => {}
     }
-    listener
 }
 
 /// Opens the `LISTEN` connection that could not be opened at start, trying
-/// again 1 s later, doubling to a minute, until it opens; then hands it to
-/// the reader. Go: `retryListen` on `readerRetryDelay`.
-async fn listen_again(target: Target, opened: oneshot::Sender<Listener>) {
+/// again 1 s later, doubling to a minute, until it opens; then keeps it on
+/// this task, which wakes the reader through the target. Go: `retryListen`
+/// on `readerRetryDelay`.
+async fn listen_again(target: Target) {
     let mut attempt = 1;
     loop {
         tokio::time::sleep(reader_retry_delay(attempt)).await;
-        if let Ok(listener) = Listener::open(target.clone()).await {
-            // The reader may have ended; the connection then closes here.
-            let _ = opened.send(listener);
-            return;
-        }
+        // Go warns of the failure at start and of none of its retries.
+        let _failure = Listener::listen(target.clone()).await;
         attempt += 1;
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -27,6 +27,19 @@ use crate::{ConnectionSource, Error, ReadError};
 #[cfg(test)]
 mod tests;
 
+/// `read`'s outcome, or [`Error::StreamClosed`] as soon as the store
+/// closes, the read being dropped. Go: the gate's `select` on the store's
+/// close beside the read.
+async fn until_closed<T>(
+    closed: &mut watch::Receiver<bool>,
+    read: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    tokio::select! {
+        outcome = read => outcome,
+        _ = closed.wait_for(|closed| *closed) => Err(Error::StreamClosed),
+    }
+}
+
 /// What a read of the buffer leads the stream to do next.
 enum Step {
     /// Deliver this event, or yield this error.
@@ -148,7 +161,7 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
         if let Some(ended) = self.ended() {
             return Err(ended);
         }
-        self.table.start_live(self.bound).await?;
+        until_closed(&mut self.closed, self.table.start_live(self.bound)).await?;
         loop {
             if let Some(ended) = self.ended() {
                 return Err(ended);
@@ -187,7 +200,8 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
             }
             ReadOutcome::BelowFloor => match self.upper(read.floor) {
                 Some(upper) if self.table.position() < Some(upper) => {
-                    self.page = self.table.page_below(upper).await?.into();
+                    let page = until_closed(&mut self.closed, self.table.page_below(upper)).await?;
+                    self.page = page.into();
                     self.page_queued = read.queued;
                     Ok(Step::Read)
                 }

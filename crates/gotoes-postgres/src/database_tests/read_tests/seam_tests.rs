@@ -194,7 +194,8 @@ async fn given_a_start_above_the_upper_bound_then_the_read_ends_without_reading(
 
 // Go: WaitForSequence's deadline (wait_for_sequence.go), checked after
 // each look: on a clock whose monotonic time moves 5 s at each reading,
-// the second look is at the deadline and the third past it.
+// every mark has passed when it is read, so the first look starts at once,
+// and the deadline has passed after it.
 #[tokio::test]
 async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on_the_stores_clock()
 {
@@ -224,7 +225,7 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
         gotoes::StoreError::kind(&waited),
         gotoes::StoreErrorKind::WaitTimeout
     );
-    assert_eq!(clock.sleeps(), [Duration::from_millis(10); 2]);
+    assert_eq!(clock.sleeps(), Vec::<Duration>::new());
 }
 
 // Go: waitAtUnfilled's wait of livePollInterval (ordered_reader_unfilled.go)

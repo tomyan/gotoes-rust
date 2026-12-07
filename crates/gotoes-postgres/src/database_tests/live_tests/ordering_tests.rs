@@ -6,11 +6,18 @@
 //! notifications off (`PLAN.md` section 2, `DisableNotifications`), so
 //! each runs once.
 
-use gotoes::{Filter, Start};
+use gotoes::{EventStore, Filter, Seq, Start};
 
 use super::{LiveTable, next, quiet, quote};
 use crate::database_tests::read_tests::hold;
 use crate::fixture_tests::seq;
+
+/// The id and the sequence of the next event of `stream`. Go:
+/// `requireNext`.
+async fn id_and_seq(stream: &mut crate::QueryStream) -> (String, Seq) {
+    let event = next(stream).await.expect("an event").event;
+    (event.metadata.id, event.metadata.seq)
+}
 
 // Go: "Given an append in flight below a committed event, ..., when a live
 // stream reads, then it waits and delivers both in sequence order once the
@@ -19,19 +26,24 @@ use crate::fixture_tests::seq;
 async fn given_an_append_in_flight_below_a_committed_event_then_the_stream_waits_and_delivers_both_in_order()
  {
     let table = LiveTable::started().await;
-    table.append("first").await;
+    let first = table.append("first").await;
     let mut stream = table.stream(Vec::new(), Start::Beginning).await;
-    assert_eq!(
-        next(&mut stream).await.expect("first").event.metadata.id,
-        "first"
-    );
+    assert_eq!(id_and_seq(&mut stream).await, ("first".to_owned(), first));
     let held = hold(&table.table, "held", "delivery-1").await;
     let held_seq = seq(held.seq);
-    table.append("later").await;
+    let later = table.append("later").await;
     assert!(
         quiet(&mut stream).await,
         "sequence {held_seq} is still in flight"
     );
+    // Go: TestBufferBound_GivenAnAppendHeldAtTheTip_..., its content rule:
+    // nothing above the held sequence is buffered while it is held.
+    let newest = table
+        .store
+        .buffer_stats()
+        .and_then(|stats| stats.held)
+        .map(|held| *held.end());
+    assert!(newest < Some(held_seq), "buffered up to {newest:?}");
     held.commit().await;
     let delivered = next(&mut stream).await.expect("held");
     assert_eq!(
@@ -41,10 +53,7 @@ async fn given_an_append_in_flight_below_a_committed_event_then_the_stream_waits
         ),
         ("held", held_seq)
     );
-    assert_eq!(
-        next(&mut stream).await.expect("later").event.metadata.id,
-        "later"
-    );
+    assert_eq!(id_and_seq(&mut stream).await, ("later".to_owned(), later));
 }
 
 // Go: "Given an append in flight below a committed event, ..., when the
@@ -54,22 +63,16 @@ async fn given_an_append_in_flight_below_a_committed_event_then_the_stream_waits
 async fn given_an_append_in_flight_that_rolls_back_then_the_stream_delivers_the_later_event_and_no_marker()
  {
     let table = LiveTable::started().await;
-    table.append("first").await;
+    let first = table.append("first").await;
     let mut stream = table.stream(Vec::new(), Start::Beginning).await;
-    next(&mut stream).await.expect("first");
+    assert_eq!(id_and_seq(&mut stream).await, ("first".to_owned(), first));
     let held = hold(&table.table, "rolled-back", "delivery-1").await;
-    table.append("later").await;
+    let later = table.append("later").await;
     assert!(quiet(&mut stream).await, "the sequence is still in flight");
     held.rollback().await;
-    assert_eq!(
-        next(&mut stream).await.expect("later").event.metadata.id,
-        "later"
-    );
-    table.append("after").await;
-    assert_eq!(
-        next(&mut stream).await.expect("after").event.metadata.id,
-        "after"
-    );
+    assert_eq!(id_and_seq(&mut stream).await, ("later".to_owned(), later));
+    let after = table.append("after").await;
+    assert_eq!(id_and_seq(&mut stream).await, ("after".to_owned(), after));
 }
 
 // Go: "Given a FromNow stream without notifications, when an earlier append
@@ -80,19 +83,25 @@ async fn given_a_stream_from_now_when_an_earlier_append_commits_after_a_later_on
     let table = LiveTable::started().await;
     let mut stream = table.stream(Vec::new(), Start::Now).await;
     let held = hold(&table.table, "pending", "delivery-1").await;
-    table.append("committed-first").await;
+    let pending = seq(held.seq);
+    let committed = table.append("committed-first").await;
     assert!(
         quiet(&mut stream).await,
         "the earlier sequence is still in flight"
     );
     held.commit().await;
+    let by_seq = table.store.event_by_seq(pending).await;
     assert_eq!(
-        next(&mut stream).await.expect("pending").event.metadata.id,
+        by_seq.expect("the held event, once committed").metadata.id,
         "pending"
     );
     assert_eq!(
-        next(&mut stream).await.expect("later").event.metadata.id,
-        "committed-first"
+        id_and_seq(&mut stream).await,
+        ("pending".to_owned(), pending)
+    );
+    assert_eq!(
+        id_and_seq(&mut stream).await,
+        ("committed-first".to_owned(), committed)
     );
 }
 
@@ -107,7 +116,7 @@ async fn given_a_non_matching_append_in_flight_below_a_matching_event_then_a_fil
     let mut stream = table.stream(vec![matching], Start::Beginning).await;
     assert!(quiet(&mut stream).await, "no matching event exists yet");
     let held = hold(&table.table, "other", "delivery-9").await;
-    table
+    let wanted = table
         .store
         .add_event(quote("wanted"))
         .await
@@ -117,8 +126,30 @@ async fn given_a_non_matching_append_in_flight_below_a_matching_event_then_a_fil
         "the non-matching sequence is still in flight"
     );
     held.commit().await;
+    assert_eq!(id_and_seq(&mut stream).await, ("wanted".to_owned(), wanted));
+}
+
+// Go: TestQueuedCount_GivenARowCommittedAboveAHeldSequence_WhenTheEventBelowIsDelivered_ThenTheRowIsNotCountedAndIsDeliveredOnceTheHoldEnds
+#[tokio::test]
+async fn given_a_row_committed_above_a_held_sequence_then_the_event_below_is_online_with_none_queued_and_the_row_follows_the_hold()
+ {
+    let table = LiveTable::started().await;
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    let first = table.append("first").await;
+    table.reader_at(first.get()).await;
+    let held = hold(&table.table, "held", "delivery-1").await;
+    let second = table.append("second").await;
+    assert!(second > seq(held.seq));
+    let delivered = next(&mut stream).await.expect("first");
     assert_eq!(
-        next(&mut stream).await.expect("wanted").event.metadata.id,
-        "wanted"
+        (
+            delivered.event.metadata.seq,
+            delivered.state.online,
+            delivered.state.queued
+        ),
+        (first, true, 0)
     );
+    held.rollback().await;
+    let delivered = next(&mut stream).await.expect("second");
+    assert_eq!(delivered.event.metadata.seq, second);
 }

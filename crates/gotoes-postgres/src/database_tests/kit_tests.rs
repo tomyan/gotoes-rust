@@ -73,9 +73,10 @@ impl StoreFactory for Postgres {
             futures_core::Stream::poll_next(std::pin::Pin::new(&mut read), context)
         })
         .await;
-        let Some(Ok(last)) = last else {
+        let Some(last) = last else {
             return;
         };
+        let last = last.expect("read the newest event");
         let reached = tokio::time::timeout(CAUGHT_UP, async {
             while store.buffer_stats().and_then(|stats| stats.watermark)
                 < Some(last.event.metadata.seq)

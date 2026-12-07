@@ -9,19 +9,21 @@ use tokio_postgres::error::SqlState;
 use super::{LiveTable, next, quote};
 use crate::{Error, ListenStage, Warning};
 
-/// Ends the store's `LISTEN` backend, as the server would.
+/// Ends the store's `LISTEN` backend, as the server would. The store holds
+/// one `LISTEN` connection on its channel however many streams are open,
+/// so exactly one backend is ended. Go: `terminateListenerBackend`.
 async fn terminate_listener(table: &LiveTable) {
-    let ended: bool = table
+    let ended: i64 = table
         .client
         .query_one(
-            "SELECT bool_or(pg_terminate_backend(pid)) FROM pg_stat_activity
+            "SELECT COUNT(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity
              WHERE backend_type = 'client backend' AND query = $1",
             &[&format!("LISTEN \"{}\"", table.table)],
         )
         .await
         .expect("end the listener's backend")
         .get(0);
-    assert!(ended, "the listener's backend was found");
+    assert_eq!(ended, 1, "the store's one LISTEN backend was ended");
 }
 
 // Go: TestSharedReader_GivenTheListenerConnectionIsTerminated_ThenAWarningNamesItAndTheStreamsStillDeliver
@@ -79,6 +81,19 @@ async fn given_its_table_is_dropped_then_every_live_poll_and_every_later_live_qu
         assert_eq!(sqlstate(error), Some(SqlState::UNDEFINED_TABLE), "{error}");
         assert_eq!(error.to_string(), failed.to_string());
     }
+    let prefix = format!(
+        "postgresstore: the shared reader on {} stopped at sequence 0: ",
+        table.table
+    );
+    assert!(failed.to_string().starts_with(&prefix), "{failed}");
+    // After `close`, a stream made before the failure ends as closed, which
+    // `ErrorBackoff` stops on, while a query refused for the failure keeps
+    // its error, as Go's refusal does.
+    let mut refused_before_close = table.stream(Vec::new(), Start::Now).await;
+    table.store.close().await;
+    assert!(matches!(next(&mut waiting).await, Err(Error::StreamClosed)));
+    let refusal = next(&mut refused_before_close).await;
+    assert!(matches!(&refusal, Err(Error::Read(_))), "{refusal:?}");
 }
 
 /// The first SQLSTATE in `error`'s chain.

@@ -6,7 +6,7 @@
 //! `latest_schema.go`, `at_least_sequence.go` and `wait_for_sequence.go`
 //! at commit d9c89c7, on the store's one endpoint.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gotoes::{Clock, Event, Filter, Seq};
 use tokio_postgres::types::Type;
@@ -30,6 +30,24 @@ pub(crate) const WAIT_FOR_SEQUENCE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// How often `wait_for_sequence` looks. Go: its 10 ms ticker.
 const WAIT_FOR_SEQUENCE_POLL: Duration = Duration::from_millis(10);
+
+/// The wait from `now` to the next look, and that look's mark: the first
+/// mark after `last`, one [`WAIT_FOR_SEQUENCE_POLL`] apart from the start;
+/// when `now` is past it, no wait, and the mark is the last one passed, so
+/// that marks missed while a look ran are dropped. Go's ticker, which
+/// keeps one tick for a late receiver and drops the rest.
+fn next_look(last: Instant, now: Instant) -> (Duration, Instant) {
+    let mark = last + WAIT_FOR_SEQUENCE_POLL;
+    if let Some(wait) = mark.checked_duration_since(now) {
+        return (wait, mark);
+    }
+    let behind = now.duration_since(mark).as_nanos() / WAIT_FOR_SEQUENCE_POLL.as_nanos();
+    let skipped = u32::try_from(behind).unwrap_or(u32::MAX);
+    (
+        Duration::ZERO,
+        mark + WAIT_FOR_SEQUENCE_POLL.saturating_mul(skipped),
+    )
+}
 
 /// `seq` as Go's `int64` argument: its decimal digits, as `int8`.
 fn seq_args(seq: i64) -> QueryArgs {
@@ -211,15 +229,22 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
             .map_err(|error| ReadError::new(ReadFailure::Catalogue(error)))
     }
 
-    /// Waits until `seq` has a row, waiting 10 ms before each look, for at most
+    /// Waits until `seq` has a row, looking at each 10 ms mark from the start
+    /// (founder decision 61), for at most
     /// [`WAIT_FOR_SEQUENCE_DEADLINE`] on the store's clock. Go:
     /// `WaitForSequence` on the store's one endpoint.
     pub(crate) async fn wait_until_visible(&self, seq: Seq) -> Result<(), ReadError> {
         let clock = &self.parts.clock;
-        let deadline = clock.instant() + WAIT_FOR_SEQUENCE_DEADLINE;
+        let start = clock.instant();
+        let deadline = start + WAIT_FOR_SEQUENCE_DEADLINE;
         let sql = sequence_exists_query(&self.parts.table_name);
+        let mut mark = start;
         loop {
-            clock.sleep(WAIT_FOR_SEQUENCE_POLL).await;
+            let (wait, next) = next_look(mark, clock.instant());
+            mark = next;
+            if !wait.is_zero() {
+                clock.sleep(wait).await;
+            }
             let context = "failed to check sequence visibility: on primary";
             let rows = self.rows_in(context, &sql, &seq_args(seq.get())).await?;
             let exists = rows
@@ -236,3 +261,6 @@ impl<S: ConnectionSource, C: Clock> PostgresStore<S, C> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

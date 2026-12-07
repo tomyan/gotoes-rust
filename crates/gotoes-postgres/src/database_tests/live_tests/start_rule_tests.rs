@@ -23,7 +23,7 @@ impl Payload for Withdrawn {
 impl LiveTable {
     /// Waits until the reader's watermark reaches `at`. Go:
     /// `requireWatermarkAt`.
-    async fn reader_at(&self, at: i64) {
+    pub(super) async fn reader_at(&self, at: i64) {
         let reached = tokio::time::timeout(DELIVERY, async {
             while self.store.buffer_stats().and_then(|stats| stats.watermark) < Some(seq(at)) {
                 tokio::time::sleep(Duration::from_millis(5)).await;

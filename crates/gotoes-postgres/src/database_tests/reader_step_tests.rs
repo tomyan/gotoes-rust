@@ -2,7 +2,8 @@
 //! start, the prefill and the advance that reads rows into the buffer, on
 //! a table of their own in the run's cluster. The comment above each names
 //! the Go test whose assertions on the buffer it ports; Go makes them
-//! through `Start`, whose other assertions are in `start_tests.rs`.
+//! through `Start`, whose other assertions are in
+//! `live_tests/lifecycle_tests.rs`.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -149,7 +150,8 @@ async fn given_fewer_rows_than_the_limits_when_prefilled_then_the_buffer_holds_e
 }
 
 // Go: TestBufferPrefill_GivenARolledBackHoleAndNoCheckpoint_WhenStarted_ThenTheProofFillsTheHoleAndTheReaderRecordsACheckpoint
-// (the proof's half; the reader's checkpoint is in `start_tests.rs`).
+// (the proof's half; the reader's checkpoint is in
+// `live_tests/lifecycle_tests.rs`).
 #[tokio::test]
 async fn given_a_rolled_back_hole_when_proven_then_the_hole_is_filled_and_the_watermark_passes_it()
 {
@@ -258,4 +260,63 @@ async fn given_a_proven_table_when_more_rows_come_then_the_next_proof_goes_on_fr
         !moved.has_changed().expect("held"),
         "nothing above the watermark: no wake"
     );
+}
+
+// Go: proveToTip's loop over advanceWatermark's pages (shared_reader.go):
+// a proof of more than one page of 10,000 sequences reaches the tip.
+#[tokio::test]
+async fn given_more_than_a_page_of_rows_when_proven_then_the_watermark_reaches_the_tip() {
+    let table = ReaderTable::new().await;
+    table.append(10_001, 1).await;
+    within(table.store.prove_to_tip(&table.reader))
+        .await
+        .expect("the proof");
+    assert_eq!(table.reader.current(), Some(seq(10_001)));
+}
+
+// Go: takeRows raises the watermark to the end of the range it read
+// (shared_reader_buffer.go): a checkpoint row at the tip, which is not
+// taken, is passed all the same, so the next advance does not read it
+// again.
+#[tokio::test]
+async fn given_a_checkpoint_row_at_the_tip_when_advanced_then_the_watermark_passes_it() {
+    let table = ReaderTable::new().await;
+    table.append(2, 8).await;
+    table
+        .client
+        .batch_execute(&format!(
+            "INSERT INTO {} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+             VALUES ('contiguous-2', 'system', now(), 'gap_filled_checkpoint_v1', 'watermark', 'contiguous', 'system', '{{\"checkpoint_seq\": 2}}')",
+            table.table
+        ))
+        .await
+        .expect("record a checkpoint");
+    within(table.store.advance_to_tip(&table.reader))
+        .await
+        .expect("the advance");
+    let stats = table.reader.stats();
+    assert_eq!(stats.watermark, Some(seq(3)));
+    assert_eq!(stats.entries, 2, "the checkpoint is not taken");
+}
+
+// Go: readNewest stops once the payload read reaches 4 MiB (`>=`,
+// shared_reader_buffer.go): a newest row of exactly 4 MiB is the only one
+// read, and the floor is set below it.
+#[tokio::test]
+async fn given_a_newest_row_of_exactly_four_mebibytes_when_prefilled_then_it_alone_is_read() {
+    let table = ReaderTable::new().await;
+    table.append(1, 8).await;
+    // The stored payload is `{"note": "<x...>"}`: 12 bytes around the text.
+    table.append(1, (4 << 20) - 12).await;
+    within(table.store.prove_to_tip(&table.reader))
+        .await
+        .expect("the proof");
+    within(table.store.prefill(&table.reader))
+        .await
+        .expect("the prefill");
+    let stats = table.reader.stats();
+    assert_eq!(stats.bytes, 4 << 20);
+    assert_eq!(stats.held, Some(seq(2)..=seq(2)));
+    let below = table.reader.read(None, |_| true);
+    assert_eq!(below.floor, Some(seq(1)));
 }

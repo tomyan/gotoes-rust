@@ -131,3 +131,16 @@ async fn given_an_event_under_a_reserved_key_when_appended_then_the_error_keeps_
     let source = std::error::Error::source(&error).expect("the reserved key's error");
     assert_eq!(source.to_string(), expected.to_string());
 }
+
+// Go: TestNewWithConfig_GivenAZeroConfig_ThenItUsesTheDefaultTableOwnerAndBound
+// and TestNewWithConfig_GivenEveryFieldSet_ThenTheStoreUsesThem, their
+// bound. A Rust store always names its table, and the default owner has
+// tests of its own.
+#[test]
+fn given_no_bound_then_the_store_uses_64_mib_and_with_buffer_bytes_sets_it() {
+    let store = store_on("carrier_quotes");
+    assert_eq!(store.parts.buffer_bytes, crate::DEFAULT_BUFFER_BYTES);
+    assert_eq!(store.parts.buffer_bytes.get(), 64 << 20);
+    let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
+    assert_eq!(store.with_buffer_bytes(bound).parts.buffer_bytes, bound);
+}

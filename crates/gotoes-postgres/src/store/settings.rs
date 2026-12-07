@@ -54,9 +54,11 @@ impl<S, C> PostgresStore<S, C> {
     }
 
     /// The store with `handler` given each [`Warning`]: something that
-    /// went wrong and did not fail the call that met it. The handler is
-    /// called on the task of that call, before the call returns, as Go's
-    /// `slog.Warn` runs in the call, so it should not block. With no
+    /// went wrong and did not fail the call that met it. A warning a call
+    /// meets is given on the task of that call, before the call returns, as
+    /// Go's `slog.Warn` runs in the call; a warning the `LISTEN` connection's
+    /// task meets, its loss and a failed reconnect, is given on that task.
+    /// Either way the handler should not block. With no
     /// handler, a warning is dropped (founder decision 3).
     #[must_use]
     pub fn with_warning_handler(

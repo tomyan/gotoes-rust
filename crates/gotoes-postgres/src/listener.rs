@@ -10,6 +10,7 @@
 //! open (Go's `docs/design/event-storage.md`, "Stream ordering
 //! invariant").
 
+use std::convert::Infallible;
 use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
@@ -96,16 +97,21 @@ impl fmt::Display for Ended {
 impl StdError for Ended {}
 
 /// An open `LISTEN` connection, kept by a task of its own, which
-/// reconnects it when it is lost. Dropping it stops the task and closes
-/// the connection. Go: `notificationListener` and its `Close`.
+/// reconnects it when it is lost. Dropping it stops the task, which closes
+/// the connection at its next `await`. Go: `notificationListener` and its
+/// `Close`.
 #[derive(Debug)]
 pub(crate) struct Listener {
-    task: JoinHandle<()>,
+    /// The task, until an owner takes it to stop it and wait for it to
+    /// end, after which dropping the listener stops nothing.
+    pub(crate) task: Option<JoinHandle<()>>,
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }
 
@@ -127,8 +133,21 @@ impl Listener {
     pub(crate) async fn open(target: Target) -> Result<Self, Failure> {
         let (client, messages) = attempt(&target).await?;
         let connected_at = Instant::now();
-        let task = tokio::spawn(keep(target, client, messages, connected_at));
-        Ok(Self { task })
+        let task =
+            tokio::spawn(
+                async move { match keep(target, client, messages, connected_at).await {} },
+            );
+        Ok(Self { task: Some(task) })
+    }
+
+    /// [`open`](Self::open) that keeps the connection on the calling task,
+    /// so that stopping that task closes it: a failed attempt is returned,
+    /// and an attempt that succeeded never returns.
+    pub(crate) async fn listen(target: Target) -> Failure {
+        match attempt(&target).await {
+            Ok((client, messages)) => match keep(target, client, messages, Instant::now()).await {},
+            Err(failure) => failure,
+        }
     }
 }
 
@@ -214,7 +233,7 @@ async fn keep(
     mut client: Client,
     mut messages: Messages,
     mut connected_at: Instant,
-) {
+) -> Infallible {
     loop {
         let lost = loop {
             if let Err(failure) = wake_or_fail(next_message(&mut messages).await, &target.wake) {
