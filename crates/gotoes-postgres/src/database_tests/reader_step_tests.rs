@@ -95,14 +95,10 @@ async fn given_fifteen_hundred_rows_when_proven_and_prefilled_then_the_buffer_ho
  {
     let table = ReaderTable::new().await;
     table.append(1500, 8).await;
-    table
-        .store
-        .prove_to_tip(&table.reader)
+    within(table.store.prove_to_tip(&table.reader))
         .await
         .expect("the proof");
-    table
-        .store
-        .prefill(&table.reader)
+    within(table.store.prefill(&table.reader))
         .await
         .expect("the prefill");
     let stats = table.reader.stats();
@@ -122,14 +118,10 @@ async fn given_fifteen_hundred_rows_when_proven_and_prefilled_then_the_buffer_ho
 async fn given_five_rows_of_one_megabyte_when_prefilled_then_the_buffer_holds_four() {
     let table = ReaderTable::new().await;
     table.append(5, 1 << 20).await;
-    table
-        .store
-        .prove_to_tip(&table.reader)
+    within(table.store.prove_to_tip(&table.reader))
         .await
         .expect("the proof");
-    table
-        .store
-        .prefill(&table.reader)
+    within(table.store.prefill(&table.reader))
         .await
         .expect("the prefill");
     let stats = table.reader.stats();
@@ -146,14 +138,10 @@ async fn given_fewer_rows_than_the_limits_when_prefilled_then_the_buffer_holds_e
  {
     let table = ReaderTable::new().await;
     table.append(3, 8).await;
-    table
-        .store
-        .prove_to_tip(&table.reader)
+    within(table.store.prove_to_tip(&table.reader))
         .await
         .expect("the proof");
-    table
-        .store
-        .prefill(&table.reader)
+    within(table.store.prefill(&table.reader))
         .await
         .expect("the prefill");
     assert_eq!(table.reader.stats().held, Some(seq(1)..=seq(3)));
@@ -176,9 +164,7 @@ async fn given_a_rolled_back_hole_when_proven_then_the_hole_is_filled_and_the_wa
         .await
         .expect("take a sequence and roll it back");
     table.append(6, 8).await;
-    table
-        .store
-        .prove_to_tip(&table.reader)
+    within(table.store.prove_to_tip(&table.reader))
         .await
         .expect("the proof");
     assert_eq!(
@@ -209,9 +195,7 @@ async fn given_appends_and_a_hole_when_advanced_then_the_buffer_takes_every_row_
     table.append(2, 8).await;
     let mut moved = table.reader.subscribe();
     moved.borrow_and_update();
-    table
-        .store
-        .advance_to_tip(&table.reader)
+    within(table.store.advance_to_tip(&table.reader))
         .await
         .expect("the advance");
     let stats = table.reader.stats();

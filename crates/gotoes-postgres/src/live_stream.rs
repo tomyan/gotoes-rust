@@ -27,6 +27,17 @@ use crate::{ConnectionSource, Error, ReadError};
 #[cfg(test)]
 mod tests;
 
+/// What a read of the buffer leads the stream to do next.
+enum Step {
+    /// Deliver this event, or yield this error.
+    Deliver(Box<Result<StreamEvent, Error>>),
+    /// Deliver from the page of the table just read.
+    Read,
+    /// Wait for the watermark to move, the reader to end or the store to
+    /// close.
+    Wait,
+}
+
 /// A live query in progress. Go: `bufferedLiveStream`.
 #[derive(Debug)]
 pub(crate) struct LiveStream<S, C> {
@@ -151,39 +162,42 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
             let read = self.shared.read(self.table.position(), |metadata| {
                 matches_query(metadata, selection, now)
             });
-            if let Some(delivered) = self.step(read).await? {
-                return delivered;
+            match self.step(read).await? {
+                Step::Deliver(delivered) => return *delivered,
+                Step::Read => {}
+                // The wait is here, not in a function of its own, so that
+                // the loop always yields to the runtime between reads.
+                Step::Wait => {
+                    tokio::select! {
+                        _ = self.moved.changed() => {}
+                        _ = self.closed.changed() => {}
+                    }
+                }
             }
         }
     }
 
     /// What one read of the buffer leads to: an event to deliver, a table
-    /// page read, or a wait for the watermark to move.
-    async fn step(
-        &mut self,
-        read: BufferRead,
-    ) -> Result<Option<Result<StreamEvent, Error>>, Error> {
+    /// page read into the stream's page, or a wait for the watermark to
+    /// move.
+    async fn step(&mut self, read: BufferRead) -> Result<Step, Error> {
         match read.outcome {
-            ReadOutcome::Found(entry) => Ok(Some(self.deliver(*entry, read.queued))),
+            ReadOutcome::Found(entry) => {
+                Ok(Step::Deliver(Box::new(self.deliver(*entry, read.queued))))
+            }
             ReadOutcome::BelowFloor => match self.upper(read.floor) {
                 Some(upper) if self.table.position() < Some(upper) => {
                     self.page = self.table.page_below(upper).await?.into();
                     self.page_queued = read.queued;
-                    Ok(None)
+                    Ok(Step::Read)
                 }
-                _ => {
-                    self.wait().await;
-                    Ok(None)
-                }
+                _ => Ok(Step::Wait),
             },
             // Go also raises the position to the watermark here, below which
             // nothing matches; a later read from the lower position finds the
             // same first match, so it is not kept (TIDY.md, "2026-12-06,
             // slice E5", item 11).
-            ReadOutcome::Nothing => {
-                self.wait().await;
-                Ok(None)
-            }
+            ReadOutcome::Nothing => Ok(Step::Wait),
         }
     }
 
@@ -198,15 +212,6 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
                 self.failure = Some(failure.clone());
                 Err(Error::Read(failure))
             }
-        }
-    }
-
-    /// Waits for the watermark to move, the reader to end or the store to
-    /// close. Go: `waitAbove`'s wait.
-    async fn wait(&mut self) {
-        tokio::select! {
-            _ = self.moved.changed() => {}
-            _ = self.closed.changed() => {}
         }
     }
 }
