@@ -11,7 +11,7 @@ mod fill_tests;
 mod filter_contract_tests;
 mod query_match_tests;
 mod refusal_tests;
-mod seam_tests;
+pub(crate) mod seam_tests;
 mod selection_tests;
 mod snapshot_tests;
 mod stream_error_tests;

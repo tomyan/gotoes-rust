@@ -66,6 +66,13 @@ pub(crate) enum ReadFailure {
     /// No reply came within the deadline of a check at start. Go:
     /// `errNoReply`.
     NoReply { deadline: std::time::Duration },
+    /// The shared reader stopped on this failure, at this watermark (0 for
+    /// none). Go: the failure `sharedReader.fail` keeps.
+    ReaderStopped {
+        table_name: crate::TableName,
+        watermark: i64,
+        source: ReadError,
+    },
     /// The snapshot of a snapshot append did not read.
     Snapshot(Box<crate::Error>),
 }
@@ -157,6 +164,14 @@ impl fmt::Display for ReadError {
             ReadFailure::NoReply { deadline } => {
                 write!(formatter, "no reply within {}s", deadline.as_secs())
             }
+            ReadFailure::ReaderStopped {
+                table_name,
+                watermark,
+                source,
+            } => write!(
+                formatter,
+                "postgresstore: the shared reader on {table_name} stopped at sequence {watermark}: {source}"
+            ),
         }
     }
 }
@@ -175,6 +190,7 @@ impl StdError for ReadError {
             ReadFailure::Catalogue(error) => error.source(),
             ReadFailure::Snapshot(error) => Some(&**error),
             ReadFailure::Timeout { .. } | ReadFailure::NoReply { .. } => None,
+            ReadFailure::ReaderStopped { source, .. } => Some(source),
         }
     }
 }

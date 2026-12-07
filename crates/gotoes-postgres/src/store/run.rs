@@ -114,7 +114,7 @@ where
                 ControlFlow::Continue(true) => {}
             }
             if let Err(failure) = self.checkpoint_if_due(reader, &mut checkpoints).await {
-                reader.fail(failure);
+                reader.fail(&self.parts.table_name, failure);
                 return;
             }
             if let Some(opened) = wait_for_wake_up(&wake, &mut retry).await {
@@ -134,7 +134,7 @@ where
         };
         let failure = failure.into_read_error();
         if is_unrecoverable_read(&failure) {
-            reader.fail(failure);
+            reader.fail(&self.parts.table_name, failure);
             return ControlFlow::Break(());
         }
         tokio::time::sleep(reads.failed()).await;

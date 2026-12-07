@@ -45,7 +45,7 @@ async fn given_a_row_below_the_buffer_when_streamed_from_the_beginning_then_it_i
  {
     let table = LiveTable::new().await;
     table.append_rows(5, 1 << 20).await;
-    table.store.start().await.expect("the store starts");
+    super::start(&table.store).await.expect("the store starts");
     assert_eq!(
         table.store.buffer_stats().expect("started").held,
         Some(seq(2)..=seq(5))
@@ -135,7 +135,7 @@ async fn given_a_time_start_400_ns_after_a_row_when_read_live_and_historically_t
         )
         .await
         .expect("insert the row");
-    table.store.start().await.expect("the store starts");
+    super::start(&table.store).await.expect("the store starts");
     assert_eq!(table.store.buffer_stats().expect("started").entries, 1);
     let from = Start::Time(created + time::Duration::nanoseconds(400));
     let mut live_read = table
@@ -190,7 +190,7 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
         table.table.clone(),
     )
     .with_buffer_bytes(bound);
-    store.start().await.expect("the store starts");
+    super::start(&store).await.expect("the store starts");
     let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
     table.append_rows(48, 1 << 10).await;
     for _ in 0..48 {
@@ -203,4 +203,47 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
     assert_eq!(*held.end(), seq(48));
     assert_eq!(stats.watermark, Some(seq(48)));
     assert!(stats.entries >= 8, "{} entries", stats.entries);
+}
+
+// Go: `startLive` with `openBound` 0 (`live_start.go`): a `LatestN` or
+// `LatestOfSchemaType` stream opened before the reader covered any
+// sequence resolves its start at or below nothing, so it delivers every
+// event appended after the open, whatever N or the type's latest event.
+#[tokio::test]
+async fn given_a_reader_that_covers_no_sequence_when_latest_streams_open_then_they_deliver_every_later_event()
+ {
+    let table = LiveTable::started().await;
+    let mut latest_n = table
+        .stream(Vec::new(), Start::LatestN(1.try_into().expect("1")))
+        .await;
+    let start = Start::LatestOfSchemaType("quote_received_v1".to_owned());
+    let mut latest_of_type = table.stream(Vec::new(), start).await;
+    for id in ["after-1", "after-2", "after-3"] {
+        table.append(id).await;
+    }
+    for stream in [&mut latest_n, &mut latest_of_type] {
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            ids.push(next(stream).await.expect("an event").event.metadata.id);
+        }
+        assert_eq!(ids, ["after-1", "after-2", "after-3"]);
+    }
+}
+
+// Go: `upperBound` of the floor with `ToSequence` (`live_stream.go`): a
+// stream whose `to_seq` is below the buffer's floor reads the table up to
+// `to_seq` and then waits, reading nothing more.
+#[tokio::test]
+async fn given_a_to_seq_below_the_floor_then_the_stream_reads_the_table_up_to_it_and_then_waits() {
+    let table = LiveTable::new().await;
+    table.append_rows(5, 1 << 20).await;
+    super::start(&table.store).await.expect("the store starts");
+    let options = live(Start::Beginning).with_to_seq(seq(1));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    let first = next(&mut stream).await.expect("the row below the floor");
+    assert_eq!(
+        (first.event.metadata.seq, first.state.online),
+        (seq(1), false)
+    );
+    assert!(quiet(&mut stream).await, "nothing above to_seq");
 }

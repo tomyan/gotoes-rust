@@ -10,15 +10,6 @@ use time::OffsetDateTime;
 use super::OrderedReader;
 use crate::{ConnectionSource, Error};
 
-/// Whether a live start depends on what the table holds, and so needs a
-/// bound fixed when the stream opens. Go: `needsOpenBound`.
-pub(crate) const fn needs_open_bound(start: &Start) -> bool {
-    matches!(
-        start,
-        Start::Now | Start::LatestN(_) | Start::LatestOfSchemaType(_)
-    )
-}
-
 /// `to_seq` lowered to `bound`, as Go lowers `ToSequence` to the open's
 /// bound.
 fn lowered(to_seq: Option<Seq>, bound: Seq) -> Seq {
@@ -35,11 +26,6 @@ impl<S, C> OrderedReader<S, C> {
     /// Moves the position to `seq`: the stream delivered the event there.
     pub(crate) const fn deliver_at(&mut self, seq: Seq) {
         self.position = seq.get();
-    }
-
-    /// Raises the position to `to`, below which nothing more matches.
-    pub(crate) fn raise_to(&mut self, to: Option<Seq>) {
-        self.position = self.position.max(to.map_or(0, Seq::get));
     }
 
     /// What the stream selects.

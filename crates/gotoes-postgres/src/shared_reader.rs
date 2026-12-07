@@ -11,10 +11,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use gotoes::{EventMetadata, Seq};
 use tokio::sync::watch;
 
-use crate::ReadError;
 use crate::buffer::event_buffer::BufferEntry;
 use crate::buffer::reader_buffer::{BufferRead, ReaderBuffer};
 use crate::buffer::stats::BufferStats;
+use crate::error::read::ReadFailure;
+use crate::{ReadError, TableName};
 
 #[cfg(test)]
 mod tests;
@@ -129,10 +130,19 @@ impl SharedReader {
         self.lock().buffer.stats()
     }
 
-    /// Ends the reader on `failure` and wakes every stream, which then
-    /// yields it. Go: the failure set and `ended` closed.
-    pub(crate) fn fail(&self, failure: ReadError) {
-        self.lock().failure = Some(failure);
+    /// Ends the reader of `table_name` on `failure`, naming the watermark
+    /// it stopped at, and wakes every stream, which then yields it. Go:
+    /// `fail`.
+    pub(crate) fn fail(&self, table_name: &TableName, failure: ReadError) {
+        {
+            let mut guarded = self.lock();
+            let watermark = guarded.buffer.stats().watermark.map_or(0, Seq::get);
+            guarded.failure = Some(ReadError::new(ReadFailure::ReaderStopped {
+                table_name: table_name.clone(),
+                watermark,
+                source: failure,
+            }));
+        }
         self.wake_streams();
     }
 

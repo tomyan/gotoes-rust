@@ -6,6 +6,7 @@
 mod failure_tests;
 mod lifecycle_tests;
 mod ordering_tests;
+mod reader_tests;
 mod start_rule_tests;
 mod stream_tests;
 
@@ -99,7 +100,7 @@ impl LiveTable {
     /// A table whose store has been started.
     async fn started() -> Self {
         let table = Self::new().await;
-        table.store.start().await.expect("the store starts");
+        start(&table.store).await.expect("the store starts");
         table
     }
 
@@ -146,6 +147,22 @@ impl LiveTable {
         let warnings = self.warnings.lock().expect("lock");
         warnings.iter().map(ToString::to_string).collect()
     }
+}
+
+/// How long a start may take: it reads a new table and connects twice, in
+/// milliseconds here. A start that never ends, which a broken reader
+/// gives, fails at 2 s, so that a test does not wait for nextest's 10 s.
+const START: Duration = Duration::from_secs(2);
+
+/// `store`'s start, which must end within [`START`].
+async fn start<S, C>(store: &PostgresStore<S, C>) -> Result<(), crate::StartError>
+where
+    S: crate::ConnectionSource + Clone + 'static,
+    C: gotoes::Clock + Clone + 'static,
+{
+    tokio::time::timeout(START, store.start())
+        .await
+        .expect("the start ends within its deadline")
 }
 
 /// The next item of `stream`, which must come within [`DELIVERY`].

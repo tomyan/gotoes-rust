@@ -57,6 +57,15 @@ impl Default for Live {
     }
 }
 
+/// The refusal of a start in `stage`. Go: `Lifecycle.startRefusal`.
+fn startable_in(stage: &Stage) -> Result<(), StartError> {
+    match stage {
+        Stage::NotStarted => Ok(()),
+        Stage::Started(_) => Err(StartError::AlreadyStarted),
+        Stage::Closed(_) => Err(StartError::Closed),
+    }
+}
+
 /// A lock whose holder changes one value with no `await`; a poisoned one
 /// is used as it stands.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -67,11 +76,7 @@ impl Live {
     /// The refusal of a start before any of its steps. Go:
     /// `Lifecycle.Startable`.
     pub(super) fn startable(&self) -> Result<(), StartError> {
-        match &*locked(&self.stage) {
-            Stage::NotStarted => Ok(()),
-            Stage::Started(_) => Err(StartError::AlreadyStarted),
-            Stage::Closed(_) => Err(StartError::Closed),
-        }
+        startable_in(&locked(&self.stage))
     }
 
     /// Makes `reader` the store's and keeps the tasks `spawn` starts, under
@@ -83,20 +88,10 @@ impl Live {
         spawn: impl FnOnce() -> Vec<JoinHandle<()>>,
     ) -> Result<(), StartError> {
         let mut stage = locked(&self.stage);
-        self.startable_in(&stage)?;
+        startable_in(&stage)?;
         locked(&self.tasks).extend(spawn());
         *stage = Stage::Started(reader);
         Ok(())
-    }
-
-    /// [`startable`](Self::startable) with the lock held.
-    fn startable_in(&self, stage: &Stage) -> Result<(), StartError> {
-        let _ = self;
-        match stage {
-            Stage::NotStarted => Ok(()),
-            Stage::Started(_) => Err(StartError::AlreadyStarted),
-            Stage::Closed(_) => Err(StartError::Closed),
-        }
     }
 
     /// What a live query made now is served from. Go: `liveRefusal` and

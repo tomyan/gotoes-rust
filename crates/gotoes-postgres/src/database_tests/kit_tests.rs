@@ -53,7 +53,11 @@ impl StoreFactory for Postgres {
 
     async fn store(&self, clock: ManualClock) -> Store {
         let store = Self::unstarted_store(clock).await;
-        let started = store.start().await;
+        // A start that never ends, which a broken reader gives, fails at
+        // 2 s, so that the case fails before nextest's 10 s.
+        let started = tokio::time::timeout(Duration::from_secs(2), store.start())
+            .await
+            .expect("the start ends within 2 s");
         assert!(started.is_ok(), "a new store starts: {started:?}");
         store
     }
@@ -103,7 +107,9 @@ impl LifecycleFactory for Postgres {
     }
 
     async fn start(&self, store: &Store) -> Result<(), StartError> {
-        store.start().await
+        tokio::time::timeout(Duration::from_secs(2), store.start())
+            .await
+            .expect("the start ends within 2 s")
     }
 
     async fn close(&self, store: &Store) {

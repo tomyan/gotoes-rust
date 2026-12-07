@@ -23,10 +23,10 @@ use crate::{ConnectionSource, PostgresStore};
 /// A pool that counts the connections it is asked for, and refuses every
 /// one from the `refuse_from`-th on (counting from 0).
 #[derive(Clone)]
-struct CountingSource {
-    pool: Pool,
-    taken: Arc<AtomicUsize>,
-    refuse_from: usize,
+pub(crate) struct CountingSource {
+    pub(crate) pool: Pool,
+    pub(crate) taken: Arc<AtomicUsize>,
+    pub(crate) refuse_from: usize,
 }
 
 impl ConnectionSource for CountingSource {

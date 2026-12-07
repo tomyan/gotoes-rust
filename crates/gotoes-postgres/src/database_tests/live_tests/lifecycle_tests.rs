@@ -58,7 +58,9 @@ async fn given_a_started_store_with_appends_then_the_watermark_reaches_the_tip_a
 async fn given_a_started_store_when_started_again_and_closed_then_each_is_refused_and_streams_end()
 {
     let table = LiveTable::started().await;
-    let again = table.store.start().await.expect_err("started already");
+    let again = super::start(&table.store)
+        .await
+        .expect_err("started already");
     assert!(matches!(again, StartError::AlreadyStarted));
     assert_eq!(again.to_string(), "postgresstore: store already started");
     let mut open = table.stream(Vec::new(), Start::Now).await;
@@ -68,7 +70,7 @@ async fn given_a_started_store_when_started_again_and_closed_then_each_is_refuse
     let mut later = table.stream(Vec::new(), Start::Beginning).await;
     let refused = next(&mut later).await.expect_err("closed");
     assert_eq!(refused.kind(), StoreErrorKind::StoreClosed);
-    let after = table.store.start().await.expect_err("closed");
+    let after = super::start(&table.store).await.expect_err("closed");
     assert_eq!(
         after.to_string(),
         "postgresstore: store closed; a closed store cannot be started"
@@ -90,7 +92,9 @@ async fn given_a_table_that_is_missing_or_differs_when_started_then_start_refuse
  {
     let table = LiveTable::new().await;
     table.execute("DROP INDEX idx_{table}_namespace").await;
-    let differs = table.store.start().await.expect_err("the index is missing");
+    let differs = super::start(&table.store)
+        .await
+        .expect_err("the index is missing");
     let StartError::TableDiffers {
         table_name,
         differences,
@@ -105,7 +109,7 @@ async fn given_a_table_that_is_missing_or_differs_when_started_then_start_refuse
         table.table
     )));
     table.execute("DROP TABLE {table}").await;
-    let missing = table.store.start().await.expect_err("no table");
+    let missing = super::start(&table.store).await.expect_err("no table");
     assert!(
         matches!(&missing, StartError::TableMissing { table_name } if *table_name == table.table)
     );
@@ -167,7 +171,9 @@ async fn given_the_listener_is_refused_when_started_then_start_succeeds_warns_an
     let mut listen = tokio_postgres::Config::new();
     listen.host("127.0.0.1").port(port).user("quotes");
     let table = LiveTable::listening_with(listen).await;
-    table.store.start().await.expect("start does not fail");
+    super::start(&table.store)
+        .await
+        .expect("start does not fail");
     let warned = table.warnings.lock().expect("lock").clone();
     let [Warning::ListenFailed(failure)] = warned.as_slice() else {
         panic!("one warning: {warned:?}");
@@ -200,7 +206,7 @@ async fn given_a_thousand_rows_and_no_checkpoint_when_started_then_the_running_r
 {
     let table = LiveTable::new().await;
     table.append_rows(1001, 8).await;
-    table.store.start().await.expect("the store starts");
+    super::start(&table.store).await.expect("the store starts");
     let count = || async {
         table
             .client

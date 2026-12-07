@@ -20,7 +20,6 @@ use tokio::sync::watch;
 use crate::buffer::event_buffer::BufferEntry;
 use crate::buffer::reader_buffer::{BufferRead, ReadOutcome};
 use crate::ordered_reader::OrderedReader;
-use crate::ordered_reader::live::needs_open_bound;
 use crate::query_match::matches_query;
 use crate::shared_reader::SharedReader;
 use crate::{ConnectionSource, Error, ReadError};
@@ -35,8 +34,11 @@ pub(crate) struct LiveStream<S, C> {
     /// Resolves the start and reads the table below the floor; its
     /// position is the stream's.
     table: OrderedReader<S, C>,
-    /// The reader's watermark when the stream opened, for a start that
-    /// depends on what the table holds. Go: `openBound`.
+    /// The reader's watermark when the stream opened, which a start that
+    /// depends on what the table holds (`Now`, `LatestN`,
+    /// `LatestOfSchemaType`) is resolved at or below; the other starts do
+    /// not read it. Go: `openBound`, which Go fixes for those three alone
+    /// (`needsOpenBound`).
     bound: Option<Seq>,
     /// The table page being delivered, and the buffer's entry count when
     /// it was read. Go: `tablePage`, `tableQueued`.
@@ -92,9 +94,7 @@ impl<S, C> LiveStream<S, C> {
         table: OrderedReader<S, C>,
         closed: watch::Receiver<bool>,
     ) -> Self {
-        let bound = needs_open_bound(&table.selection().start)
-            .then(|| shared.current())
-            .flatten();
+        let bound = shared.current();
         let moved = shared.subscribe();
         Self {
             shared,
@@ -176,9 +176,11 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
                     Ok(None)
                 }
             },
+            // Go also raises the position to the watermark here, below which
+            // nothing matches; a later read from the lower position finds the
+            // same first match, so it is not kept (TIDY.md, "2026-12-06,
+            // slice E5", item 11).
             ReadOutcome::Nothing => {
-                let watermark = self.upper(read.watermark);
-                self.table.raise_to(watermark);
                 self.wait().await;
                 Ok(None)
             }

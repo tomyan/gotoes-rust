@@ -46,14 +46,24 @@ async fn given_the_reader_fails_then_its_failure_is_kept_and_the_streams_are_wok
     let mut moved = reader.subscribe();
     moved.borrow_and_update();
     assert!(reader.failed().is_none());
-    reader.fail(ReadError::scan(
-        "prove contiguity",
-        Box::new(std::io::Error::other("relation does not exist")),
-    ));
+    reader.cover(Some(seq(3)));
+    let table = crate::TableName::try_from("carrier_quotes").expect("a table name");
+    reader.fail(
+        &table,
+        ReadError::scan(
+            "prove contiguity",
+            Box::new(std::io::Error::other("relation does not exist")),
+        ),
+    );
     assert!(moved.has_changed().expect("the reader is held"));
     let failure = reader.failed().expect("the failure is kept");
     assert_eq!(
         failure.to_string(),
+        "postgresstore: the shared reader on carrier_quotes stopped at sequence 3: prove contiguity: relation does not exist"
+    );
+    let source = std::error::Error::source(&failure).expect("the failure stopped on");
+    assert_eq!(
+        source.to_string(),
         "prove contiguity: relation does not exist"
     );
 }
