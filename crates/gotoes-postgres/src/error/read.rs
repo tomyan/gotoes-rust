@@ -219,4 +219,13 @@ impl ReadError {
                 | ReadFailure::Checkpoint(CheckpointError::Load(WatermarkLoadError::Malformed(_)))
         )
     }
+
+    /// The step of an advance this failure came from: the fill for a gap
+    /// fill, the read otherwise. Go: `readerStep`.
+    pub(crate) fn reader_step(&self) -> crate::ReaderStep {
+        match &*self.0 {
+            ReadFailure::Fill(_) => crate::ReaderStep::Fill,
+            _ => crate::ReaderStep::Read,
+        }
+    }
 }

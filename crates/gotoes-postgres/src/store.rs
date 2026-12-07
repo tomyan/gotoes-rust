@@ -10,6 +10,7 @@ mod append;
 mod cancel;
 mod construct;
 mod contiguity;
+mod failure;
 mod lifecycle;
 mod read;
 mod reader;

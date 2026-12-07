@@ -1,23 +1,6 @@
-//! Tests of the reader's count of failed attempts, which need no database.
+//! Tests of the reader's wait for a wake-up, which need no database.
 
 use std::time::Duration;
-
-use super::Problem;
-
-// Go: readerProblem.record (shared_reader_failure.go): each failed attempt
-// doubles the wait, from 1 s, and an attempt that moved the watermark
-// before it failed starts the count again.
-#[test]
-fn given_failed_attempts_then_the_wait_doubles_until_one_progressed() {
-    let mut problem = Problem::default();
-    assert!(problem.due());
-    assert_eq!(problem.failed(false), Duration::from_secs(1));
-    assert_eq!(problem.failed(false), Duration::from_secs(2));
-    assert_eq!(problem.failed(false), Duration::from_secs(4));
-    assert!(!problem.due(), "the next attempt waits for its back-off");
-    assert_eq!(problem.failed(true), Duration::from_secs(1));
-    assert_eq!(problem.failed(false), Duration::from_secs(2));
-}
 
 // Go: waitForWakeUp (shared_reader.go): a notification wakes the reader at
 // once, well before the 100 ms poll; with none, the poll does.

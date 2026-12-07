@@ -14,6 +14,7 @@ use super::Store;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
 use crate::listener::{Failure, Lapse, Listener, Target};
+use crate::reader_problem::Timestamp;
 use crate::schema_check::SchemaCheckError;
 use crate::schema_check::database::{CheckTableError, check_table};
 use crate::shared_reader::SharedReader;
@@ -60,10 +61,14 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     }
 
     /// The reader's start: the persisted watermark, the proof from it and
-    /// the prefill. `Ok(true)` when the proof met a recoverable failure,
-    /// which the running reader tries again first; an unrecoverable one
-    /// fails the start. Go: `startup` when the endpoint is up.
-    pub(super) async fn start_reader(&self, reader: &SharedReader) -> Result<bool, StartError> {
+    /// the prefill. `Ok(Some(..))` with a recoverable failure of the proof
+    /// and when it ended, which the running reader handles first; an
+    /// unrecoverable one fails the start. Go: `startup` when the endpoint
+    /// is up, which keeps `startFailure` and `startFailedAt`.
+    pub(super) async fn start_reader(
+        &self,
+        reader: &SharedReader,
+    ) -> Result<Option<(ReadError, Timestamp)>, StartError> {
         let failed = |step, source| StartError::Reader {
             table_name: self.parts.table_name.clone(),
             step,
@@ -79,20 +84,21 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
                 )
             })?;
         reader.cover(persisted);
-        let start_failed = match self.prove_to_tip(reader).await {
-            Ok(()) => false,
+        let start_failure = match self.prove_to_tip(reader).await {
+            Ok(()) => None,
             Err(failure) => {
+                let at = self.timestamp();
                 let failure = failure.into_read_error();
                 if is_unrecoverable_read(&failure) {
                     return Err(failed(StartStep::Prove, failure));
                 }
-                true
+                Some((failure, at))
             }
         };
         self.prefill(reader)
             .await
             .map_err(|failure| failed(StartStep::Prefill, failure))?;
-        Ok(start_failed)
+        Ok(start_failure)
     }
 
     /// What the listener needs to wake the reader through `wake` and to

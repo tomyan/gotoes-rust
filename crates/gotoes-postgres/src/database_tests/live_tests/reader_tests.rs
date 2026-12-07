@@ -9,7 +9,9 @@ use std::time::Duration;
 use gotoes::{EventStore, Start};
 use tokio_postgres::NoTls;
 
-use super::{DELIVERY, LiveTable, next, pool, quote, start};
+use gotoes_testkit::ManualClock;
+
+use super::{DELIVERY, LiveTable, WINDOW, back_offs, next, pool, quote, start};
 use crate::database_tests::read_tests::hold;
 use crate::database_tests::read_tests::seam_tests::CountingSource;
 use crate::database_tests::{cluster_config, fresh_table_name};
@@ -263,6 +265,19 @@ async fn listening(table: &LiveTable) -> i64 {
         .get(0)
 }
 
+/// Settings that reach the run's cluster through a relay on `port` of the
+/// loopback address.
+fn relayed_config(port: u16) -> tokio_postgres::Config {
+    let user = std::env::var("GOTOES_TEST_PGUSER").expect("the cluster's user");
+    let mut relayed = tokio_postgres::Config::new();
+    relayed
+        .host("127.0.0.1")
+        .port(port)
+        .user(&user)
+        .dbname("postgres");
+    relayed
+}
+
 // Go: `retryListen` on `readerRetryDelay` (`shared_reader.go`, review
 // finding S1 of 2026-10-16): a `LISTEN` connection that could not be opened
 // at start is tried again 1 s later, then 2 s after that; once open it is
@@ -274,28 +289,25 @@ async fn given_the_listener_refused_at_start_when_its_server_comes_up_then_it_op
     let port = reserved.local_addr().expect("its address").port();
     drop(reserved);
     let table = LiveTable::new().await;
-    let user = std::env::var("GOTOES_TEST_PGUSER").expect("the cluster's user");
-    let mut relayed = tokio_postgres::Config::new();
-    relayed
-        .host("127.0.0.1")
-        .port(port)
-        .user(&user)
-        .dbname("postgres");
+    let relayed = relayed_config(port);
+    let clock = ManualClock::default();
     let (store, taken) = counted_store(&table, None, None, relayed);
-    let began = tokio::time::Instant::now();
+    let store = store.with_clock(clock.clone());
     start(&store)
         .await
         .expect("a refused listener does not fail the start");
-    tokio::time::sleep_until(began + Duration::from_millis(1500)).await;
-    relay_to_the_cluster(port).await;
-    tokio::time::sleep_until(began + Duration::from_millis(2500)).await;
+    assert_eq!(back_offs(&clock, 1).await, [Duration::from_secs(1)]);
+    clock.advance(Duration::from_secs(1));
     assert_eq!(
-        listening(&table).await,
-        0,
+        back_offs(&clock, 2).await,
+        [Duration::from_secs(1), Duration::from_secs(2)],
         "the second attempt comes 2 s after the first"
     );
-    let opened =
-        tokio::time::timeout_at(began + Duration::from_millis(4500), until_listening(&table)).await;
+    relay_to_the_cluster(port).await;
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(listening(&table).await, 0, "it waits for its 2 s");
+    clock.advance(Duration::from_secs(2));
+    let opened = tokio::time::timeout(DELIVERY, until_listening(&table)).await;
     assert!(opened.is_ok(), "the listener opens on the second attempt");
     let before = taken.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(500)).await;

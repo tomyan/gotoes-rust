@@ -217,10 +217,10 @@ where
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
         self.check_table_at_start().await?;
         let reader = Arc::new(SharedReader::new(self.parts.buffer_bytes.get()));
-        let start_failed = self.start_reader(&reader).await?;
+        let start_failure = self.start_reader(&reader).await?;
         let waking = self.open_listener_at_start().await;
         live.install(Arc::clone(&reader), || {
-            self.spawn_reader(&runtime, reader, waking, start_failed)
+            self.spawn_reader(&runtime, reader, waking, start_failure)
         })
     }
 }

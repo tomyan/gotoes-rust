@@ -38,6 +38,35 @@ const DELIVERY: Duration = Duration::from_secs(1);
 /// the reader's polls.
 const WINDOW: Duration = Duration::from_millis(300);
 
+/// How long a test waits for the reader to ask the store's clock for a
+/// back-off: the failure comes within a poll or two here, so 3 s is ample
+/// on a slow machine and still fails well inside the 10 s a test has.
+const BACK_OFF_ASKED: Duration = Duration::from_secs(3);
+
+/// The back-offs the reader and the listener have asked `clock` for, once
+/// there are at least `count`: every sleep of a second or more, in the
+/// order asked. Shorter sleeps on the clock are not back-offs.
+async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Duration> {
+    let asked = || -> Vec<Duration> {
+        clock
+            .requested_sleeps()
+            .into_iter()
+            .filter(|sleep| *sleep >= Duration::from_secs(1))
+            .collect()
+    };
+    tokio::time::timeout(BACK_OFF_ASKED, async {
+        loop {
+            let backs = asked();
+            if backs.len() >= count {
+                return backs;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{count} back-offs asked for; got {:?}", asked()))
+}
+
 /// A carrier's quote, the payload of every event these tests append.
 #[derive(Serialize)]
 struct Quote {

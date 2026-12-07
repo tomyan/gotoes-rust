@@ -121,6 +121,7 @@ mod reader_failure;
     )
 )]
 mod reader_problem;
+mod reader_reports;
 mod round_time;
 mod schema;
 #[cfg_attr(

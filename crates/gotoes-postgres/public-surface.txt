@@ -171,13 +171,6 @@ src/postgres_store.rs: impl<C: Clock + Clone + 'static> EventStore for PostgresS
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> ConsistentSnapshotStore for PostgresStore<C> {
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
 src/reader_failure/cause.rs: pub struct ReaderFailureCause {
-src/reader_failure/cause.rs: #[cfg_attr(
-src/reader_failure/cause.rs: not(test),
-src/reader_failure/cause.rs: expect(
-src/reader_failure/cause.rs: dead_code,
-src/reader_failure/cause.rs: reason = "the store makes causes, which later slices add; until then only its tests do"
-src/reader_failure/cause.rs: )
-src/reader_failure/cause.rs: )]
 src/reader_failure/cause.rs: impl ReaderFailureCause {
 src/reader_failure/cause.rs: #[must_use]
 src/reader_failure/cause.rs: pub fn sqlstate(&self) -> Option<&SqlState> {

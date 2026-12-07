@@ -25,13 +25,6 @@ pub struct ReaderFailureCause {
     sqlstate: Option<SqlState>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the store makes causes, which later slices add; until then only its tests do"
-    )
-)]
 impl ReaderFailureCause {
     /// The cause with the text Go's error has and the error value it was
     /// made from. The text is passed in, and not written from the value,
@@ -53,6 +46,13 @@ impl ReaderFailureCause {
     /// joined error. Its SQLSTATE is the first found in the run's error,
     /// then in the measurement's, as Go's `errors.As` searches a join. It
     /// makes a cause of two errors from nothing, so no cause holds more.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "automatic erasure makes a joined cause, which slice E7 adds; until then only its tests do"
+        )
+    )]
     pub(crate) fn joined(
         run_text: &str,
         run_error: impl Error + Send + Sync + 'static,
@@ -87,13 +87,6 @@ impl ReaderFailureCause {
 
 /// The code of the first PostgreSQL error in the chain that starts at
 /// `error`, the error itself first.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the store makes causes, which later slices add; until then only its tests do"
-    )
-)]
 fn first_sqlstate(error: &(dyn Error + 'static)) -> Option<SqlState> {
     let mut next = Some(error);
     while let Some(current) = next {
