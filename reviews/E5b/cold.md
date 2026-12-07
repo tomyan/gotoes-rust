@@ -1,37 +1,29 @@
-Commit: dc82ca8217a48a0581c9f8d4829113c31d25529e
-Verdict: fail
+Commit: 43f5c5f71013bb7cf8bbbd1c97a1506796ca775a
+Verdict: pass
 
-This is the cold review of slice E5b, round 2. It confirms the round-1 finding (made at `80f82137fb5923fe754b25d94b865b32620140cf`, report committed at 7cee797) against dc82ca8, and reads all of `git diff 80f8213 dc82ca8`. Requirements: `PLAN.md` decisions 67 and 68. Rows: `MAPPING.md`, "The store on its pool alone (slice E5b)". Go reference: `gotoesdev/gotoes` at d9c89c7.
+Cold review of slice E5b, round 3 (a confirm pass). It checks the earlier findings against 43f5c5f:
+- round 1 at `80f82137fb5923fe754b25d94b865b32620140cf` (report committed at 7cee797);
+- round 2 at `dc82ca8217a48a0581c9f8d4829113c31d25529e` (report committed at bfeea28).
+
+It reads all of `git diff dc82ca8 43f5c5f`. That diff changes `crates/gotoes-postgres/src/database_tests/public_store_tests.rs` and, outside `crates/`, only the review reports. Requirements: `PLAN.md` decisions 67 and 68. Rows: `MAPPING.md`, "The store on its pool alone (slice E5b)". Go reference: `gotoesdev/gotoes` at d9c89c7.
 
 ## Gate
 
-- `scripts/check full` ran three times on dc82ca8, under the load of the other reviewers (load average 8). Each run exited 1 at the "tests" stage's 30 s limit, with tests the slice does not touch killed by SIGTERM at the limit:
-  - 1631 of 2399 tests run (the `system::` and `schema_check::golden_tests` tests);
-  - 1772 of 2399 run;
-  - 2398 of 2399 passed, and the last, `gotoes-testkit contract::fault_tests::snapshot_append_refuses_a_lock`, was killed at 29.4 s.
-- The full suite without the 30 s limit ran 2399 tests. 2398 passed; the one other, `gotoes idempotency::table_tests::..._share_2_of_6`, hit nextest's 10 s timeout. That is the same load-only timeout as round 1, and that test passed when run alone then.
-- Doc tests, docs, feature forms, feature docs and dependencies each passed (exit 0).
-- So no run of the gate passed for me. The caller reports a passing deep gate on the push. The suite now sits close to its budget, and this round adds a test that waits 2 s (finding 2).
+`scripts/check full` on 43f5c5f exited 0 on its second run, under the other reviewers' load (load average 7.5), with 2399 of 2399 tests passed in 24.7 s and every full stage passed. The first run exited 1 at the tests stage's 30 s limit: only SIGTERMs at the limit, with no test failing. Without the limit the whole suite then passed, 2399 of 2399.
 
-## Round-1 finding
+## Earlier findings
 
-1. **The public stream's `Debug` wrote `StoreStream` (resolved).**
-   - The core writes `debug_struct("QueryStream")` again (`src/query_stream.rs:214`), and the unit tests expect `QueryStream { .. }` again (`src/query_stream/tests.rs:64,83,97,105`).
-   - `public_store_tests.rs:82` checks the public stream's text, `QueryStream { state: "reading" }`.
-   - The store, which round 1 did not flag, now has a written `Debug` on the core. It writes `PostgresStore { parts: .. }` (`src/store.rs:52-60`), as the store wrote before the slice. The wrapper hands its `Debug` to the core (`src/postgres_store.rs:74-78`), with the bound `C: Debug` that row 954 states. `S: Debug` holds for `Pool`. `public_store_tests.rs:80` checks the text. `public-surface.txt` records the change.
+1. **The public stream's `Debug` wrote `StoreStream` (round 1): resolved.** Since dc82ca8 the store and the stream print as they did before the slice. `src/query_stream.rs:214` writes `QueryStream`; `src/store.rs:52-60` writes `PostgresStore`; `src/postgres_store.rs:74-78` hands the store's `Debug` to the core. `public_store_tests.rs` checks both texts. None of these lines changed after dc82ca8.
+2. **The false comment on `DEADLINE` (round 2): resolved.**
+   - `public_store_tests.rs:21-23` now says `DEADLINE` (2 s) is the limit for a read or an append that must end. It is used only so: the first item in the refused-fill test (`:177`), and each item in `ids_of` (`:130`).
+   - `QUIET` (300 ms, `:25-29`) is the window in which the read at the hole must give nothing (`:183`).
+   - Its stated source is true. The read waits 100 ms at a fill it cannot make (`UNFILLED_POLL`, `src/ordered_reader.rs:28-29`), which is Go's `livePollInterval` (`postgresstore/shared_reader.go:17`, `100 * time.Millisecond`). `read_tests/refusal_tests.rs:75,109,245` watch the same wait for 300 ms.
+   - `next_within`'s documentation, "within `wait`", matches its new parameter.
+   - The warning is given when the fill is refused, before the window begins, so the shorter window does not weaken the check that follows it.
+   - Measured: the refused-fill test takes 0.354 s, and the four tests together about 0.47 s.
 
-## The rest of the change
-
-- **The dropped-table test** (`live_tests/failure_tests.rs:73-75`) now checks that one `LISTEN` backend is open before the drop, as Go's `awaitListenOn` does. That makes the later check that the connection has closed meaningful.
-- **The refused-fill test** (`public_store_tests.rs:155-181`) reaches the handler set by `with_warning_handler` through `PostgresStore::new` on a read-only connection. It expects exactly one `Warning::FillRefused`, which matches Go's `warnFillRefusedOnce`.
-- **The snapshot test** (`public_store_tests.rs:186-210`) checks that the filters reach the stream that `build` is given.
-- Neither test adds behaviour to the wrappers, and the wrappers are otherwise unchanged since round 1. Round 1's other checks still hold: the five kinds of pass-through, the bounds, the documentation, the removals and decision 68.
-
-## Findings
-
-2. **A comment states what the code does not do** (`src/database_tests/public_store_tests.rs:21`). It reads "The longest either test may take; each ends in milliseconds here." Neither half is true at dc82ca8:
-   - The file now has four tests, not two.
-   - `given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_fill` uses `DEADLINE` as a quiet window: `next_within(..).is_none()` at line 172 holds only after the full 2 s has passed. So that test always takes 2 s. Measured: 2.076 s, against about 0.06 s for each of the other three.
-   - Fix: say what the constant is for in each use. It is the deadline for an item that must come, and the window in which none may come. Better, give the quiet window a constant of its own, with where its number came from (CLAUDE.md, "Every wait has a deadline, and the code says where the number came from"). A shorter window would also take 2 s less from a suite that is near its 30 s budget.
-
-No other finding.
+No new finding. The library code is unchanged since dc82ca8, and round 2's account of it still holds:
+- the wrappers pass each call through, in the five kinds of row 954;
+- the bounds and the documentation are those of the approved rows, less `S`;
+- `ConnectionSource`, `from_source`, `S` and the feature `deadpool` are gone from the public surface;
+- row 7 states decision 68 without "provisional".

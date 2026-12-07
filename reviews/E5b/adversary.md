@@ -1,5 +1,14 @@
-Commit: dc82ca8217a48a0581c9f8d4829113c31d25529e
+Commit: 43f5c5f71013bb7cf8bbbd1c97a1506796ca775a
 Verdict: pass
+
+## Confirmation at 43f5c5f
+
+The only change in code since dc82ca8 (`git diff dc82ca8 43f5c5f -- crates/`) is in `src/database_tests/public_store_tests.rs`. The refused-fill test now watches the read's wait for 300 ms (`QUIET`) in place of 2 s, and no assertion changed. I re-ran the two round-1 survivors in a scratch worktree at 43f5c5f, with the full suite (747 tests) each time:
+
+- `with_warning_handler` as `drop(handler); self` is still refused by `given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_fill`, which fails in 0.5 s.
+- `filters` replaced by `Vec::new()` in `append_event_from_snapshot` is still refused by `given_filters_on_the_public_store_then_the_snapshot_holds_only_the_events_they_match`.
+
+The unchanged code passes the refused-fill test five runs in five within the 300 ms window. The findings below, made at dc82ca8, stand unchanged.
 
 Test-adversary review of slice E5b, round 2 (the last under the two-round cap). The round-1 report, at 80f8213, is committed at 7cee797. This round:
 - re-tries the two round-1 survivors at dc82ca8;
