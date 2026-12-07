@@ -1,7 +1,43 @@
-Commit: 2840e74ec6970e592c048f0b19a7485358018cfc
+Commit: 468a9156aebdd89fb7ae7fa3a47dd8c7363be7e0
 Verdict: capped
 
-# Adversary review of slice T14, round 2
+# Adversary review of slice T14, round 2, confirmed at 468a915
+
+## Confirm at 468a915
+
+This is a confirm after a merge, not a third round: the cap of two
+rounds is reached, and I wrote no new variants. 468a915 merges main at
+4f6dce4 (slice T15) into the slice, with docs commits. `git diff 2840e74
+468a915` changes no file in `crates/gotoes-client/src`, no `Cargo.toml`,
+`Cargo.lock`, `scripts/` or `clippy.toml`. In `gotoes-client` it changes
+only `tests/contracts/remote.rs`: the contract suite's server is now
+started by `serve_router` from `gotoes-server/tests/support/serve.rs`
+(which calls `serve_on_loopback` in `loopback.rs`). That helper binds
+127.0.0.1:0, spawns `axum::serve` and builds the client from the address,
+as the removed code did. No assertion is changed, and no test is removed or
+skipped. The rest of the merge is in `gotoes-server`, whose refactors
+(module renames, `LONGEST_WAIT` moved) change no client test's assertion.
+
+In a scratch worktree at 468a915, with its own target directory and
+`CARGO_BUILD_JOBS=4`, `cargo nextest run -p gotoes-client --no-fail-fast`
+(600 s timeout) passed all 186 tests, the same count as at 2840e74. I then
+applied each round-1 survivor, with the diff from round 1, and ran the same
+command. Each is still refused:
+
+| Variant | Refused by at 468a915 |
+|---|---|
+| m01 | `live_timing::given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again` |
+| m02 | `live_timing::given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms` |
+| m03 | `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+| m06 | `retry::given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_retry_deadline` |
+| m11 | `live_timing::given_reconnects_that_fail_one_after_another_then_the_waits_double`, `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+| m13 | `live_timing::given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double` |
+
+Since neither the client's library code nor the tests that bear on n01,
+n02, n03, n07, n11, n12 and n13 changed, those seven survivors stand as
+recorded below and in TIDY.md ("2026-12-07, slice T14", item 6). The
+verdict stays capped. The text below is the round-2 review at 2840e74.
+
 
 Base 1d3b20e, commit 2840e74. Round 1 reviewed c27783c and left six
 survivors (m01, m02, m03, m06, m11 and m13). Since then a `test:` commit has

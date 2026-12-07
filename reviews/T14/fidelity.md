@@ -1,10 +1,12 @@
-Commit: 2840e74ec6970e592c048f0b19a7485358018cfc
+Commit: 468a9156aebdd89fb7ae7fa3a47dd8c7363be7e0
 Verdict: pass
 
 # Fidelity review, slice T14
 
-Base 1d3b20e, commit 2840e74 (`git diff 1d3b20e 2840e74`). Second review;
-the first passed at c27783c. Changes since then (`git diff c27783c 2840e74`)
+Third review, at 468a915: a merge of origin/main at 4f6dce4 (slice T15)
+into the slice, plus docs commits; see "Since 2840e74" at the end. The
+second review passed at 2840e74 against base 1d3b20e
+(`git diff 1d3b20e 2840e74`); the first passed at c27783c. Changes since then (`git diff c27783c 2840e74`)
 are in "Since c27783c" below; the sections before it describe the slice up
 to c27783c and still hold at 2840e74. Go checkout
 /home/user/gotoes at d9c89c7. Go tests in scope:
@@ -137,3 +139,32 @@ change is documentation only.
 `CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-client --test client`
 at c27783c: six runs, each 144 passed, 0 skipped. At 2840e74 (HEAD, clean
 tree): three runs, each 148 passed, 0 skipped (0.25 s to 0.28 s).
+
+## Since 2840e74
+
+Commits e2f070a (`docs:`, reviews of T14 and TIDY.md) and the merge
+468a915 of main at 4f6dce4 (slice T15). New base 4f6dce4; the slice's diff is
+`git diff 4f6dce4 468a915`.
+
+- The slice's diff under `crates/` against the new base is identical, line
+  for line apart from `index` lines, to its diff under `crates/` against
+  the old base (`git diff 1d3b20e 2840e74 -- crates` compared with
+  `git diff 4f6dce4 468a915 -- crates`). The merge drops or changes no
+  slice test, case or assertion, so the sections above hold unchanged.
+- Client tests changed by the merge (`git diff 2840e74 468a915 --
+  crates/gotoes-client`): only `tests/contracts/remote.rs`, and that diff
+  is identical to T15's own change to it (`git diff 1d3b20e 4f6dce4 --
+  crates/gotoes-client`). It replaces the inline loopback serving with the
+  shared `serve_router` helper (`gotoes-server/tests/support/serve.rs` and
+  `loopback.rs`), which binds 127.0.0.1:0, spawns `axum::serve` and returns
+  `Client::new` of the same `http://{address}` URI; the stored key becomes
+  `client.base_url()`, which `Client::new` keeps as given. No test or
+  assertion in the client's suites changed with it.
+- The rest of the merge (server source and server tests, T15's renames and
+  helper moves) is main's and outside this slice's diff.
+
+## Runs at 468a915
+
+`CARGO_BUILD_JOBS=4 timeout 900 cargo test -p gotoes-client` at 468a915
+(HEAD, clean tree): all pass, 0 failed, 0 ignored (unit 19; `client` 148;
+the other test binaries 16, 3 and 7).
