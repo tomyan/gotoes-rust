@@ -78,10 +78,17 @@ async fn given_a_response_of_any_status_then_it_is_not_sent_again() {
     assert_eq!(server.received().len(), 1);
 }
 
-/// When each attempt made against a server that never answers started,
-/// after the first started, with `deadline` as the retry deadline, and
-/// the error returned.
-async fn attempts_within(deadline: Duration) -> (Vec<Duration>, Error) {
+/// What a call made against a server that never answers did, with
+/// `deadline` as the retry deadline.
+struct Attempts {
+    /// When each attempt started, after the first started.
+    starts: Vec<Duration>,
+    /// When the call returned, after the first attempt started.
+    returned: Duration,
+    error: Error,
+}
+
+async fn attempts_within(deadline: Duration) -> Attempts {
     let server = Server::start(vec![Step::Hang]).await;
     let client = with_retry_deadline(server.client(), deadline);
     let error = client
@@ -89,10 +96,15 @@ async fn attempts_within(deadline: Duration) -> (Vec<Duration>, Error) {
         .within()
         .await
         .expect_err("never answered");
+    let returned = Instant::now();
     let received = server.received();
-    let first = received[0].at;
+    let first = received.first().expect("at least one attempt").at;
     let starts = received.iter().map(|request| request.at - first);
-    (starts.collect(), error)
+    Attempts {
+        starts: starts.collect(),
+        returned: returned - first,
+        error,
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -101,7 +113,11 @@ async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_
     // starts only while its start is within the deadline.
     let all_starts = [0, 100, 300, 700].map(Duration::from_millis);
     for (deadline, attempts) in [(0, 1), (50, 1), (200, 2), (450, 3), (850, 4)] {
-        let (starts, error) = attempts_within(Duration::from_millis(deadline)).await;
+        let Attempts {
+            starts,
+            returned,
+            error,
+        } = attempts_within(Duration::from_millis(deadline)).await;
         let made = starts.len();
         assert_eq!(made, attempts, "retry deadline {deadline} ms");
         assert_eq!(
@@ -109,6 +125,9 @@ async fn given_no_answer_then_attempts_are_made_100_ms_apart_doubling_until_the_
             all_starts[..attempts],
             "retry deadline {deadline} ms"
         );
+        // The last attempt's failure is returned at once, with no wait
+        // after it.
+        assert_eq!(returned, starts[made - 1], "retry deadline {deadline} ms");
         let Error::Transport(transport) = &error else {
             panic!("not a transport error: {error:?}")
         };

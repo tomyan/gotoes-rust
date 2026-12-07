@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use gotoes::EventStore;
 
+use http::StatusCode;
+
 use crate::live::{
-    EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, start,
+    EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, send, start,
     stream_end,
 };
 use crate::support::{Piece, Server, Step, Within, event_object};
@@ -102,4 +104,73 @@ async fn given_frames_each_within_the_limit_then_together_they_may_pass_it() {
     let client = server.client().with_settings(settings);
     let mut stream = client.query_events(Vec::new(), live()).within().await;
     assert_eq!(read_to_end(&mut stream).await, [1, 2, 3]);
+}
+
+const MS_100: Duration = Duration::from_millis(100);
+const MS_200: Duration = Duration::from_millis(200);
+const MS_400: Duration = Duration::from_millis(400);
+
+/// A connection that sends a `gotoes.progress` frame, which has no `id`,
+/// and closes.
+fn progress_only() -> Step {
+    connection(vec![send("event: gotoes.progress\ndata: {}\n\n")])
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again() {
+    let server = Server::start(vec![
+        connection(vec![start(0)]),
+        connection(vec![start(0)]),
+        connection(vec![start(0)]),
+        connection(vec![start(0), event(1), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1]);
+    // A start frame has an id, and resets the wait as an event does.
+    assert_eq!(gaps(&server), [MS_100; 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        connection(vec![event(2)]),
+        connection(vec![start(2), event(3), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2, 3]);
+    // Without the reset by the event the second wait is 200 ms.
+    assert_eq!(gaps(&server), [MS_100; 2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_reconnects_answered_200_with_no_frame_with_an_id_then_the_waits_double() {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        progress_only(),
+        progress_only(),
+        connection(vec![start(1), event(2), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2]);
+    // Neither a 200 nor a frame without an id resets the wait.
+    assert_eq!(gaps(&server), [MS_100, MS_200, MS_400]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_reconnects_that_fail_one_after_another_then_the_waits_double() {
+    let internal = r#"{"error":{"kind":"internal","message":"restarting"}}"#;
+    let server = Server::start(vec![
+        connection(vec![start(0), event(1)]),
+        Step::Reply(StatusCode::SERVICE_UNAVAILABLE, internal),
+        Step::Hang,
+        connection(vec![start(1), event(2), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1, 2]);
+    assert_eq!(gaps(&server), [MS_100, MS_200, MS_400]);
 }
