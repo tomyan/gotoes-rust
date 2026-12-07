@@ -10,7 +10,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::serve::Listener;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -23,34 +23,53 @@ use crate::routes::LONGEST_WAIT;
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// The tasks whose connection a write timeout ended, with when. `hyper`
-/// drops a connection's response in the task and the poll in which its
-/// write failed, so the stream route's response, dropped there, finds its
-/// task here and reports the write timeout as Go does
-/// (`CloseReason::WriteTimeout`). A task's id is never reused.
+/// The tasks whose connection a write timeout ended, with when. `hyper`'s
+/// HTTP/1 connection drops its response in the task and the poll in which
+/// its write failed, so the stream route's response, dropped there, finds
+/// its task here and reports the write timeout as Go does
+/// (`CloseReason::WriteTimeout`). Two limits (`TIDY.md`, "2026-12-07,
+/// slice C3", item 14): Tokio may give a finished task's id to a later
+/// task (today it counts them up), so a record is taken only within
+/// [`KEPT_FOR`] of being made; and under HTTP/2, whose responses are
+/// written by tasks of their own, the record is not found and the close
+/// is reported as `RequestCancelled`.
 static TIMED_OUT: Mutex<Vec<(Id, Instant)>> = Mutex::new(Vec::new());
 
-/// How long an entry of [`TIMED_OUT`] is kept: the response is dropped in
+/// How long a record of [`TIMED_OUT`] is kept: the response is dropped in
 /// the same poll as the failed write, microseconds later, so an older
-/// entry is a connection whose response was not a stream's, and is
-/// removed so that the list stays short.
-const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+/// record is a connection whose response was not a stream's.
+const KEPT_FOR: Duration = Duration::from_secs(1);
 
 /// Records that the current task's connection timed out.
 fn record_timed_out() {
     let Some(task) = try_id() else { return };
     let mut timed_out = TIMED_OUT.lock().unwrap_or_else(PoisonError::into_inner);
-    timed_out.retain(|(_, at)| at.elapsed() < KEPT_FOR);
-    timed_out.push((task, Instant::now()));
+    record(&mut timed_out, task, Instant::now());
 }
 
 /// Whether the current task's connection timed out, forgetting it.
 pub(crate) fn take_timed_out() -> bool {
     let Some(task) = try_id() else { return false };
     let mut timed_out = TIMED_OUT.lock().unwrap_or_else(PoisonError::into_inner);
-    match timed_out.iter().position(|(id, _)| *id == task) {
+    take(&mut timed_out, &task, Instant::now())
+}
+
+/// Adds `task`'s record made at `now` to `records`, removing those older
+/// than [`KEPT_FOR`].
+fn record<K>(records: &mut Vec<(K, Instant)>, task: K, now: Instant) {
+    records.retain(|(_, at)| now.saturating_duration_since(*at) < KEPT_FOR);
+    records.push((task, now));
+}
+
+/// Removes `task`'s record from `records`, and whether it had one made
+/// less than [`KEPT_FOR`] before `now`.
+fn take<K: PartialEq>(records: &mut Vec<(K, Instant)>, task: &K, now: Instant) -> bool {
+    let found = records
+        .iter()
+        .position(|(id, at)| id == task && now.saturating_duration_since(*at) < KEPT_FOR);
+    match found {
         Some(found) => {
-            timed_out.swap_remove(found);
+            records.swap_remove(found);
             true
         }
         None => false,
@@ -88,9 +107,9 @@ impl<L: Listener> Listener for WriteTimeoutListener<L> {
 }
 
 /// A connection whose writes time out: the deadline starts at the first
-/// write or flush that cannot complete at once, is kept while bytes are
+/// write, flush or shutdown that cannot complete at once, is kept while bytes are
 /// written, and is cleared when a flush completes. When it passes, the
-/// pending write or flush fails with [`io::ErrorKind::TimedOut`]. Reads
+/// pending write, flush or shutdown fails with [`io::ErrorKind::TimedOut`]. Reads
 /// are passed through.
 pub struct WriteTimeoutIo<T> {
     io: T,

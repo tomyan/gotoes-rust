@@ -5,7 +5,7 @@
 use std::io;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, duplex};
 
 use super::WriteTimeoutIo;
 use crate::NonZeroDuration;
@@ -146,4 +146,88 @@ impl<T> TypeName for T {
             .next()
             .unwrap_or_default()
     }
+}
+
+#[test]
+fn given_records_when_one_is_made_then_those_older_than_the_kept_time_are_removed() {
+    let start = std::time::Instant::now();
+    let mut records = Vec::new();
+    super::record(&mut records, "old", start);
+    super::record(&mut records, "fresh", start + super::KEPT_FOR / 2);
+    super::record(&mut records, "new", start + super::KEPT_FOR);
+    let tasks: Vec<_> = records.iter().map(|(task, _)| *task).collect();
+    assert_eq!(
+        tasks,
+        ["fresh", "new"],
+        "a record as old as the kept time goes; a younger one stays"
+    );
+}
+
+#[test]
+fn given_records_when_taking_then_only_the_tasks_own_young_record_is_found_and_only_once() {
+    let start = std::time::Instant::now();
+    let mut records = Vec::new();
+    super::record(&mut records, "north", start);
+    super::record(&mut records, "south", start);
+    let later = start + super::KEPT_FOR / 2;
+    assert!(!super::take(&mut records, &"east", later));
+    assert!(super::take(&mut records, &"north", later));
+    assert!(!super::take(&mut records, &"north", later));
+    assert!(
+        !super::take(&mut records, &"south", start + super::KEPT_FOR),
+        "too old to be taken"
+    );
+}
+
+/// A connection whose writes are accepted and whose shutdown never
+/// completes, and which states whether it writes vectored.
+struct Stuck {
+    vectored: bool,
+}
+
+impl tokio::io::AsyncWrite for Stuck {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        buffer: &[u8],
+    ) -> std::task::Poll<io::Result<usize>> {
+        std::task::Poll::Ready(Ok(buffer.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Pending
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.vectored
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_a_shutdown_that_cannot_complete_then_it_fails_with_timed_out_once_the_timeout_passes()
+ {
+    let mut stuck = timed(Stuck { vectored: false });
+    let started = tokio::time::Instant::now();
+    let error = stuck
+        .shutdown()
+        .await
+        .expect_err("the shutdown never completes");
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert_eq!(started.elapsed(), TIMEOUT);
+}
+
+#[test]
+fn given_a_connection_then_whether_it_writes_vectored_is_the_connections() {
+    assert!(timed(Stuck { vectored: true }).is_write_vectored());
+    assert!(!timed(Stuck { vectored: false }).is_write_vectored());
 }

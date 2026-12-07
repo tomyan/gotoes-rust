@@ -128,3 +128,20 @@ fn given_a_filter_maps_failure_as_a_served_error_then_its_kind_is_other_with_no_
     let source = std::error::Error::source(&failed).expect("the callback's error");
     assert_eq!(source.to_string(), "the quote cannot be read");
 }
+
+#[tokio::test]
+async fn given_a_stores_error_that_holds_a_go_error_then_the_served_error_passes_it_through() {
+    use gotoes::EventStore;
+    let store = gotoes_memorystore::MemoryStore::new();
+    let missing = store
+        .event_by_seq(gotoes_testkit::seq(9))
+        .await
+        .expect_err("no event");
+    assert!(
+        missing.held_store_error().is_some(),
+        "the memory store's error holds Go's"
+    );
+    let served = Served::Store(missing);
+    let held = served.held_store_error().expect("passed through");
+    assert_eq!(held.to_string(), "event with sequence 9 not found");
+}

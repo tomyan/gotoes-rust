@@ -302,25 +302,3 @@ async fn given_a_connection_ended_by_the_write_timeout_when_its_response_is_drop
         [CloseReason::WriteTimeout, CloseReason::RequestCancelled]
     );
 }
-
-#[tokio::test]
-async fn given_the_end_of_the_stores_stream_or_its_error_then_the_close_reason_says_so() {
-    let store = Spy::started();
-    store.quote("north", "one").await;
-    let (router, observed) = observed(&store, OwnEvents::default(), StreamSettings::default());
-    let mut ended = stream_as(
-        &router,
-        r#"{"options": {"to_sequence": 1}}"#,
-        None,
-        Some("north"),
-    )
-    .await;
-    while ended.frame().await.is_some() {}
-    let reasons: Vec<_> = observed
-        .lock()
-        .expect("not poisoned")
-        .iter()
-        .filter_map(|seen| seen.close_reason)
-        .collect();
-    assert_eq!(reasons, [CloseReason::StreamEnded]);
-}

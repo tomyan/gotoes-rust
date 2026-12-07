@@ -38,6 +38,26 @@ fn mapped<M: EventFilterMap<String> + Clone + 'static>(
     )
 }
 
+/// A filter/map that keeps only the events from its first sequence to its
+/// second.
+#[derive(Clone, Copy)]
+struct KeepBetween(i64, i64);
+
+impl EventFilterMap<String> for KeepBetween {
+    type Error = Denied;
+
+    async fn filter_map(
+        &self,
+        _: &String,
+        metadata: &EventMetadata,
+        data: Box<RawValue>,
+    ) -> Result<Option<Box<RawValue>>, Denied> {
+        Ok((self.0..=self.1)
+            .contains(&metadata.seq.get())
+            .then_some(data))
+    }
+}
+
 /// A filter/map that keeps only the event at its sequence.
 #[derive(Clone, Copy)]
 struct KeepOnly(i64);
@@ -198,20 +218,38 @@ async fn given_a_filter_map_when_starting_from_now_then_the_start_frame_is_the_n
 }
 
 #[tokio::test]
-async fn given_a_filter_map_that_keeps_nothing_when_starting_from_now_then_the_start_frame_is_zero()
-{
+async fn given_a_filter_map_that_keeps_nothing_when_starting_from_now_then_the_reads_stop_once_all_is_read()
+ {
     let store = Spy::started();
-    store.quote("north", "one").await;
-    store.quote("north", "two").await;
+    for carrier in ["one", "two", "three"] {
+        store.quote("north", carrier).await;
+    }
     let router = mapped(&store, KeepOnly(99));
-    let mut opened = stream_as(
-        &router,
-        r#"{"options": {"from_now": true}}"#,
-        None,
-        Some("north"),
-    )
-    .await;
+    let query = r#"{"options": {"from_now": true}}"#;
+    let mut opened = stream_as(&router, query, None, Some("north")).await;
     assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
+    let starts: Vec<_> = store
+        .queries()
+        .iter()
+        .map(|options| options.start.clone())
+        .collect();
+    let latest =
+        |count: u32| gotoes::Start::LatestN(std::num::NonZeroU32::new(count).expect("not zero"));
+    let want = [latest(1), latest(2), latest(4), gotoes::Start::Now];
+    assert_eq!(starts, want, "three reads, then the live query");
+}
+
+#[tokio::test]
+async fn given_a_filter_map_that_keeps_two_events_when_starting_from_now_then_the_start_frame_is_the_newer()
+ {
+    let store = Spy::started();
+    for carrier in ["one", "two", "three", "four", "five", "six"] {
+        store.quote("north", carrier).await;
+    }
+    let router = mapped(&store, KeepBetween(3, 4));
+    let query = r#"{"options": {"from_now": true}}"#;
+    let mut opened = stream_as(&router, query, None, Some("north")).await;
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 4\n\n"));
 }
 
 #[tokio::test]

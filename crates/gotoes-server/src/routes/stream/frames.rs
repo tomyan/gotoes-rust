@@ -149,13 +149,14 @@ impl<St> Frames<St> {
 /// connection in this task; otherwise by the client.
 impl<St> Drop for Frames<St> {
     fn drop(&mut self) {
+        // The record is taken whatever the reason, so that none is left.
+        let timed_out = take_timed_out();
         if self.observing.is_none() {
             return;
         }
-        let now = Instant::now();
-        let reason = if now >= self.closes_at {
+        let reason = if Instant::now() >= self.closes_at {
             CloseReason::MaxDuration
-        } else if take_timed_out() {
+        } else if timed_out {
             CloseReason::WriteTimeout
         } else {
             CloseReason::RequestCancelled

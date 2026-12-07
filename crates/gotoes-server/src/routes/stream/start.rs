@@ -5,9 +5,10 @@
 //! the route reads it from the store with historical queries
 //! (`TIDY.md`, "2026-12-05, slice B3", item 1). They are made before the
 //! live query, so the start found is never after the store's. They run
-//! with the read's filters and through its filter/map, so the start never
-//! holds the sequence of an event the caller cannot read (`TIDY.md`,
-//! "2026-12-07, slice C3", item 5).
+//! with the read's filters and through its filter/map (`TIDY.md`,
+//! "2026-12-07, slice C3", item 5): a start from now is the newest event
+//! the caller can read, and another start is one below the first event it
+//! can read, a number that may be the sequence of an event it cannot.
 
 use std::future::poll_fn;
 use std::num::NonZeroU32;
@@ -69,10 +70,13 @@ async fn newest<S: EventStore>(
             return Ok(kept);
         }
         let all_read = u32::try_from(read).is_ok_and(|read| read < count.get());
-        if all_read || access.filter_map.is_none() || count == NonZeroU32::MAX {
+        if all_read || access.filter_map.is_none() {
             return Ok(None);
         }
-        count = count.saturating_mul(twice);
+        let Some(doubled) = count.checked_mul(twice) else {
+            return Ok(None);
+        };
+        count = doubled;
     }
 }
 

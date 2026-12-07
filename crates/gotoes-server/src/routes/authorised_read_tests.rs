@@ -427,3 +427,17 @@ async fn given_a_read_by_sequence_then_it_is_a_historical_read_from_the_primary_
 fn own_filters(carrier: &str) -> Vec<Filter> {
     vec![owned(&[carrier])]
 }
+
+// Go's `GetEventBySeq` checks the sequence of the event its read delivers
+// (`authorise/client.go:155`): a store that answers the read with another
+// event is answered as a missing one.
+#[tokio::test]
+async fn given_a_read_by_sequence_that_delivers_another_event_then_it_is_answered_as_a_missing_one()
+{
+    let store =
+        super::scripted_tests::store(vec![Ok(super::scripted_tests::stream_event(7))], Vec::new());
+    let router = authorised_router(&store, Granting(vec![owned(&["o"])]), OwnScope, FeedOrigin);
+    let answer = send_as(&router, Method::GET, "/v1/events/8", Some("north"), "").await;
+    let error = answer.error("event_not_found", StatusCode::NOT_FOUND);
+    assert_eq!(error["sequence"], 8);
+}

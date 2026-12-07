@@ -8,6 +8,8 @@ mod start;
 #[cfg(test)]
 mod authorised_tests;
 #[cfg(test)]
+mod close_reason_tests;
+#[cfg(test)]
 mod frames_tests;
 #[cfg(test)]
 mod hardening_tests;
