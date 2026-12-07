@@ -130,17 +130,12 @@ impl<St> Frames<St> {
         }
     }
 
-    /// Hands `frame` to the HTTP server, telling the observer it was sent
-    /// when it is an event (`Some(seq)`) or a heartbeat (`kind`).
-    fn hand(
-        &mut self,
-        frame: Bytes,
-        sent: Option<(ObservationKind, Option<Seq>)>,
-    ) -> Poll<Option<Result<Bytes, Infallible>>> {
-        if let (Some(observing), Some((kind, seq))) = (&self.observing, sent) {
+    /// Tells the observer that a frame of `kind` (an event, at `seq`, or
+    /// a heartbeat) was handed to the HTTP server.
+    fn sent(&self, kind: ObservationKind, seq: Option<Seq>) {
+        if let Some(observing) = &self.observing {
             observing.observe(kind, seq, None);
         }
-        Poll::Ready(Some(Ok(frame)))
     }
 }
 
@@ -182,7 +177,7 @@ where
             return Poll::Ready(None);
         }
         if let Some(start) = this.start.take() {
-            return this.hand(start, None);
+            return Poll::Ready(Some(Ok(start)));
         }
         if Instant::now() >= this.closes_at || this.closing.as_mut().poll(context).is_ready() {
             this.close(CloseReason::MaxDuration);
@@ -190,14 +185,14 @@ where
         }
         if this.reached {
             this.close(CloseReason::StreamEnded);
-            return this.hand(Bytes::from_static(STREAM_END_FRAME), None);
+            return Poll::Ready(Some(Ok(Bytes::from_static(STREAM_END_FRAME))));
         }
         if let Poll::Ready(item) = this.events.as_mut().poll_next(context) {
             return this.frame_for(item);
         }
         if this.heartbeat.poll_tick(context).is_ready() {
-            let sent = Some((ObservationKind::HeartbeatSent, None));
-            return this.hand(Bytes::from_static(HEARTBEAT_FRAME), sent);
+            this.sent(ObservationKind::HeartbeatSent, None);
+            return Poll::Ready(Some(Ok(Bytes::from_static(HEARTBEAT_FRAME))));
         }
         Poll::Pending
     }
@@ -214,11 +209,12 @@ impl<St> Frames<St> {
         match frame_for(item) {
             Ok((frame, seq)) => {
                 self.reached = reaches(Some(seq), self.to_seq);
-                self.hand(frame, Some((ObservationKind::EventSent, Some(seq))))
+                self.sent(ObservationKind::EventSent, Some(seq));
+                Poll::Ready(Some(Ok(frame)))
             }
             Err((last, reason)) => {
                 self.close(reason);
-                self.hand(last, None)
+                Poll::Ready(Some(Ok(last)))
             }
         }
     }
