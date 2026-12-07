@@ -202,29 +202,33 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
     super::start(&store).await.expect("the store starts");
     let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
     table.append_rows(48, 1 << 10).await;
-    let mut delivered = Vec::new();
-    for _ in 0..48 {
-        let event = next(&mut stream).await.expect("an event");
-        delivered.push((event.event.metadata.seq, event.state.online));
-    }
+    // Go waits until the buffer holds the last append before the first
+    // read, so that the floor no longer moves while the stream reads.
+    let reached = tokio::time::timeout(super::DELIVERY, async {
+        while store.buffer_stats().and_then(|stats| stats.watermark) < Some(seq(48)) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert!(reached.is_ok(), "the reader did not reach 48");
     let stats = store.buffer_stats().expect("started");
     assert!(stats.bytes <= bound.get(), "{} bytes", stats.bytes);
-    let held = stats.held.expect("the buffer holds rows");
+    let held = stats.held.clone().expect("the buffer holds rows");
     assert!(*held.start() > seq(1), "the first rows were evicted");
     // Go: TestBufferBound_GivenAStreamBelowTheBuffer_ThenItReportsOfflineUntilItReachesTheBufferAndOnlineAfter.
     // The stream opened on an empty buffer, and eviction moved the floor
-    // past it: each event in order, those read from the table offline and
-    // then those from the buffer online, every one still buffered online.
-    let seqs: Vec<_> = delivered.iter().map(|(at, _)| *at).collect();
-    assert_eq!(seqs, (1..=48).map(seq).collect::<Vec<_>>());
-    assert!(!delivered[0].1, "the first event was read from the table");
-    let online_from = delivered.iter().position(|(_, online)| *online);
-    let online_from = online_from.expect("the stream reached the buffer");
-    assert!(
-        delivered[online_from..].iter().all(|(_, online)| *online),
-        "{delivered:?}"
-    );
-    assert!(seqs[online_from] <= *held.start(), "{delivered:?}");
+    // past it: each event in order, offline below the oldest buffered
+    // entry and online from it.
+    for expected in 1..=48 {
+        let event = next(&mut stream).await.expect("an event");
+        assert_eq!(event.event.metadata.seq, seq(expected));
+        assert_eq!(
+            event.state.online,
+            seq(expected) >= *held.start(),
+            "online at {expected}, oldest {:?}",
+            held.start()
+        );
+    }
     assert_eq!(*held.end(), seq(48));
     assert_eq!(stats.watermark, Some(seq(48)));
     assert!(stats.entries >= 8, "{} entries", stats.entries);

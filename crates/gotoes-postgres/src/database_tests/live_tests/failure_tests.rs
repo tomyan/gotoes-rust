@@ -86,6 +86,9 @@ async fn given_its_table_is_dropped_then_every_live_poll_and_every_later_live_qu
         table.table
     );
     assert!(failed.to_string().starts_with(&prefix), "{failed}");
+    // Go: TestSharedReader_WhenItFails_ThenItLogsTheFailureAtErrorAndClosesItsListenerConnection,
+    // its connection: the failed reader's `LISTEN` connection closes.
+    super::no_listening_backend(&table).await;
     // After `close`, a stream made before the failure ends as closed, which
     // `ErrorBackoff` stops on, while a query refused for the failure keeps
     // its error, as Go's refusal does.

@@ -38,8 +38,9 @@ impl Clock for FixedClock {
     }
 }
 
-// Go: matchesQuery's `NOW()` is the store's clock on a live stream
-// (`query_match.go`, `liveNow`): on a clock that reads 2100, an event whose
+// Go: a live stream matches expiry against `time.Now()` (`live_stream.go`),
+// which the store's clock stands for (MAPPING.md, `timeprovider.Provider`):
+// on a clock that reads 2100, an event whose
 // erasure time is 2050 has expired and is not delivered, though the system
 // time is before it.
 #[tokio::test]

@@ -109,3 +109,52 @@ async fn given_a_started_store_when_closed_then_its_listen_connection_closes() {
     table.store.close().await;
     no_listening_backend(&table).await;
 }
+
+// Go: the gate's `select` on the store's close beside the stream's start
+// (`live_stream.go`): a stream's first poll, resolving a `LatestN` start
+// against the table, ends with `StreamClosed` when the store closes, even
+// while its read waits for a connection. The pool's one connection is
+// held by the reader, whose read waits for a lock on the table.
+#[tokio::test]
+async fn given_a_first_poll_waiting_for_a_connection_when_closed_then_it_ends_at_once() {
+    let table = LiveTable::new().await;
+    let store = crate::PostgresStore::builder(
+        super::cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    )
+    .max_connections(std::num::NonZeroUsize::MIN)
+    .build();
+    super::start(&store).await.expect("the store starts");
+    let first = store
+        .add_event(super::quote("first"))
+        .await
+        .expect("append");
+    let reached = tokio::time::timeout(DELIVERY, async {
+        while store.buffer_stats().and_then(|stats| stats.watermark) < Some(first) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert!(reached.is_ok(), "the reader did not reach the first append");
+    table
+        .execute("BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+        .await;
+    // Within a poll the reader holds the one connection, waiting on the lock.
+    tokio::time::sleep(WINDOW).await;
+    let latest = Start::LatestN(std::num::NonZeroU32::MIN);
+    let mut stream = store.query_events(Vec::new(), live(latest)).await;
+    let mut reading = Box::pin(poll_next(&mut stream));
+    assert!(
+        tokio::time::timeout(WINDOW, &mut reading).await.is_err(),
+        "the start waits for the connection"
+    );
+    tokio::time::timeout(DELIVERY, store.close())
+        .await
+        .expect("close returns");
+    let ended = tokio::time::timeout(DELIVERY, reading)
+        .await
+        .expect("the poll ends without waiting for the connection");
+    assert!(matches!(ended, Some(Err(Error::StreamClosed))), "{ended:?}");
+    table.execute("ROLLBACK").await;
+}

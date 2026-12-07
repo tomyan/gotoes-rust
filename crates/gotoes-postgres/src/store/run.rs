@@ -82,15 +82,22 @@ where
         let Waking { wake, listener } = waking;
         // The `LISTEN` connection's task is the store's, so that `close`
         // waits for it to end, and the connection to close.
-        if let Some(mut listener) = listener {
-            tasks.extend(listener.task.take());
+        let listening = if let Some(mut listener) = listener {
+            listener.task.take()
         } else {
             let target = self.listen_target(Arc::clone(&wake));
-            tasks.push(runtime.spawn(listen_again(target)));
-        }
+            Some(runtime.spawn(listen_again(target)))
+        };
+        let stop_listening = listening.as_ref().map(JoinHandle::abort_handle);
+        tasks.extend(listening);
         let store = self.handle();
         tasks.push(runtime.spawn(async move {
             store.run(&reader, &wake, start_failed).await;
+            // The reader failed for good: its `LISTEN` connection closes,
+            // as Go's `fail` closes it.
+            if let Some(listening) = stop_listening {
+                listening.abort();
+            }
         }));
         tasks
     }
