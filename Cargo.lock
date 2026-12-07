@@ -313,10 +313,13 @@ dependencies = [
 name = "gotoes-client"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "bytes",
  "futures-core",
  "gotoes",
+ "gotoes-memorystore",
  "gotoes-protocol",
+ "gotoes-server",
  "gotoes-testkit",
  "http",
  "http-body-util",

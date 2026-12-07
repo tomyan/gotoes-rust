@@ -28,7 +28,13 @@ time = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+# The server the contract suites reach the client's stores through
+# (PLAN.md phase B step 5): the routes over a memory store, served on a
+# loopback socket.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
+gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
 gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 hyper = { version = "1", features = ["server", "http1"] }
 time = { workspace = true, features = ["macros"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
