@@ -190,8 +190,16 @@ impl Server {
 /// server in between, and that test's client then reaches this test's
 /// server, as happened on 2026-12-07: `retry.rs`'s count of attempts saw
 /// two requests of another test's client, and the other test could not
-/// bind its port again (`TIDY.md`, "2026-12-07, slice T14"). The socket is
-/// bound without `SO_REUSEADDR`, so no other socket can bind the port.
+/// bind its port again (`TIDY.md`, "2026-12-07, slice T14"). The socket of
+/// [`new`](Self::new) is bound without `SO_REUSEADDR`, so no other socket
+/// can bind the port. The sockets of [`reusable`](Self::reusable) and of
+/// [`Server::stop`] are bound with it, so that a server can be restarted
+/// on the port; while no server listens on such a port, another socket
+/// that sets `SO_REUSEADDR` and names the port could bind it too. A bind
+/// to port 0 is never given a port that a socket holds. `Server::stop`
+/// binds the port before the closed connections release it, so the port
+/// is not freed between the stop and the new server, provided the server
+/// accepted a connection.
 pub struct Reserved(TcpSocket);
 
 impl Reserved {
