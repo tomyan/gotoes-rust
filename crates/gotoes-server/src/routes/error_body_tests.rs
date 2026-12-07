@@ -212,6 +212,7 @@ fn given_each_store_kind_with_its_details_then_the_wire_kind_stands_for_it() {
         StoreErrorKind::PrimaryUnavailable,
         StoreErrorKind::StoreNotStarted,
         StoreErrorKind::StoreClosed,
+        StoreErrorKind::WaitTimeout,
     ] {
         let error = Refused {
             kind: Some(store),

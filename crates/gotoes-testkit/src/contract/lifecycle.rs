@@ -9,7 +9,7 @@ use gotoes::{Clock, EventStore, QueryOptions, Seq, Start, StoreError, StoreError
 
 use super::start_position::live;
 use super::support::{
-    CLOSE_WAKE_BOUND, DEADLINE, Events, append, named, next_event, next_item, open, ordering, same,
+    DEADLINE, Events, append, named, next_event, next_item, open, ordering, same,
 };
 use crate::{LifecycleFactory, ManualClock};
 
@@ -202,6 +202,3 @@ pub(super) async fn historical_after_close<F: LifecycleFactory>(factory: &F) {
     )
     .await;
 }
-
-/// `CLOSE_WAKE_BOUND`, for `lifecycle_close.rs`.
-pub(crate) const WAKE: Duration = CLOSE_WAKE_BOUND;

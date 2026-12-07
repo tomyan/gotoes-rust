@@ -28,6 +28,7 @@ time = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 hyper = { version = "1", features = ["server", "http1"] }
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }

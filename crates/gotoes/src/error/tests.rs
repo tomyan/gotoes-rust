@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Every kind, in declaration order, with its name.
-const KINDS: [(StoreErrorKind, &str); 15] = [
+const KINDS: [(StoreErrorKind, &str); 16] = [
     (StoreErrorKind::StreamClosed, "stream_closed"),
     (StoreErrorKind::StoreNotStarted, "store_not_started"),
     (StoreErrorKind::StoreClosed, "store_closed"),
@@ -31,6 +31,7 @@ const KINDS: [(StoreErrorKind, &str); 15] = [
     (StoreErrorKind::EventEvicted, "event_evicted"),
     (StoreErrorKind::ReservedKey, "reserved_key"),
     (StoreErrorKind::InvalidSeqRef, "invalid_seq_ref"),
+    (StoreErrorKind::WaitTimeout, "wait_timeout"),
     (StoreErrorKind::Other, "other"),
 ];
 

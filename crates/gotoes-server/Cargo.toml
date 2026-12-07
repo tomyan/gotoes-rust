@@ -35,5 +35,6 @@ tokio = { workspace = true, features = ["time"] }
 # The client the stream route is tested with, end to end.
 gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
 gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 tokio = { workspace = true, features = ["macros", "net", "rt", "test-util", "time"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }

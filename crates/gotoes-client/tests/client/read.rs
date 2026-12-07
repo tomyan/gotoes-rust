@@ -197,7 +197,7 @@ async fn given_a_visible_sequence_then_the_wait_returns_and_otherwise_it_is_an_e
         .await
         .expect_err("not visible");
 
-    assert_eq!(error.kind(), StoreErrorKind::Other);
+    assert_eq!(error.kind(), StoreErrorKind::WaitTimeout);
     let Error::Refused(refusal) = error else {
         panic!("not a refusal")
     };

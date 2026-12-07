@@ -79,8 +79,11 @@ pub(super) enum Fault {
     /// An append of an event whose ID begins with the text given is
     /// refused.
     Refuse(&'static str),
-    /// A live query from the beginning is read as a live one from now: it
-    /// skips what was stored before it opened.
+    /// A live query from the beginning, opened once an event is stored, is
+    /// read as a live one from now that has ended: it never yields what was
+    /// stored before it opened. Ending it, and not leaving it open, makes a
+    /// case that reads a stored event fail at once rather than at its
+    /// deadline (ninth factoring review, finding 111(a)).
     LiveFromNow,
     /// A refused append writes another event.
     RefusalWritesAnEvent,

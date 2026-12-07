@@ -13,15 +13,15 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_core::Stream;
 use gotoes::{Event, EventStore, Filter, QueryOptions, StreamEvent};
-use gotoes_authorise::ReadGrant;
-use gotoes_protocol::{ErrorBody, ErrorKind, QueryFilter, QueryRequest};
+use gotoes_protocol::{ErrorBody, ErrorKind, QueryRequest};
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
 use serde::Serialize;
 
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
-use super::one_line::one_line;
+use super::filter_limits::check_filter_limits;
+use crate::one_line::one_line;
 use crate::routes::Shared;
 
 /// Answers a historical query. A refusal of the request, and an error that
@@ -61,36 +61,6 @@ async fn read_query(
         .map_err(|refusal| ErrorBody::new(ErrorKind::InvalidQueryOptions, refusal.to_string()))?;
     let filters = request.filters.into_iter().map(Filter::from).collect();
     Ok((filters, options))
-}
-
-/// The filter limits of section 11, which hold with or without
-/// authorisation (W9): at most [`ReadGrant::MAX_BRANCHES`] filters, and at
-/// most [`ReadGrant::MAX_SELECTOR_VALUES`] values in each list of one.
-pub(super) fn check_filter_limits(filters: &[QueryFilter]) -> Result<(), ErrorBody> {
-    let refused = |message: String| Err(ErrorBody::new(ErrorKind::InvalidRequest, message));
-    if filters.len() > ReadGrant::MAX_BRANCHES {
-        return refused(format!(
-            "the query has {} filters; at most {} are accepted",
-            filters.len(),
-            ReadGrant::MAX_BRANCHES
-        ));
-    }
-    for (position, filter) in filters.iter().enumerate() {
-        let lists = [
-            ("owners", filter.owners.len()),
-            ("schema_types", filter.schema_types.len()),
-            ("aggregate_ids", filter.aggregate_ids.len()),
-        ];
-        for (name, values) in lists {
-            if values > ReadGrant::MAX_SELECTOR_VALUES {
-                return refused(format!(
-                    "field `filters[{position}].{name}` has {values} values; at most {} are accepted",
-                    ReadGrant::MAX_SELECTOR_VALUES
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Where the next line's item comes from.

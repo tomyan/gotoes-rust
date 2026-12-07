@@ -4,7 +4,7 @@ use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
 
-use crate::{StreamRequestError, ZeroDurationError};
+use crate::ZeroDurationError;
 
 #[cfg(test)]
 mod tests;
@@ -21,22 +21,19 @@ mod tests;
 /// # Examples
 ///
 /// ```
-/// use gotoes::QueryOptions;
-/// use gotoes_server::{Error, stream_options};
+/// use std::time::Duration;
 ///
-/// // A client resuming a stream of carriers' quotes sends a negative id.
-/// let header = http::HeaderValue::from_static("-7");
-/// let refusal = stream_options(&QueryOptions::default(), Some(&header)).unwrap_err();
+/// use gotoes_server::{Error, NonZeroDuration};
+///
+/// // A carriers' quote stream configured with no heartbeat.
+/// let refusal = NonZeroDuration::try_from(Duration::ZERO).unwrap_err();
 /// let error = Error::from(refusal);
-/// assert_eq!(error.to_string(), "invalid Last-Event-ID");
-/// let source = std::error::Error::source(&error).map(ToString::to_string);
-/// assert_eq!(source.as_deref(), Some("sequence -7 is below 1"));
+/// assert_eq!(error.to_string(), "duration must be greater than zero");
+/// assert!(std::error::Error::source(&error).is_none());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// A stream request was refused before any stream header.
-    StreamRequest(StreamRequestError),
     /// A time limit of zero was refused.
     ZeroDuration(ZeroDurationError),
 }
@@ -45,7 +42,6 @@ impl Error {
     /// The error held, as a standard error, and its kind.
     fn held(&self) -> (&(dyn std::error::Error + 'static), StoreErrorKind) {
         match self {
-            Self::StreamRequest(error) => (error, error.kind()),
             Self::ZeroDuration(error) => (error, StoreErrorKind::Other),
         }
     }
@@ -66,12 +62,6 @@ impl std::error::Error for Error {
 impl StoreError for Error {
     fn kind(&self) -> StoreErrorKind {
         self.held().1
-    }
-}
-
-impl From<StreamRequestError> for Error {
-    fn from(refusal: StreamRequestError) -> Self {
-        Self::StreamRequest(refusal)
     }
 }
 

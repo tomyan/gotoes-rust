@@ -303,6 +303,7 @@ name = "gotoes-authorise"
 version = "0.0.0"
 dependencies = [
  "gotoes",
+ "gotoes-testkit",
  "serde",
  "serde_json",
  "time",
@@ -316,6 +317,7 @@ dependencies = [
  "futures-core",
  "gotoes",
  "gotoes-protocol",
+ "gotoes-testkit",
  "http",
  "http-body-util",
  "hyper",
@@ -387,6 +389,7 @@ name = "gotoes-protocol"
 version = "0.0.0"
 dependencies = [
  "gotoes",
+ "gotoes-testkit",
  "http",
  "serde",
  "serde_json",
@@ -405,6 +408,7 @@ dependencies = [
  "gotoes-client",
  "gotoes-memorystore",
  "gotoes-protocol",
+ "gotoes-testkit",
  "http",
  "http-body-util",
  "serde",

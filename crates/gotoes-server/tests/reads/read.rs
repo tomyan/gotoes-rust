@@ -118,7 +118,7 @@ async fn given_a_wait_that_does_not_end_then_the_client_has_wait_timeout() {
     let error = within(client.wait_for_sequence(seq(1))).await.unwrap_err();
 
     assert_eq!(refused_kind(&error), ErrorKind::WaitTimeout);
-    assert_eq!(error.kind(), StoreErrorKind::Other);
+    assert_eq!(error.kind(), StoreErrorKind::WaitTimeout);
     assert!(
         error
             .to_string()

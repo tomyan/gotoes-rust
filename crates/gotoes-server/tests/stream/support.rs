@@ -13,9 +13,14 @@ use gotoes::{
     StreamEvent,
 };
 use gotoes_client::Client;
+
 use gotoes_memorystore::{Error, MemoryStore, QueryStream};
 use gotoes_server::{NonZeroDuration, Server, StreamSettings};
 use serde::Serialize;
+use serve::serve_router;
+
+#[path = "../support/serve.rs"]
+mod serve;
 
 /// How long a test waits for one item of a stream before it fails. The
 /// store is in memory and the longest timer here is 300 ms, so this is
@@ -101,16 +106,10 @@ pub(crate) async fn serve<S: EventStore + gotoes::HealthReporter + 'static>(
     store: &Arc<S>,
     settings: StreamSettings,
 ) -> Client {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
     let router = Server::new(Arc::clone(store))
         .with_stream_settings(settings)
         .into_router();
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    let base = format!("http://{address}").parse().expect("a URI");
-    Client::new(base).expect("a base URL")
+    serve_router(router).await
 }
 
 /// A live query from the first event, up to `to_seq` when given.

@@ -128,37 +128,6 @@ src/erase_scope.rs: AggregateId,
 src/erase_scope.rs: impl fmt::Display for EraseScopeError {
 src/erase_scope.rs: impl std::error::Error for EraseScopeError {}
 src/erase_scope.rs: impl StoreError for EraseScopeError {
-src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error/go_types.rs: #[non_exhaustive]
-src/error/go_types.rs: pub struct EventAlreadyExists {
-src/error/go_types.rs: pub seq: Option<Seq>,
-src/error/go_types.rs: impl EventAlreadyExists {
-src/error/go_types.rs: #[must_use]
-src/error/go_types.rs: pub const fn new(seq: Option<Seq>) -> Self {
-src/error/go_types.rs: impl fmt::Display for EventAlreadyExists {
-src/error/go_types.rs: impl std::error::Error for EventAlreadyExists {}
-src/error/go_types.rs: impl StoreError for EventAlreadyExists {
-src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error/go_types.rs: #[non_exhaustive]
-src/error/go_types.rs: pub struct IdempotencyConflict {
-src/error/go_types.rs: pub seq: Option<Seq>,
-src/error/go_types.rs: pub reason: IdempotencyConflictReason,
-src/error/go_types.rs: impl IdempotencyConflict {
-src/error/go_types.rs: #[must_use]
-src/error/go_types.rs: pub const fn new(seq: Option<Seq>, reason: IdempotencyConflictReason) -> Self {
-src/error/go_types.rs: impl fmt::Display for IdempotencyConflict {
-src/error/go_types.rs: impl std::error::Error for IdempotencyConflict {}
-src/error/go_types.rs: impl StoreError for IdempotencyConflict {
-src/error/go_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
-src/error/go_types.rs: #[non_exhaustive]
-src/error/go_types.rs: pub struct NotSupported {
-src/error/go_types.rs: pub operation: String,
-src/error/go_types.rs: impl NotSupported {
-src/error/go_types.rs: #[must_use]
-src/error/go_types.rs: pub fn new(operation: impl Into<String>) -> Self {
-src/error/go_types.rs: impl fmt::Display for NotSupported {
-src/error/go_types.rs: impl std::error::Error for NotSupported {}
-src/error/go_types.rs: impl StoreError for NotSupported {
 src/error/read_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error/read_types.rs: #[non_exhaustive]
 src/error/read_types.rs: pub struct EventNotFound {
@@ -220,6 +189,7 @@ src/error/store_error.rs: NotSupported,
 src/error/store_error.rs: EventEvicted,
 src/error/store_error.rs: ReservedKey,
 src/error/store_error.rs: InvalidSeqRef,
+src/error/store_error.rs: WaitTimeout,
 src/error/store_error.rs: Other,
 src/error/store_error.rs: impl StoreErrorKind {
 src/error/store_error.rs: #[must_use]
@@ -251,9 +221,40 @@ src/error/store_error.rs: NotSupported(&'a NotSupported),
 src/error/store_error.rs: EventEvicted(&'a EventEvicted),
 src/error/store_error.rs: ReplicaBehind(&'a ReplicaBehind),
 src/error/store_error.rs: SequenceNotCommitted(&'a SequenceNotCommitted),
-src/error.rs: pub use go_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
+src/error/write_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/write_types.rs: #[non_exhaustive]
+src/error/write_types.rs: pub struct EventAlreadyExists {
+src/error/write_types.rs: pub seq: Option<Seq>,
+src/error/write_types.rs: impl EventAlreadyExists {
+src/error/write_types.rs: #[must_use]
+src/error/write_types.rs: pub const fn new(seq: Option<Seq>) -> Self {
+src/error/write_types.rs: impl fmt::Display for EventAlreadyExists {
+src/error/write_types.rs: impl std::error::Error for EventAlreadyExists {}
+src/error/write_types.rs: impl StoreError for EventAlreadyExists {
+src/error/write_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/write_types.rs: #[non_exhaustive]
+src/error/write_types.rs: pub struct IdempotencyConflict {
+src/error/write_types.rs: pub seq: Option<Seq>,
+src/error/write_types.rs: pub reason: IdempotencyConflictReason,
+src/error/write_types.rs: impl IdempotencyConflict {
+src/error/write_types.rs: #[must_use]
+src/error/write_types.rs: pub const fn new(seq: Option<Seq>, reason: IdempotencyConflictReason) -> Self {
+src/error/write_types.rs: impl fmt::Display for IdempotencyConflict {
+src/error/write_types.rs: impl std::error::Error for IdempotencyConflict {}
+src/error/write_types.rs: impl StoreError for IdempotencyConflict {
+src/error/write_types.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error/write_types.rs: #[non_exhaustive]
+src/error/write_types.rs: pub struct NotSupported {
+src/error/write_types.rs: pub operation: String,
+src/error/write_types.rs: impl NotSupported {
+src/error/write_types.rs: #[must_use]
+src/error/write_types.rs: pub fn new(operation: impl Into<String>) -> Self {
+src/error/write_types.rs: impl fmt::Display for NotSupported {
+src/error/write_types.rs: impl std::error::Error for NotSupported {}
+src/error/write_types.rs: impl StoreError for NotSupported {
 src/error.rs: pub use read_types::{EventEvicted, EventNotFound, ReplicaBehind, SequenceNotCommitted};
 src/error.rs: pub use store_error::{StoreError, StoreErrorDetail, StoreErrorKind};
+src/error.rs: pub use write_types::{EventAlreadyExists, IdempotencyConflict, NotSupported};
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {

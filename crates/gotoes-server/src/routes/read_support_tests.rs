@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::Router;
 use gotoes::{
     Event, EventBatch, EventParams, EventStore, Filter, Health, HealthReporter, HealthState,
-    Payload, QueryOptions, Seq,
+    Payload, QueryOptions, Seq, StoreErrorKind,
 };
 use time::OffsetDateTime;
 
@@ -26,6 +26,9 @@ pub(super) enum Wait {
     Never,
     /// Refuses with kind `Other` once this time has passed.
     FailsAfter(Duration),
+    /// Refuses with kind `WaitTimeout`, a deadline of the store's own,
+    /// once this time has passed.
+    DeadlineAfter(Duration),
 }
 
 /// A store that answers a read by sequence with the event it holds (or
@@ -92,6 +95,13 @@ impl EventStore for Reading {
             Wait::FailsAfter(delay) => {
                 tokio::time::sleep(delay).await;
                 Err(Refused::default())
+            }
+            Wait::DeadlineAfter(delay) => {
+                tokio::time::sleep(delay).await;
+                Err(Refused {
+                    kind: Some(StoreErrorKind::WaitTimeout),
+                    ..Refused::default()
+                })
             }
         }
     }

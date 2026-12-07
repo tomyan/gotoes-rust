@@ -4,8 +4,6 @@
 
 use std::time::Duration;
 
-use gotoes::{QueryOptions, Seq, Start};
-
 use super::StreamSettings;
 use crate::NonZeroDuration;
 
@@ -34,7 +32,7 @@ fn given_the_defaults_then_they_are_five_minutes_and_fifteen_seconds() {
 }
 
 #[test]
-fn given_default_settings_then_they_hold_the_defaults_and_the_default_query() {
+fn given_default_settings_then_they_hold_the_defaults() {
     let settings = StreamSettings::default();
     assert_eq!(settings.heartbeat.get(), Duration::from_secs(15));
     assert_eq!(
@@ -42,7 +40,6 @@ fn given_default_settings_then_they_hold_the_defaults_and_the_default_query() {
         Duration::from_mins(5)
     );
     assert_eq!(settings.write_timeout.get(), Duration::from_secs(15));
-    assert_eq!(settings.query_options, QueryOptions::default());
 }
 
 const LENGTHS: [Duration; 6] = [
@@ -85,14 +82,4 @@ fn given_each_setter_then_it_changes_its_field_and_no_other() {
             }
         );
     }
-    let query_options = QueryOptions::default()
-        .with_start(Start::Now)
-        .with_to_seq(Seq::try_from(9).expect("9 is a sequence"));
-    assert_eq!(
-        defaults.clone().with_query_options(query_options.clone()),
-        StreamSettings {
-            query_options,
-            ..defaults
-        }
-    );
 }

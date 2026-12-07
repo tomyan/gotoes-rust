@@ -8,7 +8,6 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use bytes::Bytes;
-use gotoes::Seq;
 use gotoes_memorystore::MemoryStore;
 use http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -23,10 +22,7 @@ use crate::{RequestLimits, Server};
 /// a test as slow (`.config/nextest.toml`).
 const RESPONSE_DEADLINE: Duration = Duration::from_secs(2);
 
-/// The sequence `value`, which the test knows is 1 or more.
-pub(super) fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a test's sequence is 1 or more")
-}
+pub(super) use gotoes_testkit::seq;
 
 /// A response read whole.
 pub(super) struct Answer {

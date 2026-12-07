@@ -37,6 +37,7 @@ fn kind_name(kind: StoreErrorKind) -> &'static str {
         StoreErrorKind::EventEvicted => "event_evicted",
         StoreErrorKind::ReservedKey => "reserved_key",
         StoreErrorKind::InvalidSeqRef => "invalid_seq_ref",
+        StoreErrorKind::WaitTimeout => "wait_timeout",
         StoreErrorKind::Other => "other",
         _ => "a kind this test does not name",
     }

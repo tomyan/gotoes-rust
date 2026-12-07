@@ -140,7 +140,9 @@ impl ErrorKind {
     }
 
     /// The kind of `gotoes` error the kind stands for: one of the twelve
-    /// whose Go error section 10 names, and
+    /// whose Go error section 10 names, `wait_timeout` as
+    /// [`StoreErrorKind::WaitTimeout`](gotoes::StoreErrorKind::WaitTimeout)
+    /// (founder decision 55), and
     /// [`StoreErrorKind::Other`](gotoes::StoreErrorKind::Other) for every
     /// other kind, a kind this crate does not know included. A server's
     /// error body of a store's error has the store error's kind here, and a
@@ -161,6 +163,7 @@ impl ErrorKind {
             Self::StoreClosed => Kind::StoreClosed,
             Self::ReservedKey => Kind::ReservedKey,
             Self::InvalidSeqRef { .. } => Kind::InvalidSeqRef,
+            Self::WaitTimeout => Kind::WaitTimeout,
             _ => Kind::Other,
         }
     }

@@ -91,7 +91,8 @@ impl std::error::Error for Refusal {}
 impl StoreError for Refusal {
     /// The kind of Go error the body's kind stands for: the twelve kinds
     /// whose Go error `PROTOCOL.md` section 10 names and
-    /// [`StoreErrorKind`] has, and [`StoreErrorKind::Other`] for every
+    /// [`StoreErrorKind`] has, `wait_timeout` as
+    /// [`StoreErrorKind::WaitTimeout`], and [`StoreErrorKind::Other`] for every
     /// other kind, an unknown one among them.
     fn kind(&self) -> StoreErrorKind {
         self.body.kind.store_error_kind()

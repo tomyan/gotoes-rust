@@ -306,14 +306,23 @@ impl EventStore for FaultyStore {
             filters
         };
         let twice = self.twice(&options).await;
-        let skips_stored = options.delivery == Delivery::Live && options.start == Start::Beginning;
-        let options = if self.fault == Fault::LiveFromNow && skips_stored {
+        let from_beginning =
+            options.delivery == Delivery::Live && options.start == Start::Beginning;
+        let skips_stored = self.fault == Fault::LiveFromNow
+            && from_beginning
+            && self.inner.event_by_seq(crate::seq(1)).await.is_ok();
+        let options = if skips_stored {
             options.with_start(Start::Now)
         } else {
             self.options(options).await
         };
         let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
-        FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped))
+        let stream = FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped));
+        if skips_stored {
+            stream.ended_at_once()
+        } else {
+            stream
+        }
     }
 
     async fn event_by_seq(&self, seq: Seq) -> Result<Event, FaultyError> {

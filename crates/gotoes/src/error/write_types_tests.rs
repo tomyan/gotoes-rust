@@ -7,12 +7,9 @@ use super::{
     EventAlreadyExists, EventEvicted, EventNotFound, IdempotencyConflict, NotSupported,
     ReplicaBehind, SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
 };
+use crate::fixture_tests::seq;
 use crate::store::SnapshotError;
-use crate::{BackoffError, IdempotencyConflictReason, Seq};
-
-fn seq(value: i64) -> Seq {
-    Seq::try_from(value).expect("a sequence")
-}
+use crate::{BackoffError, IdempotencyConflictReason};
 
 // Go: TestErrEventAlreadyExists ("error message", "error message with zero
 // sequence"; Go's negative case has no Rust form, decision 25).

@@ -384,6 +384,8 @@ fn paired_kinds() -> Vec<ErrorKind> {
         },
         ErrorKind::StoreNotStarted,
         ErrorKind::StoreClosed,
+        // Founder decision 55 (slice T12): a store's own wait deadline.
+        ErrorKind::WaitTimeout,
     ]
 }
 
@@ -396,7 +398,6 @@ fn other_kinds() -> Vec<ErrorKind> {
         ErrorKind::Unauthenticated,
         ErrorKind::Forbidden,
         ErrorKind::NotFound,
-        ErrorKind::WaitTimeout,
         ErrorKind::BodyTooLarge,
         ErrorKind::Internal,
         ErrorKind::Unknown {
@@ -411,7 +412,7 @@ fn other_kinds() -> Vec<ErrorKind> {
 #[test]
 fn given_each_kind_then_its_store_kind_is_the_go_error_section_10_names() {
     let paired = paired_kinds();
-    assert_eq!(paired.len(), 12);
+    assert_eq!(paired.len(), 13);
     for kind in paired {
         let store = kind.store_error_kind();
         assert_ne!(store, gotoes::StoreErrorKind::Other, "{kind}");

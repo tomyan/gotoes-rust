@@ -7,23 +7,21 @@
 //! batch append, a historical query, the live stream of Server-Sent
 //! Events, the read of one event by its sequence, the wait for a sequence
 //! and the store's health ([`Server`]), the server's limits of section 11,
-//! and the parts of `sse` that need no HTTP: the frames, the query options
-//! a connection uses, the observation values and the settings.
+//! and the parts of `sse` that need no HTTP: the frames, the observation
+//! values and the settings.
 //! Authorisation comes in a later slice.
 //!
 //! # Examples
 //!
-//! A stream of carriers' quotes, resumed after the last quote a client
-//! received:
+//! A carrier's quote as a frame of the live stream, whose heartbeat is
+//! the default:
 //!
 //! ```
-//! use gotoes::{Seq, Start};
-//! use gotoes_server::{StreamSettings, event_frame, stream_options};
+//! use gotoes::Seq;
+//! use gotoes_server::{StreamSettings, event_frame};
 //!
 //! let settings = StreamSettings::default();
-//! let header = http::HeaderValue::from_static("41");
-//! let options = stream_options(&settings.query_options, Some(&header))?;
-//! assert_eq!(options.start, Start::AfterSeq(Seq::try_from(41)?));
+//! assert_eq!(settings.heartbeat, StreamSettings::DEFAULT_HEARTBEAT);
 //!
 //! let frame = event_frame(Seq::try_from(42)?, "quote_received_v1", br#"{"carrier":"north"}"#);
 //! assert!(frame.starts_with(b"id: 42\n"));
@@ -35,6 +33,7 @@ mod frame;
 mod limits;
 mod non_zero_duration;
 mod observability;
+mod one_line;
 mod request_error;
 mod resume;
 mod routes;
@@ -48,7 +47,5 @@ pub use frame::{HEARTBEAT_FRAME, event_frame};
 pub use limits::RequestLimits;
 pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
 pub use observability::{CloseReason, Observation, ObservationKind};
-pub use request_error::StreamRequestError;
-pub use resume::stream_options;
 pub use server::Server;
 pub use settings::StreamSettings;
