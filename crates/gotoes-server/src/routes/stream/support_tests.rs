@@ -26,15 +26,15 @@ use crate::{Server, StreamSettings};
 /// it fails. Each comes from a store in memory and a timer of at most
 /// 50 ms here, so this is far above the time taken and below the 5 s at
 /// which nextest reports a test as slow.
-pub(super) const FRAME_DEADLINE: Duration = Duration::from_secs(2);
+pub(in crate::routes) const FRAME_DEADLINE: Duration = Duration::from_secs(2);
 
 /// The most chunks of a body read for one frame.
 const MOST_CHUNKS: usize = 1_000;
 
 /// A carrier's quote, the events the tests append.
 #[derive(Serialize)]
-pub(super) struct Quote {
-    pub(super) carrier: &'static str,
+pub(in crate::routes) struct Quote {
+    pub(in crate::routes) carrier: &'static str,
 }
 
 impl Payload for Quote {
@@ -44,39 +44,39 @@ impl Payload for Quote {
 /// A memory store that records the options of each query and counts the
 /// streams dropped.
 #[derive(Default)]
-pub(super) struct Spy {
-    pub(super) store: MemoryStore,
+pub(in crate::routes) struct Spy {
+    pub(in crate::routes) store: MemoryStore,
     queries: Mutex<Vec<(Vec<Filter>, QueryOptions)>>,
     dropped: Arc<AtomicUsize>,
 }
 
 impl Spy {
     /// A spy over a started store.
-    pub(super) fn started() -> Arc<Self> {
+    pub(in crate::routes) fn started() -> Arc<Self> {
         let spy = Self::default();
         spy.store.start().expect("a new store starts");
         Arc::new(spy)
     }
 
     /// The options of each query made, in order.
-    pub(super) fn queries(&self) -> Vec<QueryOptions> {
+    pub(in crate::routes) fn queries(&self) -> Vec<QueryOptions> {
         let queries = self.queries.lock().expect("not poisoned");
         queries.iter().map(|(_, options)| options.clone()).collect()
     }
 
     /// The filters of each query made, in order.
-    pub(super) fn filters(&self) -> Vec<Vec<Filter>> {
+    pub(in crate::routes) fn filters(&self) -> Vec<Vec<Filter>> {
         let queries = self.queries.lock().expect("not poisoned");
         queries.iter().map(|(filters, _)| filters.clone()).collect()
     }
 
     /// How many of the streams the store gave have been dropped.
-    pub(super) fn dropped(&self) -> usize {
+    pub(in crate::routes) fn dropped(&self) -> usize {
         self.dropped.load(Ordering::SeqCst)
     }
 
     /// Appends a quote of `carrier` for `owner`, and returns its sequence.
-    pub(super) async fn quote(&self, owner: &str, carrier: &'static str) -> Seq {
+    pub(in crate::routes) async fn quote(&self, owner: &str, carrier: &'static str) -> Seq {
         let params =
             EventParams::new("delivery", "delivery-1", Quote { carrier }).with_owner(owner);
         self.store.add_event(params).await.expect("appended")
@@ -84,7 +84,7 @@ impl Spy {
 }
 
 /// A stream of the store that counts its drop.
-pub(super) struct Spied {
+pub(in crate::routes) struct Spied {
     inner: Pin<Box<QueryStream>>,
     dropped: Arc<AtomicUsize>,
 }
@@ -146,7 +146,7 @@ impl gotoes::HealthReporter for Spy {
 }
 
 /// The router over `store` with `settings`.
-pub(super) fn router<S: EventStore + gotoes::HealthReporter + 'static>(
+pub(in crate::routes) fn router<S: EventStore + gotoes::HealthReporter + 'static>(
     store: &Arc<S>,
     settings: StreamSettings,
 ) -> Router {
@@ -156,7 +156,7 @@ pub(super) fn router<S: EventStore + gotoes::HealthReporter + 'static>(
 }
 
 /// `json` percent-encoded, as a client writes the `query` parameter.
-pub(super) fn encoded(json: &str) -> String {
+pub(in crate::routes) fn encoded(json: &str) -> String {
     json.bytes()
         .map(|byte| {
             if byte.is_ascii_alphanumeric() {
@@ -169,22 +169,35 @@ pub(super) fn encoded(json: &str) -> String {
 }
 
 /// A stream response, read frame by frame.
-pub(super) struct Opened {
-    pub(super) status: StatusCode,
-    pub(super) headers: HeaderMap,
+pub(in crate::routes) struct Opened {
+    pub(in crate::routes) status: StatusCode,
+    pub(in crate::routes) headers: HeaderMap,
     body: Body,
     buffer: Vec<u8>,
 }
 
 /// Sends `GET path` with the `Last-Event-ID` header when given.
-pub(super) async fn open(
+pub(in crate::routes) async fn open(
     router: &Router,
     path: &str,
     last_event_id: Option<HeaderValue>,
 ) -> Opened {
+    open_as(router, path, last_event_id, None).await
+}
+
+/// [`open`], as `carrier` (a bearer token) when given.
+pub(in crate::routes) async fn open_as(
+    router: &Router,
+    path: &str,
+    last_event_id: Option<HeaderValue>,
+    carrier: Option<&str>,
+) -> Opened {
     let mut request = Request::get(path);
     if let Some(id) = last_event_id {
         request = request.header("last-event-id", id);
+    }
+    if let Some(carrier) = carrier {
+        request = request.header("authorization", format!("Bearer {carrier}"));
     }
     let request = request.body(Body::empty()).expect("a request");
     let response = tokio::time::timeout(FRAME_DEADLINE, router.clone().oneshot(request))
@@ -201,16 +214,30 @@ pub(super) async fn open(
 }
 
 /// Sends a stream request for `query` (its JSON).
-pub(super) async fn stream(router: &Router, query: &str, last_event_id: Option<&str>) -> Opened {
+pub(in crate::routes) async fn stream(
+    router: &Router,
+    query: &str,
+    last_event_id: Option<&str>,
+) -> Opened {
+    stream_as(router, query, last_event_id, None).await
+}
+
+/// [`stream`], as `carrier` (a bearer token) when given.
+pub(in crate::routes) async fn stream_as(
+    router: &Router,
+    query: &str,
+    last_event_id: Option<&str>,
+    carrier: Option<&str>,
+) -> Opened {
     let path = format!("/v1/events/stream?query={}", encoded(query));
     let header = last_event_id.map(|id| HeaderValue::from_str(id).expect("a header value"));
-    open(router, &path, header).await
+    open_as(router, &path, header, carrier).await
 }
 
 impl Opened {
     /// The next frame with its blank line, or `None` when the body ends
     /// at a frame's boundary.
-    pub(super) async fn frame(&mut self) -> Option<String> {
+    pub(in crate::routes) async fn frame(&mut self) -> Option<String> {
         tokio::time::timeout(FRAME_DEADLINE, self.read_frame())
             .await
             .expect("a frame within its deadline")
@@ -237,7 +264,7 @@ impl Opened {
     }
 
     /// The next frame that is not a heartbeat.
-    pub(super) async fn frame_past_heartbeats(&mut self) -> Option<String> {
+    pub(in crate::routes) async fn frame_past_heartbeats(&mut self) -> Option<String> {
         loop {
             let frame = self.frame().await;
             if frame.as_deref() != Some(": heartbeat\n\n") {
@@ -247,7 +274,7 @@ impl Opened {
     }
 
     /// The whole body of an error response, as JSON.
-    pub(super) async fn error_body(self) -> serde_json::Value {
+    pub(in crate::routes) async fn error_body(self) -> serde_json::Value {
         let read = self.body.collect();
         let bytes = tokio::time::timeout(FRAME_DEADLINE, read)
             .await
@@ -259,7 +286,7 @@ impl Opened {
 }
 
 /// A store whose queries never answer.
-pub(super) struct Stalled;
+pub(in crate::routes) struct Stalled;
 
 impl EventStore for Stalled {
     type Error = Error;
@@ -291,13 +318,13 @@ impl EventStore for Stalled {
 
 /// A store whose live query answers after `delay`, with a stream that
 /// always has an event ready when `ready` and never has one otherwise.
-pub(super) struct Paced {
-    pub(super) delay: Duration,
-    pub(super) ready: bool,
+pub(in crate::routes) struct Paced {
+    pub(in crate::routes) delay: Duration,
+    pub(in crate::routes) ready: bool,
 }
 
 /// The stream of a [`Paced`] store.
-pub(super) struct PacedStream {
+pub(in crate::routes) struct PacedStream {
     ready: bool,
     next: i64,
 }

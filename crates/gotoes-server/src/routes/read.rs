@@ -11,9 +11,11 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use gotoes::{EventStore, Seq};
 use gotoes_protocol::{ErrorBody, ErrorKind, wait_timeout};
-use http::{StatusCode, Uri};
+use http::StatusCode;
+use http::request::Parts;
 use tokio::time::Instant;
 
+use super::authorised::{identify, visible_event};
 use super::error_body::{
     Request, error_response, json_response, may_issue, sequence_too_large, store_error_body,
 };
@@ -29,21 +31,37 @@ const TIMEOUT_MS: &str = "timeout_ms";
 /// answers it (`memorystore/store.go:131-148`) and Go's PostgreSQL store
 /// does when its primary is reachable (`postgresstore/store.go:156-180`;
 /// without one it answers with an error wrapping `ErrPrimaryUnavailable`).
+///
+/// On an authorised server the caller is resolved first (401), and the
+/// event is read through its read scope, not with `event_by_seq`: an
+/// event the scope does not deliver is not found, as one that does not
+/// exist (section 9).
 pub(crate) async fn event<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
+    head: Parts,
     path: Result<Path<String>, PathRejection>,
 ) -> Response {
     let answer = async {
+        let caller = identify(&shared, &head).await?;
         let number = path_number(path)?;
-        let Ok(seq) = Seq::try_from(number) else {
+        let not_found = || {
             let kind = ErrorKind::EventNotFound { sequence: number };
-            return Err(ErrorBody::new(kind, not_found_text(number)));
+            ErrorBody::new(kind, not_found_text(number))
         };
-        let event = shared
-            .store
-            .event_by_seq(seq)
-            .await
-            .map_err(|error| store_error_body(&error, Request::Single))?;
+        let seq = Seq::try_from(number).map_err(|_| not_found())?;
+        let event = match caller {
+            Some(caller) => {
+                let access = caller.read(Vec::new()).await?;
+                visible_event(&*shared.store, access, seq)
+                    .await?
+                    .ok_or_else(not_found)?
+            }
+            None => shared
+                .store
+                .event_by_seq(seq)
+                .await
+                .map_err(|error| store_error_body(&error, Request::Single))?,
+        };
         if !may_issue(event.metadata.seq) {
             return Err(sequence_too_large(event.metadata.seq));
         }
@@ -72,19 +90,24 @@ fn not_found_text(number: i64) -> String {
 /// ([`gotoes::StoreErrorKind::WaitTimeout`], founder decision 55) is also
 /// 408 `wait_timeout`, with the store's text.
 ///
+/// On an authorised server the caller is resolved first (401); no scope
+/// is resolved, as Go's `authorise.Client.WaitForSequence` delegates to
+/// the store (`authorise/client.go:162-168`).
+///
 /// The time limit is the request's `timeout_ms`, section 9's default when
 /// it gives none, at most the server's `max_wait_timeout` (section 11).
 /// Tokio's `timeout` polls the wait before it reads the clock, so a
 /// limit of 0 checks once.
 pub(crate) async fn wait<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
+    head: Parts,
     path: Result<Path<String>, PathRejection>,
-    uri: Uri,
 ) -> Response {
     let answer = async {
+        identify(&shared, &head).await?;
         let seq = Seq::try_from(path_number(path)?)
             .map_err(|_| refused("the sequence to wait for must be 1 or above"))?;
-        let requested = requested_timeout(uri.query())?;
+        let requested = requested_timeout(head.uri.query())?;
         let limit = wait_timeout(requested, shared.limits.max_wait_timeout.get());
         // `elapsed` is compared with `limit`, never added to an instant:
         // a cap may be as long as `Duration::MAX`.

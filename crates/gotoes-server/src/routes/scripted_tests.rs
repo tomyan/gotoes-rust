@@ -16,7 +16,7 @@ use super::error_body_tests::Refused;
 use crate::Server;
 
 /// A store that answers every query with the items it is given.
-struct Scripted {
+pub(super) struct Scripted {
     items: Mutex<Vec<Result<StreamEvent, Refused>>>,
     /// The sequences every batch append is answered with.
     seqs: Vec<i64>,
@@ -100,11 +100,16 @@ pub(super) fn scripted(items: Vec<Result<StreamEvent, Refused>>) -> axum::Router
 /// The router over a store whose queries give `items` and whose appends
 /// are answered with `seqs`.
 pub(super) fn answering(items: Vec<Result<StreamEvent, Refused>>, seqs: Vec<i64>) -> axum::Router {
-    let store = Scripted {
+    Server::new(store(items, seqs)).into_router()
+}
+
+/// A store whose queries give `items` and whose appends are answered with
+/// `seqs`.
+pub(super) fn store(items: Vec<Result<StreamEvent, Refused>>, seqs: Vec<i64>) -> Arc<Scripted> {
+    Arc::new(Scripted {
         items: Mutex::new(items),
         seqs,
-    };
-    Server::new(Arc::new(store)).into_router()
+    })
 }
 
 pub(super) fn refused(kind: StoreErrorKind) -> Result<StreamEvent, Refused> {

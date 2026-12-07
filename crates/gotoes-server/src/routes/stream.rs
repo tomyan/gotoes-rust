@@ -1,18 +1,24 @@
 //! `GET /v1/events/stream` (`PROTOCOL.md` section 7): a live query,
-//! answered with Server-Sent Events. Go: `sse.NewHandler`'s handler, less
-//! authorisation, the write timeout and the observer (phase C).
+//! answered with Server-Sent Events. Go: `sse.NewHandler`'s handler; its
+//! write timeout is the connection's (`crate::WriteTimeoutListener`).
 
 mod frames;
 mod start;
 
 #[cfg(test)]
+mod authorised_tests;
+#[cfg(test)]
+mod close_reason_tests;
+#[cfg(test)]
 mod frames_tests;
+#[cfg(test)]
+mod hardening_tests;
 #[cfg(test)]
 mod request_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]
-mod support_tests;
+pub(super) mod support_tests;
 #[cfg(test)]
 mod timing_tests;
 
@@ -21,21 +27,24 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use gotoes::{EventStore, Filter, QueryOptions, Start};
+use gotoes::{EventStore, Filter, QueryOptions, Seq, Start};
 use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, QueryRequest, QueryRequestOptions};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use http::{HeaderMap, HeaderName, HeaderValue, Uri};
+use http::request::Parts;
+use http::{HeaderName, HeaderValue};
 use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::authorised::{identify, read_access};
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
+use super::visible::Visible;
 use crate::NonZeroDuration;
 use crate::resume::resume_start;
 use crate::routes::Shared;
-use frames::Frames;
+use frames::{Frames, Observing, Timing};
 use start::start_after;
 
 /// The request header that names the last sequence a client received.
@@ -51,40 +60,57 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 /// The connection's maximum duration is counted from the request's
 /// arrival, and bounds the reads made before the 200 as well as the
 /// stream, as Go's context does.
+///
+/// On an authorised server the caller is resolved first (401), as Go's
+/// handler resolves its subscriber before it reads `Last-Event-ID`; then
+/// the request is read (400); then the caller's read scope is resolved
+/// and narrowed by the request's filters (403 when refused), and the
+/// reads that find the start and the live query run with it, their
+/// events passed through its filter/map.
 pub(crate) async fn stream<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
-    uri: Uri,
-    headers: HeaderMap,
+    head: Parts,
 ) -> Response {
-    let closes_at = after(shared.stream.max_connection_duration.get());
-    let last_event_id = headers.get(LAST_EVENT_ID);
-    match open(&shared, uri.query(), last_event_id, closes_at).await {
-        Ok(frames) => event_stream(frames, shared.stream.heartbeat),
+    let timing = Timing {
+        heartbeat: shared.stream.heartbeat,
+        closes_at: after(shared.stream.max_connection_duration.get()),
+    };
+    let opened = open(&shared, &head, &timing).await;
+    let observing = shared.observer.as_ref().map(|observer| Observing {
+        observer: Arc::clone(observer),
+        head,
+    });
+    match opened {
+        Ok((start, to_seq, events)) => {
+            let frames = Frames::new(start, to_seq, events, &timing, observing);
+            event_stream(frames, shared.stream.heartbeat)
+        }
         Err(body) => error_response(&body),
     }
 }
 
-/// The frames of the stream the request asks for, or the error body that
-/// answers it.
+/// Where the stream the request asks for starts, its `to_sequence`, and
+/// the events it reads; or the error body that answers the request.
 async fn open<S: EventStore>(
     shared: &Shared<S>,
-    query_string: Option<&str>,
-    last_event_id: Option<&HeaderValue>,
-    closes_at: Instant,
-) -> Result<Frames<S::EventStream>, ErrorBody> {
-    let (filters, options) = read_request(query_string, last_event_id)?;
+    head: &Parts,
+    timing: &Timing,
+) -> Result<(Option<Seq>, Option<Seq>, Visible<S::EventStream>), ErrorBody> {
+    let caller = identify(shared, head).await?;
+    let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
     let to_seq = options.to_seq;
     let reads = async {
-        let start = start_after(&*shared.store, &filters, &options)
+        let access = read_access(caller.as_ref(), filters).await?;
+        let start = start_after(&*shared.store, &access, &options)
             .await
             .map_err(|error| store_error_body(&error, Request::Single))?;
         if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
             return Err(sequence_too_large(seq));
         }
-        let events = shared.store.query_events(filters, options).await;
-        Ok((start, events))
+        let events = shared.store.query_events(access.filters, options).await;
+        Ok((start, Visible::new(events, access.filter_map)))
     };
-    let (start, events) = tokio::time::timeout_at(closes_at, reads)
+    let (start, events) = tokio::time::timeout_at(timing.closes_at, reads)
         .await
         .map_err(|_| {
             ErrorBody::new(
@@ -92,13 +118,7 @@ async fn open<S: EventStore>(
                 "the store did not open the stream within the connection's maximum duration",
             )
         })??;
-    Ok(Frames::new(
-        start,
-        to_seq,
-        events,
-        shared.stream.heartbeat,
-        closes_at,
-    ))
+    Ok((start, to_seq, events))
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.
@@ -181,7 +201,7 @@ fn without_start(mut options: QueryRequestOptions) -> QueryRequestOptions {
 /// The longest time a timer of the route waits: 30 years, as `tokio` caps
 /// a sleep it cannot otherwise reach. A longer setting is read as this, so
 /// that no instant overflows; no connection lasts as long.
-pub(super) const LONGEST_WAIT: Duration = Duration::from_hours(24 * 365 * 30);
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_hours(24 * 365 * 30);
 
 /// The instant `duration` from now, at most [`LONGEST_WAIT`] from now.
 pub(super) fn after(duration: Duration) -> Instant {

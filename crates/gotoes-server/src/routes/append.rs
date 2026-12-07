@@ -11,8 +11,10 @@ use gotoes_protocol::{
     AppendRequest, AppendResponse, BatchRequest, BatchResponse, CheckedBatch, ErrorBody, ErrorKind,
 };
 use http::StatusCode;
+use http::request::Parts;
 use time::UtcOffset;
 
+use super::authorised::{batch_allowed, identify, stamped};
 use super::body::read_json;
 use super::error_body::{
     Request, error_response, json_response, may_issue, sequence_too_large, store_error_body,
@@ -24,12 +26,15 @@ use crate::routes::Shared;
 /// one, `memorystore/append.go:14-26`).
 pub(crate) async fn append<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
+    head: Parts,
     body: Body,
 ) -> Response {
     let answer = async {
+        let caller = identify(&shared, &head).await?;
         let request: AppendRequest = read_json(body, shared.limits.max_body_bytes.get()).await?;
+        let params = stamped(caller.as_ref(), params(request, Vec::new())?).await?;
         let mut batch = EventBatch::new();
-        batch.push_encoded(params(request, Vec::new())?);
+        batch.push_encoded(params);
         let seqs = store_batch(&*shared.store, batch, Request::Single).await?;
         let seq = seqs.first().copied().ok_or_else(|| no_sequence(0))?;
         Ok(AppendResponse::from(seq))
@@ -40,9 +45,11 @@ pub(crate) async fn append<S: EventStore>(
 /// Appends a batch.
 pub(crate) async fn append_batch<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
+    head: Parts,
     body: Body,
 ) -> Response {
     let answer = async {
+        batch_allowed(identify(&shared, &head).await?.as_ref())?;
         let limits = shared.limits;
         let request: BatchRequest = read_json(body, limits.max_body_bytes.get()).await?;
         let count = request.events.len();

@@ -99,7 +99,7 @@ fn given_a_caller_supplied_owner_origin_and_namespace_then_the_grant_s_replace_t
         .with_namespace("namespace-spoofed")
         .with_origin(Origin::new("user:spoofed").with_agent("device:spoofed"));
     let grant = granted("scope-authorised").with_namespace("namespace-authorised");
-    let stored = grant.authorise(spoofed, resolved.clone());
+    let stored = grant.stamp(spoofed, resolved.clone());
     let want = sent_quote()
         .with_owner("scope-authorised")
         .with_namespace("namespace-authorised")
@@ -116,7 +116,7 @@ fn given_a_grant_without_a_namespace_then_the_caller_s_namespace_is_kept() {
     let mut without = sent_quote();
     without.namespace = None;
     for params in [sent_quote(), without] {
-        let stored = granted("scope-a").authorise(params.clone(), origin.clone());
+        let stored = granted("scope-a").stamp(params.clone(), origin.clone());
         let want = params.with_owner("scope-a").with_origin(origin.clone());
         assert_eq!(stored, Ok(want));
     }
@@ -131,7 +131,7 @@ fn given_a_resolved_origin_then_its_actor_and_optional_agent_are_stored() {
         Origin::new("service:billing"),
     ];
     for origin in origins {
-        let stored = granted("scope-a").authorise(sent_quote(), origin.clone());
+        let stored = granted("scope-a").stamp(sent_quote(), origin.clone());
         assert_eq!(stored.map(|params| params.origin), Ok(origin));
     }
 }
@@ -141,7 +141,7 @@ fn given_a_resolved_origin_then_its_actor_and_optional_agent_are_stored() {
 fn given_an_origin_with_an_empty_agent_then_it_is_kept_as_given() {
     let mut origin = Origin::new("user:123");
     origin.agent = Some(String::new());
-    let stored = granted("scope-a").authorise(sent_quote(), origin.clone());
+    let stored = granted("scope-a").stamp(sent_quote(), origin.clone());
     assert_eq!(stored.map(|params| params.origin), Ok(origin));
 }
 
@@ -153,7 +153,7 @@ fn given_an_origin_without_an_actor_then_the_append_is_refused_with_go_s_text() 
     let mut agent_only = Origin::new("");
     agent_only.agent = Some("device:456".to_owned());
     for origin in [agent_only, Origin::default()] {
-        let refused = granted("scope-a").authorise(sent_quote(), origin);
+        let refused = granted("scope-a").stamp(sent_quote(), origin);
         assert_eq!(refused, Err(EmptyOriginActor));
     }
     assert_eq!(EmptyOriginActor.to_string(), "origin actor is required");
@@ -173,7 +173,7 @@ fn given_a_grant_with_a_namespace_then_it_is_stored_whatever_the_caller_sent() {
     ] {
         let mut params = sent_quote();
         params.namespace = sent.clone();
-        let stored = grant.authorise(params, Origin::new("user:123"));
+        let stored = grant.stamp(params, Origin::new("user:123"));
         let namespace = stored.map(|params| params.namespace);
         assert_eq!(namespace, Ok(Some("quotes".to_owned())), "sent {sent:?}");
     }
@@ -185,7 +185,7 @@ fn given_a_grant_with_a_namespace_then_it_is_stored_whatever_the_caller_sent() {
 fn given_a_resolved_origin_without_an_agent_then_the_caller_s_agent_is_not_kept() {
     let spoofed =
         sent_quote().with_origin(Origin::new("user:spoofed").with_agent("device:spoofed"));
-    let stored = granted("scope-a").authorise(spoofed, Origin::new("service:billing"));
+    let stored = granted("scope-a").stamp(spoofed, Origin::new("service:billing"));
     let origin = stored.map(|params| params.origin);
     assert_eq!(origin, Ok(Origin::new("service:billing")));
     assert_eq!(origin.map(|origin| origin.agent), Ok(None));
@@ -195,7 +195,7 @@ fn given_a_resolved_origin_without_an_agent_then_the_caller_s_agent_is_not_kept(
 // given.
 #[test]
 fn given_an_actor_of_white_space_then_it_is_stored_as_given() {
-    let stored = granted("scope-a").authorise(sent_quote(), Origin::new(" "));
+    let stored = granted("scope-a").stamp(sent_quote(), Origin::new(" "));
     assert_eq!(stored.map(|params| params.origin), Ok(Origin::new(" ")));
 }
 

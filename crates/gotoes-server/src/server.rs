@@ -6,19 +6,26 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, post};
+use axum::serve::Listener;
 use gotoes::{EventStore, HealthReporter};
+use gotoes_authorise::{OriginResolver, ReadScopeResolver, WriteScopeResolver};
+use http::request::Parts;
 
-use crate::routes::{Shared, append, append_batch, event, health, not_found, query, stream, wait};
-use crate::{RequestLimits, StreamSettings};
+use crate::gate::{Gate, Resolvers};
+use crate::routes::{
+    Observer, Shared, append, append_batch, event, health, not_found, query, stream, wait,
+};
+use crate::{CallerResolver, Observation, RequestLimits, StreamSettings, WriteTimeoutListener};
 
 /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
 /// (section 4), `POST /v1/events/batch` (section 5),
 /// `POST /v1/events/query` (section 6), the live stream
 /// `GET /v1/events/stream` (section 7), and `GET /v1/events/{seq}`,
 /// `GET /v1/events/wait/{seq}` and `GET /v1/health` (section 9). The
-/// health route reports the store's [`HealthReporter::health`]. The
-/// server has no authorisation: it stores the owner a request names and
-/// an empty origin, and reads and streams every event a request selects.
+/// health route reports the store's [`HealthReporter::health`]. Without
+/// [`Server::with_authorisation`] the server stores the owner a request
+/// names and an empty origin, and reads and streams every event a request
+/// selects.
 ///
 /// # Examples
 ///
@@ -43,7 +50,8 @@ pub struct Server<S> {
 }
 
 impl<S: EventStore + 'static> Server<S> {
-    /// The routes over `store`, with [`RequestLimits::default`].
+    /// The routes over `store`, with [`RequestLimits::default`],
+    /// [`StreamSettings::default`], no authorisation and no observer.
     #[must_use]
     pub fn new(store: Arc<S>) -> Self {
         Self {
@@ -51,6 +59,8 @@ impl<S: EventStore + 'static> Server<S> {
                 store,
                 limits: RequestLimits::default(),
                 stream: StreamSettings::default(),
+                authorisation: None,
+                observer: None,
             }),
         }
     }
@@ -58,28 +68,76 @@ impl<S: EventStore + 'static> Server<S> {
     /// The routes with `limits` in place of the limits they had.
     #[must_use]
     pub fn with_limits(self, limits: RequestLimits) -> Self {
-        Self::sharing(Shared {
-            store: Arc::clone(&self.shared.store),
-            limits,
-            stream: self.shared.stream.clone(),
-        })
+        self.changed(|shared| shared.limits = limits)
     }
 
     /// The routes with `settings` in place of the stream settings they
     /// had. The stream route reads the heartbeat interval and the maximum
-    /// duration of a connection. It does not read the write timeout,
-    /// which it does not enforce yet, or the query options: a stream's
-    /// query is the request's.
+    /// duration of a connection, and the write timeout, which
+    /// [`Server::write_timeout_listener`] applies to the connection's
+    /// writes.
     #[must_use]
     pub fn with_stream_settings(self, settings: StreamSettings) -> Self {
-        Self::sharing(Shared {
-            store: Arc::clone(&self.shared.store),
-            limits: self.shared.limits,
-            stream: settings,
-        })
+        self.changed(|shared| shared.stream = settings)
     }
 
-    fn sharing(shared: Shared<S>) -> Self {
+    /// The routes authorised by the four resolvers, in place of any given
+    /// before: every route but `GET /v1/health` resolves the caller with
+    /// `caller` (401 `unauthenticated` when it fails); the reads are
+    /// limited to the scope `read_scope` resolves, narrowed by the
+    /// request's filters and passed through its filter/map; an append's
+    /// owner, namespace and origin are set from the grant `write_scope`
+    /// resolves and the origin `origin` resolves; a batch is refused. A
+    /// refusal is 403 `forbidden`, and an event outside the read scope is
+    /// answered as one that does not exist. Go: `authorise.Client`, and
+    /// `sse.Config`'s `Subscriber` and `ReadScope`.
+    #[must_use]
+    pub fn with_authorisation<I, R, W, O>(
+        self,
+        caller: I,
+        read_scope: R,
+        write_scope: W,
+        origin: O,
+    ) -> Self
+    where
+        I: CallerResolver + 'static,
+        R: ReadScopeResolver<I::Caller> + 'static,
+        R::FilterMap: 'static,
+        W: WriteScopeResolver<I::Caller> + 'static,
+        O: OriginResolver<I::Caller> + 'static,
+    {
+        let gate: Arc<dyn Gate> = Arc::new(Resolvers {
+            caller,
+            read_scope,
+            write_scope,
+            origin,
+        });
+        self.changed(|shared| shared.authorisation = Some(gate))
+    }
+
+    /// The routes with `observer` in place of any given before: the stream
+    /// route calls it, on the task that serves the connection, for each
+    /// connection that reached its 200, with the request's head. It should
+    /// return at once. Go: `sse.Config.Observe`.
+    #[must_use]
+    pub fn with_observer<F>(self, observer: F) -> Self
+    where
+        F: Fn(&Parts, Observation) + Send + Sync + 'static,
+    {
+        let observer: Arc<Observer> = Arc::new(observer);
+        self.changed(|shared| shared.observer = Some(observer))
+    }
+
+    /// A server whose shared state is this one's with `change` made.
+    fn changed(self, change: impl FnOnce(&mut Shared<S>)) -> Self {
+        let mut shared = Shared {
+            store: Arc::clone(&self.shared.store),
+            limits: self.shared.limits,
+            stream: self.shared.stream.clone(),
+            authorisation: self.shared.authorisation.clone(),
+            observer: self.shared.observer.clone(),
+        };
+        change(&mut shared);
         Self {
             shared: Arc::new(shared),
         }
@@ -115,6 +173,17 @@ impl<S: EventStore + HealthReporter + 'static> Server<S> {
             .method_not_allowed_fallback(not_found)
             .with_state(self.shared)
     }
+
+    /// `listener`, whose connections fail a write or flush that has not
+    /// completed within the stream settings' write timeout, so that a
+    /// client that stops reading is disconnected and its stream's store
+    /// stream dropped. Serve the router with it:
+    /// `axum::serve(server.write_timeout_listener(listener), server.into_router())`.
+    /// Go: `sse.Config.WriteTimeout`.
+    #[must_use]
+    pub fn write_timeout_listener<L: Listener>(&self, listener: L) -> WriteTimeoutListener<L> {
+        WriteTimeoutListener::new(listener, self.shared.stream.write_timeout)
+    }
 }
 
 impl<S> Clone for Server<S> {
@@ -126,12 +195,16 @@ impl<S> Clone for Server<S> {
 }
 
 impl<S> fmt::Debug for Server<S> {
-    /// Writes the limits and the stream settings; the store is not written.
+    /// Writes the limits, the stream settings, and whether authorisation
+    /// and an observer are set; the store and the resolvers are not
+    /// written.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Server")
             .field("limits", &self.shared.limits)
             .field("stream_settings", &self.shared.stream)
+            .field("authorised", &self.shared.authorisation.is_some())
+            .field("observed", &self.shared.observer.is_some())
             .finish_non_exhaustive()
     }
 }

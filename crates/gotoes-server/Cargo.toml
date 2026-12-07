@@ -40,5 +40,6 @@ gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 # gotoes-client.
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-tokio = { workspace = true, features = ["macros", "net", "rt", "test-util", "time"] }
+# `io-util` for an in-memory pipe in the write timeout's tests.
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }

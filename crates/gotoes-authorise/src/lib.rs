@@ -53,4 +53,4 @@ pub use resolvers::{
     OriginFn, OriginResolver, ReadScopeFn, ReadScopeResolver, WriteScopeFn, WriteScopeResolver,
     origin_fn, read_scope_fn, write_scope_fn,
 };
-pub use write_scope::{EmptyScope, WriteGrant, WriteIntent};
+pub use write_scope::{EmptyOriginActor, EmptyScope, WriteGrant, WriteIntent};

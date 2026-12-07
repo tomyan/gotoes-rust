@@ -4,11 +4,13 @@
 
 use std::convert::Infallible;
 
-use gotoes::{EventMetadata, Filter, Origin, Owners, StoreError, StoreErrorKind};
+use gotoes::{
+    EncodedPayload, EventMetadata, EventParams, Filter, Origin, Owners, StoreError, StoreErrorKind,
+};
 use gotoes_authorise::{
-    EmptyScope, Error, EventFilterMap, FilterMapFn, NoFilterMap, OriginFn, OriginResolver,
-    ReadGrant, ReadScope, ReadScopeFn, ReadScopeResolver, WriteGrant, WriteIntent, WriteScopeFn,
-    WriteScopeResolver, filter_map_fn, origin_fn, read_scope_fn, write_scope_fn,
+    EmptyOriginActor, EmptyScope, Error, EventFilterMap, FilterMapFn, NoFilterMap, OriginFn,
+    OriginResolver, ReadGrant, ReadScope, ReadScopeFn, ReadScopeResolver, WriteGrant, WriteIntent,
+    WriteScopeFn, WriteScopeResolver, filter_map_fn, origin_fn, read_scope_fn, write_scope_fn,
 };
 use serde_json::value::RawValue;
 
@@ -112,4 +114,29 @@ fn given_only_public_items_then_closures_are_adapted_to_each_trait() {
     assert_eq!(grant.scope(), "carrier:north");
     let resolved = ready(origin.resolve_origin("carrier:north"));
     assert_eq!(resolved, Ok(Origin::new("carrier:north")));
+}
+
+#[test]
+fn given_only_public_items_then_a_grant_stamps_an_append_and_refuses_an_origin_without_an_actor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let grant = WriteGrant::new("carrier:north")?.with_namespace("quotes");
+    let data = RawValue::from_string(r#"{"price":"12.50"}"#.to_owned())?;
+    let params = EventParams::new(
+        "delivery",
+        "delivery-1",
+        EncodedPayload::new("quote_received_v1", data, Vec::new()),
+    )
+    .with_owner("carrier:spoofed");
+    let origin = Origin::new("user:7").with_agent("quote-feed");
+    let stamped: EventParams<EncodedPayload> = grant.stamp(params.clone(), origin.clone())?;
+    assert_eq!(stamped.owner.as_deref(), Some("carrier:north"));
+    assert_eq!(stamped.namespace.as_deref(), Some("quotes"));
+    assert_eq!(stamped.origin, origin);
+    let refusal: EmptyOriginActor = grant.stamp(params, Origin::new("")).expect_err("no actor");
+    assert_eq!(refusal.to_string(), "origin actor is required");
+    assert_eq!(refusal.kind(), StoreErrorKind::Other);
+    assert!(std::error::Error::source(&refusal).is_none());
+    let copied: EmptyOriginActor = refusal;
+    assert_eq!(format!("{copied:?}"), "EmptyOriginActor");
+    Ok(())
 }

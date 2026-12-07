@@ -13,19 +13,25 @@
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use futures_core::Stream;
 use gotoes::{Event, Seq, StoreError, StreamEvent};
 use gotoes_protocol::{ErrorBody, ErrorKind};
+use http::request::Parts;
 use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
 use super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use super::{LONGEST_WAIT, after};
 use crate::frame::{STREAM_END_FRAME, error_frame, start_frame};
 use crate::one_line::one_line;
-use crate::{HEARTBEAT_FRAME, NonZeroDuration, event_frame};
+use crate::routes::Observer;
+use crate::write_timeout::take_timed_out;
+use crate::{
+    CloseReason, HEARTBEAT_FRAME, NonZeroDuration, Observation, ObservationKind, event_frame,
+};
 
 /// The frames of one connection.
 pub(super) struct Frames<St> {
@@ -46,34 +52,111 @@ pub(super) struct Frames<St> {
     /// `gotoes.stream_end`.
     reached: bool,
     ended: bool,
+    /// The observer of the connection, until it is told the connection
+    /// closed.
+    observing: Option<Observing>,
+}
+
+/// The connection's limits, as the stream settings give them.
+pub(super) struct Timing {
+    pub(super) heartbeat: NonZeroDuration,
+    /// When the connection has been open for its maximum duration.
+    pub(super) closes_at: Instant,
+}
+
+/// An observer, with the head of the request it is told about.
+pub(super) struct Observing {
+    pub(super) observer: Arc<Observer>,
+    pub(super) head: Parts,
+}
+
+impl Observing {
+    fn observe(
+        &self,
+        kind: ObservationKind,
+        sequence: Option<Seq>,
+        close_reason: Option<CloseReason>,
+    ) {
+        (self.observer)(
+            &self.head,
+            Observation {
+                kind,
+                sequence,
+                close_reason,
+            },
+        );
+    }
 }
 
 impl<St> Frames<St> {
     /// The frames of a stream that starts after `start` (`None`: before
     /// the first event) and ends at `to_seq`, reading `events`, with a
-    /// heartbeat each `heartbeat` from now, until `closes_at`. A heartbeat
-    /// missed while the body was not read is sent once, and the next ones
-    /// keep their times, as Go's `time.Ticker` drops missed ticks.
+    /// heartbeat each `timing.heartbeat` from now, until
+    /// `timing.closes_at`. A heartbeat missed while the body was not read
+    /// is sent once, and the next ones keep their times, as Go's
+    /// `time.Ticker` drops missed ticks. The observer, if any, is told the
+    /// connection opened.
     pub(super) fn new(
         start: Option<Seq>,
         to_seq: Option<Seq>,
         events: St,
-        heartbeat: NonZeroDuration,
-        closes_at: Instant,
+        timing: &Timing,
+        observing: Option<Observing>,
     ) -> Self {
-        let interval = heartbeat.get().min(LONGEST_WAIT);
+        let interval = timing.heartbeat.get().min(LONGEST_WAIT);
         let mut heartbeat = tokio::time::interval_at(after(interval), interval);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        if let Some(observing) = &observing {
+            observing.observe(ObservationKind::ConnectionOpened, None, None);
+        }
         Self {
             start: Some(start_frame(start)),
             events: Box::pin(events),
             heartbeat,
-            closes_at,
-            closing: Box::pin(tokio::time::sleep_until(closes_at)),
+            closes_at: timing.closes_at,
+            closing: Box::pin(tokio::time::sleep_until(timing.closes_at)),
             to_seq,
             reached: reaches(start, to_seq),
             ended: false,
+            observing,
         }
+    }
+
+    /// Tells the observer, once, that the connection closed for `reason`.
+    fn close(&mut self, reason: CloseReason) {
+        self.ended = true;
+        if let Some(observing) = self.observing.take() {
+            observing.observe(ObservationKind::ConnectionClosed, None, Some(reason));
+        }
+    }
+
+    /// Tells the observer that a frame of `kind` (an event, at `seq`, or
+    /// a heartbeat) was handed to the HTTP server.
+    fn sent(&self, kind: ObservationKind, seq: Option<Seq>) {
+        if let Some(observing) = &self.observing {
+            observing.observe(kind, seq, None);
+        }
+    }
+}
+
+/// A response dropped before its end: closed by the maximum duration when
+/// it has passed; by the write timeout when `WriteTimeoutIo` ended the
+/// connection in this task; otherwise by the client.
+impl<St> Drop for Frames<St> {
+    fn drop(&mut self) {
+        // The record is taken whatever the reason, so that none is left.
+        let timed_out = take_timed_out();
+        if self.observing.is_none() {
+            return;
+        }
+        let reason = if Instant::now() >= self.closes_at {
+            CloseReason::MaxDuration
+        } else if timed_out {
+            CloseReason::WriteTimeout
+        } else {
+            CloseReason::RequestCancelled
+        };
+        self.close(reason);
     }
 }
 
@@ -97,17 +180,18 @@ where
             return Poll::Ready(Some(Ok(start)));
         }
         if Instant::now() >= this.closes_at || this.closing.as_mut().poll(context).is_ready() {
-            this.ended = true;
+            this.close(CloseReason::MaxDuration);
             return Poll::Ready(None);
         }
         if this.reached {
-            this.ended = true;
+            this.close(CloseReason::StreamEnded);
             return Poll::Ready(Some(Ok(Bytes::from_static(STREAM_END_FRAME))));
         }
         if let Poll::Ready(item) = this.events.as_mut().poll_next(context) {
-            return Poll::Ready(Some(Ok(this.frame_for(item))));
+            return this.frame_for(item);
         }
         if this.heartbeat.poll_tick(context).is_ready() {
+            this.sent(ObservationKind::HeartbeatSent, None);
             return Poll::Ready(Some(Ok(Bytes::from_static(HEARTBEAT_FRAME))));
         }
         Poll::Pending
@@ -115,17 +199,22 @@ where
 }
 
 impl<St> Frames<St> {
-    /// The frame for one item of the store's stream. Every frame but an
-    /// event frame is the last; an event at `to_seq` is the last event.
-    fn frame_for<E: StoreError>(&mut self, item: Option<Result<StreamEvent, E>>) -> Bytes {
+    /// Hands over the frame for one item of the store's stream. Every
+    /// frame but an event frame is the last, and closes the connection for
+    /// its reason; an event at `to_seq` is the last event.
+    fn frame_for<E: StoreError>(
+        &mut self,
+        item: Option<Result<StreamEvent, E>>,
+    ) -> Poll<Option<Result<Bytes, Infallible>>> {
         match frame_for(item) {
             Ok((frame, seq)) => {
                 self.reached = reaches(Some(seq), self.to_seq);
-                frame
+                self.sent(ObservationKind::EventSent, Some(seq));
+                Poll::Ready(Some(Ok(frame)))
             }
-            Err(last) => {
-                self.ended = true;
-                last
+            Err((last, reason)) => {
+                self.close(reason);
+                Poll::Ready(Some(Ok(last)))
             }
         }
     }
@@ -137,16 +226,25 @@ fn reaches(seq: Option<Seq>, to_seq: Option<Seq>) -> bool {
 }
 
 /// The event frame and the sequence of an event; or, as `Err`, the last
-/// frame: for an event that cannot be written, an error, or the end of the
-/// store's stream.
-fn frame_for<E: StoreError>(item: Option<Result<StreamEvent, E>>) -> Result<(Bytes, Seq), Bytes> {
+/// frame and why the connection closes: an event that cannot be written
+/// (Go's marshal error), an error of the read, or the end of the store's
+/// stream.
+fn frame_for<E: StoreError>(
+    item: Option<Result<StreamEvent, E>>,
+) -> Result<(Bytes, Seq), (Bytes, CloseReason)> {
     match item {
         Some(Ok(StreamEvent { event, .. })) => match written(&event) {
             Ok(frame) => Ok((frame, event.metadata.seq)),
-            Err(body) => Err(error_frame(&body)),
+            Err(body) => Err((error_frame(&body), CloseReason::MarshalError)),
         },
-        Some(Err(error)) => Err(error_frame(&store_error_body(&error, Request::Single))),
-        None => Err(Bytes::from_static(STREAM_END_FRAME)),
+        Some(Err(error)) => Err((
+            error_frame(&store_error_body(&error, Request::Single)),
+            CloseReason::StreamError,
+        )),
+        None => Err((
+            Bytes::from_static(STREAM_END_FRAME),
+            CloseReason::StreamEnded,
+        )),
     }
 }
 
