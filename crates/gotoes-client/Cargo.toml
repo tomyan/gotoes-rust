@@ -37,4 +37,7 @@ gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
 gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 hyper = { version = "1", features = ["server", "http1"] }
 time = { workspace = true, features = ["macros"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
+# `test-util` for `start_paused`: the client's tests run on Tokio's paused
+# clock (tests/client/main.rs), so that the waits they measure do not
+# depend on how loaded the machine is.
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "test-util", "time"] }
