@@ -1,12 +1,13 @@
-Commit: 54fea908d2c4d086b95cb492838b8b4ceac5f22d
+Commit: a55275fe237283c5dc9e095b0e7b3833541d246a
 Verdict: pass
 
 # Slice C3: test fidelity review
 
-Base `2da75c8`, reviewed commit `54fea90`, Go reference `gotoesdev/gotoes` at
-`d9c89c7`. Run: `CARGO_BUILD_JOBS=2 timeout 580 cargo test -p gotoes-server -p gotoes-authorise`
-at `54fea90`: every suite passes (gotoes-server unit 238, gotoes-authorise unit 100,
-integration and doc tests all ok).
+Base `2da75c8`, reviewed commit `a55275f` (first passed at `54fea90`; the changes since are
+reviewed in "Changes since 54fea90" below), Go reference `gotoesdev/gotoes` at `d9c89c7`.
+Run: `CARGO_BUILD_JOBS=2 timeout 580 cargo test -p gotoes-server -p gotoes-authorise -p gotoes-dev-server`
+at `a55275f`: every suite passes (gotoes-server unit 250, gotoes-authorise unit 100,
+gotoes-dev-server 3 and 1, integration and doc tests all ok).
 
 Paths are shortened as follows: `srv/` = `crates/gotoes-server/src/routes/`,
 `wt/` = `crates/gotoes-server/src/write_timeout/`, `auth/` = `crates/gotoes-authorise/src/`.
@@ -102,21 +103,52 @@ Nothing is missing or weakened.
 ## Rust tests asserting behaviour Go does not have
 
 None of these is unsupported: each is a protocol rule or a recorded choice in MAPPING area S
-C3 or `TIDY.md` "2026-12-07, slice C3". They are listed so the founder's open items are seen.
+C3 or `TIDY.md` "2026-12-07, slice C3". At `a55275f` the founder has decided items 2, 4, 5, 9
+and 12 as built.
 
 - Start frame under a grant and a filter/map (`srv/stream/authorised_tests.rs`: the
-  `latest_n` doubling, zero when nothing is kept, below the first kept event, 500 when the
-  filter/map fails in the start reads): protocol start frame, `TIDY.md` C3 item 5 (founder).
+  `latest_n` doubling, the reads stopping once the scope is read, the newer of two kept events,
+  below the first kept event, 500 when the filter/map fails in the start reads): protocol start frame, `TIDY.md` C3 item 5 (decided).
 - 403 for a failed write-scope or origin resolver
-  (`given_a_write_scope_or_origin_resolver_that_fails_...`): `TIDY.md` C3 item 2 (founder,
-  open). Empty scope text `scope is required` matches `authorise/client.go:106`.
+  (`given_a_write_scope_or_origin_resolver_that_fails_...`): `TIDY.md` C3 item 2 (decided). Empty scope text `scope is required` matches `authorise/client.go:106`.
 - 401 on every route before the body is read; health without a caller; wait with no scope
   (`TIDY.md` C3 items 4 and 6).
 - `wt/tests.rs`: the deadline held from the first stalled write until a flush completes
   (`given_a_reader_that_takes_a_few_bytes_at_a_time_...`), which differs from Go's per-frame
-  deadline (`sse/writer.go`): `TIDY.md` C3 item 9 (founder, open). The task-id record of a timed
+  deadline (`sse/writer.go`): `TIDY.md` C3 item 9 (decided). The task-id record of a timed
   out write and `srv/stream/hardening_tests.rs::given_a_connection_ended_by_the_write_timeout_...`:
   `TIDY.md` C3 item 14.
 - Filter/map failure on the first event of a query answered 500 rather than an error line
   (`given_a_filter_map_that_fails_on_the_first_event_when_querying_...`): MAPPING area S C3,
   "Reads" paragraph.
+
+## Changes since 54fea90
+
+`git diff 54fea90 a55275f` changes no test that ports a Go test listed above; every row of the
+tables stands. The changes:
+
+- Removed: `srv/stream/hardening_tests.rs::given_the_end_of_the_stores_stream_or_its_error_then_the_close_reason_says_so`
+  (not a port of a Go test). Its behaviour, `StreamEnded` at the end of the store's stream, is
+  asserted by `srv/stream/close_reason_tests.rs::given_the_stores_stream_ends_then_the_connection_closes_as_stream_ended`.
+  Nothing is lost.
+- Added, `srv/stream/close_reason_tests.rs`: `StreamEnded`, `StreamError`, `MarshalError`
+  (sequence above the maximum, schema type with a line break), `MaxDuration` when a write timeout
+  follows the maximum duration (Go's `contextOrStreamCloseReason` reads the deadline first,
+  `sse/handler.go`), the observer kept when stream settings are given after it, and frames handed
+  over whole. Supported by MAPPING area S C3, the `CloseReason` and `with_observer` rows.
+- Added, `srv/stream/authorised_tests.rs`: the reads of a start from now stop once the scope is
+  read (`latest_n` 1, 2, 4, then the live query), and the start frame is the newer of two kept
+  events. MAPPING area S C3 "GET /v1/events/stream" (rewritten in this diff) and `TIDY.md` C3
+  item 5 (decided).
+- Added, `srv/authorised_read_tests.rs`: a read by sequence that the store answers with another
+  event is 404. Supported by Go: `authorise/client.go:155` (`event.Metadata.Seq != sequence`).
+- Added, `wt/tests.rs`: the record list (old records removed, only the task's own record taken,
+  once), a shutdown that cannot complete fails `TimedOut` at the timeout, and
+  `is_write_vectored` passed through. MAPPING's `WriteTimeoutListener` row (now naming shutdown)
+  and `TIDY.md` C3 item 14.
+- Added, `crates/gotoes-dev-server/src/tests.rs`: the binary's listener times out writes at the
+  default write timeout. MAPPING's `sse.DefaultWriteTimeout` row.
+- Added, `srv/visible/tests.rs`: a store's error that holds a Go error is passed through as it is
+  (`event with sequence 9 not found`). Store error passthrough of earlier slices.
+
+No added test asserts behaviour that no Go test, Go source, MAPPING row or TIDY item supports.
