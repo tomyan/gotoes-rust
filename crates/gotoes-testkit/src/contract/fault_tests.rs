@@ -26,7 +26,7 @@ type Reader = Faulty<false, true>;
 type Run<F> = for<'a> fn(&'a F) -> Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 /// The name of the threads a case runs on in [`failure`]: its own thread
-/// and the runtime's workers.
+/// and the runtime's threads, its workers and its blocking pool.
 const CASE_THREAD: &str = "contract-case";
 
 /// Installs, once in the process, a panic hook that writes a panic on a
@@ -36,7 +36,10 @@ const CASE_THREAD: &str = "contract-case";
 /// hook resolves a backtrace of this binary for each panic: about 70 ms of
 /// processor time against 3 ms for the whole test (measured for slice T13
 /// on `from_the_beginning_refuses_ignored_filters`). What a test asserts is
-/// unchanged: it reads the panic's message, which [`failure`] returns.
+/// unchanged: [`failure`] still returns the panic's message, or `None`. The
+/// hook writes to standard error directly, so a plain `cargo test` shows
+/// these lines for tests that pass; nextest, which the gate runs, keeps
+/// them with the test's output.
 fn quiet_case_panics() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
