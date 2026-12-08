@@ -113,8 +113,9 @@ fn cluster_socket() -> PathBuf {
 }
 
 /// Settings that reach the run's cluster through a relay on `port` of the
-/// loopback address. A new configuration: `host` adds a host to those a
-/// configuration has, and the cluster's is its Unix socket.
+/// loopback address, with the deadline of a connection
+/// ([`CONNECT_DEADLINE`]). A new configuration: `host` adds a host to
+/// those a configuration has, and the cluster's is its Unix socket.
 fn relayed_config(port: u16) -> Config {
     let cluster = cluster_config();
     let mut relayed = Config::new();
@@ -122,7 +123,8 @@ fn relayed_config(port: u16) -> Config {
         .host("127.0.0.1")
         .port(port)
         .user(cluster.get_user().expect("the cluster's user"))
-        .dbname("postgres");
+        .dbname("postgres")
+        .connect_timeout(CONNECT_DEADLINE);
     relayed
 }
 
