@@ -1,0 +1,203 @@
+//! The store's `Health` before `start` and after `close`, and the health
+//! change handler: when it is called, that nothing in the store waits for
+//! it, that a call carries the latest `Health`, and that it may close the
+//! store. Go: `health_lifecycle_test.go` and `health_callback_test.go`,
+//! whose degraded store is a store on read-only connections here, where Go
+//! uses a declared replica (phase G).
+
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
+
+use gotoes::{HealthCondition, HealthReporter, HealthState};
+use time::OffsetDateTime;
+
+use super::{
+    Kept, LiveTable, Reporting, WINDOW, await_conditions, conditions_of, reporting, start,
+};
+use crate::Store;
+use crate::database_tests::read_tests::hold;
+
+const READ_ONLY: &str = "-c default_transaction_read_only=on";
+
+// Go: TestHealth_GivenAStoreNotStarted_ThenItIsFailedWithConditionNotStartedSinceTheStoreWasBuilt,
+// and `var _ gotoes.HealthReporter = (*postgresstore.Store)(nil)`.
+#[tokio::test]
+async fn given_a_store_not_started_then_it_is_failed_with_not_started_since_it_was_built() {
+    let table = LiveTable::new().await;
+    let before = OffsetDateTime::now_utc();
+    let store = crate::PostgresStore::new(
+        crate::database_tests::cluster_config(),
+        tokio_postgres::NoTls,
+        table.table.clone(),
+    );
+    let health = HealthReporter::health(&store);
+    assert_eq!(health.state, HealthState::Failed);
+    assert_eq!(conditions_of(&health), [HealthCondition::NotStarted]);
+    assert!(
+        health.since >= before,
+        "since {} is before {before}",
+        health.since
+    );
+    assert_eq!(health.reasons[0].since, health.since);
+}
+
+// Go: TestHealth_GivenAStartedStore_WhenItIsClosed_ThenItIsFailedWithConditionClosedAndOnHealthChangeIsNotCalled
+#[tokio::test]
+async fn given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_and_the_handler_is_not_called()
+ {
+    let table = LiveTable::new().await;
+    let reporting = reporting(&table, None, None);
+    start(&reporting.store).await.expect("the store starts");
+    assert_eq!(reporting.store.current_health().state, HealthState::Ok);
+    reporting.clock.advance(Duration::from_secs(3));
+    let before = reporting.clock_now();
+    reporting.store.close().await;
+    let health = reporting.store.current_health();
+    assert_eq!(
+        (health.state, conditions_of(&health)),
+        (HealthState::Failed, vec![HealthCondition::Closed])
+    );
+    assert!(
+        health.since >= before,
+        "since {} is before close at {before}",
+        health.since
+    );
+    tokio::time::sleep(WINDOW).await;
+    assert!(
+        reporting.changes.all().is_empty(),
+        "{:?}",
+        reporting.changes.all()
+    );
+}
+
+// Go: TestHealth_GivenAStoreClosedBeforeStart_ThenItIsFailedWithConditionClosed
+#[tokio::test]
+async fn given_a_store_closed_before_start_then_it_is_failed_with_closed() {
+    let table = LiveTable::new().await;
+    table.store.close().await;
+    assert_eq!(
+        conditions_of(&table.store.current_health()),
+        [HealthCondition::Closed]
+    );
+}
+
+// Go: TestHealth_WhenACallerChangesTheReasonsItWasGiven_ThenTheStoresHealthIsUnchanged
+#[tokio::test]
+async fn when_a_caller_changes_the_reasons_it_was_given_then_the_stores_health_is_unchanged() {
+    let table = LiveTable::new().await;
+    let mut given = table.store.current_health();
+    given.reasons[0].detail = "changed by the caller".to_owned();
+    assert_ne!(
+        table.store.current_health().reasons[0].detail,
+        "changed by the caller"
+    );
+}
+
+impl Reporting {
+    /// The store's clock's wall time.
+    fn clock_now(&self) -> OffsetDateTime {
+        gotoes::Clock::now(&self.clock)
+    }
+}
+
+/// A store on read-only connections, which `start` reports degraded, whose
+/// health change handler runs `handle` with the store; not started.
+fn degraded_with_handler(
+    table: &LiveTable,
+    mut handle: impl FnMut(&Store<deadpool_postgres::Pool, gotoes_testkit::ManualClock>, gotoes::Health)
+    + Send
+    + 'static,
+) -> Arc<Store<deadpool_postgres::Pool, gotoes_testkit::ManualClock>> {
+    let reached: Arc<OnceLock<Weak<Store<_, _>>>> = Arc::default();
+    let reaching = Arc::clone(&reached);
+    let store = reporting(table, Some(READ_ONLY), None)
+        .store
+        .with_health_change_handler(move |health| {
+            if let Some(store) = reaching.get().and_then(Weak::upgrade) {
+                handle(&store, health);
+            }
+        });
+    let store = Arc::new(store);
+    let _ = reached.set(Arc::downgrade(&store));
+    store
+}
+
+// Go: TestOnHealthChange_WhenTheCallbackClosesTheStore_ThenCloseReturnsAndNoFurtherCallIsMade
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn when_the_handler_closes_the_store_then_close_returns_and_no_further_call_is_made() {
+    let table = LiveTable::new().await;
+    let calls = Kept::new();
+    let mut record = calls.handler();
+    let store = degraded_with_handler(&table, move |store, health| {
+        record(health.state);
+        tokio::runtime::Handle::current().block_on(store.close());
+    });
+    start(&store).await.expect("the store starts");
+    assert_eq!(calls.at_least(1).await, [HealthState::Degraded]);
+    let closed = await_conditions(&store, &[HealthCondition::Closed]).await;
+    assert_eq!(closed.state, HealthState::Failed);
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(calls.all().len(), 1, "{:?}", calls.all());
+}
+
+// Go: TestOnHealthChange_GivenACallbackThatBlocks_ThenHealthAndCloseDoNotWaitForIt
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_handler_that_blocks_then_health_and_close_do_not_wait_for_it() {
+    let table = LiveTable::new().await;
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let calls = Kept::new();
+    let mut record = calls.handler();
+    let store = degraded_with_handler(&table, move |_, _| {
+        record(());
+        let _ = released.recv_timeout(Duration::from_secs(5));
+    });
+    start(&store).await.expect("the store starts");
+    calls.at_least(1).await;
+    assert_eq!(store.current_health().state, HealthState::Degraded);
+    let closed = tokio::time::timeout(Duration::from_secs(1), store.close()).await;
+    assert!(closed.is_ok(), "close waited for the blocked handler");
+    let _ = release.send(());
+}
+
+// Go: TestOnHealthChange_GivenSeveralChangesDuringACall_ThenTheNextCallCarriesTheLatestHealth:
+// while the first call (the start's Degraded) blocks, a refused fill adds
+// a source to `writes_refused`, and the hole it stops at is reported
+// 30 s later on the store's clock; the next call carries that latest
+// Health and none of those between.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_several_changes_during_a_call_then_the_next_call_carries_the_latest_health() {
+    let table = LiveTable::new().await;
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let calls = Kept::new();
+    let mut record = calls.handler();
+    let reporting = reporting(&table, Some(READ_ONLY), None);
+    let clock = reporting.clock.clone();
+    let mut first = true;
+    let store = reporting.store.with_health_change_handler(move |health| {
+        record(health);
+        if std::mem::take(&mut first) {
+            let _ = released.recv_timeout(Duration::from_secs(5));
+        }
+    });
+    start(&store).await.expect("the store starts");
+    calls.at_least(1).await;
+    let _held = hold(&table.table, "in-flight", "delivery-1").await;
+    table.append("committed").await;
+    let refused = super::polled(|| {
+        let health = store.current_health();
+        health.reasons[0].detail.contains("fill").then_some(health)
+    });
+    assert!(refused.await.is_some(), "the refused fill is recorded");
+    clock.advance(Duration::from_secs(30));
+    let latest = await_conditions(
+        &store,
+        &[HealthCondition::HoleOpen, HealthCondition::WritesRefused],
+    )
+    .await;
+    release.send(()).expect("the first call waits");
+    let all = calls.at_least(2).await;
+    assert_eq!(all[1], latest);
+    assert_ne!(all[0], all[1]);
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(calls.all().len(), 2, "{:?}", calls.all());
+}

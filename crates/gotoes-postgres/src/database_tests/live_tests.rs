@@ -3,12 +3,17 @@
 //! above each names the Go test it was ported from, or says that it has
 //! none. Go's contract suites run on the store in `kit_tests.rs`.
 
+mod checkpoint_report_tests;
 mod close_tests;
 mod failure_tests;
+mod health_change_tests;
+mod health_tests;
 mod lifecycle_tests;
 mod ordering_tests;
 mod reader_tests;
 mod recovery_tests;
+mod reports_tests;
+mod retry_tests;
 mod settings_tests;
 mod start_rule_tests;
 mod stream_tests;
@@ -270,4 +275,194 @@ async fn no_listening_backend(table: &LiveTable) {
     })
     .await;
     assert!(closed.is_ok(), "a LISTEN connection is still open");
+}
+
+/// What a store hands one of its handlers, kept in order.
+struct Kept<T>(Arc<Mutex<Vec<T>>>);
+
+impl<T: Clone + Send + 'static> Kept<T> {
+    fn new() -> Self {
+        Self(Arc::default())
+    }
+
+    /// A handler that keeps each value.
+    fn handler(&self) -> impl FnMut(T) + Send + 'static {
+        let kept = Arc::clone(&self.0);
+        move |value| kept.lock().expect("lock").push(value)
+    }
+
+    fn all(&self) -> Vec<T> {
+        self.0.lock().expect("lock").clone()
+    }
+
+    /// Every value kept, once there are at least `count`, which must come
+    /// within [`BACK_OFF_ASKED`].
+    async fn at_least(&self, count: usize) -> Vec<T> {
+        let enough = || Some(self.all()).filter(|all| all.len() >= count);
+        polled(enough)
+            .await
+            .unwrap_or_else(|| panic!("{count} values within {BACK_OFF_ASKED:?}"))
+    }
+}
+
+/// The first `Some` that `look` gives, looking every 5 ms for at most
+/// [`BACK_OFF_ASKED`].
+async fn polled<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
+    tokio::time::timeout(BACK_OFF_ASKED, async {
+        loop {
+            if let Some(found) = look() {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .ok()
+}
+
+/// A store on a manual clock, and what it hands its two handlers.
+struct Reporting {
+    store: Store<Pool, gotoes_testkit::ManualClock>,
+    clock: gotoes_testkit::ManualClock,
+    failures: Kept<crate::ReaderFailure>,
+    changes: Kept<gotoes::Health>,
+}
+
+/// A store on `table` and a manual clock, whose connections set `options`
+/// and log in as `user`, with no handler; not started.
+fn clocked_store(
+    table: &LiveTable,
+    options: Option<&str>,
+    user: Option<&str>,
+) -> (
+    Store<Pool, gotoes_testkit::ManualClock>,
+    gotoes_testkit::ManualClock,
+) {
+    let mut config = cluster_config();
+    if let Some(options) = options {
+        config.options(options);
+    }
+    if let Some(user) = user {
+        config.user(user);
+    }
+    let pool = Pool::builder(Manager::new(config, NoTls))
+        .max_size(4)
+        .runtime(Runtime::Tokio1)
+        .build()
+        .expect("build a pool");
+    let clock = gotoes_testkit::ManualClock::default();
+    let store = Store::from_source(pool, cluster_config(), NoTls, table.table.clone())
+        .with_clock(clock.clone());
+    (store, clock)
+}
+
+/// [`clocked_store`] with both handlers kept.
+fn reporting(table: &LiveTable, options: Option<&str>, user: Option<&str>) -> Reporting {
+    let (store, clock) = clocked_store(table, options, user);
+    let (failures, changes) = (Kept::new(), Kept::new());
+    let store = store
+        .with_reader_failure_handler(failures.handler())
+        .with_health_change_handler(changes.handler());
+    Reporting {
+        store,
+        clock,
+        failures,
+        changes,
+    }
+}
+
+/// A connection holding `table` locked in a transaction, until it runs
+/// `ROLLBACK` or `COMMIT`. Go: `lockTable`.
+async fn lock_table(table: &LiveTable) -> Client {
+    let client = connect().await;
+    client
+        .batch_execute(&format!(
+            "BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
+            table.table
+        ))
+        .await
+        .expect("lock the table");
+    client
+}
+
+/// A new role that may log in and read `table` and nothing more. Go:
+/// `selectOnlyRole`.
+async fn select_only_role(table: &LiveTable) -> TableName {
+    let role = super::fresh_table_name("role_");
+    table
+        .execute(&format!(
+            "CREATE ROLE {role} LOGIN; GRANT SELECT ON {{table}} TO {role}"
+        ))
+        .await;
+    role
+}
+
+/// The conditions of `health`'s reasons, in order.
+fn conditions_of(health: &gotoes::Health) -> Vec<gotoes::HealthCondition> {
+    health
+        .reasons
+        .iter()
+        .map(|reason| reason.condition)
+        .collect()
+}
+
+/// `store`'s health, once its conditions are `conditions`, which must come
+/// within [`BACK_OFF_ASKED`]. Go: `awaitConditions`, without its check of
+/// the last handler call, which the tests make themselves.
+async fn await_conditions<S, C>(
+    store: &Store<S, C>,
+    conditions: &[gotoes::HealthCondition],
+) -> gotoes::Health {
+    let health =
+        || Some(store.current_health()).filter(|health| conditions_of(health) == conditions);
+    polled(health).await.unwrap_or_else(|| {
+        panic!(
+            "conditions {conditions:?}; got {:?}",
+            store.current_health()
+        )
+    })
+}
+
+/// More rows than a checkpoint interval, so that the checkpoint is due.
+const PAST_THE_INTERVAL: i64 = 1001;
+
+/// Lets `role` insert into `table`, its identity sequence included.
+async fn grant_insert(table: &LiveTable, role: &crate::TableName) {
+    table
+        .execute(&format!(
+            "GRANT INSERT ON {{table}} TO {role};
+             DO $$ BEGIN EXECUTE format('GRANT USAGE ON SEQUENCE %s TO {role}', pg_get_serial_sequence('{{table}}', 'seq')); END $$"
+        ))
+        .await;
+}
+
+/// The checkpoint rows in `table`.
+async fn checkpoint_rows(table: &LiveTable) -> i64 {
+    let sql = format!(
+        "SELECT COUNT(*) FROM {} WHERE aggregate_type = 'watermark'",
+        table.table
+    );
+    table
+        .client
+        .query_one(&sql, &[])
+        .await
+        .expect("count")
+        .get(0)
+}
+
+/// The events of a historical query of `store` read to its end.
+async fn read_all<S, C>(store: &crate::Store<S, C>) -> usize
+where
+    S: crate::ConnectionSource + Clone + 'static,
+    C: gotoes::Clock + Clone + 'static,
+{
+    let mut stream = store
+        .query_events(Vec::new(), QueryOptions::default())
+        .await;
+    let mut read = 0;
+    while let Some(item) = poll_next(&mut stream).await {
+        item.expect("an event");
+        read += 1;
+    }
+    read
 }
