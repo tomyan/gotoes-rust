@@ -51,6 +51,15 @@ const WINDOW: Duration = Duration::from_millis(300);
 /// 10 s a test has.
 const BACK_OFF_ASKED: Duration = Duration::from_secs(5);
 
+/// How long a test waits for a handler call or a health it expects: the
+/// failure behind it comes within a poll or two here, and the call within
+/// a hop to the blocking pool, so 2 s is twice [`DELIVERY`]. It is shorter
+/// than [`BACK_OFF_ASKED`] because a store whose handlers are never called,
+/// which a broken handler slot gives, fails about thirty tests on this
+/// wait at once, and at 5 s each the whole run outlasted the mutation
+/// gate's 28 s for it (`.cargo/mutants.toml`).
+const REPORTED: Duration = Duration::from_secs(2);
+
 /// The back-offs the reader and the listener have asked `clock` for, once
 /// there are at least `count`, in the order asked: every sleep whose length
 /// is one of the retry delays (1 s doubling to a minute). The store's other
@@ -307,19 +316,19 @@ impl<T: Clone + Send + 'static> Kept<T> {
     }
 
     /// Every value kept, once there are at least `count`, which must come
-    /// within [`BACK_OFF_ASKED`].
+    /// within [`REPORTED`].
     async fn at_least(&self, count: usize) -> Vec<T> {
         let enough = || Some(self.all()).filter(|all| all.len() >= count);
         polled(enough)
             .await
-            .unwrap_or_else(|| panic!("{count} values within {BACK_OFF_ASKED:?}"))
+            .unwrap_or_else(|| panic!("{count} values within {REPORTED:?}"))
     }
 }
 
 /// The first `Some` that `look` gives, looking every 5 ms for at most
-/// [`BACK_OFF_ASKED`].
+/// [`REPORTED`].
 async fn polled<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
-    tokio::time::timeout(BACK_OFF_ASKED, async {
+    tokio::time::timeout(REPORTED, async {
         loop {
             if let Some(found) = look() {
                 return found;
@@ -418,7 +427,7 @@ fn conditions_of(health: &gotoes::Health) -> Vec<gotoes::HealthCondition> {
 }
 
 /// `store`'s health, once its conditions are `conditions`, which must come
-/// within [`BACK_OFF_ASKED`]. Go: `awaitConditions`, without its check of
+/// within [`REPORTED`]. Go: `awaitConditions`, without its check of
 /// the last handler call, which the tests make themselves.
 async fn await_conditions<S, C>(
     store: &Store<S, C>,

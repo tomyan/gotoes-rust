@@ -196,3 +196,15 @@ fn given_a_checkpoint_problem_alone_then_the_next_crossing_is_at_its_five_minute
         (HealthCondition::ReaderFailing, began.wall)
     );
 }
+
+// No Go test: the tracker's `Debug` shows the `Health` it last published.
+#[test]
+fn given_a_tracker_then_its_debug_shows_the_health_last_published() {
+    let tracker = started();
+    let shown = format!("{tracker:?}");
+    let published = format!("{:?}", tracker.current());
+    assert!(
+        shown.starts_with("HealthTracker") && shown.contains(&published),
+        "{shown}"
+    );
+}
