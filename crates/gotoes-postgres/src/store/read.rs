@@ -60,10 +60,7 @@ impl<S, C: Clock> Store<S, C> {
     /// Both readings of the store's clock: for the persisted watermark's
     /// methods, and the time of what the store's health records.
     pub(crate) fn timestamp(&self) -> Timestamp {
-        Timestamp {
-            wall: self.parts.clock.now(),
-            monotonic: self.parts.clock.instant(),
-        }
+        Timestamp::read(&self.parts.clock)
     }
 }
 
