@@ -1,5 +1,55 @@
-Commit: 7ab369da35f5445ace1a4b35ad5f4a8a460bc0e5
+Commit: cb03ab68a57799d65cf52d9cb7d33ace5ede2004
 Verdict: pass
+
+# Adversary review, slice T17, round 2 (confirm pass)
+
+Base: 8f08b83713fb9b9e0f57e1220b7169d764136be8. Round 1 reviewed 7ab369d
+(verdict pass); its attempts follow below, unchanged.
+
+Since round 1, `git diff 7ab369d cb03ab6` changes, outside `reviews/`,
+only `TIDY.md` (B7 recorded as "2026-12-08, slice T17" item 8, B5b as
+item 9) and `database_tests::relayed_config`, which now sets
+`.connect_timeout(CONNECT_DEADLINE)` (e953221). No library code changed, so
+round 1's library variants (A1 to A5, B1 to B8) meet the same code and the
+same tests, except the one test that goes through `relayed_config`.
+
+Worked in a scratch worktree at cb03ab6 with its own `CARGO_TARGET_DIR`,
+running `cargo nextest run -p gotoes-postgres --no-fail-fast` under a
+timeout. The unchanged commit passes all 829 tests (9.9 s).
+
+### D0b at HEAD: the relay refuses every connection after the pool's first one (caught)
+
+The same diff as round 1's D0b (below), applied to `relay_one`. Caught by
+`cancel_tests::given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server`
+(828 passed, 1 failed). The connect deadline does not let a cancel request
+that never arrives through.
+
+### D0c: the relay accepts every later connection and never forwards it (caught)
+
+```diff
+--- src/database_tests.rs, relay_one
++    static SEEN: AtomicU64 = AtomicU64::new(0);
++    if delay > Duration::ZERO && SEEN.fetch_add(1, Ordering::SeqCst) >= 1 { std::future::pending::<()>().await; }
+```
+
+A cancel request that connects but hangs, the case a deadline could hide
+behind. Caught by the same test (828 passed, 1 failed, in 5.4 s).
+
+### B7 at HEAD (passed, class a, outside the slice)
+
+Round 1's B7 diff on `WithTls::cancel` still passes all 829 tests at HEAD.
+`WithTls::cancel` is unchanged from the base and the slice changes no
+behaviour, so, as the lead holds, it is outside the slice's scope and does
+not count against this verdict. It is recorded in `TIDY.md` ("2026-12-08,
+slice T17", item 8) with the test that would refuse it.
+
+### Round-2 verdict
+
+No wrong implementation of class (a) or (b) in the slice's scope passes at
+cb03ab6. The only in-scope survivor is B5b, class (c), recorded in
+`TIDY.md` item 9. Round 1's verdict holds: pass.
+
+---
 
 # Adversary review, slice T17, round 1
 

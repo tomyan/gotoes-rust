@@ -1,22 +1,31 @@
-Commit: 7ab369da35f5445ace1a4b35ad5f4a8a460bc0e5
+Commit: cb03ab68a57799d65cf52d9cb7d33ace5ede2004
 Verdict: pass
 
-# Slice T17: test fidelity review
+# Slice T17: test fidelity review, second pass
 
-Base 8f08b83713fb9b9e0f57e1220b7169d764136be8, reviewed 7ab369da35f5445ace1a4b35ad5f4a8a460bc0e5. Go reference: `/home/user/gotoes/postgresstore/*_test.go` at d9c89c7.
+Base 8f08b83713fb9b9e0f57e1220b7169d764136be8, reviewed cb03ab68a57799d65cf52d9cb7d33ace5ede2004. Go reference: `/home/user/gotoes/postgresstore/*_test.go` at d9c89c7. First review: 7ab369da35f5445ace1a4b35ad5f4a8a460bc0e5, verdict pass.
 
-The slice is a tidy, so the question is whether every test of `gotoes-postgres` that existed at the base still exists at HEAD with the same inputs and assertions.
+## Change since the first review
 
-## Method
+`git diff 7ab369d HEAD` touches `crates/gotoes-postgres/src/database_tests.rs`, `TIDY.md` and the `reviews/T17/` reports. No other file under `crates/` changed.
 
-- `git grep -c '#\[tokio::test\|#\[test\]'` over `crates/gotoes-postgres`: 828 at the base, 829 at HEAD.
-- Test function names compared at both commits: the only difference is the added `given_a_manual_clock_then_both_readings_are_the_clocks_own`. No test was removed or renamed.
-- Every `Test...` Go name cited in `crates/gotoes-postgres`, paired with the Rust file that cites it: the two lists are identical at both commits (330 citations, 213 distinct Go tests). The `query_stream` to `store_stream` move is a 100% rename, and none of its tests changed.
-- Assertion lines (`assert*!`, `expect_err`, `panic!`): 2411 at the base, 2412 at HEAD. Each changed assertion line in `git diff 8f08b83 HEAD -- crates/gotoes-postgres` was read (listed below).
-- Every changed helper was read against the one it replaces (listed below).
-- `cargo nextest run -p gotoes-postgres` at HEAD (CARGO_BUILD_JOBS=4): 829 run, 829 passed.
+- e953221 (`test:`): `database_tests::relayed_config` now sets `.connect_timeout(CONNECT_DEADLINE)` (5 s, the same deadline `cluster_config` gives), and its doc comment says so. This answers the first review's finding 3, which the commit message cites as finding 5. `relayed_config` is used by the slow-relay cancel test (`store_append_tests/cancel_tests.rs`), the counting relay of `read_tests/watermark_read_tests.rs` and `live_tests/reader_tests.rs`. The change adds a deadline to connecting through the relay, and it changes no test input or assertion: the diff under `crates/` has no `assert*!`, `expect_err`, `panic!` or test attribute line. Status: accepted. It is a stricter bound, not a weakening.
+- cb03ab6: `TIDY.md` only (who owns each item, the 5 s connect deadline in item 3, and new items 8 and 9 from the adversary review). There is no test or library change.
 
-## Helper changes checked
+## Checks at HEAD
+
+- Test count in `crates/gotoes-postgres`: 829, the same as at 7ab369d.
+- Go test citations and the files that hold them are unchanged since 7ab369d, because no test file other than `database_tests.rs` changed, and that file's change is in a helper.
+- `CARGO_BUILD_JOBS=4 timeout 580 cargo nextest run -p gotoes-postgres`: 829 run, 829 passed, none timed out.
+
+## Findings
+
+1. Missing: none. Weakened: none.
+2. The first review's findings stand: the slow-relay cancel test now goes through its relay (finding 2), and the added test `reader_problem::tests::given_a_manual_clock_then_both_readings_are_the_clocks_own` is supported by the Go source and the recorded decisions (finding 4).
+3. The first review's finding 3 (no connect deadline in `relayed_config`) is fixed by e953221.
+4. No Rust test asserts behaviour that no Go test or Go source supports.
+
+## Helper changes checked (from the first review, still current)
 
 | Change | Before | After | Effect on assertions |
 |---|---|---|---|
@@ -32,21 +41,12 @@ The slice is a tidy, so the question is whether every test of `gotoes-postgres` 
 | Drop tests: `await_lock_wait_of(pid)` (drop_read_tests x2, drop_tests notify) | Waited for any client backend waiting on a lock whose statement named `pg_get_serial_sequence`, `pg_constraint` or `pg_notify` | Waits for the lock wait of the session that runs the append. `pid` is read from `table.client` with `pg_backend_pid()`, and `AppendTable::append` runs on that same client. | The match is narrower, and the assertions on the statement text (`assert_eq!` / `starts_with`) are unchanged. Stricter, not looser. |
 | `kit_tests` `Store` alias renamed `KitStore` | | | None. |
 
-## Findings
 
-1. Missing: none. Weakened: none.
-2. The cancel test `given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server` was weaker at the base than it claimed, and HEAD fixes this. The base appended `127.0.0.1:<relay>` to the cluster's settings after the Unix socket, and the driver tries hosts in order, so its connections never went through the relay. HEAD's `relayed_config` connects only through the relay (TIDY.md "2026-12-08, slice T17" item 3).
-3. Observation, not a weakening: `relayed_config` has no `connect_timeout`. The cancel test's old settings inherited the 5 s `CONNECT_DEADLINE` from `cluster_config`, and its pool now connects through the relay with no connect deadline of its own. The 5 s pool wait does not bound connection creation. Nextest's 10 s kill still bounds the test, and the earlier `relayed_config` in reader_tests had no connect timeout either. Consider adding `.connect_timeout(CONNECT_DEADLINE)` to `relayed_config`, in line with the rule that every wait has a deadline.
-4. Added test `reader_problem::tests::given_a_manual_clock_then_both_readings_are_the_clocks_own`: it is supported.
-   - What it asserts: `Timestamp::read(&clock)` takes its wall reading from `clock.now()` and its monotonic reading from `clock.instant()`, on a `ManualClock` moved 90 s ahead so that neither reading can equal the system clock.
-   - Go source: Go's `time.Now()` gives one value that carries both the wall and the monotonic reading, so both readings come from the same source.
-   - Rust decisions: the store's clock stands in for `time.Now()` (founder decision 6), and decision 29 keeps both readings. So both readings coming from the given clock is the Rust form of Go's single source. TIDY.md "2026-12-07, slice E6" item 16 records the gap this test closes.
-   - No Go test covers it, and its comment cites the decision and the TIDY item rather than claiming a Go test. It asserts nothing beyond what the Go source and the recorded decisions support.
-5. No other Rust test asserts new behaviour. The only other non-test change, `Store::timestamp` calling `Timestamp::read`, keeps the same readings.
+`relayed_config` at HEAD also sets `connect_timeout(CONNECT_DEADLINE)` (e953221).
 
 ## Go tests and their status
 
-Every Go test cited by name in `crates/gotoes-postgres`, with the Rust files that cite it at HEAD. Each Go test has the same files at the base and at HEAD, and the tests in those files are unchanged or changed only as the helper table above records. The other Go tests in `postgresstore` are cited nowhere in this crate at either commit. They are ported in other crates (for example `gotoes-testkit`) or recorded in `MAPPING.md`, and this slice changes none of them.
+The table from the first review stands at HEAD. Every Go test cited by name in `crates/gotoes-postgres`, with the Rust files that cite it at HEAD. Each Go test has the same files at the base and at HEAD, and the tests in those files are unchanged or changed only as the helper table above records. The other Go tests in `postgresstore` are cited nowhere in this crate at either commit. They are ported in other crates (for example `gotoes-testkit`) or recorded in `MAPPING.md`, and this slice changes none of them.
 
 | Go test | Status | Rust file(s) at HEAD |
 |---|---|---|
