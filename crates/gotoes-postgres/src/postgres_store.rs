@@ -16,9 +16,11 @@ use gotoes::{
 use crate::store::Store;
 use crate::{BufferStats, DefaultOwner, Error, StartError, Warning};
 
+mod builder;
 mod handlers;
 mod stream;
 
+pub use builder::PostgresStoreBuilder;
 pub use stream::QueryStream;
 
 /// A GoToES event store on one PostgreSQL table. Go: `postgresstore.Store`.

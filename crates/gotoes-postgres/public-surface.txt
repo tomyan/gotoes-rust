@@ -140,11 +140,10 @@ src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
 src/lib.rs: pub use error::{AppendError, Error, ReadError, StartError, StartStep};
 src/lib.rs: pub use log_level::LogLevel;
-src/lib.rs: pub use postgres_store::{PostgresStore, QueryStream};
+src/lib.rs: pub use postgres_store::{PostgresStore, PostgresStoreBuilder, QueryStream};
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 src/lib.rs: };
-src/lib.rs: pub use store::PostgresStoreBuilder;
 src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/lib.rs: pub use warning::{
 src/lib.rs: CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,
@@ -155,6 +154,37 @@ src/log_level.rs: pub enum LogLevel {
 src/log_level.rs: Warn,
 src/log_level.rs: Error,
 src/log_level.rs: impl fmt::Display for LogLevel {
+src/postgres_store/builder.rs: impl PostgresStore {
+src/postgres_store/builder.rs: #[must_use]
+src/postgres_store/builder.rs: pub fn new<T>(config: tokio_postgres::Config, tls: T, table_name: TableName) -> Self
+src/postgres_store/builder.rs: where
+src/postgres_store/builder.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
+src/postgres_store/builder.rs: T::Stream: Send + Sync,
+src/postgres_store/builder.rs: T::TlsConnect: Send + Sync,
+src/postgres_store/builder.rs: <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+src/postgres_store/builder.rs: {
+src/postgres_store/builder.rs: pub const fn builder<T>(
+src/postgres_store/builder.rs: config: tokio_postgres::Config,
+src/postgres_store/builder.rs: tls: T,
+src/postgres_store/builder.rs: table_name: TableName,
+src/postgres_store/builder.rs: ) -> PostgresStoreBuilder<T> {
+src/postgres_store/builder.rs: #[derive(Debug)]
+src/postgres_store/builder.rs: #[must_use = "a builder makes no store until `build` is called"]
+src/postgres_store/builder.rs: pub struct PostgresStoreBuilder<T> {
+src/postgres_store/builder.rs: impl<T> PostgresStoreBuilder<T>
+src/postgres_store/builder.rs: where
+src/postgres_store/builder.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
+src/postgres_store/builder.rs: T::Stream: Send + Sync,
+src/postgres_store/builder.rs: T::TlsConnect: Send + Sync,
+src/postgres_store/builder.rs: <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+src/postgres_store/builder.rs: {
+src/postgres_store/builder.rs: pub const fn max_connections(mut self, max: NonZeroUsize) -> Self {
+src/postgres_store/builder.rs: pub const fn connection_wait(mut self, wait: Duration) -> Self {
+src/postgres_store/builder.rs: #[expect(
+src/postgres_store/builder.rs: clippy::expect_used,
+src/postgres_store/builder.rs: reason = "deadpool's `build` fails only when a timeout is set without a runtime (`BuildError::NoRuntimeSpecified`), and the runtime is always set here"
+src/postgres_store/builder.rs: )]
+src/postgres_store/builder.rs: pub fn build(self) -> PostgresStore {
 src/postgres_store/handlers.rs: impl<C> PostgresStore<C> {
 src/postgres_store/handlers.rs: #[must_use]
 src/postgres_store/handlers.rs: pub fn with_reader_failure_handler(
@@ -170,6 +200,7 @@ src/postgres_store/stream.rs: impl<C> QueryStream<C> {
 src/postgres_store/stream.rs: impl<C: Clock + 'static> Stream for QueryStream<C> {
 src/postgres_store/stream.rs: impl<C: Clock + 'static> FusedStream for QueryStream<C> {
 src/postgres_store/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
+src/postgres_store.rs: pub use builder::PostgresStoreBuilder;
 src/postgres_store.rs: pub use stream::QueryStream;
 src/postgres_store.rs: pub struct PostgresStore<C = SystemClock> {
 src/postgres_store.rs: impl<C: fmt::Debug> fmt::Debug for PostgresStore<C> {
@@ -241,38 +272,6 @@ src/reader_failure.rs: impl ReaderStep {
 src/reader_failure.rs: #[must_use]
 src/reader_failure.rs: pub const fn as_str(self) -> &'static str {
 src/reader_failure.rs: impl fmt::Display for ReaderStep {
-src/store/construct.rs: impl PostgresStore {
-src/store/construct.rs: #[must_use]
-src/store/construct.rs: pub fn new<T>(config: tokio_postgres::Config, tls: T, table_name: TableName) -> Self
-src/store/construct.rs: where
-src/store/construct.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
-src/store/construct.rs: T::Stream: Send + Sync,
-src/store/construct.rs: T::TlsConnect: Send + Sync,
-src/store/construct.rs: <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
-src/store/construct.rs: {
-src/store/construct.rs: pub const fn builder<T>(
-src/store/construct.rs: config: tokio_postgres::Config,
-src/store/construct.rs: tls: T,
-src/store/construct.rs: table_name: TableName,
-src/store/construct.rs: ) -> PostgresStoreBuilder<T> {
-src/store/construct.rs: #[derive(Debug)]
-src/store/construct.rs: #[must_use = "a builder makes no store until `build` is called"]
-src/store/construct.rs: pub struct PostgresStoreBuilder<T> {
-src/store/construct.rs: impl<T> PostgresStoreBuilder<T>
-src/store/construct.rs: where
-src/store/construct.rs: T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
-src/store/construct.rs: T::Stream: Send + Sync,
-src/store/construct.rs: T::TlsConnect: Send + Sync,
-src/store/construct.rs: <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
-src/store/construct.rs: {
-src/store/construct.rs: pub const fn max_connections(mut self, max: NonZeroUsize) -> Self {
-src/store/construct.rs: pub const fn connection_wait(mut self, wait: Duration) -> Self {
-src/store/construct.rs: #[expect(
-src/store/construct.rs: clippy::expect_used,
-src/store/construct.rs: reason = "deadpool's `build` fails only when a timeout is set without a runtime (`BuildError::NoRuntimeSpecified`), and the runtime is always set here"
-src/store/construct.rs: )]
-src/store/construct.rs: pub fn build(self) -> PostgresStore {
-src/store.rs: pub use construct::PostgresStoreBuilder;
 src/table_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 src/table_name.rs: pub struct TableName(String);
 src/table_name.rs: impl TableName {

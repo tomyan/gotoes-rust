@@ -128,11 +128,10 @@ use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
 pub use error::{AppendError, Error, ReadError, StartError, StartStep};
 pub use log_level::LogLevel;
-pub use postgres_store::{PostgresStore, QueryStream};
+pub use postgres_store::{PostgresStore, PostgresStoreBuilder, QueryStream};
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
-pub use store::PostgresStoreBuilder;
 use store::Store;
 use store_stream::StoreStream;
 pub use table_name::{TableName, TableNameError};

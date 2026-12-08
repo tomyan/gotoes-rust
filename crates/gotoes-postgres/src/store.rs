@@ -23,7 +23,6 @@ mod start;
 mod traits;
 mod watermark;
 
-pub use construct::PostgresStoreBuilder;
 pub(crate) use contiguity::AdvanceFailure;
 
 #[cfg(test)]

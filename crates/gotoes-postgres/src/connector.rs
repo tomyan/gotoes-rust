@@ -28,7 +28,7 @@ pub(crate) type Messages =
     Pin<Box<dyn Stream<Item = Result<AsyncMessage, tokio_postgres::Error>> + Send>>;
 
 /// What the store asks of its TLS choice.
-trait Connect: Send + Sync {
+pub(crate) trait Connect: Send + Sync {
     /// Opens a connection to the server `config` names.
     fn connect(
         &self,
@@ -41,7 +41,7 @@ trait Connect: Send + Sync {
 }
 
 /// A TLS choice: `NoTls`, or a connector of a TLS crate.
-struct WithTls<T>(T);
+pub(crate) struct WithTls<T>(T);
 
 impl<T> Connect for WithTls<T>
 where
@@ -91,13 +91,11 @@ pub(crate) struct Connector {
 }
 
 impl Connector {
-    /// The settings `config` with the TLS choice `tls`.
+    /// The settings `config` with the TLS choice `tls`. `T` is bound as
+    /// [`WithTls`]'s implementation of [`Connect`] bounds it.
     pub(crate) fn new<T>(config: Config, tls: T) -> Self
     where
-        T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
-        T::Stream: Send + Sync,
-        T::TlsConnect: Send + Sync,
-        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+        WithTls<T>: Connect + 'static,
     {
         Self {
             config,
