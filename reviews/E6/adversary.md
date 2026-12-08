@@ -1,5 +1,56 @@
-Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
+Commit: 9b3d695e854b12bc83207baa859371fc92a5bf43
 Verdict: capped
+
+## Confirm at 9b3d695 (no further round)
+
+This is not a new round; FACTORY.md caps the adversary at two, and the
+verdict stays `capped` as at 481b935. It checks only whether the change
+since 481b935 (`git diff 481b935 9b3d695 -- . ':!reviews'`) lets a refused
+variant pass again, or opens a class (a) or (b) gap in the changed lines.
+It was run in a scratch worktree at 9b3d695, now removed, with
+`CARGO_BUILD_JOBS=4 timeout 120 cargo nextest run -p gotoes-postgres --lib`
+filtered to `health_change_tests`, `reader_problem`, `health_tests`,
+`checkpoint_report_tests`, `store::tests`, `settings_tests` and
+`tracker_tests` (63 tests); the full suite was not run. The baseline run
+of those 63 tests passed.
+
+### What changed
+
+- `Timestamp::now` (system clocks) is replaced by
+  `Timestamp::read(clock)`, which reads `clock.now()` and
+  `clock.instant()`. The store's `read_clock` function is removed;
+  `StoreParts::read_clock` is now `Timestamp::read::<C>`, set by `new` and
+  by `with_clock`. `Shared::new` in `new` and `rebuilt_at` in `with_clock`
+  now call `Timestamp::read` in place of building the `Timestamp` inline.
+- The `dead_code` expectation on `mod reader_problem` is removed.
+- The two tests that called `Timestamp::now` call
+  `Timestamp::read(&gotoes::SystemClock)`.
+
+`Timestamp::read` now serves three callers (the store's building, its
+rebuilding in `with_clock`, and `close`), so a fault in it reaches all
+three where the old `read_clock` reached `close` alone.
+
+### Variants run
+
+| Id | Wrong implementation | Result |
+|---|---|---|
+| d01 | `Timestamp::read` takes `wall` from `OffsetDateTime::now_utc()` | refused by `health_change_tests::given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_and_the_handler_is_not_called` and `health_change_tests::given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock` |
+| d02 (c04 again) | `Timestamp::read` takes `monotonic` from `Instant::now()` | passes; equivalent, as c04: every `Timestamp` from `Timestamp::read` goes to `created_at` or `closed_at`, and `evaluate_health` reads only their wall time (`failed_with`), in the `NotStarted` and `Closed` phases, which return before any threshold is evaluated. Not class (a) or (b): no result changes. A unit test that reads a `ManualClock` through `Timestamp::read` and compares both fields would refuse it, and is needed once a started-phase caller uses `Timestamp::read` |
+| d03 | `Timestamp::read` is the old `Timestamp::now` (both readings from the system) | refused by the same two tests as d01 |
+| d04 | `with_clock` calls `rebuilt_at(Timestamp::read(&gotoes::SystemClock))` | refused by `health_change_tests::given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock` |
+| d05 | `with_clock` sets `read_clock: \|_\| Timestamp::read(&gotoes::SystemClock)` | refused by the same two tests as d01 |
+| d06 (c01 again) | `close` passes `Timestamp::read(&gotoes::SystemClock)` in place of `(self.parts.read_clock)(&self.parts.clock)` | refused by the same two tests as d01 |
+
+The unit test `now_reads_the_wall_clock_and_the_monotonic_clock_at_once`
+reads `gotoes::SystemClock`, so it cannot tell a reading from the given
+clock from one from the system; d01, d03 and d06 are refused by the live
+tests above instead.
+
+### Result
+
+No refused variant passes again, and no class (a) or (b) variant was found
+in the changed lines. The surviving variants and TIDY.md entries recorded
+below are unchanged. Verdict: `capped`.
 
 ## Confirm at 481b935 (no further round)
 

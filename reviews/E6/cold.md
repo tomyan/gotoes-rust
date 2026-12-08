@@ -1,5 +1,32 @@
-Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
-Verdict: fail
+Commit: 9b3d695e854b12bc83207baa859371fc92a5bf43
+Verdict: pass
+
+## Confirm pass at 9b3d695
+
+Previous pass: commit 481b9356e130e67a6a536ae5973cd1d896505d02, verdict fail on finding 6 (below).
+
+I read `git diff 481b935 9b3d695 -- . ':!reviews'` in the working tree, which is at 9b3d695. I checked nothing out. Finding 6 is resolved, and the change brings no new finding.
+
+### The gate
+
+I did not run `scripts/check`, as the caller asked: the deep gate for 9b3d695 was running through the pre-push hook, and the caller reports that the fast gate passed at this commit (2499 tests). Its result must be read from that run's exit code before merge. I ran, with `CARGO_BUILD_JOBS=4`:
+- `cargo clippy -p gotoes-postgres --all-targets` and `cargo clippy -p gotoes-postgres --lib`: both finished with no warning. The `--lib` build is not a test build, so it is the one in which the removed `dead_code` expectation applied; with the expectation gone, nothing in `reader_problem` is reported as unused.
+- `cargo nextest run -p gotoes-postgres` under `timeout 120`, filtered to `now_reads_the_wall_clock`, `closed_before_start` and `closed`: 17 tests run, 17 passed.
+
+### Earlier findings
+
+1 to 5. Still resolved. The diff changes only how a `Timestamp` is read; `Store::close` still dates `closed` with `(self.parts.read_clock)(&self.parts.clock)` (`store/lifecycle.rs:187`).
+
+6. **Resolved.**
+   - `Timestamp::now`, which read the system's clocks, is gone. `Timestamp::read<C: Clock>(clock: &C)` (`reader_problem.rs:48-56`) reads `clock.now()` and `clock.instant()`. It replaces the store's private `read_clock` function, which did the same, and the two hand-built `Timestamp { wall: ..., monotonic: ... }` values in `StoreParts::new` (`store.rs:163`) and `with_clock` (`store/settings.rs:34`). Library code uses it, through `read_clock: Timestamp::read::<SystemClock>` (`store.rs:169`) and `Timestamp::read::<D>` (`store/settings.rs:41`), so it is not test-only code.
+   - The `cfg_attr(not(test), expect(dead_code, ...))` on `mod reader_problem` is removed (`lib.rs:118`), and the non-test clippy build above shows nothing in the module is unused.
+   - Behaviour is unchanged: `SystemClock::now` is `OffsetDateTime::now_utc()` and `SystemClock::instant` is `Instant::now()` (`crates/gotoes/src/clock.rs:64-70`), so `Timestamp::read(&SystemClock)` gives what `Timestamp::now()` gave. The two tests that called `Timestamp::now` now call `Timestamp::read(&gotoes::SystemClock)` (`reader_problem/tests.rs:279`, `database_tests/watermark_tests.rs:188`); no assertion changed.
+   - The module's doc (`reader_problem.rs:4-6`), the test's comment (`reader_problem/tests.rs:274`) and the internal row of `readerProblem` (`MAPPING.md:604`) now name `Timestamp::read` and say it reads the clock it is given. That agrees with the code. The row is for a crate-internal item, so it changes no public surface.
+
+Also checked, with no finding:
+- No other reference to `Timestamp::now` or to the removed `read_clock` function is left in the crates or in `MAPPING.md` (grep).
+- `store.rs` drops the `Clock` import that only the removed function used; `reader_problem.rs` imports `gotoes::Clock` for the new bound, and still uses `Instant` for the `monotonic` field.
+- `Store::timestamp` (`store/read.rs:62-67`) still builds its `Timestamp` by hand from the same clock. It gives the same value as `Timestamp::read`; this is not a change of behaviour and the gate does not ask for it, so it is not a finding.
 
 ## Confirm pass at 481b935
 

@@ -1,5 +1,16 @@
-Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
+Commit: 9b3d695e854b12bc83207baa859371fc92a5bf43
 Verdict: pass
+
+## Confirm pass at 9b3d695
+
+I read `git diff 481b935 9b3d695 -- . ':!reviews'`. It replaces `Timestamp::now()`, which read `OffsetDateTime::now_utc()` and `Instant::now()`, with `Timestamp::read(clock)`, which reads `clock.now()` and `clock.instant()`. `gotoes::SystemClock` implements those two methods as `OffsetDateTime::now_utc()` and `Instant::now()` (`crates/gotoes/src/clock.rs`). So `Timestamp::read(&gotoes::SystemClock)` gives the same readings that `Timestamp::now()` gave. The store's private `read_clock` helper is removed, and `Timestamp::read::<C>` is used in its place; the body is the same. The `dead_code` expectation on `reader_problem` is removed, and MAPPING.md's `readerProblem` row now names `Timestamp::read`.
+
+Tests affected:
+- `reader_problem/tests.rs` `now_reads_the_wall_clock_and_the_monotonic_clock_at_once` (decision 29): only the call changed, from `Timestamp::now()` to `Timestamp::read(&gotoes::SystemClock)`. All three assertions are unchanged: the wall reading and the monotonic reading each lie between readings taken before and after, and the offset is UTC. It still checks that both clocks are read at once.
+- `database_tests/watermark_tests.rs` `real_now`: the body changed, and its readings are the same as before. Its callers in `record_tests.rs` and `refusal_tests.rs` are unchanged, with the same inputs and the same assertions.
+
+No other test file changed. I ran the decision-29 test and the `watermark_tests::record_tests` and `watermark_tests::refusal_tests` tests with `cargo nextest run -p gotoes-postgres --all-targets` and a filter, under `timeout 120` with `CARGO_BUILD_JOBS=4`: 11 tests ran and all 11 passed. No ported test is missing or weakened, and no new assertion was added that Go does not support. The verdict for 481b935 stands.
+
 
 ## Confirm pass at 481b935
 
