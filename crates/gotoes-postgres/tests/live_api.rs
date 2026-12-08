@@ -52,6 +52,7 @@ fn advice(error: &StartError) -> String {
             format!("migrate {table_name}: {}", differences.len())
         }
         StartError::Check { table_name, source } => format!("check {table_name}: {source}"),
+        StartError::ServerRole { table_name, source } => format!("role {table_name}: {source}"),
         StartError::Reader {
             table_name,
             step,
