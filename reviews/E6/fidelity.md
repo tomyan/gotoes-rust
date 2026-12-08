@@ -1,5 +1,54 @@
-Commit: 5ab1790d31f286afff37c9a2e0fa343a2ca2043d
-Verdict: fail
+Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
+Verdict: pass
+
+## Confirm pass at 481b935
+
+I read `git diff 5ab1790 481b935 -- . ':!reviews'`, TIDY.md section "2026-12-07, slice E6" (items 7, 14 and 15) and the Go reference at d9c89c7 (`/home/user/gotoes`). I ran only the changed and added tests, with `cargo nextest run -p gotoes-postgres --all-targets` and a filter: 12 tests ran and all 12 passed. R1 and R2 are answered. No test is missing or weakened.
+
+### R1: answered
+
+The check `first.at <= started_at` has been removed from `given_a_read_only_connection_and_an_append_in_flight_below_a_committed_one_...`. In its place is a new test, `checkpoint_report_tests.rs` `given_a_fill_refused_at_start_then_its_report_is_the_starts_own`, which ports Go's `refused.At.Before(returned)` (`shared_reader_start_test.go:98`). It uses `reader_tests.rs` `counted_store`, whose source counts the connections it hands out. Read-only connections and a held append below a committed one make the proof's fill fail. The handler records the attempt and the connection count at the moment it is called. The test requires `(1, count when start returned)`.
+
+This check can fail:
+- `#[tokio::test]` runs on one thread, and `start` returns straight after `Live::install` spawns the reader, without an `await` in between. So the count is read before the reader task can run.
+- If `start_reader` dropped the proof's failure (`run` given `None`), the reader's first advance would have to take a connection from the source before it could meet the held sequence and report attempt 1. The handler would then record a count above the count at start.
+- With the failure kept, `run` reports it before any read. The reader then sleeps the 1 s back-off on the system clock, so no connection is taken before the handler runs.
+
+The listener's connection comes from `connector`, not from the counted source, so it does not change the count.
+
+### R2: answered
+
+Go's `awaitConditions` calls `requireOneAnswer` (`health_test_helpers_test.go:99-108`). I went through every `awaitConditions` and `requireOneAnswer` call in the Go tests concerned and found the matching Rust check:
+
+| Go test, step | Rust check |
+|---|---|
+| `TestHealth_GivenAFillRefusedOnAReadOnlyConnection_...`, `start :=` (line 63) | `one_answer` after `at_start` |
+| same, fill named (line 75) | `one_answer` after the fill is named |
+| same, fill cleared (line 89) | `one_answer` in the second half (from before) |
+| `TestHealth_GivenTheReadersCheckpointRefused..._WhenAnotherStoreRecordsOne_...`, line 110 | `one_answer` after `WritesRefused` |
+| same, `ok :=` (line 120) | `one_answer` at the end (from before) |
+| `TestHealth_GivenCheckpointsRefusedForWantOfInsert_...`, `requireOneAnswer` after start | `one_answer` straight after `started_select_only` |
+| same, line 146 | `one_answer` after `WritesRefused` |
+| same, the end | `ends_degraded_then_ok` (from before) |
+| `TestHealth_GivenTheReaderStopsOnADroppedTable_...`, line 197 | `one_answer` (from before) |
+| `TestWatermark_..._WhenAHistoricalReadsCheckpointIsRefused_...`, line 192 | `polled` until `reporting.changes.all().last() == Some(&refused)` |
+| same, line 205 | `handed_on_degraded_then` (from before) |
+
+`one_answer` is Go's `requireOneAnswer`: it waits for the last call to equal the current `Health` in full, or for `Ok` when no call has been made. The historical test compares the calls with the `Health` read by `await_conditions`, because the store has been moved out of `reporting`. That is at least as strict as Go's comparison with a fresh read.
+
+### Other changes at a661e0b and 481b935
+
+- `advance_back_off` replaces `clock.advance(ONE_S)` and `advance(2 * ONE_S)` in the retry, health and health change tests. It advances the clock once the reader has asked for the back-off, by the length asked for. Nothing that is asserted changes. Two tests in `health_tests.rs` still call `reporting.clock.advance(Duration::from_secs(1))` directly (the checkpoint-cleared and checkpoints-refused tests). That timing could fail a test but cannot let one pass falsely, so it does not affect fidelity.
+- `REPORTED` (2 s) replaces `BACK_OFF_ASKED` (5 s) as the deadline for a handler call or a `Health` (TIDY item 15). Go waits 5 s (`requireOneAnswer`, `awaitConditions`). A shorter wait can only make a test fail, not pass, so no test is weaker.
+- `health_change_tests.rs` closed test: `health.since >= before` is now `assert_eq!(health.since, before)`. This is stronger. On a manual clock it is the port's form of `health.close(time.Now())` (`lifecycle.go:142`).
+- New test `given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock`. Go reads `time.Now()`. The port reads the store's clock wherever Go reads `time.Now()` (the approved `Health` row in `MAPPING.md`: "Each reason's `since` is read from the clock's `now`"), and `close` now does so before `start` as well (TIDY item 7). `Health.since` staying at the building time follows `publishLocked`, because the state stays `Failed`. Supported.
+- New test `tracker_tests.rs` `given_a_tracker_then_its_debug_shows_the_health_last_published`, marked "No Go test". It covers a Rust `Debug`, a construct Go does not have. Supported.
+- New test `error/reader_step_tests.rs` `given_a_fill_whose_connection_failed_then_its_source_is_the_sources_error`: the message is Go's `gapFillError.Error` format and the source is `Unwrap` (`gap_fill.go:141-144`). Supported.
+- The tracker tests now pass `start` a `Timestamp` in place of a clock reader. The assertions are the same.
+
+Outside fidelity: `lib.rs` adds a module-wide `#[cfg_attr(not(test), expect(dead_code, ...))]` on `reader_problem`. I note it for the code review; it changes no test.
+
+Nothing was checked out and no file other than this one was changed in this round.
 
 # Slice E6: fidelity review
 

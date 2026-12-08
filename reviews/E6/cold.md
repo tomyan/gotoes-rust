@@ -1,5 +1,42 @@
-Commit: 5ab1790d31f286afff37c9a2e0fa343a2ca2043d
+Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
 Verdict: fail
+
+## Confirm pass at 481b935
+
+Previous pass: commit 5ab1790d31f286afff37c9a2e0fa343a2ca2043d, verdict fail (below).
+
+I read `git diff 5ab1790 481b935 -- . ':!reviews'` in the working tree, which is at 481b935. I checked nothing out. Finding 5 is resolved. The change that resolves it brings a new finding (6).
+
+### The gate
+
+I did not run `scripts/check`, as the caller asked: other reviews share the machine's test budget. The deep gate the pre-push hook ran at 481b935 (`/tmp/claude-0/s/430859522878/scratchpad/gate-481b935.txt`) passed every stage. The stages were format, structure, lints, tests (19 s), doc tests, docs, dependencies, commit rules and the mutation gate (213 mutants: 145 caught, 68 unviable, none missed or timed out). I ran the new test `given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock` alone under `cargo nextest` with `timeout 120`, and it passed.
+
+### Earlier findings
+
+1 to 4. Still resolved. Nothing in this diff touches them.
+
+5. **Resolved.**
+   - `StoreParts` now keeps `read_clock: fn(&C) -> Timestamp` (`store.rs:80-82`). It is set to `read_clock::<SystemClock>` by `new` (`store.rs:172`) and to `read_clock::<D>` by `with_clock` (`store/settings.rs:44`), where the clock's type is known to be a `Clock`. It is copied with the parts (`store.rs:148`).
+   - `Store::close` dates `closed` with `(self.parts.read_clock)(&self.parts.clock)` (`store/lifecycle.rs:186-187`), started or not. `PostgresStore::close` stays on `impl<C> PostgresStore<C>` with no bound, as `MAPPING.md:904` has it.
+   - `HealthTracker` no longer keeps a clock, and `close_now` is gone. `start` takes a `Timestamp` from `Store::timestamp` (`store/lifecycle.rs:231`; `store/read.rs:62-67`), which reads the same clock.
+   - `close`'s doc now says only "since the time read from its clock" (`postgres_store.rs:137-138`). `TIDY.md`, item 7, says the same. Both agree with the code and with the row of `Health` (`MAPPING.md:974`).
+   - The new test closes a store on a `ManualClock`, rebuilt by `with_clock`, 7 s after it is built and before `start`. It asserts that `closed`'s `since` is the manual clock's time at the close, and that `Health.since` stays at the building, since the state stays `Failed` (`health_change_tests.rs:243-262`). The started-store test now asserts `since == before` on the manual clock, not `>=` (`health_change_tests.rs:60`).
+
+Also checked, with no finding:
+- `REPORTED` (2 s) replaces `BACK_OFF_ASKED` (5 s) only in `polled` and `Kept::at_least`, the waits for a handler call or a health. The back-off wait stays at 5 s. The comment's reason agrees with `TIDY.md`, item 15. No assertion is loosened: the waits are shorter.
+- `advance_back_off` moves the manual clock only once the reader has asked for the sleep. It replaces a fixed `advance(1 s)` that could come before the sleep was asked for.
+- The helpers moved from `live_tests.rs` to `checkpoint_report_tests.rs` are unchanged.
+- The `HealthTracker` `Debug` test and the new `reader_step_tests.rs` test.
+
+### New finding
+
+6. **The `dead_code` expectation put back on `reader_problem` gives a reason that does not hold.** (Items 6 and 7.)
+   - At 481b935, `lib.rs:119-125` again puts `expect(dead_code, reason = "some of its items are used only by its tests until later slices use them")` on `mod reader_problem`, for builds that are not tests.
+   - The one item of `reader_problem` that library code no longer uses is `Timestamp::now` (`reader_problem.rs:49-55`), which reads the system's wall and monotonic clocks. With `close_now` removed, its only callers are tests: `reader_problem/tests.rs` and `database_tests/watermark_tests.rs:188`. Every other item in the module is used by `store/run.rs`, `store/failure.rs` or `health/`. I checked this by grep.
+   - No later slice should call it. The store reads every time from its `Clock` (`PLAN.md` section 4; `TIDY.md`, "What the clock trait must give the memory store"). The one library call it had was finding 5, a defect. So "until later slices use them" is not true. `Timestamp::now` is test-only code in library code, which `CLAUDE.md` refuses ("No test-only behaviour in library code"). The expectation hides that.
+   - The module's doc (`reader_problem.rs:4-6`) still says "nothing but [`Timestamp::now`] reads a clock". That is true, but it presents a function only the tests call as part of the module.
+   - Fix: move `Timestamp::now` into the tests, as a helper in a test module that both callers use. Then remove the expectation from `lib.rs` and the mention of `Timestamp::now` from the module's doc.
+
 
 ## Confirm pass at 5ab1790
 

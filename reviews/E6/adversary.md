@@ -1,5 +1,60 @@
-Commit: 5ab1790d31f286afff37c9a2e0fa343a2ca2043d
+Commit: 481b9356e130e67a6a536ae5973cd1d896505d02
 Verdict: capped
+
+## Confirm at 481b935 (no further round)
+
+This is not a third round; FACTORY.md caps the adversary at two. It checks
+only whether the changes since 5ab1790 (`git diff 5ab1790 481b935 -- .
+':!reviews'`: a661e0b and 481b935) let a round-2 refused variant pass
+again, or open a new class (a) or (b) gap in the changed code. It was run
+in a scratch worktree at 481b935, now removed, with
+`CARGO_BUILD_JOBS=4 timeout 120 cargo nextest run -p gotoes-postgres --lib`
+filtered to the tests named below; the full suite was not run. A baseline
+run of the 41 tests in `health_change_tests`, `reader_step_tests`,
+`checkpoint_report_tests` and `health_tests` passed.
+
+### What changed
+
+- `close` dates `closed` from the store's clock through a `read_clock`
+  function kept in `StoreParts`, set by `new` and by `with_clock`;
+  `HealthTracker::close_now` and its stored `ClockReading` are gone, and
+  `HealthTracker::start` takes a `Timestamp`.
+- New tests: `reader_step_tests::given_a_fill_whose_connection_failed_then_its_source_is_the_sources_error`,
+  `health_change_tests::given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock`,
+  `checkpoint_report_tests::given_a_fill_refused_at_start_then_its_report_is_the_starts_own`,
+  and `assert_eq!(health.since, before)` in the started-store close test.
+- One assertion was removed: `first.at <= started_at` in
+  `checkpoint_report_tests`. Its clock is not moved during `start`, so it
+  could not tell a report dated at the proof from one dated later; the new
+  "start's own" test checks what it was there for (see c02).
+- The live tests' handler and health wait is 2 s (was 5 s).
+
+### Variants run
+
+| Id | Wrong implementation | Result |
+|---|---|---|
+| c01 (R2-2 again) | `close` passes `Timestamp::now()` instead of `(self.parts.read_clock)(&self.parts.clock)` | refused by `health_change_tests::given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_and_the_handler_is_not_called` and `health_change_tests::given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock` |
+| c02 | `start` drops the proof's recoverable failure (`spawn_reader(.., { let _ = start_failure; None })`), leaving the reader's first advance to meet it again | refused by `checkpoint_report_tests::given_a_fill_refused_at_start_then_its_report_is_the_starts_own` |
+| c03 (R2-1 again) | `GapFillError::Connection { .. } => None` in `source()` | refused by `reader_step_tests::given_a_fill_whose_connection_failed_then_its_source_is_the_sources_error` |
+| c04 | `read_clock` takes `monotonic` from `Instant::now()` | passes; equivalent: `close`'s timestamp feeds only `closed_at`, and `evaluate_health` in `Phase::Closed` uses its wall time alone, and nothing evaluates thresholds after close |
+| c05 (n06 again) | `start` publishes at `Timestamp::now()`, not `self.timestamp()` | refused by `health_tests::given_a_fill_refused_on_a_read_only_connection_then_writes_refused_names_the_fill_at_once_beside_start` and `health_change_tests::given_a_change_undone_during_a_call_then_no_further_call_is_made` |
+
+`with_clock` cannot keep the old `read_clock`: its type is
+`fn(&SystemClock) -> Timestamp` against `fn(&D) -> Timestamp`, so the
+variant does not compile.
+
+### Result
+
+Two round-2 survivors are now refused: R2-1 (`GapFillError::Connection`
+without `source()`) and R2-2 (`closed` dated by the system's time). The
+changed code opens no new class (a) or (b) gap that these variants found.
+B1, B2 and A12 are in code that did not change and were not run again;
+they stay as TIDY.md item 14 of section "2026-12-07, slice E6" records
+them. No class (c) variant passed. The verdict stays `capped`; nothing is
+worse than at 5ab1790.
+
+---
+
 
 # Round 2 at 5ab1790
 
