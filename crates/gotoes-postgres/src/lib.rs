@@ -105,7 +105,6 @@ mod postgres_store;
 mod pq_text;
 mod query_match;
 mod query_sql;
-mod query_stream;
 mod read_sql;
 #[cfg_attr(
     not(test),
@@ -131,6 +130,7 @@ mod send;
 mod shared_reader;
 mod statement_cache;
 mod store;
+mod store_stream;
 mod system;
 mod table_name;
 mod warning;
@@ -143,12 +143,12 @@ pub use default_owner::{DefaultOwner, EmptyOwner};
 pub use error::{AppendError, Error, ReadError, StartError, StartStep};
 pub use log_level::LogLevel;
 pub use postgres_store::{PostgresStore, QueryStream};
-use query_stream::StoreStream;
 pub use reader_failure::{
     ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
 };
 pub use store::PostgresStoreBuilder;
 use store::Store;
+use store_stream::StoreStream;
 pub use table_name::{TableName, TableNameError};
 pub use warning::{
     CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,

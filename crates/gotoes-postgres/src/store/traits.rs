@@ -16,7 +16,7 @@ use super::Store;
 use super::lifecycle::Serving;
 use crate::live_stream::LiveStream;
 use crate::ordered_reader::{OrderedReader, Selection};
-use crate::query_stream::Refusal;
+use crate::store_stream::Refusal;
 use crate::{ConnectionSource, Error, StoreStream};
 
 impl<S, C> EventStore for Store<S, C>
