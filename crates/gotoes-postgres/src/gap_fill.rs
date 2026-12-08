@@ -40,6 +40,13 @@ pub(crate) enum GapFillError {
         seq: Seq,
         source: tokio_postgres::Error,
     },
+    /// The source gave no connection for the fill. Go: `gapFillError`
+    /// around the connection's failure, which `database/sql` meets inside
+    /// the fill's statement.
+    Connection {
+        seq: Seq,
+        source: Box<dyn StdError + Send + Sync>,
+    },
 }
 
 impl GapFillError {
@@ -68,6 +75,10 @@ impl fmt::Display for GapFillError {
                 "fill gap at sequence {seq}: {}",
                 cause_text(source)
             ),
+            // A source's error writes its cause itself, as deadpool's does.
+            Self::Connection { seq, source } => {
+                write!(formatter, "fill gap at sequence {seq}: {source}")
+            }
         }
     }
 }
@@ -78,6 +89,7 @@ impl StdError for GapFillError {
             Self::Encode(_) => None,
             Self::Random { cause, .. } => Some(cause),
             Self::Statement { source, .. } => Some(source),
+            Self::Connection { source, .. } => Some(&**source),
         }
     }
 }

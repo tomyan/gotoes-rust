@@ -62,3 +62,6 @@ impl<T: Send + 'static> Handler<T> {
         let _ended = call.await;
     }
 }
+
+#[cfg(test)]
+mod tests;

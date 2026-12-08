@@ -33,14 +33,16 @@ where
     next(&mut waiting).await.expect_err("the reader's failure")
 }
 
-/// The reader's failure on the dropped table, stopped at `watermark`. Go:
-/// `requireReaderFailure`.
+/// The reader's failure on the dropped table, SQLSTATE 42P01, stopped at
+/// `watermark`. Go: `requireReaderFailure`.
 fn is_reader_failure(error: &Error, table: &LiveTable, watermark: i64) -> bool {
     let named = format!(
         "the shared reader on {} stopped at sequence {watermark}",
         table.table
     );
-    matches!(error, Error::Read(_)) && error.to_string().contains(&named)
+    matches!(error, Error::Read(_))
+        && super::failure_tests::sqlstate(error) == Some(SqlState::UNDEFINED_TABLE)
+        && error.to_string().contains(&named)
 }
 
 // Go: TestSharedReader_WhenItFailsUnrecoverably_ThenOnReaderErrorReceivesTheFailureMarkedUnrecoverable,
@@ -123,16 +125,26 @@ async fn given_the_reader_fails_unrecoverably_then_the_handler_runs_after_live_q
         let runtime = tokio::runtime::Handle::current();
         let mut live = runtime.block_on(store.query_events(Vec::new(), super::live(Start::Now)));
         let polled = match poll_once(&mut live) {
-            Poll::Ready(Some(Err(error))) => error.to_string(),
-            other => format!("not refused: {other:?}"),
+            Poll::Ready(Some(Err(error))) => Some((
+                matches!(error, Error::Read(_)),
+                super::failure_tests::sqlstate(&error),
+                error.to_string(),
+            )),
+            _ => None,
         };
         record(polled);
     })
     .await;
     drop_table_under_the_reader(&table, &store).await;
     let [polled] = seen.at_least(1).await.try_into().expect("one call");
+    let (read, code, text) = polled.expect("the live query was refused");
     let named = format!("the shared reader on {} stopped at sequence 0", table.table);
-    assert!(polled.contains(&named), "{polled}");
+    let failure = (read, code, text.contains(&named));
+    assert_eq!(
+        failure,
+        (true, Some(SqlState::UNDEFINED_TABLE), true),
+        "{text}"
+    );
 }
 
 // Go: TestSharedReader_WhenOnReaderErrorClosesTheStore_ThenCloseReturns
@@ -246,3 +258,32 @@ async fn given_a_stream_with_a_table_page_queued_when_the_reader_fails_then_it_y
     let watermark = last.expect("appended").get();
     assert!(is_reader_failure(&failure, &table, watermark), "{failure}");
 }
+
+// Go: handleReadFailure's `problemFailed` before `report`
+// (shared_reader_failure.go): a refused fill is in the store's health by
+// the time the handler is called, and while it runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_refused_fill_then_the_health_names_it_when_the_handler_is_called() {
+    let table = LiveTable::new().await;
+    let reached: Arc<OnceLock<Weak<ClockedStore>>> = Arc::default();
+    let reaching = Arc::clone(&reached);
+    let seen = Kept::new();
+    let mut record = seen.handler();
+    let reporting = reporting(&table, Some("-c default_transaction_read_only=on"), None);
+    let store = reporting.store.with_reader_failure_handler(move |_| {
+        if let Some(store) = reaching.get().and_then(Weak::upgrade) {
+            record(store.current_health().reasons[0].detail.clone());
+        }
+    });
+    let store = Arc::new(store);
+    let _ = reached.set(Arc::downgrade(&store));
+    start(&store).await.expect("the store starts");
+    let _held =
+        crate::database_tests::read_tests::hold(&table.table, "in-flight", "delivery-1").await;
+    table.append("committed").await;
+    let [detail] = seen.at_least(1).await.try_into().expect("one call");
+    assert!(detail.contains("fill (SQLSTATE 25006)"), "{detail}");
+}
+
+/// The store these tests build on a manual clock.
+type ClockedStore = Store<deadpool_postgres::Pool, gotoes_testkit::ManualClock>;

@@ -77,3 +77,23 @@ fn given_a_reader_step_that_failed_then_its_text_names_the_table_and_the_step() 
     );
     assert!(reader(StartStep::Prove, "x").source().is_some());
 }
+
+// Go: `readServerRole`'s error (server_role.go): its text names the table
+// and the endpoint, and its source is the query's failure.
+#[test]
+fn given_a_server_role_query_that_failed_then_its_text_is_gos_and_its_source_the_failure() {
+    let failed = StartError::ServerRole {
+        table_name: table(),
+        source: failure("connection reset"),
+    };
+    assert_eq!(
+        failed.to_string(),
+        "postgresstore: ask whether the server of carrier_quotes on endpoint primary is in recovery or read-only: connection reset"
+    );
+    let source = failed.source().expect("the failure");
+    assert_eq!(source.to_string(), "connection reset");
+    assert_eq!(
+        gotoes::StoreError::kind(&failed),
+        gotoes::StoreErrorKind::Other
+    );
+}

@@ -296,6 +296,10 @@ async fn given_a_failed_read_when_the_next_read_fails_with_another_cause_then_th
         then.cause.sqlstate(),
         Some(&SqlState::INSUFFICIENT_PRIVILEGE)
     );
+    // A read the server refused is not a write: `refusedSource` sets no
+    // source of `writes_refused` for the read step.
+    let health = reporting.store.current_health();
+    assert!(health.reasons.is_empty(), "{health:?}");
 }
 
 // Go: TestFromNow_GivenARecoverableFillFailure_ThenOpeningDuringRetryPreservesContiguousDelivery

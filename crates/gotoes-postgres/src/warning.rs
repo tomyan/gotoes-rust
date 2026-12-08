@@ -48,7 +48,9 @@ pub enum Warning {
     /// Go: `warnFillRefusedOnce`'s `slog.Warn`.
     FillRefused(FillRefusal),
     /// A checkpoint a historical read would have recorded was refused as
-    /// a write; reads go on without it. Handed on once per store. Go:
+    /// a write; reads go on without it. Handed on once per store, and only
+    /// by a store not started, or closed: a started store reports the
+    /// refusal in its health (`writes_refused`) instead. Go:
     /// `warnCheckpointRefusedOnce`'s `slog.Warn`.
     CheckpointRefused(CheckpointRefusal),
     /// The store's `LISTEN` connection could not be opened, was lost, or

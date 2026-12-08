@@ -103,7 +103,7 @@ async fn given_its_table_is_dropped_then_every_live_poll_and_every_later_live_qu
 }
 
 /// The first SQLSTATE in `error`'s chain.
-fn sqlstate(error: &Error) -> Option<SqlState> {
+pub(super) fn sqlstate(error: &Error) -> Option<SqlState> {
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(next) = cause {
         if let Some(code) = next

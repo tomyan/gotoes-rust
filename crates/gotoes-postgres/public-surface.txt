@@ -184,7 +184,6 @@ src/postgres_store.rs: #[must_use]
 src/postgres_store.rs: pub fn with_buffer_bytes(self, bytes: NonZeroUsize) -> Self {
 src/postgres_store.rs: #[must_use]
 src/postgres_store.rs: pub fn buffer_stats(&self) -> Option<BufferStats> {
-src/postgres_store.rs: impl<C: Clock> PostgresStore<C> {
 src/postgres_store.rs: pub async fn close(&self) {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> PostgresStore<C> {
 src/postgres_store.rs: pub async fn start(&self) -> Result<(), StartError> {

@@ -10,6 +10,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::{Shared, Store};
+use crate::health::ClockReading;
+use crate::reader_problem::Timestamp;
 use crate::shared_reader::SharedReader;
 use crate::{BufferStats, ConnectionSource, StartError};
 
@@ -170,9 +172,7 @@ impl<S, C> Store<S, C> {
     pub(crate) fn buffer_stats(&self) -> Option<BufferStats> {
         self.parts.shared.live.stats()
     }
-}
 
-impl<S, C: Clock> Store<S, C> {
     /// Ends every open live stream, which yields
     /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
     /// from then on; makes the store's health `Failed` with `closed`;
@@ -185,7 +185,7 @@ impl<S, C: Clock> Store<S, C> {
     /// Appends and historical reads still work. Go: `Close`.
     pub(crate) async fn close(&self) {
         let tasks = self.parts.shared.live.close();
-        self.health().close(self.timestamp());
+        self.health().close_now();
         for task in tasks {
             // An aborted task ends with `JoinError::Cancelled`, which says
             // nothing more; one that panicked has nobody to report it to.
@@ -229,7 +229,12 @@ where
         live.install(Arc::clone(&reader), || {
             // The health is started before the reader runs, so that its
             // first report finds it started. Go: `installSharedReader`.
-            let started = self.health().start(refused_at_start, self.timestamp());
+            let clock = self.parts.clock.clone();
+            let reading: ClockReading = Arc::new(move || Timestamp {
+                wall: clock.now(),
+                monotonic: clock.instant(),
+            });
+            let started = self.health().start(refused_at_start, reading);
             let mut tasks = started
                 .map(|started| self.spawn_health(&runtime, started))
                 .unwrap_or_default();

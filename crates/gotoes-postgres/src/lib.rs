@@ -116,13 +116,6 @@ mod read_sql;
 )]
 mod reader_error_log;
 mod reader_failure;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod reader_problem;
 mod round_time;
 mod schema;

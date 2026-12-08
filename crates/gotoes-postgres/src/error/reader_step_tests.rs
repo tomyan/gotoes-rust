@@ -3,23 +3,49 @@
 use crate::error::read::ReadFailure;
 use crate::fixture_tests::seq;
 use crate::gap_fill::GapFillError;
+use crate::go_time::YearOutOfRange;
+use crate::system::EncodeError;
 use crate::{ReadError, ReaderStep};
 
+/// The step of an advance that failed with `fill`.
+fn step_of(fill: GapFillError) -> ReaderStep {
+    ReadError::new(ReadFailure::Fill(fill)).reader_step()
+}
+
 // Go: TestReaderStep_IsFillForAGapFillAndReadOtherwise
-// (reader_error_class_test.go). A refused fill's driver error cannot be
-// made without a server, so the fill is one whose marker id had no random
-// bits; the step depends only on the fill, as Go's `errors.As` on
-// `*gapFillError` does.
+// (reader_error_class_test.go): a fill Go wraps in `gapFillError` is at
+// the fill step, and a failed query at the read step. A refused fill's
+// driver error cannot be made without a server; a fill whose connection
+// failed is wrapped in `gapFillError` as Go's is (`gap_fill.go`), and is
+// the case here.
 #[test]
 fn given_a_failed_advance_then_its_step_is_fill_for_a_gap_fill_and_read_otherwise() {
-    let fill = ReadError::new(ReadFailure::Fill(GapFillError::Random {
+    let connection = GapFillError::Connection {
         seq: seq(7),
-        cause: getrandom::Error::UNSUPPORTED,
-    }));
-    assert_eq!(fill.reader_step(), ReaderStep::Fill);
+        source: Box::new(std::io::Error::other("connection refused")),
+    };
+    assert_eq!(step_of(connection), ReaderStep::Fill);
     let query = ReadError::scan(
         "read sequences above 4",
         Box::new(std::io::Error::other("lock timeout")),
     );
     assert_eq!(query.reader_step(), ReaderStep::Read);
+}
+
+// Go: `newGapMarkerRow`'s error, which `fillGap` returns as it is and not
+// as a `gapFillError`, so `readerStep` says read; and `ulid.Make`, which
+// panics where the port has no random bits, at the fill step (the port's
+// choice).
+#[test]
+fn given_a_marker_that_did_not_encode_then_its_step_is_read_and_one_with_no_random_bits_fill() {
+    let encode = GapFillError::Encode(EncodeError::GapMarker {
+        seq: seq(7),
+        cause: YearOutOfRange,
+    });
+    assert_eq!(step_of(encode), ReaderStep::Read);
+    let random = GapFillError::Random {
+        seq: seq(7),
+        cause: getrandom::Error::UNSUPPORTED,
+    };
+    assert_eq!(step_of(random), ReaderStep::Fill);
 }

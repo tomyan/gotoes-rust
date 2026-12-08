@@ -207,7 +207,10 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// `fillUnlessReadOnly` on a writable store.
     async fn fill(&self, missing: Seq, wait: bool) -> Result<bool, AdvanceFailure> {
         let connection = self.parts.source.connection().await.map_err(|error| {
-            ReadError::connection(format!("fill gap at sequence {missing}"), error)
+            AdvanceFailure::Fill(GapFillError::Connection {
+                seq: missing,
+                source: Box::new(error),
+            })
         })?;
         let client = S::client(&connection);
         let table_name = &self.parts.table_name;

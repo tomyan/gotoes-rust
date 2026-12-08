@@ -123,7 +123,7 @@ async fn given_a_refused_fill_when_the_hole_closes_and_the_reader_advances_then_
     table.append("committed-first").await;
     reporting.failures.at_least(1).await;
     held.commit().await;
-    reporting.clock.advance(LONGEST_BACK_OFF);
+    reporting.clock.advance(Duration::from_secs(1));
     let past = super::polled(|| {
         let watermark = reporting
             .store
@@ -142,6 +142,14 @@ async fn given_a_refused_fill_when_the_hole_closes_and_the_reader_advances_then_
         cleared.await.is_some(),
         "{:?}",
         reporting.store.current_health()
+    );
+    super::one_answer(&reporting).await;
+    let calls = reporting.changes.all().len();
+    assert_eq!(
+        calls,
+        3,
+        "the start, the fill, its clearing: {:?}",
+        reporting.changes.all()
     );
     // The delivery problem has ended: five minutes on, it is not failing
     // (the rows past the checkpoint, which a read-only store cannot record,
@@ -189,6 +197,7 @@ async fn given_the_readers_checkpoint_refused_for_want_of_insert_when_another_st
         .map(|h| h.state)
         .collect();
     assert_eq!(states, [HealthState::Degraded, HealthState::Ok]);
+    super::one_answer(&reporting).await;
 }
 
 // Go: TestHealth_GivenCheckpointsRefusedForWantOfInsert_ThenWritesRefusedHoldsBetweenAttemptsAndOneChangeIsPublishedUntilACheckFindsNoneDue
@@ -226,6 +235,7 @@ async fn given_checkpoints_refused_for_want_of_insert_then_writes_refused_holds_
     reporting.clock.advance(LONGEST_BACK_OFF);
     let ok = await_conditions(&reporting.store, &[]).await;
     assert_eq!(ok.state, HealthState::Ok);
+    ends_degraded_then_ok(&reporting).await;
 }
 
 // Go: TestHealth_GivenTheReaderStopsOnADroppedTable_ThenItIsFailedWithReaderStoppedNamingTheFailure
@@ -258,6 +268,7 @@ async fn given_the_reader_stops_on_a_dropped_table_then_it_is_failed_with_reader
         .map(|h| h.state)
         .collect();
     assert_eq!(states, [HealthState::Failed]);
+    super::one_answer(&reporting).await;
 }
 
 // Go: TestHoleOpen_GivenAWritableStoresReaderWaitingInFillGap_ThenTheHoleIsTrackedWhileItWaitsAndReportedAfterThirtySeconds
@@ -304,7 +315,16 @@ async fn given_a_writable_store_whose_checkpoints_are_refused_then_checkpoints_n
     });
     assert!(reached.await.is_some());
     tokio::time::sleep(super::WINDOW).await;
-    reporting.clock.advance(Duration::from_mins(5));
+    reporting
+        .clock
+        .advance(Duration::from_mins(5).saturating_sub(ONE_NS));
+    tokio::time::sleep(super::WINDOW).await;
+    let before = reporting.store.current_health();
+    assert!(
+        !conditions_of(&before).contains(&CheckpointsNotAdvancing),
+        "{before:?}"
+    );
+    reporting.clock.advance(ONE_NS);
     let held = super::polled(|| {
         let health = reporting.store.current_health();
         conditions_of(&health)
@@ -314,4 +334,94 @@ async fn given_a_writable_store_whose_checkpoints_are_refused_then_checkpoints_n
     let reason = reason_for(&held.await.expect("reported"), CheckpointsNotAdvancing);
     let detail = "rows above sequence 1 have arrived, and the persisted watermark has stayed at 0";
     assert_eq!((reason.since, reason.detail.as_str()), (passed, detail));
+}
+
+// Go: writeAccepted(writeSourceFill) in `fillGap` (gap_fill.go) and
+// `writeAccepted`'s rule (health_inputs.go): a fill the server accepted
+// shows the connection accepts writes, and clears the start source. The
+// store's role is read-only when it starts, then writable, its sessions
+// ended so that the pool connects again.
+#[tokio::test]
+async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_start_source_clears()
+{
+    let table = LiveTable::new().await;
+    let role = select_only_role(&table).await;
+    super::grant_insert(&table, &role).await;
+    let read_only = format!("ALTER ROLE {role} SET default_transaction_read_only = on");
+    table.execute(&read_only).await;
+    let reporting = reporting(&table, None, Some(role.as_str()));
+    start(&reporting.store).await.expect("the store starts");
+    await_conditions(&reporting.store, &[WritesRefused]).await;
+    table
+        .execute(&format!(
+            "ALTER ROLE {role} RESET default_transaction_read_only;
+             SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{role}'"
+        ))
+        .await;
+    hole_below(&table, "after-the-hole").await;
+    let mut seen = 0;
+    let cleared = super::polled(|| {
+        let failures = reporting.failures.all();
+        if let Some(last) = failures.get(seen..).and_then(<[_]>::last)
+            && let crate::Next::RetryIn(delay) = last.next
+        {
+            reporting.clock.advance(delay);
+        }
+        seen = failures.len();
+        is_ok(&reporting).then_some(())
+    });
+    assert!(
+        cleared.await.is_some(),
+        "{:?}",
+        reporting.store.current_health()
+    );
+    assert_eq!(
+        gap_markers(&table).await,
+        1,
+        "the store's fill was accepted"
+    );
+}
+
+/// The gap markers in `table`.
+async fn gap_markers(table: &LiveTable) -> i64 {
+    let sql = format!(
+        "SELECT COUNT(*) FROM {} WHERE schema_type = 'gap_marker_v1'",
+        table.table
+    );
+    table
+        .client
+        .query_one(&sql, &[])
+        .await
+        .expect("count")
+        .get(0)
+}
+
+/// A sequence taken and rolled back, then a quote `id` above it.
+async fn hole_below(table: &LiveTable, id: &str) {
+    table
+        .execute("BEGIN; SELECT nextval(pg_get_serial_sequence('{table}', 'seq')); ROLLBACK")
+        .await;
+    table.append(id).await;
+}
+
+/// Checks that the handler's last call is the store's health, and that
+/// its first was `Degraded` and its last `Ok`; between them,
+/// `reader_failing` once the clock passed five minutes.
+async fn ends_degraded_then_ok(reporting: &Reporting) {
+    super::one_answer(reporting).await;
+    let calls = reporting.changes.all();
+    let ends = calls
+        .first()
+        .zip(calls.last())
+        .map(|(a, b)| (a.state, b.state));
+    assert_eq!(
+        ends,
+        Some((HealthState::Degraded, HealthState::Ok)),
+        "{calls:?}"
+    );
+}
+
+/// Whether `reporting`'s store holds no condition.
+fn is_ok(reporting: &Reporting) -> bool {
+    reporting.store.current_health().reasons.is_empty()
 }

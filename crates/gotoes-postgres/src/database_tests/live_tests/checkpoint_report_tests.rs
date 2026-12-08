@@ -49,8 +49,9 @@ async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_its_failures_
     table.append_rows(PAST_THE_INTERVAL, 8).await;
     let first = reporting.failures.at_least(1).await[0].clone();
     table.append("after-the-refusal").await;
-    for _ in 0..PAST_THE_INTERVAL {
-        next(&mut stream).await.expect("a row");
+    for row in 1..=PAST_THE_INTERVAL {
+        let event = next(&mut stream).await.expect("a row").event;
+        assert_eq!(event.metadata.id, format!("row-{row}"));
     }
     let last = next(&mut stream)
         .await
@@ -128,6 +129,12 @@ async fn given_a_read_only_connection_when_a_checkpoint_is_due_then_the_refusal_
     reporting.clock.advance(ONE_S);
     let second = reporting.failures.at_least(2).await[1].clone();
     assert!(is_checkpoint_refusal(&second, &read_only, 2), "{second:?}");
+    let fields = (second.since, second.at - first.at);
+    assert_eq!(
+        fields,
+        (first.since, time::Duration::SECOND),
+        "the same problem, a back-off later"
+    );
 }
 
 // Go: TestStart_GivenARoleWithoutInsertAndACheckpointDue_ThenStartSucceedsAndTheReaderRetriesTheCheckpoint
@@ -153,6 +160,14 @@ async fn given_a_role_without_insert_and_a_checkpoint_due_then_start_succeeds_an
         "{:?}",
         got[1]
     );
+    // And the reader delivers what comes after the start.
+    let mut stream = reporting
+        .store
+        .query_events(Vec::new(), live(Start::Now))
+        .await;
+    table.append("after-start").await;
+    let event = next(&mut stream).await.expect("delivered").event;
+    assert_eq!(event.metadata.id, "after-start");
 }
 
 // Go: TestStart_GivenAReadOnlyConnectionAndAnAppendInFlightBelowACommittedOne_ThenStartSucceedsAndTheStreamDeliversOnceItCommits
@@ -166,11 +181,15 @@ async fn given_a_read_only_connection_and_an_append_in_flight_below_a_committed_
     start(&reporting.store)
         .await
         .expect("a refused fill does not fail the start");
+    let started_at = gotoes::Clock::now(&reporting.clock);
     let first = reporting.failures.at_least(1).await[0].clone();
-    assert_eq!(
-        (first.step, first.watermark, first.next),
-        (ReaderStep::Fill, None, Next::RetryIn(ONE_S))
-    );
+    let fields = (first.step, first.watermark, first.next, first.attempt.get());
+    assert_eq!(fields, (ReaderStep::Fill, None, Next::RetryIn(ONE_S), 1));
+    let named = format!("fill gap at sequence {}", held.seq);
+    assert!(first.cause.to_string().contains(&named), "{}", first.cause);
+    // The start's own failure: it ended before the start returned, on a
+    // clock nothing has moved since.
+    assert!(first.at <= started_at, "{} after {started_at}", first.at);
     let mut stream = reporting
         .store
         .query_events(Vec::new(), live(Start::Beginning))
@@ -205,10 +224,7 @@ async fn given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_
         let started = tokio::spawn(async move { starting.start().await });
         tokio::time::sleep(Duration::from_millis(round % 20)).await;
         store.close().await;
-        if !matches!(
-            started.await.expect("the start ends"),
-            Err(StartError::Closed)
-        ) {
+        if started.await.expect("the start ends").is_ok() {
             continue;
         }
         failed_starts += 1;
@@ -219,6 +235,21 @@ async fn given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_
     assert_eq!(
         reported, 0,
         "{reported} of {failed_starts} failed starts reported"
+    );
+}
+
+/// Checks that the health change handler was given `Degraded` and then
+/// `ok`, its last call. Go: `requireOneAnswer` and the states it checks.
+async fn handed_on_degraded_then(changes: &super::Kept<gotoes::Health>, ok: &gotoes::Health) {
+    let agreed = super::polled(|| (changes.all().last() == Some(ok)).then_some(()));
+    assert!(
+        agreed.await.is_some(),
+        "the handler's last call is the Health"
+    );
+    let states: Vec<_> = changes.all().iter().map(|health| health.state).collect();
+    assert_eq!(
+        states,
+        [gotoes::HealthState::Degraded, gotoes::HealthState::Ok]
     );
 }
 
@@ -255,5 +286,70 @@ async fn given_a_started_store_on_a_role_without_insert_when_a_historical_reads_
     assert!(checkpoint_rows(&table).await > 0);
     // The reader's next attempt waits for the clock, which has not moved:
     // the historical read's checkpoint cleared the refusal.
-    await_conditions(&store, &[]).await;
+    let ok = await_conditions(&store, &[]).await;
+    handed_on_degraded_then(&reporting.changes, &ok).await;
+}
+
+// Go: `readServerRole`'s error fails `Start` (server_role.go,
+// endpoint_checks.go). Here the role query fails once the schema check has
+// passed: the connections search a schema of the test's first, whose
+// `pg_is_in_recovery` raises an error.
+#[tokio::test]
+async fn given_a_server_role_query_that_fails_then_start_fails_naming_it() {
+    let table = LiveTable::new().await;
+    let trap = crate::database_tests::fresh_table_name("trap_");
+    table
+        .execute(&format!(
+            "CREATE SCHEMA {trap};
+             CREATE FUNCTION {trap}.pg_is_in_recovery() RETURNS boolean LANGUAGE plpgsql
+             AS $$ BEGIN RAISE EXCEPTION 'no role for this test'; END $$"
+        ))
+        .await;
+    let options = format!("-c search_path={trap},pg_catalog,public");
+    let reporting = reporting(&table, Some(&options), None);
+    let failed = start(&reporting.store)
+        .await
+        .expect_err("the role query fails");
+    let StartError::ServerRole { table_name, source } = &failed else {
+        panic!("not the role's failure: {failed:?}");
+    };
+    assert_eq!(table_name, &table.table);
+    let text = failed.to_string();
+    let prefix = format!(
+        "postgresstore: ask whether the server of {} on endpoint primary is in recovery or read-only: ",
+        table.table
+    );
+    assert!(
+        text.starts_with(&prefix) && text.contains("no role for this test"),
+        "{text}"
+    );
+    let held = std::error::Error::source(&failed).map(ToString::to_string);
+    assert_eq!(held, Some(source.to_string()));
+    let health = reporting.store.current_health();
+    assert_eq!(health.reasons[0].condition, HealthCondition::NotStarted);
+}
+
+// Go: `installSharedReader` starts the health before it begins the reader
+// (lifecycle.go), so the reader's first report, a recoverable failure of
+// the proof at start, finds it started. Run on several worker threads and
+// repeated, since the reader's task runs at once on another thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn given_a_fill_refused_at_start_then_the_first_health_handed_on_already_names_it() {
+    for _ in 0..5 {
+        let table = LiveTable::new().await;
+        table.append("first").await;
+        table
+            .execute("BEGIN; SELECT nextval(pg_get_serial_sequence('{table}', 'seq')); ROLLBACK")
+            .await;
+        table.append("after-the-hole").await;
+        let (reporting, _) = select_only(&table).await;
+        let [first] = reporting
+            .changes
+            .at_least(1)
+            .await
+            .try_into()
+            .expect("one call");
+        let detail = &first.reasons[0].detail;
+        assert_eq!(detail, "refused at: fill (SQLSTATE 42501)");
+    }
 }

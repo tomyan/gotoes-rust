@@ -131,13 +131,12 @@ impl<C> PostgresStore<C> {
     pub fn buffer_stats(&self) -> Option<BufferStats> {
         self.core.buffer_stats()
     }
-}
 
-impl<C: Clock> PostgresStore<C> {
     /// Ends every open live stream, which yields
     /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
-    /// from then on; makes the store's health `Failed` with `closed`, read
-    /// from its clock; stops the shared reader and closes its `LISTEN`
+    /// from then on; makes the store's health `Failed` with `closed`, since
+    /// the time read from its clock (from the system's for a store never
+    /// started); stops the shared reader and closes its `LISTEN`
     /// connection; and makes later live queries
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). Returns once the
     /// store's tasks have ended. A statement a task had sent is not
@@ -151,7 +150,11 @@ impl<C: Clock> PostgresStore<C> {
 
 impl<C: Clock + Clone + 'static> PostgresStore<C> {
     /// Makes the store serve live queries. Checks that the table is what
-    /// [`apply_schema`](crate::apply_schema) makes, within 10 s; loads the
+    /// [`apply_schema`](crate::apply_schema) makes, and asks whether the
+    /// server is in recovery or the connection read-only, within 10 s (a
+    /// server in recovery or a read-only connection does not fail it: the
+    /// store's health reports `writes_refused` until a write of its own is
+    /// accepted); loads the
     /// persisted watermark; proves that every sequence above it has a row,
     /// filling those that do not; fills the buffer with the newest rows;
     /// opens the `LISTEN` connection; and starts the shared reader on the

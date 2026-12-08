@@ -334,3 +334,29 @@ fn given_the_same_reader_problem_attempt_then_reader_failing_holds_exactly_when_
         }
     }
 }
+
+// Go: readerFailing: since the earlier problem, whichever it is; here the
+// delivery problem begins first.
+#[test]
+fn given_the_delivery_problem_first_then_reader_failing_is_since_the_delivery_problem() {
+    let mut inputs = started_inputs(at(Duration::ZERO));
+    let (delivery_since, checkpoint_since) = (at(Duration::ZERO), at(Duration::from_mins(2)));
+    inputs.record_failure(&failure(
+        ReaderStep::Read,
+        "read failed",
+        delivery_since,
+        delivery_since,
+    ));
+    inputs.record_failure(&failure(
+        ReaderStep::Checkpoint,
+        "checkpoint failed",
+        checkpoint_since,
+        checkpoint_since,
+    ));
+    let both = evaluate_health(&inputs, at(Duration::from_mins(2) + ESCALATION));
+    let reason = only_reason(&both);
+    assert_eq!(
+        (reason.condition, reason.since),
+        (HealthCondition::ReaderFailing, FIRST)
+    );
+}

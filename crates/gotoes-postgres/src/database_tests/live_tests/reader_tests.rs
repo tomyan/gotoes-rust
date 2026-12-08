@@ -12,9 +12,9 @@ use tokio_postgres::NoTls;
 use gotoes_testkit::ManualClock;
 
 use super::{DELIVERY, LiveTable, WINDOW, back_offs, next, pool, quote, start};
+use crate::database_tests::cluster_config;
 use crate::database_tests::read_tests::hold;
 use crate::database_tests::read_tests::seam_tests::CountingSource;
-use crate::database_tests::{cluster_config, fresh_table_name};
 use crate::{Error, StartError, Store};
 
 /// A store on `table` whose source counts the connections it gives, over
@@ -88,50 +88,35 @@ async fn given_a_read_only_connection_and_a_hole_when_started_then_start_succeed
     );
 }
 
-/// The largest rise in `taken` between two looks 20 ms apart, over
-/// `window`. A poll that finds nothing new takes one connection; one that
-/// also tries a checkpoint takes three within a few milliseconds.
-async fn largest_rise(taken: &AtomicUsize, window: Duration) -> usize {
-    let mut largest = 0;
-    let mut last = taken.load(Ordering::SeqCst);
-    let ends = tokio::time::Instant::now() + window;
-    while tokio::time::Instant::now() < ends {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        let now = taken.load(Ordering::SeqCst);
-        largest = largest.max(now - last);
-        last = now;
-    }
-    largest
-}
-
 // No Go test: Go's `checkpointIfDue` and its back-off, as
 // TestSharedReader_GivenARoleWithoutInsert_WhenACheckpointIsDue_ThenItsFailuresAccumulateOnTheirOwnBackOff…
-// (slice E6, which ports its reports) sets them up: a checkpoint refused
-// (42501) is tried again once its back-off of 1 s has passed on the
-// store's clock, at the first poll at or after it, and not before, while
-// the reader goes on polling.
+// sets them up: a checkpoint refused (42501) is tried again once its
+// back-off of 1 s has passed on the store's clock, and not before, while
+// the reader goes on polling. The clock is moved within a few hundred
+// milliseconds of the refusal, so a back-off measured on real time would
+// not have passed.
 #[tokio::test]
 async fn given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_tried_again_only_after_its_back_off()
  {
     let table = LiveTable::new().await;
     table.append_rows(1001, 8).await;
-    let role = fresh_table_name("role_");
-    table
-        .execute(&format!(
-            "CREATE ROLE {role} LOGIN; GRANT SELECT ON {{table}} TO {role}"
-        ))
-        .await;
-    let clock = ManualClock::default();
-    let (store, taken) = counted_store(&table, None, Some(role.as_str()), cluster_config());
-    let store = store.with_clock(clock.clone());
-    start(&store).await.expect("the store starts");
-    tokio::time::sleep(WINDOW).await;
-    clock.advance(Duration::from_millis(999));
-    let before = largest_rise(&taken, 2 * WINDOW).await;
-    assert_eq!(before, 1, "polls only, before the back-off has passed");
-    clock.advance(Duration::from_millis(1));
-    let at = largest_rise(&taken, 2 * WINDOW).await;
-    assert!(at >= 2, "the checkpoint is tried at its back-off: {at}");
+    let role = super::select_only_role(&table).await;
+    let reporting = super::reporting(&table, None, Some(role.as_str()));
+    start(&reporting.store).await.expect("the store starts");
+    reporting.failures.at_least(1).await;
+    reporting.clock.advance(Duration::from_millis(999));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(reporting.failures.all().len(), 1, "not before the back-off");
+    reporting.clock.advance(Duration::from_millis(1));
+    let retried = tokio::time::timeout(Duration::from_millis(400), async {
+        while reporting.failures.all().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    assert!(
+        retried.await.is_ok(),
+        "tried again at once on the store's clock"
+    );
     let checkpoints: i64 = table
         .client
         .query_one(

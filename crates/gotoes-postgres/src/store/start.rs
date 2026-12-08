@@ -247,3 +247,6 @@ async fn read_server_role(client: &tokio_postgres::Client) -> Result<ServerRole,
         read_only,
     })
 }
+
+#[cfg(test)]
+mod tests;

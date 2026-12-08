@@ -44,9 +44,12 @@ const DELIVERY: Duration = Duration::from_secs(1);
 const WINDOW: Duration = Duration::from_millis(300);
 
 /// How long a test waits for the reader to ask the store's clock for a
-/// back-off: the failure comes within a poll or two here, so 3 s is ample
-/// on a slow machine and still fails well inside the 10 s a test has.
-const BACK_OFF_ASKED: Duration = Duration::from_secs(3);
+/// back-off, or for a report or a health it expects: the failure comes
+/// within a poll or two here. 3 s was too short on a 4-core machine that
+/// also ran the mutation gate (two retry tests failed in about a third of
+/// the runs, `reviews/E6/adversary.md`); 5 s still fails well inside the
+/// 10 s a test has.
+const BACK_OFF_ASKED: Duration = Duration::from_secs(5);
 
 /// The back-offs the reader and the listener have asked `clock` for, once
 /// there are at least `count`, in the order asked: every sleep whose length
@@ -465,4 +468,28 @@ where
         read += 1;
     }
     read
+}
+
+/// Waits until the health change handler's last call equals the store's
+/// `Health`, or, when it has had no call, the store is `Ok`. Go:
+/// `requireOneAnswer`.
+async fn one_answer(reporting: &Reporting) {
+    let agree = || {
+        let health = reporting.store.current_health();
+        let agreed = reporting
+            .changes
+            .all()
+            .last()
+            .map_or(health.state == gotoes::HealthState::Ok, |last| {
+                *last == health
+            });
+        agreed.then_some(())
+    };
+    let agreed = polled(agree).await;
+    assert!(
+        agreed.is_some(),
+        "health {:?} disagrees with the last call of {:?}",
+        reporting.store.current_health(),
+        reporting.changes.all()
+    );
 }

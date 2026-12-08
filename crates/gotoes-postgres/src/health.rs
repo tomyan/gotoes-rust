@@ -10,7 +10,7 @@ pub(crate) mod evaluate;
 pub(crate) mod inputs;
 mod tracker;
 
-pub(crate) use tracker::{HealthTracker, Started};
+pub(crate) use tracker::{ClockReading, HealthTracker, Started};
 
 #[cfg(test)]
 mod tests;

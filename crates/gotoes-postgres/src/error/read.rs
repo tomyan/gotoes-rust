@@ -221,10 +221,18 @@ impl ReadError {
     }
 
     /// The step of an advance this failure came from: the fill for a gap
-    /// fill, the read otherwise. Go: `readerStep`.
+    /// fill whose statement or connection failed, which Go wraps in
+    /// `gapFillError`, and for one with no random bits for its marker's id,
+    /// where Go's `ulid.Make` panics (the port's choice); the read
+    /// otherwise, a marker that did not encode among them, which Go returns
+    /// unwrapped. Go: `readerStep`.
     pub(crate) fn reader_step(&self) -> crate::ReaderStep {
         match &*self.0 {
-            ReadFailure::Fill(_) => crate::ReaderStep::Fill,
+            ReadFailure::Fill(
+                GapFillError::Statement { .. }
+                | GapFillError::Connection { .. }
+                | GapFillError::Random { .. },
+            ) => crate::ReaderStep::Fill,
             _ => crate::ReaderStep::Read,
         }
     }

@@ -129,8 +129,9 @@ async fn when_the_handler_closes_the_store_then_close_returns_and_no_further_cal
     let calls = Kept::new();
     let mut record = calls.handler();
     let store = degraded_with_handler(&table, move |store, health| {
-        record(health.state);
+        // Recorded once `close` has returned, inside the handler.
         tokio::runtime::Handle::current().block_on(store.close());
+        record(health.state);
     });
     start(&store).await.expect("the store starts");
     assert_eq!(calls.at_least(1).await, [HealthState::Degraded]);
@@ -198,6 +199,47 @@ async fn given_several_changes_during_a_call_then_the_next_call_carries_the_late
     let all = calls.at_least(2).await;
     assert_eq!(all[1], latest);
     assert_ne!(all[0], all[1]);
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(calls.all().len(), 2, "{:?}", calls.all());
+}
+
+// Go: deliverChanges keeps what it handed on (health_callback.go): when the
+// Health changes during a call and changes back to what that call was
+// given, no further call is made. The second call (a refused fill) blocks
+// while the fill is cleared by the reader's retry and refused again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_change_undone_during_a_call_then_no_further_call_is_made() {
+    let table = LiveTable::new().await;
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let calls = Kept::new();
+    let mut record = calls.handler();
+    let reporting = reporting(&table, Some(READ_ONLY), None);
+    let clock = reporting.clock.clone();
+    let store = reporting
+        .store
+        .with_health_change_handler(move |health: gotoes::Health| {
+            let fill = health.reasons[0].detail.contains("fill");
+            record(health);
+            if fill {
+                let _ = released.recv_timeout(Duration::from_secs(5));
+            }
+        });
+    start(&store).await.expect("the store starts");
+    let held = hold(&table.table, "first-held", "delivery-1").await;
+    table.append("after-the-first").await;
+    let second = calls.at_least(2).await[1].clone();
+    held.commit().await;
+    clock.advance(Duration::from_secs(1));
+    let cleared = super::polled(|| {
+        let health = store.current_health();
+        (!health.reasons[0].detail.contains("fill")).then_some(())
+    });
+    assert!(cleared.await.is_some(), "the retry clears the fill");
+    let _again = hold(&table.table, "second-held", "delivery-1").await;
+    table.append("after-the-second").await;
+    let refused = super::polled(|| (store.current_health() == second).then_some(()));
+    assert!(refused.await.is_some(), "{:?}", store.current_health());
+    release.send(()).expect("the second call waits");
     tokio::time::sleep(WINDOW).await;
     assert_eq!(calls.all().len(), 2, "{:?}", calls.all());
 }
