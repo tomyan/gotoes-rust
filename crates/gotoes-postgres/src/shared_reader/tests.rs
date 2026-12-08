@@ -39,23 +39,42 @@ async fn given_a_cover_without_a_publish_then_no_stream_is_woken() {
     assert_eq!(reader.current(), Some(seq(2)));
 }
 
-// No Go test: Go's `failed` and `ended` after an unrecoverable failure.
+// Go's `failed` and `ended` after an unrecoverable failure, and
+// TestSharedReaderFail_WhenAStreamWakesOnTheFailure_ThenHealthIsAlreadyFailed
+// (health_tracker_internal_test.go): the reader's failure is set, and
+// handed on to be recorded as `reader_stopped`, before any stream wakes.
 #[tokio::test]
-async fn given_the_reader_fails_then_its_failure_is_kept_and_the_streams_are_woken() {
+async fn given_the_reader_fails_then_its_failure_is_kept_and_recorded_before_the_streams_are_woken()
+{
     let reader = SharedReader::new(1024);
     let mut moved = reader.subscribe();
     moved.borrow_and_update();
     assert!(reader.failed().is_none());
     reader.cover(Some(seq(3)));
     let table = crate::TableName::try_from("carrier_quotes").expect("a table name");
+    let mut recorded = None;
     reader.fail(
         &table,
         ReadError::scan(
             "prove contiguity",
             Box::new(std::io::Error::other("relation does not exist")),
         ),
+        |stopped| {
+            assert!(
+                !moved.has_changed().expect("the reader is held"),
+                "no stream is woken before the stop is recorded"
+            );
+            assert!(reader.failed().is_some(), "the failure is set first");
+            recorded = Some(stopped.to_string());
+        },
     );
     assert!(moved.has_changed().expect("the reader is held"));
+    assert_eq!(
+        recorded.as_deref(),
+        Some(
+            "postgresstore: the shared reader on carrier_quotes stopped at sequence 3: prove contiguity: relation does not exist"
+        )
+    );
     let failure = reader.failed().expect("the failure is kept");
     assert_eq!(
         failure.to_string(),

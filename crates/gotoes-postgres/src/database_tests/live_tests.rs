@@ -44,14 +44,20 @@ const WINDOW: Duration = Duration::from_millis(300);
 const BACK_OFF_ASKED: Duration = Duration::from_secs(3);
 
 /// The back-offs the reader and the listener have asked `clock` for, once
-/// there are at least `count`: every sleep of a second or more, in the
-/// order asked. Shorter sleeps on the clock are not back-offs.
+/// there are at least `count`, in the order asked: every sleep whose length
+/// is one of the retry delays (1 s doubling to a minute). The store's other
+/// sleeps on its clock are the health's waits for a threshold (30 s or
+/// 5 min after a condition began), which these tests never bring within a
+/// retry delay of its end.
 async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Duration> {
+    let delays: Vec<Duration> = (1..=7)
+        .map(crate::reader_problem::reader_retry_delay)
+        .collect();
     let asked = || -> Vec<Duration> {
         clock
             .requested_sleeps()
             .into_iter()
-            .filter(|sleep| *sleep >= Duration::from_secs(1))
+            .filter(|sleep| delays.contains(sleep))
             .collect()
     };
     tokio::time::timeout(BACK_OFF_ASKED, async {

@@ -123,7 +123,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// nothing above the watermark is visible. Go: the body of
     /// `nextBatch`'s loop.
     async fn advance(&mut self) -> Result<AfterAdvance, Error> {
-        let advanced = self.store.advance_watermark(self.watermark).await;
+        let advanced = self.store.advance_watermark(self.watermark, None).await;
         // An advance never moves the watermark down.
         let progressed = advanced.advance.watermark != self.watermark;
         self.watermark = advanced.advance.watermark;
@@ -162,8 +162,9 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
 
     /// Records the watermark as the persisted one when it holds for the
     /// whole table and a checkpoint is due. A checkpoint the server refuses
-    /// as a write does not end the read; the store's first is handed to
-    /// the warning handler. Go: `recordIfAnchored` on a store not started.
+    /// as a write does not end the read: a started store records it in
+    /// its health, and a store not started, or closed, hands its first to
+    /// the warning handler. Go: `recordIfAnchored` on a writable store.
     async fn record_if_anchored(&self) -> Result<(), Error> {
         if !self.anchored {
             return Ok(());
@@ -180,7 +181,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             Err(CheckpointError::Insert {
                 watermark, source, ..
             }) if is_driver_write_refusal(&source) => {
-                store.warn_checkpoint_refused_once(watermark, source);
+                store.checkpoint_refused(watermark, source);
                 Ok(())
             }
             Err(error) => Err(Error::Read(ReadError::new(ReadFailure::Checkpoint(error)))),

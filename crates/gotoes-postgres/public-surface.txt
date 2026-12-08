@@ -83,6 +83,10 @@ src/error/start.rs: Check {
 src/error/start.rs: table_name: TableName,
 src/error/start.rs: source: ReadError,
 src/error/start.rs: },
+src/error/start.rs: ServerRole {
+src/error/start.rs: table_name: TableName,
+src/error/start.rs: source: ReadError,
+src/error/start.rs: },
 src/error/start.rs: Reader {
 src/error/start.rs: table_name: TableName,
 src/error/start.rs: step: StartStep,
@@ -135,6 +139,7 @@ src/lib.rs: pub use buffer::DEFAULT_BUFFER_BYTES;
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
 src/lib.rs: pub use error::{AppendError, Error, ReadError, StartError, StartStep};
+src/lib.rs: pub use log_level::LogLevel;
 src/lib.rs: pub use postgres_store::{PostgresStore, QueryStream};
 src/lib.rs: pub use reader_failure::{
 src/lib.rs: ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderFailureCause, ReaderStep,
@@ -144,6 +149,21 @@ src/lib.rs: pub use table_name::{TableName, TableNameError};
 src/lib.rs: pub use warning::{
 src/lib.rs: CheckpointRefusal, FillRefusal, ListenFailure, ListenStage, NotifyFailure, Warning,
 src/lib.rs: };
+src/log_level.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+src/log_level.rs: #[non_exhaustive]
+src/log_level.rs: pub enum LogLevel {
+src/log_level.rs: Warn,
+src/log_level.rs: Error,
+src/log_level.rs: impl fmt::Display for LogLevel {
+src/postgres_store/handlers.rs: impl<C> PostgresStore<C> {
+src/postgres_store/handlers.rs: #[must_use]
+src/postgres_store/handlers.rs: pub fn with_reader_failure_handler(
+src/postgres_store/handlers.rs: self,
+src/postgres_store/handlers.rs: handler: impl FnMut(ReaderFailure) + Send + 'static,
+src/postgres_store/handlers.rs: ) -> Self {
+src/postgres_store/handlers.rs: #[must_use]
+src/postgres_store/handlers.rs: pub fn with_health_change_handler(self, handler: impl FnMut(Health) + Send + 'static) -> Self {
+src/postgres_store/handlers.rs: impl<C: Clock + Clone + 'static> HealthReporter for PostgresStore<C> {
 src/postgres_store/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
 src/postgres_store/stream.rs: pub struct QueryStream<C = SystemClock> {
 src/postgres_store/stream.rs: impl<C> QueryStream<C> {
@@ -164,6 +184,7 @@ src/postgres_store.rs: #[must_use]
 src/postgres_store.rs: pub fn with_buffer_bytes(self, bytes: NonZeroUsize) -> Self {
 src/postgres_store.rs: #[must_use]
 src/postgres_store.rs: pub fn buffer_stats(&self) -> Option<BufferStats> {
+src/postgres_store.rs: impl<C: Clock> PostgresStore<C> {
 src/postgres_store.rs: pub async fn close(&self) {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> PostgresStore<C> {
 src/postgres_store.rs: pub async fn start(&self) -> Result<(), StartError> {
@@ -192,6 +213,10 @@ src/reader_failure.rs: pub next: Next,
 src/reader_failure.rs: impl ReaderFailure {
 src/reader_failure.rs: #[must_use]
 src/reader_failure.rs: pub fn age(&self) -> Duration {
+src/reader_failure.rs: #[must_use]
+src/reader_failure.rs: pub fn log_level(&self) -> LogLevel {
+src/reader_failure.rs: #[must_use]
+src/reader_failure.rs: pub fn log_message(&self) -> &'static str {
 src/reader_failure.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 src/reader_failure.rs: pub enum Next {
 src/reader_failure.rs: RetryIn(Duration),

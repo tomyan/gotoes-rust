@@ -232,8 +232,9 @@ async fn given_a_sequence_taken_by_a_gap_marker_when_appended_then_the_retry_sto
         .await
         .expect("appended on the second attempt");
 
-    // Then: read 0 prepared the batch, read 1 was the lost attempt
+    // Then: read 0 dated the store's building (`with_clock`, slice E6),
+    // read 1 prepared the batch, read 2 was the lost attempt
     assert_eq!(stored, seq(next + 1));
     let row = table.row(stored.get()).await;
-    assert_eq!(row.created, "2026-12-05 10:00:02");
+    assert_eq!(row.created, "2026-12-05 10:00:03");
 }

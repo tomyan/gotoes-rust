@@ -11,6 +11,7 @@ mod cancel;
 mod construct;
 mod contiguity;
 mod failure;
+mod health;
 mod lifecycle;
 mod read;
 mod reader;
@@ -33,14 +34,17 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use gotoes::SystemClock;
+use gotoes::{Clock, Health, SystemClock};
 
 use crate::append::AppendCatalogue;
 use crate::connector::Connector;
+use crate::handler::Handler;
+use crate::health::HealthTracker;
 use crate::persisted_watermark::PersistedWatermark;
+use crate::reader_problem::Timestamp;
 use crate::statement_cache::AppendStatementCache;
 use crate::warning::WarningHandler;
-use crate::{DefaultOwner, TableName};
+use crate::{DefaultOwner, ReaderFailure, TableName};
 use lifecycle::{CloseOnDrop, Live};
 
 /// The store core of [`PostgresStore`](crate::PostgresStore), on any
@@ -92,7 +96,7 @@ struct StoreParts<S, C> {
 
 /// The state the store shares with the streams it returns, which read as
 /// they are polled and do not borrow the store.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Shared {
     /// The names read from the table's catalogue, kept across appends. Go:
     /// `primaryKeyCache` and the identity sequence's name.
@@ -106,6 +110,27 @@ struct Shared {
     /// The live half: started or not, the shared reader and its tasks.
     /// Go: `lifecycle` and `reader`.
     live: Live,
+    /// The store's health. Go: `health`.
+    health: HealthTracker,
+    /// Where the reader's failures go. Go: `onReaderError`.
+    reader_failure_handler: Handler<ReaderFailure>,
+    /// Where changes of the store's health go. Go: `onHealthChange`.
+    health_change_handler: Handler<Health>,
+}
+
+impl Shared {
+    /// The state of a store built at `created_at`.
+    fn new(created_at: Timestamp) -> Self {
+        Self {
+            catalogue: AppendCatalogue::default(),
+            statements: AppendStatementCache::default(),
+            checkpoint_refusal_warned: AtomicBool::default(),
+            live: Live::default(),
+            health: HealthTracker::new(created_at),
+            reader_failure_handler: Handler::default(),
+            health_change_handler: Handler::default(),
+        }
+    }
 }
 
 impl<S: Clone, C: Clone> StoreParts<S, C> {
@@ -131,7 +156,10 @@ impl<S> StoreParts<S, SystemClock> {
     /// The parts of a new store: its source, its settings and TLS choice,
     /// its table, and the defaults of everything else.
     fn new(source: S, connector: Connector, table_name: TableName) -> Self {
-        let shared = Arc::<Shared>::default();
+        let shared = Arc::new(Shared::new(Timestamp {
+            wall: SystemClock.now(),
+            monotonic: SystemClock.instant(),
+        }));
         Self {
             source,
             connector,

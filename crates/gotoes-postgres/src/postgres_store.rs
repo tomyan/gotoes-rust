@@ -16,6 +16,7 @@ use gotoes::{
 use crate::store::Store;
 use crate::{BufferStats, DefaultOwner, Error, StartError, Warning};
 
+mod handlers;
 mod stream;
 
 pub use stream::QueryStream;
@@ -130,13 +131,16 @@ impl<C> PostgresStore<C> {
     pub fn buffer_stats(&self) -> Option<BufferStats> {
         self.core.buffer_stats()
     }
+}
 
+impl<C: Clock> PostgresStore<C> {
     /// Ends every open live stream, which yields
     /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
-    /// from then on; stops the shared reader and closes its `LISTEN`
+    /// from then on; makes the store's health `Failed` with `closed`, read
+    /// from its clock; stops the shared reader and closes its `LISTEN`
     /// connection; and makes later live queries
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). Returns once the
-    /// reader's tasks have ended. A statement a task had sent is not
+    /// store's tasks have ended. A statement a task had sent is not
     /// cancelled, and runs to its end on the server. A second `close` does
     /// nothing; `close` before `start` closes the store all the same.
     /// Appends and historical reads still work. Go: `Close`.

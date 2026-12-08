@@ -11,12 +11,12 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 
 use crate::reader_error_log::{
-    ERASURE_OVERDUE_ALERT, LogLevel, LogRecord, LogValue, READER_ERROR_ESCALATION,
-    default_log_level, default_log_record, erasure_overdue_alerting, problem_escalated,
+    ERASURE_OVERDUE_ALERT, LogRecord, LogValue, READER_ERROR_ESCALATION, default_log_level,
+    default_log_record, erasure_overdue_alerting, problem_escalated,
 };
 use crate::reader_failure::golden_tests::{NOT_DUE, cause, instant_of, watermark};
 use crate::table_name::tests::table_name;
-use crate::{ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
 
 const SECOND: Duration = Duration::from_secs(1);
 const NANOSECOND: Duration = Duration::from_nanos(1);

@@ -10,6 +10,7 @@ use gotoes::{Clock, Seq};
 use super::Store;
 use crate::error::read::ReadFailure;
 use crate::gap_fill::{GapFillError, fill_missing};
+use crate::health::inputs::WriteSource;
 use crate::{ConnectionSource, ReadError};
 
 /// How far one advance got. Go: `advance`, without `held`, a replica's.
@@ -35,6 +36,10 @@ pub(crate) struct Advanced {
     /// The failure that stopped it, if one did.
     pub(crate) failure: Option<AdvanceFailure>,
 }
+
+/// Where an advance hands the missing sequence it has reached, if
+/// anywhere. Go: `holeRecorder`.
+pub(crate) type Holes<'a> = Option<&'a (dyn Fn(Seq) + Sync)>;
 
 /// Why an advance stopped short: a fill, kept whole so that a refused one
 /// can be told apart and reported, or any other read.
@@ -107,13 +112,17 @@ impl Advancing {
         &mut self,
         store: &Store<S, C>,
         seq: i64,
+        holes: Holes<'_>,
     ) -> Result<(), (Option<Seq>, Option<AdvanceFailure>)> {
         // Every missing sequence is above `from`, which is at least 0.
         let missing_seqs =
             (self.watermark + 1..seq).filter_map(|missing| Seq::try_from(missing).ok());
         for missing in missing_seqs {
             let wait = self.watermark == self.from;
-            match store.pass_or_fill(&mut self.persisted, missing, wait).await {
+            match store
+                .pass_or_fill(&mut self.persisted, missing, wait, holes)
+                .await
+            {
                 Ok(true) => self.watermark = missing.get(),
                 Ok(false) => return Err((Some(missing), None)),
                 Err(failure) => return Err((None, Some(failure))),
@@ -132,7 +141,12 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// `from`, may wait for the transaction holding it; the rest of the
     /// page is filled without waiting, and the advance stops below the
     /// first sequence it could not fill. Go: `advanceWatermark`.
-    pub(crate) async fn advance_watermark(&self, from: i64) -> Advanced {
+    ///
+    /// `holes`, when given, receives the missing sequence the advance has
+    /// reached before a fill that waits, and whenever the advance stops at
+    /// it or its fill fails. Go: `holeRecorder`, given by the shared
+    /// reader.
+    pub(crate) async fn advance_watermark(&self, from: i64, holes: Holes<'_>) -> Advanced {
         let mut advancing = Advancing {
             from,
             watermark: from,
@@ -143,7 +157,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
             Err(failure) => return advancing.stopped(None, Some(failure.into())),
         };
         for seq in visible {
-            if let Err((unfilled, failure)) = advancing.pass_gaps_below(self, seq).await {
+            if let Err((unfilled, failure)) = advancing.pass_gaps_below(self, seq, holes).await {
                 return advancing.stopped(unfilled, failure);
             }
             advancing.watermark = seq;
@@ -160,6 +174,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         persisted: &mut PersistedBound,
         missing: Seq,
         wait: bool,
+        holes: Holes<'_>,
     ) -> Result<bool, AdvanceFailure> {
         if !persisted.loaded {
             persisted.value = self
@@ -172,7 +187,20 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         if bound.is_some_and(|bound| missing <= bound) {
             return Ok(true);
         }
-        self.fill(missing, wait).await
+        // Go: `fillOrStop`.
+        let found = |seq| {
+            if let Some(holes) = holes {
+                holes(seq);
+            }
+        };
+        if wait {
+            found(missing);
+        }
+        let filled = self.fill(missing, wait).await;
+        if !matches!(filled, Ok(true)) {
+            found(missing);
+        }
+        filled
     }
 
     /// Fills `missing` on one connection from the source. Go:
@@ -183,8 +211,15 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         })?;
         let client = S::client(&connection);
         let table_name = &self.parts.table_name;
-        fill_missing(client, table_name, missing, wait, self.parts.clock.now())
+        let filled = fill_missing(client, table_name, missing, wait, self.parts.clock.now())
             .await
-            .map_err(AdvanceFailure::Fill)
+            .map_err(AdvanceFailure::Fill)?;
+        if filled {
+            // Go: `writeAccepted(writeSourceFill)` in `fillGap` and
+            // `fillGapWithoutWaiting`.
+            self.health()
+                .write_accepted(WriteSource::Fill, self.timestamp());
+        }
+        Ok(filled)
     }
 }

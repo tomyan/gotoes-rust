@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use gotoes::Seq;
 use time::OffsetDateTime;
 
-use crate::{ErasureOverdue, ErasureReport, Next, ReaderFailure, ReaderStep};
+use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
 
 /// How long a problem lasts before the default handler logs its attempts
 /// at Error and not Warn: five minutes. Go's `readerErrorEscalation`
@@ -30,15 +30,6 @@ pub(crate) const ERASURE_OVERDUE_ALERT: Duration = Duration::from_hours(1);
 /// The message of the record for an unrecoverable failure.
 pub(crate) const READER_STOPPED_MESSAGE: &str =
     "shared reader stopped: retrying cannot fix the failure; live reads return it until Close";
-
-/// The level the default handler logs a reader error at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LogLevel {
-    /// Go's `slog.LevelWarn`.
-    Warn,
-    /// Go's `slog.LevelError`.
-    Error,
-}
 
 /// The value of one attribute of a log record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,20 +131,28 @@ pub(crate) fn reader_error_message(step: ReaderStep) -> &'static str {
     }
 }
 
+/// The message the default handler logs `failure` with: the stopped
+/// reader's for an unrecoverable failure, otherwise the step's.
+pub(crate) fn default_log_message(failure: &ReaderFailure) -> &'static str {
+    match failure.next {
+        Next::Stopped => READER_STOPPED_MESSAGE,
+        Next::RetryIn(_) => reader_error_message(failure.step),
+    }
+}
+
 /// The record the default handler logs for `failure`: the level,
 /// message and attributes Go's `logReaderError` passes to its logger.
 pub(crate) fn default_log_record(failure: &ReaderFailure) -> LogRecord {
-    let message = reader_error_message(failure.step);
-    let (message, attributes) = match (failure.next, failure.step) {
-        (Next::Stopped, _) => (READER_STOPPED_MESSAGE, stopped_attributes(failure)),
+    let attributes = match (failure.next, failure.step) {
+        (Next::Stopped, _) => stopped_attributes(failure),
         (Next::RetryIn(delay), ReaderStep::Erase(report)) => {
-            (message, erasure_attributes(failure, report, delay))
+            erasure_attributes(failure, report, delay)
         }
-        (Next::RetryIn(delay), _) => (message, retried_attributes(failure, delay)),
+        (Next::RetryIn(delay), _) => retried_attributes(failure, delay),
     };
     LogRecord {
         level: default_log_level(failure),
-        message,
+        message: default_log_message(failure),
         attributes,
     }
 }

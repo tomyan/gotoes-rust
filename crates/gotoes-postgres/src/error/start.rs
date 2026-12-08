@@ -59,6 +59,14 @@ pub enum StartError {
         /// What failed.
         source: ReadError,
     },
+    /// The server could not be asked whether it is in recovery or the
+    /// connection read-only. Go: `readServerRole`'s error.
+    ServerRole {
+        /// The table.
+        table_name: TableName,
+        /// What failed.
+        source: ReadError,
+    },
     /// A step of the shared reader's start failed.
     Reader {
         /// The table.
@@ -123,22 +131,34 @@ impl fmt::Display for StartError {
                 differences.join("; ")
             ),
             Self::Check { source, .. } => write!(formatter, "{ON_PRIMARY}: {source}"),
+            Self::ServerRole { table_name, source } => write!(
+                formatter,
+                "postgresstore: ask whether the server of {table_name} on endpoint primary is in recovery or read-only: {source}"
+            ),
             Self::Reader {
                 table_name,
                 step,
                 source,
-            } => {
-                write!(
-                    formatter,
-                    "postgresstore: start the shared reader on {table_name}: "
-                )?;
-                match step {
-                    StartStep::LoadWatermark => write!(formatter, "{source}"),
-                    StartStep::Prove | StartStep::Prefill => {
-                        write!(formatter, "{step} of {table_name}: {source}")
-                    }
-                }
-            }
+            } => write_reader(formatter, table_name, *step, source),
+        }
+    }
+}
+
+/// Go's text of a failed step of the shared reader's start.
+fn write_reader(
+    formatter: &mut fmt::Formatter<'_>,
+    table_name: &TableName,
+    step: StartStep,
+    source: &ReadError,
+) -> fmt::Result {
+    write!(
+        formatter,
+        "postgresstore: start the shared reader on {table_name}: "
+    )?;
+    match step {
+        StartStep::LoadWatermark => write!(formatter, "{source}"),
+        StartStep::Prove | StartStep::Prefill => {
+            write!(formatter, "{step} of {table_name}: {source}")
         }
     }
 }
@@ -146,7 +166,9 @@ impl fmt::Display for StartError {
 impl std::error::Error for StartError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Check { source, .. } | Self::Reader { source, .. } => Some(source),
+            Self::Check { source, .. }
+            | Self::ServerRole { source, .. }
+            | Self::Reader { source, .. } => Some(source),
             Self::AlreadyStarted
             | Self::Closed
             | Self::NoRuntime

@@ -170,18 +170,23 @@ impl<S, C> Store<S, C> {
     pub(crate) fn buffer_stats(&self) -> Option<BufferStats> {
         self.parts.shared.live.stats()
     }
+}
 
+impl<S, C: Clock> Store<S, C> {
     /// Ends every open live stream, which yields
     /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
-    /// from then on; stops the shared reader and closes its `LISTEN`
-    /// connection; and makes later live queries
+    /// from then on; makes the store's health `Failed` with `closed`;
+    /// stops the shared reader and closes its `LISTEN` connection; and
+    /// makes later live queries
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). Returns once the
-    /// reader's tasks have ended. A statement a task had sent is not
+    /// store's tasks have ended. A statement a task had sent is not
     /// cancelled, and runs to its end on the server. A second `close` does
     /// nothing; `close` before `start` closes the store all the same.
     /// Appends and historical reads still work. Go: `Close`.
     pub(crate) async fn close(&self) {
-        for task in self.parts.shared.live.close() {
+        let tasks = self.parts.shared.live.close();
+        self.health().close(self.timestamp());
+        for task in tasks {
             // An aborted task ends with `JoinError::Cancelled`, which says
             // nothing more; one that panicked has nobody to report it to.
             let _ = task.await;
@@ -195,7 +200,9 @@ where
     C: Clock + Clone + 'static,
 {
     /// Makes the store serve live queries. Checks that the table is what
-    /// [`apply_schema`](crate::apply_schema) makes, within 10 s; loads the
+    /// [`apply_schema`](crate::apply_schema) makes, and asks whether the
+    /// server is in recovery or the connection read-only, within 10 s;
+    /// loads the
     /// persisted watermark; proves that every sequence above it has a row,
     /// filling those that do not; fills the buffer with the newest rows;
     /// opens the `LISTEN` connection; and starts the shared reader on the
@@ -215,12 +222,19 @@ where
         let live = &self.parts.shared.live;
         live.startable()?;
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
-        self.check_table_at_start().await?;
+        let refused_at_start = self.check_at_start().await?;
         let reader = Arc::new(SharedReader::new(self.parts.buffer_bytes.get()));
         let start_failure = self.start_reader(&reader).await?;
         let waking = self.open_listener_at_start().await;
         live.install(Arc::clone(&reader), || {
-            self.spawn_reader(&runtime, reader, waking, start_failure)
+            // The health is started before the reader runs, so that its
+            // first report finds it started. Go: `installSharedReader`.
+            let started = self.health().start(refused_at_start, self.timestamp());
+            let mut tasks = started
+                .map(|started| self.spawn_health(&runtime, started))
+                .unwrap_or_default();
+            tasks.extend(self.spawn_reader(&runtime, reader, waking, start_failure));
+            tasks
         })
     }
 }

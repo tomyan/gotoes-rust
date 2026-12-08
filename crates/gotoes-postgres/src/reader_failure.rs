@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 
 pub use cause::ReaderFailureCause;
 
-use crate::TableName;
+use crate::{LogLevel, TableName};
 
 mod cause;
 #[cfg(test)]
@@ -109,6 +109,27 @@ impl ReaderFailure {
     pub fn age(&self) -> Duration {
         self.at_instant
             .saturating_duration_since(self.since_instant)
+    }
+
+    /// The level Go's default handler logs this failure at: an
+    /// unrecoverable failure at Error; a failed erasure run at Error when
+    /// it and the previous failed run each found the oldest row due for
+    /// erasure due for more than an hour, or, when that could not be
+    /// measured, when runs have been failing for more than an hour;
+    /// another recoverable failure at Warn, and at Error once its problem
+    /// has lasted five minutes. Go: the levels of `logReaderError` and
+    /// `logErasureError`.
+    #[must_use]
+    pub fn log_level(&self) -> LogLevel {
+        crate::reader_error_log::default_log_level(self)
+    }
+
+    /// The message Go's default handler logs this failure with, word for
+    /// word. Go: `readerErrorMessage`, and the message of the
+    /// unrecoverable case.
+    #[must_use]
+    pub fn log_message(&self) -> &'static str {
+        crate::reader_error_log::default_log_message(self)
     }
 }
 

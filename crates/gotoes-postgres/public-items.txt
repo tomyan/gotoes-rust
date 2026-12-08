@@ -11,6 +11,7 @@ Error
 FillRefusal
 ListenFailure
 ListenStage
+LogLevel
 Next
 NotifyFailure
 PostgresStore

@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use super::Store;
 use super::failure::{FailedAdvance, Problems, Running};
 use super::start::Waking;
+use crate::health::inputs::ProblemKind;
 use crate::listener::{Listener, Target};
 use crate::reader_problem::{Timestamp, reader_retry_delay};
 use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
@@ -92,9 +93,11 @@ where
     /// the body of `run`'s loop before its wait.
     async fn advance(&self, running: &Running<'_>, problems: &mut Problems) -> ControlFlow<()> {
         let from = running.reader.current();
-        match self.advance_to_tip(running.reader).await {
+        let advanced = match self.advance_to_tip(running.reader).await {
             Ok(()) => {
                 problems.reads.end();
+                self.health()
+                    .problem_ended(ProblemKind::Delivery, self.timestamp());
                 self.checkpoint_if_due(running, problems).await
             }
             Err(failure) => {
@@ -105,7 +108,9 @@ where
                 };
                 self.handle_read_failure(running, problems, failed).await
             }
-        }
+        };
+        self.report_checkpoint_lag(running.reader);
+        advanced
     }
 }
 

@@ -235,7 +235,8 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 // Go: WaitForSequence's `time.Now().After(deadline)`: a look that ends at
 // the deadline itself is not past it. On a clock that moves 2.5 s at each
 // reading, the first look ends at the deadline and a second is made; the
-// clock is read at the start, then before and after each look.
+// clock is read once when the store is given it, to date the store's
+// building (slice E6), then at the start, then before and after each look.
 #[tokio::test]
 async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() {
     let table = ReadTable::new().await;
@@ -254,7 +255,7 @@ async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() 
     .await
     .expect("in time");
     assert!(waited.is_err());
-    assert_eq!(clock.readings(), 5, "two looks");
+    assert_eq!(clock.readings(), 6, "two looks");
 }
 
 // Go: waitAtUnfilled's wait of livePollInterval (ordered_reader_unfilled.go)

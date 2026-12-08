@@ -140,18 +140,27 @@ impl SharedReader {
     }
 
     /// Ends the reader of `table_name` on `failure`, naming the watermark
-    /// it stopped at, and wakes every stream, which then yields it. Go:
-    /// `fail`.
-    pub(crate) fn fail(&self, table_name: &TableName, failure: ReadError) {
-        {
+    /// it stopped at; hands the reader's failure to `stopped`; then wakes
+    /// every stream, which yields it. Go: `fail`, whose `readerStopped`
+    /// comes between the two.
+    pub(crate) fn fail(
+        &self,
+        table_name: &TableName,
+        failure: ReadError,
+        stopped: impl FnOnce(&ReadError),
+    ) {
+        let failure = {
             let mut guarded = self.lock();
             let watermark = guarded.buffer.stats().watermark.map_or(0, Seq::get);
-            guarded.failure = Some(ReadError::new(ReadFailure::ReaderStopped {
+            let failure = ReadError::new(ReadFailure::ReaderStopped {
                 table_name: table_name.clone(),
                 watermark,
                 source: failure,
-            }));
-        }
+            });
+            guarded.failure = Some(failure.clone());
+            failure
+        };
+        stopped(&failure);
         self.wake_streams();
     }
 

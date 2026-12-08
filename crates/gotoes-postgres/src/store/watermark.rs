@@ -19,6 +19,7 @@ use crate::append::{JsonbText, MAX_SEQUENCE_ATTEMPTS, sequence_taken};
 use crate::checkpoint::{
     checkpoint_data, checkpoint_id, insert_statement, load_query, watermark_of_checkpoint,
 };
+use crate::health::inputs::WriteSource;
 use crate::persisted_watermark::{
     CHECKPOINT_INTERVAL, CheckpointError, ClassifyFailure, WatermarkLoadError,
 };
@@ -59,10 +60,6 @@ impl<S: ConnectionSource, C> Store<S, C> {
 
     /// The cached persisted watermark, with no query: `None` when the store
     /// has never loaded or recorded one. Go: `cachedPersistedWatermark`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "slices E5 and E6 read it; until then its tests")
-    )]
     pub(crate) fn cached_persisted_watermark(&self) -> Option<Seq> {
         self.parts.watermark.cached()
     }
@@ -104,8 +101,7 @@ impl<S: ConnectionSource, C> Store<S, C> {
     /// contiguity check that started at or below the persisted watermark. A
     /// write the server refuses (a read-only connection, or a role without
     /// INSERT) is returned like any other failure, and the next call tries
-    /// again. Go: `recordWatermarkIfDue`, but for its report to the health
-    /// tracker, which is slice E6's.
+    /// again. Go: `recordWatermarkIfDue`.
     pub(crate) async fn record_watermark_if_due(
         &self,
         proven: Seq,
@@ -136,6 +132,7 @@ impl<S: ConnectionSource, C> Store<S, C> {
             }
         }
         self.record_watermark(proven, now).await?;
+        self.health().write_accepted(WriteSource::Checkpoint, now());
         watermark.raise(Some(proven), now().monotonic);
         Ok(())
     }

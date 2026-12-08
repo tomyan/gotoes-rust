@@ -56,16 +56,18 @@ fn seq_args(seq: i64) -> QueryArgs {
     args
 }
 
-impl<S: ConnectionSource, C: Clock> Store<S, C> {
-    /// Both readings of the store's clock, for the persisted watermark's
-    /// methods.
+impl<S, C: Clock> Store<S, C> {
+    /// Both readings of the store's clock: for the persisted watermark's
+    /// methods, and the time of what the store's health records.
     pub(crate) fn timestamp(&self) -> Timestamp {
         Timestamp {
             wall: self.parts.clock.now(),
             monotonic: self.parts.clock.instant(),
         }
     }
+}
 
+impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// Runs `sql` with `args` on one connection from the source; a
     /// failure, of the statement or of the source, is written
     /// `context: cause`, as Go writes the statement's, whose `database/sql`

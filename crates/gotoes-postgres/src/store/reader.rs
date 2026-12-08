@@ -42,6 +42,14 @@ fn entry_of_row(row: &Row) -> Result<BufferEntry, Box<dyn std::error::Error + Se
 }
 
 impl<S: ConnectionSource, C: Clock> Store<S, C> {
+    /// The shared reader's hole recorder: the sequence directly above its
+    /// watermark, found missing with rows above it, goes to the store's
+    /// health. A hole the proof at start meets is not recorded, since the
+    /// health is not started then. Go: `reportHole`.
+    fn hole_recorder(&self) -> impl Fn(Seq) + Sync + '_ {
+        |seq| self.health().hole_found(seq, self.timestamp())
+    }
+
     /// Advances the reader's watermark page by page until nothing above it
     /// is visible, reading no rows, and publishes each new watermark. A
     /// failure leaves the watermark where the proof stopped. Go:
@@ -49,11 +57,15 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     pub(crate) async fn prove_to_tip(&self, reader: &SharedReader) -> Result<(), AdvanceFailure> {
         loop {
             let from = position(reader.current());
-            let advanced = self.advance_watermark(from).await;
+            let advanced = self
+                .advance_watermark(from, Some(&self.hole_recorder()))
+                .await;
             let reached = advanced.advance.watermark;
             if reached > from {
                 reader.publish(Seq::try_from(reached).ok());
             }
+            self.health()
+                .reader_reached(reader.current(), self.timestamp());
             if let Some(failure) = advanced.failure {
                 return Err(failure);
             }
@@ -70,11 +82,15 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     pub(crate) async fn advance_to_tip(&self, reader: &SharedReader) -> Result<(), AdvanceFailure> {
         loop {
             let from = position(reader.current());
-            let advanced = self.advance_watermark(from).await;
+            let advanced = self
+                .advance_watermark(from, Some(&self.hole_recorder()))
+                .await;
             let reached = advanced.advance.watermark;
             if reached > from {
                 self.take_rows(reader, from, reached).await?;
             }
+            self.health()
+                .reader_reached(reader.current(), self.timestamp());
             if let Some(failure) = advanced.failure {
                 return Err(failure);
             }

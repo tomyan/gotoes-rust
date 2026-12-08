@@ -10,6 +10,8 @@ use std::time::Duration;
 use gotoes::{Clock, Seq};
 
 use super::Store;
+use crate::driver_error::cause_text;
+use crate::health::details::sqlstate_text;
 use crate::{CheckpointRefusal, FillRefusal, Warning};
 
 impl<S, C: Clock> Store<S, C> {
@@ -28,14 +30,24 @@ impl<S, C: Clock> Store<S, C> {
         }));
     }
 
+    /// Records a checkpoint a historical read had refused in a started
+    /// store's health, as the checkpoint source of `writes_refused`; a
+    /// store not started, or closed, hands its first such refusal to the
+    /// warning handler. Go: `recordIfAnchored`'s `checkpointRefused`, then
+    /// `warnCheckpointRefusedOnce`.
+    pub(crate) fn checkpoint_refused(&self, watermark: Seq, error: tokio_postgres::Error) {
+        let detail = error
+            .code()
+            .map_or_else(|| cause_text(&error), |code| sqlstate_text(code.code()));
+        if !self.health().checkpoint_refused(detail, self.timestamp()) {
+            self.warn_checkpoint_refused_once(watermark, error);
+        }
+    }
+
     /// Hands the store's first checkpoint a historical read had refused to
     /// the warning handler, and drops every later one. Go:
     /// `warnCheckpointRefusedOnce` on a store not started.
-    pub(crate) fn warn_checkpoint_refused_once(
-        &self,
-        watermark: Seq,
-        error: tokio_postgres::Error,
-    ) {
+    fn warn_checkpoint_refused_once(&self, watermark: Seq, error: tokio_postgres::Error) {
         let warned = &self.parts.shared.checkpoint_refusal_warned;
         if warned.swap(true, Ordering::SeqCst) {
             return;

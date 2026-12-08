@@ -91,10 +91,13 @@ mod go_quote_table;
 mod go_time;
 #[cfg(test)]
 mod golden_tests;
+mod handler;
+mod health;
 mod internal_row;
 mod listener;
 mod literal;
 mod live_stream;
+mod log_level;
 mod notification;
 mod ordered_reader;
 mod persisted_watermark;
@@ -145,6 +148,7 @@ pub use buffer::stats::BufferStats;
 use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
 pub use error::{AppendError, Error, ReadError, StartError, StartStep};
+pub use log_level::LogLevel;
 pub use postgres_store::{PostgresStore, QueryStream};
 use query_stream::StoreStream;
 pub use reader_failure::{

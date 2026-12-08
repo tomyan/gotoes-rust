@@ -1,6 +1,8 @@
-//! The steps of `start` before the reader runs: the schema check, the
+//! The steps of `start` before the reader runs: the schema check and the
+//! server's role, the
 //! reader's start, and the `LISTEN` connection. Go: `checkEndpointsAtStart`
-//! and `runChecks` (`endpoint_checks.go`, the schema check alone),
+//! and `runChecks` (`endpoint_checks.go`, the schema check and the role),
+//! `readServerRole` and `mismatch` (`server_role.go`),
 //! `sharedReader.startup` (`shared_reader.go`) and `listen` at commit
 //! d9c89c7.
 
@@ -34,30 +36,46 @@ pub(super) struct Waking {
 }
 
 impl<S: ConnectionSource, C: Clock> Store<S, C> {
-    /// The schema check on one connection from the source, within
-    /// [`START_CHECK_DEADLINE`]. Go: `checkSchema` under `checkEndpoint`.
-    pub(super) async fn check_table_at_start(&self) -> Result<(), StartError> {
+    /// The schema check and the server's role, on one connection from the
+    /// source, within [`START_CHECK_DEADLINE`]: the refusal of the store's
+    /// writes the role shows, if any. Go: `checkSchema` and
+    /// `readServerRole` under `checkEndpoint`, and `mismatch` for a store
+    /// declared writable on the endpoint `primary`.
+    pub(super) async fn check_at_start(&self) -> Result<Option<String>, StartError> {
         let table_name = &self.parts.table_name;
         let checking = async {
-            let connection = self.parts.source.connection().await.map_err(|error| {
-                ReadError::connection(format!("checking whether table {table_name} exists"), error)
-            })?;
-            Ok(check_table(S::client(&connection), table_name).await)
+            let connection =
+                self.parts
+                    .source
+                    .connection()
+                    .await
+                    .map_err(|error| StartError::Check {
+                        table_name: table_name.clone(),
+                        source: ReadError::connection(
+                            format!("checking whether table {table_name} exists"),
+                            error,
+                        ),
+                    })?;
+            let client = S::client(&connection);
+            check_outcome(table_name, check_table(client, table_name).await)?;
+            let role = read_server_role(client)
+                .await
+                .map_err(|source| StartError::ServerRole {
+                    table_name: table_name.clone(),
+                    source,
+                })?;
+            Ok(role.refusal())
         };
-        let checked = tokio::time::timeout(START_CHECK_DEADLINE, checking)
+        tokio::time::timeout(START_CHECK_DEADLINE, checking)
             .await
             .unwrap_or_else(|_| {
-                Err(ReadError::new(ReadFailure::NoReply {
-                    deadline: START_CHECK_DEADLINE,
-                }))
-            });
-        match checked {
-            Ok(outcome) => check_outcome(table_name, outcome),
-            Err(source) => Err(StartError::Check {
-                table_name: table_name.clone(),
-                source,
-            }),
-        }
+                Err(StartError::Check {
+                    table_name: table_name.clone(),
+                    source: ReadError::new(ReadFailure::NoReply {
+                        deadline: START_CHECK_DEADLINE,
+                    }),
+                })
+            })
     }
 
     /// The reader's start: the persisted watermark, the proof from it and
@@ -182,4 +200,50 @@ fn check_outcome(
             ),
         }),
     }
+}
+
+/// What `start` learns of the server: whether it is in recovery, and
+/// whether this connection is read-only. Go: `serverRole`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ServerRole {
+    pub(super) in_recovery: bool,
+    pub(super) read_only: bool,
+}
+
+impl ServerRole {
+    /// The refusal of a store declared writable that the role shows, as
+    /// the detail of `writes_refused`'s start source, on the store's one
+    /// endpoint, `primary`. Go: `mismatch` and `writesRefusedAtStart`.
+    pub(super) fn refusal(self) -> Option<String> {
+        let reason = if self.in_recovery {
+            "server is in recovery"
+        } else if self.read_only {
+            "connection is read-only"
+        } else {
+            return None;
+        };
+        Some(format!("primary: {reason} at Start"))
+    }
+}
+
+/// Asks the server whether it is in recovery and whether the connection
+/// is read-only, in one query. Go: `readServerRole`.
+async fn read_server_role(client: &tokio_postgres::Client) -> Result<ServerRole, ReadError> {
+    let row = client
+        .query_one(
+            "SELECT pg_is_in_recovery(), current_setting('transaction_read_only')::bool",
+            &[],
+        )
+        .await
+        .map_err(|error| ReadError::statement("", error))?;
+    let in_recovery = row
+        .try_get(0)
+        .map_err(|error| ReadError::statement("", error))?;
+    let read_only = row
+        .try_get(1)
+        .map_err(|error| ReadError::statement("", error))?;
+    Ok(ServerRole {
+        in_recovery,
+        read_only,
+    })
 }
