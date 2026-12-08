@@ -81,6 +81,14 @@ async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Dur
     .unwrap_or_else(|_| panic!("{count} back-offs asked for; got {:?}", asked()))
 }
 
+/// Moves `clock` past the reader's `count`th back-off, once the reader has
+/// asked the clock for it: a move made before then would leave the sleep
+/// asked for after it pending.
+async fn advance_back_off(clock: &gotoes_testkit::ManualClock, count: usize) {
+    let asked = back_offs(clock, count).await;
+    clock.advance(asked[count - 1]);
+}
+
 /// A carrier's quote, the payload of every event these tests append.
 #[derive(Serialize)]
 struct Quote {
@@ -424,50 +432,6 @@ async fn await_conditions<S, C>(
             store.current_health()
         )
     })
-}
-
-/// More rows than a checkpoint interval, so that the checkpoint is due.
-const PAST_THE_INTERVAL: i64 = 1001;
-
-/// Lets `role` insert into `table`, its identity sequence included.
-async fn grant_insert(table: &LiveTable, role: &crate::TableName) {
-    table
-        .execute(&format!(
-            "GRANT INSERT ON {{table}} TO {role};
-             DO $$ BEGIN EXECUTE format('GRANT USAGE ON SEQUENCE %s TO {role}', pg_get_serial_sequence('{{table}}', 'seq')); END $$"
-        ))
-        .await;
-}
-
-/// The checkpoint rows in `table`.
-async fn checkpoint_rows(table: &LiveTable) -> i64 {
-    let sql = format!(
-        "SELECT COUNT(*) FROM {} WHERE aggregate_type = 'watermark'",
-        table.table
-    );
-    table
-        .client
-        .query_one(&sql, &[])
-        .await
-        .expect("count")
-        .get(0)
-}
-
-/// The events of a historical query of `store` read to its end.
-async fn read_all<S, C>(store: &crate::Store<S, C>) -> usize
-where
-    S: crate::ConnectionSource + Clone + 'static,
-    C: gotoes::Clock + Clone + 'static,
-{
-    let mut stream = store
-        .query_events(Vec::new(), QueryOptions::default())
-        .await;
-    let mut read = 0;
-    while let Some(item) = poll_next(&mut stream).await {
-        item.expect("an event");
-        read += 1;
-    }
-    read
 }
 
 /// Waits until the health change handler's last call equals the store's

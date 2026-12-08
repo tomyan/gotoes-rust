@@ -58,7 +58,7 @@ async fn given_a_read_only_connection_when_a_lower_sequence_is_an_append_in_flig
     let fields = (refused.next, refused.step, held_seq(&refused));
     assert_eq!(fields, (Next::RetryIn(ONE_S), ReaderStep::Fill, held.seq));
     held.commit().await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     for id in ["in-flight", "committed-first"] {
         assert_eq!(
             next(&mut stream)
@@ -77,7 +77,7 @@ async fn given_a_read_only_connection_when_a_lower_sequence_is_an_append_in_flig
 async fn two_locked_attempts(table: &LiveTable, reporting: &Reporting) -> Vec<ReaderFailure> {
     let lock = lock_table(table).await;
     reporting.failures.at_least(1).await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     let got = reporting.failures.at_least(2).await;
     lock.batch_execute("ROLLBACK").await.expect("unlock");
     got
@@ -136,7 +136,7 @@ async fn given_its_queries_failed_when_they_work_again_then_the_stream_delivers_
         .await;
     let got = two_locked_attempts(&table, &reporting).await;
     table.append("after-the-lock").await;
-    reporting.clock.advance(2 * ONE_S);
+    super::advance_back_off(&reporting.clock, 2).await;
     assert_eq!(
         next(&mut stream)
             .await
@@ -204,7 +204,7 @@ async fn given_a_failed_read_when_the_retry_takes_rows_then_fails_at_a_fill_then
     let committed = table.append("committed").await;
     let held = hold(&table.table, "in-flight", "delivery-1").await;
     table.append("committed-later").await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     let retried = reporting.failures.at_least(2).await[1].clone();
     // The refused fill of a problem already in progress is recorded at
     // once: the health is updated before the handler is called.
@@ -253,7 +253,7 @@ async fn given_a_failed_fill_when_the_retry_takes_rows_then_fails_at_another_fil
     let second_hold = hold(&table.table, "second-held", "delivery-1").await;
     let second_seq = second_hold.seq;
     table.append("after-the-second-hold").await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     let retried = reporting.failures.at_least(2).await[1].clone();
     second_hold.rollback().await;
     let fields = (
@@ -288,7 +288,7 @@ async fn given_a_failed_read_when_the_next_read_fails_with_another_cause_then_th
     lock.batch_execute(&revoke)
         .await
         .expect("revoke and unlock");
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     let then = reporting.failures.at_least(2).await[1].clone();
     let fields = (first.step, then.step, then.attempt.get(), then.since);
     assert_eq!(fields, (ReaderStep::Read, ReaderStep::Read, 2, first.since));
@@ -324,7 +324,7 @@ async fn given_a_recoverable_fill_failure_then_opening_during_the_retry_preserve
         .await;
     held.commit().await;
     table.append("after-open").await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     for (id, expected) in [("held", 2), ("later", 3), ("after-open", 4)] {
         let event = next(&mut stream).await.expect("delivered").event;
         assert_eq!(

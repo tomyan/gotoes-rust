@@ -10,8 +10,6 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::{Shared, Store};
-use crate::health::ClockReading;
-use crate::reader_problem::Timestamp;
 use crate::shared_reader::SharedReader;
 use crate::{BufferStats, ConnectionSource, StartError};
 
@@ -185,7 +183,8 @@ impl<S, C> Store<S, C> {
     /// Appends and historical reads still work. Go: `Close`.
     pub(crate) async fn close(&self) {
         let tasks = self.parts.shared.live.close();
-        self.health().close_now();
+        self.health()
+            .close((self.parts.read_clock)(&self.parts.clock));
         for task in tasks {
             // An aborted task ends with `JoinError::Cancelled`, which says
             // nothing more; one that panicked has nobody to report it to.
@@ -229,12 +228,7 @@ where
         live.install(Arc::clone(&reader), || {
             // The health is started before the reader runs, so that its
             // first report finds it started. Go: `installSharedReader`.
-            let clock = self.parts.clock.clone();
-            let reading: ClockReading = Arc::new(move || Timestamp {
-                wall: clock.now(),
-                monotonic: clock.instant(),
-            });
-            let started = self.health().start(refused_at_start, reading);
+            let started = self.health().start(refused_at_start, self.timestamp());
             let mut tasks = started
                 .map(|started| self.spawn_health(&runtime, started))
                 .unwrap_or_default();

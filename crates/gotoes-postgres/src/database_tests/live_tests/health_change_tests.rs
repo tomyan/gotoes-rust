@@ -57,11 +57,7 @@ async fn given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_a
         (health.state, conditions_of(&health)),
         (HealthState::Failed, vec![HealthCondition::Closed])
     );
-    assert!(
-        health.since >= before,
-        "since {} is before close at {before}",
-        health.since
-    );
+    assert_eq!(health.since, before, "since close, on the store's clock");
     tokio::time::sleep(WINDOW).await;
     assert!(
         reporting.changes.all().is_empty(),
@@ -229,7 +225,7 @@ async fn given_a_change_undone_during_a_call_then_no_further_call_is_made() {
     table.append("after-the-first").await;
     let second = calls.at_least(2).await[1].clone();
     held.commit().await;
-    clock.advance(Duration::from_secs(1));
+    super::advance_back_off(&clock, 1).await;
     let cleared = super::polled(|| {
         let health = store.current_health();
         (!health.reasons[0].detail.contains("fill")).then_some(())
@@ -242,4 +238,25 @@ async fn given_a_change_undone_during_a_call_then_no_further_call_is_made() {
     release.send(()).expect("the second call waits");
     tokio::time::sleep(WINDOW).await;
     assert_eq!(calls.all().len(), 2, "{:?}", calls.all());
+}
+
+// Go: `Close`'s `health.close(time.Now())` and `publishLocked`
+// (lifecycle.go, health.go): the reason `closed` is dated by the store's
+// clock, here a store on a manual clock closed before it starts; the
+// state stays `Failed`, so `Health.since` keeps the store's building.
+#[tokio::test]
+async fn given_a_store_on_its_own_clock_closed_before_start_then_closed_is_dated_by_that_clock() {
+    let table = LiveTable::new().await;
+    let (store, clock) = super::clocked_store(&table, None, None);
+    let built = gotoes::Clock::now(&clock);
+    clock.advance(Duration::from_secs(7));
+    store.close().await;
+    let health = store.current_health();
+    let closed_at = gotoes::Clock::now(&clock);
+    let fields = (
+        conditions_of(&health),
+        health.since,
+        health.reasons[0].since,
+    );
+    assert_eq!(fields, (vec![HealthCondition::Closed], built, closed_at));
 }

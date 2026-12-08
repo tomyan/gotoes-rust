@@ -7,22 +7,14 @@ use gotoes::{HealthCondition, HealthState};
 
 use super::{FIRST, at, failure, just_before, only_reason, reason, summary};
 use crate::ReaderStep;
+use crate::health::HealthTracker;
 use crate::health::inputs::{ProblemKind, WriteSource};
-use crate::health::{ClockReading, HealthTracker};
 use crate::reader_error_log::READER_ERROR_ESCALATION;
-use crate::reader_problem::Timestamp;
-
-/// A clock that always reads `at`.
-fn reading(at: Timestamp) -> ClockReading {
-    std::sync::Arc::new(move || at)
-}
 
 /// A started tracker built and started at `FIRST`.
 fn started() -> HealthTracker {
     let tracker = HealthTracker::new(at(Duration::ZERO));
-    let started = tracker
-        .start(None, reading(at(Duration::ZERO)))
-        .expect("starts");
+    let started = tracker.start(None, at(Duration::ZERO)).expect("starts");
     assert_eq!(
         started.delivered,
         Some(tracker.current()),
@@ -69,11 +61,7 @@ fn given_close_before_start_when_start_follows_then_health_stays_closed_and_a_se
     let tracker = HealthTracker::new(at(Duration::ZERO));
     tracker.close(at(Duration::from_secs(1)));
     let refused = Some("primary: connection is read-only at Start".to_owned());
-    assert!(
-        tracker
-            .start(refused, reading(at(Duration::from_secs(2))))
-            .is_none()
-    );
+    assert!(tracker.start(refused, at(Duration::from_secs(2))).is_none());
     tracker.close(at(Duration::from_secs(3)));
     let health = tracker.current();
     assert_eq!(health.state, HealthState::Failed);
@@ -105,7 +93,7 @@ fn given_a_degraded_start_then_it_is_handed_on_and_since_moves_only_with_the_sta
     let tracker = HealthTracker::new(at(Duration::ZERO));
     let refused = Some("primary: server is in recovery at Start".to_owned());
     let started = tracker
-        .start(refused, reading(at(Duration::from_secs(1))))
+        .start(refused, at(Duration::from_secs(1)))
         .expect("starts");
     assert_eq!(started.delivered, None, "a Degraded start is handed on");
     let first = tracker.current();

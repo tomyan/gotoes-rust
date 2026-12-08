@@ -135,8 +135,7 @@ impl<C> PostgresStore<C> {
     /// Ends every open live stream, which yields
     /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
     /// from then on; makes the store's health `Failed` with `closed`, since
-    /// the time read from its clock (from the system's for a store never
-    /// started); stops the shared reader and closes its `LISTEN`
+    /// the time read from its clock; stops the shared reader and closes its `LISTEN`
     /// connection; and makes later live queries
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). Returns once the
     /// store's tasks have ended. A statement a task had sent is not

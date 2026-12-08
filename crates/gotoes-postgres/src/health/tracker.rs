@@ -5,7 +5,7 @@
 //! d9c89c7.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use gotoes::{Health, HealthState, Seq};
@@ -23,14 +23,9 @@ struct State {
     published: Health,
 }
 
-/// A reading of the store's clock, both its wall and its monotonic time.
-pub(crate) type ClockReading = Arc<dyn Fn() -> Timestamp + Send + Sync>;
-
 /// A store's health. Go: `healthTracker`.
 pub(crate) struct HealthTracker {
     state: Mutex<State>,
-    /// The store's clock, from `start`, which `close` reads.
-    clock: Mutex<Option<ClockReading>>,
     /// Woken after a publish on a started store; the store's delivery task
     /// waits on it. Go: `changed`, whose one slot is `Notify`'s permit.
     pub(crate) changed: Notify,
@@ -85,7 +80,6 @@ impl HealthTracker {
         let published = evaluate_health(&inputs, created_at);
         Self {
             state: Mutex::new(State { inputs, published }),
-            clock: Mutex::new(None),
             changed: Notify::new(),
             rescheduled: Notify::new(),
         }
@@ -111,20 +105,17 @@ impl HealthTracker {
     }
 
     /// Publishes the `Health` `start` established, with the refusal it
-    /// found, keeps `clock` for `close`, and returns what the delivery task
-    /// starts from; `None` when the tracker is not unstarted (a `close`
-    /// came first). Go: `start`.
+    /// found, and returns what the delivery task starts from; `None` when
+    /// the tracker is not unstarted (a `close` came first). Go: `start`.
     pub(crate) fn start(
         &self,
         refused_at_start: Option<String>,
-        clock: ClockReading,
+        now: Timestamp,
     ) -> Option<Started> {
-        let now = clock();
         let mut state = self.lock();
         if state.inputs.phase != Phase::NotStarted {
             return None;
         }
-        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Some(clock);
         state.inputs.begin(refused_at_start, now);
         state.publish(now);
         let delivered = (state.published.state == HealthState::Ok).then(|| state.published.clone());
@@ -132,18 +123,6 @@ impl HealthTracker {
         self.changed.notify_one();
         self.rescheduled.notify_one();
         Some(Started { delivered })
-    }
-
-    /// [`close`](Self::close) now: on the store's clock once the store has
-    /// started, and on the system's before then, as Go's `time.Now()`, since
-    /// a store's clock is kept only by `start`.
-    pub(crate) fn close_now(&self) {
-        let clock = self
-            .clock
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        self.close(clock.map_or_else(Timestamp::now, |read| read()));
     }
 
     /// Publishes `Failed` with `closed`, which the handler is not given. A

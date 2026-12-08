@@ -20,7 +20,7 @@ use crate::{Error, StartError, Store};
 /// A store on `table` whose source counts the connections it gives, over
 /// connections whose settings `options` and `user` change, and which
 /// listens through `listen`.
-fn counted_store(
+pub(super) fn counted_store(
     table: &LiveTable,
     options: Option<&str>,
     user: Option<&str>,

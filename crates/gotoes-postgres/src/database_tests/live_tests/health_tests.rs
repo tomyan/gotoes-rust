@@ -12,9 +12,10 @@ use std::time::Duration;
 use gotoes::{EventStore, Health, HealthCondition, HealthReason, HealthState, Start};
 use time::OffsetDateTime;
 
+use super::checkpoint_report_tests::{PAST_THE_INTERVAL, checkpoint_rows, read_all};
 use super::{
-    LiveTable, PAST_THE_INTERVAL, Reporting, await_conditions, checkpoint_rows, conditions_of,
-    live, next, read_all, reporting, select_only_role, start,
+    LiveTable, Reporting, await_conditions, conditions_of, live, next, reporting, select_only_role,
+    start,
 };
 use crate::ReaderStep;
 use crate::database_tests::read_tests::hold;
@@ -88,6 +89,7 @@ async fn given_a_fill_refused_on_a_read_only_connection_then_writes_refused_name
     let table = LiveTable::new().await;
     let reporting = started_read_only(&table).await;
     let at_start = await_conditions(&reporting.store, &[WritesRefused]).await;
+    super::one_answer(&reporting).await;
     let _held = hold(&table.table, "in-flight", "delivery-1").await;
     table.append("committed-first").await;
     let refused = reporting.failures.at_least(1).await[0].clone();
@@ -97,6 +99,7 @@ async fn given_a_fill_refused_on_a_read_only_connection_then_writes_refused_name
         health.reasons[0].detail.contains("fill").then_some(health)
     });
     let reason = reason_for(&both.await.expect("the fill is named"), WritesRefused);
+    super::one_answer(&reporting).await;
     let named =
         "refused at: start (primary: connection is read-only at Start), fill (SQLSTATE 25006)";
     assert_eq!(
@@ -123,7 +126,7 @@ async fn given_a_refused_fill_when_the_hole_closes_and_the_reader_advances_then_
     table.append("committed-first").await;
     reporting.failures.at_least(1).await;
     held.commit().await;
-    reporting.clock.advance(Duration::from_secs(1));
+    super::advance_back_off(&reporting.clock, 1).await;
     let past = super::polled(|| {
         let watermark = reporting
             .store
@@ -170,6 +173,7 @@ async fn given_the_readers_checkpoint_refused_for_want_of_insert_when_another_st
     let first = reporting.failures.at_least(1).await[0].clone();
     assert_eq!(first.step, ReaderStep::Checkpoint);
     let health = await_conditions(&reporting.store, &[WritesRefused]).await;
+    super::one_answer(&reporting).await;
     assert_eq!(
         health.reasons[0].detail,
         "refused at: checkpoint (SQLSTATE 42501)"
@@ -206,9 +210,11 @@ async fn given_checkpoints_refused_for_want_of_insert_then_writes_refused_holds_
  {
     let table = LiveTable::new().await;
     let reporting = started_select_only(&table).await;
+    super::one_answer(&reporting).await;
     table.append_rows(PAST_THE_INTERVAL, 8).await;
     let first = reporting.failures.at_least(1).await[0].clone();
     let health = await_conditions(&reporting.store, &[WritesRefused]).await;
+    super::one_answer(&reporting).await;
     let reason = reason_for(&health, WritesRefused);
     assert_eq!(
         (reason.detail.as_str(), reason.since),
@@ -346,7 +352,7 @@ async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_s
 {
     let table = LiveTable::new().await;
     let role = select_only_role(&table).await;
-    super::grant_insert(&table, &role).await;
+    super::checkpoint_report_tests::grant_insert(&table, &role).await;
     let read_only = format!("ALTER ROLE {role} SET default_transaction_read_only = on");
     table.execute(&read_only).await;
     let reporting = reporting(&table, None, Some(role.as_str()));

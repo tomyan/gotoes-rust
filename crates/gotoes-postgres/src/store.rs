@@ -77,6 +77,9 @@ struct StoreParts<S, C> {
     table_name: TableName,
     /// Where the time comes from. Go calls `time.Now()`.
     clock: C,
+    /// Reads `clock`, made where its type is known to be a `Clock`, so
+    /// that `close`, which has no `Clock` bound, reads the store's clock.
+    read_clock: fn(&C) -> Timestamp,
     /// The owner of an event without one. Go: `defaultOwner`.
     default_owner: DefaultOwner,
     /// Where warnings go. Go logs them with `slog.Warn`.
@@ -142,6 +145,7 @@ impl<S: Clone, C: Clone> StoreParts<S, C> {
             connector: self.connector.clone(),
             table_name: self.table_name.clone(),
             clock: self.clock.clone(),
+            read_clock: self.read_clock,
             default_owner: self.default_owner.clone(),
             warnings: self.warnings.clone(),
             shared: Arc::clone(&self.shared),
@@ -165,6 +169,7 @@ impl<S> StoreParts<S, SystemClock> {
             connector,
             table_name,
             clock: SystemClock,
+            read_clock: read_clock::<SystemClock>,
             default_owner: DefaultOwner::default(),
             warnings: WarningHandler::default(),
             closer: CloseOnDrop::of(&shared),
@@ -172,6 +177,14 @@ impl<S> StoreParts<S, SystemClock> {
             watermark: Arc::default(),
             buffer_bytes: crate::DEFAULT_BUFFER_BYTES,
         }
+    }
+}
+
+/// Both readings of `clock`.
+fn read_clock<C: Clock>(clock: &C) -> Timestamp {
+    Timestamp {
+        wall: clock.now(),
+        monotonic: clock.instant(),
     }
 }
 

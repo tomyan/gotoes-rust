@@ -28,6 +28,7 @@ impl<S, C> Store<S, C> {
             buffer_bytes,
             closer,
             clock: _,
+            read_clock: _,
         } = self.parts;
         // The store's building is read from the clock it now has.
         shared.health.rebuilt_at(Timestamp {
@@ -40,6 +41,7 @@ impl<S, C> Store<S, C> {
                 connector,
                 table_name,
                 clock,
+                read_clock: super::read_clock::<D>,
                 default_owner,
                 warnings,
                 shared,

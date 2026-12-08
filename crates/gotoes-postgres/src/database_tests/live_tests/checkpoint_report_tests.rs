@@ -12,8 +12,7 @@ use gotoes::{EventStore, HealthCondition, Start};
 use tokio_postgres::error::SqlState;
 
 use super::{
-    LiveTable, PAST_THE_INTERVAL, Reporting, await_conditions, checkpoint_rows, grant_insert, live,
-    next, read_all, reporting, select_only_role, start,
+    LiveTable, Reporting, await_conditions, live, next, reporting, select_only_role, start,
 };
 use crate::database_tests::read_tests::hold;
 use crate::fixture_tests::seq;
@@ -181,21 +180,17 @@ async fn given_a_read_only_connection_and_an_append_in_flight_below_a_committed_
     start(&reporting.store)
         .await
         .expect("a refused fill does not fail the start");
-    let started_at = gotoes::Clock::now(&reporting.clock);
     let first = reporting.failures.at_least(1).await[0].clone();
     let fields = (first.step, first.watermark, first.next, first.attempt.get());
     assert_eq!(fields, (ReaderStep::Fill, None, Next::RetryIn(ONE_S), 1));
     let named = format!("fill gap at sequence {}", held.seq);
     assert!(first.cause.to_string().contains(&named), "{}", first.cause);
-    // The start's own failure: it ended before the start returned, on a
-    // clock nothing has moved since.
-    assert!(first.at <= started_at, "{} after {started_at}", first.at);
     let mut stream = reporting
         .store
         .query_events(Vec::new(), live(Start::Beginning))
         .await;
     held.commit().await;
-    reporting.clock.advance(ONE_S);
+    super::advance_back_off(&reporting.clock, 1).await;
     for id in ["in-flight", "committed"] {
         assert_eq!(
             next(&mut stream)
@@ -270,6 +265,11 @@ async fn given_a_started_store_on_a_role_without_insert_when_a_historical_reads_
     let read = read_all(&store).await;
     assert_eq!(read, usize::try_from(PAST_THE_INTERVAL).expect("small"));
     let refused = await_conditions(&store, &[HealthCondition::WritesRefused]).await;
+    let agreed = super::polled(|| (reporting.changes.all().last() == Some(&refused)).then_some(()));
+    assert!(
+        agreed.await.is_some(),
+        "the handler's last call is the Health"
+    );
     assert_eq!(
         refused.reasons[0].detail,
         "refused at: checkpoint (SQLSTATE 42501)"
@@ -352,4 +352,87 @@ async fn given_a_fill_refused_at_start_then_the_first_health_handed_on_already_n
         let detail = &first.reasons[0].detail;
         assert_eq!(detail, "refused at: fill (SQLSTATE 42501)");
     }
+}
+
+// The same Go test, its check that the report is the start's own
+// (`refused.At.Before(returned)`): the proof's refused fill is reported
+// before the running reader takes any connection of its own, which a
+// failure the start dropped, met again by the reader's first advance,
+// would need.
+#[tokio::test]
+async fn given_a_fill_refused_at_start_then_its_report_is_the_starts_own() {
+    let table = LiveTable::new().await;
+    let held = hold(&table.table, "in-flight", "delivery-1").await;
+    table.append("committed").await;
+    let read_only = Some("-c default_transaction_read_only=on");
+    let (store, taken) = super::reader_tests::counted_store(
+        &table,
+        read_only,
+        None,
+        crate::database_tests::cluster_config(),
+    );
+    let seen = super::Kept::new();
+    let mut record = seen.handler();
+    let counting = std::sync::Arc::clone(&taken);
+    let store = store.with_reader_failure_handler(move |failure: ReaderFailure| {
+        record((
+            failure.attempt.get(),
+            counting.load(std::sync::atomic::Ordering::SeqCst),
+        ));
+    });
+    start(&store)
+        .await
+        .expect("a refused fill does not fail the start");
+    let at_start = taken.load(std::sync::atomic::Ordering::SeqCst);
+    let first = seen.at_least(1).await[0];
+    assert_eq!(
+        first,
+        (1, at_start),
+        "reported before the reader took a connection"
+    );
+    held.rollback().await;
+}
+
+/// More rows than a checkpoint interval, so that the checkpoint is due.
+pub(super) const PAST_THE_INTERVAL: i64 = 1001;
+
+/// Lets `role` insert into `table`, its identity sequence included.
+pub(super) async fn grant_insert(table: &LiveTable, role: &crate::TableName) {
+    table
+        .execute(&format!(
+            "GRANT INSERT ON {{table}} TO {role};
+             DO $$ BEGIN EXECUTE format('GRANT USAGE ON SEQUENCE %s TO {role}', pg_get_serial_sequence('{{table}}', 'seq')); END $$"
+        ))
+        .await;
+}
+
+/// The checkpoint rows in `table`.
+pub(super) async fn checkpoint_rows(table: &LiveTable) -> i64 {
+    let sql = format!(
+        "SELECT COUNT(*) FROM {} WHERE aggregate_type = 'watermark'",
+        table.table
+    );
+    table
+        .client
+        .query_one(&sql, &[])
+        .await
+        .expect("count")
+        .get(0)
+}
+
+/// The events of a historical query of `store` read to its end.
+pub(super) async fn read_all<S, C>(store: &crate::Store<S, C>) -> usize
+where
+    S: crate::ConnectionSource + Clone + 'static,
+    C: gotoes::Clock + Clone + 'static,
+{
+    let mut stream = store
+        .query_events(Vec::new(), gotoes::QueryOptions::default())
+        .await;
+    let mut read = 0;
+    while let Some(item) = super::poll_next(&mut stream).await {
+        item.expect("an event");
+        read += 1;
+    }
+    read
 }

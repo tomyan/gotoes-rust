@@ -49,3 +49,20 @@ fn given_a_marker_that_did_not_encode_then_its_step_is_read_and_one_with_no_rand
     };
     assert_eq!(step_of(random), ReaderStep::Fill);
 }
+
+// Go: `gapFillError.Unwrap` (gap_fill.go): a fill whose connection failed
+// keeps the source's error as its source, so a report's cause can walk to
+// it (and find its SQLSTATE, when it has one).
+#[test]
+fn given_a_fill_whose_connection_failed_then_its_source_is_the_sources_error() {
+    let connection = GapFillError::Connection {
+        seq: seq(7),
+        source: Box::new(std::io::Error::other("connection refused")),
+    };
+    assert_eq!(
+        connection.to_string(),
+        "fill gap at sequence 7: connection refused"
+    );
+    let source = std::error::Error::source(&connection).map(ToString::to_string);
+    assert_eq!(source.as_deref(), Some("connection refused"));
+}
