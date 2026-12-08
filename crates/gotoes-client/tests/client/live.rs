@@ -115,7 +115,7 @@ pub(crate) fn gaps(server: &Server) -> Vec<Duration> {
 // section 7's frames: the stream opens on the start frame, and an event
 // appended after it is delivered. Go's first Next, which returns no event
 // with Online true, belongs to its long-poll client (MAPPING.md, slice K2).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_stream_from_the_beginning_then_an_event_appended_later_is_delivered() {
     let server = Server::start(vec![connection(vec![
         start(0),
@@ -151,7 +151,7 @@ async fn given_a_stream_from_the_beginning_then_an_event_appended_later_is_deliv
     assert!(request.headers.get("last-event-id").is_none());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_filters_and_a_start_then_the_query_parameter_is_section_6s_object() {
     let server = Server::start(vec![connection(vec![start(41), stream_end()])]).await;
     let filter = Filter::default()
@@ -173,7 +173,7 @@ async fn given_filters_and_a_start_then_the_query_parameter_is_section_6s_object
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_the_future_then_it_completes_only_once_the_start_frame_is_read() {
     let server = Server::start(vec![connection(vec![
         send(": heartbeat\n\n"),
@@ -197,7 +197,7 @@ async fn given_the_future_then_it_completes_only_once_the_start_frame_is_read() 
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_connection_that_closes_then_the_client_reconnects_from_the_last_id() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1), event(2)]),
@@ -211,7 +211,7 @@ async fn given_a_connection_that_closes_then_the_client_reconnects_from_the_last
     assert_eq!(requests[0].target, requests[1].target);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_connection_closed_after_its_start_frame_then_the_reconnect_sends_its_id() {
     let server = Server::start(vec![
         connection(vec![start(5)]),
@@ -223,7 +223,7 @@ async fn given_a_connection_closed_after_its_start_frame_then_the_reconnect_send
     assert_eq!(last_event_ids(&server), [None, Some("5".to_owned())]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_connection_that_breaks_then_the_client_reconnects() {
     let server = Server::start(vec![
         connection(vec![start(0), event(1), Piece::Break]),
@@ -235,7 +235,7 @@ async fn given_a_connection_that_breaks_then_the_client_reconnects() {
     assert_eq!(server.received().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_connection_quiet_for_three_heartbeats_then_the_client_reconnects() {
     let server = Server::start(vec![
         quick_connection(vec![start(0), event(1), Piece::Hold]),
@@ -248,7 +248,7 @@ async fn given_a_connection_quiet_for_three_heartbeats_then_the_client_reconnect
     assert_eq!(server.closed(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_heartbeats_within_the_interval_then_the_connection_is_kept() {
     let mut pieces = vec![start(0)];
     for _ in 0..8 {
@@ -262,7 +262,7 @@ async fn given_heartbeats_within_the_interval_then_the_connection_is_kept() {
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_heartbeat_header_of_0_or_not_an_integer_then_the_default_interval_is_kept() {
     for interval in ["0", "-50", "50ms", ""] {
         let server = Server::start(vec![Step::Stream(
@@ -281,7 +281,7 @@ async fn given_a_heartbeat_header_of_0_or_not_an_integer_then_the_default_interv
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_gotoes_error_then_it_is_a_refusal_and_the_client_does_not_reconnect() {
     let server = Server::start(vec![connection(vec![
         start(0),
@@ -302,7 +302,7 @@ async fn given_gotoes_error_then_it_is_a_refusal_and_the_client_does_not_reconne
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_control_frame_of_another_name_and_other_fields_then_they_are_skipped() {
     let server = Server::start(vec![connection(vec![
         start(0),
@@ -317,7 +317,7 @@ async fn given_a_control_frame_of_another_name_and_other_fields_then_they_are_sk
     assert_eq!(read_to_end(&mut stream).await, [1]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_frames_ended_by_cr_lf_or_cr_and_split_anywhere_then_they_are_read() {
     let crlf = format!(
         "id: 1\r\nevent: quote_received_v1\r\ndata: {}\r\n\r\n",
@@ -342,7 +342,7 @@ async fn given_frames_ended_by_cr_lf_or_cr_and_split_anywhere_then_they_are_read
     assert_eq!(read_to_end(&mut stream).await, [1, 2]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_frames_section_7_does_not_define_then_each_is_a_response_error() {
     let table = [
         "data: {}\n\n".to_owned(),
@@ -383,7 +383,7 @@ async fn given_frames_section_7_does_not_define_then_each_is_a_response_error() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_not_above_the_last_id_then_it_is_a_response_error() {
     let server = Server::start(vec![connection(vec![start(4), event(4), event(5)])]).await;
     let mut stream = open(&server).await;
@@ -400,7 +400,7 @@ async fn given_an_event_not_above_the_last_id_then_it_is_a_response_error() {
     read_to_error(&mut stream, &[3]).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_resumed_start_frame_that_is_not_the_last_id_sent_then_it_is_a_response_error() {
     for resumed in [2, 4] {
         let server = Server::start(vec![
@@ -420,7 +420,7 @@ async fn given_a_resumed_start_frame_that_is_not_the_last_id_sent_then_it_is_a_r
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_frame_longer_than_the_client_reads_then_it_is_a_response_error() {
     let server = Server::start(vec![connection(vec![start(0), event(1)])]).await;
     let client = server.client().with_settings(
@@ -436,7 +436,7 @@ async fn given_a_frame_longer_than_the_client_reads_then_it_is_a_response_error(
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_stream_dropped_then_its_connection_is_closed() {
     let server = Server::start(vec![connection(vec![start(0), event(1), Piece::Hold])]).await;
     let mut stream = open(&server).await;

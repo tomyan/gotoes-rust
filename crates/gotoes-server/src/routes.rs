@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use http::request::Parts;
 
-use crate::gate::Gate;
+use crate::authorisation::Authorisation;
 use crate::{Observation, RequestLimits, StreamSettings};
 
 mod append;
@@ -57,8 +57,7 @@ pub(crate) use error_body::not_found;
 pub(crate) use health::health;
 pub(crate) use query::query;
 pub(crate) use read::{event, wait};
-pub(crate) use stream::{LONGEST_WAIT, stream};
-pub(crate) use visible::{BoxError, BoxFuture, FilterMap};
+pub(crate) use stream::stream;
 
 /// The observer the stream route reports to (`Server::with_observer`).
 pub(crate) type Observer = dyn Fn(&Parts, Observation) + Send + Sync;
@@ -71,7 +70,7 @@ pub(crate) struct Shared<S> {
     /// stream connection.
     pub(crate) stream: StreamSettings,
     /// The resolvers, when the server is authorised.
-    pub(crate) authorisation: Option<Arc<dyn Gate>>,
+    pub(crate) authorisation: Option<Arc<dyn Authorisation>>,
     /// The observer of stream connections, when one is set.
     pub(crate) observer: Option<Arc<Observer>>,
 }

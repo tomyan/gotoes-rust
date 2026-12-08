@@ -41,7 +41,7 @@ async fn assert_detail(status: u16, fields: &str, expected: StoreErrorDetail<'_>
     assert_eq!(refusal.detail(), Some(expected), "{fields}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_existing_event_or_a_conflict_then_the_detail_holds_the_bodys_fields() {
     let exists = EventAlreadyExists::new(Some(seq(7)));
     let body = r#""kind":"event_already_exists","sequence":7"#;
@@ -52,7 +52,7 @@ async fn given_an_existing_event_or_a_conflict_then_the_detail_holds_the_bodys_f
     assert_detail(409, body, StoreErrorDetail::IdempotencyConflict(&conflict)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_not_found_or_not_supported_then_the_detail_holds_the_bodys_fields() {
     let missing = EventNotFound::new(seq(42));
     let body = r#""kind":"event_not_found","sequence":42"#;
@@ -62,7 +62,7 @@ async fn given_an_event_not_found_or_not_supported_then_the_detail_holds_the_bod
     assert_detail(501, body, StoreErrorDetail::NotSupported(&unsupported)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_read_refused_then_the_detail_holds_the_bodys_sequences() {
     let ahead = SequenceNotCommitted::new(seq(9), Some(seq(7)));
     let body = r#""kind":"sequence_not_committed","wanted":9,"highest":7"#;
@@ -72,7 +72,7 @@ async fn given_a_read_refused_then_the_detail_holds_the_bodys_sequences() {
     assert_detail(503, body, StoreErrorDetail::ReplicaBehind(&behind)).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_0_for_a_duplicates_sequence_then_it_is_none() {
     let exists = EventAlreadyExists::new(None);
     let body = r#""kind":"event_already_exists","sequence":0,"position":1"#;
@@ -83,7 +83,7 @@ async fn given_0_for_a_duplicates_sequence_then_it_is_none() {
     assert_eq!(refused(409, body).await.existing_seq(), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_0_for_a_highest_or_reached_sequence_then_it_is_none() {
     let ahead = SequenceNotCommitted::new(seq(1), None);
     let body = r#""kind":"sequence_not_committed","wanted":1,"highest":0"#;
@@ -139,7 +139,7 @@ const UNHELD: [(u16, &str, StoreErrorKind); 9] = [
     (500, r#""kind":"internal""#, StoreErrorKind::Other),
 ];
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_value_the_type_cannot_hold_then_there_is_no_detail_and_the_kind_stays() {
     for (status, fields, kind) in UNHELD {
         let error = refused(status, fields).await;
@@ -151,7 +151,7 @@ async fn given_a_value_the_type_cannot_hold_then_there_is_no_detail_and_the_kind
 // The cold review of slice B2: the reason is read from the body, so a
 // conflict whose sequence the type cannot hold still gives its known
 // reason, and one with another reason gives none.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_conflict_whose_detail_cannot_be_held_then_only_a_known_reason_is_given() {
     let below = r#""kind":"idempotency_conflict","sequence":-1,"reason":"payload differs""#;
     let error = refused(409, below).await;
@@ -170,7 +170,7 @@ async fn given_a_conflict_whose_detail_cannot_be_held_then_only_a_known_reason_i
 
 // The rows review of slice B2: a conflict whose reason is not one of Go's
 // two still gives its sequence, as Go's client does.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_conflict_with_another_reason_then_its_sequence_is_still_given() {
     let error = refused(
         409,
@@ -181,7 +181,7 @@ async fn given_a_conflict_with_another_reason_then_its_sequence_is_still_given()
     assert_eq!(error.conflict_reason(), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_conflict_then_its_reason_and_position_are_given() {
     let error = refused(
         409,
@@ -195,7 +195,7 @@ async fn given_a_conflict_then_its_reason_and_position_are_given() {
     assert_eq!(error.batch_position(), Some(2));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_each_kind_with_a_position_then_it_is_the_batch_position() {
     let cases = [
         (400, r#""kind":"invalid_seq_ref","position":3"#, Some(3)),

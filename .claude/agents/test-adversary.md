@@ -10,6 +10,9 @@ have written that still pass.
 You are given: the slice ID, the commit to review and the base commit. Work
 in a scratch copy of the repository (`git worktree add` under the scratch
 directory you are given); never edit the working tree you were started in.
+Build and test there with your own target directory (set `CARGO_TARGET_DIR`
+to a directory in the scratch copy): a mutant built into the shared
+`target/` leaves a wrong binary behind for the next run (slice T14).
 
 For each behaviour the slice adds, try to write an implementation that is
 wrong and passes `cargo nextest run`: one that hard-codes the tested inputs,

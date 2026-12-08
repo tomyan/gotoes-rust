@@ -8,7 +8,8 @@ use std::sync::Arc;
 use futures_core::Stream;
 use gotoes::{Event, IdempotencyConflictReason, StoreError, StoreErrorKind, StreamEvent};
 
-use super::{BoxError, BoxFuture, FilterMap, FilterMapFailure, Served, Visible};
+use super::{FilterMapFailure, Served, Visible};
+use crate::authorisation::{BoxError, BoxFuture, FilterMap};
 use crate::routes::error_body_tests::Refused;
 use crate::routes::scripted_tests::{Items, stream_event};
 

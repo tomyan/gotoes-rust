@@ -93,7 +93,7 @@ const KINDS: &[(u16, &str, StoreErrorKind)] = &[
     (418, r#""kind":"quota_exceeded""#, StoreErrorKind::Other),
 ];
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_it_stands_for() {
     for &(status, fields, expected) in KINDS {
         let status = StatusCode::from_u16(status).expect("a status");
@@ -128,7 +128,7 @@ async fn given_each_kind_then_the_error_is_a_refusal_with_the_body_and_the_kind_
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_known_kind_at_another_status_then_the_kind_decides() {
     let error = answered(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -138,7 +138,7 @@ async fn given_a_known_kind_at_another_status_then_the_kind_decides() {
     assert!(error.is_store_closed(), "{error:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_unknown_kind_then_its_text_and_the_status_are_kept_and_no_kind_is_guessed() {
     let error = answered(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -182,7 +182,7 @@ const NOT_ERROR_BODIES: &[(u16, &str)] = &[
     ),
 ];
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_error_status_without_an_error_body_then_the_status_and_the_body_are_kept() {
     for &(status, body) in NOT_ERROR_BODIES {
         let status = StatusCode::from_u16(status).expect("a status");
@@ -206,7 +206,7 @@ async fn given_an_error_status_without_an_error_body_then_the_status_and_the_bod
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_status_below_400_the_route_does_not_answer_with_then_it_is_a_response_error() {
     for status in [
         StatusCode::CREATED,
@@ -243,7 +243,7 @@ const BAD_APPEND_BODIES: &[&str] = &[
     "seq=7",
 ];
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_answered_200_with_a_body_section_2_refuses_then_it_is_a_response_error() {
     for &body in BAD_APPEND_BODIES {
         let error = answered(StatusCode::OK, body).await;
@@ -260,7 +260,7 @@ async fn given_an_append_answered_200_with_a_body_section_2_refuses_then_it_is_a
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_append_response_with_fields_the_protocol_does_not_define_or_written_twice_then_they_are_read_leniently()
  {
     for (body, seq) in [
@@ -281,7 +281,7 @@ async fn given_an_append_response_with_fields_the_protocol_does_not_define_or_wr
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_stored_sequence_below_1_then_there_is_no_existing_sequence() {
     for body in [
         r#"{"error":{"kind":"event_already_exists","message":"repeated in the batch","sequence":0,"position":1}}"#,
@@ -294,7 +294,7 @@ async fn given_a_stored_sequence_below_1_then_there_is_no_existing_sequence() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_error_that_is_not_a_refusal_then_there_is_no_existing_sequence() {
     let error = answered(StatusCode::BAD_GATEWAY, "<html>bad gateway</html>").await;
     assert!(matches!(error, Error::Response(_)), "{error:?}");

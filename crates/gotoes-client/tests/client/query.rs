@@ -74,7 +74,7 @@ fn assert_query_of_namespace(request: &Received) {
 
 // Go: TestClient_QueryEvents (internal/eventclient/client_test.go), with
 // the response of section 6 from a test server.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_three_events_of_a_namespace_then_they_are_read_in_order_with_their_fields() {
     // As Go's test, each event is of its own aggregate.
     let lines = (1..=3).map(|seq| {
@@ -124,7 +124,7 @@ async fn assert_read(stream: &mut QueryStream, seqs: &[i64]) {
     assert_eq!(read, seqs);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_lines_with_fields_twice_or_undefined_and_blank_lines_then_they_are_read_leniently() {
     let twice = format!(
         r#"{{"event":{},"event":{},"shard":3}}"#,
@@ -142,7 +142,7 @@ async fn given_lines_with_fields_twice_or_undefined_and_blank_lines_then_they_ar
     assert_read(&mut stream, &[6]).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_last_line_without_a_line_feed_then_it_is_read_as_a_line() {
     let server = answering(vec![event_line(1), send_text(r#"{"done":true}"#)]).await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
@@ -158,7 +158,7 @@ fn send_text(text: &str) -> Piece {
     Piece::Send(text.to_owned())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_line_with_an_event_and_the_end_then_it_is_read_as_the_event() {
     let both = format!(r#"{{"done":true,"event":{}}}"#, event_object(4));
     let server = answering(vec![line(&both), line(r#"{"done":true}"#)]).await;
@@ -183,7 +183,7 @@ async fn ends_with(pieces: Vec<Piece>) -> (Vec<i64>, Error) {
     (seqs, error)
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_error_line_then_it_is_a_refusal_with_the_status_received() {
     let (seqs, error) = ends_with(vec![
         event_line(1),
@@ -200,7 +200,7 @@ async fn given_an_error_line_then_it_is_a_refusal_with_the_status_received() {
     assert_eq!(refusal.body().kind, ErrorKind::StoreClosed);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_error_line_of_a_kind_the_client_does_not_know_then_it_keeps_its_text() {
     let (_, error) = ends_with(vec![line(
         r#"{"error":{"kind":"quota_exhausted","message":"no more quotes today"}}"#,
@@ -214,7 +214,7 @@ async fn given_an_error_line_of_a_kind_the_client_does_not_know_then_it_keeps_it
     assert_eq!(error.kind(), StoreErrorKind::Other);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_response_that_ends_without_a_last_line_then_it_is_cut_off() {
     let (seqs, error) = ends_with(vec![event_line(1), event_line(2)]).await;
     assert_eq!(seqs, [1, 2]);
@@ -225,7 +225,7 @@ async fn given_a_response_that_ends_without_a_last_line_then_it_is_cut_off() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_response_that_breaks_then_it_is_a_transport_error() {
     let (seqs, error) = ends_with(vec![event_line(1), Piece::Break]).await;
     assert_eq!(seqs, [1]);
@@ -235,7 +235,7 @@ async fn given_a_response_that_breaks_then_it_is_a_transport_error() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_lines_that_are_not_of_section_6_then_each_is_a_response_error() {
     let table = [
         r#"{"done":false}"#,
@@ -258,7 +258,7 @@ async fn given_lines_that_are_not_of_section_6_then_each_is_a_response_error() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error() {
     let long = format!(r#"{{"event":{}}}"#, event_object(1));
     let limit = long.len();
@@ -279,7 +279,7 @@ async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error()
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
     let server = answering(vec![event_line(1), Piece::Hold]).await;
     let settings = Settings::default()
@@ -298,7 +298,7 @@ async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_events_sent_one_at_a_time_then_each_is_yielded_before_the_next_arrives() {
     let server = answering(vec![
         event_line(1),
@@ -321,7 +321,7 @@ async fn given_events_sent_one_at_a_time_then_each_is_yielded_before_the_next_ar
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_refused_query_then_the_refusal_is_the_streams_item() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::BAD_REQUEST,
@@ -346,7 +346,7 @@ async fn given_a_refused_query_then_the_refusal_is_the_streams_item() {
     assert!(next_item(&mut stream).await.expect("again").is_err());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
     for headers in [
         vec![("content-type", "application/json")],
@@ -375,7 +375,7 @@ async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
     assert!(next_item(&mut stream).await.is_none());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_query_unanswered_once_then_it_is_sent_again() {
     let server = Server::start(vec![
         Step::Hang,
@@ -387,7 +387,7 @@ async fn given_a_query_unanswered_once_then_it_is_sent_again() {
     assert_eq!(server.received().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_body_whose_pieces_together_take_longer_than_the_request_timeout_then_it_is_read() {
     let mut pieces = Vec::new();
     for seq in 1..=5 {
@@ -406,4 +406,39 @@ async fn given_a_body_whose_pieces_together_take_longer_than_the_request_timeout
         .within()
         .await;
     assert_read(&mut stream, &[1, 2, 3, 4, 5]).await;
+}
+
+// The adversary's round-2 survivor n07 (reviews/T14/adversary.md): the
+// body of a refusal is read within the request timeout, as a body of
+// events is.
+#[tokio::test(start_paused = true)]
+async fn given_a_refusal_whose_body_stops_partway_then_it_is_a_timeout_one_request_timeout_after_the_request()
+ {
+    let server = Server::start(vec![Step::Stalled(
+        StatusCode::SERVICE_UNAVAILABLE,
+        r#"{"error":{"kind":"store_not_started","message":"starting"}}"#,
+    )])
+    .await;
+    let settings = Settings::default()
+        .with_request_timeout(Duration::from_millis(150))
+        .with_retry_deadline(Duration::ZERO);
+    let client = server.client().with_settings(settings);
+    let mut stream = client
+        .query_events(Vec::new(), QueryOptions::default())
+        .within()
+        .await;
+    let error = next_item(&mut stream)
+        .await
+        .expect("an item")
+        .expect_err("stalled");
+    let returned = tokio::time::Instant::now();
+    assert!(
+        matches!(&error, Error::Transport(transport) if transport.is_timeout()),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "no answer to POST /v1/events/query within 150ms"
+    );
+    assert_eq!(returned - server.only().at, Duration::from_millis(150));
 }

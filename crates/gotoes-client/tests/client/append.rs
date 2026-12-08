@@ -23,7 +23,7 @@ fn decoded(request: &Received) -> (AppendRequest, Value) {
 }
 
 // Go: TestClient_AddEvent (internal/eventclient/client_test.go).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_when_appended_then_the_request_is_section_4s_and_the_sequence_is_returned()
 {
     let server = Server::start(vec![STORED]).await;
@@ -54,7 +54,7 @@ async fn given_an_event_when_appended_then_the_request_is_section_4s_and_the_seq
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_id_owner_or_namespace_when_appended_then_a_ulid_and_the_default_namespace_are_sent_and_no_owner()
  {
     let server = Server::start(vec![STORED]).await;
@@ -75,7 +75,7 @@ async fn given_no_id_owner_or_namespace_when_appended_then_a_ulid_and_the_defaul
     assert!(body.get("erasure").is_none(), "{body}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_two_appends_without_an_id_then_each_is_sent_its_own_id() {
     let server = Server::start(vec![STORED]).await;
     let client = server.client();
@@ -93,7 +93,7 @@ async fn given_two_appends_without_an_id_then_each_is_sent_its_own_id() {
     assert_ne!(ids[0], ids[1]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_owner_an_empty_owner_and_an_erasure_time_then_the_owner_is_sent_and_the_time_in_utc()
  {
     let server = Server::start(vec![STORED]).await;
@@ -128,7 +128,7 @@ async fn given_an_owner_an_empty_owner_and_an_erasure_time_then_the_owner_is_sen
     assert_eq!(second.owner, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_erasure_without_a_time_then_no_erasure_is_sent() {
     let server = Server::start(vec![STORED]).await;
     server
@@ -143,7 +143,7 @@ async fn given_an_erasure_without_a_time_then_no_erasure_is_sent() {
     assert!(request.erasure.is_none());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_authorization_value_then_it_is_sent_and_without_one_none_is() {
     let server = Server::start(vec![STORED]).await;
     let params = || EventParams::new("delivery", "delivery-1", acme_quote());
@@ -160,7 +160,7 @@ async fn given_an_authorization_value_then_it_is_sent_and_without_one_none_is() 
     assert!(received[1].headers.get("authorization").is_none());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_base_url_with_a_path_then_the_route_is_under_it() {
     let server = Server::start(vec![STORED]).await;
     for base in ["quote-store", "quote-store/", "quote-store//"] {
@@ -192,7 +192,7 @@ where
     (error, server.received().len())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_event_a_store_refuses_then_it_is_refused_before_sending() {
     let reserved = EventParams::new("system", "x", acme_quote()).with_namespace("system");
     let (error, sent) = refused_before_sending(reserved).await;
@@ -215,7 +215,7 @@ async fn given_an_event_a_store_refuses_then_it_is_refused_before_sending() {
     assert_eq!(sent, 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_erasure_time_rfc_3339_cannot_write_then_it_is_refused_before_sending() {
     let params = EventParams::new("delivery", "delivery-1", acme_quote())
         .with_erasure(ErasureConfig::at(datetime!(-0001-01-01 0:00 UTC)));
@@ -235,7 +235,7 @@ async fn given_an_erasure_time_rfc_3339_cannot_write_then_it_is_refused_before_s
 // (internal/eventclient/idempotency_test.go), with the protocol's answer:
 // a 409 `event_already_exists` with the original sequence (S4), which
 // the client returns as an error carrying it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_identical_retry_then_the_error_carries_the_original_sequence() {
     let server = Server::start(vec![
         STORED,
@@ -271,7 +271,7 @@ async fn given_an_identical_retry_then_the_error_carries_the_original_sequence()
 
 // Go: TestClientAddEvent_GivenAConflictingRetry_WhenAppended_ThenReturnsATypedConflict
 // (internal/eventclient/idempotency_test.go).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_conflicting_retry_then_the_error_is_a_typed_conflict_with_the_stored_sequence() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::CONFLICT,

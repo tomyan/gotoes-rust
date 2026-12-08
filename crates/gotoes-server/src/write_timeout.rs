@@ -18,7 +18,7 @@ use tokio::task::{Id, try_id};
 use tokio::time::Sleep;
 
 use crate::NonZeroDuration;
-use crate::routes::LONGEST_WAIT;
+use crate::longest_wait::LONGEST_WAIT;
 
 #[cfg(test)]
 pub(crate) mod tests;

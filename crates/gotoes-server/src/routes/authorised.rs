@@ -13,12 +13,12 @@ use gotoes::{
     Delivery, EncodedPayload, Event, EventParams, EventStore, Filter, HistoricalRead, QueryOptions,
     Seq, Start,
 };
-use gotoes_protocol::{ErrorBody, ErrorKind};
+use gotoes_protocol::ErrorBody;
 use http::request::Parts;
 
 use super::error_body::{Request, store_error_body};
 use super::visible::Visible;
-use crate::gate::{BATCH_REFUSED, Identified, ReadAccess};
+use crate::authorisation::{BATCH_REFUSED, Identified, ReadAccess, forbidden};
 use crate::routes::Shared;
 
 /// The caller of an authorised server's request, `None` when the server
@@ -28,7 +28,7 @@ pub(super) async fn identify<S>(
     request: &Parts,
 ) -> Result<Option<Arc<dyn Identified>>, ErrorBody> {
     match &shared.authorisation {
-        Some(gate) => Arc::clone(gate).identify(request).await.map(Some),
+        Some(authorisation) => Arc::clone(authorisation).identify(request).await.map(Some),
         None => Ok(None),
     }
 }
@@ -62,7 +62,7 @@ pub(super) async fn stamped(
 /// with no authorisation.
 pub(super) fn batch_allowed(caller: Option<&Arc<dyn Identified>>) -> Result<(), ErrorBody> {
     match caller {
-        Some(_) => Err(ErrorBody::new(ErrorKind::Forbidden, BATCH_REFUSED)),
+        Some(_) => Err(forbidden(BATCH_REFUSED)),
         None => Ok(()),
     }
 }

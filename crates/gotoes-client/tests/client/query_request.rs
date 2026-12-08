@@ -24,7 +24,7 @@ async fn sent(filters: Vec<Filter>, options: QueryOptions) -> Value {
     serde_json::from_slice(&server.only().body).expect("JSON")
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_each_field_of_a_filter_then_it_is_written_as_section_6_names_it() {
     let every = Filter::default()
         .with_owners(Owners::Only(vec![
@@ -90,7 +90,7 @@ fn starts() -> Vec<(Start, Value)> {
     ]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_each_start_then_its_option_is_written() {
     for (start, options) in starts() {
         let body = sent(
@@ -105,7 +105,7 @@ async fn given_each_start_then_its_option_is_written() {
 // Go: TestQueryEvents_GivenFromPrimary_ThenNextReturnsNotSupportedNamingTheOption
 // and TestQueryEvents_GivenAtLeastSequence_... (unsupported_test.go): Go's
 // eventclient refused both; section 6 carries them, so they are sent.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_historical_read_from_the_primary_at_least_a_sequence_then_both_are_written() {
     let read = HistoricalRead::default()
         .with_from_primary(true)
@@ -150,7 +150,7 @@ fn empty_namespace() -> Filter {
     filter
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_filter_the_wire_cannot_carry_then_it_is_not_supported_and_nothing_is_sent() {
     let server = answering(vec![line(r#"{"done":true}"#)]).await;
     let table = [
@@ -187,7 +187,7 @@ async fn given_a_filter_the_wire_cannot_carry_then_it_is_not_supported_and_nothi
     assert!(server.received().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_start_time_rfc_3339_cannot_write_then_it_is_an_encode_error() {
     let server = answering(vec![line(r#"{"done":true}"#)]).await;
     let options = QueryOptions::default().with_start(Start::Time(datetime!(-0001-01-01 0:00 UTC)));
@@ -200,7 +200,7 @@ async fn given_a_start_time_rfc_3339_cannot_write_then_it_is_an_encode_error() {
     assert!(server.received().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_start_time_after_9999_in_utc_then_it_is_an_encode_error() {
     let server = answering(vec![line(r#"{"done":true}"#)]).await;
     for time in [

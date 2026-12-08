@@ -11,10 +11,9 @@ use gotoes_protocol::{BatchRequest, ErrorKind};
 use http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
 
 use crate::QuoteAnswered;
-use crate::support::{Server, Step, Within};
+use crate::support::{Reserved, Server, Step, Within};
 
 /// A request for quotes for a delivery.
 #[derive(Debug, Clone, Serialize)]
@@ -56,7 +55,7 @@ fn seqs(values: &[i64]) -> Vec<Seq> {
         .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_in_order() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::OK,
@@ -102,7 +101,7 @@ async fn given_a_batch_then_it_is_sent_as_given_and_its_sequences_are_returned_i
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_whose_events_have_no_id_then_each_is_sent_with_a_ulid() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[1,2]}"#)]).await;
     let batch: EventBatch = ["delivery-1", "delivery-2"]
@@ -126,7 +125,7 @@ async fn given_a_batch_whose_events_have_no_id_then_each_is_sent_with_a_ulid() {
     assert!(body["events"][0].get("seq_refs").is_none(), "{body}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_a_store_refuses_then_the_refusal_names_the_event_and_nothing_is_sent() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[1,2]}"#)]).await;
     let mut batch = request_and_answer();
@@ -150,7 +149,7 @@ async fn given_a_batch_a_store_refuses_then_the_refusal_names_the_event_and_noth
     assert!(server.received().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_empty_batch_then_it_is_sent_and_no_sequence_is_returned() {
     let server = Server::start(vec![Step::Reply(StatusCode::OK, r#"{"seqs":[]}"#)]).await;
     let stored = server
@@ -163,7 +162,7 @@ async fn given_an_empty_batch_then_it_is_sent_and_no_sequence_is_returned() {
     assert_eq!(server.only().text(), r#"{"events":[]}"#);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_another_number_of_sequences_than_events_then_it_is_a_response_error() {
     for body in [
         r#"{"seqs":[12346]}"#,
@@ -191,7 +190,7 @@ async fn given_another_number_of_sequences_than_events_then_it_is_a_response_err
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_answered_with_a_sequence_section_2_refuses_then_it_is_a_response_error() {
     for body in [
         r#"{"seqs":[12346,0]}"#,
@@ -209,7 +208,7 @@ async fn given_a_batch_answered_with_a_sequence_section_2_refuses_then_it_is_a_r
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_refused_at_a_position_then_the_refusal_names_it() {
     let server = Server::start(vec![Step::Reply(
         StatusCode::CONFLICT,
@@ -236,7 +235,7 @@ async fn given_a_batch_refused_at_a_position_then_the_refusal_names_it() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_again() {
     let server = Server::start(vec![
         Step::Hang,
@@ -253,27 +252,19 @@ async fn given_a_batch_whose_connection_closes_unanswered_then_it_is_not_sent_ag
     assert_eq!(server.received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .within()
-        .await
-        .expect("a port");
-    let address = listener.local_addr().expect("an address");
-    drop(listener);
+    let port = Reserved::new();
+    let address = port.address();
     let client = Client::new(format!("http://{address}").parse().expect("a URL"))
         .expect("a client")
         .with_settings(Settings::default().with_retry_deadline(Duration::from_secs(2)));
     let later = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let listener = TcpListener::bind(address)
-            .within()
-            .await
-            .expect("the same port");
-        Server::serve(
-            listener,
-            vec![Step::Reply(StatusCode::OK, r#"{"seqs":[12346,12347]}"#)],
-        )
+        port.serve(vec![Step::Reply(
+            StatusCode::OK,
+            r#"{"seqs":[12346,12347]}"#,
+        )])
     });
 
     let stored = client
@@ -286,7 +277,7 @@ async fn given_no_server_until_later_then_the_batch_is_sent_once_it_listens() {
     assert_eq!(later.within().await.expect("started").received().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_batch_whose_attempt_passes_its_deadline_then_it_is_not_sent_again() {
     let late = Step::Late(
         Duration::from_millis(400),

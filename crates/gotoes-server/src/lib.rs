@@ -29,11 +29,12 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod authorisation;
 mod caller;
 mod error;
 mod frame;
-mod gate;
 mod limits;
+mod longest_wait;
 mod non_zero_duration;
 mod observability;
 mod one_line;

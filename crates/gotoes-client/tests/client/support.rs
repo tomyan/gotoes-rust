@@ -18,7 +18,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc;
 
 /// What the server does with one request.
@@ -32,6 +32,10 @@ pub enum Step {
     Hang,
     /// Answers 200 with these headers and a body sent piece by piece.
     Stream(Vec<(&'static str, &'static str)>, Vec<Piece>),
+    /// Answers with this status and a `Content-Length` of this body,
+    /// sends the body's first half, and then sends nothing more until the
+    /// client closes the connection.
+    Stalled(StatusCode, &'static str),
 }
 
 /// A part of a streamed body.
@@ -88,9 +92,12 @@ impl Received {
 }
 
 /// A server on a loopback port that answers the requests it receives
-/// with its steps, in order, the last one repeated.
+/// with its steps, in order, the last one repeated. Its connections set
+/// `TCP_NODELAY` (`main.rs`).
 pub struct Server {
     pub address: SocketAddr,
+    /// The task that accepts connections and holds them.
+    accepting: tokio::task::JoinHandle<()>,
     received: Arc<Mutex<Vec<Received>>>,
     /// How many streamed bodies the client closed before their end.
     closed: Arc<AtomicUsize>,
@@ -113,16 +120,31 @@ impl Server {
             record: Arc::clone(&received),
             closed: Arc::clone(&closed),
         };
-        tokio::spawn(async move {
+        let accepting = tokio::spawn(async move {
+            let mut connections = tokio::task::JoinSet::new();
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(connection(stream, shared.clone()));
+                connections.spawn(connection(stream, shared.clone()));
             }
         });
         Self {
             address,
+            accepting,
             received,
             closed,
         }
+    }
+
+    /// Stops the server, as a restart does: closes its listener and every
+    /// connection, and holds its port again with no server listening, so
+    /// that a connection is refused until [`Reserved::serve`] starts a new
+    /// one. The port is held again before this returns, with
+    /// `SO_REUSEADDR`, which the connections just closed need; a server
+    /// started by [`Server::start`] or on a [`Reserved::reusable`] port
+    /// has it too.
+    pub async fn stop(self) -> Reserved {
+        self.accepting.abort();
+        let _aborted = self.accepting.await;
+        Reserved::bound(self.address, true)
     }
 
     /// How many streamed bodies the client closed before their end.
@@ -136,11 +158,9 @@ impl Server {
     }
 
     /// A client of the server, whose attempts have 2 s and which makes no
-    /// attempt after 500 ms, enough for three attempts (at about 0, 100
-    /// and 300 ms), so that a test that fails ends within the test
-    /// deadline of 10 s (`.config/nextest.toml`), and a table of twenty
-    /// requests that are each retried until the deadline ends within the
-    /// mutation gate's 20 s.
+    /// attempt after 500 ms, enough for three attempts (at 0, 100 and
+    /// 300 ms on the paused clock). On the paused clock a test that waits
+    /// out these deadlines takes no real time for it.
     pub fn client(&self) -> Client {
         Client::new(self.url()).expect("a client").with_settings(
             Settings::default()
@@ -159,6 +179,62 @@ impl Server {
         let received = self.received();
         assert_eq!(received.len(), 1, "requests: {received:?}");
         received[0].clone()
+    }
+}
+
+/// A loopback port held with no server listening on it: a connection to
+/// it is refused until [`serve`](Self::serve) starts a server on it.
+///
+/// The port stays held from [`new`](Self::new) to the end of the test.
+/// A port freed and bound again later can be given to another test's
+/// server in between, and that test's client then reaches this test's
+/// server, as happened on 2026-12-07: `retry.rs`'s count of attempts saw
+/// two requests of another test's client, and the other test could not
+/// bind its port again (`TIDY.md`, "2026-12-07, slice T14"). The socket of
+/// [`new`](Self::new) is bound without `SO_REUSEADDR`, so no other socket
+/// can bind the port. The sockets of [`reusable`](Self::reusable) and of
+/// [`Server::stop`] are bound with it, so that a server can be restarted
+/// on the port; while no server listens on such a port, another socket
+/// that sets `SO_REUSEADDR` and names the port could bind it too. A bind
+/// to port 0 is never given a port that a socket holds. A connection the
+/// server accepted and still has open when `Server::stop` closes it holds
+/// the port until after the new bind, as the closing side does; so the
+/// port is not freed between the stop and the new server, provided such
+/// a connection is open when the server stops. A connection the client
+/// closed first holds nothing once the server closes it too.
+pub struct Reserved(TcpSocket);
+
+impl Reserved {
+    /// Holds a new loopback port.
+    pub fn new() -> Self {
+        Self::bound(SocketAddr::from(([127, 0, 0, 1], 0)), false)
+    }
+
+    /// Holds a new loopback port with `SO_REUSEADDR`, so that a server on
+    /// it can be stopped and the port held again ([`Server::stop`]). While
+    /// no server listens on it, another socket with `SO_REUSEADDR` could
+    /// bind the port too; a test holds it so only while it stops a server.
+    pub fn reusable() -> Self {
+        Self::bound(SocketAddr::from(([127, 0, 0, 1], 0)), true)
+    }
+
+    /// Holds `address`, with `SO_REUSEADDR` when `reuse` is set.
+    fn bound(address: SocketAddr, reuse: bool) -> Self {
+        let socket = TcpSocket::new_v4().expect("a socket");
+        socket.set_reuseaddr(reuse).expect("SO_REUSEADDR set");
+        socket.bind(address).expect("a port");
+        Self(socket)
+    }
+
+    /// The address of the port.
+    pub fn address(&self) -> SocketAddr {
+        self.0.local_addr().expect("an address")
+    }
+
+    /// Starts a server on the port, answering with `steps` as
+    /// [`Server::start`]'s does.
+    pub fn serve(self, steps: Vec<Step>) -> Server {
+        Server::serve(self.0.listen(1024).expect("listening"), steps)
     }
 }
 
@@ -184,6 +260,9 @@ struct Shared {
 
 /// Serves one connection until it closes.
 async fn connection(stream: TcpStream, shared: Shared) {
+    // Each piece of a streamed body is sent at once, not held by the
+    // kernel until the client acknowledges the one before (`main.rs`).
+    stream.set_nodelay(true).expect("TCP_NODELAY set");
     let service = service_fn(move |request| answer(request, shared.clone()));
     let _closed = http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
@@ -220,6 +299,7 @@ async fn answer(
         }
         Step::Hang => return Err(Hung),
         Step::Stream(headers, pieces) => return Ok(streamed(&headers, pieces, shared.closed)),
+        Step::Stalled(status, body) => return Ok(stalled(status, body, shared.closed)),
     };
     let whole = Full::new(Bytes::from_static(body.as_bytes())).map_err(|never| match never {});
     let mut response = Response::new(whole.boxed());
@@ -272,14 +352,40 @@ fn streamed(
     response
 }
 
+/// A response with `status` and a `Content-Length` of `body` whose body
+/// is the first half of `body`, then nothing until the client closes it.
+fn stalled(
+    status: StatusCode,
+    body: &'static str,
+    closed: Arc<AtomicUsize>,
+) -> Response<ResponseBody> {
+    let half = body[..body.len() / 2].to_owned();
+    let length = body.len().to_string();
+    let mut response = streamed(&[], vec![Piece::Send(half), Piece::Hold], closed);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert("content-type", "application/json".parse().expect("a value"));
+    headers.insert("content-length", length.parse().expect("a value"));
+    response
+}
+
 /// A future with a deadline of 5 s, so that a client that retries without
-/// end fails its test rather than holding it until the test runner's
-/// deadline. 5 s is longer than any retry deadline a test sets.
+/// end, or waits for something that never comes, fails its test rather
+/// than holding it until the test runner's deadline. 5 s is longer than
+/// the waits of every call given it; a call whose waits add up to more
+/// is given a deadline of its own with [`within_for`](Self::within_for).
+/// On the paused clock the deadline passes as soon as every task is
+/// waiting, and takes no real time.
 pub trait Within: std::future::Future + Sized {
     async fn within(self) -> Self::Output {
-        tokio::time::timeout(std::time::Duration::from_secs(5), self)
+        self.within_for(Duration::from_secs(5)).await
+    }
+
+    /// The output, within `deadline`.
+    async fn within_for(self, deadline: Duration) -> Self::Output {
+        tokio::time::timeout(deadline, self)
             .await
-            .expect("the call ended within 5 s")
+            .unwrap_or_else(|_| panic!("the call did not end within {deadline:?}"))
     }
 }
 
