@@ -25,13 +25,6 @@
 mod append;
 mod append_statement_sql;
 mod apply_schema;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod bound_statement;
 #[cfg_attr(
     not(test),
@@ -118,13 +111,6 @@ mod reader_failure;
 mod reader_problem;
 mod round_time;
 mod schema;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod schema_check;
 mod send;
 mod shared_reader;
