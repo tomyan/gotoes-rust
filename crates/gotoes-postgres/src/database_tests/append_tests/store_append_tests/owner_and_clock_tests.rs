@@ -10,9 +10,10 @@ use gotoes::{Clock, EventBatch, EventParams, StoreError, StoreErrorKind};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{AppendTable, batch_params, pool_from, seq, store_on, test_payload};
-use crate::database_tests::cluster_config;
-use crate::{DefaultOwner, Error, Store};
+use super::{AppendTable, batch_params, seq, store_on, test_payload};
+use crate::database_tests::{cluster_config, core_store, pool};
+use crate::fixture_tests::HeldClock;
+use crate::{DefaultOwner, Error};
 
 // Go: the owner `NewWithOwner` and `Config.Owner` set, which
 // store.PrepareBatchEvent applies to an event with none (no Go test
@@ -61,36 +62,6 @@ async fn given_a_default_owner_when_events_are_appended_then_one_without_an_owne
     );
 }
 
-/// A clock that always reads `now`.
-#[derive(Debug, Clone, Copy)]
-struct FixedClock(OffsetDateTime);
-
-impl Clock for FixedClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        self.0
-    }
-
-    fn instant(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
-
-/// The milliseconds since 1970 of a ULID: its first ten characters, in
-/// Crockford's base 32.
-fn ulid_millis(id: &str) -> i128 {
-    const DIGITS: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    id.chars().take(10).fold(0, |millis, digit| {
-        let value = DIGITS.find(digit).expect("a Crockford digit");
-        millis * 32 + i128::try_from(value).expect("below 32")
-    })
-}
-
 // No Go test: decision 6. The creation time and the time of an id the
 // store makes are read from the store's clock, where Go calls time.Now()
 // and ulid.Make().
@@ -101,7 +72,7 @@ async fn given_a_store_clock_when_an_event_without_an_id_is_appended_then_its_ti
     let table = AppendTable::new("store_clock_").await;
     let (store, _) = store_on(&table);
     let now = datetime!(2026-12-05 10:11:12.345 UTC);
-    let store = store.with_clock(FixedClock(now));
+    let store = store.with_clock(HeldClock::wall_at(now));
     let params = EventParams::new("order", "order-1", test_payload("timed"));
 
     // When
@@ -111,7 +82,11 @@ async fn given_a_store_clock_when_an_event_without_an_id_is_appended_then_its_ti
     let row = table.row(stored.get()).await;
     assert_eq!(row.created, "2026-12-05 10:11:12.345");
     assert_eq!(row.id.len(), 26, "{}", row.id);
-    assert_eq!(ulid_millis(&row.id), now.unix_timestamp_nanos() / 1_000_000);
+    let id = ulid::Ulid::from_string(&row.id).expect("the id is a ULID");
+    assert_eq!(
+        i128::from(id.timestamp_ms()),
+        now.unix_timestamp_nanos() / 1_000_000
+    );
 }
 
 // No Go test: Go has no source of connections that can fail apart from
@@ -125,12 +100,7 @@ async fn given_a_pool_that_cannot_connect_when_a_refused_or_empty_batch_is_appen
     let table = AppendTable::new("store_no_connection_").await;
     let mut config = cluster_config();
     config.port(1);
-    let store = Store::from_source(
-        pool_from(config.clone(), 1),
-        config,
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let store = core_store(pool(config.clone(), 1), config, table.table.clone());
     let invalid = EventParams::new("", "order-1", test_payload("no aggregate type"));
 
     // When

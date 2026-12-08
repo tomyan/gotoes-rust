@@ -4,6 +4,7 @@ use gotoes::{EventBatch, EventStore, Filter, Start};
 use time::OffsetDateTime;
 
 use super::{LiveTable, live, next, quiet, quote};
+use crate::database_tests::core_store;
 use crate::fixture_tests::seq;
 use crate::pq_text::pq_timestamp;
 use crate::query_match::tests::to_microsecond;
@@ -192,10 +193,9 @@ async fn given_more_than_the_bound_appended_then_the_bytes_stay_at_or_below_it_a
  {
     let table = LiveTable::new().await;
     let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
-    let store = crate::Store::from_source(
-        super::pool(),
+    let store = core_store(
+        super::pool(super::cluster_config(), 4),
         super::cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_buffer_bytes(bound);

@@ -3,9 +3,9 @@
 
 use gotoes::{EventBatch, EventParams, Seq};
 
-use super::{AppendTable, TestEvent, Warnings, batch_params, pool_from, store_on};
+use super::{AppendTable, TestEvent, Warnings, batch_params, store_on};
 use crate::database_tests::append_tests::{listen_to, notifications_until};
-use crate::database_tests::{cluster_config, fresh_table_name};
+use crate::database_tests::{cluster_config, core_store, fresh_table_name, pool};
 use crate::driver_error::cause_text;
 use crate::{Store, Warning};
 
@@ -103,13 +103,8 @@ async fn table_whose_pg_notify_fails() -> (AppendTable, tokio_postgres::Config) 
 /// warnings its handler is given.
 fn store_with_warnings(table: &AppendTable, config: tokio_postgres::Config) -> (Store, Warnings) {
     let warnings = Warnings::default();
-    let store = Store::from_source(
-        pool_from(config, 1),
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    )
-    .with_warning_handler(warnings.handler());
+    let store = core_store(pool(config, 1), cluster_config(), table.table.clone())
+        .with_warning_handler(warnings.handler());
     (store, warnings)
 }
 
@@ -175,12 +170,7 @@ async fn given_pg_notify_fails_when_ten_events_are_appended_then_one_warning_nam
 async fn given_pg_notify_fails_and_no_handler_when_appending_then_the_append_stands() {
     // Given
     let (table, config) = table_whose_pg_notify_fails().await;
-    let store = Store::from_source(
-        pool_from(config, 1),
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let store = core_store(pool(config, 1), cluster_config(), table.table.clone());
 
     // When
     let seq = store.add_event(owned_event("one")).await;

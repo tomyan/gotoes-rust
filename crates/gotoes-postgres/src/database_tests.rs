@@ -24,18 +24,31 @@ mod schema_sql_tests;
 mod table_name_tests;
 mod watermark_tests;
 
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use deadpool_postgres::{Manager, Pool, Runtime};
+use futures_core::Stream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Config, NoTls};
 
-use crate::TableName;
+use crate::connector::Connector;
 use crate::table_name::{MAX_IDENTIFIER_BYTES, longest_derived_identifier};
+use crate::{ConnectionSource, Store, TableName};
 
 /// The deadline of a connection. The E0 driver check measured a local
 /// cluster answering in milliseconds (`PLAN.md`, section 4); 5 s is far
 /// above that, and below the 10 s after which nextest kills a test.
 const CONNECT_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The deadline of a test pool's wait for a free connection: as
+/// [`CONNECT_DEADLINE`], far above a local cluster's answer and below the
+/// 10 s after which nextest kills a test.
+const POOL_WAIT: Duration = CONNECT_DEADLINE;
 
 fn required_env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| {
@@ -64,6 +77,149 @@ async fn connect() -> Client {
         .expect("connect to the run's cluster");
     tokio::spawn(connection);
     client
+}
+
+/// A pool of at most `size` connections made from `config`, whose wait
+/// for a free connection has the deadline [`POOL_WAIT`].
+pub(crate) fn pool(config: Config, size: usize) -> Pool {
+    Pool::builder(Manager::new(config, NoTls))
+        .max_size(size)
+        .wait_timeout(Some(POOL_WAIT))
+        .runtime(Runtime::Tokio1)
+        .build()
+        .expect("build a pool")
+}
+
+/// A store core on `table` that takes its connections from `source`, and
+/// makes its `LISTEN` connection and its cancel requests from `config`
+/// without TLS.
+pub(crate) fn core_store<S: ConnectionSource>(
+    source: S,
+    config: Config,
+    table: TableName,
+) -> Store<S> {
+    Store::from_connector(source, Connector::new(config, NoTls), table)
+}
+
+/// The path of the run's cluster's Unix socket, the only way it listens.
+fn cluster_socket() -> PathBuf {
+    let config = cluster_config();
+    match (config.get_hosts(), config.get_ports()) {
+        ([tokio_postgres::config::Host::Unix(directory), ..], [port, ..]) => {
+            directory.join(format!(".s.PGSQL.{port}"))
+        }
+        other => panic!("the run's cluster is on a Unix socket, not {other:?}"),
+    }
+}
+
+/// Settings that reach the run's cluster through a relay on `port` of the
+/// loopback address. A new configuration: `host` adds a host to those a
+/// configuration has, and the cluster's is its Unix socket.
+fn relayed_config(port: u16) -> Config {
+    let cluster = cluster_config();
+    let mut relayed = Config::new();
+    relayed
+        .host("127.0.0.1")
+        .port(port)
+        .user(cluster.get_user().expect("the cluster's user"))
+        .dbname("postgres");
+    relayed
+}
+
+/// A loopback port that relays each connection to the run's cluster, as
+/// [`serve_relay`] does, and the count of bytes the server has sent
+/// through it.
+async fn relay(delay: Duration) -> (u16, Arc<AtomicU64>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let port = listener.local_addr().expect("its address").port();
+    let received = Arc::new(AtomicU64::new(0));
+    serve_relay(listener, delay, Arc::clone(&received));
+    (port, received)
+}
+
+/// Relays each connection `listener` accepts to the run's cluster until
+/// the test ends, opening the way to the server only after `delay`: each
+/// new connection, a cancel request's among them, takes that long to reach
+/// the server, as it can on a network. Adds the length of what the server
+/// sends to `received`.
+fn serve_relay(listener: tokio::net::TcpListener, delay: Duration, received: Arc<AtomicU64>) {
+    let socket = cluster_socket();
+    tokio::spawn(async move {
+        while let Ok((inbound, _)) = listener.accept().await {
+            tokio::spawn(relay_one(
+                inbound,
+                socket.clone(),
+                delay,
+                Arc::clone(&received),
+            ));
+        }
+    });
+}
+
+/// Relays `inbound` to the Unix socket `socket` after `delay`, until
+/// either side closes, adding what the server sends to `received`.
+async fn relay_one(
+    inbound: tokio::net::TcpStream,
+    socket: PathBuf,
+    delay: Duration,
+    received: Arc<AtomicU64>,
+) {
+    tokio::time::sleep(delay).await;
+    let Ok(outbound) = tokio::net::UnixStream::connect(&socket).await else {
+        return;
+    };
+    let (mut client_read, client_write) = inbound.into_split();
+    let (server_read, mut server_write) = outbound.into_split();
+    tokio::spawn(async move {
+        let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
+    });
+    count_into(server_read, client_write, received).await;
+}
+
+/// Copies what the server sends to the client, adding its length to
+/// `counted`.
+async fn count_into(
+    mut server_read: tokio::net::unix::OwnedReadHalf,
+    mut client_write: tokio::net::tcp::OwnedWriteHalf,
+    counted: Arc<AtomicU64>,
+) {
+    let mut buffer = vec![0_u8; 64 * 1024];
+    while let Ok(read) = server_read.read(&mut buffer).await {
+        if read == 0 || client_write.write_all(&buffer[..read]).await.is_err() {
+            return;
+        }
+        counted.fetch_add(read as u64, Ordering::SeqCst);
+    }
+}
+
+/// The next item of `stream`, or `None` when it has ended. The store core's
+/// stream and the public one are both read through it.
+async fn poll_next<T: Stream + Unpin>(stream: &mut T) -> Option<T::Item> {
+    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
+}
+
+/// The next item of `stream` if it comes within `wait`: `None` if none
+/// came, `Some(None)` if the stream ended.
+async fn next_within<T: Stream + Unpin>(stream: &mut T, wait: Duration) -> Option<Option<T::Item>> {
+    tokio::time::timeout(wait, poll_next(stream)).await.ok()
+}
+
+/// The ids of every event `events` gives until it ends, each of which
+/// must come within `wait`.
+async fn stream_ids<T>(mut events: T, wait: Duration) -> Vec<String>
+where
+    T: Stream<Item = Result<gotoes::StreamEvent, crate::Error>> + Unpin,
+{
+    let mut ids = Vec::new();
+    while let Some(item) = next_within(&mut events, wait)
+        .await
+        .expect("an item in time")
+    {
+        ids.push(item.expect("an event").event.metadata.id);
+    }
+    ids
 }
 
 /// A client whose connection has been dropped: every call it makes fails

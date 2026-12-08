@@ -17,9 +17,9 @@ use deadpool_postgres::Pool;
 use gotoes::EventBatch;
 use tokio_postgres::Client;
 
-use super::{AppendTable, WAIT, batch_params, pool_from, store_on};
+use super::{AppendTable, WAIT, batch_params, store_on};
 use crate::database_tests::append_tests::drop_tests::await_lock_wait;
-use crate::database_tests::{cluster_config, connect};
+use crate::database_tests::{cluster_config, connect, core_store, pool, relay, relayed_config};
 use crate::{Error, Store};
 
 /// The two calls Go's test cases name.
@@ -58,13 +58,8 @@ async fn locked_store_through(
     config: tokio_postgres::Config,
 ) -> (AppendTable, Store, Pool, Client) {
     let table = AppendTable::new(prefix).await;
-    let pool = pool_from(config, 1);
-    let store = Store::from_source(
-        pool.clone(),
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let pool = pool(config, 1);
+    let store = core_store(pool.clone(), cluster_config(), table.table.clone());
     store
         .add_event(batch_params("before", "stored"))
         .await
@@ -265,39 +260,6 @@ fn given_a_call_dropped_on_a_lock_when_the_runtime_stops_before_the_cancel_task_
     );
 }
 
-/// A TCP port on the loopback interface that relays each connection to
-/// the run's cluster, which listens only on a Unix socket, opening the
-/// way to the server only after `delay`: each new connection, the cancel
-/// request's among them, takes that long to reach the server, as it can
-/// on a network.
-async fn delaying_relay(delay: Duration) -> u16 {
-    let config = cluster_config();
-    let socket = match (config.get_hosts(), config.get_ports()) {
-        ([tokio_postgres::config::Host::Unix(directory), ..], [port, ..]) => {
-            directory.join(format!(".s.PGSQL.{port}"))
-        }
-        other => panic!("the run's cluster is on a Unix socket, not {other:?}"),
-    };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port");
-    let port = listener.local_addr().expect("its address").port();
-    tokio::spawn(async move {
-        while let Ok((inbound, _)) = listener.accept().await {
-            tokio::spawn(relay(inbound, socket.clone(), delay));
-        }
-    });
-    port
-}
-
-/// Relays `inbound` to the Unix socket `socket` after `delay`.
-async fn relay(mut inbound: tokio::net::TcpStream, socket: std::path::PathBuf, delay: Duration) {
-    tokio::time::sleep(delay).await;
-    if let Ok(mut outbound) = tokio::net::UnixStream::connect(&socket).await {
-        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
-    }
-}
-
 // No Go test: the store's connections, and so its cancel request, go to
 // a server over TCP through a relay that takes 200 ms to open each
 // connection to the server, where the other tests use a Unix socket. The
@@ -309,9 +271,8 @@ async fn relay(mut inbound: tokio::net::TcpStream, socket: std::path::PathBuf, d
 async fn given_connections_through_a_slow_tcp_relay_when_a_call_is_dropped_on_a_lock_then_the_cancel_reaches_the_server()
  {
     // Given
-    let port = delaying_relay(Duration::from_millis(200)).await;
-    let mut config = cluster_config();
-    config.host("127.0.0.1").port(port);
+    let (port, _) = relay(Duration::from_millis(200)).await;
+    let config = relayed_config(port);
     let (table, store, pool, holder) = locked_store_through("store_slow_cancel_", config).await;
     let mut running = Box::pin(Call::AddEvent.run(&store, "dropped"));
 

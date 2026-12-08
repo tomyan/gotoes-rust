@@ -13,11 +13,11 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Statement};
 
-use super::store_tests::{pool_of, store_of};
+use super::store_tests::store_of;
 use super::{AppendTable, fixed_now, test_event};
-use crate::database_tests::cluster_config;
+use crate::ConnectionSource;
+use crate::database_tests::{cluster_config, core_store, pool};
 use crate::statement_cache::{AppendStatementCache, MAX_PREPARED_APPEND_SHAPES};
-use crate::{ConnectionSource, Store};
 
 const TEXT: [Type; 1] = [Type::TEXT];
 
@@ -198,7 +198,7 @@ async fn given_a_shape_seen_before_when_appended_again_then_it_is_not_prepared_a
 async fn given_max_shapes_cached_when_a_new_shape_is_asked_then_the_oldest_is_deallocated_on_every_connection()
  {
     // Given: shape 0 on the second connection, then every shape on the first
-    let source = RecordingPool::new(pool_of(2));
+    let source = RecordingPool::new(pool(cluster_config(), 2));
     let cache = AppendStatementCache::default();
     let first = source.pool.get().await.expect("a connection");
     let second = source.pool.get().await.expect("a second connection");
@@ -239,7 +239,7 @@ async fn given_max_shapes_cached_when_a_new_shape_is_asked_then_the_oldest_is_de
 async fn given_preparing_fails_when_asked_then_the_error_is_returned_and_nothing_is_cached() {
     // Given
     let cache = AppendStatementCache::default();
-    let mut source = RecordingPool::new(pool_of(1));
+    let mut source = RecordingPool::new(pool(cluster_config(), 1));
     source.refuse = Some(shape(99));
     let connection = source.pool.get().await.expect("a connection");
     fill(&cache, &source, &connection).await;
@@ -269,10 +269,9 @@ async fn given_preparing_fails_when_asked_then_the_error_is_returned_and_nothing
 async fn given_preparing_fails_when_appended_then_the_error_is_gos_and_nothing_is_stored() {
     // Given
     let table = AppendTable::new("test_events_refused_").await;
-    let store = Store::from_source(
-        RefusingPool(pool_of(1)),
+    let store = core_store(
+        RefusingPool(pool(cluster_config(), 1)),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     );
 
@@ -335,7 +334,7 @@ async fn given_the_cache_fills_while_a_shape_is_prepared_when_prepared_then_it_i
  {
     // Given
     let cache = AppendStatementCache::default();
-    let mut source = RecordingPool::new(pool_of(1));
+    let mut source = RecordingPool::new(pool(cluster_config(), 1));
     source.fill = Some(&cache);
     let connection = source.pool.get().await.expect("a connection");
 

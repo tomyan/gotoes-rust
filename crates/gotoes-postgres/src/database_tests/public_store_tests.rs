@@ -16,7 +16,8 @@ use tokio_postgres::NoTls;
 
 use super::read_tests::hold;
 use super::{applied_table, cluster_config, connect};
-use crate::{PostgresStore, QueryStream, TableName, Warning};
+use crate::database_tests::{next_within, stream_ids};
+use crate::{PostgresStore, TableName, Warning};
 
 /// How long a read or an append that must end may take: each ends in
 /// milliseconds here, and one that never ends fails at 2 s, well within
@@ -111,28 +112,6 @@ fn quote(id: &str, delivery: &str) -> EventParams<Quote> {
         .with_id(id)
 }
 
-/// The next item of `events`, within `wait`; `None` when none came.
-async fn next_within(
-    events: &mut QueryStream,
-    wait: Duration,
-) -> Option<Option<Result<gotoes::StreamEvent, crate::Error>>> {
-    tokio::time::timeout(
-        wait,
-        std::future::poll_fn(|context| Pin::new(&mut *events).poll_next(context)),
-    )
-    .await
-    .ok()
-}
-
-/// The ids of every event `events` gives until it ends.
-async fn ids_of(mut events: QueryStream) -> Vec<String> {
-    let mut ids = Vec::new();
-    while let Some(Some(item)) = next_within(&mut events, DEADLINE).await {
-        ids.push(item.expect("an event").event.metadata.id);
-    }
-    ids
-}
-
 /// A new table holding `below-hole`, a sequence rolled back, and
 /// `above-hole`.
 async fn table_with_a_hole() -> TableName {
@@ -205,7 +184,7 @@ async fn given_filters_on_the_public_store_then_the_snapshot_holds_only_the_even
     let built = store.append_event_from_snapshot(scope, move |events| {
         let kept = Arc::clone(&kept);
         async move {
-            let ids = ids_of(events).await;
+            let ids = stream_ids(events, DEADLINE).await;
             kept.lock().expect("lock").extend(ids);
             Ok::<_, std::convert::Infallible>(quote("rollup", "delivery-rollups"))
         }

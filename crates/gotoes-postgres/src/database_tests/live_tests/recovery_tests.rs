@@ -8,9 +8,9 @@ use std::time::Duration;
 use gotoes::{EventStore, Start};
 use gotoes_testkit::ManualClock;
 
-use super::{DELIVERY, LiveTable, back_offs, live, poll_next, quiet, start};
-use crate::database_tests::cluster_config;
+use super::{LiveTable, back_offs, live, quiet, start};
 use crate::database_tests::read_tests::hold;
+use crate::database_tests::{cluster_config, core_store, pool};
 use crate::fixture_tests::seq;
 
 const ONE_S: Duration = Duration::from_secs(1);
@@ -52,21 +52,8 @@ fn read_only_store(
 ) -> crate::Store<deadpool_postgres::Pool, ManualClock> {
     let mut read_only = cluster_config();
     read_only.options("-c default_transaction_read_only=on");
-    let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
-        read_only,
-        tokio_postgres::NoTls,
-    ))
-    .max_size(4)
-    .runtime(deadpool_postgres::Runtime::Tokio1)
-    .build()
-    .expect("build a pool");
-    crate::Store::from_source(
-        pool,
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    )
-    .with_clock(clock.clone())
+    let pool = pool(read_only, 4);
+    core_store(pool, cluster_config(), table.table.clone()).with_clock(clock.clone())
 }
 
 /// Inserts a row through a writable connection of the test's.
@@ -85,10 +72,8 @@ async fn next_seq<T>(stream: &mut T) -> gotoes::Seq
 where
     T: futures_core::Stream<Item = Result<gotoes::StreamEvent, crate::Error>> + Unpin,
 {
-    tokio::time::timeout(DELIVERY, poll_next(stream))
+    super::next(stream)
         .await
-        .expect("an event in time")
-        .expect("the stream has not ended")
         .expect("an event")
         .event
         .metadata

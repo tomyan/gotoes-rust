@@ -6,6 +6,7 @@ use super::{
     DELIVERY, LiveTable, WINDOW, listening_backends, live, no_listening_backend, poll_next,
 };
 use crate::Error;
+use crate::database_tests::core_store;
 use crate::database_tests::read_tests::hold;
 
 // Go: the behaviour under TestSharedReader_GivenMoreNotificationsThanLibPQBuffers_WhenClosed_ThenCloseReturns
@@ -18,13 +19,8 @@ use crate::database_tests::read_tests::hold;
 async fn given_the_reader_waiting_on_a_held_sequence_when_closed_then_close_returns_and_streams_end()
  {
     let table = LiveTable::new().await;
-    let pool = super::pool();
-    let store = crate::Store::from_source(
-        pool.clone(),
-        super::cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let pool = super::pool(super::cluster_config(), 4);
+    let store = core_store(pool.clone(), super::cluster_config(), table.table.clone());
     super::start(&store).await.expect("the store starts");
     let before = store
         .add_event(super::quote("before"))
@@ -65,10 +61,9 @@ async fn given_the_reader_waiting_on_a_held_sequence_when_closed_then_close_retu
 async fn given_a_stream_reading_the_table_below_the_floor_when_closed_then_its_poll_ends_at_once() {
     let table = LiveTable::new().await;
     let bound = std::num::NonZeroUsize::new(16 << 10).expect("not zero");
-    let store = crate::Store::from_source(
-        super::pool(),
+    let store = core_store(
+        super::pool(super::cluster_config(), 4),
         super::cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_buffer_bytes(bound);

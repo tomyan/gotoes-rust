@@ -3,12 +3,13 @@
 
 use std::time::{Duration, Instant};
 
-use gotoes::{Clock, EventStore, QueryOptions};
+use gotoes::{EventStore, QueryOptions};
 use time::OffsetDateTime;
 
-use super::{ReadTable, WINDOW, ids_of, pool_of, seq};
+use super::{ReadTable, WINDOW, ids_of, seq};
 use crate::Store;
-use crate::database_tests::{cluster_config, connect};
+use crate::database_tests::{cluster_config, connect, core_store, pool};
+use crate::fixture_tests::HeldClock;
 use crate::gap_fill::{fill_gap, fill_gap_without_waiting};
 
 /// A table with `first`, a sequence held open, and `later`; the held
@@ -20,39 +21,16 @@ async fn with_a_hole(table: &ReadTable) -> super::Held {
     held
 }
 
-/// The system's wall time and a monotonic time that does not move, so
-/// that a store's cached persisted watermark stays fresh however long a
-/// test takes between its reads.
-#[derive(Clone)]
-struct HeldInstant(Instant);
-
-impl Clock for HeldInstant {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        OffsetDateTime::now_utc()
-    }
-
-    fn instant(&self) -> Instant {
-        self.0
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
-
 /// A store on the table whose monotonic time does not move: the
 /// persisted watermark it loads at its first read is the one every later
 /// read uses.
-fn cached_reader(table: &ReadTable) -> Store<deadpool_postgres::Pool, HeldInstant> {
-    Store::from_source(
-        pool_of(cluster_config(), 4),
+fn cached_reader(table: &ReadTable) -> Store<deadpool_postgres::Pool, HeldClock> {
+    core_store(
+        pool(cluster_config(), 4),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
-    .with_clock(HeldInstant(Instant::now()))
+    .with_clock(HeldClock::instant_at(Instant::now()))
 }
 
 async fn schema_type_at(table: &ReadTable, at: i64) -> Option<String> {

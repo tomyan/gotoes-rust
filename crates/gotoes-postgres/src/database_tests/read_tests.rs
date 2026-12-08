@@ -17,17 +17,16 @@ mod snapshot_tests;
 mod stream_error_tests;
 mod watermark_read_tests;
 
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use deadpool_postgres::{Manager, Pool, Runtime};
-use futures_core::Stream;
+use deadpool_postgres::Pool;
 use gotoes::{Clock, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent};
 use serde::Serialize;
-use tokio_postgres::{Client, NoTls};
+use tokio_postgres::Client;
 
 use super::{applied_table, cluster_config, connect};
+use crate::database_tests::{core_store, poll_next, pool};
 use crate::{Error, Store, TableName, Warning};
 
 /// How long a read that must finish may take. Go's contract:
@@ -79,15 +78,6 @@ fn quote(id: &str, delivery: &str) -> EventParams<Quote> {
         .with_id(id)
 }
 
-fn pool_of(config: tokio_postgres::Config, size: usize) -> Pool {
-    Pool::builder(Manager::new(config, NoTls))
-        .max_size(size)
-        .wait_timeout(Some(WAIT))
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool")
-}
-
 /// A table, a client on it and a store on it.
 struct ReadTable {
     client: Client,
@@ -120,13 +110,8 @@ impl ReadTable {
         warnings: &Arc<Mutex<Vec<Warning>>>,
     ) -> Store {
         let warnings = Arc::clone(warnings);
-        Store::from_source(
-            pool_of(config.clone(), 4),
-            config,
-            tokio_postgres::NoTls,
-            table.clone(),
-        )
-        .with_warning_handler(move |warning| warnings.lock().expect("lock").push(warning))
+        core_store(pool(config.clone(), 4), config, table.clone())
+            .with_warning_handler(move |warning| warnings.lock().expect("lock").push(warning))
     }
 
     /// A store on the table over connections made from `config`, handing
@@ -272,16 +257,11 @@ impl Held {
     }
 }
 
-/// The next item of `stream`, or `None` at its end.
-async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
-    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
-}
-
 /// The events of a stream already read, as the snapshot builder drains
 /// it.
 async fn drain(mut events: crate::StoreStream) -> Vec<gotoes::Event> {
     let mut drained = Vec::new();
-    while let Some(item) = next(&mut events).await {
+    while let Some(item) = poll_next(&mut events).await {
         drained.push(item.expect("an event").event);
     }
     drained
@@ -332,7 +312,7 @@ async fn read_all<C: Clock + Clone + 'static>(
     let read = async {
         let mut stream = store.query_events(filters, options).await;
         let mut events = Vec::new();
-        while let Some(item) = next(&mut stream).await {
+        while let Some(item) = poll_next(&mut stream).await {
             events.push(item?);
         }
         Ok(events)

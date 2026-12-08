@@ -3,9 +3,8 @@
 use std::error::Error as _;
 use std::time::{Duration, Instant};
 
-use super::{TestClock, WAIT, WatermarkTable, await_lock_wait, pool_of, real_now};
-use crate::Store;
-use crate::database_tests::{cluster_config, connect};
+use super::{TestClock, WAIT, WatermarkTable, await_lock_wait, real_now};
+use crate::database_tests::{cluster_config, connect, core_store, pool};
 use crate::fixture_tests::seq;
 use crate::persisted_watermark::WatermarkLoadError;
 
@@ -273,10 +272,9 @@ async fn given_the_first_load_is_blocked_when_another_caller_has_a_short_deadlin
     ))
     .await
     .expect("lock the table");
-    let store = Store::from_source(
-        pool_of(cluster_config()),
+    let store = core_store(
+        pool(cluster_config(), 2),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     );
     let first = store.persisted_watermark_value(&real_now);

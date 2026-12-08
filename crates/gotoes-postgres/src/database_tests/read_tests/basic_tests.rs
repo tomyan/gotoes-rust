@@ -9,8 +9,9 @@ use gotoes::{
 };
 use time::{Duration, OffsetDateTime};
 
-use super::{Quote, ReadTable, Withdrawn, next, quote, read_all, seq};
+use super::{Quote, ReadTable, Withdrawn, quote, read_all, seq};
 use crate::Error;
+use crate::database_tests::poll_next;
 
 fn in_namespace(namespace: &str) -> Filter {
     Filter::default().with_namespace(namespace.to_owned())
@@ -222,7 +223,7 @@ async fn given_a_store_not_started_when_a_live_query_is_made_then_each_poll_is_r
     let live = QueryOptions::default().with_delivery(Delivery::Live);
     let mut stream = table.store.query_events(Vec::new(), live).await;
     for _ in 0..2 {
-        let refused = next(&mut stream)
+        let refused = poll_next(&mut stream)
             .await
             .expect("an item")
             .expect_err("refused");

@@ -7,14 +7,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gotoes::{EventStore, Start};
-use tokio_postgres::NoTls;
 
 use gotoes_testkit::ManualClock;
 
 use super::{DELIVERY, LiveTable, WINDOW, back_offs, next, pool, quote, start};
-use crate::database_tests::cluster_config;
 use crate::database_tests::read_tests::hold;
 use crate::database_tests::read_tests::seam_tests::CountingSource;
+use crate::database_tests::{cluster_config, core_store, relayed_config, serve_relay};
 use crate::{Error, StartError, Store};
 
 /// A store on `table` whose source counts the connections it gives, over
@@ -33,18 +32,14 @@ pub(super) fn counted_store(
     if let Some(user) = user {
         config.user(user);
     }
-    let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(config, NoTls))
-        .max_size(4)
-        .runtime(deadpool_postgres::Runtime::Tokio1)
-        .build()
-        .expect("build a pool");
+    let pool = pool(config, 4);
     let taken = Arc::new(AtomicUsize::new(0));
     let source = CountingSource {
         pool,
         taken: Arc::clone(&taken),
         refuse_from: usize::MAX,
     };
-    let store = Store::from_source(source, listen, NoTls, table.table.clone());
+    let store = core_store(source, listen, table.table.clone());
     (store, taken)
 }
 
@@ -166,7 +161,11 @@ async fn given_a_close_during_the_start_when_the_start_ends_then_it_is_refused_a
 #[tokio::test]
 async fn given_a_started_store_when_it_is_dropped_then_its_streams_end() {
     let table = LiveTable::new().await;
-    let store = Store::from_source(pool(), cluster_config(), NoTls, table.table.clone());
+    let store = core_store(
+        pool(cluster_config(), 4),
+        cluster_config(),
+        table.table.clone(),
+    );
     start(&store).await.expect("the store starts");
     let mut stream = store
         .query_events(Vec::new(), super::live(Start::Now))
@@ -213,23 +212,8 @@ async fn given_a_checkpoint_that_does_not_decode_when_the_reader_loads_it_then_e
 /// Relays connections to `bound`'s port, which refused them until now, to
 /// the run's cluster, from when it is called until the test ends.
 fn relay_to_the_cluster(bound: tokio::net::TcpSocket) {
-    let host = std::env::var("GOTOES_TEST_PGHOST").expect("the cluster's socket directory");
-    let cluster_port = std::env::var("GOTOES_TEST_PGPORT").expect("the cluster's port");
-    let socket = format!("{host}/.s.PGSQL.{cluster_port}");
     let listener = bound.listen(64).expect("listen on the held port");
-    tokio::spawn(async move {
-        while let Ok((inbound, _)) = listener.accept().await {
-            tokio::spawn(relay(inbound, socket.clone()));
-        }
-    });
-}
-
-/// Copies `inbound` to and from a new connection to the cluster's
-/// `socket`, until either side closes.
-async fn relay(mut inbound: tokio::net::TcpStream, socket: String) {
-    if let Ok(mut outbound) = tokio::net::UnixStream::connect(&socket).await {
-        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
-    }
+    serve_relay(listener, Duration::ZERO, Arc::default());
 }
 
 /// Appends a quote and reads it, until the read yields the reader's
@@ -265,19 +249,6 @@ async fn listening(table: &LiveTable) -> i64 {
         .await
         .expect("count the listening backends")
         .get(0)
-}
-
-/// Settings that reach the run's cluster through a relay on `port` of the
-/// loopback address.
-fn relayed_config(port: u16) -> tokio_postgres::Config {
-    let user = std::env::var("GOTOES_TEST_PGUSER").expect("the cluster's user");
-    let mut relayed = tokio_postgres::Config::new();
-    relayed
-        .host("127.0.0.1")
-        .port(port)
-        .user(&user)
-        .dbname("postgres");
-    relayed
 }
 
 // Go: `retryListen` on `readerRetryDelay` (`shared_reader.go`, review

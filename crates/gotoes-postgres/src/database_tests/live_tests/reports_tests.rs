@@ -15,7 +15,7 @@ use tokio_postgres::error::SqlState;
 use super::{
     DELIVERY, Kept, LiveTable, WINDOW, back_offs, lock_table, next, quote, reporting, start,
 };
-use crate::database_tests::cluster_config;
+use crate::database_tests::{cluster_config, core_store};
 use crate::{Error, LogLevel, Next, ReaderFailure, ReaderStep, Store, StoreStream};
 
 /// Drops `table` under its started store's reader and returns the
@@ -97,10 +97,9 @@ async fn store_with_handler(
 ) -> Arc<Store> {
     let reached: Reached = Arc::default();
     let reaching = Arc::clone(&reached);
-    let store = Store::from_source(
-        super::pool(),
+    let store = core_store(
+        super::pool(super::cluster_config(), 4),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_reader_failure_handler(move |failure| {
@@ -223,10 +222,9 @@ async fn given_a_latest_n_stream_not_yet_read_when_the_reader_fails_then_its_fir
 async fn given_a_stream_with_a_table_page_queued_when_the_reader_fails_then_it_yields_the_failure_before_the_pages_next_event()
  {
     let table = LiveTable::new().await;
-    let store = Store::from_source(
-        super::pool(),
+    let store = core_store(
+        super::pool(super::cluster_config(), 4),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_buffer_bytes(NonZeroUsize::MIN);

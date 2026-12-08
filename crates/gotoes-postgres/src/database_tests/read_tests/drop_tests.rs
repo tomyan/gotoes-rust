@@ -8,8 +8,8 @@
 
 use gotoes::{EventStore, QueryOptions};
 
-use super::{ReadTable, WAIT, WINDOW, ids_of, next};
-use crate::database_tests::connect;
+use super::{ReadTable, WAIT, WINDOW, ids_of};
+use crate::database_tests::{connect, poll_next};
 
 /// A client holding the table's lock until it commits.
 async fn lock(table: &ReadTable) -> tokio_postgres::Client {
@@ -41,7 +41,7 @@ async fn given_reads_blocked_on_a_lock_when_their_deadline_passes_then_they_end_
         .query_events(Vec::new(), QueryOptions::default())
         .await;
     assert!(
-        tokio::time::timeout(WINDOW, next(&mut stream))
+        tokio::time::timeout(WINDOW, poll_next(&mut stream))
             .await
             .is_err(),
         "the query did not wait"

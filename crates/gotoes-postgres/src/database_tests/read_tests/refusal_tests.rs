@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use gotoes::{EventStore, Filter, QueryOptions};
 
-use super::{ReadTable, WAIT, next, read_all};
+use super::{ReadTable, WAIT, read_all};
+use crate::database_tests::poll_next;
 use crate::{Store, Warning};
 
 /// Inserts `count` rows with SQL, as Go's `bulkInsert`.
@@ -48,7 +49,7 @@ async fn read_after_the_first(store: Store) -> tokio::task::JoinHandle<Option<St
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, next(&mut stream))
+    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     assert_eq!(
@@ -56,7 +57,7 @@ async fn read_after_the_first(store: Store) -> tokio::task::JoinHandle<Option<St
         "below-hole"
     );
     tokio::spawn(async move {
-        next(&mut stream)
+        poll_next(&mut stream)
             .await
             .map(|item| item.expect("an event").event.metadata.id)
     })

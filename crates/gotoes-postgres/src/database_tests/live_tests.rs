@@ -18,17 +18,16 @@ mod settings_tests;
 mod start_rule_tests;
 mod stream_tests;
 
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use deadpool_postgres::{Manager, Pool, Runtime};
+use deadpool_postgres::Pool;
 use futures_core::Stream;
 use gotoes::{Delivery, EventParams, EventStore, Filter, Payload, QueryOptions, StreamEvent};
 use serde::Serialize;
-use tokio_postgres::{Client, NoTls};
+use tokio_postgres::Client;
 
-use super::{applied_table, cluster_config, connect};
+use super::{applied_table, cluster_config, connect, core_store, next_within, poll_next, pool};
 use crate::{Error, Store, StoreStream, TableName, Warning};
 
 /// How long a live read that must deliver may take: the reader wakes on
@@ -123,15 +122,6 @@ fn live(start: gotoes::Start) -> QueryOptions {
         .with_start(start)
 }
 
-/// A pool of at most four connections on the run's cluster.
-fn pool() -> Pool {
-    Pool::builder(Manager::new(cluster_config(), NoTls))
-        .max_size(4)
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool")
-}
-
 /// A table, a client on it, and a store on it, not started, whose warnings
 /// are kept.
 struct LiveTable {
@@ -152,7 +142,7 @@ impl LiveTable {
         let table = applied_table(&mut client, "test_live_").await;
         let warnings = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&warnings);
-        let store = Store::from_source(pool(), listen, NoTls, table.clone())
+        let store = core_store(pool(cluster_config(), 4), listen, table.clone())
             .with_warning_handler(move |warning| kept.lock().expect("lock").push(warning));
         Self {
             client,
@@ -247,18 +237,10 @@ async fn next<T>(stream: &mut T) -> Result<StreamEvent, Error>
 where
     T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
 {
-    let item = tokio::time::timeout(DELIVERY, poll_next(stream)).await;
-    item.expect("an item in time")
+    next_within(stream, DELIVERY)
+        .await
+        .expect("an item in time")
         .expect("the stream has not ended")
-}
-
-/// The next item of `stream`, or `None` when it has ended. The store core's
-/// stream and the public one are both read through it.
-async fn poll_next<T>(stream: &mut T) -> Option<Result<StreamEvent, Error>>
-where
-    T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
-{
-    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
 }
 
 /// Whether `stream` delivers nothing within [`WINDOW`].
@@ -365,13 +347,8 @@ fn clocked_store(
     if let Some(user) = user {
         config.user(user);
     }
-    let pool = Pool::builder(Manager::new(config, NoTls))
-        .max_size(4)
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool");
     let clock = gotoes_testkit::ManualClock::default();
-    let store = Store::from_source(pool, cluster_config(), NoTls, table.table.clone())
+    let store = core_store(pool(config, 4), cluster_config(), table.table.clone())
         .with_clock(clock.clone());
     (store, clock)
 }

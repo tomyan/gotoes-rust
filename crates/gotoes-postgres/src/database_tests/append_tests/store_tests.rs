@@ -3,34 +3,17 @@
 
 use std::time::Duration;
 
-use deadpool_postgres::{Manager, Pool, Runtime};
-use tokio_postgres::NoTls;
+use deadpool_postgres::Pool;
 
-use super::{AppendTable, WAIT, fixed_now, sequence_of, test_event};
+use super::{AppendTable, fixed_now, sequence_of, test_event};
 use crate::Store;
-use crate::database_tests::cluster_config;
-
-/// A pool of `size` connections to the run's cluster, whose wait for a
-/// connection has the tests' deadline.
-pub(super) fn pool_of(size: usize) -> Pool {
-    Pool::builder(Manager::new(cluster_config(), NoTls))
-        .max_size(size)
-        .wait_timeout(Some(WAIT))
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool")
-}
+use crate::database_tests::{cluster_config, core_store, pool};
 
 /// A store on `table`'s table, on a pool of `size` connections, and the
 /// pool, which the store shares.
 pub(super) fn store_of(table: &AppendTable, size: usize) -> (Store, Pool) {
-    let pool = pool_of(size);
-    let store = Store::from_source(
-        pool.clone(),
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let pool = pool(cluster_config(), size);
+    let store = core_store(pool.clone(), cluster_config(), table.table.clone());
     (store, pool)
 }
 
@@ -73,13 +56,8 @@ async fn given_a_source_that_gives_no_connection_then_a_batch_fails_and_an_empty
     let table = AppendTable::new("test_events_unreachable_").await;
     let mut config = cluster_config();
     config.port(1);
-    let pool = Pool::builder(Manager::new(config.clone(), NoTls))
-        .max_size(1)
-        .wait_timeout(Some(WAIT))
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool");
-    let store = Store::from_source(pool, config, tokio_postgres::NoTls, table.table.clone());
+    let pool = pool(config.clone(), 1);
+    let store = core_store(pool, config, table.table.clone());
 
     // When
     let empty = store.append_batch(&[], &fixed_now).await;

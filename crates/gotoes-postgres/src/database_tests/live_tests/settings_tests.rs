@@ -5,38 +5,16 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gotoes::{Clock, EventStore, Start};
-use time::OffsetDateTime;
+use gotoes::{EventStore, Start};
 use time::macros::datetime;
 use tokio_postgres::tls::{MakeTlsConnect, NoTlsStream};
 use tokio_postgres::{NoTls, Socket};
 
 use super::{DELIVERY, LiveTable, live, next, quiet, quote, start};
-use crate::Store;
-use crate::database_tests::cluster_config;
-
-/// A clock whose wall time is fixed, with the system's monotonic time and
-/// waits.
-#[derive(Clone)]
-struct FixedClock(OffsetDateTime);
-
-impl Clock for FixedClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        self.0
-    }
-
-    fn instant(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
+use crate::database_tests::{cluster_config, core_store};
+use crate::fixture_tests::HeldClock;
 
 // Go: a live stream matches expiry against `time.Now()` (`live_stream.go`),
 // which the store's clock stands for (MAPPING.md, `timeprovider.Provider`):
@@ -46,8 +24,12 @@ impl Clock for FixedClock {
 #[tokio::test]
 async fn given_a_clock_past_an_events_erasure_time_then_a_live_stream_does_not_deliver_it() {
     let table = LiveTable::new().await;
-    let store = Store::from_source(super::pool(), cluster_config(), NoTls, table.table.clone())
-        .with_clock(FixedClock(datetime!(2100-01-01 00:00 UTC)));
+    let store = core_store(
+        super::pool(super::cluster_config(), 4),
+        cluster_config(),
+        table.table.clone(),
+    )
+    .with_clock(HeldClock::wall_at(datetime!(2100-01-01 00:00 UTC)));
     start(&store).await.expect("the store starts");
     let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
     table

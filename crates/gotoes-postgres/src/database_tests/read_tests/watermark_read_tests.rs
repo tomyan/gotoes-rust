@@ -6,15 +6,15 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use gotoes::{EventStore, Filter, QueryOptions, Start};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{ReadTable, WAIT, ids_of, read_all, seq};
-use crate::database_tests::cluster_config;
 use gotoes::StoreError as _;
 
 use crate::Store;
+use crate::database_tests::{relay, relayed_config};
 
 /// The most a read that starts at a watermark near the tip may receive.
 /// Go's bound is 3,000 rows (`rowsAboveWatermarkBound`); a row of one
@@ -50,68 +50,11 @@ async fn append_targets(store: &Store, count: usize) {
     }
 }
 
-/// A loopback port relaying to the run's cluster, and the count of bytes
-/// the server has sent through it.
-async fn counting_relay() -> (u16, Arc<AtomicU64>) {
-    let config = cluster_config();
-    let socket = match (config.get_hosts(), config.get_ports()) {
-        ([tokio_postgres::config::Host::Unix(directory), ..], [port, ..]) => {
-            directory.join(format!(".s.PGSQL.{port}"))
-        }
-        other => panic!("the run's cluster is on a Unix socket, not {other:?}"),
-    };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port");
-    let port = listener.local_addr().expect("its address").port();
-    let received = Arc::new(AtomicU64::new(0));
-    let counted = Arc::clone(&received);
-    tokio::spawn(async move {
-        while let Ok((inbound, _)) = listener.accept().await {
-            let Ok(outbound) = tokio::net::UnixStream::connect(&socket).await else {
-                continue;
-            };
-            let (mut client_read, client_write) = inbound.into_split();
-            let (server_read, mut server_write) = outbound.into_split();
-            tokio::spawn(async move {
-                let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
-            });
-            tokio::spawn(count_into(server_read, client_write, Arc::clone(&counted)));
-        }
-    });
-    (port, received)
-}
-
-/// Copies what the server sends to the client, adding its length to
-/// `counted`.
-async fn count_into(
-    mut server_read: tokio::net::unix::OwnedReadHalf,
-    mut client_write: tokio::net::tcp::OwnedWriteHalf,
-    counted: Arc<AtomicU64>,
-) {
-    let mut buffer = vec![0_u8; 64 * 1024];
-    while let Ok(read) = server_read.read(&mut buffer).await {
-        if read == 0 || client_write.write_all(&buffer[..read]).await.is_err() {
-            return;
-        }
-        counted.fetch_add(read as u64, Ordering::SeqCst);
-    }
-}
-
 /// A new store on the table through a counting relay, as a process
 /// starting would, and its byte count.
 async fn counted_store(table: &ReadTable) -> (Store, Arc<AtomicU64>) {
-    let (port, received) = counting_relay().await;
-    // A new configuration: `host` adds a host to those a configuration
-    // has, and the cluster's is its Unix socket.
-    let cluster = cluster_config();
-    let mut config = tokio_postgres::Config::new();
-    config
-        .host("127.0.0.1")
-        .port(port)
-        .user(cluster.get_user().expect("the cluster's user"))
-        .dbname("postgres");
-    (table.store_with(config), received)
+    let (port, received) = relay(Duration::ZERO).await;
+    (table.store_with(relayed_config(port)), received)
 }
 
 /// The bytes one filtered read of the five targets receives, from a new

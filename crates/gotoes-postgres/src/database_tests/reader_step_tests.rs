@@ -13,6 +13,7 @@ use gotoes::Seq;
 use tokio_postgres::Client;
 
 use super::{applied_table, cluster_config, connect};
+use crate::database_tests::{core_store, pool};
 use crate::fixture_tests::seq;
 use crate::shared_reader::SharedReader;
 use crate::{Store, TableName};
@@ -43,15 +44,8 @@ impl ReaderTable {
         let mut client = connect().await;
         let table = applied_table(&mut client, "test_reader_").await;
         let config = cluster_config();
-        let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
-            config.clone(),
-            tokio_postgres::NoTls,
-        ))
-        .max_size(2)
-        .runtime(deadpool_postgres::Runtime::Tokio1)
-        .build()
-        .expect("build a pool");
-        let store = Store::from_source(pool, config, tokio_postgres::NoTls, table.clone());
+        let pool = pool(config.clone(), 2);
+        let store = core_store(pool, config, table.clone());
         Self {
             client,
             table,

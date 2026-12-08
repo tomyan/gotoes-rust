@@ -25,7 +25,7 @@ use crate::{PostgresStore, StartError};
 const CAUGHT_UP: Duration = Duration::from_secs(2);
 
 /// The store each case runs on.
-type Store = PostgresStore<ManualClock>;
+type KitStore = PostgresStore<ManualClock>;
 
 /// New stores for the suites: each on a new table, on the clock the suite
 /// gives it, with the buffer bound of the behind-consumer contract.
@@ -33,7 +33,7 @@ struct Postgres;
 
 impl Postgres {
     /// A new store on a new table, not started.
-    async fn unstarted_store(clock: ManualClock) -> Store {
+    async fn unstarted_store(clock: ManualClock) -> KitStore {
         let mut client = connect().await;
         let table = applied_table(&mut client, "test_kit_").await;
         let bound = NonZeroUsize::new(BEHIND_CONSUMER_BOUND_BYTES).expect("the bound is not zero");
@@ -46,12 +46,12 @@ impl Postgres {
 }
 
 impl StoreFactory for Postgres {
-    type Store = Store;
+    type Store = KitStore;
 
     // Go: postgresstore/start_position_test.go passes FromNowAfterReaderPosition.
     const NOW_START: NowStart = NowStart::AfterReaderPosition;
 
-    async fn store(&self, clock: ManualClock) -> Store {
+    async fn store(&self, clock: ManualClock) -> KitStore {
         let store = Self::unstarted_store(clock).await;
         // A start that never ends, which a broken reader gives, fails at
         // 1.5 s, so that the case fails well before nextest's 10 s.
@@ -65,7 +65,7 @@ impl StoreFactory for Postgres {
     /// Waits until the reader's watermark has reached the newest event
     /// appended. Go: `testutil.AwaitReaderCaughtUp` with the store's
     /// `BufferStats`.
-    async fn caught_up(&self, store: &Store) {
+    async fn caught_up(&self, store: &KitStore) {
         let newest = QueryOptions::default().with_start(Start::LatestN(1.try_into().expect("1")));
         let mut read = store.query_events(Vec::new(), newest).await;
         let last = std::future::poll_fn(|context| {
@@ -92,7 +92,7 @@ impl StoreFactory for Postgres {
     }
 
     /// What the buffer holds, from the store's stats.
-    async fn buffer(&self, store: &Store) -> Buffer {
+    async fn buffer(&self, store: &KitStore) -> Buffer {
         match store.buffer_stats().and_then(|stats| stats.held) {
             Some(held) => Buffer::Holding(held),
             None => Buffer::Empty,
@@ -103,17 +103,17 @@ impl StoreFactory for Postgres {
 impl LifecycleFactory for Postgres {
     type StartError = StartError;
 
-    async fn unstarted(&self, clock: ManualClock) -> Store {
+    async fn unstarted(&self, clock: ManualClock) -> KitStore {
         Self::unstarted_store(clock).await
     }
 
-    async fn start(&self, store: &Store) -> Result<(), StartError> {
+    async fn start(&self, store: &KitStore) -> Result<(), StartError> {
         tokio::time::timeout(Duration::from_millis(1500), store.start())
             .await
             .expect("the start ends within 1.5 s")
     }
 
-    async fn close(&self, store: &Store) {
+    async fn close(&self, store: &KitStore) {
         store.close().await;
     }
 }

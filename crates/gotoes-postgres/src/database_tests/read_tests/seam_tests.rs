@@ -14,10 +14,8 @@ use time::OffsetDateTime;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Statement};
 
-use tokio_postgres::NoTls;
-
-use super::{ReadTable, WAIT, next, pool_of, quote, seq};
-use crate::database_tests::cluster_config;
+use super::{ReadTable, WAIT, quote, seq};
+use crate::database_tests::{cluster_config, core_store, poll_next, pool};
 use crate::{ConnectionSource, Store};
 
 /// A pool that counts the connections it is asked for, and refuses every
@@ -124,17 +122,12 @@ fn refusing_from(
 ) -> (Store<CountingSource>, Arc<AtomicUsize>) {
     let taken = Arc::new(AtomicUsize::new(0));
     let source = CountingSource {
-        pool: pool_of(cluster_config(), 4),
+        pool: pool(cluster_config(), 4),
         taken: Arc::clone(&taken),
         refuse_from,
     };
     (
-        Store::from_source(
-            source,
-            cluster_config(),
-            tokio_postgres::NoTls,
-            table.table.clone(),
-        ),
+        core_store(source, cluster_config(), table.table.clone()),
         taken,
     )
 }
@@ -146,7 +139,7 @@ where
 {
     let mut stream = store.query_events(filters, options).await;
     let mut read = 0;
-    while let Some(item) = tokio::time::timeout(WAIT, next(&mut stream))
+    while let Some(item) = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time")
     {
@@ -205,10 +198,9 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 {
     let table = ReadTable::new().await;
     let clock = StepClock::new(Duration::from_secs(5));
-    let store = Store::from_source(
-        pool_of(cluster_config(), 2),
+    let store = core_store(
+        pool(cluster_config(), 2),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_clock(clock.clone());
@@ -241,10 +233,9 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() {
     let table = ReadTable::new().await;
     let clock = StepClock::new(Duration::from_millis(2500));
-    let store = Store::from_source(
-        pool_of(cluster_config(), 2),
+    let store = core_store(
+        pool(cluster_config(), 2),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
     .with_clock(clock.clone());
@@ -269,17 +260,12 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     let clock = StepClock::new(Duration::ZERO);
     let mut config = cluster_config();
     config.options("-c default_transaction_read_only=on");
-    let store = Store::from_source(
-        pool_of(config.clone(), 2),
-        config,
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    )
-    .with_clock(clock.clone());
+    let store =
+        core_store(pool(config.clone(), 2), config, table.table.clone()).with_clock(clock.clone());
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, next(&mut stream))
+    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     assert_eq!(
@@ -287,7 +273,7 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
         "below-hole"
     );
     assert!(
-        tokio::time::timeout(Duration::from_millis(350), next(&mut stream))
+        tokio::time::timeout(Duration::from_millis(350), poll_next(&mut stream))
             .await
             .is_err()
     );
@@ -313,13 +299,12 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     let held = table.hold("held").await;
     table.append("later").await;
     let clock = StepClock::new(Duration::ZERO);
-    let pool = pool_of(cluster_config(), 2);
-    let store = Store::from_source(pool, cluster_config(), NoTls, table.table.clone())
-        .with_clock(clock.clone());
+    let pool = pool(cluster_config(), 2);
+    let store = core_store(pool, cluster_config(), table.table.clone()).with_clock(clock.clone());
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, next(&mut stream))
+    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     assert_eq!(
@@ -327,13 +312,13 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
         "first"
     );
     assert!(
-        tokio::time::timeout(Duration::from_millis(300), next(&mut stream))
+        tokio::time::timeout(Duration::from_millis(300), poll_next(&mut stream))
             .await
             .is_err()
     );
     assert!(clock.sleeps().is_empty(), "{:?}", clock.sleeps());
     held.commit().await;
-    let held_read = tokio::time::timeout(WAIT, next(&mut stream))
+    let held_read = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     assert_eq!(
@@ -350,7 +335,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
 /// The first item of a read on `store`.
 async fn first_error(store: &Store<CountingSource>, options: QueryOptions) -> String {
     let mut stream = store.query_events(Vec::new(), options).await;
-    let item = tokio::time::timeout(WAIT, next(&mut stream))
+    let item = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     item.expect("an item").expect_err("refused").to_string()

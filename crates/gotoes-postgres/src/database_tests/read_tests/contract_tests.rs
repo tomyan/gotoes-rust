@@ -5,7 +5,8 @@
 
 use gotoes::{EventStore, QueryOptions, Start, StoreError, StoreErrorKind};
 
-use super::{ReadTable, WAIT, WINDOW, ids_of, ids_or_error, next, seq, snapshot_ids};
+use super::{ReadTable, WAIT, WINDOW, ids_of, ids_or_error, seq, snapshot_ids};
+use crate::database_tests::poll_next;
 
 // Go: runHistoricalOrderingCases, "Given more events than one page, when
 // queried historically, then every event is returned once in sequence
@@ -109,28 +110,28 @@ async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_w
         .query_events(Vec::new(), QueryOptions::default())
         .await;
     for want in [("first", first), ("second", second)] {
-        let read = tokio::time::timeout(WINDOW, next(&mut stream))
+        let read = tokio::time::timeout(WINDOW, poll_next(&mut stream))
             .await
             .expect("in time");
         let metadata = read.expect("an item").expect("an event").event.metadata;
         assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
-        tokio::time::timeout(WINDOW, next(&mut stream))
+        tokio::time::timeout(WINDOW, poll_next(&mut stream))
             .await
             .is_err(),
         "read past a held sequence"
     );
     held.commit().await;
     for want in [("held", held_seq), ("later", later)] {
-        let read = tokio::time::timeout(WAIT, next(&mut stream))
+        let read = tokio::time::timeout(WAIT, poll_next(&mut stream))
             .await
             .expect("in time");
         let metadata = read.expect("an item").expect("an event").event.metadata;
         assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
-        tokio::time::timeout(WAIT, next(&mut stream))
+        tokio::time::timeout(WAIT, poll_next(&mut stream))
             .await
             .expect("in time")
             .is_none()

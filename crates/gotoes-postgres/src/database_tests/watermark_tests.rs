@@ -14,12 +14,12 @@ mod refusal_tests;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use deadpool_postgres::{Manager, Pool, Runtime};
 use time::OffsetDateTime;
 use time::macros::datetime;
-use tokio_postgres::{Client, Config, NoTls};
+use tokio_postgres::{Client, Config};
 
 use super::{applied_table, cluster_config, connect};
+use crate::database_tests::{core_store, pool};
 use crate::reader_problem::Timestamp;
 use crate::{Store, TableName};
 
@@ -49,12 +49,7 @@ impl WatermarkTable {
     /// A store on the table, as a process starting would make one, on a
     /// pool of connections made from `config`.
     fn store_with(&self, config: Config) -> Store {
-        Store::from_source(
-            pool_of(config.clone()),
-            config,
-            tokio_postgres::NoTls,
-            self.table.clone(),
-        )
+        core_store(pool(config.clone(), 2), config, self.table.clone())
     }
 
     /// A store on the table, on the run's cluster.
@@ -142,17 +137,6 @@ impl WatermarkTable {
             .await
             .expect("insert under the checkpoint key");
     }
-}
-
-/// A pool of connections made from `config`, whose wait for a connection
-/// has the tests' deadline.
-fn pool_of(config: Config) -> Pool {
-    Pool::builder(Manager::new(config, NoTls))
-        .max_size(2)
-        .wait_timeout(Some(WAIT))
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool")
 }
 
 /// A clock the test moves, read as the store reads its time: both

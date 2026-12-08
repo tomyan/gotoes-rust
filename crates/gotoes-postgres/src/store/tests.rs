@@ -2,11 +2,11 @@
 
 use std::future::Future;
 
-use deadpool_postgres::{Manager, Pool};
+use deadpool_postgres::Pool;
 use gotoes::{EventBatch, EventParams, Payload, StoreError, StoreErrorKind, SystemClock};
 use serde::Serialize;
-use tokio_postgres::NoTls;
 
+use crate::database_tests::{core_store, pool};
 use crate::{DefaultOwner, Error, Store, TableName};
 
 /// A pool that has not connected: building a store connects nothing. Go:
@@ -15,17 +15,14 @@ fn unconnected_pool() -> (Pool, tokio_postgres::Config) {
     let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes"
         .parse()
         .expect("a configuration");
-    let pool = Pool::builder(Manager::new(config.clone(), NoTls))
-        .max_size(1)
-        .build()
-        .expect("a pool");
+    let pool = pool(config.clone(), 1);
     (pool, config)
 }
 
 fn store_on(table: &str) -> Store {
     let (pool, config) = unconnected_pool();
     let table = TableName::try_from(table).expect("an accepted table name");
-    Store::from_source(pool, config, tokio_postgres::NoTls, table)
+    core_store(pool, config, table)
 }
 
 // Go: the constructor half of TestTableName_GivenAnUnquotedIdentifierThatFits_IsAccepted

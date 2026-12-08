@@ -11,13 +11,12 @@ mod owner_and_clock_tests;
 
 use std::sync::{Arc, Mutex};
 
-use deadpool_postgres::{Manager, Pool, Runtime};
+use deadpool_postgres::Pool;
 use gotoes::{EventParams, Origin, Payload, Seq};
 use serde::Serialize;
-use tokio_postgres::NoTls;
 
 use super::{AppendTable, StoredRow, TestEvent, WAIT};
-use crate::database_tests::cluster_config;
+use crate::database_tests::{cluster_config, core_store, pool};
 use crate::{Store, Warning};
 
 /// Go's `AlternativeTestEvent`, registered as
@@ -31,26 +30,10 @@ impl Payload for AlternativeTestEvent {
     const SCHEMA_TYPE: &'static str = "alternative_test_event_v1";
 }
 
-/// A pool of `size` connections made from `config`, whose wait for a
-/// connection has the tests' deadline.
-fn pool_from(config: tokio_postgres::Config, size: usize) -> Pool {
-    Pool::builder(Manager::new(config, NoTls))
-        .max_size(size)
-        .wait_timeout(Some(WAIT))
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("build a pool")
-}
-
 /// A store on `table`'s table on a pool of one connection, and the pool.
 fn store_on(table: &AppendTable) -> (Store, Pool) {
-    let pool = pool_from(cluster_config(), 1);
-    let store = Store::from_source(
-        pool.clone(),
-        cluster_config(),
-        tokio_postgres::NoTls,
-        table.table.clone(),
-    );
+    let pool = pool(cluster_config(), 1);
+    let store = core_store(pool.clone(), cluster_config(), table.table.clone());
     (store, pool)
 }
 

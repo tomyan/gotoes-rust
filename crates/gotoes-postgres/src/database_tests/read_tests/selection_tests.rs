@@ -6,19 +6,19 @@
 //! these cases beyond the contracts the test kit will port.
 
 use std::num::NonZeroU32;
-use std::time::Instant;
 
 use futures_core::FusedStream;
 use gotoes::{
-    Clock, Delivery, ErasureConfig, EventParams, EventStore, Filter, HistoricalRead, Origin,
-    QueryOptions, Start,
+    Delivery, ErasureConfig, EventParams, EventStore, Filter, HistoricalRead, Origin, QueryOptions,
+    Start,
 };
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{Quote, ReadTable, WAIT, Withdrawn, ids_of, next, pool_of, seq};
+use super::{Quote, ReadTable, WAIT, Withdrawn, ids_of, seq};
 use crate::Store;
-use crate::database_tests::cluster_config;
+use crate::database_tests::{cluster_config, core_store, poll_next, pool};
+use crate::fixture_tests::HeldClock;
 
 /// Three quotes, a withdrawal and a quote: sequences 1 to 5.
 async fn five_events(table: &ReadTable) {
@@ -81,7 +81,7 @@ async fn given_at_least_then_the_boundary_is_read_at_the_first_poll_not_when_the
     let options = latest_of("quote_withdrawn_v1").with_delivery(Delivery::Historical(read));
     let mut stream = table.store.query_events(Vec::new(), options).await;
     withdraw(&table, "w6").await;
-    let first = tokio::time::timeout(WAIT, next(&mut stream))
+    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time");
     assert_eq!(
@@ -101,7 +101,7 @@ async fn given_no_table_when_a_boundary_is_read_then_the_stream_is_refused_with_
         .query_events(Vec::new(), latest_of("quote_received_v1"))
         .await;
     for _ in 0..2 {
-        let refused = next(&mut stream)
+        let refused = poll_next(&mut stream)
             .await
             .expect("an item")
             .expect_err("refused");
@@ -124,39 +124,18 @@ async fn given_at_least_a_rolled_back_sequence_then_the_read_is_not_refused() {
     assert_eq!(table.ids(Vec::new(), at_least(2)).await, ["q1"]);
 }
 
-/// A clock whose wall time is fixed.
-#[derive(Clone)]
-struct FixedClock(OffsetDateTime);
-
-impl Clock for FixedClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        self.0
-    }
-
-    fn instant(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn sleep(&self, duration: std::time::Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
-
 // Go: roundFromTime, half up, where PostgreSQL would round a finer time
 // half to even.
 #[tokio::test]
 async fn given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded_up_past_it() {
     let table = ReadTable::new().await;
     let created = datetime!(2026-12-05 09:00:00.000_002 UTC);
-    let store = Store::from_source(
-        pool_of(cluster_config(), 2),
+    let store = core_store(
+        pool(cluster_config(), 2),
         cluster_config(),
-        tokio_postgres::NoTls,
         table.table.clone(),
     )
-    .with_clock(FixedClock(created));
+    .with_clock(HeldClock::wall_at(created));
     store
         .add_event(super::quote("at-two", "delivery-1"))
         .await
@@ -170,12 +149,12 @@ async fn given_a_time_start_half_a_microsecond_after_an_event_then_it_is_rounded
 }
 
 async fn ids_of_on(
-    store: &Store<deadpool_postgres::Pool, FixedClock>,
+    store: &Store<deadpool_postgres::Pool, HeldClock>,
     options: QueryOptions,
 ) -> Vec<String> {
     let mut stream = store.query_events(Vec::new(), options).await;
     let mut ids = Vec::new();
-    while let Some(item) = tokio::time::timeout(WAIT, next(&mut stream))
+    while let Some(item) = tokio::time::timeout(WAIT, poll_next(&mut stream))
         .await
         .expect("in time")
     {
@@ -262,12 +241,12 @@ async fn given_a_read_to_its_end_then_the_stream_is_terminated_and_stays_ended()
         .store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    assert!(next(&mut stream).await.expect("an item").is_ok());
+    assert!(poll_next(&mut stream).await.expect("an item").is_ok());
     assert!(!stream.is_terminated());
-    assert!(next(&mut stream).await.is_none());
+    assert!(poll_next(&mut stream).await.is_none());
     assert!(stream.is_terminated());
     table.append("q2").await;
-    assert!(next(&mut stream).await.is_none());
+    assert!(poll_next(&mut stream).await.is_none());
     assert_eq!(
         ids_of(&table.store, Vec::new(), QueryOptions::default()).await,
         ["q1", "q2"]
