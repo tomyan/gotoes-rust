@@ -31,17 +31,14 @@ impl<S, C> Store<S, C> {
             read_clock: _,
         } = self.parts;
         // The store's building is read from the clock it now has.
-        shared.health.rebuilt_at(Timestamp {
-            wall: clock.now(),
-            monotonic: clock.instant(),
-        });
+        shared.health.rebuilt_at(Timestamp::read(&clock));
         Store {
             parts: StoreParts {
                 source,
                 connector,
                 table_name,
                 clock,
-                read_clock: super::read_clock::<D>,
+                read_clock: Timestamp::read::<D>,
                 default_owner,
                 warnings,
                 shared,

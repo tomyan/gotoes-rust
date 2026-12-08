@@ -185,7 +185,7 @@ impl TestClock {
 
 /// The time as the store reads it with no test clock.
 fn real_now() -> Timestamp {
-    Timestamp::now()
+    Timestamp::read(&gotoes::SystemClock)
 }
 
 /// Waits until a backend other than `client`'s waits on a lock in a

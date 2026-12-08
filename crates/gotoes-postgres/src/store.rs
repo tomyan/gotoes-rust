@@ -34,7 +34,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use gotoes::{Clock, Health, SystemClock};
+use gotoes::{Health, SystemClock};
 
 use crate::append::AppendCatalogue;
 use crate::connector::Connector;
@@ -160,16 +160,13 @@ impl<S> StoreParts<S, SystemClock> {
     /// The parts of a new store: its source, its settings and TLS choice,
     /// its table, and the defaults of everything else.
     fn new(source: S, connector: Connector, table_name: TableName) -> Self {
-        let shared = Arc::new(Shared::new(Timestamp {
-            wall: SystemClock.now(),
-            monotonic: SystemClock.instant(),
-        }));
+        let shared = Arc::new(Shared::new(Timestamp::read(&SystemClock)));
         Self {
             source,
             connector,
             table_name,
             clock: SystemClock,
-            read_clock: read_clock::<SystemClock>,
+            read_clock: Timestamp::read::<SystemClock>,
             default_owner: DefaultOwner::default(),
             warnings: WarningHandler::default(),
             closer: CloseOnDrop::of(&shared),
@@ -177,14 +174,6 @@ impl<S> StoreParts<S, SystemClock> {
             watermark: Arc::default(),
             buffer_bytes: crate::DEFAULT_BUFFER_BYTES,
         }
-    }
-}
-
-/// Both readings of `clock`.
-fn read_clock<C: Clock>(clock: &C) -> Timestamp {
-    Timestamp {
-        wall: clock.now(),
-        monotonic: clock.instant(),
     }
 }
 

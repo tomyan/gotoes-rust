@@ -2,13 +2,13 @@
 //! of one problem: when it began and how many attempts have failed. Port
 //! of `readerRetryDelay` (Go's `postgresstore/reader_error.go`) and of
 //! `readerProblem` (`postgresstore/shared_reader_failure.go`). Nothing here
-//! waits, and nothing but [`Timestamp::now`] reads a clock: the caller
-//! passes the time.
+//! waits, and nothing but [`Timestamp::read`] reads a clock, the one it is
+//! given: the caller passes the time.
 
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use gotoes::Seq;
+use gotoes::{Clock, Seq};
 use time::OffsetDateTime;
 
 use crate::{Next, ReaderFailure, ReaderFailureCause, ReaderStep, TableName};
@@ -46,11 +46,11 @@ pub(crate) struct Timestamp {
 }
 
 impl Timestamp {
-    /// Now, by both clocks.
-    pub(crate) fn now() -> Self {
+    /// Now by `clock`, read on both of its clocks.
+    pub(crate) fn read<C: Clock>(clock: &C) -> Self {
         Self {
-            wall: OffsetDateTime::now_utc(),
-            monotonic: Instant::now(),
+            wall: clock.now(),
+            monotonic: clock.instant(),
         }
     }
 }

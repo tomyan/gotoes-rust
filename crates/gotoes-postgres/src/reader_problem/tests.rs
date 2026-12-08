@@ -271,12 +271,12 @@ fn given_a_second_failure_with_another_step_and_cause_then_the_problem_goes_on_w
 }
 
 // Founder decision 29: Go's `time.Now()` carries a wall-clock and a
-// monotonic reading; `Timestamp::now` reads both.
+// monotonic reading; `Timestamp::read` reads both of the clock it is given.
 #[test]
 fn now_reads_the_wall_clock_and_the_monotonic_clock_at_once() {
     let (wall_before, monotonic_before) = (OffsetDateTime::now_utc(), Instant::now());
 
-    let now = Timestamp::now();
+    let now = Timestamp::read(&gotoes::SystemClock);
 
     let (wall_after, monotonic_after) = (OffsetDateTime::now_utc(), Instant::now());
     assert!(wall_before <= now.wall && now.wall <= wall_after, "{now:?}");
