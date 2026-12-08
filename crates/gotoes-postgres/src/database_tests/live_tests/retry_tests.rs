@@ -206,6 +206,11 @@ async fn given_a_failed_read_when_the_retry_takes_rows_then_fails_at_a_fill_then
     table.append("committed-later").await;
     reporting.clock.advance(ONE_S);
     let retried = reporting.failures.at_least(2).await[1].clone();
+    // The refused fill of a problem already in progress is recorded at
+    // once: the health is updated before the handler is called.
+    let health = reporting.store.current_health();
+    let detail = &health.reasons[0].detail;
+    assert!(detail.contains("fill (SQLSTATE 25006)"), "{health:?}");
     held.rollback().await;
     let steps = (
         first.step,

@@ -320,3 +320,39 @@ async fn given_a_newest_row_of_exactly_four_mebibytes_when_prefilled_then_it_alo
     let below = table.reader.read(None, |_| true);
     assert_eq!(below.floor, Some(seq(1)));
 }
+
+// Go: fillOrStop (contiguity.go) and
+// TestFillOrStop_GivenAFillThatDoesNotWaitAndFails_ThenTheSequenceIsRecorded,
+// with a fill that does not wait and finds its sequence held: the advance
+// gives its hole recorder the first missing sequence before its fill
+// waits, and a later one when its fill without waiting does not fill it.
+#[tokio::test]
+async fn given_a_hole_and_a_held_sequence_when_advanced_then_each_is_recorded_where_the_advance_meets_it()
+ {
+    let table = ReaderTable::new().await;
+    table.append(1, 8).await;
+    table
+        .client
+        .batch_execute(&format!(
+            "BEGIN; SELECT nextval(pg_get_serial_sequence('{0}', 'seq')); ROLLBACK",
+            table.table
+        ))
+        .await
+        .expect("take a sequence and roll it back");
+    let held = super::read_tests::hold(&table.table, "in-flight", "delivery-1").await;
+    table.append(1, 8).await;
+    let recorded = std::sync::Mutex::new(Vec::new());
+    let hook = |seq: Seq| recorded.lock().expect("lock").push(seq.get());
+    let advanced = within(table.store.advance_watermark(1, Some(&hook))).await;
+    assert_eq!(
+        advanced.advance.watermark, 2,
+        "it stops below the held sequence"
+    );
+    let recorded = recorded.lock().expect("lock").clone();
+    assert_eq!(
+        recorded,
+        [2, held.seq],
+        "the hole before its fill, the held one once not filled"
+    );
+    held.rollback().await;
+}
