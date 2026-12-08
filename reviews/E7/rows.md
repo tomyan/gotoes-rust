@@ -1,6 +1,28 @@
+Commit: 7637089ba07c30ab77df8a76513886b458eb20d6
+Verdict: pass
+
+## Confirm pass (7637089)
+
+Each finding of the first pass (below) checked against `git diff 16c8d1f 7637089` and `MAPPING.md`, `TIDY.md` at 7637089.
+
+1. **`EraseExpiredEvents` crate-private.** Resolved. `TIDY.md` "2026-12-08, slice E7" item 2 is now a founder question naming Go's export and its user documentation, with options (crate-private, or a public `erase_expired_events(&self, watermark: Option<Seq>, batch_size: NonZeroU32) -> Result<u64, Error>`), and the row (line 1001) points to it. The proposed public shape is idiomatic: the batch size cannot be below 1, so the refusal goes.
+2. **The false statement about the drop.** Resolved. The row now says the transaction has not been committed, so it rolls back and nothing is deleted.
+3. **Go's limit on removal from the buffer.** Resolved. The row restates `erase_aggregate.go:21-23`: a stream that had already read them still delivers them.
+4. **The commit task's deadline.** Resolved. The task waits at most 10 s (`COMMIT_DEADLINE`), with the source named: Go's `listenerRequestDeadline` (`postgresstore/listener_deadline_conn.go:12-22`, 10 s, "a connection that has not replied in 10s is treated as dead"). The row states that Go's `tx.Commit` has no deadline, so the difference is recorded rather than hidden. It also says that neither the drop nor `close` stops the task, and that past the deadline the connection is discarded, nothing is removed from the buffer and the call fails with `commit erase transaction: no reply within 10s`. Leaving the buffer alone when the outcome is unknown is the choice that cannot hide a row that still exists.
+5. **The deferred refusal.** Resolved. The section introduction names both halves of `refuseWriteIfReadOnly`: the read-only half (phase G) and the `ErrPrimaryUnavailable` half (slice E8 and phase G). It also says they will be refusals with variants of their own, not `EraseError`s.
+6. **`EraseError`'s `#[non_exhaustive]` and `Clone`.** Resolved. The row gives both reasons: the one field is private, and the failure is held in an `Arc`, as `ReadError`'s is.
+7. **Sequence below 1.** Resolved. The text writes `<n>`, and the row says the transaction is rolled back and nothing is deleted, where Go commits it.
+8. **The offset of `since`.** Resolved. The row says the offset is UTC, from `Clock::now`, and records that Go's offset is the process's local time zone.
+9. **The four loop tests.** Resolved. The row now says "the four `TestErasureLoop_*`", which covers `..._GivenAQuietTableWithFewerThanACheckpointIntervalOfEvents_*`.
+10. **The empty-parameter test.** Resolved. The row says it is ported as a test of `EraseScope::new`'s refusal, in `erasure/aggregate_tests.rs`.
+11. **`TIDY.md` item 1 and `EraseError`'s texts.** Resolved. Item 1 now names only the start, the `DELETE` and the commit, and says the loop's failures reach the handler as a `ReaderFailureCause`. The row says the expired erasure's texts reach no caller as an `EraseError`, and that the batch-size refusal is never met by the loop.
+
+No new finding. The note at the end of the first pass, about slice E6's port of `TestOnHealthChange_GivenSeveralChangesDuringACall_*`, is outside these rows and is unchanged.
+
+## First pass (16c8d1f)
+
 Commit: 16c8d1f8d5507e5a33391d992bcbc31c348346df
 Verdict: fail
-
 Rows-first review of slice E7 (founder decision 24): the section "Erasure: the erasure loop, `EraseAggregateEvents` and removal from the buffer (slice E7)" of `MAPPING.md` (lines 991-1009 at this commit), the rows elsewhere that now point at it, and `TIDY.md` "2026-12-08, slice E7". Go reference: `gotoesdev/gotoes` at `d9c89c7`, checked out at `/home/user/gotoes`. Line numbers below are of `MAPPING.md` at 16c8d1f unless another file is named.
 
 ## Findings
