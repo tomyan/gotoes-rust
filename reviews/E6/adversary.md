@@ -1,5 +1,127 @@
-Commit: a72dc681a69cda4975ac084dc6eb591404730f06
-Verdict: fail
+Commit: 5ab1790d31f286afff37c9a2e0fa343a2ca2043d
+Verdict: capped
+
+# Round 2 at 5ab1790
+
+This is round 2, the last (FACTORY.md caps the adversary at two rounds).
+It was run in a scratch worktree at 5ab1790, which has now been removed.
+The baseline run passed all 824 tests. Each variant was run with
+`CARGO_BUILD_JOBS=4 timeout 600 cargo nextest run -p gotoes-postgres
+--lib`, and then with the whole package when the library tests passed. A
+mutation gate was running on the same machine at the same time.
+
+The 14 round-1 survivors were run again, and 6 new variants were tried on
+the code that changed (`ReadError::reader_step`, `GapFillError::Connection`,
+`HealthTracker::close_now` and `start`'s clock reading). Four variants
+pass: two of class (a) and two of class (b). Round 2 is the last round,
+so the verdict is `capped`.
+
+The 5 s wait did not end the flakes. Under the gate's load,
+`retry_tests::given_its_queries_fail_then_the_handler_sees_each_attempt_with_one_start_time_and_the_back_off_between_them`
+and
+`retry_tests::given_its_queries_failed_when_they_work_again_then_the_stream_delivers_and_a_later_failure_is_a_new_problem`
+still failed at `live_tests.rs:307` ("2 values within 5s"), in about 5
+runs out of 21, for edits unrelated to them. As in round 1, a variant
+that only these refused is counted as passing.
+
+## Round-1 survivors run again
+
+| Round 1 | Variant | Round 2 |
+|---|---|---|
+| A1 | `reader_failing` since the last problem (m05) | refused by `health::tests::input_tests::given_the_delivery_problem_first_then_reader_failing_is_since_the_delivery_problem` |
+| A2 | crossing without the checkpoint problem (m11) | refused by `health::tests::tracker_tests::given_a_checkpoint_problem_alone_then_the_next_crossing_is_at_its_five_minutes` |
+| A3 | read step counted as a refused fill (m19) | refused by `database_tests::live_tests::retry_tests::given_a_failed_read_when_the_next_read_fails_with_another_cause_then_the_problem_goes_on_with_that_cause` (its new assertion that no source is set) |
+| A4 | recovery and read-only checks swapped (g01) | refused by `store::start::tests::given_each_role_then_the_refusal_names_recovery_first_then_a_read_only_connection` |
+| A5 | role failure as `StartError::Check` (g03) | refused by `database_tests::live_tests::checkpoint_report_tests::given_a_server_role_query_that_fails_then_start_fails_naming_it` |
+| A6 | `ServerRole` text without the endpoint (g06) | refused by the same test |
+| A7 | `ServerRole` without `source()` (g07) | refused by the same test |
+| A8 | checkpoint back-off on the system's time (f05) | refused by `database_tests::live_tests::reader_tests::given_a_role_without_insert_when_a_checkpoint_is_due_then_it_is_tried_again_only_after_its_back_off` |
+| A9 | health recorded after the handler's call (f12) | refused by `database_tests::live_tests::reports_tests::given_a_refused_fill_then_the_health_names_it_when_the_handler_is_called` |
+| A10 | `delivered` never updated (h01) | refused by `database_tests::live_tests::health_change_tests::given_a_change_undone_during_a_call_then_no_further_call_is_made` |
+| A11 | an accepted fill does not clear `start` (c03) | refused by `database_tests::live_tests::health_tests::given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_start_source_clears` |
+| A12 | health started after the reader is spawned (l03, rewritten for the new `start`) | refused in this run by `database_tests::live_tests::checkpoint_report_tests::given_a_fill_refused_at_start_then_the_first_health_handed_on_already_names_it`. It passed the library run and was caught in the whole-package run, which shows the test catches it only some of the time, as TIDY item 13 records. |
+| B1 | health published at the failure's time (f13) | **passes** (the only failure was the unstable retry test) |
+| B2 | non-waiting fill error records no hole (c04) | **passes** |
+
+## New variants on the changed code
+
+| Id | Wrong implementation | Result |
+|---|---|---|
+| n01 | `reader_step` gives `Read` for `GapFillError::Connection` | refused by `error::reader_step_tests::given_a_failed_advance_then_its_step_is_fill_for_a_gap_fill_and_read_otherwise` |
+| n02 | `reader_step` gives `Read` for `GapFillError::Random` | refused by `error::reader_step_tests::given_a_marker_that_did_not_encode_then_its_step_is_read_and_one_with_no_random_bits_fill` |
+| n03 | `GapFillError::Connection`'s text without the sequence | refused by `database_tests::read_tests::seam_tests::given_a_source_that_refuses_then_each_read_names_the_call_that_needed_the_connection` |
+| n04 | `GapFillError::Connection` has no `source()` | **passes** (two runs; each failed only on an unstable retry test) |
+| n05 | `close_now` reads the system clock for a started store | **passes** |
+| n06 | `start` publishes at the system's time, not the store's clock | refused by `database_tests::live_tests::health_tests::given_a_fill_refused_on_a_read_only_connection_then_writes_refused_names_the_fill_at_once_beside_start` |
+
+## Survivors at 5ab1790
+
+### R2-1. `GapFillError::Connection` has no `source()` (class a)
+
+```diff
+--- a/crates/gotoes-postgres/src/gap_fill.rs
++++ b/crates/gotoes-postgres/src/gap_fill.rs
+@@ -89,7 +89,7 @@ impl StdError for GapFillError {
+             Self::Encode(_) => None,
+             Self::Random { cause, .. } => Some(cause),
+             Self::Statement { source, .. } => Some(source),
+-            Self::Connection { source, .. } => Some(&**source),
++            Self::Connection { .. } => None,
+         }
+     }
+ }
+```
+
+No test refused it. The other variants written with this arm have
+`source()`, so leaving it out here is an easy slip. With it out, an
+application that walks a fill failure's error chain loses the pool's
+error. `ReaderFailureCause` takes its SQLSTATE from that chain, so a
+connection refused with a SQLSTATE (for example 53300 or 57P03) would
+reach the handler without one. Needed: a test that builds a fill whose
+source fails with a `tokio_postgres` error that has a SQLSTATE (or any
+error), and asserts that `source()` is that error and that the report's
+`cause.sqlstate()` carries it. `seam_tests` already has a refusing source
+that could be used for this.
+
+### R2-2. A started store's `closed` time is read from the system, not the store's clock (class a)
+
+```diff
+--- a/crates/gotoes-postgres/src/health/tracker.rs
++++ b/crates/gotoes-postgres/src/health/tracker.rs
+@@ -143,7 +143,8 @@ impl HealthTracker {
+             .lock()
+             .unwrap_or_else(PoisonError::into_inner)
+             .clone();
+-        self.close(clock.map_or_else(Timestamp::now, |read| read()));
++        let _ = clock;
++        self.close(Timestamp::now());
+     }
+```
+
+No test refused it.
+`database_tests::live_tests::health_change_tests::given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_and_the_handler_is_not_called`
+asserts only `health.since >= before`. The system's time is later than
+the test clock's reading, so the variant passes. Applications can set the
+store's clock (`with_clock` is public), and with this variant a store
+with its own clock reports `closed` since the system's time. Needed:
+assert `health.since == before` in that test (nothing moves the clock
+between the reading and `close`), or advance the test clock well past
+the system's time before closing.
+
+### R2-3. B1 from round 1: health published at the failure's time (class b)
+
+The diff is B1's below. No test was added, and it still passes. Needed:
+B1's test.
+
+### R2-4. B2 from round 1: a non-waiting fill that fails with an error records no hole (class b)
+
+The diff is B2's below. No test was added, and it still passes. Needed:
+B2's test.
+
+No class (c) variant passed in round 2.
+
+---
+
 
 # Slice E6, test adversary review, round 1
 
@@ -495,3 +617,25 @@ None.
     variant only some of the time; see A12.
 11. B1: `Health.since` of a start-time failure is not before `start`'s.
 12. B2: a non-waiting fill that fails with an error records its hole.
+
+## Entries for TIDY.md
+
+1. `reviews/E6/adversary.md`, round 2, R2-1, class (a): `GapFillError::Connection`
+   can lose its `source()` and no test notices. Test that would refuse it:
+   a fill whose connection source fails, asserting that `source()` is the
+   source's error and that the reader failure's `cause.sqlstate()` carries
+   its SQLSTATE.
+2. `reviews/E6/adversary.md`, round 2, R2-2, class (a): `close_now` can read
+   the system clock for a started store. Test that would refuse it:
+   `health_change_tests::given_a_started_store_when_it_is_closed_then_it_is_failed_with_closed_and_the_handler_is_not_called`
+   asserting `health.since == before`, not `>=`.
+3. `reviews/E6/adversary.md`, round 2, R2-3 (round 1 B1), class (b):
+   `problem_failed(&report, at)` in place of the store's time now. Test
+   that would refuse it: a start whose proof fails recoverably, with a
+   store clock that moves between the proof and the end of `start`,
+   asserting that `Health.since` is not before the time `start` published.
+4. `reviews/E6/adversary.md`, round 2, R2-4 (round 1 B2), class (b): a
+   non-waiting fill that fails with an error does not record its hole.
+   Test that would refuse it: a reader step test where the first missing
+   sequence is filled and the next fill fails with an error, asserting that
+   the second sequence is recorded.

@@ -1,7 +1,60 @@
-Commit: a72dc681a69cda4975ac084dc6eb591404730f06
+Commit: 5ab1790d31f286afff37c9a2e0fa343a2ca2043d
 Verdict: fail
 
 # Slice E6: fidelity review
+
+## Confirm pass at 5ab1790
+
+I read `git diff a72dc68 5ab1790` and the files at 5ab1790 with `git show`, without checking anything out. Of the first round's findings, W1, W2, W3, W5, W6 and W11 and observations O1 and O3 are answered. W4 is only partly answered, and W7 to W10 are answered at the end of each test but not at the earlier steps. The verdict is fail on R1 and R2 below.
+
+### Answered
+
+- **W1.** `is_reader_failure` now also requires `sqlstate(error) == Some(UNDEFINED_TABLE)`, using `failure_tests::sqlstate`. The RunsAfterLiveQueries port records the variant, the SQLSTATE and the text, and asserts all three.
+- **W2.** The 1,001 rows are checked by id in order (`row-1` to `row-1001`, the ids `append_rows` writes).
+- **W3.** The port of `TestStart_GivenARoleWithoutInsertAndACheckpointDue` now opens a `Start::Now` stream, appends "after-start" and requires it delivered.
+- **W5.** The read-only checkpoint test asserts `second.since == first.since` and `second.at - first.at == 1 s`.
+- **W6.** The health handler records only after `block_on(store.close())` has returned.
+- **W7 to W10, the end of each test.**
+  - The historical-refusal test now ends with `handed_on_degraded_then`: the last call equals the Ok `Health`, and the states are exactly `[Degraded, Ok]`.
+  - The refused-fill test (second half) ends with `one_answer` and exactly 3 calls.
+  - The checkpoints-refused test ends with `ends_degraded_then_ok`: `one_answer`, the first call Degraded and the last Ok. Exactly `[Degraded, Ok]` cannot hold here, because `reader_failing_from` moves the clock past five minutes, which publishes a change. The Go test does not publish at that step, since it uses `EvaluateHealth`. The intermediate `changes.len() == 1` after the second attempt is kept.
+  - The checkpoint-cleared and dropped-table tests end with `one_answer`.
+- **W11.** The `checkpoints_not_advancing` port checks the condition is absent at five minutes less a nanosecond, then present.
+- **O1.** The close-race port counts any `Err` from `start` as a failed start.
+- **O3.** Not changed, but it is only a comment; the extra test added (`given_the_delivery_problem_first_...`) also names no Go test. This does not affect the verdict.
+- **W4, two of its three parts.** `attempt == 1` and `fill gap at sequence <held>` are now asserted.
+
+### Remaining
+
+- **R1 (W4, third part): the "dated before start returned" check cannot fail.** `checkpoint_report_tests.rs` `given_a_read_only_connection_and_an_append_in_flight_below_a_committed_one_...` asserts `first.at <= started_at`, where `started_at` is read from the store's `ManualClock` after `start` returns. Nothing moves that clock before the report arrives, so every report carries `at == started_at`, including one from a first attempt by the running reader. Go's `refused.At.Before(returned)` is the check that the reported first attempt is Start's own proof failure. The Rust test does not tell the two apart: if Start dropped its failure and the reader retried at once, the report would still be attempt 1, at the same clock reading, with the same text. Some check would have to separate them. One option is the connection-counting source of `reader_tests.rs` (`counted_store`): require that the report has arrived while the reader has taken no connection since `start` returned. Another is to require exactly one report and `back_offs(&clock, 1) == [1 s]` before any connection is taken after the start.
+- **R2 (W7 to W10, intermediate steps): Go's `awaitConditions` does its one-answer check at every step; the ports check it only at the end.** At each step below, the test checks the `Health` but not that the handler's last call equals it. At most the states of the calls are checked afterwards, never their reasons:
+  - `checkpoint_report_tests.rs`, historical refusal: at the `WritesRefused` step.
+  - `health_tests.rs` `given_a_fill_refused_on_a_read_only_connection_..._beside_start`: at the start's `WritesRefused` and at the step where the fill is named. This half has no handler check at all; the second half's "exactly 3 calls" does not check what the fill call carried.
+  - `health_tests.rs`, checkpoint cleared by another store: at the `WritesRefused` step.
+  - `health_tests.rs`, checkpoints refused: at the start (no call, `Health` Ok) and at the `WritesRefused` step.
+
+  The fix is a `super::one_answer(&reporting).await` after each of those `await_conditions` calls. In the historical test the store has been moved out of `reporting`, so it needs the equivalent comparison against `reporting.changes`.
+
+### New Rust tests at 5ab1790
+
+Each checks behaviour that Go's source supports:
+- `reports_tests.rs` `given_a_refused_fill_then_the_health_names_it_when_the_handler_is_called`: `problemFailed` before `report`, in `shared_reader_failure.go`.
+- `health_change_tests.rs` `given_a_change_undone_during_a_call_then_no_further_call_is_made`: `deliverChanges` and `undelivered`'s `sameHealth`, in `health_callback.go`.
+- `retry_tests.rs`: no `writes_refused` for a refused read (`refusedSource`).
+- `health_tests.rs` `given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_start_source_clears`: `writeAccepted(writeSourceFill)` in `gap_fill.go`.
+- `checkpoint_report_tests.rs` `given_a_server_role_query_that_fails_then_start_fails_naming_it` and `error/start_tests.rs`: the `readServerRole` error text in `server_role.go`.
+- `given_a_fill_refused_at_start_then_the_first_health_handed_on_already_names_it`: `health.start` before `reader.begin`, in `lifecycle.go`; TIDY item 13.
+- `store/start/tests.rs`: `serverRole.mismatch`'s order.
+- `error/reader_step_tests.rs`: a `gapFillError` is the fill step, and a `newGapMarkerRow` error is returned unwrapped, so it is the read step. The step for no random bits is the port's choice, recorded as TIDY item 12.
+- `tracker_tests.rs` and `input_tests.rs` additions: `nextThresholdCrossing` and `readerFailing`'s since.
+- `handler/tests.rs`: a Rust-only slot, marked "No Go test".
+- The rewritten `reader_tests.rs` back-off test follows the same rule as before, now asserted through the reports.
+
+The `TestReaderStep` port's fill case is now a connection failure wrapped as Go wraps it (`GapFillError::Connection`), which is closer to Go's case.
+
+Process note: during the first round, before the instruction not to, I ran `git checkout -q a72dc68` in `/home/user/gotoes-rust`. At that moment it was the tip of `slice-E6`, so it detached HEAD without changing any file. The tree is now on `slice-E6` at 5ab1790 and clean. Nothing was checked out in this round.
+
+# First round at a72dc681a69cda4975ac084dc6eb591404730f06 (fail)
 
 Base 043d866; only `crates/gotoes-postgres`, `MAPPING.md` and `TIDY.md` were considered. Go reference `/home/user/gotoes` at d9c89c728aa0e96ab0afc5de45ec6f3e6a159cf9. The owed tests are those that `MAPPING.md` assigns to Area E, "Reader failure, the reader failure handler and health (slice E6)", and the rows that point to that section.
 
