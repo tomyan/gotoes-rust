@@ -284,6 +284,22 @@ fn now_reads_the_wall_clock_and_the_monotonic_clock_at_once() {
     assert_eq!(now.wall.offset(), time::UtcOffset::UTC);
 }
 
+// Founder decision 29 and `TIDY.md` "2026-12-07, slice E6" item 16: both
+// readings are the given clock's, so a monotonic reading taken from the
+// system's clock instead, which the started store's health and back-offs
+// would then measure on, is refused. The clock is moved first, so that
+// neither of its readings is the system's.
+#[test]
+fn given_a_manual_clock_then_both_readings_are_the_clocks_own() {
+    let clock = gotoes_testkit::ManualClock::default();
+    clock.advance(Duration::from_secs(90));
+
+    let now = Timestamp::read(&clock);
+
+    assert_eq!(now.wall, gotoes::Clock::now(&clock));
+    assert_eq!(now.monotonic, gotoes::Clock::instant(&clock));
+}
+
 // Founder decision 29: the problem's start and each attempt's end are
 // kept on both clocks, so its age is the monotonic time between them
 // whatever the wall clock says.
