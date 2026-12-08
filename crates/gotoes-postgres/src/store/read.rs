@@ -21,6 +21,7 @@ use crate::read_sql::{
 };
 use crate::reader_problem::Timestamp;
 use crate::send::query_typed;
+use crate::ticker::next_tick;
 use crate::{ConnectionSource, Error, ReadError};
 
 /// How long `wait_for_sequence` waits. Go: `waitForSequenceDeadline`,
@@ -37,16 +38,7 @@ const WAIT_FOR_SEQUENCE_POLL: Duration = Duration::from_millis(10);
 /// that marks missed while a look ran are dropped. Go's ticker, which
 /// keeps one tick for a late receiver and drops the rest.
 fn next_look(last: Instant, now: Instant) -> (Duration, Instant) {
-    let mark = last + WAIT_FOR_SEQUENCE_POLL;
-    if let Some(wait) = mark.checked_duration_since(now) {
-        return (wait, mark);
-    }
-    let behind = now.duration_since(mark).as_nanos() / WAIT_FOR_SEQUENCE_POLL.as_nanos();
-    let skipped = u32::try_from(behind).unwrap_or(u32::MAX);
-    (
-        Duration::ZERO,
-        mark + WAIT_FOR_SEQUENCE_POLL.saturating_mul(skipped),
-    )
+    next_tick(last, now, WAIT_FOR_SEQUENCE_POLL)
 }
 
 /// `seq` as Go's `int64` argument: its decimal digits, as `int8`.

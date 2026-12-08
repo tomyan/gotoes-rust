@@ -2,6 +2,7 @@
 //! return (founder decision 4, 2026-12-03).
 
 mod append;
+pub(crate) mod erase;
 pub(crate) mod read;
 mod start;
 
@@ -14,6 +15,7 @@ use gotoes::{
 
 use crate::{ApplySchemaError, EmptyOwner, TableNameError};
 pub use append::AppendError;
+pub use erase::EraseError;
 pub use read::ReadError;
 pub use start::{StartError, StartStep};
 
@@ -77,11 +79,19 @@ pub enum Error {
     Read(ReadError),
     /// The store did not start.
     Start(StartError),
+    /// An erasure failed.
+    Erase(EraseError),
 }
 
 impl From<ReadError> for Error {
     fn from(error: ReadError) -> Self {
         Self::Read(error)
+    }
+}
+
+impl From<EraseError> for Error {
+    fn from(error: EraseError) -> Self {
+        Self::Erase(error)
     }
 }
 
@@ -138,6 +148,7 @@ impl Error {
             Self::NotSupported(error) => Some(error),
             Self::Read(error) => Some(error),
             Self::Start(error) => Some(error),
+            Self::Erase(error) => Some(error),
             Self::StoreNotStarted | Self::StoreClosed | Self::StreamClosed => None,
         }
     }

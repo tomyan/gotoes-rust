@@ -1,7 +1,7 @@
 //! The erasure statements and rules against `golden/postgres_erasure.json`:
 //! every case the Go generator recorded, compared byte for byte.
 
-use gotoes::Seq;
+use gotoes::{EraseScope, Seq};
 use serde::Deserialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -9,7 +9,6 @@ use time::format_description::well_known::Rfc3339;
 use super::aggregate::erase_aggregate_statement;
 use super::expired::{ERASURE_BATCH_SIZE, erase_expired_statement, erasure_overdue_statement};
 use super::expiry::{EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_MARGIN, erasable_before};
-use super::scope::validate_erase_scope;
 use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
 use crate::fixture_tests::seq;
 
@@ -233,13 +232,15 @@ fn given_each_erase_aggregate_call_go_was_given_then_the_statement_or_refusal_is
         let Some(table) = accepted_table(&case.table, &mut refused) else {
             continue;
         };
-        let result = erase_aggregate_statement(
-            &table,
-            &case.owner,
-            &case.namespace,
-            &case.aggregate_type,
-            &case.aggregate_id,
-        );
+        // Go checks the scope inside the call; here it is checked when it
+        // is made, and a refused one has no statement.
+        let result = EraseScope::new(
+            case.owner.clone(),
+            case.namespace.clone(),
+            case.aggregate_type.clone(),
+            case.aggregate_id.clone(),
+        )
+        .map(|scope| erase_aggregate_statement(&table, &scope));
 
         assert_eq!(
             result.as_ref().ok().map(sent),
@@ -261,11 +262,11 @@ fn given_each_erase_scope_go_was_given_then_it_is_accepted_or_refused_with_gos_t
         .count();
     assert_eq!(refused, 15, "every combination with a parameter empty");
     for case in cases {
-        let result = validate_erase_scope(
-            &case.owner,
-            &case.namespace,
-            &case.aggregate_type,
-            &case.aggregate_id,
+        let result = EraseScope::new(
+            case.owner.clone(),
+            case.namespace.clone(),
+            case.aggregate_type.clone(),
+            case.aggregate_id.clone(),
         );
 
         assert_eq!(

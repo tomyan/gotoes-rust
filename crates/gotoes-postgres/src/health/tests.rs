@@ -17,6 +17,7 @@ use crate::table_name::tests::table_name;
 use crate::{Next, ReaderFailure, ReaderStep};
 
 mod condition_tests;
+mod erasure_tests;
 mod input_tests;
 mod tracker_tests;
 

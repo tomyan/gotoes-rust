@@ -5,6 +5,7 @@
 
 mod checkpoint_report_tests;
 mod close_tests;
+mod erasure_tests;
 mod failure_tests;
 mod health_change_tests;
 mod health_tests;
@@ -61,12 +62,14 @@ const REPORTED: Duration = Duration::from_secs(2);
 
 /// The back-offs the reader and the listener have asked `clock` for, once
 /// there are at least `count`, in the order asked: every sleep whose length
-/// is one of the retry delays (1 s doubling to a minute). The store's other
-/// sleeps on its clock are the health's waits for a threshold (30 s or
-/// 5 min after a condition began), which these tests never bring within a
-/// retry delay of its end.
+/// is one of the retry delays below a minute (1 s doubling to 32 s). The
+/// store's other sleeps on its clock are the health's waits for a threshold
+/// (30 s or 5 min after a condition began), which these tests never bring
+/// within a retry delay of its end, and the erasure loop's wait for its
+/// next run, a minute, which is the longest retry delay too, so that delay
+/// is not counted.
 async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Duration> {
-    let delays: Vec<Duration> = (1..=7)
+    let delays: Vec<Duration> = (1..=6)
         .map(crate::reader_problem::reader_retry_delay)
         .collect();
     let asked = || -> Vec<Duration> {

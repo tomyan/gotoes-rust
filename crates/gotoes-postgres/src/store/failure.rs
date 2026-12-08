@@ -193,7 +193,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
 
     /// Hands `report` to the reader failure handler and returns once the
     /// call has; with no handler, drops it. Go: `report`.
-    async fn report(&self, report: ReaderFailure) {
+    pub(super) async fn report(&self, report: ReaderFailure) {
         self.parts.shared.reader_failure_handler.call(report).await;
     }
 

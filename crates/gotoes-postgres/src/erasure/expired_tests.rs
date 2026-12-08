@@ -61,7 +61,7 @@ fn given_the_refusals_then_each_is_an_error() {
     fn is_error<E: std::error::Error>(_: &E) {}
 
     is_error(&BatchSizeBelowOne(0));
-    is_error(&super::scope::EraseScopeError::Owner);
+    is_error(&gotoes::EraseScopeError::Owner);
 }
 
 // Go's errors have one text. A width or precision in a format string does
@@ -69,7 +69,7 @@ fn given_the_refusals_then_each_is_an_error() {
 #[test]
 fn given_a_format_width_or_precision_then_the_refusal_texts_are_unchanged() {
     let batch = BatchSizeBelowOne(-1);
-    let scope = super::scope::EraseScopeError::AggregateId;
+    let scope = gotoes::EraseScopeError::AggregateId;
 
     assert_eq!(format!("{batch:>80}"), batch.to_string());
     assert_eq!(format!("{batch:.3}"), batch.to_string());

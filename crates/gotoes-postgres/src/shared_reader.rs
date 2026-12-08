@@ -6,6 +6,7 @@
 //! d9c89c7. The reader's steps, which query the database, are the store's
 //! (`store/reader.rs`).
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use gotoes::{EventMetadata, Seq};
@@ -93,6 +94,13 @@ impl SharedReader {
     /// Adds one row and raises the watermark to it. Go: `take`.
     pub(crate) fn take(&self, entry: BufferEntry) {
         self.lock().buffer.take(entry);
+    }
+
+    /// Removes the erased sequences from the buffer and, while a read is in
+    /// progress, keeps them so that the read does not take them. Go:
+    /// `sharedReader.dropErased`.
+    pub(crate) fn drop_erased(&self, erased: &HashSet<Seq>) {
+        self.lock().buffer.drop_erased(erased);
     }
 
     /// Sets the watermark. Go: `cover`.

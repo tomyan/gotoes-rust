@@ -10,6 +10,8 @@ mod append;
 mod cancel;
 mod construct;
 mod contiguity;
+mod erase;
+pub(crate) mod erasure_loop;
 mod failure;
 mod health;
 mod lifecycle;

@@ -46,13 +46,6 @@ impl ReaderFailureCause {
     /// joined error. Its SQLSTATE is the first found in the run's error,
     /// then in the measurement's, as Go's `errors.As` searches a join. It
     /// makes a cause of two errors from nothing, so no cause holds more.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "automatic erasure makes a joined cause, which slice E7 adds; until then only its tests do"
-        )
-    )]
     pub(crate) fn joined(
         run_text: &str,
         run_error: impl Error + Send + Sync + 'static,

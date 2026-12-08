@@ -5,6 +5,7 @@ CheckpointRefusal
 DEFAULT_BUFFER_BYTES
 DefaultOwner
 EmptyOwner
+EraseError
 ErasureOverdue
 ErasureReport
 Error

@@ -110,3 +110,27 @@ async fn given_a_tls_choice_then_the_pool_and_the_listen_connection_use_it() {
     assert!(quiet(&mut stream).await);
     store.close().await;
 }
+
+// No Go test (`TIDY.md` "2026-12-08, slice T17" item 8): the cancel
+// request sent when an append is dropped goes with the store's TLS choice,
+// as every other connection the store makes does (founder decision 57).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_tls_choice_when_an_append_waiting_on_a_lock_is_dropped_then_the_cancel_request_uses_it()
+ {
+    let table = LiveTable::new().await;
+    let tls = CountingTls::default();
+    let store = crate::PostgresStore::new(cluster_config(), tls.clone(), table.table.clone());
+    store.add_event(quote("first")).await.expect("append");
+    let holder = super::lock_table(&table).await;
+    let before = tls.0.load(Ordering::SeqCst);
+
+    let dropped = tokio::time::timeout(Duration::from_millis(300), store.add_event(quote("held")));
+    assert!(dropped.await.is_err(), "the append waits on the lock");
+
+    let requested = super::polled(|| (tls.0.load(Ordering::SeqCst) > before).then_some(()));
+    assert!(requested.await.is_some(), "the cancel request's connection");
+    holder
+        .batch_execute("ROLLBACK")
+        .await
+        .expect("release the lock");
+}

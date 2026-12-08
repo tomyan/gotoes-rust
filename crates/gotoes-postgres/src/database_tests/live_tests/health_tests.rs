@@ -209,7 +209,15 @@ async fn given_the_readers_checkpoint_refused_for_want_of_insert_when_another_st
 async fn given_checkpoints_refused_for_want_of_insert_then_writes_refused_holds_between_attempts_with_one_change_until_a_check_finds_none_due()
  {
     let table = LiveTable::new().await;
-    let reporting = started_select_only(&table).await;
+    // The clock passes five minutes, so the erasure loop runs; DELETE is
+    // granted so that its runs succeed and only the checkpoint is refused,
+    // as in Go's test, whose minute never passes.
+    let role = select_only_role(&table).await;
+    table
+        .execute(&format!("GRANT DELETE ON {{table}} TO {role}"))
+        .await;
+    let reporting = reporting(&table, None, Some(role.as_str()));
+    start(&reporting.store).await.expect("the store starts");
     super::one_answer(&reporting).await;
     table.append_rows(PAST_THE_INTERVAL, 8).await;
     let first = reporting.failures.at_least(1).await[0].clone();

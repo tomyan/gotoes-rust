@@ -3,9 +3,10 @@
 //! (`lifecycle.go`), `store.Lifecycle` (`internal/store/lifecycle.go`) and
 //! `Store.BufferStats` (`shared_reader.go`) at commit d9c89c7.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use gotoes::Clock;
+use gotoes::{Clock, Seq};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -45,6 +46,33 @@ pub(super) struct Live {
     closed: watch::Sender<bool>,
     /// The reader's tasks, stopped by `close`.
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Every reader `start` made, from before its proof and prefill, whose
+    /// buffer an erasure removes its deleted sequences from. Go:
+    /// `buffers`.
+    tracked: Mutex<Vec<Arc<SharedReader>>>,
+}
+
+/// A reader tracked by a `start` that has not finished: untracked when
+/// dropped, unless the start kept it. Go: `untrackBuffer` on a failed
+/// start.
+pub(super) struct Tracking<'a> {
+    live: &'a Live,
+    reader: Option<Arc<SharedReader>>,
+}
+
+impl Tracking<'_> {
+    /// Keeps the reader tracked: the start installed it.
+    pub(super) fn keep(mut self) {
+        self.reader = None;
+    }
+}
+
+impl Drop for Tracking<'_> {
+    fn drop(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            locked(&self.live.tracked).retain(|tracked| !Arc::ptr_eq(tracked, &reader));
+        }
+    }
 }
 
 impl Default for Live {
@@ -53,6 +81,7 @@ impl Default for Live {
             stage: Mutex::default(),
             closed: watch::Sender::new(false),
             tasks: Mutex::default(),
+            tracked: Mutex::default(),
         }
     }
 }
@@ -92,6 +121,29 @@ impl Live {
         locked(&self.tasks).extend(spawn());
         *stage = Stage::Started(reader);
         Ok(())
+    }
+
+    /// Tracks `reader`, so that an erasure from now on removes what it
+    /// deleted from its buffer, until the returned guard drops without
+    /// [`Tracking::keep`]. Go: `trackBuffer`.
+    pub(super) fn track(&self, reader: &Arc<SharedReader>) -> Tracking<'_> {
+        locked(&self.tracked).push(Arc::clone(reader));
+        Tracking {
+            live: self,
+            reader: Some(Arc::clone(reader)),
+        }
+    }
+
+    /// Removes `seqs` from the buffer of every tracked reader. Go:
+    /// `Store.dropErased`.
+    pub(super) fn drop_erased(&self, seqs: &[Seq]) {
+        if seqs.is_empty() {
+            return;
+        }
+        let erased: HashSet<Seq> = seqs.iter().copied().collect();
+        for reader in locked(&self.tracked).iter() {
+            reader.drop_erased(&erased);
+        }
     }
 
     /// What a live query made now is served from. Go: `liveRefusal` and
@@ -193,6 +245,7 @@ where
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
         let refused_at_start = self.check_at_start().await?;
         let reader = Arc::new(SharedReader::new(self.parts.buffer_bytes.get()));
+        let tracking = live.track(&reader);
         let start_failure = self.start_reader(&reader).await?;
         let waking = self.open_listener_at_start().await;
         live.install(Arc::clone(&reader), || {
@@ -203,7 +256,10 @@ where
                 .map(|started| self.spawn_health(&runtime, started))
                 .unwrap_or_default();
             tasks.extend(self.spawn_reader(&runtime, reader, waking, start_failure));
+            tasks.push(self.spawn_erasure(&runtime));
             tasks
-        })
+        })?;
+        tracking.keep();
+        Ok(())
     }
 }

@@ -169,8 +169,7 @@ async fn given_four_and_five_digit_checkpoints_when_a_new_store_reads_then_it_st
     );
 }
 
-// Go: TestWatermark_GivenAnEventErasedBelowTheWatermark_WhenHistoryIsRead_ThenTheHoleIsNotCheckedAgain,
-// the erasure a DELETE (EraseAggregateEvents is slice E7's)
+// Go: TestWatermark_GivenAnEventErasedBelowTheWatermark_WhenHistoryIsRead_ThenTheHoleIsNotCheckedAgain
 #[tokio::test]
 async fn given_an_event_erased_below_the_watermark_when_read_then_the_hole_is_not_filled() {
     let table = ReadTable::new().await;
@@ -182,12 +181,10 @@ async fn given_an_event_erased_below_the_watermark_when_read_then_the_hole_is_no
         .expect("append");
     bulk_insert(&table, 3000).await;
     read_aggregate(&table.store, "none").await;
-    table
-        .execute(&format!(
-            "DELETE FROM {{table}} WHERE seq = {}",
-            erased.get()
-        ))
-        .await;
+    let scope =
+        gotoes::EraseScope::new("ordering", "quotes", "delivery", "erase-me").expect("a scope");
+    let count = table.store.erase_aggregate_events(&scope).await;
+    assert_eq!(count.expect("the erasure"), 1);
     let read = tokio::time::timeout(WAIT, read_aggregate(&table.store, "target"))
         .await
         .expect("in time");

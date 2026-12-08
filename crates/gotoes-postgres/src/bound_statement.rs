@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use tokio_postgres::Client;
 use tokio_postgres::types::{ToSql, Type};
 
+use crate::filter_sql::QueryArgs;
 use crate::pq_text::pq_timestamp;
 
 /// The value of one positional parameter of a statement, with the
@@ -57,6 +58,24 @@ impl BoundStatement {
             .map(|value| (value as &(dyn ToSql + Sync), Type::TEXT))
             .collect();
         client.execute_typed(&self.sql, &bound).await
+    }
+
+    /// The parameters as lib/pq's text for each value
+    /// ([`Parameter::pq_text`]), each declared with the type of the column
+    /// it is compared with: `timestamptz`, `int8` or `text`. The erasure
+    /// statements do not cast their parameters, so the server needs the
+    /// type to compare them.
+    pub(crate) fn args(&self) -> QueryArgs {
+        let mut args = QueryArgs::default();
+        for parameter in &self.parameters {
+            let ty = match parameter {
+                Parameter::Timestamp(_) => Type::TIMESTAMPTZ,
+                Parameter::BigInt(_) => Type::INT8,
+                Parameter::Text(_) => Type::TEXT,
+            };
+            args.add_typed(parameter.pq_text(), ty);
+        }
+        args
     }
 }
 

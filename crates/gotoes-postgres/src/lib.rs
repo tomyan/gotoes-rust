@@ -119,6 +119,7 @@ mod store;
 mod store_stream;
 mod system;
 mod table_name;
+mod ticker;
 mod warning;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};
@@ -126,7 +127,7 @@ pub use buffer::DEFAULT_BUFFER_BYTES;
 pub use buffer::stats::BufferStats;
 use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
-pub use error::{AppendError, Error, ReadError, StartError, StartStep};
+pub use error::{AppendError, EraseError, Error, ReadError, StartError, StartStep};
 pub use log_level::LogLevel;
 pub use postgres_store::{PostgresStore, PostgresStoreBuilder, QueryStream};
 pub use reader_failure::{

@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 
 pub(crate) use super::conditions::{Hole, Lag};
-use super::details::{first_failure, sqlstate_of};
+use super::details::{erasure_overdue, first_failure, sqlstate_of};
 use crate::error_class::{ErrorFacts, is_write_refusal};
+use crate::reader_error_log::erasure_overdue_alerting;
 use crate::reader_problem::Timestamp;
 use crate::{ReaderFailure, ReaderStep};
 
@@ -73,7 +74,7 @@ pub(crate) struct HealthInputs {
     /// The checkpoint problem in progress, likewise.
     pub(crate) checkpoint: Option<Tracked>,
     /// Set while the last failed erasure run is one the default log logs at
-    /// Error; slice E7 sets it.
+    /// Error.
     pub(crate) erasure_overdue: Option<Tracked>,
     /// The sources of `writes_refused` that are set.
     pub(crate) refusals: BTreeMap<WriteSource, Tracked>,
@@ -159,8 +160,7 @@ impl HealthInputs {
 
     /// Records a failed attempt of one of the problems, and the refusal of
     /// a write it carries; reports whether an input changed. A problem's
-    /// detail is its first failure's. Go: `recordFailure`, whose erasure
-    /// half (`recordErasureRun`) is slice E7's.
+    /// detail is its first failure's. Go: `recordFailure`.
     pub(crate) fn record_failure(&mut self, failure: &ReaderFailure) -> bool {
         let problem = match problem_of(failure.step) {
             ProblemKind::Delivery => Some(&mut self.delivery),
@@ -177,11 +177,36 @@ impl HealthInputs {
             });
             changed = true;
         }
+        if problem_of(failure.step) == ProblemKind::Erasure {
+            changed = self.record_erasure_run(failure);
+        }
         if let Some(source) = refused_source(failure) {
             let detail = sqlstate_of(&failure.cause);
             changed = self.record_refusal(source, detail, at_of(failure)) || changed;
         }
         changed
+    }
+
+    /// Sets `erasure_overdue`, since the problem began, when the failed run
+    /// is one the default log logs at Error and it is not set, and clears
+    /// it when the run is not; reports whether it changed. Go:
+    /// `recordErasureRun`.
+    fn record_erasure_run(&mut self, failure: &ReaderFailure) -> bool {
+        let alerting = erasure_overdue_alerting(failure);
+        match (alerting, self.erasure_overdue.is_some()) {
+            (true, false) => {
+                self.erasure_overdue = Some(Tracked {
+                    since: since_of(failure),
+                    detail: erasure_overdue(failure),
+                });
+                true
+            }
+            (false, true) => {
+                self.erasure_overdue = None;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Sets `source` at `at`, unless it is set. Go: `recordRefusal`.
