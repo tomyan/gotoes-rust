@@ -261,3 +261,6 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests;

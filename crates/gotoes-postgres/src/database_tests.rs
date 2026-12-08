@@ -57,7 +57,7 @@ fn required_env(name: &str) -> String {
 }
 
 /// The run's cluster, as the setup script wrote it.
-fn cluster_config() -> Config {
+pub(crate) fn cluster_config() -> Config {
     let port = required_env("GOTOES_TEST_PGPORT");
     let mut config = Config::new();
     config
