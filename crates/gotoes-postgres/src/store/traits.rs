@@ -2,10 +2,10 @@
 //! the assertions `var _ gotoes.EventStore = (*Store)(nil)` and
 //! `ConsistentSnapshotStore` (`store.go`), the historical half of
 //! `QueryEvents` and `createHistoricalStream` (`store.go`), and
-//! `AppendEventFromSnapshot` (`snapshot_append.go`) at commit d9c89c7.
-//! The live half of `QueryEvents` is slice E5's: until the store has
-//! `start`, a live query is refused as Go refuses one on a store that has
-//! not been started.
+//! `AppendEventFromSnapshot` (`snapshot_append.go`) at commit d9c89c7,
+//! and the live half of `QueryEvents` and `createLiveStream` (slice E5): a
+//! live query is refused before `start`, as Go refuses one on a store
+//! that has not been started, and after `close`.
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, Delivery, EventBatch, EventParams, EventStore, Filter, Payload,
@@ -38,14 +38,7 @@ where
         Self::add_event_batch(self, batch).await
     }
 
-    /// A historical query reads as its stream is polled. A start at the
-    /// latest event of a schema type reads each branch's boundary first,
-    /// unless the read has `at_least`, which reads them at its first poll,
-    /// after its check. A live query reads the shared reader's buffer, and
-    /// the table below it; before `start` it is refused with
-    /// [`Error::StoreNotStarted`], after `close` with
-    /// [`Error::StoreClosed`], and once the reader has failed with its
-    /// failure.
+    /// As [`PostgresStore`](crate::PostgresStore)'s.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         match options.delivery {
             Delivery::Historical(_) => self.historical(filters, options).await,
@@ -58,12 +51,7 @@ where
         self.read_event_by_seq(seq).await
     }
 
-    /// Waits until `seq` has a row, looking at each 10 ms mark from the
-    /// start (founder decision 61), for at most 5 s (Go's
-    /// `waitForSequenceDeadline`, chosen, not measured), measured on the
-    /// store's clock and checked after each look; after that, an
-    /// [`Error::Read`] of kind `WaitTimeout`. Dropping the future stops
-    /// the wait.
+    /// As [`PostgresStore`](crate::PostgresStore)'s.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.wait_until_visible(seq).await.map_err(Error::Read)
     }
@@ -154,13 +142,7 @@ where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
 {
-    /// Reads the events `filters` match as a historical query from the
-    /// primary, up to the contiguous watermark, hands them to `build`, and
-    /// appends the built event as [`add_event`](EventStore::add_event)
-    /// does. If a gap marker takes the built event's sequence, the
-    /// snapshot is read and `build` called again, at most 5 times. No lock
-    /// is taken: an append may commit while `build` runs. Go:
-    /// `AppendEventFromSnapshot`.
+    /// As [`PostgresStore`](crate::PostgresStore)'s.
     async fn append_event_from_snapshot<B, F, P, E>(
         &self,
         filters: Vec<Filter>,

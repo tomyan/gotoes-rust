@@ -162,25 +162,13 @@ impl<S, C> Store<S, C> {
         self.parts.shared.live.serving()
     }
 
-    /// The shared reader's buffer and watermark, read as one state; `None`
-    /// before [`start`](Self::start). After [`close`](Self::close), the
-    /// last state the reader reached. Go: `BufferStats`, which returns the
-    /// zero value before `Start`.
+    /// As [`PostgresStore::buffer_stats`](crate::PostgresStore::buffer_stats).
     #[must_use]
     pub(crate) fn buffer_stats(&self) -> Option<BufferStats> {
         self.parts.shared.live.stats()
     }
 
-    /// Ends every open live stream, which yields
-    /// [`Error::StreamClosed`](crate::Error::StreamClosed) on every poll
-    /// from then on; makes the store's health `Failed` with `closed`;
-    /// stops the shared reader and closes its `LISTEN` connection; and
-    /// makes later live queries
-    /// [`Error::StoreClosed`](crate::Error::StoreClosed). Returns once the
-    /// store's tasks have ended. A statement a task had sent is not
-    /// cancelled, and runs to its end on the server. A second `close` does
-    /// nothing; `close` before `start` closes the store all the same.
-    /// Appends and historical reads still work. Go: `Close`.
+    /// As [`PostgresStore::close`](crate::PostgresStore::close).
     pub(crate) async fn close(&self) {
         let tasks = self.parts.shared.live.close();
         self.health()
@@ -198,25 +186,7 @@ where
     S: ConnectionSource + Clone + 'static,
     C: Clock + Clone + 'static,
 {
-    /// Makes the store serve live queries. Checks that the table is what
-    /// [`apply_schema`](crate::apply_schema) makes, and asks whether the
-    /// server is in recovery or the connection read-only, within 10 s;
-    /// loads the
-    /// persisted watermark; proves that every sequence above it has a row,
-    /// filling those that do not; fills the buffer with the newest rows;
-    /// opens the `LISTEN` connection; and starts the shared reader on the
-    /// current Tokio runtime. A `LISTEN` connection that cannot be opened
-    /// does not fail it: a [`Warning::ListenFailed`](crate::Warning) is
-    /// given, the reader looks at the table every 100 ms, and the
-    /// connection is tried again. On an error the store is not started,
-    /// and nothing the start began is left running; a second `start`, or a
-    /// `start` after `close`, is refused. The proof can wait on a
-    /// transaction that holds a sequence; dropping the future stops the
-    /// start. Appends and historical reads do not need it. Go: `Start`.
-    ///
-    /// # Errors
-    ///
-    /// [`StartError`] says which step refused or failed.
+    /// As [`PostgresStore::start`](crate::PostgresStore::start).
     pub(crate) async fn start(&self) -> Result<(), StartError> {
         let live = &self.parts.shared.live;
         live.startable()?;
