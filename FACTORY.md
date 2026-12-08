@@ -112,6 +112,8 @@ The adversary has at most two rounds on a slice (founder decision, 2026-12-02): 
 
 At most five slices may merge between two factoring reviews; `scripts/review-check` counts them and refuses the sixth. The `factoring-reviewer` reads the whole workspace for duplication, modules doing two jobs, misleading names, dependencies pointing the wrong way, and thresholds that could be lowered. Findings that do not change public API are fixed at once as `refactor:` commits. The rest go to `TIDY.md` with a date, and public API changes go to the founder.
 
+Each factoring review checks that every module-level `dead_code` expectation still holds: the `#[cfg_attr(not(test), expect(dead_code, reason = "..."))]` on a `mod` line, which says that some of the module's items are used only by its tests. It removes each one on a copy of the workspace and runs `cargo clippy --workspace --all-targets -- -D warnings`; an expectation whose removal gives no warning holds nothing and is deleted. rustc does not report such an expectation as unfulfilled, so, unlike an item-level `#[expect]`, it does not expire by itself (factoring finding 126, 2026-12-07: two in `gotoes-postgres/src/lib.rs`, on `bound_statement` and `schema_check`, held nothing, and the eighth review had already found the first; slice T17 deleted both).
+
 A factoring review is also run at once when a slice had to work around the existing structure. Tidying first and then making the change is the order; a prerequisite found in the middle of a slice becomes its own slice.
 
 ## What is not checked by a machine

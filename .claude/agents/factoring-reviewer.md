@@ -17,7 +17,10 @@ Read every crate's source. Report, with file and line:
 - public items nothing outside the crate needs;
 - tests that are hard to read as a statement of behaviour, test helpers
   duplicated between crates that belong in the test kit;
-- `#[expect]` attributes whose reason no longer holds;
+- `#[expect]` attributes whose reason no longer holds; remove each
+  module-level `dead_code` expectation on a copy and run clippy, since
+  rustc does not report one that holds nothing (`FACTORY.md`, "Factoring
+  review");
 - code just under a gate threshold because it was split mechanically and
   not because the parts mean something;
 - thresholds in `clippy.toml` or `scripts/` that could now be lowered.
