@@ -211,3 +211,38 @@ fn given_durations_then_they_are_written_as_go_writes_them_rounded_to_the_second
         assert_eq!(go_seconds(duration), text, "{duration:?}");
     }
 }
+
+// Go: describeErasureOverdue writes this run's age, then the run's before
+// it; runs a minute apart measure ages a minute apart.
+#[test]
+fn given_two_runs_of_different_ages_then_the_detail_names_each_in_its_place() {
+    let failed = run(
+        ErasureOverdue::By(2 * HOUR),
+        Some(ErasureOverdue::By(Duration::from_mins(90))),
+        HOUR,
+    );
+
+    assert_eq!(
+        erasure_overdue(&failed),
+        "the oldest row due for erasure was overdue by 2h0m0s at a failed run, and by 1h30m0s at the failed run before it"
+    );
+}
+
+// Go: `since.Format(time.RFC3339)` writes the time in its own offset, as
+// `+09:00` or `-05:30`, and UTC as `Z`.
+#[test]
+fn given_a_since_in_another_offset_then_the_detail_writes_that_offset() {
+    let cases = [
+        ((9, 0), "2026-10-16T21:00:00+09:00"),
+        ((-5, -30), "2026-10-16T06:30:00-05:30"),
+    ];
+    for ((hours, minutes), text) in cases {
+        let offset = time::UtcOffset::from_hms(hours, minutes, 0).expect("an offset");
+        let mut failed = run(ErasureOverdue::Unknown, None, HOUR);
+        failed.since = FIRST.to_offset(offset);
+
+        let detail = erasure_overdue(&failed);
+
+        assert!(detail.ends_with(&format!("since {text}")), "{detail}");
+    }
+}

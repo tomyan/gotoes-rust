@@ -144,3 +144,6 @@ impl StoreError for EraseError {
         StoreErrorKind::Other
     }
 }
+
+#[cfg(test)]
+mod tests;

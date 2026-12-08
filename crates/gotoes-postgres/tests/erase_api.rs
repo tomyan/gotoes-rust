@@ -120,6 +120,10 @@ mod database_tests {
         assert_eq!(kind, StoreErrorKind::Other);
         assert!(text.starts_with("erase aggregate events: "), "{text}");
         assert!(
+            text.contains("does not exist"),
+            "the server's message: {text}"
+        );
+        assert!(
             std::error::Error::source(&failed).is_some(),
             "the driver's error"
         );

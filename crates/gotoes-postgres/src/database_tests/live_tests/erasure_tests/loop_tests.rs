@@ -118,3 +118,45 @@ async fn given_a_quiet_table_with_no_checkpoint_when_two_minutes_pass_then_an_ex
     );
     assert!(is_stored(&table, "after").await);
 }
+
+// Go: `store.RunExpiredErasure`'s ticker makes one run a minute: a store
+// whose runs fail reports one failure a minute, not one per run made back
+// to back; and each carries the reader's watermark, as Go's
+// `problem.record` reads it from the reader.
+#[tokio::test]
+async fn given_a_role_without_delete_then_one_failed_run_is_reported_each_minute_with_the_readers_watermark()
+ {
+    let table = LiveTable::new().await;
+    table.append("quote").await;
+    let role = select_only_role(&table).await;
+    let reporting = started_reporting(&table, None, Some(&role)).await;
+    let reached = polled(|| {
+        reporting
+            .store
+            .buffer_stats()
+            .and_then(|stats| stats.watermark)
+    });
+    let watermark = reached.await;
+    assert!(watermark.is_some(), "the reader reaches the quote");
+
+    reporting.clock.advance(MINUTE);
+    let first = reporting.failures.at_least(1).await;
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(
+        reporting.failures.all().len(),
+        1,
+        "one run in the first minute"
+    );
+    reporting.clock.advance(MINUTE);
+    let both = reporting.failures.at_least(2).await;
+
+    assert_eq!(first[0].watermark, watermark);
+    assert_eq!(both[1].watermark, watermark);
+    assert_eq!(both[1].attempt.get(), 2);
+    tokio::time::sleep(WINDOW).await;
+    assert_eq!(
+        reporting.failures.all().len(),
+        2,
+        "one run in the second minute"
+    );
+}

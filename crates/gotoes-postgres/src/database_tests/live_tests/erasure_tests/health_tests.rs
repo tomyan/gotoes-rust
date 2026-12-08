@@ -141,8 +141,24 @@ async fn lift(table: &LiveTable, role: &TableName) {
              SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{role}'"
         ))
         .await;
-    // The pool drops a connection once the driver has seen it end.
-    tokio::time::sleep(super::super::WINDOW).await;
+}
+
+/// Makes runs until the store holds no condition, within
+/// [`REPORTED`](super::super::REPORTED): a run can take a pooled
+/// connection whose session `lift` ended before the driver saw it end, and
+/// fail for it, with no change to the health.
+async fn runs_until_ok(reporting: &Reporting, problem: &mut ErasureProblem) {
+    let runs = async {
+        loop {
+            reporting.store.erase_expired_and_report(problem).await;
+            if reporting.store.current_health().reasons.is_empty() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    let ok = tokio::time::timeout(super::super::REPORTED, runs).await;
+    assert!(ok.is_ok(), "{:?}", reporting.store.current_health());
 }
 
 /// Waits until `reporting`'s store holds no condition, moving its clock
@@ -203,8 +219,7 @@ async fn given_a_store_read_only_at_start_when_an_erasure_run_succeeds_later_the
     );
     assert_eq!(refused.since, at_start.since);
     lift(&table, &role).await;
-    reporting.store.erase_expired_and_report(&mut problem).await;
-    await_conditions(&reporting.store, &[]).await;
+    runs_until_ok(&reporting, &mut problem).await;
     super::super::one_answer(&reporting).await;
     let expected = [
         HealthState::Degraded,
@@ -232,4 +247,70 @@ async fn given_a_store_read_only_at_start_when_its_reader_records_a_checkpoint_l
     ok_after_back_offs(&reporting).await;
     super::super::one_answer(&reporting).await;
     assert_eq!(states(&reporting), [HealthState::Degraded, HealthState::Ok]);
+}
+
+// Go: TestHealth_GivenAStoreWhoseConnectionIsReadOnlyAtStart_WhenTheReaderWritesLater_ThenTheAcceptedWriteClearsStart,
+// "a historical read's gap fill that does not wait" (`historicalNoWaitFill`).
+// An append holds S1, so the shared reader waits in its fill there and
+// writes nothing; S1+1 commits; S1+2 is rolled back; S1+3 commits. A
+// historical read from S1 passes S1+1 and fills S1+2 without waiting,
+// which is the store's first accepted write.
+#[tokio::test]
+async fn given_a_store_read_only_at_start_when_a_historical_reads_fill_that_does_not_wait_is_accepted_then_the_store_is_ok()
+ {
+    let table = LiveTable::new().await;
+    let role = read_only_by_default_role(&table).await;
+    let reporting = started_reporting(&table, None, Some(&role)).await;
+    await_conditions(&reporting.store, &[WritesRefused]).await;
+    lift(&table, &role).await;
+    let append_held = crate::database_tests::read_tests::hold;
+    let held = append_held(&table.table, "held", "held").await;
+    table.append("above-the-held").await;
+    let rolled_back = append_held(&table.table, "rolled-back", "held").await;
+    rolled_back.rollback().await;
+    table.append("above-the-hole").await;
+    let since = gotoes::Seq::try_from(held.seq).expect("a sequence");
+
+    let read = read_after(&reporting, since).await;
+
+    assert_eq!(read, ["above-the-held", "above-the-hole"]);
+    let watermark = reporting
+        .store
+        .buffer_stats()
+        .and_then(|stats| stats.watermark);
+    assert!(
+        watermark < Some(since),
+        "the shared reader waits below the held sequence"
+    );
+    await_conditions(&reporting.store, &[]).await;
+    super::super::one_answer(&reporting).await;
+    assert_eq!(states(&reporting), [HealthState::Degraded, HealthState::Ok]);
+    held.rollback().await;
+}
+
+/// The ids a historical read after `since` returns, read again while a
+/// read takes a pooled connection whose session `lift` ended.
+async fn read_after(reporting: &Reporting, since: gotoes::Seq) -> Vec<String> {
+    let options = gotoes::QueryOptions::default().with_start(gotoes::Start::AfterSeq(since));
+    let reads = async {
+        loop {
+            let mut stream =
+                gotoes::EventStore::query_events(&reporting.store, Vec::new(), options.clone())
+                    .await;
+            let mut ids = Vec::new();
+            let mut failed = false;
+            while let Some(item) = crate::database_tests::poll_next(&mut stream).await {
+                match item {
+                    Ok(read) => ids.push(read.event.metadata.id),
+                    Err(_) => failed = true,
+                }
+            }
+            if !failed {
+                return ids;
+            }
+        }
+    };
+    tokio::time::timeout(super::super::REPORTED, reads)
+        .await
+        .expect("a read that succeeds")
 }

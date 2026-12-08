@@ -98,10 +98,12 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
         // Bound again after the guard, so that this `Arc` drops first.
         let connection = connection;
         let client = S::client(&connection);
-        client
-            .batch_execute("BEGIN")
-            .await
-            .map_err(|source| EraseError::statement(START, source))?;
+        if let Err(source) = client.batch_execute("BEGIN").await {
+            // A refused BEGIN runs nothing, and Go returns its error: the
+            // connection goes back to the pool, which drops it if closed.
+            guard.disarm();
+            return Err(EraseError::statement(START, source));
+        }
         let deleted = match delete_returning(client, &statement, AGGREGATE).await {
             Ok(deleted) => deleted,
             Err(error) => {

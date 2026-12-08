@@ -10,8 +10,7 @@ use crate::table_name::tests::table_name;
 // (memorystore/erase_aggregate_test.go), the same table. Go asserts an
 // error and that nothing was deleted; here the scope the statement takes
 // cannot be made with an empty parameter (founder decision 48), so there
-// is no statement to run. That nothing is deleted is checked against the
-// store in `database_tests::erasure_tests`.
+// is no statement to run, and no call a store could delete anything in.
 #[test]
 fn given_one_parameter_empty_then_no_scope_is_made_and_there_is_no_statement() {
     let cases = [

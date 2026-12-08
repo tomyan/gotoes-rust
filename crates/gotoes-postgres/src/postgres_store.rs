@@ -250,8 +250,9 @@ impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
     /// is sent, and deliveries already made are not recalled. Before it
     /// returns, the deleted events are removed from this store's buffer,
     /// so a live stream of this store that has not reached them does not
-    /// receive them; another store on the table keeps what it has
-    /// buffered. It works before [`start`](Self::start) and after
+    /// receive them. A stream that had already read them (a page from the
+    /// table, or the event it is delivering) still delivers them, and
+    /// another store on the table keeps what it has buffered. It works before [`start`](Self::start) and after
     /// [`close`](Self::close). Dropping the future before the `DELETE` has
     /// returned sends a cancel request, as dropping an append does, so the
     /// transaction rolls back; once it has returned, the commit and the

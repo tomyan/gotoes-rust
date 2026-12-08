@@ -250,3 +250,33 @@ async fn given_an_erasure_whose_commit_was_sent_when_its_future_is_dropped_then_
     assert!(dropped.await.is_some(), "{:?}", store.buffer_stats());
     assert!(!super::is_stored(&table, "op-1").await);
 }
+
+// No Go test: Go's call cannot be dropped. A future dropped once the
+// server has run the `DELETE`, before its reply arrives, has not
+// committed: the connection is discarded, the transaction rolls back, and
+// the row stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_an_erasure_whose_delete_has_run_when_its_future_is_dropped_before_the_reply_then_the_row_stays()
+ {
+    let table = LiveTable::new().await;
+    let relay = PausingRelay::start().await;
+    let store = relay.store(&table);
+    store
+        .add_event(quote_of("erased", "op-1"))
+        .await
+        .expect("append");
+    relay.pause_after("DELETE FROM");
+    let scope = scope_of("erased");
+    let mut erasing = Box::pin(store.erase_aggregate_events(&scope));
+
+    let ran = tokio::select! {
+        _ = &mut erasing => false,
+        () = relay.arrived() => true,
+    };
+    assert!(ran, "the DELETE's reply is held");
+    drop(erasing);
+    relay.release();
+
+    tokio::time::sleep(super::super::WINDOW).await;
+    assert!(super::is_stored(&table, "op-1").await, "rolled back");
+}

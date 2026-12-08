@@ -354,7 +354,10 @@ async fn given_a_writable_store_whose_checkpoints_are_refused_then_checkpoints_n
 // `writeAccepted`'s rule (health_inputs.go): a fill the server accepted
 // shows the connection accepts writes, and clears the start source. The
 // store's role is read-only when it starts, then writable, its sessions
-// ended so that the pool connects again.
+// ended so that the pool connects again. Go: the "a gap fill" case of
+// TestHealth_GivenAStoreWhoseConnectionIsReadOnlyAtStart_WhenTheReaderWritesLater_ThenTheAcceptedWriteClearsStart
+// (health_erasure_test.go): an append is held, one above it commits, and
+// the held one rolls back, so the reader fills the hole it left.
 #[tokio::test]
 async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_start_source_clears()
 {
@@ -372,7 +375,9 @@ async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_s
              SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{role}'"
         ))
         .await;
-    hole_below(&table, "after-the-hole").await;
+    let held = crate::database_tests::read_tests::hold(&table.table, "rolled-back", "held").await;
+    table.append("above-the-hole").await;
+    held.rollback().await;
     let mut seen = 0;
     let cleared = super::polled(|| {
         let failures = reporting.failures.all();
@@ -389,11 +394,17 @@ async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_s
         "{:?}",
         reporting.store.current_health()
     );
-    assert_eq!(
-        gap_markers(&table).await,
-        1,
-        "the store's fill was accepted"
-    );
+    assert_eq!(gap_markers(&table).await, 1, "the fill was accepted");
+    degraded_then_ok(&reporting).await;
+}
+
+/// Checks that the health change handler's calls are `Degraded` and then
+/// `Ok`, and that the last is the store's health. Go:
+/// `require.Equal(t, []gotoes.HealthState{HealthDegraded, HealthOK}, changes.states())`.
+async fn degraded_then_ok(reporting: &Reporting) {
+    super::one_answer(reporting).await;
+    let states: Vec<HealthState> = reporting.changes.all().iter().map(|h| h.state).collect();
+    assert_eq!(states, [HealthState::Degraded, HealthState::Ok]);
 }
 
 /// The gap markers in `table`.
@@ -408,14 +419,6 @@ async fn gap_markers(table: &LiveTable) -> i64 {
         .await
         .expect("count")
         .get(0)
-}
-
-/// A sequence taken and rolled back, then a quote `id` above it.
-async fn hole_below(table: &LiveTable, id: &str) {
-    table
-        .execute("BEGIN; SELECT nextval(pg_get_serial_sequence('{table}', 'seq')); ROLLBACK")
-        .await;
-    table.append(id).await;
 }
 
 /// Checks that the handler's last call is the store's health, and that

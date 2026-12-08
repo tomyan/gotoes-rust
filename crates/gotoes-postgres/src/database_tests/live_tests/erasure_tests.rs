@@ -8,6 +8,7 @@
 mod aggregate_tests;
 mod buffer_tests;
 mod expired_tests;
+mod failure_tests;
 mod health_tests;
 mod loop_tests;
 mod overdue_tests;

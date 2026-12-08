@@ -237,3 +237,31 @@ async fn given_an_event_without_an_erasure_then_it_reads_back_with_none() {
     assert_eq!(events[0].metadata.seq, seq);
     assert_eq!(events[0].metadata.erasure, None);
 }
+
+// Go: TestQueryTimeErasureFiltering, "count queries exclude expired
+// events": three expired and two unexpired events of one aggregate type,
+// read through a filter on the namespace and the aggregate type.
+#[tokio::test]
+async fn given_expired_and_unexpired_events_of_an_aggregate_type_then_a_filtered_read_returns_the_unexpired_two()
+ {
+    let table = LiveTable::new().await;
+    let now = table.store.timestamp().wall;
+    let hour = Duration::from_hours(1);
+    let ids = ["a", "b", "c", "x", "y"];
+    for (n, id) in ids.into_iter().enumerate() {
+        let expires = if n < 3 { now - hour } else { now + hour };
+        let carrier = "parcel_co".to_owned();
+        let params = gotoes::EventParams::new("count-test", id, super::Quote { carrier })
+            .with_namespace("quotes")
+            .with_id(id)
+            .with_erasure(gotoes::ErasureConfig::at(expires));
+        table.store.add_event(params).await.expect("append");
+    }
+    let filter = Filter::default()
+        .with_namespace("quotes")
+        .with_aggregate_type("count-test");
+
+    let read = count_matching(&table.store, vec![filter]).await;
+
+    assert_eq!(read, 2);
+}

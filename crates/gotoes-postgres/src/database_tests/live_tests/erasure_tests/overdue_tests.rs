@@ -117,3 +117,63 @@ async fn given_a_read_only_store_whose_rows_another_store_erased_then_no_row_is_
     assert_eq!(failure.log_level(), LogLevel::Warn);
     assert_eq!(super::sqlstate(&failure), Some("25006"));
 }
+
+/// Appends quote `id`, expired two hours before a manual clock's start,
+/// records a checkpoint at it, and moves `reporting`'s clock past the
+/// persisted watermark's cache, so that its next run is bounded there.
+async fn expired_below_a_new_checkpoint(
+    table: &LiveTable,
+    reporting: &super::super::Reporting,
+    id: &str,
+) {
+    let expires = gotoes::Clock::now(&gotoes_testkit::ManualClock::default()) - TWO_HOURS;
+    let seq = super::append_expiring(&table.store, id, expires).await;
+    super::checkpoint_at(&table.store, seq).await;
+    reporting.clock.advance(Duration::from_secs(2));
+}
+
+// Go: `eraseExpiredAndReport` sets `lastOverdue` to every failed run's
+// measurement, none included, and a successful run resets the whole
+// `erasureProblem`: a run after one that found nothing due carries
+// `NotDue` as its previous, and is logged at Warn though over an hour
+// overdue; a run after a success starts a new problem with no previous.
+#[tokio::test]
+async fn given_runs_that_find_nothing_due_and_a_success_between_failures_then_each_carries_the_previous_its_problem_measured()
+ {
+    let table = LiveTable::new().await;
+    expired_around_a_checkpoint(&table, TWO_HOURS).await;
+    let role = select_only_role(&table).await;
+    let reporting = started_reporting(&table, None, Some(&role)).await;
+    let mut problem = ErasureProblem::default();
+    let over = ErasureOverdue::By(Duration::from_mins(115));
+
+    reporting.store.erase_expired_and_report(&mut problem).await;
+    let erased = table.store.erase_expired_run().await;
+    assert_eq!(erased.expect("another store erases"), 1);
+    reporting.store.erase_expired_and_report(&mut problem).await;
+    expired_below_a_new_checkpoint(&table, &reporting, "expired-2").await;
+    reporting.store.erase_expired_and_report(&mut problem).await;
+    grant_delete(&table, &role).await;
+    reporting.store.erase_expired_and_report(&mut problem).await;
+    super::revoke_delete(&table, &role).await;
+    expired_below_a_new_checkpoint(&table, &reporting, "expired-3").await;
+    reporting.store.erase_expired_and_report(&mut problem).await;
+
+    let failures = reporting.failures.at_least(4).await;
+    let previous: Vec<_> = failures.iter().map(|failure| measured(failure).1).collect();
+    assert_eq!(
+        previous,
+        [None, Some(over), Some(ErasureOverdue::NotDue), None]
+    );
+    assert_eq!(measured(&failures[1]).0, ErasureOverdue::NotDue);
+    let summary: Vec<(u32, LogLevel)> = failures
+        .iter()
+        .map(|failure| (failure.attempt.get(), failure.log_level()))
+        .collect();
+    let warn = LogLevel::Warn;
+    assert_eq!(summary, [(1, warn), (2, warn), (3, warn), (1, warn)]);
+    assert!(
+        !is_stored(&table, "expired-2").await,
+        "the successful run erased it"
+    );
+}
