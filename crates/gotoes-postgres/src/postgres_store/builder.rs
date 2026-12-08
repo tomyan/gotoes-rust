@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio_postgres::Socket;
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 
+use crate::connector::Connector;
 use crate::store::Store;
 use crate::{PostgresStore, TableName};
 
@@ -143,11 +144,7 @@ where
             pool = pool.max_size(max.get());
         }
         let pool = pool.build().expect("a pool with its runtime set builds");
-        PostgresStore::wrapping(Store::from_source(
-            pool,
-            self.config,
-            self.tls,
-            self.table_name,
-        ))
+        let connector = Connector::new(self.config, self.tls);
+        PostgresStore::wrapping(Store::from_connector(pool, connector, self.table_name))
     }
 }

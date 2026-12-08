@@ -4,9 +4,6 @@
 //! (founder decisions 57 and 67). Go: `NewWithTable` (`store.go`) at commit
 //! d9c89c7.
 
-use tokio_postgres::Socket;
-use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
-
 use super::{Store, StoreParts};
 use crate::connector::Connector;
 use crate::{ConnectionSource, TableName};
@@ -25,22 +22,5 @@ impl<S: ConnectionSource> Store<S> {
         Self {
             parts: StoreParts::new(source, connector, table_name),
         }
-    }
-
-    /// [`from_connector`](Self::from_connector) with the connector made
-    /// from `config` and `tls`.
-    pub(crate) fn from_source<T>(
-        source: S,
-        config: tokio_postgres::Config,
-        tls: T,
-        table_name: TableName,
-    ) -> Self
-    where
-        T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
-        T::Stream: Send + Sync,
-        T::TlsConnect: Send + Sync,
-        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
-    {
-        Self::from_connector(source, Connector::new(config, tls), table_name)
     }
 }
