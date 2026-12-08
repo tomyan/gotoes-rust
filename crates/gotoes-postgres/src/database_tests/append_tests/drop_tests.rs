@@ -84,17 +84,58 @@ pub(super) async fn await_lock_wait(table: &str) -> String {
 /// `text`: tests run at once on one cluster, so `text` alone may match
 /// another test's statement.
 pub(super) async fn await_lock_wait_in(table: &str, text: &str) -> String {
+    await_waiting(
+        "position($1 IN query) > 0 AND position($2 IN query) > 0",
+        &[&table, &text],
+    )
+    .await
+}
+
+/// The process id of `client`'s session on the server, read by a simple
+/// query, which prepares nothing.
+pub(super) async fn backend_pid(client: &Client) -> i32 {
+    let messages = client
+        .simple_query("SELECT pg_backend_pid()")
+        .await
+        .expect("read the backend's process id");
+    messages
+        .iter()
+        .find_map(|message| match message {
+            SimpleQueryMessage::Row(row) => row.get(0),
+            _ => None,
+        })
+        .expect("a row")
+        .parse()
+        .expect("a process id")
+}
+
+/// As [`await_lock_wait`], for the statement of the session `pid`. A
+/// statement whose text holds no table name, such as a call of a function
+/// that takes the table as an argument, cannot be told from another
+/// test's by its text: matched by the function's name, another session's
+/// statement that names it and waits on a lock of its own was taken for
+/// the append's, or made a second row, on which `query_opt` fails
+/// (`TIDY.md` "2026-12-08, slice T17").
+pub(super) async fn await_lock_wait_of(pid: i32) -> String {
+    await_waiting("pid = $1", &[&pid]).await
+}
+
+/// The statement of the one client backend, other than this one, that
+/// waits on a lock and meets `condition` on `parameters`, within [`WAIT`].
+async fn await_waiting(
+    condition: &str,
+    parameters: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+) -> String {
     let client = connect().await;
     let deadline = Instant::now() + WAIT;
+    let query = format!(
+        "SELECT query FROM pg_stat_activity
+         WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+         AND backend_type = 'client backend' AND {condition}"
+    );
     loop {
         let waiting = client
-            .query_opt(
-                "SELECT query FROM pg_stat_activity
-                 WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()
-                 AND backend_type = 'client backend'
-                 AND position($1 IN query) > 0 AND position($2 IN query) > 0",
-                &[&table, &text],
-            )
+            .query_opt(&query, parameters)
             .await
             .expect("read pg_stat_activity");
         if let Some(row) = waiting {
@@ -293,8 +334,9 @@ async fn given_an_append_dropped_while_it_notifies_then_its_event_stands() {
     let (table, locker) =
         table_whose_function_waits("drop_notify_", "pg_notify", "text, text", "void").await;
     let table = Arc::new(table);
+    let pid = backend_pid(&table.client).await;
     let append = spawn_append(&table, "notified");
-    let waiting = await_lock_wait("pg_notify").await;
+    let waiting = await_lock_wait_of(pid).await;
     assert_eq!(waiting, "SELECT pg_notify($1, $2)");
 
     // When

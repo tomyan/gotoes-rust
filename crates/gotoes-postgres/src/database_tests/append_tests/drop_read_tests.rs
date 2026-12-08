@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use super::drop_tests::{
-    await_lock_wait, await_lock_wait_in, drop_append, hold_insert, prepared_statements,
-    spawn_append, table_whose_function_waits,
+    await_lock_wait, await_lock_wait_in, await_lock_wait_of, backend_pid, drop_append, hold_insert,
+    prepared_statements, spawn_append, table_whose_function_waits,
 };
 use super::{AppendTable, test_event};
 use crate::TableName;
@@ -30,8 +30,9 @@ async fn given_an_append_dropped_while_it_reads_the_identity_sequence_then_nothi
     )
     .await;
     let table = Arc::new(table);
+    let pid = backend_pid(&table.client).await;
     let append = spawn_append(&table, "dropped");
-    let waiting = await_lock_wait("pg_get_serial_sequence").await;
+    let waiting = await_lock_wait_of(pid).await;
     assert_eq!(waiting, "SELECT pg_get_serial_sequence($1, 'seq')");
 
     // When
@@ -60,8 +61,9 @@ async fn given_an_append_dropped_while_it_reads_the_primary_key_then_nothing_is_
     let next = table.next_identity_value().await;
     table.insert_gap_marker(next).await;
     let table = Arc::new(table);
+    let pid = backend_pid(&table.client).await;
     let append = spawn_append(&table, "dropped");
-    let waiting = await_lock_wait("pg_constraint").await;
+    let waiting = await_lock_wait_of(pid).await;
     assert!(waiting.starts_with("SELECT conname::text"), "{waiting:?}");
 
     // When
