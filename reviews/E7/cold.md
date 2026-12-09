@@ -1,3 +1,26 @@
+Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Verdict: pass
+
+## Confirm pass (d3441d7)
+
+Each round-1 finding checked against `git diff e7ae6a7 d3441d7` (commits 1d8f970, 8f64dc9, d3441d7).
+
+1. **Order of the reader failure handler's calls.** Resolved. `crates/gotoes-postgres/src/handler.rs` now holds a fair `tokio::sync::Mutex` (`turn`) from before the call is handed to `spawn_blocking` until the call returns. Two callers are therefore served in the order they asked. A caller dropped while it waits, as `close` drops the store's tasks, hands nothing to the blocking pool, so at most the call in progress outlives `close`, as Go's `config.go:34-40` says. When a caller is dropped during its own call, the lock is released while that call still runs. The next caller then hands its call over, and the callback's own `std` mutex makes it wait, so no two calls overlap and the order holds. `handler/tests.rs`, `given_a_call_running_when_a_second_caller_is_dropped_while_it_waits_then_it_makes_no_call`, checks that the second caller waits and, once dropped, makes no call. Its wait for the first call has a 1 s deadline (d3441d7). `TIDY.md` "2026-12-08, slice E7" item 9 records the change.
+2. **The test that depended on timing.** Resolved. The fixed 300 ms sleep in `lift` is gone. `runs_until_ok` (`erasure_tests/health_tests.rs:146-162`) makes runs until the store holds no condition, within `REPORTED`. The new `read_after` likewise repeats a read within `REPORTED`. Under load the four tests of the group, with the handler tests, passed 8 of 8 runs; before the fix they had failed 1 run in 6.
+3. **The method documentation and Go's limit.** Resolved. `postgres_store.rs:253-255` now says that a stream that had already read them (a page from the table, or the event it is delivering) still delivers them, as `erase_aggregate.go:21-23` does.
+4. **The expired erasure's sequence text.** Resolved. The `EraseError` row (`MAPPING.md:1000`) now says "Four texts have no Go form" and lists `failed to erase expired events: the server returned sequence <n>`. It states that the statement runs in autocommit, so the rows are already deleted and none is removed from the buffer, where Go removes them all.
+5. **A refused `BEGIN`.** Resolved. `store/erase.rs` disarms the guard before it returns the `BEGIN` error, so no cancel request is sent and the connection goes back to the pool, as Go's `erase_aggregate.go:48-51` does nothing more than return. The row says so.
+
+No new finding in the answers. 1d8f970 also adds tests asked for by the other reviews (`failure_tests.rs`, `error/erase/tests.rs`, and additions to the buffer, expired, loop, overdue and health tests). It changes no other library code beyond the three items above. No `#[expect]` or `#[allow]` was added.
+
+Gate: `scripts/check full` at d3441d7, three runs on a loaded machine (load average 7 to 11):
+- **Run 1:** exit 1. One test in the `gotoes` crate, which the slice does not touch, hit nextest's 10 s limit (`idempotency::table_tests::..._share_4_of_6`).
+- **Runs 2 and 3:** exit 0, "full gate passed". The test stage took 24.5 s and 26.5 s.
+
+The mutation gate was not run, as instructed.
+
+## Round 1 (e7ae6a7)
+
 Commit: e7ae6a75b8afd721e3a12ca43028c1b5a0536810
 Verdict: fail
 

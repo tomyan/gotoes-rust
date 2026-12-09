@@ -1,13 +1,70 @@
-Commit: e7ae6a75b8afd721e3a12ca43028c1b5a0536810
-Verdict: fail
+Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Verdict: pass
 
-## Scope
+## Confirm pass at d3441d7
+
+I read `git diff e7ae6a7 d3441d7 -- . ':!reviews'`, which covers the changed tests, MAPPING.md's E7 rows and TIDY.md "2026-12-08, slice E7" items 5 and 9. I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 888 tests ran and all 888 passed in 13.0 s. Each round-1 finding is answered. No Go test of the slice is now missing or weakened.
+
+### Finding 1 (missing `historicalNoWaitFill`): answered
+
+`erasure_tests/health_tests.rs::given_a_store_read_only_at_start_when_a_historical_reads_fill_that_does_not_wait_is_accepted_then_the_store_is_ok` has Go's setup:
+- a role read-only by default, then lifted;
+- an append held at S1, then S1+1 committed, then S1+2 rolled back, then S1+3 committed;
+- a historical read after S1.
+
+It asserts everything Go asserts, and in one place more:
+- The read returns exactly `["above-the-held", "above-the-hole"]`. Go checks only that the count is 2.
+- The shared reader's watermark is below the held sequence. `None < Some(since)` matches Go's zero watermark.
+- The store ends with no condition.
+- The health change handler's calls are `[Degraded, Ok]`.
+
+One difference in setup: `read_after` repeats the read while it fails. Go's `lift` sets `SetMaxIdleConns(0)`, so Go never reuses a connection whose session has ended. Rust's `lift` ends the role's sessions instead, so the pool can hand out a dead connection once. The read only has to succeed in the end, and the watermark and states checks still show that a historical read's fill, not the reader's, cleared the start source. I do not count this as a weakening.
+
+### Finding 2 (gap-fill case does not check the handler's calls): answered
+
+`live_tests/health_tests.rs::given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_start_source_clears` now follows Go's order: it holds an append, commits one above it, then rolls the held one back. It now ends with `degraded_then_ok`, which waits for the handler's last call and asserts the calls are `[Degraded, Ok]`, as Go's `changes.states()` check does. The gap-marker assertion is kept.
+
+### Finding 3 (count case weakened): answered
+
+`expired_tests.rs::given_expired_and_unexpired_events_of_an_aggregate_type_then_a_filtered_read_returns_the_unexpired_two` has Go's inputs: three expired and two unexpired events of aggregate type `count-test`, read through a filter on namespace and aggregate type. It expects 2, as Go does.
+
+One small leftover remains. The comment above `given_expired_unexpired_and_permanent_events_then_a_historical_read_returns_all_but_the_expired` still names "count queries exclude expired events" as well. That case now has its own test, so the comment could name only the first case. This does not change any status.
+
+### Finding 4 (comment): answered
+
+The comment in `erasure/aggregate_tests.rs` no longer claims a store-side check. It now says there is no call a store could delete anything in, which matches the MAPPING row.
+
+### TIDY item 5
+
+It now names only `erased_below_persisted_test.go`'s read-only-reader test, which MAPPING gives to slices E5 and E6. Its reason no longer claims that a held append is lacking. It now says the test runs in Go's full sweep only, and that the crate has what it needs to port it. The MAPPING tests row now lists `health_erasure_test.go`'s fourth test as ported in its checkpoint and no-wait fill cases, with the gap-fill case in slice E6's test.
+
+### Other changed tests
+
+Two tests now repeat what Go does once, because Rust's `lift` ends sessions where Go's lets the pool drop idle connections:
+- `erasure_tests/health_tests.rs::given_a_store_read_only_at_start_when_an_erasure_run_succeeds_later_then_writes_refused_clears` makes runs until the store holds no condition (`runs_until_ok`, bounded by `REPORTED`), where Go makes one run after the lift.
+- `read_after`, above, repeats the historical read.
+
+Both tests still assert Go's handler states (`[Degraded, Degraded, Ok]` and `[Degraded, Ok]`), so a failed run or read that changed the health would fail them.
+
+The new tests have no Go test of their own. Each names the Go source or MAPPING row it rests on:
+- `buffer_tests`: the dropped erasure before the `DELETE`'s reply, which rests on decision 7.
+- `failure_tests`: the refused commit; the refused `DELETE` on a pool of one (Go's deferred `Rollback`); a pool that cannot connect (Go's `BeginTx`, MAPPING's `start erase transaction` text).
+- `loop_tests`: one run a minute (`RunExpiredErasure`'s ticker).
+- `overdue_tests`: `lastOverdue` (`eraseExpiredAndReport`).
+- `error/erase/tests.rs`: the unwrapped watermark load error (`erasureOverdue`).
+- `handler/tests.rs`: calls one at a time and in order (`deliverReports`; TIDY item 9).
+- `health/tests/erasure_tests.rs`: `describeErasureOverdue`'s order of the two ages, and `time.RFC3339` written in the time's own offset.
+
+None of them asserts behaviour that Go or an approved row does not support.
+
+## Round 1, at e7ae6a7 (verdict then: fail)
+### Scope
 
 Slice E7 at `e7ae6a7` (branch `slice-E7`, base `ee37aa2`), against Go at `d9c89c7` (`/home/user/gotoes`). I read the Go test files listed in `MAPPING.md` area E, section "Erasure: the erasure loop, `EraseAggregateEvents` and removal from the buffer (slice E7)", last row. I compared each one with the Rust tests in `src/database_tests/live_tests/erasure_tests/`, `src/health/tests/erasure_tests.rs`, `src/erasure/*_tests.rs`, `src/store/lifecycle/tests.rs`, `src/store/erase/tests.rs` and `tests/erase_api.rs`, and with every changed test in `git diff ee37aa2 e7ae6a7`.
 
 I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876 tests ran and all 876 passed in 14.6 s.
 
-## Findings
+### Findings
 
 1. **Missing: `health_erasure_test.go`, `TestHealth_GivenAStoreWhoseConnectionIsReadOnlyAtStart_WhenTheReaderWritesLater_ThenTheAcceptedWriteClearsStart`, case "a historical read's gap fill that does not wait" (`historicalNoWaitFill`).** No Rust test checks it. The MAPPING row and `TIDY.md` "2026-12-08, slice E7" item 5 record it as not ported because "each needs a held append and a read-only reader; a test slice can add them". That is a deferral. It is not an item left out, and it is not a Go construct with no Rust form. The stated obstacle also does not hold. The crate already has a held append: `database_tests::read_tests::hold` / `Held`, which is `pub(super)` in `database_tests` and is used by `public_store_tests.rs`. This slice adds `read_only_by_default_role` and `lift` in `erasure_tests/health_tests.rs`. The behaviour under test is built: `store/contiguity.rs`'s `fill` calls `write_accepted(WriteSource::Fill)` after a no-wait fill, as Go's `fillGapWithoutWaiting` does (`gap_fill.go:86`). Go asserts that the handler's states are `[Degraded, OK]` and that the shared reader's watermark is still below the held sequence, so that the historical read's fill is what cleared the start source.
 
@@ -17,16 +74,16 @@ I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876
 
 4. **Comment that is not true (not a status change).** `src/erasure/aggregate_tests.rs`, above `given_one_parameter_empty_then_no_scope_is_made_and_there_is_no_statement`, says: "That nothing is deleted is checked against the store in `database_tests::erasure_tests`." No test there or anywhere else does this. The MAPPING row's reason is a different one: no empty scope can be made, so there is no call and nothing can be deleted. That reason covers the Go test's "nothing is deleted" half. The comment should say the same.
 
-## Go tests and their status
+### Go tests and their status
 
-### `buffer_erase_test.go`
+#### `buffer_erase_test.go`
 
 | Go test | Status |
 |---|---|
 | `TestEraseAggregateEvents_GivenTheReadersReadOfTheRowsHasRun_WhenTheEraseCommitsBeforeTheReaderTakesThem_ThenNoStreamReceivesThem` | ported: `buffer_tests::given_the_readers_read_of_the_rows_has_run_when_the_erasure_commits_before_the_reader_takes_them_then_no_stream_receives_them` (same count, next sequence and entry count; the pausing proxy is `PausingRelay`) |
 | `TestEraseAggregateEvents_GivenStartsPrefillHasRun_WhenTheEraseCommitsBeforeStartTakesTheRows_ThenTheBufferNeverHoldsThem` | ported: `buffer_tests::given_the_prefill_has_run_when_the_erasure_commits_before_start_takes_the_rows_then_the_buffer_never_holds_them` (`held == kept..=kept` covers Go's `Entries` and `OldestSeq`) |
 
-### `erase_aggregate_test.go`
+#### `erase_aggregate_test.go`
 
 | Go test | Status |
 |---|---|
@@ -37,7 +94,7 @@ I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876
 | `TestPostgresEraseAggregateEventsReturnsZeroWhenNothingMatches` | ported: `aggregate_tests::given_no_event_of_the_aggregate_when_erased_then_none_is_deleted_and_the_count_is_zero` |
 | `TestPostgresEraseAggregateEvents_GivenALiveStreamBehindTheErasure_ThenTheErasedEventsAreNotDeliveredFromTheBuffer` | ported: `aggregate_tests::given_a_live_stream_behind_the_erasure_then_the_erased_events_are_not_delivered_from_the_buffer` |
 
-### `erasure_test.go`
+#### `erasure_test.go`
 
 | Go test | Status |
 |---|---|
@@ -46,7 +103,7 @@ I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876
 | `TestEraseExpiredEvents` / "returns zero when no expired events" | ported: `expired_tests::given_only_an_unexpired_event_then_none_is_erased` |
 | `TestEraseExpiredEvents_GivenAnExpiredEventExpressedInANonUTCLocation_WhenReadAndErased_ThenBothUseTheSameInstant` | ported: `expired_tests::given_an_expiry_written_nine_hours_from_utc_then_the_read_hides_it_and_the_erasure_deletes_it` |
 
-### `erasure_run_test.go`
+#### `erasure_run_test.go`
 
 | Go test | Status |
 |---|---|
@@ -55,7 +112,7 @@ I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876
 | `TestEraseExpiredEvents_GivenAnExpiredEventInTheBuffer_ThenItIsDroppedFromTheBuffer` | ported: `expired_tests::given_an_expired_event_in_the_buffer_when_it_is_erased_then_it_is_dropped_from_the_buffer` |
 | `TestEraseExpiredEvents_GivenABatchSizeBelowOne_ThenItIsRefusedNamingIt` | ported: `expired_tests::given_a_batch_size_below_one_then_the_erasure_is_refused_naming_it_and_nothing_is_erased` (0 and -1; Go's zero count is the `Err`) |
 
-### `erasure_run_failure_test.go`
+#### `erasure_run_failure_test.go`
 
 | Go test | Status |
 |---|---|
@@ -63,7 +120,7 @@ I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres`: 876
 | `TestErasureRun_GivenTheReaderStoppedUnrecoverably_WhenARunFails_ThenItIsStillReported` | ported: `run_failure_tests::given_the_reader_stopped_on_a_dropped_table_when_a_run_fails_then_it_is_still_reported` |
 | `TestErasureRun_GivenARunCutShortByItsContext_ThenNothingIsReported` | ported: `run_failure_tests::given_runs_waiting_on_a_locked_row_when_they_are_dropped_then_nothing_is_reported`. Go repeats 10 times and Rust 3 times. Go repeats only because a report can race the context's cancellation; a dropped Rust future cannot report, so I do not count the lower number as a weakening |
 
-### `erasure_overdue_test.go`
+#### `erasure_overdue_test.go`
 
 The log level is read from `ReaderFailure::log_level`, as the MAPPING row records (decision 3).
 
@@ -74,7 +131,7 @@ The log level is read from `ReaderFailure::log_level`, as the MAPPING row record
 | `TestErasureRun_GivenABackfilledRowOverAnHourOverdueThatAWritableStoreErasesBetweenTwoFailedRuns_ThenNothingIsLoggedAtError` | ported: `overdue_tests::given_a_row_over_an_hour_overdue_that_another_store_erases_between_two_failed_runs_then_neither_is_at_error` |
 | `TestErasureRun_GivenAReadOnlyStoreWhoseRowsAWritableStoreErases_ThenNoRowIsOverdueAndNothingIsLoggedAtError` | ported: `overdue_tests::given_a_read_only_store_whose_rows_another_store_erased_then_no_row_is_overdue_and_the_failure_is_at_warn` |
 
-### `erasure_loop_sweep_test.go`
+#### `erasure_loop_sweep_test.go`
 
 | Go test | Status |
 |---|---|
@@ -84,7 +141,7 @@ The log level is read from `ReaderFailure::log_level`, as the MAPPING row record
 | `TestErasureLoop_GivenAQuietTableWithFewerThanACheckpointIntervalOfEvents_WhenTwoMinutesPassAfterStart_ThenAnExpiredEventIsDeleted` | ported: `loop_tests::given_a_quiet_table_with_no_checkpoint_when_two_minutes_pass_then_an_expired_event_is_deleted` |
 | `TestCheckpointByTime_GivenThreeStoresOnATableAppendedToEveryTwoSeconds_*` | not applicable: the MAPPING row assigns it to slice E4 |
 
-### `health_erasure_test.go`
+#### `health_erasure_test.go`
 
 | Go test | Status |
 |---|---|
@@ -95,14 +152,14 @@ The log level is read from `ReaderFailure::log_level`, as the MAPPING row record
 | same / "a watermark checkpoint" | ported: `erasure_tests::health_tests::given_a_store_read_only_at_start_when_its_reader_records_a_checkpoint_later_then_the_store_is_ok` |
 | same / "a historical read's gap fill that does not wait" | **missing** (finding 1) |
 
-### Internal health tests
+#### Internal health tests
 
 | Go test | Status |
 |---|---|
 | `health_log_agreement_internal_test.go`: `TestHealthAndDefaultLog_GivenTheSameFailedErasureRun_ThenErasureOverdueHoldsExactlyWhenTheRunIsLoggedAtError` (6 cases) | ported: `health/tests/erasure_tests.rs::given_the_same_failed_erasure_run_then_erasure_overdue_holds_exactly_when_it_is_logged_at_error`. All six cases are there; Go's zero `previous` is `None`. Go's attempt 2 is 1 here, and neither rule reads the attempt (`health_evaluate.go:157`) |
 | `health_tracker_internal_test.go`: `TestHealthTracker_GivenBothReaderProblemsAndErasureOverdue_ThenReasonsAreOrderedByConditionAndReaderFailingIsSinceTheEarlierProblem` | ported: `health/tests/erasure_tests.rs::given_both_reader_problems_and_erasure_overdue_then_reasons_are_ordered_by_condition`, on the inputs and evaluation the tracker uses (order, `since` of the earlier problem, detail; same 10 min and 6 min offsets) |
 
-### Other files
+#### Other files
 
 | Go test | Status |
 |---|---|
@@ -114,14 +171,14 @@ The log level is read from `ReaderFailure::log_level`, as the MAPPING row record
 | same / "event with erasure config - future implementation" | not applicable: `t.Skip` in Go; the MAPPING row says "its one test that runs" |
 | `watermark_persistence_test.go`: `TestWatermark_GivenAnEventErasedBelowTheWatermark_WhenHistoryIsRead_ThenTheHoleIsNotCheckedAgain` | ported: `read_tests::watermark_read_tests::given_an_event_erased_below_the_watermark_when_read_then_the_hole_is_not_filled`, which now erases with `erase_aggregate_events` and asserts the count of 1 |
 
-## Changed tests that existed before
+### Changed tests that existed before
 
 - `erasure/aggregate_tests.rs`: `given_each_refusal_then_its_text_is_gos` and `given_several_parameters_empty_then_the_first_in_gos_order_is_named` are removed together with `erasure::scope`. Nothing is lost: `gotoes/src/erase_scope/tests.rs` (slice A8) checks the same texts and the first-empty order, and `golden_tests.rs` still checks all 15 refused combinations against Go's texts through `EraseScope::new`.
 - `golden_tests.rs` and `expired_tests.rs` (unit): only the type of the refusal changed; the assertions are unchanged.
 - `live_tests.rs::back_offs` no longer counts the 60 s delay (`TIDY.md` item 3). No caller expects a 60 s back-off; the callers ask for 1 s and 2 s.
 - `live_tests::health_tests::given_checkpoints_refused_for_want_of_insert_...` grants DELETE so that the loop's runs succeed. Its assertions are unchanged (`TIDY.md` item 3).
 
-## Rust tests with no Go test
+### Rust tests with no Go test
 
 Each of these is supported by a MAPPING row or by Go source:
 
@@ -134,6 +191,6 @@ Each of these is supported by a MAPPING row or by Go source:
 - `health/tests/erasure_tests.rs`: `given_alerting_runs_then_a_run_that_is_not_...` (`recordErasureRun`), `given_erasure_overdue_and_refusals_when_a_run_succeeds_then_all_three_clear` (`endProblem(problemErasure)`), `given_an_unknown_age_then_the_detail_names_since_...` (`describeErasureOverdue`, RFC 3339, the MAPPING row's UTC note), `given_durations_then_they_are_written_as_go_writes_them_...` (`time.Duration.Round(time.Second).String()`).
 - `run_failure_tests::given_the_reader_stopped_on_a_dropped_table_...` adds `ErasureOverdue::Unknown` and the joined text `measure the oldest row due for erasure: ` (`shared_reader_erasure.go:74`, `errors.Join`'s newline). `overdue_tests::given_a_read_only_store_whose_rows_...` adds SQLSTATE 25006, which is what a read-only session returns.
 
-## Outside this slice
+### Outside this slice
 
 `TIDY.md` item 5 also records that `erased_below_persisted_test.go`'s `..._GivenAReadOnlyReaderBehindAnErasureBelowThePersistedWatermark_*` is not ported. MAPPING gives it to slices E5 and E6, so I have not counted it here. The reason given for it, the lack of a held append, does not hold for that test either.
