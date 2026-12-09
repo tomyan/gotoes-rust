@@ -51,7 +51,13 @@ async fn given_a_call_running_when_a_second_caller_is_dropped_while_it_waits_the
         let slot = Arc::clone(&slot);
         async move { slot.call(1).await }
     });
-    first_started.recv().await.expect("the first call starts");
+    // A second is far above the hop to the blocking pool, and fails well
+    // inside the 10 s a test has.
+    let started = tokio::time::timeout(std::time::Duration::from_secs(1), first_started.recv());
+    assert!(
+        started.await.is_ok_and(|started| started.is_some()),
+        "the first call starts"
+    );
 
     let second = tokio::time::timeout(std::time::Duration::from_millis(50), slot.call(2)).await;
     assert!(second.is_err(), "the second caller waits for its turn");
