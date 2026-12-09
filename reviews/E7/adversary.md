@@ -1,7 +1,13 @@
-Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Commit: d6a64479ac1f834736e671af6927b6d86438f469
 Verdict: capped
 
 # Slice E7: test adversary
+
+## Confirm at the merge (commit d6a64479ac1f834736e671af6927b6d86438f469)
+
+d6a6447 merges origin/main (cac7642) into slice-E7 at 5cb6e52. `git diff 5cb6e52 d6a6447` changes only `PLAN.md` (founder decision 73, one line) and one line of `TIDY.md` (item 6 of the factoring review 043d866). Between d3441d7, the commit of round 2, and d6a6447, nothing under `crates/`, `scripts/` or `.config/` changes, nor `Cargo.toml`, `Cargo.lock` or `clippy.toml` (`git diff --quiet` exits 0). Only `PLAN.md`, `TIDY.md` and the files in `reviews/E7/` differ.
+
+The code and tests are byte for byte those of round 2, so its results stand, and I did not run them again. Six variants still pass: m39 (class (b)) and n2, n3, n4, n5 and n6 (class (a)), each with the test that would refuse it. `TIDY.md` "2026-12-08, slice E7" item 10 lists the same six with the same classes and tests. The verdict stays `capped`.
 
 ## Round 2 (commit d3441d70a874b1c3d15fdb5fbadd979f1fb7c419)
 

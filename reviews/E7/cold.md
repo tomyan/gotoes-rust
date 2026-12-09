@@ -1,7 +1,21 @@
-Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Commit: d6a64479ac1f834736e671af6927b6d86438f469
 Verdict: pass
 
+## Confirm pass at the merge (d6a6447)
+
+d6a6447 merges origin/main (cac7642) into slice-E7 at 5cb6e52.
+
+- `git diff d3441d7 d6a6447 -- crates scripts Cargo.toml Cargo.lock clippy.toml` is empty: the code, tests and gate scripts are those of d3441d7, which the confirm pass below passed.
+- `git diff 5cb6e52 d6a6447` touches only `PLAN.md` and `TIDY.md`. `PLAN.md` gains founder decision 73 (store-generic tests and `next_within` in `gotoes-testkit`). `TIDY.md`'s "factoring review 043d866" entry 6 is marked decided. Neither touches slice E7's rows or code.
+- Between d3441d7 and 5cb6e52 there are only review records (`reviews/E7/*`) and a new `TIDY.md` "2026-12-08, slice E7" item 10, which lists the adversary's survivors (tests not yet written). It changes no row, no code and nothing this review passed. `MAPPING.md` is unchanged since d3441d7.
+
+Gate: not run at the merge, as instructed. There is no code change from d3441d7, where `scripts/check full` passed (below) and the deep gate passed.
+
+
 ## Confirm pass (d3441d7)
+
+Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Verdict: pass
 
 Each round-1 finding checked against `git diff e7ae6a7 d3441d7` (commits 1d8f970, 8f64dc9, d3441d7).
 

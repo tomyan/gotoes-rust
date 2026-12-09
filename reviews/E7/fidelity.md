@@ -1,5 +1,22 @@
-Commit: d3441d70a874b1c3d15fdb5fbadd979f1fb7c419
+Commit: d6a64479ac1f834736e671af6927b6d86438f469
 Verdict: pass
+
+## Confirm pass at the merge (d6a6447)
+
+`d6a6447` merges origin/main (`cac7642`) into slice-E7 at `5cb6e52`. I compared it with `d3441d7`, the commit my last pass covered.
+
+`git diff --stat d3441d7 d6a6447 -- crates` is empty, so no code or test in any crate has changed since that pass. Outside the crates, the changes are:
+- `PLAN.md` gains founder decision 73 (store-generic tests and `next_within` in the kit).
+- `TIDY.md`'s factoring entry 6 is marked decided.
+- `TIDY.md` "2026-12-08, slice E7" gains item 10, the adversary's capped survivors.
+- `reviews/E7/` changes.
+
+Item 10 names the error texts of the expired erasure and of the overdue measurement, and the commit task's discard. None of the Go test files of this slice asserts any of those texts. I searched them for `failed to erase`, `erase expired events: `, `read the oldest expiry`, `measure the oldest`, `start erase transaction` and `commit erase` and found none. So item 10 records no lost or weakened Go test.
+
+`MAPPING.md` is unchanged since `d3441d7`.
+
+I ran `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-postgres` at `d6a6447`: 888 tests ran and all 888 passed. The verdict for `d3441d7` stands.
+
 
 ## Confirm pass at d3441d7
 
