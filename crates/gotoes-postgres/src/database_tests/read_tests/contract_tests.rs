@@ -1,22 +1,14 @@
 //! The historical cases of Go's stream ordering contract
 //! (`internal/testutil/stream_ordering_contract.go` and its case files at
-//! d9c89c7), on the store. The live cases are slice E5's. Each test names
-//! its Go case.
+//! d9c89c7), on the store, that hold an append in flight or reach the
+//! table, which the test kit cannot. The kit's `assert_stream_ordering`
+//! runs the others on the store (`kit_tests.rs`); the live cases are
+//! `live_tests/ordering_tests.rs`. Each test names its Go case.
 
 use gotoes::{EventStore, QueryOptions, Start, StoreError, StoreErrorKind};
 
 use super::{ReadTable, WAIT, WINDOW, ids_of, ids_or_error, seq, snapshot_ids};
 use crate::database_tests::poll_next;
-
-// Go: runHistoricalOrderingCases, "Given more events than one page, when
-// queried historically, then every event is returned once in sequence
-// order"
-#[tokio::test]
-async fn given_more_events_than_one_page_when_read_then_each_is_returned_once_in_order() {
-    let table = ReadTable::new().await;
-    let want = table.append_many("page", 250).await;
-    assert_eq!(table.ids(Vec::new(), QueryOptions::default()).await, want);
-}
 
 // Go: runHistoricalOrderingCases, "Given an append in flight at a page
 // boundary, when queried historically, then the query waits for it and
