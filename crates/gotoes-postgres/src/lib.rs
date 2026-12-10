@@ -48,6 +48,7 @@ mod connector;
 mod database_tests;
 mod default_owner;
 mod driver_error;
+mod endpoint;
 #[cfg_attr(
     not(test),
     expect(
@@ -57,13 +58,6 @@ mod driver_error;
 )]
 mod erasure;
 mod error;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod error_class;
 mod event_row;
 #[cfg_attr(
@@ -127,7 +121,9 @@ pub use buffer::DEFAULT_BUFFER_BYTES;
 pub use buffer::stats::BufferStats;
 use connection_source::ConnectionSource;
 pub use default_owner::{DefaultOwner, EmptyOwner};
-pub use error::{AppendError, EraseError, Error, ReadError, StartError, StartStep};
+pub use error::{
+    AppendError, EraseError, Error, PrimaryUnavailable, ReadError, StartError, StartStep,
+};
 pub use log_level::LogLevel;
 pub use postgres_store::{PostgresStore, PostgresStoreBuilder, QueryStream};
 pub use reader_failure::{

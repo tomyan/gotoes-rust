@@ -68,7 +68,7 @@ fn failed_with(condition: HealthCondition, since: Timestamp, detail: &str) -> He
 }
 
 /// One reason per condition that holds at `now`. Go: `heldReasons`, less
-/// the endpoint, replica and missed-read conditions.
+/// the replica and missed-read conditions.
 fn held_reasons(inputs: &HealthInputs, now: Timestamp) -> Vec<HealthReason> {
     let held = [
         (HealthCondition::ReaderStopped, inputs.stopped.clone()),
@@ -81,6 +81,14 @@ fn held_reasons(inputs: &HealthInputs, now: Timestamp) -> Vec<HealthReason> {
             inputs.erasure_overdue.clone(),
         ),
         (HealthCondition::WritesRefused, writes_refused(inputs)),
+        (
+            HealthCondition::PrimaryUnreachable,
+            inputs.endpoint_reason(false),
+        ),
+        (
+            HealthCondition::EndpointCheckFailed,
+            inputs.endpoint_reason(true),
+        ),
         (HealthCondition::HoleOpen, hole_open(inputs, now.monotonic)),
         (
             HealthCondition::CheckpointsNotAdvancing,

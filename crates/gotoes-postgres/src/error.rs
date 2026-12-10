@@ -3,6 +3,7 @@
 
 mod append;
 pub(crate) mod erase;
+pub(crate) mod primary;
 pub(crate) mod read;
 mod start;
 
@@ -16,6 +17,7 @@ use gotoes::{
 use crate::{ApplySchemaError, EmptyOwner, TableNameError};
 pub use append::AppendError;
 pub use erase::EraseError;
+pub use primary::PrimaryUnavailable;
 pub use read::ReadError;
 pub use start::{StartError, StartStep};
 
@@ -81,6 +83,15 @@ pub enum Error {
     Start(StartError),
     /// An erasure failed.
     Erase(EraseError),
+    /// A call that needs the primary, refused because it has been down
+    /// since `start`. Go: an error wrapping `ErrPrimaryUnavailable`.
+    PrimaryUnavailable(PrimaryUnavailable),
+}
+
+impl From<PrimaryUnavailable> for Error {
+    fn from(error: PrimaryUnavailable) -> Self {
+        Self::PrimaryUnavailable(error)
+    }
 }
 
 impl From<ReadError> for Error {
@@ -149,6 +160,7 @@ impl Error {
             Self::Read(error) => Some(error),
             Self::Start(error) => Some(error),
             Self::Erase(error) => Some(error),
+            Self::PrimaryUnavailable(error) => Some(error),
             Self::StoreNotStarted | Self::StoreClosed | Self::StreamClosed => None,
         }
     }

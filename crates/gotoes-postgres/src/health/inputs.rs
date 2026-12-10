@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 pub(crate) use super::conditions::{Hole, Lag};
 use super::details::{erasure_overdue, first_failure, sqlstate_of};
+use super::endpoint::EndpointDown;
 use crate::error_class::{ErrorFacts, is_write_refusal};
 use crate::reader_error_log::erasure_overdue_alerting;
 use crate::reader_problem::Timestamp;
@@ -62,8 +63,8 @@ pub(crate) struct Tracked {
     pub(crate) detail: String,
 }
 
-/// Everything the evaluation reads. Go: `healthInputs`, less the endpoint,
-/// replica and missed-read inputs (slice E8, phase G).
+/// Everything the evaluation reads. Go: `healthInputs`, less the replica
+/// and missed-read inputs (phase G).
 #[derive(Debug, Clone)]
 pub(crate) struct HealthInputs {
     pub(crate) phase: Phase,
@@ -82,6 +83,8 @@ pub(crate) struct HealthInputs {
     pub(crate) lag: Option<Lag>,
     /// The unrecoverable failure that ended the reader.
     pub(crate) stopped: Option<Tracked>,
+    /// The endpoint while it is down. Go: `unreachable`.
+    pub(crate) endpoint_down: Option<EndpointDown>,
 }
 
 /// The problem an attempt at `step` belongs to. Go: `problemOf`.
@@ -145,6 +148,7 @@ impl HealthInputs {
             hole: None,
             lag: None,
             stopped: None,
+            endpoint_down: None,
         }
     }
 

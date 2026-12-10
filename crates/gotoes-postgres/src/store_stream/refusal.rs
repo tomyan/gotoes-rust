@@ -1,6 +1,6 @@
 //! Why a query was refused before its stream read anything.
 
-use crate::{Error, ReadError};
+use crate::{Error, PrimaryUnavailable, ReadError};
 
 /// Why a query was refused, from which each item's error is made.
 #[derive(Debug, Clone)]
@@ -13,6 +13,8 @@ pub(crate) enum Refusal {
     NotSupported(&'static str),
     /// A read the query made before it returned failed.
     Read(ReadError),
+    /// A historical query while the primary is down.
+    PrimaryUnavailable(PrimaryUnavailable),
 }
 
 impl Refusal {
@@ -24,6 +26,7 @@ impl Refusal {
                 Error::NotSupported(gotoes::NotSupported::new(*operation))
             }
             Self::Read(error) => Error::Read(error.clone()),
+            Self::PrimaryUnavailable(error) => Error::PrimaryUnavailable(error.clone()),
         }
     }
 }

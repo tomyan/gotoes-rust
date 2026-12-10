@@ -54,6 +54,10 @@ pub(crate) struct SharedReader {
     /// Sent each time the watermark moves or the reader ends. Go: `moved`,
     /// closed and replaced on each move.
     moved: watch::Sender<()>,
+    /// True once the reader's start has run: at `start`, or, when the
+    /// endpoint was down then, once it is up and the reader has started.
+    /// Go: `ready`.
+    ready: watch::Sender<bool>,
 }
 
 impl SharedReader {
@@ -66,6 +70,31 @@ impl SharedReader {
                 failure: None,
             }),
             moved: watch::Sender::new(()),
+            ready: watch::Sender::new(false),
+        }
+    }
+
+    /// Marks the reader's start as run. Go: `close(r.ready)`.
+    pub(crate) fn mark_ready(&self) {
+        self.ready.send_replace(true);
+    }
+
+    /// Whether the reader's start has run. Go: `isReady`.
+    pub(crate) fn is_ready(&self) -> bool {
+        *self.ready.borrow()
+    }
+
+    /// Returns once the reader's start has run, or the reader has ended.
+    /// Go: `awaitReady`, whose context is the caller's future.
+    pub(crate) async fn await_ready(&self) {
+        let mut ready = self.ready.subscribe();
+        let mut moved = self.subscribe();
+        while !*ready.borrow_and_update() && self.failed().is_none() {
+            // Both senders live as long as `self`, which this borrows.
+            tokio::select! {
+                _ = ready.changed() => {}
+                _ = moved.changed() => {}
+            }
         }
     }
 

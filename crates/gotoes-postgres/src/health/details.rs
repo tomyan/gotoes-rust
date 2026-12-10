@@ -1,7 +1,7 @@
 //! The details of a store's health reasons: a sentence naming the source
 //! and the SQLSTATE where there is one, built once, when the input is first
-//! recorded. Go: `describeFirstFailure` and `describeSQLState`
-//! (`health_details.go`) at commit d9c89c7.
+//! recorded. Go: `describeFirstFailure`, `describeSQLState` and
+//! `describeCause` (`health_details.go`) at commit d9c89c7.
 
 use std::time::Duration;
 
@@ -28,6 +28,12 @@ pub(crate) fn sqlstate_of(cause: &ReaderFailureCause) -> String {
     cause
         .sqlstate()
         .map_or_else(|| cause.to_string(), |code| sqlstate_text(code.code()))
+}
+
+/// An endpoint's cause of being down, or `not reached` when none was
+/// recorded. Go: `describeCause`.
+pub(crate) fn cause(cause: Option<&dyn std::fmt::Display>) -> String {
+    cause.map_or_else(|| "not reached".to_owned(), ToString::to_string)
 }
 
 /// `SQLSTATE <code>`, as Go names a refusal.
@@ -82,7 +88,7 @@ pub(crate) fn go_seconds(duration: Duration) -> String {
 
 /// `time` as Go's `time.RFC3339` layout writes it: to the second, with
 /// `Z` for UTC and the offset otherwise.
-fn rfc3339(time: OffsetDateTime) -> String {
+pub(crate) fn rfc3339(time: OffsetDateTime) -> String {
     let offset = time.offset();
     let zone = if offset.is_utc() {
         "Z".to_owned()

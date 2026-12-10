@@ -17,6 +17,7 @@ use crate::append::{
     AppendError as Failure, Appended, Appender, Cached, Duplicate, NotifyFailure as Notified,
     PrepareRefusal, prepare_batch,
 };
+use crate::error::primary::Purpose;
 use crate::{AppendError, ConnectionSource, Error, NotifyFailure, Warning};
 
 /// How many times an append's statement runs while a gap marker takes one
@@ -50,7 +51,10 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     where
         P: Payload + Send + 'static,
     {
-        let seqs = self.add_event_batch(EventBatch::from(params)).await?;
+        self.refuse_while_down(Purpose::Write("AddEvent"))?;
+        let seqs = self
+            .append_events(EventBatch::from(params), Attempts::UntilKept)
+            .await?;
         // A stored batch of one has one sequence: the append refuses a
         // result with fewer rows than events.
         seqs.into_iter().next().ok_or_else(|| {
@@ -82,6 +86,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// the first event, by position, whose key is stored or repeated
     /// earlier in the batch; [`Error::Append`] for any other failure.
     pub(crate) async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
+        self.refuse_while_down(Purpose::Write("AddEventBatch"))?;
         self.append_events(batch, Attempts::UntilKept).await
     }
 

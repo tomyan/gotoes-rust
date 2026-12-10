@@ -11,6 +11,7 @@ use std::time::Instant;
 use gotoes::{Health, HealthState, Seq};
 use tokio::sync::Notify;
 
+use super::endpoint::EndpointDown;
 use super::evaluate::{evaluate_health, next_threshold_crossing};
 use super::inputs::{HealthInputs, Phase, ProblemKind, WriteSource};
 use crate::ReaderFailure;
@@ -110,6 +111,7 @@ impl HealthTracker {
     pub(crate) fn start(
         &self,
         refused_at_start: Option<String>,
+        down: Option<EndpointDown>,
         now: Timestamp,
     ) -> Option<Started> {
         let mut state = self.lock();
@@ -117,6 +119,9 @@ impl HealthTracker {
             return None;
         }
         state.inputs.begin(refused_at_start, now);
+        if let Some(down) = down {
+            state.inputs.record_down(down);
+        }
         state.publish(now);
         let delivered = (state.published.state == HealthState::Ok).then(|| state.published.clone());
         drop(state);
@@ -236,6 +241,19 @@ impl HealthTracker {
         self.update(now, |inputs| {
             inputs.observe_checkpoint_lag(watermark, persisted, now)
         });
+    }
+
+    /// The endpoint down after an attempt that did not reach it, or that
+    /// reached it and failed a check. Go: `endpointDown` and
+    /// `endpointCheckFailed`.
+    pub(crate) fn endpoint_down(&self, down: EndpointDown, now: Timestamp) {
+        self.update(now, |inputs| inputs.record_down(down));
+    }
+
+    /// The endpoint up, with the refusal of writes its checks found. Go:
+    /// `endpointUp`.
+    pub(crate) fn endpoint_up(&self, refusal: Option<String>, now: Timestamp) {
+        self.update(now, |inputs| inputs.record_reachable(refusal, now));
     }
 
     /// The unrecoverable failure that ended the reader. Go: `readerStopped`.

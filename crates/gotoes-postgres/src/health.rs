@@ -6,6 +6,7 @@
 
 mod conditions;
 pub(crate) mod details;
+pub(crate) mod endpoint;
 pub(crate) mod evaluate;
 pub(crate) mod inputs;
 mod tracker;

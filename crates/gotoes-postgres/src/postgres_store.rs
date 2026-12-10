@@ -13,6 +13,7 @@ use gotoes::{
     Filter, Payload, QueryOptions, Seq, SnapshotError, SystemClock,
 };
 
+use crate::error::primary::Purpose;
 use crate::store::Store;
 use crate::{BufferStats, DefaultOwner, Error, StartError, Warning};
 
@@ -264,6 +265,8 @@ impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
     /// [`Error::Erase`] when the transaction does not start, the `DELETE`
     /// fails or the commit fails.
     async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
+        self.core
+            .refuse_while_down(Purpose::Write("EraseAggregateEvents"))?;
         Ok(self.core.erase_aggregate_events(scope).await?)
     }
 }

@@ -174,6 +174,24 @@ fn given_the_error_types_then_each_is_a_store_error_an_application_can_send_and_
     assert_error_type::<gotoes_postgres::ApplySchemaError>();
     assert_error_type::<gotoes_postgres::TableNameError>();
     assert_error_type::<gotoes_postgres::Error>();
+    assert_error_type::<gotoes_postgres::PrimaryUnavailable>();
+    assert_shared_type::<gotoes_postgres::PrimaryUnavailable>();
+}
+
+/// The refusal a caller matches while the store's primary is down.
+fn primary_down(error: &Error) -> Option<&gotoes_postgres::PrimaryUnavailable> {
+    match error {
+        Error::PrimaryUnavailable(refused) => Some(refused),
+        _ => None,
+    }
+}
+
+#[test]
+fn given_only_public_items_then_a_primary_down_refusal_can_be_matched_and_converted() {
+    fn converted(refused: gotoes_postgres::PrimaryUnavailable) -> Error {
+        Error::from(refused)
+    }
+    let _ = (primary_down, converted);
 }
 
 fn assert_name_type<

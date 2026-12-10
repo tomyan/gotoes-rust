@@ -75,6 +75,9 @@ pub(crate) enum ReadFailure {
     },
     /// The snapshot of a snapshot append did not read.
     Snapshot(Box<crate::Error>),
+    /// The persisted watermark that bounds a live stream opened while the
+    /// reader is starting did not load.
+    OpenBound(WatermarkLoadError),
 }
 
 impl ReadError {
@@ -129,6 +132,22 @@ fn chain_text(error: &(dyn StdError + 'static)) -> String {
     text
 }
 
+/// The text of a source's failure to give a connection: the server's
+/// message when the server refused it, as Go's `database/sql` returns
+/// lib/pq's error; otherwise the source's own text.
+fn connection_text(source: &(dyn StdError + 'static)) -> String {
+    let mut cause = Some(source);
+    while let Some(next) = cause {
+        if let Some(driver) = next.downcast_ref::<tokio_postgres::Error>()
+            && driver.as_db_error().is_some()
+        {
+            return cause_text(driver);
+        }
+        cause = next.source();
+    }
+    source.to_string()
+}
+
 /// `context: cause`, or `cause` alone when `context` is empty.
 fn with_context(formatter: &mut fmt::Formatter<'_>, context: &str, cause: &str) -> fmt::Result {
     if context.is_empty() {
@@ -148,9 +167,10 @@ impl fmt::Display for ReadError {
             ReadFailure::Scan { context, source } => {
                 with_context(formatter, context, &chain_text(&**source))
             }
-            // A source's error writes its cause itself, as deadpool's does.
+            // A source's error writes its cause itself, as deadpool's does,
+            // but a server's refusal is written as lib/pq writes it.
             ReadFailure::Connection { context, source } => {
-                with_context(formatter, context, &source.to_string())
+                with_context(formatter, context, &connection_text(&**source))
             }
             ReadFailure::Fill(error) => fmt::Display::fmt(error, formatter),
             ReadFailure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),
@@ -161,6 +181,11 @@ impl fmt::Display for ReadError {
                 "timeout waiting for sequence {seq} to become visible on primary"
             ),
             ReadFailure::Snapshot(error) => write!(formatter, "read snapshot events: {error}"),
+            ReadFailure::OpenBound(error) => write!(
+                formatter,
+                "read the persisted watermark of {} for a live stream opened while the reader is starting: {error}",
+                crate::endpoint::PRIMARY
+            ),
             ReadFailure::NoReply { deadline } => {
                 write!(formatter, "no reply within {}s", deadline.as_secs())
             }
@@ -189,6 +214,7 @@ impl StdError for ReadError {
             ReadFailure::Checkpoint(error) => error.source(),
             ReadFailure::Catalogue(error) => error.source(),
             ReadFailure::Snapshot(error) => Some(&**error),
+            ReadFailure::OpenBound(error) => Some(error),
             ReadFailure::Timeout { .. } | ReadFailure::NoReply { .. } => None,
             ReadFailure::ReaderStopped { source, .. } => Some(source),
         }
@@ -218,6 +244,12 @@ impl ReadError {
             ReadFailure::WatermarkLoad(WatermarkLoadError::Malformed(_))
                 | ReadFailure::Checkpoint(CheckpointError::Load(WatermarkLoadError::Malformed(_)))
         )
+    }
+
+    /// Whether no reply came within the deadline of a check. Go:
+    /// `errNoReply`.
+    pub(crate) fn is_no_reply(&self) -> bool {
+        matches!(&*self.0, ReadFailure::NoReply { .. })
     }
 
     /// The step of an advance this failure came from: the fill for a gap

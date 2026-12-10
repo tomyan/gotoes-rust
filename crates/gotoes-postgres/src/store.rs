@@ -10,11 +10,13 @@ mod append;
 mod cancel;
 mod construct;
 mod contiguity;
+mod endpoint;
 mod erase;
 pub(crate) mod erasure_loop;
 mod failure;
 mod health;
 mod lifecycle;
+mod listening;
 mod read;
 mod reader;
 mod refusals;
@@ -39,6 +41,7 @@ use gotoes::{Health, SystemClock};
 
 use crate::append::AppendCatalogue;
 use crate::connector::Connector;
+use crate::endpoint::Endpoint;
 use crate::handler::Handler;
 use crate::health::HealthTracker;
 use crate::persisted_watermark::PersistedWatermark;
@@ -116,6 +119,9 @@ struct Shared {
     live: Live,
     /// The store's health. Go: `health`.
     health: HealthTracker,
+    /// Whether the store's one endpoint is up. Go: the primary's
+    /// `reach`.
+    endpoint: Endpoint,
     /// Where the reader's failures go. Go: `onReaderError`.
     reader_failure_handler: Handler<ReaderFailure>,
     /// Where changes of the store's health go. Go: `onHealthChange`.
@@ -131,6 +137,7 @@ impl Shared {
             checkpoint_refusal_warned: AtomicBool::default(),
             live: Live::default(),
             health: HealthTracker::new(created_at),
+            endpoint: Endpoint::default(),
             reader_failure_handler: Handler::default(),
             health_change_handler: Handler::default(),
         }
