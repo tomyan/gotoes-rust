@@ -263,6 +263,7 @@ impl EventStore for FaultyStore {
                 .id
                 .as_deref()
                 .is_some_and(|id| id.starts_with(prefix)),
+            Fault::RefuseUnnamed => params.id.is_none(),
             _ => false,
         };
         if refused {
@@ -348,6 +349,9 @@ impl EventStore for FaultyStore {
     }
 
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), FaultyError> {
+        if self.fault == Fault::WaitReturns {
+            return Ok(());
+        }
         self.inner
             .wait_for_sequence(seq)
             .await

@@ -2,6 +2,7 @@
 //! traits. Each suite is an `async fn` that runs every case of its contract
 //! on new stores from a [`StoreFactory`](crate::StoreFactory).
 
+mod all_stores;
 mod appends;
 mod behind;
 #[cfg(test)]
@@ -27,6 +28,7 @@ mod support;
 #[cfg(test)]
 mod support_tests;
 
+pub use all_stores::assert_all_stores;
 pub use appends::{assert_reserved_keys, assert_snapshot_append, assert_time_erasure};
 pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
 pub use latest_schema::assert_latest_schema_type;

@@ -1,0 +1,119 @@
+//! Tests of the next item of a stream within a deadline.
+//! Not in Go: the helper is the kit's (factoring finding 128).
+
+use std::collections::VecDeque;
+use std::future::Future as _;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use futures_core::Stream;
+
+use super::next_within;
+
+/// How long these tests give an item that is ready or comes soon. Chosen,
+/// not measured: the items below come in milliseconds.
+const WITHIN: Duration = Duration::from_secs(1);
+
+/// A deadline these tests expect to pass: the stream's item is due 5 s
+/// later.
+const SHORT: Duration = Duration::from_millis(50);
+
+/// A stream of the items given, then its end.
+struct Items(VecDeque<u32>);
+
+impl Stream for Items {
+    type Item = u32;
+
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u32>> {
+        Poll::Ready(self.0.pop_front())
+    }
+}
+
+/// A stream that gives one item once `delay` has passed, then ends.
+fn later(delay: Duration) -> impl Stream<Item = u32> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        tokio::time::sleep(delay).await;
+        let _ = sender.send(7);
+    });
+    Later(Some(receiver))
+}
+
+/// The stream of [`later`]: the receiver of its one item, until read.
+struct Later(Option<tokio::sync::oneshot::Receiver<u32>>);
+
+impl Stream for Later {
+    type Item = u32;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<u32>> {
+        let Some(receiver) = self.0.as_mut() else {
+            return Poll::Ready(None);
+        };
+        let item = std::task::ready!(Pin::new(receiver).poll(context)).ok();
+        self.0 = None;
+        Poll::Ready(item)
+    }
+}
+
+#[tokio::test]
+async fn given_ready_items_then_each_is_read_in_turn_and_then_the_end() {
+    let mut items = Items(VecDeque::from([3, 5]));
+
+    assert_eq!(next_within(&mut items, WITHIN).await, Some(3));
+    assert_eq!(next_within(&mut items, WITHIN).await, Some(5));
+    assert_eq!(next_within(&mut items, WITHIN).await, None);
+}
+
+#[tokio::test]
+async fn given_an_item_that_comes_before_the_deadline_then_it_is_read() {
+    let mut stream = Box::pin(later(Duration::from_millis(20)));
+
+    assert_eq!(next_within(&mut stream, WITHIN).await, Some(7));
+}
+
+#[tokio::test]
+#[should_panic(expected = "no item of the stream within 50ms, read at ")]
+async fn given_no_item_within_the_deadline_then_it_panics_naming_the_deadline() {
+    let mut stream = Box::pin(later(Duration::from_secs(5)));
+
+    next_within(&mut stream, SHORT).await;
+}
+
+#[tokio::test]
+async fn given_no_item_within_the_deadline_then_the_panic_names_the_line_that_read() {
+    let line = Arc::new(AtomicU32::new(0));
+    let read_line = Arc::clone(&line);
+    let read = tokio::spawn(async move {
+        let mut stream = Box::pin(later(Duration::from_secs(5)));
+        let (called, reading) = (line!(), next_within(&mut stream, SHORT));
+        read_line.store(called, Ordering::SeqCst);
+        let _ = reading.await;
+    });
+
+    let failure = read.await.expect_err("the read panics").into_panic();
+
+    let message = failure
+        .downcast_ref::<String>()
+        .expect("a formatted message");
+    let place = format!("read at {}:{}:", file!(), line.load(Ordering::SeqCst));
+    assert!(message.contains(&place), "{message}, want {place}");
+}
+
+#[tokio::test]
+async fn given_a_read_then_its_debug_names_its_deadline_and_caller() {
+    let mut items = Items(VecDeque::new());
+    let line = line!() + 1;
+    let reading = next_within(&mut items, WITHIN);
+
+    let debug = format!("{reading:?}");
+
+    assert!(
+        debug.starts_with("NextWithin { within: 1s, caller: Location {"),
+        "{debug}"
+    );
+    assert!(debug.contains(&format!("line: {line},")), "{debug}");
+    assert_eq!(reading.await, None);
+}

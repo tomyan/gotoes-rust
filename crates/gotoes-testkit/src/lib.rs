@@ -9,8 +9,10 @@
 //! - The contract suites every store passes, generic over
 //!   [`gotoes::EventStore`]: a store's tests implement [`StoreFactory`]
 //!   (and [`LifecycleFactory`]) for the store and await each suite.
-//! - [`seq`] and [`assert_value_type`], which the tests of several crates
-//!   use.
+//!   [`assert_all_stores`] runs the tests Go runs on every store
+//!   (`RunWithAllStores`).
+//! - [`seq`], [`assert_value_type`] and [`next_within`], which the tests
+//!   of several crates use.
 //!
 //! Every crate takes this one as a development dependency only. Its
 //! failures are panics, which fail the test that called it.
@@ -24,12 +26,15 @@ mod clock;
 mod contract;
 mod factory;
 mod helpers;
+mod next_within;
 
 pub use clock::{ManualClock, ManualSleep};
 pub use contract::{
-    BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer, assert_latest_schema_type,
-    assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
-    assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
+    BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
+    assert_latest_schema_type, assert_reserved_keys, assert_seq_ref_encoding,
+    assert_snapshot_append, assert_start_position, assert_store_lifecycle, assert_stream_ordering,
+    assert_time_erasure,
 };
 pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 pub use helpers::{assert_value_type, seq};
+pub use next_within::{NextWithin, next_within};

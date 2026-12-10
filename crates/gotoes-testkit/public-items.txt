@@ -3,8 +3,10 @@ Buffer
 LifecycleFactory
 ManualClock
 ManualSleep
+NextWithin
 NowStart
 StoreFactory
+assert_all_stores
 assert_behind_consumer
 assert_latest_schema_type
 assert_reserved_keys
@@ -15,4 +17,5 @@ assert_store_lifecycle
 assert_stream_ordering
 assert_time_erasure
 assert_value_type
+next_within
 seq

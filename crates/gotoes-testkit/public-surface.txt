@@ -20,6 +20,7 @@ src/clock.rs: pub struct ManualSleep {
 src/clock.rs: impl fmt::Debug for ManualSleep {
 src/clock.rs: impl Future for ManualSleep {
 src/clock.rs: impl Drop for ManualSleep {
+src/contract/all_stores.rs: pub async fn assert_all_stores<F: StoreFactory>(factory: &F) {
 src/contract/appends.rs: pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
 src/contract/appends.rs: pub async fn assert_reserved_keys<F>(factory: &F)
 src/contract/appends.rs: where
@@ -38,6 +39,7 @@ src/contract/lifecycle.rs: pub async fn assert_store_lifecycle<F: LifecycleFacto
 src/contract/ordering.rs: pub async fn assert_stream_ordering<F: StoreFactory>(factory: &F) {
 src/contract/seq_ref.rs: pub async fn assert_seq_ref_encoding<F: StoreFactory>(factory: &F) {
 src/contract/start_position.rs: pub async fn assert_start_position<F: StoreFactory>(factory: &F) {
+src/contract.rs: pub use all_stores::assert_all_stores;
 src/contract.rs: pub use appends::{assert_reserved_keys, assert_snapshot_append, assert_time_erasure};
 src/contract.rs: pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
 src/contract.rs: pub use latest_schema::assert_latest_schema_type;
@@ -71,9 +73,20 @@ src/helpers.rs: pub fn seq(value: i64) -> Seq {
 src/helpers.rs: pub fn assert_value_type<T: Clone + Debug + PartialEq + Eq + Send + Sync + 'static>() {}
 src/lib.rs: pub use clock::{ManualClock, ManualSleep};
 src/lib.rs: pub use contract::{
-src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer, assert_latest_schema_type,
-src/lib.rs: assert_reserved_keys, assert_seq_ref_encoding, assert_snapshot_append, assert_start_position,
-src/lib.rs: assert_store_lifecycle, assert_stream_ordering, assert_time_erasure,
+src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
+src/lib.rs: assert_latest_schema_type, assert_reserved_keys, assert_seq_ref_encoding,
+src/lib.rs: assert_snapshot_append, assert_start_position, assert_store_lifecycle, assert_stream_ordering,
+src/lib.rs: assert_time_erasure,
 src/lib.rs: };
 src/lib.rs: pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 src/lib.rs: pub use helpers::{assert_value_type, seq};
+src/lib.rs: pub use next_within::{NextWithin, next_within};
+src/next_within.rs: #[track_caller]
+src/next_within.rs: pub fn next_within<S>(stream: &mut S, within: Duration) -> NextWithin<'_, S>
+src/next_within.rs: where
+src/next_within.rs: S: Stream + Unpin + ?Sized,
+src/next_within.rs: {
+src/next_within.rs: #[must_use = "futures do nothing unless awaited"]
+src/next_within.rs: pub struct NextWithin<'a, S: ?Sized> {
+src/next_within.rs: impl<S: Stream + Unpin + ?Sized> Future for NextWithin<'_, S> {
+src/next_within.rs: impl<S: ?Sized> fmt::Debug for NextWithin<'_, S> {

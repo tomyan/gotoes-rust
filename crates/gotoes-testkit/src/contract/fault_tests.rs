@@ -14,8 +14,8 @@ use gotoes::Start;
 
 use super::faulty_tests::{Fault, Faulty, Field};
 use super::{
-    behind, latest_schema, lifecycle, lifecycle_close, ordering, seq_ref, seq_ref_random,
-    start_position, start_race, start_time,
+    all_stores, behind, latest_schema, lifecycle, lifecycle_close, ordering, seq_ref,
+    seq_ref_random, start_position, start_race, start_time,
 };
 
 type Plain = Faulty<false, false>;
@@ -295,4 +295,61 @@ fn a_race_case_checks_only_the_iteration_it_runs() {
     let seen = [("after-0".to_owned(), 1)].into_iter().collect();
 
     start_race::check_seen::<Plain>(&seen, &ids);
+}
+
+// The tests Go runs on every store (slice TK2): each case refuses a store
+// that breaks it, and the suite runs each case, which its failure names.
+refused!(two_appends_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), all_stores::two_appends);
+refused!(identical_retry_refuses_no_detail: Plain(Fault::NoDetail), all_stores::identical_retry);
+refused!(identical_retry_refuses_no_existing_sequence: Plain(Fault::NoExistingSeq), all_stores::identical_retry);
+refused!(namespace_query_refuses_another_order: Plain(Fault::SwapFirstTwo), all_stores::namespace_query);
+refused!(namespace_query_reads_the_fifth: Plain(Fault::StopAfter(4)), all_stores::namespace_query);
+refused!(aggregate_type_query_refuses_ignored_filters: Plain(Fault::IgnoreFilters), all_stores::aggregate_type_query);
+refused!(waits_refuse_a_wait_that_returns_for_any_sequence: Plain(Fault::WaitReturns), all_stores::waits);
+refused!(waits_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), all_stores::waits);
+refused!(streamed_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), all_stores::streamed);
+refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores::streamed);
+refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);
+kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
+
+/// The case named in the failure of [`super::assert_all_stores`] on a
+/// store under `fault`.
+fn all_stores_failure(fault: Fault) -> String {
+    let failure = failure(Plain::new(fault), |factory| {
+        Box::pin(super::assert_all_stores(factory))
+    });
+    failure.expect("the suite failed")
+}
+
+#[test]
+fn all_stores_runs_each_case() {
+    let cases = [
+        (Fault::AppendsNothing, "TestAddEvent"),
+        (Fault::NoExistingSeq, "TestIdempotency"),
+        (Fault::SwapFirstTwo, "TestQueryEvents"),
+        (Fault::IgnoreFilters, "TestQueryWithFilters"),
+        (Fault::WaitReturns, "TestWaitForSequence"),
+        (Fault::LiveAsHistorical, "TestStreaming"),
+        (Fault::RefuseUnnamed, "TestExample_NewStyle"),
+    ];
+    for (fault, case) in cases {
+        let failure = all_stores_failure(fault);
+        assert!(
+            failure.starts_with(&format!("contract case failed: {case}: ")),
+            "under {fault:?}: {failure}"
+        );
+    }
+}
+
+#[test]
+fn streamed_reports_a_refused_append_with_its_cause() {
+    let failure = failure(Plain::new(Fault::Refuse("stream-event-1")), |factory| {
+        Box::pin(all_stores::streamed(factory))
+    });
+
+    let failure = failure.expect("the case failed");
+    assert!(
+        failure.starts_with("contract case failed: TestStreaming: append stream-event-1: "),
+        "{failure}"
+    );
 }

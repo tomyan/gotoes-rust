@@ -79,6 +79,10 @@ pub(super) enum Fault {
     /// An append of an event whose ID begins with the text given is
     /// refused.
     Refuse(&'static str),
+    /// An append of an event with no ID given is refused.
+    RefuseUnnamed,
+    /// A wait for a sequence returns at once, whatever the sequence.
+    WaitReturns,
     /// A live query from the beginning, opened once an event is stored, is
     /// read as a live one from now that has ended: it never yields what was
     /// stored before it opened. Ending it, and not leaving it open, makes a
