@@ -1257,3 +1257,49 @@ Slice H3: latency measurements against Go (`docs/measurements/2026-12-10-latency
 5. **Choices the brief left open (lead).** Go's "HTTP server with its client" is `internal/eventserver` and `internal/eventclient` for appends and the `sse` handler for live streams, read by `bench/go`'s own SSE reader since Go has no SSE client; the long-polling client is measured as well, as `http-longpoll`, and Go's embedded store without its payload decode as `embedded-raw`. The Go module's path is under `github.com/gotoesdev/gotoes` so that it may import the two internal packages. Servers run in the harness's process on loopback. The cluster has `fsync=off`, as the test run's does. 2000 counted appends and 1000 counted live events a case, 100 warm-up calls, one uncounted live event after the counted ones, 2 ms between live appends; no event is appended until every live stream's query has returned (an earlier form appended primer events until each stream delivered one, which raced item 1); latencies are signed (an event can arrive before its append returns); a 30 s deadline on each append in both harnesses, and in Rust on each PostgreSQL setup step and close too (Go's setup runs under a 10-minute case deadline, and its `Close` takes none); the Go harness ignores its stores' and server's close errors. "Beyond the noise" means the two harnesses' ranges over three runs do not overlap. `gotoes-bench` sits under `crates/`, so the whole gate (structure, lints, tests, mutation gate) applies to it; the measurements themselves run only by hand. The reports are `docs:` commits, since a `slice(H3):` commit must add test lines; commit `e31a2cd` changed the Go harness under a `docs:` subject, which the commit rules allow outside `crates/`, and should have been a `slice(H3):` commit with a test.
 6. **No `MAPPING.md` row for `gotoes-bench` (lead).** It has no public item and no library; `gotoes-dev-server` has a row of its own. A row saying what the binary is would match; it was not added, since it would be new surface wording for the founder.
 7. **Tools installed (lead).** `cargo-nextest`, `cargo-mutants` and `cargo-deny` were installed with `cargo install --locked`.
+8. **The test adversary's survivors, capped after round 2 (lead; `reviews/H3/adversary.md`, verdict `capped`).** Each wrong implementation below passes the harness's tests; the test named would refuse it. The adversary's entry 14, two test cases that failed about one run in thirteen, is done: commit `7164e60` removed their count-0 cases (0 failures in 30 runs after). The Go harness's variants (g01 to g10 in the report) are not in the gate and are not listed.
+    1. `reviews/H3/adversary.md`, m10 and n10, class (a): building the
+       quotes inside the timed span passes. Test needed: the test store
+       records the entry and return of each append call; each sample is at
+       most a small margin above that span, for sizes 1 and 100.
+    2. `reviews/H3/adversary.md`, m11 and n09, class (a): the live pause
+       removed, or written in microseconds, passes; the 20 ms bound is met
+       by the memory store's own delivery time. Test needed: each append
+       call after the first starts at least `PAUSE` after the previous
+       event's last delivery, using times recorded by the test store.
+    3. `reviews/H3/adversary.md`, m14, class (b): "last" taken in channel
+       order passes. Test needed: the per-event reduction as a function,
+       tested with samples out of order.
+    4. `reviews/H3/adversary.md`, n02, class (a): a live case that counts
+       the uncounted last event and leaves out the first counted one passes.
+       Test needed: a test store whose last append returns late; no sample
+       is below -30 ms.
+    5. `reviews/H3/adversary.md`, n03, class (a): `run_store` not shutting a
+       case's store passes. Test needed: the test store counts `shut` calls;
+       each of a round's 10 stores is shut once.
+    6. `reviews/H3/adversary.md`, n04, class (a): a failed case skipped
+       without a line, with the run succeeding, passes. Test needed:
+       `run_store` with a store whose appends fail returns that error.
+    7. `reviews/H3/adversary.md`, n05b, class (b): sequences not checked
+       across calls passes. Test needed: a store that returns a repeated
+       sequence makes `measure_appends` fail.
+    8. `reviews/H3/adversary.md`, n08, class (a): one PostgreSQL table for
+       every case passes. Test needed: two `postgres_store` calls give
+       separate tables (or a round leaves 10 `bench_rust_<pid>_%` tables).
+    9. `reviews/H3/adversary.md`, n12, class (b): a server stop result
+       ignored in `on` passes. Test needed: none practical without a server
+       that stops on cue; recorded as a gap.
+    10. `reviews/H3/adversary.md`, n13, class (b): a failed `shut` ignored
+        passes. Test needed: a test store whose `shut` fails makes
+        `run_store` fail.
+    11. `reviews/H3/adversary.md`, n14, class (b): an event before any
+        append accepted by `queried` passes. Test needed: a stream that
+        yields a stored event on opening makes `measure_live` fail with
+        "before any append".
+    12. `reviews/H3/adversary.md`, n16, class (a): a delivery lost on one
+        stream tolerated after the deadline passes. Test needed: a stream
+        that skips one event makes `measure_live` fail with "was not
+        delivered to every stream".
+    13. `reviews/H3/adversary.md`, n17, class (b): a stream's end not
+        reported as such passes. Test needed: a stream that ends after one
+        event makes `measure_live` fail with "stream 0 ended".
