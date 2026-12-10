@@ -25,7 +25,7 @@ use crate::health::inputs::ProblemKind;
 use crate::listener::{Listener, Target};
 use crate::reader_problem::{Timestamp, reader_retry_delay};
 use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
-use crate::{ConnectionSource, ReadError, StartStep};
+use crate::{ConnectionSource, ReadError, StartStep, TableName};
 
 impl<S, C> Store<S, C>
 where
@@ -127,7 +127,7 @@ where
         loop {
             let failure = match self.start_steps(reader).await {
                 Ok(start_failure) => return Some(start_failure),
-                Err((step, failure)) => self.step_failure(step, failure),
+                Err((step, failure)) => step_failure(&self.parts.table_name, step, failure),
             };
             let failed = FailedAdvance {
                 at: self.timestamp(),
@@ -139,20 +139,6 @@ where
                 return None;
             }
         }
-    }
-
-    /// A deferred start's failed step as Go's `startup` returns it: the
-    /// load's error as it is, the proof's and the prefill's after their
-    /// step and the table.
-    fn step_failure(&self, step: StartStep, source: ReadError) -> ReadError {
-        if step == StartStep::LoadWatermark {
-            return source;
-        }
-        ReadError::new(ReadFailure::StartStep {
-            table_name: self.parts.table_name.clone(),
-            step,
-            source,
-        })
     }
 
     /// The reader's loop, until the task is dropped or an unrecoverable
@@ -206,6 +192,20 @@ where
         self.report_checkpoint_lag(running.reader);
         advanced
     }
+}
+
+/// A deferred start's failed step as Go's `startup` returns it: the
+/// load's error as it is, the proof's and the prefill's after their step
+/// and the table.
+fn step_failure(table_name: &TableName, step: StartStep, source: ReadError) -> ReadError {
+    if step == StartStep::LoadWatermark {
+        return source;
+    }
+    ReadError::new(ReadFailure::StartStep {
+        table_name: table_name.clone(),
+        step,
+        source,
+    })
 }
 
 /// Waits for a notification or the poll interval. Go: `waitForWakeUp`,

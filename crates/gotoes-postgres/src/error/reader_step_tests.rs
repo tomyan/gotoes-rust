@@ -94,3 +94,17 @@ fn given_a_deferred_starts_failed_step_then_it_names_the_step_and_the_table_and_
     let source = std::error::Error::source(&wrapped).expect("the cause");
     assert_eq!(source.to_string(), cause);
 }
+
+// Go: `fixOpenBound` (live_start.go): the bound of a stream opened while
+// the reader is starting that did not load names the endpoint.
+#[test]
+fn given_an_open_bound_that_did_not_load_then_its_text_names_the_endpoint_and_the_cause() {
+    let load = crate::persisted_watermark::WatermarkLoadError::Connection {
+        source: Box::new(std::io::Error::other("connection refused")),
+    };
+    let error = ReadError::new(ReadFailure::OpenBound(load));
+    assert_eq!(
+        error.to_string(),
+        "read the persisted watermark of primary for a live stream opened while the reader is starting: load the persisted watermark: connection refused"
+    );
+}
