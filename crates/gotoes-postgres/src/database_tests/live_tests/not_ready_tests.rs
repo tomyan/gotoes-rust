@@ -10,11 +10,12 @@ use std::time::Duration;
 
 use gotoes::{EventStore, Start};
 
-use super::super::proxy_tests::Mode;
+use super::super::proxy_tests::{FreezingProxy, Mode};
 use super::super::read_tests::hold;
 use super::reconnect_tests::{checkpoint_at, next_id};
 use super::unreachable_tests::Proxied;
-use super::{LiveTable, WINDOW, await_conditions, live, quote};
+use super::{LiveTable, WINDOW, await_conditions, live, quiet, quote, start};
+use crate::database_tests::{core_store, pool};
 
 /// The starts that depend on what the table holds, and what a stream with
 /// each delivers first when its bound is the checkpoint at 2 of
@@ -163,4 +164,36 @@ async fn given_a_started_store_whose_database_stops_replying_when_a_stream_is_op
         proxied.table.append("after").await;
         delivers(&mut stream, want).await;
     }
+}
+
+// Go: awaitReader (`live_stream.go`), which Go's tests reach only through
+// the cases above: the reader's start has filled its buffer and still
+// waits for its `LISTEN` connection, which stalls; a stream reads nothing
+// until the reader is ready.
+#[tokio::test]
+async fn given_the_readers_deferred_start_waiting_for_its_listen_connection_then_a_stream_reads_nothing_until_it_is_ready()
+ {
+    let table = checkpoint_below_e3().await;
+    let (pool_proxy, listen_proxy) = (FreezingProxy::start().await, FreezingProxy::start().await);
+    pool_proxy.set_mode(Mode::Refuse);
+    listen_proxy.freeze_replies();
+    let clock = gotoes_testkit::ManualClock::default();
+    let store = core_store(
+        pool(pool_proxy.config(), 4),
+        listen_proxy.config(),
+        table.table.clone(),
+    )
+    .with_clock(clock.clone());
+    start(&store).await.expect("the store starts");
+    let mut stream = store.query_events(Vec::new(), live(Start::Beginning)).await;
+    let accepted = listen_proxy.accepted();
+    pool_proxy.forward_again();
+    super::advance_back_off(&clock, 1).await;
+    await_conditions(&store, &[]).await;
+    let stalled = super::polled(|| (listen_proxy.accepted() > accepted).then_some(())).await;
+    assert!(
+        stalled.is_some(),
+        "the deferred start opens its LISTEN connection"
+    );
+    assert!(quiet(&mut stream).await, "a stream read a reader not ready");
 }
