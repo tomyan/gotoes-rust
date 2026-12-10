@@ -19,10 +19,10 @@ pub(super) struct Waking {
     pub(super) listener: Option<Listener>,
 }
 
-impl<S: ConnectionSource, C: Clock> Store<S, C> {
-    /// What the listener needs to wake the reader through `wake` and to
-    /// report a lapse as a warning.
-    pub(super) fn listen_target(&self, wake: Arc<Notify>) -> Target {
+impl<S: ConnectionSource, C: Clock + Clone + 'static> Store<S, C> {
+    /// What the listener needs to wake the reader through `wake`, to report
+    /// a lapse as a warning and to wait on the store's clock.
+    pub(super) fn listen_target(&self, wake: Arc<Notify>) -> Target<C> {
         let warnings = self.parts.warnings.clone();
         let table = self.parts.table_name.clone();
         Target {
@@ -36,6 +36,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
                 };
                 warnings.warn(listen_warning(&table, stage, error));
             }),
+            clock: self.parts.clock.clone(),
         }
     }
 

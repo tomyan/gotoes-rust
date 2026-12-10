@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use gotoes::SystemClock;
 use tokio::sync::Notify;
 use tokio_postgres::NoTls;
 
@@ -22,7 +23,7 @@ const WAIT: Duration = Duration::from_secs(2);
 /// The lapses a listener reported, each with its failure's text.
 type Lapses = Arc<Mutex<Vec<(Lapse, String)>>>;
 
-fn target() -> (Target, Lapses) {
+fn target() -> (Target<SystemClock>, Lapses) {
     let lapses = Arc::new(Mutex::new(Vec::new()));
     let reported = Arc::clone(&lapses);
     let target = Target {
@@ -35,6 +36,7 @@ fn target() -> (Target, Lapses) {
                 .expect("lock")
                 .push((lapse, failure.to_string()));
         }),
+        clock: SystemClock,
     };
     (target, lapses)
 }

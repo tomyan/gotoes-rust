@@ -75,6 +75,7 @@ fn the_connector_and_the_target_are_written_without_the_password() {
         table_name: crate::TableName::try_from("carrier_quotes").expect("a table name"),
         wake: Arc::new(Notify::new()),
         report: Arc::new(|_, _| {}),
+        clock: gotoes::SystemClock,
     };
     let written = format!("{target:?}");
     assert!(

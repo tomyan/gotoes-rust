@@ -77,7 +77,7 @@ where
             listener.task.take()
         } else {
             let target = self.listen_target(Arc::clone(wake));
-            Some(runtime.spawn(listen_again(target, self.parts.clock.clone())))
+            Some(runtime.spawn(listen_again(target)))
         }
     }
 
@@ -216,10 +216,10 @@ async fn wait_for_wake_up(wake: &Notify) {
 /// again 1 s later, doubling to a minute, each wait on the store's clock,
 /// until it opens; then keeps it on this task, which wakes the reader
 /// through the target. Go: `retryListen` on `readerRetryDelay`.
-async fn listen_again(target: Target, clock: impl Clock) {
+async fn listen_again<C: Clock + Clone>(target: Target<C>) {
     let mut attempt = 1;
     loop {
-        clock.sleep(reader_retry_delay(attempt)).await;
+        target.clock.sleep(reader_retry_delay(attempt)).await;
         // Go warns of the failure at start and of none of its retries.
         let _failure = Listener::listen(target.clone()).await;
         attempt += 1;

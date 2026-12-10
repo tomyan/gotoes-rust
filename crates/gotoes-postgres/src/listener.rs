@@ -9,15 +9,22 @@
 //! delivering the notified row could pass a lower sequence that is still
 //! open (Go's `docs/design/event-storage.md`, "Stream ordering
 //! invariant").
+//!
+//! The listener waits on the store's clock, as the reader's back-off does:
+//! an attempt's deadline, the reconnect interval and the wait after a
+//! failed attempt. Go waits on the system clock, which is a store's default
+//! clock. The TCP connect's deadline and the keepalive's
+//! `TCP_USER_TIMEOUT` are the driver's and the operating system's, on real
+//! time.
 
 use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gotoes::Clock;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
 use tokio_postgres::{AsyncMessage, Client};
 
 use crate::TableName;
@@ -118,13 +125,14 @@ impl Drop for Listener {
 }
 
 /// What the listener needs: where it connects, the table whose channel it
-/// listens on, what it wakes and where it reports.
+/// listens on, what it wakes, where it reports and the clock it waits on.
 #[derive(Clone)]
-pub(crate) struct Target {
+pub(crate) struct Target<C> {
     pub(crate) connector: Connector,
     pub(crate) table_name: TableName,
     pub(crate) wake: Arc<Notify>,
     pub(crate) report: Report,
+    pub(crate) clock: C,
 }
 
 impl Listener {
@@ -132,9 +140,12 @@ impl Listener {
     /// server has replied to `LISTEN`; the connection is then kept by a
     /// task spawned on the current runtime. A failed attempt is returned,
     /// and nothing is left running. Go: `notificationListener.Listen`.
-    pub(crate) async fn open(target: Target) -> Result<Self, Failure> {
+    pub(crate) async fn open<C>(target: Target<C>) -> Result<Self, Failure>
+    where
+        C: Clock + Clone + 'static,
+    {
         let (client, messages) = attempt(&target).await?;
-        let connected_at = Instant::now();
+        let connected_at = target.clock.instant();
         let task =
             tokio::spawn(
                 async move { match keep(target, client, messages, connected_at).await {} },
@@ -145,9 +156,12 @@ impl Listener {
     /// [`open`](Self::open) that keeps the connection on the calling task,
     /// so that stopping that task closes it: a failed attempt is returned,
     /// and an attempt that succeeded never returns.
-    pub(crate) async fn listen(target: Target) -> Failure {
+    pub(crate) async fn listen<C: Clock>(target: Target<C>) -> Failure {
         match attempt(&target).await {
-            Ok((client, messages)) => match keep(target, client, messages, Instant::now()).await {},
+            Ok((client, messages)) => {
+                let connected_at = target.clock.instant();
+                match keep(target, client, messages, connected_at).await {}
+            }
             Err(failure) => failure,
         }
     }
@@ -169,9 +183,9 @@ fn listener_config(connector: &Connector) -> tokio_postgres::Config {
 }
 
 /// One connection attempt: connect, send `LISTEN` and wait for its reply,
-/// within [`ATTEMPT_DEADLINE`]. A notification that arrives meanwhile
-/// wakes the reader.
-async fn attempt(target: &Target) -> Result<(Client, Messages), Failure> {
+/// within [`ATTEMPT_DEADLINE`] on the target's clock. A notification that
+/// arrives meanwhile wakes the reader.
+async fn attempt<C: Clock>(target: &Target<C>) -> Result<(Client, Messages), Failure> {
     let connecting = async {
         let (client, mut messages) = target
             .connector
@@ -194,9 +208,12 @@ async fn attempt(target: &Target) -> Result<(Client, Messages), Failure> {
         }
         Ok((client, messages))
     };
-    match tokio::time::timeout(ATTEMPT_DEADLINE, connecting).await {
-        Ok(connected) => connected,
-        Err(_) => Err(Arc::new(NoReply)),
+    // The attempt first, as `tokio::time::timeout` polls it: a reply ready
+    // when the deadline ends is taken.
+    tokio::select! {
+        biased;
+        connected = connecting => connected,
+        () = target.clock.sleep(ATTEMPT_DEADLINE) => Err(Arc::new(NoReply)),
     }
 }
 
@@ -226,7 +243,7 @@ fn wake_or_fail(
     }
 }
 
-impl fmt::Debug for Target {
+impl<C> fmt::Debug for Target<C> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Target")

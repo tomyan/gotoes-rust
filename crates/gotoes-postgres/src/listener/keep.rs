@@ -3,9 +3,9 @@
 //! commit d9c89c7.
 
 use std::convert::Infallible;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tokio::time::Instant;
+use gotoes::Clock;
 use tokio_postgres::Client;
 
 use super::{Lapse, MAX_RECONNECT, MIN_RECONNECT, Target, attempt, next_message, wake_or_fail};
@@ -14,9 +14,10 @@ use crate::connector::Messages;
 /// Keeps the connection: wakes the reader for each notification, and when
 /// the connection is lost reports it and connects again, waking the
 /// reader once each time it does, as lib/pq's `nil` notification wakes
-/// Go's. `client` is held so that the connection stays open.
-pub(super) async fn keep(
-    target: Target,
+/// Go's. `client` is held so that the connection stays open. Each wait is
+/// on the target's clock, from `connected_at`, its reading at the connect.
+pub(super) async fn keep<C: Clock>(
+    target: Target<C>,
     mut client: Client,
     mut messages: Messages,
     mut connected_at: Instant,
@@ -29,23 +30,30 @@ pub(super) async fn keep(
         };
         drop(client);
         (target.report)(Lapse::Lost, lost);
-        tokio::time::sleep_until(connected_at + MIN_RECONNECT).await;
+        let lasted = target
+            .clock
+            .instant()
+            .saturating_duration_since(connected_at);
+        target
+            .clock
+            .sleep(MIN_RECONNECT.saturating_sub(lasted))
+            .await;
         (client, messages) = reconnect(&target).await;
-        connected_at = Instant::now();
+        connected_at = target.clock.instant();
         target.wake.notify_one();
     }
 }
 
 /// Connects again, waiting [`MIN_RECONNECT`] after a failed attempt and
 /// doubling the wait up to [`MAX_RECONNECT`], and reporting each failure.
-async fn reconnect(target: &Target) -> (Client, Messages) {
+async fn reconnect<C: Clock>(target: &Target<C>) -> (Client, Messages) {
     let mut wait = MIN_RECONNECT;
     loop {
         match attempt(target).await {
             Ok(connected) => return connected,
             Err(failure) => (target.report)(Lapse::Reconnecting, failure),
         }
-        tokio::time::sleep(wait).await;
+        target.clock.sleep(wait).await;
         wait = next_wait(wait);
     }
 }
