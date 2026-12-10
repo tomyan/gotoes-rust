@@ -27,12 +27,13 @@ pub use stream::QueryStream;
 /// A GoToES event store on one PostgreSQL table. Go: `postgresstore.Store`.
 ///
 /// It takes its connections from a [`deadpool_postgres::Pool`] it builds
-/// (founder decisions 1, 57 and 67). It reads the time from `C`, a [`Clock`](gotoes::Clock): by default the [`SystemClock`]. The store is
-/// not `Clone`: share it by reference or in an `Arc`. The streams it
-/// returns share its caches (the statement shapes, the names read from the
-/// table's catalogue and the persisted watermark) and do not borrow it.
-/// Dropping the store closes it, as [`close`](Self::close) does, but
-/// without waiting for the reader's tasks to end.
+/// (founder decisions 1, 57 and 67). It reads the time from `C`, a
+/// [`Clock`](gotoes::Clock): by default the [`SystemClock`]. The store is not
+/// `Clone`: share it by reference or in an `Arc`. The streams it returns share
+/// its caches (the statement shapes, the names read from the table's catalogue
+/// and the persisted watermark) and do not borrow it. Dropping the store closes
+/// it, as [`close`](Self::close) does, but without waiting for the reader's
+/// tasks to end.
 ///
 /// # Examples
 ///
@@ -153,30 +154,27 @@ impl<C> PostgresStore<C> {
 impl<C: Clock + Clone + 'static> PostgresStore<C> {
     /// Makes the store serve live queries. Checks that the table is what
     /// [`apply_schema`](crate::apply_schema) makes, and asks whether the
-    /// server is in recovery or the connection read-only, within 10 s (a
-    /// server in recovery or a read-only connection does not fail it: the
-    /// store's health reports `writes_refused` until a write of its own is
-    /// accepted); loads the
-    /// persisted watermark; proves that every sequence above it has a row,
-    /// filling those that do not; fills the buffer with the newest rows;
+    /// server is in recovery or the connection read-only, within 10 s (a server
+    /// in recovery or a read-only connection does not fail it: the store's
+    /// health reports `writes_refused` until a write of its own is accepted);
+    /// loads the persisted watermark; proves that every sequence above it has a
+    /// row, filling those that do not; fills the buffer with the newest rows;
     /// opens the `LISTEN` connection; and starts the shared reader on the
-    /// current Tokio runtime. A `LISTEN` connection that cannot be opened
-    /// does not fail it: a [`Warning::ListenFailed`](crate::Warning) is
-    /// given, the reader looks at the table every 100 ms, and the
-    /// connection is tried again. On an error the store is not started,
-    /// and nothing the start began is left running; a second `start`, or a
-    /// `start` after `close`, is refused. The proof can wait on a
-    /// transaction that holds a sequence; dropping the future stops the
-    /// start. Appends and historical reads do not need it. An endpoint the
-    /// checks cannot reach (a refused or lost connection, a server that
-    /// takes no connections yet, no reply within the 10 s, measured on the
-    /// store's clock) does not fail it either: `start` returns `Ok(())`
-    /// with the endpoint down and the health `Degraded` by
-    /// `primary_unreachable`; the store tries it again 1 s later, doubling
-    /// to a minute, and once its checks pass starts the reader, which live
-    /// streams wait for. Until then appends, primary and historical reads,
-    /// waits and erasures are refused with [`Error::PrimaryUnavailable`].
-    /// Go: `Start`.
+    /// current Tokio runtime. A `LISTEN` connection that cannot be opened does
+    /// not fail it: a [`Warning::ListenFailed`](crate::Warning) is given, the
+    /// reader looks at the table every 100 ms, and the connection is tried
+    /// again. On an error the store is not started, and nothing the start began
+    /// is left running; a second `start`, or a `start` after `close`, is
+    /// refused. The proof can wait on a transaction that holds a sequence;
+    /// dropping the future stops the start. Appends and historical reads do not
+    /// need it. An endpoint the checks cannot reach (a refused or lost
+    /// connection, a server that takes no connections yet, no reply within the
+    /// 10 s, measured on the store's clock) does not fail it either: `start`
+    /// returns `Ok(())` with the endpoint down and the health `Degraded` by
+    /// `primary_unreachable`; the store tries it again 1 s later, doubling to a
+    /// minute, and once its checks pass starts the reader, which live streams
+    /// wait for. Until then appends, primary and historical reads, waits and
+    /// erasures are refused with [`Error::PrimaryUnavailable`]. Go: `Start`.
     ///
     /// # Errors
     ///

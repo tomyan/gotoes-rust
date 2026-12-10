@@ -154,15 +154,14 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
         }
     }
 
-    /// Deletes up to `batch_size` events, lowest sequence first, whose
-    /// expiry is more than five minutes before the clock's `now` and whose
-    /// sequence is at or below `watermark` (none: nothing), in one
-    /// statement in autocommit, and removes them from the buffer; returns
-    /// how many it deleted. While the primary is down it is refused before
-    /// anything else, as Go's `refuseWriteIfReadOnly`. A batch size below 1
-    /// is refused before a
-    /// connection is taken. Dropping the future sends a cancel request for
-    /// a statement in progress. Go: `EraseExpiredEvents`.
+    /// Deletes up to `batch_size` events, lowest sequence first, whose expiry
+    /// is more than five minutes before the clock's `now` and whose sequence is
+    /// at or below `watermark` (none: nothing), in one statement in autocommit,
+    /// and removes them from the buffer; returns how many it deleted. While the
+    /// primary is down it is refused before anything else, as Go's
+    /// `refuseWriteIfReadOnly`. A batch size below 1 is refused before a
+    /// connection is taken. Dropping the future sends a cancel request for a
+    /// statement in progress. Go: `EraseExpiredEvents`.
     pub(crate) async fn erase_expired_events(
         &self,
         watermark: Option<Seq>,

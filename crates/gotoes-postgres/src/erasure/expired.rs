@@ -30,13 +30,13 @@ impl fmt::Display for BatchSizeBelowOne {
 impl std::error::Error for BatchSizeBelowOne {}
 
 /// The statement that deletes up to `batch_size` events of `table_name`, lowest
-/// sequence first, whose expiry is before [`erasable_before`]`(now)` and
-/// whose sequence is at or below `watermark`, and returns the sequences it
-/// deleted. Parameters: `$1` that instant, `$2` `watermark`, `$3`
-/// `batch_size`. With no `watermark` the bound is 0, as Go's is for a
-/// store with no persisted watermark, and the statement deletes nothing.
-/// A `batch_size` below 1 is refused and there is no statement. The statement of Go's `EraseExpiredEvents`, which reads the
-/// clock itself.
+/// sequence first, whose expiry is before [`erasable_before`]`(now)` and whose
+/// sequence is at or below `watermark`, and returns the sequences it deleted.
+/// Parameters: `$1` that instant, `$2` `watermark`, `$3` `batch_size`. With no
+/// `watermark` the bound is 0, as Go's is for a store with no persisted
+/// watermark, and the statement deletes nothing. A `batch_size` below 1 is
+/// refused and there is no statement. The statement of Go's
+/// `EraseExpiredEvents`, which reads the clock itself.
 ///
 /// [`erasable_before`]: super::expiry::erasable_before
 pub(crate) fn erase_expired_statement(
@@ -64,8 +64,7 @@ pub(crate) fn erase_expired_statement(
 /// `now` should already have erased: before [`erasable_before`]`(now)`, at a
 /// sequence at or below `bound`, 0 when there is none. It returns one row,
 /// holding `NULL` when no row is due. Parameters: `$1` that instant, `$2`
-/// `bound`. The statement of
-/// Go's `erasureOverdue`.
+/// `bound`. The statement of Go's `erasureOverdue`.
 ///
 /// [`erasable_before`]: super::expiry::erasable_before
 pub(crate) fn erasure_overdue_statement(

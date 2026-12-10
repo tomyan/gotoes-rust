@@ -1,10 +1,8 @@
 //! The steps of `start` before the reader runs: the schema check and the
-//! server's role, the
-//! reader's start, and the `LISTEN` connection. Go: `checkEndpointsAtStart`
-//! and `runChecks` (`endpoint_checks.go`, the schema check and the role),
-//! `readServerRole` and `mismatch` (`server_role.go`),
-//! `sharedReader.startup` (`shared_reader.go`) and `listen` at commit
-//! d9c89c7.
+//! server's role, the reader's start, and the `LISTEN` connection. Go:
+//! `checkEndpointsAtStart` and `runChecks` (`endpoint_checks.go`, the schema
+//! check and the role), `readServerRole` and `mismatch` (`server_role.go`),
+//! `sharedReader.startup` (`shared_reader.go`) and `listen` at commit d9c89c7.
 
 use std::sync::Arc;
 use std::time::Duration;
