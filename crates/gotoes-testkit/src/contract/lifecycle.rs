@@ -8,10 +8,8 @@ use std::time::Duration;
 use gotoes::{Clock, EventStore, QueryOptions, Seq, Start, StoreError, StoreErrorKind};
 
 use super::start_position::live;
-use super::support::{
-    DEADLINE, Events, append, named, next_event, next_item, open, ordering, same,
-};
-use crate::{LifecycleFactory, ManualClock};
+use super::support::{DEADLINE, Events, append, named, next_event, open, ordering, same};
+use crate::{LifecycleFactory, ManualClock, next_within};
 
 /// Runs every case of Go's store lifecycle contract on stores from
 /// `factory`: live queries are served only between a start and a close,
@@ -61,7 +59,7 @@ pub(crate) async fn refusal<S: EventStore>(
     events: &mut Events<S>,
     within: Duration,
 ) -> StoreErrorKind {
-    match next_item::<S>(events, within).await {
+    match next_within(events, within).await {
         Some(Err(error)) => error.kind(),
         Some(Ok(item)) => panic!("an event in place of a refusal: {:?}", item.event.metadata),
         None => panic!("the stream ended in place of a refusal"),
@@ -161,7 +159,7 @@ async fn historical_read<S: EventStore>(store: &S, seqs: &[Seq]) {
         next_at::<S>(&mut events, *seq).await;
     }
     assert!(
-        next_item::<S>(&mut events, DEADLINE).await.is_none(),
+        next_within(&mut events, DEADLINE).await.is_none(),
         "more events than {seqs:?}"
     );
     let first = store

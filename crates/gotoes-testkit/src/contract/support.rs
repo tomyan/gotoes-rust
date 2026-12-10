@@ -11,12 +11,10 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{
-    Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq, StreamEvent,
-};
+use gotoes::{Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq};
 use serde::Serialize;
 
-use crate::StoreFactory;
+use crate::{StoreFactory, next_within};
 
 /// How long a read that must deliver may take. Go's `deliveryDeadline`
 /// (`internal/testutil/stream_ordering_contract.go`): chosen, not
@@ -163,20 +161,9 @@ pub(crate) async fn caught_up<F: StoreFactory>(factory: &F, store: &F::Store) {
         });
 }
 
-/// The next item of `events`, or `None` at its end, within `within`.
-pub(crate) async fn next_item<S: EventStore>(
-    events: &mut Events<S>,
-    within: Duration,
-) -> Option<Result<StreamEvent, S::Error>> {
-    let read = poll_fn(|context| events.as_mut().poll_next(context));
-    tokio::time::timeout(within, read)
-        .await
-        .unwrap_or_else(|_| panic!("no item within {within:?}"))
-}
-
 /// The next event of `events`, which must come within `within`.
 pub(crate) async fn next_event<S: EventStore>(events: &mut Events<S>, within: Duration) -> Event {
-    match next_item::<S>(events, within).await {
+    match next_within(events, within).await {
         Some(Ok(item)) => item.event,
         Some(Err(error)) => panic!("an error in place of an event: {error}"),
         None => panic!("the stream ended in place of an event"),
@@ -226,7 +213,7 @@ pub(crate) async fn read_ids<S: EventStore>(
 ) -> Vec<String> {
     let mut events = open(store, filters, options).await;
     let mut ids = Vec::new();
-    while let Some(item) = next_item::<S>(&mut events, DEADLINE).await {
+    while let Some(item) = next_within(&mut events, DEADLINE).await {
         match item {
             Ok(item) => ids.push(item.event.metadata.id),
             Err(error) => panic!("a historical read failed after {ids:?}: {error}"),
