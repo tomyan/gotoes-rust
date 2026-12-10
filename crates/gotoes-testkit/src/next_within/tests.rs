@@ -1,5 +1,10 @@
 //! Tests of the next item of a stream within a deadline.
 //! Not in Go: the helper is the kit's (factoring finding 128).
+//!
+//! Each test runs on Tokio's paused clock, which moves to the next timer
+//! when every task waits, so the sleeps below take no real time and an
+//! item due 1 ms after a deadline comes after it every time (factoring
+//! finding 132).
 
 use std::collections::VecDeque;
 use std::future::Future as _;
@@ -13,8 +18,8 @@ use futures_core::Stream;
 
 use super::next_within;
 
-/// How long these tests give an item that is ready or comes soon. Chosen,
-/// not measured: the items below come in milliseconds.
+/// How long these tests give an item that is ready or comes soon. Chosen:
+/// on the paused clock any length is exact.
 const WITHIN: Duration = Duration::from_secs(1);
 
 /// A deadline these tests expect to pass: the stream's item is due 5 s
@@ -58,7 +63,7 @@ impl Stream for Later {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_ready_items_then_each_is_read_in_turn_and_then_the_end() {
     let mut items = Items(VecDeque::from([3, 5]));
 
@@ -67,14 +72,14 @@ async fn given_ready_items_then_each_is_read_in_turn_and_then_the_end() {
     assert_eq!(next_within(&mut items, WITHIN).await, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_item_that_comes_before_the_deadline_then_it_is_read() {
     let mut stream = Box::pin(later(Duration::from_millis(20)));
 
     assert_eq!(next_within(&mut stream, WITHIN).await, Some(7));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 #[should_panic(expected = "no item of the stream within 50ms, read at ")]
 async fn given_no_item_within_the_deadline_then_it_panics_naming_the_deadline() {
     let mut stream = Box::pin(later(Duration::from_secs(5)));
@@ -82,7 +87,7 @@ async fn given_no_item_within_the_deadline_then_it_panics_naming_the_deadline() 
     next_within(&mut stream, SHORT).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_item_within_the_deadline_then_the_panic_names_the_line_that_read() {
     let line = Arc::new(AtomicU32::new(0));
     let read_line = Arc::clone(&line);
@@ -102,7 +107,7 @@ async fn given_no_item_within_the_deadline_then_the_panic_names_the_line_that_re
     assert!(message.contains(&place), "{message}, want {place}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_read_then_its_debug_names_its_deadline_and_caller() {
     let mut items = Items(VecDeque::new());
     let line = line!() + 1;
@@ -118,7 +123,7 @@ async fn given_a_read_then_its_debug_names_its_deadline_and_caller() {
     assert_eq!(reading.await, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_read_made_before_it_is_awaited_then_the_deadline_counts_from_the_await() {
     let mut stream = Box::pin(later(Duration::from_secs(1)));
     let reading = next_within(&mut stream, Duration::from_millis(700));
@@ -127,7 +132,7 @@ async fn given_a_read_made_before_it_is_awaited_then_the_deadline_counts_from_th
     assert_eq!(reading.await, Some(7));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_an_item_due_past_half_the_deadline_then_it_is_read() {
     let mut stream = Box::pin(later(Duration::from_millis(600)));
 
@@ -137,7 +142,7 @@ async fn given_an_item_due_past_half_the_deadline_then_it_is_read() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_a_deadline_of_part_of_a_second_then_it_is_kept_whole() {
     let mut stream = Box::pin(later(Duration::from_millis(1200)));
 
@@ -147,7 +152,7 @@ async fn given_a_deadline_of_part_of_a_second_then_it_is_kept_whole() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn given_no_item_then_the_panic_comes_at_the_deadline_and_not_long_after() {
     let read = tokio::spawn(async {
         let mut stream = Box::pin(later(Duration::from_secs(5)));
@@ -158,4 +163,21 @@ async fn given_no_item_then_the_panic_comes_at_the_deadline_and_not_long_after()
 
     let failure = ended.expect("the read ends within 500 ms");
     assert!(failure.expect_err("the read panics").is_panic());
+}
+
+/// `TIDY.md` "2026-12-10, slice TK2" item 6, nw1: a read that waits past its
+/// deadline, by 100 ms or twice as long, is refused.
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "no item of the stream within 1s, read at ")]
+async fn given_an_item_due_1_ms_after_the_deadline_then_it_panics() {
+    let mut stream = Box::pin(later(WITHIN + Duration::from_millis(1)));
+
+    next_within(&mut stream, WITHIN).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_an_item_due_1_ms_before_the_deadline_then_it_is_read() {
+    let mut stream = Box::pin(later(Duration::from_millis(999)));
+
+    assert_eq!(next_within(&mut stream, WITHIN).await, Some(7));
 }
