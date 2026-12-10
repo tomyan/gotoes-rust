@@ -1,7 +1,27 @@
-Commit: 19c4c6b818a4e0d9205ef79caae5b466bcfd56db
+Commit: 240a1dd29f0493119cc481618c6d3639241096da
 Verdict: pass
 
-# Slice E9 fidelity review, round 2
+# Slice E9 fidelity review, round 3
+
+## Round 3: 19c4c6b to 240a1dd
+
+`git diff 19c4c6b 240a1dd` changes one code file: 4631d03 adds a test to `reader_step_tests.rs`. The rest is TIDY.md items 7 and 8 and review reports. The working tree's HEAD, e842ebe, differs from 240a1dd only in TIDY.md and `reviews/E9/adversary.md`.
+
+| Go case | Status | Rust test |
+|---|---|---|
+| `runPartialProgressCases`, live mode, in the state Go reaches with `DisableNotifications`: one advance over two committed rows, a held sequence and a committed row above it | ported (additional) | `reader_step_tests.rs::given_rows_below_a_held_sequence_when_the_reader_advances_then_it_takes_them_before_it_waits` |
+
+The new test checks two things, both supported by Go:
+- **The rows below come first.** The reader's buffer and watermark must take the two rows below the held sequence within 1 s, while that sequence is still held. This is the reader-level side of Go's assertion that `first` and `second` are delivered before the reader waits (`requireNextWithin`, `orderingWindow`).
+- **The advance ends past the hole.** Once the held append rolls back, the advance ends with the watermark at 4, past the rolled-back sequence. Go's gap fill does the same: `runConcurrentOrderingCases` and the gap-marker cases.
+
+The test takes nothing away from the live port in `ordering_tests.rs`, which round 2 accepted. It asserts no behaviour beyond Go's. TIDY items 7 and 8 describe it and the fixture checks accurately.
+
+`timeout 300 cargo nextest run -p gotoes-postgres -E 'test(/reader_step_tests::/) | test(/kit_tests::/) | test(/live_tests::ordering_tests::/)'` at HEAD e842ebe, whose code is 240a1dd's: 43 tests run, 43 passed.
+
+Sections 1 to 5 below are round 2's review at 19c4c6b. All of it still holds at 240a1dd.
+
+## Round 2 (at 19c4c6b)
 
 Base c3e09e3a2dcb93fcfb60e00239cc92394bca5c12; Go reference /home/user/gotoes at d9c89c7.
 
