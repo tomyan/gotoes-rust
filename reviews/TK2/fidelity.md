@@ -1,7 +1,26 @@
-Commit: 54af124cd999494155fd37217cc6cbb246059eb5
+Commit: 4fe8bdaae471d8a0d7be6de3d7dbd3dd86519753
 Verdict: pass
 
-# Fidelity review, slice TK2 (confirm)
+# Fidelity review, slice TK2 (confirm at 4fe8bda)
+
+## Confirm at 4fe8bda
+
+Reviewed 4fe8bda (branch slice-TK2). Since the last pass at 54af124 the
+branch has docs commits and a merge of origin/main 2022bb6 (PLAN.md
+decision 75 and a TIDY.md line). `git diff 54af124 4fe8bda --stat` lists
+only PLAN.md, TIDY.md and files under reviews/;
+`git diff --quiet 54af124 4fe8bda -- . ':!PLAN.md' ':!TIDY.md' ':!reviews'`
+exits 0, so nothing under crates/, Cargo.toml, Cargo.lock or MAPPING.md
+differs from 54af124. The table and findings below, made at 54af124,
+hold unchanged at 4fe8bda.
+
+Runs at 4fe8bda (targeted, each under `timeout 300`):
+
+- `cargo test -p gotoes-testkit --test memory_store`: 12 passed.
+- `cargo test -p gotoes-memorystore --test contracts given_the_tests_of_every_store`: 1 passed.
+- `cargo test -p gotoes-client --test contracts given_the_tests_of_every_store`: 1 passed.
+
+## Earlier review at 54af124
 
 Confirms the first review at f068323 (pass, one note). Reviewed 54af124
 (branch slice-TK2): the test commits 83e8928, 3252eb0, the docs commits

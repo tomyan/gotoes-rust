@@ -1,5 +1,17 @@
-Commit: 54af124cd999494155fd37217cc6cbb246059eb5
+Commit: 4fe8bdaae471d8a0d7be6de3d7dbd3dd86519753
 Verdict: pass
+
+## Confirm at 4fe8bda
+
+Since 54af124 the branch has docs commits (f0b1b5e, f2bb1ba, 43a8367) and 4fe8bda, a merge of origin/main 2022bb6. `git diff 54af124 4fe8bda --stat` lists only `PLAN.md` (+1), `TIDY.md`, `reviews/TK2/adversary.md`, `reviews/TK2/cold.md` and `reviews/TK2/fidelity.md`. No code, test, `MAPPING.md` or `public-*.txt` file changed.
+
+- `PLAN.md` adds decision 75, which is about slice E8's `PrimaryUnavailable`. It does not touch `gotoes-testkit`, `assert_all_stores` or `next_within`, and nothing in it contradicts this slice.
+- `TIDY.md` marks E8 item 1 as decided by decision 75, and adds TK2 item 6, the adversary's capped survivors (t1, q1/q2/st1, nw1, p3', st3). Each is a test that is missing, not a behaviour that differs from Go. Item 6 says the nw1 test would need Tokio's `test-util` as a development dependency, which the slice's rows do not list. It records that and adds nothing, so no public item or row changes.
+
+`scripts/check full` at 4fe8bda: exit 0. 2634 tests ran and 2634 passed, with none skipped. The PostgreSQL setup passed, and so did the docs and dependency checks. The uncommitted `reviews/TK2/fidelity.md` and `adversary.md` in the working tree were left as they were.
+
+The earlier review at 54af124 follows unchanged.
+
 
 Cold review of slice TK2, confirm pass (founder decision 73; finding 128), branch `slice-TK2`. The base is now dcdd5a5 (origin/main). 54af124 merges it into the branch, and E8's work in that merge is not reviewed here. Go reference: `gotoesdev/gotoes` d9c89c7. The first round failed at f068323 with findings 1 and 2. This pass checks both against 54af124 and reviews what changed since f068323 in this slice's crates: commits 83e8928 and 3252eb0. The files are `crates/gotoes-testkit/src/contract/{fault,faulty,faulty_store,faulty_stream}_tests.rs`, `crates/gotoes-testkit/src/next_within/tests.rs`, `crates/gotoes-testkit/tests/memory_store.rs`, `crates/gotoes-memorystore/src/traits/tests.rs` and `crates/gotoes-client/tests/client/query.rs`.
 

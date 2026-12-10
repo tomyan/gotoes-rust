@@ -1,5 +1,11 @@
-Commit: 54af124cd999494155fd37217cc6cbb246059eb5
+Commit: 4fe8bdaae471d8a0d7be6de3d7dbd3dd86519753
 Verdict: capped
+
+## Confirm at 4fe8bda (2026-12-10)
+
+A confirm of no new code, not a new round. `git diff 54af124 4fe8bda --stat -- crates` is empty: since 54af124 the branch has only docs commits (f0b1b5e, f2bb1ba, 43a8367) and the merge 4fe8bda of origin/main 2022bb6 (PLAN.md decision 75 and a TIDY line). The five survivors of round 2 (t1, q1/q2/st1, nw1, p3', st3) are each still entered in `TIDY.md` "2026-12-10, slice TK2" item 6, with their class and the test that would refuse them. I ran no new attacks and no tests. The verdict stays `capped` with the same survivors; the round-2 report at 54af124 follows unchanged.
+
+## Round 2 at 54af124
 
 Test adversary review, round 2 (the last), of slice TK2 (`assert_all_stores`, `next_within` / `NextWithin`). Round 1 failed at f068323. 54af124 adds the tests that answer round 1 (3252eb0, 83e8928) and merges origin/main (dcdd5a5, slice E8). Go reference d9c89c7.
 
