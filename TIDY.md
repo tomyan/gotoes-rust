@@ -1303,3 +1303,10 @@ Slice H3: latency measurements against Go (`docs/measurements/2026-12-10-latency
     13. `reviews/H3/adversary.md`, n17, class (b): a stream's end not
         reported as such passes. Test needed: a stream that ends after one
         event makes `measure_live` fail with "stream 0 ended".
+    14. `reviews/H3/adversary.md`, c01 (its confirm pass at 2edec45), class
+        (b): `deliver` checking only `got != seq`, without the second
+        delivery to one stream, passes. Test needed: a stream that delivers
+        one event twice while another stream does not deliver it makes
+        `measure_live` with two streams fail with "stream 0 delivered
+        sequence".
+9. **Two low wording points from the last fidelity confirm pass (lead).** The doc comment of `Shut::shut` (`crates/gotoes-bench/src/targets.rs`) says "within `CALL_DEADLINE`", but the memory store's implementation does not wait and has no deadline. The report explains its long-poll counts by "a run has four long-poll cases" without saying that the runs of `2026-12-10-latency-threads.jsonl` were on the memory store only, so had two each. Neither changes a figure; left for the next change to those files.
