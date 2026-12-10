@@ -1,0 +1,6 @@
+{"case":"append-1","count":2000,"harness":"go","max_ns":4320259,"median_ns":884037,"p90_ns":1161165,"p99_ns":1939333,"store":"postgres","transport":"embedded"}
+{"case":"append-1","count":2000,"harness":"rust","max_ns":3698468,"median_ns":735209,"p90_ns":961839,"p99_ns":1144721,"store":"postgres","transport":"embedded"}
+{"case":"append-1","count":2000,"harness":"go","max_ns":8278234,"median_ns":878346,"p90_ns":1310091,"p99_ns":1819206,"store":"postgres","transport":"embedded"}
+{"case":"append-1","count":2000,"harness":"rust","max_ns":3482649,"median_ns":968513,"p90_ns":1320002,"p99_ns":1646882,"store":"postgres","transport":"embedded"}
+{"case":"append-1","count":2000,"harness":"go","max_ns":1748945,"median_ns":605887,"p90_ns":878835,"p99_ns":1221129,"store":"postgres","transport":"embedded"}
+{"case":"append-1","count":2000,"harness":"rust","max_ns":1933664,"median_ns":791358,"p90_ns":1023460,"p99_ns":1298333,"store":"postgres","transport":"embedded"}
