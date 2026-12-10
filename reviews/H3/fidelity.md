@@ -1,64 +1,60 @@
-Commit: ef772ce841c7ea09e711434b28e044baa358c4a0
+Commit: 2edec457e0a188a066e17474cc86470d8022f036
 Verdict: pass
 
-# Slice H3, third round: do the Go and Rust harnesses measure the same thing?
+# Slice H3, fourth round: do the Go and Rust harnesses still measure the same thing?
 
-Base `6f5d8b6`; Go `d9c89c7` (checkout clean). Second round at `99a0999` (fail: F4). Compared at `ef772ce`.
+Base `6f5d8b6`; Go `d9c89c7` (checkout clean). Third round at `ef772ce` (pass, with three low wording points). Compared at `2edec45`.
 
-`git diff 99a0999 ef772ce` touches `TIDY.md` ("2026-12-10, slice H3", items 2, 4 and 5), `docs/measurements/2026-12-10-latency.md`, `reviews/H3/`, and three code files: `bench/go/main.go`, `crates/gotoes-bench/src/append.rs` and `crates/gotoes-bench/src/options.rs`. In those three files every added or removed line is a comment: the diff has no other `+` or `-` lines. So both harnesses do what they did at `99a0999`, and the comparison of cases below stands as it was in the second round. `cd bench/go && go test -count=1 ./...` and `go vet ./...` pass. The workspace suite and `scripts/check` were not run, as instructed.
+`git diff ef772ce 2edec45 -- . ':!reviews'` touches `TIDY.md` (items 2 and 5 reworded, item 8 added), `docs/measurements/2026-12-10-latency.md`, and two code files: `crates/gotoes-bench/src/append.rs` (doc comment only) and `crates/gotoes-bench/src/live/tests.rs` (test `7164e60`). No file under `bench/go` changed, and no Rust harness code outside comments and that test file changed. So both harnesses do what they did at `ef772ce`, and the comparison of cases stands as it was. `cd bench/go && go test -count=1 ./...` and `go vet ./...` pass. The workspace suite and `scripts/check` were not run, as instructed.
 
 This slice ports no Go tests, so there is no table of Go tests. The table below lists the cases measured.
 
-## Earlier findings
+## The test change (`7164e60`)
 
-| Finding | Status | Evidence |
+Two count-0 cases were removed: `(2, 0)` from `given_a_stream_that_delivers_each_event_twice_then_the_measurement_fails`, and `0` from `given_a_stream_that_yields_an_error_then_the_measurement_fails`. The comment added to each gives the reason: with no counted event, the case can end once every stream has delivered the last, uncounted event, before the duplicate or the error arrives. That is how the harness works on both sides: the last event is there to catch a fault after the last counted one, and a fault after the last event itself is not caught (`live.rs:197-231`, `live.go:94-131`). The measurements use 1000 counted events, so no measured configuration is affected. Each test keeps cases with 1 and 3 events, which check the same fault. The Go harness has no test of either fault (`harness_test.go`), so no Go test is weakened. "0 failures in 30 runs after" (`TIDY.md` item 8) was not checked, since the suite was not run here.
+
+## Earlier observations
+
+| Observation (round 3) | Status | Evidence |
 |---|---|---|
-| F1. Go's embedded stores decode each delivered payload; Rust's do not; not stated. | resolved (round 2) | No change since. |
-| F2. The Rust cases ran on the main thread, outside the workers; not stated. | resolved (round 2) | No change since. |
-| F3. The Go tests claimed to be the same cases as the Rust ones. | resolved (round 2) | No change since. |
-| F4. The report said each call's deadline timer was outside the span timed. On the Rust side it is not, and on the Go side the deadline adds work inside the PostgreSQL append span. | resolved | That sentence is gone. The report's new "Deadlines" paragraph says: "in Rust, Tokio registers the deadline's timer the first time an append waits, which every HTTP and PostgreSQL append does, after the clock has started; in Go the timer is made before the clock starts, but under a context with a deadline `lib/pq` starts a goroutine for each statement, inside the span of a PostgreSQL append. Neither touches the live spans". Checked against the code. In Tokio 1.54.1, `Timeout::poll` polls the inner future first (`time/timeout.rs:216`), and `Sleep::poll_elapsed` makes `Timer::new` and calls `init` (registration) on its first poll (`time/sleep.rs:404-427`). `append.rs` takes `started` inside the timed future (`:58`, `:67`). In Go, `context.WithTimeout` comes before `started` (`append.go:29-32`). In `lib/pq` v1.10.9, `watchCancel` starts a goroutine whenever `ctx.Done() != nil` (`conn_go18.go:102-105`), and query, exec, begin and prepare call it. The live spans start at `returned` (`live.rs:197-203`, `live.go:94`). `append.rs`'s doc comment says the same. See observation 1 for one point of wording. |
+| 1. `append.rs` said "its timer is made before the clock starts". | resolved | It now says "its deadline is set before the clock starts, and Tokio makes and registers its timer the first time the call waits, which is inside the span timed". In Tokio 1.54.1, `timeout` computes the deadline and makes the `Sleep` before the inner future runs; the timer entry is made and registered on the first poll that waits (`time/sleep.rs:423-426`). `started` is taken inside the timed future (`append.rs:57-70`). The sentence is true. |
+| 2. "HTTP server run[s] under the case's deadline". | resolved | The report now says "its HTTP server takes no context and is stopped when the case returns". `serve` takes no context (`targets.go:149`), and `runCase` defers its stop (`main.go:121-125`). True. |
+| 3. "every call ... has a deadline of 30 s", with the memory store and the live streams as exceptions. | resolved | The report now says each append has 30 s, "as do a PostgreSQL case's connection, schema, start and close; the memory store's start and close do not wait, and take none. A live stream's opening and each delivery have the deadlines of 10 s and 5 s". `targets.rs:31-35` (memory `shut`, no deadline), `:45-51` (memory start), `:64-75` and `:40` (PostgreSQL steps under `within`); `live.rs:35,39,168,203` (10 s and 5 s), as in Go (`live.go:26,28,68,101`). `TIDY.md` item 5 now says "in Rust on each PostgreSQL setup step and close too". True. |
 
-The cold reviewer's round-2 findings that bear on the comparison are also addressed in this diff. These are checked here only as far as they describe what differs:
+## The report's other new statements
 
-- C (Go deadlines): the report now says which Go calls have which deadline. In Go, `Start`, `ApplySchema` and `Start` get `caseCtx` (`main.go:84-85`, `targets.go:55-77`), `store.Close`/`db.Close` take no context, and the appends get `callDeadline`. That matches the code. See observation 2.
-- F (errors Go ignores): "What differs" now states that Go ignores the `Close` and `Serve`/`Close` errors (`targets.go:58,78,178-179`), and that Rust fails on the matching errors (`run.rs` `shut` → `targets.rs:39-41`; `targets.rs` `stop`). This is true. No sample is taken after them.
-- D (third long-poll loss): `2026-12-10-latency-threads.jsonl` holds the failure line for sequence 1020 (round 1, 4 threads, memory, `http-longpoll`, `live-10`). The report and `TIDY.md` item 2 now cite it. "1 of the 12" counts result rows (`live-1`, `live-10` and `live-10-last` each), as "2 of the 18" already did.
-- E: the main-thread medians cited (Rust 51.3, 58.8, 60.0 µs; Go 11.2, 13.3, 18.5 µs) are those in `2026-12-10-latency-main-thread.jsonl`.
-- G: the `caseDeadline` comment now says the longest case takes "about 30 to 40 s". That fits Go's PostgreSQL `append-100` (2100 calls, median 13.9 ms, p90 31.5 ms).
+- Long-poll loss counts. The report and `TIDY.md` item 2 now count cases, not result lines: "2 of the 12" in `2026-12-10-latency-main-thread.jsonl`, "1 of the 8" in `2026-12-10-latency-threads.jsonl`, "none of the final rounds' 12". Checked against the files. Main thread: 3 rounds of 4 cases (one and ten streams, each store); `live-1` of round 1 (sequence 708) and `live-10` of round 2 (sequence 819) failed, both on memory. Threads: memory only, 2 rounds of 2 thread settings of 2 cases, 8; `live-10` of round 1 at 4 threads (sequence 1020) failed. Final (`2026-12-10-latency.jsonl`): 3 rounds of 4 cases, 12, no failure line. A failed ten-stream case has an error line and no `live-10-last` line, as the report says. All three counts are true.
+- "the streams have 10 s to open", added to the live case's description: `OPEN_DEADLINE` (`live.rs:35`) and `openDeadline` (`live.go:26`) are both 10 s. True.
+- The "Deadlines" paragraph's account of what the deadlines cost inside the span (Tokio's timer on the first wait; `lib/pq`'s goroutine per statement under a context with a deadline) is unchanged from round 3, where it was checked.
+- `TIDY.md` item 8 lists the adversary's survivors as tests not written; it makes no statement about how the two harnesses differ.
 
 ## Cases
 
 | Case | Store | Transport | Status | Notes |
 |---|---|---|---|---|
-| append-1, append-10, append-100 | memory | embedded | same | Unchanged since round 2. Rust's memory `add_event` never waits, so its deadline timer is never registered. |
-| append-1 | memory | http | same, differences stated | The deadline difference is now stated (F4). |
+| append-1, append-10, append-100 | memory | embedded | same | Unchanged. |
+| append-1 | memory | http | same, differences stated | Unchanged. |
 | append-10, append-100 | memory | http | Go n/a, stated | `eventclient.AddEventBatch` returns `ErrNotSupported`. |
-| live-1, live-10, live-10-last | memory | embedded | same, differences stated | Unchanged since round 2. |
+| live-1, live-10, live-10-last | memory | embedded | same, differences stated | Unchanged. |
 | live-1, live-10, live-10-last | memory | embedded-raw | Go only, stated | |
 | live-1, live-10, live-10-last | memory | http | same, differences stated | |
-| live-1, live-10, live-10-last | memory | http-longpoll | Go only, stated | All three losses in the committed data are now cited. |
-| append-1, append-10, append-100 | postgres | embedded | same, differences stated | The deadline work inside the span is now stated on both sides (F4). |
-| append-1 | postgres | http | same, differences stated | As above. |
+| live-1, live-10, live-10-last | memory | http-longpoll | Go only, stated | The loss counts are now correct (above). |
+| append-1, append-10, append-100 | postgres | embedded | same, differences stated | Unchanged. |
+| append-1 | postgres | http | same, differences stated | |
 | append-10, append-100 | postgres | http | Go n/a, stated | |
 | live-1, live-10, live-10-last | postgres | embedded | same, differences stated | |
 | live-1, live-10, live-10-last | postgres | embedded-raw | Go only, stated | |
 | live-1, live-10, live-10-last | postgres | http | same, differences stated | |
 | live-1, live-10, live-10-last | postgres | http-longpoll | Go only, stated | |
-| statistics | all | all | same | Unchanged. `options.rs` now gives the p99 of 2000 as rank 1980, the 21st largest. This agrees with `stats.rs` (`div_ceil`) and with `stats.go`. |
+| statistics | all | all | same | Unchanged. |
 | run order, store per case, transports | all | all | same, stated | Unchanged. |
 
-## Observations (low; none is a statement that changes what a figure means)
+## Observations (low; none changes what a figure means)
 
-1. `append.rs`'s doc comment says "its timer is made before the clock starts, and Tokio registers it the first time the call waits". In Tokio 1.54.1, the `Sleep` and its deadline are made before the clock starts, inside `timeout`. The timer entry (`Timer::new`, an `Arc` clone of the handle and a few field writes) is made on the first poll, just before `init` registers it (`time/sleep.rs:423-426`), so it too falls inside the span. The report's wording ("Tokio registers the deadline's timer the first time an append waits") is exact. The doc comment is exact if "timer" means the `Sleep`. Suggested wording: "its `Sleep` is made before the clock starts; Tokio makes and registers its timer entry the first time the call waits, inside the span timed".
-2. The report says Go's "HTTP server run[s] under the case's deadline of 10 minutes". `serve` takes no context (`targets.go:146-180`). The server is bounded by the case only because `runCase` returns once its context-bound calls fail, and the deferred `stop` then runs. The client's requests do carry the call's or case's context. The statement holds in that indirect sense.
-3. The report says "In Rust every call to a store, the server or the cluster has a deadline of 30 s: each append, and a case's connection, schema, start and close". `TIDY.md` item 5 says "in Rust on each setup step and close too". Two exceptions:
-   - The Rust memory store's `start` and `close` are synchronous and have no deadline (`targets.rs:32-35`, `:45-51`). They cannot wait.
-   - The live readers' stream calls have no 30 s deadline in either harness. They are bounded by the measurer's open and 5 s delivery deadlines (`live.rs:164-231`), which the report states.
-4. Carried from round 2 and unchanged:
-   - Tokio's 2 ms pause lasts 2 to 3 ms. This is stated, and the pause is outside the span.
-   - The arrival channels differ: Go's is buffered (65536) and Rust's is unbounded. Both harnesses read the clock before sending.
-   - Go's readers pass the case's context to `Next`.
+1. The doc comment on `Shut::shut` (`targets.rs:27`) says "Closes the store, within `CALL_DEADLINE`". The memory store's implementation (`:31-35`) has no deadline, as the report now says. This was there at `ef772ce`.
+2. The report's parenthetical "a run has four long-poll cases: one and ten streams on each store" explains the 12s; the threads file's 8 comes from runs on the memory store only (2 cases a run). The count is right; the parenthetical does not say why it differs.
+3. Carried from earlier rounds, unchanged: Tokio's 2 ms pause lasts 2 to 3 ms (stated, outside the span); Go's arrival channel is buffered (65536) and Rust's is unbounded (both read the clock before sending); Go's readers pass the case's context to `Next`.
 
 ## Verdict
 
-Pass. F4 is resolved: the report states what each harness's deadline does inside the append span, and that statement is true of Tokio 1.54.1, Go's `context` and `lib/pq` v1.10.9. The harness code is unchanged apart from comments. The report's other statements about what differs are true of the code. Observations 1 to 3 are wording points with no effect on any figure.
+Pass. The harness code is unchanged apart from one comment and the removal of two count-0 test cases, whose reason is true and which leave no measured configuration or Go test unchecked. The three low points of round 3 are resolved, and the report's corrected long-poll counts and its other statements about what differs are true of the code and the committed data.

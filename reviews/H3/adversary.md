@@ -1,7 +1,10 @@
-Commit: ef772ce841c7ea09e711434b28e044baa358c4a0
+Commit: 2edec457e0a188a066e17474cc86470d8022f036
 Verdict: capped
 
-# Slice H3: adversary review, round 2
+# Slice H3: adversary review, round 2, confirmed at 2edec45
+
+Round 2 was at ef772ce. The section "Confirm pass at 2edec45" holds the
+re-check on the final commit; the round-2 text above it is unchanged.
 
 Base 6f5d8b6. Round 1 was at e8428c4 (verdict fail, 17 variants passed).
 The work was done in a scratch worktree at ef772ce with its own target
@@ -399,6 +402,94 @@ fails about one run in thirteen on two tests whose count-0 cases assert
 what `measure_live` does not promise. This is round 2, so the verdict
 is capped.
 
+## Confirm pass at 2edec45
+
+Commit 2edec457e0a188a066e17474cc86470d8022f036. Not a new round: this
+re-checks the round-2 result on the final commit. Work was done in a
+scratch worktree at 2edec45 with its own target directory and
+`CARGO_BUILD_JOBS=4`; each run was `cargo nextest run -p gotoes-bench
+--no-fail-fast` under a timeout, with the PostgreSQL setup script, so the
+database tests ran too.
+
+What changed since ef772ce outside `reviews/`: comments in
+`crates/gotoes-bench/src/append.rs` (the doc comment of
+`measure_appends`, no code); `TIDY.md`;
+`docs/measurements/2026-12-10-latency.md`; and the `test:` commit
+7164e60, which removed case `(2, 0)` from
+`live::tests::given_a_stream_that_delivers_each_event_twice_then_the_measurement_fails`
+and case `count = 0` from
+`live::tests::given_a_stream_that_yields_an_error_then_the_measurement_fails`,
+with a comment on each. No other code or test changed.
+
+### (1) The unchanged commit no longer fails now and then
+
+- The whole suite, 41 runs at 2edec45 with no edit: 41 passed, 0
+  failed (50 tests each).
+- The two edited tests alone, 200 runs: 200 passed, 0 failed.
+
+At ef772ce the same suite failed 5 of 65 runs, every failure in the two
+removed cases. Entry 14 is done by 7164e60.
+
+### (2) The two edited tests still refuse what they refused in round 2
+
+Each variant applied to a clean tree at 2edec45 and run 3 times.
+
+| Variant | Diff (in `live.rs`) | Result, 3 of 3 runs |
+|---|---|---|
+| m12 (sequence check dropped) | `if got != seq \|\| delivered[stream] {` becomes `if false && (got != seq \|\| delivered[stream]) {` | refused by `..._delivers_each_event_twice_...` |
+| m12, the `delivered` half kept | the same line becomes `if delivered[stream] {` | refused by `..._delivers_each_event_twice_...` |
+| n15 (stale earlier sequence skipped) | `if got < seq { continue; }` after `let got = event_seq(arrival)?;` | refused by `..._delivers_each_event_twice_...` |
+| m20 (stream errors skipped) | `Some(Err(error)) => break format!(...)` in `read` becomes `Some(Err(_)) => continue,` | refused by `..._yields_an_error_...` (also a timeout of the PostgreSQL round test on 2 of 3 runs) |
+| n20 (failure on the uncounted last event ignored) | `deliver(...).await?` becomes a `match` with `Err(_) if n == warmup + count => break` | refused by `..._delivers_each_event_twice_...` and `live::tests::given_an_append_that_fails_then_the_measurement_fails` |
+
+Round 2 listed n20 as refused by three live tests; it is now refused by
+two. The third was the error test's count-0 case, which 7164e60 removed;
+with counted events the error arrives during a counted delivery, before
+the break can apply. The cases kept (counts 1 and 3) still refuse every
+duplicate and stream-error variant round 2 tried.
+
+One split of m12 passed, 3 of 3 runs:
+
+```diff
+--- live.rs, fn deliver
+-        if got != seq || delivered[stream] {
++        if got != seq {
+```
+
+This is c01 below. It was tried only to see which half of the check
+the duplicate test depends on; it is listed so that the founder can read
+it, not as a new hunt.
+
+### (3) Round-2 survivors still pass
+
+Each run 3 times at 2edec45; each passed 3 of 3: m10, m11, m14, n02,
+n03 (the diffs above, unchanged). The code they edit is unchanged since
+ef772ce, so the other survivors (n04, n05b, n08, n09, n10, n12, n13,
+n14, n16, n17) stand as in round 2.
+
+### c01: a second delivery to one stream not checked within one event (class b)
+
+With only `got != seq` checked, a stream that delivers the event awaited
+twice fills two of the event's samples. If every other stream then
+delivers that event, one of them arrives during the next event's
+`deliver` and fails the sequence check, so the run still fails. The
+results change only when one stream delivers an event twice and another
+stream never delivers it: the event is counted with two samples from one
+stream, and the run goes on. That needs a duplicate and a loss of the
+same event at once on different streams, outside realistic use; a
+careless author could drop the check thinking the sequence check
+covers it, so it is (b), not (c).
+
+Test needed: a test store fault in which stream 0 delivers one event
+twice and stream 1 does not deliver it; `measure_live` with two streams
+fails with "stream 0 delivered sequence".
+
+### Result
+
+No class (a) or (b) survivor of round 2 was refused by the changes since
+ef772ce; entries 1 to 13 stand, entry 14 is done, and c01 is added as
+entry 15. The verdict stays capped.
+
 ## Entries for TIDY.md
 
 1. `reviews/H3/adversary.md`, m10 and n10, class (a): building the
@@ -446,8 +537,16 @@ is capped.
 13. `reviews/H3/adversary.md`, n17, class (b): a stream's end not
     reported as such passes. Test needed: a stream that ends after one
     event makes `measure_live` fail with "stream 0 ended".
-14. `reviews/H3/adversary.md`, the gate itself: the count-0 cases of
+14. **Done** by 7164e60 (0 failures in 41 runs of the suite and 200 of
+    the two tests at 2edec45). The entry was:
+    `reviews/H3/adversary.md`, the gate itself: the count-0 cases of
     `live::tests::given_a_stream_that_delivers_each_event_twice_then_the_measurement_fails`
     and `live::tests::given_a_stream_that_yields_an_error_then_the_measurement_fails`
     fail about one run in thirteen at the unchanged commit. Remove them
     or make them assert `Ok` with no samples.
+15. `reviews/H3/adversary.md`, c01 (confirm pass at 2edec45), class
+    (b): `deliver` checking only `got != seq`, without the second
+    delivery to one stream, passes. Test needed: a stream that delivers
+    one event twice while another stream does not deliver it makes
+    `measure_live` with two streams fail with "stream 0 delivered
+    sequence".
