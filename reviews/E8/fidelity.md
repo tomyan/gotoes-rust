@@ -1,5 +1,20 @@
-Commit: 5ba298b8816a4b6a7148bfc724ecc84885630d0f
+Commit: ad2fbbeb8ab5492d4a1abe158e07dd0451c1997b
 Verdict: pass
+
+Second confirm pass, at ad2fbbeb8ab5492d4a1abe158e07dd0451c1997b. Since 5ba298b the only change to code or tests is ad2fbbe (`git diff 5ba298b ad2fbbe`). HEAD (451f71b) differs from ad2fbbe only in `TIDY.md` and `reviews/E8/adversary.md`. ad2fbbe adds `live_tests/deferred_start_tests.rs` (six tests) and one test to `endpoint/tests.rs`. It changes no existing test. I ran the targeted tests, now including `deferred_start_tests`: 61 run, 61 passed.
+
+Each new test is supported by Go source or by `MAPPING.md`:
+- `given_a_primary_that_comes_back_read_only_then_writes_refused_names_it`: `reconnect` passes the mismatch its checks found to `endpointUp`, which records it as `Start` does (`MAPPING.md:1019`).
+- `given_a_deferred_start_whose_watermark_load_fails_then_it_is_retried_after_the_back_off`: the retry in `startWhenReachable` (`shared_reader.go:191-198`).
+- `given_a_deferred_start_that_fails_unrecoverably_then_a_waiting_stream_yields_the_readers_failure`: `awaitReady` returns `r.failed()`, whose text is `…stopped at sequence %d: …` (`shared_reader_failure.go:186`).
+- `given_a_stream_waiting_for_a_reader_not_ready_when_the_store_closes_then_it_ends`: the stream gate's close.
+- `given_the_reader_still_starting_when_the_bounds_load_fails_then_the_stream_yields_it`: the error of `fixOpenBound` (`live_start.go:63`).
+- `given_a_check_that_gets_no_reply_when_the_store_is_dropped_then_its_connection_closes`: Rust's drop, the form of the abort on `close` that `MAPPING.md:1018` describes.
+- `given_the_pools_time_out_then_the_endpoint_is_unreachable`: the pool's time-outs as unreachable (`MAPPING.md:1018`, Go's `context.DeadlineExceeded` of the check).
+
+The table and findings below are unchanged from the pass at 5ba298b. Nothing is missing or weakened.
+
+The first confirm pass's text follows.
 
 Confirm pass of slice E8's fidelity review. Base b7616596ee0c76f12744146ea3b4d9ed1fb9699f. The first pass was at 9fef48a1b377231c52b92be5591173ecd6704f7c and failed on two findings; this pass reads `git diff 9fef48a 5ba298b` and re-checks the table against it. The Go reference is `gotoesdev/gotoes` at `d9c89c7`, in `postgresstore/`. I ran only the targeted tests: `timeout 300 cargo nextest run -p gotoes-postgres -E 'test(/unreachable_tests|reconnect_tests|not_ready_tests|hold_window_tests|endpoint::tests|health::tests::endpoint_tests|given_the_listener_is_refused|given_each_code_then|reader_step_tests|store::run::tests/)'`. All 54 passed. I did not run the gate or the whole suite.
 
