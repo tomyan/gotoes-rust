@@ -95,20 +95,34 @@ fn equals(column: &str, value: Option<&str>, args: &mut QueryArgs) -> Option<Str
 /// `AND`, or `TRUE` for a filter with none; the filters joined with `OR`
 /// inside one pair of parentheses. `None` when there are no filters, which
 /// select every event. Go: the branch conditions of
-/// `buildQueryAndArgsWithBoundaries` for a query with no options.
+/// `buildQueryAndArgsWithBoundaries` for a query with no boundaries.
 pub(crate) fn filters_condition(filters: &[Filter]) -> (Option<String>, QueryArgs) {
+    any_branch(filters, |_, filter, args| filter_condition(filter, args))
+}
+
+/// The condition of `branches`, each written by `branch` from its index and
+/// its filter, joined with `OR` inside one pair of parentheses, with their
+/// parameters numbered from `$1`. `None` when there are no branches.
+pub(crate) fn any_branch(
+    branches: &[Filter],
+    mut branch: impl FnMut(usize, &Filter, &mut QueryArgs) -> String,
+) -> (Option<String>, QueryArgs) {
     let mut args = QueryArgs::default();
-    if filters.is_empty() {
+    if branches.is_empty() {
         return (None, args);
     }
-    let branches: Vec<String> = filters
+    let conditions: Vec<String> = branches
         .iter()
-        .map(
-            |filter| match filter_conditions(filter, true, &mut args).join(" AND ") {
-                none if none.is_empty() => "TRUE".to_owned(),
-                conditions => conditions,
-            },
-        )
+        .enumerate()
+        .map(|(index, filter)| branch(index, filter, &mut args))
         .collect();
-    (Some(format!("({})", branches.join(" OR "))), args)
+    (Some(format!("({})", conditions.join(" OR "))), args)
+}
+
+/// One filter's conditions joined with `AND`, or `TRUE` when it has none.
+pub(crate) fn filter_condition(filter: &Filter, args: &mut QueryArgs) -> String {
+    match filter_conditions(filter, true, args).join(" AND ") {
+        none if none.is_empty() => "TRUE".to_owned(),
+        conditions => conditions,
+    }
 }

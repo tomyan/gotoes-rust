@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use crate::TableName;
 use crate::go_quote::quote;
-use crate::system::{EncodeError, GapFilledCheckpoint};
+use crate::system::{EncodeError, GapFilledCheckpoint, NAMESPACE, OWNER};
 
 #[cfg(test)]
 mod tests;
@@ -156,7 +156,7 @@ pub(crate) fn watermark_of_checkpoint(
 /// `loadPersistedWatermark`.
 pub(crate) fn load_query(table_name: &TableName) -> String {
     format!(
-        "\n\t\tSELECT seq, id, data FROM {table_name}\n\t\tWHERE owner = 'system' AND namespace = 'system' AND aggregate_type = 'watermark' AND aggregate_id = 'contiguous'\n\t\tAND schema_type = $1\n\t\tORDER BY id DESC LIMIT 1"
+        "\n\t\tSELECT seq, id, data FROM {table_name}\n\t\tWHERE owner = '{OWNER}' AND namespace = '{NAMESPACE}' AND aggregate_type = '{AGGREGATE_TYPE}' AND aggregate_id = '{AGGREGATE_ID}'\n\t\tAND schema_type = $1\n\t\tORDER BY id DESC LIMIT 1"
     )
 }
 
@@ -167,6 +167,6 @@ pub(crate) fn load_query(table_name: &TableName) -> String {
 /// event key does nothing. Go: the statement of `recordWatermark`.
 pub(crate) fn insert_statement(table_name: &TableName) -> String {
     format!(
-        "\n\t\t\tINSERT INTO {table_name} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\t\tVALUES ($1, 'system', $2, $3, 'watermark', 'contiguous', 'system', $4)\n\t\t\tON CONFLICT (owner, namespace, aggregate_type, aggregate_id, id) DO NOTHING"
+        "\n\t\t\tINSERT INTO {table_name} (id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)\n\t\t\tVALUES ($1, '{OWNER}', $2, $3, '{AGGREGATE_TYPE}', '{AGGREGATE_ID}', '{NAMESPACE}', $4)\n\t\t\tON CONFLICT (owner, namespace, aggregate_type, aggregate_id, id) DO NOTHING"
     )
 }

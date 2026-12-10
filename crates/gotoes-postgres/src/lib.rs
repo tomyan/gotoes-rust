@@ -26,21 +26,7 @@ mod append;
 mod append_statement_sql;
 mod apply_schema;
 mod bound_statement;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod buffer;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod checkpoint;
 mod connection_source;
 mod connector;
@@ -49,24 +35,10 @@ mod database_tests;
 mod default_owner;
 mod driver_error;
 mod endpoint;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod erasure;
 mod error;
 mod error_class;
 mod event_row;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod filter_sql;
 #[cfg(test)]
 mod fixture_tests;

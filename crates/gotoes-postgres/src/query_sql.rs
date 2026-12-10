@@ -11,7 +11,9 @@ use time::{OffsetDateTime, UtcOffset};
 use tokio_postgres::types::Type;
 
 use crate::TableName;
-use crate::filter_sql::{QueryArgs, filter_conditions};
+use crate::filter_sql::{
+    QueryArgs, any_branch, filter_condition, filter_conditions, filters_condition,
+};
 use crate::pq_text::pq_timestamp;
 
 #[cfg(test)]
@@ -79,11 +81,11 @@ impl ReadQuery<'_> {
 
     /// ` WHERE` and the conditions, in Go's order, with their parameters.
     fn where_clause(&self) -> WhereClause {
-        let mut args = QueryArgs::default();
-        let mut conditions = Vec::new();
-        if let Some(branches) = self.branches_condition(&mut args) {
-            conditions.push(branches);
-        }
+        let (branches, mut args) = match self.boundaries {
+            None => filters_condition(self.filters),
+            Some(boundaries) => self.bounded_branches(boundaries),
+        };
+        let mut conditions: Vec<String> = branches.into_iter().collect();
         if let Some(after) = self.after {
             conditions.push(format!("seq > {}", add_seq(&mut args, after)));
         }
@@ -108,44 +110,27 @@ impl ReadQuery<'_> {
         }
     }
 
-    /// Each branch's conditions joined with `AND`, or `TRUE`, and inside
-    /// `(seq = $b OR (seq > $b AND ...))` when the branch has a boundary;
-    /// the branches joined with `OR` in one pair of parentheses. With no
-    /// filters there is no branch, unless the read starts at the latest
-    /// event of a schema type, which has one branch that matches every
-    /// event.
-    fn branches_condition(&self, args: &mut QueryArgs) -> Option<String> {
+    /// The branches of a read that starts at the latest event of a schema
+    /// type: each branch's conditions joined with `AND`, or `TRUE`, and
+    /// inside `(seq = $b OR (seq > $b AND ...))` when the branch has a
+    /// boundary; the branches joined with `OR` in one pair of parentheses.
+    /// With no filters there is one branch, which matches every event.
+    fn bounded_branches(&self, boundaries: &[Option<Seq>]) -> (Option<String>, QueryArgs) {
         let every_event = [Filter::default()];
-        let branches = match (self.filters, self.boundaries) {
-            ([], Some(_)) => &every_event[..],
-            (filters, _) => filters,
+        let branches = match self.filters {
+            [] => &every_event[..],
+            filters => filters,
         };
-        if branches.is_empty() {
-            return None;
-        }
-        let conditions: Vec<String> = branches
-            .iter()
-            .enumerate()
-            .map(|(index, filter)| self.branch_condition(index, filter, args))
-            .collect();
-        Some(format!("({})", conditions.join(" OR ")))
-    }
-
-    fn branch_condition(&self, index: usize, filter: &Filter, args: &mut QueryArgs) -> String {
-        let ordinary = match filter_conditions(filter, true, args).join(" AND ") {
-            none if none.is_empty() => "TRUE".to_owned(),
-            conditions => conditions,
-        };
-        let boundary = self
-            .boundaries
-            .and_then(|boundaries| boundaries.get(index).copied().flatten());
-        match boundary {
-            Some(boundary) => {
-                let placeholder = add_seq(args, boundary.get());
-                format!("(seq = {placeholder} OR (seq > {placeholder} AND {ordinary}))")
+        any_branch(branches, |index, filter, args| {
+            let ordinary = filter_condition(filter, args);
+            match boundaries.get(index).copied().flatten() {
+                Some(boundary) => {
+                    let placeholder = add_seq(args, boundary.get());
+                    format!("(seq = {placeholder} OR (seq > {placeholder} AND {ordinary}))")
+                }
+                None => ordinary,
             }
-            None => ordinary,
-        }
+        })
     }
 }
 
