@@ -66,14 +66,22 @@ var cases = []struct {
 // runStore runs every case on a store of kind: embedded, then through the
 // HTTP server with live streams over SSE, then the live cases through the
 // client's long-polling stream. A case the transport cannot make (a batch
-// through the Go client) writes no line.
+// through the Go client) writes no line. A failed long-poll case writes a
+// line naming its error; any other failure ends the run.
 func runStore(ctx context.Context, kind, connStr string, p plan) error {
 	for _, transport := range []string{"embedded", "http", "http-longpoll"} {
 		for _, c := range cases {
 			if (transport == "http" && c.size > 1) || (transport == "http-longpoll" && c.live == 0) {
 				continue
 			}
-			if err := runCase(ctx, kind, connStr, transport, c.name, c.size, c.live, p); err != nil {
+			err := runCase(ctx, kind, connStr, transport, c.name, c.size, c.live, p)
+			if err != nil && transport == "http-longpoll" {
+				// The long-polling client sometimes loses an event (TIDY.md,
+				// "2026-12-10, slice H3"): the failure is written as a line
+				// of its own, and the run goes on.
+				err = writeFailure(kind, transport, c.name, err)
+			}
+			if err != nil {
 				return fmt.Errorf("%s %s %s: %w", kind, transport, c.name, err)
 			}
 		}
@@ -121,6 +129,22 @@ func runCase(ctx context.Context, kind, connStr, transport, name string, size, l
 		return err
 	}
 	return write(kind, transport, name+"-last", measured.last)
+}
+
+// writeFailure writes, as a line of JSON, that a case failed and why.
+func writeFailure(kind, transport, name string, failure error) error {
+	line, err := json.Marshal(map[string]any{
+		"harness":   "go",
+		"store":     kind,
+		"transport": transport,
+		"case":      name,
+		"error":     failure.Error(),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Println(string(line))
+	return err
 }
 
 // write writes the summary of samples as a line of JSON, with the names

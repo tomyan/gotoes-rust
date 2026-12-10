@@ -8,7 +8,8 @@ figure (median, p90, p99, maximum) the Go and Rust values in microseconds,
 each the median of the rounds with the lowest and highest round in
 brackets. A figure is a shortfall when the Rust harness's best round is
 slower than the Go harness's worst round, that is when the two ranges do
-not overlap; the last column names those figures.
+not overlap; the last column names those figures. A failed case (a line
+with an "error") is listed under "Failed cases" and has no figures.
 """
 import json
 import statistics
@@ -34,9 +35,13 @@ def cell(values):
 def main(path):
     rounds = defaultdict(list)
     counts = defaultdict(set)
+    failures = []
     with open(path) as lines:
         for line in lines:
             row = json.loads(line)
+            if "error" in row:
+                failures.append(row)
+                continue
             key = (row["store"], row["transport"], row["case"], row["harness"])
             rounds[key].append(row)
             counts[key].add(row["count"])
@@ -59,6 +64,13 @@ def main(path):
                     if g and r_ and min(r_) > max(g):
                         slower.append(name)
                 print(f"| {transport} | {case} | {', '.join(map(str, count))} | " + " | ".join(cells) + f" | {', '.join(slower) or '-'} |")
+        print()
+    if failures:
+        print("### Failed cases\n")
+        print("| Round | Harness | Store | Transport | Case | Error |")
+        print("|---|---|---|---|---|---|")
+        for row in failures:
+            print(f"| {row.get('round', '')} | {row['harness']} | {row['store']} | {row['transport']} | {row['case']} | {row['error']} |")
         print()
 
 
