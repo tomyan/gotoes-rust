@@ -1127,5 +1127,11 @@ Slice TK2 (founder decision 73; finding 128): the kit's `assert_all_stores` and 
    - `database_tests::poll_next` and the inline polls with no deadline (`kit_tests.rs`'s `caught_up`, `filter_contract_tests.rs`'s `ids_before`, `close_tests.rs`, `read_tests.rs`'s `drain`, the erasure and checkpoint tests): a read held pending by a test of close or cancellation, or a read already bounded by the caller's deadline.
    - The kit's `nothing_more` (Go's `requireNothingDelivered`), its close case's read on a spawned task (`lifecycle_close.rs`, bounded by the join's deadline) and its faulty store's `highest`.
    - `gotoes-server`'s `tests/protocol/streams.rs` `Frames::next`, which reads a body's pieces and parses frames.
-   - `gotoes-projection`'s reads are library code, outside this slice.
+   - `gotoes-projection`'s reads are library code, outside this slice; its test `tests/projection/support.rs` reads the loader's `next`, which is not a stream, under a deadline, and `gotoes-projection` is outside this slice's crates.
+   - In `gotoes-client`'s and `gotoes-memorystore`'s tests, the copies the cold review found after the first round (`traits/tests.rs`'s live read, `query.rs`'s one-second read) now call `next_within` too.
 4. **`gotoes`'s two readers gain a deadline (lead).** `src/store/tests.rs`'s `read_all` and `tests/public_api_store.rs`'s `next` read with no deadline; they now call `next_within` (1 s and 2 s, chosen: the stand-in's streams are ready when polled). `gotoes`'s unit tests can call it, though not the kit's `seq` (`MAPPING.md`, Area T): it names no type of `gotoes`.
+5. **What the test adversary listed as class (c) in round 1 (founder; `reviews/TK2/adversary.md`).** Not counted against the slice:
+   - n04: `next_within` checking its deadline before the stream, so that an item ready at the same poll as the deadline's end is not given. The row does not say which wins; the code gives the item.
+   - m21: `TestStreaming` no longer reporting the stream's error text; every broken store is still refused, only the message changes.
+   - m25: `TestExample_NewStyle` appended without its namespace; Go's test sets it, and no realistic store is refused by it.
+   n06 (half the deadline) and n08 (a floor of 1 s) are refused since the first-round fixes.
