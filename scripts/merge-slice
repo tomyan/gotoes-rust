@@ -12,6 +12,10 @@ id="${1:?usage: scripts/merge-slice ID}"
 git fetch --quiet origin main
 git merge-base --is-ancestor origin/main HEAD || { echo "merge: main has commits this branch lacks; merge main in and review again" >&2; exit 1; }
 scripts/check deep
+# The push below runs the pre-push hook, which would run the deep gate again
+# on this same commit. Record the commit that passed; the hook skips the
+# repeat when it pushes that commit from a clean tree.
+git rev-parse HEAD > "$(git rev-parse --git-path deep-passed)"
 scripts/review-check "$id"
 git push origin HEAD:refs/heads/main
 echo "merged $(git rev-parse --short HEAD) to main as slice $id"

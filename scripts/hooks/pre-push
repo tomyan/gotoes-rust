@@ -12,4 +12,15 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
     exit 1
   fi
 done
+# scripts/merge-slice records the commit whose deep gate it has just run;
+# pushing that same commit from a clean tree does not run it again.
+stamp=$(git rev-parse --git-path deep-passed)
+if [ -f "$stamp" ]; then
+  passed=$(cat "$stamp")
+  rm -f "$stamp"
+  if [ "$passed" = "$head" ]; then
+    echo "pre-push: the deep gate passed for ${head:0:7} in scripts/merge-slice; not run again"
+    exit 0
+  fi
+fi
 exec "$(git rev-parse --show-toplevel)/scripts/check" deep
