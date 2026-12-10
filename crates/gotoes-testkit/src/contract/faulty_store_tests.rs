@@ -39,13 +39,18 @@ impl FaultyStore {
         }
     }
 
-    /// Never returns under [`Fault::AppendHangs`] for an ID that begins
-    /// with its text.
+    /// Never returns under [`Fault::AppendHangs`], and panics under
+    /// [`Fault::AppendPanics`], for an ID that begins with its text.
     async fn hang_if_due(&self, id: Option<&str>) {
-        if let Fault::AppendHangs(prefix) = self.fault
-            && id.is_some_and(|id| id.starts_with(prefix))
-        {
-            std::future::pending::<()>().await;
+        let named = |prefix: &str| id.is_some_and(|id| id.starts_with(prefix));
+        match self.fault {
+            Fault::AppendHangs(prefix) if named(prefix) => {
+                std::future::pending::<()>().await;
+            }
+            Fault::AppendPanics(prefix) if named(prefix) => {
+                panic!("the append of {prefix} panics");
+            }
+            _ => {}
         }
     }
 

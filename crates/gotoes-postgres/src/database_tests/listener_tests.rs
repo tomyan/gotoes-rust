@@ -182,3 +182,71 @@ async fn given_a_lost_connection_when_it_is_reconnected_then_the_reader_is_woken
         .await
         .expect("the reconnect wakes the reader");
 }
+
+// No Go test: lib/pq sends its `nil` notification once `listenerConnLoop`
+// has listened again. The wake comes only once the new `LISTEN` is in
+// place: not at the loss, not when the 10 s interval ends, and not after
+// a refused attempt (`reviews/T18/adversary.md`, M2 and M3b). A wake given
+// early leaves its permit in the `Notify`, so each check that none has
+// come polls `notified()` once.
+#[tokio::test]
+async fn given_a_lost_connection_and_a_refused_attempt_then_the_reader_is_woken_once_listening_again()
+ {
+    let proxy = super::proxy_tests::FreezingProxy::start().await;
+    let clock = gotoes_testkit::ManualClock::default();
+    let (target, lapses) = target_on(proxy.config(), clock.clone());
+    let wake = Arc::clone(&target.wake);
+    let channel = target.table_name.to_string();
+    let _listener = Listener::open(target).await.expect("the listener opens");
+    let client = connect().await;
+    let interval = Duration::from_secs(10);
+
+    proxy.set_mode(super::proxy_tests::Mode::Refuse);
+    proxy.drop_connections();
+    asked_for(&clock, interval, 1).await;
+    assert!(not_woken(&wake).await, "no wake at the loss");
+
+    clock.advance(interval);
+    asked_for(&clock, interval, 2).await;
+    let reported: Vec<Lapse> = lapses.lock().expect("lock").iter().map(|l| l.0).collect();
+    assert_eq!(reported, [Lapse::Lost, Lapse::Reconnecting]);
+    assert!(not_woken(&wake).await, "no wake after a refused attempt");
+
+    proxy.set_mode(super::proxy_tests::Mode::Forward);
+    clock.advance(interval);
+    tokio::time::timeout(WAIT, wake.notified())
+        .await
+        .expect("the reconnect wakes the reader");
+    assert_eq!(
+        listening(&client, &channel).await,
+        1,
+        "the new LISTEN is in place when the reader is woken"
+    );
+}
+
+/// Waits until `clock` has been asked `times` times for a sleep of
+/// `wanted`.
+async fn asked_for(clock: &gotoes_testkit::ManualClock, wanted: Duration, times: usize) {
+    let asked = tokio::time::timeout(WAIT, async {
+        let count = || {
+            let requested = clock.requested_sleeps();
+            requested.iter().filter(|&&slept| slept == wanted).count()
+        };
+        while count() < times {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        asked.is_ok(),
+        "a wait of {wanted:?} was asked for {times} times"
+    );
+}
+
+/// Whether `wake` holds no wake: its `notified()` is not ready within
+/// 100 ms, which leaves a wake that races the check time to arrive.
+async fn not_woken(wake: &Notify) -> bool {
+    tokio::time::timeout(Duration::from_millis(100), wake.notified())
+        .await
+        .is_err()
+}

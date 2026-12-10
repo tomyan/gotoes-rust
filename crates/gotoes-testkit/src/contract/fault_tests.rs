@@ -408,10 +408,12 @@ fn streamed_reports_a_stream_error_between_events() {
         Box::pin(all_stores::streamed(factory))
     });
 
-    let failure = failure.expect("the case failed");
-    assert!(
-        failure.starts_with("contract case failed: TestStreaming: the stream failed after ["),
-        "{failure}"
+    // The whole text: the events read before the error, then the store's
+    // error as its `Display` text (`store closed`), not its `Debug` form
+    // and not left out (`reviews/T18/adversary.md`, K1 and K6).
+    assert_eq!(
+        failure.as_deref(),
+        Some("contract case failed: TestStreaming: the stream failed after [Seq(1)]: store closed")
     );
 }
 
@@ -428,9 +430,12 @@ fn streamed_keeps_a_store_that_delivers_after_the_writer_ends() {
 
 // Not in Go: Go joins its writer with no deadline; the port's join has one
 // (CLAUDE.md: every wait has a deadline). The case takes the 2 s reading
-// and the 2 s join.
+// and the 2 s join, and not longer: a join that waits past the 2 s its
+// message names is refused (`reviews/T18/adversary.md`, K4).
 #[test]
 fn streamed_reports_a_writer_whose_append_never_returns() {
+    let began = Instant::now();
+
     let failure = failure(
         Plain::new(Fault::AppendHangs("stream-event-1")),
         |factory| Box::pin(all_stores::streamed(factory)),
@@ -441,4 +446,32 @@ fn streamed_reports_a_writer_whose_append_never_returns() {
         failure.starts_with("contract case failed: TestStreaming: the writer still runs after 2s"),
         "{failure}"
     );
+    let took = began.elapsed();
+    assert!(took < HUNG_WRITER_BOUND, "took {took:?}");
+}
+
+/// How long `TestStreaming` may take with a writer that never returns:
+/// the 2 s reading and the 2 s join, and 1 s for the rest. Chosen: a join
+/// that waited half as long again (3 s) would pass it.
+const HUNG_WRITER_BOUND: Duration = Duration::from_secs(5);
+
+// Not in Go: Go's writer goroutine cannot panic into its reader; the
+// port's reading ends when the writer has panicked, as when it has failed,
+// and does not wait out its deadline (`reviews/T18/adversary.md`, K3).
+#[test]
+fn streamed_reports_a_writer_that_panics_without_waiting_out_its_deadline() {
+    let began = Instant::now();
+
+    let failure = failure(
+        Plain::new(Fault::AppendPanics("stream-event-1")),
+        |factory| Box::pin(all_stores::streamed(factory)),
+    );
+
+    let failure = failure.expect("the case failed");
+    assert!(
+        failure.starts_with("contract case failed: TestStreaming: the writer does not panic"),
+        "{failure}"
+    );
+    let took = began.elapsed();
+    assert!(took < STREAMED_BOUND, "took {took:?}");
 }
