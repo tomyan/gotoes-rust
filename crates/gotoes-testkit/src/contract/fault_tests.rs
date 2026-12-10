@@ -308,6 +308,16 @@ refused!(aggregate_type_query_refuses_ignored_filters: Plain(Fault::IgnoreFilter
 refused!(waits_refuse_a_wait_that_returns_for_any_sequence: Plain(Fault::WaitReturns), all_stores::waits);
 refused!(waits_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), all_stores::waits);
 kept!(waits_wait_for_the_sequence_1000_later: Plain(Fault::WaitReturnsUpTo(1000)), all_stores::waits);
+refused!(identical_retry_refuses_a_retry_answered_with_another_sequence: Plain(Fault::RetryAsLaterSuccess), all_stores::identical_retry);
+kept!(identical_retry_keeps_a_retry_answered_as_success: Plain(Fault::RetryAsSuccess), all_stores::identical_retry);
+refused!(identical_retry_refuses_a_detail_naming_another_sequence: Plain(Fault::DetailOtherSeq), all_stores::identical_retry);
+refused!(namespace_query_reads_the_namespace: Plain(Fault::NamespaceReplaced), all_stores::namespace_query);
+refused!(aggregate_type_query_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores::aggregate_type_query);
+refused!(aggregate_type_query_reads_the_third: Plain(Fault::StopAfter(2)), all_stores::aggregate_type_query);
+refused!(aggregate_type_query_reads_the_aggregate_type: Plain(Fault::AggregateTypeReplaced), all_stores::aggregate_type_query);
+refused!(namespace_query_refuses_an_error_at_the_end: Plain(Fault::ErrorAtEnd), all_stores::namespace_query);
+refused!(streamed_refuses_another_order: Plain(Fault::SwapFirstTwo), all_stores::streamed);
+kept!(streamed_reads_from_the_beginning: Plain(Fault::NowAsHistorical), all_stores::streamed);
 refused!(streamed_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), all_stores::streamed);
 refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores::streamed);
 refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);

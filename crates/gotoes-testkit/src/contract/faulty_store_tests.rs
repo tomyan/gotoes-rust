@@ -123,6 +123,25 @@ impl FaultyStore {
         FaultyError::new(inner, self.fault)
     }
 
+    /// `appended`, an append's answer, as the store gives it: an identical
+    /// retry answered as success under [`Fault::RetryAsSuccess`] and
+    /// [`Fault::RetryAsLaterSuccess`], and otherwise as [`Self::refused`]
+    /// gives it.
+    async fn answered(
+        &self,
+        appended: Result<Seq, gotoes_memorystore::Error>,
+    ) -> Result<Seq, FaultyError> {
+        let retried = match &appended {
+            Err(gotoes_memorystore::Error::EventAlreadyExists(exists)) => exists.seq,
+            _ => None,
+        };
+        match (self.fault, retried) {
+            (Fault::RetryAsSuccess, Some(first)) => Ok(first),
+            (Fault::RetryAsLaterSuccess, Some(first)) => Ok(crate::seq(first.get() + 1)),
+            _ => self.refused(appended).await,
+        }
+    }
+
     /// `refused`, after writing another event under
     /// [`Fault::RefusalWritesAnEvent`].
     async fn refused<T>(
@@ -190,6 +209,10 @@ fn changed_detail(detail: Option<StoreErrorDetail<'_>>, fault: Fault) -> Option<
         }
         (Fault::DetailNamesASequence, StoreErrorDetail::IdempotencyConflict(error)) => {
             ChangedDetail::Conflict(IdempotencyConflict::new(named(error.seq), error.reason))
+        }
+        (Fault::DetailOtherSeq, StoreErrorDetail::EventAlreadyExists(error)) => {
+            let above = error.seq.map(|seq| crate::seq(seq.get() + 1));
+            ChangedDetail::AlreadyExists(EventAlreadyExists::new(above))
         }
         (Fault::DetailOtherReason, StoreErrorDetail::IdempotencyConflict(error)) => {
             ChangedDetail::Conflict(IdempotencyConflict::new(error.seq, other(error.reason)))
@@ -288,7 +311,7 @@ impl EventStore for FaultyStore {
             _ => {}
         }
         let appended = self.inner.add_event(params).await;
-        self.refused(appended).await
+        self.answered(appended).await
     }
 
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, FaultyError> {

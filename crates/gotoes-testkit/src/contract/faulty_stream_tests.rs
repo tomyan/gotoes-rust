@@ -63,6 +63,13 @@ impl FaultyStream {
     /// `item` as the fault yields it; `None` when it is held back.
     fn changed(&mut self, mut item: StreamEvent) -> Option<StreamEvent> {
         item.event.data = changed_data(item.event.data, self.fault);
+        match self.fault {
+            Fault::NamespaceReplaced => item.event.metadata.namespace = "other".to_owned(),
+            Fault::AggregateTypeReplaced => {
+                item.event.metadata.aggregate_type = "other".to_owned();
+            }
+            _ => {}
+        }
         let first = self.delivered == 0;
         if self.fault == Fault::SwapFirstTwo && first && self.held.is_none() {
             self.held = Some(item);
@@ -86,6 +93,11 @@ impl FaultyStream {
     }
 
     fn ended(&mut self) -> Poll<Option<Result<StreamEvent, FaultyError>>> {
+        if self.fault == Fault::ErrorAtEnd {
+            self.ended = true;
+            let closed = gotoes_memorystore::Error::StoreClosed;
+            return Poll::Ready(Some(Err(FaultyError::new(closed, self.fault))));
+        }
         self.ended = true;
         let last = self
             .last

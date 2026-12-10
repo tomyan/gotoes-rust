@@ -85,6 +85,19 @@ pub(super) enum Fault {
     WaitReturns,
     /// A wait for a sequence up to the one given returns at once.
     WaitReturnsUpTo(i64),
+    /// An identical retry is answered as success with the first sequence.
+    RetryAsSuccess,
+    /// An identical retry is answered as success with the sequence above
+    /// the first.
+    RetryAsLaterSuccess,
+    /// A duplicate's detail names the sequence above the one it holds.
+    DetailOtherSeq,
+    /// Every event read has the namespace `other`.
+    NamespaceReplaced,
+    /// Every event read has the aggregate type `other`.
+    AggregateTypeReplaced,
+    /// A stream yields an error before it ends.
+    ErrorAtEnd,
     /// A live query from the beginning, opened once an event is stored, is
     /// read as a live one from now that has ended: it never yields what was
     /// stored before it opened. Ending it, and not leaving it open, makes a

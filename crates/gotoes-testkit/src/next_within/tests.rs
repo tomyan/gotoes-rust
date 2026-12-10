@@ -117,3 +117,45 @@ async fn given_a_read_then_its_debug_names_its_deadline_and_caller() {
     assert!(debug.contains(&format!("line: {line},")), "{debug}");
     assert_eq!(reading.await, None);
 }
+
+#[tokio::test]
+async fn given_a_read_made_before_it_is_awaited_then_the_deadline_counts_from_the_await() {
+    let mut stream = Box::pin(later(Duration::from_secs(1)));
+    let reading = next_within(&mut stream, Duration::from_millis(700));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(reading.await, Some(7));
+}
+
+#[tokio::test]
+async fn given_an_item_due_past_half_the_deadline_then_it_is_read() {
+    let mut stream = Box::pin(later(Duration::from_millis(600)));
+
+    assert_eq!(
+        next_within(&mut stream, Duration::from_secs(1)).await,
+        Some(7)
+    );
+}
+
+#[tokio::test]
+async fn given_a_deadline_of_part_of_a_second_then_it_is_kept_whole() {
+    let mut stream = Box::pin(later(Duration::from_millis(1200)));
+
+    assert_eq!(
+        next_within(&mut stream, Duration::from_millis(1500)).await,
+        Some(7)
+    );
+}
+
+#[tokio::test]
+async fn given_no_item_then_the_panic_comes_at_the_deadline_and_not_long_after() {
+    let read = tokio::spawn(async {
+        let mut stream = Box::pin(later(Duration::from_secs(5)));
+        let _ = next_within(&mut stream, SHORT).await;
+    });
+
+    let ended = tokio::time::timeout(Duration::from_millis(500), read).await;
+
+    let failure = ended.expect("the read ends within 500 ms");
+    assert!(failure.expect_err("the read panics").is_panic());
+}
