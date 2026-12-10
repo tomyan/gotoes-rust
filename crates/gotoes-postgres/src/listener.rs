@@ -10,7 +10,6 @@
 //! open (Go's `docs/design/event-storage.md`, "Stream ordering
 //! invariant").
 
-use std::convert::Infallible;
 use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
@@ -25,8 +24,11 @@ use crate::TableName;
 use crate::connector::{Connector, Messages};
 use crate::notification::{listen_statement, notification_channel};
 
+mod keep;
 #[cfg(test)]
 mod tests;
+
+use keep::keep;
 
 /// The deadline of each wait for a reply: the TCP connect, and the
 /// keepalive's `TCP_USER_TIMEOUT`. Go: `listenerRequestDeadline`, 10 s,
@@ -222,51 +224,6 @@ fn wake_or_fail(
         Some(Err(error)) => Err(Arc::new(error)),
         None => Err(Arc::new(Ended)),
     }
-}
-
-/// Keeps the connection: wakes the reader for each notification, and when
-/// the connection is lost reports it and connects again, waking the
-/// reader once each time it does, as lib/pq's `nil` notification wakes
-/// Go's. `client` is held so that the connection stays open.
-async fn keep(
-    target: Target,
-    mut client: Client,
-    mut messages: Messages,
-    mut connected_at: Instant,
-) -> Infallible {
-    loop {
-        let lost = loop {
-            if let Err(failure) = wake_or_fail(next_message(&mut messages).await, &target.wake) {
-                break failure;
-            }
-        };
-        drop(client);
-        (target.report)(Lapse::Lost, lost);
-        tokio::time::sleep_until(connected_at + MIN_RECONNECT).await;
-        (client, messages) = reconnect(&target).await;
-        connected_at = Instant::now();
-        target.wake.notify_one();
-    }
-}
-
-/// Connects again, waiting [`MIN_RECONNECT`] after a failed attempt and
-/// doubling the wait up to [`MAX_RECONNECT`], and reporting each failure.
-async fn reconnect(target: &Target) -> (Client, Messages) {
-    let mut wait = MIN_RECONNECT;
-    loop {
-        match attempt(target).await {
-            Ok(connected) => return connected,
-            Err(failure) => (target.report)(Lapse::Reconnecting, failure),
-        }
-        tokio::time::sleep(wait).await;
-        wait = next_wait(wait);
-    }
-}
-
-/// The wait after a failed attempt that followed a wait of `wait`: twice
-/// as long, at most [`MAX_RECONNECT`]. lib/pq's doubling.
-fn next_wait(wait: Duration) -> Duration {
-    (wait * 2).min(MAX_RECONNECT)
 }
 
 impl fmt::Debug for Target {

@@ -8,7 +8,8 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 use tokio_postgres::NoTls;
 
-use super::{Ended, NoReply, Target, listener_config, next_wait};
+use super::keep::next_wait;
+use super::{Ended, NoReply, Target, listener_config};
 use crate::connector::Connector;
 
 // Go: TestListenerDialer_GivenATCPConnection_SetsTheUserTimeoutAndKeepalive
