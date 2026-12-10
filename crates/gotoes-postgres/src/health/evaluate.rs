@@ -9,7 +9,7 @@ use gotoes::{Health, HealthCondition, HealthReason, HealthState};
 
 use super::inputs::{HealthInputs, Phase, Tracked};
 use crate::reader_error_log::{READER_ERROR_ESCALATION, problem_escalated};
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 
 /// How long the sequence directly above the shared reader's watermark
 /// must stay missing, with rows above it, before `hole_open` is reported.

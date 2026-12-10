@@ -2,15 +2,14 @@
 //! of one problem: when it began and how many attempts have failed. Port
 //! of `readerRetryDelay` (Go's `postgresstore/reader_error.go`) and of
 //! `readerProblem` (`postgresstore/shared_reader_failure.go`). Nothing here
-//! waits, and nothing but [`Timestamp::read`] reads a clock, the one it is
-//! given: the caller passes the time.
+//! waits or reads a clock: the caller passes the time.
 
 use std::num::NonZeroU32;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gotoes::{Clock, Seq};
-use time::OffsetDateTime;
+use gotoes::Seq;
 
+use crate::timestamp::Timestamp;
 use crate::{Next, ReaderFailure, ReaderFailureCause, ReaderStep, TableName};
 
 /// The delay after a problem's first failed attempt: one second. Go's
@@ -31,28 +30,6 @@ pub(crate) fn reader_retry_delay(attempt: u32) -> Duration {
         .checked_pow(doublings)
         .and_then(|factor| READER_RETRY_FIRST.checked_mul(factor))
         .map_or(READER_RETRY_MAX, |delay| delay.min(READER_RETRY_MAX))
-}
-
-/// A moment read from both clocks: the wall clock, which a person reads,
-/// and the monotonic clock, which measures how long a problem has lasted.
-/// Go's `time.Time` from `time.Now()`, which carries both readings
-/// (founder decision 29).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Timestamp {
-    /// The wall-clock reading.
-    pub(crate) wall: OffsetDateTime,
-    /// The monotonic reading.
-    pub(crate) monotonic: Instant,
-}
-
-impl Timestamp {
-    /// Now by `clock`, read on both of its clocks.
-    pub(crate) fn read<C: Clock>(clock: &C) -> Self {
-        Self {
-            wall: clock.now(),
-            monotonic: clock.instant(),
-        }
-    }
 }
 
 /// What one failed attempt carries into its [`ReaderFailure`] besides the

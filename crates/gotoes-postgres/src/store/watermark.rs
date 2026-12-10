@@ -24,8 +24,8 @@ use crate::persisted_watermark::{
     CHECKPOINT_INTERVAL, CheckpointError, ClassifyFailure, WatermarkLoadError,
 };
 use crate::pq_text::{PqText, pq_timestamp};
-use crate::reader_problem::Timestamp;
 use crate::system::GapFilledCheckpoint;
+use crate::timestamp::Timestamp;
 use crate::{ConnectionSource, TableName};
 
 /// What the methods read the time from.

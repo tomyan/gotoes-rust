@@ -8,7 +8,7 @@ use time::macros::datetime;
 use super::{Endpoint, is_unreachable_start};
 use crate::error::primary::Purpose;
 use crate::error::read::ReadFailure;
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 use crate::{ReadError, StartError, TableName};
 
 fn table() -> TableName {

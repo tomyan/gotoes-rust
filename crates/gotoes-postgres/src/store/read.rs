@@ -19,9 +19,9 @@ use crate::query_sql::{ReadQuery, boundary_query, latest_n_start_query};
 use crate::read_sql::{
     event_by_seq_query, sequence_bounds_query, sequence_exists_query, visible_sequences_query,
 };
-use crate::reader_problem::Timestamp;
 use crate::send::query_typed;
 use crate::ticker::next_tick;
+use crate::timestamp::Timestamp;
 use crate::{ConnectionSource, Error, ReadError};
 
 /// How long `wait_for_sequence` waits. Go: `waitForSequenceDeadline`,

@@ -7,7 +7,7 @@ use std::num::NonZeroUsize;
 use gotoes::{Clock, Health};
 
 use super::{Store, StoreParts};
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 use crate::warning::WarningHandler;
 use crate::{DefaultOwner, ReaderFailure, Warning};
 

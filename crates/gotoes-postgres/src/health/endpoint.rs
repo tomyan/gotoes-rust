@@ -6,7 +6,7 @@
 //! endpoint.
 
 use super::inputs::{HealthInputs, Tracked, WriteSource};
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 
 /// The endpoint while it is down: since when, with its latest attempt's
 /// cause as the detail, and whether that attempt reached it and a check

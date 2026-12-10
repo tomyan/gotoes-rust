@@ -11,7 +11,7 @@ use super::{WatermarkTable, real_now};
 use crate::database_tests::cluster_config;
 use crate::fixture_tests::seq;
 use crate::persisted_watermark::CheckpointError;
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 
 // Go: recordWatermark's insert: the checkpoint row Go writes, with its id,
 // its fixed values, its payload, and `created` from the clock.

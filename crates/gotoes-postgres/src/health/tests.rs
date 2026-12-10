@@ -12,8 +12,8 @@ use time::macros::datetime;
 use super::evaluate::evaluate_health;
 use super::inputs::HealthInputs;
 use crate::reader_failure::golden_tests::{cause, timestamp};
-use crate::reader_problem::Timestamp;
 use crate::table_name::tests::table_name;
+use crate::timestamp::Timestamp;
 use crate::{Next, ReaderFailure, ReaderStep};
 
 mod condition_tests;

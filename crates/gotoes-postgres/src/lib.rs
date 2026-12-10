@@ -87,6 +87,7 @@ mod sync;
 mod system;
 mod table_name;
 mod ticker;
+mod timestamp;
 mod warning;
 
 pub use apply_schema::{ApplySchemaError, apply_schema};

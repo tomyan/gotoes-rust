@@ -16,8 +16,8 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use crate::error::primary::{Down, PrimaryUnavailable, Purpose};
-use crate::reader_problem::Timestamp;
 use crate::sync::locked;
+use crate::timestamp::Timestamp;
 use crate::{StartError, TableName};
 
 pub(crate) use reach::is_unreachable_start;

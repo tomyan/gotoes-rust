@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gotoes::{Seq, StoreError, StoreErrorKind};
 
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 use crate::{StartError, TableName};
 
 /// A call refused because the store's primary has been down since

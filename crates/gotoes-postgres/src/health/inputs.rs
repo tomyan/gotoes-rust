@@ -11,7 +11,7 @@ use super::details::{erasure_overdue, first_failure, sqlstate_of};
 use super::endpoint::EndpointDown;
 use crate::error_class::{ErrorFacts, is_write_refusal};
 use crate::reader_error_log::erasure_overdue_alerting;
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 use crate::{ReaderFailure, ReaderStep};
 
 /// Where the store is in its lifecycle. Go: `healthPhase`.

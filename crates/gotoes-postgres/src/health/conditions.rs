@@ -5,7 +5,7 @@
 use gotoes::Seq;
 
 use super::inputs::HealthInputs;
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 
 /// The missing sequence the shared reader stops below, and when it first
 /// found it missing. Go: `trackedHole`.

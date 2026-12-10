@@ -15,8 +15,8 @@ use super::endpoint::EndpointDown;
 use super::evaluate::{evaluate_health, next_threshold_crossing};
 use super::inputs::{HealthInputs, Phase, ProblemKind, WriteSource};
 use crate::ReaderFailure;
-use crate::reader_problem::Timestamp;
 use crate::sync::locked;
+use crate::timestamp::Timestamp;
 
 /// What the lock guards.
 #[derive(Debug)]

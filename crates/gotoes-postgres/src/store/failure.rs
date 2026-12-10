@@ -16,8 +16,9 @@ use super::Store;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
 use crate::health::inputs::ProblemKind;
-use crate::reader_problem::{FailedAttempt, ReaderProblem, Retry, Timestamp};
+use crate::reader_problem::{FailedAttempt, ReaderProblem, Retry};
 use crate::shared_reader::SharedReader;
+use crate::timestamp::Timestamp;
 use crate::{ConnectionSource, Next, ReadError, ReaderFailure, ReaderFailureCause, ReaderStep};
 
 /// What the running reader acts through: its state, what wakes it, the

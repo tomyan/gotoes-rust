@@ -20,7 +20,7 @@ use tokio_postgres::{Client, Config};
 
 use super::{applied_table, cluster_config, connect};
 use crate::database_tests::{core_store, pool};
-use crate::reader_problem::Timestamp;
+use crate::timestamp::Timestamp;
 use crate::{Store, TableName};
 
 /// The bound on every wait in these tests for something the server does: a
