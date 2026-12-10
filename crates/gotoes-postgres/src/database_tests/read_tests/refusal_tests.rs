@@ -49,9 +49,7 @@ async fn read_after_the_first(store: Store) -> tokio::task::JoinHandle<Option<St
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let first = gotoes_testkit::next_within(&mut stream, WAIT).await;
     assert_eq!(
         first.expect("an item").expect("an event").event.metadata.id,
         "below-hole"

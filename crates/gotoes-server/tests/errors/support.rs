@@ -2,7 +2,6 @@
 //! error, a server on a loopback port, and reading a query's first item
 //! under a deadline.
 
-use std::future::poll_fn;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -167,10 +166,8 @@ pub(crate) async fn serve<S: EventStore + gotoes::HealthReporter + 'static>(stor
 /// deadline: the error it must be.
 pub(crate) async fn query_error(client: &Client, options: QueryOptions) -> gotoes_client::Error {
     let mut stream = client.query_events(vec![Filter::default()], options).await;
-    let item = poll_fn(|context| Pin::new(&mut stream).poll_next(context));
-    tokio::time::timeout(ITEM_DEADLINE, item)
+    gotoes_testkit::next_within(&mut stream, ITEM_DEADLINE)
         .await
-        .expect("an item within its deadline")
         .expect("an item")
         .expect_err("an error")
 }

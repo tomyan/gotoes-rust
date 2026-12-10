@@ -81,9 +81,7 @@ async fn given_at_least_then_the_boundary_is_read_at_the_first_poll_not_when_the
     let options = latest_of("quote_withdrawn_v1").with_delivery(Delivery::Historical(read));
     let mut stream = table.store.query_events(Vec::new(), options).await;
     withdraw(&table, "w6").await;
-    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let first = gotoes_testkit::next_within(&mut stream, WAIT).await;
     assert_eq!(
         first.expect("an item").expect("an event").event.metadata.id,
         "w6"
@@ -154,10 +152,7 @@ async fn ids_of_on(
 ) -> Vec<String> {
     let mut stream = store.query_events(Vec::new(), options).await;
     let mut ids = Vec::new();
-    while let Some(item) = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time")
-    {
+    while let Some(item) = gotoes_testkit::next_within(&mut stream, WAIT).await {
         ids.push(item.expect("an event").event.metadata.id);
     }
     ids

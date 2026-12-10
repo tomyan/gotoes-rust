@@ -369,6 +369,9 @@ fn stalled(
     response
 }
 
+/// The deadline of [`Within::within`] and of [`next_item`].
+const WITHIN: Duration = Duration::from_secs(5);
+
 /// A future with a deadline of 5 s, so that a client that retries without
 /// end, or waits for something that never comes, fails its test rather
 /// than holding it until the test runner's deadline. 5 s is longer than
@@ -378,7 +381,7 @@ fn stalled(
 /// waiting, and takes no real time.
 pub trait Within: std::future::Future + Sized {
     async fn within(self) -> Self::Output {
-        self.within_for(Duration::from_secs(5)).await
+        self.within_for(WITHIN).await
     }
 
     /// The output, within `deadline`.
@@ -395,9 +398,7 @@ impl<F: std::future::Future> Within for F {}
 pub async fn next_item(
     stream: &mut gotoes_client::QueryStream,
 ) -> Option<Result<gotoes::StreamEvent, gotoes_client::Error>> {
-    std::future::poll_fn(|context| futures_core::Stream::poll_next(Pin::new(&mut *stream), context))
-        .within()
-        .await
+    gotoes_testkit::next_within(stream, WITHIN).await
 }
 
 /// The event object of section 8 for the quote at `seq`, on one line.

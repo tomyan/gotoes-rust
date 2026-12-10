@@ -2,8 +2,6 @@
 //! queries, a server on a loopback port, and reading a stream under a
 //! deadline.
 
-use std::future::poll_fn;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -123,10 +121,7 @@ pub(crate) fn live(to_seq: Option<i64>) -> QueryOptions {
 
 /// The next item of `stream`, within the deadline.
 pub(crate) async fn next<St: Stream + Unpin>(stream: &mut St) -> Option<St::Item> {
-    let item = poll_fn(|context| Pin::new(&mut *stream).poll_next(context));
-    tokio::time::timeout(ITEM_DEADLINE, item)
-        .await
-        .expect("an item within its deadline")
+    gotoes_testkit::next_within(stream, ITEM_DEADLINE).await
 }
 
 /// The sequence of the next item, which must be an event.

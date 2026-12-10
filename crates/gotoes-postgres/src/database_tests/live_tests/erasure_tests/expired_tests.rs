@@ -8,7 +8,7 @@ use std::time::Duration;
 use gotoes::{Filter, Seq, Start};
 use time::UtcOffset;
 
-use super::super::{LiveTable, WINDOW, next_within, polled};
+use super::super::{LiveTable, WINDOW, next_if_within, polled};
 use super::{
     append_expired, append_expiring, checkpoint_at, count_matching, only_gap_markers_at,
     physical_ids, quote_of, read_events,
@@ -215,7 +215,7 @@ async fn given_an_expired_event_then_a_live_stream_from_before_it_does_not_deliv
     let start = before.map_or(Start::Beginning, Start::AfterSeq);
     let mut stream = table.stream(Vec::new(), start).await;
 
-    let delivered = next_within(&mut stream, WINDOW).await;
+    let delivered = next_if_within(&mut stream, WINDOW).await;
 
     assert!(
         delivered.is_none(),

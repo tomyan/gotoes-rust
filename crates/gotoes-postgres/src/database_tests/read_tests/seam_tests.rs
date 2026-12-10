@@ -139,10 +139,7 @@ where
 {
     let mut stream = store.query_events(filters, options).await;
     let mut read = 0;
-    while let Some(item) = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time")
-    {
+    while let Some(item) = gotoes_testkit::next_within(&mut stream, WAIT).await {
         item.expect("an event");
         read += 1;
     }
@@ -265,9 +262,7 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let first = gotoes_testkit::next_within(&mut stream, WAIT).await;
     assert_eq!(
         first.expect("an item").expect("an event").event.metadata.id,
         "below-hole"
@@ -304,9 +299,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     let mut stream = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let first = gotoes_testkit::next_within(&mut stream, WAIT).await;
     assert_eq!(
         first.expect("an item").expect("an event").event.metadata.id,
         "first"
@@ -318,9 +311,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     );
     assert!(clock.sleeps().is_empty(), "{:?}", clock.sleeps());
     held.commit().await;
-    let held_read = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let held_read = gotoes_testkit::next_within(&mut stream, WAIT).await;
     assert_eq!(
         held_read
             .expect("an item")
@@ -335,9 +326,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
 /// The first item of a read on `store`.
 async fn first_error(store: &Store<CountingSource>, options: QueryOptions) -> String {
     let mut stream = store.query_events(Vec::new(), options).await;
-    let item = tokio::time::timeout(WAIT, poll_next(&mut stream))
-        .await
-        .expect("in time");
+    let item = gotoes_testkit::next_within(&mut stream, WAIT).await;
     item.expect("an item").expect_err("refused").to_string()
 }
 

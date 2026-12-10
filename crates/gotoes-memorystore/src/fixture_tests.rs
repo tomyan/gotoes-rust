@@ -218,10 +218,8 @@ pub(crate) const DEADLINE: std::time::Duration = std::time::Duration::from_secs(
 
 /// The next item of `stream`, which must come within [`DEADLINE`].
 pub(crate) async fn next<C: Clock>(stream: &mut QueryStream<C>) -> Result<StreamEvent, Error> {
-    use futures_util::StreamExt;
-    tokio::time::timeout(DEADLINE, stream.next())
+    gotoes_testkit::next_within(stream, DEADLINE)
         .await
-        .expect("an item within the deadline")
         .expect("the stream has not ended")
 }
 

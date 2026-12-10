@@ -1,12 +1,11 @@
 //! The public store and stream, on the pool `new` builds: what each passes
 //! through from the store core that no other test reads through them.
 
-use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use futures_core::{FusedStream, Stream};
+use futures_core::FusedStream;
 use gotoes::{
     Clock, ConsistentSnapshotStore, EventParams, EventStore, Filter, Payload, QueryOptions, Seq,
 };
@@ -16,7 +15,7 @@ use tokio_postgres::NoTls;
 
 use super::read_tests::hold;
 use super::{applied_table, cluster_config, connect};
-use crate::database_tests::{next_within, stream_ids};
+use crate::database_tests::{next_if_within, stream_ids};
 use crate::{PostgresStore, TableName, Warning};
 
 /// How long a read or an append that must end may take: each ends in
@@ -88,12 +87,7 @@ async fn given_a_historical_read_of_an_empty_table_through_the_public_store_then
     assert!(format!("{store:?}").starts_with("PostgresStore { parts: StoreParts {"));
     assert!(!events.is_terminated());
     assert_eq!(format!("{events:?}"), "QueryStream { state: \"reading\" }");
-    let item = tokio::time::timeout(
-        DEADLINE,
-        std::future::poll_fn(|context| Pin::new(&mut events).poll_next(context)),
-    )
-    .await
-    .expect("the read ends");
+    let item = gotoes_testkit::next_within(&mut events, DEADLINE).await;
     assert!(item.is_none(), "an empty table has no events");
     assert!(events.is_terminated());
 }
@@ -153,13 +147,12 @@ async fn given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_
     let mut events = store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    let first = next_within(&mut events, DEADLINE)
+    let first = gotoes_testkit::next_within(&mut events, DEADLINE)
         .await
-        .expect("in time")
         .expect("an item");
     assert_eq!(first.expect("an event").event.metadata.id, "below-hole");
     assert!(
-        next_within(&mut events, QUIET).await.is_none(),
+        next_if_within(&mut events, QUIET).await.is_none(),
         "the read waits at the hole"
     );
     let warnings = warned.lock().expect("lock");

@@ -203,8 +203,13 @@ async fn poll_next<T: Stream + Unpin>(stream: &mut T) -> Option<T::Item> {
 }
 
 /// The next item of `stream` if it comes within `wait`: `None` if none
-/// came, `Some(None)` if the stream ended.
-async fn next_within<T: Stream + Unpin>(stream: &mut T, wait: Duration) -> Option<Option<T::Item>> {
+/// came, `Some(None)` if the stream ended. For a read that must not fail
+/// when nothing comes; a read that must deliver uses
+/// `gotoes_testkit::next_within`, which fails.
+async fn next_if_within<T: Stream + Unpin>(
+    stream: &mut T,
+    wait: Duration,
+) -> Option<Option<T::Item>> {
     tokio::time::timeout(wait, poll_next(stream)).await.ok()
 }
 
@@ -215,10 +220,7 @@ where
     T: Stream<Item = Result<gotoes::StreamEvent, crate::Error>> + Unpin,
 {
     let mut ids = Vec::new();
-    while let Some(item) = next_within(&mut events, wait)
-        .await
-        .expect("an item in time")
-    {
+    while let Some(item) = gotoes_testkit::next_within(&mut events, wait).await {
         ids.push(item.expect("an event").event.metadata.id);
     }
     ids

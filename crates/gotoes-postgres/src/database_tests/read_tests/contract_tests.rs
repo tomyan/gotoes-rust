@@ -110,9 +110,7 @@ async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_w
         .query_events(Vec::new(), QueryOptions::default())
         .await;
     for want in [("first", first), ("second", second)] {
-        let read = tokio::time::timeout(WINDOW, poll_next(&mut stream))
-            .await
-            .expect("in time");
+        let read = gotoes_testkit::next_within(&mut stream, WINDOW).await;
         let metadata = read.expect("an item").expect("an event").event.metadata;
         assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
@@ -124,16 +122,13 @@ async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_w
     );
     held.commit().await;
     for want in [("held", held_seq), ("later", later)] {
-        let read = tokio::time::timeout(WAIT, poll_next(&mut stream))
-            .await
-            .expect("in time");
+        let read = gotoes_testkit::next_within(&mut stream, WAIT).await;
         let metadata = read.expect("an item").expect("an event").event.metadata;
         assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
-        tokio::time::timeout(WAIT, poll_next(&mut stream))
+        gotoes_testkit::next_within(&mut stream, WAIT)
             .await
-            .expect("in time")
             .is_none()
     );
 }

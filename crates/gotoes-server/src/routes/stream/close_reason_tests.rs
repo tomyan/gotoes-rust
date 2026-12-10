@@ -129,10 +129,13 @@ async fn given_an_observer_when_the_other_settings_are_given_after_it_then_it_is
 // so only a direct poll refuses frames handed over empty.
 #[tokio::test]
 async fn given_frames_when_polled_then_each_is_handed_over_whole() {
-    use std::future::poll_fn;
     use std::pin::pin;
 
-    use futures_core::Stream;
+    use gotoes_testkit::next_within;
+
+    // Chosen, not measured: each frame is ready when polled, and a read
+    // still waiting after a second has failed.
+    let within = Duration::from_secs(1);
 
     let timing = super::frames::Timing {
         heartbeat: NonZeroDuration::new(Duration::from_mins(1)).expect("not zero"),
@@ -145,12 +148,12 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
     let mut frames = pin!(super::frames::Frames::new(
         None, None, events, &timing, None
     ));
-    let start = poll_fn(|context| frames.as_mut().poll_next(context))
+    let start = next_within(&mut frames, within)
         .await
         .expect("a frame")
         .expect("bytes");
     assert_eq!(start, &b"id: 0\n\n"[..]);
-    let event = poll_fn(|context| frames.as_mut().poll_next(context))
+    let event = next_within(&mut frames, within)
         .await
         .expect("a frame")
         .expect("bytes");
@@ -158,14 +161,10 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
         event.starts_with(b"id: 5\nevent: quote_received_v1\n"),
         "{event:?}"
     );
-    let end = poll_fn(|context| frames.as_mut().poll_next(context))
+    let end = next_within(&mut frames, within)
         .await
         .expect("a frame")
         .expect("bytes");
     assert_eq!(end, &b"event: gotoes.stream_end\ndata: {}\n\n"[..]);
-    assert!(
-        poll_fn(|context| frames.as_mut().poll_next(context))
-            .await
-            .is_none()
-    );
+    assert!(next_within(&mut frames, within).await.is_none());
 }

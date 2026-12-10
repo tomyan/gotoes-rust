@@ -28,7 +28,7 @@ use gotoes::{Delivery, EventParams, EventStore, Filter, Payload, QueryOptions, S
 use serde::Serialize;
 use tokio_postgres::Client;
 
-use super::{applied_table, cluster_config, connect, core_store, next_within, poll_next, pool};
+use super::{applied_table, cluster_config, connect, core_store, next_if_within, poll_next, pool};
 use crate::{Error, Store, StoreStream, TableName, Warning};
 
 /// How long a live read that must deliver may take: the reader wakes on
@@ -240,9 +240,8 @@ async fn next<T>(stream: &mut T) -> Result<StreamEvent, Error>
 where
     T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
 {
-    next_within(stream, DELIVERY)
+    gotoes_testkit::next_within(stream, DELIVERY)
         .await
-        .expect("an item in time")
         .expect("the stream has not ended")
 }
 

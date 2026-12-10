@@ -230,12 +230,14 @@ impl EraserStore for QuoteStore {
     }
 }
 
-/// Reads a stream to its end.
+/// How long a read of the stand-in's stream may take. Chosen, not
+/// measured: its items are ready when polled.
+const WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Reads a stream to its end, each item within [`WITHIN`].
 async fn read_all<S: Stream + Unpin>(mut stream: S) -> Vec<S::Item> {
     let mut items = Vec::new();
-    while let Some(item) =
-        std::future::poll_fn(|context| Pin::new(&mut stream).poll_next(context)).await
-    {
+    while let Some(item) = gotoes_testkit::next_within(&mut stream, WITHIN).await {
         items.push(item);
     }
     items

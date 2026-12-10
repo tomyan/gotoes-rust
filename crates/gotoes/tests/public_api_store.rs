@@ -192,8 +192,15 @@ fn store() -> Arc<CarrierStore<SystemClock>> {
     })
 }
 
+/// How long a read of a stream here may take: the stand-in's streams are
+/// ready when polled, and the back-off's first retry is due in 1 ms.
+/// Chosen, not measured, as the 2 s this file waited for the back-off's
+/// first item.
+const WITHIN: Duration = Duration::from_secs(2);
+
+/// The next item of `stream`, within [`WITHIN`].
 async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
-    std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
+    gotoes_testkit::next_within(stream, WITHIN).await
 }
 
 #[tokio::test]
@@ -293,9 +300,7 @@ async fn given_a_failing_stream_then_the_back_off_passes_on_its_errors_and_gives
         .with_max_error_retries(NonZeroU32::new(1).unwrap());
     let mut stream = ErrorBackoff::new(failing, SystemClock, options);
 
-    let first = tokio::time::timeout(Duration::from_secs(2), next(&mut stream))
-        .await
-        .unwrap();
+    let first = next(&mut stream).await;
     let second = next(&mut stream).await;
 
     match first {
