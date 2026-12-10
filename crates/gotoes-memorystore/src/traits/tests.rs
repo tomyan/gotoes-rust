@@ -92,9 +92,7 @@ async fn given_a_live_read_through_the_back_off_when_five_events_are_appended_th
     }
 
     for index in 0..5 {
-        let item = tokio::time::timeout(DEADLINE, events.next())
-            .await
-            .expect("in time");
+        let item = gotoes_testkit::next_within(&mut events, DEADLINE).await;
         let event = item.expect("an item").expect("an event");
         assert_eq!(event.event.metadata.id, format!("quote-{index}"));
     }

@@ -37,8 +37,9 @@ impl LifecycleFactory for Memory {
     }
 }
 
-// The suite of Go's tests of every store needs no second thread: no case
-// runs a writer beside its reader.
+// The suite of Go's tests of every store needs no second thread: the one
+// case with a writer beside its reader (TestStreaming) spawns the writer,
+// which runs while the reader awaits.
 #[tokio::test(flavor = "current_thread")]
 async fn the_memory_store_keeps_the_tests_of_every_store_on_one_thread() {
     gotoes_testkit::assert_all_stores(&Memory).await;

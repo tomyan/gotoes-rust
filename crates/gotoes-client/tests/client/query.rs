@@ -307,9 +307,7 @@ async fn given_events_sent_one_at_a_time_then_each_is_yielded_before_the_next_ar
     ])
     .await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
-    let first = tokio::time::timeout(Duration::from_secs(1), next_item(&mut stream))
-        .await
-        .expect("yielded before the rest of the response");
+    let first = gotoes_testkit::next_within(&mut stream, Duration::from_secs(1)).await;
     assert_eq!(
         first
             .expect("an item")
