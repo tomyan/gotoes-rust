@@ -1,64 +1,55 @@
-Commit: 80b581c49e69c459bedf6610ee062279560cd0ab
+Commit: 2734ab90459db18a57699029524c6b65bb0a8c0f
 Verdict: fail
 
-Rows-first review of slice TK2 (founder decision 73): the rows added or changed in `MAPPING.md` by 80b581c against b761659. These are the new subsection "The all-stores suite and the next item within a deadline (slice TK2)" (lines 1202-1210), the changed Area T row at line 1196, and the changed Area B (slice B5) row at line 1124. The Go reference is d9c89c7. Nothing is built at this commit, so `scripts/check` has nothing to judge and was not run.
+Rows-first review of slice TK2 (founder decision 73), confirm pass. The first round was on 80b581c49e69c459bedf6610ee062279560cd0ab. This pass covers the rows as 2734ab9 changes them (`git diff 80b581c 2734ab9 -- MAPPING.md`): the two rows of the subsection "The all-stores suite and the next item within a deadline (slice TK2)" (`MAPPING.md:1208`, `:1209`) and the dependency row (`:1210`). The Go reference is d9c89c7. Nothing of this slice is built at 2734ab9, so `scripts/check` has nothing to judge and was not run.
 
-## Findings
+## Earlier findings
 
-### 1. `assert_all_stores`: the port of `TestStreaming` never has a reader waiting when an event arrives (behaviour differs from Go)
+### 1. `assert_all_stores`: the port of `TestStreaming` never has a reader waiting when an event arrives. Resolved.
 
-Go, `internal/testutil/eventstore_test.go:232-289`: the test opens a live stream, then starts a goroutine (`:250`) that sleeps 50 ms (`:252`) and appends three events 10 ms apart (`:268`). Meanwhile the test goroutine is already blocked in `stream.Next(streamCtx)`. So what Go checks is that a reader waiting on a live stream is woken by an append made while it waits.
+`MAPPING.md:1208` now ports Go's writer. The stream is opened and read at once. A spawned task appends three events, the first 50 ms after the open and then 10 ms apart, which is what `eventstore_test.go:250-270` does. The row states that the case checks that a reader already waiting is woken by an append. The "either flavour" claim now rests on the spawned writer, and that holds. The kit already spawns a writer from a suite (`contract/start_race.rs:32`), so `StoreFactory::Store` and the store's futures allow it. Finding 6 below covers how the new case's deadlines and failures are stated.
 
-The row at `MAPPING.md:1208` ports the case "without change" from `gotoes-client/tests/contracts/all_stores.rs:252-274` (`streamed`). That code makes all three appends in the test's own task before it polls the stream once. The row says so itself: "no case runs a writer beside its reader". The stream opens from the beginning, so a store can deliver all three events from what it already holds when the stream is first polled, and no waiting reader is ever woken. The row's stronger count ("the port all three") does not make up for the missing check.
+### 2. `next_within`: a failure does not say which call failed. Resolved.
 
-This matters more now than in B5. The suite becomes what every store is checked with, `gotoes-postgres` included from phase E step 9 (row 1208's last sentence), and the PostgreSQL store is where waking a waiting reader goes through the notifier and the poll. The B5 fidelity review (`reviews/B5/fidelity.md:24`) checked the count, not this.
+`next_within` is now a `#[track_caller]` plain function that returns the named future `NextWithin<'_, S>`. That future has private fields, is `#[must_use]`, implements `Future<Output = Option<S::Item>>`, `Unpin` and `Debug`, and its panic names the caller's file, line and column. The row gives the reason for not using an `async fn`. It also states when `within` starts counting (the first poll). The shape is the one the first round suggested, and it is idiomatic: the name follows `futures::stream::Next` and `tokio::time::Timeout`. `Debug` does not ask for `S: Debug`. `Unpin` can be had, since `&mut S` is `Unpin` and the timer can be boxed.
 
-The row has two ways to settle it:
-- Port Go's writer: a task spawned after the reader has started waiting, which appends after a delay. A spawned task interleaves on a current-thread runtime too, so the "either flavour" claim can stay.
-- Keep the case as it is, and record the loss for the founder.
+### 3. `assert_all_stores`: the row does not mention the deadline on the first wait. Resolved.
 
-Either way, the reason given ("Needs no runtime of more than one thread, since no case runs a writer beside its reader") depends on this choice.
+The row now gives the 2 s deadline on the wait for the appended sequence. It notes that Go's wait has none (`eventstore_test.go:219`, `context.Background()`), and says where the number comes from.
 
-### 2. `next_within`: a failure does not say which call failed (public API shape)
+### 4. `assert_all_stores`: a failure does not name its Go test. Resolved.
 
-`MAPPING.md:1209` makes `next_within` an `async fn` that "panics, naming `within`". The location of a panic inside an `async fn` is in the kit, not in the caller's test. `#[track_caller]` cannot fix that on stable Rust. On rustc 1.97.0, `#[track_caller] pub async fn f() { panic!("x") }` warns `ungated_async_fn_track_caller`: "this function will not propagate the caller location" (rust-lang/rust#110011). I checked this on a scratch crate.
+A failure now names the case by its Go test's name. The wrong reason ("Go's tests have no subtest name") is gone.
 
-The copies this helper replaces (finding 128 lists them, for example `gotoes-client/tests/contracts/all_stores.rs:89-91` and `gotoes-testkit/src/contract/support.rs` `next_item`) panic at the line in the test file that called them, or inside a named case. A test that calls `next_within` several times would fail with "no item within 2s" at a line in `gotoes-testkit`, and the reader could not tell which read timed out.
+### 5. `next_within`: "six crates … call it" is not true of `gotoes`. Resolved.
 
-The row should settle this shape. One idiomatic way is a plain `#[track_caller] fn next_within<S>(…) -> NextWithin<'_, S>`, which returns a named future that records `Location::caller()` when it is made and names that location in its panic. The type needs a row of its own: `#[must_use]`, `Debug`, `Future<Output = Option<S::Item>>`. The other way is to return a `Result` and leave the failure to the caller. Whichever is chosen, the row should state how a failure names its call site.
+The row now names the crates. It says that `gotoes`'s two readers had no deadline and gain one. It also explains why `gotoes`'s unit tests can call the helper although they cannot use `seq`: `next_within` names no `gotoes` type, only `futures_core::Stream`, which both builds share. That holds. `crates/gotoes/Cargo.toml` at 2734ab9 already has `gotoes-testkit` and `tokio` with `time` as development dependencies. The callers fit the helper's meaning:
+- `read_all` (`src/store/tests.rs:234`) reads until the end.
+- `next` (`tests/public_api_store.rs:195`) is used at `:242` on a snapshot that may be empty, which gives `None` at its end, and elsewhere where an item or the end is expected.
 
-### 3. `assert_all_stores`: the row does not mention the deadline on the first wait (statement)
+## New finding
 
-`MAPPING.md:1208` gives two deadlines: Go's 100 ms on the wait for a sequence 1000 later, and "Each read of a stream must give its item within 2 s". But the code the row moves "without change" also bounds the wait for the appended sequence with the 2 s deadline (`all_stores.rs:235`, `tokio::time::timeout(ITEM_DEADLINE, store.wait_for_sequence(seq))`). That wait does not read a stream.
+### 6. `assert_all_stores`, `TestStreaming`: the deadline is per read where Go's covers the whole read, and two of the case's waits are not stated (behaviour differs from Go; statement; a wait with no deadline)
 
-Go puts no deadline on that wait: `eventstore_test.go:219` calls it with `context.Background()`. The row should state this deadline and where the number comes from (CLAUDE.md, "Every wait has a deadline, and the code says where the number came from"). The B5 cold review (`reviews/B5/cold.md:47`) already noted that the constant's name does not fit this use.
+Go, `internal/testutil/eventstore_test.go:273-290`:
+- One context, `streamCtx` with 2 s, is made once before the read loop (`:274`), and every `stream.Next(streamCtx)` shares it.
+- When it expires, the loop breaks (`:279-282`). It does not fail.
+- The test then drains `appendErrs` (`:286-288`), so a refused append fails the test with its cause.
+- Only after that does it check the count.
 
-### 4. `assert_all_stores`: a failure does not name its Go test, and the reason given is not accurate (statement; differs from the accepted proposal)
+The comment at `:246-248` says this order is deliberate: a rejected append is to fail with its cause, not show up as an empty stream.
 
-`MAPPING.md:1208` names each case "by a sentence of what it checks, since Go's tests have no subtest name of their own". Go's tests do have names: `TestAddEvent`, `TestIdempotency`, `TestQueryEvents`, `TestQueryWithFilters`, `TestWaitForSequence`, `TestStreaming`, `TestExample_NewStyle`. `RunWithAllStores` (`harness.go:117-127`) only adds the store's name as the subtest.
+`MAPPING.md:1208` says "each read of a stream … must end within 2 s, Go's `TestStreaming` read deadline". This differs from Go in three ways:
 
-The proposal the founder accepted in decision 73 (`reviews/factoring/2026-12-07-043d866.md:116`) asks for "the seven tests, each naming its Go test". As the row is written, a failure message gives a sentence that a reader cannot trace to Go. Name each case by its Go test name, or put the Go test name in the sentence, and drop the reason given.
+- **Per read, not for the whole read.** Go's 2 s covers the whole read of all three events. The row's covers each read, so the case can take up to 6 s to read three events and still pass where Go's would have stopped at 2 s. The first round listed "the 2 s stream deadline is Go's `streamCtx`" as sound. That was right for the B5 code, whose reads came after the appends had all returned. With Go's writer now ported, the difference shows.
+- **The order of failures is not stated.** The row says "the writer's refusal fails the case with its cause after the read, as Go reports it". That holds only if reaching the read deadline ends the read without failing it. If the case reads with `next_within`, or with any read that panics at its deadline, then a writer refused on its first append leaves the reader to panic with "no item within 2 s", and the cause is never reported. That is the outcome Go's comment guards against. The row should say that the deadline ends the read, that the writer is joined and its refusal reported next, and that only then is the count of three checked.
+- **The wait for the writer has no deadline.** The row lists the case's deadlines: each read, and the wait for the appended sequence. Joining the writer task, which Go does by ranging over `appendErrs` until it closes, is a wait too. If a store's `add_event` never returns (the remote store over HTTP, or PostgreSQL from E9), the case would hang rather than fail. CLAUDE.md says "Every wait has a deadline, and the code says where the number came from". The row should give that wait a deadline and say where its number comes from. Go has none there.
 
-### 5. `next_within`: "the copies … in the tests of six crates … call it" is not true of `gotoes` (statement)
+How I know: I read `eventstore_test.go:232-295` at d9c89c7 and compared it with the row's text at `MAPPING.md:1208` at 2734ab9.
 
-`MAPPING.md:1209`. Finding 128 counts `gotoes`'s two copies, but neither can call this helper:
-- `crates/gotoes/src/store/tests.rs:234` (`read_all`) is a unit test. A crate's unit tests cannot use the kit (row 1197, `seq`).
-- `crates/gotoes/tests/public_api_store.rs:195` (`next`) has no deadline.
+## Checked and found sound at 2734ab9
 
-So `gotoes`'s tests do not call `next_within`, and "six crates" holds only if the kit itself is counted. Say which crates' copies are replaced, and that `gotoes`'s unit tests keep theirs for the same reason they keep `seq`.
-
-## Checked and found sound
-
-- `assert_all_stores<F: StoreFactory>(factory: &F)`, an `async fn`: the same shape as every TK1 suite (rows 1180-1194). It borrows the factory, and asks for `StoreFactory`, not `LifecycleFactory`, because no case starts or closes a store, which is correct for Go's seven tests.
-- What the other cases check matches Go:
-  - `TestAddEvent`, `eventstore_test.go:23-56`.
-  - `TestIdempotency`, `:59-90`: either form is accepted, as in Go's `:83-89`.
-  - `TestQueryEvents`, `:93-136`: the IDs in order and the namespace.
-  - `TestQueryWithFilters`, `:139-198`.
-  - The 100 ms wait, `:221-226`, where a refusal or the deadline both pass.
-  - `TestExample_NewStyle`, `example_migration_test.go:46-68`.
-- The 2 s stream deadline is Go's `streamCtx`, `eventstore_test.go:274`.
-- `next_within(stream: &mut S, within: Duration) -> Option<S::Item>` with `S: Stream + Unpin + ?Sized`: it borrows rather than owns, matches `StreamExt::next`, gives the end of the stream as `None`, and takes a `Duration`. The Go helpers the row names exist (`requireNextWithin`, `stream_ordering_contract.go:117-126`; `nextContractIDs`, `start_position_contract.go:380-392`).
-- Neither item is a type, so decision 19's `#[non_exhaustive]` does not apply.
-- The "new dependencies: none" row holds: `crates/gotoes-testkit/Cargo.toml` at 80b581c already has `futures-core` and `tokio` with `time`.
-- The changed rows 1124 and 1196 are consistent with the new rows. `gotoes-memorystore/tests/contracts.rs` and `gotoes-client/tests/contracts/suites.rs` exist at 80b581c.
+- `assert_all_stores<F: StoreFactory>(factory: &F)` keeps the TK1 suite shape (borrowed factory, `StoreFactory`, an `async fn`). It is not a type, so decision 19 does not apply.
+- `NextWithin` has private fields, so whether it is `#[non_exhaustive]` does not arise.
+- The other six cases are as in the first round, and match Go (`eventstore_test.go:23-226`, `example_migration_test.go:46-68`).
+- The dependency row (`MAPPING.md:1210`) holds. `crates/gotoes-testkit/Cargo.toml` at 2734ab9 has `futures-core`, and `tokio` with `rt` (which `tokio::spawn` needs) and `time`.
