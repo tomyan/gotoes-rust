@@ -254,10 +254,6 @@ async fn connect_in_new_schema() -> Client {
     client
 }
 
-/// `prefix` followed by 16 random hexadecimal digits, which no other test
-/// of the run uses. Go: `internalTestTableName`, which takes the tail of a
-/// ULID; the tail is cut so that the name passes the check, which makes
-/// the `TableName`.
 /// A loopback port held by a socket that is bound and does not listen, so
 /// that every connection to it is refused, and no other test can take the
 /// port while the socket is kept. `TcpSocket::listen` serves it later.
@@ -270,6 +266,10 @@ fn refusing_port() -> (tokio::net::TcpSocket, u16) {
     (socket, port)
 }
 
+/// `prefix` followed by 16 random hexadecimal digits, which no other test
+/// of the run uses. Go: `internalTestTableName`, which takes the tail of a
+/// ULID; the tail is cut so that the name passes the check, which makes
+/// the `TableName`.
 fn fresh_table_name(prefix: &str) -> TableName {
     let random = getrandom::u64().expect("random bits for a table name");
     let tail = format!("{random:016x}");
