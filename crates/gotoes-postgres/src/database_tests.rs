@@ -272,8 +272,8 @@ async fn next_identity_value(client: &Client, table: &TableName) -> i64 {
 }
 
 /// A gap marker row at `seq` in `table`, as a reader's gap fill writes
-/// one; a row already at `seq` is left as it is. Go:
-/// `postgresSequenceControl.InsertGapMarker`.
+/// one. A row already at `seq` is left as it is, and must be a gap marker.
+/// Go: `postgresSequenceControl.InsertGapMarker`.
 async fn insert_gap_marker(client: &Client, table: &TableName, seq: i64) {
     client
         .execute(
@@ -287,6 +287,18 @@ async fn insert_gap_marker(client: &Client, table: &TableName, seq: i64) {
         )
         .await
         .expect("insert a gap marker");
+    let schema_type: String = client
+        .query_one(
+            &format!("SELECT schema_type FROM {table} WHERE seq = $1"),
+            &[&seq],
+        )
+        .await
+        .expect("read the row at the sequence")
+        .get(0);
+    assert_eq!(
+        schema_type, "gap_marker_v1",
+        "the row at {seq} is not a gap marker"
+    );
 }
 
 /// The number of `table`'s rows that meet `condition`, an SQL condition.

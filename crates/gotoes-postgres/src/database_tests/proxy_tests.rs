@@ -37,6 +37,7 @@ struct Inner {
     freeze_after: Option<(Predicate, oneshot::Sender<()>)>,
     connections: Vec<AbortHandle>,
     accepted: usize,
+    forwarded: usize,
 }
 
 /// A loopback port relaying to the run's cluster. Go: `freezingProxy`.
@@ -117,6 +118,12 @@ impl FreezingProxy {
         self.lock().accepted
     }
 
+    /// How many times the proxy has forwarded the server's bytes to a
+    /// client. Go: `repliesForwardedCount`.
+    pub(super) fn forwarded(&self) -> usize {
+        self.lock().forwarded
+    }
+
     async fn accept(self, listener: TcpListener, socket: PathBuf) {
         while let Ok((client, _)) = listener.accept().await {
             let refusing = {
@@ -166,9 +173,13 @@ impl FreezingProxy {
                 Ok(read) => read,
             };
             let frozen = self.lock().frozen;
-            if !frozen && client.write_all(&buffer[..read]).await.is_err() {
+            if frozen {
+                continue;
+            }
+            if client.write_all(&buffer[..read]).await.is_err() {
                 return;
             }
+            self.lock().forwarded += 1;
         }
     }
 

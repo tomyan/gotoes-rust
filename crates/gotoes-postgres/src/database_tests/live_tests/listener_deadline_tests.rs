@@ -7,11 +7,6 @@
 //! clock is a `ManualClock` the test moves, so each case takes no wait of
 //! that length.
 //!
-//! Go's `TestSharedReader_GivenAStalledHandshake_WhenStartsContextEnds_ThenStartReturnsAtOnceAndTheListenerGoroutineEndsAtTheDeadline`
-//! is `reconnect_tests.rs`'s
-//! `given_the_listener_attempt_stalls_when_the_start_is_dropped_then_the_store_is_not_started`:
-//! dropping the start drops the attempt and closes its connection at once,
-//! so there is no task left to end at the deadline.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -300,11 +295,20 @@ async fn given_an_idle_listener_past_the_attempts_deadline_then_it_is_not_torn_d
     );
     assert_eq!(listening_backends(&listening.table).await, 1);
     assert!(listening.warned().is_empty(), "{:?}", listening.warned());
+    let forwarded = listening.proxy.forwarded();
     listening
         .store
         .add_event(quote("after-idle"))
         .await
         .expect("an append");
+    // The reader's 100 ms poll would deliver the event without the
+    // listener: the notification crossing the proxy is what shows the
+    // listener woke.
+    let notified = polled(|| (listening.proxy.forwarded() > forwarded).then_some(())).await;
+    assert!(
+        notified.is_some(),
+        "no notification reached the LISTEN connection"
+    );
     let delivered = next(&mut stream).await.expect("an event");
     assert_eq!(delivered.event.metadata.id, "after-idle");
 }
@@ -345,4 +349,34 @@ async fn listening_again(listening: &Listening) {
     })
     .await;
     assert!(reached.is_ok(), "the reconnect listens again");
+}
+
+// Go: TestSharedReader_GivenAStalledHandshake_WhenStartsContextEnds_ThenStartReturnsAtOnceAndTheListenerGoroutineEndsAtTheDeadline.
+// Go's start returns at once when its context ends, and the stalled
+// listener ends at the deadline; here dropping the start drops the attempt,
+// whose connection closes at once, with the clock not moved. The attempt
+// stalls at its LISTEN rather than in the handshake, so that its backend
+// can be told apart: it is the table's listening backend. E8's
+// reconnect_tests.rs has the start's half for a stall in the handshake.
+#[tokio::test]
+async fn given_a_stalled_listen_when_the_start_is_dropped_then_the_attempts_connection_closes_at_once()
+ {
+    let listening = Listening::new().await;
+    let frozen = listening.proxy.freeze_after(is_listen);
+    let mut starting = Box::pin(start(&listening.store));
+    tokio::select! {
+        started = &mut starting => panic!("the start ended: {started:?}"),
+        reached = frozen => reached.expect("the LISTEN reaches the proxy"),
+    }
+    let listened = tokio::time::timeout(DELIVERY, async {
+        while listening_backends(&listening.table).await != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(listened.is_ok(), "the LISTEN reached the server");
+
+    drop(starting);
+
+    no_listening_backend(&listening.table).await;
 }
