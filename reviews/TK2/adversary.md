@@ -1,157 +1,122 @@
-Commit: f068323d69ac1347a3752cfd86d7aa7471e60099
-Verdict: fail
+Commit: 54af124cd999494155fd37217cc6cbb246059eb5
+Verdict: capped
 
-Test adversary review, round 1, of slice TK2 (`assert_all_stores`, `next_within` / `NextWithin`). Base b761659, Go reference d9c89c7.
+Test adversary review, round 2 (the last), of slice TK2 (`assert_all_stores`, `next_within` / `NextWithin`). Round 1 failed at f068323. 54af124 adds the tests that answer round 1 (3252eb0, 83e8928) and merges origin/main (dcdd5a5, slice E8). Go reference d9c89c7.
 
-Method: a worktree of f068323 under the session scratch directory, with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=4`. Each wrong implementation was applied alone and run with `timeout 300 cargo nextest run -p gotoes-testkit --no-fail-fast`. Every `next_within` variant that passed the kit was then run on the whole workspace (`cargo nextest run --workspace`, 2575 tests), because other crates call `next_within`. The suite variants that passed were also run on the whole workspace, as a combined set (m01, m02, m20, m27) and alone (m24). They could only be refused there by the memory store, the client and Postgres, which keep the contracts. All passed. Baseline: 186/186 kit tests and 2575/2575 workspace tests pass at f068323. Each edit was reverted, and the worktree was removed at the end.
+Method: a detached worktree of 54af124 under the session scratch directory, with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=4`. I applied each wrong implementation alone and ran `timeout 600 cargo nextest run -p gotoes-testkit --no-fail-fast`. Baseline: 200/200 kit tests pass. I ran the suite variants that passed the kit again as one combined set on `gotoes-testkit`, `gotoes-memorystore` and `gotoes-client`, the crates that call `assert_all_stores` (561 tests). The `next_within` variants that passed the kit I ran on the whole workspace (2634 tests), because five crates call `next_within`. I reverted each edit after its run and removed the worktree at the end.
 
-## Attempts refused
+## Round-1 survivors at 54af124: all refused
 
-| # | Wrong implementation (in `src/contract/all_stores.rs` unless stated) | Refused by |
+| # | Wrong implementation | Refused by |
 |---|---|---|
-| m03 | drop `assert_eq!(error.existing_seq(), Some(first))` | `identical_retry_refuses_no_existing_sequence`, `all_stores_runs_each_case` |
-| m04 | `second > first` becomes `second >= first` | `two_appends_refuse_appends_that_store_nothing` |
-| m05 | drop the `second > first` assertion | the same |
-| m06 | compare `ids.len()` only | `namespace_query_refuses_another_order` |
-| m07 | sort `ids` before the comparison | the same |
-| m08 | compare only the first four ids | `namespace_query_reads_the_fifth` |
-| m13 | drop the check that the wait for the appended sequence returns | `waits_refuse_appends_that_store_nothing` |
-| m14 / m15 | the later sequence is `seq + 1` / `seq + 999` | `waits_wait_for_the_sequence_1000_later` |
-| m16 | drop the check that the later wait fails | `waits_refuse_a_wait_that_returns_for_any_sequence` |
-| m17 | the first wait accepts `Ok(Err(_))` (`returned.is_ok()`) | `waits_refuse_appends_that_store_nothing` |
-| m18 | streamed: compare `read.len()` only | `streamed_refuses_a_duplicate` |
-| m19 | streamed: Go's `NotEmpty` (`!read.is_empty()`) | `streamed_refuses_a_duplicate` |
-| m22 | streamed: read two items, not three | `all_stores_keeps_the_memory_store`, `memory_store` |
-| m26 | `payloads.rs`: `test_event` drops `.with_id(id)` | four tests, including `all_stores_keeps_the_memory_store` |
-| n02 | `next_within.rs`: a new `Sleep` on every poll (`deadline.insert(...)`) | both `given_no_item_within_the_deadline_*` tests |
-| n03 | `next_within.rs`: `deadline.is_elapsed()` in place of polling it (no waker) | both `given_no_item_within_the_deadline_*` tests |
-| n05 | `next_within.rs`: drop `#[track_caller]` | `..._the_panic_names_the_line_that_read`, `..._debug_names_its_deadline_and_caller` |
-| n07 | `next_within.rs`: `sleep(Duration::from_secs(within.as_secs()))` | passes the kit; refused by the workspace: `gotoes-postgres database_tests::read_tests::contract_tests::given_events_below_a_held_sequence_then_the_read_gives_them_before_it_waits` |
-| n09 | `next_within.rs`: ignores `within`, `sleep(Duration::from_secs(1))` | passes the kit; refused by the workspace: `gotoes-client` `live_errors::given_a_reconnect_answered_5xx_whose_body_stops_partway_then_the_client_reconnects_again` and `live_failures::given_a_reconnect_whose_head_passes_the_request_timeout_then_it_is_made_again` |
+| m01 | `Ok(again) => assert_eq!(again, first, …)` becomes `Ok(_again) => {}` | `identical_retry_refuses_a_retry_answered_with_another_sequence` |
+| m24 | `Ok(again) => panic!("{again}")` | `identical_retry_keeps_a_retry_answered_as_success` |
+| m02 | drop `assert_eq!(exists.seq, Some(first), …)` | `identical_retry_refuses_a_detail_naming_another_sequence` |
+| m09 | drop the namespace check of the events read | `namespace_query_reads_the_namespace` |
+| m10 | `orders.len() >= 3` | `aggregate_type_query_refuses_a_duplicate` |
+| m12 | `orders.len() <= 3` | `aggregate_type_query_reads_the_third` |
+| m11 | drop the aggregate-type check of the events read | `aggregate_type_query_reads_the_aggregate_type` |
+| m20 | sort `read` before the comparison | `streamed_refuses_another_order` |
+| m27 | `Err(_) => break` in `historical` | `namespace_query_refuses_an_error_at_the_end` |
+| m23 | `Start::Beginning` becomes `Start::Now` | `streamed_reads_from_the_beginning` |
+| n01 | `deadline: Some(Box::pin(sleep(within)))` in the constructor | `given_a_read_made_before_it_is_awaited_then_the_deadline_counts_from_the_await` |
+| n06 | `sleep(within / 2)` | `given_an_item_due_past_half_the_deadline_then_it_is_read`, and two more |
+| n07 | `sleep(Duration::from_secs(within.as_secs()))` | `given_a_deadline_of_part_of_a_second_then_it_is_kept_whole`, `…counts_from_the_await` |
+| n08 | `sleep(Duration::from_secs(1).max(within))` | `given_no_item_then_the_panic_comes_at_the_deadline_and_not_long_after` |
+| n09 | `sleep(Duration::from_secs(1))` | the same, and `…kept_whole` |
 
-n07 and n09 were refused only by other crates' tests, which happen to use deadlines below 1 s or depend on them. No kit test checks how long the deadline is. See n06 and n08 below.
+## New attempts refused
+
+| # | Wrong implementation | Refused by |
+|---|---|---|
+| s01 | `assert_all_stores` drops `example` | `all_stores_runs_each_case` |
+| s02 | `assert_all_stores` drops `two_appends` | `all_stores_runs_each_case` |
+| w1 | `waits`: the later wait fails only by the deadline (`assert!(waited.is_err())`), and a refusal is not accepted | `waits_wait_for_the_sequence_1000_later`, `all_stores_keeps_the_memory_store`, `memory_store`, `all_stores_runs_each_case` |
+| r1 | `identical_retry`: any error detail is accepted, and the sequence is checked only when it is `EventAlreadyExists` | `identical_retry_refuses_no_detail` |
+| p1 | `payloads::test_event` drops `.with_namespace(namespace)` | `all_stores_keeps_the_memory_store`, `memory_store`, `all_stores_runs_each_case`, `streamed_reads_from_the_beginning` |
+| p3 | `test_event` stores `Value::Null` as data | passes the kit; refused by `gotoes-client` `suites::given_the_tests_of_every_store_then_the_client_keeps_them` (the server refuses null data). See p3' |
+| b1 | `NextWithin` returns `Ready(None)` when the deadline passes | both `given_no_item_within_the_deadline_*` tests, `…not_long_after` |
+| b2 | `NextWithin` polls the stream only at the first poll | four tests, including `given_an_item_that_comes_before_the_deadline_then_it_is_read` |
 
 ## Attempts that passed: class (a)
 
-### m01: the identical retry's success form accepts any sequence
+### t1: the second append's sequence is only checked to differ from the first
 
 ```diff
--            Ok(again) => assert_eq!(again, first, "the retry's sequence"),
-+            Ok(_again) => {}
+-        assert!(second > first, "{second} after {first}");
++        assert!(second != first, "{second} after {first}");
 ```
 
-Passed the kit and the workspace. No store in the workspace takes Go's success form for the retry: the memory store and the client both return `EventAlreadyExists`. So the `Ok` branch of `identical_retry` never runs in any test. A store that takes the success form and stores the retry again, returning a new sequence, would pass. That is the mistake Go's `TestIdempotency` exists to catch. Class (a). Needed test: a `Fault` under which an identical retry is stored again and returns `Ok(new seq)`, with `refused!(identical_retry_refuses_a_retry_stored_again: …, all_stores::identical_retry)`.
+Passed the kit, the memory store and the client. Go has `require.Greater(t, seq2, seq1)`. `AppendsNothing` returns the same sequence twice, so `!=` still refuses it. No fault answers a later append with a lower sequence. A store does this when it draws sequences from a Postgres sequence with `CACHE` above 1 across pooled connections. For example, connection B answers 21 and then connection A answers 2. Writing `!=` for "a new sequence" compares less than it should, so a careless author could write it. Class (a). Test needed: a `Fault` under which an append is answered with a sequence below the one before it, with `refused!(two_appends_refuse_a_second_sequence_below_the_first: Plain(Fault::…), all_stores::two_appends)`.
 
-### m24: the identical retry's success form is refused
+### q1, q2, st1: a case's query loses Go's namespace filter
 
 ```diff
--            Ok(again) => assert_eq!(again, first, "the retry's sequence"),
-+            Ok(again) => panic!("{again}"),
+ // namespace_query (q1)
+-        let filter = Filter::default().with_namespace("query-test");
+-        let events = historical(&store, vec![filter]).await;
++        let events = historical(&store, vec![]).await;
+ // aggregate_type_query (q2)
+         let filter = Filter::default()
+-            .with_namespace("filter-test")
+             .with_aggregate_type("order");
+ // streamed (st1)
+-        let filters = vec![Filter::default().with_namespace("streaming-test")];
++        let filters = vec![];
 ```
 
-Passed the kit and the whole workspace (2575/2575). The cause is the one under m01. A suite that refuses Go's accepted success form would fail every store crate that answers a retry with success, as Go's HTTP boundary does (eventstore_test.go, TestIdempotency's `else` branch). A careless port that writes `expect_err` and keeps only Go's first branch makes this mistake. Class (a). Needed test: a `Fault` under which an identical retry returns `Ok(first)`, with `kept!(identical_retry_keeps_a_retry_reported_as_success: …, all_stores::identical_retry)`.
+Each variant passed the kit alone. Together, with t1, p2 and p3', they also passed the memory store and the client. Each case writes into one namespace only, so a correct store answers the same with or without the filter. No fault breaks a namespace filter. `IgnoreFilters` and `IgnoreSingleFilter` drop filters, and with a single namespace that changes nothing. Each variant drops an argument that Go passes. The case then no longer exercises the filter it is named for, and a store whose namespace filter is wrong on that path passes:
+- q1 lets through a historical namespace-only filter that matches nothing, for example one that compares the wrong column.
+- q2 lets through a store that ORs a filter's fields where it should AND them.
+- st1 lets through a live namespace filter that matches nothing.
 
-### m02: the duplicate's detail sequence is not checked
+Class (a). Test needed, one fault for all three: a `Fault` under which a filter that names a namespace matches no event, historical and live, with `refused!` against `all_stores::namespace_query`, `all_stores::aggregate_type_query` and `all_stores::streamed`. Under each variant the case passes on that fault, so the matching `refused!` test fails.
+
+### nw1: the deadline has a fixed margin
 
 ```diff
--                assert_eq!(exists.seq, Some(first), "{error}");
+-            .get_or_insert_with(|| Box::pin(tokio::time::sleep(within)));
++            .get_or_insert_with(|| Box::pin(tokio::time::sleep(within + Duration::from_millis(100))));
 ```
 
-Passed. This line is Go's own check (`require.Equal(t, seq1, eventErr.Sequence)`). `existing_seq()` is a separate method that each store implements, so a store can return an `EventAlreadyExists` detail with no sequence, or the wrong one, and still get `existing_seq()` right. `NoExistingSeq` breaks only `existing_seq()`. `DetailNamesASequence` names sequence 1, which here is `first`. Class (a). Needed test: a `Fault` under which a duplicate's detail carries no sequence, or another one, while `existing_seq()` stays right, with `refused!(identical_retry_refuses_a_detail_without_the_sequence: …, all_stores::identical_retry)`.
-
-### m09: the namespace of the events read is not checked
-
-```diff
--        for event in &events {
--            assert_eq!(event.metadata.namespace, "query-test");
--        }
-```
-
-Passed. This is Go's check (`require.Equal(t, "query-test", evt.Metadata.Namespace)`). It is lost without effect on any test, because no fault changes the namespace an event is read back with. A store that filters by namespace correctly but maps the column wrongly on read (for example, it always reports the default namespace) would pass. Class (a). Needed test: a `Fault` that replaces the namespace read, with `refused!(namespace_query_refuses_another_namespace_read: …, all_stores::namespace_query)`.
-
-### m10: the aggregate-type query accepts more than three events
-
-```diff
--        assert_eq!(orders.len(), 3, "{orders:?}");
-+        assert!(orders.len() >= 3, "{orders:?}");
-```
-
-Passed. A store that delivers an order event twice would pass. Class (a), since it compares less than it should. Needed test: `refused!(aggregate_type_query_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores::aggregate_type_query)`. I checked that this test passes at f068323 and refuses m10.
-
-### m12: the aggregate-type query accepts fewer than three events
-
-```diff
--        assert_eq!(orders.len(), 3, "{orders:?}");
-+        assert!(orders.len() <= 3, "{orders:?}");
-```
-
-Passed. A store that drops events from a filtered read (for example, the last page) would pass. `namespace_query` has `StopAfter(4)`; `aggregate_type_query` has no such test. Class (a). Needed test: `refused!(aggregate_type_query_reads_the_third: Plain(Fault::StopAfter(2)), all_stores::aggregate_type_query)`. I checked that this test passes at f068323 and refuses m12.
-
-### m11: the aggregate type of the events read is not checked
-
-```diff
--        for event in &orders {
--            assert_eq!(event.metadata.aggregate_type, "order");
--        }
-```
-
-Passed. `IgnoreFilters`, the only fault used against this case, is refused by the count alone. A store that filters correctly but reports the wrong aggregate type on read would pass. Class (a). Needed test: a `Fault` that replaces the aggregate type read, refused by `all_stores::aggregate_type_query`.
-
-### m20: the streamed sequences are compared without their order
-
-```diff
--        assert_eq!(read, appended, "the sequences delivered");
-+        let mut read = read; read.sort_unstable(); assert_eq!(read, appended, "the sequences delivered");
-```
-
-Passed. The row says "all three, in order". A store that delivers live events out of order would pass. An author who sorts to make a concurrent test less flaky makes this mistake. Class (a). Needed test: `refused!(streamed_refuses_another_order: Plain(Fault::SwapFirstTwo), all_stores::streamed)`. I checked that this test passes at f068323 and refuses m20.
-
-### m27: a historical read that ends with an error counts as ended
-
-```diff
--            Err(error) => panic!("the query failed: {error}"),
-+            Err(_) => break,
-```
-
-Passed the kit and the workspace. A store whose historical stream yields every event and then an error, where it should end, passes `namespace_query` and `aggregate_type_query`. That is a realistic fault, for example an error when a cursor closes, and Go's `require.NoError` on each `Next` refuses it. Class (a). Needed test: a `Fault` whose historical stream yields an error after its last event, refused by `all_stores::namespace_query`.
-
-### m23: the streamed case reads live from now, not from the beginning
-
-```diff
--            .with_start(Start::Beginning)
-+            .with_start(Start::Now)
-```
-
-Passed. Go reads from `SinceSequence: 0`, the beginning. The writer appends only after the open, so for a correct store the two starts deliver the same events. A store that mishandles a live read from the beginning when nothing precedes the open would pass the variant, for example by ending once the empty history is read or by refusing it. `LiveAsHistorical` is refused under either start. `LiveFromNow` applies only once an event is stored before the open. Misreading Go's `SinceSequence: &0` is a plausible porting mistake. Class (a). Needed test: a `Fault` under which a live query from the beginning on a namespace with nothing stored ends, or delivers nothing, after its history, refused by `all_stores::streamed`.
+`src/next_within.rs`. Passed the kit and the whole workspace (2634/2634). `sleep(within + 400 ms)` and `sleep(within * 2)` also passed the kit. I ran `within * 2` on the workspace too, and it passed (2634/2634). The only test that bounds the deadline from above, `given_no_item_then_the_panic_comes_at_the_deadline_and_not_long_after`, allows 500 ms against a 50 ms deadline, ten times as long. An author who adds a margin "for timer jitter" makes this mistake without meaning to defeat a test. It changes the result for an item that comes after `within` but inside the margin: the read returns it, where the rustdoc says the future panics. Every other crate's test that uses `next_within` to bound a delivery is weakened the same way. Class (a). Round 1 classed `within / 2` (n06) as (c). Under the rule as written, a margin singles out no input and knows no test's values, so I do not count it as contrived. Test needed: with Tokio's paused clock (`#[tokio::test(start_paused = true)]`, which needs the `test-util` feature in the kit's dev-dependencies, not in library code), an item due 1 ms after `within` makes the read panic. A real-clock version without the feature: `within` 100 ms and an item due at 300 ms, under `#[should_panic]`, refuses both the 100 ms margin and the doubling, but not a margin of 200 ms or more.
 
 ## Attempts that passed: class (b)
 
-### n01: the deadline is counted from construction, not from the first poll
+### p3': the test events' data is replaced by `{}`
 
 ```diff
--        deadline: None,
-+        deadline: Some(Box::pin(tokio::time::sleep(within))),
+-    EventParams::new("test", aggregate_id, TestEvent(data))
++    EventParams::new("test", aggregate_id, TestEvent(serde_json::json!({})))
 ```
 
-`src/next_within.rs`. Passed the kit and the workspace (2575/2575). The rustdoc promises that "`within` is counted from the first poll of the future". Every test, and every caller in the workspace, awaits the future as soon as it is made, so nothing tests that promise. It is a natural mistake to make: create the timer in the constructor. It changes results only for a caller that holds the future unpolled for a large part of `within`, or that builds it outside a runtime (the variant then panics on construction). Class (b). Needed test, checked: it passes at f068323 and refuses n01.
+`all_stores/payloads.rs`. Passed the kit, the memory store and the client. The null variant (p3) is refused by the client. Nothing in the suite reads data back, and Go does not either. The data still matters in one place, the identical retry. Consider a store that compares a retry's payload with the stored one as text, for example raw bytes against Postgres `jsonb` output (`{"message":"idempotent"}` against `{"message": "idempotent"}`). With Go's data it answers the retry as an idempotency conflict, which `identical_retry` refuses. With `{}` it answers correctly. Ignoring an argument that nothing appears to read is a careless mistake. The store fault it lets through is narrow, and other kit suites test retries with data, so class (b). Test needed: a `Fault` under which an identical retry whose data is not `{}` is answered as an `IdempotencyConflict`, with `refused!(identical_retry_refuses_a_retry_refused_for_its_data: Plain(Fault::…), all_stores::identical_retry)`.
 
-```rust
-let mut stream = Box::pin(later(Duration::from_millis(300)));
-let reading = next_within(&mut stream, Duration::from_millis(200));
-tokio::time::sleep(Duration::from_millis(150)).await;
-assert_eq!(reading.await, Some(7));
+### st3: the streamed case gives each read 2 s, not the reading as a whole
+
+```diff
+-        match tokio::time::timeout_at(reading_ends, next).await {
++        let _ = reading_ends;
++        match tokio::time::timeout(ITEM_DEADLINE, next).await {
 ```
+
+Passed the kit. Go reads under one context of 2 s, and the case's comment says the reading ends "2 s after it began". `historical` gives each read its own deadline, so an author could copy that pattern into `read_streamed` by mistake. The variant changes the result only for a live store whose three deliveries take more than 2 s in all, while each comes within 2 s of the one before. An example is a store that delivers one event per poll and polls every second. Class (b). Test needed: a `Fault` under which each live item is delivered about 800 ms after the one before it, with `refused!(streamed_refuses_a_reading_longer_than_2_s: Plain(Fault::…), all_stores::streamed)`.
 
 ## Class (c) variants that passed, and variants that change no result
 
 These do not fail the slice. They are listed so that the founder can see what the tests let through.
 
-- **n06, `sleep(within / 2)`** (class c, contrived). Passed the kit and the workspace. No kit test checks the deadline's length from below. The tests accept any deadline between about 20 ms (the item at 20 ms read within 1 s) and 5 s (no item for 5 s, deadline 50 ms). Test that would refuse it, checked against n06: an item at 150 ms is read with `within` 200 ms. The same gap let n09 (ignore `within`) and n07 (truncate to whole seconds) through the kit. Only other crates refused them.
-- **n08, `sleep(Duration::from_secs(1).max(within))`** (class c, contrived: a lower bound on every deadline). Passed the kit and the workspace. The should-panic test still panics, at 1 s. Test that would refuse it: with no item and `within` 50 ms, the panic comes within a bound well under 1 s, for example by measuring elapsed time around the read, or with `start_paused` (that needs tokio's `test-util` feature, which the kit's dev-dependencies do not enable).
-- **n04, deadline polled before the stream, item read only if the deadline has not passed.** Passed the kit and the workspace. The two implementations differ only when the deadline has fired and the stream also has an item at the same poll. The documented contract settles neither way ("panics when neither an item nor the end has come within `within`"). `Duration::ZERO` with a ready item does not tell them apart: tokio's zero `Sleep` is not ready at its first poll. I do not count it as wrong.
-- **m21, the stream error is not reported** (`let _ = failed;`). Passed. Every store refused before is still refused: an error ends the reading with fewer than three sequences, so `assert_eq!(read, appended)` fails. Only the panic text changes, and it no longer names the stream's error, which the row says comes before the comparison. A test that would refuse it: a `Fault` whose live stream yields an error, with the failure text checked for "the stream failed after", as `streamed_reports_a_refused_append_with_its_cause` does for the writer.
-- **m25, `TestExample_NewStyle` without `.with_namespace("test")`**. Passed. It changes Go's input, but only a store that refuses namespace `test` alone would get through, which no realistic store does. Class (b) at most, and it lets no realistic broken store through. No test needed.
+- **p2, `test_event` ignores `aggregate_id`** (`EventParams::new("test", "test-1", …)`). Passed the kit, the memory store and the client. It changes Go's input. With distinct aggregate ids, the baseline refuses a store that orders events by something other than sequence in a way that differs on `test-0`…`test-4`. With one id, p2 would let such a store through. I found no realistic store of that kind: ordering by `(aggregate_id, seq)` gives the same order on those ids. With one aggregate, the suite is stricter, not weaker, for stores that keep one event per aggregate. It lets no realistic broken store through, so no test is needed.
+- **m21, n04, m25** from round 1 are unchanged: no result changes, as reported there.
 
 ## Summary
 
-Round 1. The `assert_all_stores` cases are too weak in ten places that matter (m01, m02, m09, m10, m11, m12, m20, m23, m24, m27), and `next_within` has one untested promise (n01). These are classes (a) and (b), so the verdict is fail. Four of the needed tests use faults that already exist (m10 `DuplicateFirst`, m12 `StopAfter(2)`, m20 `SwapFirstTwo`) or need only a new `next_within` test (n01). The others need new faults in `faulty_tests.rs` / `faulty_store_tests.rs` / `faulty_stream_tests.rs`: a retry reported as success with the first sequence (m24) and with a new one (m01), a duplicate detail without the right sequence (m02), the namespace read replaced (m09), the aggregate type read replaced (m11), a historical stream that ends with an error (m27), and a live read from the beginning that fails on an empty history (m23).
+All fifteen round-1 survivors are refused at 54af124. Eight new attempts are refused. Five new wrong implementations pass: t1, q1/q2/st1 and nw1 are class (a), and p3' and st3 are class (b). This is round 2, so the verdict is capped.
+
+## Entries for TIDY.md
+
+- `reviews/TK2/adversary.md`, t1, class (a): `two_appends` accepts a second sequence below the first (`second != first` passes). Test that would refuse it: a `Fault` that answers an append with a sequence below the one before, `refused!(two_appends_refuse_a_second_sequence_below_the_first: …, all_stores::two_appends)`.
+- `reviews/TK2/adversary.md`, q1/q2/st1, class (a): `namespace_query`, `aggregate_type_query` and `streamed` pass with Go's namespace filter dropped from their query. Test that would refuse them: a `Fault` under which a filter that names a namespace matches no event, historical and live, with `refused!` against each of the three cases.
+- `reviews/TK2/adversary.md`, nw1, class (a): `next_within` with a deadline of `within + 100 ms` (or `within * 2`) passes the kit and the workspace. Test that would refuse it: on Tokio's paused clock (dev-dependency feature `test-util`), an item due 1 ms after `within` makes the read panic.
+- `reviews/TK2/adversary.md`, p3', class (b): `test_event` with its data replaced by `{}` passes. Test that would refuse it: a `Fault` under which an identical retry whose data is not `{}` is answered as an `IdempotencyConflict`, refused by `all_stores::identical_retry`.
+- `reviews/TK2/adversary.md`, st3, class (b): `read_streamed` with a 2 s deadline per read, not for the whole reading, passes. Test that would refuse it: a `Fault` that delivers each live item about 800 ms after the one before, refused by `all_stores::streamed`.
