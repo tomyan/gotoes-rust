@@ -13,6 +13,7 @@ mod health_tests;
 mod hold_window_tests;
 mod lifecycle_tests;
 mod listener_deadline_tests;
+mod listener_reconnect_tests;
 mod not_ready_tests;
 mod ordering_tests;
 mod reader_tests;

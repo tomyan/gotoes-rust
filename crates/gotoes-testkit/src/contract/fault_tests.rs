@@ -400,3 +400,45 @@ fn streamed_reports_a_refused_append_without_waiting_out_its_deadline() {
     let took = began.elapsed();
     assert!(took < STREAMED_BOUND, "took {took:?}");
 }
+
+// Not in Go: Go's loop ends on any error of Next, and the port reports it.
+#[test]
+fn streamed_reports_a_stream_error_between_events() {
+    let failure = failure(Plain::new(Fault::ErrorAfterFirst), |factory| {
+        Box::pin(all_stores::streamed(factory))
+    });
+
+    let failure = failure.expect("the case failed");
+    assert!(
+        failure.starts_with("contract case failed: TestStreaming: the stream failed after ["),
+        "{failure}"
+    );
+}
+
+// Not in Go: a store that delivers each event after its append has
+// returned keeps the case; the reading does not end with the writer.
+#[test]
+fn streamed_keeps_a_store_that_delivers_after_the_writer_ends() {
+    let failure = failure(Plain::new(Fault::SlowDelivery), |factory| {
+        Box::pin(all_stores::streamed(factory))
+    });
+
+    assert_eq!(failure, None);
+}
+
+// Not in Go: Go joins its writer with no deadline; the port's join has one
+// (CLAUDE.md: every wait has a deadline). The case takes the 2 s reading
+// and the 2 s join.
+#[test]
+fn streamed_reports_a_writer_whose_append_never_returns() {
+    let failure = failure(
+        Plain::new(Fault::AppendHangs("stream-event-1")),
+        |factory| Box::pin(all_stores::streamed(factory)),
+    );
+
+    let failure = failure.expect("the case failed");
+    assert!(
+        failure.starts_with("contract case failed: TestStreaming: the writer still runs after 2s"),
+        "{failure}"
+    );
+}

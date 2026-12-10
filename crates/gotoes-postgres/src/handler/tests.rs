@@ -67,3 +67,23 @@ async fn given_a_call_running_when_a_second_caller_is_dropped_while_it_waits_the
 
     assert_eq!(*got.lock().expect("lock"), [1, 3]);
 }
+
+// No Go test: in Go a panic in the callback's goroutine ends the process.
+// Here the call that panicked is taken as returned (founder decision 72),
+// and the same handler is called again: its lock, poisoned by the panic,
+// is used as it stands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_handler_that_panicked_then_it_is_called_again() {
+    let slot = Handler::<u32>::default();
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&got);
+    slot.set(move |value| {
+        assert_ne!(value, 1, "a handler that panics on 1");
+        kept.lock().expect("lock").push(value);
+    });
+
+    slot.call(1).await;
+    slot.call(2).await;
+
+    assert_eq!(*got.lock().expect("lock"), [2]);
+}

@@ -18,16 +18,22 @@ use crate::listener::{Failure, Lapse, Listener, Target};
 /// before nextest's 10 s.
 const WAIT: Duration = Duration::from_secs(2);
 
-/// A listener's target on a fresh table's channel, and the lapses it
-/// reports.
 /// The lapses a listener reported, each with its failure's text.
 type Lapses = Arc<Mutex<Vec<(Lapse, String)>>>;
 
+/// A listener's target on a fresh table's channel of the run's cluster,
+/// on the system clock, and the lapses it reports.
 fn target() -> (Target<SystemClock>, Lapses) {
+    target_on(cluster_config(), SystemClock)
+}
+
+/// A listener's target on a fresh table's channel, connecting with
+/// `config` and waiting on `clock`, and the lapses it reports.
+fn target_on<C>(config: tokio_postgres::Config, clock: C) -> (Target<C>, Lapses) {
     let lapses = Arc::new(Mutex::new(Vec::new()));
     let reported = Arc::clone(&lapses);
     let target = Target {
-        connector: Connector::new(cluster_config(), NoTls),
+        connector: Connector::new(config, NoTls),
         table_name: fresh_table_name("test_listen_"),
         wake: Arc::new(Notify::new()),
         report: Arc::new(move |lapse, failure: Failure| {
@@ -36,7 +42,7 @@ fn target() -> (Target<SystemClock>, Lapses) {
                 .expect("lock")
                 .push((lapse, failure.to_string()));
         }),
-        clock: SystemClock,
+        clock,
     };
     (target, lapses)
 }
@@ -147,4 +153,32 @@ async fn given_nothing_listens_on_the_port_when_opened_then_the_attempt_fails() 
         lapses.lock().expect("lock").is_empty(),
         "an open's failure is returned, not reported"
     );
+}
+
+// No Go test: lib/pq hands its listener a nil notification after each
+// reconnect, which wakes Go's reader; here the reconnect wakes the reader
+// once, so that what was appended while the connection was down is read
+// without waiting for the reader's poll.
+#[tokio::test]
+async fn given_a_lost_connection_when_it_is_reconnected_then_the_reader_is_woken() {
+    let proxy = super::proxy_tests::FreezingProxy::start().await;
+    let clock = gotoes_testkit::ManualClock::default();
+    let (target, _) = target_on(proxy.config(), clock.clone());
+    let wake = Arc::clone(&target.wake);
+    let _listener = Listener::open(target).await.expect("the listener opens");
+    proxy.drop_connections();
+    let reconnect = Duration::from_secs(10);
+    let asked = tokio::time::timeout(WAIT, async {
+        while !clock.requested_sleeps().contains(&reconnect) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(asked.is_ok(), "the reconnect's 10 s wait was asked for");
+
+    clock.advance(reconnect);
+
+    tokio::time::timeout(WAIT, wake.notified())
+        .await
+        .expect("the reconnect wakes the reader");
 }

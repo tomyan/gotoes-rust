@@ -26,21 +26,21 @@ use crate::{Error, Store, Warning};
 /// The listener's deadline for one connection attempt, on the store's
 /// clock: `listener.rs`'s `ATTEMPT_DEADLINE`, Go's two 10 s
 /// `listenerRequestDeadline` windows together.
-const ATTEMPT_DEADLINE: Duration = Duration::from_secs(20);
+pub(super) const ATTEMPT_DEADLINE: Duration = Duration::from_secs(20);
 
 /// The reconnect interval after a lost connection, and the first back-off
 /// after a failed attempt: `listener.rs`'s `MIN_RECONNECT`, Go's
 /// `listenerMinReconnect`.
-const MIN_RECONNECT: Duration = Duration::from_secs(10);
+pub(super) const MIN_RECONNECT: Duration = Duration::from_secs(10);
 
 /// A table and a store on it whose `LISTEN` connection, alone, goes
 /// through `proxy`; its pool reaches the cluster directly. Go:
 /// `listenerFixture`.
-struct Listening {
-    table: LiveTable,
-    proxy: FreezingProxy,
-    store: Store<Pool, ManualClock>,
-    clock: ManualClock,
+pub(super) struct Listening {
+    pub(super) table: LiveTable,
+    pub(super) proxy: FreezingProxy,
+    pub(super) store: Store<Pool, ManualClock>,
+    pub(super) clock: ManualClock,
     warnings: Arc<Mutex<Vec<Warning>>>,
 }
 
@@ -69,7 +69,7 @@ impl Listening {
     }
 
     /// Started, its `LISTEN` connection open through the proxy.
-    async fn started() -> Self {
+    pub(super) async fn started() -> Self {
         let listening = Self::new().await;
         start(&listening.store).await.expect("the store starts");
         assert_eq!(listening_backends(&listening.table).await, 1);
@@ -77,7 +77,7 @@ impl Listening {
     }
 
     /// The warnings handed on so far, as text.
-    fn warned(&self) -> Vec<String> {
+    pub(super) fn warned(&self) -> Vec<String> {
         let warnings = self.warnings.lock().expect("lock");
         warnings.iter().map(ToString::to_string).collect()
     }
@@ -86,13 +86,13 @@ impl Listening {
     /// from which [`asked`](Self::asked) counts. The start's check asks for
     /// a 10 s sleep too (`START_CHECK_DEADLINE`), so a count from the
     /// beginning would take it for the listener's.
-    fn mark(&self) -> usize {
+    pub(super) fn mark(&self) -> usize {
         self.clock.requested_sleeps().len()
     }
 
     /// Waits until the store has asked its clock for `count` sleeps of
     /// `length` since `mark`, within [`BACK_OFF_ASKED`].
-    async fn asked(&self, mark: usize, length: Duration, count: usize) {
+    pub(super) async fn asked(&self, mark: usize, length: Duration, count: usize) {
         let asked = || {
             let sleeps = self.clock.requested_sleeps();
             let since = sleeps.get(mark..).unwrap_or_default();
@@ -114,14 +114,14 @@ impl Listening {
 
     /// Moves the clock on by `length` once the store has asked it for
     /// `count` sleeps of that length since `mark`.
-    async fn pass(&self, mark: usize, length: Duration, count: usize) {
+    pub(super) async fn pass(&self, mark: usize, length: Duration, count: usize) {
         self.asked(mark, length, count).await;
         self.clock.advance(length);
     }
 
     /// Waits, within [`DELIVERY`], until the proxy has accepted `count`
     /// connections.
-    async fn accepted(&self, count: usize) {
+    pub(super) async fn accepted(&self, count: usize) {
         let reached = polled(|| (self.proxy.accepted() >= count).then_some(())).await;
         assert!(
             reached.is_some(),
@@ -341,7 +341,7 @@ async fn given_a_connection_that_lasted_4_s_when_it_is_lost_then_the_reconnect_c
 
 /// Waits, within [`DELIVERY`], until the table has one listening backend
 /// again: the reconnect has sent its `LISTEN`.
-async fn listening_again(listening: &Listening) {
+pub(super) async fn listening_again(listening: &Listening) {
     let reached = tokio::time::timeout(DELIVERY, async {
         while listening_backends(&listening.table).await != 1 {
             tokio::time::sleep(Duration::from_millis(10)).await;

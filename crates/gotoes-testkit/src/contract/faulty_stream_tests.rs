@@ -2,6 +2,7 @@
 //! memory store's, changed by the store's fault, and the change a fault
 //! makes to the data read.
 
+use std::future::Future as _;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
@@ -15,6 +16,10 @@ use serde_json::value::RawValue;
 use super::faulty_store_tests::FaultyError;
 use super::faulty_tests::{Dropped, Fault, Field};
 use crate::ManualClock;
+
+/// How long [`Fault::SlowDelivery`] holds each event: five times the 10 ms
+/// between the appends of Go's `TestStreaming` writer.
+const SLOW_DELIVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The memory store's stream under a [`Fault`].
 pub(in crate::contract) struct FaultyStream {
@@ -32,6 +37,10 @@ pub(in crate::contract) struct FaultyStream {
     delivered: usize,
     ended: bool,
     dropped: Dropped,
+    /// Whether the error of [`Fault::ErrorAfterFirst`] has been yielded.
+    errored: bool,
+    /// The event [`Fault::SlowDelivery`] holds until its sleep ends.
+    slow: Option<(StreamEvent, Pin<Box<tokio::time::Sleep>>)>,
 }
 
 impl FaultyStream {
@@ -51,6 +60,8 @@ impl FaultyStream {
             delivered: 0,
             ended: false,
             dropped,
+            errored: false,
+            slow: None,
         }
     }
 
@@ -107,21 +118,56 @@ impl FaultyStream {
     }
 }
 
+/// What a [`FaultyStream`] gives at a poll.
+type Polled = Poll<Option<Result<StreamEvent, FaultyError>>>;
+
+impl FaultyStream {
+    /// What the stream gives before the memory store's is polled: the error
+    /// of [`Fault::ErrorAfterFirst`], an event [`Fault::SlowDelivery`]
+    /// holds, an event waiting, or its end; `None` when the memory store's
+    /// is to be polled.
+    fn before_inner(&mut self, context: &mut Context<'_>) -> Option<Polled> {
+        if self.fault == Fault::ErrorAfterFirst && self.delivered == 1 && !self.errored {
+            self.errored = true;
+            let failed = gotoes_memorystore::Error::StoreClosed;
+            return Some(Poll::Ready(Some(Err(FaultyError::new(failed, self.fault)))));
+        }
+        if self.slow.is_some() {
+            return Some(self.poll_slow(context));
+        }
+        if !self.waiting.is_empty() {
+            return Some(Poll::Ready(Some(Ok(self.waiting.remove(0)))));
+        }
+        let stopped = matches!(self.fault, Fault::StopAfter(count) if self.delivered >= count);
+        (self.ended || stopped).then_some(Poll::Ready(None))
+    }
+
+    /// The event [`Fault::SlowDelivery`] holds, once its sleep has ended.
+    fn poll_slow(&mut self, context: &mut Context<'_>) -> Polled {
+        let Some((_, sleep)) = self.slow.as_mut() else {
+            return Poll::Pending;
+        };
+        std::task::ready!(sleep.as_mut().poll(context));
+        Poll::Ready(self.slow.take().map(|(item, _)| Ok(item)))
+    }
+}
+
 impl Stream for FaultyStream {
     type Item = Result<StreamEvent, FaultyError>;
 
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Polled {
         let this = &mut *self;
-        if !this.waiting.is_empty() {
-            return Poll::Ready(Some(Ok(this.waiting.remove(0))));
-        }
-        let stopped = matches!(this.fault, Fault::StopAfter(count) if this.delivered >= count);
-        if this.ended || stopped {
-            return Poll::Ready(None);
+        if let Some(polled) = this.before_inner(context) {
+            return polled;
         }
         loop {
             let polled = Pin::new(&mut this.inner).poll_next(context);
             return match polled {
+                Poll::Ready(Some(Ok(item))) if this.fault == Fault::SlowDelivery => {
+                    let sleep = Box::pin(tokio::time::sleep(SLOW_DELIVERY));
+                    this.slow = Some((item, sleep));
+                    this.poll_slow(context)
+                }
                 Poll::Ready(Some(Ok(item))) => match this.changed(item) {
                     Some(item) => Poll::Ready(Some(Ok(item))),
                     None => continue,

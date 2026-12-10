@@ -98,6 +98,15 @@ pub(super) enum Fault {
     AggregateTypeReplaced,
     /// A stream yields an error before it ends.
     ErrorAtEnd,
+    /// A stream yields an error after its first event, then goes on.
+    ErrorAfterFirst,
+    /// A stream yields each event 50 ms after the memory store gives it:
+    /// slower than an append returns, which a store may be and keep the
+    /// contracts.
+    SlowDelivery,
+    /// An append of an event whose ID begins with the text given never
+    /// returns.
+    AppendHangs(&'static str),
     /// A live query from the beginning, opened once an event is stored, is
     /// read as a live one from now that has ended: it never yields what was
     /// stored before it opened. Ending it, and not leaving it open, makes a

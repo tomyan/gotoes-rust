@@ -28,6 +28,27 @@ pub(in crate::contract) struct FaultyStore {
 }
 
 impl FaultyStore {
+    /// Whether an append of an event of ID `id` is refused: under
+    /// [`Fault::Refuse`] when the ID begins with its text, and under
+    /// [`Fault::RefuseUnnamed`] when there is none.
+    fn refuses(&self, id: Option<&str>) -> bool {
+        match self.fault {
+            Fault::Refuse(prefix) => id.is_some_and(|id| id.starts_with(prefix)),
+            Fault::RefuseUnnamed => id.is_none(),
+            _ => false,
+        }
+    }
+
+    /// Never returns under [`Fault::AppendHangs`] for an ID that begins
+    /// with its text.
+    async fn hang_if_due(&self, id: Option<&str>) {
+        if let Fault::AppendHangs(prefix) = self.fault
+            && id.is_some_and(|id| id.starts_with(prefix))
+        {
+            std::future::pending::<()>().await;
+        }
+    }
+
     pub(super) fn new(inner: MemoryStore<ManualClock>, fault: Fault) -> Self {
         Self {
             inner,
@@ -281,17 +302,10 @@ impl EventStore for FaultyStore {
     ) -> Result<Seq, FaultyError> {
         let _waited = self.lock.lock().await;
         let system = params.aggregate_type == "system";
-        let refused = match self.fault {
-            Fault::Refuse(prefix) => params
-                .id
-                .as_deref()
-                .is_some_and(|id| id.starts_with(prefix)),
-            Fault::RefuseUnnamed => params.id.is_none(),
-            _ => false,
-        };
-        if refused {
+        if self.refuses(params.id.as_deref()) {
             return Err(self.error(gotoes_memorystore::Error::StoreClosed));
         }
+        self.hang_if_due(params.id.as_deref()).await;
         match self.fault {
             Fault::AppendsNothing => return Ok(crate::seq(1)),
             Fault::AcceptsSystemType if system => return Ok(crate::seq(1)),
