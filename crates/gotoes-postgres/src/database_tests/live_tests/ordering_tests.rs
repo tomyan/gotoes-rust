@@ -4,11 +4,15 @@
 //! (`internal/testutil/stream_ordering_live_cases.go`). Go runs each with
 //! notifications and polling only; Rust has no option that turns
 //! notifications off (`PLAN.md` section 2, `DisableNotifications`), so
-//! each runs once.
+//! each runs once. Also Go's `runResumeOrderingCases`, the live halves of
+//! `runConcurrentOrderingCases` and `runPartialProgressCases`
+//! (`stream_ordering_history_cases.go`, `stream_ordering_concurrent_cases.go`,
+//! `stream_ordering_progress_cases.go`), whose historical halves are
+//! `read_tests/contract_tests.rs`.
 
 use gotoes::{EventStore, Filter, Seq, Start};
 
-use super::{LiveTable, next, quiet, quote};
+use super::{LiveTable, WINDOW, next, quiet, quote};
 use crate::database_tests::read_tests::hold;
 use crate::fixture_tests::seq;
 
@@ -152,4 +156,126 @@ async fn given_a_row_committed_above_a_held_sequence_then_the_event_below_is_onl
     held.rollback().await;
     let delivered = next(&mut stream).await.expect("second");
     assert_eq!(delivered.event.metadata.seq, second);
+}
+
+/// The ids of the next `count` events of `stream`, each of which must come
+/// within the live tests' delivery deadline. Go: `readIDs`.
+async fn ids(mut stream: crate::StoreStream, count: usize) -> Vec<String> {
+    let mut ids = Vec::new();
+    while ids.len() < count {
+        ids.push(next(&mut stream).await.expect("an event").event.metadata.id);
+    }
+    ids
+}
+
+/// Go's `livePollWindow`: longer than the reader's 100 ms poll, so that a
+/// reader started before it is inside its wait, and a notification sent
+/// before it has arrived.
+const LIVE_POLL_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
+
+// Go: runResumeOrderingCases, "Given a consumer resumes with SinceSequence
+// while an append below a committed event is in flight, when the earlier
+// append commits, then the resumed stream delivers in sequence order", and
+// the same when it "rolls back"
+#[tokio::test]
+async fn given_a_stream_resumed_after_a_sequence_while_an_append_below_a_committed_event_is_in_flight_then_it_delivers_in_order()
+ {
+    for commits in [true, false] {
+        let table = LiveTable::started().await;
+        let first = table.append("first").await;
+        let mut before = table.stream(Vec::new(), Start::Beginning).await;
+        assert_eq!(id_and_seq(&mut before).await, ("first".to_owned(), first));
+        drop(before);
+        let held = hold(&table.table, "held", "delivery-1").await;
+        let held_seq = seq(held.seq);
+        let later = table.append("later").await;
+        let mut resumed = table.stream(Vec::new(), Start::AfterSeq(first)).await;
+        assert!(
+            quiet(&mut resumed).await,
+            "sequence {held_seq} is still in flight"
+        );
+        if commits {
+            held.commit().await;
+            assert_eq!(
+                id_and_seq(&mut resumed).await,
+                ("held".to_owned(), held_seq)
+            );
+        } else {
+            held.rollback().await;
+        }
+        assert_eq!(
+            id_and_seq(&mut resumed).await,
+            ("later".to_owned(), later),
+            "commits: {commits}"
+        );
+    }
+}
+
+// Go: runConcurrentOrderingCases, "Given several live readers waiting on
+// the same in-flight sequence, when it rolls back, then every reader fills
+// or skips it and delivers the later event"
+#[tokio::test]
+async fn given_four_live_readers_waiting_on_one_sequence_when_it_rolls_back_then_each_delivers_the_later_event()
+ {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    let held = hold(&table.table, "rolled-back", "delivery-1").await;
+    table.append("later").await;
+    let mut readers = Vec::new();
+    for _ in 0..4 {
+        let stream = table.stream(Vec::new(), Start::Beginning).await;
+        readers.push(tokio::spawn(ids(stream, 2)));
+    }
+    tokio::time::sleep(WINDOW).await;
+    held.rollback().await;
+    for (reader, read) in readers.into_iter().enumerate() {
+        let got = read.await.expect("the reader");
+        assert_eq!(got, ["first", "later"], "reader {reader}");
+    }
+}
+
+// Go: runConcurrentOrderingCases, "Given a live reader already waiting
+// inside Next, when a later event commits and notifies while an earlier one
+// is in flight, then the reader delivers the earlier one first"
+#[tokio::test]
+async fn given_a_live_reader_waiting_when_a_later_event_notifies_while_an_earlier_one_is_in_flight_then_the_earlier_comes_first()
+ {
+    let table = LiveTable::started().await;
+    let first = table.append("first").await;
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    assert_eq!(id_and_seq(&mut stream).await, ("first".to_owned(), first));
+    let pending = tokio::spawn(ids(stream, 2));
+    tokio::time::sleep(LIVE_POLL_WINDOW).await;
+    let held = hold(&table.table, "held", "delivery-1").await;
+    table.append("later").await;
+    tokio::time::sleep(LIVE_POLL_WINDOW).await;
+    held.commit().await;
+    assert_eq!(pending.await.expect("the reader"), ["held", "later"]);
+}
+
+// Go: runPartialProgressCases, "Given committed events below a held
+// sequence, when a live reader starts, then it delivers them before waiting
+// for the held one"
+#[tokio::test]
+async fn given_events_below_a_held_sequence_then_a_live_reader_delivers_them_before_it_waits() {
+    let table = LiveTable::started().await;
+    let first = table.append("first").await;
+    let second = table.append("second").await;
+    let held = hold(&table.table, "held", "delivery-1").await;
+    let held_seq = seq(held.seq);
+    let later = table.append("later").await;
+    let mut stream = table.stream(Vec::new(), Start::Beginning).await;
+    // Go: requireNextWithin(..., orderingWindow), 300 ms, as WINDOW is.
+    for want in [("first", first), ("second", second)] {
+        let read = gotoes_testkit::next_within(&mut stream, WINDOW).await;
+        let metadata = read.expect("an item").expect("an event").event.metadata;
+        assert_eq!((metadata.id.as_str(), metadata.seq), want);
+    }
+    assert!(
+        quiet(&mut stream).await,
+        "sequence {held_seq} is still in flight"
+    );
+    held.commit().await;
+    assert_eq!(id_and_seq(&mut stream).await, ("held".to_owned(), held_seq));
+    assert_eq!(id_and_seq(&mut stream).await, ("later".to_owned(), later));
 }
