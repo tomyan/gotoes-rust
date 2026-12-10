@@ -190,10 +190,19 @@ async fn given_the_store_lifecycle_contract_then_the_served_store_fails_only_whe
     gotoes_testkit::assert_store_lifecycle(&Served::default()).await;
 }
 
-// Go's RunBehindConsumerContract and RunStreamOrderingContract are not
-// run here, though the store keeps both through the server: together they
-// added about 4.8 s of test time, which put the workspace's run over the
-// 26 s that slice E9's brief set within the 30 s budget. They run on the
-// store embedded (kit_tests.rs) and on the client of a memory store
-// (gotoes-client's tests/contracts/suites.rs). TIDY.md, "2026-12-10, slice
-// E9" item 2, for the lead.
+// Go: RunBehindConsumerContract (internal/testutil/behind_consumer_contract.go).
+// Left out by slice E9 for the test budget (TIDY.md, "2026-12-10, slice
+// E9" item 2); back since the dev profile's opt-level 1 (factoring finding
+// 132).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_the_behind_consumer_contract_then_the_served_store_keeps_it() {
+    gotoes_testkit::assert_behind_consumer(&Served::default()).await;
+}
+
+// Go: RunStreamOrderingContract (internal/testutil/stream_ordering_contract.go),
+// the cases that need no append held in flight. Back as the
+// behind-consumer contract is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_the_stream_ordering_contract_then_the_served_store_keeps_it() {
+    gotoes_testkit::assert_stream_ordering(&Served::default()).await;
+}
