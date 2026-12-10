@@ -20,11 +20,12 @@ use super::Store;
 pub(super) type Begun = (Waking, Option<(ReadError, Timestamp)>);
 use super::failure::{FailedAdvance, Problems, Running};
 use super::listening::Waking;
+use crate::error::read::ReadFailure;
 use crate::health::inputs::ProblemKind;
 use crate::listener::{Listener, Target};
 use crate::reader_problem::{Timestamp, reader_retry_delay};
 use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
-use crate::{ConnectionSource, ReadError};
+use crate::{ConnectionSource, ReadError, StartStep};
 
 impl<S, C> Store<S, C>
 where
@@ -126,7 +127,7 @@ where
         loop {
             let failure = match self.start_steps(reader).await {
                 Ok(start_failure) => return Some(start_failure),
-                Err((_, failure)) => failure,
+                Err((step, failure)) => self.step_failure(step, failure),
             };
             let failed = FailedAdvance {
                 at: self.timestamp(),
@@ -138,6 +139,20 @@ where
                 return None;
             }
         }
+    }
+
+    /// A deferred start's failed step as Go's `startup` returns it: the
+    /// load's error as it is, the proof's and the prefill's after their
+    /// step and the table.
+    fn step_failure(&self, step: StartStep, source: ReadError) -> ReadError {
+        if step == StartStep::LoadWatermark {
+            return source;
+        }
+        ReadError::new(ReadFailure::StartStep {
+            table_name: self.parts.table_name.clone(),
+            step,
+            source,
+        })
     }
 
     /// The reader's loop, until the task is dropped or an unrecoverable

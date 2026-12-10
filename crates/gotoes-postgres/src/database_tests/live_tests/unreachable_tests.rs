@@ -160,6 +160,12 @@ async fn given_an_unreachable_primary_when_a_write_or_a_read_is_made_then_each_i
     let query = poll_next(&mut historical).await.expect("an item");
     let query_before = "postgresstore: no endpoint is up to serve the query: ";
     assert_refused(&query.expect_err("refused"), query_before, table);
+    let primary = gotoes::HistoricalRead::default().with_from_primary(true);
+    let options =
+        gotoes::QueryOptions::default().with_delivery(gotoes::Delivery::Historical(primary));
+    let mut from_primary = store.query_events(Vec::new(), options).await;
+    let refused = poll_next(&mut from_primary).await.expect("an item");
+    assert_refused(&refused.expect_err("refused"), "", table);
     let snapshot = store
         .append_event_from_snapshot(Vec::new(), |_| async {
             Ok::<_, std::convert::Infallible>(quote("refused"))
@@ -251,7 +257,8 @@ async fn given_an_unreachable_primary_when_it_passes_through_starting_up_then_he
 }
 
 // Go: TestStart_GivenAPrimaryThatAcceptsConnectionsButNeverReplies_ThenStartReturnsNilAfterTheCheckDeadline,
-// the deadline on the store's clock.
+// the deadline on the store's clock; and the text of
+// TestAwaitCheck_GivenNoResultWhenTheDeadlinePasses_ThenItReturnsNoReplyNamingTheEndpoint.
 #[tokio::test]
 async fn given_a_primary_that_never_replies_then_start_succeeds_after_the_checks_deadline_and_no_attempt_connects_while_the_check_is_in_flight()
  {

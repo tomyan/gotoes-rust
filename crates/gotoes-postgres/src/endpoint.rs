@@ -47,8 +47,19 @@ pub(crate) struct Endpoint {
     /// `ready`, closed while up and replaced when it goes down.
     up: watch::Sender<bool>,
     /// The check in flight, including one abandoned at its deadline, which
-    /// `close` aborts. Go: `checking`.
-    check: Mutex<Option<AbortHandle>>,
+    /// `close` aborts; `Closed` once it has, after which no check starts.
+    /// Go: `checking`.
+    check: Mutex<Check>,
+}
+
+/// The endpoint's one check. Go: `checking`.
+#[derive(Debug, Default)]
+enum Check {
+    #[default]
+    None,
+    Running(AbortHandle),
+    /// The store has closed: a reconnect still running starts none.
+    Closed,
 }
 
 impl Default for Endpoint {
@@ -138,22 +149,27 @@ impl Endpoint {
         let _ = up.wait_for(|up| *up).await;
     }
 
-    /// Claims the endpoint's one check, whose task `abort` stops: `false`
-    /// while an earlier one, perhaps abandoned at its deadline, has not
-    /// ended, and then nothing is sent. Go: `claimCheck`.
+    /// Claims the endpoint's one check and starts it with `running`:
+    /// `false` while an earlier one, perhaps abandoned at its deadline, has
+    /// not ended, or once the store has closed, and then nothing is sent.
+    /// Go: `claimCheck`.
     pub(crate) fn claim_check(&self, running: impl FnOnce() -> AbortHandle) -> bool {
         let mut check = locked(&self.check);
-        if check.as_ref().is_some_and(|check| !check.is_finished()) {
-            return false;
+        match &*check {
+            Check::Closed => false,
+            Check::Running(task) if !task.is_finished() => false,
+            Check::None | Check::Running(_) => {
+                *check = Check::Running(running());
+                true
+            }
         }
-        *check = Some(running());
-        true
     }
 
-    /// Stops the check in flight, if any: the store is closing.
-    pub(crate) fn abort_check(&self) {
-        if let Some(check) = locked(&self.check).take() {
-            check.abort();
+    /// Stops the check in flight, if any, and every later one: the store
+    /// is closing.
+    pub(crate) fn close_checks(&self) {
+        if let Check::Running(task) = std::mem::replace(&mut *locked(&self.check), Check::Closed) {
+            task.abort();
         }
     }
 }

@@ -171,6 +171,20 @@ async fn given_a_check_in_flight_then_another_is_not_claimed_until_it_ends() {
     assert!(endpoint.claim_check(|| tokio::spawn(async {}).abort_handle()));
 }
 
+// Go has none: `close` stops the check in flight and every later one, so
+// that a reconnect still running when the store closes sends none.
+#[tokio::test]
+async fn given_a_check_in_flight_when_checks_are_closed_then_it_is_aborted_and_no_other_is_claimed()
+{
+    let endpoint = Endpoint::default();
+    let running = tokio::spawn(std::future::pending::<()>());
+    assert!(endpoint.claim_check(|| running.abort_handle()));
+    endpoint.close_checks();
+    let ended = running.await.expect_err("the check is aborted");
+    assert!(ended.is_cancelled());
+    assert!(!endpoint.claim_check(|| unreachable!("no check after close")));
+}
+
 // Go: isUnreachable on the errors of a check.
 #[test]
 fn given_each_failure_of_a_check_then_only_those_that_did_not_reach_the_endpoint_are_unreachable() {

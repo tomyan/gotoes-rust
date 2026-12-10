@@ -66,3 +66,31 @@ fn given_a_fill_whose_connection_failed_then_its_source_is_the_sources_error() {
     let source = std::error::Error::source(&connection).map(ToString::to_string);
     assert_eq!(source.as_deref(), Some("connection refused"));
 }
+
+// Go: the wrapping of `startup` (`shared_reader.go`) before
+// `handleReadFailure`, which `readerStep` and `classifyReaderError` see
+// through with `errors.As`: a deferred start's failed step is written
+// `<step> of <table>: <cause>`, at its cause's step.
+#[test]
+fn given_a_deferred_starts_failed_step_then_it_names_the_step_and_the_table_and_keeps_its_causes_step()
+ {
+    let table = crate::TableName::try_from("quotes".to_owned()).expect("a table name");
+    let fill = GapFillError::Connection {
+        seq: seq(7),
+        source: Box::new(std::io::Error::other("connection refused")),
+    };
+    let source = ReadError::new(ReadFailure::Fill(fill));
+    let cause = source.to_string();
+    let wrapped = ReadError::new(ReadFailure::StartStep {
+        table_name: table,
+        step: crate::StartStep::Prove,
+        source,
+    });
+    assert_eq!(
+        wrapped.to_string(),
+        format!("prove contiguity of quotes: {cause}")
+    );
+    assert_eq!(wrapped.reader_step(), ReaderStep::Fill);
+    let source = std::error::Error::source(&wrapped).expect("the cause");
+    assert_eq!(source.to_string(), cause);
+}

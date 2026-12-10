@@ -9,15 +9,15 @@ use std::num::NonZeroUsize;
 
 use deadpool_postgres::Pool;
 use gotoes::{
-    Clock, ConsistentSnapshotStore, EraseScope, EraserStore, EventBatch, EventParams, EventStore,
-    Filter, Payload, QueryOptions, Seq, SnapshotError, SystemClock,
+    Clock, ConsistentSnapshotStore, EventBatch, EventParams, EventStore, Filter, Payload,
+    QueryOptions, Seq, SnapshotError, SystemClock,
 };
 
-use crate::error::primary::Purpose;
 use crate::store::Store;
 use crate::{BufferStats, DefaultOwner, Error, StartError, Warning};
 
 mod builder;
+mod erase;
 mod handlers;
 mod stream;
 
@@ -167,7 +167,16 @@ impl<C: Clock + Clone + 'static> PostgresStore<C> {
     /// and nothing the start began is left running; a second `start`, or a
     /// `start` after `close`, is refused. The proof can wait on a
     /// transaction that holds a sequence; dropping the future stops the
-    /// start. Appends and historical reads do not need it. Go: `Start`.
+    /// start. Appends and historical reads do not need it. An endpoint the
+    /// checks cannot reach (a refused or lost connection, a server that
+    /// takes no connections yet, no reply within the 10 s, measured on the
+    /// store's clock) does not fail it either: `start` returns `Ok(())`
+    /// with the endpoint down and the health `Degraded` by
+    /// `primary_unreachable`; the store tries it again 1 s later, doubling
+    /// to a minute, and once its checks pass starts the reader, which live
+    /// streams wait for. Until then appends, primary and historical reads,
+    /// waits and erasures are refused with [`Error::PrimaryUnavailable`].
+    /// Go: `Start`.
     ///
     /// # Errors
     ///
@@ -181,6 +190,8 @@ impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
     type Error = Error;
     type EventStream = QueryStream<C>;
 
+    /// [`Error::PrimaryUnavailable`] before the event is prepared while the
+    /// primary has been down since `start`.
     async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Error>
     where
         P: Payload + Send + 'static,
@@ -188,6 +199,8 @@ impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
         self.core.add_event(params).await
     }
 
+    /// [`Error::PrimaryUnavailable`] before the batch is prepared while the
+    /// primary has been down since `start`.
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
         self.core.add_event_batch(batch).await
     }
@@ -199,11 +212,15 @@ impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
     /// the table below it; before `start` it is refused with
     /// [`Error::StoreNotStarted`], after `close` with
     /// [`Error::StoreClosed`], and once the reader has failed with its
-    /// failure.
+    /// failure. A historical query's first item is
+    /// [`Error::PrimaryUnavailable`] while the primary has been down since
+    /// `start`; a live one waits for it.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
         QueryStream::wrapping(EventStore::query_events(&self.core, filters, options).await)
     }
 
+    /// [`Error::PrimaryUnavailable`] while the primary has been down since
+    /// `start`.
     async fn event_by_seq(&self, seq: Seq) -> Result<gotoes::Event, Error> {
         EventStore::event_by_seq(&self.core, seq).await
     }
@@ -213,7 +230,8 @@ impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
     /// `waitForSequenceDeadline`, chosen, not measured), measured on the
     /// store's clock and checked after each look; after that, an
     /// [`Error::Read`] of kind `WaitTimeout`. Dropping the future stops
-    /// the wait.
+    /// the wait. [`Error::PrimaryUnavailable`] while the primary has
+    /// been down since `start`.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         EventStore::wait_for_sequence(&self.core, seq).await
     }
@@ -240,33 +258,5 @@ impl<C: Clock + Clone + 'static> ConsistentSnapshotStore for PostgresStore<C> {
     {
         let wrapped = move |events| build(QueryStream::wrapping(events));
         self.core.append_event_from_snapshot(filters, wrapped).await
-    }
-}
-
-impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
-    /// Deletes, in one transaction, every event of exactly the scope's
-    /// owner, namespace, aggregate type and aggregate ID, whatever its
-    /// schema type, with its idempotency key, so that an erased event's id
-    /// can be appended again; returns how many it deleted. No notification
-    /// is sent, and deliveries already made are not recalled. Before it
-    /// returns, the deleted events are removed from this store's buffer,
-    /// so a live stream of this store that has not reached them does not
-    /// receive them. A stream that had already read them (a page from the
-    /// table, or the event it is delivering) still delivers them, and
-    /// another store on the table keeps what it has buffered. It works before [`start`](Self::start) and after
-    /// [`close`](Self::close). Dropping the future before the `DELETE` has
-    /// returned sends a cancel request, as dropping an append does, so the
-    /// transaction rolls back; once it has returned, the commit and the
-    /// removal from the buffer run to their end. Go:
-    /// `EraseAggregateEvents`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Erase`] when the transaction does not start, the `DELETE`
-    /// fails or the commit fails.
-    async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
-        self.core
-            .refuse_while_down(Purpose::Write("EraseAggregateEvents"))?;
-        Ok(self.core.erase_aggregate_events(scope).await?)
     }
 }

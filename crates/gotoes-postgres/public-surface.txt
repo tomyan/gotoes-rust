@@ -71,13 +71,13 @@ src/error/primary.rs: impl PrimaryUnavailable {
 src/error/primary.rs: impl fmt::Display for PrimaryUnavailable {
 src/error/primary.rs: impl std::error::Error for PrimaryUnavailable {
 src/error/primary.rs: impl StoreError for PrimaryUnavailable {
+src/error/read/class.rs: impl ReadError {
 src/error/read.rs: #[derive(Debug, Clone)]
 src/error/read.rs: pub struct ReadError(Arc<ReadFailure>);
 src/error/read.rs: impl ReadError {
 src/error/read.rs: impl fmt::Display for ReadError {
 src/error/read.rs: impl StdError for ReadError {
 src/error/read.rs: impl StoreError for ReadError {
-src/error/read.rs: impl ReadError {
 src/error/start.rs: #[derive(Debug, Clone)]
 src/error/start.rs: #[non_exhaustive]
 src/error/start.rs: pub enum StartError {
@@ -205,6 +205,7 @@ src/postgres_store/builder.rs: clippy::expect_used,
 src/postgres_store/builder.rs: reason = "deadpool's `build` fails only when a timeout is set without a runtime (`BuildError::NoRuntimeSpecified`), and the runtime is always set here"
 src/postgres_store/builder.rs: )]
 src/postgres_store/builder.rs: pub fn build(self) -> PostgresStore {
+src/postgres_store/erase.rs: impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
 src/postgres_store/handlers.rs: impl<C> PostgresStore<C> {
 src/postgres_store/handlers.rs: #[must_use]
 src/postgres_store/handlers.rs: pub fn with_reader_failure_handler(
@@ -240,7 +241,6 @@ src/postgres_store.rs: impl<C: Clock + Clone + 'static> PostgresStore<C> {
 src/postgres_store.rs: pub async fn start(&self) -> Result<(), StartError> {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> ConsistentSnapshotStore for PostgresStore<C> {
-src/postgres_store.rs: impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
 src/reader_failure/cause.rs: pub struct ReaderFailureCause {
 src/reader_failure/cause.rs: impl ReaderFailureCause {

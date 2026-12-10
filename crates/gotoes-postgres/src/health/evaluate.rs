@@ -81,6 +81,11 @@ fn held_reasons(inputs: &HealthInputs, now: Timestamp) -> Vec<HealthReason> {
             inputs.erasure_overdue.clone(),
         ),
         (HealthCondition::WritesRefused, writes_refused(inputs)),
+        (HealthCondition::HoleOpen, hole_open(inputs, now.monotonic)),
+        (
+            HealthCondition::CheckpointsNotAdvancing,
+            checkpoints_not_advancing(inputs, now.monotonic),
+        ),
         (
             HealthCondition::PrimaryUnreachable,
             inputs.endpoint_reason(false),
@@ -88,11 +93,6 @@ fn held_reasons(inputs: &HealthInputs, now: Timestamp) -> Vec<HealthReason> {
         (
             HealthCondition::EndpointCheckFailed,
             inputs.endpoint_reason(true),
-        ),
-        (HealthCondition::HoleOpen, hole_open(inputs, now.monotonic)),
-        (
-            HealthCondition::CheckpointsNotAdvancing,
-            checkpoints_not_advancing(inputs, now.monotonic),
         ),
     ];
     held.into_iter()

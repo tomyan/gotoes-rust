@@ -201,16 +201,6 @@ async fn given_the_reconnects_role_check_gets_no_reply_then_close_returns_prompt
     let proxied = role_check_frozen().await;
     let closed = tokio::time::timeout(Duration::from_secs(1), proxied.store.close()).await;
     assert!(closed.is_ok(), "close waited for the silent check");
-    // The abandoned check is stopped: a new one can be claimed.
-    let stopped = polled(|| {
-        let claimed = proxied
-            .store
-            .endpoint()
-            .claim_check(|| tokio::spawn(async {}).abort_handle());
-        claimed.then_some(())
-    })
-    .await;
-    assert!(stopped.is_some(), "the silent check still runs after close");
 }
 
 // Go: TestUnreachablePrimary_GivenTheReconnectsRoleCheckGotNoReply_WhenThatConnectionEnds_ThenTheStoreRecovers.
@@ -273,5 +263,75 @@ async fn given_the_listener_attempt_stalls_when_the_start_is_dropped_then_the_st
     assert!(
         matches!(refused, Err(crate::Error::StoreNotStarted)),
         "{refused:?}"
+    );
+}
+
+// Go: TestStart_GivenAListenerThatCannotConnect_WhenItCanAgain_ThenTheStoreOpensItsListenConnection.
+#[tokio::test]
+async fn given_a_listener_that_cannot_connect_at_start_when_it_can_again_then_the_store_opens_its_listen_connection()
+ {
+    let table = LiveTable::new().await;
+    let listen_proxy = FreezingProxy::start().await;
+    listen_proxy.set_mode(Mode::Refuse);
+    let clock = gotoes_testkit::ManualClock::default();
+    let store = core_store(
+        pool(crate::database_tests::cluster_config(), 4),
+        listen_proxy.config(),
+        table.table.clone(),
+    )
+    .with_clock(clock.clone());
+    start(&store).await.expect("the store starts");
+    assert_eq!(listening_backends(&table).await, 0);
+    let refused = listen_proxy.accepted();
+    super::advance_back_off(&clock, 1).await;
+    let retried = polled(|| (listen_proxy.accepted() > refused).then_some(())).await;
+    assert!(
+        retried.is_some(),
+        "the retry 1 s after start reached the proxy"
+    );
+    listen_proxy.forward_again();
+    super::advance_back_off(&clock, 2).await;
+    listening(&table, 1).await;
+}
+
+// Go has none: a recoverable failure of the proof in a start deferred
+// until the endpoint is up is reported as Go's `startup` keeps it
+// (`startFailure`), unwrapped, at its step.
+#[tokio::test]
+async fn given_a_deferred_start_whose_proof_fill_is_refused_then_the_reader_failure_is_the_fills_at_its_step()
+ {
+    let table = LiveTable::new().await;
+    super::super::read_tests::hold(&table.table, "rolled-back", "delivery-1")
+        .await
+        .rollback()
+        .await;
+    table.append("above-the-hole").await;
+    let role = super::select_only_role(&table).await;
+    let proxy = FreezingProxy::start().await;
+    proxy.set_mode(Mode::Refuse);
+    let mut config = proxy.config();
+    config.user(role.as_str());
+    let clock = gotoes_testkit::ManualClock::default();
+    let failures = super::Kept::new();
+    let store = core_store(pool(config.clone(), 4), config, table.table.clone())
+        .with_clock(clock.clone())
+        .with_reader_failure_handler(failures.handler());
+    start(&store).await.expect("the store starts");
+    proxy.forward_again();
+    super::advance_back_off(&clock, 1).await;
+    let failure: crate::ReaderFailure = failures.at_least(1).await.remove(0);
+    let expected = "fill gap at sequence 1: permission denied for table";
+    assert!(
+        failure.cause.to_string().starts_with(expected),
+        "{}",
+        failure.cause
+    );
+    assert_eq!(failure.step, crate::ReaderStep::Fill);
+    assert_eq!(
+        failure
+            .cause
+            .sqlstate()
+            .map(tokio_postgres::error::SqlState::code),
+        Some("42501")
     );
 }

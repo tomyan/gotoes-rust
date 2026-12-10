@@ -217,6 +217,7 @@ impl Drop for CloseOnDrop {
     fn drop(&mut self) {
         if let Some(shared) = self.0.take().and_then(|shared| shared.upgrade()) {
             drop(shared.live.close());
+            shared.endpoint.close_checks();
         }
     }
 }
@@ -236,7 +237,7 @@ impl<S, C> Store<S, C> {
     /// As [`PostgresStore::close`](crate::PostgresStore::close).
     pub(crate) async fn close(&self) {
         let tasks = self.parts.shared.live.close();
-        self.parts.shared.endpoint.abort_check();
+        self.parts.shared.endpoint.close_checks();
         self.health()
             .close((self.parts.read_clock)(&self.parts.clock));
         for task in tasks {

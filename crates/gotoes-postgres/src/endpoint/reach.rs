@@ -11,8 +11,10 @@ use crate::error_class::{ErrorFacts, ErrorKind, is_unreachable};
 /// first SQLSTATE the server sent, and each other property Go tests.
 /// Go's `net.Error` is any I/O error here, which the driver gives for a
 /// connection that could not be made, was refused, reset or timed out;
-/// Go's `io.EOF` a connection the driver found closed; and the check's
-/// deadline passing while it waited for the pool, the pool's time-out.
+/// Go's `io.EOF` a connection the driver found closed; and Go's
+/// `context.DeadlineExceeded` while the check waited for a connection
+/// the pool's own time-out (the store's `connection_wait`, or a time-out
+/// of making a connection), which Go's check takes from its context.
 fn facts_of(error: &(dyn Error + 'static)) -> (Option<String>, Vec<ErrorKind>) {
     let mut sqlstate = None;
     let mut kinds = Vec::new();
