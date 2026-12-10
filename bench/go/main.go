@@ -64,8 +64,9 @@ var cases = []struct {
 	{"live-10", 0, 10},
 }
 
-// caseDeadline bounds one case: the longest took about 20 s (2100 batches of
-// 100 events on PostgreSQL); ten minutes means it will not end.
+// caseDeadline bounds one case, its store's start, schema and table
+// included: the longest, 2100 batches of 100 events on PostgreSQL, takes
+// about 30 to 40 s; ten minutes means it will not end.
 const caseDeadline = 10 * time.Minute
 
 // runStore runs every case on a store of kind: embedded, then through the

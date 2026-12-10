@@ -15,7 +15,7 @@ use crate::run::Plan;
 mod tests;
 
 /// The plan when no count is given: 2000 appends a case, whose p99 is the
-/// 20th largest sample, and 1000 deliveries a case.
+/// sample at rank 1980, the 21st largest, and 1000 deliveries a case.
 pub(crate) const DEFAULT_PLAN: Plan = Plan {
     appends: 2_000,
     deliveries: 1_000,
