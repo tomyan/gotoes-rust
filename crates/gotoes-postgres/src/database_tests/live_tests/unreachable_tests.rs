@@ -199,7 +199,10 @@ async fn given_an_unreachable_primary_when_an_aggregate_is_erased_then_it_is_ref
 #[tokio::test]
 async fn given_an_unreachable_primary_when_a_live_stream_asks_for_its_next_event_then_it_waits() {
     let proxied = Proxied::started(Mode::Refuse).await;
-    for start in [Start::Beginning, Start::Now] {
+    // LatestN, which Go's test has not, resolves its start with a query,
+    // which must wait for the reader too.
+    let latest = Start::LatestN(std::num::NonZeroU32::MIN);
+    for start in [Start::Beginning, Start::Now, latest] {
         let mut stream = proxied.store.query_events(Vec::new(), live(start)).await;
         assert!(quiet(&mut stream).await, "the stream did not wait");
     }
@@ -273,7 +276,9 @@ async fn given_a_primary_that_never_replies_then_start_succeeds_after_the_checks
     let accepted = proxied.proxy.accepted();
     proxied.next_attempt(1).await;
     proxied.next_attempt(2).await;
-    super::back_offs(&proxied.clock, 3).await;
+    let waits = super::back_offs(&proxied.clock, 3).await;
+    let doubling: Vec<_> = [1, 2, 4].map(Duration::from_secs).into();
+    assert_eq!(waits, doubling, "the reconnect's waits double");
     assert_eq!(
         proxied.proxy.accepted(),
         accepted,

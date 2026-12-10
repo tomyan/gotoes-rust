@@ -26,9 +26,10 @@ fn facts_of(error: &(dyn Error + 'static)) -> (Option<String>, Vec<ErrorKind>) {
                 sqlstate = driver.code().map(|code| code.code().to_owned());
             }
         }
-        if let Some(io) = next.downcast_ref::<std::io::Error>() {
+        // Go's `syscall.ECONNREFUSED` and `ECONNRESET` are each also a
+        // `net.Error`, so the kind of the I/O error decides nothing.
+        if next.is::<std::io::Error>() {
             kinds.push(ErrorKind::Network);
-            kinds.extend(io_kind(io.kind()));
         }
         if let Some(deadpool_postgres::PoolError::Timeout(_)) =
             next.downcast_ref::<deadpool_postgres::PoolError>()
@@ -44,16 +45,6 @@ fn facts_of(error: &(dyn Error + 'static)) -> (Option<String>, Vec<ErrorKind>) {
         cause = next.source();
     }
     (sqlstate, kinds)
-}
-
-/// The kind Go's `errors.Is` finds for an I/O error of `kind`.
-const fn io_kind(kind: std::io::ErrorKind) -> Option<ErrorKind> {
-    match kind {
-        std::io::ErrorKind::ConnectionRefused => Some(ErrorKind::ConnectionRefused),
-        std::io::ErrorKind::ConnectionReset => Some(ErrorKind::ConnectionReset),
-        std::io::ErrorKind::UnexpectedEof => Some(ErrorKind::UnexpectedEndOfFile),
-        _ => None,
-    }
 }
 
 /// Whether the checks at `start` or at a reconnect failed with `error`

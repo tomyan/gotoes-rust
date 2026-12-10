@@ -73,6 +73,9 @@ async fn given_an_unreachable_primary_when_it_becomes_reachable_then_health_is_o
         assert_eq!(next_id(&mut from_now).await, id);
     }
     listening(&proxied.table, 1).await;
+    // The deferred start's LISTEN connection is the store's: `close` ends it.
+    proxied.store.close().await;
+    super::no_listening_backend(&proxied.table).await;
 }
 
 /// Creates the store's table where its sessions look, through a
@@ -198,6 +201,16 @@ async fn given_the_reconnects_role_check_gets_no_reply_then_close_returns_prompt
     let proxied = role_check_frozen().await;
     let closed = tokio::time::timeout(Duration::from_secs(1), proxied.store.close()).await;
     assert!(closed.is_ok(), "close waited for the silent check");
+    // The abandoned check is stopped: a new one can be claimed.
+    let stopped = polled(|| {
+        let claimed = proxied
+            .store
+            .endpoint()
+            .claim_check(|| tokio::spawn(async {}).abort_handle());
+        claimed.then_some(())
+    })
+    .await;
+    assert!(stopped.is_some(), "the silent check still runs after close");
 }
 
 // Go: TestUnreachablePrimary_GivenTheReconnectsRoleCheckGotNoReply_WhenThatConnectionEnds_ThenTheStoreRecovers.
