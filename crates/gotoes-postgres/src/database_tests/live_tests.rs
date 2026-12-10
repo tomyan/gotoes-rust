@@ -223,9 +223,20 @@ where
     S: crate::ConnectionSource + Clone + 'static,
     C: gotoes::Clock + Clone + 'static,
 {
-    tokio::time::timeout(START, store.start())
+    let started = tokio::time::timeout(START, store.start())
         .await
-        .expect("the start ends within its deadline")
+        .expect("the start ends within its deadline");
+    // A start that succeeded has started the health: a test whose start
+    // did nothing fails here, at once, not at its first wait.
+    if started.is_ok() {
+        let health = store.current_health();
+        assert_ne!(
+            conditions_of(&health),
+            [gotoes::HealthCondition::NotStarted],
+            "the start returned and the store is not started"
+        );
+    }
+    started
 }
 
 /// The public `store`'s start, which must succeed within [`START`].
