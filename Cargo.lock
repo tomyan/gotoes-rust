@@ -359,10 +359,13 @@ dependencies = [
 name = "gotoes-postgres"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "deadpool-postgres",
  "futures-core",
  "getrandom 0.3.4",
  "gotoes",
+ "gotoes-client",
+ "gotoes-server",
  "gotoes-testkit",
  "serde",
  "serde_json",

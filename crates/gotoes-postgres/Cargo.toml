@@ -31,7 +31,12 @@ tokio-postgres = { workspace = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
+# The server the contract suites reach the store through, served on a
+# loopback socket, and its client (PLAN.md phase E step 9, slice E9).
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 getrandom = { workspace = true }
+gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
+gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
 # Go's contract suites, run on the store (slice E5).
 gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }
