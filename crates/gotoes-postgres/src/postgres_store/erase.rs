@@ -5,7 +5,6 @@ use gotoes::{Clock, EraseScope, EraserStore};
 
 use super::PostgresStore;
 use crate::Error;
-use crate::error::primary::Purpose;
 
 impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
     /// Deletes, in one transaction, every event of exactly the scope's
@@ -31,8 +30,6 @@ impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
     /// [`Error::PrimaryUnavailable`] while the primary has been down since
     /// `start`, before anything is sent.
     async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
-        self.core
-            .refuse_while_down(Purpose::Write("EraseAggregateEvents"))?;
-        Ok(self.core.erase_aggregate_events(scope).await?)
+        EraserStore::erase_aggregate_events(&self.core, scope).await
     }
 }

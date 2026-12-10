@@ -8,8 +8,8 @@
 //! that has not been started, and after `close`.
 
 use gotoes::{
-    Clock, ConsistentSnapshotStore, Delivery, EventBatch, EventParams, EventStore, Filter, Payload,
-    QueryOptions, Seq, SnapshotError, Start,
+    Clock, ConsistentSnapshotStore, Delivery, EraseScope, EraserStore, EventBatch, EventParams,
+    EventStore, Filter, Payload, QueryOptions, Seq, SnapshotError, Start,
 };
 
 use super::Store;
@@ -67,6 +67,21 @@ where
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.refuse_while_down(Purpose::Wait(seq))?;
         self.wait_until_visible(seq).await.map_err(Error::Read)
+    }
+}
+
+impl<S, C> EraserStore for Store<S, C>
+where
+    S: ConnectionSource + Clone + 'static,
+    C: Clock + Clone + 'static,
+{
+    /// As [`PostgresStore`](crate::PostgresStore)'s: refused while the
+    /// primary is down, before anything is sent, as Go's
+    /// `refuseWriteIfReadOnly`; otherwise the erasure of
+    /// [`Store::erase_aggregate_events`].
+    async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
+        self.refuse_while_down(Purpose::Write("EraseAggregateEvents"))?;
+        Ok(Self::erase_aggregate_events(self, scope).await?)
     }
 }
 
