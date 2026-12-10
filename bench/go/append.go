@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// callDeadline is how long one call may take, as
+// crates/gotoes-bench/src/deadline.rs's CALL_DEADLINE: the largest sample
+// measured was under one second; thirty seconds means the store, the
+// server or the cluster has stopped answering. Each call's context is made
+// before its clock starts.
+const callDeadline = 30 * time.Second
+
 // measureAppends returns the duration in nanoseconds of each of count
 // appends of size events to t, after warmup appends made the same way and
 // not counted, as crates/gotoes-bench/src/append.rs does. A size of 1
@@ -19,19 +26,21 @@ func measureAppends(ctx context.Context, t target, size, warmup, count int) ([]i
 		var sequences []int64
 		var took int64
 		var err error
+		callCtx, cancel := context.WithTimeout(ctx, callDeadline)
 		if size == 1 {
 			params := quoteParams(call)
 			started := time.Now()
 			var seq int64
-			seq, err = t.single(ctx, params)
+			seq, err = t.single(callCtx, params)
 			took = int64(time.Since(started))
 			sequences = []int64{seq}
 		} else {
 			batch := batchParams(call*size, size)
 			started := time.Now()
-			sequences, err = t.batch(ctx, batch)
+			sequences, err = t.batch(callCtx, batch)
 			took = int64(time.Since(started))
 		}
+		cancel()
 		if err != nil {
 			return nil, fmt.Errorf("an append failed: %w", err)
 		}

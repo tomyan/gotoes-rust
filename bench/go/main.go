@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/gotoesdev/gotoes"
 	"github.com/gotoesdev/gotoes/internal/eventserver"
@@ -63,18 +64,27 @@ var cases = []struct {
 	{"live-10", 0, 10},
 }
 
+// caseDeadline bounds one case: the longest took about 20 s (2100 batches of
+// 100 events on PostgreSQL); ten minutes means it will not end.
+const caseDeadline = 10 * time.Minute
+
 // runStore runs every case on a store of kind: embedded, then through the
 // HTTP server with live streams over SSE, then the live cases through the
-// client's long-polling stream. A case the transport cannot make (a batch
+// client's long-polling stream, then the live cases embedded with payloads
+// kept encoded (embedded-raw), which Go's store then delivers undecoded as
+// the Rust stores do. A case the transport cannot make (a batch
 // through the Go client) writes no line. A failed long-poll case writes a
 // line naming its error; any other failure ends the run.
 func runStore(ctx context.Context, kind, connStr string, p plan) error {
-	for _, transport := range []string{"embedded", "http", "http-longpoll"} {
+	for _, transport := range []string{"embedded", "http", "http-longpoll", "embedded-raw"} {
 		for _, c := range cases {
-			if (transport == "http" && c.size > 1) || (transport == "http-longpoll" && c.live == 0) {
+			liveOnly := transport == "http-longpoll" || transport == "embedded-raw"
+			if (transport == "http" && c.size > 1) || (liveOnly && c.live == 0) {
 				continue
 			}
-			err := runCase(ctx, kind, connStr, transport, c.name, c.size, c.live, p)
+			caseCtx, cancel := context.WithTimeout(ctx, caseDeadline)
+			err := runCase(caseCtx, kind, connStr, transport, c.name, c.size, c.live, p)
+			cancel()
 			if err != nil && transport == "http-longpoll" {
 				// The long-polling client sometimes loses an event (TIDY.md,
 				// "2026-12-10, slice H3"): the failure is written as a line
@@ -103,7 +113,10 @@ func runCase(ctx context.Context, kind, connStr, transport, name string, size, l
 	}
 	defer store.close()
 	t := embedded(store.store)
-	if transport != "embedded" {
+	if transport == "embedded-raw" {
+		t = embeddedRaw(store.store)
+	}
+	if transport == "http" || transport == "http-longpoll" {
 		base, stop, err := serve(store.store)
 		if err != nil {
 			return err

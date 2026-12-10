@@ -8,7 +8,10 @@ figure (median, p90, p99, maximum) the Go and Rust values in microseconds,
 each the median of the rounds with the lowest and highest round in
 brackets. A figure is a shortfall when the Rust harness's best round is
 slower than the Go harness's worst round, that is when the two ranges do
-not overlap; the last column names those figures. A failed case (a line
+not overlap; the second last column names those figures, and the last
+names those where Rust's worst round is faster than Go's best. The Runs
+column gives the rounds each harness has for the row (Go, then Rust);
+the middle of two rounds is their mean. A failed case (a line
 with an "error") is listed under "Failed cases" and has no figures.
 """
 import json
@@ -17,7 +20,7 @@ import sys
 from collections import defaultdict
 
 FIGURES = [("median_ns", "median"), ("p90_ns", "p90"), ("p99_ns", "p99"), ("max_ns", "max")]
-TRANSPORTS = ["embedded", "http", "http-longpoll"]
+TRANSPORTS = ["embedded", "embedded-raw", "http", "http-longpoll"]
 CASES = ["append-1", "append-10", "append-100", "live-1", "live-10", "live-10-last"]
 
 
@@ -47,8 +50,8 @@ def main(path):
             counts[key].add(row["count"])
     for store in ["memory", "postgres"]:
         print(f"### {store}\n")
-        print("| Transport | Case | Count | " + " | ".join(f"Go {n} | Rust {n}" for _, n in FIGURES) + " | Rust slower beyond the noise |")
-        print("|---|---|---|" + "---|---|" * len(FIGURES) + "---|")
+        print("| Transport | Case | Count | Runs | " + " | ".join(f"Go {n} | Rust {n}" for _, n in FIGURES) + " | Rust slower beyond the noise | Rust faster beyond the noise |")
+        print("|---|---|---|---|" + "---|---|" * len(FIGURES) + "---|---|")
         for transport in TRANSPORTS:
             for case in CASES:
                 go = rounds.get((store, transport, case, "go"), [])
@@ -56,14 +59,17 @@ def main(path):
                 if not go and not rust:
                     continue
                 count = sorted(counts[(store, transport, case, "go")] | counts[(store, transport, case, "rust")])
-                cells, slower = [], []
+                cells, slower, faster = [], [], []
                 for field, name in FIGURES:
                     g = [r[field] for r in go]
                     r_ = [r[field] for r in rust]
                     cells += [cell(g), cell(r_)]
                     if g and r_ and min(r_) > max(g):
                         slower.append(name)
-                print(f"| {transport} | {case} | {', '.join(map(str, count))} | " + " | ".join(cells) + f" | {', '.join(slower) or '-'} |")
+                    if g and r_ and max(r_) < min(g):
+                        faster.append(name)
+                runs = f"{len(go)}, {len(rust)}"
+                print(f"| {transport} | {case} | {', '.join(map(str, count))} | {runs} | " + " | ".join(cells) + f" | {', '.join(slower) or '-'} | {', '.join(faster) or '-'} |")
         print()
     if failures:
         print("### Failed cases\n")

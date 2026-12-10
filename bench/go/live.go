@@ -16,8 +16,10 @@ import (
 // asks for nothing before its first Next, so its reader reports at once,
 // and it starts after sequence 0, so it delivers every event appended).
 // Every stream must then deliver every event appended. The events are
-// appended one at a time, each once every stream has delivered the one
-// before.
+// appended one at a time, each livePause after every stream has delivered
+// the one before. One more event is appended after the last counted one and
+// not counted, so that a second delivery or an error after the last counted
+// event is seen.
 
 const (
 	// openDeadline is how long the streams' queries have to return.
@@ -53,9 +55,9 @@ type deliveries struct {
 }
 
 // measureLive opens streams live streams from now through t, then appends
-// warmup and then count quotes, waiting livePause before each, and measures
-// each event's delivery on every stream; the warm-up events are not
-// counted.
+// warmup, then count, then one more quote, waiting livePause before each,
+// and measures each event's delivery on every stream; only the count events
+// are counted.
 func measureLive(ctx context.Context, t target, streams, warmup, count int) (deliveries, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -67,13 +69,13 @@ func measureLive(ctx context.Context, t target, streams, warmup, count int) (del
 		return deliveries{}, err
 	}
 	var result deliveries
-	for n := 0; n < warmup+count; n++ {
+	for n := 0; n <= warmup+count; n++ {
 		time.Sleep(livePause)
 		samples, err := deliver(ctx, t, arrivals, streams, n)
 		if err != nil {
 			return deliveries{}, err
 		}
-		if n >= warmup {
+		if n >= warmup && n < warmup+count {
 			last := samples[0]
 			for _, sample := range samples {
 				last = max(last, sample)
@@ -89,7 +91,9 @@ func measureLive(ctx context.Context, t target, streams, warmup, count int) (del
 // append's return to the event's arrival.
 func deliver(ctx context.Context, t target, arrivals <-chan arrival, streams int, n int) ([]int64, error) {
 	params := quoteParams(n)
-	seq, err := t.single(ctx, params)
+	callCtx, cancel := context.WithTimeout(ctx, callDeadline)
+	defer cancel()
+	seq, err := t.single(callCtx, params)
 	returned := time.Now()
 	if err != nil {
 		return nil, fmt.Errorf("an append failed: %w", err)

@@ -80,6 +80,24 @@ func newStore(ctx context.Context, kind, connStr string, registry gotoes.TypeReg
 
 var tables atomic.Int64
 
+// embeddedRaw is store called in this process with each payload encoded
+// and its schema type named (eventserver.RawEventPayload), as the HTTP
+// server stores it. A store whose registry is
+// eventserver.NewFlexibleTypeRegistry then delivers the stored JSON without
+// decoding it into QuoteReceived, as the Rust stores deliver theirs.
+func embeddedRaw(store gotoes.EventStore) target {
+	t := embedded(store)
+	t.single = func(ctx context.Context, params gotoes.EventParams) (int64, error) {
+		raw, err := rawParams(params)
+		if err != nil {
+			return 0, err
+		}
+		return store.AddEvent(ctx, raw)
+	}
+	t.batch = nil
+	return t
+}
+
 // embedded is store called in this process.
 func embedded(store gotoes.EventStore) target {
 	return target{

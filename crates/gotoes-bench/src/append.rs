@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use gotoes::{EventStore, Seq};
 
+use crate::deadline::within;
 use crate::error::BenchError;
 use crate::quote::{batch, quote};
 use crate::stats::nanos;
@@ -19,7 +20,8 @@ mod tests;
 /// `add_event_batch`.
 ///
 /// The events are made before the clock starts, so a sample is the call
-/// alone. Each call must return as many sequences as it appended, each
+/// alone. Each call has the deadline [`CALL_DEADLINE`](crate::deadline::CALL_DEADLINE),
+/// whose timer is outside the span timed. Each call must return as many sequences as it appended, each
 /// above the last sequence returned before it; otherwise the measurement
 /// fails, as it does at the first error.
 pub(crate) async fn measure_appends<S: EventStore>(
@@ -50,15 +52,21 @@ async fn timed_append<S: EventStore>(
     let failed = |error: S::Error| BenchError::new(format!("an append failed: {error}"));
     if size == 1 {
         let params = quote(first);
-        let started = Instant::now();
-        let seq = store.add_event(params).await;
-        let took = nanos(started.elapsed());
+        let (seq, took) = within("an append", async {
+            let started = Instant::now();
+            let seq = store.add_event(params).await;
+            (seq, nanos(started.elapsed()))
+        })
+        .await?;
         Ok((vec![seq.map_err(failed)?], took))
     } else {
         let events = batch(first, size);
-        let started = Instant::now();
-        let sequences = store.add_event_batch(events).await;
-        let took = nanos(started.elapsed());
+        let (sequences, took) = within("an append", async {
+            let started = Instant::now();
+            let sequences = store.add_event_batch(events).await;
+            (sequences, nanos(started.elapsed()))
+        })
+        .await?;
         Ok((sequences.map_err(failed)?, took))
     }
 }

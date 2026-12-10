@@ -17,8 +17,7 @@
 mod append;
 #[cfg(test)]
 mod database_tests;
-#[cfg(test)]
-mod delayed_tests;
+mod deadline;
 mod error;
 mod live;
 mod options;
@@ -28,6 +27,8 @@ mod round_tests;
 mod run;
 mod stats;
 mod targets;
+#[cfg(test)]
+mod test_store_tests;
 
 use std::process::ExitCode;
 
@@ -40,14 +41,21 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut out = std::io::stdout().lock();
-    match run::run_all(options.plan, options.postgres.as_ref(), &mut out).await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            report(&format!("gotoes-bench: {error}"));
-            ExitCode::FAILURE
-        }
-    }
+    // The cases run in a task on one of the runtime's workers, as the
+    // readers they wake do, and as the Go harness's cases run in a
+    // goroutine; not on the main thread, which is outside the workers.
+    let options::Options { plan, postgres } = options;
+    let measuring =
+        tokio::spawn(
+            async move { run::run_all(plan, postgres.as_ref(), &mut std::io::stdout()).await },
+        );
+    let failure = match measuring.await {
+        Ok(Ok(())) => return ExitCode::SUCCESS,
+        Ok(Err(error)) => error.to_string(),
+        Err(error) => format!("the measuring task failed: {error}"),
+    };
+    report(&format!("gotoes-bench: {failure}"));
+    ExitCode::FAILURE
 }
 
 /// Writes a line to standard error, where a program's messages to the

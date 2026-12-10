@@ -10,7 +10,11 @@ rounds="${ROUNDS:-3}"
 out="${1:-$(mktemp /tmp/gotoes-bench.XXXXXX.jsonl)}"
 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo build --release -p gotoes-bench --quiet
 go_bin=$(mktemp /tmp/benchlatency.XXXXXX)
+trap 'rm -f "$go_bin"' EXIT
 (cd bench/go && go build -o "$go_bin" .)
+# A harness's run of every case took about 90 s; 30 minutes means it will
+# not end.
+deadline=1800
 : > "$out"
 for round in $(seq 1 "$rounds"); do
   for harness in go rust; do
@@ -21,7 +25,7 @@ for round in $(seq 1 "$rounds"); do
       cmd=(target/release/gotoes-bench --postgres-host "$dir")
     fi
     echo "round $round: $harness" >&2
-    if ! "${cmd[@]}" | sed "s/^{/{\"round\":$round,/" >> "$out"; then
+    if ! timeout "$deadline" "${cmd[@]}" | sed "s/^{/{\"round\":$round,/" >> "$out"; then
       bench/stop-postgres "$dir"
       echo "run: the $harness harness failed in round $round" >&2
       exit 1
@@ -29,5 +33,4 @@ for round in $(seq 1 "$rounds"); do
     bench/stop-postgres "$dir"
   done
 done
-rm -f "$go_bin"
 echo "$out"

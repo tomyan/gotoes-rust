@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The experiment behind the report's look at the memory store's live
+# delivery: both harnesses on the memory store only (no PostgreSQL), with
+# the Rust runtime's workers (TOKIO_WORKER_THREADS) and Go's processors
+# (GOMAXPROCS) at 1 and at 4, ROUNDS times each (default 2), alternately.
+# Each line gets a "threads" field. Appends are cut to 10 a case, since
+# only the live cases are read. Writes to OUT (default a new file under
+# /tmp).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+rounds="${ROUNDS:-2}"
+out="${1:-$(mktemp /tmp/gotoes-bench-threads.XXXXXX.jsonl)}"
+CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo build --release -p gotoes-bench --quiet
+go_bin=$(mktemp /tmp/benchlatency.XXXXXX)
+trap 'rm -f "$go_bin"' EXIT
+(cd bench/go && go build -o "$go_bin" .)
+# A memory-only run takes about 20 s; 10 minutes means it will not end.
+deadline=600
+: > "$out"
+for round in $(seq 1 "$rounds"); do
+  for threads in 1 4; do
+    timeout "$deadline" env GOMAXPROCS="$threads" "$go_bin" -appends 10 \
+      | sed "s/^{/{\"round\":$round,\"threads\":$threads,/" >> "$out"
+    timeout "$deadline" env TOKIO_WORKER_THREADS="$threads" target/release/gotoes-bench --appends 10 \
+      | sed "s/^{/{\"round\":$round,\"threads\":$threads,/" >> "$out"
+  done
+done
+echo "$out"

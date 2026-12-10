@@ -4,7 +4,6 @@
 
 use std::io::Write;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gotoes::{EventStore, HealthReporter};
 use serde_json::json;
@@ -14,7 +13,7 @@ use crate::append::measure_appends;
 use crate::error::BenchError;
 use crate::live::measure_live;
 use crate::stats::Summary;
-use crate::targets::{memory_store, postgres_store, served, stop};
+use crate::targets::{Shut, memory_store, postgres_store, served, stop};
 
 #[cfg(test)]
 mod tests;
@@ -29,12 +28,6 @@ pub(crate) struct Plan {
     /// Calls made first in each case and not counted.
     pub(crate) warmup: usize,
 }
-
-/// The wait before each append of a live case. It gives each stream's
-/// reader time to ask for its next event before the next append, so that
-/// a sample measures a delivery to a reader that is waiting; the Go
-/// harness waits the same.
-pub(crate) const LIVE_PAUSE: Duration = Duration::from_millis(2);
 
 /// The cases, in the order they run: appends of 1, 10 and 100 events,
 /// then live delivery to 1 and to 10 streams.
@@ -57,35 +50,45 @@ enum Case {
 
 /// How a store is reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Transport {
+pub(crate) enum Transport {
     Embedded,
     Http,
 }
 
 /// Runs every case on the memory store and, when `postgres` is given, on a
-/// PostgreSQL store there, each embedded and then through the server, and
-/// writes each summary to `out` as it is made.
+/// PostgreSQL store there, and writes each summary to `out` as it is made.
 pub(crate) async fn run_all(
     plan: Plan,
     postgres: Option<&Config>,
-    out: &mut impl Write,
+    out: &mut (impl Write + Send),
 ) -> Result<(), BenchError> {
-    for transport in [Transport::Embedded, Transport::Http] {
-        for case in CASES {
-            let store = Arc::new(memory_store()?);
-            let lines = on(store, transport, case, plan).await?;
-            write_lines(out, "memory", transport, &lines)?;
-        }
+    run_store("memory", || std::future::ready(memory_store()), plan, out).await?;
+    if let Some(config) = postgres {
+        run_store("postgres", || postgres_store(config), plan, out).await?;
     }
-    let Some(config) = postgres else {
-        return Ok(());
-    };
+    Ok(())
+}
+
+/// Runs every case on stores named `name` that `make` makes, embedded and
+/// then through the server: a new store for each case, closed when the
+/// case ends.
+pub(crate) async fn run_store<S, F, M>(
+    name: &str,
+    mut make: M,
+    plan: Plan,
+    out: &mut (impl Write + Send),
+) -> Result<(), BenchError>
+where
+    S: EventStore + HealthReporter + Shut + 'static,
+    F: Future<Output = Result<S, BenchError>> + Send,
+    M: FnMut() -> F + Send,
+{
     for transport in [Transport::Embedded, Transport::Http] {
         for case in CASES {
-            let store = Arc::new(postgres_store(config).await?);
+            let store = Arc::new(make().await?);
             let lines = on(Arc::clone(&store), transport, case, plan).await;
-            store.close().await;
-            write_lines(out, "postgres", transport, &lines?)?;
+            store.shut().await?;
+            write_lines(out, name, transport, &lines?)?;
         }
     }
     Ok(())
@@ -123,8 +126,7 @@ async fn measure<S: EventStore + 'static>(
             Ok(vec![(format!("append-{size}"), summary(&samples)?)])
         }
         Case::Live(streams) => {
-            let deliveries =
-                measure_live(store, streams, plan.warmup, plan.deliveries, LIVE_PAUSE).await?;
+            let deliveries = measure_live(store, streams, plan.warmup, plan.deliveries).await?;
             let each = (format!("live-{streams}"), summary(&deliveries.each)?);
             if streams == 1 {
                 return Ok(vec![each]);
@@ -141,7 +143,7 @@ fn summary(samples: &[i64]) -> Result<Summary, BenchError> {
 
 /// Writes each of `lines` to `out` as a line of JSON naming the harness,
 /// the store, the transport and the case, with the figures in nanoseconds.
-fn write_lines(
+pub(crate) fn write_lines(
     out: &mut impl Write,
     store: &str,
     transport: Transport,

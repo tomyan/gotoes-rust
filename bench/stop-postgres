@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Stops the cluster bench/start-postgres started in DIR, and deletes DIR.
+# The stop waits at most 10 s, as scripts/test-postgres's watcher's does: a
+# stop takes about 0.1 s (slice E0).
 set -euo pipefail
 dir="${1:?usage: bench/stop-postgres DIR}"
 bin="${PG_BIN:-/usr/lib/postgresql/16/bin}"

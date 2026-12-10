@@ -7,7 +7,10 @@
 //! stream's query has returned, so has fixed where it starts (through the
 //! client, once the server's start frame is read); every stream must then
 //! deliver every event appended. The events are appended one at a time,
-//! each once every stream has delivered the one before.
+//! each [`PAUSE`] after every stream has delivered the one before. One
+//! more event is appended after the last counted one and not counted, so
+//! that a second delivery or an error after the last counted event is
+//! seen.
 
 use std::future::poll_fn;
 use std::pin::pin;
@@ -19,6 +22,7 @@ use gotoes::{Delivery, EventStore, Filter, QueryOptions, Seq, Start};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout_at;
 
+use crate::deadline::within;
 use crate::error::BenchError;
 use crate::quote::{NAMESPACE, quote};
 use crate::stats::signed_nanos;
@@ -33,6 +37,12 @@ const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 /// How long every stream has to deliver an event. Deliveries here take
 /// microseconds to milliseconds; five seconds means one was lost.
 const DELIVERY_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The wait before each append of a live case. It gives each stream's
+/// reader time to ask for its next event before the next append, so that
+/// a sample measures a delivery to a reader that is waiting; the Go
+/// harness waits the same.
+pub(crate) const PAUSE: Duration = Duration::from_millis(2);
 
 /// The samples of a live case, in nanoseconds from an append's return.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,16 +70,15 @@ enum Yielded {
 }
 
 /// Opens `streams` live streams from now on `store`, then appends
-/// `warmup` and then `count` quotes, waiting `pause` before each append,
-/// and measures each event's delivery on every stream; the warm-up
-/// events are not counted. Fails at the first stream error, end of
+/// `warmup`, then `count`, then one more quote, waiting [`PAUSE`] before
+/// each append, and measures each event's delivery on every stream; only
+/// the `count` events are counted. Fails at the first stream error, end of
 /// stream, delivery out of order or twice, or delivery not made in time.
 pub(crate) async fn measure_live<S: EventStore + 'static>(
     store: Arc<S>,
     streams: usize,
     warmup: usize,
     count: usize,
-    pause: Duration,
 ) -> Result<Deliveries, BenchError> {
     let (sender, mut arrivals) = unbounded_channel();
     let readers: Vec<_> = (0..streams)
@@ -82,10 +91,10 @@ pub(crate) async fn measure_live<S: EventStore + 'static>(
             each: Vec::new(),
             last: Vec::new(),
         };
-        for n in 0..warmup + count {
-            tokio::time::sleep(pause).await;
+        for n in 0..=warmup + count {
+            tokio::time::sleep(PAUSE).await;
             let samples = deliver(&*store, &mut arrivals, streams, n).await?;
-            if n >= warmup {
+            if (warmup..warmup + count).contains(&n) {
                 deliveries
                     .last
                     .push(samples.iter().copied().max().unwrap_or(i64::MIN));
@@ -185,8 +194,11 @@ async fn deliver<S: EventStore>(
     streams: usize,
     n: usize,
 ) -> Result<Vec<i64>, BenchError> {
-    let appended = store.add_event(quote(n)).await;
-    let returned = Instant::now();
+    let (appended, returned) = within("an append", async {
+        let appended = store.add_event(quote(n)).await;
+        (appended, Instant::now())
+    })
+    .await?;
     let seq = appended.map_err(|error| BenchError::new(format!("an append failed: {error}")))?;
     let deadline = returned + DELIVERY_DEADLINE;
     let mut delivered = vec![false; streams];
