@@ -1202,4 +1202,46 @@ Slice T18: the tidy items of "2026-12-10, factoring review 8f6a65f" in `gotoes-p
 4. **The shared gap marker reads its row back (lead).** `watermark_tests.rs`'s copy had no `ON CONFLICT (seq) DO NOTHING` and so failed on any conflict; the shared `insert_gap_marker` has the clause, as four of the five copies had, and then requires the row at the sequence to be a `gap_marker_v1`, as Go's `InsertGapMarker` does, so a conflict with another row still fails.
 5. **A failed read in the kit's `assert_all_stores` names the ids read before it (lead).** `all_stores`'s two historical reads now go through `support::read_events`, whose panic is `read_ids`' ("a historical read failed after [...]") in place of "the query failed". No test reads that text.
 6. **Tools installed (lead).** `cargo-nextest`, `cargo-mutants` and `cargo-deny` were not installed in this session's container and were installed with `cargo install --locked`.
-
+7. **The test adversary's survivors, capped after round 2 (lead; `reviews/T18/adversary.md`, verdict `capped` at d16b4f5).** Each wrong implementation below passes the tests; the test named would refuse it. Two more passed in code this slice did not change and are not counted (M4: a notification during an attempt does not wake the reader; M6: a notice ends the connection).
+    - `reviews/T18/adversary.md` M2, class (a): `keep` wakes the reader before
+      the reconnect. Test: the reconnect wake test with a refused first
+      attempt; no wake before the reconnect's `LISTEN` is in place.
+    - `reviews/T18/adversary.md` M3b, class (a): `keep` wakes the reader at the
+      loss. Test: the same as M2.
+    - `reviews/T18/adversary.md` K1, class (a): `read_streamed` records the
+      stream error's `Debug` text. Test: `streamed_reports_a_stream_error_between_events`
+      asserts the whole failure text.
+    - `reviews/T18/adversary.md` K6, class (a): `read_streamed` records no
+      error text. Test: the same as K1.
+    - `reviews/T18/adversary.md` L4, class (b): `open` reads `connected_at`
+      before the attempt. Test: an opening attempt held 5 s on the clock,
+      then lost at once; the reconnect asks for 10 s.
+    - `reviews/T18/adversary.md` M5, class (b): `listen` reads `connected_at`
+      before the attempt. Test: L4's, through a started store.
+    - `reviews/T18/adversary.md` L6, class (b): `attempt` without `biased;`.
+      Test: a `LISTEN` reply released at exactly 20 s on a `ManualClock`; the
+      attempt succeeds.
+    - `reviews/T18/adversary.md` N1, class (b): `next_within` checks the
+      deadline before the stream. Test: on the paused clock, an item due
+      exactly at `within` is read.
+    - `reviews/T18/adversary.md` S4, class (b): `read_streamed` has a 2 s
+      deadline per item. Test: a store delaying each delivery 1.5 s is refused
+      by `streamed` (paused clock).
+    - `reviews/T18/adversary.md` T1, class (b): `read_events` ignores `within`.
+      Test: a store delaying delivery 2.5 s is refused by `namespace_query`
+      (paused clock).
+    - `reviews/T18/adversary.md` S6, class (b): `write_streamed` without its
+      50 ms start. Test: a store whose live stream is never woken by an append
+      is refused by `streamed`.
+    - `reviews/T18/adversary.md` K5, class (b): `write_streamed` without its
+      10 ms gaps. Test: the same as S6.
+    - `reviews/T18/adversary.md` S10, class (b): `streamed` reports the stream
+      error before a refused append. Test: a store that refuses
+      `stream-event-1` and yields a stream error; the failure names the
+      append.
+    - `reviews/T18/adversary.md` K3, class (b): a panicked writer does not end
+      the reading. Test: a store whose append panics is refused by `streamed`
+      well within 2 s.
+    - `reviews/T18/adversary.md` K4, class (b): the join waits longer than the
+      2 s its message names. Test: the hang test bounded in time or on the
+      paused clock.
