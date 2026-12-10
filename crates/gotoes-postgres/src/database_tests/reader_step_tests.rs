@@ -350,3 +350,50 @@ async fn given_a_hole_and_a_held_sequence_when_advanced_then_each_is_recorded_wh
     );
     held.rollback().await;
 }
+
+/// Returns once `reader`'s watermark is at `count` and it holds `count`
+/// entries, looking every 10 ms.
+async fn taken(reader: &SharedReader, count: i64) {
+    let count_entries = usize::try_from(count).expect("a count");
+    loop {
+        let stats = reader.stats();
+        if stats.watermark == Some(seq(count)) && stats.entries == count_entries {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+// Go: runPartialProgressCases, "Given committed events below a held
+// sequence, when a live reader starts, then it delivers them before waiting
+// for the held one", in the state Go's live run without notifications
+// reaches and the store's tests with notifications do not: one advance
+// meets two committed rows, a held sequence and a committed row above it.
+// The rows below must reach the buffer, and the streams, while the advance
+// waits on the held sequence (reviews/E9/adversary.md, P1b).
+#[tokio::test]
+async fn given_rows_below_a_held_sequence_when_the_reader_advances_then_it_takes_them_before_it_waits()
+ {
+    let table = ReaderTable::new().await;
+    table.append(2, 8).await;
+    let held = super::read_tests::hold(&table.table, "in-flight", "delivery-1").await;
+    table.append(1, 8).await;
+    let advance = table.store.advance_to_tip(&table.reader);
+    let checked = async {
+        let taken = tokio::time::timeout(Duration::from_secs(1), taken(&table.reader, 2)).await;
+        let stats = table.reader.stats();
+        held.rollback().await;
+        (taken, stats)
+    };
+    let (advanced, (taken, stats)) = within(async { tokio::join!(advance, checked) }).await;
+    assert!(
+        taken.is_ok(),
+        "the rows below the held sequence are taken while it is held: {stats:?}"
+    );
+    advanced.expect("the advance");
+    assert_eq!(
+        table.reader.stats().watermark,
+        Some(seq(4)),
+        "the advance ends past the rolled-back sequence"
+    );
+}
