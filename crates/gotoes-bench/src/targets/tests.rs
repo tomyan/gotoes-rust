@@ -42,3 +42,31 @@ async fn given_a_server_that_failed_then_stopping_it_fails_with_its_error() {
         "{stopped:?}"
     );
 }
+
+#[tokio::test]
+async fn given_a_memory_store_shut_then_its_live_queries_are_refused() {
+    use std::future::poll_fn;
+    use std::pin::pin;
+    use std::time::Duration;
+
+    use futures_core::Stream;
+    use gotoes::{Delivery, EventStore, QueryOptions, Start};
+
+    use super::{Shut, memory_store};
+
+    let store = memory_store().expect("a started store");
+    store.shut().await.expect("shut");
+    let live = QueryOptions::default()
+        .with_start(Start::Now)
+        .with_delivery(Delivery::Live);
+    let mut events = pin!(store.query_events(Vec::new(), live).await);
+    // A closed store answers at once; 2 s is far above that and below the
+    // 10 s at which nextest stops a test.
+    let first = tokio::time::timeout(
+        Duration::from_secs(2),
+        poll_fn(|context| events.as_mut().poll_next(context)),
+    )
+    .await
+    .expect("an answer within 2 s");
+    assert!(matches!(first, Some(Err(_))), "{first:?}");
+}
