@@ -12,10 +12,10 @@ use gotoes::{EventStore, Start};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Notify, watch};
 
-use super::super::{DELIVERY, LiveTable, live, next};
+use super::super::{DELIVERY, LiveTable, live, next_seq};
 use super::{quote_of, scope_of};
+use crate::Store;
 use crate::database_tests::{cluster_config, cluster_socket, core_store, pool, relayed_config};
-use crate::{Store, StoreStream};
 
 /// The shared reader's read of a newly proven range: no other statement
 /// has this text. Go: `takeRowsText`.
@@ -140,11 +140,6 @@ fn paused_text_sent(pause: &Pause, sent: &[u8]) -> bool {
         *text = None;
     }
     found
-}
-
-/// The next event of `stream`'s sequence.
-async fn next_seq(stream: &mut StoreStream) -> gotoes::Seq {
-    next(stream).await.expect("an event").event.metadata.seq
 }
 
 // Go: TestEraseAggregateEvents_GivenTheReadersReadOfTheRowsHasRun_WhenTheEraseCommitsBeforeTheReaderTakesThem_ThenNoStreamReceivesThem

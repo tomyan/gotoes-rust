@@ -14,7 +14,7 @@ use super::super::proxy_tests::{Mode, parse_of};
 use super::super::read_tests::hold;
 use super::reconnect_tests::next_id;
 use super::unreachable_tests::Proxied;
-use super::{DELIVERY, REPORTED, await_conditions, live, next};
+use super::{DELIVERY, REPORTED, await_conditions, live, next, nothing_within};
 use crate::Error;
 
 /// Writes a checkpoint row that does not decode, which the persisted
@@ -102,9 +102,8 @@ async fn given_a_stream_waiting_for_a_reader_not_ready_when_the_store_closes_the
         .store
         .query_events(Vec::new(), live(Start::Beginning))
         .await;
-    let waiting =
-        tokio::time::timeout(Duration::from_millis(50), super::poll_next(&mut stream)).await;
-    assert!(waiting.is_err(), "the stream waits");
+    let waiting = nothing_within(&mut stream, Duration::from_millis(50)).await;
+    assert!(waiting, "the stream waits");
     proxied.store.close().await;
     let closed = next(&mut stream).await.expect_err("closed");
     assert!(matches!(closed, Error::StreamClosed), "{closed:?}");

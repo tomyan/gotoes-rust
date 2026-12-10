@@ -73,14 +73,7 @@ impl ReaderTable {
     }
 
     async fn count(&self, condition: &str) -> i64 {
-        self.client
-            .query_one(
-                &format!("SELECT COUNT(*) FROM {} WHERE {condition}", self.table),
-                &[],
-            )
-            .await
-            .expect("count")
-            .get(0)
+        super::count_where(&self.client, &self.table, condition).await
     }
 }
 

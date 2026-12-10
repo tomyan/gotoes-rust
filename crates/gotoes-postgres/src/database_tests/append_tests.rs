@@ -33,7 +33,9 @@ use time::macros::datetime;
 use tokio::sync::mpsc;
 use tokio_postgres::{AsyncMessage, Client, NoTls};
 
-use super::{applied_table, cluster_config, connect};
+use super::{
+    applied_table, cluster_config, connect, insert_gap_marker, next_identity_value, sequence_of,
+};
 use crate::TableName;
 use crate::append::{AppendCatalogue, AppendError, Appended, Appender};
 use crate::notification::listen_statement;
@@ -136,47 +138,8 @@ impl AppendTable {
     /// A gap marker row at `seq`, as a reader's gap fill writes one. Go:
     /// `postgresSequenceControl.InsertGapMarker`.
     async fn insert_gap_marker(&self, seq: i64) {
-        self.client
-            .execute(
-                &format!(
-                    "INSERT INTO {} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-                     OVERRIDING SYSTEM VALUE
-                     VALUES ($1, $2, 'system', NOW(), 'gap_marker_v1', 'system', $2, 'system', $3::text::jsonb)
-                     ON CONFLICT (seq) DO NOTHING",
-                    self.table
-                ),
-                &[&seq, &format!("gap-{seq}"), &format!(r#"{{"missing_sequence": {seq}}}"#)],
-            )
-            .await
-            .expect("insert a gap marker");
+        insert_gap_marker(&self.client, &self.table, seq).await;
     }
-}
-
-/// The next value of `table`'s identity sequence, without taking it, read
-/// on `client`. Go: `postgresSequenceControl.NextIdentityValue`.
-async fn next_identity_value(client: &Client, table: &TableName) -> i64 {
-    let sequence = sequence_of(client, table).await;
-    let row = client
-        .query_one(
-            &format!("SELECT last_value, is_called FROM {sequence}"),
-            &[],
-        )
-        .await
-        .expect("read the sequence");
-    let (last, called): (i64, bool) = (row.get(0), row.get(1));
-    if called { last + 1 } else { last }
-}
-
-/// The name of the identity sequence behind `table`'s `seq` column.
-async fn sequence_of(client: &Client, table: &TableName) -> String {
-    client
-        .query_one(
-            "SELECT pg_get_serial_sequence($1, 'seq')",
-            &[&table.as_str()],
-        )
-        .await
-        .expect("read the sequence name")
-        .get(0)
 }
 
 /// One row of the table as stored.

@@ -4,18 +4,18 @@
 //! statements this way: Go's `countingDriver` counts rows and checkpoint
 //! inserts (`counting_driver_test.go`).
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use deadpool_postgres::Pool;
-use gotoes::{Clock, EventBatch, EventStore, Filter, QueryOptions, Seq, Start};
-use time::OffsetDateTime;
+use gotoes::{EventBatch, EventStore, Filter, QueryOptions, Seq, Start};
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Statement};
 
 use super::{ReadTable, WAIT, quote, seq};
-use crate::database_tests::{cluster_config, core_store, poll_next, pool};
+use crate::database_tests::{WINDOW, cluster_config, core_store, nothing_within, pool};
+use crate::fixture_tests::SteppingClock;
 use crate::{ConnectionSource, Store};
 
 /// A pool that counts the connections it is asked for, and refuses every
@@ -61,52 +61,6 @@ impl ConnectionSource for CountingSource {
 
     fn discard(connection: Self::Connection) {
         <Pool as ConnectionSource>::discard(connection);
-    }
-}
-
-/// The system's wall time, a monotonic time that moves `step` at each
-/// reading, and real waits, each recorded.
-#[derive(Clone)]
-struct StepClock {
-    start: Instant,
-    step: Duration,
-    readings: Arc<AtomicU32>,
-    sleeps: Arc<Mutex<Vec<Duration>>>,
-}
-
-impl StepClock {
-    fn new(step: Duration) -> Self {
-        Self {
-            start: Instant::now(),
-            step,
-            readings: Arc::default(),
-            sleeps: Arc::default(),
-        }
-    }
-
-    fn sleeps(&self) -> Vec<Duration> {
-        self.sleeps.lock().expect("lock").clone()
-    }
-
-    fn readings(&self) -> u32 {
-        self.readings.load(Ordering::SeqCst)
-    }
-}
-
-impl Clock for StepClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        OffsetDateTime::now_utc()
-    }
-
-    fn instant(&self) -> Instant {
-        self.start + self.step * self.readings.fetch_add(1, Ordering::SeqCst)
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        self.sleeps.lock().expect("lock").push(duration);
-        tokio::time::sleep(duration)
     }
 }
 
@@ -194,7 +148,7 @@ async fn given_a_start_above_the_upper_bound_then_the_read_ends_without_reading(
 async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on_the_stores_clock()
 {
     let table = ReadTable::new().await;
-    let clock = StepClock::new(Duration::from_secs(5));
+    let clock = SteppingClock::instant_step(Duration::from_secs(5));
     let store = core_store(
         pool(cluster_config(), 2),
         cluster_config(),
@@ -229,7 +183,7 @@ async fn given_a_sequence_never_appended_then_the_wait_ends_past_its_deadline_on
 #[tokio::test]
 async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() {
     let table = ReadTable::new().await;
-    let clock = StepClock::new(Duration::from_millis(2500));
+    let clock = SteppingClock::instant_step(Duration::from_millis(2500));
     let store = core_store(
         pool(cluster_config(), 2),
         cluster_config(),
@@ -243,7 +197,7 @@ async fn given_a_look_that_ends_at_the_deadline_then_the_wait_looks_once_more() 
     .await
     .expect("in time");
     assert!(waited.is_err());
-    assert_eq!(clock.readings(), 6, "two looks");
+    assert_eq!(clock.instant_readings(), 6, "two looks");
 }
 
 // Go: waitAtUnfilled's wait of livePollInterval (ordered_reader_unfilled.go)
@@ -254,7 +208,7 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
     table.append("below-hole").await;
     let held = table.hold("held").await;
     table.append("above-hole").await;
-    let clock = StepClock::new(Duration::ZERO);
+    let clock = SteppingClock::instant_step(Duration::ZERO);
     let mut config = cluster_config();
     config.options("-c default_transaction_read_only=on");
     let store =
@@ -267,11 +221,7 @@ async fn given_a_refused_fill_then_the_read_waits_100_ms_on_the_stores_clock_bet
         first.expect("an item").expect("an event").event.metadata.id,
         "below-hole"
     );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(350), poll_next(&mut stream))
-            .await
-            .is_err()
-    );
+    assert!(nothing_within(&mut stream, Duration::from_millis(350)).await);
     let sleeps = clock.sleeps();
     assert!(!sleeps.is_empty() && sleeps.len() <= 4, "{sleeps:?}");
     assert!(
@@ -293,7 +243,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
     table.append("first").await;
     let held = table.hold("held").await;
     table.append("later").await;
-    let clock = StepClock::new(Duration::ZERO);
+    let clock = SteppingClock::instant_step(Duration::ZERO);
     let pool = pool(cluster_config(), 2);
     let store = core_store(pool, cluster_config(), table.table.clone()).with_clock(clock.clone());
     let mut stream = store
@@ -304,11 +254,7 @@ async fn given_a_held_sequence_directly_above_the_watermark_then_the_read_waits_
         first.expect("an item").expect("an event").event.metadata.id,
         "first"
     );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), poll_next(&mut stream))
-            .await
-            .is_err()
-    );
+    assert!(nothing_within(&mut stream, WINDOW).await);
     assert!(clock.sleeps().is_empty(), "{:?}", clock.sleeps());
     held.commit().await;
     let held_read = gotoes_testkit::next_within(&mut stream, WAIT).await;
@@ -378,7 +324,7 @@ async fn given_two_reads_on_one_store_within_a_second_then_the_second_does_not_l
     let (store, taken) = counted(&table);
     // The store's monotonic time does not move, so the second read is
     // within the cache's second however long the first took.
-    let store = store.with_clock(StepClock::new(Duration::ZERO));
+    let store = store.with_clock(SteppingClock::instant_step(Duration::ZERO));
     assert_eq!(
         count_of(&store, Vec::new(), QueryOptions::default()).await,
         3

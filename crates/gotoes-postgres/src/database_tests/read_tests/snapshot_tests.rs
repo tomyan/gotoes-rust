@@ -8,34 +8,13 @@ use gotoes::{ConsistentSnapshotStore, Filter, QueryOptions, SnapshotError, Store
 
 use super::{ReadTable, drain, in_time, quote};
 use crate::Error;
-
-/// The next identity value, read without taking it. Go's contract:
-/// `NextIdentityValue`.
-async fn next_identity_value(table: &ReadTable) -> i64 {
-    let name: String = table
-        .client
-        .query_one(
-            "SELECT pg_get_serial_sequence($1, 'seq')",
-            &[&table.table.as_str()],
-        )
-        .await
-        .expect("the sequence's name")
-        .get(0);
-    let sql =
-        format!("SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM {name}");
-    table
-        .client
-        .query_one(&sql, &[])
-        .await
-        .expect("the sequence")
-        .get(0)
-}
+use crate::database_tests::next_identity_value;
 
 /// On the first build, a gap filler takes the sequence the built event is
 /// about to be given; `taken` records it.
 async fn take_the_next_sequence_once(build: usize, table: &ReadTable, taken: &Mutex<i64>) {
     if build == 1 {
-        let next = next_identity_value(table).await;
+        let next = next_identity_value(&table.client, &table.table).await;
         table.insert_gap_marker(next).await;
         *taken.lock().expect("lock") = next;
     }
@@ -86,7 +65,7 @@ async fn given_a_gap_filler_takes_the_sequence_on_every_attempt_then_the_append_
                 let table = on;
                 async move {
                     table
-                        .insert_gap_marker(next_identity_value(table).await)
+                        .insert_gap_marker(next_identity_value(&table.client, &table.table).await)
                         .await;
                     Ok::<_, std::convert::Infallible>(quote("built", "delivery-2"))
                 }

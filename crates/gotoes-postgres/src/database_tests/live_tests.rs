@@ -34,7 +34,10 @@ use gotoes::{Delivery, EventParams, EventStore, Filter, Payload, QueryOptions, S
 use serde::Serialize;
 use tokio_postgres::Client;
 
-use super::{applied_table, cluster_config, connect, core_store, next_if_within, poll_next, pool};
+use super::{
+    WINDOW, applied_table, cluster_config, connect, core_store, next_if_within, nothing_within,
+    poll_next, pool,
+};
 use crate::{Error, Store, StoreStream, TableName, Warning};
 
 /// How long a live read that must deliver may take: the reader wakes on
@@ -44,10 +47,6 @@ use crate::{Error, Store, StoreStream, TableName, Warning};
 /// the mutation gate's time for the whole run (`.cargo/mutants.toml`),
 /// which every live test waits out at once.
 const DELIVERY: Duration = Duration::from_secs(1);
-
-/// How long a test waits to show that a read does not deliver: three of
-/// the reader's polls.
-const WINDOW: Duration = Duration::from_millis(300);
 
 /// How long a test waits for the reader to ask the store's clock for a
 /// back-off, or for a report or a health it expects: the failure comes
@@ -262,14 +261,21 @@ where
         .expect("the stream has not ended")
 }
 
+/// The sequence of `stream`'s next event, which must come within
+/// [`DELIVERY`].
+async fn next_seq<T>(stream: &mut T) -> gotoes::Seq
+where
+    T: futures_core::Stream<Item = Result<gotoes::StreamEvent, crate::Error>> + Unpin,
+{
+    next(stream).await.expect("an event").event.metadata.seq
+}
+
 /// Whether `stream` delivers nothing within [`WINDOW`].
 async fn quiet<T>(stream: &mut T) -> bool
 where
     T: Stream<Item = Result<StreamEvent, Error>> + Unpin,
 {
-    tokio::time::timeout(WINDOW, poll_next(stream))
-        .await
-        .is_err()
+    nothing_within(stream, WINDOW).await
 }
 
 /// The server's backends that are listening on `table`'s channel.

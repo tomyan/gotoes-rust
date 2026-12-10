@@ -8,7 +8,7 @@
 use gotoes::{EventStore, QueryOptions, Start, StoreError, StoreErrorKind};
 
 use super::{ReadTable, WAIT, WINDOW, ids_of, ids_or_error, seq, snapshot_ids};
-use crate::database_tests::poll_next;
+use crate::database_tests::nothing_within;
 
 // Go: runHistoricalOrderingCases, "Given an append in flight at a page
 // boundary, when queried historically, then the query waits for it and
@@ -107,9 +107,7 @@ async fn given_events_below_a_held_sequence_then_the_read_gives_them_before_it_w
         assert_eq!((metadata.id.as_str(), metadata.seq.get()), want);
     }
     assert!(
-        tokio::time::timeout(WINDOW, poll_next(&mut stream))
-            .await
-            .is_err(),
+        nothing_within(&mut stream, WINDOW).await,
         "read past a held sequence"
     );
     held.commit().await;

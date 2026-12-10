@@ -3,16 +3,14 @@
 //! the statement: a batch refused or empty takes no connection, and a
 //! sequence below 1 is refused.
 
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gotoes::{Clock, EventBatch, EventParams, StoreError, StoreErrorKind};
-use time::OffsetDateTime;
+use gotoes::{EventBatch, EventParams, StoreError, StoreErrorKind};
 use time::macros::datetime;
 
 use super::{AppendTable, batch_params, seq, store_on, test_payload};
 use crate::database_tests::{cluster_config, core_store, pool};
-use crate::fixture_tests::HeldClock;
+use crate::fixture_tests::{HeldClock, SteppingClock};
 use crate::{DefaultOwner, Error};
 
 // Go: the owner `NewWithOwner` and `Config.Owner` set, which
@@ -155,29 +153,6 @@ async fn given_an_identity_that_gives_a_sequence_below_one_when_appended_then_it
     assert_eq!(table.rows().await.len(), 1);
 }
 
-/// A clock that reads one second later each time it is read, from `start`.
-#[derive(Debug)]
-struct SteppingClock {
-    start: OffsetDateTime,
-    reads: AtomicI64,
-}
-
-impl Clock for SteppingClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        self.start + time::Duration::seconds(self.reads.fetch_add(1, Ordering::SeqCst))
-    }
-
-    fn instant(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
-
 // Go: appendBatch reads time.Now() on each attempt of its retry, so an
 // event whose first sequence a gap marker took is stored with the time
 // of the attempt that stored it. Here the clock is read once for the
@@ -189,10 +164,7 @@ async fn given_a_sequence_taken_by_a_gap_marker_when_appended_then_the_retry_sto
     let table = AppendTable::new("store_clock_retry_").await;
     let (store, _) = store_on(&table);
     let start = datetime!(2026-12-05 10:00:00 UTC);
-    let store = store.with_clock(SteppingClock {
-        start,
-        reads: AtomicI64::new(0),
-    });
+    let store = store.with_clock(SteppingClock::wall_step(start, Duration::from_secs(1)));
     let next = table.next_identity_value().await;
     table.insert_gap_marker(next).await;
 

@@ -25,7 +25,7 @@ use gotoes::{Clock, EventParams, EventStore, Filter, Payload, QueryOptions, Seq,
 use serde::Serialize;
 use tokio_postgres::Client;
 
-use super::{applied_table, cluster_config, connect};
+use super::{WINDOW, applied_table, cluster_config, connect};
 use crate::database_tests::{core_store, poll_next, pool};
 use crate::{Error, Store, TableName, Warning};
 
@@ -38,10 +38,6 @@ const WAIT: Duration = Duration::from_secs(5);
 /// and 3 s leaves CI room while a read that never ends, which a wrong
 /// implementation can give, fails sooner.
 const READ_DEADLINE: Duration = Duration::from_secs(3);
-
-/// How long a test waits to show that a read does not finish. Go's
-/// contract: `orderingWindow`; the reader looks again every 100 ms.
-const WINDOW: Duration = Duration::from_millis(300);
 
 /// A carrier's quote, the payload of every event these tests append.
 #[derive(Serialize)]
@@ -186,12 +182,7 @@ impl ReadTable {
     }
 
     async fn count(&self, condition: &str) -> i64 {
-        let sql = format!("SELECT COUNT(*) FROM {} WHERE {condition}", self.table);
-        self.client
-            .query_one(&sql, &[])
-            .await
-            .expect("count rows")
-            .get(0)
+        super::count_where(&self.client, &self.table, condition).await
     }
 
     /// Inserts an event in a transaction left open, as an append between
@@ -203,12 +194,7 @@ impl ReadTable {
     /// Writes a gap marker at `seq`, as a reader's fill does. Go's
     /// contract: `InsertGapMarker`.
     async fn insert_gap_marker(&self, seq: i64) {
-        self.execute(&format!(
-            "INSERT INTO {{table}} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-             OVERRIDING SYSTEM VALUE VALUES ({seq}, 'gap-{seq}', 'system', NOW(), 'gap_marker_v1', 'system', 'gap-{seq}', 'system', '{{\"missing_sequence\": {seq}}}')
-             ON CONFLICT (seq) DO NOTHING"
-        ))
-        .await;
+        super::insert_gap_marker(&self.client, &self.table, seq).await;
     }
 
     async fn ids(&self, filters: Vec<Filter>, options: QueryOptions) -> Vec<String> {

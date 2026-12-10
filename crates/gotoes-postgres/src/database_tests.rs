@@ -215,6 +215,21 @@ async fn next_if_within<T: Stream + Unpin>(
     tokio::time::timeout(wait, poll_next(stream)).await.ok()
 }
 
+/// How long a test waits to show that a read yields nothing: three of the
+/// reader's 100 ms polls (Go's `livePollInterval`), and three of a
+/// historical read's 100 ms waits at a held sequence or a refused fill.
+/// Go's contract: `orderingWindow`.
+const WINDOW: Duration = Duration::from_millis(300);
+
+/// Whether `stream` yields nothing within `window`: no item, no error and
+/// not its end. For a read that must wait; one that must deliver uses
+/// `gotoes_testkit::next_within`.
+async fn nothing_within<T: Stream + Unpin>(stream: &mut T, window: Duration) -> bool {
+    tokio::time::timeout(window, poll_next(stream))
+        .await
+        .is_err()
+}
+
 /// The ids of every event `events` gives until it ends, each of which
 /// must come within `wait`.
 async fn stream_ids<T>(mut events: T, wait: Duration) -> Vec<String>
@@ -226,6 +241,64 @@ where
         ids.push(item.expect("an event").event.metadata.id);
     }
     ids
+}
+
+/// The name of the identity sequence behind `table`'s `seq` column.
+async fn sequence_of(client: &Client, table: &TableName) -> String {
+    client
+        .query_one(
+            "SELECT pg_get_serial_sequence($1, 'seq')",
+            &[&table.as_str()],
+        )
+        .await
+        .expect("read the sequence name")
+        .get(0)
+}
+
+/// The next value of `table`'s identity sequence, without taking it, read
+/// on `client`. Go: `postgresSequenceControl.NextIdentityValue`.
+async fn next_identity_value(client: &Client, table: &TableName) -> i64 {
+    let sequence = sequence_of(client, table).await;
+    client
+        .query_one(
+            &format!(
+                "SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM {sequence}"
+            ),
+            &[],
+        )
+        .await
+        .expect("read the identity sequence")
+        .get(0)
+}
+
+/// A gap marker row at `seq` in `table`, as a reader's gap fill writes
+/// one; a row already at `seq` is left as it is. Go:
+/// `postgresSequenceControl.InsertGapMarker`.
+async fn insert_gap_marker(client: &Client, table: &TableName, seq: i64) {
+    client
+        .execute(
+            &format!(
+                "INSERT INTO {table} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
+                 OVERRIDING SYSTEM VALUE
+                 VALUES ($1, $2, 'system', NOW(), 'gap_marker_v1', 'system', $2, 'system', $3::text::jsonb)
+                 ON CONFLICT (seq) DO NOTHING"
+            ),
+            &[&seq, &format!("gap-{seq}"), &format!(r#"{{"missing_sequence": {seq}}}"#)],
+        )
+        .await
+        .expect("insert a gap marker");
+}
+
+/// The number of `table`'s rows that meet `condition`, an SQL condition.
+async fn count_where(client: &Client, table: &TableName, condition: &str) -> i64 {
+    client
+        .query_one(
+            &format!("SELECT COUNT(*) FROM {table} WHERE {condition}"),
+            &[],
+        )
+        .await
+        .expect("count rows")
+        .get(0)
 }
 
 /// A client whose connection has been dropped: every call it makes fails

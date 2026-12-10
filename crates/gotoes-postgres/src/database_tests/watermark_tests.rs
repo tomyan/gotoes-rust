@@ -79,47 +79,13 @@ impl WatermarkTable {
     /// The identity sequence's next value, without taking it. Go:
     /// `postgresSequenceControl.NextIdentityValue`.
     async fn next_identity_value(&self) -> i64 {
-        let row = self
-            .client
-            .query_one(
-                &format!(
-                    "SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END
-                     FROM {}",
-                    self.sequence_name().await
-                ),
-                &[],
-            )
-            .await
-            .expect("read the identity sequence");
-        row.get(0)
-    }
-
-    async fn sequence_name(&self) -> String {
-        self.client
-            .query_one(
-                "SELECT pg_get_serial_sequence($1, 'seq')",
-                &[&self.table.as_str()],
-            )
-            .await
-            .expect("read the identity sequence's name")
-            .get(0)
+        super::next_identity_value(&self.client, &self.table).await
     }
 
     /// A gap marker row at `seq`, as a reader's gap fill writes one. Go:
     /// `postgresSequenceControl.InsertGapMarker`.
     async fn insert_gap_marker(&self, seq: i64) {
-        self.client
-            .execute(
-                &format!(
-                    "INSERT INTO {} (seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data)
-                     OVERRIDING SYSTEM VALUE
-                     VALUES ($1, $2, 'system', NOW(), 'gap_marker_v1', 'system', $2, 'system', $3::text::jsonb)",
-                    self.table
-                ),
-                &[&seq, &format!("gap-{seq}"), &format!(r#"{{"missing_sequence": {seq}}}"#)],
-            )
-            .await
-            .expect("insert a gap marker");
+        super::insert_gap_marker(&self.client, &self.table, seq).await;
     }
 
     /// A row under the checkpoint's key, written by direct SQL, as only

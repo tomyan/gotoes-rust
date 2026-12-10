@@ -1,54 +1,26 @@
 //! The public store and stream, on the pool `new` builds: what each passes
 //! through from the store core that no other test reads through them.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures_core::FusedStream;
 use gotoes::{
     Clock, ConsistentSnapshotStore, EventParams, EventStore, Filter, Payload, QueryOptions, Seq,
 };
 use serde::Serialize;
-use time::OffsetDateTime;
 use tokio_postgres::NoTls;
 
 use super::read_tests::hold;
-use super::{applied_table, cluster_config, connect};
-use crate::database_tests::{next_if_within, stream_ids};
+use super::{WINDOW, applied_table, cluster_config, connect, nothing_within};
+use crate::database_tests::stream_ids;
+use crate::fixture_tests::SteppingClock;
 use crate::{PostgresStore, TableName, Warning};
 
 /// How long a read or an append that must end may take: each ends in
 /// milliseconds here, and one that never ends fails at 2 s, well within
 /// the run's 30 s.
 const DEADLINE: Duration = Duration::from_secs(2);
-
-/// How long a read that must wait is watched: three of the read's 100 ms
-/// waits at a refused fill (Go's `livePollInterval`), as the read tests
-/// watch it (`read_tests/refusal_tests.rs`).
-const QUIET: Duration = Duration::from_millis(300);
-
-/// The system's wall time and waits, and a monotonic time that moves 5 s
-/// at each reading, so that a wait's 5 s deadline passes after one look.
-#[derive(Clone, Default)]
-struct LeapingClock(Arc<AtomicU32>);
-
-impl Clock for LeapingClock {
-    type Sleep = tokio::time::Sleep;
-
-    fn now(&self) -> OffsetDateTime {
-        OffsetDateTime::now_utc()
-    }
-
-    fn instant(&self) -> Instant {
-        let readings = self.0.fetch_add(1, Ordering::SeqCst);
-        Instant::now() + Duration::from_secs(5) * readings
-    }
-
-    fn sleep(&self, duration: Duration) -> Self::Sleep {
-        tokio::time::sleep(duration)
-    }
-}
 
 /// A public store on a new table of the run's cluster, on the clock.
 async fn store_with<C: Clock>(clock: C) -> PostgresStore<C> {
@@ -62,7 +34,7 @@ async fn store_with<C: Clock>(clock: C) -> PostgresStore<C> {
 // has passed.
 #[tokio::test]
 async fn given_a_sequence_never_appended_when_waited_for_through_the_public_store_then_it_fails() {
-    let store = store_with(LeapingClock::default()).await;
+    let store = store_with(SteppingClock::instant_step(Duration::from_secs(5))).await;
     let waited = tokio::time::timeout(
         DEADLINE,
         store.wait_for_sequence(Seq::try_from(99).expect("99")),
@@ -152,7 +124,7 @@ async fn given_a_warning_handler_on_the_public_store_then_it_is_given_a_refused_
         .expect("an item");
     assert_eq!(first.expect("an event").event.metadata.id, "below-hole");
     assert!(
-        next_if_within(&mut events, QUIET).await.is_none(),
+        nothing_within(&mut events, WINDOW).await,
         "the read waits at the hole"
     );
     let warnings = warned.lock().expect("lock");

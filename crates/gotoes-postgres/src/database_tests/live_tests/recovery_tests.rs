@@ -8,7 +8,7 @@ use std::time::Duration;
 use gotoes::{EventStore, Start};
 use gotoes_testkit::ManualClock;
 
-use super::{LiveTable, back_offs, live, quiet, start};
+use super::{LiveTable, back_offs, live, next_seq, quiet, start};
 use crate::database_tests::read_tests::hold;
 use crate::database_tests::{cluster_config, core_store, pool};
 use crate::fixture_tests::seq;
@@ -64,20 +64,6 @@ async fn insert_later(table: &LiveTable, id: &str) {
              VALUES ('{id}', 'default', now(), 'quote_received_v1', 'delivery', 'd1', 'quotes', '{{}}')"
         ))
         .await;
-}
-
-/// The sequence of `stream`'s next event, which must come within
-/// [`DELIVERY`].
-async fn next_seq<T>(stream: &mut T) -> gotoes::Seq
-where
-    T: futures_core::Stream<Item = Result<gotoes::StreamEvent, crate::Error>> + Unpin,
-{
-    super::next(stream)
-        .await
-        .expect("an event")
-        .event
-        .metadata
-        .seq
 }
 
 // Go: readerProblem.record's `progressed` (shared_reader_failure.go): two
