@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
+use super::record::{LogValue, default_log_record};
 use super::{NONE, SECOND, SINCE, attribute, failed_for, failed_run};
 use crate::reader_error_log::{
-    LogLevel, LogValue, READER_ERROR_ESCALATION, default_log_level, default_log_record,
-    erasure_overdue_alerting,
+    LogLevel, READER_ERROR_ESCALATION, default_log_level, erasure_overdue_alerting,
 };
 use crate::reader_failure::golden_tests::instant_of;
 use crate::{Next, ReaderFailure};

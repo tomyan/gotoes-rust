@@ -10,9 +10,11 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
+use record::{LogRecord, LogValue, default_log_record};
+
 use crate::reader_error_log::{
-    ERASURE_OVERDUE_ALERT, LogRecord, LogValue, READER_ERROR_ESCALATION, default_log_level,
-    default_log_record, erasure_overdue_alerting, problem_escalated,
+    ERASURE_OVERDUE_ALERT, READER_ERROR_ESCALATION, default_log_level, erasure_overdue_alerting,
+    problem_escalated,
 };
 use crate::reader_failure::golden_tests::{NOT_DUE, cause, instant_of, watermark};
 use crate::table_name::tests::table_name;
@@ -494,3 +496,4 @@ fn given_a_stopped_erase_step_then_it_is_logged_as_the_reader_stopped() {
 }
 
 mod clock_tests;
+pub(crate) mod record;
