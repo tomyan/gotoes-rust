@@ -1,55 +1,53 @@
-Commit: f068323d69ac1347a3752cfd86d7aa7471e60099
-Verdict: fail
+Commit: 54af124cd999494155fd37217cc6cbb246059eb5
+Verdict: pass
 
-Cold review of slice TK2 (founder decision 73; finding 128), branch `slice-TK2`, base b761659 (origin/main). Go reference: `gotoesdev/gotoes` d9c89c7. Rows: `MAPPING.md`, end of Area T, "The all-stores suite and the next item within a deadline (slice TK2)". The rows review (`reviews/TK2/rows.md`, pass at a40e4cb) was read; its two notes for the code are checked below.
+Cold review of slice TK2, confirm pass (founder decision 73; finding 128), branch `slice-TK2`. The base is now dcdd5a5 (origin/main). 54af124 merges it into the branch, and E8's work in that merge is not reviewed here. Go reference: `gotoesdev/gotoes` d9c89c7. The first round failed at f068323 with findings 1 and 2. This pass checks both against 54af124 and reviews what changed since f068323 in this slice's crates: commits 83e8928 and 3252eb0. The files are `crates/gotoes-testkit/src/contract/{fault,faulty,faulty_store,faulty_stream}_tests.rs`, `crates/gotoes-testkit/src/next_within/tests.rs`, `crates/gotoes-testkit/tests/memory_store.rs`, `crates/gotoes-memorystore/src/traits/tests.rs` and `crates/gotoes-client/tests/client/query.rs`.
 
-`scripts/check full` at f068323: exit 0 (2575 tests passed, the PostgreSQL setup ran, doc tests, docs and dependencies passed). HEAD was f068323 before and after the run.
+`scripts/check full` at 54af124 (checked out detached for the run, then `slice-TK2` restored): exit 0. All 2634 tests passed with none skipped. The PostgreSQL setup ran, and the docs and dependency checks passed.
+
+## Earlier findings
+
+### 1. A comment says the suite runs no writer beside its reader. Resolved.
+
+`crates/gotoes-testkit/tests/memory_store.rs:40-42` now says the one case with a writer beside its reader (TestStreaming) spawns the writer, and that the writer runs while the reader awaits. That matches `all_stores.rs` (`tokio::spawn` of the writer, read beside it), the doc comment of `assert_all_stores` and the `MAPPING.md` row.
+
+### 2. Copies of "the next item within a deadline" were neither replaced nor listed. Resolved.
+
+- `crates/gotoes-memorystore/src/traits/tests.rs:95` now reads `gotoes_testkit::next_within(&mut events, DEADLINE).await`.
+- `crates/gotoes-client/tests/client/query.rs:310` now reads `gotoes_testkit::next_within(&mut stream, Duration::from_secs(1)).await`. The one-second bound is kept, and there is no longer a second bound inside it.
+- `TIDY.md` "2026-12-10, slice TK2" item 3 records both.
+
+I grepped for `timeout(... next ...)` across `crates`. What remains is in the item 3 list:
+- the `is_err()` reads in `gotoes-postgres`, which check that nothing comes;
+- `next_if_within`;
+- `gotoes-projection`'s `next_step`, which reads the loader's `next` and is not a stream.
+
+The `deferred_start_tests.rs:106` read came in with E8's merge, not with this slice, and it also checks that nothing comes. The `MAPPING.md` `next_within` row and `TIDY.md:998` are now true.
+
+## New since f068323
+
+- **Faults** (`faulty_tests.rs`, `faulty_store_tests.rs`, `faulty_stream_tests.rs`). These are `RetryAsSuccess`, `RetryAsLaterSuccess`, `DetailOtherSeq`, `NamespaceReplaced`, `AggregateTypeReplaced` and `ErrorAtEnd`. Each does what its doc comment says:
+  - `answered` turns an `EventAlreadyExists` carrying a sequence into `Ok(first)` or `Ok(first + 1)`.
+  - `DetailOtherSeq` raises the detail's sequence by one.
+  - The two replacements overwrite the namespace or aggregate type of each event read.
+  - `ErrorAtEnd` yields `StoreClosed` in place of the end, then `None` (because `ended` is set).
+- **Fault tests against Go.** `fault_tests.rs:311-320` checks these against Go `internal/testutil/eventstore_test.go`:
+  - A retry answered as success with the first sequence is kept (`kept!`). This matches Go `:82-89`, whose HTTP branch accepts `NoError` with `seq2 == seq1`.
+  - A later sequence, or a detail naming another sequence, is refused. This matches Go `:84-85` and `:88`.
+  - The namespace and aggregate type are checked per event (Go `:133-136`, `:192-194`).
+  - An error on the stream is refused (Go `require.NoError` on each `Next`).
+  - Reading the third filtered event, and refusing a duplicate, are required (Go `require.Len(…, 3)`).
+  - Another order is refused, and `NowAsHistorical` is kept because the stream reads from the beginning.
+
+  All of these are test-only code in `*_tests.rs`. No library code and no public item changed.
+- **`next_within` tests** (`next_within/tests.rs:121-161`):
+  - The deadline counts from the first poll, not from the call. The item is due 1 s after it is made, the deadline is 700 ms, and the await comes 500 ms after the call, so the test fails if the deadline counted from the call. This is what the row says.
+  - An item past half the deadline is still read, and a deadline that is part of a second is not rounded down.
+  - The panic comes within 500 ms of a 50 ms deadline.
+
+  The `SHORT` doc ("the stream's item is due 5 s later") matches its use at `:153`.
+- No new `#[expect]` or `#[allow]`. Since f068323 there is no change to `public-items.txt`, `public-surface.txt` or `MAPPING.md` for `gotoes-testkit`.
 
 ## Findings
 
-### 1. A comment says the suite runs no writer beside its reader. It does.
-
-`crates/gotoes-testkit/tests/memory_store.rs:40-41`, added by this slice:
-
-    // The suite of Go's tests of every store needs no second thread: no case
-    // runs a writer beside its reader.
-
-This is false. `TestStreaming` (`crates/gotoes-testkit/src/contract/all_stores.rs:197-219`) spawns `write_streamed` with `tokio::spawn` at `:205` and reads the live stream beside it at `:207`. That is Go's goroutine (`internal/testutil/eventstore_test.go:247-268`), and it is the change the rows review required (finding 1 there). The suite passes on `current_thread` because the spawned writer runs while the reader awaits, which is what the doc comment of `assert_all_stores` (`all_stores.rs:45-47`) and the `MAPPING.md` row ("Runs on either flavour of the Tokio runtime: the writer task runs while the reader awaits") both say. The rows review's closing note asked the cold review to check for exactly this wording ("the doc comment there that once said 'no case runs a writer beside its reader'"). It is gone from `all_stores.rs`, but this slice wrote it again into the test that calls the suite on one thread.
-
-Fix: say what the test shows, for example that the suite runs on a current-thread runtime because `TestStreaming`'s spawned writer runs while the reader awaits.
-
-### 2. A copy of "the next item within a deadline" in `gotoes-memorystore` is neither replaced nor listed as left, so two statements are untrue.
-
-`crates/gotoes-memorystore/src/traits/tests.rs:95-97` (unchanged since b761659):
-
-    let item = tokio::time::timeout(DEADLINE, events.next())
-        .await
-        .expect("in time");
-
-`events` is an `ErrorBackoff<QueryStream, SystemClock>` (`:69-78`), a `Stream + Unpin`. The read fails when nothing comes within `DEADLINE`, so it means the same as `next_within(&mut events, DEADLINE)`. This is the same inline form the slice replaced in `gotoes-postgres` (for example `read_tests/contract_tests.rs`, `seam_tests.rs`, `selection_tests.rs`). The read is not replaced, and it is not among the copies left in `TIDY.md` "2026-12-10, slice TK2" item 3. That makes these untrue:
-- the `MAPPING.md` `next_within` row: "Replaces the copies of 'the next item of a stream within a deadline' in the tests of `gotoes-memorystore`, ...";
-- `TIDY.md:998` (finding 128 entry 6, "**Done**"): "`next_within` ... replace the copies whose meaning is the same (`TIDY.md` '2026-12-10, slice TK2' lists those left)".
-
-A smaller case has the same meaning: `crates/gotoes-client/tests/client/query.rs:310-312`, `tokio::time::timeout(Duration::from_secs(1), next_item(&mut stream)).await.expect(...)`, wraps the client's `next_item`, which now calls `next_within` with 5 s, in a second, shorter deadline. That is `next_within(&mut stream, Duration::from_secs(1))`.
-
-Fix: replace these copies, or list them under item 3 with the reason they stay.
-
-## Checked and found sound
-
-- **Public surface.** It is `assert_all_stores<F: StoreFactory>(factory: &F)` (an `async fn`), `next_within<S: Stream + Unpin + ?Sized>(&mut S, Duration) -> NextWithin<'_, S>` with `#[track_caller]`, and `NextWithin<'a, S: ?Sized>`. `NextWithin` has private fields, `#[must_use = "futures do nothing unless awaited"]`, `Future<Output = Option<S::Item>>`, an automatic `Unpin` (all its fields are `Unpin`), and a `Debug` that shows `within` and `caller` and needs no `S: Debug`. All of this matches the rows, and `public-items.txt` and `public-surface.txt` match the code. No item is outside the rows. The dependency row is true: `futures-core`, and `tokio` with `rt` and `time`, are already in `crates/gotoes-testkit/Cargo.toml`.
-- **`next_within` behaviour** (`crates/gotoes-testkit/src/next_within.rs:75-95`). It polls the stream first and makes the `Sleep` at the first poll, so `within` counts from the first poll as the row says. It panics with `within` and `Location::caller()` (file:line:column). It returns `None` at the stream's end. The tests in `next_within/tests.rs` cover a ready item, the end, a late item, the panic message, the caller's line, and `Debug`.
-- **`assert_all_stores` against Go.**
-  - `TestAddEvent`: rising sequences.
-  - `TestIdempotency`: success with the first sequence, or `EventAlreadyExists` with `seq` and `existing_seq()` equal to the first. Go checks `eventErr.Sequence` and `seq2`.
-  - `TestQueryEvents`: five IDs in order, each in namespace `query-test`.
-  - `TestQueryWithFilters`: three events, each of type `order`.
-  - `TestWaitForSequence`: Go `:217-229`. The 2 s on the first wait and the 100 ms on the wait for `seq + 1000` are in the row. `kept!(waits_wait_for_the_sequence_1000_later ...)` shows the case waits on exactly `+1000`.
-  - `TestStreaming`: Go `:233-297`.
-  - `TestExample_NewStyle`: an event with no ID, schema `example_event_v1`.
-  
-  Payload schema types and IDs match Go.
-- **The rows review's note on order** (`all_stores.rs:204-216`). The reading ends first: three reads, a stream error, the stream's end, or one 2 s deadline set by `timeout_at` from the start of the reading. Then the writer is joined within 2 s. Then a panic of the writer, then its refusal with its cause (`append stream-event-N: ...`, Go's wording), then the stream error, then the comparison. `streamed_reports_a_refused_append_with_its_cause` covers the order of the refusal. Rust's stream yields only events, each with `Seq >= 1`, so Go's `Seq > 0` filter has nothing to drop.
-- **The failure names.** Each case is named by its Go test (`all_stores_runs_each_case`).
-- **Library code outside the kit.** None changed: every other file in the diff is a test file (`*_tests.rs`, `tests.rs`, `tests/`). The renamed `gotoes-postgres` `next_if_within` keeps its meaning, and the copies changed to `gotoes_testkit::next_within` keep theirs. Their old `.expect("in time")` becomes the panic of `next_within`.
-- **Commit 1b9bb8e.** Its `Cargo.lock` diff is identical to 8e750e3's.
-- No new `#[expect]` or `#[allow]`.
+None open.
