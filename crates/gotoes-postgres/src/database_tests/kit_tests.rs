@@ -6,13 +6,16 @@
 //! `seq_ref_encoding_test.go`, `reserved_key_test.go`,
 //! `snapshot_append_test.go`).
 
+use std::future::Future;
 use std::num::NonZeroUsize;
-use std::time::Duration;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
 
-use gotoes::{EventStore, QueryOptions, Start};
+use gotoes::{Clock, EventStore, QueryOptions, Start};
 use gotoes_testkit::{
     BEHIND_CONSUMER_BOUND_BYTES, Buffer, LifecycleFactory, ManualClock, NowStart, StoreFactory,
 };
+use time::OffsetDateTime;
 use tokio_postgres::NoTls;
 
 use super::{applied_table, cluster_config, connect};
@@ -25,11 +28,67 @@ use crate::{PostgresStore, StartError};
 const CAUGHT_UP: Duration = Duration::from_secs(2);
 
 /// The store each case runs on.
-type KitStore = PostgresStore<ManualClock>;
+pub(super) type KitStore = PostgresStore<RunningClock>;
+
+/// The clock of each case's store: the suite's [`ManualClock`], moved on
+/// by the real time that has passed since the store was made. The store
+/// waits on its clock where Go waits on real time (`WaitForSequence`'s
+/// 10 ms ticker, the reader's poll of `livePollInterval`), so on the
+/// suite's clock alone, which moves only when a case moves it, those
+/// waits would never end (`TIDY.md`, "2026-12-05, slice TK1" item 8). A
+/// case that moves the suite's clock moves this one as far.
+#[derive(Debug, Clone)]
+pub(super) struct RunningClock {
+    manual: ManualClock,
+    made: Instant,
+}
+
+impl RunningClock {
+    fn new(manual: ManualClock) -> Self {
+        Self {
+            manual,
+            made: Instant::now(),
+        }
+    }
+
+    /// Ends once this clock has reached `end`.
+    async fn sleep_until(self, end: Instant) {
+        loop {
+            let left = end.saturating_duration_since(self.instant());
+            if left.is_zero() {
+                return;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(left) => {}
+                () = self.manual.sleep(left) => {}
+            }
+        }
+    }
+}
+
+impl Clock for RunningClock {
+    type Sleep = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn now(&self) -> OffsetDateTime {
+        let elapsed = time::Duration::try_from(self.made.elapsed()).unwrap_or(time::Duration::MAX);
+        self.manual.now().saturating_add(elapsed)
+    }
+
+    fn instant(&self) -> Instant {
+        self.manual.instant() + self.made.elapsed()
+    }
+
+    /// Ends once this clock has passed `duration` from now: when the real
+    /// time or a move of the suite's clock, or both together, have taken
+    /// it there. Never before.
+    fn sleep(&self, duration: Duration) -> Self::Sleep {
+        Box::pin(self.clone().sleep_until(self.instant() + duration))
+    }
+}
 
 /// New stores for the suites: each on a new table, on the clock the suite
 /// gives it, with the buffer bound of the behind-consumer contract.
-struct Postgres;
+pub(super) struct Postgres;
 
 impl Postgres {
     /// A new store on a new table, not started.
@@ -40,7 +99,7 @@ impl Postgres {
         PostgresStore::builder(cluster_config(), NoTls, table)
             .max_connections(NonZeroUsize::new(4).expect("four is not zero"))
             .build()
-            .with_clock(clock)
+            .with_clock(RunningClock::new(clock))
             .with_buffer_bytes(bound)
     }
 }
@@ -116,6 +175,15 @@ impl LifecycleFactory for Postgres {
     async fn close(&self, store: &KitStore) {
         store.close().await;
     }
+}
+
+// Go: TestAddEvent, TestIdempotency, TestQueryEvents, TestQueryWithFilters,
+// TestWaitForSequence, TestStreaming (internal/testutil/eventstore_test.go)
+// and TestExample_NewStyle (example_migration_test.go), on RunWithAllStores's
+// postgres store (internal/testutil/harness.go, PostgresStoreFactory)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_the_tests_of_every_store_then_the_store_keeps_them() {
+    gotoes_testkit::assert_all_stores(&Postgres).await;
 }
 
 // Go: TestStartPositionContract (postgresstore/start_position_test.go)
