@@ -223,3 +223,20 @@ fn given_each_failure_of_a_check_then_only_those_that_did_not_reach_the_endpoint
     };
     assert!(!is_unreachable_start(&scan));
 }
+
+// Go: isUnreachable takes the check's deadline passing while it waits for
+// a connection as unreachable; here that is the pool's own time-out.
+#[test]
+fn given_the_pools_time_out_then_the_endpoint_is_unreachable() {
+    use deadpool_postgres::{PoolError, TimeoutType};
+    for timeout in [TimeoutType::Create, TimeoutType::Wait] {
+        let error = StartError::Check {
+            table_name: table(),
+            source: ReadError::connection(
+                "checking whether table missed_events exists",
+                PoolError::Timeout(timeout),
+            ),
+        };
+        assert!(is_unreachable_start(&error), "{timeout:?}");
+    }
+}

@@ -5,6 +5,7 @@
 
 mod checkpoint_report_tests;
 mod close_tests;
+mod deferred_start_tests;
 mod erasure_tests;
 mod failure_tests;
 mod health_change_tests;
