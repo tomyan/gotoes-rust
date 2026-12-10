@@ -349,8 +349,10 @@ impl EventStore for FaultyStore {
     }
 
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), FaultyError> {
-        if self.fault == Fault::WaitReturns {
-            return Ok(());
+        match self.fault {
+            Fault::WaitReturns => return Ok(()),
+            Fault::WaitReturnsUpTo(highest) if seq.get() <= highest => return Ok(()),
+            _ => {}
         }
         self.inner
             .wait_for_sequence(seq)

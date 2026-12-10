@@ -226,7 +226,7 @@ async fn read_streamed<S: EventStore>(
     reading_ends: tokio::time::Instant,
 ) -> (Vec<Seq>, Option<String>) {
     let mut read = Vec::new();
-    while read.len() < 3 {
+    for _ in 0..3 {
         let next = poll_fn(|context| events.as_mut().poll_next(context));
         match tokio::time::timeout_at(reading_ends, next).await {
             Ok(Some(Ok(item))) => read.push(item.event.metadata.seq),

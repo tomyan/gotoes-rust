@@ -307,6 +307,7 @@ refused!(namespace_query_reads_the_fifth: Plain(Fault::StopAfter(4)), all_stores
 refused!(aggregate_type_query_refuses_ignored_filters: Plain(Fault::IgnoreFilters), all_stores::aggregate_type_query);
 refused!(waits_refuse_a_wait_that_returns_for_any_sequence: Plain(Fault::WaitReturns), all_stores::waits);
 refused!(waits_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), all_stores::waits);
+kept!(waits_wait_for_the_sequence_1000_later: Plain(Fault::WaitReturnsUpTo(1000)), all_stores::waits);
 refused!(streamed_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), all_stores::streamed);
 refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores::streamed);
 refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);
