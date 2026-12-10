@@ -9,6 +9,7 @@ use std::panic;
 use std::pin::Pin;
 use std::sync::Once;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use gotoes::Start;
 
@@ -363,4 +364,39 @@ fn streamed_reports_a_refused_append_with_its_cause() {
         failure.starts_with("contract case failed: TestStreaming: append stream-event-1: "),
         "{failure}"
     );
+}
+
+/// How long `TestStreaming` may take when it does not wait out its 2 s
+/// reading deadline: its writer appends within about 80 ms and a store
+/// that keeps the case delivers each event at once. Chosen: half the
+/// deadline, so a reading that waits it out fails.
+const STREAMED_BOUND: Duration = Duration::from_secs(1);
+
+// Not in Go: the port's reading ends at three events, not at its deadline.
+#[test]
+fn streamed_on_a_store_that_keeps_it_ends_at_the_third_event() {
+    let began = Instant::now();
+
+    let failure = failure(Plain::new(Fault::Nothing), |factory| {
+        Box::pin(all_stores::streamed(factory))
+    });
+
+    assert_eq!(failure, None);
+    let took = began.elapsed();
+    assert!(took < STREAMED_BOUND, "took {took:?}");
+}
+
+// Not in Go: the port's reading ends when the writer fails, not at its
+// deadline.
+#[test]
+fn streamed_reports_a_refused_append_without_waiting_out_its_deadline() {
+    let began = Instant::now();
+
+    let failure = failure(Plain::new(Fault::Refuse("stream-event-1")), |factory| {
+        Box::pin(all_stores::streamed(factory))
+    });
+
+    assert!(failure.is_some(), "the case failed");
+    let took = began.elapsed();
+    assert!(took < STREAMED_BOUND, "took {took:?}");
 }
