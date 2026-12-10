@@ -1,6 +1,6 @@
 //! The quotes' payloads and keys, which the Go harness writes the same.
 
-use super::{QuoteReceived, batch, primer, quote};
+use super::{QuoteReceived, batch, quote};
 
 #[test]
 fn given_a_quote_number_then_its_json_is_the_text_the_go_harness_appends() {
@@ -15,16 +15,16 @@ fn given_a_quote_number_then_its_json_is_the_text_the_go_harness_appends() {
 fn given_numbers_in_turn_then_the_carriers_and_prices_go_round() {
     let carriers: Vec<_> = (0..4).map(|n| QuoteReceived::numbered(n).carrier).collect();
     assert_eq!(carriers, ["acme", "swift", "parcelco", "acme"]);
-    let prices: Vec<_> = [0, 1, 135, 5_001]
+    let prices: Vec<_> = [0, 1, 135, 136, 5_001]
         .into_iter()
         .map(|n| QuoteReceived::numbered(n).price_pence)
         .collect();
-    // 135 * 37 = 4995; 5001 is 1 again once taken modulo 5000.
-    assert_eq!(prices, [1_000, 1_037, 5_995, 1_037]);
+    // 135 * 37 = 4995 and 136 * 37 = 5032; 5001 * 37 = 185037.
+    assert_eq!(prices, [1_000, 1_037, 5_995, 1_032, 1_037]);
 }
 
 #[test]
-fn given_a_number_then_the_quote_and_the_primer_name_their_deliveries() {
+fn given_a_number_then_the_quote_names_its_delivery() {
     let measured = quote(12);
     assert_eq!(
         (
@@ -37,12 +37,6 @@ fn given_a_number_then_the_quote_and_the_primer_name_their_deliveries() {
         ("delivery", "delivery-12", Some("quotes"), None, None)
     );
     assert_eq!(measured.payload, QuoteReceived::numbered(12));
-    let opening = primer(3);
-    assert_eq!(
-        (opening.aggregate_id.as_str(), opening.namespace.as_deref()),
-        ("primer-3", Some("quotes"))
-    );
-    assert_eq!(opening.payload, QuoteReceived::numbered(3));
 }
 
 #[test]

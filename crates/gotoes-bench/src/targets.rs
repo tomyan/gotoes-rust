@@ -15,6 +15,9 @@ use tokio_postgres::{Config, NoTls};
 
 use crate::error::BenchError;
 
+#[cfg(test)]
+mod tests;
+
 /// The tables made in this process so far, which numbers the next.
 static TABLES: AtomicUsize = AtomicUsize::new(0);
 

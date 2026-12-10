@@ -38,7 +38,7 @@ func numbered(n int) QuoteReceived {
 		QuoteID:            fmt.Sprintf("quote-%d", n),
 		Carrier:            carriers[n%len(carriers)],
 		Service:            "next-day",
-		PricePence:         1000 + uint32((n%5000)*37)%5000,
+		PricePence:         1000 + uint32((n*37)%5000),
 		Currency:           "GBP",
 		CollectionPostcode: "LS1 4AP",
 		DeliveryPostcode:   "M1 1AE",
@@ -59,14 +59,6 @@ func quoteParams(n int) gotoes.EventParams {
 		AggregateID:   fmt.Sprintf("delivery-%d", n),
 		Payload:       numbered(n),
 	}
-}
-
-// primerParams are the parameters of the nth quote appended to open the
-// live streams, for delivery primer-n, which no measurement counts.
-func primerParams(n int) gotoes.EventParams {
-	params := quoteParams(n)
-	params.AggregateID = fmt.Sprintf("primer-%d", n)
-	return params
 }
 
 // rawParams are params with the payload encoded, as the HTTP client takes

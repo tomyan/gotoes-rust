@@ -2,9 +2,15 @@
 //! after each append, so that a test can tell which span the harness
 //! times.
 
+use std::future::poll_fn;
+use std::pin::{Pin, pin};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use gotoes::{Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq};
+use futures_core::Stream;
+use gotoes::{
+    Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent,
+};
 use gotoes_memorystore::MemoryStore;
 
 /// A started memory store whose appends wait `before` the append is made
@@ -65,11 +71,6 @@ impl EventStore for Delayed {
 /// The ids of the deliveries `store` holds, in order: what each event
 /// appended to it was for.
 pub(crate) async fn deliveries(store: &impl EventStore) -> Vec<String> {
-    use std::future::poll_fn;
-    use std::pin::pin;
-
-    use futures_core::Stream;
-
     let mut events = pin!(
         store
             .query_events(Vec::new(), QueryOptions::default())
@@ -81,4 +82,68 @@ pub(crate) async fn deliveries(store: &impl EventStore) -> Vec<String> {
         ids.push(event.event.metadata.aggregate_id);
     }
     ids
+}
+
+/// A started memory store whose streams yield each event twice.
+pub(crate) struct Doubled(MemoryStore);
+
+impl Doubled {
+    /// A new started memory store, wrapped.
+    pub(crate) fn new() -> Self {
+        Self(Delayed::new(Duration::ZERO, Duration::ZERO).inner)
+    }
+}
+
+type MemoryError = <MemoryStore as EventStore>::Error;
+
+/// A memory store's stream, each event given twice.
+pub(crate) struct Twice {
+    inner: Pin<Box<<MemoryStore as EventStore>::EventStream>>,
+    again: Option<StreamEvent>,
+}
+
+impl Stream for Twice {
+    type Item = Result<StreamEvent, MemoryError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if let Some(event) = self.again.take() {
+            return Poll::Ready(Some(Ok(event)));
+        }
+        let polled = self.inner.as_mut().poll_next(context);
+        if let Poll::Ready(Some(Ok(event))) = &polled {
+            self.again = Some(event.clone());
+        }
+        polled
+    }
+}
+
+impl EventStore for Doubled {
+    type Error = MemoryError;
+    type EventStream = Twice;
+
+    async fn add_event<P>(&self, params: EventParams<P>) -> Result<Seq, Self::Error>
+    where
+        P: Payload + Send + 'static,
+    {
+        self.0.add_event(params).await
+    }
+
+    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Self::Error> {
+        self.0.add_event_batch(batch).await
+    }
+
+    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> Self::EventStream {
+        Twice {
+            inner: Box::pin(self.0.query_events(filters, options).await),
+            again: None,
+        }
+    }
+
+    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Self::Error> {
+        self.0.event_by_seq(seq).await
+    }
+
+    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Self::Error> {
+        self.0.wait_for_sequence(seq).await
+    }
 }

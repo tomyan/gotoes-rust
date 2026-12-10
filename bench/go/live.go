@@ -13,17 +13,15 @@ import (
 // its stream yields an event. No event is appended until every stream's
 // query has returned, so has fixed where it starts (through the sse
 // handler, once the response's headers are read; the long-polling client
-// asks for nothing before its first Next, so its reader reports at once).
-// The streams are then known to be live once each has delivered a primer;
-// only then are the measured events appended, one at a time, each once every
-// stream has delivered the one before.
+// asks for nothing before its first Next, so its reader reports at once,
+// and it starts after sequence 0, so it delivers every event appended).
+// Every stream must then deliver every event appended. The events are
+// appended one at a time, each once every stream has delivered the one
+// before.
 
 const (
-	// openDeadline is how long the streams have to open.
+	// openDeadline is how long the streams' queries have to return.
 	openDeadline = 10 * time.Second
-	// primerWait is how long each primer is waited for before another is
-	// appended.
-	primerWait = 100 * time.Millisecond
 	// deliveryDeadline is how long every stream has to deliver an event.
 	deliveryDeadline = 5 * time.Second
 	// livePause is the wait before each append of a live case, which gives
@@ -65,14 +63,13 @@ func measureLive(ctx context.Context, t target, streams, warmup, count int) (del
 	for stream := 0; stream < streams; stream++ {
 		go t.read(ctx, stream, arrivals)
 	}
-	opened, err := open(ctx, t, arrivals, streams)
-	if err != nil {
+	if err := queried(arrivals, streams, time.Now().Add(openDeadline)); err != nil {
 		return deliveries{}, err
 	}
 	var result deliveries
 	for n := 0; n < warmup+count; n++ {
 		time.Sleep(livePause)
-		samples, err := deliver(ctx, t, arrivals, streams, opened, n)
+		samples, err := deliver(ctx, t, arrivals, streams, n)
 		if err != nil {
 			return deliveries{}, err
 		}
@@ -88,46 +85,9 @@ func measureLive(ctx context.Context, t target, streams, warmup, count int) (del
 	return result, nil
 }
 
-// open appends primers until every stream has delivered one, and returns
-// the sequence of the last primer appended.
-func open(ctx context.Context, t target, arrivals <-chan arrival, streams int) (int64, error) {
-	deadline := time.Now().Add(openDeadline)
-	if err := queried(arrivals, streams, deadline); err != nil {
-		return 0, err
-	}
-	opened := make([]bool, streams)
-	for n := 0; ; n++ {
-		last, err := t.single(ctx, primerParams(n))
-		if err != nil {
-			return 0, fmt.Errorf("a primer's append failed: %w", err)
-		}
-		wait := time.Now().Add(primerWait)
-		for !all(opened) {
-			a, ok := nextArrival(arrivals, wait)
-			if !ok {
-				break
-			}
-			if a.err != nil {
-				return 0, a.err
-			}
-			if a.opened {
-				return 0, fmt.Errorf("stream %d opened twice", a.stream)
-			}
-			opened[a.stream] = true
-		}
-		if all(opened) {
-			return last, nil
-		}
-		if !time.Now().Before(deadline) {
-			return 0, fmt.Errorf("the live streams did not open within %s", openDeadline)
-		}
-	}
-}
-
 // deliver appends quote n and returns, for each stream, the time from the
-// append's return to the event's arrival. Primers, at or below opened, are
-// passed over.
-func deliver(ctx context.Context, t target, arrivals <-chan arrival, streams int, opened int64, n int) ([]int64, error) {
+// append's return to the event's arrival.
+func deliver(ctx context.Context, t target, arrivals <-chan arrival, streams int, n int) ([]int64, error) {
 	params := quoteParams(n)
 	seq, err := t.single(ctx, params)
 	returned := time.Now()
@@ -146,10 +106,7 @@ func deliver(ctx context.Context, t target, arrivals <-chan arrival, streams int
 			return nil, a.err
 		}
 		if a.opened {
-			return nil, fmt.Errorf("stream %d opened twice", a.stream)
-		}
-		if a.seq <= opened {
-			continue
+			return nil, fmt.Errorf("stream %d reported its opening twice", a.stream)
 		}
 		if a.seq != seq || delivered[a.stream] {
 			return nil, fmt.Errorf("stream %d delivered sequence %d while sequence %d was awaited", a.stream, a.seq, seq)
@@ -172,8 +129,8 @@ func queried(arrivals <-chan arrival, streams int, deadline time.Time) error {
 		if a.err != nil {
 			return a.err
 		}
-		if !a.opened || opened[a.stream] {
-			return fmt.Errorf("stream %d yielded before any append", a.stream)
+		if !a.opened {
+			return fmt.Errorf("stream %d delivered sequence %d before any append", a.stream, a.seq)
 		}
 		opened[a.stream] = true
 	}

@@ -5,9 +5,8 @@
 //! Each stream is read by a task of its own, which takes the time as soon
 //! as its stream yields an event. No event is appended until every
 //! stream's query has returned, so has fixed where it starts (through the
-//! client, once the server's start frame is read). The streams are then
-//! known to be live once each has delivered an event appended after that
-//! (a primer); only then are the measured events appended, one at a time,
+//! client, once the server's start frame is read); every stream must then
+//! deliver every event appended. The events are appended one at a time,
 //! each once every stream has delivered the one before.
 
 use std::future::poll_fn;
@@ -21,23 +20,18 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout_at;
 
 use crate::error::BenchError;
-use crate::quote::{NAMESPACE, primer, quote};
+use crate::quote::{NAMESPACE, quote};
 use crate::stats::signed_nanos;
 
 #[cfg(test)]
 mod tests;
 
-/// How long the streams have to open and then to deliver a primer. A local
-/// store opens a stream in milliseconds; ten seconds means one will not.
+/// How long the streams' queries have to return. A local store opens a
+/// stream in milliseconds; ten seconds means one will not.
 const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 
-/// How long each primer is waited for before another is appended; 100 ms
-/// is far above a local delivery. The streams are open before the first,
-/// so each delivers it; the next primers are there in case one does not.
-const PRIMER_WAIT: Duration = Duration::from_millis(100);
-
-/// How long every stream has to deliver a measured event. Deliveries here
-/// take microseconds to milliseconds; five seconds means one was lost.
+/// How long every stream has to deliver an event. Deliveries here take
+/// microseconds to milliseconds; five seconds means one was lost.
 const DELIVERY_DEADLINE: Duration = Duration::from_secs(5);
 
 /// The samples of a live case, in nanoseconds from an append's return.
@@ -83,14 +77,14 @@ pub(crate) async fn measure_live<S: EventStore + 'static>(
         .collect();
     drop(sender);
     let measured = async {
-        let opened = open(&*store, &mut arrivals, streams).await?;
+        queried(&mut arrivals, streams).await?;
         let mut deliveries = Deliveries {
             each: Vec::new(),
             last: Vec::new(),
         };
         for n in 0..warmup + count {
             tokio::time::sleep(pause).await;
-            let samples = deliver(&*store, &mut arrivals, streams, opened, n).await?;
+            let samples = deliver(&*store, &mut arrivals, streams, n).await?;
             if n >= warmup {
                 deliveries
                     .last
@@ -123,19 +117,26 @@ async fn read<S: EventStore>(store: Arc<S>, stream: usize, sender: UnboundedSend
     if sender.send(opened).is_err() {
         return;
     }
-    loop {
+    let failure = loop {
         let item = poll_fn(|context| events.as_mut().poll_next(context)).await;
         let at = Instant::now();
-        let what = match item {
-            Some(Ok(event)) => Ok(Yielded::Event(event.event.metadata.seq)),
-            Some(Err(error)) => Err(format!("stream {stream} failed: {error}")),
-            None => Err(format!("stream {stream} ended")),
+        let seq = match item {
+            Some(Ok(event)) => event.event.metadata.seq,
+            Some(Err(error)) => break format!("stream {stream} failed: {error}"),
+            None => break format!("stream {stream} ended"),
         };
-        let ended = what.is_err();
-        if sender.send(Arrival { stream, what, at }).is_err() || ended {
+        let what = Ok(Yielded::Event(seq));
+        if sender.send(Arrival { stream, what, at }).is_err() {
             return;
         }
-    }
+    };
+    let what = Err(failure);
+    // Nothing is left to tell when the receiver has gone.
+    let _ = sender.send(Arrival {
+        stream,
+        what,
+        at: Instant::now(),
+    });
 }
 
 /// The sequence of the event `arrival` reports, or why it reports none.
@@ -143,7 +144,7 @@ fn event_seq(arrival: Arrival) -> Result<Seq, BenchError> {
     match arrival.what.map_err(BenchError::new)? {
         Yielded::Event(seq) => Ok(seq),
         Yielded::Opened => Err(BenchError::new(format!(
-            "stream {} opened twice",
+            "stream {} reported its opening twice",
             arrival.stream
         ))),
     }
@@ -154,8 +155,8 @@ fn event_seq(arrival: Arrival) -> Result<Seq, BenchError> {
 async fn queried(
     arrivals: &mut UnboundedReceiver<Arrival>,
     streams: usize,
-    deadline: Instant,
 ) -> Result<(), BenchError> {
+    let deadline = Instant::now() + OPEN_DEADLINE;
     let mut opened = vec![false; streams];
     while !opened.iter().all(|&open| open) {
         let Some(arrival) = next_arrival(arrivals, deadline).await? else {
@@ -165,10 +166,10 @@ async fn queried(
         };
         let stream = arrival.stream;
         match arrival.what.map_err(BenchError::new)? {
-            Yielded::Opened if !opened[stream] => opened[stream] = true,
-            _ => {
+            Yielded::Opened => opened[stream] = true,
+            Yielded::Event(seq) => {
                 return Err(BenchError::new(format!(
-                    "stream {stream} yielded before any append"
+                    "stream {stream} delivered sequence {seq} before any append"
                 )));
             }
         }
@@ -176,51 +177,12 @@ async fn queried(
     Ok(())
 }
 
-/// Waits until every one of `streams` is open, then appends primers until
-/// each has delivered one, and returns the sequence of the last primer
-/// appended.
-async fn open<S: EventStore>(
-    store: &S,
-    arrivals: &mut UnboundedReceiver<Arrival>,
-    streams: usize,
-) -> Result<Seq, BenchError> {
-    let deadline = Instant::now() + OPEN_DEADLINE;
-    queried(arrivals, streams, deadline).await?;
-    let mut opened = vec![false; streams];
-    for n in 0.. {
-        let last = store
-            .add_event(primer(n))
-            .await
-            .map_err(|error| BenchError::new(format!("a primer's append failed: {error}")))?;
-        let wait = Instant::now() + PRIMER_WAIT;
-        while !opened.iter().all(|&open| open) {
-            let Some(arrival) = next_arrival(arrivals, wait).await? else {
-                break;
-            };
-            let stream = arrival.stream;
-            event_seq(arrival)?;
-            opened[stream] = true;
-        }
-        if opened.iter().all(|&open| open) {
-            return Ok(last);
-        }
-        if Instant::now() >= deadline {
-            return Err(BenchError::new(format!(
-                "the live streams did not open within {OPEN_DEADLINE:?}"
-            )));
-        }
-    }
-    Err(BenchError::new("the primers ran out of numbers"))
-}
-
 /// Appends quote `n` and returns, for each of `streams`, the time from
-/// the append's return to the event's arrival. Primers, which are at or
-/// below `opened`, are passed over.
+/// the append's return to the event's arrival.
 async fn deliver<S: EventStore>(
     store: &S,
     arrivals: &mut UnboundedReceiver<Arrival>,
     streams: usize,
-    opened: Seq,
     n: usize,
 ) -> Result<Vec<i64>, BenchError> {
     let appended = store.add_event(quote(n)).await;
@@ -237,9 +199,6 @@ async fn deliver<S: EventStore>(
         };
         let (stream, at) = (arrival.stream, arrival.at);
         let got = event_seq(arrival)?;
-        if got <= opened {
-            continue;
-        }
         if got != seq || delivered[stream] {
             return Err(BenchError::new(format!(
                 "stream {stream} delivered sequence {got} while sequence {seq} was awaited"

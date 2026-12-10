@@ -60,13 +60,13 @@ func TestQuoteJSONIsTheRustHarnessText(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("got %s", data)
 	}
-	prices := [4]uint32{numbered(0).PricePence, numbered(1).PricePence, numbered(135).PricePence, numbered(5001).PricePence}
-	if prices != [4]uint32{1000, 1037, 5995, 1037} {
+	prices := [5]uint32{numbered(0).PricePence, numbered(1).PricePence, numbered(135).PricePence, numbered(136).PricePence, numbered(5001).PricePence}
+	if prices != [5]uint32{1000, 1037, 5995, 1032, 1037} {
 		t.Errorf("prices %v", prices)
 	}
-	params := primerParams(3)
-	if params.AggregateID != "primer-3" || params.Namespace != "quotes" || params.AggregateType != "delivery" {
-		t.Errorf("primer %+v", params)
+	params := quoteParams(12)
+	if params.AggregateID != "delivery-12" || params.Namespace != "quotes" || params.AggregateType != "delivery" {
+		t.Errorf("quote %+v", params)
 	}
 	if batch := batchParams(20, 10); len(batch.Events) != 10 || batch.Events[0].AggregateID != "delivery-20" {
 		t.Errorf("batch %+v", batch)
