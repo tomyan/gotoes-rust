@@ -1,0 +1,28 @@
+[package]
+name = "gotoes-bench"
+version = "0.0.0"
+description = "GoToES latency measurements: append and live-delivery latency of the stores, embedded and through the server (PLAN.md phase H). Run by hand."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "gotoes-bench"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+futures-core = { workspace = true }
+gotoes = { path = "../gotoes", version = "0.0.0" }
+gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
+gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
+gotoes-postgres = { path = "../gotoes-postgres", version = "0.0.0" }
+gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-postgres = { workspace = true }

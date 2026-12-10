@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Runs the Go and Rust harnesses ROUNDS times each (default 3), alternately,
+# Go first, each round on a cluster of its own started by bench/start-postgres,
+# and writes every line to OUT (default a new file under /tmp). Builds both
+# first, the Rust harness in the release profile. Needs the Go checkout of
+# bench/go/go.mod's replace.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+rounds="${ROUNDS:-3}"
+out="${1:-$(mktemp /tmp/gotoes-bench.XXXXXX.jsonl)}"
+CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo build --release -p gotoes-bench --quiet
+go_bin=$(mktemp /tmp/benchlatency.XXXXXX)
+(cd bench/go && go build -o "$go_bin" .)
+: > "$out"
+for round in $(seq 1 "$rounds"); do
+  for harness in go rust; do
+    dir=$(bench/start-postgres)
+    if [ "$harness" = go ]; then
+      cmd=("$go_bin" -postgres-host "$dir")
+    else
+      cmd=(target/release/gotoes-bench --postgres-host "$dir")
+    fi
+    echo "round $round: $harness" >&2
+    if ! "${cmd[@]}" | sed "s/^{/{\"round\":$round,/" >> "$out"; then
+      bench/stop-postgres "$dir"
+      echo "run: the $harness harness failed in round $round" >&2
+      exit 1
+    fi
+    bench/stop-postgres "$dir"
+  done
+done
+rm -f "$go_bin"
+echo "$out"

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Starts a throwaway PostgreSQL 16 cluster for the latency measurements, the
+# way scripts/test-postgres starts the test run's: initdb with --no-sync, a
+# Unix socket only (no TCP), fsync=off, trust authentication, the postgres
+# user (as root, the cluster is made and run by the postgres user through
+# su). Prints the socket directory; stop it with bench/stop-postgres DIR.
+# PG_BIN names the directory of initdb and pg_ctl
+# (default /usr/lib/postgresql/16/bin).
+set -euo pipefail
+
+bin="${PG_BIN:-/usr/lib/postgresql/16/bin}"
+dir=$(mktemp -d /tmp/gotoes-bench-pg.XXXXXX)
+as_owner() {
+  if [ "$(id -u)" = 0 ]; then su postgres -s /bin/bash -c "$1"; else bash -c "$1"; fi
+}
+if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
+# The deadlines are scripts/test-postgres's: 10 s for initdb and 5 s for the
+# start, far above the 0.9 s slice E0 measured.
+as_owner "timeout 10 '$bin/initdb' -D '$dir/data' -U postgres --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1" \
+  || { cat "$dir/initdb.log" >&2; rm -rf "$dir"; exit 1; }
+as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k '$dir' -p 5432 -c listen_addresses='' -c fsync=off\" start > /dev/null" \
+  || { cat "$dir/server.log" >&2; as_owner "'$bin/pg_ctl' -D '$dir/data' -m immediate -w -t 5 stop" > /dev/null 2>&1 || true; rm -rf "$dir"; exit 1; }
+echo "$dir"

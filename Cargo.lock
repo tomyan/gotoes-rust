@@ -310,6 +310,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotoes-bench"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "futures-core",
+ "gotoes",
+ "gotoes-client",
+ "gotoes-memorystore",
+ "gotoes-postgres",
+ "gotoes-server",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "gotoes-client"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stops the cluster bench/start-postgres started in DIR, and deletes DIR.
+set -euo pipefail
+dir="${1:?usage: bench/stop-postgres DIR}"
+bin="${PG_BIN:-/usr/lib/postgresql/16/bin}"
+case "$dir" in /tmp/gotoes-bench-pg.*) ;; *) echo "stop-postgres: $dir is not a cluster bench/start-postgres made" >&2; exit 1 ;; esac
+if [ "$(id -u)" = 0 ]; then
+  su postgres -s /bin/bash -c "'$bin/pg_ctl' -D '$dir/data' -m fast -w -t 10 stop" > /dev/null
+else
+  "$bin/pg_ctl" -D "$dir/data" -m fast -w -t 10 stop > /dev/null
+fi
+rm -rf "$dir"
