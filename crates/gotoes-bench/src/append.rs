@@ -21,9 +21,9 @@ mod tests;
 ///
 /// The events are made before the clock starts, so a sample is the call
 /// alone. Each call has the deadline
-/// [`CALL_DEADLINE`](crate::deadline::CALL_DEADLINE): its timer is made
-/// before the clock starts, and Tokio registers it the first time the call
-/// waits, which is inside the span timed. Each call must return as many
+/// [`CALL_DEADLINE`](crate::deadline::CALL_DEADLINE): its deadline is set
+/// before the clock starts, and Tokio makes and registers its timer the
+/// first time the call waits, which is inside the span timed. Each call must return as many
 /// sequences as it appended, each above the last sequence returned before
 /// it; otherwise the measurement fails, as it does at the first error.
 pub(crate) async fn measure_appends<S: EventStore>(
