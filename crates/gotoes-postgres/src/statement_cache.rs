@@ -18,12 +18,13 @@
 mod tests;
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use tokio_postgres::Statement;
 use tokio_postgres::types::Type;
 
 use crate::ConnectionSource;
+use crate::sync::locked;
 
 /// How many statement shapes the store keeps prepared. Go:
 /// `maxPreparedAppendShapes`, which Go says is chosen, not measured:
@@ -75,7 +76,7 @@ impl AppendStatementCache {
     /// Makes the shape the most recently used, and returns the shape
     /// evicted to keep the bound, if one is.
     fn record_use(&self, text: &str, types: &[Type]) -> Option<Shape> {
-        let mut shapes = self.shapes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shapes = locked(&self.shapes);
         let used = match shapes
             .iter()
             .position(|shape| shape.text == text && shape.types == types)

@@ -14,10 +14,12 @@ mod error;
 mod tests;
 
 use std::future::Future;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use gotoes::Seq;
+
+use crate::sync::locked;
 
 pub(crate) use error::{CheckpointError, ClassifyFailure, WatermarkLoadError};
 
@@ -159,7 +161,7 @@ impl PersistedWatermark {
     /// The cache, locked. Nothing under the lock can leave it half
     /// written, so a lock poisoned by a panic elsewhere is used as it is.
     fn state(&self) -> MutexGuard<'_, Cached> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.state)
     }
 }
 

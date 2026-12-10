@@ -16,6 +16,7 @@ use super::evaluate::{evaluate_health, next_threshold_crossing};
 use super::inputs::{HealthInputs, Phase, ProblemKind, WriteSource};
 use crate::ReaderFailure;
 use crate::reader_problem::Timestamp;
+use crate::sync::locked;
 
 /// What the lock guards.
 #[derive(Debug)]
@@ -89,7 +90,7 @@ impl HealthTracker {
     /// The lock; a poisoned one is used as it stands, since each change
     /// under it leaves the inputs whole.
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.state)
     }
 
     /// Dates the store's building at `created_at`, read from the clock a

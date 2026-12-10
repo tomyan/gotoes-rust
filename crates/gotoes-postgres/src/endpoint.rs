@@ -10,13 +10,14 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use crate::error::primary::{Down, PrimaryUnavailable, Purpose};
 use crate::reader_problem::Timestamp;
+use crate::sync::locked;
 use crate::{StartError, TableName};
 
 pub(crate) use reach::is_unreachable_start;
@@ -54,12 +55,6 @@ impl Default for Endpoint {
             check: Mutex::default(),
         }
     }
-}
-
-/// A lock whose holder changes one value with no `await`; a poisoned one
-/// is used as it stands.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Endpoint {

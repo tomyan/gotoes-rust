@@ -7,7 +7,7 @@
 //! (`store/reader.rs`).
 
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
 use gotoes::{EventMetadata, Seq};
 use tokio::sync::watch;
@@ -16,6 +16,7 @@ use crate::buffer::event_buffer::BufferEntry;
 use crate::buffer::reader_buffer::{BufferRead, ReaderBuffer};
 use crate::buffer::stats::BufferStats;
 use crate::error::read::ReadFailure;
+use crate::sync::locked;
 use crate::{ReadError, TableName};
 
 #[cfg(test)]
@@ -101,7 +102,7 @@ impl SharedReader {
     /// The lock. A poisoned lock is used as it stands: each change under it
     /// is one call of the buffer's, which leaves it whole.
     fn lock(&self) -> MutexGuard<'_, Guarded> {
-        self.guarded.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.guarded)
     }
 
     /// The watermark. Go: `current`.

@@ -4,7 +4,9 @@
 //! their own (`deliverReports`, `deliverChanges`) at commit d9c89c7.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
+
+use crate::sync::locked;
 
 /// A callback, shared so that a call keeps the one it began with when
 /// another is set meanwhile.
@@ -37,11 +39,7 @@ impl<T> Default for Handler<T> {
 impl<T> fmt::Debug for Handler<T> {
     /// Whether a callback is set; a closure has nothing more to show.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let set = self
-            .callback
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
+        let set = locked(&self.callback).is_some();
         formatter.write_str(if set { "set" } else { "none" })
     }
 }
@@ -50,7 +48,7 @@ impl<T: Send + 'static> Handler<T> {
     /// Sets `handler`, in place of the one before.
     pub(crate) fn set(&self, handler: impl FnMut(T) + Send + 'static) {
         let callback: Callback<T> = Arc::new(Mutex::new(Box::new(handler)));
-        *self.callback.lock().unwrap_or_else(PoisonError::into_inner) = Some(callback);
+        *locked(&self.callback) = Some(callback);
     }
 
     /// Calls the handler with `value` on a thread of the blocking pool and
@@ -62,16 +60,12 @@ impl<T: Send + 'static> Handler<T> {
     /// dropped while it waits for its turn makes no call.
     pub(crate) async fn call(&self, value: T) {
         let _turn = self.turn.lock().await;
-        let callback = self
-            .callback
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let callback = locked(&self.callback).clone();
         let Some(callback) = callback else {
             return;
         };
         let call = tokio::task::spawn_blocking(move || {
-            let mut handler = callback.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut handler = locked(&callback);
             handler(value);
         });
         // A panic in the handler ends the call: there is nobody to report it

@@ -4,7 +4,7 @@
 //! `Store.BufferStats` (`shared_reader.go`) at commit d9c89c7.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use gotoes::Seq;
 use tokio::sync::watch;
@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 
 use super::{Shared, Store};
 use crate::shared_reader::SharedReader;
+use crate::sync::locked;
 use crate::{BufferStats, StartError};
 
 /// Where the live half is. Go: `store.Lifecycle`'s state and `reader`.
@@ -93,12 +94,6 @@ fn startable_in(stage: &Stage) -> Result<(), StartError> {
         Stage::Started(_) => Err(StartError::AlreadyStarted),
         Stage::Closed(_) => Err(StartError::Closed),
     }
-}
-
-/// A lock whose holder changes one value with no `await`; a poisoned one
-/// is used as it stands.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Live {

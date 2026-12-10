@@ -83,6 +83,7 @@ mod shared_reader;
 mod statement_cache;
 mod store;
 mod store_stream;
+mod sync;
 mod system;
 mod table_name;
 mod ticker;
