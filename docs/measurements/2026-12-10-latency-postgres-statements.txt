@@ -1,0 +1,31 @@
+Server-side durations of the statements on the append-100 case's table, from PostgreSQL's log with
+log_min_duration_statement = 0, one run of each harness with --appends 300 --deliveries 1 --warmup 10
+(Go: -appends 300 -deliveries 1 -warmup 10), on a cluster from bench/start-postgres each. Phase, statement
+kind (its first keyword), count, median and total in milliseconds.
+
+go (bench_go_3802_2)
+  execute   WITH      310  median   4.715  total   1649.9
+  bind      SELECT    925  median   0.099  total    100.5
+  execute   SELECT    925  median   0.065  total     96.9
+  parse     SELECT    925  median   0.062  total     64.2
+  bind      WITH      310  median   0.089  total     38.8
+  statement INSERT    198  median   0.060  total     15.2
+  statement -           6  median   0.060  total      5.0
+  parse     INSERT     32  median   0.096  total      3.0
+  execute   INSERT     32  median   0.081  total      2.8
+  parse     WITH        2  median   1.179  total      2.4
+  bind      INSERT     32  median   0.044  total      1.5
+  statement LISTEN      1  median   0.120  total      0.1
+
+rust (bench_rust_3888_2)
+  execute   WITH      310  median   5.293  total   1668.0
+  execute   SELECT    933  median   0.045  total     89.6
+  bind      SELECT    933  median   0.062  total     59.9
+  bind      WITH      310  median   0.098  total     38.9
+  parse     SELECT    933  median   0.033  total     32.6
+  statement -           3  median   0.068  total      3.4
+  parse     WITH        2  median   1.157  total      2.3
+  parse     INSERT     30  median   0.060  total      2.0
+  execute   INSERT     30  median   0.059  total      1.8
+  bind      INSERT     30  median   0.031  total      0.9
+  statement LISTEN      1  median   0.051  total      0.1
