@@ -66,7 +66,7 @@ The CI job `deep` has a time limit of 60 minutes (30 until slice E3, 2026-12-05)
 
   Only a `factory:` commit may change the gate's own files: `scripts/`, `.github/`, `.config/`, `.cargo/`, `.claude/`, `deny.toml`, `rust-toolchain.toml`, a `clippy.toml` or `rustfmt.toml` in any directory, and the `[workspace.lints]` table of the root `Cargo.toml`. These are the ways found so far in which a commit of another kind could loosen the checks it runs under; the list is not proven complete.
 
-- **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace.
+- **Mutation gate** (`scripts/mutation-gate`). `cargo mutants` edits each changed function in turn (replaces a body with a default, flips an operator, swaps a comparison) and runs the tests. Any mutant the tests accept fails the gate. Every week CI mutates the whole workspace. The gate builds with the `mutants` profile (`Cargo.toml`): the dev profile without debug information, about 12% faster (2026-12-10). On a four-processor machine the gate runs two mutants at a time, each a rebuild of 15 to 20 s and about 13 s of tests; testing a mutant with its own crate's tests only was measured on slice E8's 158 mutants and saved nothing (38 minutes against 35), so it was not adopted.
 
 ### Tests that need PostgreSQL
 

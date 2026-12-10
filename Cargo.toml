@@ -52,3 +52,11 @@ print_stderr = "warn"
 # A relaxed lint names its reason where it applies.
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
+
+# The mutation gate's builds (scripts/mutation-gate, --profile mutants): the
+# dev profile without debug information, which made the gate about 12% faster
+# on slice E8's mutants (440 s to 389 s for one sixth of them, 2026-12-10).
+# The code and the tests are the same; only backtraces lose line numbers.
+[profile.mutants]
+inherits = "dev"
+debug = 0
