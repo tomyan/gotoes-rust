@@ -182,18 +182,23 @@ async fn given_an_item_due_1_ms_before_the_deadline_then_it_is_read() {
     assert_eq!(next_within(&mut stream, WITHIN).await, Some(7));
 }
 
-/// A stream whose one item is ready once its sleep has ended, then ends:
-/// on the paused clock, an item ready at the very instant its sleep ends.
-struct DueIn(Option<Pin<Box<tokio::time::Sleep>>>);
+/// A stream whose one item is ready once the clock has reached the instant
+/// it holds, then ends. It reads the clock when polled and registers no
+/// timer of its own, so that whether it is ready at the deadline does not
+/// depend on which of two timers due at one instant Tokio fires first:
+/// the deadline's wake polls it.
+struct DueAt(Option<tokio::time::Instant>);
 
-impl Stream for DueIn {
+impl Stream for DueAt {
     type Item = u32;
 
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<u32>> {
-        let Some(sleep) = self.0.as_mut() else {
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u32>> {
+        let Some(due) = self.0 else {
             return Poll::Ready(None);
         };
-        std::task::ready!(sleep.as_mut().poll(context));
+        if tokio::time::Instant::now() < due {
+            return Poll::Pending;
+        }
         self.0 = None;
         Poll::Ready(Some(7))
     }
@@ -204,7 +209,7 @@ impl Stream for DueIn {
 /// `tokio::time::timeout` polls its future first.
 #[tokio::test(start_paused = true)]
 async fn given_an_item_ready_exactly_at_the_deadline_then_it_is_read() {
-    let mut stream = DueIn(Some(Box::pin(tokio::time::sleep(WITHIN))));
+    let mut stream = DueAt(Some(tokio::time::Instant::now() + WITHIN));
 
     assert_eq!(next_within(&mut stream, WITHIN).await, Some(7));
 }
