@@ -150,11 +150,11 @@ fn write_starting(failure: &ReadFailure, formatter: &mut fmt::Formatter<'_>) -> 
             table_name,
             step,
             source,
-        } => write!(formatter, "{step} of {table_name}: {source}"),
+        } => super::start::write_step(formatter, *step, table_name, source),
         ReadFailure::OpenBound(error) => write!(
             formatter,
             "read the persisted watermark of {} for a live stream opened while the reader is starting: {error}",
-            crate::endpoint::PRIMARY
+            super::primary::PRIMARY
         ),
         _ => Ok(()),
     }

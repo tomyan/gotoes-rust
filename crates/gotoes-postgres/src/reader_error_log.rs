@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use gotoes::Seq;
 use time::OffsetDateTime;
 
+use crate::reader_failure::go_age;
 use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
 
 /// How long a problem lasts before the default handler logs its attempts
@@ -82,18 +83,8 @@ pub(crate) fn erasure_overdue_alerting(failure: &ReaderFailure) -> bool {
     if report.overdue == ErasureOverdue::Unknown {
         return failure.age() > ERASURE_OVERDUE_ALERT;
     }
-    overdue_age(Some(report.overdue)) > ERASURE_OVERDUE_ALERT
-        && overdue_age(report.previous) > ERASURE_OVERDUE_ALERT
-}
-
-/// The age Go's duration field holds for a measurement: zero when no row
-/// is due, when the measurement failed, and, for the previous run, when
-/// there was none.
-fn overdue_age(measured: Option<ErasureOverdue>) -> Duration {
-    match measured {
-        Some(ErasureOverdue::By(age)) => age,
-        Some(ErasureOverdue::NotDue | ErasureOverdue::Unknown) | None => Duration::ZERO,
-    }
+    go_age(Some(report.overdue)) > ERASURE_OVERDUE_ALERT
+        && go_age(report.previous) > ERASURE_OVERDUE_ALERT
 }
 
 /// The level the default handler logs `failure` at: an unrecoverable
@@ -205,9 +196,9 @@ fn erasure_attributes(
     let overdue = if report.overdue == ErasureOverdue::Unknown {
         LogValue::Text("unknown".to_owned())
     } else {
-        LogValue::Duration(overdue_age(Some(report.overdue)))
+        LogValue::Duration(go_age(Some(report.overdue)))
     };
-    let previous = LogValue::Duration(overdue_age(report.previous));
+    let previous = LogValue::Duration(go_age(report.previous));
     vec![
         ("table", table(failure)),
         ("overdue", overdue),

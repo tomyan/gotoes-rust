@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use gotoes::{Seq, StoreError, StoreErrorKind};
-use time::OffsetDateTime;
 
+use crate::reader_problem::Timestamp;
 use crate::{StartError, TableName};
 
 /// A call refused because the store's primary has been down since
@@ -33,6 +33,22 @@ use crate::{StartError, TableName};
 #[derive(Debug, Clone)]
 pub struct PrimaryUnavailable(Arc<Refused>);
 
+/// The name of the store's one endpoint, as Go names a store's primary.
+pub(crate) const PRIMARY: &str = "primary";
+
+/// Why the endpoint is down, after its latest attempt. Go: the fields of
+/// `reachability` that `recordDown` sets.
+#[derive(Debug, Clone)]
+pub(crate) struct Down {
+    /// When the endpoint went down; later attempts keep it.
+    pub(crate) since: Timestamp,
+    /// The latest attempt's failure.
+    pub(crate) cause: StartError,
+    /// The latest attempt reached the endpoint and a check failed, rather
+    /// than not reaching it. Go: `checkFailed`.
+    pub(crate) check_failed: bool,
+}
+
 /// Go's text of `gotoes.ErrPrimaryUnavailable`, which every refusal
 /// ends with.
 const PRIMARY_UNAVAILABLE: &str =
@@ -43,9 +59,7 @@ const PRIMARY_UNAVAILABLE: &str =
 struct Refused {
     purpose: Purpose,
     table_name: TableName,
-    since: OffsetDateTime,
-    cause: StartError,
-    check_failed: bool,
+    down: Down,
 }
 
 /// The call the primary was needed for, as Go's text names it.
@@ -63,21 +77,12 @@ pub(crate) enum Purpose {
 }
 
 impl PrimaryUnavailable {
-    /// The refusal of `purpose` on `table_name`, whose primary has been
-    /// down since `since` because of `cause`.
-    pub(crate) fn new(
-        purpose: Purpose,
-        table_name: TableName,
-        since: OffsetDateTime,
-        cause: StartError,
-        check_failed: bool,
-    ) -> Self {
+    /// The refusal of `purpose` on `table_name`, whose primary is `down`.
+    pub(crate) fn new(purpose: Purpose, table_name: TableName, down: Down) -> Self {
         Self(Arc::new(Refused {
             purpose,
             table_name,
-            since,
-            cause,
-            check_failed,
+            down,
         }))
     }
 }
@@ -97,7 +102,7 @@ impl fmt::Display for PrimaryUnavailable {
             )?,
             Purpose::PrimaryRead => {}
         }
-        let case = if refused.check_failed {
+        let case = if refused.down.check_failed {
             "answered and failed a check"
         } else {
             "cannot be reached"
@@ -106,9 +111,9 @@ impl fmt::Display for PrimaryUnavailable {
             formatter,
             "postgresstore: on the store on {}, endpoint {} {case} (down since {}: {}): {}",
             refused.table_name,
-            crate::endpoint::PRIMARY,
-            crate::health::details::rfc3339(refused.since),
-            refused.cause,
+            PRIMARY,
+            crate::health::details::rfc3339(refused.down.since.wall),
+            refused.down.cause,
             PRIMARY_UNAVAILABLE,
         )
     }
@@ -116,7 +121,7 @@ impl fmt::Display for PrimaryUnavailable {
 
 impl std::error::Error for PrimaryUnavailable {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.0.cause)
+        Some(&self.0.down.cause)
     }
 }
 

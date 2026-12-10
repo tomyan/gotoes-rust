@@ -25,7 +25,7 @@ impl EndpointDown {
         Self {
             reason: Tracked {
                 since,
-                detail: format!("{}: {cause}", crate::endpoint::PRIMARY),
+                detail: format!("{}: {cause}", crate::error::primary::PRIMARY),
             },
             check_failed,
         }

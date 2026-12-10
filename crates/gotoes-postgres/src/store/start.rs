@@ -12,9 +12,10 @@ use std::time::Duration;
 use gotoes::Clock;
 
 use super::Store;
+use super::failure::FailedAdvance;
+use crate::error::primary::PRIMARY;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
-use crate::reader_problem::Timestamp;
 use crate::schema_check::SchemaCheckError;
 use crate::schema_check::database::{CheckTableError, check_table};
 use crate::shared_reader::SharedReader;
@@ -59,7 +60,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     pub(super) async fn start_reader(
         &self,
         reader: &SharedReader,
-    ) -> Result<Option<(ReadError, Timestamp)>, StartError> {
+    ) -> Result<Option<FailedAdvance>, StartError> {
         self.start_steps(reader)
             .await
             .map_err(|(step, source)| StartError::Reader {
@@ -71,13 +72,14 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
 
     /// The reader's start: the persisted watermark, the proof from it and
     /// the prefill. `Ok(Some(..))` with a recoverable failure of the proof
-    /// and when it ended, which the running reader handles first; an
+    /// as a failed advance that made no progress, which the running reader
+    /// handles first; an
     /// unrecoverable one is a failed step. Go: `startup` before its
     /// `LISTEN` connection, which keeps `startFailure` and `startFailedAt`.
     pub(super) async fn start_steps(
         &self,
         reader: &SharedReader,
-    ) -> Result<Option<(ReadError, Timestamp)>, (StartStep, ReadError)> {
+    ) -> Result<Option<FailedAdvance>, (StartStep, ReadError)> {
         let persisted = self
             .persisted_watermark_value(&|| self.timestamp())
             .await
@@ -96,7 +98,11 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
                 if is_unrecoverable_read(&failure) {
                     return Err((StartStep::Prove, failure));
                 }
-                Some((failure, at))
+                Some(FailedAdvance {
+                    failure,
+                    at,
+                    progressed: false,
+                })
             }
         };
         self.prefill(reader)
@@ -160,7 +166,7 @@ impl ServerRole {
         } else {
             return None;
         };
-        Some(format!("primary: {reason} at Start"))
+        Some(format!("{PRIMARY}: {reason} at Start"))
     }
 }
 

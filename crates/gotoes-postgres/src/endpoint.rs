@@ -15,27 +15,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
-use crate::error::primary::{PrimaryUnavailable, Purpose};
+use crate::error::primary::{Down, PrimaryUnavailable, Purpose};
 use crate::reader_problem::Timestamp;
 use crate::{StartError, TableName};
 
 pub(crate) use reach::is_unreachable_start;
-
-/// The name of the store's one endpoint, as Go names a store's primary.
-pub(crate) const PRIMARY: &str = "primary";
-
-/// Why the endpoint is down, after its latest attempt. Go: the fields of
-/// `reachability` that `recordDown` sets.
-#[derive(Debug, Clone)]
-pub(crate) struct Down {
-    /// When the endpoint went down; later attempts keep it.
-    pub(crate) since: Timestamp,
-    /// The latest attempt's failure.
-    pub(crate) cause: StartError,
-    /// The latest attempt reached the endpoint and a check failed, rather
-    /// than not reaching it. Go: `checkFailed`.
-    pub(crate) check_failed: bool,
-}
 
 /// The endpoint's state, shared by the store, its streams and its tasks.
 /// Up from construction, so that a store whose endpoint answers at
@@ -131,13 +115,7 @@ impl Endpoint {
     ) -> Result<(), PrimaryUnavailable> {
         match self.down() {
             None => Ok(()),
-            Some(down) => Err(PrimaryUnavailable::new(
-                purpose,
-                table_name.clone(),
-                down.since.wall,
-                down.cause,
-                down.check_failed,
-            )),
+            Some(down) => Err(PrimaryUnavailable::new(purpose, table_name.clone(), down)),
         }
     }
 

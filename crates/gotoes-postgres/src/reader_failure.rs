@@ -171,6 +171,16 @@ pub enum ErasureOverdue {
     Unknown,
 }
 
+/// The age Go's duration field holds for a measurement: zero when no row
+/// is due, when the measurement failed, and, for the previous run, when
+/// there was none.
+pub(crate) const fn go_age(measured: Option<ErasureOverdue>) -> Duration {
+    match measured {
+        Some(ErasureOverdue::By(age)) => age,
+        Some(ErasureOverdue::NotDue | ErasureOverdue::Unknown) | None => Duration::ZERO,
+    }
+}
+
 /// The step that failed: one of the shared reader's, or a run of the
 /// store's erasure, which carries what the run measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

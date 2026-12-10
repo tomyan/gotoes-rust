@@ -14,18 +14,18 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::Store;
-
-/// The reader's start at `start`: what wakes it, and a recoverable
-/// failure of its proof with when it ended.
-pub(super) type Begun = (Waking, Option<(ReadError, Timestamp)>);
 use super::failure::{FailedAdvance, Problems, Running};
 use super::listening::Waking;
 use crate::error::read::ReadFailure;
 use crate::health::inputs::ProblemKind;
 use crate::listener::{Listener, Target};
-use crate::reader_problem::{Timestamp, reader_retry_delay};
+use crate::reader_problem::reader_retry_delay;
 use crate::shared_reader::{LIVE_POLL_INTERVAL, SharedReader};
 use crate::{ConnectionSource, ReadError, StartStep, TableName};
+
+/// The reader's start at `start`: what wakes it, and a recoverable
+/// failure of its proof.
+pub(super) type Begun = (Waking, Option<FailedAdvance>);
 
 impl<S, C> Store<S, C>
 where
@@ -117,7 +117,7 @@ where
         &self,
         reader: &SharedReader,
         wake: &Notify,
-    ) -> Option<Option<(ReadError, Timestamp)>> {
+    ) -> Option<Option<FailedAdvance>> {
         let deferred = Running {
             reader,
             wake,
@@ -144,14 +144,9 @@ where
     /// The reader's loop, until the task is dropped or an unrecoverable
     /// failure ends the reader. A recoverable failure of the proof at
     /// start is handled first, as the first failed attempt. Go: `run`.
-    async fn run(&self, running: &Running<'_>, start_failure: Option<(ReadError, Timestamp)>) {
+    async fn run(&self, running: &Running<'_>, start_failure: Option<FailedAdvance>) {
         let mut problems = Problems::default();
-        if let Some((failure, at)) = start_failure {
-            let failed = FailedAdvance {
-                failure,
-                at,
-                progressed: false,
-            };
+        if let Some(failed) = start_failure {
             let handled = self
                 .handle_read_failure(running, &mut problems, failed)
                 .await;

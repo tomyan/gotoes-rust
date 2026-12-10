@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
+use crate::reader_failure::go_age;
 use crate::{ErasureOverdue, ErasureReport, ReaderFailure, ReaderFailureCause, ReaderStep};
 
 /// A problem's detail: its first failure's step and SQLSTATE, or its
@@ -60,17 +61,9 @@ pub(crate) fn erasure_overdue(failure: &ReaderFailure) -> String {
     };
     format!(
         "the oldest row due for erasure was overdue by {} at a failed run, and by {} at the failed run before it",
-        go_seconds(age(Some(overdue))),
-        go_seconds(age(previous)),
+        go_seconds(go_age(Some(overdue))),
+        go_seconds(go_age(previous)),
     )
-}
-
-/// The age Go's duration field holds for a measurement: zero for none.
-const fn age(measured: Option<ErasureOverdue>) -> Duration {
-    match measured {
-        Some(ErasureOverdue::By(age)) => age,
-        _ => Duration::ZERO,
-    }
 }
 
 /// `duration` rounded to the second, halves away from zero, and written as

@@ -6,6 +6,7 @@ use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
 
+use super::primary::PRIMARY;
 use crate::{ReadError, TableName};
 
 /// Why [`PostgresStore::start`](crate::PostgresStore::start) refused or
@@ -103,8 +104,9 @@ impl fmt::Display for StartStep {
     }
 }
 
-/// Go's prefix of an error of the primary's check (`endpointError`).
-const ON_PRIMARY: &str = "postgresstore: on endpoint primary";
+/// Go's prefix of an error of an endpoint's check (`endpointError`), which
+/// the endpoint's name follows.
+const ON_ENDPOINT: &str = "postgresstore: on endpoint";
 
 impl fmt::Display for StartError {
     /// Go's texts.
@@ -119,21 +121,21 @@ impl fmt::Display for StartError {
             ),
             Self::TableMissing { table_name } => write!(
                 formatter,
-                "{ON_PRIMARY}: table {table_name} does not exist; run ApplySchema"
+                "{ON_ENDPOINT} {PRIMARY}: table {table_name} does not exist; run ApplySchema"
             ),
             Self::TableDiffers {
                 table_name,
                 differences,
             } => write!(
                 formatter,
-                "{ON_PRIMARY}: table {table_name} does not match the schema ApplySchema produces \
+                "{ON_ENDPOINT} {PRIMARY}: table {table_name} does not match the schema ApplySchema produces \
                  (run ApplySchema): {}",
                 differences.join("; ")
             ),
-            Self::Check { source, .. } => write!(formatter, "{ON_PRIMARY}: {source}"),
+            Self::Check { source, .. } => write!(formatter, "{ON_ENDPOINT} {PRIMARY}: {source}"),
             Self::ServerRole { table_name, source } => write!(
                 formatter,
-                "postgresstore: ask whether the server of {table_name} on endpoint primary is in recovery or read-only: {source}"
+                "postgresstore: ask whether the server of {table_name} on endpoint {PRIMARY} is in recovery or read-only: {source}"
             ),
             Self::Reader {
                 table_name,
@@ -157,10 +159,19 @@ fn write_reader(
     )?;
     match step {
         StartStep::LoadWatermark => write!(formatter, "{source}"),
-        StartStep::Prove | StartStep::Prefill => {
-            write!(formatter, "{step} of {table_name}: {source}")
-        }
+        StartStep::Prove | StartStep::Prefill => write_step(formatter, step, table_name, source),
     }
+}
+
+/// Go's text of a failed step of a reader's start, after any prefix: the
+/// step, the table and the failure.
+pub(super) fn write_step(
+    formatter: &mut fmt::Formatter<'_>,
+    step: StartStep,
+    table_name: &TableName,
+    source: &ReadError,
+) -> fmt::Result {
+    write!(formatter, "{step} of {table_name}: {source}")
 }
 
 impl std::error::Error for StartError {
