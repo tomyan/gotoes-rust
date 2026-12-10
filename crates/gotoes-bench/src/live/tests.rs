@@ -82,7 +82,9 @@ async fn given_a_number_of_events_then_each_append_waits_the_pause_first() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn given_a_stream_that_delivers_each_event_twice_then_the_measurement_fails() {
-    for (streams, count) in [(1, 3), (3, 3), (1, 1), (2, 0)] {
+    // At least one counted event: with none, the case may end on the last
+    // event's first deliveries, before a duplicate arrives.
+    for (streams, count) in [(1, 3), (3, 3), (1, 1)] {
         let store = Arc::new(TestStore::new().faulty(Fault::Twice));
         let measured = measure_live(store, streams, 0, count).await;
         assert!(
@@ -96,7 +98,9 @@ async fn given_a_stream_that_delivers_each_event_twice_then_the_measurement_fail
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn given_a_stream_that_yields_an_error_then_the_measurement_fails() {
-    for count in [3, 1, 0] {
+    // At least one counted event: with none, the case may end on the last
+    // event's deliveries, before the error arrives.
+    for count in [3, 1] {
         let store = Arc::new(TestStore::new().faulty(Fault::StreamError));
         let measured = measure_live(store, 2, 0, count).await;
         assert!(
