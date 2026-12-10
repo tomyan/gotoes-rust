@@ -204,6 +204,28 @@ pub(crate) async fn nothing_more<S: EventStore>(events: &mut Events<S>, reason: 
     }
 }
 
+/// Every event a historical query of `filters` with `options` returns, in
+/// order, to its end, each read within `within`.
+pub(crate) async fn read_events<S: EventStore>(
+    store: &S,
+    filters: Vec<Filter>,
+    options: QueryOptions,
+    within: Duration,
+) -> Vec<Event> {
+    let mut events = open(store, filters, options).await;
+    let mut read = Vec::new();
+    while let Some(item) = next_within(&mut events, within).await {
+        match item {
+            Ok(item) => read.push(item.event),
+            Err(error) => {
+                let ids: Vec<_> = read.iter().map(|event| &event.metadata.id).collect();
+                panic!("a historical read failed after {ids:?}: {error}")
+            }
+        }
+    }
+    read
+}
+
 /// The IDs of every event a historical query of `filters` with `options`
 /// returns, to its end. Go's `queryContractEventIDs`.
 pub(crate) async fn read_ids<S: EventStore>(
@@ -211,15 +233,8 @@ pub(crate) async fn read_ids<S: EventStore>(
     filters: Vec<Filter>,
     options: QueryOptions,
 ) -> Vec<String> {
-    let mut events = open(store, filters, options).await;
-    let mut ids = Vec::new();
-    while let Some(item) = next_within(&mut events, DEADLINE).await {
-        match item {
-            Ok(item) => ids.push(item.event.metadata.id),
-            Err(error) => panic!("a historical read failed after {ids:?}: {error}"),
-        }
-    }
-    ids
+    let events = read_events(store, filters, options, DEADLINE).await;
+    events.into_iter().map(|event| event.metadata.id).collect()
 }
 
 /// Checks `actual` is `expected`, naming `what`.

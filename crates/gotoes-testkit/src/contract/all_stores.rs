@@ -6,9 +6,7 @@
 
 use std::time::Duration;
 
-use gotoes::{
-    Event, EventParams, EventStore, Filter, QueryOptions, Seq, StoreError, StoreErrorDetail,
-};
+use gotoes::{EventParams, EventStore, Filter, QueryOptions, Seq, StoreError, StoreErrorDetail};
 use serde_json::json;
 
 mod payloads;
@@ -17,8 +15,8 @@ mod streamed;
 use payloads::{CustomerCreated, ExampleEvent, OrderCreated, test_event};
 pub(super) use streamed::streamed;
 
-use super::support::{append, named, open};
-use crate::{ManualClock, StoreFactory, next_within};
+use super::support::{append, named, read_events};
+use crate::{ManualClock, StoreFactory};
 
 /// Go's `TestStreaming` reads for at most 2 s: the deadline of its reading
 /// as a whole, and of each read of a historical stream. Go's wait for an
@@ -49,20 +47,6 @@ pub async fn assert_all_stores<F: StoreFactory>(factory: &F) {
     waits(factory).await;
     streamed(factory).await;
     example(factory).await;
-}
-
-/// Every event a historical query of `store` returns, in order, until the
-/// stream ends.
-async fn historical<S: EventStore>(store: &S, filters: Vec<Filter>) -> Vec<Event> {
-    let mut events = open(store, filters, QueryOptions::default()).await;
-    let mut read = Vec::new();
-    while let Some(item) = next_within(&mut events, ITEM_DEADLINE).await {
-        match item {
-            Ok(item) => read.push(item.event),
-            Err(error) => panic!("the query failed: {error}"),
-        }
-    }
-    read
 }
 
 // Go: TestAddEvent (internal/testutil/eventstore_test.go)
@@ -114,7 +98,8 @@ pub(super) async fn namespace_query<F: StoreFactory>(factory: &F) {
             append(&store, test_event(&id, "query-test", &aggregate, data)).await;
         }
         let filter = Filter::default().with_namespace("query-test");
-        let events = historical(&store, vec![filter]).await;
+        let events =
+            read_events(&store, vec![filter], QueryOptions::default(), ITEM_DEADLINE).await;
         let ids: Vec<&str> = events
             .iter()
             .map(|event| event.metadata.id.as_str())
@@ -153,7 +138,8 @@ pub(super) async fn aggregate_type_query<F: StoreFactory>(factory: &F) {
         let filter = Filter::default()
             .with_namespace("filter-test")
             .with_aggregate_type("order");
-        let orders = historical(&store, vec![filter]).await;
+        let orders =
+            read_events(&store, vec![filter], QueryOptions::default(), ITEM_DEADLINE).await;
         assert_eq!(orders.len(), 3, "{orders:?}");
         for event in &orders {
             assert_eq!(event.metadata.aggregate_type, "order");
