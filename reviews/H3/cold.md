@@ -1,176 +1,158 @@
-Commit: e8428c4e8a216883a4d6b5726ca58b00a736935f
+Commit: 99a0999426fa17cdf1bd021d0f47d32443f5d883
 Verdict: fail
 
-Cold review of slice H3 (latency harnesses and report), base 6f5d8b6, Go
-reference gotoesdev/gotoes d9c89c7.
+Cold review of slice H3, second round (confirm pass). Base 6f5d8b6, Go
+reference gotoesdev/gotoes d9c89c7. First round: e8428c4, verdict fail.
 
-What I checked and found true:
+What I checked and found true at this commit:
 
-- `scripts/check full` at this commit: exit 0 ("full gate passed").
-  `cd bench/go && go test ./...` passes. A small run of the Go harness
-  (`-appends 20 -deliveries 20 -warmup 2`, memory store) writes the 13
-  lines the code says it writes.
-- No library code changes: the diff touches only `crates/gotoes-bench`,
-  `bench/`, `docs/measurements/`, `TIDY.md` and `Cargo.lock`. No public item
-  is added (`public-surface.txt` is empty).
+- `scripts/check full` (CARGO_BUILD_JOBS=4): exit 0, "full gate passed".
+  `cd bench/go && go test ./...` and `go vet ./...` pass.
+- No library code or public item changed; the diff from e8428c4 touches only
+  `crates/gotoes-bench`, `bench/`, `docs/measurements/`, `TIDY.md` and
+  `reviews/H3/`.
 - `bench/summarise docs/measurements/2026-12-10-latency.jsonl` reproduces
-  the report's tables and "Failed cases" byte for byte. The 149 lines are
-  what three rounds should give (24 Rust lines and 26 Go lines a round, less
-  one in round 2 where the failed `live-10` case wrote one error line in
-  place of `live-10` and `live-10-last`).
-- `stats.rs` and `stats.go` compute the same nearest-rank figure: rank
-  `ceil(p*n/100)`, counted from 1.
-- The quotes, the order of the cases, the warm-up and count, the 2 ms pause,
-  the 5 s delivery deadline and the 10 s open deadline are the same in both
-  harnesses. The Go facts the report states are true at d9c89c7:
-  `eventclient.AddEventBatch` returns `ErrNotSupported`
-  (`internal/eventclient/client.go:119-120`); the long-poll stream starts
-  after `SinceSequence` and does not read `FromNow` (`client.go:139-150`); a
-  poll with no event comes back as an event with sequence 0
-  (`client.go:385-389`); the `sse` handler makes its query before it writes
-  its headers (`sse/handler.go:62` and `:84`); it requires a heartbeat and
-  has no default for it (`sse/config.go:83`). The Rust client's
-  `query_events` completes once the start frame is read
-  (`crates/gotoes-client/src/store.rs:78-82`). The figures under
-  "Shortfalls" 1 to 3 agree with the tables and with the two check files.
-- Versions in "Machine" agree with this machine (rustc 1.97.0, go 1.24.7,
-  Tokio 1.54.1 in `Cargo.lock`, PostgreSQL 16.15, 4 CPUs, 16 GB).
+  both tables of the report exactly. The file has 168 lines, as three rounds
+  should give (Rust 24 a round; Go 32: memory and PostgreSQL each with 6
+  embedded, 4 HTTP, 3 long-poll, 3 embedded-raw), and no failure lines.
+- The "Noise" paragraph is true of the data: median spreads 19% (quartiles
+  13% and 35%, largest 157% on Rust HTTP `live-10`) on memory and 11%
+  (7%, 19%, largest 33%) on PostgreSQL, with the two memory HTTP `live-1`
+  rows left out for medians below zero; p99 within 1.5 in 18 of 28 and 23
+  of 28 rows, at most 4.28 and 2.22.
+- Shortfall 1's figures, the main-thread figures (58.8 against 13.3 µs;
+  PostgreSQL append-100 Rust 4.0 to 16.1, Go 14.2 to 15.8 ms) and the
+  worker-thread figures (3.7, 6.1, 5.1, 5.3 µs; Go 10.7, 16.0, 11.6, 11.0
+  µs) agree with the committed files. `2026-12-10-latency-main-thread.jsonl`
+  is byte for byte the first round's `2026-12-10-latency.jsonl`.
+- The Rust cases now run in a spawned task (`main.rs`), so on a worker;
+  `bench/threads` sets `TOKIO_WORKER_THREADS`, which `#[tokio::main]` reads.
+- The Rust HTTP server is now served through `Server::write_timeout_listener`
+  (`targets.rs`), as `gotoes-dev-server` does (`main.rs:54,64-69`); the
+  default write timeout is 15 s (`settings.rs:53`).
+- Go's `embedded-raw` stores use `eventserver.NewFlexibleTypeRegistry`,
+  whose `UnmarshalEvent` returns the event undecoded when the base registry
+  does not know the schema type (`internal/eventserver/registry.go:66-72`),
+  so the statement that it delivers undecoded holds.
 
-## Findings
+## Earlier findings
 
-1. **The report contradicts its own definition of a shortfall.** The
-   definition (`docs/measurements/2026-12-10-latency.md:48`, and
-   `bench/summarise`): a figure is slower beyond the noise "only when the
-   Rust harness's best run is slower than Go's worst". For PostgreSQL, HTTP,
-   `live-10` p99 the raw lines give Rust 1902488, 3217633, 2185904 ns and Go
-   1858236, 1341985, 1596350 ns: Rust's best is above Go's worst, and the
-   table marks "p99" for `live-10` and `live-10-last`. The text then says it
-   is "not beyond the noise as defined here" (line 102) because "the pooled
-   ranges touch", pooling in the three extra runs of
-   `2026-12-10-latency-postgres-live-check.jsonl`, a rule the method does not
-   state; and line 105 says "Nowhere else is the Rust port slower beyond the
-   noise". `TIDY.md` "2026-12-10, slice H3" item 4 repeats "not beyond the
-   noise as the report defines it". By the report's stated definition and
-   its own table, this case is a shortfall. Either the definition (with the
-   pooling) or the classification has to change so that the table, the text
-   and `TIDY.md` say the same thing.
+1. Shortfall definition contradicted by the text. **Resolved.** The rule is
+   now the three rounds only (report line 33), the table and the text agree
+   (one "slower" row: PostgreSQL embedded `append-100`), and `TIDY.md` item 5
+   states the same rule.
+2. p99 rank. **Partly resolved.** The report (line 31) is now right. Not
+   fixed in code: `crates/gotoes-bench/src/options.rs:17-18` still says
+   "2000 appends a case, whose p99 is the 20th largest sample"; it is the
+   21st (rank `ceil(0.99 * 2000) = 1980`). See new finding A.
+3. Noise statements. **Resolved** (checked above).
+4. "Median of the three runs" with two-run rows. **Resolved.** Every row
+   now has 3 runs a harness (or 0), the table has a Runs column, and
+   `bench/summarise`'s docstring says the middle of two runs is their mean.
+5. Not served as `gotoes-dev-server` serves. **Resolved** (checked above),
+   and the 15 s write timeouts on both sides are stated.
+6. Main-thread appender and "every task on one thread". **Resolved.** The
+   cases run on a worker; the earlier figure is kept as a harness shortfall
+   with its data committed, and the threads experiment is re-run and
+   committed.
+7. Waits without a deadline. **Mostly resolved.** Rust: every append,
+   connect, schema, start and close is under `within` (30 s, source stated in
+   `deadline.rs`). Go: appends under `callDeadline`, each case under
+   `caseDeadline`; `bench/run` and `bench/threads` under `timeout`; the 10 s
+   of `bench/stop-postgres` now has its source. Two statements about these
+   deadlines are not true; see new findings B and C.
+8. Last event's duplicate or error not seen. **Resolved.** Both harnesses
+   append one more, uncounted event (`live.rs:94-97`, `live.go:72-78`); the
+   report and the module comments say so.
+9. Claims not supported by committed data. **Mostly resolved.** The check
+   files are gone; the earlier run and the threads experiment are committed;
+   the statements file says how it was made; the long-poll losses 370 and
+   399 are marked as from runs whose lines were not kept. Left: `TIDY.md`
+   item 4's "53 to 59 µs against Go's 13 to 15 µs" (new finding E).
+10. Faster list incomplete. **Resolved.** The table has a "faster beyond the
+    noise" column and the text points at it.
 
-2. **p99 is not the 20th largest of 2000 samples.** Rank
-   `ceil(0.99 * 2000) = 1980` of 2000 ascending is the 21st largest (1000
-   samples: rank 990, the 11th largest; 10000: rank 9900, the 101st). The
-   Go test confirms the rule: 100 samples give p99 = 99, the 2nd largest
-   (`bench/go/harness_test.go:12-21`). Wrong in the report
-   (`2026-12-10-latency.md:25`, "the 20th largest ... the 10th ... the
-   100th"), in `crates/gotoes-bench/src/options.rs:17-18` ("whose p99 is the
-   20th largest sample") and in `TIDY.md` item 4 ("so that p99 is the 100th
-   largest").
+Low items of round one: the `pause` parameter is gone (`live::PAUSE`);
+`bench/run` removes the Go binary by `trap`; the `docs:` subject of e31a2cd
+is recorded in `TIDY.md` item 5. All resolved.
 
-3. **The noise statements are not true of the raw data.**
-   `2026-12-10-latency.md:48`: "about 5 to 30% on the memory store's appends
-   and live cases". From `2026-12-10-latency.jsonl`, (max - min) / median of
-   the run medians: Go embedded `live-1` 54%, Go embedded `append-1` 47%,
-   Rust http `live-10-last` 72%, Rust embedded `live-10` and
-   `live-10-last` 36%, Rust embedded `append-1` 35%. Line 25: the p99 spread
-   on the memory store's appends and live cases "is mostly within a factor
-   of 1.5": of the 22 memory rows (excluding long poll), 10 are within 1.5;
-   others are 2.0 (Rust `append-1`), 2.36 (Go `append-10`), 4.33 (Rust
-   `live-1`), 4.13 (Rust `live-10`), 4.76 (Rust `live-10-last`), 4.34 (Rust
-   http `live-1`). Since the shortfall rule depends on these spreads, the
-   stated noise must match the data.
+## New findings
 
-4. **"Each figure is the median of the three runs" is not true of every
-   row.** `2026-12-10-latency.md:25`. The memory `http-longpoll` `live-1`,
-   `live-10` and `live-10-last` rows have two runs (rounds 1 and 2 failed),
-   and `statistics.median` of two values in `bench/summarise:29` is their
-   mean, which is not a run's figure. The table does not show this: its
-   Count column is the sample count, not the number of runs.
+A. **`options.rs:17-18` states the wrong rank for p99.** "whose p99 is the
+   20th largest sample": by the rule in `stats.rs` and the report (line 31),
+   with 2000 samples p99 is the 1980th, the 21st largest. A statement in the
+   code that is false. Carried over from round one, finding 2.
 
-5. **The Rust HTTP transport is not served "as `gotoes-dev-server` serves
-   them".** `gotoes-dev-server` wraps its listener in
-   `server.write_timeout_listener(...)`
-   (`crates/gotoes-dev-server/src/main.rs:55,64-69`); the harness passes the
-   bare `TcpListener` to `axum::serve` (`crates/gotoes-bench/src/targets.rs:70`).
-   The statement is false in the report (`2026-12-10-latency.md:29`) and in
-   the doc comment at `targets.rs:60-61` ("as the development server serves
-   one"). It also affects the comparison: Go's `sse` handler applies its
-   write deadline to every frame (`sse/handler.go:85,99,122`, default 15 s
-   from `sse/config.go:69-70`), so the Go stream pays for a write timeout
-   that the Rust stream does not. The "What differs" paragraph does not list
-   this.
+B. **"whose timer is outside the span timed" is false for the Rust appends
+   that do not finish on their first poll.** Report line 27 and
+   `crates/gotoes-bench/src/append.rs:23-24`. `within` is
+   `tokio::time::timeout(CALL_DEADLINE, call)` around a future that takes
+   `Instant::now()` inside (`append.rs:55-59`, `:64-68`). In Tokio 1.54.1,
+   `timeout` only builds an unregistered `Sleep` (`time/timeout.rs:86-99`);
+   `Timeout::poll` polls the inner future first and polls the `Sleep` only
+   when the inner future is pending (`time/timeout.rs:210-224`); and the
+   `Sleep` makes and registers its timer entry on its first poll
+   (`time/sleep.rs:404-...`, `timer` is `None` until then). So on every
+   append that is pending at its first poll (all HTTP appends, all
+   PostgreSQL appends), the timer is made and put into the timer wheel after
+   `started` and before the call returns: inside the span. Go makes its
+   deadline's timer in `context.WithTimeout` before `started`
+   (`bench/go/append.go:29-31`), so the two harnesses differ here. The cost
+   is small against spans of 60 µs and more, but the statement is not true.
+   Either say so, or have the timer registered before the clock starts (for
+   example a pinned `tokio::time::sleep` polled once before `started`, then
+   raced against the call). The live appends (`live.rs:197-201`) are not
+   affected: their span starts at the return.
 
-6. **Shortfall 1's explanation says the code does something it does not.**
-   `2026-12-10-latency.md:101`: "With `TOKIO_WORKER_THREADS=1` (every task on
-   one thread)". `main` is `#[tokio::main]` (multi-thread runtime,
-   `crates/gotoes-bench/src/main.rs:34`). The run, including every append of
-   a live case (`live.rs:188`), runs in the runtime's `block_on` on the main
-   thread, not on a worker; the readers are spawned tasks on the workers
-   (`live.rs:79-81`). With one worker there are still two threads and every
-   delivery is still a wake across threads. So "every task on one thread" is
-   false, and the conclusion drawn from it ("about half of the gap is the
-   cross-thread wake of a parked worker, which Go's scheduler avoids") rests
-   on a misread of the setup. The harness also always appends from outside
-   the worker pool, which Go's harness does not do (its main goroutine runs
-   on the same scheduler as the readers). That is a difference in method
-   that bears on the one shortfall found at the median, and it is not listed
-   under "What differs between the two". `TIDY.md` item 3 repeats the
-   attribution.
+C. **"Every call has a deadline of 30 s (`deadline.rs`, `callDeadline` in
+   `append.go`)" is not true of the Go harness.** Report line 27, and
+   `TIDY.md` item 5 ("a 30 s deadline on every call"). In Go only the appends
+   get `callDeadline` (`append.go:29`, `live.go:94`). The store's setup,
+   `memorystore` `Start`, `postgresstore.ApplySchema` and `Start`
+   (`bench/go/targets.go:55-77`), get the case's context, whose deadline is
+   10 minutes (`main.go:67-70,85`); `store.Close()` and `db.Close()` take no
+   context. In Rust the same steps each have 30 s (`targets.rs:64-77`,
+   `targets.rs:38-41`). The sentence should say which calls have which
+   deadline.
 
-7. **Waits without a deadline in the harnesses.** CLAUDE.md: "Every wait has
-   a deadline, and the code says where the number came from."
-   - Rust: the appends being measured (`append.rs:54`, `append.rs:60`) and
-     the append of each live event (`live.rs:188`; the 5 s deadline starts
-     only after it returns) are awaited with no deadline of the harness's
-     own. Over HTTP the client's 30 s request timeout bounds them; on the
-     embedded PostgreSQL store nothing bounds the statement. Also unbounded:
-     `apply_schema` (`targets.rs:48`) and `store.close()` (`run.rs:87`).
-   - Go: everything runs under `context.Background()` (`main.go:46`). The
-     Go client is built with "No timeout - let context handle it"
-     (`internal/eventclient/client.go:32-34`), so the HTTP appends
-     (`append.go:26`, `live.go:92`) have no deadline, and neither have the
-     PostgreSQL `AddEvent`, `ApplySchema` and `Start` calls
-     (`targets.go:60-75`).
-   - `bench/run:24` runs each harness with no deadline. `bench/stop-postgres:8,10`
-     waits `-t 10` and does not say where 10 comes from (`start-postgres`
-     does, for its own numbers).
-   A hung append would hang the run rather than fail it.
+D. **Go's long-poll client lost an event in the committed worker-thread
+   data, which the report and `TIDY.md` leave out.**
+   `2026-12-10-latency-threads.jsonl` holds a failure line: round 1, threads
+   4, memory, `http-longpoll`, `live-10`, "sequence 1020 was not delivered to
+   every stream within 5s". The report ("Found while measuring", last item)
+   and `TIDY.md` item 2 list the losses as 708 and 819 (and 370 and 399,
+   not kept) and "none in the final rounds". Both are incomplete about how
+   often it happens in the data committed with them. Add it.
 
-8. **The Method says a duplicate delivery or an error always fails the run.
-   For the last event it does not.** `2026-12-10-latency.md:22`: "A delivery
-   of any other sequence, a second delivery to one stream, an error ...
-   fails the run." Both harnesses check arrivals only while waiting for the
-   next event (`live.rs:190-207`, `live.go:98-117`). After the last event's
-   deliveries they abort or cancel the readers (`live.rs:98-100`,
-   `live.go:58-59`) without reading what is still queued. A second delivery
-   of the last event, or an error after it, is not seen. The statement is
-   true only for events that have another event after them.
+E. **`TIDY.md` item 4's figures are not those of the committed run.** "The
+   first measurements had Rust at 53 to 59 µs against Go's 13 to 15 µs." The
+   committed `2026-12-10-latency-main-thread.jsonl` gives one-stream medians
+   of 51.3, 58.8 and 60.0 µs for Rust and 11.2, 13.3 and 18.5 µs for Go.
+   53.5 and 14.7 are from the earlier run whose lines were not kept (round
+   one, finding 9). Low: quote the committed range, or say where 53 and 15
+   come from.
 
-9. **Claims that the committed data does not support.** The "earlier full
-   run" figures (`2026-12-10-latency.md:48,101,102,103`: 53.5 against 14.7 µs;
-   Rust 1.5 to 2.3 ms, Go 1.4 to 2.0 ms), the `TOKIO_WORKER_THREADS` and
-   `GOMAXPROCS` runs (line 101), and the earlier long-poll losses at 370 and
-   399 (line 110, `TIDY.md` item 2) have no raw lines under
-   `docs/measurements/`. The report also does not say how the two check
-   files were made. The harness has no option to run one case, and
-   `...-append-check.jsonl` has no `round` field, so it was not written by
-   `bench/run`. It came in with commit 7a31552, before the live-stream change
-   in 74ba45e. The brief asks for statements true of the committed raw data:
-   either commit the data or mark these figures as not reproduced here.
+F. **The Go harness swallows close and serve errors that the Rust harness
+   fails on.** `bench/go/targets.go:58,78` (`_ = store.Close()`,
+   `_ = db.Close()`), `:178` (`_ = server.Serve(listener)`), `:179`
+   (`_ = server.Close()`). The Rust harness fails a case whose store does not
+   close in time (`run.rs` `shut`, `targets.rs:38-41`) and whose server
+   stopped during the case (`targets.rs` `stop`). Low: none of these comes
+   before a sample is taken, so no figure depends on it; but a Go server that
+   stops serving is seen only as failed appends, and a close error not at
+   all.
 
-10. **The list of cases where Rust is faster is incomplete.**
-    `2026-12-10-latency.md:105` names only the memory store through HTTP and
-    PostgreSQL embedded. By the same rule, Rust is also faster on the
-    embedded memory store's appends: `append-1` p99 (5.2 to 10.4 against
-    24.8 to 32.7 µs), `append-10` p90 and p99, and `append-100` p90 and
-    p99. If the sentence is meant to list every case, it leaves these out.
+G. **Low: the source of `caseDeadline` understates the longest case.**
+   `bench/go/main.go:67-68`: "the longest took about 20 s (2100 batches of
+   100 events on PostgreSQL)". With Go's PostgreSQL embedded `append-100`
+   median 13.9 ms and p90 31.5 ms, the calls at or above the median alone
+   take at least 900 x 13.9 ms + 210 x 31.5 ms, about 19 s, so the case
+   takes more than that. Ten minutes stays well clear either way.
 
-## Low (do not by themselves fail the slice)
+## Verdict
 
-- `crates/gotoes-bench/src/live.rs:71` `measure_live` takes `pause` as a
-  parameter. `run.rs:127` always passes `LIVE_PAUSE`, and only the tests
-  pass anything else (`live/tests.rs:12`, 1 ms). It is a timing knob that
-  exists for tests (CLAUDE.md, "No test-only behaviour"), here in a binary
-  rather than a library.
-- Commit e31a2cd changes harness code (`bench/go/main.go`,
-  `bench/summarise`) under a `docs:` subject.
-- `bench/run` deletes `$go_bin` only on success (`bench/run:33`). When a
-  harness fails it exits at line 27 and leaves the binary in `/tmp`.
+Fail on A, B and C: each is a statement in the report or the code that is
+not true of the code. D and E are statements incomplete or not matched by
+the committed data; F and G are low. The measurements, the tables, the
+noise figures and the shortfall classification are true of the committed
+raw data.
