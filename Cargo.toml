@@ -53,6 +53,16 @@ print_stderr = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
+# Dependencies and the gotoes crate built at opt-level 1 in the dev profile
+# (factoring finding 132, 2026-12-10): the test run went from 23.8-27.8 s to
+# 18.7-19.5 s against its 30 s budget. Debug assertions and overflow checks
+# stay on, so no check is lost; a cold build takes about 33 s more.
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.dev.package.gotoes]
+opt-level = 1
+
 # The mutation gate's builds (scripts/mutation-gate, --profile mutants): the
 # dev profile without debug information, which made the gate about 12% faster
 # on slice E8's mutants (440 s to 389 s for one sixth of them, 2026-12-10).
