@@ -2,10 +2,12 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The guard of `mutex`. Every lock of the crate is held to change or read
-/// values with no `await` and no call out while it is held, so a lock
-/// poisoned by a panic elsewhere holds values as they were left, and is
-/// used as it stands.
+/// The guard of `mutex`; a poisoned lock is used as it stands. The store's
+/// own locks are held to read or change values, with no `await` and no
+/// call out, so a panic cannot leave them half changed. The one exception
+/// is a handler's callback (`handler.rs`), held while the application's
+/// handler runs: a panic there is caught and the store goes on (founder
+/// decision 72), and the callback is called again as it stands.
 pub(crate) fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
