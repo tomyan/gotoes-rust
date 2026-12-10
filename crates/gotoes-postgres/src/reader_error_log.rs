@@ -1,18 +1,16 @@
 //! What the default handler of reader errors logs for a [`ReaderFailure`]:
-//! the level, the message and the attributes. Port of `logReaderError`,
+//! the level and the message; the attributes are in the tests'
+//! `record.rs`, which hold them to Go's. Port of `logReaderError`,
 //! `logErasureError` and `readerErrorMessage` of Go's
 //! `postgresstore/reader_error.go`, and of the two rules they call,
 //! `problemEscalated` and `erasureOverdueAlerting`
 //! (`postgresstore/health_evaluate.go`). Nothing here logs: the functions
-//! return the record Go passes to its logger.
+//! return what Go passes to its logger.
 
 use std::time::{Duration, Instant};
 
-use gotoes::Seq;
-use time::OffsetDateTime;
-
 use crate::reader_failure::go_age;
-use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
+use crate::{ErasureOverdue, LogLevel, Next, ReaderFailure, ReaderStep};
 
 /// How long a problem lasts before the default handler logs its attempts
 /// at Error and not Warn: five minutes. Go's `readerErrorEscalation`
@@ -31,34 +29,6 @@ pub(crate) const ERASURE_OVERDUE_ALERT: Duration = Duration::from_hours(1);
 /// The message of the record for an unrecoverable failure.
 pub(crate) const READER_STOPPED_MESSAGE: &str =
     "shared reader stopped: retrying cannot fix the failure; live reads return it until Close";
-
-/// The value of one attribute of a log record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LogValue {
-    /// A string.
-    Text(String),
-    /// A whole number.
-    Int(i64),
-    /// A length of time.
-    Duration(Duration),
-    /// A moment.
-    Time(OffsetDateTime),
-    /// A step, logged in Go as its string value.
-    Step(ReaderStep),
-    /// The text of the attempt's error.
-    Error(String),
-}
-
-/// The record the default handler logs for one reader error.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LogRecord {
-    /// The level.
-    pub(crate) level: LogLevel,
-    /// The message.
-    pub(crate) message: &'static str,
-    /// The attributes, in the order Go logs them.
-    pub(crate) attributes: Vec<(&'static str, LogValue)>,
-}
 
 /// Says whether a problem that began at `since` has lasted
 /// [`READER_ERROR_ESCALATION`] at `at`. It is the rule for logging a
@@ -131,87 +101,7 @@ pub(crate) fn default_log_message(failure: &ReaderFailure) -> &'static str {
     }
 }
 
-/// The record the default handler logs for `failure`: the level,
-/// message and attributes Go's `logReaderError` passes to its logger.
-pub(crate) fn default_log_record(failure: &ReaderFailure) -> LogRecord {
-    let attributes = match (failure.next, failure.step) {
-        (Next::Stopped, _) => stopped_attributes(failure),
-        (Next::RetryIn(delay), ReaderStep::Erase(report)) => {
-            erasure_attributes(failure, report, delay)
-        }
-        (Next::RetryIn(delay), _) => retried_attributes(failure, delay),
-    };
-    LogRecord {
-        level: default_log_level(failure),
-        message: default_log_message(failure),
-        attributes,
-    }
-}
-
-type Attributes = Vec<(&'static str, LogValue)>;
-
-fn table(failure: &ReaderFailure) -> LogValue {
-    LogValue::Text(failure.table.to_string())
-}
-
-/// The watermark as Go logs it: an integer, 0 for none.
-fn watermark(failure: &ReaderFailure) -> LogValue {
-    LogValue::Int(failure.watermark.map_or(0, Seq::get))
-}
-
-fn error(failure: &ReaderFailure) -> LogValue {
-    LogValue::Error(failure.cause.to_string())
-}
-
-/// The attributes for an unrecoverable failure.
-fn stopped_attributes(failure: &ReaderFailure) -> Attributes {
-    vec![
-        ("table", table(failure)),
-        ("watermark", watermark(failure)),
-        ("error", error(failure)),
-    ]
-}
-
-/// The attributes for a recoverable failure of the reader or the
-/// checkpoint.
-fn retried_attributes(failure: &ReaderFailure, retry_in: Duration) -> Attributes {
-    vec![
-        ("table", table(failure)),
-        ("watermark", watermark(failure)),
-        ("attempt", LogValue::Int(i64::from(failure.attempt.get()))),
-        ("step", LogValue::Step(failure.step)),
-        ("since", LogValue::Time(failure.since)),
-        ("retry_in", LogValue::Duration(retry_in)),
-        ("error", error(failure)),
-    ]
-}
-
-/// The attributes for a failed erasure run. `overdue` is the text
-/// `unknown` when the age could not be measured. Go's `logErasureError`.
-fn erasure_attributes(
-    failure: &ReaderFailure,
-    report: ErasureReport,
-    retry_in: Duration,
-) -> Attributes {
-    let overdue = if report.overdue == ErasureOverdue::Unknown {
-        LogValue::Text("unknown".to_owned())
-    } else {
-        LogValue::Duration(go_age(Some(report.overdue)))
-    };
-    let previous = LogValue::Duration(go_age(report.previous));
-    vec![
-        ("table", table(failure)),
-        ("overdue", overdue),
-        ("previous_overdue", previous),
-        ("attempt", LogValue::Int(i64::from(failure.attempt.get()))),
-        ("since", LogValue::Time(failure.since)),
-        ("retry_in", LogValue::Duration(retry_in)),
-        ("step", LogValue::Step(failure.step)),
-        ("error", error(failure)),
-    ]
-}
-
 #[cfg(test)]
 mod table_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

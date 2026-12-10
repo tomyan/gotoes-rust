@@ -65,13 +65,6 @@ mod pq_text;
 mod query_match;
 mod query_sql;
 mod read_sql;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "some of its items are used only by its tests until later slices use them"
-    )
-)]
 mod reader_error_log;
 mod reader_failure;
 mod reader_problem;

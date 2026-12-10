@@ -9,7 +9,7 @@ use std::fmt;
 use tokio_postgres::error::SqlState;
 
 use super::{closed_client, connect};
-use crate::reader_error_log::default_log_record;
+use crate::reader_error_log::tests::record::default_log_record;
 use crate::reader_failure::golden_tests::golden;
 use crate::{ReaderFailure, ReaderFailureCause};
 
