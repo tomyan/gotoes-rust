@@ -13,6 +13,8 @@ use crate::driver_error::cause_text;
 use crate::gap_fill::GapFillError;
 use crate::persisted_watermark::{CheckpointError, WatermarkLoadError};
 
+mod class;
+
 /// A read that failed: a statement, a connection the source did not give,
 /// the persisted watermark's load or checkpoint, a gap fill, a row that
 /// does not read as an event, or a wait that passed its deadline.
@@ -75,6 +77,17 @@ pub(crate) enum ReadFailure {
     },
     /// The snapshot of a snapshot append did not read.
     Snapshot(Box<crate::Error>),
+    /// The persisted watermark that bounds a live stream opened while the
+    /// reader is starting did not load.
+    OpenBound(WatermarkLoadError),
+    /// A step of a reader's start deferred until the endpoint was up
+    /// failed: written `<step> of <table>: <cause>`. Go: `startup`'s
+    /// wrapping before `handleReadFailure`.
+    StartStep {
+        table_name: crate::TableName,
+        step: crate::StartStep,
+        source: ReadError,
+    },
 }
 
 impl ReadError {
@@ -129,6 +142,40 @@ fn chain_text(error: &(dyn StdError + 'static)) -> String {
     text
 }
 
+/// Go's texts of the failures of a reader still starting: a deferred
+/// start's step, and the bound of a stream opened meanwhile.
+fn write_starting(failure: &ReadFailure, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match failure {
+        ReadFailure::StartStep {
+            table_name,
+            step,
+            source,
+        } => write!(formatter, "{step} of {table_name}: {source}"),
+        ReadFailure::OpenBound(error) => write!(
+            formatter,
+            "read the persisted watermark of {} for a live stream opened while the reader is starting: {error}",
+            crate::endpoint::PRIMARY
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The text of a source's failure to give a connection: the server's
+/// message when the server refused it, as Go's `database/sql` returns
+/// lib/pq's error; otherwise the source's own text.
+fn connection_text(source: &(dyn StdError + 'static)) -> String {
+    let mut cause = Some(source);
+    while let Some(next) = cause {
+        if let Some(driver) = next.downcast_ref::<tokio_postgres::Error>()
+            && driver.as_db_error().is_some()
+        {
+            return cause_text(driver);
+        }
+        cause = next.source();
+    }
+    source.to_string()
+}
+
 /// `context: cause`, or `cause` alone when `context` is empty.
 fn with_context(formatter: &mut fmt::Formatter<'_>, context: &str, cause: &str) -> fmt::Result {
     if context.is_empty() {
@@ -148,9 +195,10 @@ impl fmt::Display for ReadError {
             ReadFailure::Scan { context, source } => {
                 with_context(formatter, context, &chain_text(&**source))
             }
-            // A source's error writes its cause itself, as deadpool's does.
+            // A source's error writes its cause itself, as deadpool's does,
+            // but a server's refusal is written as lib/pq writes it.
             ReadFailure::Connection { context, source } => {
-                with_context(formatter, context, &source.to_string())
+                with_context(formatter, context, &connection_text(&**source))
             }
             ReadFailure::Fill(error) => fmt::Display::fmt(error, formatter),
             ReadFailure::WatermarkLoad(error) => fmt::Display::fmt(error, formatter),
@@ -161,6 +209,9 @@ impl fmt::Display for ReadError {
                 "timeout waiting for sequence {seq} to become visible on primary"
             ),
             ReadFailure::Snapshot(error) => write!(formatter, "read snapshot events: {error}"),
+            ReadFailure::StartStep { .. } | ReadFailure::OpenBound(_) => {
+                write_starting(&self.0, formatter)
+            }
             ReadFailure::NoReply { deadline } => {
                 write!(formatter, "no reply within {}s", deadline.as_secs())
             }
@@ -189,8 +240,11 @@ impl StdError for ReadError {
             ReadFailure::Checkpoint(error) => error.source(),
             ReadFailure::Catalogue(error) => error.source(),
             ReadFailure::Snapshot(error) => Some(&**error),
+            ReadFailure::OpenBound(error) => Some(error),
             ReadFailure::Timeout { .. } | ReadFailure::NoReply { .. } => None,
-            ReadFailure::ReaderStopped { source, .. } => Some(source),
+            ReadFailure::StartStep { source, .. } | ReadFailure::ReaderStopped { source, .. } => {
+                Some(source)
+            }
         }
     }
 }
@@ -205,35 +259,6 @@ impl StoreError for ReadError {
         match &*self.0 {
             ReadFailure::Timeout { .. } => StoreErrorKind::WaitTimeout,
             _ => StoreErrorKind::Other,
-        }
-    }
-}
-
-impl ReadError {
-    /// Whether the failure is a stored checkpoint that does not read,
-    /// which the reader cannot pass. Go: `malformedCheckpointError`.
-    pub(crate) fn is_malformed_checkpoint(&self) -> bool {
-        matches!(
-            &*self.0,
-            ReadFailure::WatermarkLoad(WatermarkLoadError::Malformed(_))
-                | ReadFailure::Checkpoint(CheckpointError::Load(WatermarkLoadError::Malformed(_)))
-        )
-    }
-
-    /// The step of an advance this failure came from: the fill for a gap
-    /// fill whose statement or connection failed, which Go wraps in
-    /// `gapFillError`, and for one with no random bits for its marker's id,
-    /// where Go's `ulid.Make` panics (the port's choice); the read
-    /// otherwise, a marker that did not encode among them, which Go returns
-    /// unwrapped. Go: `readerStep`.
-    pub(crate) fn reader_step(&self) -> crate::ReaderStep {
-        match &*self.0 {
-            ReadFailure::Fill(
-                GapFillError::Statement { .. }
-                | GapFillError::Connection { .. }
-                | GapFillError::Random { .. },
-            ) => crate::ReaderStep::Fill,
-            _ => crate::ReaderStep::Read,
         }
     }
 }

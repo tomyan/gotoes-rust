@@ -65,13 +65,19 @@ src/error/erase.rs: impl EraseError {
 src/error/erase.rs: impl fmt::Display for EraseError {
 src/error/erase.rs: impl StdError for EraseError {
 src/error/erase.rs: impl StoreError for EraseError {
+src/error/primary.rs: #[derive(Debug, Clone)]
+src/error/primary.rs: pub struct PrimaryUnavailable(Arc<Refused>);
+src/error/primary.rs: impl PrimaryUnavailable {
+src/error/primary.rs: impl fmt::Display for PrimaryUnavailable {
+src/error/primary.rs: impl std::error::Error for PrimaryUnavailable {
+src/error/primary.rs: impl StoreError for PrimaryUnavailable {
+src/error/read/class.rs: impl ReadError {
 src/error/read.rs: #[derive(Debug, Clone)]
 src/error/read.rs: pub struct ReadError(Arc<ReadFailure>);
 src/error/read.rs: impl ReadError {
 src/error/read.rs: impl fmt::Display for ReadError {
 src/error/read.rs: impl StdError for ReadError {
 src/error/read.rs: impl StoreError for ReadError {
-src/error/read.rs: impl ReadError {
 src/error/start.rs: #[derive(Debug, Clone)]
 src/error/start.rs: #[non_exhaustive]
 src/error/start.rs: pub enum StartError {
@@ -110,6 +116,7 @@ src/error/start.rs: impl std::error::Error for StartError {
 src/error/start.rs: impl StoreError for StartError {
 src/error.rs: pub use append::AppendError;
 src/error.rs: pub use erase::EraseError;
+src/error.rs: pub use primary::PrimaryUnavailable;
 src/error.rs: pub use read::ReadError;
 src/error.rs: pub use start::{StartError, StartStep};
 src/error.rs: #[derive(Debug)]
@@ -131,6 +138,8 @@ src/error.rs: NotSupported(NotSupported),
 src/error.rs: Read(ReadError),
 src/error.rs: Start(StartError),
 src/error.rs: Erase(EraseError),
+src/error.rs: PrimaryUnavailable(PrimaryUnavailable),
+src/error.rs: impl From<PrimaryUnavailable> for Error {
 src/error.rs: impl From<ReadError> for Error {
 src/error.rs: impl From<EraseError> for Error {
 src/error.rs: impl From<StartError> for Error {
@@ -147,7 +156,9 @@ src/lib.rs: pub use apply_schema::{ApplySchemaError, apply_schema};
 src/lib.rs: pub use buffer::DEFAULT_BUFFER_BYTES;
 src/lib.rs: pub use buffer::stats::BufferStats;
 src/lib.rs: pub use default_owner::{DefaultOwner, EmptyOwner};
-src/lib.rs: pub use error::{AppendError, EraseError, Error, ReadError, StartError, StartStep};
+src/lib.rs: pub use error::{
+src/lib.rs: AppendError, EraseError, Error, PrimaryUnavailable, ReadError, StartError, StartStep,
+src/lib.rs: };
 src/lib.rs: pub use log_level::LogLevel;
 src/lib.rs: pub use postgres_store::{PostgresStore, PostgresStoreBuilder, QueryStream};
 src/lib.rs: pub use reader_failure::{
@@ -194,6 +205,7 @@ src/postgres_store/builder.rs: clippy::expect_used,
 src/postgres_store/builder.rs: reason = "deadpool's `build` fails only when a timeout is set without a runtime (`BuildError::NoRuntimeSpecified`), and the runtime is always set here"
 src/postgres_store/builder.rs: )]
 src/postgres_store/builder.rs: pub fn build(self) -> PostgresStore {
+src/postgres_store/erase.rs: impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
 src/postgres_store/handlers.rs: impl<C> PostgresStore<C> {
 src/postgres_store/handlers.rs: #[must_use]
 src/postgres_store/handlers.rs: pub fn with_reader_failure_handler(
@@ -229,7 +241,6 @@ src/postgres_store.rs: impl<C: Clock + Clone + 'static> PostgresStore<C> {
 src/postgres_store.rs: pub async fn start(&self) -> Result<(), StartError> {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
 src/postgres_store.rs: impl<C: Clock + Clone + 'static> ConsistentSnapshotStore for PostgresStore<C> {
-src/postgres_store.rs: impl<C: Clock + Clone + 'static> EraserStore for PostgresStore<C> {
 src/reader_failure/cause.rs: #[derive(Debug, Clone)]
 src/reader_failure/cause.rs: pub struct ReaderFailureCause {
 src/reader_failure/cause.rs: impl ReaderFailureCause {

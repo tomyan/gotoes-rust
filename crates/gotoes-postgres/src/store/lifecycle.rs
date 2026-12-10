@@ -6,13 +6,13 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use gotoes::{Clock, Seq};
+use gotoes::Seq;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::{Shared, Store};
 use crate::shared_reader::SharedReader;
-use crate::{BufferStats, ConnectionSource, StartError};
+use crate::{BufferStats, StartError};
 
 /// Where the live half is. Go: `store.Lifecycle`'s state and `reader`.
 #[derive(Debug, Default)]
@@ -123,6 +123,19 @@ impl Live {
         Ok(())
     }
 
+    /// Keeps `task` as one of the reader's, which `close` stops; on a
+    /// closed store it is stopped at once. A task the reader starts after
+    /// `start`, as the `LISTEN` connection of a deferred start. Go:
+    /// `goWorker` from a worker.
+    pub(super) fn adopt(&self, task: JoinHandle<()>) {
+        let stage = locked(&self.stage);
+        if matches!(*stage, Stage::Closed(_)) {
+            task.abort();
+        } else {
+            locked(&self.tasks).push(task);
+        }
+    }
+
     /// Tracks `reader`, so that an erasure from now on removes what it
     /// deleted from its buffer, until the returned guard drops without
     /// [`Tracking::keep`]. Go: `trackBuffer`.
@@ -204,6 +217,7 @@ impl Drop for CloseOnDrop {
     fn drop(&mut self) {
         if let Some(shared) = self.0.take().and_then(|shared| shared.upgrade()) {
             drop(shared.live.close());
+            shared.endpoint.close_checks();
         }
     }
 }
@@ -223,6 +237,7 @@ impl<S, C> Store<S, C> {
     /// As [`PostgresStore::close`](crate::PostgresStore::close).
     pub(crate) async fn close(&self) {
         let tasks = self.parts.shared.live.close();
+        self.parts.shared.endpoint.close_checks();
         self.health()
             .close((self.parts.read_clock)(&self.parts.clock));
         for task in tasks {
@@ -230,37 +245,6 @@ impl<S, C> Store<S, C> {
             // nothing more; one that panicked has nobody to report it to.
             let _ = task.await;
         }
-    }
-}
-
-impl<S, C> Store<S, C>
-where
-    S: ConnectionSource + Clone + 'static,
-    C: Clock + Clone + 'static,
-{
-    /// As [`PostgresStore::start`](crate::PostgresStore::start).
-    pub(crate) async fn start(&self) -> Result<(), StartError> {
-        let live = &self.parts.shared.live;
-        live.startable()?;
-        let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
-        let refused_at_start = self.check_at_start().await?;
-        let reader = Arc::new(SharedReader::new(self.parts.buffer_bytes.get()));
-        let tracking = live.track(&reader);
-        let start_failure = self.start_reader(&reader).await?;
-        let waking = self.open_listener_at_start().await;
-        live.install(Arc::clone(&reader), || {
-            // The health is started before the reader runs, so that its
-            // first report finds it started. Go: `installSharedReader`.
-            let started = self.health().start(refused_at_start, self.timestamp());
-            let mut tasks = started
-                .map(|started| self.spawn_health(&runtime, started))
-                .unwrap_or_default();
-            tasks.extend(self.spawn_reader(&runtime, reader, waking, start_failure));
-            tasks.push(self.spawn_erasure(&runtime));
-            tasks
-        })?;
-        tracking.keep();
-        Ok(())
     }
 }
 

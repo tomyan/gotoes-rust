@@ -14,6 +14,7 @@ use gotoes::{
 
 use super::Store;
 use super::lifecycle::Serving;
+use crate::error::primary::Purpose;
 use crate::live_stream::LiveStream;
 use crate::ordered_reader::{OrderedReader, Selection};
 use crate::store_stream::Refusal;
@@ -41,18 +42,30 @@ where
     /// As [`PostgresStore`](crate::PostgresStore)'s.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         match options.delivery {
-            Delivery::Historical(_) => self.historical(filters, options).await,
-            Delivery::Live => self.live(filters, options),
+            Delivery::Historical(read) => {
+                let purpose = if read.from_primary {
+                    Purpose::PrimaryRead
+                } else {
+                    Purpose::Query
+                };
+                if let Err(refused) = self.refuse_while_down(purpose) {
+                    return StoreStream::refused(Refusal::PrimaryUnavailable(refused));
+                }
+                self.historical(filters, options).await
+            }
+            Delivery::Live => self.live(filters, options).await,
             _ => StoreStream::refused(Refusal::NotSupported("this delivery")),
         }
     }
 
     async fn event_by_seq(&self, seq: Seq) -> Result<gotoes::Event, Error> {
+        self.refuse_while_down(Purpose::PrimaryRead)?;
         self.read_event_by_seq(seq).await
     }
 
     /// As [`PostgresStore`](crate::PostgresStore)'s.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
+        self.refuse_while_down(Purpose::Wait(seq))?;
         self.wait_until_visible(seq).await.map_err(Error::Read)
     }
 }
@@ -103,9 +116,10 @@ where
     C: Clock + Clone + 'static,
 {
     /// A live query's stream, its time start resolved and rounded, its
-    /// bound fixed now when its start needs one. Go: the live half of
-    /// `QueryEvents`, `liveRefusal` and `createLiveStream`.
-    fn live(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
+    /// bound fixed when the future completes when its start needs one. Go:
+    /// the live half of `QueryEvents`, `liveRefusal` and
+    /// `createLiveStream`.
+    async fn live(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         let (reader, closed) = match self.serving() {
             Serving::NotStarted => return StoreStream::refused(Refusal::NotStarted),
             Serving::Closed => return StoreStream::refused(Refusal::Closed),
@@ -132,8 +146,12 @@ where
             at_least: None,
             boundaries: None,
         };
+        let bound = match self.open_bound(&reader, &selection.start).await {
+            Ok(bound) => bound,
+            Err(error) => return StoreStream::refused(Refusal::Read(error)),
+        };
         let table = OrderedReader::new(self.handle(), selection);
-        StoreStream::live(LiveStream::new(reader, table, closed))
+        StoreStream::live(LiveStream::new(reader, table, closed, bound))
     }
 }
 
@@ -154,6 +172,8 @@ where
         P: Payload + Send + 'static,
         E: Send,
     {
+        self.refuse_while_down(Purpose::Write("AppendEventFromSnapshot"))
+            .map_err(|refused| SnapshotError::Store(refused.into()))?;
         self.snapshot_append(filters, build).await
     }
 }

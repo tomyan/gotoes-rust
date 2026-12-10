@@ -23,6 +23,7 @@ use crate::erasure::expired::{
 };
 use crate::erasure::expiry::erasable_before;
 use crate::error::erase::EraseFailure;
+use crate::error::primary::Purpose;
 use crate::event_row::PgTimestamp;
 use crate::send::query_typed;
 use crate::{ConnectionSource, EraseError, ErasureOverdue};
@@ -157,7 +158,9 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
     /// expiry is more than five minutes before the clock's `now` and whose
     /// sequence is at or below `watermark` (none: nothing), in one
     /// statement in autocommit, and removes them from the buffer; returns
-    /// how many it deleted. A batch size below 1 is refused before a
+    /// how many it deleted. While the primary is down it is refused before
+    /// anything else, as Go's `refuseWriteIfReadOnly`. A batch size below 1
+    /// is refused before a
     /// connection is taken. Dropping the future sends a cancel request for
     /// a statement in progress. Go: `EraseExpiredEvents`.
     pub(crate) async fn erase_expired_events(
@@ -165,6 +168,8 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
         watermark: Option<Seq>,
         batch_size: i64,
     ) -> Result<u64, EraseError> {
+        self.refuse_while_down(Purpose::Write("EraseExpiredEvents"))
+            .map_err(|refused| EraseError::new(EraseFailure::PrimaryDown(refused)))?;
         let statement = erase_expired_statement(
             &self.parts.table_name,
             self.parts.clock.now(),

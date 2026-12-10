@@ -59,6 +59,8 @@ pub(crate) enum EraseFailure {
     TaskEnded,
     /// The commit's reply did not come within the deadline.
     NoCommitReply { deadline: std::time::Duration },
+    /// The expired erasure, refused while the primary is down.
+    PrimaryDown(crate::PrimaryUnavailable),
 }
 
 impl EraseError {
@@ -110,6 +112,7 @@ impl fmt::Display for EraseError {
                 "commit erase transaction: no reply within {}s",
                 deadline.as_secs()
             ),
+            EraseFailure::PrimaryDown(refused) => fmt::Display::fmt(refused, formatter),
             EraseFailure::TaskEnded => formatter.write_str(
                 "commit erase transaction: the erasure's task ended before its commit returned",
             ),
@@ -131,6 +134,8 @@ impl StdError for EraseError {
                 context: None,
                 source,
             } => source.source(),
+            // Written as it is, so its source is its own.
+            EraseFailure::PrimaryDown(refused) => refused.source(),
             EraseFailure::BatchSize(_)
             | EraseFailure::Sequence { .. }
             | EraseFailure::TaskEnded

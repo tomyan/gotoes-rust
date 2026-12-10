@@ -10,93 +10,79 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gotoes::Clock;
-use tokio::sync::Notify;
 
 use super::Store;
 use crate::error::read::ReadFailure;
 use crate::error_class::is_unrecoverable_read;
-use crate::listener::{Failure, Lapse, Listener, Target};
 use crate::reader_problem::Timestamp;
 use crate::schema_check::SchemaCheckError;
 use crate::schema_check::database::{CheckTableError, check_table};
 use crate::shared_reader::SharedReader;
-use crate::{
-    ConnectionSource, ListenFailure, ListenStage, ReadError, StartError, StartStep, Warning,
-};
+use crate::{ConnectionSource, ReadError, StartError, StartStep};
 
 /// The deadline of the checks at start. Go: `startCheckDeadline`, which is
 /// `listenerRequestDeadline`, 10 s, chosen, not measured.
 pub(super) const START_CHECK_DEADLINE: Duration = crate::listener::REQUEST_DEADLINE;
 
-/// What wakes the reader, and the `LISTEN` connection if it opened.
-#[derive(Debug)]
-pub(super) struct Waking {
-    pub(super) wake: Arc<Notify>,
-    pub(super) listener: Option<Listener>,
-}
-
 impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// The schema check and the server's role, on one connection from the
-    /// source, within [`START_CHECK_DEADLINE`]: the refusal of the store's
-    /// writes the role shows, if any. Go: `checkSchema` and
-    /// `readServerRole` under `checkEndpoint`, and `mismatch` for a store
-    /// declared writable on the endpoint `primary`.
-    pub(super) async fn check_at_start(&self) -> Result<Option<String>, StartError> {
+    /// source: the refusal of the store's writes the role shows, if any.
+    /// Go: `runChecks`, `checkSchema` and `readServerRole`, and `mismatch`
+    /// for a store declared writable on the endpoint `primary`.
+    pub(super) async fn checks(&self) -> Result<Option<String>, StartError> {
         let table_name = &self.parts.table_name;
-        let checking = async {
-            let connection =
-                self.parts
-                    .source
-                    .connection()
-                    .await
-                    .map_err(|error| StartError::Check {
-                        table_name: table_name.clone(),
-                        source: ReadError::connection(
-                            format!("checking whether table {table_name} exists"),
-                            error,
-                        ),
-                    })?;
-            let client = S::client(&connection);
-            check_outcome(table_name, check_table(client, table_name).await)?;
-            let role = read_server_role(client)
+        let connection =
+            self.parts
+                .source
+                .connection()
                 .await
-                .map_err(|source| StartError::ServerRole {
+                .map_err(|error| StartError::Check {
                     table_name: table_name.clone(),
-                    source,
+                    source: ReadError::connection(
+                        format!("checking whether table {table_name} exists"),
+                        error,
+                    ),
                 })?;
-            Ok(role.refusal())
-        };
-        tokio::time::timeout(START_CHECK_DEADLINE, checking)
+        let client = S::client(&connection);
+        check_outcome(table_name, check_table(client, table_name).await)?;
+        let role = read_server_role(client)
             .await
-            .unwrap_or_else(|_| {
-                Err(StartError::Check {
-                    table_name: table_name.clone(),
-                    source: ReadError::new(ReadFailure::NoReply {
-                        deadline: START_CHECK_DEADLINE,
-                    }),
-                })
+            .map_err(|source| StartError::ServerRole {
+                table_name: table_name.clone(),
+                source,
+            })?;
+        Ok(role.refusal())
+    }
+
+    /// The reader's start at `start`: [`start_steps`](Self::start_steps),
+    /// whose failure fails the start.
+    pub(super) async fn start_reader(
+        &self,
+        reader: &SharedReader,
+    ) -> Result<Option<(ReadError, Timestamp)>, StartError> {
+        self.start_steps(reader)
+            .await
+            .map_err(|(step, source)| StartError::Reader {
+                table_name: self.parts.table_name.clone(),
+                step,
+                source,
             })
     }
 
     /// The reader's start: the persisted watermark, the proof from it and
     /// the prefill. `Ok(Some(..))` with a recoverable failure of the proof
     /// and when it ended, which the running reader handles first; an
-    /// unrecoverable one fails the start. Go: `startup` when the endpoint
-    /// is up, which keeps `startFailure` and `startFailedAt`.
-    pub(super) async fn start_reader(
+    /// unrecoverable one is a failed step. Go: `startup` before its
+    /// `LISTEN` connection, which keeps `startFailure` and `startFailedAt`.
+    pub(super) async fn start_steps(
         &self,
         reader: &SharedReader,
-    ) -> Result<Option<(ReadError, Timestamp)>, StartError> {
-        let failed = |step, source| StartError::Reader {
-            table_name: self.parts.table_name.clone(),
-            step,
-            source,
-        };
+    ) -> Result<Option<(ReadError, Timestamp)>, (StartStep, ReadError)> {
         let persisted = self
             .persisted_watermark_value(&|| self.timestamp())
             .await
             .map_err(|error| {
-                failed(
+                (
                     StartStep::LoadWatermark,
                     ReadError::new(ReadFailure::WatermarkLoad(error)),
                 )
@@ -108,64 +94,16 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
                 let at = self.timestamp();
                 let failure = failure.into_read_error();
                 if is_unrecoverable_read(&failure) {
-                    return Err(failed(StartStep::Prove, failure));
+                    return Err((StartStep::Prove, failure));
                 }
                 Some((failure, at))
             }
         };
         self.prefill(reader)
             .await
-            .map_err(|failure| failed(StartStep::Prefill, failure))?;
+            .map_err(|failure| (StartStep::Prefill, failure))?;
         Ok(start_failure)
     }
-
-    /// What the listener needs to wake the reader through `wake` and to
-    /// report a lapse as a warning.
-    pub(super) fn listen_target(&self, wake: Arc<Notify>) -> Target {
-        let warnings = self.parts.warnings.clone();
-        let table = self.parts.table_name.clone();
-        Target {
-            connector: self.parts.connector.clone(),
-            table_name: self.parts.table_name.clone(),
-            wake,
-            report: Arc::new(move |lapse, error| {
-                let stage = match lapse {
-                    Lapse::Lost => ListenStage::Lost,
-                    Lapse::Reconnecting => ListenStage::Reconnecting,
-                };
-                warnings.warn(listen_warning(&table, stage, error));
-            }),
-        }
-    }
-
-    /// Opens the `LISTEN` connection; one that cannot be opened is handed
-    /// to the warning handler, and the reader wakes on its poll alone
-    /// until it opens. Go: the listen step of `startup`.
-    pub(super) async fn open_listener_at_start(&self) -> Waking {
-        let wake = Arc::new(Notify::new());
-        let listener = match Listener::open(self.listen_target(Arc::clone(&wake))).await {
-            Ok(listener) => Some(listener),
-            Err(error) => {
-                let warning = listen_warning(&self.parts.table_name, ListenStage::AtStart, error);
-                self.parts.warnings.warn(warning);
-                None
-            }
-        };
-        Waking { wake, listener }
-    }
-}
-
-/// The warning of a listener's failure.
-pub(super) fn listen_warning(
-    table: &crate::TableName,
-    stage: ListenStage,
-    error: Failure,
-) -> Warning {
-    Warning::ListenFailed(ListenFailure {
-        table: table.clone(),
-        stage,
-        error,
-    })
 }
 
 /// `check_table`'s outcome as a start's.
@@ -246,6 +184,50 @@ async fn read_server_role(client: &tokio_postgres::Client) -> Result<ServerRole,
         in_recovery,
         read_only,
     })
+}
+
+impl<S, C> Store<S, C>
+where
+    S: ConnectionSource + Clone + 'static,
+    C: Clock + Clone + 'static,
+{
+    /// As [`PostgresStore::start`](crate::PostgresStore::start). An
+    /// endpoint the checks could not reach is marked down, and the reader
+    /// is installed not ready, to start once the endpoint is up. Go:
+    /// `Start` and `startSharedReader`.
+    pub(crate) async fn start(&self) -> Result<(), StartError> {
+        let live = &self.parts.shared.live;
+        live.startable()?;
+        let runtime = tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
+        let refused_at_start = self.check_at_start().await?;
+        let reader = Arc::new(SharedReader::new(self.parts.buffer_bytes.get()));
+        let tracking = live.track(&reader);
+        let begun = if self.endpoint().is_up() {
+            let start_failure = self.start_reader(&reader).await?;
+            let waking = self.open_listener_at_start().await;
+            reader.mark_ready();
+            Some((waking, start_failure))
+        } else {
+            None
+        };
+        live.install(Arc::clone(&reader), || {
+            // The health is started before the reader runs, so that its
+            // first report finds it started. Go: `installSharedReader`.
+            let down = self.endpoint_down();
+            let started = self
+                .health()
+                .start(refused_at_start, down, self.timestamp());
+            let mut tasks = started
+                .map(|started| self.spawn_health(&runtime, started))
+                .unwrap_or_default();
+            tasks.extend(self.spawn_reader(&runtime, reader, begun));
+            tasks.push(self.spawn_erasure(&runtime));
+            tasks.extend(self.spawn_reconnect(&runtime));
+            tasks
+        })?;
+        tracking.keep();
+        Ok(())
+    }
 }
 
 #[cfg(test)]

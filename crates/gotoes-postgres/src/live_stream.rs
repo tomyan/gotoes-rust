@@ -1,6 +1,7 @@
 //! One live query, read from the store's shared reader and its buffer.
 //! Go: `bufferedLiveStream` (`live_stream.go`) and `fixOpenBound`
-//! (`live_start.go`) at commit d9c89c7, for a ready reader.
+//! (`live_start.go`) at commit d9c89c7; `awaitReader` waits for a reader
+//! not ready at the open.
 //!
 //! At or above the buffer's floor the stream takes the next matching entry
 //! from the buffer, its own copy; below the floor it reads the table
@@ -58,7 +59,7 @@ pub(crate) struct LiveStream<S, C> {
     /// Resolves the start and reads the table below the floor; its
     /// position is the stream's.
     table: OrderedReader<S, C>,
-    /// The reader's watermark when the stream opened, which a start that
+    /// The bound the store fixed when the stream opened, which a start that
     /// depends on what the table holds (`Now`, `LatestN`,
     /// `LatestOfSchemaType`) is resolved at or below; the other starts do
     /// not read it. Go: `openBound`, which Go fixes for those three alone
@@ -110,15 +111,14 @@ fn event_of(entry: BufferEntry) -> Result<Event, ReadError> {
 impl<S, C> LiveStream<S, C> {
     /// A stream that reads `shared` and, below its floor, the table
     /// through `table`; `closed` turns true when the store closes. A start
-    /// that depends on what the table holds fixes its bound now, at the
-    /// reader's watermark, with no query. Go: `createLiveStream` and
-    /// `fixOpenBound` on a ready reader.
+    /// that depends on what the table holds is resolved at or below
+    /// `bound`, which the store fixed at the open. Go: `createLiveStream`.
     pub(crate) fn new(
         shared: Arc<SharedReader>,
         table: OrderedReader<S, C>,
         closed: watch::Receiver<bool>,
+        bound: Option<Seq>,
     ) -> Self {
-        let bound = shared.current();
         let moved = shared.subscribe();
         Self {
             shared,
@@ -158,6 +158,15 @@ impl<S, C> LiveStream<S, C> {
 impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
     /// The next event. Go: `next`.
     pub(crate) async fn next(&mut self) -> Result<StreamEvent, Error> {
+        if let Some(ended) = self.ended() {
+            return Err(ended);
+        }
+        let shared = Arc::clone(&self.shared);
+        until_closed(&mut self.closed, async {
+            shared.await_ready().await;
+            Ok(())
+        })
+        .await?;
         if let Some(ended) = self.ended() {
             return Err(ended);
         }

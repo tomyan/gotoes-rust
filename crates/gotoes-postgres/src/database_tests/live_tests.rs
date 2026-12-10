@@ -5,19 +5,24 @@
 
 mod checkpoint_report_tests;
 mod close_tests;
+mod deferred_start_tests;
 mod erasure_tests;
 mod failure_tests;
 mod health_change_tests;
 mod health_tests;
+mod hold_window_tests;
 mod lifecycle_tests;
+mod not_ready_tests;
 mod ordering_tests;
 mod reader_tests;
+mod reconnect_tests;
 mod recovery_tests;
 mod reports_tests;
 mod retry_tests;
 mod settings_tests;
 mod start_rule_tests;
 mod stream_tests;
+mod unreachable_tests;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -219,9 +224,20 @@ where
     S: crate::ConnectionSource + Clone + 'static,
     C: gotoes::Clock + Clone + 'static,
 {
-    tokio::time::timeout(START, store.start())
+    let started = tokio::time::timeout(START, store.start())
         .await
-        .expect("the start ends within its deadline")
+        .expect("the start ends within its deadline");
+    // A start that succeeded has started the health: a test whose start
+    // did nothing fails here, at once, not at its first wait.
+    if started.is_ok() {
+        let health = store.current_health();
+        assert_ne!(
+            conditions_of(&health),
+            [gotoes::HealthCondition::NotStarted],
+            "the start returned and the store is not started"
+        );
+    }
+    started
 }
 
 /// The public `store`'s start, which must succeed within [`START`].

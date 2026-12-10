@@ -17,6 +17,7 @@ Next
 NotifyFailure
 PostgresStore
 PostgresStoreBuilder
+PrimaryUnavailable
 QueryStream
 ReadError
 ReaderFailure
