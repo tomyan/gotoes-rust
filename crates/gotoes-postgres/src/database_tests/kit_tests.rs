@@ -78,9 +78,11 @@ impl Clock for RunningClock {
         self.manual.instant() + self.made.elapsed()
     }
 
-    /// Ends once this clock has passed `duration` from now: when the real
-    /// time or a move of the suite's clock, or both together, have taken
-    /// it there. Never before.
+    /// Ends once this clock has passed `duration` from now, never before:
+    /// when the real time alone has taken it there, or a move of the
+    /// suite's clock alone has. When only the two together take it there,
+    /// it ends when the real time alone would, up to `duration` late; the
+    /// suite's clock wakes a sleep only at a move past its whole end.
     fn sleep(&self, duration: Duration) -> Self::Sleep {
         Box::pin(self.clone().sleep_until(self.instant() + duration))
     }

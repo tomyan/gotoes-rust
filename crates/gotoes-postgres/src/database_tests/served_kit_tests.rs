@@ -8,7 +8,7 @@
 //! the run's time run here too, as `gotoes-client`'s tests run them on the
 //! client of a memory store, and the comments below name the rest.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use gotoes_client::Client;
 use gotoes_server::Server;
@@ -19,36 +19,37 @@ use super::kit_tests::{KitStore, Postgres};
 use crate::StartError;
 
 /// Makes each case's store: a client of a server, on a loopback port,
-/// over a new PostgreSQL store made as [`Postgres`] makes it. Keeps the
-/// served store, so that the reader's position, the buffer, the start and
-/// the close can be reached: a client has none of them.
+/// over a new PostgreSQL store made as [`Postgres`] makes it. Finds the
+/// store a client reaches by the client's base URL, so that the reader's
+/// position, the buffer, the start and the close can be reached: a client
+/// has none of them.
 ///
-/// A case of the kit makes one store and drops it at its end, which on
-/// the embedded run closes the store and frees its connections. Here the
-/// server holds the store, so making a new store stops the server of the
-/// one before, which then drops it; otherwise each suite would keep every
-/// case's connections open, and the run's cluster refuses connections
-/// past 100 ("too many clients already").
+/// The server's tasks hold the store, and the factory holds it only
+/// weakly. Making a new store stops the earlier servers accepting
+/// connections, so that their routers are left only with the connections
+/// already open; each earlier store is dropped once its client's
+/// connections close, which a case's end does by dropping the client. A
+/// case of the kit makes one store, so this frees each case's connections
+/// as the embedded run frees them; with every store kept, the run's
+/// cluster refused connections past 100 ("too many clients already"). A
+/// case that made two stores would find the first one's server no longer
+/// accepting new connections.
 #[derive(Default)]
 struct Served {
-    current: Mutex<Option<Serving>>,
+    served: Mutex<Vec<Serving>>,
 }
 
-/// A store and the task that serves the routes over it.
+/// A served store, the base URL of its client and the task that accepts
+/// connections to its routes.
 struct Serving {
-    store: Arc<KitStore>,
-    task: JoinHandle<()>,
-}
-
-impl Drop for Serving {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    base: String,
+    store: Weak<KitStore>,
+    accepting: JoinHandle<()>,
 }
 
 impl Served {
-    /// Serves the routes over `store` on a loopback port, in place of the
-    /// store served before, and returns a client of them.
+    /// Serves the routes over `store` on a loopback port, stops the
+    /// earlier servers accepting, and returns a client of the routes.
     async fn serve(&self, store: KitStore) -> Client {
         let store = Arc::new(store);
         let router = Server::new(Arc::clone(&store)).into_router();
@@ -56,19 +57,36 @@ impl Served {
             .await
             .expect("a loopback port");
         let address = listener.local_addr().expect("an address");
-        let task = tokio::spawn(async move {
+        let accepting = tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
         });
-        let serving = Serving { store, task };
-        drop(self.current.lock().expect("not poisoned").replace(serving));
-        Client::new(format!("http://{address}").parse().expect("a URI")).expect("a base URL")
+        let client =
+            Client::new(format!("http://{address}").parse().expect("a URI")).expect("a base URL");
+        let mut served = self.served.lock().expect("not poisoned");
+        served.retain(|earlier| earlier.store.strong_count() > 0);
+        for earlier in served.iter() {
+            earlier.accepting.abort();
+        }
+        served.push(Serving {
+            base: client.base_url().to_string(),
+            store: Arc::downgrade(&store),
+            accepting,
+        });
+        client
     }
 
-    /// The store served now, which the case's client reaches.
-    fn served(&self) -> Arc<KitStore> {
-        let current = self.current.lock().expect("not poisoned");
-        let serving = current.as_ref().expect("a store this factory made");
-        Arc::clone(&serving.store)
+    /// The store `client` reaches.
+    fn served(&self, client: &Client) -> Arc<KitStore> {
+        let base = client.base_url().to_string();
+        let served = self.served.lock().expect("not poisoned");
+        let serving = served
+            .iter()
+            .find(|serving| serving.base == base)
+            .expect("a client this factory made");
+        serving
+            .store
+            .upgrade()
+            .expect("the client's store is still served")
     }
 }
 
@@ -84,12 +102,12 @@ impl StoreFactory for Served {
         self.serve(Postgres.store(clock).await).await
     }
 
-    async fn caught_up(&self, _store: &Client) {
-        Postgres.caught_up(&self.served()).await;
+    async fn caught_up(&self, store: &Client) {
+        Postgres.caught_up(&self.served(store)).await;
     }
 
-    async fn buffer(&self, _store: &Client) -> Buffer {
-        Postgres.buffer(&self.served()).await
+    async fn buffer(&self, store: &Client) -> Buffer {
+        Postgres.buffer(&self.served(store)).await
     }
 }
 
@@ -100,12 +118,12 @@ impl LifecycleFactory for Served {
         self.serve(Postgres.unstarted(clock).await).await
     }
 
-    async fn start(&self, _store: &Client) -> Result<(), StartError> {
-        Postgres.start(&self.served()).await
+    async fn start(&self, store: &Client) -> Result<(), StartError> {
+        Postgres.start(&self.served(store)).await
     }
 
-    async fn close(&self, _store: &Client) {
-        Postgres.close(&self.served()).await;
+    async fn close(&self, store: &Client) {
+        Postgres.close(&self.served(store)).await;
     }
 }
 
