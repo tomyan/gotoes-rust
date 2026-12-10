@@ -4,6 +4,16 @@
 
 use crate::remote::Remote;
 
+// Go: TestAddEvent, TestIdempotency, TestQueryEvents, TestQueryWithFilters,
+// TestWaitForSequence, TestStreaming (internal/testutil/eventstore_test.go)
+// and TestExample_NewStyle (example_migration_test.go), under
+// RunWithAllStores, whose memory-client-server store this is. Go's memory
+// store runs them in gotoes-memorystore's tests/contracts.rs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_the_tests_of_every_store_then_the_client_keeps_them() {
+    gotoes_testkit::assert_all_stores(&Remote::default()).await;
+}
+
 // Go: RunStartPositionContract (internal/testutil/start_position_contract.go)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn given_the_start_position_contract_then_the_client_keeps_it() {
