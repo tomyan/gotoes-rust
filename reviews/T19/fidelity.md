@@ -1,91 +1,110 @@
-Commit: 65afcb45c8d09ca9bad2f83b76eda48da8060218
+Commit: a271b630fea805d70f830451e04fb9d715f40fd6
 Verdict: pass
 
-# Slice T19: test fidelity review
+# Slice T19: test fidelity review, confirm round
 
-Base 2cc97bc (origin/main), reviewed 65afcb4 (slice-T19). Go reference
-`/home/user/gotoes` at d9c89c7; lib/pq v1.10.9 from the module cache.
+Base 2cc97bc (origin/main), reviewed a271b63 (slice-T19). First round at
+65afcb4 (pass). Go reference `/home/user/gotoes` at d9c89c7; lib/pq v1.10.9
+from the module cache.
 
-The slice changes tests and documents only (`git diff --stat 2cc97bc 65afcb4`):
-no library code and no public item. No existing test was removed, and none
-had its assertions loosened. The one changed assertion
-(`streamed_reports_a_stream_error_between_events`) is stronger: it was a
-prefix match and is now an exact match on the whole failure text.
+## What changed since 65afcb4
 
-## Go tests for the behaviour the slice's tests touch
+`git diff 65afcb4 a271b63`, leaving out `reviews/`:
 
-### `TestStreaming` (`internal/testutil/eventstore_test.go`)
+- 47dfe5f: `crates/gotoes-postgres/src/database_tests/listener_tests.rs`
+  (the refused-attempt listener test) and one doc comment in
+  `crates/gotoes-testkit/src/contract/fault_tests.rs` (`HUNG_WRITER_BOUND`).
+- a271b63: `TIDY.md` (T19 items 1 and 3) and
+  `docs/measurements/2026-12-10-batch-append.md` only.
 
-| Go test | Status | Rust |
-|---|---|---|
-| `TestStreaming` | ported (unchanged by this slice) | `gotoes_testkit` `contract/all_stores/streamed.rs` `streamed`, run by `assert_all_stores` on every store (MAPPING.md row at line 1222) |
+No library code and no public item changed anywhere in the slice
+(`git diff --stat 2cc97bc a271b63 -- crates` touches only test files). No test
+was removed or loosened.
 
-The Rust port's differences from Go are recorded in the MAPPING.md row and the
-comment on `streamed`. The port fails on a stream error that Go's loop drops,
-wants all three events in order where Go wants at least one, and bounds the
-writer's join at 2 s where Go sets no bound. The new and changed tests in
-`fault_tests.rs` are the kit's own tests of the case. Go has no such tests
-(the module says "Not in Go"), and each one checks behaviour that the row or
-`streamed.rs` states:
-
-| Rust test (new or changed) | Comment's attribution | Supported by |
-|---|---|---|
-| `streamed_reports_a_stream_error_between_events` (now exact text `...the stream failed after [Seq(1)]: store closed`) | "Not in Go"; true | `streamed.rs` `panic!("the stream failed after {read:?}: {error}")`, which uses the error's `Display`; MAPPING row "a stream error ... fails the case with its text" |
-| `streamed_reports_a_writer_whose_append_never_returns` (adds the 5 s bound) | "Not in Go: Go joins its writer with no deadline"; true | MAPPING row "the writer is then joined, within 2 s"; `Writer::join` |
-| `streamed_reports_a_writer_that_panics_without_waiting_out_its_deadline` (new; `Fault::AppendPanics` in `faulty_tests.rs` and `faulty_store_tests.rs`) | "Not in Go: Go's writer goroutine cannot panic into its reader"; true (a panic in a Go goroutine ends the process) | `Writer::poll_failed` (ready on a panicked writer), `join().expect("the writer does not panic")` |
-
-### The listener's reconnect and wake (`postgresstore`, lib/pq)
-
-All the Go tests of the listener's loss and reconnect are accounted for. None
-was changed by this slice:
+## Go tests: status unchanged from the first round
 
 | Go test | Status | Rust |
 |---|---|---|
+| `TestStreaming` | ported (unchanged by this slice) | `gotoes_testkit` `contract/all_stores/streamed.rs` `streamed` (MAPPING row at line 1222) |
 | `TestNotificationListener_GivenTheConnectionIsLostAfterListenReturned_ThenTheListenerStaysOpen` | ported | `listener_tests.rs` `given_the_connection_is_lost_after_it_opened_then_the_loss_is_reported_and_the_listener_stays_open` |
-| `TestNotificationListener_WhileCloseWaitsForLibPQ_NotifyReturnsAtOnce` | not applicable | MAPPING.md row at line 941 ("the other two": lib/pq's listener has no Rust form) |
+| `TestNotificationListener_WhileCloseWaitsForLibPQ_NotifyReturnsAtOnce` | not applicable | MAPPING.md row at line 941 (lib/pq's listener has no Rust form) |
 | `TestNotificationListener_GivenTheConnectionIsLostWhileListenAwaitsItsReply_ThenListenEndsWithThatError` | not applicable | MAPPING.md row at line 941 |
-| `TestSharedReader_GivenAFailedReconnectAttempt_ThenTheStreamStillDeliversAndTheListenerTriesAgain` | ported | `live_tests/listener_deadline_tests.rs` `given_a_failed_reconnect_attempt_then_the_stream_still_delivers_and_the_listener_tries_again_after_its_back_off` (same steps; it also asserts that no second attempt comes before the back-off) |
-| `TestSharedReader_GivenTheListenerInReconnectBackOff_WhenTheStoreIsClosed_ThenItsGoroutineEndsAtTheNextAttempt` | ported, with the difference recorded | `listener_deadline_tests.rs` (MAPPING listener row; TIDY "2026-12-10, slice T18" item 1) |
+| `TestSharedReader_GivenAFailedReconnectAttempt_ThenTheStreamStillDeliversAndTheListenerTriesAgain` | ported | `live_tests/listener_deadline_tests.rs` `given_a_failed_reconnect_attempt_then_the_stream_still_delivers_and_the_listener_tries_again_after_its_back_off` |
+| `TestSharedReader_GivenTheListenerInReconnectBackOff_WhenTheStoreIsClosed_ThenItsGoroutineEndsAtTheNextAttempt` | ported, difference recorded | `listener_deadline_tests.rs` (MAPPING listener row; TIDY "2026-12-10, slice T18" item 1) |
 | `TestSharedReader_GivenNoReplyToTheReListenAfterAReconnect_WhenTheStoreIsClosed_ThenCloseReturnsWithinTheDeadline` | ported | `listener_deadline_tests.rs` |
 | `TestSharedReader_GivenNoReplyToListen_WhenStartedWithoutADeadline_...` | ported | `listener_deadline_tests.rs` |
-| `TestSharedReader_GivenAStalledHandshake_...` | ported, with the difference recorded | `listener_deadline_tests.rs` |
+| `TestSharedReader_GivenAStalledHandshake_...` | ported, difference recorded | `listener_deadline_tests.rs` |
 | `TestSharedReader_GivenAnIdleListenerPastTheDeadline_...` | ported | `listener_deadline_tests.rs` |
 | `TestSharedReader_GivenTheListenerConnectionIsTerminated_ThenAWarningNamesItAndTheStreamsStillDeliver` | ported | `live_tests/failure_tests.rs` |
 | `TestStart_GivenTheListenerIsRefused_...` | ported | `live_tests/lifecycle_tests.rs` |
 | `TestStart_GivenTheListenerAttemptStalls_...` | ported | `live_tests/reconnect_tests.rs` |
 
-The new test is
+None of these Rust tests changed after 65afcb4. Nothing is missing or
+weakened.
+
+The kit's own tests (`fault_tests.rs` `streamed_reports_*`,
+`next_within/tests.rs`) are unchanged in their assertions since the first
+round. They are marked "Not in Go", and the MAPPING rows at lines 1222 and
+1223 describe the behaviour they check.
+
+## The changed listener test against lib/pq and Go
+
+Test:
 `given_a_lost_connection_and_a_refused_attempt_then_the_reader_is_woken_once_listening_again`.
-Its comment says "No Go test", which is true: the closest Go test,
-`GivenAFailedReconnectAttempt`, checks delivery and a second attempt, not the
-wake. I checked what it asserts against lib/pq v1.10.9 `notify.go`
-`listenerConnLoop`. `l.Notify <- nil` is sent only after `l.connect()`
-succeeds, and `connect` returns only after `resync` has had the `LISTEN`
-reply. A loss reports `Disconnected` and sends nothing on `Notify`. A failed
-attempt reports `ConnectionAttemptFailed` and then sleeps
-`reconnectInterval`, which is 10 s (`listenerMinReconnect`), with nothing
-sent. These match the test's checks: no wake at the loss, a second 10 s wait
-after the refused attempt, no wake after it, and the wake only once the new
-`LISTEN` is in place. The lapses `[Lost, Reconnecting]` correspond to
-Go's two `slog.Warn` calls (MAPPING row at line 912). The test also agrees
-with MAPPING's listener row: "Each reconnect wakes the reader once, as
-lib/pq's `nil` notification does."
+It still asserts the same things as before: no wake at the loss, a second
+10 s wait after the refused attempt, lapses `[Lost, Reconnecting]`, and no
+wake after the refused attempt. Its final step is stricter. It waits until
+`pg_listening_channels` shows the new `LISTEN`, then sleeps 200 ms, and only
+then awaits `wake.notified()`. Before, it awaited the wake and then checked
+the `LISTEN`. The old final assertion (`listening == 1` when woken) is now
+the precondition of the wait. A wake is accepted only if it was kept for a
+reader that was not yet waiting, so the test asserts more than before, not
+less.
 
-### `next_within`
+I checked each claim in the comment against lib/pq v1.10.9 `notify.go`:
 
-Go has no counterpart (MAPPING.md row at line 1223: "none in Go"; the test
-module says "Not in Go"). The new test
-`given_an_item_ready_exactly_at_the_deadline_then_it_is_read` checks
-behaviour the row states (the item is read "as `futures_util::StreamExt::next`
-gives it", before the deadline panics) and that `NextWithin::poll` implements
-(it polls the stream before the deadline's timer). It contradicts nothing in
-Go.
+- "lib/pq's buffered channel keeps its `nil`". This is true.
+  `NewListenerConn`/`NewDialListener` makes `Notify: make(chan *Notification, 32)`
+  (line 521). `listenerConnLoop` does `l.Notify <- nil` after a successful
+  reconnect (line 830). The value stays in the buffer until Go's reader
+  (`shared_reader.go:298`, `listener.Notify()`) receives it, even if the
+  reader was not waiting when it was sent. A Tokio `Notify` matches this only
+  with `notify_one`, which stores a permit. `notify_waiters` stores none
+  (X1). The library uses `notify_one` (`listener.rs:237`,
+  `listener/keep.rs:43`).
+- "Once the new backend listens ... the listener's task take[s] the `LISTEN`
+  reply and give[s] the wake". This is true to lib/pq's order. `l.connect()`
+  (line 750) returns only after `resync` (line 699) has had each `LISTEN`'s
+  reply, and only then is `nil` sent (line 830). A wake before the `LISTEN`
+  is in place is therefore not Go's behaviour, and the earlier checks
+  (M2, M3b) still refuse one.
+- Back-off. A failed attempt emits `ConnectionAttemptFailed` and sleeps
+  `reconnectInterval`, which is `listenerMinReconnect`, 10 s, on the first
+  failure (line 819); doubling applies only after that. A loss emits
+  `Disconnected` and sends nothing on `Notify` (line 849). These match the
+  test's two 10 s waits and its "no wake" checks.
+- The 200 ms is a test margin for the listener's task to take a reply that
+  a local cluster has already sent. It is not a library knob. The comment
+  says where the number comes from.
+
+The reworded header comment ("waits on `notified()` for 100 ms and finds it
+not ready") is true to `not_woken`, which is
+`timeout(100 ms, wake.notified()).is_err()`. Its "No Go test" attribution is
+still true.
+
+## Other rewording
+
+The first round's wording point is resolved. `HUNG_WRITER_BOUND`'s comment
+now says "a join that waited half as long again (3 s) would take the case
+past it", and 2 + 3 + 1 > 5 s holds. The TIDY and measurement changes are
+documents. TIDY T19 item 3 still says Go and the port behave alike, so
+there is no Rust/Go difference to record. Item 1's new sentence describes
+the test change above accurately.
 
 ## Rust tests asserting behaviour no Go test or source supports
 
-None that contradicts Go. The tests in `fault_tests.rs` and
-`next_within/tests.rs` assert the kit's own behaviour. They are marked
-"Not in Go", and MAPPING.md rows 1222 and 1223 describe that behaviour.
+None. The listener test's kept wake is lib/pq's buffered `Notify`
+behaviour.
 
 ## Runs
 
@@ -93,16 +112,4 @@ This is the command I ran:
 
     CARGO_BUILD_JOBS=4 timeout 580 cargo nextest run -p gotoes-testkit -p gotoes-postgres -E 'test(/streamed_|next_within|listener_tests|reconnect/)'
 
-It ran 47 tests and all 47 passed, the new and changed ones included. The
-hung-writer test took 4.0 s, which is under its 5 s bound.
-
-## Notes (not fidelity failures)
-
-- The doc comment of `HUNG_WRITER_BOUND` says "a join that waited half as
-  long again (3 s) would pass it". This is meant as "would go past the
-  bound", but it can be read as "would pass the test". The wording is
-  ambiguous; the bound itself is right.
-- `docs/measurements/2026-12-10-batch-append.md` and the TIDY items are
-  documents, not tests. TIDY "2026-12-10, slice T19" item 3 is a Go finding
-  for the founder and says that Go and the port behave alike, so there is
-  no Rust/Go difference to record.
+It ran 47 tests and all 47 passed, in 5.2 s. There was no failure to rerun.

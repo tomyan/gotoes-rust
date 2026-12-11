@@ -1324,3 +1324,16 @@ Slice T19: tests for the class (a) survivors of `reviews/T18/adversary.md` and s
 6. **Tools installed (lead).** `cargo-nextest`, `cargo-mutants` and `cargo-deny` with `cargo install --locked`, and `perf` from Ubuntu's `linux-tools-6.8.0-155-generic` for the profile.
 7. **The N1 test's first form failed under load (lead).** Its stream held a `Sleep` due at the deadline's instant; alone it passed 40 runs in 40, but in the full run Tokio's paused clock fired the deadline's timer first in 5 runs in 5, and the correct `next_within` failed it. The second `test:` commit reads the clock in the stream instead; it passed 4 full runs in 4, and N1's diff still fails it.
 8. **`health_change_tests`' latest-health case failed once in a plain full run (lead).** `given_several_changes_during_a_call_then_the_next_call_carries_the_latest_health` failed on its 2 s wait in 1 of 4 full runs here with nothing else running; "2026-12-07, slice E6" item 15 and "2026-12-08, slice T17" item 5 saw it only with several runs at once. Not changed by this slice. Recommendation: the next factoring review's measure of the run counts it.
+9. **The test adversary's survivors, capped after round 2 (lead; `reviews/T19/adversary.md`, verdict `capped` at a271b63).** Each wrong implementation below passes the tests; the test named would refuse it. Y1 and N3, class (c), are listed in the report and not here.
+    - `reviews/T19/adversary.md` X6, class (a): on a reconnect, the reader is
+      woken once connected and before `LISTEN` is sent. Test: with the
+      reconnect's `LISTEN` reply frozen by `FreezingProxy::freeze_after`, no
+      wake has come (`not_woken`); a draft is in the report's appendix.
+    - `reviews/T19/adversary.md` X11b (and X11, its other form), class (a): a
+      reconnect at once, after a connection that lasted 10 s or more, does
+      not wake the reader. Test: after a connection that lasted 11 s on the
+      store's clock is lost, the reconnect wakes the reader, awaited once the
+      new `LISTEN` is in place; a draft is in the report's appendix.
+    - `reviews/T19/adversary.md` L4, M5, L6, S4, T1, S6, K5 and S10, class (b):
+      T18's survivors left on purpose (item 2 above); each still passes, and
+      the test that would refuse each is under "2026-12-10, slice T18" item 7.
