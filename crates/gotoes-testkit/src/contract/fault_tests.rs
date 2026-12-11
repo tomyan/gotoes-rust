@@ -452,7 +452,7 @@ fn streamed_reports_a_writer_whose_append_never_returns() {
 
 /// How long `TestStreaming` may take with a writer that never returns:
 /// the 2 s reading and the 2 s join, and 1 s for the rest. Chosen: a join
-/// that waited half as long again (3 s) would pass it.
+/// that waited half as long again (3 s) would take the case past it.
 const HUNG_WRITER_BOUND: Duration = Duration::from_secs(5);
 
 // Not in Go: Go's writer goroutine cannot panic into its reader; the

@@ -188,7 +188,7 @@ async fn given_a_lost_connection_when_it_is_reconnected_then_the_reader_is_woken
 // place: not at the loss, not when the 10 s interval ends, and not after
 // a refused attempt (`reviews/T18/adversary.md`, M2 and M3b). A wake given
 // early leaves its permit in the `Notify`, so each check that none has
-// come polls `notified()` once.
+// come waits on `notified()` for 100 ms and finds it not ready.
 #[tokio::test]
 async fn given_a_lost_connection_and_a_refused_attempt_then_the_reader_is_woken_once_listening_again()
  {
@@ -214,14 +214,23 @@ async fn given_a_lost_connection_and_a_refused_attempt_then_the_reader_is_woken_
 
     proxy.set_mode(super::proxy_tests::Mode::Forward);
     clock.advance(interval);
+    // The reader is not waiting when the reconnect wakes it: the wake must
+    // be kept for it, as lib/pq's buffered channel keeps its `nil`
+    // (`reviews/T19/adversary.md`, X1: `notify_waiters` keeps none). Once
+    // the new backend listens, 200 ms lets the listener's task take the
+    // `LISTEN` reply and give the wake before anything waits on it; a
+    // local cluster replies in milliseconds.
+    let listened = tokio::time::timeout(WAIT, async {
+        while listening(&client, &channel).await < 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(listened.is_ok(), "the reconnect's LISTEN is in place");
+    tokio::time::sleep(Duration::from_millis(200)).await;
     tokio::time::timeout(WAIT, wake.notified())
         .await
-        .expect("the reconnect wakes the reader");
-    assert_eq!(
-        listening(&client, &channel).await,
-        1,
-        "the new LISTEN is in place when the reader is woken"
-    );
+        .expect("the reconnect wakes the reader, and the wake is kept");
 }
 
 /// Waits until `clock` has been asked `times` times for a sleep of
