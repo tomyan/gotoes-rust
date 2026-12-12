@@ -1,5 +1,79 @@
+Commit: 276263d0a294be36a0c65c3728319b793e3e4cd6
+Verdict: pass
+
+# Slice B6: test fidelity review, round 2
+
+I reviewed `git diff e360a92 276263d` against the round 1 list below.
+The tree was already at `276263d`; I did not check anything out.
+
+What I ran: `cargo nextest run` with a timeout on the server,
+memorystore, client and postgres tests matching `reported_start`,
+`close_reason`, `unstarted`, `live_start`, `snapshot`, `served_start`, the
+served start-position contract, `start_rule` and `not_ready`. 83 run, 83
+pass.
+
+## Round 1 finding
+
+**F1 (weakened: the close reason of `TestHandler_GivenAnUnstartedStore_WhenAClientConnects_ThenTheConnectionClosesWithStreamError`): answered.**
+Commit 891ea8d adds
+`crates/gotoes-server/src/routes/stream/close_reason_tests.rs::given_an_unstarted_store_then_the_connection_closes_as_stream_error`.
+It names the Go test, reads an unstarted `MemoryStore`'s stream to its end
+with an observer, and asserts exactly `[CloseReason::StreamError]`. This
+reaches the `Err` branch of `Frames::started`, which no test reached in
+round 1. Together with the two existing ports (the `gotoes.error`, the end
+of the body, no reconnect), this port now checks everything the Go test
+checks. Status: **ported**.
+
+## Go tests and their status
+
+Unchanged from round 1 apart from F1. Every Go test listed there is ported,
+or not applicable with its `MAPPING.md` row (lines 273, 941, 1037). None is
+missing or weakened. No Rust test that ports a Go test was removed or
+loosened between `e360a92` and `276263d`.
+
+## Rust tests added or changed in round 2
+
+Each one strengthens a test or adds a new one. None loosens an assertion.
+- `close_reason_tests::given_an_unstarted_store_then_the_connection_closes_as_stream_error`:
+  ports the Go test's close reason (F1).
+- `gotoes-memorystore/src/live/reported_start_tests.rs::given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_the_stored_event_before_them`:
+  new. It follows Go source. `cursorBeforeLatestN` returns
+  `s.events[first-1].Metadata.Seq` (`memorystore/store.go:254`), and
+  erasure removes the event from `s.events` (`erase_aggregate.go:43`). So
+  for events 1 and 3 left after an erasure, `LatestN(1)` gives 1, which is
+  what the test asserts.
+- `gotoes-postgres/.../reported_start_tests.rs::given_a_stream_that_has_delivered_then_it_still_reports_its_start`:
+  new. `LatestN(2)` of four gives 2, matching `startBeforeLatestN`'s
+  `first - 1`. Repeating the same answer is the MAPPING row's rule.
+- `gotoes-postgres/.../reported_start_tests.rs::given_a_store_not_started_or_closed_...`:
+  widened from one stream to `LatestN`, `Now` and `AfterSeq`, asked before
+  the close, plus one stream never asked. Each must give `StreamClosed`.
+  This is stricter than before.
+- `gotoes-server/src/routes/stream/reported_start_tests.rs` (new, 2
+  tests). Heartbeats come before a start that is not yet reported. A start
+  of `MAX_SEQUENCE` is sent, and `MAX_SEQUENCE + 1` is sent as
+  `gotoes.error` `internal`. These follow the slice B6 start frame row of
+  `MAPPING.md`. Go writes no start frame, but Go's handler does flush the
+  200 and send heartbeats before the first `Next` (`sse/handler.go:83-87`).
+- `gotoes-client/tests/client/live_start.rs::given_a_historical_query_refused_then_the_stream_reports_the_refusal`
+  and `snapshot.rs`'s `assert_not_live`: new. They follow the client's
+  `LiveStart` row of `MAPPING.md` (refusal first; `NotLive` for a stream
+  that is not live). No Go counterpart.
+
+## Rust tests that assert behaviour no Go test or Go source supports
+
+As in round 1. The tests listed there, and the new server and client tests
+above, assert behaviour from founder decision 77 and the slice B6 rows of
+`MAPPING.md`, not from Go. Each says so in a comment. Where an expected
+start value has a Go source, it matches that source.
+
+---
+
+# Round 1 (history)
+
 Commit: e360a92f1ffb0dbbe52e6e19ccfdb58308bd17ea
 Verdict: fail
+
 
 # Slice B6: test fidelity review
 
