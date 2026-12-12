@@ -24,6 +24,15 @@ pub(super) struct Scripted {
 
 pub(super) struct Items(pub(super) VecDeque<Result<StreamEvent, Refused>>);
 
+/// The scripted items stand for a live stream from the first event.
+impl gotoes::LiveStart for Items {
+    type Error = Refused;
+
+    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Refused> {
+        Ok(None)
+    }
+}
+
 impl Stream for Items {
     type Item = Result<StreamEvent, Refused>;
 

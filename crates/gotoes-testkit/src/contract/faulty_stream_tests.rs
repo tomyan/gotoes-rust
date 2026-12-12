@@ -152,6 +152,17 @@ impl FaultyStream {
     }
 }
 
+/// The memory store's start, unaltered by every fault.
+impl gotoes::LiveStart for FaultyStream {
+    type Error = FaultyError;
+
+    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, FaultyError> {
+        gotoes::LiveStart::start_after(&mut self.inner)
+            .await
+            .map_err(|error| FaultyError::new(error, self.fault))
+    }
+}
+
 impl Stream for FaultyStream {
     type Item = Result<StreamEvent, FaultyError>;
 

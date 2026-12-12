@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use deadpool_postgres::Pool;
 use futures_core::{FusedStream, Stream};
-use gotoes::{Clock, StreamEvent, SystemClock};
+use gotoes::{Clock, LiveStart, Seq, StreamEvent, SystemClock};
 
 use crate::{Error, StoreStream};
 
@@ -56,6 +56,33 @@ impl<C: Clock + 'static> Stream for QueryStream<C> {
 
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Pin::new(&mut self.get_mut().core).poll_next(context)
+    }
+}
+
+impl<C: Clock + 'static> LiveStart for QueryStream<C> {
+    type Error = Error;
+
+    /// Where a live query starts: the position Go's `startLive` resolves.
+    /// For `Now`, the bound fixed when the stream opened (the shared
+    /// reader's watermark, or on a reader not ready the persisted
+    /// watermark; Go's `fixOpenBound`), `None` when it covers no sequence;
+    /// for `AfterSeq`, its sequence. Both are given at once. For
+    /// `LatestN(n)`, one below the first of the at most `n` latest
+    /// matching events at or below that bound and the query's `to_seq`,
+    /// `None` when none match or the first is sequence 1; for any other
+    /// start, `None`. Those wait, as the first poll does, for the shared
+    /// reader to be ready, and make the start's queries; the wait has no
+    /// deadline of its own, as a poll's has none. A read in progress is
+    /// finished first and its item kept for the next poll.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a refused query; [`Error::StreamClosed`] once the
+    /// store has closed, or closes during the wait; the reader's failure
+    /// ([`Error::Read`]); a start query's error; [`Error::NotSupported`]
+    /// for a historical or snapshot stream.
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        self.core.start_after().await
     }
 }
 

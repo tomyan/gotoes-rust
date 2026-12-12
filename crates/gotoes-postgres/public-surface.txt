@@ -219,6 +219,7 @@ src/postgres_store/stream.rs: #[must_use = "a stream does nothing unless it is p
 src/postgres_store/stream.rs: pub struct QueryStream<C = SystemClock> {
 src/postgres_store/stream.rs: impl<C> QueryStream<C> {
 src/postgres_store/stream.rs: impl<C: Clock + 'static> Stream for QueryStream<C> {
+src/postgres_store/stream.rs: impl<C: Clock + 'static> LiveStart for QueryStream<C> {
 src/postgres_store/stream.rs: impl<C: Clock + 'static> FusedStream for QueryStream<C> {
 src/postgres_store/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
 src/postgres_store.rs: pub use builder::PostgresStoreBuilder;

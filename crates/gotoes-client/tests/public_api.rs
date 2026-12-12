@@ -66,15 +66,22 @@ fn unsupported_query(unsupported: &UnsupportedQuery) -> String {
         UnsupportedReason::EmptyNamespace { filter } => format!("empty namespace in {filter}"),
         UnsupportedReason::UnknownStart => "start".to_owned(),
         UnsupportedReason::UnknownDelivery => "delivery".to_owned(),
+        UnsupportedReason::NotLive => "not live".to_owned(),
         _ => "a reason added later".to_owned(),
     };
     format!("{reason}: {unsupported} {}", unsupported.kind())
 }
 
-/// A stream type that is a fused, sendable stream of the client's items.
+/// A stream type that is a fused, sendable stream of the client's items,
+/// which reports where a live query starts.
 fn assert_stream<S>(_: &S)
 where
-    S: Stream<Item = Result<gotoes::StreamEvent, Error>> + FusedStream + Unpin + Send + 'static,
+    S: Stream<Item = Result<gotoes::StreamEvent, Error>>
+        + gotoes::LiveStart<Error = Error>
+        + FusedStream
+        + Unpin
+        + Send
+        + 'static,
 {
 }
 

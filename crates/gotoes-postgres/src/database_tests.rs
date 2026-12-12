@@ -23,6 +23,7 @@ mod reader_step_tests;
 mod schema_check_tests;
 mod schema_sql_tests;
 mod served_kit_tests;
+mod served_start_tests;
 mod table_name_tests;
 mod watermark_tests;
 

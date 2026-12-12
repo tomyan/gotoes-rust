@@ -49,6 +49,7 @@ mod generated_tests;
 mod go_quote;
 mod health;
 mod idempotency;
+mod live_start;
 mod non_empty;
 mod object_only;
 mod payload;
@@ -80,6 +81,7 @@ pub use idempotency::{
     EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
     idempotency_conflict_reason,
 };
+pub use live_start::LiveStart;
 pub use payload::{EventSeqRef, Payload};
 pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};

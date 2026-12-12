@@ -124,6 +124,15 @@ pub(crate) struct Faulty {
     yielded: usize,
 }
 
+/// The memory store's start, unaltered by every fault.
+impl gotoes::LiveStart for Faulty {
+    type Error = Error;
+
+    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
+        gotoes::LiveStart::start_after(self.inner.as_mut().get_mut()).await
+    }
+}
+
 impl Stream for Faulty {
     type Item = Result<StreamEvent, Error>;
 

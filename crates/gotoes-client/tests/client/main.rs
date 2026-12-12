@@ -37,6 +37,8 @@ mod live_errors;
 #[cfg(test)]
 mod live_failures;
 #[cfg(test)]
+mod live_start;
+#[cfg(test)]
 mod live_timing;
 #[cfg(test)]
 mod query;

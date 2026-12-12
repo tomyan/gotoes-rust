@@ -9,7 +9,10 @@ use std::task::{Context, Poll};
 use std::vec;
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{Clock, Event, StreamEvent, StreamPosition, StreamState, SystemClock};
+use gotoes::{
+    Clock, Event, LiveStart, NotSupported, Seq, StreamEvent, StreamPosition, StreamState,
+    SystemClock,
+};
 
 use crate::Error;
 use crate::live::LiveRead;
@@ -96,6 +99,33 @@ impl<C: Clock> Stream for QueryStream<C> {
             Inner::Refused(_) | Inner::Live(_) => (0, None),
             Inner::Historical(events) => events.size_hint(),
             Inner::Ended => (0, Some(0)),
+        }
+    }
+}
+
+impl<C: Clock> LiveStart for QueryStream<C> {
+    type Error = Error;
+
+    /// Where a live read starts, fixed when the query was made: for
+    /// `Now`, the highest sequence assigned then; for `AfterSeq`, its
+    /// sequence; for `LatestN(n)`, one below the first of the last `n`
+    /// events the query selected, `None` when it selected fewer; for any
+    /// other start, `None`. Go: the cursor of `liveStartCursor`,
+    /// `createFromNowLiveStream` and `createLatestSchemaLiveStream`. The
+    /// future completes when first polled.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a refused query; [`Error::StreamClosed`] once the
+    /// store has closed the stream; [`Error::NotSupported`] for a
+    /// historical read.
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        match &self.inner {
+            Inner::Refused(refusal) => Err(refusal.clone()),
+            Inner::Live(read) => read.start(),
+            Inner::Historical(_) | Inner::Ended => Err(Error::NotSupported(NotSupported::new(
+                "the start of a stream that is not live",
+            ))),
         }
     }
 }

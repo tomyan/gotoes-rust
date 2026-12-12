@@ -19,18 +19,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use gotoes::{Clock, Event, QueryOptions, Seq, Start, StreamEvent, StreamPosition, StreamState};
+use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState};
 use time::OffsetDateTime;
 
 use crate::selection::Selection;
-use crate::store::{Shared, State};
+use crate::store::Shared;
 use crate::visibility::ReadRange;
 use crate::{Error, MemoryStore, QueryStream};
+use cursor::{reported_start, start_position};
 
 #[cfg(test)]
 mod contract_tests;
+mod cursor;
 #[cfg(test)]
 mod race_tests;
+#[cfg(test)]
+mod reported_start_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]
@@ -63,6 +67,9 @@ pub(crate) struct LiveRead<C> {
     /// The highest sequence assigned when the stream was made: an event
     /// above it is online.
     opened_at: Option<Seq>,
+    /// The sequence the stream reports it starts after: Go's cursor, which
+    /// for an `AfterSeq` or `LatestN` start is not the position.
+    start: Option<Seq>,
 }
 
 impl<C: Clock + 'static> MemoryStore<C> {
@@ -90,6 +97,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
             Err(refusal) => return QueryStream::refused(refusal),
         };
         let position = start_position(&state, &selection, &options.start, now);
+        let start = reported_start(&state, &selection, &options.start, now, position);
         let subscription = Arc::new(Subscription {
             selection,
             waker: Mutex::new(None),
@@ -102,30 +110,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
             subscription,
             position,
             opened_at: state.highest,
+            start,
         })
-    }
-}
-
-/// Where a live stream starts: the sequence before its first event. Go:
-/// `liveStartCursor`, and the cursors of `createFromNowLiveStream` and
-/// `createLatestSchemaLiveStream`. An `AfterSeq` start reads from the
-/// first event, whose selection refuses every event up to the sequence.
-fn start_position(
-    state: &State,
-    selection: &Selection,
-    start: &Start,
-    now: OffsetDateTime,
-) -> Option<Seq> {
-    match start {
-        Start::Now => state.highest,
-        Start::LatestN(latest) => {
-            let selected: Vec<&Event> = selection.select(&state.events, now).collect();
-            let latest = usize::try_from(latest.get()).unwrap_or(usize::MAX);
-            let first = selected.len().checked_sub(latest)?;
-            let first = selected.get(first)?.metadata.seq;
-            Seq::try_from(first.get() - 1).ok()
-        }
-        _ => None,
     }
 }
 
@@ -229,6 +215,15 @@ impl<C> LiveRead<C> {
     /// where it starts.
     pub(crate) fn position(&self) -> Option<Seq> {
         self.position
+    }
+
+    /// The sequence the stream starts after, or [`Error::StreamClosed`]
+    /// once the store has closed it, as a poll yields then.
+    pub(crate) fn start(&self) -> Result<Option<Seq>, Error> {
+        if self.subscription.closed.load(Ordering::SeqCst) {
+            return Err(Error::StreamClosed);
+        }
+        Ok(self.start)
     }
 }
 

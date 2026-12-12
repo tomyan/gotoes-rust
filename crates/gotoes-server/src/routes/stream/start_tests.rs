@@ -1,14 +1,14 @@
 //! The start frame: the sequence a stream starts after, for each start a
-//! query can name (`PROTOCOL.md` section 7), and the reads that find it.
+//! query can name (`PROTOCOL.md` section 7), as the store's live stream
+//! reports it (`gotoes::LiveStart`, founder decision 77), here the memory
+//! store's: unfiltered, with no read of the store but the live query.
 
 use std::num::NonZeroU32;
 
-use gotoes::{Delivery, EventParams, EventStore, Start, StoreErrorKind};
-use gotoes_protocol::ErrorKind;
+use gotoes::{Delivery, EventParams, EventStore, Start};
 use http::StatusCode;
 use serde::Serialize;
 
-use super::super::scripted_tests::{refused, scripted};
 use super::super::support_tests::seq;
 use super::support_tests::{Spy, router, stream};
 use crate::StreamSettings;
@@ -80,7 +80,7 @@ async fn given_a_since_sequence_then_the_stream_starts_after_it() {
 }
 
 #[tokio::test]
-async fn given_from_now_then_the_stream_starts_after_the_newest_event_its_filters_match() {
+async fn given_from_now_then_the_stream_starts_after_the_store_highest_sequence_unfiltered() {
     let spy = Spy::started();
     three_quotes(&spy).await;
     spy.quote("owner-b", "east").await;
@@ -88,16 +88,12 @@ async fn given_from_now_then_the_stream_starts_after_the_newest_event_its_filter
     let query = format!(r#"{{{OWNER_A}, "options": {{"from_now": true}}}}"#);
     let mut opened = stream(&router(&spy, StreamSettings::default()), &query, None).await;
 
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 3\n\n"));
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 4\n\n"));
     let queries = spy.queries();
-    assert_eq!(queries.len(), 2);
-    assert_eq!(queries[0].start, Start::LatestN(NonZeroU32::MIN));
-    assert!(matches!(queries[0].delivery, Delivery::Historical(_)));
-    assert_eq!(queries[1].start, Start::Now);
-    assert_eq!(queries[1].delivery, Delivery::Live);
-    let filters = spy.filters();
-    assert_eq!(filters[0], filters[1]);
-    assert_eq!(filters[0].len(), 1);
+    assert_eq!(queries.len(), 1);
+    assert_eq!(queries[0].start, Start::Now);
+    assert_eq!(queries[0].delivery, Delivery::Live);
+    assert_eq!(spy.filters()[0].len(), 1);
 
     let appended = spy.quote("owner-a", "south").await;
     let frame = opened.frame().await.unwrap();
@@ -114,52 +110,45 @@ async fn given_from_now_on_an_empty_store_then_the_stream_starts_after_0() {
 }
 
 #[tokio::test]
-async fn given_latest_n_then_the_stream_starts_below_the_first_of_them() {
+async fn given_latest_n_then_the_stream_starts_where_the_store_says() {
     let spy = Spy::started();
     three_quotes(&spy).await;
     spy.quote("owner-a", "south").await;
 
+    // The memory store's cursor (Go's cursorBeforeLatestN): the stored
+    // event before the first of the latest n, and 0 when n or fewer match.
     let latest_two = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 2}}}}"#);
     assert_eq!(start_frame(&spy, &latest_two).await, "id: 2\n\n");
     let latest_ten = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 10}}}}"#);
-    assert_eq!(start_frame(&spy, &latest_ten).await, "id: 1\n\n");
+    assert_eq!(start_frame(&spy, &latest_ten).await, "id: 0\n\n");
     let queries = spy.queries();
-    assert_eq!(queries.len(), 6);
+    assert_eq!(queries.len(), 2);
     assert_eq!(
-        queries[1].start,
+        queries[0].start,
         Start::LatestN(NonZeroU32::new(2).unwrap())
     );
-    assert!(matches!(queries[1].delivery, Delivery::Historical(_)));
-    assert_eq!(
-        queries[2].start,
-        Start::LatestN(NonZeroU32::new(2).unwrap())
-    );
-    assert_eq!(queries[2].delivery, Delivery::Live);
+    assert_eq!(queries[0].delivery, Delivery::Live);
 }
 
 #[tokio::test]
-async fn given_a_start_time_then_the_stream_starts_below_the_first_event_selected() {
+async fn given_a_start_time_then_the_stream_starts_after_0_and_delivers_from_the_time() {
     let spy = Spy::started();
     three_quotes(&spy).await;
 
     let past = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2020-01-01T00:00:00Z"}}}}"#);
-    assert_eq!(start_frame(&spy, &past).await, "id: 1\n\n");
+    let mut opened = stream(&router(&spy, StreamSettings::default()), &past, None).await;
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
+    assert!(opened.frame().await.unwrap().starts_with("id: 2\n"));
     let interval = format!(r#"{{{OWNER_A}, "options": {{"from_interval_ms": 3600000}}}}"#);
-    assert_eq!(start_frame(&spy, &interval).await, "id: 1\n\n");
-}
-
-#[tokio::test]
-async fn given_a_start_that_selects_nothing_then_the_stream_starts_after_the_newest_match() {
-    let spy = Spy::started();
-    three_quotes(&spy).await;
-    spy.quote("owner-b", "east").await;
-
+    assert_eq!(start_frame(&spy, &interval).await, "id: 0\n\n");
     let future = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2999-01-01T00:00:00Z"}}}}"#);
-    assert_eq!(start_frame(&spy, &future).await, "id: 3\n\n");
+    assert_eq!(start_frame(&spy, &future).await, "id: 0\n\n");
+    assert_eq!(spy.queries().len(), 3);
 }
 
 #[tokio::test]
-async fn given_from_latest_schema_type_then_the_stream_starts_below_its_newest_event() {
+async fn given_from_latest_schema_type_then_the_stream_starts_after_0_and_delivers_from_its_newest_event()
+ {
     let spy = Spy::started();
     spy.quote("owner-a", "acme").await;
     let booked = EventParams::new("delivery", "delivery-1", Booked { carrier: "acme" });
@@ -171,11 +160,11 @@ async fn given_from_latest_schema_type_then_the_stream_starts_below_its_newest_e
     let query = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
     let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
 
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 2\n\n"));
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
     assert!(opened.frame().await.unwrap().starts_with("id: 3\n"));
     let start = Start::LatestOfSchemaType("quote_received_v1".to_owned());
-    assert_eq!(spy.queries()[1].start, start);
-    assert_eq!(spy.queries()[2].start, start);
+    assert_eq!(spy.queries().len(), 1);
+    assert_eq!(spy.queries()[0].start, start);
 }
 
 #[tokio::test]
@@ -198,22 +187,24 @@ async fn given_a_last_event_id_then_the_stream_starts_after_it_whatever_the_quer
 }
 
 #[tokio::test]
-async fn given_a_read_for_the_start_that_fails_then_the_error_is_the_response() {
+async fn given_a_start_the_store_cannot_report_then_gotoes_error_is_sent_in_place_of_the_start_frame()
+ {
     let queries = [
         r#"{"options": {"from_now": true}}"#,
-        r#"{"options": {"from_time": "2999-01-01T00:00:00Z"}}"#,
+        r#"{"options": {"since_sequence": 2}}"#,
         r#"{"options": {"latest_n": 2}}"#,
     ];
     for query in queries {
-        // The scripted store gives its items to the first query, the
-        // read of the newest event; the second read finds nothing.
-        let router = scripted(vec![refused(StoreErrorKind::StoreClosed)]);
-        let opened = stream(&router, query, None).await;
+        let spy = Spy::started();
+        spy.store.close();
+        let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
 
-        assert_eq!(opened.status, ErrorKind::StoreClosed.status(), "{query}");
-        assert_eq!(opened.headers["content-type"], "application/json");
-        let body = opened.error_body().await;
-        assert_eq!(body["error"]["kind"], "store_closed", "{body}");
+        assert_eq!(opened.status, StatusCode::OK, "{query}");
+        let frame = opened.frame().await.expect("a frame");
+        assert!(frame.starts_with("event: gotoes.error\n"), "{frame}");
+        assert!(frame.contains(r#""kind":"store_closed""#), "{frame}");
+        assert_eq!(opened.frame().await, None, "{query}");
+        assert_eq!(spy.queries().len(), 1);
     }
 }
 
@@ -233,5 +224,6 @@ async fn given_from_now_and_a_to_sequence_below_the_newest_match_then_the_stream
         end.as_deref(),
         Some("event: gotoes.stream_end\ndata: {}\n\n")
     );
-    assert_eq!(spy.queries()[0].to_seq, None);
+    assert_eq!(spy.queries().len(), 1);
+    assert_eq!(spy.queries()[0].to_seq, Some(seq(2)));
 }

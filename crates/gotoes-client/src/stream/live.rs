@@ -15,7 +15,9 @@ use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
 use super::frame::{Frame, parse_id};
 use super::lines::LineTooLong;
-use super::{Item, Reader, stream_event};
+use super::{Item, Reader, Start, stream_event};
+
+mod start;
 use crate::event_object::decode_event;
 use crate::exchange::{Outgoing, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
@@ -51,13 +53,16 @@ pub(crate) struct Live {
     delay: Duration,
     /// An item read while opening, not yet yielded.
     pending: Option<Item>,
+    /// The `id` of the first start frame received.
+    start: Option<i64>,
 }
 
 impl Live {
     /// Opens the live stream at `path` and reads up to its first frame
     /// that is not a comment, connecting again after an interruption
-    /// until the retry deadline.
-    pub(crate) async fn open(client: &Client, path: String) -> Reader {
+    /// until the retry deadline; with where the stream starts
+    /// ([`Self::start`]), or the error that says why it has no start.
+    pub(crate) async fn open(client: &Client, path: String) -> (Reader, Start) {
         let request = Outgoing::get(path);
         let mut live = Self {
             client: client.clone(),
@@ -67,6 +72,7 @@ impl Live {
             connection: None,
             delay: FIRST_WAIT,
             pending: None,
+            start: None,
         };
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;
@@ -74,18 +80,23 @@ impl Live {
             let error = match live.frame().await {
                 Ok(frame) => match live.step(frame) {
                     ControlFlow::Continue(()) if live.last_id.is_none() => continue,
-                    ControlFlow::Continue(()) => return Reader::Live(Box::new(live)),
+                    ControlFlow::Continue(()) => return live.opened(),
                     ControlFlow::Break(Some(item)) => {
                         live.pending = Some(item);
-                        return Reader::Live(Box::new(live));
+                        return live.opened();
                     }
-                    ControlFlow::Break(None) => return Reader::Ended,
+                    ControlFlow::Break(None) => {
+                        let problem = "a live stream whose first frame is gotoes.stream_end";
+                        return (Reader::Ended, Err(live.malformed(problem, "")));
+                    }
                 },
-                Err(Interruption::Final(error)) => return Reader::Failed(error),
+                Err(Interruption::Final(error)) => {
+                    return (Reader::Failed(error.clone()), Err(error));
+                }
                 Err(Interruption::Retry(error)) => error,
             };
             if !may_start(started.elapsed(), live.delay, deadline) {
-                return Reader::Failed(error);
+                return (Reader::Failed(error.clone()), Err(error));
             }
             live.wait().await;
         }
@@ -203,6 +214,7 @@ impl Live {
                     return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
                 }
                 self.last_id = Some(id);
+                self.start.get_or_insert(id);
                 self.delay = FIRST_WAIT;
                 ControlFlow::Continue(())
             }

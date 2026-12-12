@@ -1,0 +1,240 @@
+//! The start a live stream reports (`gotoes::LiveStart`, founder decision
+//! 77): the position Go's `startLive` resolves, which Go keeps to itself
+//! (`postgresstore/live_start.go`, `ordered_reader.go`). No Go test reads
+//! it; each case below is new, and the comment above it says so.
+
+use std::pin::Pin;
+use std::task::{Context, Waker};
+use std::time::Duration;
+
+use futures_core::Stream;
+use gotoes::{Delivery, EventStore, HistoricalRead, LiveStart, QueryOptions, Seq, Start};
+use gotoes::{StoreError, StoreErrorKind};
+
+use super::super::proxy_tests::Mode;
+use super::super::read_tests::hold;
+use super::reconnect_tests::checkpoint_at;
+use super::unreachable_tests::Proxied;
+use super::{DELIVERY, LiveTable, live, next};
+use crate::Error;
+use crate::fixture_tests::seq;
+
+/// The start `stream` reports, which must come within [`DELIVERY`].
+async fn start_of<T: LiveStart<Error = Error>>(stream: &mut T) -> Result<Option<Seq>, Error> {
+    tokio::time::timeout(DELIVERY, stream.start_after())
+        .await
+        .expect("the start within its deadline")
+}
+
+/// The event id of the next item of `stream`, which must be an event within
+/// [`DELIVERY`].
+async fn id_of<T>(stream: &mut T) -> String
+where
+    T: Stream<Item = Result<gotoes::StreamEvent, Error>> + Unpin,
+{
+    next(stream).await.expect("an event").event.metadata.id
+}
+
+/// `n` as the count of a `LatestN` start.
+fn latest(n: u32) -> Start {
+    Start::LatestN(n.try_into().expect("not zero"))
+}
+
+// New: a stream from now starts at the reader's watermark when it opened, below a held sequence
+// and the newest row, and still says so once it has delivered both.
+#[tokio::test]
+async fn given_the_reader_held_below_the_newest_row_then_a_stream_from_now_reports_the_watermark() {
+    let table = LiveTable::started().await;
+    table.append("before").await;
+    table.reader_at(1).await;
+    let held = hold(&table.table, "held", "delivery-1").await;
+    table.append("newest").await;
+    let mut stream = table.stream(Vec::new(), Start::Now).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+
+    held.commit().await;
+    assert_eq!(id_of(&mut stream).await, "held");
+    assert_eq!(id_of(&mut stream).await, "newest");
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+}
+
+// New: a stream from now on a table with no event starts before the first sequence.
+#[tokio::test]
+async fn given_an_empty_table_then_a_stream_from_now_reports_no_start() {
+    let table = LiveTable::started().await;
+    let mut stream = table.stream(Vec::new(), Start::Now).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), None);
+}
+
+// New: a stream after a sequence starts after it, whether or not the table has reached it.
+#[tokio::test]
+async fn given_a_stream_after_a_sequence_then_it_reports_that_sequence() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    for after in [1, 5] {
+        let mut stream = table.stream(Vec::new(), Start::AfterSeq(seq(after))).await;
+        assert_eq!(
+            start_of(&mut stream).await.expect("a start"),
+            Some(seq(after))
+        );
+    }
+}
+
+// New: a stream of the latest n starts one below the first of the at most n latest at or below
+// the bound and the stream's to_seq, as Go's startBeforeLatestN.
+#[tokio::test]
+async fn given_a_stream_of_the_latest_n_then_it_reports_one_below_the_first_of_them() {
+    let table = LiveTable::started().await;
+    for id in ["first", "second", "third", "fourth"] {
+        table.append(id).await;
+    }
+    table.reader_at(4).await;
+    let cases = [
+        (latest(1), None, Some(seq(3))),
+        (latest(3), None, Some(seq(1))),
+        (latest(4), None, None),
+        (latest(9), None, None),
+        (latest(1), Some(seq(2)), Some(seq(1))),
+        (latest(2), Some(seq(3)), Some(seq(1))),
+    ];
+    for (start, to_seq, want) in cases {
+        let mut options = live(start.clone());
+        if let Some(to_seq) = to_seq {
+            options = options.with_to_seq(to_seq);
+        }
+        let mut stream = table.store.query_events(Vec::new(), options).await;
+        assert_eq!(
+            start_of(&mut stream).await.expect("a start"),
+            want,
+            "{start:?} to {to_seq:?}"
+        );
+    }
+}
+
+// New: a held sequence lowers the bound of a stream of the latest n: the latest at or below it.
+#[tokio::test]
+async fn given_the_reader_held_below_the_newest_row_then_a_stream_of_the_latest_n_counts_back_from_the_watermark()
+ {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.append("second").await;
+    table.reader_at(2).await;
+    let held = hold(&table.table, "held", "delivery-1").await;
+    table.append("newest").await;
+    let mut stream = table.stream(Vec::new(), latest(1)).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    held.commit().await;
+}
+
+// New: the starts that select by time or schema type, and the first event, start before the
+// first sequence, as Go's resolveStart gives 0 for them.
+#[tokio::test]
+async fn given_a_start_by_time_by_schema_type_or_from_the_first_event_then_it_reports_no_start() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.append("second").await;
+    table.reader_at(2).await;
+    let starts = [
+        Start::Beginning,
+        Start::Time(time::macros::datetime!(2000-01-01 0:00 UTC)),
+        Start::Interval(Duration::from_mins(1)),
+        Start::LatestOfSchemaType("quote_received_v1".to_owned()),
+    ];
+    for start in starts {
+        let mut stream = table.stream(Vec::new(), start.clone()).await;
+        assert_eq!(
+            start_of(&mut stream).await.expect("a start"),
+            None,
+            "{start:?}"
+        );
+    }
+}
+
+// New: a stream refused at its open gives its refusal; a stream the store closes gives
+// StreamClosed, as its polls do.
+#[tokio::test]
+async fn given_a_store_not_started_or_closed_then_the_stream_gives_the_error_its_poll_gives() {
+    let table = LiveTable::new().await;
+    let mut refused = table.stream(Vec::new(), Start::Now).await;
+    assert!(matches!(
+        start_of(&mut refused).await,
+        Err(Error::StoreNotStarted)
+    ));
+
+    super::start(&table.store).await.expect("the store starts");
+    let mut open = table.stream(Vec::new(), latest(1)).await;
+    table.store.close().await;
+    assert!(matches!(
+        start_of(&mut open).await,
+        Err(Error::StreamClosed)
+    ));
+    let mut after = table.stream(Vec::new(), Start::Now).await;
+    assert!(matches!(
+        start_of(&mut after).await,
+        Err(Error::StoreClosed)
+    ));
+}
+
+// New: a historical read has no live start.
+#[tokio::test]
+async fn given_a_historical_read_then_it_gives_not_supported() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    let options =
+        QueryOptions::default().with_delivery(Delivery::Historical(HistoricalRead::default()));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    let refused = start_of(&mut stream).await.expect_err("not live");
+    assert_eq!(refused.kind(), StoreErrorKind::NotSupported);
+    assert_eq!(
+        refused.to_string(),
+        "the start of a stream that is not live is not supported"
+    );
+    assert_eq!(id_of(&mut stream).await, "first");
+}
+
+// New: a read in progress when the start is asked for is finished first, and its event kept for
+// the next poll.
+#[tokio::test]
+async fn given_a_read_in_progress_then_the_start_finishes_it_and_its_event_is_the_next_item() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let mut stream = table.stream(Vec::new(), Start::Now).await;
+    let polled = Pin::new(&mut stream).poll_next(&mut Context::from_waker(Waker::noop()));
+    assert!(polled.is_pending(), "no event above the start yet");
+    table.append("second").await;
+    table.reader_at(2).await;
+
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    assert_eq!(id_of(&mut stream).await, "second");
+    table.append("third").await;
+    assert_eq!(id_of(&mut stream).await, "third");
+}
+
+// New: on a reader not ready, a stream from now or after a sequence reports its start at once,
+// fixed at the open (from now: the persisted watermark the store's cache holds while the endpoint
+// is down, none here, as Go's cached 0); a stream of the latest n waits for the reader, and a wait
+// dropped loses nothing.
+#[tokio::test]
+async fn given_a_reader_not_ready_then_now_and_after_seq_report_at_once_and_latest_n_waits() {
+    let table = LiveTable::new().await;
+    table.append("e1").await;
+    table.append("e2").await;
+    checkpoint_at(&table, 2).await;
+    let proxied = Proxied::started_on(table, Mode::Refuse).await;
+    let store = &proxied.store;
+    let mut now = store.query_events(Vec::new(), live(Start::Now)).await;
+    assert_eq!(start_of(&mut now).await.expect("a start"), None);
+    let mut after = store
+        .query_events(Vec::new(), live(Start::AfterSeq(seq(7))))
+        .await;
+    assert_eq!(start_of(&mut after).await.expect("a start"), Some(seq(7)));
+
+    let mut latest_one = store.query_events(Vec::new(), live(latest(1))).await;
+    let waited = tokio::time::timeout(Duration::from_millis(200), latest_one.start_after()).await;
+    assert!(waited.is_err(), "the start waits for the reader");
+    proxied.proxy.forward_again();
+    proxied.next_attempt(1).await;
+    assert_eq!(start_of(&mut latest_one).await.expect("a start"), None);
+    assert_eq!(id_of(&mut latest_one).await, "e1");
+}

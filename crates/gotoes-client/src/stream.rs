@@ -15,15 +15,20 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{Event, Filter, QueryOptions, StreamEvent, StreamPosition, StreamState};
+use gotoes::{
+    Event, Filter, LiveStart, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState,
+};
 
 use crate::query::{Route, route};
-use crate::{Client, Error};
+use crate::{Client, Error, UnsupportedQuery, UnsupportedReason};
 use historical::Historical;
 use live::Live;
 
 /// An item of a stream.
 type Item = Result<StreamEvent, Error>;
+
+/// Where a live stream starts, or why the stream has no start to report.
+type Start = Result<Option<Seq>, Error>;
 
 /// The future of one item, which hands back the reader.
 type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
@@ -140,30 +145,64 @@ enum State {
 pub struct QueryStream {
     state: State,
     reads: &'static str,
+    /// Where a live stream starts, fixed when it opened.
+    start: Start,
 }
 
 impl QueryStream {
     /// The stream of a query of `filters` with `options`, opened by
     /// `client`.
     pub(crate) async fn open(client: &Client, filters: &[Filter], options: &QueryOptions) -> Self {
-        let reader = match route(filters, options) {
-            Ok(Route::Historical(body)) => Historical::open(client, body).await,
+        let (reader, start) = match route(filters, options) {
+            Ok(Route::Historical(body)) => {
+                let reader = Historical::open(client, body).await;
+                let start = match &reader {
+                    Reader::Failed(error) => Err(error.clone()),
+                    _ => Err(not_live()),
+                };
+                (reader, start)
+            }
             Ok(Route::Live(path)) => Live::open(client, path).await,
-            Err(error) => Reader::Failed(error),
+            Err(error) => (Reader::Failed(error.clone()), Err(error)),
         };
-        Self::new(reader)
+        Self::new(reader, start)
     }
 
     /// A stream of `events`, already read.
     pub(crate) fn read(events: VecDeque<StreamEvent>) -> Self {
-        Self::new(Reader::Read(events))
+        Self::new(Reader::Read(events), Err(not_live()))
     }
 
-    fn new(reader: Reader) -> Self {
+    fn new(reader: Reader, start: Start) -> Self {
         Self {
             reads: reader.reads(),
             state: State::Idle(reader),
+            start,
         }
+    }
+}
+
+/// The refusal of the start of a stream that is not live.
+fn not_live() -> Error {
+    UnsupportedQuery::new(UnsupportedReason::NotLive).into()
+}
+
+impl LiveStart for QueryStream {
+    type Error = Error;
+
+    /// The `id` of the start frame a live stream received when it opened,
+    /// `None` for `id: 0`; a reconnect does not change it. The future
+    /// completes when first polled.
+    ///
+    /// # Errors
+    ///
+    /// The error of a stream that failed to open, or of a live stream
+    /// whose first frame was `gotoes.error`; [`Error::Response`] for a
+    /// live stream whose first frame was not a start frame;
+    /// [`Error::NotSupported`] with [`UnsupportedReason::NotLive`] for a
+    /// historical query's stream or a snapshot.
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        self.start.clone()
     }
 }
 
@@ -206,6 +245,10 @@ impl FusedStream for QueryStream {
     }
 }
 
+#[expect(
+    clippy::missing_fields_in_debug,
+    reason = "the start is what `start_after` reports; `Debug` writes what the stream is doing, as its row in MAPPING.md says"
+)]
 impl fmt::Debug for QueryStream {
     /// What the stream reads, whether it is reading an item, whether it
     /// has stopped at an error, and whether it has ended.

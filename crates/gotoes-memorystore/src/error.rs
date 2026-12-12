@@ -94,8 +94,10 @@ pub enum Error {
     /// A live stream the store has closed.
     StreamClosed,
     /// A query option this store does not know: a start or a delivery
-    /// that `gotoes` adds after this store was written.
-    /// The operation is `this start` or `this delivery`.
+    /// that `gotoes` adds after this store was written; the operation is
+    /// `this start` or `this delivery`. Or the start of a stream that is
+    /// not live, asked of [`gotoes::LiveStart::start_after`]; the
+    /// operation is `the start of a stream that is not live`.
     NotSupported(NotSupported),
 }
 

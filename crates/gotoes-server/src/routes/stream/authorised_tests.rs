@@ -1,9 +1,10 @@
 //! The stream route on an authorised server: the caller's events only,
-//! the filter/map's data, the refusals before the 200, and a start frame
-//! found under the read scope. Ported from Go's
+//! the filter/map's data, the refusals before the 200, and the start
+//! frame, the store's for every caller. Ported from Go's
 //! `sse/handler_authorisation_test.go` at `d9c89c7`; the start frame is
-//! the protocol's (`TIDY.md`, "2026-12-05, slice B3", item 1, and
-//! "2026-12-07, slice C3", item 5).
+//! the protocol's, as founder decision 77 settles it (it replaces
+//! `TIDY.md` "2026-12-05, slice B3" item 1 and the start frame's part of
+//! "2026-12-07, slice C3" item 5).
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -55,23 +56,6 @@ impl EventFilterMap<String> for KeepBetween {
         Ok((self.0..=self.1)
             .contains(&metadata.seq.get())
             .then_some(data))
-    }
-}
-
-/// A filter/map that keeps only the event at its sequence.
-#[derive(Clone, Copy)]
-struct KeepOnly(i64);
-
-impl EventFilterMap<String> for KeepOnly {
-    type Error = Denied;
-
-    async fn filter_map(
-        &self,
-        _: &String,
-        metadata: &EventMetadata,
-        data: Box<RawValue>,
-    ) -> Result<Option<Box<RawValue>>, Denied> {
-        Ok((metadata.seq.get() == self.0).then_some(data))
     }
 }
 
@@ -171,12 +155,14 @@ async fn given_a_grant_go_refuses_when_connecting_then_it_is_refused_before_a_qu
     assert!(store.queries().is_empty());
 }
 
+// Not in Go, whose handler writes no start frame: the start frame is the
+// store's, unfiltered, for every caller (founder decision 77).
 #[tokio::test]
-async fn given_a_start_from_now_when_the_newest_event_is_anothers_then_the_start_frame_is_the_callers_newest()
+async fn given_a_start_from_now_when_the_newest_event_is_anothers_then_the_start_frame_is_the_store_highest()
  {
     let store = Spy::started();
-    let north = store.quote("north", "visible").await;
-    store.quote("south", "private").await;
+    store.quote("north", "visible").await;
+    let south = store.quote("south", "private").await;
     let (router, _) = own_router(&store);
     let mut opened = stream_as(
         &router,
@@ -185,75 +171,40 @@ async fn given_a_start_from_now_when_the_newest_event_is_anothers_then_the_start
         Some("north"),
     )
     .await;
-    assert_eq!(opened.frame().await, Some(format!("id: {north}\n\n")));
+    assert_eq!(opened.frame().await, Some(format!("id: {south}\n\n")));
+    store.quote("south", "private").await;
+    let north = store.quote("north", "later").await;
+    let frame = opened.frame_past_heartbeats().await.expect("a frame");
+    assert!(frame.starts_with(&format!("id: {north}\n")), "{frame}");
 }
 
+// Not in Go: the start frame is not read through the filter/map, and the
+// live query is the one read of the store (founder decision 77).
 #[tokio::test]
-async fn given_a_filter_map_when_starting_from_now_then_the_start_frame_is_the_newest_event_it_keeps()
+async fn given_a_filter_map_when_starting_from_now_then_the_start_frame_is_the_store_highest_and_one_query_is_made()
  {
-    let store = Spy::started();
-    for carrier in ["one", "two", "three", "four", "five", "six"] {
-        store.quote("north", carrier).await;
+    for filter_map in [KeepBetween(2, 2), KeepBetween(3, 4), KeepBetween(99, 99)] {
+        let store = Spy::started();
+        for carrier in ["one", "two", "three", "four", "five", "six"] {
+            store.quote("north", carrier).await;
+        }
+        let router = mapped(&store, filter_map);
+        let query = r#"{"options": {"from_now": true}}"#;
+        let mut opened = stream_as(&router, query, None, Some("north")).await;
+        assert_eq!(opened.frame().await.as_deref(), Some("id: 6\n\n"));
+        let starts: Vec<_> = store
+            .queries()
+            .iter()
+            .map(|options| options.start.clone())
+            .collect();
+        assert_eq!(starts, [gotoes::Start::Now]);
     }
-    let router = mapped(&store, KeepOnly(2));
-    let mut opened = stream_as(
-        &router,
-        r#"{"options": {"from_now": true}}"#,
-        None,
-        Some("north"),
-    )
-    .await;
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 2\n\n"));
-    let latest_reads: Vec<_> = store
-        .queries()
-        .iter()
-        .map(|options| options.start.clone())
-        .collect();
-    let latest =
-        |count: u32| gotoes::Start::LatestN(std::num::NonZeroU32::new(count).expect("not zero"));
-    assert_eq!(
-        latest_reads[..4],
-        [latest(1), latest(2), latest(4), latest(8)]
-    );
 }
 
+// Not in Go: a selector start is the store's, and an event the filter/map
+// leaves out is not sent.
 #[tokio::test]
-async fn given_a_filter_map_that_keeps_nothing_when_starting_from_now_then_the_reads_stop_once_all_is_read()
- {
-    let store = Spy::started();
-    for carrier in ["one", "two", "three"] {
-        store.quote("north", carrier).await;
-    }
-    let router = mapped(&store, KeepOnly(99));
-    let query = r#"{"options": {"from_now": true}}"#;
-    let mut opened = stream_as(&router, query, None, Some("north")).await;
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
-    let starts: Vec<_> = store
-        .queries()
-        .iter()
-        .map(|options| options.start.clone())
-        .collect();
-    let latest =
-        |count: u32| gotoes::Start::LatestN(std::num::NonZeroU32::new(count).expect("not zero"));
-    let want = [latest(1), latest(2), latest(4), gotoes::Start::Now];
-    assert_eq!(starts, want, "three reads, then the live query");
-}
-
-#[tokio::test]
-async fn given_a_filter_map_that_keeps_two_events_when_starting_from_now_then_the_start_frame_is_the_newer()
- {
-    let store = Spy::started();
-    for carrier in ["one", "two", "three", "four", "five", "six"] {
-        store.quote("north", carrier).await;
-    }
-    let router = mapped(&store, KeepBetween(3, 4));
-    let query = r#"{"options": {"from_now": true}}"#;
-    let mut opened = stream_as(&router, query, None, Some("north")).await;
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 4\n\n"));
-}
-
-#[tokio::test]
-async fn given_a_selector_start_when_the_first_selected_event_is_left_out_then_the_start_frame_is_below_the_first_kept()
+async fn given_a_selector_start_when_the_first_selected_event_is_left_out_then_the_start_frame_is_the_store_start()
  {
     let store = Spy::started();
     store.quote("south", "private").await;
@@ -269,14 +220,17 @@ async fn given_a_selector_start_when_the_first_selected_event_is_left_out_then_t
     );
     let query = r#"{"options": {"latest_n": 2}}"#;
     let mut opened = stream_as(&router, query, None, Some("north")).await;
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 3\n\n"));
+    // The memory store's cursor for the latest two of the caller's three:
+    // the stored event before the first of them.
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 2\n\n"));
     let frame = opened.frame_past_heartbeats().await.expect("a frame");
     assert!(frame.starts_with("id: 4\n"), "{frame}");
 }
 
+// Not in Go: a filter/map that fails on an event is not met before the
+// 200, since the start is not read through it.
 #[tokio::test]
-async fn given_a_filter_map_that_fails_in_the_start_reads_then_the_answer_is_internal_before_the_stream()
- {
+async fn given_a_filter_map_that_fails_on_an_event_before_the_start_then_the_start_frame_is_sent() {
     let store = Spy::started();
     store.quote("north", "one").await;
     let router = mapped(
@@ -286,20 +240,15 @@ async fn given_a_filter_map_that_fails_in_the_start_reads_then_the_answer_is_int
             fail: Some(1),
         },
     );
-    let opened = stream_as(
+    let mut opened = stream_as(
         &router,
         r#"{"options": {"from_now": true}}"#,
         None,
         Some("north"),
     )
     .await;
-    assert_eq!(opened.status, StatusCode::INTERNAL_SERVER_ERROR);
-    let body = opened.error_body().await;
-    assert_eq!(body["error"]["kind"], "internal");
-    assert_eq!(
-        body["error"]["message"],
-        "event filter/map failed: the quote cannot be shown"
-    );
+    assert_eq!(opened.status, StatusCode::OK);
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 1\n\n"));
 }
 
 #[tokio::test]

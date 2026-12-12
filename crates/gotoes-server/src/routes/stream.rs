@@ -3,7 +3,6 @@
 //! write timeout is the connection's (`crate::WriteTimeoutListener`).
 
 mod frames;
-mod start;
 
 #[cfg(test)]
 mod authorised_tests;
@@ -27,7 +26,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use gotoes::{EventStore, Filter, QueryOptions, Seq, Start};
+use gotoes::{EventStore, Filter, LiveStart, QueryOptions, Seq, Start};
 use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, QueryRequest, QueryRequestOptions};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use http::request::Parts;
@@ -42,8 +41,7 @@ use crate::NonZeroDuration;
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
-use frames::{Frames, Observing, Timing};
-use start::start_after;
+use frames::{Frames, Observing, Opening, Timing};
 
 /// The request header that names the last sequence a client received.
 const LAST_EVENT_ID: &str = "last-event-id";
@@ -51,20 +49,23 @@ const LAST_EVENT_ID: &str = "last-event-id";
 /// The response header that states the heartbeat interval.
 const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 
-/// Answers a stream request: a refusal of the request, or an error of the
-/// reads that find where the stream starts, is an error response;
-/// otherwise 200, the start frame, and the frames of the live query.
+/// Answers a stream request: a refusal of the request is an error
+/// response; otherwise 200, then the start frame once the store's stream
+/// has reported where it starts (`LiveStart::start_after`, founder
+/// decision 77), with a heartbeat each interval until then, and the
+/// frames of the live query. A start the store cannot report is
+/// `gotoes.error` in place of the start frame, and ends the response.
 ///
 /// The connection's maximum duration is counted from the request's
-/// arrival, and bounds the reads made before the 200 as well as the
-/// stream, as Go's context does.
+/// arrival, and bounds the live query's future, made before the 200, as
+/// well as the stream, as Go's context does.
 ///
 /// On an authorised server the caller is resolved first (401), as Go's
 /// handler resolves its subscriber before it reads `Last-Event-ID`; then
 /// the request is read (400); then the caller's read scope is resolved
-/// and narrowed by the request's filters (403 when refused), and the
-/// reads that find the start and the live query run with it, their
-/// events passed through its filter/map.
+/// and narrowed by the request's filters (403 when refused), and the live
+/// query runs with it, its events passed through its filter/map. The
+/// start frame is the store's, as it is, for every caller.
 pub(crate) async fn stream<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
     head: Parts,
@@ -79,36 +80,31 @@ pub(crate) async fn stream<S: EventStore>(
         head,
     });
     match opened {
-        Ok((start, to_seq, events)) => {
-            let frames = Frames::new(start, to_seq, events, &timing, observing);
+        Ok((opening, to_seq)) => {
+            let frames = Frames::new(opening, to_seq, &timing, observing);
             event_stream(frames, shared.stream.heartbeat)
         }
         Err(body) => error_response(&body),
     }
 }
 
-/// Where the stream the request asks for starts, its `to_sequence`, and
-/// the events it reads; or the error body that answers the request.
+/// The opening of the stream the request asks for, which reports where it
+/// starts, and its `to_sequence`; or the error body that answers the
+/// request.
 async fn open<S: EventStore>(
     shared: &Shared<S>,
     head: &Parts,
     timing: &Timing,
-) -> Result<(Option<Seq>, Option<Seq>, Visible<S::EventStream>), ErrorBody> {
+) -> Result<(Opening<Visible<S::EventStream>>, Option<Seq>), ErrorBody> {
     let caller = identify(shared, head).await?;
     let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
     let to_seq = options.to_seq;
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
-        let start = start_after(&*shared.store, &access, &options)
-            .await
-            .map_err(|error| store_error_body(&error, Request::Single))?;
-        if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
-            return Err(sequence_too_large(seq));
-        }
         let events = shared.store.query_events(access.filters, options).await;
-        Ok((start, Visible::new(events, access.filter_map)))
+        Ok::<_, ErrorBody>((events, access.filter_map))
     };
-    let (start, events) = tokio::time::timeout_at(timing.closes_at, reads)
+    let (events, filter_map) = tokio::time::timeout_at(timing.closes_at, reads)
         .await
         .map_err(|_| {
             ErrorBody::new(
@@ -116,7 +112,25 @@ async fn open<S: EventStore>(
                 "the store did not open the stream within the connection's maximum duration",
             )
         })??;
-    Ok((start, to_seq, events))
+    Ok((Box::pin(started(events, filter_map)), to_seq))
+}
+
+/// Where `events` starts, as the store reports it, with `events` passed
+/// through `filter_map`; or the error body sent in place of the start
+/// frame: the store's error, or `internal` for a start above the
+/// protocol's highest sequence.
+async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
+    mut events: St,
+    filter_map: Option<Arc<dyn crate::authorisation::FilterMap>>,
+) -> Result<(Option<Seq>, Visible<St>), ErrorBody> {
+    let start = events
+        .start_after()
+        .await
+        .map_err(|error| store_error_body(&error, Request::Single))?;
+    if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
+        return Err(sequence_too_large(seq));
+    }
+    Ok((start, Visible::new(events, filter_map)))
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

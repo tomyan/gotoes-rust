@@ -15,9 +15,11 @@ use super::{State, Step, StoreStream};
 use crate::live_stream::LiveStream;
 use crate::{ConnectionSource, Error};
 
+/// An item of a live read.
+pub(super) type Item = Result<StreamEvent, Error>;
+
 /// The next event of a live read, with the read handed back.
-pub(super) type LiveFetch<S, C> =
-    Pin<Box<dyn Future<Output = (LiveStream<S, C>, Result<StreamEvent, Error>)> + Send>>;
+pub(super) type LiveFetch<S, C> = Pin<Box<dyn Future<Output = (LiveStream<S, C>, Item)> + Send>>;
 
 /// The future of `stream`'s next event.
 pub(super) fn fetch<S, C>(mut stream: LiveStream<S, C>) -> LiveFetch<S, C>

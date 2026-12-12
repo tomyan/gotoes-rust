@@ -19,6 +19,7 @@ mod ordering_tests;
 mod reader_tests;
 mod reconnect_tests;
 mod recovery_tests;
+mod reported_start_tests;
 mod reports_tests;
 mod retry_tests;
 mod settings_tests;

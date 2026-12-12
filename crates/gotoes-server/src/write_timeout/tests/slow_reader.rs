@@ -48,6 +48,15 @@ struct PulledStream {
     dropped: Arc<AtomicUsize>,
 }
 
+/// A live stream from the first event.
+impl gotoes::LiveStart for PulledStream {
+    type Error = Error;
+
+    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
+        Ok(None)
+    }
+}
+
 impl Stream for PulledStream {
     type Item = Result<StreamEvent, Error>;
 

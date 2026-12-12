@@ -115,8 +115,13 @@ src/store.rs: impl ConsistentSnapshotStore for Client {
 src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
 src/stream.rs: pub struct QueryStream {
 src/stream.rs: impl QueryStream {
+src/stream.rs: impl LiveStart for QueryStream {
 src/stream.rs: impl Stream for QueryStream {
 src/stream.rs: impl FusedStream for QueryStream {
+src/stream.rs: #[expect(
+src/stream.rs: clippy::missing_fields_in_debug,
+src/stream.rs: reason = "the start is what `start_after` reports; `Debug` writes what the stream is doing, as its row in MAPPING.md says"
+src/stream.rs: )]
 src/stream.rs: impl fmt::Debug for QueryStream {
 src/transport_error.rs: #[derive(Debug, Clone)]
 src/transport_error.rs: pub struct TransportError {
@@ -137,6 +142,7 @@ src/unsupported_query.rs: filter: usize,
 src/unsupported_query.rs: },
 src/unsupported_query.rs: UnknownStart,
 src/unsupported_query.rs: UnknownDelivery,
+src/unsupported_query.rs: NotLive,
 src/unsupported_query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/unsupported_query.rs: pub struct UnsupportedQuery {
 src/unsupported_query.rs: impl UnsupportedQuery {

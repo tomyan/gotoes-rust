@@ -19,7 +19,7 @@ use time::macros::datetime;
 
 use super::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 use crate::{
-    BatchContext, EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter,
+    BatchContext, EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter, LiveStart,
     MIN_SEQ_REF_MARKER, Payload, QueryOptions, Seq, StoreError, StoreErrorKind, StreamEvent,
     StreamPosition, StreamState,
 };
@@ -86,6 +86,18 @@ impl Stream for Items {
 
     fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(self.0.pop_front())
+    }
+}
+
+/// The stream of a store with no live queries: no start to report.
+impl LiveStart for Items {
+    type Error = QuoteStoreError;
+
+    async fn start_after(&mut self) -> Result<Option<Seq>, QuoteStoreError> {
+        Err(QuoteStoreError {
+            kind: StoreErrorKind::NotSupported,
+            existing: None,
+        })
     }
 }
 

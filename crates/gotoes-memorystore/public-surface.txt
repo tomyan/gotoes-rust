@@ -63,6 +63,7 @@ src/stream.rs: pub struct QueryStream<C = SystemClock> {
 src/stream.rs: impl<C> QueryStream<C> {
 src/stream.rs: impl<C: Clock> FusedStream for QueryStream<C> {
 src/stream.rs: impl<C: Clock> Stream for QueryStream<C> {
+src/stream.rs: impl<C: Clock> LiveStart for QueryStream<C> {
 src/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
 src/traits.rs: impl<C: Clock + 'static> EventStore for MemoryStore<C> {
 src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for MemoryStore<C> {

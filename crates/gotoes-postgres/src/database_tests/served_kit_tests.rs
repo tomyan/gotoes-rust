@@ -136,12 +136,14 @@ async fn given_the_tests_of_every_store_then_the_served_store_keeps_them() {
     gotoes_testkit::assert_all_stores(&Served::default()).await;
 }
 
-// Go's RunStartPositionContract is not run here. The route's start frame
-// for a stream from now names the newest event, and the live query from
-// now on this store starts at its reader's position, which can be below
-// it; the client then refuses the event between them ("an event frame
-// whose id N is not above the last id received"), in some runs and not
-// others. TIDY.md, "2026-12-10, slice E9" item 1, for the founder.
+// Go: RunStartPositionContract (internal/testutil/start_position_contract.go),
+// which Go runs on its two stores only. Through the server since slice B6:
+// the start frame is where the store's live stream starts (founder decision
+// 77; TIDY.md "2026-12-10, slice E9" item 1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_the_start_position_contract_then_the_served_store_keeps_it() {
+    gotoes_testkit::assert_start_position(&Served::default()).await;
+}
 
 // Go: RunTimeErasureContract (internal/testutil/time_erasure_contract.go)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

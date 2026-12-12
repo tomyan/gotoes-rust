@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use gotoes::{Clock, Event, Seq, StreamEvent, StreamPosition, StreamState};
+use gotoes::{Clock, Event, Seq, Start, StreamEvent, StreamPosition, StreamState};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -76,6 +76,16 @@ pub(crate) struct LiveStream<S, C> {
     moved: watch::Receiver<()>,
     /// True once the store is closed.
     closed: watch::Receiver<bool>,
+    /// Whether the stream's start is resolved, and where.
+    start: Resolution,
+}
+
+/// Whether a live stream's start is resolved: the sequence it starts
+/// after once it is.
+#[derive(Debug, Clone, Copy)]
+enum Resolution {
+    Pending,
+    After(Option<Seq>),
 }
 
 /// An event with its live state. Go: `liveState`.
@@ -129,6 +139,7 @@ impl<S, C> LiveStream<S, C> {
             failure: None,
             moved,
             closed,
+            start: Resolution::Pending,
         }
     }
 
@@ -156,10 +167,25 @@ impl<S, C> LiveStream<S, C> {
 }
 
 impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
-    /// The next event. Go: `next`.
-    pub(crate) async fn next(&mut self) -> Result<StreamEvent, Error> {
+    /// The sequence the stream starts after. `Now` and `AfterSeq` are
+    /// fixed at the open and given at once; any other start is resolved
+    /// first, once the reader is ready, if it has not been.
+    pub(crate) async fn start(&mut self) -> Result<Option<Seq>, Error> {
         if let Some(ended) = self.ended() {
             return Err(ended);
+        }
+        match self.table.selection().start {
+            Start::Now => Ok(self.bound),
+            Start::AfterSeq(seq) => Ok(Some(seq)),
+            _ => self.resolve().await,
+        }
+    }
+
+    /// Resolves the stream's start once the reader is ready, if it has not
+    /// been, and returns it. Go: the start of `next`, up to `startLive`.
+    async fn resolve(&mut self) -> Result<Option<Seq>, Error> {
+        if let Resolution::After(start) = self.start {
+            return Ok(start);
         }
         let shared = Arc::clone(&self.shared);
         until_closed(&mut self.closed, async {
@@ -171,6 +197,17 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
             return Err(ended);
         }
         until_closed(&mut self.closed, self.table.start_live(self.bound)).await?;
+        let start = self.table.position();
+        self.start = Resolution::After(start);
+        Ok(start)
+    }
+
+    /// The next event. Go: `next`.
+    pub(crate) async fn next(&mut self) -> Result<StreamEvent, Error> {
+        if let Some(ended) = self.ended() {
+            return Err(ended);
+        }
+        self.resolve().await?;
         loop {
             if let Some(ended) = self.ended() {
                 return Err(ended);

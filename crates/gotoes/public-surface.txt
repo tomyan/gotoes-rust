@@ -500,6 +500,7 @@ src/lib.rs: pub use idempotency::{
 src/lib.rs: EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
 src/lib.rs: idempotency_conflict_reason,
 src/lib.rs: };
+src/lib.rs: pub use live_start::LiveStart;
 src/lib.rs: pub use payload::{EventSeqRef, Payload};
 src/lib.rs: pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
@@ -513,6 +514,9 @@ src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
 src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
+src/live_start.rs: pub trait LiveStart {
+src/live_start.rs: type Error;
+src/live_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
 src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
@@ -861,7 +865,10 @@ src/store/snapshot_error.rs: {
 src/store.rs: pub use snapshot_error::SnapshotError;
 src/store.rs: pub trait EventStore: Send + Sync {
 src/store.rs: type Error: StoreError + Send + Sync + 'static;
-src/store.rs: type EventStream: Stream<Item = Result<StreamEvent, Self::Error>> + Send + 'static;
+src/store.rs: type EventStream: Stream<Item = Result<StreamEvent, Self::Error>>
+src/store.rs: + LiveStart<Error = Self::Error>
+src/store.rs: + Send
+src/store.rs: + 'static;
 src/store.rs: fn add_event<P>(
 src/store.rs: &self,
 src/store.rs: params: EventParams<P>,

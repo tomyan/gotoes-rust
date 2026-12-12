@@ -97,6 +97,20 @@ pub(crate) enum Items {
     Refused(Option<Given>),
 }
 
+/// The memory store's start, or the given error.
+impl gotoes::LiveStart for Items {
+    type Error = Given;
+
+    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Given> {
+        match self {
+            Self::Memory(stream) => gotoes::LiveStart::start_after(stream)
+                .await
+                .map_err(Given::Memory),
+            Self::Refused(error) => error.clone().map_or(Ok(None), Err),
+        }
+    }
+}
+
 impl Stream for Items {
     type Item = Result<StreamEvent, Given>;
 

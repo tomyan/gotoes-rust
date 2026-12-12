@@ -34,6 +34,7 @@ HealthState
 HistoricalRead
 IdempotencyConflict
 IdempotencyConflictReason
+LiveStart
 MAX_SEQ_REF_MARKER
 MIN_SEQ_REF_MARKER
 NotSupported

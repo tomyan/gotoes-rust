@@ -145,9 +145,8 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
         super::super::scripted_tests::Items(vec![Ok(stream_event(5))].into()),
         None,
     );
-    let mut frames = pin!(super::frames::Frames::new(
-        None, None, events, &timing, None
-    ));
+    let opening: super::frames::Opening<_> = Box::pin(async move { Ok((None, events)) });
+    let mut frames = pin!(super::frames::Frames::new(opening, None, &timing, None));
     let start = next_within(&mut frames, within)
         .await
         .expect("a frame")

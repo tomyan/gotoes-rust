@@ -19,6 +19,7 @@ use crate::{ConnectionSource, Error};
 
 mod live;
 mod refusal;
+mod start;
 
 pub(crate) use refusal::Refusal;
 
@@ -50,6 +51,12 @@ enum State<S, C> {
     Live(Box<LiveStream<S, C>>),
     /// A live read waiting for its next event.
     LiveFetching(live::LiveFetch<S, C>),
+    /// A live read reporting its start, with the item of a read that
+    /// finished first, kept for the next poll.
+    LiveStarting(start::LiveStartFetch<S, C>, Option<Box<live::Item>>),
+    /// A live read with the item of a read that finished while its start
+    /// was asked for, kept for the next poll.
+    LiveHeld(Box<LiveStream<S, C>>, Box<live::Item>),
     /// Ended.
     Ended,
 }
@@ -152,6 +159,11 @@ where
                 ControlFlow::Continue(())
             }
             State::LiveFetching(pending) => self.live_step(pending, context),
+            State::LiveStarting(pending, held) => self.starting_step(pending, held, context),
+            State::LiveHeld(stream, item) => {
+                self.state = State::Live(stream);
+                ControlFlow::Break(Poll::Ready(Some(*item)))
+            }
             State::Fetching(mut pending) => match pending.as_mut().poll(context) {
                 Poll::Pending => {
                     self.state = State::Fetching(pending);
@@ -207,7 +219,10 @@ impl<S, C> fmt::Debug for StoreStream<S, C> {
             State::Refused(_) => "refused",
             State::Events(events) if !events.is_empty() => "reading",
             State::Idle(..) | State::Fetching(_) => "reading",
-            State::Live(_) | State::LiveFetching(_) => "live",
+            State::Live(_)
+            | State::LiveFetching(_)
+            | State::LiveStarting(..)
+            | State::LiveHeld(..) => "live",
             State::Events(_) | State::Ended => "ended",
         };
         formatter

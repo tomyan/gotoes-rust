@@ -1,14 +1,17 @@
 //! The body of a stream response (`PROTOCOL.md` section 7): the start
-//! frame, then a frame for each item of the store's stream and a heartbeat
-//! each time the interval passes, until the store's stream ends or errs,
-//! `to_sequence` is reached, or the connection has been open for its
-//! maximum duration.
+//! frame once the store's stream has reported where it starts, then a
+//! frame for each item of the store's stream, and a heartbeat each time
+//! the interval passes, before the start frame too, until the start cannot
+//! be reported, the store's stream ends or errs, `to_sequence` is reached,
+//! or the connection has been open for its maximum duration.
 //!
 //! Go's stores do not end a live stream at `ToSequence`: they leave out
 //! the events above it and wait. So the stream also ends, with
 //! `gotoes.stream_end`, once it has sent the event at `to_sequence`, or
 //! when it starts at or after it (`TIDY.md`, "2026-12-05, slice B3",
 //! item 9).
+
+mod event;
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -18,26 +21,34 @@ use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use futures_core::Stream;
-use gotoes::{Event, Seq, StoreError, StreamEvent};
-use gotoes_protocol::{ErrorBody, ErrorKind};
+use gotoes::{Seq, StoreError, StreamEvent};
+use gotoes_protocol::ErrorBody;
 use http::request::Parts;
 use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
-use super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
+use event::frame_for;
+
 use crate::frame::{STREAM_END_FRAME, error_frame, start_frame};
 use crate::longest_wait::{LONGEST_WAIT, after};
-use crate::one_line::one_line;
 use crate::routes::Observer;
 use crate::write_timeout::take_timed_out;
-use crate::{
-    CloseReason, HEARTBEAT_FRAME, NonZeroDuration, Observation, ObservationKind, event_frame,
-};
+use crate::{CloseReason, HEARTBEAT_FRAME, NonZeroDuration, Observation, ObservationKind};
+
+/// Where a stream starts, and its events; or the error body sent in place
+/// of the start frame.
+pub(super) type Opening<St> =
+    Pin<Box<dyn Future<Output = Result<(Option<Seq>, St), ErrorBody>> + Send>>;
+
+/// What the frames read: the opening, until it has reported the start,
+/// then the store's stream.
+enum Source<St> {
+    Opening(Opening<St>),
+    Reading(Pin<Box<St>>),
+}
 
 /// The frames of one connection.
 pub(super) struct Frames<St> {
-    /// The start frame, until it is sent.
-    start: Option<Bytes>,
-    events: Pin<Box<St>>,
+    source: Source<St>,
     heartbeat: Interval,
     /// When the connection has been open for its maximum duration: the
     /// instant, read on each poll, and a timer that wakes an idle body
@@ -89,17 +100,16 @@ impl Observing {
 }
 
 impl<St> Frames<St> {
-    /// The frames of a stream that starts after `start` (`None`: before
-    /// the first event) and ends at `to_seq`, reading `events`, with a
+    /// The frames of a stream that ends at `to_seq`, reading the stream
+    /// `opening` gives once it has reported where it starts, with a
     /// heartbeat each `timing.heartbeat` from now, until
     /// `timing.closes_at`. A heartbeat missed while the body was not read
     /// is sent once, and the next ones keep their times, as Go's
     /// `time.Ticker` drops missed ticks. The observer, if any, is told the
     /// connection opened.
     pub(super) fn new(
-        start: Option<Seq>,
+        opening: Opening<St>,
         to_seq: Option<Seq>,
-        events: St,
         timing: &Timing,
         observing: Option<Observing>,
     ) -> Self {
@@ -110,13 +120,12 @@ impl<St> Frames<St> {
             observing.observe(ObservationKind::ConnectionOpened, None, None);
         }
         Self {
-            start: Some(start_frame(start)),
-            events: Box::pin(events),
+            source: Source::Opening(opening),
             heartbeat,
             closes_at: timing.closes_at,
             closing: Box::pin(tokio::time::sleep_until(timing.closes_at)),
             to_seq,
-            reached: reaches(start, to_seq),
+            reached: false,
             ended: false,
             observing,
         }
@@ -170,24 +179,28 @@ where
     type Item = Result<Bytes, Infallible>;
 
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        // `Frames` is `Unpin` whatever `St` is: the store's stream and the
-        // deadline are boxed.
+        // `Frames` is `Unpin` whatever `St` is: the opening, the store's
+        // stream and the deadline are boxed.
         let this = Pin::into_inner(self);
         if this.ended {
             return Poll::Ready(None);
-        }
-        if let Some(start) = this.start.take() {
-            return Poll::Ready(Some(Ok(start)));
         }
         if Instant::now() >= this.closes_at || this.closing.as_mut().poll(context).is_ready() {
             this.close(CloseReason::MaxDuration);
             return Poll::Ready(None);
         }
-        if this.reached {
-            this.close(CloseReason::StreamEnded);
-            return Poll::Ready(Some(Ok(Bytes::from_static(STREAM_END_FRAME))));
-        }
-        if let Poll::Ready(item) = this.events.as_mut().poll_next(context) {
+        let polled = match &mut this.source {
+            Source::Opening(opening) => match opening.as_mut().poll(context) {
+                Poll::Ready(opened) => return this.started(opened),
+                Poll::Pending => Poll::Pending,
+            },
+            Source::Reading(_) if this.reached => {
+                this.close(CloseReason::StreamEnded);
+                return Poll::Ready(Some(Ok(Bytes::from_static(STREAM_END_FRAME))));
+            }
+            Source::Reading(events) => events.as_mut().poll_next(context),
+        };
+        if let Poll::Ready(item) = polled {
             return this.frame_for(item);
         }
         if this.heartbeat.poll_tick(context).is_ready() {
@@ -199,6 +212,27 @@ where
 }
 
 impl<St> Frames<St> {
+    /// Hands over the start frame of a stream that has reported where it
+    /// starts, and reads its events from then on; or the error frame in its
+    /// place, which closes the connection, as Go's handler closes one whose
+    /// stream's first `Next` fails.
+    fn started(
+        &mut self,
+        opened: Result<(Option<Seq>, St), ErrorBody>,
+    ) -> Poll<Option<Result<Bytes, Infallible>>> {
+        match opened {
+            Ok((start, events)) => {
+                self.source = Source::Reading(Box::pin(events));
+                self.reached = reaches(start, self.to_seq);
+                Poll::Ready(Some(Ok(start_frame(start))))
+            }
+            Err(body) => {
+                self.close(CloseReason::StreamError);
+                Poll::Ready(Some(Ok(error_frame(&body))))
+            }
+        }
+    }
+
     /// Hands over the frame for one item of the store's stream. Every
     /// frame but an event frame is the last, and closes the connection for
     /// its reason; an event at `to_seq` is the last event.
@@ -223,51 +257,4 @@ impl<St> Frames<St> {
 /// Whether a stream at `seq` has reached `to_seq`.
 fn reaches(seq: Option<Seq>, to_seq: Option<Seq>) -> bool {
     matches!((seq, to_seq), (Some(seq), Some(to_seq)) if seq >= to_seq)
-}
-
-/// The event frame and the sequence of an event; or, as `Err`, the last
-/// frame and why the connection closes: an event that cannot be written
-/// (Go's marshal error), an error of the read, or the end of the store's
-/// stream.
-fn frame_for<E: StoreError>(
-    item: Option<Result<StreamEvent, E>>,
-) -> Result<(Bytes, Seq), (Bytes, CloseReason)> {
-    match item {
-        Some(Ok(StreamEvent { event, .. })) => match written(&event) {
-            Ok(frame) => Ok((frame, event.metadata.seq)),
-            Err(body) => Err((error_frame(&body), CloseReason::MarshalError)),
-        },
-        Some(Err(error)) => Err((
-            error_frame(&store_error_body(&error, Request::Single)),
-            CloseReason::StreamError,
-        )),
-        None => Err((
-            Bytes::from_static(STREAM_END_FRAME),
-            CloseReason::StreamEnded,
-        )),
-    }
-}
-
-/// The event frame of `event`, whose data is its event object (section
-/// 8) on one line; or the `internal` body sent in its place when the event
-/// cannot be written in a frame.
-fn written(event: &Event) -> Result<Bytes, ErrorBody> {
-    let seq = event.metadata.seq;
-    if !may_issue(seq) {
-        return Err(sequence_too_large(seq));
-    }
-    let schema_type = &event.metadata.schema_type;
-    if schema_type.contains(['\n', '\r']) {
-        return Err(ErrorBody::new(
-            ErrorKind::Internal,
-            format!("the schema type of the event with sequence {seq} holds a line break"),
-        ));
-    }
-    let data = serde_json::to_vec(event).map_err(|error| {
-        ErrorBody::new(
-            ErrorKind::Internal,
-            format!("the event with sequence {seq} could not be written: {error}"),
-        )
-    })?;
-    Ok(event_frame(seq, schema_type, &one_line(data)))
 }

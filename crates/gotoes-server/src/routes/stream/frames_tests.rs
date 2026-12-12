@@ -134,8 +134,10 @@ async fn given_an_unstarted_store_then_gotoes_error_is_sent_and_the_body_ends() 
     let store = Arc::new(MemoryStore::new());
     let mut opened = stream(&router(&store, StreamSettings::default()), "{}", None).await;
 
+    // The store reports no start, so gotoes.error comes in place of the
+    // start frame (founder decision 77; TIDY.md "2026-12-12, slice B6"
+    // item 3).
     assert_eq!(opened.status, StatusCode::OK);
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
     let frame = opened.frame().await.unwrap();
     assert!(frame.starts_with("event: gotoes.error\ndata: {"), "{frame}");
     assert_eq!(

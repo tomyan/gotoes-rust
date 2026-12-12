@@ -89,6 +89,14 @@ pub(in crate::routes) struct Spied {
     dropped: Arc<AtomicUsize>,
 }
 
+impl gotoes::LiveStart for Spied {
+    type Error = Error;
+
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        gotoes::LiveStart::start_after(self.inner.as_mut().get_mut()).await
+    }
+}
+
 impl Stream for Spied {
     type Item = Result<StreamEvent, Error>;
 
@@ -327,6 +335,15 @@ pub(in crate::routes) struct Paced {
 pub(in crate::routes) struct PacedStream {
     ready: bool,
     next: i64,
+}
+
+/// A live stream from the first event.
+impl gotoes::LiveStart for PacedStream {
+    type Error = Error;
+
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        Ok(None)
+    }
 }
 
 impl Stream for PacedStream {
