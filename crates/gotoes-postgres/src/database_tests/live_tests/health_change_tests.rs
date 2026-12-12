@@ -178,6 +178,11 @@ async fn given_several_changes_during_a_call_then_the_next_call_carries_the_late
     });
     start(&store).await.expect("the store starts");
     calls.at_least(1).await;
+    // The hole's threshold is waited for once the hole is recorded, which
+    // for a fill that does not wait comes after the refusal is recorded
+    // (`pass_or_fill`); a move of the clock between the two would be before
+    // the hole's time (TIDY.md "2026-12-10, slice T19" item 8).
+    let before = hole_thresholds(&clock);
     let _held = hold(&table.table, "in-flight", "delivery-1").await;
     table.append("committed").await;
     let refused = super::polled(|| {
@@ -185,6 +190,11 @@ async fn given_several_changes_during_a_call_then_the_next_call_carries_the_late
         health.reasons[0].detail.contains("fill").then_some(health)
     });
     assert!(refused.await.is_some(), "the refused fill is recorded");
+    let waiting = super::polled(|| (hole_thresholds(&clock) > before).then_some(()));
+    assert!(
+        waiting.await.is_some(),
+        "the hole's threshold is waited for"
+    );
     clock.advance(Duration::from_secs(30));
     let latest = await_conditions(
         &store,
@@ -197,6 +207,16 @@ async fn given_several_changes_during_a_call_then_the_next_call_carries_the_late
     assert_ne!(all[0], all[1]);
     tokio::time::sleep(WINDOW).await;
     assert_eq!(calls.all().len(), 2, "{:?}", calls.all());
+}
+
+/// How many times the store has waited on `clock` for the 30 s after which
+/// a hole is open: once each time a hole is recorded.
+fn hole_thresholds(clock: &gotoes_testkit::ManualClock) -> usize {
+    let requested = clock.requested_sleeps();
+    requested
+        .iter()
+        .filter(|sleep| **sleep == Duration::from_secs(30))
+        .count()
 }
 
 // Go: deliverChanges keeps what it handed on (health_callback.go): when the
