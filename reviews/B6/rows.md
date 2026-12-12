@@ -1,5 +1,46 @@
-Commit: 8ebbe7be1dfd155c30ab9637eae762382358d24d
-Verdict: fail
+Commit: 55c2e95685313a0252508b64ff06313da9b02acd
+Verdict: pass
+
+Rows review of slice B6 (founder decision 24), confirm pass: `git diff 8ebbe7b 55c2e95` (`MAPPING.md`, and `TIDY.md` "2026-12-12, slice B6"). Go reference: gotoesdev/gotoes `d9c89c7`. No code was built, so `scripts/check` was not run. This pass checks the rows at 55c2e95 only; it does not review the uncommitted code in the working tree.
+
+## Round 2, at 55c2e95: each round-1 finding
+
+- **R1, closed.** The PostgreSQL row now says that for `LatestN(n)` the start is one below the first of the at most `n` latest matching events, `None` only when none match or that first event is sequence 1. That is Go's `startBeforeLatestN` (`ordered_reader.go:167-178`) and the current `store/read.rs:176-185`. The row now includes the `to_seq` lowering (`live_start.go:83-86`). It lists `Interval` as resolved to a time at the open, which Go's `internal/store/query_options.go:55-58` confirms.
+- **R2, closed.** The memory row now gives Go's `cursorBeforeLatestN` exactly (`memorystore/store.go:238-253`): `None` when `n` or fewer match, or when the first is the first stored event; otherwise the sequence of the stored event just before it. The row keeps the reading position separate from the reported start, and the trait's rule holds with Go's cursor:
+  - Every delivered event is above the cursor.
+  - Every selected event above the cursor is delivered, since none of the `n` lies at or below it.
+  
+  The disagreement between the two Go stores is now stated in the section's preamble and goes to the founder as `TIDY.md` "2026-12-12, slice B6" item 1.
+- **R3, closed.**
+  - The 200 is now sent once the live query's future completes. `start_after` is awaited in the body with heartbeats meanwhile, as Go's `sse/handler.go:83-87` flushes the 200 before the first `Next`.
+  - On PostgreSQL, `Now` and `AfterSeq` are given at once, with no wait for the reader, as Go fixes both at the open (`live_start.go:47-63`).
+  - Heartbeats before the start frame, and `gotoes.error` in its place, go to the founder as TIDY B6 item 3.
+  - I checked the item's statement that `gotoes-client` accepts both. In `crates/gotoes-client/src/stream/live.rs:71-80`, `Live::open` keeps reading while no `id` has been received, so a heartbeat comment is passed over. A first `gotoes.error` becomes the stream's pending first item.
+- **R4, closed.** The server row now states that a start of `None` is `id: 0`, which a client sends on reconnect as `Last-Event-ID: 0`, a resume from the first event. TIDY B6 item 2 puts the cost to the founder.
+- **R5, closed.**
+  - The trait row gives the operation `the start of a stream that is not live`.
+  - The rows widen the documentation of both stores' `Error::NotSupported`, and of the client's `UnsupportedReason`, `UnsupportedQuery` and `Error::NotSupported`, to "an operation the client cannot carry out".
+  - The text is now attributed to `UnsupportedQuery`'s `Display`.
+  - Remark, not a finding: the type keeps the name `UnsupportedQuery` though it now also covers asking for the start of a query's stream that is not live. That is still a request about a query, so the name is not false.
+- **R6, closed.**
+  - The trait row gives the order of errors: refusal, whatever the delivery; then closed or failed, as the next poll yields; then a failure resolving the start, retried; then not live.
+  - "Every call that succeeds gives the same sequence" no longer conflicts with `StreamClosed`, which is now an error and not a changed answer.
+  - The PostgreSQL row says what happens when the read in progress ended in an error before the start was resolved.
+- **R7, closed.** The "Start frame." and "Response" paragraphs of B3's row now both say: the start frame is the first frame that is not a heartbeat; a failed `start_after`, or a start above `MAX_SEQUENCE`, is a `gotoes.error` in its place. The remaining sentence on "an error that is the stream's first item" no longer conflicts with them. The C3 bullet was already consistent.
+
+## New checks at 55c2e95
+
+- The changed generic bounds match the `Stream` impls of each store's `QueryStream`:
+  - memory: `impl<C: Clock>`, as in `crates/gotoes-memorystore/src/stream.rs:77`;
+  - PostgreSQL: `impl<C: Clock + 'static>`, as in `crates/gotoes-postgres/src/postgres_store/stream.rs:54`.
+- A memory refused stream does not record its delivery (`Inner::Refused`), so the trait row's "whatever its delivery" is the rule it can keep.
+- The TIDY B6 items' Go references are accurate. Go closes an unstarted store's connection after a flush with no data (`sse/handler.go:85`, `handler_unstarted_store_test.go`).
+
+No finding changes behaviour, public API or the truth of a statement.
+
+# Round 1, at 8ebbe7be1dfd155c30ab9637eae762382358d24d (history)
+
+Verdict at 8ebbe7b: fail.
 
 Rows review of slice B6 (founder decision 24), `git diff c776911 8ebbe7b`, `MAPPING.md` only: area A, "Where a live stream starts (slice B6)", and the rows repointed to it (A8's `gotoes.EventStore`, B3's stream route, C3's `GET /v1/events/stream`). Go reference: gotoesdev/gotoes `d9c89c7`. No code was built, so `scripts/check` was not run.
 

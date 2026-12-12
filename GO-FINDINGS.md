@@ -158,7 +158,7 @@ We are not asking Go to change anything in particular. Where a section ends with
 
 - **Go:** `sse`'s `resumeAfter` replaces the stream's start selector with `SinceSequence` set to the last event frame's `id`. `PROTOCOL.md` section 7 says a stream resumed this way yields the events the original would have yielded.
 - **Why it looks wrong:** that holds only when the start selects every matching event after some sequence. It does not hold for `FromLatestSchemaType` with several filters whose boundaries differ (the memory store selects, per filter, from that filter's newest event of the schema type: `memorystore/latest_schema.go`), or for `FromTime` and `FromInterval` when the events' times are not in sequence order. No one sequence gives the same events.
-- **Rust:** the stream route sends, in its start frame, one below the first event selected, so a resumed stream yields every event the original would have, and in those cases some it would not. The same point is open for `PROTOCOL.md`. (`TIDY.md`, "2026-12-05, slice B3" item 2.)
+- **Rust:** since slice B6 (founder decision 77) the stream route sends, in its start frame, where the store's live stream starts; for `FromTime`, `FromInterval` and `FromLatestSchemaType` both stores start before the first sequence, so the start frame is 0, and a stream resumed before its first event yields every matching event of the store. A resumed stream yields every event the original would have, and in those cases some it would not. (Slice B3 sent one below the first event selected.) The same point is open for `PROTOCOL.md`. (`TIDY.md`, "2026-12-05, slice B3" item 2, and "2026-12-12, slice B6" item 2.)
 
 ## Authorisation
 
