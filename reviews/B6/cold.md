@@ -1,5 +1,30 @@
-Commit: e360a92f1ffb0dbbe52e6e19ccfdb58308bd17ea
-Verdict: fail
+Commit: 276263d0a294be36a0c65c3728319b793e3e4cd6
+Verdict: pass
+
+Cold review of slice B6, confirm pass: `git diff e360a92 276263d`. Go reference: gotoesdev/gotoes `d9c89c7`.
+
+`scripts/check full` at 276263d, run by me: exit 0 ("full gate passed"; 2753 tests run, 2753 passed, 0 skipped, the PostgreSQL setup included). No test failed, so none was run again alone.
+
+## Round 2, at 276263d: each round-1 finding
+
+- **F1, closed.** `crates/gotoes-memorystore/src/stream.rs:109-117` now gives Go's `cursorBeforeLatestN` for `LatestN(n)`: the sequence of the stored event just before the first of the last `n` selected, and `None` when `n` or fewer are selected or that first event is the first stored. That is what `reported_start` (`live/cursor.rs`) does, and what `MAPPING.md:208` says. A new test (`given_a_gap_left_by_an_erasure_...`) shows the difference from "one below" after an erasure.
+- **F2, closed.** `crates/gotoes/src/live_start.rs:1-5` now says the memory store resolves its start in `QueryEvents` (`liveStartCursor`), and the PostgreSQL store at the open or the first `Next` (`fixOpenBound`, `bufferedLiveStream.startLive`). That matches Go (`memorystore/store.go:93`, `:209-223`; `postgresstore/live_start.go`) and the trait row.
+- **Remark** (`start_after` behind a read in progress on PostgreSQL): now TIDY "2026-12-12, slice B6" item 6. That item states the behaviour and its bound accurately: the bound is the caller's, the route is not affected, and the row says so.
+
+## New checks at 276263d
+
+- The only library change is `mod reported_start_tests;` under `#[cfg(test)]` in `crates/gotoes-server/src/routes/stream.rs`. No public item changed: the `public-surface.txt` and `public-items.txt` files are unchanged.
+- **`close_reason_tests.rs`, `given_an_unstarted_store_then_the_connection_closes_as_stream_error`.** It names `TestHandler_GivenAnUnstartedStore_WhenAClientConnects_ThenTheConnectionClosesWithStreamError`, which exists at `sse/handler_unstarted_store_test.go:16`. It asserts Go's `StreamError` close.
+- **`routes/stream/reported_start_tests.rs`.** It checks that the 200 and heartbeats come before a start not yet reported (B6 row, `sse/handler.go:83-87`). It also checks that a start of exactly `MAX_SEQUENCE` is sent as the start frame, and that one above it is `gotoes.error` with kind `internal`, after which the response ends. The module comment says these are not from Go. Its test store's methods other than `query_events` never resolve; the tests do not call them.
+- **The other new tests**, each matching the rows:
+  - PostgreSQL: a stream that has delivered still reports its start, for `LatestN` and `Beginning`. Every start, asked before or after its first `start_after`, gives `StreamClosed` after the store closes.
+  - Client: a refused historical query reports its refusal, not `NotLive`. A snapshot reports `NotLive`.
+
+No finding changes behaviour, public API or the truth of a statement.
+
+# Round 1, at e360a92f1ffb0dbbe52e6e19ccfdb58308bd17ea (history)
+
+Verdict at e360a92: fail.
 
 Cold review of slice B6: `git diff c776911 e360a92`. Go reference: gotoesdev/gotoes `d9c89c7`. Requirements: founder decision 77 (`PLAN.md` section 12). Approved shape: `MAPPING.md` area A, "Where a live stream starts (slice B6)", rows-first review `reviews/B6/rows.md` at 55c2e95, plus the repointed rows (A8 `gotoes.EventStore`, B3 "Start frame" and "Response", C3 `GET /v1/events/stream`).
 
