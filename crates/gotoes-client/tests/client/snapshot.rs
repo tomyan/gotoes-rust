@@ -53,6 +53,16 @@ fn filters() -> Vec<Filter> {
     ]
 }
 
+/// A snapshot is not a live stream, so it has no start (slice B6).
+async fn assert_not_live(snapshot: &mut QueryStream) {
+    let start = gotoes::LiveStart::start_after(snapshot).await;
+    assert!(
+        matches!(&start, Err(Error::NotSupported(unsupported))
+            if unsupported.reason() == gotoes_client::UnsupportedReason::NotLive),
+        "{start:?}"
+    );
+}
+
 /// A builder that reads the snapshot whole and builds the cheapest quote
 /// of its events, counting its calls.
 async fn build(
@@ -64,6 +74,7 @@ async fn build(
         format!("{snapshot:?}").starts_with("QueryStream { reads: \"events already read\""),
         "{snapshot:?}"
     );
+    assert_not_live(&mut snapshot).await;
     let mut through = None;
     while let Some(item) = next_item(&mut snapshot).await {
         let item = item.map_err(|_| NoQuotes)?;

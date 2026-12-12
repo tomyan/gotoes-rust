@@ -110,6 +110,23 @@ async fn given_a_stream_of_the_latest_n_then_it_reports_the_stored_event_before_
     }
 }
 
+// New: after an erasure leaves a gap below the first of the latest n, the start is the stored
+// event before it, as Go's cursorBeforeLatestN, not one below the first.
+#[tokio::test]
+async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_the_stored_event_before_them()
+ {
+    let store = started();
+    append(&store, "acme", &["first"]);
+    append(&store, "parcel_co", &["erased"]);
+    append(&store, "acme", &["third"]);
+    let scope =
+        gotoes::EraseScope::new("default", "quotes", "delivery", "parcel_co").expect("a scope");
+    let erased = gotoes::EraserStore::erase_aggregate_events(&store, &scope).now();
+    assert_eq!(erased, Ok(1));
+    let mut stream = live_from(&store, Vec::new(), Start::LatestN(1.try_into().expect("1")));
+    assert_eq!(start_of(&mut stream), Ok(Some(seq(1))));
+}
+
 // New: the starts that select by time or schema type, and the first event, start before the first sequence.
 #[tokio::test]
 async fn given_a_start_by_time_by_schema_type_or_from_the_first_event_then_it_reports_no_start() {

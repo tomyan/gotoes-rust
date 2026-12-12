@@ -1,0 +1,121 @@
+//! The start frame awaited in the response's body: heartbeats while the
+//! store's stream has not reported where it starts, and the frame sent in
+//! place of a start the protocol cannot carry (founder decision 77). Not
+//! in Go, whose handler writes no start frame; Go's handler does flush its
+//! 200 and send heartbeats before the first `Next` (`sse/handler.go`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gotoes::{Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq};
+use gotoes_memorystore::Error;
+use gotoes_protocol::MAX_SEQUENCE;
+use http::StatusCode;
+
+use super::support_tests::{router, stream};
+use crate::{NonZeroDuration, StreamSettings};
+
+/// A store whose live stream reports `start`, or, for `None`, never
+/// reports where it starts; the stream yields no event.
+struct Starting {
+    start: Option<Seq>,
+}
+
+/// The stream of a [`Starting`] store.
+struct StartingStream {
+    start: Option<Seq>,
+}
+
+impl futures_core::Stream for StartingStream {
+    type Item = Result<gotoes::StreamEvent, Error>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        std::task::Poll::Pending
+    }
+}
+
+impl gotoes::LiveStart for StartingStream {
+    type Error = Error;
+
+    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
+        match self.start {
+            Some(start) => Ok(Some(start)),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+impl EventStore for Starting {
+    type Error = Error;
+    type EventStream = StartingStream;
+
+    async fn add_event<P: Payload + Send + 'static>(
+        &self,
+        _: EventParams<P>,
+    ) -> Result<Seq, Error> {
+        std::future::pending().await
+    }
+
+    async fn add_event_batch(&self, _: EventBatch) -> Result<Vec<Seq>, Error> {
+        std::future::pending().await
+    }
+
+    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> StartingStream {
+        StartingStream { start: self.start }
+    }
+
+    async fn event_by_seq(&self, _: Seq) -> Result<Event, Error> {
+        std::future::pending().await
+    }
+
+    async fn wait_for_sequence(&self, _: Seq) -> Result<(), Error> {
+        std::future::pending().await
+    }
+}
+
+impl gotoes::HealthReporter for Starting {
+    /// `ok` with no reasons: this store has no health of its own.
+    fn health(&self) -> gotoes::Health {
+        gotoes::Health::new(
+            gotoes::HealthState::Ok,
+            Vec::new(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        )
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn given_a_start_not_yet_reported_then_the_200_is_sent_and_heartbeats_come_before_any_start_frame()
+ {
+    let store = Arc::new(Starting { start: None });
+    let heartbeat = NonZeroDuration::new(Duration::from_millis(10)).expect("not zero");
+    let settings = StreamSettings::default().with_heartbeat(heartbeat);
+    let mut opened = stream(&router(&store, settings), "{}", None).await;
+    assert_eq!(opened.status, StatusCode::OK);
+    for _ in 0..3 {
+        assert_eq!(opened.frame().await.as_deref(), Some(": heartbeat\n\n"));
+    }
+}
+
+#[tokio::test]
+async fn given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_internal_is_sent_in_its_place()
+ {
+    let cases = [(MAX_SEQUENCE, true), (MAX_SEQUENCE + 1, false)];
+    for (start, sent) in cases {
+        let start = Seq::try_from(start).expect("a sequence");
+        let store = Arc::new(Starting { start: Some(start) });
+        let mut opened = stream(&router(&store, StreamSettings::default()), "{}", None).await;
+        assert_eq!(opened.status, StatusCode::OK);
+        let frame = opened.frame().await.expect("a frame");
+        if sent {
+            assert_eq!(frame, format!("id: {start}\n\n"));
+            continue;
+        }
+        assert!(frame.starts_with("event: gotoes.error\n"), "{frame}");
+        assert!(frame.contains(r#""kind":"internal""#), "{frame}");
+        assert_eq!(opened.frame().await, None);
+    }
+}

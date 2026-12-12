@@ -160,3 +160,21 @@ async fn given_a_historical_query_then_the_stream_reports_that_it_is_not_live() 
         "the start of a stream that is not live is not supported"
     );
 }
+
+// New: a historical query refused at its open reports the refusal, not that it is not live.
+#[tokio::test(start_paused = true)]
+async fn given_a_historical_query_refused_then_the_stream_reports_the_refusal() {
+    let server = Server::start(vec![Step::Reply(StatusCode::FORBIDDEN, FORBIDDEN)]).await;
+    let options = QueryOptions::default()
+        .with_delivery(Delivery::Historical(gotoes::HistoricalRead::default()));
+    let mut stream = server
+        .client()
+        .query_events(Vec::new(), options)
+        .within()
+        .await;
+    let reported = stream.start_after().within().await.expect_err("no start");
+    let Error::Refused(refusal) = &reported else {
+        panic!("not a refusal: {reported:?}")
+    };
+    assert_eq!(refusal.status(), StatusCode::FORBIDDEN);
+}

@@ -13,6 +13,8 @@ mod frames_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
+mod reported_start_tests;
+#[cfg(test)]
 mod request_tests;
 #[cfg(test)]
 mod start_tests;

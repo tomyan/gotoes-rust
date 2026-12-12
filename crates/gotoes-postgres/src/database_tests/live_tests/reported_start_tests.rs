@@ -111,6 +111,32 @@ async fn given_a_stream_of_the_latest_n_then_it_reports_one_below_the_first_of_t
     }
 }
 
+// New: a stream that has delivered events still reports where it started, not where it is.
+#[tokio::test]
+async fn given_a_stream_that_has_delivered_then_it_still_reports_its_start() {
+    let table = LiveTable::started().await;
+    for id in ["first", "second", "third", "fourth"] {
+        table.append(id).await;
+    }
+    table.reader_at(4).await;
+    let cases: [(Start, Option<Seq>, &[&str]); 2] = [
+        (latest(2), Some(seq(2)), &["third", "fourth"]),
+        (Start::Beginning, None, &["first", "second"]),
+    ];
+    for (start, want, delivered) in cases {
+        let mut stream = table.stream(Vec::new(), start.clone()).await;
+        assert_eq!(start_of(&mut stream).await.expect("a start"), want);
+        for id in delivered {
+            assert_eq!(id_of(&mut stream).await, *id);
+        }
+        assert_eq!(
+            start_of(&mut stream).await.expect("a start"),
+            want,
+            "{start:?}"
+        );
+    }
+}
+
 // New: a held sequence lowers the bound of a stream of the latest n: the latest at or below it.
 #[tokio::test]
 async fn given_the_reader_held_below_the_newest_row_then_a_stream_of_the_latest_n_counts_back_from_the_watermark()
@@ -162,12 +188,21 @@ async fn given_a_store_not_started_or_closed_then_the_stream_gives_the_error_its
     ));
 
     super::start(&table.store).await.expect("the store starts");
-    let mut open = table.stream(Vec::new(), latest(1)).await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let starts = [latest(1), Start::Now, Start::AfterSeq(seq(1))];
+    let mut open = Vec::new();
+    for start in starts {
+        let mut stream = table.stream(Vec::new(), start).await;
+        start_of(&mut stream).await.expect("a start while open");
+        open.push(stream);
+    }
+    let mut unasked = table.stream(Vec::new(), Start::Now).await;
     table.store.close().await;
-    assert!(matches!(
-        start_of(&mut open).await,
-        Err(Error::StreamClosed)
-    ));
+    for stream in open.iter_mut().chain([&mut unasked]) {
+        let closed = start_of(stream).await;
+        assert!(matches!(closed, Err(Error::StreamClosed)), "{closed:?}");
+    }
     let mut after = table.stream(Vec::new(), Start::Now).await;
     assert!(matches!(
         start_of(&mut after).await,
