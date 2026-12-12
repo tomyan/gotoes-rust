@@ -63,6 +63,15 @@ async fn given_the_stores_stream_errs_then_the_connection_closes_as_stream_error
     assert_eq!(erred, [CloseReason::StreamError]);
 }
 
+// Go: TestHandler_GivenAnUnstartedStore_WhenAClientConnects_ThenTheConnectionClosesWithStreamError
+// (sse/handler_unstarted_store_test.go). Since slice B6 the store's
+// refusal comes from its stream's start, sent in place of the start frame.
+#[tokio::test]
+async fn given_an_unstarted_store_then_the_connection_closes_as_stream_error() {
+    let observed = read_to_end(Arc::new(gotoes_memorystore::MemoryStore::new())).await;
+    assert_eq!(observed, [CloseReason::StreamError]);
+}
+
 #[tokio::test]
 async fn given_an_event_that_cannot_be_written_then_the_connection_closes_as_marshal_error() {
     let too_high = read_to_end(store(vec![Ok(stream_event(MAX_SEQUENCE + 1))], Vec::new())).await;

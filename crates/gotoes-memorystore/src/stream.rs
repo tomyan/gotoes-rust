@@ -108,11 +108,13 @@ impl<C: Clock> LiveStart for QueryStream<C> {
 
     /// Where a live read starts, fixed when the query was made: for
     /// `Now`, the highest sequence assigned then; for `AfterSeq`, its
-    /// sequence; for `LatestN(n)`, one below the first of the last `n`
-    /// events the query selected, `None` when it selected fewer; for any
-    /// other start, `None`. Go: the cursor of `liveStartCursor`,
-    /// `createFromNowLiveStream` and `createLatestSchemaLiveStream`. The
-    /// future completes when first polled.
+    /// sequence; for `LatestN(n)`, the sequence of the stored event just
+    /// before the first of the last `n` events the query selected, `None`
+    /// when it selected `n` or fewer or that first is the first stored;
+    /// for any other start, `None`. Go: the cursor of `liveStartCursor`
+    /// (`cursorBeforeLatestN`), `createFromNowLiveStream` and
+    /// `createLatestSchemaLiveStream`. The future completes when first
+    /// polled.
     ///
     /// # Errors
     ///

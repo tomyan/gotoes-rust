@@ -1,8 +1,8 @@
 //! Where a live stream starts: the sequence the start frame of
 //! `PROTOCOL.md` section 7 holds (founder decision 77). Go's live streams
-//! resolve their start at their first `Next` and keep it to themselves:
-//! the PostgreSQL store's `bufferedLiveStream.startLive`, the memory
-//! store's `liveStartCursor`.
+//! resolve their start and keep it to themselves: the memory store's in
+//! `QueryEvents` (`liveStartCursor`), the PostgreSQL store's at the open
+//! or the first `Next` (`fixOpenBound`, `bufferedLiveStream.startLive`).
 
 use std::future::Future;
 
