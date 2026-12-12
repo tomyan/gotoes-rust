@@ -1,7 +1,120 @@
-Commit: e360a92f1ffb0dbbe52e6e19ccfdb58308bd17ea
-Verdict: fail
+Commit: 276263d0a294be36a0c65c3728319b793e3e4cd6
+Verdict: capped
 
-# Slice B6: test adversary, round 1
+# Slice B6: test adversary, round 2 (the last)
+
+Base c776911. Since round 1 (e360a92), the library has changed only in doc
+comments (`gotoes/src/live_start.rs`, `gotoes-memorystore/src/stream.rs`).
+The new tests are in 891ea8d and 276263d. As in round 1, I used a scratch
+worktree with its own `CARGO_TARGET_DIR`, filtered nextest runs on the crate
+each variant touches, and `CARGO_BUILD_JOBS=4`. I re-ran each round-1
+survivor as the same diff, then tried new variants against what the new
+tests leave open. I have removed the worktree and the probe tests.
+
+Two variants of class (b) still pass: A3 from round 1 and the new N1. None of
+class (a) remain, and none are class (c).
+
+## Round-1 survivors against the new tests
+
+| Variant | Class (round 1) | Round 2 | Refused by |
+|---|---|---|---|
+| A1, Postgres `resolve` reports the current position | (a) | caught | `database_tests::live_tests::reported_start_tests::given_a_stream_that_has_delivered_then_it_still_reports_its_start` |
+| A2, Postgres `LiveStream::start` without `ended()` | (a) | caught | `database_tests::live_tests::reported_start_tests::given_a_store_not_started_or_closed_then_the_stream_gives_the_error_its_poll_gives` |
+| A3, Postgres `starting_step` drops the held item | (b) | **passes** | none |
+| A5, client historical refused open reports `NotLive` | (a) | caught | `live_start::given_a_historical_query_refused_then_the_stream_reports_the_refusal` |
+| A6, client snapshot reports `Ok(None)` | (b) | caught | three tests in `snapshot::` (through `assert_not_live`) |
+| A7, server sends no heartbeat while opening | (a) | caught | `routes::stream::reported_start_tests::given_a_start_not_yet_reported_then_the_200_is_sent_and_heartbeats_come_before_any_start_frame` |
+| A8, server does not check the start against `MAX_SEQUENCE` | (b) | caught | `routes::stream::reported_start_tests::given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_internal_is_sent_in_its_place` (both sides of the boundary) |
+| A9, start failure closes as `StreamEnded` | (a) | caught | `routes::stream::close_reason_tests::given_an_unstarted_store_then_the_connection_closes_as_stream_error` |
+| A10b, memory store `LatestN` reported as one below the first | (a) | caught | `live::reported_start_tests::given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_the_stored_event_before_them` |
+
+The diff of each variant is in round 1 below.
+
+## New attempts
+
+### N1, class (b), passes: Postgres `LiveStream::start` checks only that the store is closed, not that the reader has failed
+
+```diff
+--- a/crates/gotoes-postgres/src/live_stream.rs
++++ b/crates/gotoes-postgres/src/live_stream.rs
+@@ -170,8 +170,8 @@
+     pub(crate) async fn start(&mut self) -> Result<Option<Seq>, Error> {
+-        if let Some(ended) = self.ended() {
+-            return Err(ended);
++        if *self.closed.borrow() {
++            return Err(Error::StreamClosed);
+         }
+```
+
+The new A2 test closes the store, so it catches the deleted check but not
+this narrower one. With N1, once the shared reader has failed, a `Now` or
+`AfterSeq` stream that was open before the failure reports `Ok(start)` in
+place of `Error::Read`. The server then sends a start frame and, on the first
+poll, `gotoes.error`. The correct behaviour is `gotoes.error` in place of the
+start frame. Round 1 pointed at this half of `ended()` ("a case for a failed
+reader (`Error::Read`) on a `Now` stream"), but no such test was added.
+N1 is a plausible slip: the author thinks of the store closing, which the
+doc's errors name first. It changes results only after the reader has failed
+for good (for example, its table dropped), so I class it (b).
+
+I confirmed it with a probe in `database_tests/live_tests/failure_tests.rs`.
+The probe passes on 276263d and fails on N1:
+
+```rust
+let table = LiveTable::started().await;
+assert_eq!(super::listening_backends(&table).await, 1);
+let mut waiting = table.stream(Vec::new(), Start::Now).await;
+let mut now = table.stream(Vec::new(), Start::Now).await;
+let mut after = table.stream(Vec::new(), Start::AfterSeq(seq(1))).await;
+table.execute("DROP TABLE {table}").await;
+let _failed = next(&mut waiting).await.expect_err("the reader's failure");
+for stream in [&mut now, &mut after] {
+    let start = tokio::time::timeout(DELIVERY, stream.start_after()).await.expect("in time");
+    assert!(matches!(start, Err(Error::Read(_))), "{start:?}");
+}
+```
+
+### Other variants considered
+
+- An A1 variant that caches the start for `LatestN` only. The new test
+  covers `latest(2)` and `Beginning`, so a cache for one kind of start alone
+  would have to single out the start type. That is deliberate, class (c), and
+  I did not run it.
+- An A5 variant that passes through only `Error::Refused`. It would need a
+  match on one error variant, which is deliberate, class (c). Not run. A test
+  of a historical query to an unreachable server would refuse it.
+- The A7 test pins heartbeats before the start frame, and the A8 test pins
+  both sides of `MAX_SEQUENCE`. I found no plausible variant past either.
+
+## Class (c) variants
+
+None passed. The two above were not run. They are listed with the test that
+would refuse them.
+
+## Entries for TIDY.md
+
+1. `reviews/B6/adversary.md`, round 2, A3, class (b). The PostgreSQL
+   `StoreStream::starting_step` (`store_stream/start.rs`) can drop the item it
+   holds when a `start_after` future is dropped while it is pending, and no
+   test refuses that. The test that would refuse it: a live stream whose read
+   in progress fails in its start query (the proxy of `unreachable_tests`).
+   Call `start_after` while the read is in flight, drop that future while the
+   start is resolved again, then poll the stream. The failed read's error must
+   be the next item.
+2. `reviews/B6/adversary.md`, round 2, N1, class (b). `LiveStream::start`
+   (`live_stream.rs`) can check only `closed`, not the reader's failure, and
+   no test refuses that. The test that would refuse it: open `Now` and
+   `AfterSeq` streams, drop the table so that the shared reader fails (as
+   `failure_tests::given_its_table_is_dropped_...` does), and then
+   `start_after` on each gives `Error::Read`.
+
+---
+
+# Round 1 (e360a92), kept as written
+
+Round 1 Commit: e360a92f1ffb0dbbe52e6e19ccfdb58308bd17ea
+Round 1 Verdict: fail
+
 
 Base c776911. I made each attempt in a scratch worktree with its own
 `CARGO_TARGET_DIR` and ran `cargo nextest run` on the crates it touches

@@ -1348,3 +1348,18 @@ Slice B6, where a live stream starts and the start frame (founder decision 77; `
 4. **`health_change_tests`' latest-health case (lead; "2026-12-10, slice T19" item 8).** The cause: for a fill that does not wait, `pass_or_fill` (`store/contiguity.rs`) records the refused fill, inside `fill`, before it records the hole; the test moved the store's clock 30 s as soon as it saw the refusal, so when the move fell between the two the hole's time was after it, `HoleOpen` would have come 30 s later on the clock, and the test's 2 s wait for it failed. The test now waits until the store has asked its clock for the hole's 30 s threshold before it moves the clock. Ten runs alone passed. Go's `fillOrStop` has the same order; the library is not changed.
 5. **HTTP live delivery to ten streams (lead; "2026-12-10, slice T19" item 5).** Read, not measured: the stream route takes no lock per event and shares nothing between streams. For each event each stream encodes the event object itself (`serde_json::to_vec`), as Go's handler marshals per connection, and copies it once more into the frame (`event_frame`); each frame is its own chunk of the response body, which `hyper` writes when it polls the body, as Go flushes each frame. The copy could be saved by encoding into the frame's buffer, about one allocation and one copy of each event per stream; whether that is the difference from Go needs a profile of the route with ten streams and the measurement before and after with `gotoes-bench`, which did not fit this slice. Recommendation: as T19 said, a session of its own.
 6. **`start_after` behind a read in progress on PostgreSQL (lead; `reviews/B6/cold.md`, remark).** When a live read is already in progress (the stream was polled and is waiting for its next event), `start_after` finishes that read before it answers, keeping its item for the next poll, even for `Now` and `AfterSeq`, whose start is fixed at the open; it then waits for the next matching event, with no bound but the caller's. The `MAPPING.md` row says so. The server asks before it polls, so the route is not affected. The store could keep the start of those two starts beside the read and answer at once; not done, since nothing asks for it.
+7. **The test adversary's survivors, capped after round 2 (lead; `reviews/B6/adversary.md`, verdict `capped` at 276263d).** Each wrong implementation below passes the tests; the test named would refuse it.
+    - `reviews/B6/adversary.md` A3, class (b): the PostgreSQL
+      `StoreStream::starting_step` (`store_stream/start.rs`) drops the item it
+      holds when a `start_after` future is dropped while the start is resolved
+      again. Test: a live stream whose read in progress fails in its start
+      query (the proxy of `unreachable_tests`); call `start_after` while the
+      read is in flight, drop that future while the start is pending, then
+      poll: the failed read's error is the next item.
+    - `reviews/B6/adversary.md` N1, class (b): `LiveStream::start`
+      (`live_stream.rs`) checks only that the store is closed, not the
+      reader's failure, so a `Now` or `AfterSeq` stream reports its start
+      after the shared reader has failed. Test: open `Now` and `AfterSeq`
+      streams, drop the table so that the reader fails (as
+      `failure_tests::given_its_table_is_dropped_...` does), and `start_after`
+      on each gives `Error::Read`.
