@@ -58,9 +58,8 @@ impl Live {
             };
             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
         }
-        if id.is_some() {
-            self.last_id = id;
-        }
+        // Here the last id is unset, or is `id`: an empty id leaves it unset.
+        self.last_id = id;
         if self.start == FirstStart::Unread {
             self.start = FirstStart::Read(id);
         }
