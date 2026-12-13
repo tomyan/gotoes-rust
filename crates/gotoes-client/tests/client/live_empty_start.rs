@@ -10,7 +10,7 @@ use gotoes::{EventStore, LiveStart, Start, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 
 use crate::live::{
-    connection, event, last_event_ids, live, open, read_to_end, read_to_error, send, start,
+    connection, event, gaps, last_event_ids, live, open, read_to_end, read_to_error, send, start,
     stream_end,
 };
 use crate::seq;
@@ -180,4 +180,21 @@ async fn given_an_empty_start_frame_then_the_first_event_may_have_any_sequence()
         .expect("an event");
     assert_eq!(first.event.metadata.seq, seq(1));
     assert_eq!(read_to_end(&mut stream).await, [2]);
+}
+
+// New: a start frame with an empty id is a frame with an id line, and
+// resets the wait before the next connection as a start frame with a
+// sequence does (live_timing.rs).
+#[tokio::test(start_paused = true)]
+async fn given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_100_ms_again() {
+    let server = Server::start(vec![
+        connection(vec![empty_start()]),
+        connection(vec![empty_start()]),
+        connection(vec![empty_start()]),
+        connection(vec![empty_start(), event(1), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    assert_eq!(read_to_end(&mut stream).await, [1]);
+    assert_eq!(gaps(&server), [std::time::Duration::from_millis(100); 3]);
 }
