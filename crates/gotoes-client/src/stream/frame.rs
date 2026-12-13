@@ -16,8 +16,10 @@ const STREAM_ERROR: &str = "gotoes.error";
 /// A frame of section 7.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Frame {
-    /// `id:` alone: the sequence the stream starts after.
-    Start(i64),
+    /// `id:` alone: the sequence the stream starts after, or `None` when
+    /// the `id` is empty, a stream that does not start at a sequence
+    /// (founder decision 78).
+    Start(Option<i64>),
     /// An event: its `id`, its `event` (the schema type) and its `data`.
     Event {
         id: String,
@@ -112,10 +114,14 @@ impl Fields {
     }
 }
 
-/// The start frame whose `id` is `id`.
+/// The start frame whose `id` is `id`; an empty `id` is a start at no
+/// sequence.
 fn start(id: &str) -> Frame {
+    if id.is_empty() {
+        return Frame::Start(None);
+    }
     match parse_id(id) {
-        Some(seq) => Frame::Start(seq),
+        Some(seq) => Frame::Start(Some(seq)),
         None => Frame::Malformed(format!(
             "a start frame whose id {id:?} is not an integer from 0 to {MAX_SEQUENCE}"
         )),

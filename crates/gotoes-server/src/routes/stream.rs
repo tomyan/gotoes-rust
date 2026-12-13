@@ -40,6 +40,7 @@ use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
 use super::visible::Visible;
 use crate::NonZeroDuration;
+use crate::frame::StartFrame;
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
@@ -54,7 +55,8 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 /// Answers a stream request: a refusal of the request is an error
 /// response; otherwise 200, then the start frame once the store's stream
 /// has reported where it starts (`LiveStart::start_after`, founder
-/// decision 77), with a heartbeat each interval until then, and the
+/// decision 77), with an empty `id` for a start at no sequence (decision
+/// 78), with a heartbeat each interval until then, and the
 /// frames of the live query. A start the store cannot report is
 /// `gotoes.error` in place of the start frame, and ends the response.
 ///
@@ -101,6 +103,7 @@ async fn open<S: EventStore>(
     let caller = identify(shared, head).await?;
     let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
     let to_seq = options.to_seq;
+    let at_sequence = starts_at_sequence(&options.start);
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
         let events = shared.store.query_events(access.filters, options).await;
@@ -114,17 +117,31 @@ async fn open<S: EventStore>(
                 "the store did not open the stream within the connection's maximum duration",
             )
         })??;
-    Ok((Box::pin(started(events, filter_map)), to_seq))
+    Ok((Box::pin(started(events, filter_map, at_sequence)), to_seq))
 }
 
-/// Where `events` starts, as the store reports it, with `events` passed
-/// through `filter_map`; or the error body sent in place of the start
-/// frame: the store's error, or `internal` for a start above the
-/// protocol's highest sequence.
+/// Whether a stream from `start` starts at a sequence. A stream from a
+/// time, an interval or the newest event of a schema type starts before
+/// the first sequence and skips to the events its start selects, so its
+/// start frame has no sequence (founder decision 78; `PROTOCOL.md`
+/// section 7). A resume is a start after a sequence.
+fn starts_at_sequence(start: &Start) -> bool {
+    !matches!(
+        start,
+        Start::Time(_) | Start::Interval(_) | Start::LatestOfSchemaType(_)
+    )
+}
+
+/// The start frame of `events`, which starts where the store reports, or
+/// at no sequence unless `at_sequence`, with `events` passed through
+/// `filter_map`; or the error body sent in place of the start frame: the
+/// store's error, or `internal` for a start above the protocol's highest
+/// sequence.
 async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
     mut events: St,
     filter_map: Option<Arc<dyn crate::authorisation::FilterMap>>,
-) -> Result<(Option<Seq>, Visible<St>), ErrorBody> {
+    at_sequence: bool,
+) -> Result<(StartFrame, Visible<St>), ErrorBody> {
     let start = events
         .start_after()
         .await
@@ -132,7 +149,12 @@ async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
     if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
         return Err(sequence_too_large(seq));
     }
-    Ok((start, Visible::new(events, filter_map)))
+    let frame = if at_sequence {
+        StartFrame::After(start)
+    } else {
+        StartFrame::NoSequence
+    };
+    Ok((frame, Visible::new(events, filter_map)))
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

@@ -24,6 +24,7 @@ use crate::reconnect_waits::{FIRST_WAIT, next_wait};
 use crate::response::{in_stream_error, refusal};
 use crate::transport_error::Failure;
 use crate::{Client, Error, ResponseError, TransportError};
+use start::FirstStart;
 
 /// Why no frame was read.
 enum Interruption {
@@ -53,8 +54,8 @@ pub(crate) struct Live {
     delay: Duration,
     /// An item read while opening, not yet yielded.
     pending: Option<Item>,
-    /// The `id` of the first start frame received.
-    start: Option<i64>,
+    /// The first start frame received.
+    start: FirstStart,
 }
 
 impl Live {
@@ -72,14 +73,14 @@ impl Live {
             connection: None,
             delay: FIRST_WAIT,
             pending: None,
-            start: None,
+            start: FirstStart::Unread,
         };
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;
         loop {
             let error = match live.frame().await {
                 Ok(frame) => match live.step(frame) {
-                    ControlFlow::Continue(()) if live.last_id.is_none() => continue,
+                    ControlFlow::Continue(()) if live.start == FirstStart::Unread => continue,
                     ControlFlow::Continue(()) => return live.opened(),
                     ControlFlow::Break(Some(item)) => {
                         live.pending = Some(item);
@@ -205,19 +206,7 @@ impl Live {
     /// before the next connection.
     fn step(&mut self, frame: Frame) -> Step {
         match frame {
-            Frame::Start(id) => {
-                if self.last_id.is_some_and(|last| id != last) {
-                    let problem = format!(
-                        "a start frame whose id {id} is not the Last-Event-ID sent, {}",
-                        self.last_id.unwrap_or_default()
-                    );
-                    return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
-                }
-                self.last_id = Some(id);
-                self.start.get_or_insert(id);
-                self.delay = FIRST_WAIT;
-                ControlFlow::Continue(())
-            }
+            Frame::Start(id) => self.start_frame(id),
             Frame::Event { id, event, data } => {
                 ControlFlow::Break(Some(self.event(&id, &event, &data)))
             }

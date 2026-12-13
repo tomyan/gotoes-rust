@@ -5,3 +5,5 @@
 mod live;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod unsequenced_start;

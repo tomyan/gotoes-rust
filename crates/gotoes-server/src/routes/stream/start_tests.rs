@@ -40,6 +40,10 @@ async fn three_quotes(spy: &Spy) {
 
 const OWNER_A: &str = r#""filters": [{"owners": ["owner-a"]}]"#;
 
+/// The start frame of a stream that does not start at a sequence: an
+/// `id:` line with an empty value (founder decision 78).
+const EMPTY_ID: &str = "id:\n\n";
+
 #[tokio::test]
 async fn given_no_start_then_the_stream_starts_after_0_and_makes_one_query() {
     let spy = Spy::started();
@@ -131,23 +135,26 @@ async fn given_latest_n_then_the_stream_starts_where_the_store_says() {
 }
 
 #[tokio::test]
-async fn given_a_start_time_then_the_stream_starts_after_0_and_delivers_from_the_time() {
+async fn given_a_start_time_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_the_time()
+ {
     let spy = Spy::started();
     three_quotes(&spy).await;
 
+    // Founder decision 78: a stream from a time or an interval does not
+    // start at a sequence, so its start frame's id is empty.
     let past = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2020-01-01T00:00:00Z"}}}}"#);
     let mut opened = stream(&router(&spy, StreamSettings::default()), &past, None).await;
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
+    assert_eq!(opened.frame().await.as_deref(), Some(EMPTY_ID));
     assert!(opened.frame().await.unwrap().starts_with("id: 2\n"));
     let interval = format!(r#"{{{OWNER_A}, "options": {{"from_interval_ms": 3600000}}}}"#);
-    assert_eq!(start_frame(&spy, &interval).await, "id: 0\n\n");
+    assert_eq!(start_frame(&spy, &interval).await, EMPTY_ID);
     let future = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2999-01-01T00:00:00Z"}}}}"#);
-    assert_eq!(start_frame(&spy, &future).await, "id: 0\n\n");
+    assert_eq!(start_frame(&spy, &future).await, EMPTY_ID);
     assert_eq!(spy.queries().len(), 3);
 }
 
 #[tokio::test]
-async fn given_from_latest_schema_type_then_the_stream_starts_after_0_and_delivers_from_its_newest_event()
+async fn given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_its_newest_event()
  {
     let spy = Spy::started();
     spy.quote("owner-a", "acme").await;
@@ -160,7 +167,7 @@ async fn given_from_latest_schema_type_then_the_stream_starts_after_0_and_delive
     let query = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
     let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
 
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
+    assert_eq!(opened.frame().await.as_deref(), Some(EMPTY_ID));
     assert!(opened.frame().await.unwrap().starts_with("id: 3\n"));
     let start = Start::LatestOfSchemaType("quote_received_v1".to_owned());
     assert_eq!(spy.queries().len(), 1);
@@ -184,6 +191,35 @@ async fn given_a_last_event_id_then_the_stream_starts_after_it_whatever_the_quer
     let queries = spy.queries();
     assert_eq!(queries.len(), 1);
     assert_eq!(queries[0].start, Start::AfterSeq(seq(1)));
+}
+
+// New (founder decision 78): a resume is a start after a sequence,
+// whatever start the query names, so its start frame has that sequence.
+#[tokio::test]
+async fn given_a_last_event_id_on_a_query_from_a_time_an_interval_or_a_schema_type_then_the_start_frame_has_its_sequence()
+ {
+    let spy = Spy::started();
+    three_quotes(&spy).await;
+    let queries = [
+        r#"{"options": {"from_time": "2020-01-01T00:00:00Z"}}"#,
+        r#"{"options": {"from_interval_ms": 3600000}}"#,
+        r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#,
+    ];
+    for query in queries {
+        let router = router(&spy, StreamSettings::default());
+        let mut opened = stream(&router, query, Some("2")).await;
+        assert_eq!(
+            opened.frame().await.as_deref(),
+            Some("id: 2\n\n"),
+            "{query}"
+        );
+        assert!(
+            opened.frame().await.unwrap().starts_with("id: 3\n"),
+            "{query}"
+        );
+        let mut zero = stream(&router, query, Some("0")).await;
+        assert_eq!(zero.frame().await.as_deref(), Some("id: 0\n\n"), "{query}");
+    }
 }
 
 #[tokio::test]

@@ -191,8 +191,10 @@ impl LiveStart for QueryStream {
     type Error = Error;
 
     /// The `id` of the start frame a live stream received when it opened,
-    /// `None` for `id: 0`; a reconnect does not change it. The future
-    /// completes when first polled.
+    /// `None` for `id: 0` and for an empty `id`, which a server sends for
+    /// a stream that does not start at a sequence (`PROTOCOL.md` section
+    /// 7); a reconnect does not change it. The future completes when first
+    /// polled.
     ///
     /// # Errors
     ///

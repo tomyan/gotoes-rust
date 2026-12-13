@@ -28,7 +28,7 @@ use tokio::time::{Instant, Interval, MissedTickBehavior, Sleep};
 
 use event::frame_for;
 
-use crate::frame::{STREAM_END_FRAME, error_frame, start_frame};
+use crate::frame::{STREAM_END_FRAME, StartFrame, error_frame};
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::routes::Observer;
 use crate::write_timeout::take_timed_out;
@@ -37,7 +37,7 @@ use crate::{CloseReason, HEARTBEAT_FRAME, NonZeroDuration, Observation, Observat
 /// Where a stream starts, and its events; or the error body sent in place
 /// of the start frame.
 pub(super) type Opening<St> =
-    Pin<Box<dyn Future<Output = Result<(Option<Seq>, St), ErrorBody>> + Send>>;
+    Pin<Box<dyn Future<Output = Result<(StartFrame, St), ErrorBody>> + Send>>;
 
 /// What the frames read: the opening, until it has reported the start,
 /// then the store's stream.
@@ -218,13 +218,13 @@ impl<St> Frames<St> {
     /// stream's first `Next` fails.
     fn started(
         &mut self,
-        opened: Result<(Option<Seq>, St), ErrorBody>,
+        opened: Result<(StartFrame, St), ErrorBody>,
     ) -> Poll<Option<Result<Bytes, Infallible>>> {
         match opened {
             Ok((start, events)) => {
                 self.source = Source::Reading(Box::pin(events));
-                self.reached = reaches(start, self.to_seq);
-                Poll::Ready(Some(Ok(start_frame(start))))
+                self.reached = reaches(start.after(), self.to_seq);
+                Poll::Ready(Some(Ok(start.frame())))
             }
             Err(body) => {
                 self.close(CloseReason::StreamError);

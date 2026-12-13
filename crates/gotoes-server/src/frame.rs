@@ -56,11 +56,34 @@ pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
 /// The control frame sent when the store's stream ends.
 pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
 
-/// `id: N` alone, the sequence the stream starts after; 0 before the
-/// first event.
-pub(crate) fn start_frame(start: Option<Seq>) -> Bytes {
-    let id = start.map_or(0, Seq::get);
-    Bytes::from(format!("id: {id}\n\n"))
+/// What a stream's start frame says (`PROTOCOL.md` section 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartFrame {
+    /// `id: N` alone: the stream starts after sequence N, or before the
+    /// first sequence when `None` (`id: 0`).
+    After(Option<Seq>),
+    /// `id:` with an empty value: the stream does not start at a sequence
+    /// (`from_time`, `from_interval`, `from_latest_schema_type`; founder
+    /// decision 78), so a client holds no last event ID.
+    NoSequence,
+}
+
+impl StartFrame {
+    /// The sequence the stream starts after, if it starts at one.
+    pub(crate) fn after(self) -> Option<Seq> {
+        match self {
+            Self::After(start) => start,
+            Self::NoSequence => None,
+        }
+    }
+
+    /// The frame's bytes.
+    pub(crate) fn frame(self) -> Bytes {
+        match self {
+            Self::After(start) => Bytes::from(format!("id: {}\n\n", start.map_or(0, Seq::get))),
+            Self::NoSequence => Bytes::from_static(b"id:\n\n"),
+        }
+    }
 }
 
 /// `event: gotoes.error` with `body` on one line.

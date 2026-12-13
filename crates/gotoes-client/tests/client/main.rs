@@ -33,6 +33,8 @@ mod health;
 #[cfg(test)]
 mod live;
 #[cfg(test)]
+mod live_empty_start;
+#[cfg(test)]
 mod live_errors;
 #[cfg(test)]
 mod live_failures;
