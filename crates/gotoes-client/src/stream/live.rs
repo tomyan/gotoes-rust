@@ -56,16 +56,17 @@ pub(crate) struct Live {
     pending: Option<Item>,
     /// The first start frame received.
     start: FirstStart,
+    /// The `Last-Event-ID` the open connection's request sent.
+    sent: Option<i64>,
+    /// Whether the open connection has sent its start frame.
+    started: bool,
 }
 
 impl Live {
-    /// Opens the live stream at `path` and reads up to its first frame
-    /// that is not a comment, connecting again after an interruption
-    /// until the retry deadline; with where the stream starts
-    /// ([`Self::start`]), or the error that says why it has no start.
-    pub(crate) async fn open(client: &Client, path: String) -> (Reader, Start) {
+    /// The stream at `path`, not yet connected.
+    fn new(client: &Client, path: String) -> Self {
         let request = Outgoing::get(path);
-        let mut live = Self {
+        Self {
             client: client.clone(),
             route: request.route(),
             request,
@@ -74,7 +75,17 @@ impl Live {
             delay: FIRST_WAIT,
             pending: None,
             start: FirstStart::Unread,
-        };
+            sent: None,
+            started: false,
+        }
+    }
+
+    /// Opens the live stream at `path` and reads up to its first frame
+    /// that is not a comment, connecting again after an interruption
+    /// until the retry deadline; with where the stream starts
+    /// ([`Self::start`]), or the error that says why it has no start.
+    pub(crate) async fn open(client: &Client, path: String) -> (Reader, Start) {
+        let mut live = Self::new(client, path);
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;
         loop {
@@ -165,6 +176,8 @@ impl Live {
     /// A new connection, sending the last `id` received as
     /// `Last-Event-ID`.
     async fn connect(&mut self) -> Result<Connection, Interruption> {
+        self.sent = self.last_id;
+        self.started = false;
         if let Some(id) = self.last_id {
             self.request.headers.insert(
                 HeaderName::from_static("last-event-id"),

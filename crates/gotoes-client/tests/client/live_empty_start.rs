@@ -198,3 +198,54 @@ async fn given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_10
     assert_eq!(read_to_end(&mut stream).await, [1]);
     assert_eq!(gaps(&server), [std::time::Duration::from_millis(100); 3]);
 }
+
+// New: a connection sends one start frame (section 7), so a second on the
+// same connection is a malformed response, whatever its id: after an
+// empty one it would otherwise move the point a reconnect resumes from.
+#[tokio::test(start_paused = true)]
+async fn given_a_second_start_frame_on_one_connection_then_it_is_a_response_error() {
+    let cases = [
+        (vec![empty_start(), start(7)], Vec::new()),
+        (vec![empty_start(), empty_start()], Vec::new()),
+        (vec![start(5), start(5)], Vec::new()),
+        (vec![start(5), event(6), start(6)], vec![6]),
+    ];
+    for (pieces, seqs) in cases {
+        let mut pieces = pieces;
+        pieces.extend([event(9), stream_end()]);
+        let server = Server::start(vec![connection(pieces)]).await;
+        let mut stream = open(&server).await;
+        let error = read_to_error(&mut stream, &seqs).await;
+        assert!(matches!(error, Error::Response(_)), "{error:?}");
+        assert!(
+            error
+                .to_string()
+                .contains("a second start frame on one connection"),
+            "{error}"
+        );
+        assert_eq!(server.received().len(), 1);
+    }
+}
+
+// New: a start frame after an event on a reconnected connection must be
+// the last id received; the Last-Event-ID sent is no longer the last id,
+// so the error names the last id received.
+#[tokio::test(start_paused = true)]
+async fn given_a_start_frame_after_an_event_on_a_reconnect_that_is_not_the_last_id_then_it_names_the_last_id_received()
+ {
+    let server = Server::start(vec![
+        connection(vec![start(0), event(3)]),
+        connection(vec![event(4), start(3), event(5), stream_end()]),
+    ])
+    .await;
+    let mut stream = open(&server).await;
+    let error = read_to_error(&mut stream, &[3, 4]).await;
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert!(
+        error
+            .to_string()
+            .contains("a start frame whose id 3 is not the last id received, 4"),
+        "{error}"
+    );
+    assert_eq!(last_event_ids(&server), [None, Some("3".to_owned())]);
+}

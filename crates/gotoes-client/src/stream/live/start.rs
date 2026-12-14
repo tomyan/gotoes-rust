@@ -39,25 +39,33 @@ impl Live {
         }
     }
 
-    /// What a start frame whose `id` is `id` gives the reader. After a
-    /// reconnect that sent `Last-Event-ID`, the `id` must be that sequence
+    /// What a start frame whose `id` is `id` gives the reader. A
+    /// connection sends one start frame (section 7), so a second is a
+    /// malformed response. Its `id` must be the last `id` received, which
+    /// after a reconnect that sent `Last-Event-ID` is that sequence
     /// (section 7: the resumed stream starts after it). An empty `id`
     /// leaves the last `id` unset, so a reconnect before any event repeats
     /// the request as it was (founder decision 78).
     pub(super) fn start_frame(&mut self, id: Option<i64>) -> Step {
+        if self.started {
+            let problem = "a second start frame on one connection";
+            return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
+        }
         if let Some(last) = self.last_id
             && id != Some(last)
         {
+            let expected = if self.sent == Some(last) {
+                format!("the Last-Event-ID sent, {last}")
+            } else {
+                format!("the last id received, {last}")
+            };
             let problem = match id {
-                Some(id) => {
-                    format!("a start frame whose id {id} is not the Last-Event-ID sent, {last}")
-                }
-                None => {
-                    format!("a start frame with an empty id is not the Last-Event-ID sent, {last}")
-                }
+                Some(id) => format!("a start frame whose id {id} is not {expected}"),
+                None => format!("a start frame with an empty id is not {expected}"),
             };
             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
         }
+        self.started = true;
         // Here the last id is unset, or is `id`: an empty id leaves it unset.
         self.last_id = id;
         if self.start == FirstStart::Unread {

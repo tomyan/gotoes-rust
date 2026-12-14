@@ -119,3 +119,37 @@ async fn given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_int
         assert_eq!(opened.frame().await, None);
     }
 }
+
+// New (founder decision 78; `reviews/B7/adversary.md` V22 and V23): for a
+// stream from a time, an interval or the newest event of a schema type,
+// the start frame has an empty id whatever sequence the store reports, and
+// a start above the protocol's highest sequence is still refused.
+#[tokio::test]
+async fn given_a_start_at_no_sequence_then_the_frame_has_an_empty_id_whatever_the_store_reports_and_a_start_too_high_is_refused()
+ {
+    let queries = [
+        r#"{"options": {"from_time": "2020-01-01T00:00:00Z"}}"#,
+        r#"{"options": {"from_interval_ms": 3600000}}"#,
+        r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#,
+    ];
+    for query in queries {
+        for reported in [2, MAX_SEQUENCE] {
+            let start = Seq::try_from(reported).expect("a sequence");
+            let store = Arc::new(Starting { start: Some(start) });
+            let mut opened = stream(&router(&store, StreamSettings::default()), query, None).await;
+            assert_eq!(opened.status, StatusCode::OK, "{query}");
+            let frame = opened.frame().await;
+            assert_eq!(frame.as_deref(), Some("id:\n\n"), "{query} {reported}");
+        }
+        let start = Seq::try_from(MAX_SEQUENCE + 1).expect("a sequence");
+        let store = Arc::new(Starting { start: Some(start) });
+        let mut opened = stream(&router(&store, StreamSettings::default()), query, None).await;
+        let frame = opened.frame().await.expect("a frame");
+        assert!(
+            frame.starts_with("event: gotoes.error\n"),
+            "{query}: {frame}"
+        );
+        assert!(frame.contains(r#""kind":"internal""#), "{query}: {frame}");
+        assert_eq!(opened.frame().await, None, "{query}");
+    }
+}
