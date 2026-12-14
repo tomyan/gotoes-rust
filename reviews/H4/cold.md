@@ -1,119 +1,82 @@
-Commit: 6de70d97051796a58db96eca2d067791e500ee05
-Verdict: fail
+Commit: 269a6e324fe582e99c0148a84a57b752069505df
+Verdict: pass
 
-Cold review of slice H4 (shutdown), base c0d7a1d (origin/main), Go
+Confirm review of slice H4 at 269a6e3, base c0d7a1d (origin/main), Go
 reference `d9c89c7`. Go has no server binary and no shutdown code, so
-the reference here is the brief, `PROTOCOL.md` (branch
-`ccr-db1906cb-kak5qg`), the rows in `MAPPING.md` "### Shutdown (slice H4)"
-and `TIDY.md` "## 2026-12-14, slice H4".
+this behaviour is the port's own. I reviewed the whole slice again, and
+read the fixes in `git diff 6de70d9 269a6e3`.
 
 `scripts/check full` was run once on this commit. It exited 0 ("full gate
 passed").
 
+## Earlier findings (round 1, at 6de70d9)
+
+### F1. A stream the shutdown overtakes before authorisation is answered 200: answered
+
+- **What changed:** `stream` (`crates/gotoes-server/src/routes/stream.rs:86`)
+  no longer races `open` against the shutdown. Inside `open`, only the
+  store's `query_events` is raced (`unless_ended(query, ...)`). This
+  happens after `identify` (401), `read_request` (400) and `read_access`
+  (403). `open` now returns `Ok(None)` when the shutdown comes first, and
+  the `Ok(None)` arm sends the 200 and then closes the stream before any
+  frame.
+- **Store errors:** a store error at the start (`start_after`) is still
+  reached inside `Frames`. There the shutdown is checked first, as before.
+- **New test:** `routes/shutdown_tests.rs`,
+  `given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401`.
+  It holds the caller resolver, ends the streams, then releases the
+  resolver, and asserts 401.
+- **Text:** the row, the method's doc, the handler's doc and `TIDY.md`
+  item 3 (b) now say that a 401, 400 or 403 still answers the request.
+  This is true of the code.
+
+### F2. A second signal is not acted on from step 3 to exit: answered
+
+- **What changed:** `os_signals` (`crates/gotoes-dev-server/src/shutdown.rs`)
+  now listens on a thread named `signals`, with a current-thread Tokio
+  runtime of its own. That thread does three things:
+  - it reports on a channel whether it could listen;
+  - it forwards the first SIGINT or SIGTERM;
+  - it calls `std::process::exit(1)` at the second, after writing
+    `gotoes-dev-server: a second signal: exiting at once`.
+- **Why that covers every step:** the serving runtime's
+  `shutdown_timeout` does not stop that thread, so the second signal is
+  acted on at any step.
+- **Removed:** `Ended::Interrupted` and its in-process test.
+- **New test:** `tests/signals/cases.rs`,
+  `given_a_request_in_progress_when_the_binary_receives_a_second_signal_then_it_exits_1_at_once`.
+  It runs the built binary and checks for status 1 and that one line.
+- **Text:** the row ("at any of these steps") and the doc in `main.rs`
+  are now true. `TIDY.md` item 4 is marked done.
+
 ## Findings
 
-### F1. A stream the shutdown overtakes before authorisation is answered 200, not 401 or 403
+None that changes behaviour, public API or the truth of a statement.
 
-`crates/gotoes-server/src/routes/stream.rs:86`:
+## Checked again at 269a6e3
 
-    let opened = unless_ended(open(&shared, &head, &timing), shared.shutdown.ended()).await;
-
-`open` (`stream.rs:110-133`) does all of these steps:
-- `identify(shared, head).await?`, which resolves the caller (401);
-- `read_request` (400);
-- `read_access(...)`, which resolves and narrows the read scope (403);
-- and only then the store's `query_events`.
-
-`unless_ended` puts the shutdown around all four. On an authorised server,
-`CallerResolver` and the scope resolver are async, and an application's
-resolver may wait on I/O. The race then goes like this:
-- A stream request arrives after `end_streams_and_waits` on a kept-alive
-  connection, or is in progress when it is called.
-- Its resolver is still pending, so `open` is pending.
-- The `None` arm (`stream.rs:96-100`) answers it 200, with
-  `ConnectionOpened` and then `ConnectionClosed` told to the observer. The
-  caller has not been identified, or the server has not decided whether
-  it may read.
-
-This breaks `PROTOCOL.md` line 34: "A server that requires identification
-and cannot identify the caller must answer 401 with kind
-`unauthenticated`". An unauthenticated or refused client sees 200, then a
-close with no final frame, and section 7 tells it to reconnect.
-
-The row does not ask for this. It says the 200 goes to "A stream whose
-200 has not yet been sent (its store's live query not yet open)". The
-method's doc (`server.rs:166-167`) and the handler's doc
-(`stream.rs:64-66`) say "a stream whose 200 has not been sent yet is sent
-it", which is broader than the row. The wait route gets this right: it
-identifies the caller and reads the request before `unless_ended`
-(`read.rs:112-121`).
-
-No test covers it. None of the shutdown tests (`routes/shutdown_tests.rs`,
-`tests/shutdown/cases.rs`) builds an authorised server.
-
-Fix: put `unless_ended` around the store's opening only (`query_events`),
-after `identify`, `read_request` and `read_access`. Add a test with a
-pending caller resolver.
-
-### F2. The binary's row and doc say a second signal "during these steps" exits at once, which is not true for steps 3 to 5
-
-What the text says:
-- `MAPPING.md`, the binary's row: "A second SIGINT or SIGTERM during these
-  steps exits at once with status 1."
-- `crates/gotoes-dev-server/src/main.rs:17`: "A second signal exits at
-  once with status 1."
-
-What the code does:
-- The second signal is acted on only inside `closed_within`
-  (`src/shutdown.rs:96-110`), which runs inside `runtime.block_on(serve(...))`.
-- Then `main.rs:67` calls `runtime.shutdown_timeout(RUNTIME_DEADLINE)`,
-  which can take up to 5 s. This drops the forwarding task of
-  `os_signals` (`shutdown.rs:123-141`).
-- Tokio's signal handler stays installed and does not restore the default
-  disposition. So a SIGINT or SIGTERM from then until exit (the runtime's
-  shutdown, the check and the store's close) is caught and ignored.
-
-`TIDY.md` H4 item 4 records this window, but the row and the module doc
-state the opposite. Either the code or the text must change. Item 4's own
-recommendation (restore the default dispositions before the runtime's
-shutdown) would make the text true.
-
-## Checked and found consistent
-
-- Public surface: one new item, `Server::end_streams_and_waits(&self)`
-  (`server.rs:182`, `public-surface.txt`). It matches its row: `&self`,
-  no return, idempotent through `watch::Sender::send_replace`. Clones
-  share one `Arc<Shutdown>`, and `with_` builds a new one
-  (`server.rs:65`, `server.rs:141`). It is idiomatic. No other public
-  item is new. `Shutdown`, `Ended`, `StreamEnded` and `unless_ended` are
-  `pub(crate)`.
-- A stream that is already open: `Frames::poll_next` checks the shutdown
-  before anything else and fails the body with `StreamEnded`
-  (`frames.rs:194-200`). It records `CloseReason::RequestCancelled` once,
-  through `close`, and `Drop` does not record it a second time because
-  `observing` is taken. No final frame is sent, the store stream is
-  dropped with `Frames`, and the client resumes from its last id
-  (`tests/shutdown/cases.rs`, first test).
-- The wait: the caller is identified and the request read first. Then
-  408 `wait_timeout` comes at once, and a store wait that is already ready
-  wins because it is polled first (`shutdown.rs` `unless_ended`;
-  `read.rs:120-126`). This matches the row.
-- Other routes are untouched. An append in progress completes, and
-  `serve` returns after it (`tests/shutdown/cases.rs`, second test).
-- The binary's steps match the row:
-  - 15 s from `StreamSettings::DEFAULT_WRITE_TIMEOUT`, with its source
-    stated (`main.rs:43`);
-  - 5 s for the runtime, with its source stated (`main.rs:48`);
-  - the runtime is shut down on both paths (`main.rs:67`);
-  - a single `Arc::strong_count` check, then `close` whatever it found
-    (`main.rs:68-69`);
-  - exit 0 after a signal, including at the deadline, and 1 for a failure
-    or a store still held;
-  - `std::process::exit(1)` on a second signal while waiting for the
-    serve future.
-- `closed_within` turns `Ok(Err(_))` from the serve future into
-  `Ended::InTime` (`shutdown.rs:105`). This swallows nothing:
-  `WithGracefulShutdown::into_future` in axum 0.8 always yields `Ok(())`
-  (`axum/src/serve/mod.rs:149-150`, `344-349`). For the same reason,
-  `Ended::Failed` "before a signal" is unreachable with axum, which is
-  harmless.
+- **Public surface:** unchanged since round 1. The one new item is
+  `Server::end_streams_and_waits(&self)`, as its row says. It is
+  idiomatic.
+- **The wait:** the caller is identified and the request read before
+  the race (`read.rs:112-121`). A store wait that has already returned
+  is answered as it returned, because `unless_ended` polls the wait
+  first. The row now says this.
+- **The binary's exit statuses:**
+  - An address already in use is a bind failure in `serve`. It reaches
+    `failed` with status 1 after the runtime's shutdown and the store's
+    close, as the row says.
+  - A refused address keeps status 2, under slice B1's row
+    (`MAPPING.md:424`).
+- **Nothing lost on the signal thread:** a failed `forward.send` after
+  the serving flow has dropped its receiver does not stop the second
+  signal from exiting the process. `Signal::recv` returns `None` only
+  when that thread's own runtime has gone, which cannot happen while it
+  runs.
+- **Deadlines:** 15 s from `StreamSettings::DEFAULT_WRITE_TIMEOUT` and
+  5 s for the runtime's shutdown. Each states where its number comes
+  from (`main.rs:43`, `main.rs:48`). They are unchanged.
+- **Error discarded by `closed_within`:** it discards the serve future's
+  `io::Result` and returns `Ended::InTime` (`shutdown.rs`). No failure is
+  swallowed: axum 0.8's `WithGracefulShutdown::into_future` always
+  returns `Ok(())` (`axum/src/serve/mod.rs:149-150`, `344-349`).
