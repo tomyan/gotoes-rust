@@ -15,7 +15,7 @@ use http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use tokio::time::Instant;
 
-use super::authorised_support_tests::{FeedOrigin, NoCarrier, OwnEvents, OwnScope};
+use super::authorised_support_tests::{Bearer, Denied, FeedOrigin, NoCarrier, OwnEvents, OwnScope};
 use super::read_support_tests::{Reading, Wait};
 use super::support_tests::{Answer, post, quote, send_within};
 use crate::{CloseReason, Observation, ObservationKind, RequestLimits, Server};
@@ -42,8 +42,18 @@ async fn next_frame(body: &mut Body) -> Option<Result<String, String>> {
 
 /// Opens a live stream on `router` and returns its status and body.
 async fn open_stream(router: &Router) -> (StatusCode, Body) {
+    open_as(router, STREAM, None).await
+}
+
+/// Sends a `GET` of `path` on `router`, as `carrier` when given, and
+/// returns the response's status and body.
+async fn open_as(router: &Router, path: &str, carrier: Option<&str>) -> (StatusCode, Body) {
     use tower::ServiceExt;
-    let request = Request::get(STREAM).body(Body::empty()).expect("a request");
+    let mut request = Request::get(path);
+    if let Some(carrier) = carrier {
+        request = request.header("authorization", format!("Bearer {carrier}"));
+    }
+    let request = request.body(Body::empty()).expect("a request");
     let response = tokio::time::timeout(DEADLINE, router.clone().oneshot(request))
         .await
         .expect("an answer within its deadline")
@@ -176,7 +186,10 @@ impl HealthReporter for Unopened {
 // is sent its 200 and closed before any frame.
 #[tokio::test]
 async fn given_a_stream_not_yet_open_when_streams_are_ended_then_it_is_200_and_its_body_fails() {
-    let server = Server::new(Arc::new(Unopened(MemoryStore::new())));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    let server = Server::new(Arc::new(Unopened(MemoryStore::new())))
+        .with_observer(move |_, observation| record.lock().unwrap().push(observation));
     let router = server.clone().into_router();
     let opening = tokio::spawn(async move { open_stream(&router).await });
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -187,6 +200,16 @@ async fn given_a_stream_not_yet_open_when_streams_are_ended_then_it_is_200_and_i
     let (status, mut body) = opening.await.expect("the request's task");
     assert_eq!(status, StatusCode::OK);
     assert_fails(&mut body).await;
+    assert_eq!(
+        kinds(&seen),
+        [
+            (ObservationKind::ConnectionOpened, None),
+            (
+                ObservationKind::ConnectionClosed,
+                Some(CloseReason::RequestCancelled)
+            ),
+        ]
+    );
 }
 
 /// The answer to a wait for sequence 1 with a time limit of 60 s, over a
@@ -322,4 +345,95 @@ async fn given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_th
 
     let (status, _) = opening.await.expect("the request's task");
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+// New (adversary review of 269a6e3, M2): a wait whose caller is still
+// being resolved at the shutdown is refused 401 as before, not 408.
+#[tokio::test]
+async fn given_a_wait_whose_caller_is_being_resolved_when_waits_are_ended_then_it_is_401() {
+    let release = Arc::new(tokio::sync::Notify::new());
+    let server = Server::new(started()).with_authorisation(
+        HeldCaller(Arc::clone(&release)),
+        OwnEvents::default(),
+        OwnScope,
+        FeedOrigin,
+    );
+    let router = server.clone().into_router();
+    let path = "/v1/events/wait/1?timeout_ms=60000";
+    let waiting = tokio::spawn(async move { open_as(&router, path, None).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    server.end_streams_and_waits();
+    release.notify_one();
+
+    let (status, _) = waiting.await.expect("the request's task");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// A read-scope resolver that refuses every carrier once it is released.
+struct HeldScope(Arc<tokio::sync::Notify>);
+
+impl gotoes_authorise::ReadScopeResolver<String> for HeldScope {
+    type FilterMap = gotoes_authorise::NoFilterMap;
+    type Error = Denied;
+
+    async fn resolve_read_scope(&self, _: &String) -> Result<gotoes_authorise::ReadScope, Denied> {
+        self.0.notified().await;
+        Err(Denied("the carrier may not read quotes"))
+    }
+}
+
+// New (adversary review of 269a6e3, M3): a stream whose read scope is
+// still being resolved at the shutdown is refused 403 as before, not sent
+// a 200.
+#[tokio::test]
+async fn given_a_stream_whose_read_scope_is_being_resolved_when_streams_are_ended_then_it_is_403() {
+    let release = Arc::new(tokio::sync::Notify::new());
+    let server = Server::new(started()).with_authorisation(
+        Bearer,
+        HeldScope(Arc::clone(&release)),
+        OwnScope,
+        FeedOrigin,
+    );
+    let router = server.clone().into_router();
+    let opening = tokio::spawn(async move { open_as(&router, STREAM, Some("north")).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    server.end_streams_and_waits();
+    release.notify_one();
+
+    let (status, _) = opening.await.expect("the request's task");
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+// New (adversary review of 269a6e3, M10): a stream that arrives after the
+// shutdown with a request the route refuses is answered 400 as before.
+#[tokio::test]
+async fn given_streams_ended_when_a_stream_with_a_refused_request_arrives_then_it_is_400() {
+    let server = Server::new(started());
+    let router = server.clone().into_router();
+    server.end_streams_and_waits();
+
+    let (not_json, _) = open_as(&router, "/v1/events/stream?query=not-json", None).await;
+    let (no_query, _) = open_as(&router, "/v1/events/stream", None).await;
+
+    assert_eq!(not_json, StatusCode::BAD_REQUEST);
+    assert_eq!(no_query, StatusCode::BAD_REQUEST);
+}
+
+// New (adversary review of 269a6e3, M11): a second call leaves the
+// streams and waits ended.
+#[tokio::test(start_paused = true)]
+async fn given_streams_and_waits_ended_twice_then_a_stream_and_a_wait_are_still_ended() {
+    let server = Server::new(Arc::new(Reading::waiting(Wait::Never)));
+    let router = server.clone().into_router();
+    server.end_streams_and_waits();
+    server.end_streams_and_waits();
+
+    let (status, mut body) = open_stream(&router).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_fails(&mut body).await;
+    let path = "/v1/events/wait/1?timeout_ms=60000";
+    let answer = send_within(&router, Method::GET, path, "", Duration::from_secs(1)).await;
+    answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
 }

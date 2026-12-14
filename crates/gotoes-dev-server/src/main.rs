@@ -64,19 +64,31 @@ fn main() -> ExitCode {
     if let Err(error) = runtime.block_on(async { store.start() }) {
         return failed(&error.to_string());
     }
-    let ended = runtime.block_on(serve(&store, address));
-    // Every connection still open, and its route, is dropped here
-    // (`MAPPING.md` "Shutdown (slice H4)", step 3).
-    runtime.shutdown_timeout(RUNTIME_DEADLINE);
-    let held = held_by_a_route(&store);
-    store.close();
-    match shutdown_result(ended, held) {
+    let ended = runtime.block_on(serve(&store, address, REQUESTS_DEADLINE));
+    match close_after(runtime, &store, ended, RUNTIME_DEADLINE) {
         Ok(()) => {
             report("gotoes-dev-server: shut down");
             ExitCode::SUCCESS
         }
         Err(message) => failed(&message),
     }
+}
+
+/// Shuts `runtime` down, waiting up to `deadline` for its blocking work,
+/// which drops every connection still open and its route (`MAPPING.md`
+/// "Shutdown (slice H4)", step 3); then checks once whether a route still
+/// holds `store`, closes it whatever the check found (step 4), and gives
+/// the shutdown's result from how serving `ended`.
+fn close_after(
+    runtime: Runtime,
+    store: &Arc<MemoryStore>,
+    ended: Result<(), String>,
+    deadline: Duration,
+) -> Result<(), String> {
+    runtime.shutdown_timeout(deadline);
+    let held = held_by_a_route(store);
+    store.close();
+    shutdown_result(ended, held)
 }
 
 /// Whether anything but the binary holds `store`: a route, after the
@@ -95,9 +107,13 @@ fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> 
 }
 
 /// Serves the routes over `store` on `address` until a signal, and waits
-/// for the requests in progress; a second signal exits at once with
+/// up to `deadline` for the requests in progress; a second signal exits at once with
 /// status 1 ([`os_signals`]). The error is the reason serving failed.
-async fn serve(store: &Arc<MemoryStore>, address: std::net::SocketAddr) -> Result<(), String> {
+async fn serve(
+    store: &Arc<MemoryStore>,
+    address: std::net::SocketAddr,
+    deadline: Duration,
+) -> Result<(), String> {
     let server = Server::new(Arc::clone(store));
     let listener = TcpListener::bind(address)
         .await
@@ -107,7 +123,14 @@ async fn serve(store: &Arc<MemoryStore>, address: std::net::SocketAddr) -> Resul
     let bound = listener.local_addr().unwrap_or(address);
     report(&format!("gotoes-dev-server: listening on http://{bound}"));
     let listener = listen(&server, listener);
-    match serve_until_signal(listener, server, signals, REQUESTS_DEADLINE).await {
+    serving_result(serve_until_signal(listener, server, signals, deadline).await)
+}
+
+/// The result of serving that `ended` so: a failure's message, or `Ok`
+/// after a signal, whether or not the deadline passed (`TIDY.md`
+/// "2026-12-14, slice H4" item 3 (i)), which is reported.
+fn serving_result(ended: Ended) -> Result<(), String> {
+    match ended {
         Ended::InTime => Ok(()),
         Ended::AtDeadline => {
             report(

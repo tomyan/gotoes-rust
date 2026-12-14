@@ -52,3 +52,53 @@ fn given_each_ending_and_hold_then_the_shutdown_result_is_as_the_row_says() {
         Err("refused".to_owned())
     );
 }
+
+// New (adversary review of 269a6e3, D5): serving that ends at the
+// deadline after a signal is a success, as in time is; a failure is its
+// message.
+#[test]
+fn given_each_way_serving_ends_then_the_serving_result_is_as_the_row_says() {
+    use super::serving_result;
+    use crate::shutdown::Ended;
+    assert_eq!(serving_result(Ended::InTime), Ok(()));
+    assert_eq!(serving_result(Ended::AtDeadline), Ok(()));
+    assert_eq!(
+        serving_result(Ended::Failed("refused".to_owned())),
+        Err("refused".to_owned())
+    );
+}
+
+// New (adversary review of 269a6e3, D3): the deadlines are the default
+// write timeout and 5 s, as their documentation says.
+#[test]
+fn given_the_binary_then_its_deadlines_are_15_s_and_5_s() {
+    assert_eq!(
+        super::REQUESTS_DEADLINE,
+        StreamSettings::DEFAULT_WRITE_TIMEOUT.get()
+    );
+    assert_eq!(super::REQUESTS_DEADLINE, std::time::Duration::from_secs(15));
+    assert_eq!(super::RUNTIME_DEADLINE, std::time::Duration::from_secs(5));
+}
+
+// New (adversary review of 269a6e3, D2): a route still running when
+// serving ends is dropped by the runtime's shutdown, so that nothing holds
+// the store, which is then closed, and the shutdown succeeds.
+#[test]
+fn given_a_route_still_holding_the_store_then_close_after_drops_it_and_closes_the_store() {
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let store = Arc::new(MemoryStore::new());
+    let route = Arc::clone(&store);
+    runtime.spawn(async move {
+        std::future::pending::<()>().await;
+        drop(route);
+    });
+
+    let result = super::close_after(runtime, &store, Ok(()), std::time::Duration::from_secs(2));
+
+    assert_eq!(result, Ok(()));
+    assert_eq!(Arc::strong_count(&store), 1);
+    assert!(matches!(
+        store.start(),
+        Err(gotoes_memorystore::StartError::Closed)
+    ));
+}
