@@ -1,82 +1,54 @@
-Commit: 269a6e324fe582e99c0148a84a57b752069505df
+Commit: de2088a188c5719da3d437135be0cffc48c54ee6
 Verdict: pass
 
-Confirm review of slice H4 at 269a6e3, base c0d7a1d (origin/main), Go
+Confirm review of slice H4 at de2088a, base c0d7a1d (origin/main), Go
 reference `d9c89c7`. Go has no server binary and no shutdown code, so
-this behaviour is the port's own. I reviewed the whole slice again, and
-read the fixes in `git diff 6de70d9 269a6e3`.
+this behaviour is the port's own. I read the change since my pass at
+269a6e3 (`git diff 269a6e3 de2088a`), and checked the slice again at
+de2088a. `git rev-parse HEAD` gives de2088a188c5719da3d437135be0cffc48c54ee6.
 
 `scripts/check full` was run once on this commit. It exited 0 ("full gate
 passed").
 
-## Earlier findings (round 1, at 6de70d9)
+## Earlier findings
 
-### F1. A stream the shutdown overtakes before authorisation is answered 200: answered
+- **F1 (round 1, 6de70d9): a stream overtaken by the shutdown before
+  authorisation was answered 200.** It is still answered at de2088a.
+  `stream.rs` races only the store's `query_events` against the shutdown,
+  after the 401, 400 and 403 checks. The new tests cover the paths next to
+  it:
+  - a wait whose caller is still being resolved is answered 401;
+  - a stream whose read scope is still being resolved is answered 403;
+  - a refused request that arrives after the shutdown is answered 400.
+- **F2 (round 1, 6de70d9): a second signal was not acted on from step 3
+  to exit.** It is still answered at de2088a. `os_signals` and its signal
+  thread are unchanged since 269a6e3.
 
-- **What changed:** `stream` (`crates/gotoes-server/src/routes/stream.rs:86`)
-  no longer races `open` against the shutdown. Inside `open`, only the
-  store's `query_events` is raced (`unless_ended(query, ...)`). This
-  happens after `identify` (401), `read_request` (400) and `read_access`
-  (403). `open` now returns `Ok(None)` when the shutdown comes first, and
-  the `Ok(None)` arm sends the 200 and then closes the stream before any
-  frame.
-- **Store errors:** a store error at the start (`start_after`) is still
-  reached inside `Frames`. There the shutdown is checked first, as before.
-- **New test:** `routes/shutdown_tests.rs`,
-  `given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401`.
-  It holds the caller resolver, ends the streams, then releases the
-  resolver, and asserts 401.
-- **Text:** the row, the method's doc, the handler's doc and `TIDY.md`
-  item 3 (b) now say that a 401, 400 or 403 still answers the request.
-  This is true of the code.
+## The change since 269a6e3
 
-### F2. A second signal is not acted on from step 3 to exit: answered
-
-- **What changed:** `os_signals` (`crates/gotoes-dev-server/src/shutdown.rs`)
-  now listens on a thread named `signals`, with a current-thread Tokio
-  runtime of its own. That thread does three things:
-  - it reports on a channel whether it could listen;
-  - it forwards the first SIGINT or SIGTERM;
-  - it calls `std::process::exit(1)` at the second, after writing
-    `gotoes-dev-server: a second signal: exiting at once`.
-- **Why that covers every step:** the serving runtime's
-  `shutdown_timeout` does not stop that thread, so the second signal is
-  acted on at any step.
-- **Removed:** `Ended::Interrupted` and its in-process test.
-- **New test:** `tests/signals/cases.rs`,
-  `given_a_request_in_progress_when_the_binary_receives_a_second_signal_then_it_exits_1_at_once`.
-  It runs the built binary and checks for status 1 and that one line.
-- **Text:** the row ("at any of these steps") and the doc in `main.rs`
-  are now true. `TIDY.md` item 4 is marked done.
+- **Library code:** no library file changed. The diff touches only tests,
+  the binary's `main.rs`, `MAPPING.md`, `TIDY.md` and the review files.
+- **`main.rs`, `close_after`:** it calls `Runtime::shutdown_timeout(deadline)`,
+  then `held_by_a_route`, then `store.close()`, then `shutdown_result`.
+  That is the same order as before, with `RUNTIME_DEADLINE` passed in.
+- **`main.rs`, `serving_result`:** it maps `Ended` exactly as the earlier
+  inline `match` did: `InTime` is `Ok`, `AtDeadline` is reported and then
+  `Ok`, and `Failed` is `Err`.
+- **`main.rs`, `serve`:** it now takes the deadline as a parameter, and
+  `main` passes `REQUESTS_DEADLINE`. The `Server` that `serve` holds, and
+  with it its reference to the store, is dropped when `serve` returns,
+  before `close_after`, as before. Behaviour is unchanged.
+- **Tests:** the deadlines are not knobs that exist only for tests. They
+  are parameters of private functions, and the binary passes its
+  constants (`CLAUDE.md`).
+- **`MAPPING.md`:** the binary's row now quotes the second signal's
+  message, `gotoes-dev-server: a second signal: exiting at once`. That is
+  the string `listen_for_signals` writes, which the binary test in
+  `tests/signals/cases.rs` also checks.
+- **`TIDY.md` item 2:** the proposed section 9 text now states the
+  exception for a store wait that has already returned. The code does
+  this, because `unless_ended` polls the wait first.
 
 ## Findings
 
-None that changes behaviour, public API or the truth of a statement.
-
-## Checked again at 269a6e3
-
-- **Public surface:** unchanged since round 1. The one new item is
-  `Server::end_streams_and_waits(&self)`, as its row says. It is
-  idiomatic.
-- **The wait:** the caller is identified and the request read before
-  the race (`read.rs:112-121`). A store wait that has already returned
-  is answered as it returned, because `unless_ended` polls the wait
-  first. The row now says this.
-- **The binary's exit statuses:**
-  - An address already in use is a bind failure in `serve`. It reaches
-    `failed` with status 1 after the runtime's shutdown and the store's
-    close, as the row says.
-  - A refused address keeps status 2, under slice B1's row
-    (`MAPPING.md:424`).
-- **Nothing lost on the signal thread:** a failed `forward.send` after
-  the serving flow has dropped its receiver does not stop the second
-  signal from exiting the process. `Signal::recv` returns `None` only
-  when that thread's own runtime has gone, which cannot happen while it
-  runs.
-- **Deadlines:** 15 s from `StreamSettings::DEFAULT_WRITE_TIMEOUT` and
-  5 s for the runtime's shutdown. Each states where its number comes
-  from (`main.rs:43`, `main.rs:48`). They are unchanged.
-- **Error discarded by `closed_within`:** it discards the serve future's
-  `io::Result` and returns `Ended::InTime` (`shutdown.rs`). No failure is
-  swallowed: axum 0.8's `WithGracefulShutdown::into_future` always
-  returns `Ok(())` (`axum/src/serve/mod.rs:149-150`, `344-349`).
+None.
