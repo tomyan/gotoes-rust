@@ -68,15 +68,29 @@ fn main() -> ExitCode {
     // Every connection still open, and its route, is dropped here
     // (`MAPPING.md` "Shutdown (slice H4)", step 3).
     runtime.shutdown_timeout(RUNTIME_DEADLINE);
-    let held = Arc::strong_count(&store) > 1;
+    let held = held_by_a_route(&store);
     store.close();
-    match ended {
-        Ok(()) if !held => {
+    match shutdown_result(ended, held) {
+        Ok(()) => {
             report("gotoes-dev-server: shut down");
             ExitCode::SUCCESS
         }
-        Ok(()) => failed("a route still held the store when it was closed"),
         Err(message) => failed(&message),
+    }
+}
+
+/// Whether anything but the binary holds `store`: a route, after the
+/// serving runtime's shutdown.
+fn held_by_a_route<T>(store: &Arc<T>) -> bool {
+    Arc::strong_count(store) > 1
+}
+
+/// The shutdown's result, from how serving `ended` and whether a route
+/// still `held` the store when it was closed: the message of a failure.
+fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> {
+    match ended {
+        Ok(()) if held => Err("a route still held the store when it was closed".to_owned()),
+        other => other,
     }
 }
 

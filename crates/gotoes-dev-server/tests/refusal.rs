@@ -39,3 +39,21 @@ fn given_an_argument_that_is_not_utf8_then_the_binary_exits_with_status_2() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("is not a socket address"), "{stderr}");
 }
+
+// New (slice H4): a failure is exit status 1, not 0 (`MAPPING.md`
+// "Shutdown (slice H4)"): the address is already listened on.
+#[test]
+fn given_an_address_already_in_use_then_the_binary_exits_with_status_1() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let address = taken.local_addr().expect("an address");
+    let output = Command::new(env!("CARGO_BIN_EXE_gotoes-dev-server"))
+        .arg(address.to_string())
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with(&format!("gotoes-dev-server: cannot listen on {address}: ")),
+        "{stderr}"
+    );
+}
