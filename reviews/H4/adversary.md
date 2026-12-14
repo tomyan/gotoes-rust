@@ -1,36 +1,38 @@
-Commit: 269a6e324fe582e99c0148a84a57b752069505df
-Verdict: fail
+Commit: de2088a188c5719da3d437135be0cffc48c54ee6
+Verdict: capped
 
-# Test adversary, slice H4, round 1
+# Test adversary, slice H4, round 2 (the last)
 
-Base c0d7a1d03666970e8b5a8fe83b2518972a658ef7. Worktree at the commit under the scratch directory, with its own `CARGO_TARGET_DIR`. Each attempt was run with `timeout 600 cargo nextest run -p gotoes-server` and/or `-p gotoes-dev-server` (`--no-fail-fast`). Baseline: 353 tests, all pass. None of the attempts touches `gotoes-postgres`, so its `served_shutdown` test was not run against them.
+Base c0d7a1d03666970e8b5a8fe83b2518972a658ef7; round 1 reviewed 269a6e3. A fresh worktree at de2088a, with its own `CARGO_TARGET_DIR`. Each attempt was run with `timeout 600 cargo nextest run -p gotoes-server` or `-p gotoes-dev-server` (`--no-fail-fast`). Baseline: 360 tests, all pass. Between 269a6e3 and de2088a the `gotoes-server` library code did not change; only its tests did. So every round-1 server variant applies unchanged. The binary's last steps moved into `close_after` and `serving_result`.
 
 ## Summary
 
-| # | Wrong implementation | Caught by | Class |
+| # | Wrong implementation | Round 2 result | Class |
 |---|---|---|---|
-| M1 | wait checks the shutdown before reading its path and `timeout_ms` | `given_waits_ended_when_the_store_wait_returns_at_once_then_it_is_204` | caught |
-| M2 | wait races the whole handler (caller resolution included) against the shutdown | none | (a) |
-| M3 | stream races read-scope resolution and the query together against the shutdown | none | (a) |
-| M4 | a stream not yet open at the shutdown gets its 200 and fails, but the observer is never told | none | (a) |
-| M5 | `Shutdown::end` uses `watch::Sender::send`, which does not store the value when nothing is subscribed | `given_streams_ended_when_a_stream_arrives_...`, `given_waits_ended_when_a_wait_arrives_...` | caught |
-| M6 | a stream the shutdown ends finishes cleanly (`None`) instead of failing the body | four tests in `routes::shutdown_tests` | caught |
-| M7 | observer told `MaxDuration` instead of `RequestCancelled` | `given_an_open_stream_...`, `given_streams_ended_when_a_stream_arrives_...` | caught |
-| M8 | `unless_ended` polls the shutdown before the future | `given_waits_ended_when_the_store_wait_returns_at_once_then_it_is_204` | caught |
-| M9 | a `with_` server shares its parent's shutdown | `given_a_clone_and_a_with_server_...` | caught |
-| M10 | stream returns early on shutdown once the caller is identified, before reading the request and resolving the scope | none | (a) |
-| M11 | a second `end_streams_and_waits` flips the flag back | none | (c) |
-| D1 | binary checks whether the store is held before shutting the runtime down | the SIGTERM/SIGINT binary tests, in 5 of 6 runs (a race) | caught, but only some of the time |
-| D2 | binary never calls `Runtime::shutdown_timeout` | the SIGTERM/SIGINT binary tests, in 4 of 6 runs (a race) | (a): passed 2 of 6 runs |
-| D3 | requests deadline is `DEFAULT_MAX_CONNECTION_DURATION` (300 s) instead of 15 s | none | (a) |
-| D4 | binary never closes the memory store | none | no observable change (see below) |
-| D5 | requests still in progress at the deadline give exit status 1 | none | (a) |
-| D6 | signal thread stops after the first signal (a second signal is ignored) | `given_a_request_in_progress_when_the_binary_receives_a_second_signal_then_it_exits_1_at_once` | caught |
-| D7 | second signal handled only while the serve future runs (the shape before cold-review F2) | none | (b) |
+| M2 | wait races its whole handler against the shutdown, caller resolution included | **passes** | (a) |
+| M3 | stream races read-scope resolution and the query together against the shutdown | **passes** | (a) |
+| M4 | the observer is not told about a stream that was not yet open | refused by `given_a_stream_not_yet_open_when_streams_are_ended_then_it_is_200_and_its_body_fails` | caught |
+| M5 | `watch::Sender::send` with no receivers | refused by three tests | caught |
+| M8 | `unless_ended` polls the shutdown first | refused by `given_waits_ended_when_the_store_wait_returns_at_once_then_it_is_204` | caught |
+| M9 | a `with_` server shares the shutdown | refused by `given_a_clone_and_a_with_server_...` | caught |
+| M10 | stream returns early on shutdown before reading the request | refused by `given_streams_ended_when_a_stream_with_a_refused_request_arrives_then_it_is_400` | caught |
+| M11 | a second call flips the flag back | refused by `given_streams_and_waits_ended_twice_then_a_stream_and_a_wait_are_still_ended` | caught |
+| M12 (new) | stream races the whole `open` (caller resolution included) against the shutdown | **passes** | (a) |
+| D1 | `close_after` checks whether the store is held before shutting the runtime down | refused by `given_a_route_still_holding_the_store_then_close_after_drops_it_and_closes_the_store` | caught |
+| D2 | `close_after` does not shut the runtime down | refused by the same test | caught |
+| D3 | `REQUESTS_DEADLINE` is 300 s | refused by `given_the_binary_then_its_deadlines_are_15_s_and_5_s` | caught |
+| D3b (new) | `main` passes `DEFAULT_MAX_CONNECTION_DURATION` to `serve` instead of `REQUESTS_DEADLINE` | nextest passes; refused by the gate's lints (`REQUESTS_DEADLINE` is never used, and clippy runs with `-D warnings`) | caught by the gate |
+| D4 | `close_after` does not close the store | refused by `given_a_route_still_holding_the_store_...` (`StartError::Closed`) | caught |
+| D5 | `serving_result` maps `AtDeadline` to an error | refused by `given_each_way_serving_ends_then_the_serving_result_is_as_the_row_says` | caught |
+| D7 | second signal handled only while the serve future runs | **passes** | (b) |
+| D8 (new) | `main` swaps the two deadlines: `serve(.., RUNTIME_DEADLINE)` and `close_after(.., REQUESTS_DEADLINE)` | **passes** | (a) |
+| D9 (new) | `close_after` ignores how serving ended | refused by `given_an_address_already_in_use_then_the_binary_exits_with_status_1` | caught |
 
-## Surviving variants of class (a) and (b)
+## Surviving variants
 
-### M2: the wait races its whole handler against the shutdown (class (a))
+### M2 and M3: the new tests do not refuse them, because of the order of their steps (class (a))
+
+The round-1 diffs apply unchanged:
 
 ```diff
 diff --git a/crates/gotoes-server/src/routes/read.rs b/crates/gotoes-server/src/routes/read.rs
@@ -67,14 +69,6 @@ index 606039b..5a6795a 100644
      match answer.await {
          Ok(()) => StatusCode::NO_CONTENT.into_response(),
          Err(body) => error_response(&body),
-```
-
-All 333 `gotoes-server` tests pass. While a wait's caller is still being resolved (an asynchronous `CallerResolver`, such as a credential checked over the network), or when one arrives later and its resolver does not answer on the first poll, the wait gets 408 `wait_timeout`. It should get the resolver's 401, or whatever its read checks give. MAPPING.md says: "its caller is resolved and its request read first, as before". Slice H4 tests this ordering for the stream only (`given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401`). Wrapping the whole handler is the obvious careless way to write the race, and it changes the answer an authorised application gets.
-**Test needed:** the wait form of that test: a wait for 1 on a server whose `CallerResolver` is held, `end_streams_and_waits`, then release the resolver with a refusal; expect 401.
-
-### M3: the stream races scope resolution and the query together (class (a))
-
-```diff
 diff --git a/crates/gotoes-server/src/routes/stream.rs b/crates/gotoes-server/src/routes/stream.rs
 index 03081dc..8d0cada 100644
 --- a/crates/gotoes-server/src/routes/stream.rs
@@ -102,136 +96,57 @@ index 03081dc..8d0cada 100644
          .await
 ```
 
-No test fails. While a stream's read scope is still being resolved (an asynchronous `ReadScopeResolver`, such as a membership lookup), a shutdown gets it 200 and a closed connection instead of 403. MAPPING.md: "its read scope resolved first, so a 401, 400 or 403 still answers it". TIDY item 3(b): "only the store's opening is raced against the shutdown". Only the 401 case is tested.
-**Test needed:** a stream on a server whose read-scope resolver is held, `end_streams_and_waits`, then release the resolver with a refusal; expect 403.
+`given_a_wait_whose_caller_is_being_resolved_when_waits_are_ended_then_it_is_401` and `given_a_stream_whose_read_scope_is_being_resolved_when_streams_are_ended_then_it_is_403` both call `server.end_streams_and_waits(); release.notify_one();` with no await between the two calls. Both the shutdown and the resolver become ready before the request's task next runs. `unless_ended` polls the guarded future first, so the resolver's refusal wins even when the race wraps the resolver. These tests pass with or without M2/M3.
 
-### M4: the observer is not told about a stream that was not yet open (class (a))
+I checked this. With a `tokio::time::sleep(Duration::from_millis(20)).await` between `end_streams_and_waits()` and `release.notify_one()` in the three held-resolver tests, the code at de2088a passes all 13 `shutdown_tests`. M2 then fails `given_a_wait_whose_caller_is_being_resolved_...` and M3 fails `given_a_stream_whose_read_scope_is_being_resolved_...`.
+
+**Test that would refuse them:** the same tests, with a yield long enough for the request's task to see the shutdown (for example the 20 ms sleep) between `end_streams_and_waits()` and `release.notify_one()`.
+
+### M12 (new): the stream races its whole `open` against the shutdown (class (a))
 
 ```diff
 diff --git a/crates/gotoes-server/src/routes/stream.rs b/crates/gotoes-server/src/routes/stream.rs
-index 03081dc..7ac7f47 100644
+index 03081dc..9b7c5ac 100644
 --- a/crates/gotoes-server/src/routes/stream.rs
 +++ b/crates/gotoes-server/src/routes/stream.rs
-@@ -97,11 +97,16 @@ pub(crate) async fn stream<S: EventStore>(
-     let (opening, to_seq, ended): (_, _, Ended) = match opened {
-         Ok(Some((opening, to_seq))) => (opening, to_seq, shared.shutdown.ended()),
-         Err(body) => return error_response(&body),
--        Ok(None) => (
--            Box::pin(std::future::pending()) as Opening<_>,
--            None,
--            Box::pin(std::future::ready(())),
--        ),
-+        Ok(None) => {
-+            let frames = Frames::new(
-+                Box::pin(std::future::pending()) as Opening<Visible<S::EventStream>>,
-+                None,
-+                &timing,
-+                None,
-+                Box::pin(std::future::ready(())),
-+            );
-+            return event_stream(frames, shared.stream.heartbeat);
-+        }
+@@ -85,7 +85,9 @@ pub(crate) async fn stream<S: EventStore>(
+         heartbeat: shared.stream.heartbeat,
+         closes_at: after(shared.stream.max_connection_duration.get()),
      };
-     let frames = Frames::new(opening, to_seq, &timing, observing, ended);
-     event_stream(frames, shared.stream.heartbeat)
+-    let opened = open(&shared, &head, &timing).await;
++    let opened = unless_ended(open(&shared, &head, &timing), shared.shutdown.ended())
++        .await
++        .unwrap_or(Ok(None));
+     let observing = shared.observer.as_ref().map(|observer| Observing {
+         observer: Arc::clone(observer),
+         head,
 ```
 
-No test fails. Suppose a stream whose store had not opened its live query at the shutdown, which with PostgreSQL is a database round trip. It gets 200 and its body fails, but the observer hears neither `ConnectionOpened` nor `ConnectionClosed(RequestCancelled)`. MAPPING.md requires both "for one not yet open". `given_a_stream_not_yet_open_when_streams_are_ended_then_it_is_200_and_its_body_fails` uses no observer. The observed test of a stream arriving later goes through the `Ok(Some)` path, because the memory store opens at once. So the `Ok(None)` branch's observer is never checked.
-**Test needed:** the `Unopened` test with an observer (`with_observer`), asserting `[(ConnectionOpened, None), (ConnectionClosed, Some(RequestCancelled))]`.
+All 337 `gotoes-server` tests pass. While a stream's caller is still being resolved, a shutdown gets it 200 and a closed connection instead of 401. This is the cold-review F1 behaviour. `given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401` should refuse it, but has the same ordering flaw as the tests above. **Test that would refuse it:** that test with a yield between `end_streams_and_waits()` and `release.notify_one()`. Checked: with the 20 ms sleep, the code at de2088a passes it.
 
-### M10: the stream returns early on shutdown before it reads the request (class (a))
-
-```diff
-diff --git a/crates/gotoes-server/src/routes/stream.rs b/crates/gotoes-server/src/routes/stream.rs
-index 03081dc..2737a60 100644
---- a/crates/gotoes-server/src/routes/stream.rs
-+++ b/crates/gotoes-server/src/routes/stream.rs
-@@ -117,6 +117,9 @@ async fn open<S: EventStore>(
-     timing: &Timing,
- ) -> Result<Option<(Opening<Visible<S::EventStream>>, Option<Seq>)>, ErrorBody> {
-     let caller = identify(shared, head).await?;
-+    if *shared.shutdown.is_ended() {
-+        return Ok(None);
-+    }
-     let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
-     let to_seq = options.to_seq;
-     let at_sequence = starts_at_sequence(&options.start);
-diff --git a/crates/gotoes-server/src/shutdown.rs b/crates/gotoes-server/src/shutdown.rs
-index 658c4c8..f649585 100644
---- a/crates/gotoes-server/src/shutdown.rs
-+++ b/crates/gotoes-server/src/shutdown.rs
-@@ -34,6 +34,8 @@ impl Shutdown {
-         self.ended.send_replace(true);
-     }
- 
-+    pub(crate) fn is_ended(&self) -> watch::Ref<'_, bool> { self.ended.borrow() }
-+
-     /// A future that completes once the streams and waits are ended: at
-     /// once when they are already.
-     pub(crate) fn ended(&self) -> Ended {
-```
-
-No test fails. A stream that arrives after the shutdown with an invalid request (a malformed `query`, a `Last-Event-ID` that is not a sequence) gets 200 and a closed connection instead of 400. The client then reconnects with the same bad request instead of reporting it. With authorisation, the same happens to a refused scope (403). The 401 still answers, because `identify` comes first. MAPPING.md and the doc comment on `Server::end_streams_and_waits` both say 400 and 403 still answer. A "return early if shutting down" check is the most natural careless way to write this.
-**Test needed:** `end_streams_and_waits`, then a stream with an invalid request (for example `query=not-json`, or `Last-Event-ID: x`); expect 400 `invalid_request`. Ideally also a stream with a refused read scope after the shutdown; expect 403.
-
-### D2, D3, D5: the binary's deadline path is not tested (class (a))
+### D8 (new): `main` swaps the two deadlines (class (a))
 
 ```diff
 diff --git a/crates/gotoes-dev-server/src/main.rs b/crates/gotoes-dev-server/src/main.rs
-index 76e2f27..bc39238 100644
+index f5673a2..4800970 100644
 --- a/crates/gotoes-dev-server/src/main.rs
 +++ b/crates/gotoes-dev-server/src/main.rs
-@@ -109,12 +109,9 @@ async fn serve(store: &Arc<MemoryStore>, address: std::net::SocketAddr) -> Resul
-     let listener = listen(&server, listener);
-     match serve_until_signal(listener, server, signals, REQUESTS_DEADLINE).await {
-         Ended::InTime => Ok(()),
--        Ended::AtDeadline => {
--            report(
--                "gotoes-dev-server: requests still in progress at the shutdown deadline are ended",
--            );
--            Ok(())
--        }
-+        Ended::AtDeadline => Err(
-+            "requests still in progress at the shutdown deadline are ended".to_owned(),
-+        ),
-         Ended::Failed(message) => Err(message),
+@@ -64,8 +64,8 @@ fn main() -> ExitCode {
+     if let Err(error) = runtime.block_on(async { store.start() }) {
+         return failed(&error.to_string());
      }
- }
-diff --git a/crates/gotoes-dev-server/src/main.rs b/crates/gotoes-dev-server/src/main.rs
-index 76e2f27..52ce657 100644
---- a/crates/gotoes-dev-server/src/main.rs
-+++ b/crates/gotoes-dev-server/src/main.rs
-@@ -39,7 +39,7 @@ use shutdown::{Ended, os_signals, serve_until_signal};
- /// end. With [`RUNTIME_DEADLINE`] it stays below the 30 s after which
- /// Kubernetes, by default, kills a container it has asked to stop
- /// (`terminationGracePeriodSeconds`).
--const REQUESTS_DEADLINE: Duration = StreamSettings::DEFAULT_WRITE_TIMEOUT.get();
-+const REQUESTS_DEADLINE: Duration = StreamSettings::DEFAULT_MAX_CONNECTION_DURATION.get();
- 
- /// How long the serving runtime's shutdown may wait for blocking work, of
- /// which the routes start none: 5 s, so that the shutdown stays within
-diff --git a/crates/gotoes-dev-server/src/main.rs b/crates/gotoes-dev-server/src/main.rs
-index 76e2f27..00d9d5f 100644
---- a/crates/gotoes-dev-server/src/main.rs
-+++ b/crates/gotoes-dev-server/src/main.rs
-@@ -67,7 +67,6 @@ fn main() -> ExitCode {
-     let ended = runtime.block_on(serve(&store, address));
-     // Every connection still open, and its route, is dropped here
-     // (`MAPPING.md` "Shutdown (slice H4)", step 3).
--    runtime.shutdown_timeout(RUNTIME_DEADLINE);
-     let held = held_by_a_route(&store);
-     store.close();
-     match shutdown_result(ended, held) {
+-    let ended = runtime.block_on(serve(&store, address, REQUESTS_DEADLINE));
+-    match close_after(runtime, &store, ended, RUNTIME_DEADLINE) {
++    let ended = runtime.block_on(serve(&store, address, RUNTIME_DEADLINE));
++    match close_after(runtime, &store, ended, REQUESTS_DEADLINE) {
+         Ok(()) => {
+             report("gotoes-dev-server: shut down");
+             ExitCode::SUCCESS
 ```
 
-- D5 passes every run. A request still in progress at the deadline (for example an append whose body has not all arrived) makes the binary exit 1. MAPPING.md step 5 and TIDY 3(i) require exit 0 "whether or not the deadline passed".
-- D3 passes every run. A request in progress keeps the binary up for 5 minutes, past Kubernetes' 30 s, after which the container is killed and the store is never closed.
-- D2 passes in 2 of 6 runs. The two live-stream binary tests catch it only when a connection task still holds the router at the moment of the check. In the deadline path it always gives exit 1, because a route holds the store.
+All 23 `gotoes-dev-server` tests pass, and both constants stay in use, so no lint objects. Requests in progress at a signal get 5 s instead of 15 s; a request still running between 5 and 15 s is cut off. The runtime's shutdown may wait 15 s. The total is unchanged, so the Kubernetes bound still holds. I class it (a): the two constants are both shutdown deadlines, used on adjacent lines, and an author who confused their names would write exactly this. It takes no single-input edit or knowledge of a test. It could be argued (c), because it needs both names wrong and swapped. **Test that would refuse it:** one that pins which deadline `main` gives to which step. Either `main`'s sequence moves into a function that takes the two deadlines, with a test that the requests deadline goes to `serve_until_signal`. Or a binary test with a partial append and one signal, checking the binary does not exit before 15 s (slow: about 15 s).
 
-`src/shutdown/tests.rs` tests `serve_until_signal` and `Runtime::shutdown_timeout` with their own deadlines. Nothing tests `main`'s sequence: which deadline it passes, how it maps `AtDeadline`, and that it shuts the runtime down before the check.
-**Test needed:** a binary test like `given_a_request_in_progress_when_the_binary_receives_a_second_signal_then_it_exits_1_at_once`, but with one signal. The test sends part of an append, sends SIGTERM, and expects exit 0 with the lines `requests still in progress at the shutdown deadline are ended` and `shut down`, within the 15 s deadline plus a margin and not before it. That test takes about 15 s. The alternative, consistent with "no test-only behaviour in library code", is to move steps 2 to 5 of `main` into a function that takes the two deadlines as arguments, test it with short deadlines, and have `main` pass the constants. A unit test that `REQUESTS_DEADLINE == StreamSettings::DEFAULT_WRITE_TIMEOUT.get()` and `REQUESTS_DEADLINE + RUNTIME_DEADLINE < 30 s` refuses D3 on its own.
-
-### D7: a second signal is handled only while the serve future runs (class (b))
+### D7: a second signal is handled only while the serve future runs (class (b)), not addressed
 
 ```diff
 diff --git a/crates/gotoes-dev-server/src/shutdown.rs b/crates/gotoes-dev-server/src/shutdown.rs
@@ -267,61 +182,20 @@ index 2d53f52..f735e36 100644
  }
 ```
 
-All 20 `gotoes-dev-server` tests pass. This is the shape cold review F2 refused, and the variant takes no intent: it was the earlier version of this slice. It differs from the built code only when the second signal arrives after the serve future has returned, during `Runtime::shutdown_timeout`, the reference check and the store's close. With the memory store and no blocking work, that lasts milliseconds, so the inputs that tell the two apart are outside realistic use. That makes it class (b), which fails the slice under the rule.
-**Test needed:** test the signal thread with no serving flow attached. For example, a test that runs the test binary itself as a child process (filtered to a helper test that calls `os_signals()`, ignores the receiver and parks on a plain thread), sends SIGTERM twice, and expects exit status 1 and `a second signal: exiting at once`. D7 does not exit, because nothing polls the serve future. Running `listen_for_signals` in a child process this way needs no test-only library code.
+All 23 `gotoes-dev-server` tests pass. As in round 1, it differs only when the second signal arrives after the serve future has returned, during `Runtime::shutdown_timeout`, the reference check and the close. That lasts milliseconds with the memory store. **Test that would refuse it:** a child-process test of `os_signals` with no serve future being polled (the test binary re-run, filtered to a helper that calls `os_signals()` and parks a plain thread). Two SIGTERMs; expect exit 1 and `a second signal: exiting at once`.
 
 ## Class (c) variants that passed
 
-### M11: a second call flips the flag back
-
-```diff
-diff --git a/crates/gotoes-server/src/shutdown.rs b/crates/gotoes-server/src/shutdown.rs
-index 658c4c8..64daa63 100644
---- a/crates/gotoes-server/src/shutdown.rs
-+++ b/crates/gotoes-server/src/shutdown.rs
-@@ -31,7 +31,7 @@ impl Shutdown {
- 
-     /// Ends the streams and waits, now and at each later request.
-     pub(crate) fn end(&self) {
--        self.ended.send_replace(true);
-+        self.ended.send_modify(|ended| *ended = !*ended);
-     }
- 
-     /// A future that completes once the streams and waits are ended: at
-```
-
-No test calls `end_streams_and_waits` twice. With the toggle, a second call starts serving streams and waits again. Writing `!*ended` takes intent, so this is class (c). **Test that would refuse it:** call `end_streams_and_waits` twice, then a stream (200, body fails at once) and a wait (408 at once) still arrive ended. That covers MAPPING.md's "A second call does nothing more".
-
-## Variants with no observable change
-
-### D4: the binary never closes the memory store
-
-```diff
-diff --git a/crates/gotoes-dev-server/src/main.rs b/crates/gotoes-dev-server/src/main.rs
-index 76e2f27..f51e4fb 100644
---- a/crates/gotoes-dev-server/src/main.rs
-+++ b/crates/gotoes-dev-server/src/main.rs
-@@ -69,7 +69,6 @@ fn main() -> ExitCode {
-     // (`MAPPING.md` "Shutdown (slice H4)", step 3).
-     runtime.shutdown_timeout(RUNTIME_DEADLINE);
-     let held = held_by_a_route(&store);
--    store.close();
-     match shutdown_result(ended, held) {
-         Ok(()) => {
-             report("gotoes-dev-server: shut down");
-```
-
-All tests pass. The process exits straight after this point, so for the memory store no output, exit status or client-visible behaviour changes. I record it because MAPPING.md step 4 says the store is closed. No test at process level can see it.
+None.
 
 ## Caught
 
-M1, M5, M6, M7, M8, M9 and D6 were refused by the tests named in the summary table, on every run. D1 was refused in 5 of 6 runs, by a race in the two live-stream binary tests (whether a connection task still holds the router at the check). The deadline-path test asked for under D2/D3/D5 would refuse it on every run.
+M4, M5, M8, M9, M10 and M11 (server), and D1, D2, D3, D4, D5 and D9 (binary), are refused by the tests named in the summary. D3b is refused by the gate's `clippy -D warnings` stage, not by nextest. The new `close_after` test refuses both D1 and D2 every time, not by a race as in round 1.
 
-## Tests needed (round 1 failures)
+## Entries for TIDY.md
 
-1. Wait: a caller resolution in progress at the shutdown is still answered 401 (M2).
-2. Stream: a read-scope resolution in progress at the shutdown is still answered 403 (M3).
-3. Stream not yet open at the shutdown, with an observer: `ConnectionOpened`, then `ConnectionClosed(RequestCancelled)` (M4).
-4. Stream after the shutdown with an invalid request: 400 (and, with authorisation, a refused scope: 403) (M10).
-5. Binary: a request in progress at the requests deadline, one signal, exit 0 with the deadline line and `shut down`, after the deadline and within it plus a margin; or `main`'s steps 2 to 5 moved into a function tested with short deadlines, plus a check of the constants (D2, D3, D5).
-6. Signal thread: a second signal exits 1 with no serve future being polled (D7).
+1. `reviews/H4/adversary.md`, M2, class (a): the wait route may race its whole handler, caller resolution included, against the shutdown, and answer 408 to a wait whose caller is being resolved. Test that would refuse it: `given_a_wait_whose_caller_is_being_resolved_when_waits_are_ended_then_it_is_401` with a yield (for example `tokio::time::sleep(20 ms)`) between `end_streams_and_waits()` and `release.notify_one()`.
+2. `reviews/H4/adversary.md`, M3, class (a): the stream route may race read-scope resolution and the query together against the shutdown, and send 200 and a close instead of 403. Test that would refuse it: `given_a_stream_whose_read_scope_is_being_resolved_when_streams_are_ended_then_it_is_403` with the same yield before the release.
+3. `reviews/H4/adversary.md`, M12, class (a): the stream route may race its whole `open`, caller resolution included, against the shutdown, and send 200 and a close instead of 401 (cold-review F1). Test that would refuse it: `given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401` with the same yield before the release.
+4. `reviews/H4/adversary.md`, D8, class (a): `main` may swap `REQUESTS_DEADLINE` and `RUNTIME_DEADLINE` between `serve` and `close_after`, so requests get 5 s instead of 15 s. Test that would refuse it: one that pins the requests deadline to `serve_until_signal`. Either `main`'s steps go into a function that takes both deadlines, tested for which goes where, or a binary test with one signal and a partial append, checking that the binary does not exit before 15 s.
+5. `reviews/H4/adversary.md`, D7, class (b): the second signal may be handled only while the serve future runs (the shape cold-review F2 refused), so a second signal during the runtime's shutdown is ignored. Test that would refuse it: a child-process test of `os_signals` with no serve future being polled; two SIGTERMs; expect exit 1 and `a second signal: exiting at once`.
