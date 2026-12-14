@@ -96,7 +96,7 @@ fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> 
 
 /// Serves the routes over `store` on `address` until a signal, and waits
 /// for the requests in progress; a second signal exits at once with
-/// status 1. The error is the reason serving failed.
+/// status 1 ([`os_signals`]). The error is the reason serving failed.
 async fn serve(store: &Arc<MemoryStore>, address: std::net::SocketAddr) -> Result<(), String> {
     let server = Server::new(Arc::clone(store));
     let listener = TcpListener::bind(address)
@@ -114,10 +114,6 @@ async fn serve(store: &Arc<MemoryStore>, address: std::net::SocketAddr) -> Resul
                 "gotoes-dev-server: requests still in progress at the shutdown deadline are ended",
             );
             Ok(())
-        }
-        Ended::Interrupted => {
-            report("gotoes-dev-server: a second signal: exiting at once");
-            std::process::exit(1);
         }
         Ended::Failed(message) => Err(message),
     }

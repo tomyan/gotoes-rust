@@ -182,20 +182,6 @@ async fn given_a_live_stream_when_a_signal_comes_then_its_connection_closes_with
     assert!(!rest.contains("gotoes.error"), "{rest}");
 }
 
-// New: a second signal ends the wait for the requests in progress at once.
-#[tokio::test]
-async fn given_an_append_in_progress_when_a_second_signal_comes_then_serving_is_interrupted() {
-    let store = Stuck::new();
-    let running = run(&store, Duration::from_mins(1)).await;
-    let _socket = append_held(&store, running.address).await;
-
-    running.signal();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    running.signal();
-
-    assert_eq!(running.ended().await, Ended::Interrupted);
-}
-
 // New: an append still in progress at the deadline ends serving at the
 // deadline, and the runtime's shutdown then drops every route, so that
 // none holds the store.

@@ -163,8 +163,9 @@ impl<S: EventStore + 'static> Server<S> {
     /// later request. A stream's connection is closed with no final frame,
     /// whatever its keep-alive, so that its client reconnects from the last
     /// `id` it received (`PROTOCOL.md` section 7), and its store stream is
-    /// dropped; a stream whose 200 has not been sent yet is sent it and
-    /// closed before any frame. The observer is told
+    /// dropped; a stream whose store has not opened its live query yet
+    /// is sent its 200 and closed before any frame. A stream or wait is
+    /// still refused as before when its caller or its request is refused. The observer is told
     /// [`CloseReason::RequestCancelled`], as Go's handler reports a request
     /// the server cancelled. A wait is answered 408 `wait_timeout`, as its
     /// time limit would answer it. Appends, reads and historical queries

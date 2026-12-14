@@ -63,7 +63,9 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 ///
 /// Once [`Server::end_streams_and_waits`](crate::Server::end_streams_and_waits)
 /// is called, the response body fails, so that the connection closes with
-/// no final frame; a stream not open by then is sent its 200 first.
+/// no final frame; a stream whose store has not opened its live query by
+/// then is sent its 200 first. The caller is still resolved and the
+/// request read first, so a refusal is still its error response.
 ///
 /// The connection's maximum duration is counted from the request's
 /// arrival, and bounds the live query's future, made before the 200, as
@@ -83,18 +85,19 @@ pub(crate) async fn stream<S: EventStore>(
         heartbeat: shared.stream.heartbeat,
         closes_at: after(shared.stream.max_connection_duration.get()),
     };
-    let opened = unless_ended(open(&shared, &head, &timing), shared.shutdown.ended()).await;
+    let opened = open(&shared, &head, &timing).await;
     let observing = shared.observer.as_ref().map(|observer| Observing {
         observer: Arc::clone(observer),
         head,
     });
-    // A stream the shutdown ended before it opened is sent its 200 and
-    // closed before any frame, as one ended after it opened is closed: its
-    // frames are given a shutdown that has already come.
+    // A stream the shutdown ended before its store opened its live query
+    // is sent its 200 and closed before any frame, as one ended after it
+    // opened is closed: its frames are given a shutdown that has already
+    // come.
     let (opening, to_seq, ended): (_, _, Ended) = match opened {
-        Some(Ok((opening, to_seq))) => (opening, to_seq, shared.shutdown.ended()),
-        Some(Err(body)) => return error_response(&body),
-        None => (
+        Ok(Some((opening, to_seq))) => (opening, to_seq, shared.shutdown.ended()),
+        Err(body) => return error_response(&body),
+        Ok(None) => (
             Box::pin(std::future::pending()) as Opening<_>,
             None,
             Box::pin(std::future::ready(())),
@@ -105,20 +108,22 @@ pub(crate) async fn stream<S: EventStore>(
 }
 
 /// The opening of the stream the request asks for, which reports where it
-/// starts, and its `to_sequence`; or the error body that answers the
-/// request.
+/// starts, and its `to_sequence`; `None` when the shutdown ended the
+/// streams before the store opened its live query; or the error body that
+/// answers the request.
 async fn open<S: EventStore>(
     shared: &Shared<S>,
     head: &Parts,
     timing: &Timing,
-) -> Result<(Opening<Visible<S::EventStream>>, Option<Seq>), ErrorBody> {
+) -> Result<Option<(Opening<Visible<S::EventStream>>, Option<Seq>)>, ErrorBody> {
     let caller = identify(shared, head).await?;
     let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
     let to_seq = options.to_seq;
     let at_sequence = starts_at_sequence(&options.start);
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
-        let events = shared.store.query_events(access.filters, options).await;
+        let query = shared.store.query_events(access.filters, options);
+        let events = unless_ended(query, shared.shutdown.ended()).await;
         Ok::<_, ErrorBody>((events, access.filter_map))
     };
     let (events, filter_map) = tokio::time::timeout_at(timing.closes_at, reads)
@@ -129,7 +134,13 @@ async fn open<S: EventStore>(
                 "the store did not open the stream within the connection's maximum duration",
             )
         })??;
-    Ok((Box::pin(started(events, filter_map, at_sequence)), to_seq))
+    let Some(events) = events else {
+        return Ok(None);
+    };
+    Ok(Some((
+        Box::pin(started(events, filter_map, at_sequence)),
+        to_seq,
+    )))
 }
 
 /// Whether a stream from `start` starts at a sequence. A stream from a

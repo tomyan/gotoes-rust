@@ -15,6 +15,7 @@ use http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use tokio::time::Instant;
 
+use super::authorised_support_tests::{FeedOrigin, NoCarrier, OwnEvents, OwnScope};
 use super::read_support_tests::{Reading, Wait};
 use super::support_tests::{Answer, post, quote, send_within};
 use crate::{CloseReason, Observation, ObservationKind, RequestLimits, Server};
@@ -286,4 +287,39 @@ async fn given_a_clone_and_a_with_server_when_one_clone_ends_then_only_the_clone
         next_frame(&mut later).await,
         Some(Ok("id: 0\n\n".to_owned()))
     );
+}
+
+/// A caller resolver that refuses every caller once it is released.
+struct HeldCaller(Arc<tokio::sync::Notify>);
+
+impl crate::CallerResolver for HeldCaller {
+    type Caller = String;
+    type Error = NoCarrier;
+
+    async fn resolve_caller(&self, _: &http::request::Parts) -> Result<String, NoCarrier> {
+        self.0.notified().await;
+        Err(NoCarrier)
+    }
+}
+
+// New (cold review of 6de70d9, F1): a stream whose caller is still being
+// resolved at the shutdown is refused 401 as before, not sent a 200.
+#[tokio::test]
+async fn given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_then_it_is_401() {
+    let release = Arc::new(tokio::sync::Notify::new());
+    let server = Server::new(started()).with_authorisation(
+        HeldCaller(Arc::clone(&release)),
+        OwnEvents::default(),
+        OwnScope,
+        FeedOrigin,
+    );
+    let router = server.clone().into_router();
+    let opening = tokio::spawn(async move { open_stream(&router).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    server.end_streams_and_waits();
+    release.notify_one();
+
+    let (status, _) = opening.await.expect("the request's task");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
