@@ -16,6 +16,14 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+# The store traits the shutdown's serving is generic over.
+gotoes = { path = "../gotoes", version = "0.0.0" }
 gotoes-memorystore = { path = "../gotoes-memorystore", version = "0.0.0" }
 gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+# `signal` for SIGINT and SIGTERM, `sync` and `time` for the shutdown's
+# steps and deadline.
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+# `io-util` for the requests the shutdown's tests write on a socket.
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
