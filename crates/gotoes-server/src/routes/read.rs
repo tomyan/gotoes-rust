@@ -21,6 +21,7 @@ use super::error_body::{
 };
 use super::parameter::{parameter, refused};
 use crate::routes::Shared;
+use crate::shutdown::unless_ended;
 
 /// The wait's parameter that holds its time limit in milliseconds.
 const TIMEOUT_MS: &str = "timeout_ms";
@@ -98,6 +99,10 @@ fn not_found_text(number: i64) -> String {
 /// it gives none, at most the server's `max_wait_timeout` (section 11).
 /// Tokio's `timeout` polls the wait before it reads the clock, so a
 /// limit of 0 checks once.
+///
+/// Once [`Server::end_streams_and_waits`](crate::Server::end_streams_and_waits)
+/// is called, a wait in progress or later is answered 408 `wait_timeout`
+/// at once, unless the store's wait has already returned.
 pub(crate) async fn wait<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
     head: Parts,
@@ -112,7 +117,13 @@ pub(crate) async fn wait<S: EventStore>(
         // `elapsed` is compared with `limit`, never added to an instant:
         // a cap may be as long as `Duration::MAX`.
         let started = Instant::now();
-        let waited = tokio::time::timeout(limit, shared.store.wait_for_sequence(seq)).await;
+        let waiting = tokio::time::timeout(limit, shared.store.wait_for_sequence(seq));
+        let Some(waited) = unless_ended(waiting, shared.shutdown.ended()).await else {
+            return Err(ErrorBody::new(
+                ErrorKind::WaitTimeout,
+                format!("sequence {seq} was not visible to queries before the server shut down"),
+            ));
+        };
         match waited {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) if started.elapsed() < limit => {

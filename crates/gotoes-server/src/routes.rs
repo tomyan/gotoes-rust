@@ -7,6 +7,7 @@ use std::sync::Arc;
 use http::request::Parts;
 
 use crate::authorisation::Authorisation;
+use crate::shutdown::Shutdown;
 use crate::{Observation, RequestLimits, StreamSettings};
 
 mod append;
@@ -48,6 +49,8 @@ mod scripted_answer_tests;
 #[cfg(test)]
 mod scripted_tests;
 #[cfg(test)]
+mod shutdown_tests;
+#[cfg(test)]
 mod support_tests;
 #[cfg(test)]
 mod wait_tests;
@@ -73,4 +76,7 @@ pub(crate) struct Shared<S> {
     pub(crate) authorisation: Option<Arc<dyn Authorisation>>,
     /// The observer of stream connections, when one is set.
     pub(crate) observer: Option<Arc<Observer>>,
+    /// Whether the streams and waits are ended, shared with the server's
+    /// clones.
+    pub(crate) shutdown: Arc<Shutdown>,
 }

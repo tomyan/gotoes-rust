@@ -44,6 +44,7 @@ use crate::frame::StartFrame;
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
+use crate::shutdown::unless_ended;
 use frames::{Frames, Observing, Opening, Timing};
 
 /// The request header that names the last sequence a client received.
@@ -59,6 +60,10 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 /// 78), with a heartbeat each interval until then, and the
 /// frames of the live query. A start the store cannot report is
 /// `gotoes.error` in place of the start frame, and ends the response.
+///
+/// Once [`Server::end_streams_and_waits`](crate::Server::end_streams_and_waits)
+/// is called, the response body fails, so that the connection closes with
+/// no final frame; a stream not open by then is sent its 200 first.
 ///
 /// The connection's maximum duration is counted from the request's
 /// arrival, and bounds the live query's future, made before the 200, as
@@ -78,18 +83,21 @@ pub(crate) async fn stream<S: EventStore>(
         heartbeat: shared.stream.heartbeat,
         closes_at: after(shared.stream.max_connection_duration.get()),
     };
-    let opened = open(&shared, &head, &timing).await;
+    let opened = unless_ended(open(&shared, &head, &timing), shared.shutdown.ended()).await;
     let observing = shared.observer.as_ref().map(|observer| Observing {
         observer: Arc::clone(observer),
         head,
     });
-    match opened {
-        Ok((opening, to_seq)) => {
-            let frames = Frames::new(opening, to_seq, &timing, observing);
-            event_stream(frames, shared.stream.heartbeat)
-        }
-        Err(body) => error_response(&body),
-    }
+    // A stream the shutdown ended before it opened is sent its 200 and
+    // closed before any frame, as one ended after it opened is closed.
+    let (opening, to_seq) = match opened {
+        Some(Ok(opened)) => opened,
+        Some(Err(body)) => return error_response(&body),
+        None => (Box::pin(std::future::pending()) as Opening<_>, None),
+    };
+    let ended = shared.shutdown.ended();
+    let frames = Frames::new(opening, to_seq, &timing, observing, ended);
+    event_stream(frames, shared.stream.heartbeat)
 }
 
 /// The opening of the stream the request asks for, which reports where it

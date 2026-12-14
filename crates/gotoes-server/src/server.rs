@@ -15,6 +15,7 @@ use crate::authorisation::{Authorisation, Resolvers};
 use crate::routes::{
     Observer, Shared, append, append_batch, event, health, not_found, query, stream, wait,
 };
+use crate::shutdown::Shutdown;
 use crate::{CallerResolver, Observation, RequestLimits, StreamSettings, WriteTimeoutListener};
 
 /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
@@ -61,6 +62,7 @@ impl<S: EventStore + 'static> Server<S> {
                 stream: StreamSettings::default(),
                 authorisation: None,
                 observer: None,
+                shutdown: Arc::new(Shutdown::new()),
             }),
         }
     }
@@ -136,6 +138,7 @@ impl<S: EventStore + 'static> Server<S> {
             stream: self.shared.stream.clone(),
             authorisation: self.shared.authorisation.clone(),
             observer: self.shared.observer.clone(),
+            shutdown: Arc::new(Shutdown::new()),
         };
         change(&mut shared);
         Self {
@@ -153,6 +156,31 @@ impl<S: EventStore + 'static> Server<S> {
     #[must_use]
     pub fn stream_settings(&self) -> &StreamSettings {
         &self.shared.stream
+    }
+
+    /// Ends every live stream (`GET /v1/events/stream`) and every wait
+    /// (`GET /v1/events/wait/{seq}`) of the routes, at once and at each
+    /// later request. A stream's connection is closed with no final frame,
+    /// whatever its keep-alive, so that its client reconnects from the last
+    /// `id` it received (`PROTOCOL.md` section 7), and its store stream is
+    /// dropped; a stream whose 200 has not been sent yet is sent it and
+    /// closed before any frame. The observer is told
+    /// [`CloseReason::RequestCancelled`], as Go's handler reports a request
+    /// the server cancelled. A wait is answered 408 `wait_timeout`, as its
+    /// time limit would answer it. Appends, reads and historical queries
+    /// are not changed.
+    ///
+    /// Call it as the server stops accepting connections, for example in
+    /// the future given to `axum::serve(...).with_graceful_shutdown`, and
+    /// before the store is closed: a stream the store's close reaches
+    /// sends `gotoes.error` `store_closed`, after which its client does
+    /// not reconnect. The server and its clones share it, so it may be
+    /// called on a clone kept beside the router; a server made by a `with_`
+    /// method has its own. A second call does nothing more.
+    ///
+    /// [`CloseReason::RequestCancelled`]: crate::CloseReason::RequestCancelled
+    pub fn end_streams_and_waits(&self) {
+        self.shared.shutdown.end();
     }
 }
 

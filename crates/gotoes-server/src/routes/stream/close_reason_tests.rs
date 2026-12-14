@@ -156,7 +156,14 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
     );
     let opening: super::frames::Opening<_> =
         Box::pin(async move { Ok((crate::frame::StartFrame::After(None), events)) });
-    let mut frames = pin!(super::frames::Frames::new(opening, None, &timing, None));
+    let never_ended = Box::pin(std::future::pending());
+    let mut frames = pin!(super::frames::Frames::new(
+        opening,
+        None,
+        &timing,
+        None,
+        never_ended
+    ));
     let start = next_within(&mut frames, within)
         .await
         .expect("a frame")

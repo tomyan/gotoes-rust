@@ -43,6 +43,7 @@ mod resume;
 mod routes;
 mod server;
 mod settings;
+mod shutdown;
 #[cfg(test)]
 mod table_tests;
 mod write_timeout;

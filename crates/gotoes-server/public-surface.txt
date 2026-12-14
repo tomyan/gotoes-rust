@@ -136,6 +136,7 @@ src/server.rs: #[must_use]
 src/server.rs: pub fn limits(&self) -> RequestLimits {
 src/server.rs: #[must_use]
 src/server.rs: pub fn stream_settings(&self) -> &StreamSettings {
+src/server.rs: pub fn end_streams_and_waits(&self) {
 src/server.rs: impl<S: EventStore + HealthReporter + 'static> Server<S> {
 src/server.rs: pub fn into_router(self) -> Router {
 src/server.rs: #[must_use]
