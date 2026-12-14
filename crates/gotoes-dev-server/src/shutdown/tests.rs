@@ -203,13 +203,13 @@ async fn given_an_append_in_progress_when_a_second_signal_comes_then_serving_is_
 fn given_an_append_in_progress_at_the_deadline_then_the_runtime_shutdown_lets_go_of_the_store() {
     let runtime = Runtime::new().expect("a runtime");
     let store = runtime.block_on(async { Stuck::new() });
-    let ended = runtime.block_on(async {
+    // The client's socket stays open until after the runtime's shutdown,
+    // so that the route is not dropped because the client went away.
+    let (ended, socket) = runtime.block_on(async {
         let running = run(&store, Duration::from_millis(200)).await;
         let socket = append_held(&store, running.address).await;
         running.signal();
-        let ended = running.ended().await;
-        drop(socket);
-        ended
+        (running.ended().await, socket)
     });
     assert_eq!(ended, Ended::AtDeadline);
     assert!(Arc::strong_count(&store) > 1, "the route let go before");
@@ -217,4 +217,5 @@ fn given_an_append_in_progress_at_the_deadline_then_the_runtime_shutdown_lets_go
     runtime.shutdown_timeout(STEP);
 
     assert_eq!(Arc::strong_count(&store), 1, "a route holds the store");
+    drop(socket);
 }
