@@ -1,98 +1,37 @@
-Commit: 0c6b5cc9ba89f7e35dd6f31a5204b572cc76926e
-Verdict: fail
+Commit: fc3c06a8f84f0b113f2f0a20d83f5ef7cc691c86
+Verdict: pass
 
-Confirm review (founder decision 24) of slice H4's rows: `MAPPING.md`
-"### Shutdown (slice H4)" at `0c6b5cc`, and `TIDY.md` "2026-12-14, slice
-H4", which the rows cite. The rows-first round (`a6479cb`) failed with
-seven findings. `scripts/check` was not run, as instructed: this is a
-review of text.
+Second confirm review (founder decision 24) of slice H4's rows: `MAPPING.md`
+"### Shutdown (slice H4)" at `fc3c06a`, with `TIDY.md` "2026-12-14, slice
+H4" item 3 (h) and (i), which the binary's row relies on. `scripts/check`
+was not run, as instructed: this is a review of text.
 
-## Round-1 findings, checked against 0c6b5cc
+## Earlier findings
 
-0. **The rows were not in the named commit.** Answered. They are
-   committed: `a6479cb`, then `0c6b5cc`.
-1. **`end_requests` reused `store_closed` with a reason that the store
-   contract contradicts.** Answered. `end_requests` is removed, and no wire
-   kind takes a new meaning. The binary now ends late requests by shutting
-   down its runtime, which closes their connections with no answer. Section
-   6 already says a client reports a cut-off response as an error. The
-   proposed section 6 sentence (`TIDY.md` H4 item 2) covers the append whose
-   outcome is unknown.
-2. **The shutdown state was carried through the `with_` methods.**
-   Answered. Clones share the shutdown; a server made by a `with_` method
-   has its own, as it has its own settings (row text, and `TIDY.md` item
-   3(e)). This matches `Clone` on `Arc<Shared>` and `changed` building a
-   new `Shared` (`crates/gotoes-server/src/server.rs:131-145`, 189-195).
-3. **The name said "live" but the method also ends the wait.** Answered.
-   It is renamed `end_streams_and_waits`, and the row says why both routes
-   belong under that name.
-4. **What a stream not yet open, or arriving later, gets was left open.**
-   Answered. It gets its 200 and is then closed before any frame. The
-   observer gets `ConnectionOpened` and then `ConnectionClosed` with
-   `RequestCancelled`. A late wait gets 408 at once. `TIDY.md` item 3(b)
-   records this, and item 2 proposes the `PROTOCOL.md` text for it.
-5. **`end_requests`' message was false for later requests.** Moot: the
-   method is gone. The wait's 408 message says the server is shutting
-   down, which is true for a wait in progress and for a later one alike.
-6. **The binary's 5 s did not cover connection writes, and exit status 1
-   gave a reason that is not what happened.** Answered.
-   - Step 3 drops every connection and route future through
-     `Runtime::shutdown_timeout`. Tasks are dropped at once; the 5 s
-     bounds only blocking work. Neither crate starts any: there is no
-     `spawn_blocking` or `block_in_place` in `gotoes-server` or
-     `gotoes-memorystore`, so "of which the routes start none" holds.
-   - "(the store is still closed)" now reads "the store is closed all the
-     same".
-7. **The cited `TIDY.md` entry did not exist.** Answered. `TIDY.md`
-   "2026-12-14, slice H4" exists. It names whose each choice is, and it
-   quotes the `PROTOCOL.md` text relied on. I checked the quotes against
-   `/home/user/gotoes-meta/PROTOCOL.md` (branch `ccr-db1906cb-kak5qg`,
-   sections 6, 7, 9, 10 and 11); they match. It proposes the section 6, 7
-   and 9 text to the founder.
+- **Rows-first round (`a6479cb`), findings 0 to 7.** All answered at
+  `0c6b5cc`, as recorded in the round-2 report. The only change since
+  `0c6b5cc` is the binary's row and `TIDY.md` item 3 (h) and (i) (`git diff
+  0c6b5cc fc3c06a`). The row of `Server::end_streams_and_waits` is
+  unchanged, so those answers still hold.
+- **Round 2 (`0c6b5cc`), F1: the wait for the store's last reference had
+  no stated deadline in one path.** Answered.
+  - Step 3 now shuts the runtime down "whether or not the serve future
+    returned", with `Runtime::shutdown_timeout` up to 5 s.
+  - Step 4 "Checks once, with no wait, that it holds the only reference to
+    the memory store (`Arc::strong_count` is 1) ... and closes the store,
+    whatever the check found".
+  - Exit status 1 is given "for a check in step 4 that finds another
+    reference; the store is closed all the same".
+  - Every wait in the shutdown now has a deadline: 15 s for the serve
+    future, 5 s for the runtime, and none for the check.
+  - `TIDY.md` item 3 (h) and (i) say the same, and name the finding.
 
-## Finding
+## Findings
 
-### F1. Binary row, step 4: the wait for the store's last reference has no stated deadline in one path (item 5)
+None.
 
-`MAPPING.md`, the row of the binary at `0c6b5cc` (Shutdown section, third
-table row): "4. Closes the memory store, once it holds the only reference
-to it (`Arc::strong_count` is 1), that is, once every route has let go."
-Exit status 1 is given only "for routes that still hold the store after
-the runtime's shutdown". The runtime is shut down only "If [the serve
-future] has not returned" (step 3).
-
-The row does not say what happens in the other path:
-- the serve future returns within the 15 s, the runtime is not shut down,
-  and the count is above 1;
-- "once" then reads as a wait with no deadline (`CLAUDE.md`: "Every wait
-  has a deadline").
-
-In practice the count should be 1 there: `axum::serve` returns after every
-connection task has ended, and the store's erasure task holds a `Weak` to
-its inner state, not the `Arc<MemoryStore>`. But the row is the
-specification the code will be checked against, and it leaves the choice
-to the code.
-
-Fix: one clause. For example, the runtime is shut down in both paths
-before step 4, or the count is checked once, with no wait, and above 1
-gives exit status 1 with the store closed all the same.
-
-## Checked and found sound
-
-- **Idiom (item 4).** `end_streams_and_waits(&self)` with no return fits a
-  call that sets state and cannot fail. The name states what it ends, does
-  not stutter, and adds no new public type. The reason given for not
-  taking a `CancellationToken` (no `tokio-util` dependency, no new type)
-  holds.
-- **Close reason.** `CloseReason::RequestCancelled` matches Go's
-  `contextCloseReason` (`/home/user/gotoes/sse/handler.go:154-162`).
-- **The port's own decisions (item 2) are recorded.** Every choice Go
-  leaves open (Go has no shutdown at `d9c89c7`) is in `TIDY.md` H4 item 3
-  for the lead, or item 2 for the founder: the 200-then-close, the 408 for
-  a late wait, the deadlines, the exit statuses and the runtime shutdown.
-- **No item outside the rows (item 3).** The rows add one public method
-  and no other public item.
-
-Not a finding of this review: the working tree holds uncommitted changes
-in `gotoes-server` (`src/shutdown.rs`, `server.rs`, `routes.rs`, `lib.rs`,
-`Cargo.toml`) made before these rows are approved.
+The rows add one public method, `Server::end_streams_and_waits(&self)`. It
+is idiomatic, and its behaviour is stated where Go leaves it open, with
+each choice in `TIDY.md` for the lead or the founder. The binary's row
+states each of its steps, deadlines and exit statuses, and each statement
+is consistent with the others.
