@@ -1,73 +1,68 @@
-Commit: e145133e2fcbfff739ec26435780e626dbe9e61a
+Commit: 6c5756d9170121c268d10148ec2addc659f29393
 Verdict: pass
 
-# Fidelity review, slice B7 (start frame with an empty `id`)
+# Fidelity review, slice B7 (start frame with an empty `id`), round 2
 
-Base 741cdd34324dc2ecaa9c5249f1981418e47baa53. Go reference `/home/user/gotoes` at d9c89c7. Protocol text: gotoes-meta `PROTOCOL.md` section 7 at 091048a.
+Base 741cdd34324dc2ecaa9c5249f1981418e47baa53. Go reference `/home/user/gotoes` at d9c89c7. Protocol text: gotoes-meta `PROTOCOL.md` section 7 at 091048a. The previous round passed at e145133; this round reviews `git diff e145133 6c5756d` and carries the table forward.
 
-Go has no test of the start frame. Go's `sse` handler writes none, and `internal/eventclient` is a long-poll client. So no Go test covers what this slice changes. The check here is that the Rust ports of Go's `sse` tests about resuming and the first frames are unchanged and still pass, and that every new test is backed by section 7.
+Go has no test of the start frame: Go's `sse` handler writes none, and `internal/eventclient` is a long-poll client. So no Go test covers what this slice changes, nor the round-2 changes (one start frame a connection; the mismatch message's wording). The check is that the Rust ports of Go's `sse` tests about resuming and the first frames are unchanged and still pass, and that every new test is backed by section 7 or recorded for the founder.
 
-Tests run, all passing at e145133:
-- `cargo nextest run -p gotoes-server -E 'test(/start|resume|last_event_id|precedence|unstarted|heartbeat/)'`: 58 passed.
-- `cargo nextest run -p gotoes-client -E 'test(/frame|empty_start|live_timing|start/)'`: 50 passed.
+## What changed since e145133
 
-The PostgreSQL test in `served_start_tests.rs` was read but not run, because it needs a database.
+- `crates/gotoes-client/src/stream/live.rs`, `stream/live/start.rs`: library changes (a second start frame on one connection is a malformed response; the mismatch message names "the Last-Event-ID sent" or "the last id received").
+- Tests: only additions. `live_empty_start.rs` +51 lines (two tests), `reported_start_tests.rs` +34 lines (one test). No existing test line was changed or removed (`git diff --numstat`: 51/0 and 34/0). The earlier exact message "a start frame with an empty id is not the Last-Event-ID sent, 3" still holds for a reconnect that sent `Last-Event-ID: 3`, and its test passes unchanged.
+- `MAPPING.md`: one row's note (the client's live stream). `TIDY.md`: "2026-12-13, slice B7" reorganised; item 2 is now a founder item.
+
+Tests run at 6c5756d, all passing:
+- `cargo nextest run -p gotoes-client -E 'test(/frame|empty_start|live_timing|start|resum/)'`: 52 passed.
+- `cargo nextest run -p gotoes-client -E 'test(/live/)'`: 67 passed.
+- `cargo nextest run -p gotoes-server -E 'test(/start|resume|last_event_id|precedence|unstarted|heartbeat/)'`: 59 passed.
+
+The PostgreSQL test in `served_start_tests.rs` was read but not run (needs a database); it is unchanged since e145133.
 
 ## Go tests bearing on resume and the first frames
 
-| Go test (file) | Case | Status | Rust test | Changed by the diff? |
+| Go test (file) | Case | Status | Rust test | Changed since e145133? |
 |---|---|---|---|---|
 | `TestHandler_GivenAnyInitialStartSelector_WhenSubscriberReconnectsWithLastEventID_ThenStreamResumesStrictlyAfterIt` (`sse/handler_resume_test.go`) | SinceSequence | ported | `routes/stream/request_tests.rs::given_any_start_selector_when_resumed_with_last_event_id_then_the_stream_resumes_strictly_after_it` | no |
 | same | FromNow | ported | same | no |
-| same | FromTime | ported | same. It still asserts start frame `id: 1`, then `id: 3`, and one query `AfterSeq(1)`. The new `starts_at_sequence` runs on the options after `Last-Event-ID` has replaced the start, so the resume still sends the sequence. | no |
-| same | FromInterval | ported | same, as for FromTime | no |
-| same | FromLatestSchemaType | ported | same, as for FromTime | no |
+| same | FromTime | ported | same (start frame `id: 1`, then `id: 3`, one query `AfterSeq(1)`) | no |
+| same | FromInterval | ported | same | no |
+| same | FromLatestSchemaType | ported | same | no |
 | same | LatestN | ported | same | no |
 | same | FromNow with a ToSequence upper bound | ported | same (`to_seq == Some(1000)`) | no |
 | `TestHandler_GivenInitialRewindAndLastEventID_WhenSubscriberReconnects_ThenLastEventIDTakesPrecedence` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/request_tests.rs::given_a_since_sequence_and_a_last_event_id_when_reconnecting_then_last_event_id_takes_precedence` | no |
-| `TestHandler_GivenIdleStream_WhenHeartbeatElapses_ThenCommentFrameIsEmittedWithoutCursor` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_idle_stream_when_the_heartbeat_elapses_then_a_comment_frame_is_sent`; `frame/tests.rs` (heartbeat frame) | no |
+| `TestHandler_GivenIdleStream_WhenHeartbeatElapses_ThenCommentFrameIsEmittedWithoutCursor` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_idle_stream_when_the_heartbeat_elapses_then_a_comment_frame_is_sent`; `frame/tests.rs` | no |
 | `TestHandler_GivenConnectedSubscriber_WhenEventIsAppended_ThenLiveTailIsDelivered` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_open_stream_when_an_event_is_appended_then_it_is_delivered`; `frame/tests.rs` | no |
 | `TestHandler_GivenConnectedSubscriber_WhenRequestIsCancelled_ThenEventStreamIsClosed` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_open_stream_when_the_response_is_dropped_then_the_stores_stream_is_dropped` | no |
 | `TestHandler_GivenMatchingEvent_WhenFrameIsWritten_ThenProtocolFieldsAndHeadersMatch` (`sse/handler_stream_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_a_stored_event_then_the_frames_and_headers_are_the_protocols`; `frame/tests.rs` | no |
-| `TestHandler_GivenAnUnstartedStore_WhenAClientConnects_ThenTheConnectionClosesWithStreamError` (`sse/handler_unstarted_store_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_unstarted_store_then_gotoes_error_is_sent_and_the_body_ends`; `routes/stream/close_reason_tests.rs::given_an_unstarted_store_then_the_connection_closes_as_stream_error`; `tests/stream/live.rs::given_an_unstarted_store_then_the_client_returns_gotoes_error_and_does_not_reconnect` | no. The only change in `close_reason_tests.rs` is the type in `given_frames_when_polled_then_each_is_handed_over_whole`: the opening is now `Ok((StartFrame::After(None), events))` instead of `Ok((None, events))`. It is the same start, and the test's assertions are unchanged. |
+| `TestHandler_GivenAnUnstartedStore_WhenAClientConnects_ThenTheConnectionClosesWithStreamError` (`sse/handler_unstarted_store_test.go`) | - | ported | `routes/stream/frames_tests.rs::given_an_unstarted_store_then_gotoes_error_is_sent_and_the_body_ends`; `routes/stream/close_reason_tests.rs::given_an_unstarted_store_then_the_connection_closes_as_stream_error`; `gotoes-server/tests/stream/live.rs::given_an_unstarted_store_then_the_client_returns_gotoes_error_and_does_not_reconnect` | no |
 | `TestHandler_GivenInvalidLastEventID_WhenSubscriberConnects_ThenRejectsBeforeQuery` (`sse/handler_authorisation_test.go`) | - | ported | `resume/tests.rs::given_an_invalid_last_event_id_then_it_is_refused_with_go_s_text`; `routes/stream/request_tests.rs::given_an_invalid_last_event_id_then_it_is_refused_before_any_query`; `routes/stream/authorised_tests.rs::given_an_invalid_last_event_id_when_a_caller_connects_then_it_is_refused_before_a_query` | no |
 
-There are no `sse/*last_event*` test files. `sse/handler_test.go` does not exist at d9c89c7. Its tests are the `handler_*_test.go` files covered above. The rest of `handler_authorisation_test.go` and `handler_hardening_test.go` does not touch the start frame or resuming before the first event, and the diff does not touch their Rust ports (slice C3).
+The rest of `handler_authorisation_test.go` and `handler_hardening_test.go` does not touch the start frame or resuming, and the diff does not touch their ports.
 
 Missing: none. Weakened: none.
 
-## Ported or earlier tests whose assertions the diff changed
+The round-1 changes of expectation (exact `"id:\n\n"` in `start_tests.rs`; `Frame::Start(Some(n))`; the `id:  ` malformed case in `frame/tests.rs`) are unchanged since e145133 and were found not weakened in round 1.
 
-These are changes of expectation that founder decision 78 and section 7 require. None is a weakening. Each still compares exact bytes or values.
+## New tests since e145133, and what supports them
 
-- `crates/gotoes-server/src/routes/stream/start_tests.rs`:
-  - `given_a_start_time_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_the_time` (renamed). For `from_time` in the past, `from_interval_ms` and `from_time` in the future, it compares the frame exactly with `"id:\n\n"` instead of `"id: 0\n\n"`. It still asserts the next frame is `id: 2` and that 3 queries were made. Section 7 requires this change ("the `id:` line has an empty value").
-  - `given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_its_newest_event` (renamed). The same exact comparison with `"id:\n\n"`, and the rest is unchanged.
-  - These tests were "New" tests, not ports of Go tests: Go writes no start frame.
-- `crates/gotoes-client/src/stream/frame/tests.rs`:
-  - `Frame::Start(n)` became `Frame::Start(Some(n))` in three tests. The values are the same.
-  - In `given_frames_of_no_form_then_each_is_malformed`, the last case was `id\n\n` (expected malformed, empty id). It is now `id:  \n\n` (two spaces, so the value is `" "`), still expected malformed with the exact message. An empty id is now valid under decision 78. The test still has five malformed cases, each with its exact text, and the non-integer start-id path is still covered by `id: x` and `id:  `. Not weakened.
+1. `crates/gotoes-server/src/routes/stream/reported_start_tests.rs::given_a_start_at_no_sequence_then_the_frame_has_an_empty_id_whatever_the_store_reports_and_a_start_too_high_is_refused`. For `from_time`, `from_interval_ms` and `from_latest_schema_type`, with the store reporting 2 or `MAX_SEQUENCE`, it compares the frame exactly with `"id:\n\n"`. Supported by section 7 ("the `id:` line has an empty value" for those starts, not dependent on what the store reports). The second half (a reported start of `MAX_SEQUENCE + 1` gives `gotoes.error` of kind `internal` and the body ends) repeats for these three starts the existing B6 rule of `given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_internal_is_sent_in_its_place`, and section 7's "a `gotoes.error` frame in its place when the stream cannot start". It is the route choice recorded in TIDY "2026-12-13, slice B7" item 1(a) (it still awaits `start_after`). Supported.
 
-## New tests, and what supports them
+2. `crates/gotoes-client/tests/client/live_empty_start.rs::given_a_second_start_frame_on_one_connection_then_it_is_a_response_error`. Four cases (empty then 7; empty then empty; 5 then 5; 5, event 6, then 6), each asserting `Error::Response`, the text "a second start frame on one connection", and one request only. Section 7 says a connection sends one start frame (the first frame that is not a comment); it does not say what a client does when a server sends a second. Treating it as malformed, including the case of a repeat equal to the last `id` that the client accepted before this commit, is a Rust choice. **Not in Go or section 7; recorded for the founder in `TIDY.md` "2026-12-13, slice B7" item 2(i)**, with options (a) as built, (b) accept a repeat equal to the first.
 
-All are marked "New" and cite decision 78 or 79. Section 7 at 091048a supports each:
+3. `crates/gotoes-client/tests/client/live_empty_start.rs::given_a_start_frame_after_an_event_on_a_reconnect_that_is_not_the_last_id_then_it_names_the_last_id_received`. Reconnect with `Last-Event-ID: 3`, then event 4, then a start frame `id: 3`; asserts `Error::Response` with exact text "a start frame whose id 3 is not the last id received, 4" and the `Last-Event-ID`s `[None, Some("3")]`. The `Last-Event-ID` sent on the reconnect follows section 7. Treating a start frame after an event as malformed, and the wording, are not in Go or section 7. **Recorded for the founder in `TIDY.md` "2026-12-13, slice B7" item 2(ii)**.
 
-- `crates/gotoes-server/src/routes/stream/start_tests.rs::given_a_last_event_id_on_a_query_from_a_time_an_interval_or_a_schema_type_then_the_start_frame_has_its_sequence`. Section 7 "Resuming" replaces the selectors with `since_sequence`, and the start frame's value is the sequence the stream starts after. `Last-Event-ID: 0` gives `id: 0`.
-- `crates/gotoes-server/tests/stream/unsequenced_start.rs::given_a_stream_from_a_time_cut_before_its_first_event_then_the_reconnect_yields_only_the_events_from_the_time`, and `crates/gotoes-postgres/src/database_tests/served_start_tests.rs::given_a_stream_from_a_time_cut_before_its_first_event_through_the_server_then_the_reconnect_yields_only_the_events_from_the_time`. Supported by section 7: "a reconnect before the first event repeats the request without `Last-Event-ID` and the start is applied again".
-- `crates/gotoes-client/tests/client/live_empty_start.rs`:
-  - `given_a_start_frame_with_an_empty_id_then_the_stream_reports_no_start_and_delivers_events`
-  - `given_a_connection_closed_after_an_empty_start_frame_then_the_reconnect_repeats_the_request_without_last_event_id`
-  - `given_an_event_after_an_empty_start_frame_then_the_reconnect_sends_its_id`
-  - `given_an_empty_start_frame_then_a_reconnect_with_a_sequence_then_the_stream_resumes_after_it`
-  - `given_heartbeats_then_gotoes_error_in_place_of_the_start_frame_then_it_is_the_error_and_no_reconnect` (decision 79)
+## Tests from round 1 asserting behaviour neither Go nor section 7 states
 
-  Section 7's Client paragraph supports these ("none after a start frame with an empty `id:` and no event since"; on `gotoes.error`, do not reconnect), as does its start-frame paragraph ("Heartbeats may come before the start frame ... or a `gotoes.error` frame in its place").
-- `given_a_start_frame_of_an_id_field_with_no_colon_then_it_is_a_start_at_no_sequence`, and `frame/tests.rs::given_a_start_frame_with_an_empty_id_then_it_is_a_start_at_no_sequence`. The Server-Sent Events field rules support these. Section 7 uses that format: a line with no colon is a field with an empty value, one leading space is removed, and the last value of a field in a frame wins. The last rule matches the existing `given_a_field_written_twice_in_a_frame_then_its_last_value_is_read`.
-- `given_an_empty_start_frame_then_the_first_event_may_have_any_sequence`. A start with no sequence sets no lower bound, and section 7 requires only strictly increasing order. It follows from the text.
+Both are now recorded as founder items (round 1 found them only as lead choices):
 
-## Tests asserting behaviour neither Go nor section 7 states
+- `live_empty_start.rs::given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_100_ms_again`: a start frame with an empty `id` resets the wait to 100 ms. `TIDY.md` "2026-12-13, slice B7" item 2(iv).
+- `live_empty_start.rs::given_a_resumed_start_frame_with_an_empty_id_then_it_is_a_response_error`: an empty start frame after a reconnect that sent `Last-Event-ID` is `Error::Response` ("... is not the Last-Event-ID sent, 3"). `TIDY.md` "2026-12-13, slice B7" item 2(ii).
+- Related, item 2(iii): after a reconnect that sent no `Last-Event-ID`, any start frame is accepted; this follows from section 7's "the start is applied again".
 
-Both are declared as lead choices in `TIDY.md` "2026-12-13, slice B7" item 1. They do not affect the verdict (nothing is missing or weakened), but they settle points that section 7 leaves open:
+These settle points section 7 leaves open. CLAUDE.md requires such points to be reported, and TIDY item 2 now reports them to the founder with options and a recommendation. They do not affect the verdict: nothing is missing or weakened.
 
-1. `live_empty_start.rs::given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_100_ms_again` (TIDY item 1(c)). Section 7 says only "waits, starting at 100 ms and doubling to at most 5 s". It does not say that a start frame resets the wait, with or without an id. The test extends an earlier Rust rule (`live_timing.rs::given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_again`), which is itself not in section 7, to the empty start frame. CLAUDE.md says to stop and report where the reference leaves a behaviour open, so the founder should confirm this, or section 7 should state it.
-2. `live_empty_start.rs::given_a_resumed_start_frame_with_an_empty_id_then_it_is_a_response_error` (TIDY item 1(d)). It asserts `Error::Response` with the text "a start frame with an empty id is not the Last-Event-ID sent, 3". Section 7 implies a resumed stream's start frame holds the resumed sequence ("Resuming" plus "Its value is the sequence the stream starts after"), so an empty id contradicts it. Section 7 does not say how a client should treat that, so treating it as malformed is a Rust choice. It is consistent with the earlier rule for a start frame with a different sequence. Low risk, but noted.
+## Verdict
+
+Pass. No Go-derived test was changed, removed or loosened; all targeted tests pass at 6c5756d. The three new tests are additions. One is supported by section 7. The two client tests, and two round-1 client tests, assert Rust choices that section 7 leaves open, and all are recorded for the founder in `TIDY.md` "2026-12-13, slice B7" item 2.

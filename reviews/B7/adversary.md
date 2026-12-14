@@ -1,96 +1,99 @@
-Commit: e145133e2fcbfff739ec26435780e626dbe9e61a
-Verdict: fail
+Commit: 6c5756d9170121c268d10148ec2addc659f29393
+Verdict: capped
 
-# Slice B7: test adversary, round 1
+# Slice B7: test adversary, round 2
 
-Base 741cdd34324dc2ecaa9c5249f1981418e47baa53. Each variant was applied in a
-scratch worktree (own `CARGO_TARGET_DIR`) and run against
-`cargo nextest run -p gotoes-client -p gotoes-server --no-fail-fast`
-(535 tests, all pass on the commit as reviewed). The PostgreSQL tests in
-`database_tests` were not run against variants: every server variant below
-is either caught by the server's own tests or lives in code the PostgreSQL
-test exercises in the same way as the memory-store test.
+Base 741cdd34324dc2ecaa9c5249f1981418e47baa53; round 1 reviewed e145133.
+I applied each variant in a scratch worktree with its own
+`CARGO_TARGET_DIR` and ran it against
+`cargo nextest run -p gotoes-client -p gotoes-server --no-fail-fast`. That
+is 538 tests, and all of them pass on the commit as reviewed. I did not run
+the PostgreSQL tests in `database_tests`, because no variant touches store
+code.
+
+## Round 1 survivors
+
+V22 and V23 are now refused.
+
+| # | Wrong implementation (diff) | Caught by |
+|---|---|---|
+| V22 | `stream.rs`: `start.filter(\|seq\| !may_issue(*seq))` becomes `start.filter(\|seq\| at_sequence && !may_issue(*seq))` | `reported_start_tests::given_a_start_at_no_sequence_then_the_frame_has_an_empty_id_whatever_the_store_reports_and_a_start_too_high_is_refused` |
+| V23 | `stream.rs`: `let frame = if at_sequence {` becomes `let frame = if at_sequence \|\| start.is_some() {` | the same test |
 
 ## Variants that passed (class a or b)
 
-### V22: the too-large start check skipped for a start at no sequence (class b)
+### N2: the second start frame refused only on the first connection (class b)
 
 ```diff
---- a/crates/gotoes-server/src/routes/stream.rs
-+++ b/crates/gotoes-server/src/routes/stream.rs
--    if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
-+    if let Some(seq) = start.filter(|seq| at_sequence && !may_issue(*seq)) {
+--- a/crates/gotoes-client/src/stream/live/start.rs
++++ b/crates/gotoes-client/src/stream/live/start.rs
+@@ -65,11 +65,11 @@ impl Live {
+             };
+             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
+         }
+-        self.started = true;
+         // Here the last id is unset, or is `id`: an empty id leaves it unset.
+         self.last_id = id;
+         if self.start == FirstStart::Unread {
+             self.start = FirstStart::Read(id);
++            self.started = true;
+         }
+         self.delay = FIRST_WAIT;
+         ControlFlow::Continue(())
 ```
 
-No test caught it. An author could add the guard thinking "no `id` is
-written, so there is nothing to check". The doc comment on `started` says a
-start above the protocol's highest sequence is `gotoes.error` (`internal`)
-in place of the start frame, whatever the form. With this variant, a store
-that reports such a start for `from_time`, `from_interval` or
-`from_latest_schema_type` gets `id:` and then the stream goes on, so the
-client's `start_after` returns `Ok(None)` and not the error. Both shipped
-stores report `None` for these starts, and the input needs a sequence above
-2^53 - 1, so this is class (b).
-`reported_start_tests::given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_internal_is_sent_in_its_place`
-only uses the query `{}`.
+No test caught it. A careless author could make this mistake without
+meaning to: the flag is set where the first start is recorded, and so the
+two get mixed up. It singles out no input. With this variant, a reconnected
+connection accepts any number of start frames. The fault that `reviews/B7/cold.md` F1 found comes
+back on every connection after the first. Take a first connection that sent
+`id:` and closed. The reconnect sends no `Last-Event-ID`, and the server
+then sends `id:` followed by `id: 7`. The client takes 7 as its last `id`,
+and the next reconnect resumes after 7, skipping events. The same applies
+to `id: 3` followed by `id: 3` after a resume. Every case in
+`live_empty_start::given_a_second_start_frame_on_one_connection_then_it_is_a_response_error`
+uses a single connection. The variant changes results only for a server
+that sends two start frames on one connection, which section 7 forbids.
+Class (b).
 
-Test needed: in `crates/gotoes-server/src/routes/stream/reported_start_tests.rs`,
-use the `Starting` store reporting `MAX_SEQUENCE + 1` with each of the
-`from_time`, `from_interval_ms` and `from_latest_schema_type` queries, and
-assert `gotoes.error` with kind `internal` in place of the start frame and
-then the end of the response.
-
-### V23: the frame form decided by what the store reports, not by the selector (class b)
-
-```diff
---- a/crates/gotoes-server/src/routes/stream.rs
-+++ b/crates/gotoes-server/src/routes/stream.rs
--    let frame = if at_sequence {
-+    let frame = if at_sequence || start.is_some() {
-```
-
-No test caught it. This is a plausible reading of "an empty id when the
-stream has no sequence" ("send the sequence if the store has one"). The
-slice's own record (TIDY.md, B7 item 1(a)) says the route sends `id:` for
-the three starts "whatever the store reports", and section 7 makes the form
-depend on the selector. Every test of those starts runs against a store
-that reports `None` for them (the spy store, the memory store and
-PostgreSQL), so nothing tells the two rules apart. The variant changes
-results only for an `EventStore` other than the two shipped ones that
-reports a position for these starts. For example, a store could resolve
-`from_latest_schema_type` to the position before the newest event of the
-type, which `LiveStart`'s contract allows. That is class (b).
-
-Test needed: in `reported_start_tests.rs`, the `Starting` store reporting
-`Some(seq)` (for example 2, and `MAX_SEQUENCE`) with each of the three
-queries, asserting the start frame is exactly `id:\n\n`. The same test can
-cover V22.
+Test needed: in `crates/gotoes-client/tests/client/live_empty_start.rs`,
+add cases where the second start frame arrives on a reconnected connection.
+For example, connections `[empty_start()]` then
+`[empty_start(), start(7), event(9), stream_end()]` (no events expected),
+and `[start(0), event(3)]` then `[start(3), start(3), event(9), stream_end()]`
+(event 3 expected). For each, assert that the error contains "a second
+start frame on one connection" and that the server received exactly 2
+requests. I wrote this test in the worktree. It passes on the commit and
+fails against N2.
 
 ## Variants that a test caught
 
 | # | Wrong implementation (diff) | Caught by |
 |---|---|---|
-| V1 | `live.rs` open loop: `if live.start == FirstStart::Unread => continue` becomes `if live.last_id.is_none() => continue` (the old condition, left in place; an empty start frame does not end the opening, so `query_events` waits for the first event) | `gotoes-server::stream unsequenced_start::given_a_stream_from_a_time_cut_before_its_first_event_then_the_reconnect_yields_only_the_events_from_the_time` (timeout) |
-| V2 | `frame.rs`: `if id.is_empty()` becomes `if id.trim().is_empty()` | `stream::frame::tests::given_frames_of_no_form_then_each_is_malformed` |
-| V3 | `starts_at_sequence`: adds `Start::Now` to the unsequenced starts | 8 tests, e.g. `start_tests::given_from_now_then_the_stream_starts_after_the_store_highest_sequence_unfiltered` |
-| V4 | adds `Start::LatestN(_)` to the unsequenced starts | `start_tests::given_latest_n_then_the_stream_starts_where_the_store_says`, `authorised_tests::given_a_selector_start_when_the_first_selected_event_is_left_out_then_the_start_frame_is_the_store_start` |
-| V5 | leaves out `Start::LatestOfSchemaType(_)` | `start_tests::given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_its_newest_event` |
-| V6 | leaves out `Start::Interval(_)` | `start_tests::given_a_start_time_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_the_time` |
-| V7 | `StartFrame::NoSequence` writes `id: \n\n` | the two `start_tests` above |
-| V9 | `start_frame`: `&& id != Some(last)` becomes `&& id.is_some_and(\|id\| id != last)` (an empty start frame accepted after `Last-Event-ID`) | `live_empty_start::given_a_resumed_start_frame_with_an_empty_id_then_it_is_a_response_error` |
-| V10 | `start_frame`: for an empty id, records the start and returns before `self.delay = FIRST_WAIT` | `live_empty_start::given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_100_ms_again` |
-| V15 | `self.last_id = id` becomes `self.last_id = Some(id.unwrap_or(0))` (empty read as 0) | 3 `live_empty_start` tests and `unsequenced_start` |
-| V20 | `start()`: `FirstStart::Read(None)` reported as a malformed response | 5 `live_empty_start` tests and `unsequenced_start` |
-| V21 | `at_sequence` taken from the request's own start, ignoring `Last-Event-ID`: `read_request(head.uri.query(), None).map_or(true, \|(_, wire)\| starts_at_sequence(&wire.start))` | `start_tests::given_a_last_event_id_on_a_query_from_a_time_an_interval_or_a_schema_type_then_the_start_frame_has_its_sequence`, `request_tests::given_any_start_selector_when_resumed_with_last_event_id_then_the_stream_resumes_strictly_after_it`, `unsequenced_start` |
+| N1 | `live.rs` `connect`: removes `self.started = false;` (the flag is never reset per connection) | 20 or more client tests, for example `live::given_a_connection_that_closes_then_the_client_reconnects_from_the_last_id` and `live_empty_start::given_an_event_after_an_empty_start_frame_then_the_reconnect_sends_its_id` |
+| N4 | `live.rs` `connect`: removes `self.sent = self.last_id;` (always "the last id received") | `live::given_a_resumed_start_frame_that_is_not_the_last_id_sent_then_it_is_a_response_error`, `live_empty_start::given_a_resumed_start_frame_with_an_empty_id_then_it_is_a_response_error` |
+| N5 | `start.rs`: `if self.sent == Some(last)` becomes `if self.sent.is_some()` | `live_empty_start::given_a_start_frame_after_an_event_on_a_reconnect_that_is_not_the_last_id_then_it_names_the_last_id_received` |
+| N10 | `start.rs`: the two `expected` texts swapped | the three tests named in N4 and N5 |
+| N13 | `start.rs`: `self.started = true;` becomes `self.started = id.is_some();` (an empty start frame does not count) | `live_empty_start::given_a_second_start_frame_on_one_connection_then_it_is_a_response_error` |
+| N14 | `live.rs` `connect`: `self.started = false;` moved inside `if let Some(id) = self.last_id` (not reset on a reconnect without `Last-Event-ID`) | `live_empty_start::given_a_connection_closed_after_an_empty_start_frame_then_the_reconnect_repeats_the_request_without_last_event_id`, `..._then_a_reconnect_with_a_sequence_then_the_stream_resumes_after_it`, `given_reconnects_that_send_only_an_empty_start_frame_then_each_waits_100_ms_again`, `gotoes-server::stream unsequenced_start::...` |
+| S1 | `frame.rs` (server): `StartFrame::NoSequence` writes `id: 0\n\n` | `reported_start_tests` (new test), two `start_tests`, `unsequenced_start` |
+
+All of round 1's caught variants (V1 to V7, V9, V10, V15, V20 and V21) are
+in code this round did not change, apart from `start_frame`. I did not
+re-run them except where the new code is involved: V9 and V10 are in
+`start_frame`, and their tests are unchanged.
 
 ## Equivalent variants (not wrong)
 
-- V8: `if self.start == FirstStart::Unread` becomes `if true` in
-  `start_frame`. The start is read once, in `Live::opened`, and is not read
-  again after the stream opens, so overwriting it later changes nothing.
-- V14: `self.last_id = id` becomes `self.last_id = id.or(self.last_id)`. The
-  check above returns early whenever `last_id` is set and `id` differs, so
-  `last_id` is already `None` or equal to `id`.
+- N6: the `if self.started` check moved below the `last_id` mismatch
+  check, so the flag is still checked but later. All tests still pass. A
+  second start frame on one connection is still `Error::Response`, and the
+  stream still ends. The only difference is that a second frame whose `id`
+  differs from the first (for example `id: 5` then `id: 7`) is named "a
+  start frame whose id 7 is not the last id received, 5" instead of "a
+  second start frame on one connection". Both texts are true. The result
+  is the same.
+- The round 1 equivalents V8 and V14 still hold.
 
 ## Class (c) variants that passed
 
@@ -98,12 +101,22 @@ None.
 
 ## Summary
 
-The client side (frame parsing, `Last-Event-ID` handling, the reconnect
-wait, the start reported, the error in place of the start frame) refused
-every variant tried. On the server, the choice of selectors and the
-resume case are well covered. Two server variants pass: both concern a
-store whose `start_after` reports `Some` for a `from_time`,
-`from_interval` or `from_latest_schema_type` stream, which no test uses.
-One `reported_start_tests` case over the three queries, with the
-`Starting` store reporting a sequence (and `MAX_SEQUENCE + 1`), would
-refuse both.
+The round 1 survivors are refused: the new `reported_start_tests` case
+covers both the frame's form and the too-large check for the three starts
+at no sequence. The new client behaviour refused every variant tried except
+one. The "second start frame" check is tested only on the first connection,
+so N2 sets the flag only there and still passes. N2 is class (b), and this
+is round 2, so the verdict is capped.
+
+## Entries for TIDY.md
+
+- `reviews/B7/adversary.md` N2, class (b): `gotoes-client` refuses a second
+  start frame on one connection only as far as the tests check, which is on
+  the first connection. Setting `started` only where the first start is
+  recorded passes. The test that would refuse it is a case in
+  `crates/gotoes-client/tests/client/live_empty_start.rs` with two start
+  frames on a reconnected connection: `[empty_start()]` then
+  `[empty_start(), start(7), event(9), stream_end()]`, and `[start(0), event(3)]`
+  then `[start(3), start(3), event(9), stream_end()]`. It expects
+  `Error::Response` containing "a second start frame on one connection",
+  with 2 requests received.
