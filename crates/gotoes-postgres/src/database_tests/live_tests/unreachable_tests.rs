@@ -208,10 +208,13 @@ async fn given_an_unreachable_primary_when_a_live_stream_asks_for_its_next_event
     // LatestN, which Go's test has not, resolves its start with a query,
     // which must wait for the reader too.
     let latest = Start::LatestN(std::num::NonZeroU32::MIN);
-    for start in [Start::Beginning, Start::Now, latest] {
+    // The three streams are watched at once, each for the whole window.
+    let waited = |start| async {
         let mut stream = proxied.store.query_events(Vec::new(), live(start)).await;
-        assert!(quiet(&mut stream).await, "the stream did not wait");
-    }
+        quiet(&mut stream).await
+    };
+    let quiet_streams = tokio::join!(waited(Start::Beginning), waited(Start::Now), waited(latest));
+    assert_eq!(quiet_streams, (true, true, true), "a stream did not wait");
 }
 
 // Go: TestStart_GivenADatabaseThatIsStartingUp_ThenStartReturnsNilAndHealthIsDegradedByPrimaryUnreachable.
