@@ -205,3 +205,129 @@ fn given_an_append_in_progress_at_the_deadline_then_the_runtime_shutdown_lets_go
     assert_eq!(Arc::strong_count(&store), 1, "a route holds the store");
     drop(socket);
 }
+
+/// Set in the environment of the test binary when [`Alone`] runs it
+/// again as a child process.
+const SIGNALS_ALONE: &str = "GOTOES_DEV_SERVER_SIGNALS_ALONE";
+
+// Not a case of its own: the child process that [`Alone`] runs, with
+// `SIGNALS_ALONE` set. Without it, it returns at once. It listens for
+// signals, takes the first, and then polls no serve future, as the binary
+// does while its runtime shuts down; a second signal must exit it.
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the child process tells its parent on standard output how far it is"
+)]
+fn signals_listened_for_alone() {
+    if std::env::var_os(SIGNALS_ALONE).is_none() {
+        return;
+    }
+    let mut signals = super::os_signals().expect("the signals are listened for");
+    println!("listening");
+    assert_eq!(signals.blocking_recv(), Some(()));
+    println!("a first signal");
+    std::thread::sleep(Duration::from_secs(3));
+}
+
+/// The test binary run again as `signals_listened_for_alone`, killed when
+/// dropped.
+struct Alone {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+}
+
+impl Alone {
+    fn start() -> Self {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let name = module_path!()
+            .split_once("::")
+            .map(|(_, path)| format!("{path}::signals_listened_for_alone"))
+            .expect("a module path below the crate");
+        let mut child = Command::new(std::env::current_exe().expect("the test binary"))
+            .args([name.as_str(), "--exact", "--nocapture"])
+            .env(SIGNALS_ALONE, "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the test binary runs");
+        let stdout = child.stdout.take().expect("standard output");
+        let (said, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut read = BufReader::new(stdout).lines().map_while(Result::ok);
+            while read.next().is_some_and(|line| said.send(line).is_ok()) {}
+        });
+        Self { child, lines }
+    }
+
+    /// Waits up to [`STEP`] for the child to write the line `text`.
+    fn said(&self, text: &str) {
+        loop {
+            match self.lines.recv_timeout(STEP) {
+                Ok(line) if line == text => return,
+                Ok(_) => {}
+                Err(error) => panic!("the child did not say {text:?}: {error}"),
+            }
+        }
+    }
+
+    fn signal(&self) {
+        let killed = std::process::Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status()
+            .expect("kill runs");
+        assert!(killed.success());
+    }
+
+    /// The child's exit status within [`STEP`], and what it wrote to
+    /// standard error.
+    fn exited(&mut self) -> (std::process::ExitStatus, String) {
+        use std::io::Read;
+        let until = std::time::Instant::now() + STEP;
+        let status = loop {
+            if let Some(status) = self.child.try_wait().expect("the child's state") {
+                break status;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the child did not exit within {STEP:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let mut stderr = String::new();
+        self.child
+            .stderr
+            .take()
+            .expect("standard error")
+            .read_to_string(&mut stderr)
+            .expect("standard error is read");
+        (status, stderr)
+    }
+}
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+// New (slice T20; `reviews/H4/adversary.md` D7): a second signal exits the
+// process with status 1 when no serve future is being polled.
+#[test]
+fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() {
+    let mut alone = Alone::start();
+    alone.said("listening");
+    alone.signal();
+    alone.said("a first signal");
+
+    alone.signal();
+
+    let (status, stderr) = alone.exited();
+    assert_eq!(status.code(), Some(1), "{status}; {stderr}");
+    assert!(
+        stderr.contains("gotoes-dev-server: a second signal: exiting at once"),
+        "{stderr}"
+    );
+}
