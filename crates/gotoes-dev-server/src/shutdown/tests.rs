@@ -238,20 +238,42 @@ fn signals_listened_for_alone() {
     std::thread::sleep(STEP + Duration::from_secs(1));
 }
 
-/// The test binary run again as `signals_listened_for_alone`, killed when
-/// dropped.
+// Not a case of its own: the child process that [`Alone`] runs for the
+// signal raised at once, with `SIGNALS_ALONE` set. Without it, it returns
+// at once. It raises SIGTERM in its own process as soon as `os_signals`
+// returns, which must already be listening: the signal must reach the
+// receiver, not end the process.
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the child process tells its parent on standard output how far it is"
+)]
+fn signal_raised_alone() {
+    if std::env::var_os(SIGNALS_ALONE).is_none() {
+        return;
+    }
+    let mut signals = super::os_signals().expect("the signals are listened for");
+    nix::sys::signal::raise(nix::sys::signal::Signal::SIGTERM).expect("the signal is raised");
+    assert_eq!(signals.blocking_recv(), Some(()));
+    println!("a first signal");
+}
+
+/// The test binary run again as one of the child processes above, killed
+/// when dropped.
 struct Alone {
     child: std::process::Child,
     lines: std::sync::mpsc::Receiver<String>,
 }
 
 impl Alone {
-    fn start() -> Self {
+    /// The child process that runs the test function `child` of this
+    /// module.
+    fn start(child: &str) -> Self {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
         let name = module_path!()
             .split_once("::")
-            .map(|(_, path)| format!("{path}::signals_listened_for_alone"))
+            .map(|(_, path)| format!("{path}::{child}"))
             .expect("a module path below the crate");
         let mut child = Command::new(std::env::current_exe().expect("the test binary"))
             .args([name.as_str(), "--exact", "--nocapture"])
@@ -338,7 +360,7 @@ fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() 
         ("INT", "TERM"),
     ];
     for (first, second) in pairs {
-        let mut alone = Alone::start();
+        let mut alone = Alone::start("signals_listened_for_alone");
         alone.said("listening");
         alone.signal(first);
         alone.said("a first signal");
@@ -356,4 +378,17 @@ fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() 
             "{first} then {second}: {stderr}"
         );
     }
+}
+
+// New (slice B8; `reviews/T20/adversary.md` D7f): `os_signals` returns
+// only once SIGINT and SIGTERM are listened for, so a signal raised the
+// moment it returns reaches the receiver and does not end the process.
+// The signal is raised in the child's own process: spawning `kill` would
+// take longer than the signal thread takes to listen.
+#[test]
+fn given_a_signal_raised_as_soon_as_os_signals_returns_then_it_reaches_the_receiver() {
+    let mut alone = Alone::start("signal_raised_alone");
+    alone.said("a first signal");
+    let (status, stderr) = alone.exited();
+    assert!(status.success(), "{status}; {stderr}");
 }
