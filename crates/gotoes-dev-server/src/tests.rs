@@ -123,7 +123,9 @@ fn unused_address() -> std::net::SocketAddr {
 }
 
 /// Waits until the routes on `address` answer a health check, which they
-/// do only once the signals are listened for (`serve`).
+/// do only once the signals are listened for (`serve`). They start and
+/// answer from memory in milliseconds; the 2 s bound stays below the 5 s
+/// at which nextest reports a test as slow.
 fn answering(address: std::net::SocketAddr) {
     use std::io::{Read, Write};
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -170,6 +172,10 @@ fn given_an_append_in_progress_at_a_signal_then_serve_then_close_waits_the_reque
         "POST /v1/events HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{\"aggregate"
     )
     .expect("part of the request is sent");
+    // Time for the server to accept the connection and read the request's
+    // head, which on loopback takes well under a millisecond, so that the
+    // append is in progress at the signal (as in the binary's own signal
+    // test, `tests/signals/cases.rs`).
     std::thread::sleep(Duration::from_millis(100));
 
     let signalled = Instant::now();
@@ -178,6 +184,8 @@ fn given_an_append_in_progress_at_a_signal_then_serve_then_close_waits_the_reque
         .status()
         .expect("kill runs");
     assert!(killed.success());
+    // Above the 3 s the runtime deadline would take if it were waited
+    // out, and below the 10 s at which nextest kills a test.
     let result = finished
         .recv_timeout(Duration::from_secs(5))
         .expect("serving and the close end");
@@ -185,6 +193,8 @@ fn given_an_append_in_progress_at_a_signal_then_serve_then_close_waits_the_reque
 
     assert_eq!(result, Ok(()));
     assert!(took >= Duration::from_millis(300), "{took:?}");
+    // Below the runtime deadline (3 s), with 1.7 s above the requests
+    // deadline for the shutdown's own steps, which take milliseconds.
     assert!(took < Duration::from_secs(2), "{took:?}");
     drop(append);
 }

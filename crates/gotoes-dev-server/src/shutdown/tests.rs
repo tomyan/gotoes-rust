@@ -20,9 +20,10 @@ use tokio::task::JoinHandle;
 
 use super::{Ended, serve_until_signal};
 
-/// How long a test waits for a step: the store is in memory, so this is
-/// far above the time taken and below the 5 s at which nextest reports a
-/// test as slow.
+/// How long a test waits for a step: the store is in memory, and the
+/// signal test's child process starts, answers a signal and exits in
+/// milliseconds, so this is far above the time taken and below the 5 s at
+/// which nextest reports a test as slow.
 const STEP: Duration = Duration::from_secs(2);
 
 /// A started memory store whose appends never finish, and which tells
@@ -227,7 +228,10 @@ fn signals_listened_for_alone() {
     println!("listening");
     assert_eq!(signals.blocking_recv(), Some(()));
     println!("a first signal");
-    std::thread::sleep(Duration::from_secs(3));
+    // Longer than the parent waits for the exit ([`STEP`]), so that a
+    // child that ignores the second signal is still running when the
+    // parent gives up, and does not exit by itself in time.
+    std::thread::sleep(STEP + Duration::from_secs(1));
 }
 
 /// The test binary run again as `signals_listened_for_alone`, killed when
@@ -261,10 +265,13 @@ impl Alone {
         Self { child, lines }
     }
 
-    /// Waits up to [`STEP`] for the child to write the line `text`.
+    /// Waits up to [`STEP`] in all for the child to write the line
+    /// `text`.
     fn said(&self, text: &str) {
+        let until = std::time::Instant::now() + STEP;
         loop {
-            match self.lines.recv_timeout(STEP) {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            match self.lines.recv_timeout(left) {
                 Ok(line) if line == text => return,
                 Ok(_) => {}
                 Err(error) => panic!("the child did not say {text:?}: {error}"),
@@ -272,9 +279,10 @@ impl Alone {
         }
     }
 
-    fn signal(&self) {
+    /// Sends `signal`, `INT` or `TERM`, to the child.
+    fn signal(&self, signal: &str) {
         let killed = std::process::Command::new("kill")
-            .args(["-TERM", &self.child.id().to_string()])
+            .args([&format!("-{signal}"), &self.child.id().to_string()])
             .status()
             .expect("kill runs");
         assert!(killed.success());
@@ -313,21 +321,35 @@ impl Drop for Alone {
     }
 }
 
-// New (slice T20; `reviews/H4/adversary.md` D7): a second signal exits the
-// process with status 1 when no serve future is being polled.
+// New (slice T20; `reviews/H4/adversary.md` D7, and `reviews/T20/
+// adversary.md` D7b and D7c): a second signal, of either kind after
+// either kind, exits the process with status 1 when no serve future is
+// being polled.
 #[test]
 fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() {
-    let mut alone = Alone::start();
-    alone.said("listening");
-    alone.signal();
-    alone.said("a first signal");
+    let pairs = [
+        ("TERM", "TERM"),
+        ("INT", "INT"),
+        ("TERM", "INT"),
+        ("INT", "TERM"),
+    ];
+    for (first, second) in pairs {
+        let mut alone = Alone::start();
+        alone.said("listening");
+        alone.signal(first);
+        alone.said("a first signal");
 
-    alone.signal();
+        alone.signal(second);
 
-    let (status, stderr) = alone.exited();
-    assert_eq!(status.code(), Some(1), "{status}; {stderr}");
-    assert!(
-        stderr.contains("gotoes-dev-server: a second signal: exiting at once"),
-        "{stderr}"
-    );
+        let (status, stderr) = alone.exited();
+        assert_eq!(
+            status.code(),
+            Some(1),
+            "{first} then {second}: {status}; {stderr}"
+        );
+        assert!(
+            stderr.contains("gotoes-dev-server: a second signal: exiting at once"),
+            "{first} then {second}: {stderr}"
+        );
+    }
 }
