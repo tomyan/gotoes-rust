@@ -228,6 +228,10 @@ fn signals_listened_for_alone() {
     println!("listening");
     assert_eq!(signals.blocking_recv(), Some(()));
     println!("a first signal");
+    // The binary drops the receiver once serving has ended, before its
+    // runtime shuts down; a second signal must still exit the process
+    // (`reviews/T20/adversary.md` D7l).
+    drop(signals);
     // Longer than the parent waits for the exit ([`STEP`]), so that a
     // child that ignores the second signal is still running when the
     // parent gives up, and does not exit by itself in time.
