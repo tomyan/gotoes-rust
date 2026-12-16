@@ -46,6 +46,21 @@ const REQUESTS_DEADLINE: Duration = StreamSettings::DEFAULT_WRITE_TIMEOUT.get();
 /// Kubernetes' default 30 s with [`REQUESTS_DEADLINE`].
 const RUNTIME_DEADLINE: Duration = Duration::from_secs(5);
 
+/// The shutdown's two deadlines, each named for the step it bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Deadlines {
+    /// How long the requests in progress at a signal may take to finish.
+    requests: Duration,
+    /// How long the serving runtime's shutdown may wait for blocking work.
+    runtime: Duration,
+}
+
+/// The binary's deadlines: [`REQUESTS_DEADLINE`] and [`RUNTIME_DEADLINE`].
+const DEADLINES: Deadlines = Deadlines {
+    requests: REQUESTS_DEADLINE,
+    runtime: RUNTIME_DEADLINE,
+};
+
 fn main() -> ExitCode {
     let address = match address::listen_address(std::env::args_os().skip(1)) {
         Ok(address) => address,
@@ -64,14 +79,27 @@ fn main() -> ExitCode {
     if let Err(error) = runtime.block_on(async { store.start() }) {
         return failed(&error.to_string());
     }
-    let ended = runtime.block_on(serve(&store, address, REQUESTS_DEADLINE));
-    match close_after(runtime, &store, ended, RUNTIME_DEADLINE) {
+    match serve_then_close(runtime, &store, address, DEADLINES) {
         Ok(()) => {
             report("gotoes-dev-server: shut down");
             ExitCode::SUCCESS
         }
         Err(message) => failed(&message),
     }
+}
+
+/// Serves the routes over `store` on `address` until a signal, waiting up
+/// to `deadlines.requests` for the requests in progress ([`serve`]); then
+/// shuts `runtime` down, waiting up to `deadlines.runtime`, and closes
+/// `store` ([`close_after`]).
+fn serve_then_close(
+    runtime: Runtime,
+    store: &Arc<MemoryStore>,
+    address: std::net::SocketAddr,
+    deadlines: Deadlines,
+) -> Result<(), String> {
+    let ended = runtime.block_on(serve(store, address, deadlines.requests));
+    close_after(runtime, store, ended, deadlines.runtime)
 }
 
 /// Shuts `runtime` down, waiting up to `deadline` for its blocking work,
