@@ -102,3 +102,89 @@ fn given_a_route_still_holding_the_store_then_close_after_drops_it_and_closes_th
         Err(gotoes_memorystore::StartError::Closed)
     ));
 }
+
+// New (slice T20; `reviews/H4/adversary.md` D8): the binary gives the
+// requests in progress 15 s and the runtime's shutdown 5 s.
+#[test]
+fn given_the_binary_then_requests_get_15_s_and_the_runtime_5_s() {
+    assert_eq!(
+        super::DEADLINES.requests,
+        std::time::Duration::from_secs(15)
+    );
+    assert_eq!(super::DEADLINES.runtime, std::time::Duration::from_secs(5));
+}
+
+/// A loopback address with a port no listener holds as this returns.
+fn unused_address() -> std::net::SocketAddr {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a loopback port")
+        .local_addr()
+        .expect("an address")
+}
+
+/// Waits until the routes on `address` answer a health check, which they
+/// do only once the signals are listened for (`serve`).
+fn answering(address: std::net::SocketAddr) {
+    use std::io::{Read, Write};
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < until {
+        if let Ok(mut socket) = std::net::TcpStream::connect(address) {
+            let request =
+                format!("GET /v1/health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+            let mut answer = String::new();
+            if socket.write_all(request.as_bytes()).is_ok()
+                && socket.read_to_string(&mut answer).is_ok()
+                && answer.starts_with("HTTP/1.1 ")
+            {
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the routes on {address} did not answer within 2 s");
+}
+
+// New (slice T20; `reviews/H4/adversary.md` D8): an append in progress at
+// the signal is waited for up to the requests deadline, and the runtime's
+// deadline is not waited out, since the routes start no blocking work.
+// The signal is sent to this test's own process, which nextest runs alone.
+#[test]
+fn given_an_append_in_progress_at_a_signal_then_serve_then_close_waits_the_requests_deadline() {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+    let address = unused_address();
+    let deadlines = super::Deadlines {
+        requests: Duration::from_millis(300),
+        runtime: Duration::from_secs(3),
+    };
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let store = Arc::new(MemoryStore::new());
+        let _ = done.send(super::serve_then_close(runtime, &store, address, deadlines));
+    });
+    answering(address);
+    let mut append = std::net::TcpStream::connect(address).expect("a connection");
+    write!(
+        append,
+        "POST /v1/events HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{\"aggregate"
+    )
+    .expect("part of the request is sent");
+    std::thread::sleep(Duration::from_millis(100));
+
+    let signalled = Instant::now();
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(killed.success());
+    let result = finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("serving and the close end");
+    let took = signalled.elapsed();
+
+    assert_eq!(result, Ok(()));
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    drop(append);
+}
