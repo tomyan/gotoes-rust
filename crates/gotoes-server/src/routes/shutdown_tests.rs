@@ -15,7 +15,9 @@ use http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use tokio::time::Instant;
 
-use super::authorised_support_tests::{Bearer, Denied, FeedOrigin, NoCarrier, OwnEvents, OwnScope};
+use super::authorised_support_tests::{
+    Bearer, Denied, FeedOrigin, NoCarrier, OwnEvents, OwnScope, Refusing,
+};
 use super::read_support_tests::{Reading, Wait};
 use super::support_tests::{Answer, post, quote, send_within};
 use crate::{CloseReason, Observation, ObservationKind, RequestLimits, Server};
@@ -415,6 +417,25 @@ async fn given_a_stream_whose_read_scope_is_being_resolved_when_streams_are_ende
     release.notify_one();
 
     let (status, _) = opening.await.expect("the request's task");
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+// New (slice T20; `reviews/T20/adversary.md` S6): a stream that arrives
+// after the shutdown from a caller whose read scope is refused is answered
+// 403 as before, not sent a 200.
+#[tokio::test]
+async fn given_streams_ended_when_a_stream_whose_read_scope_is_refused_arrives_then_it_is_403() {
+    let server = Server::new(started()).with_authorisation(
+        Bearer,
+        Refusing("the carrier may not read quotes"),
+        OwnScope,
+        FeedOrigin,
+    );
+    let router = server.clone().into_router();
+    server.end_streams_and_waits();
+
+    let (status, _) = open_as(&router, STREAM, Some("north")).await;
+
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
