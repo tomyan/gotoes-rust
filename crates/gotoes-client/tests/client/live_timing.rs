@@ -5,12 +5,12 @@
 use std::time::Duration;
 
 use gotoes::EventStore;
-
+use gotoes_client::Error;
 use http::StatusCode;
 
 use crate::live::{
-    EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, send, start,
-    stream_end,
+    EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, read_to_error,
+    send, start, stream_end,
 };
 use crate::support::{Piece, Server, Step, Within, event_object};
 
@@ -131,8 +131,12 @@ async fn given_reconnects_that_send_only_a_start_frame_then_each_waits_100_ms_ag
     assert_eq!(gaps(&server), [MS_100; 3]);
 }
 
+// Changed by founder decision 83: a reconnect that sends an event and no
+// start frame was read, and reset the wait; it is now a malformed
+// response, after which no connection is made.
 #[tokio::test(start_paused = true)]
-async fn given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_wait_is_100_ms() {
+async fn given_a_reconnect_that_sends_an_event_and_no_start_frame_then_no_further_connection_is_made()
+ {
     let server = Server::start(vec![
         connection(vec![start(0), event(1)]),
         connection(vec![event(2)]),
@@ -140,9 +144,9 @@ async fn given_a_reconnect_that_sends_an_event_and_no_start_frame_then_the_next_
     ])
     .await;
     let mut stream = open(&server).await;
-    assert_eq!(read_to_end(&mut stream).await, [1, 2, 3]);
-    // Without the reset by the event the second wait is 200 ms.
-    assert_eq!(gaps(&server), [MS_100; 2]);
+    let error = read_to_error(&mut stream, &[1]).await;
+    assert!(matches!(error, Error::Response(_)), "{error:?}");
+    assert_eq!(gaps(&server), [MS_100]);
 }
 
 #[tokio::test(start_paused = true)]

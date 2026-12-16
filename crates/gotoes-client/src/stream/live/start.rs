@@ -27,8 +27,11 @@ impl Live {
 
     /// Where the stream starts, as it stood when it opened: the start
     /// frame's `id` (`None` for 0 or an empty `id`); or, when the first
-    /// frame was not a start frame, the error read in its place, or a
-    /// malformed response.
+    /// frame was not a start frame, the error read in its place. Every
+    /// item read before a start frame is an error, an event frame among
+    /// them (founder decision 83), so the last arm is reached by no
+    /// response; it keeps the start an error whenever no start frame was
+    /// read.
     fn start(&self) -> Start {
         match (self.start, &self.pending) {
             (FirstStart::Read(id), _) => Ok(id.and_then(|id| Seq::try_from(id).ok())),
@@ -42,7 +45,7 @@ impl Live {
     /// What a start frame whose `id` is `id` gives the reader. A
     /// connection sends one start frame (section 7), so a second is a
     /// malformed response. Its `id` must be the last `id` received, which
-    /// after a reconnect that sent `Last-Event-ID` is that sequence
+    /// is the `Last-Event-ID` the connection's request sent, if any
     /// (section 7: the resumed stream starts after it). An empty `id`
     /// leaves the last `id` unset, so a reconnect before any event repeats
     /// the request as it was (founder decision 78).
@@ -51,17 +54,18 @@ impl Live {
             let problem = "a second start frame on one connection";
             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
         }
+        // The last id is set only when this connection's request sent it
+        // as Last-Event-ID: no event frame is read before the start frame.
         if let Some(last) = self.last_id
             && id != Some(last)
         {
-            let expected = if self.sent == Some(last) {
-                format!("the Last-Event-ID sent, {last}")
-            } else {
-                format!("the last id received, {last}")
-            };
             let problem = match id {
-                Some(id) => format!("a start frame whose id {id} is not {expected}"),
-                None => format!("a start frame with an empty id is not {expected}"),
+                Some(id) => {
+                    format!("a start frame whose id {id} is not the Last-Event-ID sent, {last}")
+                }
+                None => {
+                    format!("a start frame with an empty id is not the Last-Event-ID sent, {last}")
+                }
             };
             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
         }
@@ -73,5 +77,13 @@ impl Live {
         }
         self.delay = FIRST_WAIT;
         ControlFlow::Continue(())
+    }
+
+    /// An event frame read before the connection's start frame: a
+    /// malformed response, after which the client does not reconnect
+    /// (founder decision 83; `PROTOCOL.md` section 7).
+    pub(super) fn event_before_start(&self, data: &str) -> Step {
+        let problem = "an event frame before the connection's start frame";
+        ControlFlow::Break(Some(Err(self.malformed(problem, data))))
     }
 }

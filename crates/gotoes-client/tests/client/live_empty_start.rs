@@ -227,29 +227,6 @@ async fn given_a_second_start_frame_on_one_connection_then_it_is_a_response_erro
     }
 }
 
-// New: a start frame after an event on a reconnected connection must be
-// the last id received; the Last-Event-ID sent is no longer the last id,
-// so the error names the last id received.
-#[tokio::test(start_paused = true)]
-async fn given_a_start_frame_after_an_event_on_a_reconnect_that_is_not_the_last_id_then_it_names_the_last_id_received()
- {
-    let server = Server::start(vec![
-        connection(vec![start(0), event(3)]),
-        connection(vec![event(4), start(3), event(5), stream_end()]),
-    ])
-    .await;
-    let mut stream = open(&server).await;
-    let error = read_to_error(&mut stream, &[3, 4]).await;
-    assert!(matches!(error, Error::Response(_)), "{error:?}");
-    assert!(
-        error
-            .to_string()
-            .contains("a start frame whose id 3 is not the last id received, 4"),
-        "{error}"
-    );
-    assert_eq!(last_event_ids(&server), [None, Some("3".to_owned())]);
-}
-
 // New (slice T20; `reviews/B7/adversary.md` N2): a second start frame is
 // refused on a reconnected connection too, after a reconnect that sent no
 // Last-Event-ID and after one that sent it.
