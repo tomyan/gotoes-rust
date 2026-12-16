@@ -1,11 +1,14 @@
-Commit: a7e3dc98de50c40aec91cc399c95e77299a51b5a
+Commit: b8b9d06ee920cf8be5cb2bb4a1c53b10111a609a
 Verdict: pass
 
 Slice B8, base ec64ed49f91b338b553e3231affe551686352165. Go reference: /home/user/gotoes at d9c89c7. PROTOCOL.md: gotoes-meta a61a75a, section 7.
 
 Scope: `git diff BASE COMMIT -- crates/ MAPPING.md`. Test files changed: gotoes-client `tests/client/live_empty_start.rs`, `live_start.rs`, `live_timing.rs`; gotoes-dev-server `src/shutdown/tests.rs`; gotoes-postgres `cancel_tests.rs`, `not_ready_tests.rs`, `unreachable_tests.rs`. No other test file changed.
 
-Run: `CARGO_BUILD_JOBS=4 timeout 120 cargo nextest run -p gotoes-client -p gotoes-dev-server -p gotoes-postgres --all-targets` at the commit: 1223 tests run, 1223 passed (17.4 s).
+Round 2 at b8b9d06ee920cf8be5cb2bb4a1c53b10111a609a. Since round 1 (a7e3dc9), `git diff a7e3dc9 b8b9d06` changes only `crates/gotoes-client/tests/client/live_start.rs`, `crates/gotoes-dev-server/src/shutdown/tests.rs`, `TIDY.md` and `reviews/B8/`. No library source, no `gotoes-postgres` file and no `MAPPING.md` changed. So the Part 3 table and the round-1 findings below still hold.
+
+Run (round 1, at a7e3dc9): 1223 tests run, 1223 passed (17.4 s).
+Run (round 2, at b8b9d06): `CARGO_BUILD_JOBS=4 timeout 300 cargo nextest run -p gotoes-client -p gotoes-dev-server -p gotoes-postgres --all-targets`: 1225 tests run, 1225 passed (20.9 s). The two added tests are the new child `signals_dropped_alone` and the new test below.
 
 ## Part 3: ported Go tests whose cases now run at once (gotoes-postgres)
 
@@ -33,10 +36,23 @@ Run: `CARGO_BUILD_JOBS=4 timeout 120 cargo nextest run -p gotoes-client -p gotoe
 | `shutdown::tests::given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1` and its child `signals_listened_for_alone` | child now drops the receiver before waiting (D7l) | kept, stronger | Parent assertions unchanged; the child now also covers the second signal after the receiver is dropped, as the binary does. |
 | `shutdown::tests::given_a_signal_raised_as_soon_as_os_signals_returns_then_it_reaches_the_receiver` with child `signal_raised_alone` | new (D7f) | supported by the dev server's `os_signals` contract (reviews/T20/adversary.md D7f) | The child returns at once when `SIGNALS_ALONE` is unset, as the existing child does. |
 
+## Round 2 changes (a7e3dc9 to b8b9d06)
+
+| Test | Change | Status | Notes |
+|---|---|---|---|
+| `live_start::given_an_event_frame_before_the_first_start_frame_then_it_is_a_response_error_and_no_reconnect` | adds `assert_eq!(response.body(), event_object(1).as_bytes())` | kept, stronger | All earlier assertions are still there. Section 7 / TIDY.md item 1 says the body is the frame's `data`. This refuses adversary A5. |
+| `live_start::given_an_event_frame_before_the_start_frame_of_a_reconnect_then_it_is_a_response_error_and_no_reconnect` | cases now written as `(first, early, rest, seqs)`, with `second = [event(early)] ++ rest`; `matches!` replaced by `let Error::Response(response) = .. else panic!`; adds a body assertion | kept, stronger | Still four cases, and the inputs are the same as before: `[event(4), start(4)]`, `[event(4)]`, `[event(6), stream_end()]`, `[event(1), start(1)]`, with the same first connections and `seqs`. Still checks the variant, the message and two requests. Now also checks the body equals `event_object(early)`. |
+| `shutdown::tests::given_the_receiver_dropped_before_any_signal_when_two_come_then_the_process_exits_1` with child `signals_dropped_alone` | new | supported (reviews/B8/adversary.md D3; the dev server's signal contract, as the existing second-signal test) | No library source changed, so this tests behaviour the code already had. It asserts exit code 1 and the "a second signal: exiting at once" message, the same as the existing second-signal test. The child returns at once when `SIGNALS_ALONE` is unset, like the other children. |
+
+No test was removed or weakened in round 2.
+
 ## Rust tests asserting behaviour with no support
 
 None. The new client tests rest on PROTOCOL.md section 7 at a61a75a and founder decision 83 (TIDY.md item 6, MAPPING.md live stream row); the new shutdown test rests on reviews/T20/adversary.md D7f.
 
 ## Result
+
+Round 2: the changes since a7e3dc9 only add assertions and one test. Every round-1 finding still holds.
+
 
 Missing: none. Weakened: none. Every Go case of the three changed PostgreSQL tests (both `deadline` rows, all three `TestLiveOpen` rows, both `TestUnreachablePrimary` live cases) is still run with the same inputs and asserted as strongly as at the base. The removed and changed client tests are each covered by a new test or describe behaviour that decision 83 removed.

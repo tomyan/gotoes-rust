@@ -1,113 +1,105 @@
-Commit: a7e3dc98de50c40aec91cc399c95e77299a51b5a
+Commit: b8b9d06ee920cf8be5cb2bb4a1c53b10111a609a
 Verdict: pass
 
-Cold review of slice B8 (base ec64ed49f91b338b553e3231affe551686352165).
-Go reference gotoesdev/gotoes d9c89c7. Go has no client of PROTOCOL.md
-section 7 and no server binary, so the reference for behaviour is PROTOCOL.md
-section 7 at gotoes-meta a61a75a.
+Cold review of slice B8, confirm pass (base
+ec64ed49f91b338b553e3231affe551686352165). Go reference gotoesdev/gotoes
+d9c89c7, which has no client of PROTOCOL.md section 7 and no server
+binary, so the reference for behaviour is PROTOCOL.md section 7 at
+gotoes-meta a61a75a.
 
-## Gate
+## Round 1 (a7e3dc98de50c40aec91cc399c95e77299a51b5a): pass
 
-`CARGO_BUILD_JOBS=4 scripts/check full` at a7e3dc9 exited 0 on the first run
-("full gate passed"; cargo deny: advisories, bans, licences and sources ok).
+- Gate: `scripts/check full` exited 0.
+- Checked: the decision 83 guard (`Live::step`, `event_before_start`) on
+  the first connection and on every reconnect, with a scratch variant that
+  failed four tests. Removing the "last id received" branch and the `sent`
+  field, which could no longer be reached. Removing the wait reset from
+  `event()`, which changes no behaviour. The doc of `start()`'s last arm.
+  The MAPPING.md section 7 row notes. The D7l and D7f tests, each checked
+  against its variant. Using nix in place of libc, since
+  `unsafe_code = "forbid"` rules out `libc::raise`. The test-time changes,
+  which leave every assertion and deadline as it was.
+- Finding 1: the nix dev-dependency was recorded "for the founder to
+  note". PLAN.md decision 22 asks for the founder's approval of any added
+  dependency. Did not fail the slice.
+- Notes that changed no verdict: the times in commit 7199755's message
+  differ from the TIDY table (different runs). The message of
+  unreachable_tests.rs no longer names which start failed; the tuple it
+  prints shows which.
 
-## What was checked
+## Round 2 (a7e3dc9..b8b9d06)
 
-1. Decision 83 (a931e1e). `Live::step`
-   (crates/gotoes-client/src/stream/live.rs:217-220) sends an event frame
-   read while `started` is false to `event_before_start`
-   (crates/gotoes-client/src/stream/live/start.rs:82-88), which returns
-   `Error::Response`, status 200, with the frame's `data` as the body.
-   `started` is cleared by every `connect` (live.rs:176), so this applies on
-   the first connection and on every reconnect. Section 7 says the client
-   "treats as a malformed response, and does not reconnect after, an event
-   frame before the connection's start frame". The code matches it:
-   - While opening, `Break(Some(Err))` becomes `pending` and `opened()`
-     returns it, so `start()` returns the same error (start.rs:37-38). No
-     retry follows.
-   - After opening, `next()` returns the error and the reader stops, as it
-     does for every other malformed frame.
-   - I removed the guard line in a scratch worktree. Four client tests then
-     failed: the two new `live_start` tests, the changed first-frame case
-     and the changed `live_timing` test. With the guard in place they pass.
-2. Removing the "last id received" wording and the `sent` field. Before
-   `started` is set on a connection, only a start frame can change
-   `last_id`, and `connect` sends `last_id` as `Last-Event-ID`. So when a
-   start frame arrives, `last_id` always equals what that connection sent.
-   The removed branch therefore could no longer be reached. The claim in
-   the comment at start.rs:57-58 and in TIDY.md "2026-12-16, slice B8"
-   item 1(a) is true. The mismatch is still tested, with the remaining
-   wording, by
-   `given_a_resumed_start_frame_that_is_not_the_last_id_sent_then_it_is_a_response_error`
-   (tests/client/live.rs:404).
-3. Removing the wait reset from `event()`. `wait()` runs only between
-   connections, and every event that is yielded now follows that
-   connection's start frame, which sets `delay = FIRST_WAIT`
-   (start.rs:77). So the removal changes no behaviour. The doc of `step`
-   (live.rs:214-216) and the new MAPPING.md text ("after a connection that
-   sent a start frame", quoting section 7) are accurate.
-4. `start()`'s last arm (start.rs:39-41). While opening, a `Continue` with
-   the start still unread loops again, and every `Break(Some)` before a
-   start frame is an `Err`. So the arm is reached by no response, as its
-   doc now says.
-5. The MAPPING.md §7 row notes. Both changed sentences match the code. No
-   public item changed. I found no stale wording elsewhere: the
-   `QueryStream` rustdoc "Live streams" section names nothing that changed.
-6. D7l (11df9c7). I applied the variant
-   (`() = forward.closed() => return` in `listen_for_signals`'s
-   `select!`):
-   - with the test at a7e3dc9,
-     `given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1`
-     failed after 2.03 s;
-   - with the test file as it was before 11df9c7, all 27 tests passed.
+Commits: 57cd054 (round-1 reports), 5d540d1 (`test:`), b8b9d06 (`docs:`,
+TIDY.md). No library source, Cargo.toml, Cargo.lock or MAPPING.md
+changed. Only crates/gotoes-client/tests/client/live_start.rs,
+crates/gotoes-dev-server/src/shutdown/tests.rs, TIDY.md and reviews/
+changed.
 
-   The new `drop(signals)` copies the binary:
-   `serve_until_signal` (shutdown.rs:41) owns the receiver and drops it
-   when serving ends.
-7. D7f (a53cb51). I applied the variant (`drop(listening)` in place of
-   `listening.recv()...??` in `os_signals`, shutdown.rs:132-134).
-   `given_a_signal_raised_as_soon_as_os_signals_returns_then_it_reaches_the_receiver`
-   failed in 3 runs of 3, and the other 28 tests passed. It passes without
-   the variant. `raise` runs the handler on the calling thread before it
-   returns, so the test does close the window it names.
-8. nix in place of libc. The workspace sets `unsafe_code = "forbid"`
-   (Cargo.toml:32), and no `#[expect]` can lift a `forbid`. `libc::raise`
-   is `unsafe`, so the libc dependency the brief allowed cannot be used
-   without changing the gate. Spawning `kill` is slower than the window
-   (reviews/T20/adversary.md). nix 0.30, with default features off and
-   `signal` on, wraps `raise` as a safe function. It is a dev-dependency of
-   gotoes-dev-server only. It adds `nix` and `cfg_aliases` to Cargo.lock,
-   and `cargo deny` accepts it. The technical reason holds, and nix is the
-   smallest choice that keeps the workspace free of `unsafe`. See finding
-   1 for the approval.
-9. Test time (7199755). In each of the three tests the cases joined with
-   `tokio::join!` each use their own table, store, pool or proxy (and clock
-   in not_ready_tests.rs). Every assertion, deadline and window is
-   unchanged, and no case was dropped. TIDY.md lists the 20 slowest tests,
-   with a reason for each one left unchanged.
+### Gate
+
+`CARGO_BUILD_JOBS=4 scripts/check full` at b8b9d06: the first run exited
+1, only because the test run hit the 30 s budget ("FAILED: tests (31s)",
+137 tests killed by SIGTERM, with no other test failing). Another
+reviewer's cargo runs were going at the same time. The second run exited
+0 ("full gate passed"; cargo deny: advisories, bans, licences and sources
+ok).
+
+### Finding 1: fixed
+
+TIDY.md "2026-12-16, slice B8" item 2 now reads "founder: approval asked",
+cites PLAN.md decision 22 and this finding, and asks the founder to
+approve `nix` in place of `libc`. It also says what follows if the
+founder refuses: the D7f test is removed and D7f goes back to being a
+capped survivor. Merging still waits on that answer, which is the
+founder's to give and not this review's.
+
+### The new tests
+
+- A5 (live_start.rs:132 and :169). Both decision 83 tests now assert that
+  `response.body()` equals `event_object(n).as_bytes()`. `event(n)` sends
+  `data: {event_object(n)}`, and `event_before_start` passes the frame's
+  `data` as the body (start.rs:82-88). So the assertions hold at the slice
+  commit, and they would fail with the adversary's empty-body variant. In
+  the reconnect test the cases now name the early event's seq (`early`) and
+  build the second connection as `[event(early)] + rest`. All four cases
+  send the same frames as before (4, 4, 6, 1). The `matches!` check is now a
+  `let ... else` that still panics on any other error, so nothing is
+  loosened.
+- D3 (shutdown/tests.rs:261-279 and :416-433). The child
+  `signals_dropped_alone` drops the receiver that `os_signals` returns,
+  as `serve_until_signal` does when serving ends first. Then it sleeps
+  longer than the parent's 2 s wait, so only `process::exit(1)` from the
+  signal thread can end it with status 1 within the deadline. `os_signals`
+  returns only after `ready` is sent, after both signal streams exist
+  (shutdown.rs:118-135, 140-152), so "listening" is printed only once
+  both signals are being listened for. The test's comment says TERM and
+  INT "of different kinds" reach the thread "however close together they
+  arrive". That is true: each kind has its own Tokio `Signal`, and the
+  loop (shutdown.rs:153-163) takes one in its first pass and the other in
+  its second, so one signal cannot absorb the other. With the adversary's
+  variant (`return` when forwarding fails) the thread ends at the first
+  signal. Tokio's handler stays installed, so the second signal is ignored
+  and the child outlives the 2 s wait. The commit message reports that
+  failure in 3 runs of 3. The test asserts the exit code and the stderr
+  line. The child's comment follows the form of the other children, and
+  the test names its origin.
+- TIDY.md items 4 and 5. Item 4 matches reviews/B8/adversary.md (A5 and
+  D3 refused as described; D4 is class (c)). Item 5's statement about the
+  agent definitions is true: .claude/agents/test-adversary.md:10-15 asks
+  for a worktree and its own `CARGO_TARGET_DIR`, and cold-reviewer.md
+  does not.
+
+### The slice as a whole
+
+The library code and the public surface are the same as in round 1, so
+the round 1 checks still hold. The new tests use no new public item and
+no new dependency. No `#[expect]` was added beyond the
+`clippy::print_stdout` on the new child, whose reason (it tells its
+parent on standard output how far it has got) is true. I applied no
+variant this round and edited no source file.
 
 ## Findings
 
-1. A dependency the founder did not approve (Cargo.toml of
-   gotoes-dev-server, lines 30-33; TIDY.md "2026-12-16, slice B8" item 2).
-   - **What is wrong.** The brief allowed `libc`. PLAN.md decision 22 has
-     the lead ask the founder wherever work "adds a dependency". The slice
-     added `nix` (and with it `cfg_aliases`) and records it only "for the
-     founder to note".
-   - **Why it does not fail the slice.** The reason it gives is true (item
-     8 above). It changes no behaviour and no public API, and it states
-     nothing untrue.
-   - **Fix.** Before merge, word the TIDY.md item as a request for the
-     founder's approval of `nix` in place of `libc`, not a note. The other
-     choice is to get that approval before merging.
-
-No other finding. Two notes that change no verdict:
-
-- The times in commit 7199755's message (cancel 1.06 s, not-ready 0.73 s)
-  differ from TIDY.md's "After" column (1.11 s, 0.63 s). The message says
-  its figures come from three runs of the three tests, and the TIDY table
-  from three whole-suite runs, so both can be true.
-- In unreachable_tests.rs:216-217, a failure now reports "a stream did not
-  wait" with a tuple of three results, where before it was raised at the
-  failing start. The assertion is not loosened. The failing start can still
-  be read from the tuple's position.
+None that change behaviour, public API or the truth of a statement.
+Finding 1 is fixed as worded: approval is asked. The founder's answer is
+still needed before merge, as TIDY.md item 2 records.
