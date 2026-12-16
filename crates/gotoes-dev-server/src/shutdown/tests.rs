@@ -258,6 +258,26 @@ fn signal_raised_alone() {
     println!("a first signal");
 }
 
+// Not a case of its own: the child process that [`Alone`] runs for the
+// receiver dropped before any signal, with `SIGNALS_ALONE` set. Without
+// it, it returns at once. It drops the receiver as the binary does when
+// serving stops before any signal (`Ended::Failed`), then polls nothing;
+// a second signal must still exit it (`reviews/B8/adversary.md` D3).
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the child process tells its parent on standard output how far it is"
+)]
+fn signals_dropped_alone() {
+    if std::env::var_os(SIGNALS_ALONE).is_none() {
+        return;
+    }
+    drop(super::os_signals().expect("the signals are listened for"));
+    println!("listening");
+    // As in `signals_listened_for_alone`: longer than the parent waits.
+    std::thread::sleep(STEP + Duration::from_secs(1));
+}
+
 /// The test binary run again as one of the child processes above, killed
 /// when dropped.
 struct Alone {
@@ -391,4 +411,23 @@ fn given_a_signal_raised_as_soon_as_os_signals_returns_then_it_reaches_the_recei
     alone.said("a first signal");
     let (status, stderr) = alone.exited();
     assert!(status.success(), "{status}; {stderr}");
+}
+
+// New (slice B8; `reviews/B8/adversary.md` D3): with the receiver dropped
+// before any signal, as after serving stopped by itself, the signal
+// thread goes on: the second of two signals exits the process with
+// status 1. The two are of different kinds, so the thread receives both
+// however close together they arrive.
+#[test]
+fn given_the_receiver_dropped_before_any_signal_when_two_come_then_the_process_exits_1() {
+    let mut alone = Alone::start("signals_dropped_alone");
+    alone.said("listening");
+    alone.signal("TERM");
+    alone.signal("INT");
+    let (status, stderr) = alone.exited();
+    assert_eq!(status.code(), Some(1), "{status}; {stderr}");
+    assert!(
+        stderr.contains("gotoes-dev-server: a second signal: exiting at once"),
+        "{stderr}"
+    );
 }

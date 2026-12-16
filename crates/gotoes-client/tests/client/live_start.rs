@@ -11,7 +11,7 @@ use http::StatusCode;
 use crate::live::{connection, event, live, open, read_to_error, send, start, stream_end};
 use crate::query::{answering, line, query};
 use crate::seq;
-use crate::support::{Piece, Server, Step, Within, next_item};
+use crate::support::{Piece, Server, Step, Within, event_object, next_item};
 
 const FORBIDDEN: &str = r#"{"error":{"kind":"forbidden","message":"no read grant"}}"#;
 
@@ -129,6 +129,7 @@ async fn given_an_event_frame_before_the_first_start_frame_then_it_is_a_response
         assert_eq!(response.status(), StatusCode::OK);
         let problem = "an event frame before the connection's start frame";
         assert!(reported.to_string().contains(problem), "{reported}");
+        assert_eq!(response.body(), event_object(1).as_bytes());
         let item = read_to_error(&mut stream, &[]).await;
         assert_eq!(item.to_string(), reported.to_string());
         assert_eq!(server.received().len(), 1);
@@ -143,12 +144,14 @@ async fn given_an_event_frame_before_the_first_start_frame_then_it_is_a_response
 async fn given_an_event_frame_before_the_start_frame_of_a_reconnect_then_it_is_a_response_error_and_no_reconnect()
  {
     let cases = [
-        (vec![start(0), event(3)], vec![event(4), start(4)], vec![3]),
-        (vec![start(0), event(3)], vec![event(4)], vec![3]),
-        (vec![start(5)], vec![event(6), stream_end()], Vec::new()),
-        (vec![send("id:\n\n")], vec![event(1), start(1)], Vec::new()),
+        (vec![start(0), event(3)], 4, vec![start(4)], vec![3]),
+        (vec![start(0), event(3)], 4, Vec::new(), vec![3]),
+        (vec![start(5)], 6, vec![stream_end()], Vec::new()),
+        (vec![send("id:\n\n")], 1, vec![start(1)], Vec::new()),
     ];
-    for (first, second, seqs) in cases {
+    for (first, early, rest, seqs) in cases {
+        let mut second = vec![event(early)];
+        second.extend(rest);
         let server = Server::start(vec![
             connection(first),
             connection(second),
@@ -157,9 +160,13 @@ async fn given_an_event_frame_before_the_start_frame_of_a_reconnect_then_it_is_a
         .await;
         let mut stream = open(&server).await;
         let error = read_to_error(&mut stream, &seqs).await;
-        assert!(matches!(error, Error::Response(_)), "{error:?}");
+        let Error::Response(response) = &error else {
+            panic!("not a malformed response: {error:?}")
+        };
         let problem = "an event frame before the connection's start frame";
         assert!(error.to_string().contains(problem), "{error}");
+        // The body is the data of the event frame read before the start.
+        assert_eq!(response.body(), event_object(early).as_bytes());
         assert_eq!(server.received().len(), 2);
     }
 }
