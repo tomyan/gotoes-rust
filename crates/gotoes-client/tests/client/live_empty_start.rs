@@ -249,3 +249,35 @@ async fn given_a_start_frame_after_an_event_on_a_reconnect_that_is_not_the_last_
     );
     assert_eq!(last_event_ids(&server), [None, Some("3".to_owned())]);
 }
+
+// New (slice T20; `reviews/B7/adversary.md` N2): a second start frame is
+// refused on a reconnected connection too, after a reconnect that sent no
+// Last-Event-ID and after one that sent it.
+#[tokio::test(start_paused = true)]
+async fn given_a_second_start_frame_on_a_reconnected_connection_then_it_is_a_response_error() {
+    let cases = [
+        (
+            vec![empty_start()],
+            vec![empty_start(), start(7), event(9), stream_end()],
+            Vec::new(),
+        ),
+        (
+            vec![start(0), event(3)],
+            vec![start(3), start(3), event(9), stream_end()],
+            vec![3],
+        ),
+    ];
+    for (first, second, seqs) in cases {
+        let server = Server::start(vec![connection(first), connection(second)]).await;
+        let mut stream = open(&server).await;
+        let error = read_to_error(&mut stream, &seqs).await;
+        assert!(matches!(error, Error::Response(_)), "{error:?}");
+        assert!(
+            error
+                .to_string()
+                .contains("a second start frame on one connection"),
+            "{error}"
+        );
+        assert_eq!(server.received().len(), 2);
+    }
+}
