@@ -341,6 +341,10 @@ async fn given_a_stream_whose_caller_is_being_resolved_when_streams_are_ended_th
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     server.end_streams_and_waits();
+    // The request's task sees the shutdown before the resolver answers,
+    // so a route that raced resolution against it would answer first
+    // (slice T20; `reviews/H4/adversary.md` M2, M3 and M12).
+    tokio::time::sleep(Duration::from_millis(20)).await;
     release.notify_one();
 
     let (status, _) = opening.await.expect("the request's task");
@@ -364,6 +368,10 @@ async fn given_a_wait_whose_caller_is_being_resolved_when_waits_are_ended_then_i
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     server.end_streams_and_waits();
+    // The request's task sees the shutdown before the resolver answers,
+    // so a route that raced resolution against it would answer first
+    // (slice T20; `reviews/H4/adversary.md` M2, M3 and M12).
+    tokio::time::sleep(Duration::from_millis(20)).await;
     release.notify_one();
 
     let (status, _) = waiting.await.expect("the request's task");
@@ -400,6 +408,10 @@ async fn given_a_stream_whose_read_scope_is_being_resolved_when_streams_are_ende
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     server.end_streams_and_waits();
+    // The request's task sees the shutdown before the resolver answers,
+    // so a route that raced resolution against it would answer first
+    // (slice T20; `reviews/H4/adversary.md` M2, M3 and M12).
+    tokio::time::sleep(Duration::from_millis(20)).await;
     release.notify_one();
 
     let (status, _) = opening.await.expect("the request's task");
