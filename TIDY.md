@@ -1383,7 +1383,7 @@ Slice B7, the start frame with an empty `id` (founder decisions 78 and 79; `PROT
       `[start(0), event(3)]` then `[start(3), start(3), event(9),
       stream_end()]`, each expecting `Error::Response` containing "a second
       start frame on one connection", with 2 requests received.
-6. **An event frame before a connection's start frame (founder; `PROTOCOL.md` section 7; `reviews/B7/cold.md`, note at 6c5756d).** Section 7 puts the start frame before any event frame, but the client accepts an event frame first on any connection, since slice K2 (`MAPPING.md`, the client's live stream: "an event frame read before any start frame also completes it"); slice B7 does not change this, and its test of the "last id received" wording relies on it. Options: (a) as built; (b) an event frame before a connection's start frame is a malformed response. Recommended: decide with item 2.
+6. **An event frame before a connection's start frame (founder; `PROTOCOL.md` section 7; `reviews/B7/cold.md`, note at 6c5756d).** **Decided** by the founder on 2026-12-16, option (b) (`PLAN.md` decision 83); to be built. Section 7 puts the start frame before any event frame, but the client accepts an event frame first on any connection, since slice K2 (`MAPPING.md`, the client's live stream: "an event frame read before any start frame also completes it"); slice B7 does not change this, and its test of the "last id received" wording relies on it. Options: (a) as built; (b) an event frame before a connection's start frame is a malformed response. Recommended: decide with item 2.
 
 ## 2026-12-14, slice H4
 
