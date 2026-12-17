@@ -1,4 +1,4 @@
-Commit: 46d11b654895a84c5acbf78da067369ec22eebc0
+Commit: d9f47b2f43440ae5064ec497c5948af757acf1fb
 Verdict: pass
 
 # Fidelity review, slice T21 (second round)
@@ -8,6 +8,14 @@ checkout `/home/user/gotoes` at d9c89c7. Diff reviewed:
 `git diff 7311281 46d11b6 -- crates`. The first round reviewed 7f03090
 and failed on one weakened test. That test is now restored to full
 strength (below).
+
+Merge note: d9f47b2 merges origin/main (8d709ed and 31feff5, two docs
+commits for PLAN.md decision 87) into slice-T21 on top of c6d7a96, which
+added the confirm-round reviews. Outside `reviews/`,
+`git diff 46d11b6 d9f47b2 -- . ':!reviews'` changes only `PLAN.md`
+(+1 line) and `TIDY.md` (+5 lines). Nothing under `crates/` changed, so
+the tests and the variant runs at 46d11b6, recorded below, hold at
+d9f47b2 unchanged. I did not rebuild.
 
 The slice ports no Go behaviour. The kit's `assert_live_start` and
 `ForwardingStore` have no Go form (founder decisions 77 and 85;

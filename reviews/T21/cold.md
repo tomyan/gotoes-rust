@@ -1,5 +1,23 @@
-Commit: 46d11b654895a84c5acbf78da067369ec22eebc0
+Commit: d9f47b2f43440ae5064ec497c5948af757acf1fb
 Verdict: pass
+
+## The merge at d9f47b2
+
+d9f47b2 merges origin/main (decision 87) into slice-T21. Compared with
+46d11b6, the commit reviewed below, `git diff 46d11b6 d9f47b2 -- .
+':!reviews'` changes only two files:
+- `PLAN.md` gains decision 87;
+- `TIDY.md` gains "2026-12-17, slice T21" items 3 and 4: the adversary's
+  survivors, and this review's note on `serve.rs:3`.
+
+`git diff --quiet 46d11b6 d9f47b2 -- crates Cargo.toml Cargo.lock scripts
+MAPPING.md` reports no change, so the code and rows reviewed at 46d11b6 are
+unchanged. I did not rebuild: the full gate run at 46d11b6, below, applies
+to d9f47b2. Item 4 records the `serve.rs` line note, which is accurate:
+`serve.rs:3` is 115 columns. Item 3 lists tests to add later and changes no
+code.
+
+The review at 46d11b6 follows.
 
 Confirm pass of slice T21. The first pass, at 7f03090, failed on three
 findings. This pass covers `git diff 7f03090 46d11b6`:

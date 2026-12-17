@@ -1,7 +1,12 @@
-Commit: 46d11b654895a84c5acbf78da067369ec22eebc0
+Commit: d9f47b2f43440ae5064ec497c5948af757acf1fb
 Verdict: capped
 
 # Test adversary, slice T21, round 2 (the last)
+
+The mutants were run on 46d11b6. d9f47b2 merges origin/main into
+slice-T21: two docs commits (PLAN.md decision 87). `git diff 46d11b6
+d9f47b2 -- crates golden` is empty, so no code or test changed, and the
+findings below hold for d9f47b2.
 
 Base 7311281 (origin/main). Round 1 reviewed 7f03090. 46d11b6 answers its
 survivors with new tests in `src/forwarding/tests.rs`, new faults in
