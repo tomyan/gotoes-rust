@@ -17,7 +17,7 @@ use super::authorised_support_tests::{
     FeedOrigin, Granting, OwnMapped, OwnScope, REDACTED, Redacting, Refusing, authorised_router,
     own_router, send_as,
 };
-use super::stream::support_tests::Spy;
+use super::stream::support_tests::{Spy, Spying};
 use super::support_tests::Answer;
 use crate::authorisation::UNAUTHENTICATED;
 

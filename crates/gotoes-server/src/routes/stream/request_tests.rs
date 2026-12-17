@@ -7,7 +7,7 @@ use gotoes::{Delivery, Start};
 use http::{HeaderValue, StatusCode};
 
 use super::super::support_tests::seq;
-use super::support_tests::{Opened, Spy, encoded, open, router, stream};
+use super::support_tests::{Opened, Spy, Spying, encoded, open, router, stream};
 use crate::StreamSettings;
 
 /// Checks that `opened` is an error response of `kind` with status 400,

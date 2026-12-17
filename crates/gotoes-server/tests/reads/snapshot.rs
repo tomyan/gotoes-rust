@@ -58,7 +58,7 @@ async fn cheapest(mut snapshot: QueryStream) -> Result<EventParams<CheapestQuote
 
 #[tokio::test]
 async fn given_quotes_then_the_snapshot_append_reads_them_and_appends_the_summary() {
-    let store = Arc::new(Wrapped::new());
+    let store = Arc::new(Wrapped::default());
     let client = serve(&store).await;
     for (id, carrier, price) in [
         ("q1", "acme", "12.50"),
@@ -75,7 +75,7 @@ async fn given_quotes_then_the_snapshot_append_reads_them_and_appends_the_summar
         .unwrap();
 
     assert_eq!(appended, seq(4));
-    let stored = store.store.event_by_seq(seq(4)).await.unwrap();
+    let stored = store.store().event_by_seq(seq(4)).await.unwrap();
     assert_eq!(stored.metadata.schema_type, "cheapest_quote_v1");
     assert_eq!(stored.metadata.id, "cheapest-1");
     assert_eq!(stored.data.get(), r#"{"price":"11.00","through":3}"#);
@@ -83,7 +83,7 @@ async fn given_quotes_then_the_snapshot_append_reads_them_and_appends_the_summar
 
 #[tokio::test]
 async fn given_no_quotes_then_the_builders_error_comes_back_and_nothing_is_appended() {
-    let store = Arc::new(Wrapped::new());
+    let store = Arc::new(Wrapped::default());
     let client = serve(&store).await;
 
     let error = within(client.append_event_from_snapshot(delivery_1(), cheapest))
@@ -91,5 +91,5 @@ async fn given_no_quotes_then_the_builders_error_comes_back_and_nothing_is_appen
         .unwrap_err();
 
     assert!(matches!(error, SnapshotError::Build(NoQuotes)), "{error:?}");
-    assert!(store.store.event_by_seq(seq(1)).await.is_err());
+    assert!(store.store().event_by_seq(seq(1)).await.is_err());
 }

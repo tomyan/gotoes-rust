@@ -7,15 +7,16 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use gotoes::{
-    Delivery, Event, EventBatch, EventParams, EventStore, Filter, HealthReporter, Payload,
-    QueryOptions, Seq, StoreError, StoreErrorKind, StreamEvent,
+    Delivery, EventParams, EventStore, HealthReporter, Payload, QueryOptions, Seq, StoreError,
+    StoreErrorKind, StreamEvent,
 };
 use gotoes_client::Client;
-use gotoes_memorystore::{Error, MemoryStore, QueryStream};
+use gotoes_memorystore::MemoryStore;
 use gotoes_server::Server;
+use gotoes_testkit::{ForwardingStore, Method};
 use serde::Serialize;
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, Semaphore, oneshot};
+use tokio::sync::{Semaphore, oneshot};
 use tokio::task::JoinHandle;
 
 /// How long a test waits for an item, an answer or the serve future: the
@@ -37,68 +38,28 @@ fn quote(carrier: &'static str) -> EventParams<Quote> {
     EventParams::new("delivery", "delivery-1", Quote { carrier })
 }
 
-/// A started memory store whose appends wait at a gate until it is
-/// opened, whose waits do not end, and which tells when an append reaches
-/// the gate and when a wait begins.
-struct Gated {
-    store: MemoryStore,
-    gate: Semaphore,
-    reached: Notify,
-    waiting: Notify,
-}
-
-impl Gated {
-    fn new() -> Self {
-        let store = MemoryStore::new();
-        store.start().expect("the store starts");
-        Self {
-            store,
-            gate: Semaphore::new(0),
-            reached: Notify::new(),
-            waiting: Notify::new(),
-        }
-    }
-}
-
-impl EventStore for Gated {
-    type Error = Error;
-    type EventStream = QueryStream;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        params: EventParams<P>,
-    ) -> Result<Seq, Error> {
-        self.store.add_event(params).await
-    }
-
-    /// The server's append route appends a batch of one.
-    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.reached.notify_one();
-        let _permit = self.gate.acquire().await.expect("the gate is not closed");
-        self.store.add_event_batch(batch).await
-    }
-
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream {
-        self.store.query_events(filters, options).await
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.store.event_by_seq(seq).await
-    }
-
-    /// A wait that does not end, as a wait for a sequence not yet
-    /// appended does on a store that waits for it (the memory store
-    /// refuses one at once).
-    async fn wait_for_sequence(&self, _: Seq) -> Result<(), Error> {
-        self.waiting.notify_one();
-        std::future::pending().await
-    }
-}
-
-impl HealthReporter for Gated {
-    fn health(&self) -> gotoes::Health {
-        self.store.health()
-    }
+/// A started memory store (the kit's forwarding store) whose appends
+/// wait at the gate returned beside it until the test adds a permit, and
+/// whose waits do not end, as a wait for a sequence not yet appended does
+/// on a store that waits for it (the memory store refuses one at once).
+/// The server's append route appends a batch of one.
+fn gated() -> (Arc<ForwardingStore<MemoryStore>>, Arc<Semaphore>) {
+    let store = MemoryStore::new();
+    store.start().expect("the store starts");
+    let gate = Arc::new(Semaphore::new(0));
+    let held = Arc::clone(&gate);
+    let store = ForwardingStore::new(store)
+        .with_hold(Method::AddEventBatch, move || {
+            let gate = Arc::clone(&held);
+            async move {
+                gate.acquire()
+                    .await
+                    .expect("the gate is not closed")
+                    .forget();
+            }
+        })
+        .with_hold(Method::WaitForSequence, std::future::pending);
+    (Arc::new(store), gate)
 }
 
 /// A server being served with a graceful shutdown.
@@ -167,11 +128,11 @@ async fn within<T>(future: impl Future<Output = T>) -> T {
 #[tokio::test]
 async fn given_a_live_stream_when_its_server_shuts_down_then_the_client_resumes_on_a_second_server()
 {
-    let store = Arc::new(Gated::new());
+    let (store, _gate) = gated();
     let (listener, address) = loopback().await;
     let first = serve(&Server::new(Arc::clone(&store)), listener);
     store
-        .store
+        .store()
         .add_event(quote("north"))
         .await
         .expect("appended");
@@ -187,7 +148,7 @@ async fn given_a_live_stream_when_its_server_shuts_down_then_the_client_resumes_
     let listener = TcpListener::bind(address).await.expect("the same address");
     let _second = serve(&Server::new(Arc::clone(&store)), listener);
     store
-        .store
+        .store()
         .add_event(quote("south"))
         .await
         .expect("appended");
@@ -201,17 +162,21 @@ async fn given_a_live_stream_when_its_server_shuts_down_then_the_client_resumes_
 #[tokio::test]
 async fn given_an_append_and_a_wait_in_progress_when_the_server_shuts_down_then_the_wait_is_answered_and_the_append_completes_before_the_store_is_closed()
  {
-    let store = Arc::new(Gated::new());
+    let (store, gate) = gated();
     let (listener, address) = loopback().await;
     let server = Server::new(Arc::clone(&store));
     let serving = serve(&server, listener);
     let appending = tokio::spawn(async move { client(address).add_event(quote("north")).await });
-    within(store.reached.notified()).await;
+    store
+        .called_within(Method::AddEventBatch, 1, DEADLINE)
+        .await;
     let waiting = tokio::spawn(async move {
         let seq = Seq::try_from(99).expect("a sequence");
         client(address).wait_for_sequence(seq).await
     });
-    within(store.waiting.notified()).await;
+    store
+        .called_within(Method::WaitForSequence, 1, DEADLINE)
+        .await;
 
     serving.stop.send(()).expect("the server serves");
 
@@ -221,7 +186,7 @@ async fn given_an_append_and_a_wait_in_progress_when_the_server_shuts_down_then_
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!serving.served.is_finished(), "served before the append");
     assert!(!appending.is_finished(), "the append was ended");
-    store.gate.add_permits(1);
+    gate.add_permits(1);
     let appended = within(appending).await.expect("the append's task");
     assert_eq!(appended.expect("appended").get(), 1);
     within(serving.served)
@@ -230,5 +195,5 @@ async fn given_an_append_and_a_wait_in_progress_when_the_server_shuts_down_then_
         .expect("served");
     drop(server);
     assert_eq!(Arc::strong_count(&store), 1, "a route holds the store");
-    store.store.close();
+    store.store().close();
 }

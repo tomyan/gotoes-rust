@@ -8,12 +8,12 @@ use std::time::Duration;
 use gotoes::{EventStore, Seq, Start, StoreError, StoreErrorKind};
 use gotoes_server::StreamSettings;
 
-use crate::support::{Recorder, live, millis, next, next_seq, serve};
+use crate::support::{Recorded, Recorder, live, millis, next, next_seq, serve};
 
 #[tokio::test]
 async fn given_a_live_stream_then_the_client_reads_each_event_and_ends_at_to_sequence() {
     let store = Arc::new(Recorder::default());
-    store.store.start().expect("started");
+    store.store().start().expect("started");
     let client = serve(&store, StreamSettings::default()).await;
     store.quote("acme").await;
 
@@ -32,7 +32,7 @@ async fn given_a_live_stream_then_the_client_reads_each_event_and_ends_at_to_seq
 #[tokio::test]
 async fn given_the_server_closes_a_connection_then_the_client_resumes_after_the_last_event() {
     let store = Arc::new(Recorder::default());
-    store.store.start().expect("started");
+    store.store().start().expect("started");
     let settings = StreamSettings::default()
         .with_heartbeat(millis(50))
         .with_max_connection_duration(millis(200));
@@ -63,7 +63,7 @@ async fn given_the_server_closes_a_connection_then_the_client_resumes_after_the_
 #[tokio::test]
 async fn given_a_resume_at_to_sequence_then_the_client_reads_stream_end() {
     let store = Arc::new(Recorder::default());
-    store.store.start().expect("started");
+    store.store().start().expect("started");
     let settings = StreamSettings::default()
         .with_heartbeat(millis(50))
         .with_max_connection_duration(millis(150));
@@ -98,7 +98,7 @@ async fn given_an_unstarted_store_then_the_client_returns_gotoes_error_and_does_
 #[tokio::test]
 async fn given_heartbeats_then_an_idle_stream_is_not_reconnected() {
     let store = Arc::new(Recorder::default());
-    store.store.start().expect("started");
+    store.store().start().expect("started");
     let client = serve(&store, StreamSettings::default().with_heartbeat(millis(30))).await;
     let from_now = live(None).with_start(Start::Now);
 

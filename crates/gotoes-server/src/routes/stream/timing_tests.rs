@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::support_tests::{Paced, Spy, router, stream};
+use super::support_tests::{Paced, Spy, Spying, router, stream};
 use crate::{NonZeroDuration, StreamSettings};
 
 fn millis(value: u64) -> NonZeroDuration {

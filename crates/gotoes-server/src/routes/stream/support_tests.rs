@@ -3,8 +3,7 @@
 //! deadline, and the request's encoding.
 
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -15,6 +14,7 @@ use gotoes::{
     Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent,
 };
 use gotoes_memorystore::{Error, MemoryStore, QueryStream};
+use gotoes_testkit::{Call, ForwardingStore};
 use http::{HeaderMap, HeaderValue, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde::Serialize;
@@ -42,114 +42,62 @@ impl Payload for Quote {
 }
 
 /// A memory store that records the options of each query and counts the
-/// streams dropped.
-#[derive(Default)]
-pub(in crate::routes) struct Spy {
-    pub(in crate::routes) store: MemoryStore,
-    queries: Mutex<Vec<(Vec<Filter>, QueryOptions)>>,
-    dropped: Arc<AtomicUsize>,
+/// streams dropped: the kit's forwarding store.
+pub(in crate::routes) type Spy = ForwardingStore<MemoryStore>;
+
+/// What the tests read from a [`Spy`], and the quotes they append.
+pub(in crate::routes) trait Spying {
+    /// A spy over a started store.
+    fn started() -> Arc<Self>;
+
+    /// The options of each query made, in order.
+    fn queries(&self) -> Vec<QueryOptions>;
+
+    /// The filters of each query made, in order.
+    fn filters(&self) -> Vec<Vec<Filter>>;
+
+    /// How many of the streams the store gave have been dropped.
+    fn dropped(&self) -> usize;
+
+    /// Appends a quote of `carrier` for `owner`, and returns its sequence.
+    fn quote(&self, owner: &str, carrier: &'static str) -> impl Future<Output = Seq>;
 }
 
-impl Spy {
-    /// A spy over a started store.
-    pub(in crate::routes) fn started() -> Arc<Self> {
+impl Spying for Spy {
+    fn started() -> Arc<Self> {
         let spy = Self::default();
-        spy.store.start().expect("a new store starts");
+        spy.store().start().expect("a new store starts");
         Arc::new(spy)
     }
 
-    /// The options of each query made, in order.
-    pub(in crate::routes) fn queries(&self) -> Vec<QueryOptions> {
-        let queries = self.queries.lock().expect("not poisoned");
-        queries.iter().map(|(_, options)| options.clone()).collect()
+    fn queries(&self) -> Vec<QueryOptions> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::QueryEvents { options, .. } => Some(options),
+                _ => None,
+            })
+            .collect()
     }
 
-    /// The filters of each query made, in order.
-    pub(in crate::routes) fn filters(&self) -> Vec<Vec<Filter>> {
-        let queries = self.queries.lock().expect("not poisoned");
-        queries.iter().map(|(filters, _)| filters.clone()).collect()
+    fn filters(&self) -> Vec<Vec<Filter>> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::QueryEvents { filters, .. } => Some(filters),
+                _ => None,
+            })
+            .collect()
     }
 
-    /// How many of the streams the store gave have been dropped.
-    pub(in crate::routes) fn dropped(&self) -> usize {
-        self.dropped.load(Ordering::SeqCst)
+    fn dropped(&self) -> usize {
+        self.streams_dropped()
     }
 
-    /// Appends a quote of `carrier` for `owner`, and returns its sequence.
-    pub(in crate::routes) async fn quote(&self, owner: &str, carrier: &'static str) -> Seq {
+    async fn quote(&self, owner: &str, carrier: &'static str) -> Seq {
         let params =
             EventParams::new("delivery", "delivery-1", Quote { carrier }).with_owner(owner);
-        self.store.add_event(params).await.expect("appended")
-    }
-}
-
-/// A stream of the store that counts its drop.
-pub(in crate::routes) struct Spied {
-    inner: Pin<Box<QueryStream>>,
-    dropped: Arc<AtomicUsize>,
-}
-
-impl gotoes::LiveStart for Spied {
-    type Error = Error;
-
-    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        gotoes::LiveStart::start_after(self.inner.as_mut().get_mut()).await
-    }
-}
-
-impl Stream for Spied {
-    type Item = Result<StreamEvent, Error>;
-
-    fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.get_mut().inner.as_mut().poll_next(context)
-    }
-}
-
-impl Drop for Spied {
-    fn drop(&mut self) {
-        self.dropped.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-impl EventStore for Spy {
-    type Error = Error;
-    type EventStream = Spied;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        params: EventParams<P>,
-    ) -> Result<Seq, Error> {
-        self.store.add_event(params).await
-    }
-
-    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.store.add_event_batch(batch).await
-    }
-
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> Spied {
-        self.queries
-            .lock()
-            .expect("not poisoned")
-            .push((filters.clone(), options.clone()));
-        Spied {
-            inner: Box::pin(self.store.query_events(filters, options).await),
-            dropped: Arc::clone(&self.dropped),
-        }
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.store.event_by_seq(seq).await
-    }
-
-    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
-        self.store.wait_for_sequence(seq).await
-    }
-}
-
-impl gotoes::HealthReporter for Spy {
-    /// The memory store's health.
-    fn health(&self) -> gotoes::Health {
-        gotoes::HealthReporter::health(&self.store)
+        self.store().add_event(params).await.expect("appended")
     }
 }
 
