@@ -14,7 +14,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 
 use super::faulty_store_tests::FaultyError;
-use super::faulty_tests::{Dropped, Fault, Field};
+use super::faulty_tests::{Dropped, Fault, Field, NoSequenceStart};
 use crate::ManualClock;
 
 /// How long [`Fault::SlowDelivery`] holds each event: five times the 10 ms
@@ -41,7 +41,7 @@ pub(in crate::contract) struct FaultyStream {
     errored: bool,
     /// The event [`Fault::SlowDelivery`] holds until its sleep ends.
     slow: Option<(StreamEvent, Pin<Box<tokio::time::Sleep>>)>,
-    /// The query's start, for [`Fault::StartByTimeAtOne`].
+    /// The query's start, for [`Fault::StartAtOne`].
     start: Option<gotoes::Start>,
 }
 
@@ -74,16 +74,17 @@ impl FaultyStream {
         self
     }
 
-    /// Whether the query starts at a time, an interval or the latest of a
-    /// schema type.
-    const fn starts_by_time(&self) -> bool {
+    /// Whether the query starts as `start` names.
+    const fn starts_as(&self, start: NoSequenceStart) -> bool {
         matches!(
-            self.start,
-            Some(
-                gotoes::Start::Time(_)
-                    | gotoes::Start::Interval(_)
-                    | gotoes::Start::LatestOfSchemaType(_)
-            )
+            (start, &self.start),
+            (NoSequenceStart::Beginning, Some(gotoes::Start::Beginning))
+                | (NoSequenceStart::Time, Some(gotoes::Start::Time(_)))
+                | (NoSequenceStart::Interval, Some(gotoes::Start::Interval(_)))
+                | (
+                    NoSequenceStart::LatestOfSchemaType,
+                    Some(gotoes::Start::LatestOfSchemaType(_))
+                )
         )
     }
 
@@ -193,7 +194,7 @@ impl gotoes::LiveStart for FaultyStream {
         match (fault, start) {
             (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
             (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
-            (Fault::StartByTimeAtOne, Ok(None)) if self.starts_by_time() => at(1),
+            (Fault::StartAtOne(start), Ok(None)) if self.starts_as(start) => at(1),
             (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
             (Fault::NotStartedRetold, Err(error))
                 if error.kind() == StoreErrorKind::StoreNotStarted =>

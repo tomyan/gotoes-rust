@@ -23,6 +23,16 @@ pub(super) enum Field {
     Strings,
 }
 
+/// A start of a live query that reports no sequence on a store holding
+/// events: [`Fault::StartAtOne`] breaks one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoSequenceStart {
+    Beginning,
+    Time,
+    Interval,
+    LatestOfSchemaType,
+}
+
 /// The one way a [`Faulty`] store breaks the contracts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fault {
@@ -111,9 +121,10 @@ pub(super) enum Fault {
     /// A stream reports a start above sequence 2 as 2, as a store that
     /// clamps the start to its newest event would in the suite's case.
     StartAtMostTwo,
-    /// A stream that starts at a time, an interval or the latest of a
-    /// schema type reports sequence 1 for no start.
-    StartByTimeAtOne,
+    /// A stream whose query starts as given reports sequence 1 for no
+    /// start: one fault for each start, so that a case that leaves one
+    /// out is refused (adversary, slice T21, L2b and L2c).
+    StartAtOne(NoSequenceStart),
     /// A stream's refusal to report a start as not started has another
     /// text than the store's.
     NotStartedRetold,

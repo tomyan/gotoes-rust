@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::super::faulty_tests::Fault;
+use super::super::faulty_tests::{Fault, NoSequenceStart};
 use super::super::live_start;
 use super::{Plain, failure};
 
@@ -19,7 +19,11 @@ refused!(historical_refuses_another_kind: Plain(Fault::ErrorsAsOther), live_star
 refused!(historical_refuses_no_delivery: Plain(Fault::StopAfter(0)), live_start::historical);
 kept!(live_start_keeps_the_memory_store: Plain(Fault::Nothing), crate::assert_live_start);
 refused!(after_a_sequence_refuses_a_start_clamped_to_the_newest: Plain(Fault::StartAtMostTwo), live_start::after_a_sequence);
-refused!(starts_with_no_sequence_refuses_a_start_by_time: Plain(Fault::StartByTimeAtOne), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_time: Plain(Fault::StartAtOne(NoSequenceStart::Time)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_from_the_beginning: Plain(Fault::StartAtOne(NoSequenceStart::Beginning)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_interval: Plain(Fault::StartAtOne(NoSequenceStart::Interval)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_schema_type: Plain(Fault::StartAtOne(NoSequenceStart::LatestOfSchemaType)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPanics), live_start::starts_with_no_sequence);
 refused!(not_started_refuses_a_start_with_another_text: Plain(Fault::NotStartedRetold), live_start::not_started);
 refused!(not_started_refuses_a_refusal_that_is_not_polled: Plain(Fault::RefusalEndsStream), live_start::not_started);
 refused!(historical_refuses_another_text: Plain(Fault::NotSupportedRetold), live_start::historical);
@@ -40,7 +44,7 @@ fn live_start_runs_each_case() {
             "after a sequence reports that sequence",
         ),
         (
-            Fault::StartByTimeAtOne,
+            Fault::StartAtOne(NoSequenceStart::Interval),
             "a start by time, by schema type or from the first event reports no start",
         ),
         (
