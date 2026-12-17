@@ -458,3 +458,42 @@ async fn given_too_few_calls_then_called_within_fails_at_its_deadline() {
     let joined = ended.expect("the wait ended within its bound");
     assert!(joined.expect_err("the wait failed").is_panic());
 }
+
+/// On Tokio's paused clock: a wait for calls, a call made later than any
+/// fixed wait shorter than it would allow, and a wait that fails.
+const LONG_WAIT: Duration = Duration::from_secs(5);
+const LATE_CALL: Duration = Duration::from_secs(4);
+const FAILING_WAIT: Duration = Duration::from_secs(3);
+
+// New: a wait for calls lasts as long as it is given, not a fixed time
+// (adversary, slice T21, F6b and F6c). The times are Tokio's and exact.
+#[tokio::test(start_paused = true)]
+async fn given_a_call_made_late_within_a_long_wait_then_called_within_returns() {
+    let store = Arc::new(ForwardingStore::new(started()));
+    let caller = Arc::clone(&store);
+    let calling = tokio::spawn(async move {
+        tokio::time::sleep(LATE_CALL).await;
+        caller.add_event(quote("acme")).await.ok();
+    });
+    let began = tokio::time::Instant::now();
+    store.called_within(Method::AddEvent, 1, LONG_WAIT).await;
+    assert_eq!(began.elapsed(), LATE_CALL);
+    calling.await.expect("the task");
+}
+
+// New: a wait for calls not made fails when its own time has passed, not
+// before and not after (adversary, slice T21, F6b and F6c).
+#[tokio::test(start_paused = true)]
+async fn given_too_few_calls_then_called_within_fails_when_its_time_has_passed() {
+    let store = Arc::new(ForwardingStore::new(started()));
+    let waiting = Arc::clone(&store);
+    let began = tokio::time::Instant::now();
+    let waited = tokio::spawn(async move {
+        waiting
+            .called_within(Method::AddEvent, 1, FAILING_WAIT)
+            .await;
+    });
+    let joined = waited.await;
+    assert_eq!(began.elapsed(), FAILING_WAIT);
+    assert!(joined.expect_err("the wait failed").is_panic());
+}
