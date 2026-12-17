@@ -1,6 +1,7 @@
-//! Times as Go writes and reads them in the rows the store writes for
-//! itself: written in UTC in the `time.RFC3339Nano` layout, and read as
-//! `time.Time`'s JSON decoder reads an RFC 3339 string.
+//! Times as Go writes and reads them: in the rows the store writes for
+//! itself, written in UTC in the `time.RFC3339Nano` layout and read as
+//! `time.Time`'s JSON decoder reads an RFC 3339 string; and in the text of
+//! an error or a health detail, written in the `time.RFC3339` layout.
 
 use std::fmt;
 
@@ -52,6 +53,31 @@ pub(crate) fn format_utc(time: OffsetDateTime) -> Result<String, YearOutOfRange>
         utc.minute(),
         utc.second(),
     ))
+}
+
+/// `time` as Go's `time.RFC3339` layout writes it: to the second, with
+/// `Z` for UTC and the offset otherwise.
+pub(crate) fn format_rfc3339(time: OffsetDateTime) -> String {
+    let offset = time.offset();
+    let zone = if offset.is_utc() {
+        "Z".to_owned()
+    } else {
+        let sign = if offset.is_negative() { '-' } else { '+' };
+        format!(
+            "{sign}{:02}:{:02}",
+            offset.whole_hours().unsigned_abs(),
+            offset.minutes_past_hour().unsigned_abs()
+        )
+    };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone}",
+        time.year(),
+        u8::from(time.month()),
+        time.day(),
+        time.hour(),
+        time.minute(),
+        time.second(),
+    )
 }
 
 /// Parses an RFC 3339 time as Go's `time.Time` decodes one from JSON.
