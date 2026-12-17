@@ -384,3 +384,18 @@ async fn given_a_resumed_response_that_repeats_an_event_then_it_is_a_response_er
         "{error}"
     );
 }
+
+// Decision 87: a resumed `latest_n` query is not a snapshot at one instant;
+// with fewer than n stored, the events appended since make up the count.
+#[tokio::test(start_paused = true)]
+async fn given_latest_n_with_fewer_stored_when_cut_off_then_events_appended_since_make_up_the_count()
+ {
+    let server = Server::start(vec![response(&[1, 2], false), response(&[3, 4, 5], true)]).await;
+    let options = QueryOptions::default().with_start(Start::LatestN(count(5)));
+    let mut stream = open(&server, Vec::new(), options).await;
+    assert_eq!(read(&mut stream).await.expect("read"), [1, 2, 3, 4, 5]);
+    assert_eq!(
+        sent_options(&server)[1],
+        json!({"since_sequence": 2, "limit": 3})
+    );
+}
