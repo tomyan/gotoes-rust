@@ -1481,3 +1481,41 @@ Slice T21 took factoring review 12's lead entries 2, 4, 5, 6 and 9, finding 79's
    (b) L2b/L2c: `assert_live_start`'s no-sequence case passes without `Interval` or `LatestOfSchemaType`, since `Fault::StartByTimeAtOne` breaks the three starts at once. Needed: one fault per start (`Time`, `Interval`, `LatestOfSchemaType`), each refused by `live_start::starts_with_no_sequence` in `contract/fault_tests/live_start_tests.rs`.
    (c) L15: the suite's `with_two` passes without its `caught_up` wait. Needed: `refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPanics), live_start::starts_with_no_sequence)` in `contract/fault_tests/live_start_tests.rs`.
 4. **Left after the final review** (lead, tidy). `gotoes-server/tests/support/serve.rs:3` is 115 columns, a paragraph half reflowed by slice T21's last change (cold confirm note); reflow it with the next change to that file.
+
+## 2026-12-17, slice Q1
+
+Slice Q1 builds founder decision 87: a `limit` query option, and the client's resume of a historical query that was cut off. Its rows are in `MAPPING.md`, area A, "A `limit` on a query, and resuming a historical query (slice Q1)", with edits to the query-options rows of area A and the query-request rows of area B. They and the `PROTOCOL.md` text below are the founder's to approve before the slice lands.
+
+1. **The `PROTOCOL.md` text proposed** (founder; `PROTOCOL.md` is gotoesdev/gotoes-meta, branch `ccr-db1906cb-kak5qg`, at `a61a75a`). Decision 87 names section 5 for the option; section 5 is the batch append, and the options table is in section 6, so section 5 does not change and the option goes into section 6's table.
+
+   Section 6, the options table, a new last row:
+
+   > | `limit` | integer | none in Go: the most events the query yields, from 1 to 4294967295 |
+
+   Section 6, after "At most one of the start selectors ... with the store's message.", a new paragraph:
+
+   > `limit` may be set with any start selector, with `latest_n`, with `to_sequence` and on a live stream (section 7). The query yields, in sequence order, the first `limit` of the events its start, filters and `to_sequence` select, and then ends: with `latest_n` = n, the oldest `limit` of the latest n; with `to_sequence`, at whichever comes first. A `limit` below 1 or above 4294967295 is refused with 400 and kind `invalid_query_options`. On a server with authorisation, `limit` counts the events read with the caller's narrowed filters, before the read scope's filter/map, so a caller can receive fewer than `limit` while more matching events exist.
+
+   Section 6, the third bullet of **Response**, replaced:
+
+   > - A response that ends with neither line was cut off. A client must not treat the events received as the whole result. It may resume the query: it sends the request again with the same filters, `to_sequence`, `from_primary` and `at_least_sequence`, with `since_sequence` set to the sequence of the last event it received in place of the start selector and `latest_n`, and, when the query had `latest_n` = n or `limit` = m, with `limit` set to the smaller of them less the events it received; with neither, with no `limit`. A query resumed so yields each event once, and as many events in all as the original. A resumed `latest_n` query is not a snapshot at one instant: when fewer than n events were stored, events appended after the first response make up the count. A client that does not resume reports the cut-off as an error. A server that shuts down may cut off a response, or close a connection with no response, when the request has not finished within its shutdown deadline; an append so cut off may or may not have taken effect, and is retried safely only with its idempotency key.
+
+   Section 6, after the last paragraph ("A client's `QueryEvents` without `Stream` ..."), a new paragraph:
+
+   > The Rust client resumes a historical query that was cut off, that had no response, or that was answered with a 5xx status, waiting between attempts as section 7's client does (100 ms doubling to 5 s), for at most its retry deadline after the interruption, the waits and the deadline starting again after an attempt that yields an event. A query with `limit` or `latest_n` ends once it has received that many events, without reading further.
+
+   Section 7, **Resuming**, the first sentence replaced:
+
+   > A `Last-Event-ID` request header holding a sequence replaces every start selector and `latest_n` with `since_sequence` set to it, and keeps `to_sequence`, `limit` and the filters.
+
+   Section 7, the `gotoes.stream_end` bullet replaced:
+
+   > - `event: gotoes.stream_end` with `data: {}`, sent when the store's stream ends because `to_sequence` was reached or `limit` events were sent. The server then closes the connection.
+
+   Section 7, **Client**, after "On `gotoes.stream_end` it ends the stream.", a new sentence:
+
+   > When the query has `limit`, each reconnect sends `limit` set to the limit less the events the client has received, and the client ends the stream once it has received `limit` events.
+
+   Section 12, a new decision:
+
+   > - **Q1. A `limit` on a query, and resuming a cut-off historical query** (founder decision 87 of the Rust port, 2026-12-17). Section 6 gains `limit`, which applies to historical queries and live streams; a client may resume a historical response that was cut off, with `since_sequence` and the remaining `limit`. Neither is in Go at `d9c89c7`: a departure, reported to Go.
