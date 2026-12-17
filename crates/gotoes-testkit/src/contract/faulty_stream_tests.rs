@@ -152,14 +152,20 @@ impl FaultyStream {
     }
 }
 
-/// The memory store's start, unaltered by every fault.
+/// The memory store's start, altered only by the faults of the start.
 impl gotoes::LiveStart for FaultyStream {
     type Error = FaultyError;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, FaultyError> {
-        gotoes::LiveStart::start_after(&mut self.inner)
-            .await
-            .map_err(|error| FaultyError::new(error, self.fault))
+        let start = gotoes::LiveStart::start_after(&mut self.inner).await;
+        match (self.fault, start) {
+            (Fault::StartAboveByOne, Ok(start)) => {
+                let above = start.map_or(1, |seq| seq.get() + 1);
+                Ok(Some(gotoes::Seq::try_from(above).expect("a sequence")))
+            }
+            (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
+            (_, start) => start.map_err(|error| FaultyError::new(error, self.fault)),
+        }
     }
 }
 

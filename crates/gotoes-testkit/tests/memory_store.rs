@@ -45,6 +45,12 @@ async fn the_memory_store_keeps_the_tests_of_every_store_on_one_thread() {
     gotoes_testkit::assert_all_stores(&Memory).await;
 }
 
+// New (slice T21): the live start suite, which needs no second thread.
+#[tokio::test(flavor = "current_thread")]
+async fn the_memory_store_keeps_the_live_start_contract() {
+    gotoes_testkit::assert_live_start(&Memory).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_memory_store_keeps_the_start_position_contract() {
     gotoes_testkit::assert_start_position(&Memory).await;

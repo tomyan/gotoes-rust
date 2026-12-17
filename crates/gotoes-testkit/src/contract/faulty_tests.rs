@@ -96,6 +96,14 @@ pub(super) enum Fault {
     NamespaceReplaced,
     /// Every event read has the aggregate type `other`.
     AggregateTypeReplaced,
+    /// A stream reports its start one sequence above the store's, and
+    /// sequence 1 for no start.
+    StartAboveByOne,
+    /// A stream reports no start, whatever the store's.
+    StartAlwaysNone,
+    /// A stream that the store refuses to report a start for reports no
+    /// start.
+    StartNeverRefused,
     /// A stream yields an error before it ends.
     ErrorAtEnd,
     /// A stream yields an error after its first event, then goes on.
