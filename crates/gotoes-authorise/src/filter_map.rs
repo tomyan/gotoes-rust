@@ -14,7 +14,7 @@ use gotoes::{Event, EventMetadata};
 use serde_json::value::RawValue;
 
 pub use crate::adapters::{FilterMapFn, filter_map_fn};
-pub(crate) use error::FilterMapError;
+pub use error::FilterMapError;
 
 /// Leaves out, or replaces the data of, each event a read grant selects,
 /// after the store has read it.
@@ -148,31 +148,55 @@ impl<C: ?Sized + Sync> EventFilterMap<C> for NoFilterMap {
 
 /// Applies `filter_map` to one event read for `subscriber`: Go's
 /// `filterMapStream.apply`. The event delivered holds the metadata it was
-/// read with and the callback's data.
+/// read with and the callback's data; `None` when the callback leaves the
+/// event out.
+///
+/// A free function rather than a provided method of [`EventFilterMap`], so
+/// that no implementation can replace it and deliver changed metadata.
 ///
 /// # Errors
 ///
 /// [`FilterMapError`], holding the callback's error.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
-    )
+///
+/// # Examples
+///
+/// The quotes a carrier is shown, in the order they were read:
+///
+/// ```
+/// use gotoes::Event;
+/// use gotoes_authorise::{EventFilterMap, FilterMapError, filter_map_event};
+///
+/// async fn shown<M: EventFilterMap<str>>(
+///     filter_map: &M,
+///     carrier: &str,
+///     quotes: Vec<Event>,
+/// ) -> Result<Vec<Event>, FilterMapError<M::Error>> {
+///     let mut shown = Vec::new();
+///     for quote in quotes {
+///         shown.extend(filter_map_event(filter_map, carrier, quote).await?);
+///     }
+///     Ok(shown)
+/// }
+/// ```
+#[expect(
+    clippy::manual_async_fn,
+    reason = "the future's `Send` is part of the public signature, which `async fn` would leave to be inferred from the body"
 )]
-pub(crate) async fn filter_map_event<C, M>(
+pub fn filter_map_event<C, M>(
     filter_map: &M,
     subscriber: &C,
     event: Event,
-) -> Result<Option<Event>, FilterMapError<M::Error>>
+) -> impl Future<Output = Result<Option<Event>, FilterMapError<M::Error>>> + Send
 where
     C: ?Sized + Sync,
     M: EventFilterMap<C>,
 {
-    let Event { metadata, data } = event;
-    let mapped = filter_map
-        .filter_map(subscriber, &metadata, data)
-        .await
-        .map_err(FilterMapError)?;
-    Ok(mapped.map(|data| Event { metadata, data }))
+    async move {
+        let Event { metadata, data } = event;
+        let mapped = filter_map
+            .filter_map(subscriber, &metadata, data)
+            .await
+            .map_err(FilterMapError)?;
+        Ok(mapped.map(|data| Event { metadata, data }))
+    }
 }
