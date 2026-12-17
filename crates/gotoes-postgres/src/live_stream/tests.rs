@@ -1,12 +1,20 @@
 //! Tests of the live stream's parts that need no database. The stream
 //! itself is tested on a started store in `database_tests/live_tests/`.
 
-use gotoes::{EventKey, EventMetadata};
-use time::macros::datetime;
+use std::num::NonZeroU32;
+use std::sync::Arc;
 
-use super::{event_of, live_state};
+use gotoes::{EventKey, EventMetadata, Start};
+use time::macros::datetime;
+use tokio::sync::watch;
+
+use super::{LiveStream, event_of, live_state};
 use crate::buffer::event_buffer::BufferEntry;
+use crate::database_tests::{core_store, pool};
 use crate::fixture_tests::seq;
+use crate::ordered_reader::{OrderedReader, Selection};
+use crate::shared_reader::SharedReader;
+use crate::{Error, TableName};
 
 fn entry(data: &[u8]) -> BufferEntry {
     let key = EventKey {
@@ -60,4 +68,40 @@ fn a_buffered_payload_that_is_not_json_is_refused_naming_its_sequence() {
             "{refused}"
         );
     }
+}
+
+// No Go test: Go has no limit. A buffered entry that does not read is the
+// stream's error and is not counted against the limit; one that reads is
+// (adversary, slice Q1, N5). The stream is built on a store that has not
+// connected: delivering a buffered entry reads no table.
+#[test]
+fn a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit() {
+    let config: tokio_postgres::Config = "host=localhost user=quotes dbname=quotes"
+        .parse()
+        .expect("a configuration");
+    let table = TableName::try_from("carrier_quotes").expect("an accepted table name");
+    let store = core_store(pool(config.clone(), 1), config, table);
+    let selection = Selection {
+        filters: Vec::new(),
+        start: Start::Beginning,
+        to_seq: None,
+        at_least: None,
+        boundaries: None,
+        limit: NonZeroU32::new(1),
+    };
+    let (_close, closed) = watch::channel(false);
+    let shared = Arc::new(SharedReader::new(1 << 20));
+    let reader = OrderedReader::new(store.handle(), selection);
+    let mut stream = LiveStream::new(shared, reader, closed, None);
+
+    let refused = stream.deliver(entry(b"{\"carrier\""), 0);
+    assert!(matches!(refused, Err(Error::Read(_))), "{refused:?}");
+    assert!(
+        !stream.at_limit(),
+        "an entry that did not read is not counted"
+    );
+
+    let delivered = stream.deliver(entry(b"{}"), 0).expect("JSON");
+    assert_eq!(delivered.event.metadata.seq, seq(7));
+    assert!(stream.at_limit(), "an entry that read is counted");
 }
