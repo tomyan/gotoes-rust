@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gotoes::{EncodedPayload, Event, EventParams, Filter};
 use gotoes_authorise::{
     ClientFilters, EventFilterMap, OriginResolver, ReadScopeResolver, WriteIntent,
-    WriteScopeResolver,
+    WriteScopeResolver, filter_map_event,
 };
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use http::request::Parts;
@@ -30,7 +30,9 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// An error of an application's callback, kept as its source.
 pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// A filter/map's answer for one event.
+/// A filter/map's answer for one event. Its error is the
+/// [`FilterMapError`](gotoes_authorise::FilterMapError) of Go's text,
+/// boxed.
 pub(crate) type Answer = BoxFuture<Result<Option<Event>, BoxError>>;
 
 /// A read scope's filter/map, with the caller it was resolved for: what
@@ -163,13 +165,9 @@ where
                 .grant
                 .narrow(&asked)
                 .map_err(|error| refused(&error))?;
-            let filter_map = scope.filter_map.map(|filter_map| {
-                let scoped: Arc<dyn FilterMap> = Arc::new(Scoped {
-                    filter_map: Arc::new(filter_map),
-                    caller: Arc::clone(&self.caller),
-                });
-                scoped
-            });
+            let filter_map = scope
+                .filter_map
+                .map(|filter_map| scoped(filter_map, Arc::clone(&self.caller)));
             Ok(ReadAccess {
                 filters: effective.filters().to_vec(),
                 filter_map,
@@ -182,10 +180,7 @@ where
         params: EventParams<EncodedPayload>,
     ) -> Borrowing<'_, Result<EventParams<EncodedPayload>, ErrorBody>> {
         Box::pin(async move {
-            let mut intent = WriteIntent::new(&*params.aggregate_type, &*params.aggregate_id);
-            if let Some(namespace) = &params.namespace {
-                intent = intent.with_namespace(&**namespace);
-            }
+            let intent = WriteIntent::from_params(&params);
             let resolvers = &self.resolvers;
             let grant = resolvers
                 .write_scope
@@ -207,6 +202,19 @@ where
     }
 }
 
+/// `filter_map` with the `caller` it was resolved for, as the routes
+/// apply it to each event they read.
+pub(crate) fn scoped<M, C>(filter_map: M, caller: Arc<C>) -> Arc<dyn FilterMap>
+where
+    M: EventFilterMap<C> + 'static,
+    C: Send + Sync + 'static,
+{
+    Arc::new(Scoped {
+        filter_map: Arc::new(filter_map),
+        caller,
+    })
+}
+
 /// A scope's filter/map with the caller it was resolved for.
 struct Scoped<M, C> {
     filter_map: Arc<M>,
@@ -222,12 +230,9 @@ where
         let filter_map = Arc::clone(&self.filter_map);
         let caller = Arc::clone(&self.caller);
         Box::pin(async move {
-            let Event { metadata, data } = event;
-            let mapped = filter_map
-                .filter_map(&*caller, &metadata, data)
+            filter_map_event(&*filter_map, &*caller, event)
                 .await
-                .map_err(|error| -> BoxError { Box::new(error) })?;
-            Ok(mapped.map(|data| Event { metadata, data }))
+                .map_err(|failure| -> BoxError { Box::new(failure) })
         })
     }
 }

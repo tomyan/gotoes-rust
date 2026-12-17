@@ -46,7 +46,9 @@ mod support_tests;
 mod write_scope;
 
 pub use error::Error;
-pub use filter_map::{EventFilterMap, FilterMapFn, NoFilterMap, filter_map_fn};
+pub use filter_map::{
+    EventFilterMap, FilterMapError, FilterMapFn, NoFilterMap, filter_map_event, filter_map_fn,
+};
 pub use read_filters::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 pub use read_scope::ReadScope;
 pub use resolvers::{

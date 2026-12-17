@@ -79,7 +79,15 @@ src/error.rs: impl std::error::Error for Error {}
 src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ReadFilterError> for Error {
 src/error.rs: impl From<EmptyScope> for Error {
+src/filter_map/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/filter_map/error.rs: pub struct FilterMapError<E>(pub(crate) E);
+src/filter_map/error.rs: impl<E> FilterMapError<E> {
+src/filter_map/error.rs: #[must_use]
+src/filter_map/error.rs: pub fn into_inner(self) -> E {
+src/filter_map/error.rs: impl<E: fmt::Display> fmt::Display for FilterMapError<E> {
+src/filter_map/error.rs: impl<E: std::error::Error + 'static> std::error::Error for FilterMapError<E> {
 src/filter_map.rs: pub use crate::adapters::{FilterMapFn, filter_map_fn};
+src/filter_map.rs: pub use error::FilterMapError;
 src/filter_map.rs: pub trait EventFilterMap<C: ?Sized + Sync>: Send + Sync {
 src/filter_map.rs: type Error: std::error::Error + Send + Sync + 'static;
 src/filter_map.rs: fn filter_map(
@@ -102,22 +110,20 @@ src/filter_map.rs: let never = *self;
 src/filter_map.rs: async move { match never {} }
 src/filter_map.rs: }
 src/filter_map.rs: }
-src/filter_map.rs: #[cfg_attr(
-src/filter_map.rs: not(test),
-src/filter_map.rs: expect(
-src/filter_map.rs: dead_code,
-src/filter_map.rs: reason = "the authorised client, a later slice of area C, calls it; until then only its tests do. `FilterMapError` is used only here, so rustc does not report it either"
-src/filter_map.rs: )
+src/filter_map.rs: #[expect(
+src/filter_map.rs: clippy::manual_async_fn,
+src/filter_map.rs: reason = "the future's `Send` is part of the public signature, which `async fn` would leave to be inferred from the body"
 src/filter_map.rs: )]
-src/filter_map.rs: pub(crate) async fn filter_map_event<C, M>(
+src/filter_map.rs: pub fn filter_map_event<C, M>(
 src/filter_map.rs: filter_map: &M,
 src/filter_map.rs: subscriber: &C,
 src/filter_map.rs: event: Event,
-src/filter_map.rs: ) -> Result<Option<Event>, FilterMapError<M::Error>>
+src/filter_map.rs: ) -> impl Future<Output = Result<Option<Event>, FilterMapError<M::Error>>> + Send
 src/filter_map.rs: where
 src/filter_map.rs: C: ?Sized + Sync,
 src/filter_map.rs: M: EventFilterMap<C>,
 src/filter_map.rs: {
+src/filter_map.rs: async move {
 src/filter_map.rs: let Event { metadata, data } = event;
 src/filter_map.rs: let mapped = filter_map
 src/filter_map.rs: .filter_map(subscriber, &metadata, data)
@@ -125,8 +131,11 @@ src/filter_map.rs: .await
 src/filter_map.rs: .map_err(FilterMapError)?;
 src/filter_map.rs: Ok(mapped.map(|data| Event { metadata, data }))
 src/filter_map.rs: }
+src/filter_map.rs: }
 src/lib.rs: pub use error::Error;
-src/lib.rs: pub use filter_map::{EventFilterMap, FilterMapFn, NoFilterMap, filter_map_fn};
+src/lib.rs: pub use filter_map::{
+src/lib.rs: EventFilterMap, FilterMapError, FilterMapFn, NoFilterMap, filter_map_event, filter_map_fn,
+src/lib.rs: };
 src/lib.rs: pub use read_filters::{ClientFilters, FilterSource, ReadFilterError, ReadGrant, Selector};
 src/lib.rs: pub use read_scope::ReadScope;
 src/lib.rs: pub use resolvers::{
@@ -257,6 +266,8 @@ src/write_scope.rs: #[must_use]
 src/write_scope.rs: pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
 src/write_scope.rs: #[must_use]
 src/write_scope.rs: pub fn with_schema_type(mut self, schema_type: impl Into<String>) -> Self {
+src/write_scope.rs: #[must_use]
+src/write_scope.rs: pub fn from_params<P>(params: &EventParams<P>) -> Self {
 src/write_scope.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 src/write_scope.rs: pub struct WriteGrant {
 src/write_scope.rs: impl WriteGrant {

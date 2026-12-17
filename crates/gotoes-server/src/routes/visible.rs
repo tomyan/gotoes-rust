@@ -19,30 +19,17 @@ use crate::authorisation::{Answer, BoxError, FilterMap};
 #[cfg(test)]
 mod tests;
 
-/// The failure of a filter/map: Go's `event filter/map failed: %w`.
-#[derive(Debug)]
-pub(crate) struct FilterMapFailure(pub(crate) BoxError);
-
-impl fmt::Display for FilterMapFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "event filter/map failed: {}", self.0)
-    }
-}
-
-impl std::error::Error for FilterMapFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&*self.0)
-    }
-}
-
 /// An error of a read as the server serves it: the store's, or the
 /// filter/map's, whose kind is `Other` and so is answered `internal`.
 #[derive(Debug)]
 pub(crate) enum Served<E> {
     /// The store's error, answered as slice B1 answers it.
     Store(E),
-    /// The filter/map's error.
-    FilterMap(FilterMapFailure),
+    /// The filter/map's error: a boxed
+    /// [`FilterMapError`](gotoes_authorise::FilterMapError), whose text is
+    /// Go's `event filter/map failed: %w` and whose source is the
+    /// callback's error.
+    FilterMap(BoxError),
 }
 
 impl<E: StoreError + 'static> Served<E> {
@@ -58,7 +45,7 @@ impl<E: fmt::Display> fmt::Display for Served<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Store(error) => fmt::Display::fmt(error, formatter),
-            Self::FilterMap(failure) => fmt::Display::fmt(failure, formatter),
+            Self::FilterMap(failure) => fmt::Display::fmt(&**failure, formatter),
         }
     }
 }
@@ -225,9 +212,7 @@ impl<St> Visible<St> {
             Ok(None) => None,
             Err(error) => {
                 self.events = None;
-                Some(Poll::Ready(Some(Err(Served::FilterMap(FilterMapFailure(
-                    error,
-                ))))))
+                Some(Poll::Ready(Some(Err(Served::FilterMap(error)))))
             }
         }
     }

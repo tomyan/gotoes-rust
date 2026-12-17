@@ -3,6 +3,7 @@ EmptyOriginActor
 EmptyScope
 Error
 EventFilterMap
+FilterMapError
 FilterMapFn
 FilterSource
 NoFilterMap
@@ -18,6 +19,7 @@ WriteGrant
 WriteIntent
 WriteScopeFn
 WriteScopeResolver
+filter_map_event
 filter_map_fn
 origin_fn
 read_scope_fn

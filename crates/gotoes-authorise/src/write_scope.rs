@@ -79,14 +79,19 @@ impl WriteIntent {
     /// aggregate ID, with a namespace `Some("")` read as `None`, as Go
     /// hands the resolver `""` for both. Go's client never sets the schema
     /// type, so neither does this (`TIDY.md`, slice C2, item 1).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the authorised client, a later slice of area C, calls it; until then only its tests do"
-        )
-    )]
-    pub(crate) fn from_params<P>(params: &EventParams<P>) -> Self {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use gotoes::EventParams;
+    /// use gotoes_authorise::WriteIntent;
+    ///
+    /// let params = EventParams::new("delivery", "delivery-1", ()).with_namespace("");
+    /// let intent = WriteIntent::from_params(&params);
+    /// assert_eq!(intent, WriteIntent::new("delivery", "delivery-1"));
+    /// ```
+    #[must_use]
+    pub fn from_params<P>(params: &EventParams<P>) -> Self {
         Self {
             namespace: params.namespace.clone().and_then(non_empty),
             aggregate_type: params.aggregate_type.clone(),
