@@ -228,26 +228,72 @@ fn signals_listened_for_alone() {
     println!("listening");
     assert_eq!(signals.blocking_recv(), Some(()));
     println!("a first signal");
+    // The binary drops the receiver once serving has ended, before its
+    // runtime shuts down; a second signal must still exit the process
+    // (`reviews/T20/adversary.md` D7l).
+    drop(signals);
     // Longer than the parent waits for the exit ([`STEP`]), so that a
     // child that ignores the second signal is still running when the
     // parent gives up, and does not exit by itself in time.
     std::thread::sleep(STEP + Duration::from_secs(1));
 }
 
-/// The test binary run again as `signals_listened_for_alone`, killed when
-/// dropped.
+// Not a case of its own: the child process that [`Alone`] runs for the
+// signal raised at once, with `SIGNALS_ALONE` set. Without it, it returns
+// at once. It raises SIGTERM in its own process as soon as `os_signals`
+// returns, which must already be listening: the signal must reach the
+// receiver, not end the process.
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the child process tells its parent on standard output how far it is"
+)]
+fn signal_raised_alone() {
+    if std::env::var_os(SIGNALS_ALONE).is_none() {
+        return;
+    }
+    let mut signals = super::os_signals().expect("the signals are listened for");
+    nix::sys::signal::raise(nix::sys::signal::Signal::SIGTERM).expect("the signal is raised");
+    assert_eq!(signals.blocking_recv(), Some(()));
+    println!("a first signal");
+}
+
+// Not a case of its own: the child process that [`Alone`] runs for the
+// receiver dropped before any signal, with `SIGNALS_ALONE` set. Without
+// it, it returns at once. It drops the receiver as the binary does when
+// serving stops before any signal (`Ended::Failed`), then polls nothing;
+// a second signal must still exit it (`reviews/B8/adversary.md` D3).
+#[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the child process tells its parent on standard output how far it is"
+)]
+fn signals_dropped_alone() {
+    if std::env::var_os(SIGNALS_ALONE).is_none() {
+        return;
+    }
+    drop(super::os_signals().expect("the signals are listened for"));
+    println!("listening");
+    // As in `signals_listened_for_alone`: longer than the parent waits.
+    std::thread::sleep(STEP + Duration::from_secs(1));
+}
+
+/// The test binary run again as one of the child processes above, killed
+/// when dropped.
 struct Alone {
     child: std::process::Child,
     lines: std::sync::mpsc::Receiver<String>,
 }
 
 impl Alone {
-    fn start() -> Self {
+    /// The child process that runs the test function `child` of this
+    /// module.
+    fn start(child: &str) -> Self {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
         let name = module_path!()
             .split_once("::")
-            .map(|(_, path)| format!("{path}::signals_listened_for_alone"))
+            .map(|(_, path)| format!("{path}::{child}"))
             .expect("a module path below the crate");
         let mut child = Command::new(std::env::current_exe().expect("the test binary"))
             .args([name.as_str(), "--exact", "--nocapture"])
@@ -334,7 +380,7 @@ fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() 
         ("INT", "TERM"),
     ];
     for (first, second) in pairs {
-        let mut alone = Alone::start();
+        let mut alone = Alone::start("signals_listened_for_alone");
         alone.said("listening");
         alone.signal(first);
         alone.said("a first signal");
@@ -352,4 +398,36 @@ fn given_signals_with_no_serving_when_a_second_comes_then_the_process_exits_1() 
             "{first} then {second}: {stderr}"
         );
     }
+}
+
+// New (slice B8; `reviews/T20/adversary.md` D7f): `os_signals` returns
+// only once SIGINT and SIGTERM are listened for, so a signal raised the
+// moment it returns reaches the receiver and does not end the process.
+// The signal is raised in the child's own process: spawning `kill` would
+// take longer than the signal thread takes to listen.
+#[test]
+fn given_a_signal_raised_as_soon_as_os_signals_returns_then_it_reaches_the_receiver() {
+    let mut alone = Alone::start("signal_raised_alone");
+    alone.said("a first signal");
+    let (status, stderr) = alone.exited();
+    assert!(status.success(), "{status}; {stderr}");
+}
+
+// New (slice B8; `reviews/B8/adversary.md` D3): with the receiver dropped
+// before any signal, as after serving stopped by itself, the signal
+// thread goes on: the second of two signals exits the process with
+// status 1. The two are of different kinds, so the thread receives both
+// however close together they arrive.
+#[test]
+fn given_the_receiver_dropped_before_any_signal_when_two_come_then_the_process_exits_1() {
+    let mut alone = Alone::start("signals_dropped_alone");
+    alone.said("listening");
+    alone.signal("TERM");
+    alone.signal("INT");
+    let (status, stderr) = alone.exited();
+    assert_eq!(status.code(), Some(1), "{status}; {stderr}");
+    assert!(
+        stderr.contains("gotoes-dev-server: a second signal: exiting at once"),
+        "{stderr}"
+    );
 }

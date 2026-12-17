@@ -176,7 +176,7 @@ Each was made in a copy of the model, checked with TLC, and reverted. PENDING: n
 | 2 | The client accepts a second start frame on one connection. | In `OnStart`, drop `cstarted \/`. | `NoBadAccepted` in `BrokenServer.cfg`. |
 | 3 | The server closes the store before the streams at shutdown. | In `CloseStore`, drop `/\ ~Serving`. | `NoStoreClosed` in `Protocol.cfg`. |
 | 4 | A reconnect sends the id of an event not yet yielded: the last event the server wrote, which the drop lost. | In `Reconnect`, `req' = IF slast # None THEN slast ELSE lastId`. | `YieldsSelected` (a gap). |
-| 5 | The client accepts an event frame before the connection's start frame (what the Rust client does until the slice decision 83 calls for). | In `OnEvent`, drop `~cstarted \/`. | `NoBadAccepted` and `YieldsSelected` in `BrokenServer.cfg`. |
+| 5 | The client accepts an event frame before the connection's start frame (what the Rust client did from slice K2 until slice B8 built decision 83). | In `OnEvent`, drop `~cstarted \/`. | `NoBadAccepted` and `YieldsSelected` in `BrokenServer.cfg`. |
 | 6 | The server resumes after `Last-Event-ID + 1`. | In `Resolve`, `[after \|-> lei + 1, id \|-> lei]`. | `YieldsSelected` (a gap). |
 | 7 | A start frame does not reset the wait. | In `OnStart`, drop `/\ wait' = 0`. | `StartResetsWait`. |
 | 8 | The client reconnects after `gotoes.stream_end`. | In `OnEnd`, `cstate' = "waiting"`. | `EndEnds`. |

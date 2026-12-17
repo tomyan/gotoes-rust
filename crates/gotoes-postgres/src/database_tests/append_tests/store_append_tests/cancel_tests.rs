@@ -166,28 +166,35 @@ async fn given_a_call_blocked_on_a_lock_when_its_future_is_dropped_then_the_stat
 // Go: the `deadline` cases of
 // TestStoreCall_GivenAStatementBlockedOnALock_WhenTheContextEnds_ReturnsTheContextError.
 // The deadline is 1 s: the statement reaches the lock wait in
-// milliseconds, and the join fails the test if it never does.
+// milliseconds, and the join fails the test if it never does. The two
+// calls run at once, each on a table, store and pool of its own.
 #[tokio::test]
 async fn given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled()
  {
-    for call in [Call::AddEvent, Call::AddEventBatch] {
-        // Given
-        let (table, store, pool, holder) = locked_store("store_deadline_").await;
+    tokio::join!(
+        call_past_its_deadline(Call::AddEvent),
+        call_past_its_deadline(Call::AddEventBatch),
+    );
+}
 
-        // When the deadline passes while the statement waits on the lock
-        let (result, _) = tokio::join!(
-            tokio::time::timeout(Duration::from_secs(1), call.run(&store, "late")),
-            await_lock_wait(table.table.as_str()),
-        );
+/// The case of `call` in the test above.
+async fn call_past_its_deadline(call: Call) {
+    // Given
+    let (table, store, pool, holder) = locked_store("store_deadline_").await;
 
-        // Then
-        assert!(
-            result.is_err(),
-            "{call:?} returned before its deadline: {result:?}"
-        );
-        await_connection_discarded(&pool).await;
-        after_the_lock(&table, &store, &holder, call).await;
-    }
+    // When the deadline passes while the statement waits on the lock
+    let (result, _) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(1), call.run(&store, "late")),
+        await_lock_wait(table.table.as_str()),
+    );
+
+    // Then
+    assert!(
+        result.is_err(),
+        "{call:?} returned before its deadline: {result:?}"
+    );
+    await_connection_discarded(&pool).await;
+    after_the_lock(&table, &store, &holder, call).await;
 }
 
 // No Go test: lib/pq closes a connection only when a call's context ended

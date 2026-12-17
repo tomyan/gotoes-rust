@@ -129,41 +129,39 @@ async fn given_the_endpoint_up_and_the_reader_still_starting_then_the_stream_sta
 #[tokio::test]
 async fn given_a_started_store_whose_database_stops_replying_when_a_stream_is_opened_then_it_opens_at_once_and_delivers_from_its_bound()
  {
-    let cases: [(Start, &[&str]); 3] = [
-        (Start::Now, &["after"]),
-        (
+    // The three cases run at once, each on a proxy, table and store of
+    // its own.
+    tokio::join!(
+        opens_while_not_replying(Start::Now, &["after"]),
+        opens_while_not_replying(
             Start::LatestN(std::num::NonZeroU32::MIN),
             &["before", "after"],
         ),
-        (
+        opens_while_not_replying(
             Start::LatestOfSchemaType("quote_received_v1".to_owned()),
             &["before", "after"],
         ),
-    ];
-    for (start, want) in cases {
-        let proxied = Proxied::started(Mode::Forward).await;
-        let before = proxied.table.append("before").await;
-        let passed = super::polled(|| {
-            let watermark = proxied.store.buffer_stats()?.watermark;
-            (watermark >= Some(before)).then_some(())
-        })
-        .await;
-        assert!(passed.is_some(), "the reader passed the event");
-        proxied.proxy.freeze_replies();
-        let opened = tokio::time::timeout(
-            Duration::from_secs(2),
-            proxied.store.query_events(Vec::new(), live(start)),
-        )
-        .await;
-        let mut stream = opened.expect("the stream opens without waiting for the database");
-        // Three polls: the reader is now waiting on a reply.
-        tokio::time::sleep(WINDOW).await;
-        proxied.proxy.drop_connections();
-        proxied.proxy.forward_again();
-        super::advance_back_off(&proxied.clock, 1).await;
-        proxied.table.append("after").await;
-        delivers(&mut stream, want).await;
-    }
+    );
+}
+
+/// A case of the test above: a stream from `start` opened while the
+/// database does not reply delivers `want`.
+async fn opens_while_not_replying(start: Start, want: &[&str]) {
+    let proxied = passed_before().await;
+    proxied.proxy.freeze_replies();
+    let opened = tokio::time::timeout(
+        Duration::from_secs(2),
+        proxied.store.query_events(Vec::new(), live(start)),
+    )
+    .await;
+    let mut stream = opened.expect("the stream opens without waiting for the database");
+    // Three polls: the reader is now waiting on a reply.
+    tokio::time::sleep(WINDOW).await;
+    proxied.proxy.drop_connections();
+    proxied.proxy.forward_again();
+    super::advance_back_off(&proxied.clock, 1).await;
+    proxied.table.append("after").await;
+    delivers(&mut stream, want).await;
 }
 
 // Go: awaitReader (`live_stream.go`), which Go's tests reach only through
@@ -196,4 +194,17 @@ async fn given_the_readers_deferred_start_waiting_for_its_listen_connection_then
         "the deferred start opens its LISTEN connection"
     );
     assert!(quiet(&mut stream).await, "a stream read a reader not ready");
+}
+
+/// A started store whose reader has passed the event `before`.
+async fn passed_before() -> Proxied {
+    let proxied = Proxied::started(Mode::Forward).await;
+    let before = proxied.table.append("before").await;
+    let passed = super::polled(|| {
+        let watermark = proxied.store.buffer_stats()?.watermark;
+        (watermark >= Some(before)).then_some(())
+    })
+    .await;
+    assert!(passed.is_some(), "the reader passed the event");
+    proxied
 }

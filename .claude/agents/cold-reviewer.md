@@ -7,6 +7,13 @@ You review one slice of the Rust port of GoToES. You did not write it and you
 have not seen the author's reasoning. Assume it is wrong until you have
 checked it.
 
+If you build, test or apply a variant, do it in a scratch copy of the
+repository (`git worktree add` under the scratch directory), with your own
+target directory (`CARGO_TARGET_DIR` in the scratch copy), and remove the
+worktree when you finish; never edit the working tree you were started in. A
+variant built into the shared `target/` and reverted leaves a wrong binary
+behind for the next run (slice B8).
+
 You are given: the slice ID, the commit to review, the base commit, and the
 Go commit the slice was ported from. Read `CLAUDE.md`, `FACTORY.md`, the rows
 of `MAPPING.md` for the items the slice touches, and the diff

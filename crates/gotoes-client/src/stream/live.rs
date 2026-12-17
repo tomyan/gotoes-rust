@@ -56,8 +56,6 @@ pub(crate) struct Live {
     pending: Option<Item>,
     /// The first start frame received.
     start: FirstStart,
-    /// The `Last-Event-ID` the open connection's request sent.
-    sent: Option<i64>,
     /// Whether the open connection has sent its start frame.
     started: bool,
 }
@@ -75,7 +73,6 @@ impl Live {
             delay: FIRST_WAIT,
             pending: None,
             start: FirstStart::Unread,
-            sent: None,
             started: false,
         }
     }
@@ -176,7 +173,6 @@ impl Live {
     /// A new connection, sending the last `id` received as
     /// `Last-Event-ID`.
     async fn connect(&mut self) -> Result<Connection, Interruption> {
-        self.sent = self.last_id;
         self.started = false;
         if let Some(id) = self.last_id {
             self.request.headers.insert(
@@ -215,11 +211,13 @@ impl Live {
         Err(interruption(refusal(&self.route, &answer)))
     }
 
-    /// What `frame` gives the reader. A frame with an `id` resets the wait
-    /// before the next connection.
+    /// What `frame` gives the reader. A start frame resets the wait
+    /// before the next connection (section 7); an event frame comes after
+    /// one, so it needs no reset of its own.
     fn step(&mut self, frame: Frame) -> Step {
         match frame {
             Frame::Start(id) => self.start_frame(id),
+            Frame::Event { data, .. } if !self.started => self.event_before_start(&data),
             Frame::Event { id, event, data } => {
                 ControlFlow::Break(Some(self.event(&id, &event, &data)))
             }
@@ -262,7 +260,6 @@ impl Live {
             return Err(self.malformed(problem, data));
         }
         self.last_id = Some(seq.get());
-        self.delay = FIRST_WAIT;
         Ok(stream_event(event))
     }
 
