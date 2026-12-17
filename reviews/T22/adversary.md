@@ -1,123 +1,104 @@
-Commit: b7ff1bfbc0fce6eaff0d8b18e2cf93f6b908731d
-Verdict: fail
+Commit: e74732dba0b7feb91b2efca7480ff0bcd258f04f
+Verdict: capped
 
-# Adversary review, slice T22, round 1
+# Adversary review, slice T22, round 2
 
 Base d532fd89833aa80a80465ff96efaaa231e9c66da. Each attempt was applied
 in a scratch worktree, with its own `CARGO_TARGET_DIR`, and
 `cargo nextest run` run on the crate concerned (`gotoes-testkit`,
-`gotoes-client`, `gotoes-postgres` or `gotoes-authorise`). The unchanged
-commit passes all 1618 tests of the four crates.
+`gotoes-client`, `gotoes-postgres` or `gotoes-authorise`; for W1 also
+`gotoes-server` and `gotoes-dev-server`). The unchanged commit passes
+all tests of the four crates: 276, 241, 983 and 119.
 
-Five wrong implementations of class (a) or (b) passed: F1/F6 (one
-variant, two floors), L3, L4 and P3. Each slice survivor the slice set
-out to refuse (T21 F6b/F6c, L2b/L2c, L15; Q1 N2, N5; C4 attempt 11) is
-now refused.
+Every round-1 survivor of class (a) or (b) is now refused: F1 and F6,
+L3, L4 and P3. The class (c) survivor L7 is refused too. Four new
+variants of class (a) passed: W1 in `called_within`, and L8, L9 and L10
+in `with_two` and `starts_with_no_sequence`. This is round 2, so the
+verdict is `capped`.
+
+## Round-1 survivors
+
+| Variant | Now |
+|---|---|
+| F1: `called_within` waits at least 500 ms | refused by `forwarding::tests::given_too_few_calls_then_called_within_fails_when_its_time_has_passed` |
+| F6: `called_within` waits at least 100 ms | refused by the same test |
+| L3: `with_two` calls `caught_up` before its appends | refused by `contract::fault_tests::live_start_tests::starts_with_no_sequence_refuses_the_readers_position` |
+| L4: `with_two` appends nothing | refused by the same test |
+| L7 (class (c)): the case accepts any start but sequence 1 | refused by the same test |
+| P3: a payload that does not read does not end the stream | refused by `live_stream::tests::a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit` |
+| F5 (bound): `called_within` caps its wait at 30 s | still passes; listed below |
 
 ## `ForwardingStore::called_within` (`gotoes-testkit/src/forwarding.rs`)
 
-### F1. A floor of 500 ms on the wait (passed: class (a))
+### W1. The count must be reached exactly, not at least (passed: class (a))
 
 ```diff
 -        let reached = tokio::time::timeout(within, receiver.wait_for(|calls| made(calls) >= count));
-+        let reached = tokio::time::timeout(within.max(Duration::from_millis(500)), receiver.wait_for(|calls| made(calls) >= count));
++        let reached = tokio::time::timeout(within, receiver.wait_for(|calls| made(calls) == count));
 ```
 
-No test caught it (275 of 275 passed). The two new paused-clock cases use
-3 s and 5 s, both above the floor; the one case with a short wait
-(`given_too_few_calls_then_called_within_fails_at_its_deadline`, 50 ms)
-allows 2 s to fail, and the panic text still names `within`.
+No test caught it: 276 of 276 in `gotoes-testkit`, 345 of 345 in
+`gotoes-server`, 30 of 30 in `gotoes-dev-server` passed. Every test
+waits for a count that is reached exactly, never one already passed.
+Class (a): `==` for `>=` is a comparison slip an author can make without
+meaning to. The doc says "returns once `count` calls of `method` have
+been recorded". Under W1 a caller's
+`called_within(Method::AddEvent, 1, within)` panics when two calls have
+already been made, or when two arrive between two wakes of the watch
+receiver, which skip the value 1. A server test that waits for one
+`AddEventBatch` after a retry has made two would fail.
 
-### F6. A floor of 100 ms on the wait (passed: class (a))
+Test needed: in `gotoes-testkit/src/forwarding/tests.rs`, a case that
+makes three `add_event` calls and then waits for fewer, for example
+`store.called_within(Method::AddEvent, 2, Duration::ZERO).await`, which
+must return.
 
-Same diff as F1 with `Duration::from_millis(100)`. No test caught it.
+### W2. Sleeps for the whole wait, then checks the count once (caught)
 
-F1 and F6 are one variant: any floor below about 2 s passes. Class (a):
-an author can add a floor to avoid timing failures on a slow machine
-without meaning to break anything, and it does not single out a tested
-value. It changes the result for waits that callers do send: a caller's
-`called_within(method, 1, Duration::from_millis(50))` passes when the
-call comes at 400 ms, and fails later than it was given. The kit's own
-tests and `gotoes-dev-server`'s (`STEP`) use short waits.
+`tokio::time::sleep(within)` and then one comparison, in place of the
+`timeout` over `wait_for`. Caught by
+`forwarding::tests::given_a_call_made_late_within_a_long_wait_then_called_within_returns`.
 
-Test needed: in `gotoes-testkit/src/forwarding/tests.rs`, a paused-clock
-case where a wait for a call not made fails after exactly a short time,
-for example `WINDOW` (50 ms): `assert_eq!(began.elapsed(), WINDOW)`.
-Running `given_too_few_calls_then_called_within_fails_when_its_time_has_passed`
-over `[WINDOW, FAILING_WAIT]` does it.
+### W3. Checks the count every 10 ms (caught)
 
-### F2. Counts calls of every method (caught)
+A loop of `tokio::time::sleep(Duration::from_millis(10))` within the
+timeout, in place of `wait_for`. Caught by the same test, which checks
+that the wait returns when the call is made.
 
-`.filter(|call| call.method() == method).count()` replaced by `.len()`.
-Caught by `forwarding::tests::given_too_few_calls_then_called_within_fails`
-and `given_calls_made_later_then_called_within_returns_once_the_count_is_reached`.
-
-### F3. Waits for one call more than asked (caught)
-
-`made(calls) >= count` replaced by `made(calls) > count`. Caught by five
-tests, the new `given_a_call_made_late_within_a_long_wait_then_called_within_returns`
-among them.
-
-### F4. Ignores the count (caught)
-
-`made(calls) >= count` replaced by `made(calls) >= 1`. Caught by
-`given_too_few_calls_then_called_within_fails` and
-`given_calls_made_later_then_called_within_returns_once_the_count_is_reached`.
-
-### F5. A ceiling of 30 s on the wait (passed: bound beyond every size used)
+### W4. A floor of 20 ms on the wait (passed: bound beyond every size used)
 
 ```diff
 -        let reached = tokio::time::timeout(within, receiver.wait_for(|calls| made(calls) >= count));
-+        let reached = tokio::time::timeout(within.min(Duration::from_secs(30)), receiver.wait_for(|calls| made(calls) >= count));
++        let reached = tokio::time::timeout(within.max(Duration::from_millis(20)), receiver.wait_for(|calls| made(calls) >= count));
 ```
 
-No test caught it. The tests cover waits from 0 to 5 s, so this is a
-bound beyond every size the tests use and does not fail the slice
-(listed below).
+No test caught it. The failing-wait case runs over 50 ms and 3 s, so
+any floor below 50 ms passes. The floor is below every failing wait the
+tests use, and the case covers two sizes, so it does not fail the slice
+(listed below). A floor of 100 ms or 500 ms is now refused.
 
 ## The live-start suite (`gotoes-testkit/src/contract/live_start.rs`)
 
-### L1. `Start::Beginning` left out of `starts_with_no_sequence` (caught)
+L8, L9 and L10 let through the same store mistake: a store that resolves
+`Start::LatestOfSchemaType` as it resolves `Start::LatestN(1)`, that is,
+it reports the sequence before the newest event of that schema type,
+looked up among the events its reader has read. PostgreSQL resolves
+`LatestOfSchemaType` "at or below" a bound (`live_stream.rs:64`), so a
+store author who copies the `LatestN` cursor
+(`cursorBeforeLatestN`) can make this mistake. With the suite as
+committed, `with_two`'s two `contract_tail_v1` events make that store
+report `Some(1)`, and the case refuses it. Under each variant the store
+reports `None` and the case passes. No other case checks the start
+reported for `LatestOfSchemaType`.
 
-Caught by `contract::fault_tests::live_start_tests::starts_with_no_sequence_refuses_a_start_from_the_beginning`.
+I checked this by changing `Fault::StartAtCaughtUp` in the scratch copy
+so that it reports, only for `LatestOfSchemaType("contract_tail_v1")`,
+the sequence before the newest when `caught_up` ran (`None` for 0). The
+committed suite refuses that fault, and
+`starts_with_no_sequence_refuses_the_readers_position` passes. Under L8,
+L9 and L10 the case passes, and that test fails.
 
-### L6. `Start::Interval` left out (caught)
-
-Caught by `starts_with_no_sequence_refuses_a_start_by_interval` and
-`live_start_runs_each_case`.
-
-### L2. `with_two` without its `caught_up` wait (caught)
-
-Caught by `starts_with_no_sequence_waits_for_the_reader`.
-
-### L5. `starts_with_no_sequence` on a new empty store, not `with_two` (caught)
-
-Caught by `starts_with_no_sequence_waits_for_the_reader`.
-
-### L3. `with_two` waits for the reader before it appends (passed: class (a))
-
-```diff
- async fn with_two<F: LifecycleFactory>(factory: &F) -> F::Store {
-     let store = factory.store(ManualClock::default()).await;
-+    caught_up(factory, &store).await;
-     for id in ["first", "second"] {
-         append(&store, tail(id)).await;
-     }
--    caught_up(factory, &store).await;
-     store
- }
-```
-
-No test caught it (275 of 275 passed). `Fault::CaughtUpPanics` only
-checks that `caught_up` is called, not when. Class (a): putting the wait
-first is an ordering mistake an author can make by reading `caught_up` as
-"the reader is ready". On a store whose reader catches up on its own
-task, as PostgreSQL's does, the suite then asks for the start before the
-reader has reached sequence 2, and a store that wrongly reports its
-reader's position for a no-sequence start passes whenever the reader
-lags. The suite is the kit's public contract for stores.
-
-### L4. `with_two` appends nothing (passed: class (a))
+### L8. `with_two` calls `caught_up` between its two appends (passed: class (a))
 
 ```diff
  async fn with_two<F: LifecycleFactory>(factory: &F) -> F::Store {
@@ -125,150 +106,156 @@ lags. The suite is the kit's public contract for stores.
 -    for id in ["first", "second"] {
 -        append(&store, tail(id)).await;
 -    }
-     caught_up(factory, &store).await;
+-    caught_up(factory, &store).await;
++    append(&store, tail("first")).await;
++    caught_up(factory, &store).await;
++    append(&store, tail("second")).await;
      store
  }
 ```
 
-No test caught it. Every fault that `starts_with_no_sequence` is tested
-with (`StartAboveByOne`, `StartAtOne(_)`, `StartAlwaysRefused`,
-`CaughtUpPanics`) reports sequence 1 or fails whatever the store holds,
-and `after_a_sequence`'s faults do not depend on the store's events
-either. On an empty store a store that reports its reader's position
-reports `None`, so the case cannot see the fault `with_two` exists for.
-Class (a): it does not single out an input or know a test's values, and
-it makes the suite accept stores it must refuse.
+No test caught it (276 of 276). `Fault::StartAtCaughtUp` reports
+`Some(1)` and is still refused. Class (a), on the round-1 reasoning for
+L3: this is an ordering mistake. On a store whose reader runs on its own
+task, the start is asked before the reader has reached sequence 2. A
+store with the mistake above, whose reader is at 1, then reports `None`.
 
-Test needed for L3 and L4: a fault in `contract/faulty_tests.rs` under
-which a no-sequence start reports the reader's position, that is, the
-newest sequence the store held when `caught_up` was last called (`None`
-when it was not called or the store was empty), and
-`refused!(starts_with_no_sequence_refuses_the_readers_position: Plain(Fault::StartAtCaughtUp), live_start::starts_with_no_sequence)`
-in `contract/fault_tests/live_start_tests.rs`. Under L3 and L4 the
-recorded position is none, the fault reports `None` and the case passes,
-so the `refused!` test fails; with the suite as committed it reports
-sequence 2 and is refused. The same fault also refuses L7.
-
-### L7. The case accepts any start but sequence 1 (passed: class (c))
+### L9. `with_two` appends one event (passed: class (a))
 
 ```diff
--                    Ok(reported) => assert_eq!(reported, None, "{start:?}"),
-+                    Ok(reported) => assert!(reported.is_none_or(|seq| seq.get() != 1), "{start:?}"),
+-    for id in ["first", "second"] {
+-        append(&store, tail(id)).await;
+-    }
++    append(&store, tail("first")).await;
+     caught_up(factory, &store).await;
 ```
 
-No test caught it: every fault reports sequence 1. Class (c): it defeats
-the tests by knowing the value the faults report. The fault proposed for
-L3 and L4, which reports 2, would refuse it.
+No test caught it (276 of 276). Every kit fault reports sequence 1 or
+the reader's position (1 here), so all of them are still refused.
+Class (a): the edit does not single out an input, and the suite then
+passes a store with the mistake above (the sequence before 1 is none).
 
-## `Historical::open` and the resume waits (`gotoes-client/src/stream/historical.rs`)
+### L10. The schema-type start names a type no stored event has (passed: class (a))
 
-### C1. The opening does not reset the wait (caught)
+```diff
+-                Start::LatestOfSchemaType(<Tail as gotoes::Payload>::SCHEMA_TYPE.to_owned()),
++                Start::LatestOfSchemaType("carrier_quote_v1".to_owned()),
+```
 
-`historical.delay = FIRST_WAIT;` removed from `open`. Caught by
-`resume_opening::given_an_opening_that_needed_retries_then_the_first_resume_waits_the_first_wait`.
+No test caught it (276 of 276). `Fault::StartAtOne(LatestOfSchemaType)`
+reports 1 whatever the type, so it is still refused. Class (a): writing
+the wrong literal schema type is a slip. With no event of that type, a
+store with the mistake above reports `None`.
 
-### C2. The opening does not reset the deadline's start (caught)
+Test needed for L8, L9 and L10: a fault in `contract/faulty_tests.rs`
+under which a `LatestOfSchemaType` start reports the sequence before
+the newest event of that schema type, among the events the store held
+when the factory's `caught_up` last ran (`None` when there is no such
+sequence). Add
+`refused!(starts_with_no_sequence_refuses_a_schema_type_start_resolved_as_latest_n: Plain(Fault::...), live_start::starts_with_no_sequence)`
+in `contract/fault_tests/live_start_tests.rs`.
 
-`historical.interrupted = None;` removed from `open`. Caught by
+### L11. Each start left out (caught)
+
+The round-1 results stand: each of the four starts has its own
+`StartAtOne` fault, and each one is refused.
+
+## `Historical::open` (`gotoes-client/src/stream/historical.rs`)
+
+### C7. The opening starts the deadline in place of clearing it (caught)
+
+`historical.interrupted = Some(Instant::now());` in place of `None`.
+Caught by
 `resume::given_a_first_response_quiet_for_longer_than_the_retry_deadline_then_it_is_resumed`.
 
-### C3. The wait is reset on every response that opens (caught)
+### C8. The opening resets the wait to half the first wait (caught)
 
-`self.delay = FIRST_WAIT;` added in `connect` on `Ok(response)`. Caught
-by `resume::given_responses_cut_off_with_no_event_then_the_last_failure_is_given_at_the_retry_deadline`.
+`historical.delay = FIRST_WAIT / 2;`. Caught by
+`resume_opening::given_an_opening_that_needed_retries_then_the_first_resume_waits_the_first_wait`,
+which checks the lower bound of 100 ms.
 
-### C4. Wait and deadline both reset on every response that opens (caught)
+### C9. `FIRST_WAIT.min(historical.delay)` (passed: equivalent)
 
-As C3, with `self.interrupted = None;` too. Caught by the same test.
+The wait is never below `FIRST_WAIT`, so this is the same as the
+committed code.
 
-### C5. After retries the opening leaves the second wait (caught)
+## `LiveStream::deliver` and the limit (`gotoes-postgres`)
 
-```diff
-                 historical.interrupted = None;
--                historical.delay = FIRST_WAIT;
-+                if historical.attempts > 1 {
-+                    historical.delay = next_wait(FIRST_WAIT);
-+                }
-```
+### P3. As round 1 (caught)
 
-Caught by `resume_opening::given_an_opening_that_needed_retries_then_the_first_resume_waits_the_first_wait`.
-
-### C6. The deadline counted from each connect (caught)
-
-`let started = Instant::now();` in place of
-`*self.interrupted.get_or_insert_with(Instant::now)`. Caught by
-`resume::given_responses_cut_off_with_no_event_then_the_last_failure_is_given_at_the_retry_deadline`.
-
-## `LiveStream::deliver` (`gotoes-postgres/src/live_stream.rs`)
-
-### P1. Every buffered entry counted against the limit (caught)
-
-`deliver_at(seq, true)`. Caught by
+Caught by
 `live_stream::tests::a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit`.
 
-### P4. Only entries that do not read counted (caught)
+### P1. As round 1, `deliver_at(seq, true)` (caught)
 
-`deliver_at(seq, read.is_err())`. Caught by that test and six others.
+Caught by the same test.
 
-### P2. The position is not moved past an entry that does not read (passed: equivalent)
+### P5. Each event read counted as two, or as the whole limit (caught)
 
-```diff
--        self.table.deliver_at(seq, read.is_ok());
-+        if read.is_ok() {
-+            self.table.deliver_at(seq, true);
-+        }
-```
-
-No test caught it. Not a wrong implementation: the entry that does not
-read sets `failure`, every later poll yields that error from `ended()`
-before the position is read, so the position is never used again.
-
-### P3. An entry that does not read does not end the stream (passed: class (b))
-
-```diff
-             Err(failure) => {
--                self.failure = Some(failure.clone());
-                 Err(Error::Read(failure))
-             }
-```
-
-No test caught it (983 of 983 passed). The stream yields the read error
-once and then goes on to deliver later events, where Go's `deliver` ends
-the stream and every later poll gives the same error (the doc comment of
-`deliver` says "one that does not ends the stream"). The new test calls
-`deliver` a second time after the failure and checks only the limit.
-Class (b), on the reasoning of `reviews/Q1/adversary.md` N5: a buffered
-entry fails to read only when its payload is not UTF-8 or not JSON,
-which PostgreSQL's `jsonb` does not produce.
-
-Test needed: in `gotoes-postgres/src/live_stream/tests.rs`, after
-`deliver` refuses the non-JSON entry, assert that the stream has ended
-with that error, for example
-`assert!(matches!(stream.ended(), Some(Error::Read(_))))` (or that the
-next poll gives the read error, which needs a database).
+`self.count(2)` and `self.count(usize::MAX)` in `deliver_at`
+(`ordered_reader/live.rs`). Both are caught by
+`database_tests::live_tests::limit_tests::given_a_live_stream_from_now_with_a_limit_then_it_ends_after_that_many_appended`
+and three others.
 
 ## `FilterMapError`'s equality (`gotoes-authorise/src/filter_map/error.rs`)
 
-### E1. Equality that compares nothing (caught)
+### E3. Equality by `Debug` text (passed: class (c))
 
-The derive replaced by `impl<E> PartialEq for FilterMapError<E> { fn eq(&self, _: &Self) -> bool { true } }`
-and `impl<E> Eq`. Caught by
-`public_api_steps::given_only_public_items_then_failures_with_different_callback_errors_are_not_equal`.
+```diff
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, Clone)]
+ pub struct FilterMapError<E>(pub(crate) E);
++
++impl<E: fmt::Debug> PartialEq for FilterMapError<E> {
++    fn eq(&self, other: &Self) -> bool {
++        format!("{:?}", self.0) == format!("{:?}", other.0)
++    }
++}
++impl<E: fmt::Debug> Eq for FilterMapError<E> {}
+```
 
-### E2. Equality that is never true (caught)
-
-`eq` returning false but for the same reference. Caught by that test and
-`given_only_public_items_then_a_callbacks_failure_is_wrapped_and_can_be_taken_back`.
+No test caught it (119 of 119). Class (c): replacing the derive with a
+hand-written comparison by text takes intent. It also changes the
+bound from `E: PartialEq` to `E: Debug`, which `MAPPING.md` does not
+approve.
 
 ## Class (c) variants that passed
 
-- L7: `starts_with_no_sequence` accepts any reported start but sequence 1.
-  Test that would refuse it: the fault proposed for L3 and L4 (a
-  no-sequence start reports the reader's position, sequence 2), with its
-  `refused!` case in `contract/fault_tests/live_start_tests.rs`.
+- E3: `FilterMapError` compares the `Debug` text of the callbacks'
+  errors. Test that would refuse it: in
+  `gotoes-authorise/tests/public_api_steps.rs`, two failures whose
+  callback errors are unequal but have the same `Debug` text (an error
+  type with a hand-written `Debug` that leaves out a field) must not be
+  equal.
 
 ## Variants bounded beyond every size the tests use
 
 - F5: `called_within` caps its wait at 30 s. The tests cover waits from
   0 to 5 s. Test that would refuse it: a paused-clock case in which a
   call made at 40 s satisfies a 60 s wait.
+- W4: `called_within` waits at least 20 ms (any floor below 50 ms). The
+  failing-wait case runs over 50 ms and 3 s. Test that would refuse it:
+  add `Duration::ZERO` to that case's waits, so that a wait of zero for
+  a call not made fails at once.
+
+## Entries for TIDY.md
+
+1. `reviews/T22/adversary.md`, W1, class (a): `called_within` that waits
+   for the count to be reached exactly (`==`) and not at least (`>=`).
+   Test that would refuse it: in
+   `gotoes-testkit/src/forwarding/tests.rs`, three `add_event` calls
+   followed by `called_within(Method::AddEvent, 2, Duration::ZERO)`,
+   which must return.
+2. `reviews/T22/adversary.md`, L8, class (a): `with_two` calling
+   `caught_up` between its two appends. Test that would refuse it: a
+   kit fault under which a `LatestOfSchemaType` start reports the
+   sequence before the newest event of that type among those the store
+   held when `caught_up` last ran, with its `refused!` case for
+   `live_start::starts_with_no_sequence` in
+   `contract/fault_tests/live_start_tests.rs`.
+3. `reviews/T22/adversary.md`, L9, class (a): `with_two` appending one
+   event. Test that would refuse it: the fault and `refused!` case of
+   entry 2.
+4. `reviews/T22/adversary.md`, L10, class (a): `starts_with_no_sequence`
+   asking for the latest of a schema type that no stored event has. Test
+   that would refuse it: the fault and `refused!` case of entry 2.

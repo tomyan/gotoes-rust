@@ -1,33 +1,41 @@
-Commit: b7ff1bfbc0fce6eaff0d8b18e2cf93f6b908731d
-Verdict: fail
+Commit: e74732dba0b7feb91b2efca7480ff0bcd258f04f
+Verdict: pass
 
-Cold review of slice T22 (base d532fd89833aa80a80465ff96efaaa231e9c66da, origin/main; Go reference d9c89c7). A test-only slice: no library file changes, no public item, no `MAPPING.md` row.
+Cold review of slice T22, confirm pass (base d532fd89833aa80a80465ff96efaaa231e9c66da, origin/main; Go reference d9c89c7). The first pass, at b7ff1bf, failed on one finding. Since then be939e3 and 0a70b1e change only test files, and e74732d changes only `TIDY.md`. The slice is still test-only: no library file changes, no public item, no `MAPPING.md` row.
 
 ## Gate
 
-`scripts/check full` in a scratch worktree at the commit, with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=4`: exit 0. The tests stage ran once: 2932 tests run, 2932 passed, 21.4 s. `scripts/commit-check` over d532fd8..b7ff1bf: exit 0.
+`scripts/check full` in a scratch worktree at e74732d, with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=4`: exit 0. The tests stage ran once: 2933 tests run, 2933 passed, 20.8 s. No rerun was needed. `scripts/commit-check` over origin/main (d532fd8)..e74732d: exit 0.
 
-## Each new test against its survivor
+## The earlier finding
 
-All of these variants were applied together in the scratch worktree, the new tests were run, and the variants were reverted:
+1. (b7ff1bf) The doc comment over the paused-clock constants in `crates/gotoes-testkit/src/forwarding/tests.rs` said more than was true. **Fixed.** At e74732d, lines 462-464 are one `//` comment over the three constants: "a call made at LATE_CALL satisfies a wait of LONG_WAIT and fails any fixed wait below LATE_CALL; a wait for a call never made fails at exactly its own time, short (WINDOW) or long." Each part is true. `given_a_call_made_late_within_a_long_wait_then_called_within_returns` asserts that the 5 s wait returns at exactly 4 s, so any fixed wait below 4 s would fail it. `given_too_few_calls_then_called_within_fails_when_its_time_has_passed` runs over `[WINDOW, FAILING_WAIT]` (50 ms and 3 s) and asserts `began.elapsed() == wait` for each.
 
-- F6b/F6c: `tokio::time::timeout(Duration::from_secs(2), ...)` in place of `within` in `ForwardingStore::called_within` (`crates/gotoes-testkit/src/forwarding.rs:164`). Both new paused-clock cases fail. The 3 s case refuses any fixed timeout other than 3 s, and the 4 s call within a 5 s wait refuses a fixed 3 s, so between them they refuse every fixed timeout.
-- L2b/L2c: `Start::Interval` and `Start::LatestOfSchemaType` removed from `live_start::starts_with_no_sequence`. `starts_with_no_sequence_refuses_a_start_by_interval` and `..._by_schema_type` fail, and so does `live_start_runs_each_case`, which now uses `StartAtOne(Interval)`.
-- L15: `caught_up` removed from `with_two`. `starts_with_no_sequence_waits_for_the_reader` fails.
-- N2: `historical.delay = FIRST_WAIT;` removed from `Historical::open` (`crates/gotoes-client/src/stream/historical.rs:87`). `resume_opening::given_an_opening_that_needed_retries_then_the_first_resume_waits_the_first_wait` fails.
-- N5: `self.table.deliver_at(seq, true)` in `LiveStream::deliver` (`crates/gotoes-postgres/src/live_stream.rs:271`). `a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit` fails.
-- C4 attempt 11: `FilterMapError` derives without `PartialEq, Eq`, plus a hand-written `PartialEq` that always returns `true`. `given_only_public_items_then_failures_with_different_callback_errors_are_not_equal` fails.
+The note on `FIRST_RESUME_WAIT` (`crates/gotoes-client/tests/client/resume_opening.rs:14-16`) is answered too: the comment now calls it "a bound the wait ... stays under", which matches `assert!(waited < FIRST_RESUME_WAIT)`.
 
-Determinism: with the variants reverted, the 17 selected tests (the new ones and their neighbours) were run 15 times and passed every time. The forwarding cases measure `tokio::time::Instant` on a paused clock, and `called_within` uses `tokio::time::timeout`, so their exact-equality assertions hold. The PostgreSQL case builds its `Store` from `core_store(pool(..), ..)`. `deadpool`'s `Pool::build` does not connect, and `LiveStream::deliver` reaches only `event_of` and `OrderedReader::deliver_at` (`ordered_reader/live.rs:29-34`), which read no table. So the test needs no database. The client case uses the same paused-clock, in-process-server pattern as the 19 cases in `resume.rs`.
+## The new changes against the adversary's round-1 survivors
 
-No check was loosened. `Fault::StartByTimeAtOne` broke Time, Interval and LatestOfSchemaType together. `Fault::StartAtOne(NoSequenceStart)` breaks each of them alone, and Beginning as well, and each of the four has its own `refused!` case (`fault_tests/live_start_tests.rs:22-25`), so together the faults cover more than the old one did. The test that kept its old name, `starts_with_no_sequence_refuses_a_start_by_time`, now breaks only `Time`, which matches its name. `refused!` checks only that the case fails, as it did before.
+These variants were each applied in the scratch worktree, the tests concerned were run with `--no-fail-fast`, and the variants were reverted:
 
-Commit kinds: the five `test:` commits change only test files (`*_tests.rs`, `tests.rs`, files under `tests/`). The `docs:` commit changes only `TIDY.md`. The reflow of `serve.rs` is a `test:` commit, not a `tidy:` commit, and that is correct: `scripts/commit-check` does not let a `tidy:` commit change a test file. Its words are unchanged.
+- F1/F6: `tokio::time::timeout(within.max(Duration::from_millis(100)), ...)` in `ForwardingStore::called_within` (`crates/gotoes-testkit/src/forwarding.rs:164`). `given_too_few_calls_then_called_within_fails_when_its_time_has_passed` fails. A floor of 100 ms is the lowest the adversary named; any floor above 50 ms fails the `WINDOW` run of that case.
+- P3: `self.failure = Some(failure.clone());` removed from `LiveStream::deliver` (`crates/gotoes-postgres/src/live_stream.rs:275`). `a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit` fails on its new `stream.ended()` assertion. The comment's "Go: `deliver` sets `failure`" is true: `postgresstore/live_stream.go:148-153` sets `s.failure = err` when the entry does not decode.
+- L3: `caught_up` moved before the appends in `with_two` (`crates/gotoes-testkit/src/contract/live_start.rs:57-64`). `starts_with_no_sequence_refuses_the_readers_position` fails, and only that test.
+- L4: the appends removed from `with_two`. The same test fails, and only that test.
+
+Because L3 and L4 each make the new `refused!` case fail, the fault `Fault::StartAtCaughtUp` makes `starts_with_no_sequence` fail through the recorded position (sequence 2 against the expected `None`), not through something unrelated to the order in `with_two`.
+
+The fault's mechanism matches its doc comment (`contract/faulty_tests.rs:128-132`). `Faulty::caught_up` records `store.highest()` only under that fault (`faulty_tests.rs:295-300`). `FaultyStore::query_events` passes the recorded value to the stream when the stream opens (`faulty_store_tests.rs:387-395`). `FaultyStream`'s `LiveStart` returns it only where the store's own answer is `Ok(None)` (`faulty_stream_tests.rs:209`). If `caught_up` never ran, the field is `None` and the fault reports no start, as the comment says. The faulty kit is test code (`*_tests.rs`), so the `std::sync::Mutex` and the new `pub(super)` items add no public surface.
+
+Determinism: the 18 selected tests (the forwarding `called_within` cases, the not-JSON cases, the `starts_with_no_sequence` cases and the first-resume case) ran 10 times with the variants reverted and passed every time. The cases that the new changes touch use Tokio's paused clock, the in-memory faulty store, or a `Store` that never connects, as described in the first pass.
+
+## The whole diff from the base
+
+I checked the diff from d532fd8 to e74732d again. The first pass's checks of each new test against its T21, Q1 and C4 survivor still hold: the files they cover have not changed since b7ff1bf, except as described above. Commit kinds: be939e3 and 0a70b1e are `test:` commits and change only `*_tests.rs`, `tests.rs` and files under `tests/`. 444d7e7 and e74732d are `docs:` commits and change only `reviews/` and `TIDY.md`. The `TIDY.md` entry 5 states what be939e3 and 0a70b1e did. Each commit message names the variants it was shown failing against, and those match what I reproduced.
 
 ## Findings
 
-1. `crates/gotoes-testkit/src/forwarding/tests.rs:462-466`: the comment says something the code does not do. The doc comment reads "On Tokio's paused clock: a wait for calls, a call made later than any fixed wait shorter than it would allow, and a wait that fails." In the plain reading, "it" is the wait for calls (`LONG_WAIT`, 5 s). That is untrue: a fixed wait of 4.5 s is shorter than 5 s and would allow the call at `LATE_CALL` (4 s). The case refuses fixed waits up to 4 s, and the survivor named in `TIDY.md` was 150 ms to 2 s. The other reading ("shorter than the call") is true but says nothing. Also, a `///` comment attaches only to `LONG_WAIT`, but this one describes all three constants. Fix: state what the times are for, for example "a call 4 s into a 5 s wait, later than any fixed wait of 4 s or less allows", and use one `//` comment for the group or one doc comment per constant.
+None.
 
-No other finding. Notes that are not findings:
-- `resume_opening.rs:14-16` calls `FIRST_RESUME_WAIT` "the longest wait", but the test asserts `waited < FIRST_RESUME_WAIT`, so 150 ms is an exclusive bound. This is a matter of wording, and the TIDY entry says "under 150 ms".
-- None of the commit messages records the Go commit. Nothing in this slice is ported from Go. Each new test's comment says it has no Go test ("No Go test" or "New"), and about four in five earlier `test:` commits leave out the Go commit as well.
+Notes that are not findings:
+- The name of `starts_with_no_sequence`, "a start by time, by schema type or from the first event reports no start" (`live_start.rs:108`), does not mention `Start::Interval`, which the case also covers. The text dates from before this slice and is unchanged by it.
+- As in the first pass, no commit message records a Go commit. Nothing in the slice is ported from Go, and each new test's comment says "No Go test" or "New".
