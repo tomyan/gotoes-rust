@@ -25,7 +25,8 @@ use crate::live::LiveRead;
 /// returns it from every `Next`. A historical read yields each event it
 /// selected, in sequence order, offline and with its sequence as its
 /// position, then ends. A live read yields every event the query
-/// selects, in sequence order, as it is appended, and does not end: once
+/// selects, in sequence order, as it is appended, and does not end, unless
+/// the query has a limit, after whose last event it ends: once
 /// the store is closed it yields [`Error::StreamClosed`] on every poll,
 /// before any event it has not delivered. An error does not end the
 /// stream, so a consumer stops at one, or reads through
@@ -67,8 +68,9 @@ impl<C> QueryStream<C> {
 }
 
 impl<C: Clock> FusedStream for QueryStream<C> {
-    /// Whether the stream has ended: only a historical stream does, once
-    /// it has yielded its last event.
+    /// Whether the stream has ended: a historical stream once it has
+    /// yielded its last event, and a live stream with a limit once it has
+    /// yielded that many events.
     fn is_terminated(&self) -> bool {
         matches!(self.inner, Inner::Ended)
     }
@@ -88,7 +90,14 @@ impl<C: Clock> Stream for QueryStream<C> {
                 }
                 next
             }
-            Inner::Live(read) => return read.poll_next(context).map(Some),
+            Inner::Live(read) => {
+                let polled = read.poll_next(context);
+                if let Poll::Ready(None) = polled {
+                    // Dropping the read removes its registration.
+                    *inner = Inner::Ended;
+                }
+                return polled;
+            }
             Inner::Ended => None,
         };
         Poll::Ready(item)

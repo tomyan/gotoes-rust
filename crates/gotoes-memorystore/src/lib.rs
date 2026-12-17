@@ -71,6 +71,8 @@ mod filter_contract_tests;
 mod fixture_tests;
 mod latest_schema;
 mod lifecycle;
+#[cfg(test)]
+mod limit_tests;
 mod live;
 mod query;
 mod selection;
