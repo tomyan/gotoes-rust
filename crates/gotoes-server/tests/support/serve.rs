@@ -1,7 +1,8 @@
 //! Serving a router on a loopback port for a client, which the three
 //! integration test crates of `gotoes-server`, `gotoes-client`'s contract
-//! suites and `gotoes-postgres`'s served suites share (ninth factoring review, finding 120(a); tenth, finding 130;
-//! twelfth, finding 146). Each includes this file with `#[path]`.
+//! suites and `gotoes-postgres`'s served suites share (ninth factoring
+//! review, finding 120(a); tenth, finding 130; twelfth, finding 146). Each
+//! includes this file with `#[path]`.
 
 use std::net::SocketAddr;
 
