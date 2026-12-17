@@ -156,8 +156,12 @@ impl<S, C> LiveStream<S, C> {
             .map(Error::Read)
     }
 
-    /// `limit`, or the stream's `to_seq` when that is lower. Go:
-    /// `upperBound`.
+    /// Whether the stream has delivered as many events as its limit allows.
+    pub(crate) fn at_limit(&self) -> bool {
+        self.page.is_empty() && self.table.at_limit()
+    }
+
+    /// `limit`, or the stream's `to_seq` when lower. Go: `upperBound`.
     fn upper(&self, limit: Option<Seq>) -> Option<Seq> {
         match (limit, self.table.selection().to_seq) {
             (Some(limit), Some(to_seq)) => Some(limit.min(to_seq)),
@@ -261,9 +265,8 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
         }
     }
 
-    /// Delivers the stream's own copy of a buffered entry; one that does
-    /// not read ends the stream, since its position is already past it.
-    /// Go: `deliver`.
+    /// Delivers the stream's own copy of a buffered entry, counted against
+    /// the limit; one that does not read ends the stream. Go: `deliver`.
     fn deliver(&mut self, entry: BufferEntry, queued: usize) -> Result<StreamEvent, Error> {
         self.table.deliver_at(entry.metadata.seq);
         match event_of(entry) {
