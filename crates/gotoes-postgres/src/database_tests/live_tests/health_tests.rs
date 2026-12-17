@@ -19,7 +19,7 @@ use super::{
 };
 use crate::ReaderStep;
 use crate::database_tests::read_tests::hold;
-use crate::reader_error_log::READER_ERROR_ESCALATION;
+use crate::reader_failure_log::READER_ERROR_ESCALATION;
 
 use HealthCondition::{
     CheckpointsNotAdvancing, HoleOpen, ReaderFailing, ReaderStopped, WritesRefused,

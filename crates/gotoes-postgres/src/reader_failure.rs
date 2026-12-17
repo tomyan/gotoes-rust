@@ -121,7 +121,7 @@ impl ReaderFailure {
     /// `logErasureError`.
     #[must_use]
     pub fn log_level(&self) -> LogLevel {
-        crate::reader_error_log::default_log_level(self)
+        crate::reader_failure_log::default_log_level(self)
     }
 
     /// The message Go's default handler logs this failure with, word for
@@ -129,7 +129,7 @@ impl ReaderFailure {
     /// unrecoverable case.
     #[must_use]
     pub fn log_message(&self) -> &'static str {
-        crate::reader_error_log::default_log_message(self)
+        crate::reader_failure_log::default_log_message(self)
     }
 }
 

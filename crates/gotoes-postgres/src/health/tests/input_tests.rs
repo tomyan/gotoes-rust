@@ -13,8 +13,8 @@ use super::{
 };
 use crate::health::evaluate::evaluate_health;
 use crate::health::inputs::{HealthInputs, Phase, ProblemKind, Tracked, WriteSource, problem_of};
-use crate::reader_error_log::READER_ERROR_ESCALATION;
 use crate::reader_failure::golden_tests::NOT_DUE;
+use crate::reader_failure_log::READER_ERROR_ESCALATION;
 use crate::{LogLevel, ReaderStep};
 
 const ESCALATION: Duration = READER_ERROR_ESCALATION;

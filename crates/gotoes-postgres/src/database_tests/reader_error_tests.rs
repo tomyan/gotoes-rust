@@ -9,8 +9,8 @@ use std::fmt;
 use tokio_postgres::error::SqlState;
 
 use super::{closed_client, connect};
-use crate::reader_error_log::tests::record::default_log_record;
 use crate::reader_failure::golden_tests::golden;
+use crate::reader_failure_log::tests::record::default_log_record;
 use crate::{ReaderFailure, ReaderFailureCause};
 
 /// The error the server sends for a read of a table that does not exist:
