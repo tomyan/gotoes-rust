@@ -15,7 +15,7 @@ use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
 use super::frame::{Frame, parse_id};
 use super::lines::LineTooLong;
-use super::{Item, Reader, Start, stream_event};
+use super::{Item, Reader, StartAfter, stream_event};
 
 mod start;
 use crate::event_object::decode_event;
@@ -81,7 +81,7 @@ impl Live {
     /// that is not a comment, connecting again after an interruption
     /// until the retry deadline; with where the stream starts
     /// ([`Self::start`]), or the error that says why it has no start.
-    pub(crate) async fn open(client: &Client, path: String) -> (Reader, Start) {
+    pub(crate) async fn open(client: &Client, path: String) -> (Reader, StartAfter) {
         let mut live = Self::new(client, path);
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;

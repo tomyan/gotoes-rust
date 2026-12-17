@@ -28,7 +28,7 @@ use live::Live;
 type Item = Result<StreamEvent, Error>;
 
 /// Where a live stream starts, or why the stream has no start to report.
-type Start = Result<Option<Seq>, Error>;
+type StartAfter = Result<Option<Seq>, Error>;
 
 /// The future of one item, which hands back the reader.
 type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
@@ -146,7 +146,7 @@ pub struct QueryStream {
     state: State,
     reads: &'static str,
     /// Where a live stream starts, fixed when it opened.
-    start: Start,
+    start: StartAfter,
 }
 
 impl QueryStream {
@@ -173,7 +173,7 @@ impl QueryStream {
         Self::new(Reader::Read(events), Err(not_live()))
     }
 
-    fn new(reader: Reader, start: Start) -> Self {
+    fn new(reader: Reader, start: StartAfter) -> Self {
         Self {
             reads: reader.reads(),
             state: State::Idle(reader),

@@ -44,7 +44,7 @@ use crate::frame::StartFrame;
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
-use crate::shutdown::{Ended, unless_ended};
+use crate::shutdown::{ShutdownSignal, unless_ended};
 use frames::{Frames, Observing, Opening, Timing};
 
 /// The request header that names the last sequence a client received.
@@ -94,7 +94,7 @@ pub(crate) async fn stream<S: EventStore>(
     // is sent its 200 and closed before any frame, as one ended after it
     // opened is closed: its frames are given a shutdown that has already
     // come.
-    let (opening, to_seq, ended): (_, _, Ended) = match opened {
+    let (opening, to_seq, ended): (_, _, ShutdownSignal) = match opened {
         Ok(Some((opening, to_seq))) => (opening, to_seq, shared.shutdown.ended()),
         Err(body) => return error_response(&body),
         Ok(None) => (
