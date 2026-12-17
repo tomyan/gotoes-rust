@@ -198,3 +198,42 @@ async fn given_a_live_read_with_a_limit_that_has_ended_when_the_store_closes_the
     store.close();
     assert_eq!(next_id(&mut stream), None);
 }
+
+#[test]
+fn given_a_limit_with_at_least_then_at_least_is_still_checked_and_the_limit_applied() {
+    let store = five();
+    let at_least = |value| {
+        let read = gotoes::HistoricalRead::default().with_at_least(seq(value));
+        QueryOptions::default()
+            .with_delivery(Delivery::Historical(read))
+            .with_limit(count(1))
+    };
+    assert_eq!(read(&store, &at_least(5)), ["q1"]);
+    let refused = store
+        .read_events(&[], &at_least(6))
+        .expect_err("not committed");
+    assert!(
+        matches!(refused, crate::Error::SequenceNotCommitted(_)),
+        "{refused:?}"
+    );
+}
+
+// An error is not counted against the limit: a closed stream yields
+// StreamClosed on every poll (adversary, slice Q1, survivor B).
+#[tokio::test]
+async fn given_a_live_read_with_a_limit_when_closed_then_every_poll_is_closed() {
+    let store = five();
+    store.start().expect("started");
+    let mut stream = store
+        .query_events(Vec::new(), live(Start::Beginning, 2))
+        .now();
+    assert_eq!(next_id(&mut stream).as_deref(), Some("q1"));
+    store.close();
+    for _ in 0..3 {
+        assert!(matches!(
+            ready(&mut stream),
+            Poll::Ready(Some(Err(crate::Error::StreamClosed)))
+        ));
+    }
+    assert!(!stream.is_terminated());
+}

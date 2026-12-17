@@ -23,11 +23,14 @@ impl<S, C> OrderedReader<S, C> {
         Seq::try_from(self.position).ok()
     }
 
-    /// Moves the position to `seq`, and counts the event against the
-    /// limit: the stream delivered the event there from its buffer.
-    pub(crate) fn deliver_at(&mut self, seq: Seq) {
+    /// Moves the position to `seq`: the stream delivered the event there
+    /// from its buffer. A delivered event that `read` is counted against
+    /// the limit; one that did not read is an error, which is not counted.
+    pub(crate) fn deliver_at(&mut self, seq: Seq, read: bool) {
         self.position = seq.get();
-        self.count(1);
+        if read {
+            self.count(1);
+        }
     }
 
     /// What the stream selects.

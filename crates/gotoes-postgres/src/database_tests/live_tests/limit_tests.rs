@@ -12,6 +12,7 @@ use gotoes::{EventStore, Start};
 
 use super::{DELIVERY, LiveTable, live, next};
 use crate::fixture_tests::seq;
+use crate::ordered_reader::{OrderedReader, Selection};
 
 fn count(value: u32) -> NonZeroU32 {
     NonZeroU32::new(value).expect("a test's count is 1 or more")
@@ -93,4 +94,73 @@ async fn given_a_live_stream_that_ended_at_its_limit_when_the_store_closes_then_
     assert!(ends(&mut stream).await);
     table.store.close().await;
     assert!(ends(&mut stream).await);
+}
+
+// A buffered entry that does not read is the stream's error, which is not
+// counted against the limit, as an error is not anywhere else.
+#[tokio::test]
+async fn given_a_buffered_event_that_does_not_read_then_it_is_not_counted_against_the_limit() {
+    let table = LiveTable::new().await;
+    let selection = Selection {
+        filters: Vec::new(),
+        start: Start::Beginning,
+        to_seq: None,
+        at_least: None,
+        boundaries: None,
+        limit: Some(count(1)),
+    };
+    let mut reader = OrderedReader::new(table.store.handle(), selection);
+    reader.deliver_at(seq(1), false);
+    assert!(
+        !reader.at_limit(),
+        "an event that did not read is not counted"
+    );
+    assert_eq!(reader.position(), Some(seq(1)));
+    reader.deliver_at(seq(2), true);
+    assert!(reader.at_limit());
+}
+
+// Rows below the buffer's floor are read from the table a page at a time;
+// a page of several rows is delivered whole before the stream ends at its
+// limit (adversary, slice Q1, survivor C).
+#[tokio::test]
+async fn given_several_rows_below_the_buffer_when_streamed_with_a_limit_then_each_is_delivered() {
+    let table = LiveTable::new().await;
+    table.append_rows(8, 3 << 20).await;
+    super::start(&table.store).await.expect("the store starts");
+    let options = live(Start::Beginning).with_limit(count(3));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    for expected in 1..=3 {
+        let event = next(&mut stream).await.expect("an event");
+        assert_eq!(event.event.metadata.seq, seq(expected));
+    }
+    assert!(ends(&mut stream).await);
+}
+
+// A read's batches hold at most 100 rows (Go's `readBatchSize`), fewer
+// when the limit leaves fewer (adversary, slice Q1, survivor D2).
+#[tokio::test]
+async fn given_a_limit_then_a_batch_is_the_smaller_of_100_and_what_remains() {
+    let table = LiveTable::new().await;
+    let reader = |limit| {
+        let selection = Selection {
+            filters: Vec::new(),
+            start: Start::Beginning,
+            to_seq: None,
+            at_least: None,
+            boundaries: None,
+            limit,
+        };
+        OrderedReader::new(table.store.handle(), selection)
+    };
+    assert_eq!(reader(None).batch_size(), 100);
+    assert_eq!(reader(Some(count(250))).batch_size(), 100);
+    assert_eq!(reader(Some(count(100))).batch_size(), 100);
+    assert_eq!(reader(Some(count(30))).batch_size(), 30);
+    let mut counted = reader(Some(count(102)));
+    counted.deliver_at(seq(1), true);
+    assert_eq!(counted.batch_size(), 100);
+    counted.deliver_at(seq(2), true);
+    counted.deliver_at(seq(3), true);
+    assert_eq!(counted.batch_size(), 99);
 }

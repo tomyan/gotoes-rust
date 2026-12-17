@@ -107,7 +107,7 @@ impl<S, C> OrderedReader<S, C> {
 
     /// The rows one query reads: [`READ_BATCH_SIZE`], or what the limit
     /// leaves when that is fewer, so that the limit is in the SQL.
-    fn batch_size(&self) -> usize {
+    pub(crate) fn batch_size(&self) -> usize {
         self.remaining
             .and_then(|remaining| usize::try_from(remaining).ok())
             .map_or(READ_BATCH_SIZE, |remaining| remaining.min(READ_BATCH_SIZE))

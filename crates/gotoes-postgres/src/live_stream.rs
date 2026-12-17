@@ -163,10 +163,8 @@ impl<S, C> LiveStream<S, C> {
 
     /// `limit`, or the stream's `to_seq` when lower. Go: `upperBound`.
     fn upper(&self, limit: Option<Seq>) -> Option<Seq> {
-        match (limit, self.table.selection().to_seq) {
-            (Some(limit), Some(to_seq)) => Some(limit.min(to_seq)),
-            (limit, _) => limit,
-        }
+        let to_seq = self.table.selection().to_seq;
+        limit.map(|limit| to_seq.map_or(limit, |to_seq| limit.min(to_seq)))
     }
 }
 
@@ -266,10 +264,12 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
     }
 
     /// Delivers the stream's own copy of a buffered entry, counted against
-    /// the limit; one that does not read ends the stream. Go: `deliver`.
+    /// the limit when it reads; one that does not ends the stream. Go: `deliver`.
     fn deliver(&mut self, entry: BufferEntry, queued: usize) -> Result<StreamEvent, Error> {
-        self.table.deliver_at(entry.metadata.seq);
-        match event_of(entry) {
+        let seq = entry.metadata.seq;
+        let read = event_of(entry);
+        self.table.deliver_at(seq, read.is_ok());
+        match read {
             Ok(event) => Ok(live_state(event, true, queued)),
             Err(failure) => {
                 self.failure = Some(failure.clone());

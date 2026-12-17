@@ -56,9 +56,9 @@ pub(crate) struct Historical {
     response: Option<Response>,
     /// Whether the response being read resumed the query.
     resumed: bool,
-    /// When the attempts since the last event yielded began, from which
-    /// `Settings::retry_deadline` is counted; `None` once an event is
-    /// yielded.
+    /// When the first interruption since the response opened, or since
+    /// the last event yielded, came: `Settings::retry_deadline` is counted
+    /// from it. `None` until then.
     interrupted: Option<Instant>,
     /// The wait before the next attempt.
     delay: Duration,
@@ -81,7 +81,12 @@ impl Historical {
             attempts: 0,
         };
         match historical.connect(body, None).await {
-            Ok(()) => Reader::Historical(Box::new(historical)),
+            Ok(()) => {
+                // The opening's attempts do not count against a resume.
+                historical.interrupted = None;
+                historical.delay = FIRST_WAIT;
+                Reader::Historical(Box::new(historical))
+            }
             Err(error) => Reader::Failed(error),
         }
     }
@@ -164,7 +169,9 @@ impl Historical {
     /// Sends `body` until a response's status and headers say it streams:
     /// at once when `interruption` is `None`, otherwise after the wait. No
     /// attempt starts after `Settings::retry_deadline` from the first
-    /// attempt since the last event yielded; the last failure is returned.
+    /// interruption since the response opened or the last event was
+    /// yielded (from the first attempt, for the opening); the last failure
+    /// is returned.
     async fn connect(&mut self, body: Bytes, interruption: Option<Error>) -> Result<(), Error> {
         let started = *self.interrupted.get_or_insert_with(Instant::now);
         let mut failed = interruption;

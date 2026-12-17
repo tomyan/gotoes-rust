@@ -75,7 +75,8 @@ enum State {
 /// sends nothing for [`Settings::request_timeout`](crate::Settings::request_timeout)),
 /// waiting 100 ms doubling to 5 s, until
 /// [`Settings::retry_deadline`](crate::Settings::retry_deadline) after the
-/// interruption. After an event has been yielded it is resumed: the same
+/// first interruption since the response opened or the last event was
+/// yielded. After an event has been yielded it is resumed: the same
 /// filters, upper bound and historical read, starting after the last event
 /// yielded, with `limit` set to what the query's `limit` or `latest_n`
 /// leaves, so that it yields each event once (founder decision 87).

@@ -173,3 +173,23 @@ async fn given_a_filter_map_when_streamed_with_a_limit_then_it_counts_the_events
         "the store is asked with none"
     );
 }
+
+// The limit's last visible event is the last stored: the stream ends with
+// no further append (adversary, slice Q1, survivor S2).
+#[tokio::test]
+async fn given_a_filter_map_when_the_limits_last_event_is_the_last_stored_then_the_stream_ends() {
+    let store = Spy::started();
+    for carrier in ["one", "two", "three"] {
+        store.quote("north", carrier).await;
+    }
+    let router = dropping_the_second(&store);
+    let query = r#"{"options": {"limit": 2}}"#;
+    let mut opened = stream_as(&router, query, None, Some("north")).await;
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 0\n\n"));
+    for expected in ["id: 1\n", "id: 3\n"] {
+        let frame = opened.frame_past_heartbeats().await.expect("an event");
+        assert!(frame.starts_with(expected), "{frame}");
+    }
+    let end = opened.frame_past_heartbeats().await.expect("the end");
+    assert!(end.starts_with("event: gotoes.stream_end\n"), "{end}");
+}
