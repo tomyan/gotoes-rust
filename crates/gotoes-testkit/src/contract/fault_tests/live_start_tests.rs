@@ -24,6 +24,7 @@ refused!(starts_with_no_sequence_refuses_a_start_from_the_beginning: Plain(Fault
 refused!(starts_with_no_sequence_refuses_a_start_by_interval: Plain(Fault::StartAtOne(NoSequenceStart::Interval)), live_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_refuses_a_start_by_schema_type: Plain(Fault::StartAtOne(NoSequenceStart::LatestOfSchemaType)), live_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPanics), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_the_readers_position: Plain(Fault::StartAtCaughtUp), live_start::starts_with_no_sequence);
 refused!(not_started_refuses_a_start_with_another_text: Plain(Fault::NotStartedRetold), live_start::not_started);
 refused!(not_started_refuses_a_refusal_that_is_not_polled: Plain(Fault::RefusalEndsStream), live_start::not_started);
 refused!(historical_refuses_another_text: Plain(Fault::NotSupportedRetold), live_start::historical);

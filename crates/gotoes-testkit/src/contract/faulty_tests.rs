@@ -125,6 +125,11 @@ pub(super) enum Fault {
     /// start: one fault for each start, so that a case that leaves one
     /// out is refused (adversary, slice T21, L2b and L2c).
     StartAtOne(NoSequenceStart),
+    /// A stream that reports no start reports instead the newest sequence
+    /// the store held when the factory's `caught_up` last ran: the
+    /// reader's position, which a case that reports no start must not
+    /// give (adversary, slice T22, L3 and L4).
+    StartAtCaughtUp,
     /// A stream's refusal to report a start as not started has another
     /// text than the store's.
     NotStartedRetold,
@@ -287,8 +292,11 @@ impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED,
         store
     }
 
-    async fn caught_up(&self, _: &FaultyStore) {
+    async fn caught_up(&self, store: &FaultyStore) {
         assert!(self.fault != Fault::CaughtUpPanics, "caught_up was called");
+        if self.fault == Fault::StartAtCaughtUp {
+            store.caught_up_at(store.highest().await);
+        }
     }
 
     async fn buffer(&self, store: &FaultyStore) -> Buffer {

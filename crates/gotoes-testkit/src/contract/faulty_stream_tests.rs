@@ -43,6 +43,9 @@ pub(in crate::contract) struct FaultyStream {
     slow: Option<(StreamEvent, Pin<Box<tokio::time::Sleep>>)>,
     /// The query's start, for [`Fault::StartAtOne`].
     start: Option<gotoes::Start>,
+    /// The newest sequence when the factory's `caught_up` last ran, for
+    /// [`Fault::StartAtCaughtUp`].
+    caught_up: Option<gotoes::Seq>,
 }
 
 impl FaultyStream {
@@ -65,7 +68,15 @@ impl FaultyStream {
             errored: false,
             slow: None,
             start: None,
+            caught_up: None,
         }
+    }
+
+    /// This stream, given the store's newest sequence when the factory's
+    /// `caught_up` last ran.
+    pub(super) const fn caught_up_at(mut self, caught_up: Option<gotoes::Seq>) -> Self {
+        self.caught_up = caught_up;
+        self
     }
 
     /// This stream, its query's start `start`.
@@ -195,6 +206,7 @@ impl gotoes::LiveStart for FaultyStream {
             (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
             (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
             (Fault::StartAtOne(start), Ok(None)) if self.starts_as(start) => at(1),
+            (Fault::StartAtCaughtUp, Ok(None)) => Ok(self.caught_up),
             (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
             (Fault::NotStartedRetold, Err(error))
                 if error.kind() == StoreErrorKind::StoreNotStarted =>

@@ -25,6 +25,9 @@ pub(in crate::contract) struct FaultyStore {
     first_now: AtomicBool,
     dropped: Dropped,
     closes: std::sync::atomic::AtomicUsize,
+    /// The newest sequence when the factory's `caught_up` last ran, for
+    /// [`Fault::StartAtCaughtUp`].
+    caught_up: std::sync::Mutex<Option<Seq>>,
 }
 
 impl FaultyStore {
@@ -62,7 +65,17 @@ impl FaultyStore {
             first_now: AtomicBool::new(true),
             dropped: Dropped::default(),
             closes: std::sync::atomic::AtomicUsize::new(0),
+            caught_up: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Records `newest` as the store's newest sequence when the factory's
+    /// `caught_up` ran.
+    pub(super) fn caught_up_at(&self, newest: Option<Seq>) {
+        *self
+            .caught_up
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = newest;
     }
 
     pub(super) const fn inner(&self) -> &MemoryStore<ManualClock> {
@@ -373,7 +386,13 @@ impl EventStore for FaultyStore {
         };
         let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
         let stream = FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped))
-            .starting_at(start);
+            .starting_at(start)
+            .caught_up_at(
+                *self
+                    .caught_up
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
         if skips_stored {
             stream.ended_at_once()
         } else {
