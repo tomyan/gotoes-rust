@@ -35,6 +35,7 @@ impl Live {
             return Err(self.malformed(problem, data));
         }
         self.last_id = Some(seq.get());
+        self.resend.yielded(seq);
         Ok(stream_event(event))
     }
 }

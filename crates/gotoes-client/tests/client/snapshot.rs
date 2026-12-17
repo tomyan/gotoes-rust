@@ -2,12 +2,13 @@
 //! a historical query from the primary, read whole, then an append.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use gotoes::{
     ConsistentSnapshotStore, EventParams, Filter, Payload, Seq, SnapshotError, StoreError,
     StoreErrorKind,
 };
-use gotoes_client::{Error, QueryStream};
+use gotoes_client::{Error, QueryStream, Settings};
 use http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -129,8 +130,12 @@ async fn given_a_snapshot_whose_read_fails_then_the_builder_is_not_called() {
     );
     let server = Server::start(vec![cut_off]).await;
     let calls = AtomicUsize::new(0);
+    // No attempt after the first, so the read cut off is not resumed
+    // (founder decision 87; `resume.rs` tests the resume).
+    let settings = Settings::default().with_retry_deadline(Duration::ZERO);
     let error = server
         .client()
+        .with_settings(settings)
         .append_event_from_snapshot(filters(), |snapshot| build(snapshot, &calls))
         .within()
         .await

@@ -60,20 +60,6 @@ impl Client {
         answer(request, received, attempt)
     }
 
-    /// Sends `request` as [`exchange`](Self::exchange) does, and returns
-    /// the response once its status and headers are read, with the number
-    /// of the attempt it answered; its body is not read.
-    ///
-    /// # Errors
-    ///
-    /// The [`TransportError`] of the last attempt.
-    pub(crate) async fn open(
-        &self,
-        request: &Outgoing,
-    ) -> Result<(Response<Incoming>, u32), TransportError> {
-        self.retrying(request, || self.attempt_head(request)).await
-    }
-
     /// Runs `attempt`, again after a failure while `request.retry`
     /// allows it and no later than the retry deadline after the first,
     /// waiting between attempts from [`FIRST_WAIT`], doubled each time, to

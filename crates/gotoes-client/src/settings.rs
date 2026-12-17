@@ -39,7 +39,10 @@ pub struct Settings {
     pub request_timeout: Duration,
     /// No attempt starts once this has passed since the first attempt of
     /// a call started. It bounds the opening of a live stream, not its
-    /// reconnects (section 7).
+    /// reconnects (section 7). For a historical query it is counted from
+    /// each interruption (no response, a 5xx, a response cut off), and
+    /// starts again once a resumed response yields an event (founder
+    /// decision 87).
     pub retry_deadline: Duration,
     /// The wait that
     /// [`wait_for_sequence`](gotoes::EventStore::wait_for_sequence)

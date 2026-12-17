@@ -12,7 +12,7 @@ use gotoes::{
     Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StoreError,
     StoreErrorKind, StreamEvent,
 };
-use gotoes_client::Client;
+use gotoes_client::{Client, Settings};
 
 use gotoes_memorystore::{MemoryStore, QueryStream};
 use gotoes_server::Server;
@@ -177,8 +177,12 @@ pub(crate) async fn serve<S: EventStore + gotoes::HealthReporter + 'static>(stor
 }
 
 /// The first item of a query of every event with `options`, within the
-/// deadline: the error it must be.
+/// deadline: the error it must be. The client makes no attempt after the
+/// first, so that a 5xx is the error itself, not sent again (founder
+/// decision 87).
 pub(crate) async fn query_error(client: &Client, options: QueryOptions) -> gotoes_client::Error {
+    let once = Settings::default().with_retry_deadline(std::time::Duration::ZERO);
+    let client = client.clone().with_settings(once);
     let mut stream = client.query_events(vec![Filter::default()], options).await;
     gotoes_testkit::next_within(&mut stream, ITEM_DEADLINE)
         .await

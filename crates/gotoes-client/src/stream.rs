@@ -7,6 +7,8 @@ mod frame;
 mod historical;
 mod lines;
 mod live;
+mod reader;
+mod resend;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -23,6 +25,8 @@ use crate::query::{Route, route};
 use crate::{Client, Error, UnsupportedQuery, UnsupportedReason};
 use historical::Historical;
 use live::Live;
+use reader::Reader;
+use resend::Resend;
 
 /// An item of a stream.
 type Item = Result<StreamEvent, Error>;
@@ -32,47 +36,6 @@ type StartAfter = Result<Option<Seq>, Error>;
 
 /// The future of one item, which hands back the reader.
 type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
-
-/// What a stream reads its items from.
-#[derive(Debug)]
-enum Reader {
-    Historical(Historical),
-    Live(Box<Live>),
-    /// Events already read.
-    Read(VecDeque<StreamEvent>),
-    /// An error, the stream's one item.
-    Failed(Error),
-    Ended,
-}
-
-impl Reader {
-    /// The next item, and the reader for the items after it.
-    async fn step(self) -> (Option<Item>, Self) {
-        match self {
-            Self::Historical(mut historical) => {
-                let item = historical.next().await;
-                (item, Self::Historical(historical))
-            }
-            Self::Live(mut live) => {
-                let item = live.next().await;
-                (item, Self::Live(live))
-            }
-            Self::Read(mut events) => (events.pop_front().map(Ok), Self::Read(events)),
-            Self::Failed(error) => (Some(Err(error)), Self::Ended),
-            Self::Ended => (None, Self::Ended),
-        }
-    }
-
-    /// What the reader reads, for [`QueryStream`]'s `Debug`.
-    const fn reads(&self) -> &'static str {
-        match self {
-            Self::Historical(_) => "a historical response",
-            Self::Live(_) => "a live stream",
-            Self::Read(_) | Self::Ended => "events already read",
-            Self::Failed(_) => "no response: the query was refused or not sent",
-        }
-    }
-}
 
 /// Where a stream is.
 enum State {
@@ -101,7 +64,21 @@ enum State {
 /// cut off) is yielded again on every poll, as Go's `ErrorStream` returns
 /// it from every `Next`. The stream ends (`None`) after a historical
 /// response's last line, a live stream's `gotoes.stream_end`, or the last
-/// of events already read. Dropping the stream closes its connection.
+/// of events already read; and when a response is cut off, or a live
+/// connection closes, after the stream has yielded every event its
+/// `limit` or `latest_n` allows. Dropping the stream closes its connection.
+///
+/// # Historical queries
+///
+/// A historical query is sent again after an attempt with no response, a
+/// 5xx, or a response cut off (it ends without its last line, breaks, or
+/// sends nothing for [`Settings::request_timeout`](crate::Settings::request_timeout)),
+/// waiting 100 ms doubling to 5 s, until
+/// [`Settings::retry_deadline`](crate::Settings::retry_deadline) after the
+/// interruption. After an event has been yielded it is resumed: the same
+/// filters, upper bound and historical read, starting after the last event
+/// yielded, with `limit` set to what the query's `limit` or `latest_n`
+/// leaves, so that it yields each event once (founder decision 87).
 ///
 /// # Live streams
 ///
@@ -113,7 +90,8 @@ enum State {
 /// is made again with `Last-Event-ID`, after waiting 100 ms doubling to
 /// 5 s, without end while the server is not reached or answers 5xx
 /// (section 7); an error response that is not 5xx stops the stream at
-/// that error.
+/// that error. A stream with a limit sends the limit less the events
+/// yielded with each reconnect.
 ///
 /// # Examples
 ///
@@ -155,14 +133,15 @@ impl QueryStream {
     pub(crate) async fn open(client: &Client, filters: &[Filter], options: &QueryOptions) -> Self {
         let (reader, start) = match route(filters, options) {
             Ok(Route::Historical(body)) => {
-                let reader = Historical::open(client, body).await;
+                let resend = Resend::new(filters, options);
+                let reader = Historical::open(client, resend, body).await;
                 let start = match &reader {
                     Reader::Failed(error) => Err(error.clone()),
                     _ => Err(not_live()),
                 };
                 (reader, start)
             }
-            Ok(Route::Live(path)) => Live::open(client, path).await,
+            Ok(Route::Live(path)) => Live::open(client, path, Resend::new(filters, options)).await,
             Err(error) => (Reader::Failed(error.clone()), Err(error)),
         };
         Self::new(reader, start)

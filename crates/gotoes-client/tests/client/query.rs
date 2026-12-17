@@ -167,10 +167,18 @@ async fn given_a_line_with_an_event_and_the_end_then_it_is_read_as_the_event() {
 }
 
 /// The error a response of `pieces` gives after the events it reads, and
-/// that the stream yields it again rather than end.
+/// that the stream yields it again rather than end. The client makes no
+/// attempt after the first (a retry deadline of zero), so a response cut
+/// off is not resumed (founder decision 87; `resume.rs` tests the resume).
 async fn ends_with(pieces: Vec<Piece>) -> (Vec<i64>, Error) {
     let server = answering(pieces).await;
-    let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
+    let settings = Settings::default().with_retry_deadline(Duration::ZERO);
+    let mut stream = server
+        .client()
+        .with_settings(settings)
+        .query_events(Vec::new(), QueryOptions::default())
+        .within()
+        .await;
     let (seqs, error) = read_all(&mut stream).await;
     let error = error.expect("an error");
     let again = next_item(&mut stream)
@@ -282,8 +290,10 @@ async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error()
 #[tokio::test(start_paused = true)]
 async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
     let server = answering(vec![event_line(1), Piece::Hold]).await;
+    // No attempt after the first, so the quiet body is not resumed
+    // (founder decision 87; `resume.rs` tests the resume).
     let settings = Settings::default()
-        .with_retry_deadline(Duration::from_millis(500))
+        .with_retry_deadline(Duration::ZERO)
         .with_request_timeout(Duration::from_millis(200));
     let client = server.client().with_settings(settings);
     let mut stream = client
