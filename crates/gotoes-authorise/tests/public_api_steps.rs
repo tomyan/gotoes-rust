@@ -117,6 +117,26 @@ fn given_only_public_items_then_a_callbacks_failure_is_wrapped_and_can_be_taken_
     assert_eq!(failure.into_inner(), Unavailable("timed out"));
 }
 
+/// What `filter_map_event` gives for `event` when its callback fails with
+/// `error`.
+fn outcome(error: Unavailable, event: Event) -> Result<Option<Event>, FilterMapError<Unavailable>> {
+    let failing = filter_map_fn(move |_: &str, _: &EventMetadata, _: Box<RawValue>| {
+        std::future::ready(Err::<Option<Box<RawValue>>, _>(error.clone()))
+    });
+    ready(filter_map_event(&failing, "carrier:north", event))
+}
+
+// No Go test: Go's error has no equality. Two failures are equal when
+// their callbacks' errors are (adversary, slice C4, attempt 11).
+#[test]
+fn given_only_public_items_then_failures_with_different_callback_errors_are_not_equal() {
+    let event = quote("carrier:north", "{}").expect("a valid quote");
+    let failure = |error| outcome(error, event.clone()).expect_err("the callback fails");
+    let timed_out = failure(Unavailable("timed out"));
+    assert_eq!(timed_out, failure(Unavailable("timed out")));
+    assert_ne!(timed_out, failure(Unavailable("refused")));
+}
+
 // Go: Client.AddEvent's intent (authorise/client.go:96-100), through the
 // public constructor.
 #[test]
