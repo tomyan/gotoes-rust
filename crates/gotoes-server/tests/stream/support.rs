@@ -15,6 +15,8 @@ use gotoes_testkit::{Call, ForwardingStore};
 use serde::Serialize;
 use serve::serve_router;
 
+#[path = "../support/next_seq.rs"]
+mod next_seq;
 #[path = "../support/serve.rs"]
 mod serve;
 
@@ -99,6 +101,5 @@ pub(crate) async fn next_seq<St>(stream: &mut St) -> i64
 where
     St: Stream<Item = Result<StreamEvent, gotoes_client::Error>> + Unpin,
 {
-    let item = next(stream).await.expect("an item").expect("an event");
-    item.event.metadata.seq.get()
+    next_seq::next_seq(stream, ITEM_DEADLINE).await
 }

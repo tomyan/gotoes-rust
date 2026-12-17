@@ -16,6 +16,8 @@ use gotoes_testkit::{Buffer, LifecycleFactory, ManualClock, NowStart, StoreFacto
 use tokio::task::JoinHandle;
 
 use super::kit_tests::{KitStore, Postgres};
+use super::serve::client_of;
+use super::serve::loopback::{bind_loopback, serve_on};
 use crate::StartError;
 
 /// Makes each case's store: a client of a server, on a loopback port,
@@ -44,7 +46,7 @@ struct Served {
 struct Serving {
     base: String,
     store: Weak<KitStore>,
-    accepting: JoinHandle<()>,
+    accepting: JoinHandle<std::io::Result<()>>,
 }
 
 impl Served {
@@ -53,15 +55,9 @@ impl Served {
     async fn serve(&self, store: KitStore) -> Client {
         let store = Arc::new(store);
         let router = Server::new(Arc::clone(&store)).into_router();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("a loopback port");
-        let address = listener.local_addr().expect("an address");
-        let accepting = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
-        let client =
-            Client::new(format!("http://{address}").parse().expect("a URI")).expect("a base URL");
+        let (listener, address) = bind_loopback().await;
+        let accepting = serve_on(router, listener);
+        let client = client_of(address);
         let mut served = self.served.lock().expect("not poisoned");
         served.retain(|earlier| earlier.store.strong_count() > 0);
         for earlier in served.iter() {

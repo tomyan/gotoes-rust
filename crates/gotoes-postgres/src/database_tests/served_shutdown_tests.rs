@@ -4,7 +4,6 @@
 //! rolling restart. No Go test: Go has no shutdown at `d9c89c7` (`TIDY.md`
 //! "2026-12-14, slice H4").
 
-use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -20,6 +19,9 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio_postgres::NoTls;
 
+use super::graceful::serve_until_stopped;
+use super::serve::client_of;
+use super::serve::loopback::{bind_loopback, serve_on};
 use super::{applied_table, cluster_config, connect};
 use crate::{PostgresStore, TableName};
 
@@ -64,33 +66,7 @@ async fn next_seq<St>(stream: &mut St) -> i64
 where
     St: Stream<Item = Result<StreamEvent, gotoes_client::Error>> + Unpin,
 {
-    let item = gotoes_testkit::next_within(stream, STEP)
-        .await
-        .expect("an item within its step");
-    item.expect("an event, not an error")
-        .event
-        .metadata
-        .seq
-        .get()
-}
-
-/// Serves `server`'s routes on `listener` with a graceful shutdown, which
-/// the returned sender starts, ending the streams and waits as an
-/// application's signal does.
-fn serve_until_stopped(
-    server: &Server<PostgresStore>,
-    listener: TcpListener,
-) -> (oneshot::Sender<()>, JoinHandle<std::io::Result<()>>) {
-    let (stop, stopped) = oneshot::channel::<()>();
-    let ender = server.clone();
-    let graceful = async move {
-        let _ = stopped.await;
-        ender.end_streams_and_waits();
-    };
-    let serving = axum::serve(listener, server.clone().into_router())
-        .with_graceful_shutdown(graceful)
-        .into_future();
-    (stop, tokio::spawn(serving))
+    super::next_seq::next_seq(stream, STEP).await
 }
 
 /// A connection holding a lock on `table` that holds every append, until
@@ -108,8 +84,7 @@ async fn appends_held(table: &TableName) -> tokio_postgres::Client {
 async fn second_instance(table: &TableName, address: SocketAddr) -> Arc<PostgresStore> {
     let store = started(table).await;
     let listener = TcpListener::bind(address).await.expect("the same address");
-    let router = Server::new(Arc::clone(&store)).into_router();
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    serve_on(Server::new(Arc::clone(&store)).into_router(), listener);
     store
 }
 
@@ -126,13 +101,10 @@ struct First {
 
 async fn first_instance(table: &TableName) -> First {
     let store = started(table).await;
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port");
-    let address = listener.local_addr().expect("an address");
+    let (listener, address) = bind_loopback().await;
     let server = Server::new(Arc::clone(&store));
     let (stop, serve_task) = serve_until_stopped(&server, listener);
-    let client = Client::new(format!("http://{address}").parse().expect("a URI")).expect("a URL");
+    let client = client_of(address);
     First {
         store,
         address,

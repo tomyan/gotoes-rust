@@ -87,14 +87,7 @@ async fn served_with(store: Arc<PostgresStore>, settings: StreamSettings) -> Cli
     let router = Server::new(store)
         .with_stream_settings(settings)
         .into_router();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port");
-    let address = listener.local_addr().expect("an address");
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
-    Client::new(format!("http://{address}").parse().expect("a URI")).expect("a base URL")
+    super::serve::serve_router(router).await
 }
 
 /// The event ids of the next `count` items of `stream`, each of which must

@@ -1,14 +1,13 @@
 //! The cases of the shutdown suite (`main.rs`).
 
-use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_core::Stream;
 use gotoes::{
-    Delivery, EventParams, EventStore, HealthReporter, Payload, QueryOptions, Seq, StoreError,
-    StoreErrorKind, StreamEvent,
+    Delivery, EventParams, EventStore, Payload, QueryOptions, Seq, StoreError, StoreErrorKind,
+    StreamEvent,
 };
 use gotoes_client::Client;
 use gotoes_memorystore::MemoryStore;
@@ -16,8 +15,14 @@ use gotoes_server::Server;
 use gotoes_testkit::{ForwardingStore, Method};
 use serde::Serialize;
 use tokio::net::TcpListener;
-use tokio::sync::{Semaphore, oneshot};
-use tokio::task::JoinHandle;
+use tokio::sync::Semaphore;
+
+#[path = "../support/graceful.rs"]
+mod graceful;
+#[path = "../support/next_seq.rs"]
+mod next_seq;
+
+use graceful::serve_until_stopped;
 
 /// How long a test waits for an item, an answer or the serve future: the
 /// store is in memory and the client reconnects 100 ms after a close, so
@@ -62,34 +67,8 @@ fn gated() -> (Arc<ForwardingStore<MemoryStore>>, Arc<Semaphore>) {
     (Arc::new(store), gate)
 }
 
-/// A server being served with a graceful shutdown.
-struct Serving {
-    stop: oneshot::Sender<()>,
-    served: JoinHandle<std::io::Result<()>>,
-}
-
-/// Serves `server`'s routes on `listener`; [`Serving::stop`] stops
-/// accepting and ends the streams and waits, as an application's signal
-/// does.
-fn serve<S: EventStore + HealthReporter + 'static>(
-    server: &Server<S>,
-    listener: TcpListener,
-) -> Serving {
-    let (stop, stopped) = oneshot::channel::<()>();
-    let ender = server.clone();
-    let graceful = async move {
-        let _ = stopped.await;
-        ender.end_streams_and_waits();
-    };
-    let serving = axum::serve(listener, server.clone().into_router())
-        .with_graceful_shutdown(graceful)
-        .into_future();
-    Serving {
-        stop,
-        served: tokio::spawn(serving),
-    }
-}
-
+/// A listener on a loopback port, and its address. (`../support/serve.rs`
+/// has the same, but this suite would leave its other functions unused.)
 async fn loopback() -> (TcpListener, SocketAddr) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -98,22 +77,17 @@ async fn loopback() -> (TcpListener, SocketAddr) {
     (listener, address)
 }
 
+/// A client of the routes served at `address`.
 fn client(address: SocketAddr) -> Client {
     Client::new(format!("http://{address}").parse().expect("a URI")).expect("a base URL")
 }
 
+/// The sequence of the next item of `stream`, which must be an event.
 async fn next_seq<St>(stream: &mut St) -> i64
 where
     St: Stream<Item = Result<StreamEvent, gotoes_client::Error>> + Unpin,
 {
-    let item = gotoes_testkit::next_within(stream, DEADLINE)
-        .await
-        .expect("an item within its deadline");
-    item.expect("an event, not an error")
-        .event
-        .metadata
-        .seq
-        .get()
+    next_seq::next_seq(stream, DEADLINE).await
 }
 
 async fn within<T>(future: impl Future<Output = T>) -> T {
@@ -130,7 +104,8 @@ async fn given_a_live_stream_when_its_server_shuts_down_then_the_client_resumes_
 {
     let (store, _gate) = gated();
     let (listener, address) = loopback().await;
-    let first = serve(&Server::new(Arc::clone(&store)), listener);
+    let (stop_first, first_served) =
+        serve_until_stopped(&Server::new(Arc::clone(&store)), listener);
     store
         .store()
         .add_event(quote("north"))
@@ -140,13 +115,13 @@ async fn given_a_live_stream_when_its_server_shuts_down_then_the_client_resumes_
     let mut stream = client(address).query_events(Vec::new(), live).await;
     assert_eq!(next_seq(&mut stream).await, 1);
 
-    first.stop.send(()).expect("the server serves");
-    within(first.served)
+    stop_first.send(()).expect("the server serves");
+    within(first_served)
         .await
         .expect("the serve task")
         .expect("served");
     let listener = TcpListener::bind(address).await.expect("the same address");
-    let _second = serve(&Server::new(Arc::clone(&store)), listener);
+    let _second = serve_until_stopped(&Server::new(Arc::clone(&store)), listener);
     store
         .store()
         .add_event(quote("south"))
@@ -165,7 +140,7 @@ async fn given_an_append_and_a_wait_in_progress_when_the_server_shuts_down_then_
     let (store, gate) = gated();
     let (listener, address) = loopback().await;
     let server = Server::new(Arc::clone(&store));
-    let serving = serve(&server, listener);
+    let (stop, serving) = serve_until_stopped(&server, listener);
     let appending = tokio::spawn(async move { client(address).add_event(quote("north")).await });
     store
         .called_within(Method::AddEventBatch, 1, DEADLINE)
@@ -178,18 +153,18 @@ async fn given_an_append_and_a_wait_in_progress_when_the_server_shuts_down_then_
         .called_within(Method::WaitForSequence, 1, DEADLINE)
         .await;
 
-    serving.stop.send(()).expect("the server serves");
+    stop.send(()).expect("the server serves");
 
     let waited = within(waiting).await.expect("the wait's task");
     let refusal = waited.expect_err("the wait is answered as timed out");
     assert_eq!(refusal.kind(), StoreErrorKind::WaitTimeout, "{refusal}");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!serving.served.is_finished(), "served before the append");
+    assert!(!serving.is_finished(), "served before the append");
     assert!(!appending.is_finished(), "the append was ended");
     gate.add_permits(1);
     let appended = within(appending).await.expect("the append's task");
     assert_eq!(appended.expect("appended").get(), 1);
-    within(serving.served)
+    within(serving)
         .await
         .expect("the serve task")
         .expect("served");

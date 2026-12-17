@@ -28,6 +28,16 @@ mod served_start_tests;
 mod table_name_tests;
 mod watermark_tests;
 
+// What the served suites share with gotoes-server's tests: serving the
+// routes for a client, until stopped, and reading a stream's next sequence
+// (twelfth factoring review, finding 146).
+#[path = "../../gotoes-server/tests/support/graceful.rs"]
+mod graceful;
+#[path = "../../gotoes-server/tests/support/next_seq.rs"]
+mod next_seq;
+#[path = "../../gotoes-server/tests/support/serve.rs"]
+mod serve;
+
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
