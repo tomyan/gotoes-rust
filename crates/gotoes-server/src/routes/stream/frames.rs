@@ -3,8 +3,8 @@
 //! frame for each item of the store's stream, and a heartbeat each time
 //! the interval passes, before the start frame too, until the start cannot
 //! be reported, the store's stream ends or errs, `to_sequence` is reached,
-//! the server's shutdown ends it (the body then fails),
-//! or the connection has been open for its maximum duration.
+//! the server's shutdown ends it (the body then fails), or the connection
+//! has been open for its maximum duration.
 //!
 //! Go's stores do not end a live stream at `ToSequence`: they leave out
 //! the events above it and wait. So the stream also ends, with

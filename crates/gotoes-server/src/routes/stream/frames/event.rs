@@ -5,9 +5,9 @@ use bytes::Bytes;
 use gotoes::{Event, Seq, StoreError, StreamEvent};
 use gotoes_protocol::{ErrorBody, ErrorKind};
 
-use super::super::super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use crate::frame::{STREAM_END_FRAME, error_frame};
 use crate::one_line::one_line;
+use crate::routes::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use crate::{CloseReason, event_frame};
 
 /// The event frame and the sequence of an event; or, as `Err`, the last

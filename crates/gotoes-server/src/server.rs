@@ -165,11 +165,11 @@ impl<S: EventStore + 'static> Server<S> {
     /// `id` it received (`PROTOCOL.md` section 7), and its store stream is
     /// dropped; a stream whose store has not opened its live query yet
     /// is sent its 200 and closed before any frame. A stream or wait is
-    /// still refused as before when its caller or its request is refused. The observer is told
-    /// [`CloseReason::RequestCancelled`], as Go's handler reports a request
-    /// the server cancelled. A wait is answered 408 `wait_timeout`, as its
-    /// time limit would answer it. Appends, reads and historical queries
-    /// are not changed.
+    /// still refused as before when its caller or its request is refused.
+    /// The observer is told [`CloseReason::RequestCancelled`], as Go's
+    /// handler reports a request the server cancelled. A wait is answered
+    /// 408 `wait_timeout`, as its time limit would answer it. Appends,
+    /// reads and historical queries are not changed.
     ///
     /// Call it as the server stops accepting connections, for example in
     /// the future given to `axum::serve(...).with_graceful_shutdown`, and

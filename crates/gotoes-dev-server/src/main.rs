@@ -135,8 +135,9 @@ fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> 
 }
 
 /// Serves the routes over `store` on `address` until a signal, and waits
-/// up to `deadline` for the requests in progress; a second signal exits at once with
-/// status 1 ([`os_signals`]). The error is the reason serving failed.
+/// up to `deadline` for the requests in progress; a second signal exits at
+/// once with status 1 ([`os_signals`]). The error is the reason serving
+/// failed.
 async fn serve(
     store: &Arc<MemoryStore>,
     address: std::net::SocketAddr,

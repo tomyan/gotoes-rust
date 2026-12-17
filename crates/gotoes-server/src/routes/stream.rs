@@ -57,9 +57,9 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 /// response; otherwise 200, then the start frame once the store's stream
 /// has reported where it starts (`LiveStart::start_after`, founder
 /// decision 77), with an empty `id` for a start at no sequence (decision
-/// 78), with a heartbeat each interval until then, and the
-/// frames of the live query. A start the store cannot report is
-/// `gotoes.error` in place of the start frame, and ends the response.
+/// 78), with a heartbeat each interval until then, and the frames of the
+/// live query. A start the store cannot report is `gotoes.error` in place
+/// of the start frame, and ends the response.
 ///
 /// Once [`Server::end_streams_and_waits`](crate::Server::end_streams_and_waits)
 /// is called, the response body fails, so that the connection closes with
