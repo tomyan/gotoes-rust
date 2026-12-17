@@ -33,7 +33,7 @@ fn done() -> Piece {
 }
 
 /// A response of these events, then the end when `ends`, or cut off.
-fn response(seqs: &[i64], ends: bool) -> Step {
+pub(crate) fn response(seqs: &[i64], ends: bool) -> Step {
     let mut pieces: Vec<Piece> = seqs.iter().map(|seq| event(*seq)).collect();
     if ends {
         pieces.push(done());
@@ -50,7 +50,7 @@ async fn open(server: &Server, filters: Vec<Filter>, options: QueryOptions) -> Q
 }
 
 /// Every event `stream` yields, to its end; or the first error.
-async fn read(stream: &mut QueryStream) -> Result<Vec<i64>, Error> {
+pub(crate) async fn read(stream: &mut QueryStream) -> Result<Vec<i64>, Error> {
     let mut seqs = Vec::new();
     while let Some(item) = next_item(stream).await {
         seqs.push(item?.event.metadata.seq.get());

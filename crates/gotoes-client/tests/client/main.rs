@@ -55,6 +55,8 @@ mod reserved_key;
 #[cfg(test)]
 mod resume;
 #[cfg(test)]
+mod resume_opening;
+#[cfg(test)]
 mod retry;
 #[cfg(test)]
 mod settings;
