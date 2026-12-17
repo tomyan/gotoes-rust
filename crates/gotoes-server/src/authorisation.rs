@@ -163,13 +163,9 @@ where
                 .grant
                 .narrow(&asked)
                 .map_err(|error| refused(&error))?;
-            let filter_map = scope.filter_map.map(|filter_map| {
-                let scoped: Arc<dyn FilterMap> = Arc::new(Scoped {
-                    filter_map: Arc::new(filter_map),
-                    caller: Arc::clone(&self.caller),
-                });
-                scoped
-            });
+            let filter_map = scope
+                .filter_map
+                .map(|filter_map| scoped(filter_map, Arc::clone(&self.caller)));
             Ok(ReadAccess {
                 filters: effective.filters().to_vec(),
                 filter_map,
@@ -205,6 +201,19 @@ where
                 .map_err(|error| origin_refused(&error))
         })
     }
+}
+
+/// `filter_map` with the `caller` it was resolved for, as the routes
+/// apply it to each event they read.
+pub(crate) fn scoped<M, C>(filter_map: M, caller: Arc<C>) -> Arc<dyn FilterMap>
+where
+    M: EventFilterMap<C> + 'static,
+    C: Send + Sync + 'static,
+{
+    Arc::new(Scoped {
+        filter_map: Arc::new(filter_map),
+        caller,
+    })
 }
 
 /// A scope's filter/map with the caller it was resolved for.
