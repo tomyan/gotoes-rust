@@ -170,6 +170,8 @@ src/query/options.rs: AtLeastSequenceNegative(i64),
 src/query/options.rs: AtLeastSequenceZero,
 src/query/options.rs: ToSequenceBelowOne(i64),
 src/query/options.rs: LatestNTooLarge(i64),
+src/query/options.rs: LimitBelowOne(i64),
+src/query/options.rs: LimitTooLarge(i64),
 src/query/options.rs: impl fmt::Display for QueryOptionsError {
 src/query/options.rs: impl std::error::Error for QueryOptionsError {}
 src/query/options.rs: impl StoreError for QueryOptionsError {
@@ -221,6 +223,8 @@ src/query.rs: #[serde(skip_serializing_if = "is_false")]
 src/query.rs: pub from_primary: bool,
 src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
 src/query.rs: pub at_least_sequence: Option<i64>,
+src/query.rs: #[serde(skip_serializing_if = "Option::is_none")]
+src/query.rs: pub limit: Option<i64>,
 src/seq_ref.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/seq_ref.rs: #[non_exhaustive]
 src/seq_ref.rs: pub struct BatchSeqRefError {

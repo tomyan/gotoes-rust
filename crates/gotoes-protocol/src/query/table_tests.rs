@@ -71,6 +71,7 @@ fn options_for(mask: u32, values: &Values) -> (QueryRequestOptions, bool) {
         to_sequence: set(7).then_some(values.to),
         from_primary: set(8),
         at_least_sequence: set(9).then_some(values.at_least),
+        limit: None,
     };
     (options, set(5))
 }

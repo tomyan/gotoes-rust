@@ -44,6 +44,7 @@ impl GoOptions {
             start: self.start()?,
             delivery: self.delivery()?,
             to_seq: self.to_sequence.map(Seq::try_from).transpose().ok()?,
+            limit: None,
         })
     }
 

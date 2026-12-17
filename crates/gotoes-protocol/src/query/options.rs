@@ -14,9 +14,10 @@ use super::QueryRequestOptions;
 /// `invalid_query_options` and this text as the message.
 ///
 /// The first four are Go's `ValidateQueryOptions` refusals, with Go's
-/// texts; the last three refuse values Go accepts and this port has no form
+/// texts; the next three refuse values Go accepts and this port has no form
 /// for (`TIDY.md`, "2026-12-03, slice I1", items 1 and 2, and "2026-12-05,
-/// slice B1", item 3).
+/// slice B1", item 3); the last two refuse a `limit` the port cannot hold,
+/// an option Go does not have (founder decision 87).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum QueryOptionsError {
@@ -35,6 +36,11 @@ pub enum QueryOptionsError {
     /// A `latest_n` above `u32::MAX`, which `gotoes::Start::LatestN` cannot
     /// hold; the value is carried.
     LatestNTooLarge(i64),
+    /// A `limit` of 0 or below; the value is carried.
+    LimitBelowOne(i64),
+    /// A `limit` above `u32::MAX`, which `gotoes::QueryOptions::limit`
+    /// cannot hold; the value is carried.
+    LimitTooLarge(i64),
 }
 
 impl fmt::Display for QueryOptionsError {
@@ -63,6 +69,15 @@ impl fmt::Display for QueryOptionsError {
             Self::LatestNTooLarge(value) => write!(
                 formatter,
                 "QueryOptions.LatestN must be at most {}; it is {value}",
+                u32::MAX
+            ),
+            Self::LimitBelowOne(value) => write!(
+                formatter,
+                "the query option limit must be 1 or above; it is {value}"
+            ),
+            Self::LimitTooLarge(value) => write!(
+                formatter,
+                "the query option limit must be at most {}; it is {value}",
                 u32::MAX
             ),
         }
@@ -96,14 +111,16 @@ impl QueryRequestOptions {
     /// # Errors
     ///
     /// The first of Go's rules the options break, a `to_sequence` of 0 or
-    /// below, or a `latest_n` above `u32::MAX`.
+    /// below, a `latest_n` above `u32::MAX`, or a `limit` below 1 or above
+    /// `u32::MAX`.
     pub fn into_live(self) -> Result<QueryOptions, QueryOptionsError> {
         convert(self, true)
     }
 }
 
 /// Go's `ValidateQueryOptions` with `Stream` set to `live`, then the
-/// refusal of the values with no form here, then the conversion.
+/// refusal of the values with no form here, then the conversion. `limit`
+/// combines with every other option.
 fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryOptionsError> {
     validate(&wire, live)?;
     let to_seq = wire
@@ -114,13 +131,25 @@ fn convert(wire: QueryRequestOptions, live: bool) -> Result<QueryOptions, QueryO
     if let Some(value) = wire.latest_n.filter(|value| *value > i64::from(u32::MAX)) {
         return Err(QueryOptionsError::LatestNTooLarge(value));
     }
-    let options = QueryOptions::default()
+    let limit = wire.limit.map(limit).transpose()?;
+    let mut options = QueryOptions::default()
         .with_start(start(wire))
         .with_delivery(delivery);
-    Ok(match to_seq {
-        Some(seq) => options.with_to_seq(seq),
-        None => options,
-    })
+    options.to_seq = to_seq;
+    options.limit = limit;
+    Ok(options)
+}
+
+/// The limit `value`, or its refusal when `QueryOptions::limit` cannot hold
+/// it.
+fn limit(value: i64) -> Result<NonZeroU32, QueryOptionsError> {
+    if value < 1 {
+        return Err(QueryOptionsError::LimitBelowOne(value));
+    }
+    u32::try_from(value)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .ok_or(QueryOptionsError::LimitTooLarge(value))
 }
 
 /// Go's `ValidateQueryOptions`, `live` standing for `Stream`.

@@ -68,6 +68,7 @@ fn every_other_field(start: Start) -> QueryOptions {
             at_least: Some(seq(7)),
         }))
         .with_to_seq(seq(90))
+        .with_limit(std::num::NonZeroU32::new(5).expect("5 is not zero"))
 }
 
 #[test]
