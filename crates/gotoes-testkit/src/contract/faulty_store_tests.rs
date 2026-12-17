@@ -207,6 +207,13 @@ impl FaultyError {
             changed,
         }
     }
+
+    /// The same error with another text: that of
+    /// [`Fault::ErrorTextReplaced`], which changes nothing else.
+    pub(super) const fn retold(mut self) -> Self {
+        self.fault = Fault::ErrorTextReplaced;
+        self
+    }
 }
 
 /// The detail an error whose detail is `detail` gives under `fault`, where
@@ -349,6 +356,7 @@ impl EventStore for FaultyStore {
             filters
         };
         let twice = self.twice(&options).await;
+        let start = options.start.clone();
         let from_beginning =
             options.delivery == Delivery::Live && options.start == Start::Beginning;
         let skips_stored = self.fault == Fault::LiveFromNow
@@ -360,7 +368,8 @@ impl EventStore for FaultyStore {
             self.options(options).await
         };
         let inner: QueryStream<ManualClock> = self.inner.query_events(filters, options).await;
-        let stream = FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped));
+        let stream = FaultyStream::new(inner, self.fault, twice, Dropped::clone(&self.dropped))
+            .starting_at(start);
         if skips_stored {
             stream.ended_at_once()
         } else {

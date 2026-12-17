@@ -104,6 +104,25 @@ pub(super) enum Fault {
     /// A stream that the store refuses to report a start for reports no
     /// start.
     StartNeverRefused,
+    /// A stream reports a start above sequence 2 as 2, as a store that
+    /// clamps the start to its newest event would in the suite's case.
+    StartAtMostTwo,
+    /// A stream that starts at a time, an interval or the latest of a
+    /// schema type reports sequence 1 for no start.
+    StartByTimeAtOne,
+    /// A stream's refusal to report a start as not started has another
+    /// text than the store's.
+    NotStartedRetold,
+    /// A stream's refusal to report a start as not supported has another
+    /// text than the store's.
+    NotSupportedRetold,
+    /// Every stream refuses to report a start.
+    StartAlwaysRefused,
+    /// A stream's start never comes.
+    StartNeverReturns,
+    /// A stream that the store refused as not started ends in place of
+    /// yielding the refusal.
+    RefusalEndsStream,
     /// A stream yields an error before it ends.
     ErrorAtEnd,
     /// A stream yields an error after its first event, then goes on.

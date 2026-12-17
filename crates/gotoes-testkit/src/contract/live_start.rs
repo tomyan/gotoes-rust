@@ -13,7 +13,7 @@ use gotoes::{
 };
 use time::macros::datetime;
 
-use super::support::{DEADLINE, Tail, append, named, next_event, tail};
+use super::support::{DEADLINE, Tail, append, caught_up, named, next_event, tail};
 use crate::{LifecycleFactory, ManualClock, seq};
 
 /// What a store's stream that is not live says when asked for its start
@@ -51,12 +51,15 @@ async fn start_of<St: LiveStart>(stream: &mut St) -> Result<Option<Seq>, St::Err
         .unwrap_or_else(|_| panic!("no start reported within {DEADLINE:?}"))
 }
 
-/// A new store from `factory` holding two events, sequences 1 and 2.
+/// A new store from `factory` holding two events, sequences 1 and 2,
+/// whose reader has caught up with both: a start that reports no
+/// sequence must not report the reader's position.
 async fn with_two<F: LifecycleFactory>(factory: &F) -> F::Store {
     let store = factory.store(ManualClock::default()).await;
     for id in ["first", "second"] {
         append(&store, tail(id)).await;
     }
+    caught_up(factory, &store).await;
     store
 }
 

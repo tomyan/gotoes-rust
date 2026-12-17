@@ -90,21 +90,33 @@ async fn given_calls_of_every_method_then_each_is_forwarded_and_recorded_in_orde
     assert_eq!(methods, all);
 }
 
-// New: a call is recorded when its method is called, before its future is polled.
+// New: a call of each method is recorded when the method is called, before its future is
+// polled.
 #[tokio::test]
-async fn given_a_call_not_polled_then_it_is_recorded() {
+async fn given_calls_not_polled_then_each_is_recorded() {
     let store = ForwardingStore::new(started());
     let appending = store.add_event(quote("acme"));
+    let batch = store.add_event_batch(EventBatch::from(quote("acme")));
+    let querying = store.query_events(Vec::new(), QueryOptions::default());
+    let reading = store.event_by_seq(seq(1));
     let waiting = store.wait_for_sequence(seq(1));
-    assert_eq!(
-        store.calls(),
-        [Call::AddEvent, Call::WaitForSequence(seq(1))]
-    );
-    drop((appending, waiting));
+    let expected = [
+        Call::AddEvent,
+        Call::AddEventBatch,
+        Call::QueryEvents {
+            filters: Vec::new(),
+            options: QueryOptions::default(),
+        },
+        Call::EventBySeq(seq(1)),
+        Call::WaitForSequence(seq(1)),
+    ];
+    assert_eq!(store.calls(), expected);
+    drop((appending, batch, querying, reading, waiting));
     assert!(
         store.store().event_by_seq(seq(1)).await.is_err(),
         "nothing appended"
     );
+    assert_eq!(store.streams_dropped(), 0, "no stream was made");
 }
 
 // New: a call made on the store directly is not recorded.
@@ -399,4 +411,50 @@ async fn given_the_default_then_it_forwards_to_the_default_store_and_debug_shows
         .query_events(Vec::new(), QueryOptions::default())
         .await;
     assert!(format!("{refused:?}").starts_with("ForwardedStream { refused: true"));
+}
+
+// New: a held query is sent to the store once its hold ends, so that it opens on what the
+// store holds then.
+#[tokio::test]
+async fn given_a_held_query_then_it_is_sent_to_the_store_after_its_hold() {
+    let gate = Arc::new(Semaphore::new(0));
+    let opened = Arc::clone(&gate);
+    let store = Arc::new(ForwardingStore::new(started()).with_hold(
+        Method::QueryEvents,
+        move || {
+            let gate = Arc::clone(&opened);
+            async move { gate.acquire().await.expect("not closed").forget() }
+        },
+    ));
+    let querying = Arc::clone(&store);
+    let opening =
+        tokio::spawn(async move { querying.query_events(Vec::new(), live(Start::Now)).await });
+    store.called_within(Method::QueryEvents, 1, DEADLINE).await;
+    store
+        .store()
+        .add_event(quote("acme"))
+        .await
+        .expect("appended");
+
+    gate.add_permits(1);
+    let opened = tokio::time::timeout(DEADLINE, opening).await;
+    let mut stream = opened.expect("in time").expect("the task");
+    assert_eq!(stream.start_after().await, Ok(Some(seq(1))));
+}
+
+/// How long a wait for calls with a deadline of [`WINDOW`] may take to
+/// fail: chosen well above the window and below the 5 s a wait that
+/// ignored its deadline might use.
+const FAIL_BOUND: Duration = Duration::from_secs(2);
+
+// New: a wait for calls not made fails at its own deadline.
+#[tokio::test]
+async fn given_too_few_calls_then_called_within_fails_at_its_deadline() {
+    let store = Arc::new(ForwardingStore::new(started()));
+    let waiting = Arc::clone(&store);
+    let waited =
+        tokio::spawn(async move { waiting.called_within(Method::AddEvent, 1, WINDOW).await });
+    let ended = tokio::time::timeout(FAIL_BOUND, waited).await;
+    let joined = ended.expect("the wait ended within its bound");
+    assert!(joined.expect_err("the wait failed").is_panic());
 }

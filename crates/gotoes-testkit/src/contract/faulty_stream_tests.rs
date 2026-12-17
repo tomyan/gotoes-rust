@@ -41,6 +41,8 @@ pub(in crate::contract) struct FaultyStream {
     errored: bool,
     /// The event [`Fault::SlowDelivery`] holds until its sleep ends.
     slow: Option<(StreamEvent, Pin<Box<tokio::time::Sleep>>)>,
+    /// The query's start, for [`Fault::StartByTimeAtOne`].
+    start: Option<gotoes::Start>,
 }
 
 impl FaultyStream {
@@ -62,7 +64,27 @@ impl FaultyStream {
             dropped,
             errored: false,
             slow: None,
+            start: None,
         }
+    }
+
+    /// This stream, its query's start `start`.
+    pub(super) fn starting_at(mut self, start: gotoes::Start) -> Self {
+        self.start = Some(start);
+        self
+    }
+
+    /// Whether the query starts at a time, an interval or the latest of a
+    /// schema type.
+    const fn starts_by_time(&self) -> bool {
+        matches!(
+            self.start,
+            Some(
+                gotoes::Start::Time(_)
+                    | gotoes::Start::Interval(_)
+                    | gotoes::Start::LatestOfSchemaType(_)
+            )
+        )
     }
 
     /// This stream, ended before it yields anything.
@@ -157,14 +179,33 @@ impl gotoes::LiveStart for FaultyStream {
     type Error = FaultyError;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, FaultyError> {
-        let start = gotoes::LiveStart::start_after(&mut self.inner).await;
-        match (self.fault, start) {
-            (Fault::StartAboveByOne, Ok(start)) => {
-                let above = start.map_or(1, |seq| seq.get() + 1);
-                Ok(Some(gotoes::Seq::try_from(above).expect("a sequence")))
+        let fault = self.fault;
+        match fault {
+            Fault::StartNeverReturns => std::future::pending().await,
+            Fault::StartAlwaysRefused => {
+                let refused = gotoes_memorystore::Error::StoreClosed;
+                return Err(FaultyError::new(refused, fault));
             }
+            _ => {}
+        }
+        let start = gotoes::LiveStart::start_after(&mut self.inner).await;
+        let at = |value: i64| Ok(Some(gotoes::Seq::try_from(value).expect("a sequence")));
+        match (fault, start) {
+            (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
+            (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
+            (Fault::StartByTimeAtOne, Ok(None)) if self.starts_by_time() => at(1),
             (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
-            (_, start) => start.map_err(|error| FaultyError::new(error, self.fault)),
+            (Fault::NotStartedRetold, Err(error))
+                if error.kind() == StoreErrorKind::StoreNotStarted =>
+            {
+                Err(FaultyError::new(error, fault).retold())
+            }
+            (Fault::NotSupportedRetold, Err(error))
+                if error.kind() == StoreErrorKind::NotSupported =>
+            {
+                Err(FaultyError::new(error, fault).retold())
+            }
+            (_, start) => start.map_err(|error| FaultyError::new(error, fault)),
         }
     }
 }
@@ -189,6 +230,13 @@ impl Stream for FaultyStream {
                     Some(item) => Poll::Ready(Some(Ok(item))),
                     None => continue,
                 },
+                Poll::Ready(Some(Err(error)))
+                    if this.fault == Fault::RefusalEndsStream
+                        && error.kind() == StoreErrorKind::StoreNotStarted =>
+                {
+                    this.ended = true;
+                    Poll::Ready(None)
+                }
                 Poll::Ready(Some(Err(error)))
                     if this.fault == Fault::StreamsOutliveClose
                         && error.kind() == StoreErrorKind::StreamClosed =>
