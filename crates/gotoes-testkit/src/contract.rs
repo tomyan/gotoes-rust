@@ -16,6 +16,7 @@ mod faulty_tests;
 mod latest_schema;
 mod lifecycle;
 mod lifecycle_close;
+mod limit;
 mod live_start;
 mod ordering;
 mod seq_ref;

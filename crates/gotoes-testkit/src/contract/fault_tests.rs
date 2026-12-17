@@ -324,7 +324,11 @@ refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores:
 refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);
 kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
 
-// The live start suite (slice T21), in a file of its own.
+// The limit cases (slice Q1) and the live start suite (slice T21), each
+// in a file of its own.
+#[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
 mod live_start_tests;
 
 /// The case named in the failure of [`super::assert_all_stores`] on a

@@ -38,6 +38,10 @@ pub(super) enum Fault {
     IgnoreTimeStart,
     /// Queries leave out their upper bound.
     IgnoreToSeq,
+    /// Queries leave out their limit.
+    IgnoreLimit,
+    /// Queries ask for one event more than their limit.
+    LimitAboveByOne,
     /// Each stream yields its first event twice.
     DuplicateFirst,
     /// Each stream yields its second event twice.

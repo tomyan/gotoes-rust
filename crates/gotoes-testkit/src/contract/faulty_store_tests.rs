@@ -93,6 +93,10 @@ impl FaultyStore {
         let now = live && options.start == Start::Now;
         match self.fault {
             Fault::IgnoreToSeq => options.to_seq = None,
+            Fault::IgnoreLimit => options.limit = None,
+            Fault::LimitAboveByOne => {
+                options.limit = options.limit.and_then(|limit| limit.checked_add(1));
+            }
             Fault::LiveAsHistorical if live => options.delivery = Delivery::default(),
             Fault::NowAsHistorical if now => options.delivery = Delivery::default(),
             Fault::NowWithTheNewest | Fault::RacingTwice if now => {
