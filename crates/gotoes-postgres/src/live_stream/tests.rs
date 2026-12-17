@@ -71,8 +71,9 @@ fn a_buffered_payload_that_is_not_json_is_refused_naming_its_sequence() {
 }
 
 // No Go test: Go has no limit. A buffered entry that does not read is the
-// stream's error and is not counted against the limit; one that reads is
-// (adversary, slice Q1, N5). The stream is built on a store that has not
+// stream's error, ends it (Go: `deliver` sets `failure`) and is not counted
+// against the limit; one that reads is (adversary, slice Q1, N5; slice
+// T22, P3). The stream is built on a store that has not
 // connected: delivering a buffered entry reads no table.
 #[test]
 fn a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit() {
@@ -99,6 +100,10 @@ fn a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit() {
     assert!(
         !stream.at_limit(),
         "an entry that did not read is not counted"
+    );
+    assert!(
+        matches!(stream.ended(), Some(Error::Read(_))),
+        "an entry that did not read ends the stream"
     );
 
     let delivered = stream.deliver(entry(b"{}"), 0).expect("JSON");

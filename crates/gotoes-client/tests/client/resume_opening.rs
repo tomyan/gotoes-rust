@@ -11,9 +11,9 @@ use http::StatusCode;
 use crate::resume::{read, response};
 use crate::support::{Server, Step, Within};
 
-/// The longest wait before a resume that is the first after the opening:
-/// the first wait is 100 ms, and the opening's three retries left the next
-/// at 800 ms.
+/// A bound the wait before the first resume after the opening stays
+/// under: the first wait is 100 ms, and the opening's three retries left
+/// the next at 800 ms.
 const FIRST_RESUME_WAIT: Duration = Duration::from_millis(150);
 
 // New: the waits start again at 100 ms once the response has opened
