@@ -175,3 +175,9 @@ We are not asking Go to change anything in particular. Where a section ends with
 - **Go:** `projection/writer.go:15`. The comment on `WriterConfig` says the scope's source schema types must not include a rollup schema. Neither `NewWriter` nor `FastLoad` checks it, and a writer whose scope lists its own rollup schema folds its earlier rollups into the next one.
 - **Why it is open:** is the comment a rule to enforce?
 - **Rust:** follows Go and checks nothing. If Go enforces it, the port does too. (`TIDY.md`, "2026-12-05, slice D1" item 4; `PLAN.md` decision 59.)
+
+### 27. A `limit` on a query, and resuming a cut-off historical query
+
+- **Go:** `internal/store/store.go` `QueryOptions` has no limit on the number of events a query yields, and the client reports a cut-off historical response as an error (`PROTOCOL.md` section 6 v1).
+- **Why it is open:** the Rust port departs: it adds a query option `limit` (the most events a query yields, historical or live) and a client that resumes a cut-off historical query after the last event received. Go at `d9c89c7` has neither. Does Go want them?
+- **Rust:** has both (`PLAN.md` decisions 87 and 88; `PROTOCOL.md` section 12, Q1; `TIDY.md` "2026-12-17, slice Q1").
