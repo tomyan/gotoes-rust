@@ -1,13 +1,15 @@
-Commit: 8a4c457beb5e8dd86ad74edb3d6e948293c4df30
+Commit: a1915e911d09f081b026dc01aabe95c6497e5a08
 Verdict: pass
 
 # Slice Q1: fidelity review
 
-Reviewed: the slice's net change, `git diff 878a09d^2 8a4c457`. That is
+Reviewed: the slice's net change, `git diff 878a09d^2 a1915e9`. That is
 main at 66e355f compared with the reviewed commit, so slice C4's commits,
-which arrived with the merge 878a09d, are left out. Go reference:
-gotoesdev/gotoes at d9c89c728aa0e96ab0afc5de45ec6f3e6a159cf9. Nothing was
-built or run. The review is from reading the code.
+which arrived with the merge 878a09d, are left out. This review first
+covered 8a4c457 and then re-checked `git diff 8a4c457 a1915e9`, the fixes
+from the first-round reviews (section 5). Go reference: gotoesdev/gotoes
+at d9c89c728aa0e96ab0afc5de45ec6f3e6a159cf9. Nothing was built or run.
+The review is from reading the code.
 
 ## 1. Go has no test of this behaviour
 
@@ -53,45 +55,26 @@ struct literal or to an "every field" or "every refusal" fixture
 
 | Rust test | Go counterpart | Judgement |
 |---|---|---|
-| `tests/client/query.rs` `ends_with` (used by `given_a_response_that_ends_without_a_last_line_then_it_is_cut_off`, `..._breaks_then_it_is_a_transport_error`, `..._error_line_then_it_is_a_refusal_with_the_status_received`, `..._error_line_of_a_kind_the_client_does_not_know_then_it_keeps_its_text`, `given_lines_that_are_not_of_section_6_then_each_is_a_response_error`, and the cut-off case near line 150) | none. These tests come from `PROTOCOL.md` section 6. Go's client reads one JSON document and has no NDJSON line reader. | No Go assertion is lost. The error values, texts, kinds and statuses asserted are unchanged. See note A for the "not sent again" assertion. |
-| `tests/client/query.rs` `given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout` | none (no streaming body or request timeout in Go's client) | Asserts the same: events `[1]`, then a transport timeout. The resume of a quiet body is covered by `resume.rs` `given_a_response_that_breaks_or_is_quiet_then_the_query_resumes`. |
+| `tests/client/query.rs` `ends_with` (used by the cut-off, break, error-line, unknown-kind error-line and section-6-violation tests) | none. These tests come from `PROTOCOL.md` section 6. Go's client reads one JSON document and has no NDJSON line reader. | No Go assertion is lost. The error values, texts, kinds and statuses asserted are unchanged. With a zero deadline, `received().len() == 1` always holds; the non-retry it used to check is now covered with a 10 s deadline (section 5). |
+| `tests/client/query.rs` `given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout` | none | Asserts the same: events `[1]`, then a transport timeout. The resume is covered in `resume.rs`. |
 | `tests/client/snapshot.rs` `given_a_snapshot_whose_read_fails_then_the_builder_is_not_called` | none (Go's `RunSnapshotAppendContract` has a single case, about a concurrent writer) | Asserts the same: `SnapshotError::Store(Error::Response)`, builder not called, one request. |
-| `gotoes-server` `tests/errors/support.rs` `query_error` (used by `memory.rs` and `stand_in.rs`) | none: `tests/errors/main.rs` says "No Go test: Go has no server of this protocol". | Asserts the same error fields with `assert_came_back`. A zero deadline is needed so that a 5xx (now retried, decision 87) is the item. The settings it replaces were `Client::new`'s defaults (`tests/support/serve.rs:21-24`), so no other setting changes. |
-
-**Note A (not about Go fidelity; for the lead).** Before Q1, a response
-was never retried, and `ends_with`'s `assert_eq!(server.received().len(), 1)`
-checked that an error line, or a line that is none of section 6's forms,
-was not sent again. With `retry_deadline` zero, no second attempt can
-start for any failure, so for those cases the assertion now always holds.
-MAPPING's Q1 client row says these failures are not retried. Two other
-tests still check part of this:
-
-- An error line (and any `ControlFlow::Break(Some(Err))` from `line::read`)
-  that was retried would fail `resume.rs`
-  `given_a_limit_whose_response_ends_then_the_end_is_read_as_before`.
-- A 4xx is covered by `given_a_4xx_after_a_cut_off_then_it_is_the_streams_error`.
-
-No test with a non-zero deadline checks that a malformed line, a line
-longer than `max_response_bytes`, or a 200 with the wrong `Content-Type`
-is not sent again. A change that retried only those would pass every
-test. Go has no retry at all, so no Go test is weakened. The gap is
-against the MAPPING row only. A suggested fix is a `resume.rs` case with
-the default deadline that asserts one request for each malformed form.
+| `gotoes-server` `tests/errors/support.rs` `query_error` (used by `memory.rs` and `stand_in.rs`) | none: `tests/errors/main.rs` says "No Go test: Go has no server of this protocol". | Asserts the same error fields with `assert_came_back`. The settings it replaces were `Client::new`'s defaults, so no other setting changes. |
 
 ## 3. Coverage of the slice's MAPPING rows (area A, "A `limit` on a query, and resuming a historical query (slice Q1)")
 
 | Row | Tests | Covered |
 |---|---|---|
 | `QueryOptions::limit`, `with_limit` | `gotoes` `query_options/tests.rs`, `tests/public_api.rs` | yes |
-| Limit semantics per start / `LatestN` / `Now` / `to_seq`, historical and live | `gotoes-testkit` `contract/limit.rs` (Limit/Alone, EachStart, LatestN, ToSequence, LiveFromTheBeginning, LiveFromNow) with `fault_tests/limit_tests.rs` checking that each case rejects a store that drops or overshoots the limit | yes. The `at_least` clause ("still waited for and checked, whatever the limit leaves out") has no test. The memory store checks `at_least` before `read_events`, and the PostgreSQL wait is in a separate code path from the limit, so nothing found contradicts it. |
-| Memory store | `gotoes-memorystore` `limit_tests.rs` (historical; live end and `is_terminated`; registration dropped; close before the limit gives `StreamClosed`; stays ended after close; `start_after` unchanged) | yes |
-| PostgreSQL store | `database_tests/read_tests/limit_tests.rs` (250 rows, limits around the batch size of 100), `database_tests/live_tests/limit_tests.rs` (table rows and buffer counted together; from now; `LatestN`; stays ended) | yes for results. "No further query once at the limit" is not asserted directly. Always reading a full batch would return too many rows and fail the 250-row test. |
-| Server routes | `gotoes-server` `routes/limit_tests.rs` (store asked with the limit; `{"done":true}`; 400 `invalid_query_options` for 0 and 2^32; `gotoes.stream_end` after the limit; `Last-Event-ID` keeps the limit; filter/map counts the events sent, historical and live) | yes |
+| Limit semantics per start / `LatestN` / `Now` / `to_seq`, historical and live | `gotoes-testkit` `contract/limit.rs` with `fault_tests/limit_tests.rs` | yes |
+| `at_least` still checked under a limit | memory store `limit_tests.rs` `given_a_limit_with_at_least_then_at_least_is_still_checked_and_the_limit_applied` | yes (added at a1915e9) |
+| Memory store | `gotoes-memorystore` `limit_tests.rs` (historical; live end and `is_terminated`; registration dropped; close gives `StreamClosed` on every poll and is not counted; stays ended after close; `start_after` unchanged) | yes |
+| PostgreSQL store | `read_tests/limit_tests.rs` (250 rows, limits around the batch size); `live_tests/limit_tests.rs` (table rows and buffer counted together; a page of several rows; from now; `LatestN`; stays ended; batch size the smaller of 100 and what remains; a buffered event that does not read is not counted) | yes |
+| Server routes | `gotoes-server` `routes/limit_tests.rs` (store asked with the limit; `{"done":true}`; 400 `invalid_query_options` for 0 and 2^32; `gotoes.stream_end` after the limit; `Last-Event-ID` keeps the limit; filter/map counts the events sent, historical and live, including the limit's last event being the last stored) | yes |
 | Wire option and conversion | `gotoes-protocol` `query/limit_tests.rs`, `decode_tests.rs`, `public_api_query.rs` | yes |
 | Client request writes `limit` | `resume.rs` first-request options; `live_limit.rs` | yes |
-| Client historical resume | `tests/client/resume.rs` (17 tests: resume after cut-off, limit remaining, `latest_n` remaining, min of `latest_n` and limit, `from_primary`/`at_least` kept, repeat before any event, 5xx, 5xx after cut-off, 4xx not retried, break/quiet, deadline and waits, deadline restarts after an event, end at the limit, error line after the limit, a repeated event is an error, fewer than n stored) | yes, apart from note A |
+| Client historical resume | `tests/client/resume.rs` (cut-off, limit remaining, `latest_n` remaining in both orders, `from_primary` and `at_least` kept, repeat before any event, 5xx, 5xx after cut-off, 4xx not retried, protocol violations not retried, break and quiet, deadline and waits, deadline restarts after an event, first response quiet past the deadline resumed once, end at the limit, error line after the limit, a repeated event is an error, fewer than n stored) | yes |
 | Client live limit | `tests/client/live_limit.rs` | yes |
-| Test kit cases | `contract/limit.rs`, `fault_tests/limit_tests.rs` (including `all_stores_runs_the_limit_cases`, `all_stores_names_a_limit_case`) | yes |
+| Test kit cases | `contract/limit.rs`, `fault_tests/limit_tests.rs` | yes |
 
 ## 4. Rust tests asserting behaviour no Go test or source supports
 
@@ -102,10 +85,33 @@ All of slice Q1's new tests: `contract/limit.rs`,
 basis is founder decision 87 (`PLAN.md` section 12), not Go, and the
 MAPPING section above records them as departures from Go and from
 `PROTOCOL.md` section 6, for `GO-FINDINGS.md`. Within those rows I found
-no assertion that goes beyond what the rows state.
+no assertion that goes beyond what the rows state. This includes the
+resume window as a1915e9 restates it in MAPPING (the deadline counted
+from the first interruption since the response opened or since the last
+event yielded).
+
+## 5. Changes since 8a4c457 (`git diff 8a4c457 a1915e9`)
+
+- The first round's note A (that a malformed response is not sent again
+  had no test with a non-zero deadline) is resolved. `resume.rs`
+  `given_a_response_the_protocol_does_not_allow_then_it_is_not_sent_again`
+  covers a line that is not JSON, a line over `max_response_bytes`, a
+  wrong `Content-Type` and an event that does not read. Each runs with a
+  10 s deadline and a following good step, and asserts `Error::Response`
+  and one request.
+- The untested `at_least` clause is resolved by the memory store test
+  above.
+- The PostgreSQL batch size is now asserted directly
+  (`given_a_limit_then_a_batch_is_the_smaller_of_100_and_what_remains`).
+- The cold fixes have tests:
+  - The client's resume window:
+    `given_a_first_response_quiet_for_longer_than_the_retry_deadline_then_it_is_resumed`.
+  - The PostgreSQL count of an unreadable buffered event:
+    `given_a_buffered_event_that_does_not_read_then_it_is_not_counted_against_the_limit`.
+- The diff removes no test and no assertion. It adds nothing that touches
+  a Go-ported test.
 
 ## Result
 
-No Go test is missing or weakened. Note A, and the untested `at_least`
-clause of the limit row, are gaps against the MAPPING rows, not against
-Go. They are passed to the lead and do not change the verdict.
+No Go test is missing or weakened, and the gaps found at 8a4c457 against
+the MAPPING rows now have tests.
