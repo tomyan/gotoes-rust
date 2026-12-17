@@ -150,3 +150,4 @@ Landing slice A7 on top of A6 found two more. The rebase left two merge conflict
 - `TIDY.md`: factoring findings not yet fixed.
 - `golden/`: files generated from the Go code. `scripts/gen-golden` regenerates the ones `golden/gen/main.go` writes and records the Go commit in `golden/SOURCE`. A table whose Go functions are private to their package cannot be written by that program; it is written by a Go test kept as `golden/gen/*_gen_test.go.txt`, run by hand with the commands in its header, and it names the Go commit it was generated from in `LEDGER.md`. `scripts/gen-golden` does not regenerate those tables and does not check them against `golden/SOURCE`.
 - `reviews/`: the review reports.
+- `spec/`: a TLA+ model of the live stream of `PROTOCOL.md` section 7 (`PLAN.md` decision 86, slice S2), and `spec/check`, which runs TLC on it. It is not part of `scripts/check`; `spec/README.md` says what is modelled and how to run it.
