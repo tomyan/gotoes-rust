@@ -25,6 +25,9 @@ gotoes-server = { path = "../gotoes-server", version = "0.0.0" }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
+# The kit's forwarding store, for the shutdown's tests' store whose appends
+# never finish (TIDY.md "2026-12-16, factoring review 12" entry 7).
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
 # `io-util` for the requests the shutdown's tests write on a socket.
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # `signal::raise`, so that a test can send a signal to its own process with
