@@ -15,6 +15,10 @@ use super::support::{
 };
 use crate::{ManualClock, StoreFactory, next_within, seq};
 
+/// An interval longer than any store's clock is from the events the cases
+/// append: about ten years.
+const TEN_YEARS: Duration = Duration::from_hours(87_600);
+
 /// Runs every case of `limit`, each on a new store from `factory`.
 pub(super) async fn limit<F: StoreFactory>(factory: &F) {
     alone(factory).await;
@@ -83,10 +87,7 @@ pub(super) async fn with_each_start<F: StoreFactory>(factory: &F) {
             (Start::Beginning, &["t1", "b"]),
             (Start::AfterSeq(seq(1)), &["b", "t3"]),
             (Start::Time(datetime!(2000-01-01 0:00 UTC)), &["t1", "b"]),
-            (
-                Start::Interval(Duration::from_hours(24 * 3650)),
-                &["t1", "b"],
-            ),
+            (Start::Interval(TEN_YEARS), &["t1", "b"]),
             (Start::Now, &[]),
             (
                 Start::LatestOfSchemaType("contract_boundary_v1".to_owned()),

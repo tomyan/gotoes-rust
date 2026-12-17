@@ -24,3 +24,14 @@ refused!(live_from_now_refuses_an_ignored_limit: Plain(Fault::IgnoreLimit), limi
 refused!(live_from_now_refuses_the_newest_event_before_it: Plain(Fault::NowWithTheNewest), limit::live_from_now);
 refused!(live_from_now_waits_for_the_reader: Plain(Fault::CaughtUpPanics), limit::live_from_now);
 kept!(limit_keeps_the_memory_store: Plain(Fault::Nothing), limit::limit);
+refused!(all_stores_runs_the_limit_cases: Plain(Fault::IgnoreLimit), crate::assert_all_stores);
+
+// The suite runs the limit cases, which its failure names.
+#[test]
+fn all_stores_names_a_limit_case() {
+    let failure = failure(Plain::new(Fault::LimitAboveByOne), |factory| {
+        Box::pin(crate::assert_all_stores(factory))
+    });
+    let failure = failure.expect("the suite failed");
+    assert!(failure.contains("Limit/Alone"), "{failure}");
+}
