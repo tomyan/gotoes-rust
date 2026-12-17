@@ -8,7 +8,11 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
-use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState};
+use std::num::NonZeroU32;
+
+use gotoes::{
+    QueryOptions, Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState,
+};
 
 use crate::authorisation::{Answer, BoxError, FilterMap};
 
@@ -105,6 +109,21 @@ pub(crate) struct Visible<St> {
     filter_map: Option<Arc<dyn FilterMap>>,
     /// The filter/map's answer for an event read, with the event's state.
     pending: Option<(StreamState, Answer)>,
+    /// How many more events are yielded before the stream ends, for a
+    /// query whose limit is counted here (`limit_after_filter_map`).
+    remaining: Option<u32>,
+}
+
+/// `options` as the store is asked for them, and the limit the route counts
+/// itself: with a filter/map, which may leave events out, the store is
+/// asked with no limit and the route counts the events that pass it, so
+/// that the limit counts what the caller is sent (`MAPPING.md`, slice Q1).
+pub(crate) fn limit_after_filter_map(
+    mut options: QueryOptions,
+    filter_map: Option<&Arc<dyn FilterMap>>,
+) -> (QueryOptions, Option<NonZeroU32>) {
+    let counted = filter_map.and_then(|_| options.limit.take());
+    (options, counted)
 }
 
 impl<St> Visible<St> {
@@ -114,7 +133,14 @@ impl<St> Visible<St> {
             events: Some(Box::pin(events)),
             filter_map,
             pending: None,
+            remaining: None,
         }
+    }
+
+    /// This stream ending after `limit` events, when it is `Some`.
+    pub(crate) fn with_limit(mut self, limit: Option<NonZeroU32>) -> Self {
+        self.remaining = limit.map(NonZeroU32::get);
+        self
     }
 }
 
@@ -128,6 +154,29 @@ where
 
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = Pin::into_inner(self);
+        if this.remaining == Some(0) {
+            // The limit is reached: the store's stream is dropped.
+            this.events = None;
+            return Poll::Ready(None);
+        }
+        let polled = this.poll_visible(context);
+        if let Poll::Ready(Some(Ok(_))) = &polled {
+            this.remaining = this.remaining.map(|remaining| remaining.saturating_sub(1));
+        }
+        polled
+    }
+}
+
+impl<St, E> Visible<St>
+where
+    St: Stream<Item = Result<StreamEvent, E>>,
+{
+    /// The next event the caller may see, an error, or the end.
+    fn poll_visible(
+        &mut self,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<StreamEvent, Served<E>>>> {
+        let this = self;
         loop {
             if let Some(answer) = this.poll_pending(context) {
                 return answer;

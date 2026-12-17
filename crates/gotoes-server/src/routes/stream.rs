@@ -38,7 +38,7 @@ use super::authorised::{identify, read_access};
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
-use super::visible::Visible;
+use super::visible::{Visible, limit_after_filter_map};
 use crate::NonZeroDuration;
 use crate::frame::StartFrame;
 use crate::longest_wait::{LONGEST_WAIT, after};
@@ -122,11 +122,12 @@ async fn open<S: EventStore>(
     let at_sequence = starts_at_sequence(&options.start);
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
+        let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let query = shared.store.query_events(access.filters, options);
         let events = unless_ended(query, shared.shutdown.ended()).await;
-        Ok::<_, ErrorBody>((events, access.filter_map))
+        Ok::<_, ErrorBody>((events, access.filter_map, limit))
     };
-    let (events, filter_map) = tokio::time::timeout_at(timing.closes_at, reads)
+    let (events, filter_map, limit) = tokio::time::timeout_at(timing.closes_at, reads)
         .await
         .map_err(|_| {
             ErrorBody::new(
@@ -138,7 +139,7 @@ async fn open<S: EventStore>(
         return Ok(None);
     };
     Ok(Some((
-        Box::pin(started(events, filter_map, at_sequence)),
+        Box::pin(started(events, filter_map, limit, at_sequence)),
         to_seq,
     )))
 }
@@ -157,12 +158,14 @@ fn starts_at_sequence(start: &Start) -> bool {
 
 /// The start frame of `events`, which starts where the store reports, or
 /// at no sequence unless `at_sequence`, with `events` passed through
-/// `filter_map`; or the error body sent in place of the start frame: the
+/// `filter_map` and ended after `limit` events, when the route counts the
+/// limit after the filter/map; or the error body sent in place of the start frame: the
 /// store's error, or `internal` for a start above the protocol's highest
 /// sequence.
 async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
     mut events: St,
     filter_map: Option<Arc<dyn crate::authorisation::FilterMap>>,
+    limit: Option<std::num::NonZeroU32>,
     at_sequence: bool,
 ) -> Result<(StartFrame, Visible<St>), ErrorBody> {
     let start = events
@@ -177,7 +180,7 @@ async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
     } else {
         StartFrame::NoSequence
     };
-    Ok((frame, Visible::new(events, filter_map)))
+    Ok((frame, Visible::new(events, filter_map).with_limit(limit)))
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

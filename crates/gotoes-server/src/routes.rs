@@ -39,6 +39,8 @@ mod error_body_tests;
 #[cfg(test)]
 mod health_tests;
 #[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
 mod query_tests;
 #[cfg(test)]
 mod read_support_tests;

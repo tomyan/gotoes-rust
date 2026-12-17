@@ -23,7 +23,7 @@ use super::authorised::{identify, read_access};
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
-use super::visible::Visible;
+use super::visible::{Visible, limit_after_filter_map};
 use crate::one_line::one_line;
 use crate::routes::Shared;
 
@@ -42,8 +42,9 @@ pub(crate) async fn query<S: EventStore>(
         let caller = identify(&shared, &head).await?;
         let (filters, options) = read_query(body, shared.limits.max_body_bytes.get()).await?;
         let access = read_access(caller.as_ref(), filters).await?;
+        let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let events = shared.store.query_events(access.filters, options).await;
-        Ok(Visible::new(events, access.filter_map))
+        Ok(Visible::new(events, access.filter_map).with_limit(limit))
     };
     let mut events = match opened.await {
         Ok(events) => Box::pin(events),
