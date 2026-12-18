@@ -1,48 +1,45 @@
-Commit: 3044c057e11239ac3e6921e1ea0f8bcc93a2787c
+Commit: c3c96012cad9d8017b7546bebcd4a062dcee381c
 Verdict: fail
 
-Cold review of slice S2, round 2 (confirm pass). Base b68b223. Fixes read as `git diff 45d43be 3044c05`. Sources: PROTOCOL.md at gotoes-meta a61a75a (sections 6, 7, 9) and event-storage.md at gotoes d9c89c7. TLC is the pinned jar, run with `-workers 1` in a scratch worktree. The other reviewers' runs shared the machine, so I did not run `spec/check` as a whole.
+Cold review of slice S2, round 3 (confirm pass). Base b68b223. Changes since round 2 read as `git diff 3044c05 c3c9601 -- spec TIDY.md`. Sources: PROTOCOL.md at gotoes-meta a61a75a (sections 6, 7, 9, 10) and event-storage.md at gotoes d9c89c7. TLC is the pinned jar (v1.7.4), run with `-workers 1 -deadlock` in a scratch worktree, one model at a time. I did not run `spec/check` as a whole.
 
-## Earlier findings
+## Earlier findings (round 2, at 3044c05)
 
-1. **Decision 86's invariant was assumed, not modelled: fixed.** `log` now holds each sequence as `"pending"` until `StoreCommit` or `StoreRollBack` ends the hold, in any order (`spec/LiveStream.tla:178-199`). A rolled-back sequence becomes `"gap"`. `Wm` is the contiguous watermark (`:123-125`). `SendNext` reads only up to it (`:264`), `from_now` starts after it (`:147`) and `from_latest_schema_type` looks at or below it (`:129-131`). The invariant is checked, not assumed. I ran four edits to confirm it:
-   - Mistake 11 (`spos < Len(log)`): `YieldsSelected` breaks when the stream yields 2 while 1 is held.
-   - Gap markers delivered (`SendNext` sends any non-pending selected row): `YieldsSelected`, 8 states.
-   - `from_now` after the highest non-pending sequence, with `StartIsSelector` removed from the configuration: `NowStartsAtWatermark`, 7 states.
-   - Mistake 12, with `StartIsSelector` removed: `NowStartsAtWatermark`, 7 states, so the row's "refuses it too" holds.
-
-   `Wm` cannot fall, and once a sequence is at or below it, its status is fixed. So checking `YieldsSelected` as a prefix against the current `Expected` is sound. `TIDY.md` item 6 now records the history. One abstraction remains: the model's reader judges contiguity from sequence 1, where the rule says "from the reader's position". This is the shared reader's global watermark, and it only makes the server wait longer. It cannot hide a safety violation.
-2. **README miscounted the selectors: fixed** (`spec/README.md:42`).
-3. **Cut in the event-frame quote not marked: fixed** (`spec/README.md:94`, `[...]`).
-4. **spec/check timeout gave no reason: fixed.** `spec/check:19-23` now derives 1200 s as about 3.5 times the longest run (332 s), with a stated purpose.
-5. **TIDY item 4: fixed.** `TIDY.md` item 4 now names the `spec/tests/` layout and says why it was not used.
+1. **TIDY item 6 cited the wrong gotoes-meta commit for decision 90: fixed.** `TIDY.md` item 6 now names `39bcada` for decision 88 and `10cf4de` for decision 90, as `PLAN.md` decisions 88 and 90 do.
+2. **README row 11 described a trace TLC does not report: fixed.** `spec/README.md:203` now says the client yields 2 while 1 is still held. I re-ran the edit: `Invariant YieldsSelected is violated`.
+3. **`stream/live.rs` named where the method is in `stream/live/event.rs`: fixed** in `spec/README.md:136` and `TIDY.md` item 2. `Live::event` is defined in `crates/gotoes-client/src/stream/live/event.rs`.
 
 ## What I checked and found to hold
 
-- `Protocol`: no error, 7,915,195 distinct states. It took 16 min 31 s on 1 worker on the shared machine; 332 s on 4 workers is plausible.
-- `BrokenServer`: no error, 16,581,799 distinct states (3 min 24 s on 1 worker).
-- `Latest`: no error, 279,118 distinct states (30 s).
-- `LatestStart.fails`: `Invariant YieldsSelected is violated` in 15 states. The trace is README's finding-1 table state for state: actions, store, start frames (after 0, then after 1) and the yield of 2.
-- `TIDY.md` item 1, with `GiveUpQuiet` disabled: the same gap through `Drop`, in 16 states.
-- The 475 s total is the sum of the four per-model times. The figures are plausible; I did not re-time them.
-- All 24 rows of "Mistakes the model catches": I made each edit in a copy and ran TLC. Each reports the property its row names:
+- **Results and state counts.** `Protocol`: no error, 9,931,871 distinct states (19 min 13 s on 1 worker on the shared machine). `BrokenServer`: no error, 17,078,291 (3 min 58 s). `Latest`: no error, 303,770 (26 s). `LatestStart.fails`: `Invariant YieldsSelected is violated` in 15 states, with the action sequence of README's finding-1 table. The README and TIDY figures match. The 600 s total is 444 + 140 + 12 + 4. I did not re-time the 4-worker runs, but their ratios are plausible. `spec/check:19-20` calls 1200 s "about two and a half times" 444 s. It is 2.7 times, which is close enough.
+- **All 29 rows of "Mistakes the model catches".** I made each edit in a copy and ran TLC against the row's model with the committed configuration. Each reports the property its row names:
   - `YieldsSelected`: rows 1, 5, 6, 10 and 11;
   - `NoBadAccepted`: row 2;
   - `NoStoreClosed`: rows 3 and 24;
-  - `StartIsSelector`: rows 4, 12, 20, 21, 22 and 23;
-  - `WaitRule`: rows 7 and 15 to 18;
+  - `StartIsSelector`: rows 4, 12, 20 to 23;
   - `EndEnds`: row 8;
-  - "Temporal properties were violated" with no safety property broken: rows 9 and 19, which also confirms README's remark that TLC does not name the property;
-  - `StoppedAtError`: rows 13 and 14.
+  - `ErrorStops`: rows 13, 14, 25 and 26;
+  - `YieldsCommitted`: row 27;
+  - `WaitRule`: rows 7, 15 to 18, 28 and 29;
+  - "Temporal properties were violated": rows 9 and 19.
 
-  For safety rows I dropped `Liveness` and `WaitingReconnects` from the configuration to save time. Rows 9 and 19 kept them. The traces for rows 1, 4 and 10 are the ones described.
-- None of the new properties is vacuous: each is broken by at least one row above. Fairness is weak fairness on `StoreCommit` but not on `StoreRollBack`, and nothing else is forced. Every property except `Liveness` and `WaitingReconnects` is a safety property, so fairness cannot hide a violation of them. `MaxDrops = 0` in `Latest.cfg` does what README says: with no interruption, a shutdown never leads to a second `StartStream`, so the start is resolved once.
-- `StartIsSelector` matches event-storage.md "Start positions": `FromNow` after the bound; `FromLatestSchemaType` at the latest event of the type at or below the bound, or from the beginning when there is none; no selector and `FromTime` start before sequence 1, and the model shifts `FromTime` to `FromSeq - 1`, as README's table says. The new quotes at `spec/README.md:58-66` match d9c89c7, with each cut marked.
+  The secondary claims hold too. With `ErrorStops` removed, row 13 gives `StoppedAtError`. With `StartIsSelector` removed, row 12 gives `NowStartsAtWatermark`. The new invariants come before the old ones in configuration order only where they should: no earlier row now reports a different property.
+- **The adversary's survivors.**
+  - R-2, exactly as the adversary wrote it (in `StopAt`, `"waiting"` and `cerr' = "none"` for `"malformed"`): `ErrorStops` refuses it in `BrokenServer`. So does the same edit on `OnEvent`'s malformed branch.
+  - R-1 is row 25, R-3 is row 27, and R-4 is rows 28 and 29. All are refused, as listed above.
+- **`Malformed` against `OnStart`, `OnEvent` and section 7.** `Malformed` (`spec/LiveStream.tla:432-434`) tests the same conditions as the guards of `OnStart` (`:397`) and `OnEvent` (`:408`), and it is evaluated in `Receive` on the state before the frame (`:445`). Because it does not depend on the client's branch, a client that takes the malformed branch wrongly still has `gMustStop` set. The start-frame rule reads `lastId` where section 7 says "the `Last-Event-ID` it sent". The two are equal: the start frame is the first frame of a connection, and `req' = lastId` at `Reconnect`. `gMustStop` is assigned once per step. `OnHeartbeat` and `OnEnd` no longer list it as unchanged, so there is no conflicting assignment.
+- **Vacuity, fairness and bounds.** `ErrorStops` and `YieldsCommitted` are each broken by the rows above, so neither is vacuous. Fairness is unchanged and cannot hide a safety violation. With `MaxWait = 2` and `MaxDrops = 2` in `Protocol`, `wait` can reach 0, 1 and 2 without a start frame between. So README's claim at `spec/README.md:128` holds: this is the least value that tells doubling from a jump to the longest wait or from two doublings at once.
+- **"What the model does not check"** (`spec/README.md:176-178`) is true. `CloseStore` needs `~Serving`. After it, `phase = "stopped"`, so neither `Accept` nor `AcceptWhileDraining` is enabled, and `SendStoreClosed` is never enabled. The Rust client's tests do check a live stream's `gotoes.error` `store_closed` (`crates/gotoes-client/tests/client/live_empty_start.rs:150-158`), and they check section 10's kinds in `tests/client/errors.rs`. TIDY item 7 says the same and is true.
 
 ## Findings
 
-1. **`TIDY.md` item 6 (`TIDY.md:1595`) cites the wrong gotoes-meta commit for decision 90.** It names gotoes-meta `39bcada` as the text of what decisions 87, 88 and 90 add, including "the start window that a `latest_n` start frame carries". `PLAN.md` decision 90 (`PLAN.md:285`, decided 2026-12-18) says that text is "`PROTOCOL.md` section 12, Q2 (gotoes-meta `10cf4de`)". `39bcada` is decision 88's text, written on 2026-12-17 (`PLAN.md:283`). The start window cannot be at `39bcada` unless the plan is wrong. I could not read either commit: the local gotoes-meta checkout has only `a61a75a`. Cite `39bcada` for `limit` and `10cf4de` for the start window.
-2. **README row 11 describes a trace that TLC does not report.** `spec/README.md:198` says: "`Invariant YieldsSelected is violated`: the held sequence commits after the stream passed it and is never yielded". TLC's trace is 9 states (1 worker). It ends with sequence 1 still `"pending"` and the client having yielded `<<2>>`. The invariant breaks at the moment 2 is delivered above the watermark, before 1 commits. No trace of that length can show 1 committing or rolling back: either would raise `Wm` to 2, and the state would no longer violate the invariant. The text should say that the client yields 2 while 1 is still held.
-3. **A file path that does not hold the method (present at 45d43be too; I missed it in round 1).** `spec/README.md:136` cites `crates/gotoes-client/src/stream/live.rs`, `Live::event`. `TIDY.md` item 2 cites `stream/live.rs`, `Live::event`. The method is defined in `crates/gotoes-client/src/stream/live/event.rs:14`, and `live.rs` holds only the type. Name `stream/live/event.rs`.
+1. **`TIDY.md:1588` still says "24 mistakes are each caught (`spec/README.md`)".** README now lists 29 and says so (`spec/README.md:5`). TIDY item 7 refers to mistakes 25 to 29, so the section contradicts itself. This was not changed in c3c9601.
+2. **`Malformed` and `ErrorStops` are described as judging what "section 7 calls malformed", but they also judge a rule section 7 does not state.**
+   - The comment at `spec/LiveStream.tla:427-431` reads "Whether section 7 calls frame f malformed, read now: ... or an event frame whose id is not above the last id received". The ghost's comment at `:92-93` and README's `ErrorStops` row at `spec/README.md:162` ("a frame section 7 calls malformed (judged by `Malformed` ...)") say the same.
+   - Section 7's list of malformed responses (`PROTOCOL.md:250`, gotoes-meta a61a75a) has only three entries: an event frame before the start frame, a second start frame, and a start frame whose id is not the last id. It does not include an event frame whose id is not above the last id.
+   - The model's own records say so: README finding 2 (`spec/README.md:243`, "Section 7 does not list an event frame whose id is not above the last id as a malformed response") and `TIDY.md` item 2.
+   - The behaviour is the slice's declared choice (the Rust client's rule, raised to the founder). The fault is that these three statements attribute it to section 7. They should say "a frame section 7 calls malformed, or an event frame whose id is not above the last id received (Findings, 2)".
 
-All three findings concern whether a statement is true. None changes the model's behaviour. Under the rule that a pass needs no such finding, the verdict is fail. I found no modelled rule that contradicts the quoted text, no vacuous property, and no fairness or bound that hides a violation, apart from the bounds README already states.
+Not a finding, a remark: `spec/README.md:190` says rows 25 to 29 are "those the second review ... found passing". Row 26's edit (`OnStart`'s branch) is not R-2's edit (in `StopAt`). It is the same mistake in another place, and I confirmed that R-2's own edit is refused by `ErrorStops`.
+
+Neither finding changes the model's behaviour. Both concern whether a statement is true, and under the rule that a pass needs no such finding, the verdict is fail. I found no modelled rule that contradicts the quoted text, no vacuous property, and no fairness or bound that hides a violation beyond those README states.
