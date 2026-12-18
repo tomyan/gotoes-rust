@@ -30,6 +30,10 @@ pub(super) fn read(line: &[u8]) -> Line {
             line,
         ))));
     };
+    if fields.contains_key("start") {
+        let problem = "a second start line";
+        return ControlFlow::Break(Some(Err(malformed(problem, line))));
+    }
     if let Some(event) = fields.get("event") {
         return ControlFlow::Break(Some(
             decode_event(event.get().as_bytes())

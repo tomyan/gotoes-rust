@@ -45,15 +45,21 @@ mod live_start;
 #[cfg(test)]
 mod live_timing;
 #[cfg(test)]
+mod live_window;
+#[cfg(test)]
 mod query;
 #[cfg(test)]
 mod query_request;
+#[cfg(test)]
+mod query_start_line;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
 mod reserved_key;
 #[cfg(test)]
 mod resume;
+#[cfg(test)]
+mod resume_latest;
 #[cfg(test)]
 mod resume_opening;
 #[cfg(test)]

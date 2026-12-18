@@ -14,8 +14,9 @@ refused!(after_a_sequence_refuses_no_start: Plain(Fault::StartAlwaysNone), live_
 refused!(starts_with_no_sequence_refuses_a_start_reported: Plain(Fault::StartAboveByOne), live_start::starts_with_no_sequence);
 refused!(not_started_refuses_a_start_reported: Plain(Fault::StartNeverRefused), live_start::not_started);
 refused!(not_started_refuses_another_kind: Plain(Fault::ErrorsAsOther), live_start::not_started);
-refused!(historical_refuses_a_start_reported: Plain(Fault::StartNeverRefused), live_start::historical);
-refused!(historical_refuses_another_kind: Plain(Fault::ErrorsAsOther), live_start::historical);
+refused!(historical_refuses_another_start: Plain(Fault::StartAboveByOne), live_start::historical);
+refused!(historical_refuses_no_start: Plain(Fault::LatestNStartNone), live_start::historical);
+refused!(historical_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::historical);
 refused!(historical_refuses_no_delivery: Plain(Fault::StopAfter(0)), live_start::historical);
 kept!(live_start_keeps_the_memory_store: Plain(Fault::Nothing), crate::assert_live_start);
 refused!(after_a_sequence_refuses_a_start_clamped_to_the_newest: Plain(Fault::StartAtMostTwo), live_start::after_a_sequence);
@@ -27,7 +28,6 @@ refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPani
 refused!(starts_with_no_sequence_refuses_the_readers_position: Plain(Fault::StartAtCaughtUp), live_start::starts_with_no_sequence);
 refused!(not_started_refuses_a_start_with_another_text: Plain(Fault::NotStartedRetold), live_start::not_started);
 refused!(not_started_refuses_a_refusal_that_is_not_polled: Plain(Fault::RefusalEndsStream), live_start::not_started);
-refused!(historical_refuses_another_text: Plain(Fault::NotSupportedRetold), live_start::historical);
 refused!(from_now_on_an_empty_store_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::from_now_on_an_empty_store);
 refused!(after_a_sequence_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::after_a_sequence);
 refused!(starts_with_no_sequence_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::starts_with_no_sequence);
@@ -53,8 +53,8 @@ fn live_start_runs_each_case() {
             "a store not started gives its refusal",
         ),
         (
-            Fault::NotSupportedRetold,
-            "a historical stream gives NotSupported",
+            Fault::LatestNStartNone,
+            "a historical stream reports its start",
         ),
     ];
     for (fault, case) in cases {

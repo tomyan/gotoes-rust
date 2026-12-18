@@ -109,6 +109,15 @@ impl gotoes::LiveStart for Items {
             Self::Refused(error) => error.clone().map_or(Ok(None), Err),
         }
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Given> {
+        match self {
+            Self::Memory(stream) => gotoes::LiveStart::window(stream)
+                .await
+                .map_err(Given::Memory),
+            Self::Refused(error) => error.clone().map_or(Ok(None), Err),
+        }
+    }
 }
 
 impl Stream for Items {

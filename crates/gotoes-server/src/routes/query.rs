@@ -12,7 +12,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_core::Stream;
-use gotoes::{Event, EventStore, Filter, QueryOptions, StreamEvent};
+use gotoes::{Event, EventStore, Filter, QueryOptions, Seq, StreamEvent};
 use gotoes_protocol::{ErrorBody, ErrorKind, QueryRequest};
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
@@ -23,13 +23,16 @@ use super::authorised::{identify, read_access};
 use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
-use super::visible::{Visible, limit_after_filter_map};
+use super::visible::limit_after_filter_map;
+use super::window::{WindowJson, open_read, starts_at_sequence};
 use crate::one_line::one_line;
 use crate::routes::Shared;
 
-/// Answers a historical query. A refusal of the request, and an error that
-/// is the stream's first item, are error responses; once the first line is
-/// sent, an error is the last line. On an authorised server the caller is
+/// Answers a historical query. A refusal of the request, an error asking
+/// the stream where it starts or for its window, and an error that is the
+/// stream's first item, are error responses; otherwise the first line is
+/// the start line (`PROTOCOL.md` section 6), and once it is sent, an error
+/// is the last line. On an authorised server the caller is
 /// resolved first (401), and the query runs with the caller's read scope
 /// narrowed by the request's filters (403 when refused), its events passed
 /// through the scope's filter/map.
@@ -42,20 +45,29 @@ pub(crate) async fn query<S: EventStore>(
         let caller = identify(&shared, &head).await?;
         let (filters, options) = read_query(body, shared.limits.max_body_bytes.get()).await?;
         let access = read_access(caller.as_ref(), filters).await?;
+        let at_sequence = starts_at_sequence(&options.start);
         let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let events = shared.store.query_events(access.filters, options).await;
-        Ok(Visible::new(events, access.filter_map).with_limit(limit))
+        let opened = open_read(events, access.filter_map, limit).await?;
+        Ok((opened, at_sequence))
     };
-    let mut events = match opened.await {
-        Ok(events) => Box::pin(events),
+    let (opened, at_sequence) = match opened.await {
+        Ok(opened) => opened,
         Err(body) => return error_response(&body),
     };
+    let mut events = Box::pin(opened.events);
     let first = poll_fn(|context| events.as_mut().poll_next(context)).await;
     if let Some(Err(error)) = &first {
         return error_response(&store_error_body(error, Request::Single));
     }
+    let start = StartLine {
+        start: Start {
+            after: at_sequence.then(|| opened.after.map_or(0, Seq::get)),
+            window: opened.window,
+        },
+    };
     let lines = Lines {
-        next: Next::First(first),
+        next: Next::Start(start, first),
         events,
         ended: false,
     };
@@ -79,14 +91,16 @@ async fn read_query(
 
 /// Where the next line's item comes from.
 enum Next<T> {
+    /// The start line, then the stream's first item.
+    Start(StartLine, Option<T>),
     /// The stream's first item, already read: an item, or the end.
     First(Option<T>),
     /// The store's stream.
     Stream,
 }
 
-/// The lines of the response: an event line for each event, then the
-/// `done` line at the end of the store's stream, or an `error` line as the
+/// The lines of the response: the start line, an event line for each
+/// event, then the `done` line at the end of the store's stream, or an `error` line as the
 /// last.
 struct Lines<St, E> {
     /// The stream's first item, read before the response began, until it
@@ -113,6 +127,15 @@ where
             return Poll::Ready(None);
         }
         let item = match std::mem::replace(&mut this.next, Next::Stream) {
+            Next::Start(start, first) => {
+                this.next = Next::First(first);
+                let (line, last) = match line(&start) {
+                    Ok(line) => (line, false),
+                    Err(internal) => (internal, true),
+                };
+                this.ended = last;
+                return Poll::Ready(Some(Ok(line)));
+            }
             Next::First(first) => first,
             Next::Stream => match this.events.as_mut().poll_next(context) {
                 Poll::Ready(item) => item,
@@ -141,6 +164,21 @@ fn line_for<E: gotoes::StoreError>(item: Option<Result<StreamEvent, E>>) -> (Byt
         None => line(&DoneLine { done: true }),
     };
     (written.unwrap_or_else(|internal| internal), true)
+}
+
+/// `{"start":{"after":A,"window":W}}`: `after` null for a read that does
+/// not start at a sequence, and `window` present when the query has
+/// `latest_n`.
+#[derive(Serialize)]
+struct StartLine {
+    start: Start,
+}
+
+#[derive(Serialize)]
+struct Start {
+    after: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    window: Option<WindowJson>,
 }
 
 #[derive(Serialize)]

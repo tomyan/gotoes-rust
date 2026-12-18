@@ -46,6 +46,10 @@ impl gotoes::LiveStart for StartingStream {
             None => std::future::pending().await,
         }
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
+        Ok(None)
+    }
 }
 
 impl EventStore for Starting {

@@ -61,6 +61,7 @@ SeqRefMarkers
 SequenceNotCommitted
 SnapshotError
 Start
+StartWindow
 StoreError
 StoreErrorDetail
 StoreErrorKind
@@ -68,6 +69,7 @@ StreamEvent
 StreamPosition
 StreamState
 SystemClock
+WindowEnd
 ZeroBackoff
 check_reserved_key
 equal_json

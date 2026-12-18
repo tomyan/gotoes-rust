@@ -41,8 +41,8 @@ pub enum Error {
     /// [`Client::new`](crate::Client::new), which converts into this.
     BaseUrl(BaseUrlError),
     /// An operation the client cannot carry out: a query the protocol
-    /// cannot carry, so it was not sent; or the start of a stream that is
-    /// not live.
+    /// cannot carry, so it was not sent; or the start of a snapshot's
+    /// stream.
     NotSupported(UnsupportedQuery),
 }
 

@@ -21,6 +21,7 @@ mod query;
 mod read;
 mod stream;
 mod visible;
+mod window;
 
 #[cfg(test)]
 mod append_tests;
@@ -40,6 +41,8 @@ mod error_body_tests;
 mod health_tests;
 #[cfg(test)]
 mod limit_tests;
+#[cfg(test)]
+mod query_start_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]

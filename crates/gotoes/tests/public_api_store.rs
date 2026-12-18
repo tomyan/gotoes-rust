@@ -82,6 +82,10 @@ impl LiveStart for Items {
     async fn start_after(&mut self) -> Result<Option<Seq>, CarrierStoreError> {
         Err(CarrierStoreError(StoreErrorKind::NotSupported))
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, CarrierStoreError> {
+        Err(CarrierStoreError(StoreErrorKind::NotSupported))
+    }
 }
 
 /// The start a live query of `store` reports, through the bound

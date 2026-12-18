@@ -32,12 +32,13 @@ pub(super) fn start_position(
     }
 }
 
-/// The start a live stream reports: Go's cursor. For `AfterSeq`, its
+/// The start a live stream reports, and a historical read too: Go's
+/// cursor. For `AfterSeq`, its
 /// sequence; for `LatestN(n)`, Go's `cursorBeforeLatestN`: the sequence
 /// of the stored event just before the first of the last `n` selected,
 /// `None` when `n` or fewer are selected or that first is the first
 /// stored; for any other start, `position`.
-pub(super) fn reported_start(
+pub(crate) fn reported_start(
     state: &State,
     selection: &Selection,
     start: &Start,

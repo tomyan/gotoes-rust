@@ -16,10 +16,6 @@ use time::macros::datetime;
 use super::support::{DEADLINE, Tail, append, caught_up, named, next_event, tail};
 use crate::{LifecycleFactory, ManualClock, seq};
 
-/// What a store's stream that is not live says when asked for its start
-/// (`MAPPING.md`, "Where a live stream starts (slice B6)").
-const NOT_LIVE: &str = "the start of a stream that is not live is not supported";
-
 /// Runs the cases of [`LiveStart`]'s contract that are the same on every
 /// store, each on a new store from `factory`.
 ///
@@ -155,27 +151,33 @@ pub(super) async fn not_started<F: LifecycleFactory>(factory: &F) {
     .await;
 }
 
-// New: a historical stream has no live start, and still delivers its
-// event after being asked.
+// New: a historical stream reports its start too (founder decision 90:
+// the start line of `PROTOCOL.md` section 6), by the rule of a live
+// stream of the same store, and still delivers its event after being
+// asked. `LatestN(1)` over two events at sequences 1 and 2 starts after 1
+// on both stores (memory: the stored event before the first of the latest
+// one; PostgreSQL: one below that first).
 pub(super) async fn historical<F: LifecycleFactory>(factory: &F) {
-    named("a historical stream gives NotSupported", async {
-        let store = factory.store(ManualClock::default()).await;
-        let appended = append(&store, tail("first")).await;
-        let options =
-            QueryOptions::default().with_delivery(Delivery::Historical(HistoricalRead::default()));
+    named("a historical stream reports its start", async {
+        let store = with_two(factory).await;
+        let latest = Start::LatestN(std::num::NonZeroU32::MIN);
+        let options = QueryOptions::default()
+            .with_delivery(Delivery::Historical(HistoricalRead::default()))
+            .with_start(latest);
         let mut stream = store.query_events(Vec::new(), options).await;
-        let Err(refused) = start_of(&mut stream).await else {
-            panic!("a historical stream reported a start")
-        };
-        assert_eq!(refused.kind(), StoreErrorKind::NotSupported, "{refused}");
-        assert_eq!(refused.to_string(), NOT_LIVE);
+        let reported = start_of(&mut stream).await;
+        assert_eq!(
+            reported.map_err(|error| error.to_string()),
+            Ok(Some(seq(1))),
+            "the start of the latest one of two"
+        );
         let mut stream = Box::pin(stream);
         assert_eq!(
             next_event::<F::Store>(&mut stream, DEADLINE)
                 .await
                 .metadata
                 .seq,
-            appended
+            seq(2)
         );
     })
     .await;

@@ -8,9 +8,12 @@ use gotoes::{
 };
 use time::OffsetDateTime;
 
+use crate::live::cursor::reported_start;
 use crate::selection::Selection;
 use crate::store::State;
+use crate::stream::Started;
 use crate::visibility::{ReadRange, expired};
+use crate::window::window_of;
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -30,24 +33,32 @@ impl<C: Clock + 'static> MemoryStore<C> {
         match options.delivery {
             Delivery::Historical(_) => self
                 .historical(filters, &options, now)
-                .map_or_else(QueryStream::refused, QueryStream::historical),
+                .map_or_else(QueryStream::refused, |(events, started)| {
+                    QueryStream::historical(events, started)
+                }),
             Delivery::Live => self.live(filters, &options, now),
             _ => QueryStream::refused(Error::NotSupported(NotSupported::new("this delivery"))),
         }
     }
 
     /// The events a historical read returns, in sequence order, each the
-    /// caller's own copy. Go: `QueryEvents` with `Stream` false.
+    /// caller's own copy, and where the read started: the start a live
+    /// read of the same events reports, and the window of a `LatestN`
+    /// read. Go: `QueryEvents` with `Stream` false.
     fn historical(
         &self,
         filters: Vec<Filter>,
         options: &QueryOptions,
         now: OffsetDateTime,
-    ) -> Result<Vec<Event>, Error> {
-        if options.start == Start::Now {
-            return Ok(Vec::new());
-        }
+    ) -> Result<(Vec<Event>, Started), Error> {
         let state = self.read();
+        if options.start == Start::Now {
+            let started = Started {
+                after: state.highest,
+                window: None,
+            };
+            return Ok((Vec::new(), started));
+        }
         refuse_uncommitted(&state, options)?;
         let range = ReadRange {
             to_seq: options.to_seq,
@@ -63,12 +74,17 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let limit = options.limit.map_or(usize::MAX, |limit| {
             usize::try_from(limit.get()).unwrap_or(usize::MAX)
         });
-        Ok(selected
+        let events: Vec<Event> = selected
             .into_iter()
             .skip(skip)
             .take(limit)
             .cloned()
-            .collect())
+            .collect();
+        let started = Started {
+            after: reported_start(&state, &selection, &options.start, now, None),
+            window: matches!(options.start, Start::LatestN(_)).then(|| window_of(&events)),
+        };
+        Ok((events, started))
     }
 
     /// The visible event with sequence `seq`, the caller's own copy. Go:

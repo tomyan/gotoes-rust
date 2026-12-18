@@ -186,6 +186,35 @@ impl FaultyStream {
     }
 }
 
+impl FaultyStream {
+    /// The memory store's `start`, altered by the faults of the start.
+    fn altered_start(
+        &self,
+        start: Result<Option<gotoes::Seq>, gotoes_memorystore::Error>,
+    ) -> Result<Option<gotoes::Seq>, FaultyError> {
+        let fault = self.fault;
+        let at = |value: i64| Ok(Some(gotoes::Seq::try_from(value).expect("a sequence")));
+        match (fault, start) {
+            (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
+            (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
+            (Fault::StartAtOne(start), Ok(None)) if self.starts_as(start) => at(1),
+            (Fault::StartAtCaughtUp, Ok(None)) => Ok(self.caught_up),
+            (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
+            (Fault::LatestNStartNone, Ok(_))
+                if matches!(self.start, Some(gotoes::Start::LatestN(_))) =>
+            {
+                Ok(None)
+            }
+            (Fault::NotStartedRetold, Err(error))
+                if error.kind() == StoreErrorKind::StoreNotStarted =>
+            {
+                Err(FaultyError::new(error, fault).retold())
+            }
+            (_, start) => start.map_err(|error| FaultyError::new(error, fault)),
+        }
+    }
+}
+
 /// The memory store's start, altered only by the faults of the start.
 impl gotoes::LiveStart for FaultyStream {
     type Error = FaultyError;
@@ -201,25 +230,14 @@ impl gotoes::LiveStart for FaultyStream {
             _ => {}
         }
         let start = gotoes::LiveStart::start_after(&mut self.inner).await;
-        let at = |value: i64| Ok(Some(gotoes::Seq::try_from(value).expect("a sequence")));
-        match (fault, start) {
-            (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
-            (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
-            (Fault::StartAtOne(start), Ok(None)) if self.starts_as(start) => at(1),
-            (Fault::StartAtCaughtUp, Ok(None)) => Ok(self.caught_up),
-            (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
-            (Fault::NotStartedRetold, Err(error))
-                if error.kind() == StoreErrorKind::StoreNotStarted =>
-            {
-                Err(FaultyError::new(error, fault).retold())
-            }
-            (Fault::NotSupportedRetold, Err(error))
-                if error.kind() == StoreErrorKind::NotSupported =>
-            {
-                Err(FaultyError::new(error, fault).retold())
-            }
-            (_, start) => start.map_err(|error| FaultyError::new(error, fault)),
-        }
+        self.altered_start(start)
+    }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, FaultyError> {
+        let fault = self.fault;
+        gotoes::LiveStart::window(&mut self.inner)
+            .await
+            .map_err(|error| FaultyError::new(error, fault))
     }
 }
 

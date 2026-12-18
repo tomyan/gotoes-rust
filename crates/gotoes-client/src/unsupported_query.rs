@@ -8,7 +8,7 @@ use gotoes::{NotSupported, StoreError, StoreErrorDetail, StoreErrorKind};
 mod tests;
 
 /// What the client cannot carry out: what makes a query one the protocol
-/// cannot carry, or the start of a stream that is not live.
+/// cannot carry, or the start of a snapshot's stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UnsupportedReason {
@@ -29,16 +29,18 @@ pub enum UnsupportedReason {
     UnknownStart,
     /// A [`Delivery`](gotoes::Delivery) this crate does not know.
     UnknownDelivery,
-    /// The start of a stream that is not live, asked of
-    /// [`LiveStart::start_after`](gotoes::LiveStart::start_after): a
-    /// historical query's stream, or a snapshot.
-    NotLive,
+    /// The start of a snapshot's stream, asked of
+    /// [`LiveStart::start_after`](gotoes::LiveStart::start_after) or
+    /// [`LiveStart::window`](gotoes::LiveStart::window): the stream a
+    /// [`ConsistentSnapshotStore`](gotoes::ConsistentSnapshotStore) builder
+    /// is given, which has no start to report.
+    SnapshotStart,
 }
 
 /// An operation the client cannot carry out: a query the protocol cannot
 /// carry, refused before anything is sent rather than sent as a query
-/// that selects other events; or the start of a stream that is not live,
-/// which has none to report. Go:
+/// that selects other events; or the start of a snapshot's stream, which
+/// has none to report. Go:
 /// `gotoes.ErrNotSupported`, as Go's `eventclient` returns it for an
 /// option it cannot send.
 ///
@@ -98,7 +100,7 @@ fn operation(reason: UnsupportedReason) -> String {
         UnsupportedReason::UnknownDelivery => {
             "a query delivery this client does not know".to_owned()
         }
-        UnsupportedReason::NotLive => "the start of a stream that is not live".to_owned(),
+        UnsupportedReason::SnapshotStart => "the start of a snapshot's stream".to_owned(),
     }
 }
 

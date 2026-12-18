@@ -97,7 +97,14 @@ where
         let at_least = options.at_least_target();
         let options = options.resolve_time_start(self.parts.clock.now());
         let start = match crate::round_time::round_time_start(options.start) {
-            Start::Now => return StoreStream::of_events(Vec::new()),
+            Start::Now => {
+                // The start section 7's frame gives a `Now` stream: the
+                // highest sequence assigned, though the read yields nothing.
+                return match self.highest_assigned().await {
+                    Ok(highest) => StoreStream::of_now(highest),
+                    Err(error) => StoreStream::refused(Refusal::Read(error)),
+                };
+            }
             start @ (Start::Beginning
             | Start::AfterSeq(_)
             | Start::Time(_)

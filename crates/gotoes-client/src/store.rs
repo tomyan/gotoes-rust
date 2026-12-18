@@ -12,7 +12,7 @@ use gotoes::{
 };
 
 use crate::stream::next;
-use crate::{Client, Error, QueryStream};
+use crate::{Client, Error, QueryStream, RetryStrategy};
 
 impl EventStore for Client {
     type Error = Error;
@@ -76,15 +76,16 @@ impl EventStore for Client {
     /// stream, `GET /v1/events/stream` (section 7).
     ///
     /// The future completes once the server has the query: for a
-    /// historical query when the response's status and headers are read,
-    /// for a live stream when its first frame (the start frame) is read,
+    /// historical query when the response's status, headers and start line
+    /// are read, for a live stream when its first frame (the start frame) is read,
     /// so that a stream from [`Start::Now`](gotoes::Start::Now) delivers
     /// every event appended after the future completes. A query the
     /// protocol cannot carry, and a refusal of the query, are the stream's
     /// one item. A live stream reconnects after its connection closes, as
     /// section 7 says ([`QueryStream`]).
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream {
-        QueryStream::open(self, &filters, &options).await
+        self.query_events_with(filters, options, RetryStrategy::default())
+            .await
     }
 
     /// The visible event with sequence `seq`: `GET /v1/events/{seq}`
@@ -142,7 +143,8 @@ impl ConsistentSnapshotStore for Client {
     {
         let from_primary = HistoricalRead::default().with_from_primary(true);
         let options = QueryOptions::default().with_delivery(Delivery::Historical(from_primary));
-        let mut snapshot = QueryStream::open(self, &filters, &options).await;
+        let retry = RetryStrategy::default();
+        let mut snapshot = QueryStream::open(self, &filters, &options, retry).await;
         let mut events = VecDeque::new();
         while let Some(item) = next(&mut snapshot).await {
             events.push_back(item.map_err(SnapshotError::Store)?);

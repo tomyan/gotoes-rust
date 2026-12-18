@@ -9,6 +9,7 @@ mod drop_tests;
 mod extended_tests;
 mod fill_tests;
 mod filter_contract_tests;
+mod historical_start_tests;
 mod limit_tests;
 mod query_match_tests;
 mod refusal_tests;

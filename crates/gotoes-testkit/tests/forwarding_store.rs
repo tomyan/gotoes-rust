@@ -24,10 +24,10 @@ async fn given_a_forwarding_store_then_its_calls_name_their_methods_and_argument
     let mut stream: ForwardedStream<QueryStream, Error> = store
         .query_events(filters.clone(), QueryOptions::default())
         .await;
-    assert!(
-        stream.start_after().await.is_err(),
-        "a historical stream is not live"
-    );
+    // A historical stream from the beginning starts at no sequence and
+    // has no window (slice Q2).
+    assert_eq!(stream.start_after().await.ok(), Some(None));
+    assert_eq!(stream.window().await.ok(), Some(None));
     assert_eq!(stream.size_hint(), (0, Some(0)));
     assert!(store.event_by_seq(seq(1)).await.is_err());
     assert!(

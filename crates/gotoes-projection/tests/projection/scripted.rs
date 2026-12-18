@@ -67,6 +67,10 @@ impl LiveStart for ScriptedStream {
     async fn start_after(&mut self) -> Result<Option<Seq>, ScriptedError> {
         unused()
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, ScriptedError> {
+        unused()
+    }
 }
 
 /// A stream of `items` that then ends, and fails the test if it is polled

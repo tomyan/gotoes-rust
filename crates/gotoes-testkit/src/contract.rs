@@ -29,6 +29,7 @@ mod start_time;
 mod support;
 #[cfg(test)]
 mod support_tests;
+mod window;
 
 pub use all_stores::assert_all_stores;
 pub use appends::{assert_reserved_keys, assert_snapshot_append, assert_time_erasure};

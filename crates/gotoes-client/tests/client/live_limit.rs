@@ -7,8 +7,8 @@ use std::num::NonZeroU32;
 
 use gotoes::{EventStore, Start};
 
-use crate::live::{connection, event, live, read_to_end, start, stream_end};
-use crate::support::{Server, Within, query_parameter};
+use crate::live::{connection, event, live, read_to_end, start, start_with_window, stream_end};
+use crate::support::{Server, Within, query_parameter, window_of};
 
 fn limited(limit: u32) -> gotoes::QueryOptions {
     live().with_limit(NonZeroU32::new(limit).expect("not zero"))
@@ -17,7 +17,11 @@ fn limited(limit: u32) -> gotoes::QueryOptions {
 #[tokio::test(start_paused = true)]
 async fn given_a_limit_when_a_connection_closes_then_the_reconnect_sends_what_remains() {
     let server = Server::start(vec![
-        connection(vec![start(0), event(1), event(2)]),
+        connection(vec![
+            start_with_window(0, &window_of(1, 2)),
+            event(1),
+            event(2),
+        ]),
         connection(vec![start(2), event(3), event(4), stream_end()]),
     ])
     .await;

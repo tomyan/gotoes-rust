@@ -133,9 +133,8 @@ pub(super) enum Fault {
     /// A stream's refusal to report a start as not started has another
     /// text than the store's.
     NotStartedRetold,
-    /// A stream's refusal to report a start as not supported has another
-    /// text than the store's.
-    NotSupportedRetold,
+    /// A stream whose query starts at `LatestN` reports no start.
+    LatestNStartNone,
     /// Every stream refuses to report a start.
     StartAlwaysRefused,
     /// A stream's start never comes.

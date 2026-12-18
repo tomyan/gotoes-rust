@@ -25,6 +25,21 @@ impl gotoes::Payload for Booked {
 
 /// The start frame of a stream of `query` over `spy`, and the event frame
 /// after it, if one is sent at once.
+/// The `id` line of a start frame with a `data:` line, and the window that
+/// line carries.
+fn id_and_window(frame: &str) -> (String, serde_json::Value) {
+    let lines: Vec<&str> = frame.trim_end().lines().collect();
+    assert_eq!(lines.len(), 2, "{frame:?}");
+    let data = lines[1].strip_prefix("data: ").expect("a data line");
+    let data: serde_json::Value = serde_json::from_str(data).expect("JSON");
+    assert_eq!(
+        data.as_object().map(serde_json::Map::len),
+        Some(1),
+        "{data}"
+    );
+    (lines[0].to_owned(), data["window"].clone())
+}
+
 async fn start_frame(spy: &std::sync::Arc<Spy>, query: &str) -> String {
     let mut opened = stream(&router(spy, StreamSettings::default()), query, None).await;
     assert_eq!(opened.status, StatusCode::OK);
@@ -121,10 +136,24 @@ async fn given_latest_n_then_the_stream_starts_where_the_store_says() {
 
     // The memory store's cursor (Go's cursorBeforeLatestN): the stored
     // event before the first of the latest n, and 0 when n or fewer match.
+    // The window (slice Q2) is on the `data:` line: owner-a's events are
+    // 2, 3 and 4.
     let latest_two = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 2}}}}"#);
-    assert_eq!(start_frame(&spy, &latest_two).await, "id: 2\n\n");
+    let (id, window) = id_and_window(&start_frame(&spy, &latest_two).await);
+    assert_eq!(id, "id: 2");
+    assert_eq!(
+        (window["count"].clone(), window["first"]["seq"].clone()),
+        (2.into(), 3.into())
+    );
+    assert_eq!(window["last"]["seq"], 4);
     let latest_ten = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 10}}}}"#);
-    assert_eq!(start_frame(&spy, &latest_ten).await, "id: 0\n\n");
+    let (id, window) = id_and_window(&start_frame(&spy, &latest_ten).await);
+    assert_eq!(id, "id: 0");
+    assert_eq!(
+        (window["count"].clone(), window["first"]["seq"].clone()),
+        (3.into(), 2.into())
+    );
+    assert_eq!(window["last"]["seq"], 4);
     let queries = spy.queries();
     assert_eq!(queries.len(), 2);
     assert_eq!(

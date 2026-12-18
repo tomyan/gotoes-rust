@@ -35,6 +35,10 @@ type Fetch<S, C> =
 #[must_use = "a stream does nothing unless it is polled"]
 pub(crate) struct StoreStream<S = deadpool_postgres::Pool, C = SystemClock> {
     state: State<S, C>,
+    /// Where the stream started, once it is known and no longer in the
+    /// state: fixed when a historical `Now` read was made, or kept when a
+    /// historical read ended.
+    known: Option<start::Started>,
 }
 
 /// Where the stream is.
@@ -47,6 +51,12 @@ enum State<S, C> {
     Idle(Box<OrderedReader<S, C>>, VecDeque<Event>),
     /// A historical read waiting for its next batch.
     Fetching(Fetch<S, C>),
+    /// A historical read resolving its start, asked for between polls,
+    /// with the events of a batch read before.
+    Starting(start::StartFetch<S, C>, VecDeque<Event>),
+    /// A historical read with the error of a batch that was being read
+    /// while its start was asked for, kept for the next poll.
+    HistoricalHeld(Box<OrderedReader<S, C>>, Error),
     /// A live read, between events.
     Live(Box<LiveStream<S, C>>),
     /// A live read waiting for its next event.
@@ -66,6 +76,7 @@ impl<S, C> StoreStream<S, C> {
     pub(crate) const fn refused(refusal: Refusal) -> Self {
         Self {
             state: State::Refused(refusal),
+            known: None,
         }
     }
 
@@ -74,6 +85,15 @@ impl<S, C> StoreStream<S, C> {
     pub(crate) fn of_events(events: Vec<Event>) -> Self {
         Self {
             state: State::Events(events.into()),
+            known: None,
+        }
+    }
+
+    /// A historical `Now` read's stream: no event, started after `after`.
+    pub(crate) const fn of_now(after: Option<gotoes::Seq>) -> Self {
+        Self {
+            state: State::Events(VecDeque::new()),
+            known: Some((after, None)),
         }
     }
 
@@ -81,6 +101,7 @@ impl<S, C> StoreStream<S, C> {
     pub(crate) fn reading(reader: OrderedReader<S, C>) -> Self {
         Self {
             state: State::Idle(Box::new(reader), VecDeque::new()),
+            known: None,
         }
     }
 }
@@ -154,6 +175,13 @@ where
                 ControlFlow::Break(Poll::Ready(Some(Ok(StreamEvent { event, state }))))
             }
             State::Idle(reader, batch) => self.next_of(*reader, batch),
+            State::HistoricalHeld(reader, error) => {
+                self.state = State::Idle(reader, VecDeque::new());
+                ControlFlow::Break(Poll::Ready(Some(Err(error))))
+            }
+            State::Starting(pending, batch) => {
+                self.historical_starting_step(pending, batch, context)
+            }
             // A live read ends once it has delivered its limit; the read is
             // dropped.
             State::Live(stream) if stream.at_limit() => ControlFlow::Break(Poll::Ready(None)),
@@ -167,18 +195,23 @@ where
                 self.state = State::Live(stream);
                 ControlFlow::Break(Poll::Ready(Some(*item)))
             }
-            State::Fetching(mut pending) => match pending.as_mut().poll(context) {
-                Poll::Pending => {
-                    self.state = State::Fetching(pending);
-                    ControlFlow::Break(Poll::Pending)
-                }
-                Poll::Ready((reader, Err(error))) => {
-                    // Go's next `Next` reads again from where the read was.
-                    self.state = State::Idle(Box::new(reader), VecDeque::new());
-                    ControlFlow::Break(Poll::Ready(Some(Err(error))))
-                }
-                Poll::Ready((reader, Ok(events))) => self.first_of(reader, events.into()),
-            },
+            State::Fetching(pending) => self.fetching_step(pending, context),
+        }
+    }
+
+    /// One step while a historical batch is being read.
+    fn fetching_step(&mut self, mut pending: Fetch<S, C>, context: &mut Context<'_>) -> Step {
+        match pending.as_mut().poll(context) {
+            Poll::Pending => {
+                self.state = State::Fetching(pending);
+                ControlFlow::Break(Poll::Pending)
+            }
+            Poll::Ready((reader, Err(error))) => {
+                // Go's next `Next` reads again from where the read was.
+                self.state = State::Idle(Box::new(reader), VecDeque::new());
+                ControlFlow::Break(Poll::Ready(Some(Err(error))))
+            }
+            Poll::Ready((reader, Ok(events))) => self.first_of(reader, events.into()),
         }
     }
 
@@ -196,6 +229,7 @@ where
     /// Go's stream is done when a batch is empty.
     fn first_of(&mut self, reader: OrderedReader<S, C>, mut batch: VecDeque<Event>) -> Step {
         let Some(event) = batch.pop_front() else {
+            self.known = reader.started();
             return ControlFlow::Break(Poll::Ready(None));
         };
         self.state = State::Idle(Box::new(reader), batch);
@@ -215,13 +249,20 @@ where
     })
 }
 
+#[expect(
+    clippy::missing_fields_in_debug,
+    reason = "the start is what `LiveStart` reports; `Debug` writes what the stream is doing"
+)]
 impl<S, C> fmt::Debug for StoreStream<S, C> {
     /// What the stream is doing: refused, reading, live or ended.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = match &self.state {
             State::Refused(_) => "refused",
             State::Events(events) if !events.is_empty() => "reading",
-            State::Idle(..) | State::Fetching(_) => "reading",
+            State::Idle(..)
+            | State::Fetching(_)
+            | State::Starting(..)
+            | State::HistoricalHeld(..) => "reading",
             State::Live(_)
             | State::LiveFetching(_)
             | State::LiveStarting(..)

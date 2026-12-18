@@ -99,6 +99,13 @@ impl LiveStart for Items {
             existing: None,
         })
     }
+
+    async fn window(&mut self) -> Result<Option<crate::StartWindow>, QuoteStoreError> {
+        Err(QuoteStoreError {
+            kind: StoreErrorKind::NotSupported,
+            existing: None,
+        })
+    }
 }
 
 /// A store over a vector: enough of one to show the traits' bounds hold.

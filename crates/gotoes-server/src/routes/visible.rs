@@ -2,6 +2,7 @@
 //! through the read scope's filter/map, when the scope has one. Go:
 //! `authorise/filter_map.go`'s `filterMapStream`.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -15,6 +16,8 @@ use gotoes::{
 };
 
 use crate::authorisation::{Answer, BoxError, FilterMap};
+
+mod held;
 
 #[cfg(test)]
 mod tests;
@@ -99,6 +102,9 @@ pub(crate) struct Visible<St> {
     /// How many more events are yielded before the stream ends, for a
     /// query whose limit is counted here (`limit_after_filter_map`).
     remaining: Option<u32>,
+    /// Events already read through the filter/map (`read_held`), yielded
+    /// before the store's stream is read again.
+    held: VecDeque<StreamEvent>,
 }
 
 /// `options` as the store is asked for them, and the limit the route counts
@@ -121,6 +127,7 @@ impl<St> Visible<St> {
             filter_map,
             pending: None,
             remaining: None,
+            held: VecDeque::new(),
         }
     }
 
@@ -164,6 +171,9 @@ where
         context: &mut Context<'_>,
     ) -> Poll<Option<Result<StreamEvent, Served<E>>>> {
         let this = self;
+        if let Some(event) = this.held.pop_front() {
+            return Poll::Ready(Some(Ok(event)));
+        }
         loop {
             if let Some(answer) = this.poll_pending(context) {
                 return answer;

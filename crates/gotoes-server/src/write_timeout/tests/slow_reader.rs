@@ -55,6 +55,10 @@ impl gotoes::LiveStart for PulledStream {
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
         Ok(None)
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
+        Ok(None)
+    }
 }
 
 impl Stream for PulledStream {

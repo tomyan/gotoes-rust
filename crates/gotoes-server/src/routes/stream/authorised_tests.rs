@@ -221,8 +221,19 @@ async fn given_a_selector_start_when_the_first_selected_event_is_left_out_then_t
     let query = r#"{"options": {"latest_n": 2}}"#;
     let mut opened = stream_as(&router, query, None, Some("north")).await;
     // The memory store's cursor for the latest two of the caller's three:
-    // the stored event before the first of them.
-    assert_eq!(opened.frame().await.as_deref(), Some("id: 2\n\n"));
+    // the stored event before the first of them. The window (slice Q2)
+    // counts what the caller is sent: 4 alone, the filter/map having left
+    // out 3.
+    let start = opened.frame().await.expect("a start frame");
+    let (id, data) = start.split_once('\n').expect("an id line");
+    assert_eq!(id, "id: 2");
+    let data = data
+        .strip_prefix("data: ")
+        .and_then(|data| data.strip_suffix("\n\n"));
+    let data: serde_json::Value = serde_json::from_str(data.expect("a data line")).unwrap();
+    assert_eq!(data["window"]["count"], 1, "{data}");
+    assert_eq!(data["window"]["first"], data["window"]["last"]);
+    assert_eq!(data["window"]["last"]["seq"], 4);
     let frame = opened.frame_past_heartbeats().await.expect("a frame");
     assert!(frame.starts_with("id: 4\n"), "{frame}");
 }

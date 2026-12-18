@@ -39,6 +39,7 @@ impl<S, C> StoreStream<S, C> {
     pub(crate) fn live(stream: LiveStream<S, C>) -> Self {
         Self {
             state: State::Live(Box::new(stream)),
+            known: None,
         }
     }
 }

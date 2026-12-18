@@ -60,13 +60,17 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         let position = match (&self.selection.start, bound) {
             (Start::Now, _) => bound.map_or(0, Seq::get),
-            (Start::LatestN(_), None) => 0,
+            (Start::LatestN(_), None) => {
+                self.window = Some(gotoes::StartWindow::Empty);
+                0
+            }
             (Start::LatestN(_) | Start::LatestOfSchemaType(_), Some(bound)) => {
                 self.start_below(bound).await?
             }
             _ => self.resolve_start().await?,
         };
         self.position = position;
+        self.started_after = position;
         self.started = true;
         Ok(())
     }

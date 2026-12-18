@@ -98,6 +98,13 @@ where
             Inner::Refused(error) => Err(error()),
         }
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, E> {
+        match &mut self.inner {
+            Inner::Forwarding(stream) => stream.window().await,
+            Inner::Refused(error) => Err(error()),
+        }
+    }
 }
 
 impl<St: fmt::Debug, E> fmt::Debug for ForwardedStream<St, E> {

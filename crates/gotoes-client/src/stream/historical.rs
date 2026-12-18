@@ -1,6 +1,6 @@
 //! The response of a historical query (`PROTOCOL.md` section 6): one JSON
-//! value per line, read as it arrives, and resumed after an interruption
-//! (founder decision 87).
+//! value per line, the start line first, read as it arrives, and resumed
+//! after an interruption (founder decisions 87 and 90).
 
 use std::ops::ControlFlow;
 use std::time::Duration;
@@ -10,14 +10,18 @@ use http::StatusCode;
 use tokio::time::Instant;
 
 mod line;
+mod refused;
+mod response;
+mod start_line;
 
-use super::body::{Body, Chunk, media_type_is};
-use super::lines::{Lines, Next};
-use super::resend::Resend;
-use super::{Item, Reader};
+use super::body::{Body, media_type_is};
+use super::lines::Lines;
+use super::resend::{Asked, Resend};
+use super::{Item, Reader, Started};
 use crate::exchange::{Outgoing, Retry, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
-use crate::response::expect_status;
+use response::{LineRead, Response};
+
 use crate::transport_error::TransportError;
 use crate::{Client, Error, ResponseError};
 
@@ -36,16 +40,6 @@ enum Interrupted {
 
 /// A response whose status is not 200.
 type Refused = http::Response<hyper::body::Incoming>;
-
-/// One response being read.
-#[derive(Debug)]
-struct Response {
-    body: Body,
-    lines: Lines,
-    /// Whether the body has ended, so that only the bytes received are
-    /// left to read; the last of them is a line without a line feed.
-    ended: bool,
-}
 
 /// The response of a historical query, read line by line, and sent again
 /// after an interruption.
@@ -69,8 +63,14 @@ pub(crate) struct Historical {
 impl Historical {
     /// Sends the historical query whose request is `body`, again after no
     /// response or a 5xx until the retry deadline, and reads the
-    /// response's status and headers.
-    pub(crate) async fn open(client: &Client, resend: Resend, body: Bytes) -> Reader {
+    /// response's status, headers and start line; with the start that
+    /// line gives, or the error that ended the opening.
+    pub(crate) async fn open(
+        client: &Client,
+        resend: Resend,
+        body: Bytes,
+    ) -> (Reader, Result<Started, Error>) {
+        let asked = resend.asked();
         let mut historical = Self {
             client: client.clone(),
             resend,
@@ -80,36 +80,38 @@ impl Historical {
             delay: FIRST_WAIT,
             attempts: 0,
         };
-        match historical.connect(body, None).await {
-            Ok(()) => {
+        match historical.connect(body, asked, None).await {
+            Ok(started) => {
                 // The opening's attempts do not count against a resume.
                 historical.interrupted = None;
                 historical.delay = FIRST_WAIT;
-                Reader::Historical(Box::new(historical))
+                historical.resend.set_window(started.window);
+                (Reader::Historical(Box::new(historical)), Ok(started))
             }
-            Err(error) => Reader::Failed(error),
+            Err(error) => (Reader::Failed(error.clone()), Err(error)),
         }
     }
 
     /// The next event, the error that ends the response, or `None` at the
-    /// end. A response cut off is resumed; once its last event allowed by
-    /// the query's `limit` or `latest_n` has been yielded, a cut-off ends
-    /// the stream.
+    /// end. Once the stream has yielded every event its window, or its
+    /// `limit` or `latest_n`, allows (`Resend::historical_remaining`), it
+    /// ends without reading further. A response cut off is resumed.
     pub(crate) async fn next(&mut self) -> Option<Item> {
         loop {
+            if self.resend.historical_remaining() == Some(0) {
+                self.response = None;
+                return None;
+            }
             let error = match self.read().await {
                 Ok(item) => return item,
                 Err(error) => error,
             };
-            if self.resend.historical_remaining() == Some(0) {
-                return None;
-            }
-            let body = match self.resend.historical() {
-                Ok(Some(body)) => body,
+            let (body, asked) = match self.resend.historical() {
+                Ok(Some(resent)) => resent,
                 Ok(None) => return None,
                 Err(error) => return Some(Err(error)),
             };
-            if let Err(error) = self.connect(body, Some(error)).await {
+            if let Err(error) = self.connect(body, asked, Some(error)).await {
                 return Some(Err(error));
             }
             self.resumed = true;
@@ -123,29 +125,18 @@ impl Historical {
             let Some(response) = self.response.as_mut() else {
                 return Ok(None);
             };
-            match response.lines.next_line() {
-                Err(_) => {
-                    let problem =
-                        "a line longer than the client reads (Settings::max_response_bytes)";
-                    return Ok(Some(Err(line::malformed(problem, &[]))));
-                }
-                Ok(Next::Line(line)) => match line::read(&line) {
+            match response.line().await {
+                LineRead::TooLong => return Ok(Some(Err(too_long()))),
+                LineRead::Line(line) => match line::read(&line) {
                     ControlFlow::Continue(()) => {}
                     ControlFlow::Break(Some(Ok(event))) => return Ok(Some(self.yielded(event))),
                     ControlFlow::Break(item) => return Ok(item),
                 },
-                Ok(Next::More) => match response.body.next().await {
-                    Ok(Chunk::Data(bytes)) => response.lines.push(&bytes),
-                    Ok(Chunk::End) if !response.ended => {
-                        response.ended = true;
-                        response.lines.end();
-                    }
-                    Ok(Chunk::End) => {
-                        let problem = "the response ended without a last line: it was cut off";
-                        return Err(line::malformed(problem, &[]));
-                    }
-                    Err(error) => return Err(error.into()),
-                },
+                LineRead::Ended => {
+                    let problem = "the response ended without a last line: it was cut off";
+                    return Err(line::malformed(problem, &[]));
+                }
+                LineRead::Broken(error) => return Err(error),
             }
         }
     }
@@ -172,17 +163,22 @@ impl Historical {
     /// interruption since the response opened or the last event was
     /// yielded (from the first attempt, for the opening); the last failure
     /// is returned.
-    async fn connect(&mut self, body: Bytes, interruption: Option<Error>) -> Result<(), Error> {
+    async fn connect(
+        &mut self,
+        body: Bytes,
+        asked: Asked,
+        interruption: Option<Error>,
+    ) -> Result<Started, Error> {
         let started = *self.interrupted.get_or_insert_with(Instant::now);
         let mut failed = interruption;
         loop {
             if let Some(error) = failed.take() {
                 self.wait(started, error).await?;
             }
-            match self.attempt(body.clone()).await {
-                Ok(response) => {
+            match self.attempt(body.clone(), asked).await {
+                Ok((response, start)) => {
                     self.response = Some(response);
-                    return Ok(());
+                    return Ok(start);
                 }
                 Err(Interrupted::Final(error)) => {
                     self.response = None;
@@ -210,10 +206,16 @@ impl Historical {
         Ok(())
     }
 
-    /// One attempt of the query whose request is `body`, up to the
-    /// response's status and headers. No response and a 5xx may be tried
-    /// again; any other refusal, and a 200 that does not stream, may not.
-    async fn attempt(&mut self, body: Bytes) -> Result<Response, Interrupted> {
+    /// One attempt of the query whose request is `body`, which asked
+    /// `asked`, up to the response's start line. No response, a 5xx, and a
+    /// body that breaks before its start line may be tried again; any
+    /// other refusal, a 200 that does not stream, and a body whose first
+    /// line is not a start line, may not.
+    async fn attempt(
+        &mut self,
+        body: Bytes,
+        asked: Asked,
+    ) -> Result<(Response, Started), Interrupted> {
         let request = Outgoing::post("/v1/events/query".to_owned(), body, Retry::AfterAnyFailure);
         self.attempts = self.attempts.saturating_add(1);
         let response = self
@@ -237,29 +239,20 @@ impl Historical {
             return Err(Interrupted::Final(error.into()));
         }
         let settings = self.client.settings;
-        Ok(Response {
+        let mut response = Response {
             body: Body::new(response, ROUTE, settings.request_timeout),
             lines: Lines::at_line_feeds(settings.max_response_bytes),
             ended: false,
-        })
-    }
-
-    /// The error of `response`, a refusal of `request`: one more attempt
-    /// may be made after a 5xx.
-    async fn refused(&self, request: &Outgoing, response: Refused) -> Interrupted {
-        let status = response.status();
-        let read = self
-            .client
-            .read_whole(request, response, self.attempts)
-            .await;
-        let error = match read.and_then(|answer| expect_status(ROUTE, &answer, StatusCode::OK)) {
-            Err(error) => error,
-            Ok(()) => line::malformed("a status other than 200 OK read as 200 OK", &[]),
         };
-        if status.is_server_error() {
-            Interrupted::Retry(error)
-        } else {
-            Interrupted::Final(error)
-        }
+        let start = response.start(asked).await?;
+        Ok((response, start))
     }
+}
+
+/// The error of a line longer than the client reads.
+pub(super) fn too_long() -> Error {
+    line::malformed(
+        "a line longer than the client reads (Settings::max_response_bytes)",
+        &[],
+    )
 }

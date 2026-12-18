@@ -35,12 +35,13 @@ use http::request::Parts;
 use http::{HeaderName, HeaderValue};
 
 use super::authorised::{identify, read_access};
-use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
+use super::error_body::{error_response, may_issue};
 use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
 use super::visible::{Visible, limit_after_filter_map};
+use super::window::{WindowJson, open_read, starts_at_sequence};
 use crate::NonZeroDuration;
-use crate::frame::StartFrame;
+use crate::frame::{StartAt, StartFrame};
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
@@ -144,43 +145,43 @@ async fn open<S: EventStore>(
     )))
 }
 
-/// Whether a stream from `start` starts at a sequence. A stream from a
-/// time, an interval or the newest event of a schema type starts before
-/// the first sequence and skips to the events its start selects, so its
-/// start frame has no sequence (founder decision 78; `PROTOCOL.md`
-/// section 7). A resume is a start after a sequence.
-fn starts_at_sequence(start: &Start) -> bool {
-    !matches!(
-        start,
-        Start::Time(_) | Start::Interval(_) | Start::LatestOfSchemaType(_)
-    )
-}
-
 /// The start frame of `events`, which starts where the store reports, or
-/// at no sequence unless `at_sequence`, with `events` passed through
+/// at no sequence unless `at_sequence`, with the window of its `latest_n`
+/// query on its `data:` line (`open_read`), and `events` passed through
 /// `filter_map` and ended after `limit` events, when the route counts the
-/// limit after the filter/map; or the error body sent in place of the start frame: the
-/// store's error, or `internal` for a start above the protocol's highest
-/// sequence.
-async fn started<St: LiveStart<Error = E>, E: gotoes::StoreError>(
-    mut events: St,
+/// limit after the filter/map; or the error body sent in place of the
+/// start frame: the store's error, or `internal` for a start or window
+/// above the protocol's highest sequence.
+async fn started<St, E>(
+    events: St,
     filter_map: Option<Arc<dyn crate::authorisation::FilterMap>>,
     limit: Option<std::num::NonZeroU32>,
     at_sequence: bool,
-) -> Result<(StartFrame, Visible<St>), ErrorBody> {
-    let start = events
-        .start_after()
-        .await
-        .map_err(|error| store_error_body(&error, Request::Single))?;
-    if let Some(seq) = start.filter(|seq| !may_issue(*seq)) {
-        return Err(sequence_too_large(seq));
-    }
-    let frame = if at_sequence {
-        StartFrame::After(start)
+) -> Result<(StartFrame, Visible<St>), ErrorBody>
+where
+    St: LiveStart<Error = E> + futures_core::Stream<Item = Result<gotoes::StreamEvent, E>>,
+    E: gotoes::StoreError + 'static,
+{
+    let opened = open_read(events, filter_map, limit).await?;
+    let at = if at_sequence {
+        StartAt::After(opened.after)
     } else {
-        StartFrame::NoSequence
+        StartAt::NoSequence
     };
-    Ok((frame, Visible::new(events, filter_map).with_limit(limit)))
+    let window = match opened.window {
+        Some(window) => Some(
+            serde_json::to_string(&WindowData { window: &window })
+                .map_err(|error| ErrorBody::new(ErrorKind::Internal, error.to_string()))?,
+        ),
+        None => None,
+    };
+    Ok((StartFrame { at, window }, opened.events))
+}
+
+/// The start frame's `data:` line, `{"window":W}`.
+#[derive(serde::Serialize)]
+struct WindowData<'a> {
+    window: &'a WindowJson,
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

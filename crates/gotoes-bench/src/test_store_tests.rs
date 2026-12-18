@@ -131,6 +131,10 @@ impl gotoes::LiveStart for Faulty {
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
         gotoes::LiveStart::start_after(self.inner.as_mut().get_mut()).await
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
+        gotoes::LiveStart::window(self.inner.as_mut().get_mut()).await
+    }
 }
 
 impl Stream for Faulty {

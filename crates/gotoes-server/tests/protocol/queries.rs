@@ -7,10 +7,19 @@ use crate::refusals::{names_field, refused};
 use crate::target::{base_url, unique};
 use crate::wire::post;
 
-/// The lines of the query `body`, which must be answered 200 with
-/// `application/x-ndjson`, one JSON value per line, the last
-/// `{"done":true}`.
+/// The lines of the query `body` after its start line, which must be
+/// answered 200 with `application/x-ndjson`, one JSON value per line, the
+/// first the start line `{"start":{...}}` and the last `{"done":true}`.
 pub(crate) async fn query_lines(base_url: &str, body: &str) -> Vec<Value> {
+    let mut lines = all_query_lines(base_url, body).await;
+    let start = lines.remove(0);
+    assert!(start["start"].is_object(), "the start line first: {start}");
+    lines
+}
+
+/// Every line of the query `body`, the start line first, as
+/// [`query_lines`] checks them.
+pub(crate) async fn all_query_lines(base_url: &str, body: &str) -> Vec<Value> {
     let response = post(base_url, "/v1/events/query", body).await;
     assert_eq!(response.status, 200, "{response:?}");
     assert_eq!(response.media_type(), "application/x-ndjson");

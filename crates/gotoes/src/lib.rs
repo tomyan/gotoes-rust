@@ -60,6 +60,7 @@ mod reserved_key;
 mod rfc3339;
 mod seq;
 mod seq_ref;
+mod start_window;
 mod store;
 mod stream_state;
 
@@ -93,5 +94,6 @@ pub use seq_ref::{
     SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
     random_seq_ref_marker, seq_refs_as_written,
 };
+pub use start_window::{StartWindow, WindowEnd};
 pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 pub use stream_state::{StreamEvent, StreamPosition, StreamState};

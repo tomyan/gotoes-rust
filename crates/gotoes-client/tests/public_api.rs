@@ -66,7 +66,7 @@ fn unsupported_query(unsupported: &UnsupportedQuery) -> String {
         UnsupportedReason::EmptyNamespace { filter } => format!("empty namespace in {filter}"),
         UnsupportedReason::UnknownStart => "start".to_owned(),
         UnsupportedReason::UnknownDelivery => "delivery".to_owned(),
-        UnsupportedReason::NotLive => "not live".to_owned(),
+        UnsupportedReason::SnapshotStart => "snapshot start".to_owned(),
         _ => "a reason added later".to_owned(),
     };
     format!("{reason}: {unsupported} {}", unsupported.kind())

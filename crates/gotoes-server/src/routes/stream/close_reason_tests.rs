@@ -3,16 +3,19 @@
 //! `sse/handler.go`'s close reasons (`contextCloseReason`,
 //! `contextOrStreamCloseReason`) at `d9c89c7`.
 
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gotoes::{EventStore, HealthReporter, StoreErrorKind};
 use gotoes_protocol::MAX_SEQUENCE;
+use gotoes_testkit::next_within;
 use http::StatusCode;
 
 use super::super::authorised_support_tests::{Bearer, FeedOrigin, OwnEvents, OwnScope};
 use super::super::scripted_tests::{refused, store, stream_event};
 use super::support_tests::{Spy, Spying, stream, stream_as};
+use crate::frame::{StartAt, StartFrame};
 use crate::{CloseReason, NonZeroDuration, Observation, RequestLimits, Server, StreamSettings};
 
 /// The observations of a server, in order.
@@ -133,15 +136,17 @@ async fn given_an_observer_when_the_other_settings_are_given_after_it_then_it_is
     );
 }
 
+/// The start frame `id: 0`, with no window.
+const START_AT_0: StartFrame = StartFrame {
+    at: StartAt::After(None),
+    window: None,
+};
+
 // Polls the frames themselves, not through an HTTP body: a body that
 // yields empty chunks is polled again without yielding to the runtime,
 // so only a direct poll refuses frames handed over empty.
 #[tokio::test]
 async fn given_frames_when_polled_then_each_is_handed_over_whole() {
-    use std::pin::pin;
-
-    use gotoes_testkit::next_within;
-
     // Chosen, not measured: each frame is ready when polled, and a read
     // still waiting after a second has failed.
     let within = Duration::from_secs(1);
@@ -151,11 +156,13 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
         closes_at: tokio::time::Instant::now() + Duration::from_mins(1),
     };
     let events = super::super::visible::Visible::new(
-        super::super::scripted_tests::Items(vec![Ok(stream_event(5))].into()),
+        super::super::scripted_tests::Items(
+            vec![Ok(stream_event(5))].into(),
+            super::super::scripted_tests::Starts::default(),
+        ),
         None,
     );
-    let opening: super::frames::Opening<_> =
-        Box::pin(async move { Ok((crate::frame::StartFrame::After(None), events)) });
+    let opening: super::frames::Opening<_> = Box::pin(async move { Ok((START_AT_0, events)) });
     let never_ended = Box::pin(std::future::pending());
     let mut frames = pin!(super::frames::Frames::new(
         opening,

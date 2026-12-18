@@ -27,6 +27,12 @@ src/client.rs: #[must_use]
 src/client.rs: pub const fn base_url(&self) -> &Uri {
 src/client.rs: #[must_use]
 src/client.rs: pub const fn settings(&self) -> &Settings {
+src/client.rs: pub async fn query_events_with(
+src/client.rs: &self,
+src/client.rs: filters: Vec<Filter>,
+src/client.rs: options: QueryOptions,
+src/client.rs: retry: RetryStrategy,
+src/client.rs: ) -> QueryStream {
 src/client.rs: impl fmt::Debug for Client {
 src/encode_error.rs: #[derive(Debug, Clone)]
 src/encode_error.rs: pub struct EncodeError {
@@ -62,6 +68,7 @@ src/lib.rs: pub use encode_error::EncodeError;
 src/lib.rs: pub use error::Error;
 src/lib.rs: pub use refusal::Refusal;
 src/lib.rs: pub use response_error::ResponseError;
+src/lib.rs: pub use retry_strategy::RetryStrategy;
 src/lib.rs: pub use settings::Settings;
 src/lib.rs: pub use stream::QueryStream;
 src/lib.rs: pub use transport_error::TransportError;
@@ -90,6 +97,13 @@ src/response_error.rs: pub const fn status(&self) -> StatusCode {
 src/response_error.rs: impl fmt::Display for ResponseError {
 src/response_error.rs: impl std::error::Error for ResponseError {}
 src/response_error.rs: impl StoreError for ResponseError {
+src/retry_strategy.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/retry_strategy.rs: #[non_exhaustive]
+src/retry_strategy.rs: pub struct RetryStrategy {
+src/retry_strategy.rs: pub top_up_to_n: bool,
+src/retry_strategy.rs: impl RetryStrategy {
+src/retry_strategy.rs: #[must_use]
+src/retry_strategy.rs: pub const fn with_top_up_to_n(mut self, top_up_to_n: bool) -> Self {
 src/settings.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/settings.rs: #[non_exhaustive]
 src/settings.rs: pub struct Settings {
@@ -112,10 +126,10 @@ src/settings.rs: pub const fn with_max_response_bytes(mut self, max_response_byt
 src/settings.rs: impl Default for Settings {
 src/store.rs: impl EventStore for Client {
 src/store.rs: impl ConsistentSnapshotStore for Client {
+src/stream/live_start.rs: impl LiveStart for QueryStream {
 src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
 src/stream.rs: pub struct QueryStream {
 src/stream.rs: impl QueryStream {
-src/stream.rs: impl LiveStart for QueryStream {
 src/stream.rs: impl Stream for QueryStream {
 src/stream.rs: impl FusedStream for QueryStream {
 src/stream.rs: #[expect(
@@ -142,7 +156,7 @@ src/unsupported_query.rs: filter: usize,
 src/unsupported_query.rs: },
 src/unsupported_query.rs: UnknownStart,
 src/unsupported_query.rs: UnknownDelivery,
-src/unsupported_query.rs: NotLive,
+src/unsupported_query.rs: SnapshotStart,
 src/unsupported_query.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/unsupported_query.rs: pub struct UnsupportedQuery {
 src/unsupported_query.rs: impl UnsupportedQuery {

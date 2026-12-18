@@ -9,7 +9,7 @@ use gotoes_client::{Error, UnsupportedReason};
 use http::StatusCode;
 
 use crate::live::{connection, event, live, open, read_to_error, send, start, stream_end};
-use crate::query::{answering, line, query};
+use crate::query::{answering_lines, line, query};
 use crate::seq;
 use crate::support::{Piece, Server, Step, Within, event_object, next_item};
 
@@ -187,7 +187,7 @@ async fn given_an_open_refused_then_the_stream_reports_the_refusal() {
     assert_eq!(refusal.status(), StatusCode::FORBIDDEN);
 }
 
-// New: a query refused before it is sent reports its own refusal, not that it is not live.
+// New: a query refused before it is sent reports its own refusal.
 #[tokio::test(start_paused = true)]
 async fn given_a_query_refused_before_sending_then_the_stream_reports_that_refusal() {
     let server = Server::start(Vec::new()).await;
@@ -207,26 +207,33 @@ async fn given_a_query_refused_before_sending_then_the_stream_reports_that_refus
     );
 }
 
-// New: a historical query's stream is not live.
+// New (slice Q2): a historical query's stream reports the `after` of its
+// start line, `None` for 0 and for null, and no window without `latest_n`.
 #[tokio::test(start_paused = true)]
-async fn given_a_historical_query_then_the_stream_reports_that_it_is_not_live() {
-    let server = answering(vec![line(r#"{"done":true}"#)]).await;
-    let options = QueryOptions::default()
-        .with_delivery(Delivery::Historical(gotoes::HistoricalRead::default()));
-    let mut stream = query(&server, Vec::new(), options).await;
-    let reported = stream.start_after().within().await.expect_err("not live");
-    let Error::NotSupported(unsupported) = &reported else {
-        panic!("not unsupported: {reported:?}")
-    };
-    assert_eq!(unsupported.reason(), UnsupportedReason::NotLive);
-    assert_eq!(reported.kind(), StoreErrorKind::NotSupported);
-    assert_eq!(
-        reported.to_string(),
-        "the start of a stream that is not live is not supported"
-    );
+async fn given_a_historical_query_then_the_stream_reports_its_start_lines_after() {
+    for (after, expected) in [("9", Some(seq(9))), ("0", None), ("null", None)] {
+        let server = answering_lines(vec![
+            line(&format!(r#"{{"start":{{"after":{after}}}}}"#)),
+            line(r#"{"done":true}"#),
+        ])
+        .await;
+        let options = QueryOptions::default()
+            .with_delivery(Delivery::Historical(gotoes::HistoricalRead::default()));
+        let mut stream = query(&server, Vec::new(), options).await;
+        assert_eq!(
+            stream.start_after().within().await.expect("a start"),
+            expected
+        );
+        assert_eq!(stream.window().within().await.expect("a window"), None);
+        assert!(next_item(&mut stream).await.is_none());
+        assert_eq!(
+            stream.start_after().within().await.expect("a start"),
+            expected
+        );
+    }
 }
 
-// New: a historical query refused at its open reports the refusal, not that it is not live.
+// New: a historical query refused at its open reports the refusal.
 #[tokio::test(start_paused = true)]
 async fn given_a_historical_query_refused_then_the_stream_reports_the_refusal() {
     let server = Server::start(vec![Step::Reply(StatusCode::FORBIDDEN, FORBIDDEN)]).await;

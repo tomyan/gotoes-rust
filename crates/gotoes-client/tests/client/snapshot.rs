@@ -38,10 +38,11 @@ fn cheapest(price: &str, through: i64) -> CheapestQuote {
 struct NoQuotes;
 
 fn quotes(seqs: &[i64]) -> Step {
-    let mut pieces: Vec<Piece> = seqs
-        .iter()
-        .map(|&seq| Piece::Send(format!("{{\"event\":{}}}\n", event_object(seq))))
-        .collect();
+    let mut pieces = vec![Piece::Send("{\"start\":{\"after\":0}}\n".to_owned())];
+    pieces.extend(
+        seqs.iter()
+            .map(|&seq| Piece::Send(format!("{{\"event\":{}}}\n", event_object(seq)))),
+    );
     pieces.push(Piece::Send("{\"done\":true}\n".to_owned()));
     Step::Stream(vec![("content-type", "application/x-ndjson")], pieces)
 }
@@ -59,7 +60,7 @@ async fn assert_not_live(snapshot: &mut QueryStream) {
     let start = gotoes::LiveStart::start_after(snapshot).await;
     assert!(
         matches!(&start, Err(Error::NotSupported(unsupported))
-            if unsupported.reason() == gotoes_client::UnsupportedReason::NotLive),
+            if unsupported.reason() == gotoes_client::UnsupportedReason::SnapshotStart),
         "{start:?}"
     );
 }
@@ -126,7 +127,10 @@ async fn given_a_snapshot_then_it_is_read_from_the_primary_and_the_built_event_a
 async fn given_a_snapshot_whose_read_fails_then_the_builder_is_not_called() {
     let cut_off = Step::Stream(
         vec![("content-type", "application/x-ndjson")],
-        vec![Piece::Send(format!("{{\"event\":{}}}\n", event_object(3)))],
+        vec![
+            Piece::Send("{\"start\":{\"after\":0}}\n".to_owned()),
+            Piece::Send(format!("{{\"event\":{}}}\n", event_object(3))),
+        ],
     );
     let server = Server::start(vec![cut_off]).await;
     let calls = AtomicUsize::new(0);

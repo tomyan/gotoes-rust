@@ -292,6 +292,10 @@ impl gotoes::LiveStart for PacedStream {
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
         Ok(None)
     }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
+        Ok(None)
+    }
 }
 
 impl Stream for PacedStream {

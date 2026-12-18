@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use gotoes::{Clock, Event, Seq, Start, StreamEvent, StreamPosition, StreamState};
+use gotoes::{Clock, Event, Seq, Start, StartWindow, StreamEvent, StreamPosition, StreamState};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -169,18 +169,18 @@ impl<S, C> LiveStream<S, C> {
 }
 
 impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
-    /// The sequence the stream starts after. `Now` and `AfterSeq` are
-    /// fixed at the open and given at once; any other start is resolved
-    /// first, once the reader is ready, if it has not been.
-    pub(crate) async fn start(&mut self) -> Result<Option<Seq>, Error> {
+    /// The start and the window of a `LatestN` stream: `Now` and `AfterSeq`
+    /// at once, any other start resolved first, once the reader is ready.
+    pub(crate) async fn start(&mut self) -> Result<(Option<Seq>, Option<StartWindow>), Error> {
         if let Some(ended) = self.ended() {
             return Err(ended);
         }
-        match self.table.selection().start {
-            Start::Now => Ok(self.bound),
-            Start::AfterSeq(seq) => Ok(Some(seq)),
-            _ => self.resolve().await,
-        }
+        let after = match self.table.selection().start {
+            Start::Now => self.bound,
+            Start::AfterSeq(seq) => Some(seq),
+            _ => self.resolve().await?,
+        };
+        Ok((after, self.table.started().and_then(|(_, window)| window)))
     }
 
     /// Resolves the stream's start once the reader is ready, if it has not
