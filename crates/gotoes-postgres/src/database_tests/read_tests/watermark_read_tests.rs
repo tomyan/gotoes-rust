@@ -191,3 +191,24 @@ async fn given_an_event_erased_below_the_watermark_when_read_then_the_hole_is_no
     assert_eq!(read, ["target-0"]);
     assert_eq!(table.count(&format!("seq = {}", erased.get())).await, 0);
 }
+
+// New (slice Q2; adversary, N4): a historical LatestN read advances the
+// watermark from the persisted one before it selects its latest N, and
+// records the checkpoint that advance proves, as a read from the start
+// does.
+#[tokio::test]
+async fn given_a_table_without_a_checkpoint_when_a_latest_n_read_starts_then_it_records_one() {
+    let table = ReadTable::new().await;
+    bulk_insert(&table, 3000).await;
+    assert!(checkpoint_watermarks(&table).await.is_empty());
+    let options =
+        QueryOptions::default().with_start(Start::LatestN(2.try_into().expect("not zero")));
+    let read = read_all(&table.store, Vec::new(), options)
+        .await
+        .expect("a read");
+    assert_eq!(read.len(), 2);
+    assert!(
+        !checkpoint_watermarks(&table).await.is_empty(),
+        "no checkpoint recorded"
+    );
+}

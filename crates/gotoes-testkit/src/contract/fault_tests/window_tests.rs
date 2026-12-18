@@ -77,3 +77,31 @@ fn the_suite_runs_each_delivery() {
         "Window/Historical/FewerThanN",
     );
 }
+
+// A store whose start is reported but wrong fails the cases on both
+// deliveries, with events stored and with none (adversary, slice Q2, K6,
+// K2 and K1).
+#[test]
+fn each_delivery_refuses_a_wrong_start() {
+    let cases: [(super::Run<Plain>, &str); 4] = [
+        (
+            |f| Box::pin(window::more_than_n(f, Delivery::default())),
+            "Window/Historical/MoreThanN",
+        ),
+        (
+            |f| Box::pin(window::more_than_n(f, Delivery::Live)),
+            "Window/Live/MoreThanN",
+        ),
+        (
+            |f| Box::pin(window::none_stored(f, Delivery::default())),
+            "Window/Historical/NoneStored",
+        ),
+        (
+            |f| Box::pin(window::none_stored(f, Delivery::Live)),
+            "Window/Live/NoneStored",
+        ),
+    ];
+    for (run, case) in cases {
+        fails_in(Fault::StartAboveByOne, run, case);
+    }
+}
