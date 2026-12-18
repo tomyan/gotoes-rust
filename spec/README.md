@@ -2,7 +2,7 @@
 
 An experiment the founder approved on 2026-12-17 (`PLAN.md` decision 86): a TLA+ model of the live stream of `PROTOCOL.md` section 7, checked with TLC. It is not part of the gate (`scripts/check`); `spec/check` runs it. `TIDY.md` ("2026-12-17, slice S2") says whether it should join the deep gate.
 
-**Status at this commit: the model has not been run.** TLC could not be fetched in the session that wrote it: the download of `tla2tools.jar` from the TLA+ releases on GitHub was refused by the session's permission check. Every result below marked PENDING is a TLC run still owed; the SHA-256 of the jar is owed with it. Nothing in this directory has been parsed by SANY or checked by TLC yet.
+TLC was first run on 2026-12-18. Every model gives the result its file name asks for, and each of the ten mistakes under "Mistakes the model catches" was reported by TLC with a trace.
 
 ## Files
 
@@ -17,10 +17,10 @@ An experiment the founder approved on 2026-12-17 (`PLAN.md` decision 86): a TLA+
 ## TLC
 
 - Version: `tla2tools.jar` from the TLA+ release `v1.7.4`, `https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar`.
-- SHA-256: PENDING (the jar has not been fetched; `spec/check` refuses any jar until the hash is pinned).
+- SHA-256: `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88` (2,274,532 bytes; its manifest says `Implementation-Version: 2.0 2024-08-08`). `spec/check` refuses any other jar.
 - JDK: OpenJDK 21 (`openjdk version "21.0.13.1"`, the Ubuntu 24.04 package already in the container).
 - Place the jar at `spec/.tools/tla2tools.jar` (ignored by git) or name it in `TLA2TOOLS`, then run `spec/check`.
-- Run time: PENDING.
+- Run time: `spec/check` took 18 s on a 4-core container (2026-12-18): `Protocol` 8 s, `BrokenServer` 9 s, `LatestStart.fails` 1 s.
 
 ## What is modelled
 
@@ -164,27 +164,43 @@ Fairness is weak fairness on appending, answering 200, the start frame, each nex
 
 ## Bounds
 
-`MaxEvents = 3`, two schema types with one selected, `SinceSeq = 1`, `FromSeq = 2`, `to_sequence` none or 2, at most two interruptions (one with a broken server), one heartbeat per connection, `MaxWait = 2`. State counts: PENDING.
+`MaxEvents = 3`, two schema types with one selected, `SinceSeq = 1`, `FromSeq = 2`, `to_sequence` none or 2, at most two interruptions (one with a broken server), one heartbeat per connection, `MaxWait = 2`. Distinct states: `Protocol` 464,235 (with `Liveness`, `FinalIsFinal` and `StartResetsWait` checked over them), `BrokenServer` 997,300.
 
 ## Mistakes the model catches
 
-Each was made in a copy of the model, checked with TLC, and reverted. PENDING: none has been run yet; the edits and the property each is expected to break are recorded so that the runs can be made as soon as TLC is available.
+Each was made in a copy of the model, checked with TLC on 2026-12-18, and reverted: the committed model has none of them. Each row names the property TLC reported first.
 
-| # | Mistake | Edit | Expected violation |
-|---|---|---|---|
-| 1 | The client resumes from the start frame of an empty-id start as if it were `id: 0`. | In `OnStart`, `lastId' = IF f.id = None THEN 0 ELSE f.id`. | `YieldsSelected` in `Protocol.cfg` (`"time"`: a reconnect sends `Last-Event-ID: 0` and yields sequence 1, which `from_time` does not select). |
-| 2 | The client accepts a second start frame on one connection. | In `OnStart`, drop `cstarted \/`. | `NoBadAccepted` in `BrokenServer.cfg`. |
-| 3 | The server closes the store before the streams at shutdown. | In `CloseStore`, drop `/\ ~Serving`. | `NoStoreClosed` in `Protocol.cfg`. |
-| 4 | A reconnect sends the id of an event not yet yielded: the last event the server wrote, which the drop lost. | In `Reconnect`, `req' = IF slast # None THEN slast ELSE lastId`. | `YieldsSelected` (a gap). |
-| 5 | The client accepts an event frame before the connection's start frame (what the Rust client did from slice K2 until slice B8 built decision 83). | In `OnEvent`, drop `~cstarted \/`. | `NoBadAccepted` and `YieldsSelected` in `BrokenServer.cfg`. |
-| 6 | The server resumes after `Last-Event-ID + 1`. | In `Resolve`, `[after \|-> lei + 1, id \|-> lei]`. | `YieldsSelected` (a gap). |
-| 7 | A start frame does not reset the wait. | In `OnStart`, drop `/\ wait' = 0`. | `StartResetsWait`. |
-| 8 | The client reconnects after `gotoes.stream_end`. | In `OnEnd`, `cstate' = "waiting"`. | `EndEnds`. |
+| # | Mistake | Edit | Model | TLC reported |
+|---|---|---|---|---|
+| 1 | The client resumes from the start frame of an empty-id start as if it were `id: 0`. | In `OnStart`, `lastId' = (IF f.id = None THEN 0 ELSE f.id)`. | `Protocol` | `Invariant YieldsSelected is violated`. Trace: a `"time"` stream (`FromSeq = 2`) reads its start frame with an empty id; the client gives up on the quiet connection; the store appends sequence 1; the client reconnects with `Last-Event-ID: 0`, and yields 1, which `from_time` does not select. |
+| 2 | The client accepts a second start frame on one connection. | In `OnStart`, `IF (lastId # None /\ f.id # lastId)`, without `cstarted \/`. | `BrokenServer` | `Invariant NoBadAccepted is violated`. |
+| 3 | The server closes the store before the streams at shutdown. | In `CloseStore`, `/\ phase = "draining"`, without `/\ ~Serving`. | `Protocol` | `Invariant NoStoreClosed is violated`: the stream ends with `gotoes.error` `store_closed`. |
+| 4 | A reconnect sends the id of an event not yet yielded: the last event the server wrote, which the connection lost. | In `Reconnect`, `req' = (IF slast # None THEN slast ELSE lastId)`. | `Protocol` | `Invariant EndedComplete is violated`. Trace: a `"time"` stream with `to_sequence` 2; the server writes the event at 2; the client gives up on the connection before reading it, reconnects with `Last-Event-ID: 2`, reads the start frame and `gotoes.stream_end`, and ends having yielded nothing. |
+| 5 | The client accepts an event frame before the connection's start frame (what the Rust client did from slice K2 until slice B8 built decision 83). | In `OnEvent`, `IF (lastId # None /\ f.id <= lastId)`, without `~cstarted \/`. | `BrokenServer` | `Invariant YieldsSelected is violated`. Trace: a `"since"` stream; the server sends the event at 1 before any start frame, and the client yields it, before it has read a start at all. |
+| 6 | The server resumes after `Last-Event-ID + 1`. | In `Resolve`, `[after \|-> lei + 1, id \|-> lei]`. | `Protocol` | `Invariant YieldsSelected is violated` (a gap). |
+| 7 | A start frame does not reset the wait. | In `OnStart`, `UNCHANGED wait` in place of `wait' = 0`. | `Protocol` | `Action property StartResetsWait is violated`. |
+| 8 | The client reconnects after `gotoes.stream_end`. | In `OnEnd`, `cstate' = "waiting"`. | `Protocol` | `Invariant EndEnds is violated`. |
+| 9 | The client stops, with no error, when a connection closes, instead of reconnecting. | In `OnClosed`, `cstate' = "stopped"`. | `Protocol` | `Temporal properties were violated`: `Liveness`, with no safety property broken. |
+| 10 | The client does not check that an event frame's id is above the last id received (the rule of finding 2). | In `OnEvent`, `IF ~cstarted`, without the id check. | `BrokenServer` | `Invariant YieldsSelected is violated`: the repeated frame of `RepeatEvent` is yielded twice (`yielded` = `<<1, 1>>`). |
 
 ## Findings
 
-PENDING a TLC trace. Found by reading the model against section 7 and decision 78, and recorded in `TIDY.md` ("2026-12-17, slice S2"):
+Recorded in `TIDY.md` ("2026-12-17, slice S2"):
 
-1. **A reconnect before the first event re-applies a `from_latest_schema_type` or `from_interval_ms` start, which can then start later.** The start frame of such a stream has an empty `id` (decision 78), so a client cut off after the start frame and before its first event reconnects with no `Last-Event-ID`, and the server resolves the start again. For `from_time` the second resolution selects what the first did. For `from_latest_schema_type` it starts at the latest event of the type when the reconnect arrives, and for `from_interval_ms` at that moment less the interval; an event the first resolution selected and the stream had not yet delivered is never yielded. Expected trace (`models/LatestStart.fails.cfg`): append `a` (sequence 1); the client connects, the start resolves after 0 (the latest `a` is 1), the client reads the start frame with an empty id; the server drops the connection; append `a` (sequence 2); the client reconnects with no `Last-Event-ID`; the start resolves after 1; the client yields 2. Sequence 1 is never yielded.
-2. **Section 7 does not list an event frame whose id is not above the last id as a malformed response.** The Rust client refuses one; the model's `RepeatEvent` shows the rule is needed to stop a duplicate yield from a broken server.
+1. **A reconnect before the first event re-applies a `from_latest_schema_type` or `from_interval_ms` start, which can then start later.** The start frame of such a stream has an empty `id` (decision 78), so a client cut off after the start frame and before its first event reconnects with no `Last-Event-ID`, and the server resolves the start again. For `from_time` the second resolution selects what the first did. For `from_latest_schema_type` it starts at the latest event of the type when the reconnect arrives, and for `from_interval_ms` at that moment less the interval; an event the first resolution selected and the stream had not yet delivered is never yielded. TLC's trace for `models/LatestStart.fails.cfg` (`Invariant YieldsSelected is violated`, 13 states), with the empty id written `None`:
+
+   | State | Action | Store | Client |
+   |---|---|---|---|
+   | 2 | `StoreAppend` | `a` at 1 | connecting |
+   | 3 | `Accept` | | open |
+   | 4 | `StartStream` | | start frame sent: id `None`, after 0 (the latest `a` is 1) |
+   | 5 | `StoreAppend` | `a` at 2 | |
+   | 6 | `Receive` | | start frame read; `lastId` `None` |
+   | 7 | `GiveUpQuiet` | | waiting (the quiet connection is treated as closed) |
+   | 8 | `Reconnect` | | connecting, no `Last-Event-ID` |
+   | 9, 10 | `Accept`, `StartStream` | | start frame sent: id `None`, after 1 (the latest `a` is now 2) |
+   | 11 to 13 | `SendNext`, `Receive`, `Receive` | | yields 2 |
+
+   Sequence 1, which the first start selected, is never yielded.
+2. **Section 7 does not list an event frame whose id is not above the last id as a malformed response.** The Rust client refuses one; the model's `RepeatEvent` (in `BrokenServer`) needs the rule: without it the repeated frame is yielded twice (mistake 10).
 3. **A skipped event cannot be caught.** `SkipEvent` passes every client rule; this is a limit of any client, recorded and not a hole.

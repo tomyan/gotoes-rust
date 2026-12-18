@@ -482,8 +482,8 @@ NoStoreClosed == cerr # "store_closed"
 \* Once ended or stopped, the client yields nothing more and does not
 \* reconnect.
 FinalIsFinal ==
-    [][cstate \in {"ended", "stopped"} =>
-         cstate' = cstate /\ yielded' = yielded /\ req' = req]_vars
+    [][(cstate \in {"ended", "stopped"}) =>
+         (cstate' = cstate /\ yielded' = yielded /\ req' = req)]_vars
 
 \* A start frame, with or without a sequence, resets the wait to the first.
 StartResetsWait ==
