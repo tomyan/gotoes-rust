@@ -2,7 +2,7 @@
 
 An experiment the founder approved on 2026-12-17 (`PLAN.md` decision 86): a TLA+ model of the live stream of `PROTOCOL.md` section 7, checked with TLC. It is not part of the gate (`scripts/check`); `spec/check` runs it. `TIDY.md` ("2026-12-17, slice S2") says whether it should join the deep gate.
 
-TLC was first run on 2026-12-18. Every model gives the result its file name asks for, and each of the 29 mistakes under "Mistakes the model catches" was reported by TLC with a trace.
+TLC was first run on 2026-12-18. Every model gives the result its file name asks for, and each of the 30 mistakes under "Mistakes the model catches" was reported by TLC with a trace.
 
 ## Files
 
@@ -159,7 +159,7 @@ Section 9's shutdown rule is for waits (`GET /v1/events/wait/{seq}`), not for st
 | `YieldsSelected` | invariant | What the client has yielded is a prefix of the events, after the start its first start frame reported, that the query selects, up to `to_sequence`: each once, in sequence order, with no gap, and no other event. |
 | `EndedComplete` | invariant | A client that ended at `gotoes.stream_end` yielded every such event. |
 | `EndEnds` | invariant | After `gotoes.stream_end` the client has ended. |
-| `ErrorStops` | invariant | After `gotoes.error`, a frame section 7 calls malformed (judged by `Malformed`, written apart from `OnStart` and `OnEvent`), or a refusal, the client has stopped, whatever error it recorded. |
+| `ErrorStops` | invariant | After `gotoes.error`, a malformed frame, or a refusal, the client has stopped and recorded that cause (`"error"`, `"store_closed"`, `"malformed"`, `"refused"`) as its error. `Malformed`, written apart from `OnStart` and `OnEvent`, judges the frames: the three section 7 lists and an event frame whose id is not above the last id, which it does not ("Findings", 2). |
 | `YieldsCommitted` | invariant | Every event the client yielded is a committed event of a selected type, read from the store apart from `Sel`. |
 | `NoBadAccepted` | invariant | The client never accepts a frame a broken server sent against section 7. |
 | `NoStoreClosed` | invariant | The server never ends a stream with `gotoes.error` `store_closed` (in the model, only a shutdown closes the store). Stated on the server's side, so that a client that reads the error's kind wrongly cannot hide it. |
@@ -187,7 +187,7 @@ Fairness is weak fairness on appending, committing (a rollback is never forced),
 
 ## Mistakes the model catches
 
-Each was made in a copy of the model, checked with TLC on 2026-12-18 against the model as committed, and reverted: the committed model has none of them. Each row names the property TLC reported first (TLC v1.7.4 reports a broken temporal property as "Temporal properties were violated" without naming which). Rows 25 to 29 are those the second review (round 2 at 3044c05) found passing; `ErrorStops` over the ghost `gMustStop`, `YieldsCommitted` and `MaxWait = 2` were added to refuse them. Rows 13 to 24 are the wrong models the first test-adversary review (`reviews/S2/adversary.md`, round 1 at 45d43be) found passing; `StoppedAtError`, `StartIsSelector`, `WaitRule`, `WaitingReconnects`, the server-side `NoStoreClosed` and `models/Latest.cfg` were added to refuse them.
+Each was made in a copy of the model, checked with TLC on 2026-12-18 against the model as committed, and reverted: the committed model has none of them. Each row names the property TLC reported first (TLC v1.7.4 reports a broken temporal property as "Temporal properties were violated" without naming which). Rows 25 to 29 are those the second review (round 2 at 3044c05) found passing; `ErrorStops` over the ghost `gMustStop`, `YieldsCommitted` and `MaxWait = 2` were added to refuse them (row 26 makes the edit in `OnStart`'s malformed branch; the review's own edit, in `StopAt`, is refused by `ErrorStops` too). Row 30 is the one the review of c3c9601 found passing; `ErrorStops` now also checks the error the client recorded. Rows 13 to 24 are the wrong models the first test-adversary review (`reviews/S2/adversary.md`, round 1 at 45d43be) found passing; `StoppedAtError`, `StartIsSelector`, `WaitRule`, `WaitingReconnects`, the server-side `NoStoreClosed` and `models/Latest.cfg` were added to refuse them.
 
 | # | Mistake | Edit | Model | TLC reported |
 |---|---|---|---|---|
@@ -220,6 +220,7 @@ Each was made in a copy of the model, checked with TLC on 2026-12-18 against the
 | 27 | Gap markers are delivered, in the server and in what the client is measured against. | `Sel(s) == log[s].st # "pending" /\ ...`. | `Protocol` | `Invariant YieldsCommitted is violated`. |
 | 28 | Each reconnect doubles the wait twice. | In `Reconnect`, `Min(wait + 2, MaxWait)`. | `Protocol` | `Action property WaitRule is violated`. |
 | 29 | Each reconnect jumps to the longest wait. | In `Reconnect`, `wait' = MaxWait`. | `Protocol` | `Action property WaitRule is violated`. |
+| 30 | The client stops at a malformed response but records it as another error. | In `OnStart` and `OnEvent`, `StopAt("error")` in place of `StopAt("malformed")`. | `BrokenServer` | `Invariant ErrorStops is violated`. |
 
 ## Findings
 

@@ -89,8 +89,10 @@ VARIABLES
                 \* request was refused: the stream need not complete
     gBad,       \* the client accepted a frame a broken server sent
     gEndSeen,   \* the client read gotoes.stream_end
-    gMustStop   \* the client read gotoes.error or a frame section 7 calls
-                \* malformed, or a request was refused: it must stop
+    gMustStop   \* why the client must stop, or "none": "error" or
+                \* "store_closed" (it read gotoes.error), "malformed" (it read
+                \* a frame Malformed judges malformed), "refused" (a request
+                \* was refused); the first such cause
 
 storeVars == <<log, storeOpen, phase>>
 cfgVars   == <<mode, toSeq>>
@@ -169,7 +171,7 @@ Init ==
     /\ cstate = "connecting" /\ req = None /\ lastId = None
     /\ cstarted = FALSE /\ wait = 0 /\ yielded = <<>> /\ cerr = "none"
     /\ gAfter = None /\ gStartWm = None /\ gDrops = 0 /\ gFaults = 0 /\ gDisrupted = FALSE
-    /\ gBad = FALSE /\ gEndSeen = FALSE /\ gMustStop = FALSE
+    /\ gBad = FALSE /\ gEndSeen = FALSE /\ gMustStop = "none"
 
 -----------------------------------------------------------------------------
 (* The store.                                                              *)
@@ -237,7 +239,7 @@ NoStream ==
 Refuse ==
     /\ cstate = "connecting" /\ phase = "running"
     /\ cstate' = "stopped" /\ cerr' = "refused" /\ gDisrupted' = TRUE
-    /\ gMustStop' = TRUE
+    /\ gMustStop' = IF gMustStop = "none" THEN "refused" ELSE gMustStop
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, netVars, req, lastId, cstarted,
                    wait, yielded, gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen>>
 
@@ -424,11 +426,13 @@ OnError(f) ==
     /\ StopAt(IF f.kind = "store_closed" THEN "store_closed" ELSE "error")
     /\ UNCHANGED gEndSeen
 
-\* Whether section 7 calls frame f malformed, read now: an event frame
-\* before the connection's start frame (decision 83), a second start frame,
-\* a start frame whose id is not the last id received (decision 80), or an
-\* event frame whose id is not above the last id received. Written apart
-\* from OnStart and OnEvent, for the ghost gMustStop.
+\* Whether frame f is malformed, read now: an event frame before the
+\* connection's start frame (decision 83), a second start frame, or a start
+\* frame whose id is not the last id received (decision 80), which section
+\* 7 lists; and an event frame whose id is not above the last id received,
+\* which the Rust client refuses and section 7 does not list
+\* (spec/README.md, "Findings", 2). Written apart from OnStart and OnEvent,
+\* for the ghost gMustStop.
 Malformed(f) ==
     \/ f.k = "start" /\ (cstarted \/ (lastId # None /\ f.id # lastId))
     \/ f.k = "event" /\ (~cstarted \/ (lastId # None /\ f.id <= lastId))
@@ -442,7 +446,12 @@ Receive ==
                 [] f.k = "event" -> OnEvent(f) /\ UNCHANGED gEndSeen
                 [] f.k = "end"   -> OnEnd
                 [] f.k = "error" -> OnError(f)
-           /\ gMustStop' = (gMustStop \/ f.k = "error" \/ Malformed(f))
+           /\ gMustStop' =
+                 CASE gMustStop # "none"                     -> gMustStop
+                   [] f.k = "error" /\ f.kind = "store_closed" -> "store_closed"
+                   [] f.k = "error"                           -> "error"
+                   [] Malformed(f)                            -> "malformed"
+                   [] OTHER                                   -> "none"
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, gDrops, gFaults, gDisrupted>>
 
 \* The connection closed with no final frame: reconnect after a wait.
@@ -521,9 +530,10 @@ EndedComplete ==
 EndEnds == gEndSeen => cstate = "ended"
 
 \* After gotoes.error, a malformed frame or a refusal, the client has
-\* stopped. gMustStop is set apart from the client's own handling, so a
-\* client that reconnects and records no error is refused too.
-ErrorStops == gMustStop => cstate = "stopped"
+\* stopped, and recorded that cause as its error. gMustStop is set apart
+\* from the client's own handling, so a client that reconnects, records no
+\* error, or records another error is refused too.
+ErrorStops == gMustStop # "none" => cstate = "stopped" /\ cerr = gMustStop
 
 \* The client yields only committed events its filter selects, read from
 \* the store apart from Sel.
