@@ -23,8 +23,6 @@ impl gotoes::Payload for Booked {
     const SCHEMA_TYPE: &'static str = "delivery_booked_v1";
 }
 
-/// The start frame of a stream of `query` over `spy`, and the event frame
-/// after it, if one is sent at once.
 /// The `id` line of a start frame with a `data:` line, and the window that
 /// line carries.
 fn id_and_window(frame: &str) -> (String, serde_json::Value) {
@@ -40,6 +38,8 @@ fn id_and_window(frame: &str) -> (String, serde_json::Value) {
     (lines[0].to_owned(), data["window"].clone())
 }
 
+/// The start frame of a stream of `query` over `spy`, and the event frame
+/// after it, if one is sent at once.
 async fn start_frame(spy: &std::sync::Arc<Spy>, query: &str) -> String {
     let mut opened = stream(&router(spy, StreamSettings::default()), query, None).await;
     assert_eq!(opened.status, StatusCode::OK);

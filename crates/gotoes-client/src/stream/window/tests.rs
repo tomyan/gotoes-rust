@@ -1,4 +1,5 @@
-//! The window of a `latest_n` query, read and checked.
+//! The window of a `latest_n` query, read and checked. New in slice Q2:
+//! Go has no window (`GO-FINDINGS.md` 31).
 
 use std::num::NonZeroU32;
 

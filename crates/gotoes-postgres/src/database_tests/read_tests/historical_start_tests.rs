@@ -150,3 +150,25 @@ fn assert_snapshot_start(error: &Error) {
         "the start of a snapshot's stream is not supported"
     );
 }
+
+#[tokio::test]
+async fn given_an_append_held_below_the_newest_then_the_window_waits_for_it_and_holds_what_is_delivered()
+ {
+    let table = ReadTable::new().await;
+    table.append("q1").await;
+    let held = super::hold(&table.table, "q2", "delivery-1").await;
+    table.append("q3").await;
+    let mut stream = table.store.query_events(Vec::new(), latest(2)).await;
+    let commit = async {
+        // Long enough for the read to reach the held sequence and wait.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        held.commit().await;
+    };
+    let (window, ()) = tokio::join!(stream.window(), commit);
+    let window = window.expect("a window").expect("the window of latest(2)");
+    assert_eq!(window.count(), 2);
+    assert_eq!(window.first().map(|end| end.seq), Some(seq(2)));
+    assert_eq!(window.last().map(|end| end.seq), Some(seq(3)));
+    assert_eq!(stream.start_after().await.expect("a start"), Some(seq(1)));
+    assert_eq!(seqs_of(&mut stream).await, [2, 3]);
+}

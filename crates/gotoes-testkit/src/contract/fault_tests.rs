@@ -352,14 +352,8 @@ fn all_stores_runs_each_case() {
         (Fault::WaitReturns, "TestWaitForSequence"),
         (Fault::LiveAsHistorical, "TestStreaming"),
         (Fault::RefuseUnnamed, "TestExample_NewStyle"),
-        (
-            Fault::StartAboveByOne,
-            "from now on an empty store reports no start",
-        ),
-        (
-            Fault::StartAlwaysNone,
-            "after a sequence reports that sequence",
-        ),
+        (Fault::StartAboveByOne, "Window/Historical/FewerThanN"),
+        (Fault::StartAlwaysNone, "Window/Historical/MoreThanN"),
         (
             Fault::StartNeverRefused,
             "a store not started gives its refusal",

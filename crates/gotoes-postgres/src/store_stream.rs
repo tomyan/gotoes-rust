@@ -183,8 +183,11 @@ where
                 self.historical_starting_step(pending, batch, context)
             }
             // A live read ends once it has delivered its limit; the read is
-            // dropped.
-            State::Live(stream) if stream.at_limit() => ControlFlow::Break(Poll::Ready(None)),
+            // dropped, and its start kept.
+            State::Live(stream) if stream.at_limit() => {
+                self.known = stream.started();
+                ControlFlow::Break(Poll::Ready(None))
+            }
             State::Live(stream) => {
                 self.state = State::LiveFetching(live::fetch(*stream));
                 ControlFlow::Continue(())

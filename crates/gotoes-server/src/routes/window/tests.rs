@@ -1,4 +1,5 @@
-//! The window the read routes write (`PROTOCOL.md` section 6).
+//! The window the read routes write (`PROTOCOL.md` section 6). New in
+//! slice Q2: Go has no window (`GO-FINDINGS.md` 31).
 
 use std::num::NonZeroU32;
 

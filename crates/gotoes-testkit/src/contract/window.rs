@@ -7,7 +7,8 @@
 use std::num::NonZeroU32;
 
 use gotoes::{
-    Delivery, Event, EventStore, Filter, LiveStart, QueryOptions, Start, StartWindow, WindowEnd,
+    Delivery, Event, EventStore, Filter, LiveStart, QueryOptions, Seq, Start, StartWindow,
+    WindowEnd,
 };
 
 use super::support::{
@@ -67,7 +68,9 @@ async fn holding<F: StoreFactory>(factory: &F, n: u32) -> F::Store {
 }
 
 /// The window the query of `filters` with `options` on `store` reports,
-/// within [`DEADLINE`], and the events it delivers from its stored set:
+/// within [`DEADLINE`], with the start it reports, which must be the
+/// sequence before the window's first event (none for 0 and for an empty
+/// window), and the events it delivers from its stored set:
 /// `expected` of them, which must come within [`DEADLINE`]; a historical
 /// stream must then end.
 async fn window_and_events<S: EventStore>(
@@ -78,10 +81,7 @@ async fn window_and_events<S: EventStore>(
 ) -> (Option<StartWindow>, Vec<Event>) {
     let historical = options.delivery != Delivery::Live;
     let mut stream = store.query_events(filters, options).await;
-    let window = tokio::time::timeout(DEADLINE, stream.window())
-        .await
-        .unwrap_or_else(|_| panic!("no window reported within {DEADLINE:?}"))
-        .unwrap_or_else(|error| panic!("the window was refused: {error}"));
+    let window = reported_window(&mut stream).await;
     let mut stream = Box::pin(stream);
     let mut events = Vec::new();
     for _ in 0..expected {
@@ -92,6 +92,27 @@ async fn window_and_events<S: EventStore>(
         panic!("the historical stream yielded {item:?} past its window");
     }
     (window, events)
+}
+
+/// The window `stream` reports, within [`DEADLINE`], once its start,
+/// which it then reports within [`DEADLINE`], is checked against it.
+async fn reported_window<St: LiveStart>(stream: &mut St) -> Option<StartWindow>
+where
+    St::Error: std::fmt::Display,
+{
+    let window = tokio::time::timeout(DEADLINE, stream.window())
+        .await
+        .unwrap_or_else(|_| panic!("no window reported within {DEADLINE:?}"))
+        .unwrap_or_else(|error| panic!("the window was refused: {error}"));
+    let start = tokio::time::timeout(DEADLINE, stream.start_after())
+        .await
+        .unwrap_or_else(|_| panic!("no start reported within {DEADLINE:?}"))
+        .unwrap_or_else(|error| panic!("the start was refused: {error}"));
+    let before_first = window
+        .and_then(|window| window.first())
+        .and_then(|first| Seq::try_from(first.seq.get() - 1).ok());
+    assert_eq!(start, before_first, "the start of the window {window:?}");
+    window
 }
 
 /// The window of `events`, as a store must report it.

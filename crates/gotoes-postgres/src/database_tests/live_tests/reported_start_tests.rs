@@ -213,3 +213,27 @@ async fn given_a_reader_not_ready_then_now_and_after_seq_report_at_once_and_late
     assert_eq!(start_of(&mut latest_one).await.expect("a start"), None);
     assert_eq!(id_of(&mut latest_one).await, "e1");
 }
+
+// New (slice Q2): a stream that has ended at its limit still reports its start and window,
+// as the memory store's does.
+#[tokio::test]
+async fn given_a_stream_ended_at_its_limit_then_it_still_reports_its_start_and_window() {
+    let table = LiveTable::started().await;
+    for id in ["first", "second", "third", "fourth"] {
+        table.append(id).await;
+    }
+    table.reader_at(4).await;
+    let options = live(latest(2)).with_limit(1.try_into().expect("not zero"));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    assert_eq!(id_of(&mut stream).await, "third");
+    let ended = tokio::time::timeout(DELIVERY, crate::database_tests::poll_next(&mut stream)).await;
+    assert!(matches!(ended, Ok(None)), "ended at its limit");
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(2)));
+    let window = tokio::time::timeout(DELIVERY, stream.window())
+        .await
+        .expect("the window within its deadline")
+        .expect("a window")
+        .expect("the window of a latest n stream");
+    assert_eq!(window.count(), 1);
+    assert_eq!(window.first().map(|end| end.seq), Some(seq(3)));
+}

@@ -4,7 +4,7 @@
 //! (`at_least_sequence.go`) at commit d9c89c7, on the store's one
 //! endpoint, its primary.
 
-use gotoes::{Clock, Start, StartWindow};
+use gotoes::{Clock, Seq, Start, StartWindow};
 
 use super::OrderedReader;
 use crate::error::read::ReadFailure;
@@ -16,27 +16,49 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// with `at_least` left to now, the start position, and the
     /// contiguity check's start, at the persisted watermark when the
     /// position is below it. Go: `start` on a store whose endpoint is its
-    /// primary.
+    /// primary. A `LatestN` read first advances the watermark over every
+    /// sequence visible, as its batches would, and selects its latest N at
+    /// or below it, so that its window holds every event it delivers; Go
+    /// selects the latest N from the table as it stands (founder decision
+    /// 90; `TIDY.md` "2026-12-18, slice Q2" item 3).
     pub(crate) async fn start(&mut self) -> Result<(), Error> {
         if self.started {
             return Ok(());
         }
         self.refuse_uncommitted().await?;
         self.resolve_boundaries().await?;
-        let start = self.resolve_start().await?;
-        self.end_at_window();
         let store = &self.store;
         let persisted = store
             .persisted_watermark_value(&|| store.timestamp())
             .await
             .map_err(|error| Error::Read(ReadError::new(ReadFailure::WatermarkLoad(error))))?;
-        let persisted = persisted.map_or(0, gotoes::Seq::get);
+        self.watermark = persisted.map_or(0, gotoes::Seq::get);
+        let start = if matches!(self.selection.start, Start::LatestN(_)) {
+            self.latest_n_start().await?
+        } else {
+            self.resolve_start().await?
+        };
+        self.end_at_window();
         self.position = start;
         self.started_after = start;
-        self.watermark = start.max(persisted);
-        self.anchored = start <= persisted;
+        self.anchored = start <= self.watermark;
+        self.watermark = start.max(self.watermark);
         self.started = true;
         Ok(())
+    }
+
+    /// The start of a `LatestN` read: the watermark advanced from the
+    /// persisted one until nothing more is visible, then the latest N at
+    /// or below it. Advanced from the persisted watermark, the watermark
+    /// holds for the whole table.
+    async fn latest_n_start(&mut self) -> Result<i64, Error> {
+        self.anchored = true;
+        while self.advance().await? == super::AfterAdvance::Again {}
+        if let Ok(bound) = Seq::try_from(self.watermark) {
+            return self.start_below(bound).await;
+        }
+        self.window = Some(StartWindow::Empty);
+        Ok(0)
     }
 
     /// Refuses a read with `at_least` above every sequence the table has

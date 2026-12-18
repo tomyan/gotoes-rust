@@ -1,4 +1,5 @@
-//! The retry strategy's default and its `with_` method.
+//! The retry strategy's default and its `with_` method. New in slice Q2:
+//! Go's client has no retry strategy.
 
 use super::RetryStrategy;
 

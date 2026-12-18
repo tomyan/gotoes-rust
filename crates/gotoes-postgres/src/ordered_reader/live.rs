@@ -78,7 +78,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// The start of a `LatestN` or `LatestOfSchemaType` stream with
     /// `to_seq` lowered to `bound`, which stays the stream's own `to_seq`
     /// for every read after.
-    async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
+    pub(super) async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
         let to_seq = self.selection.to_seq;
         self.selection.to_seq = Some(lowered(to_seq, bound));
         let resolved = self.resolve_live_start().await;
