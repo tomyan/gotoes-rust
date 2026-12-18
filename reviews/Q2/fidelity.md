@@ -1,68 +1,64 @@
-Commit: 09f8049cea193b26ee1c5e96a693b2f72ea49291
+Commit: 440909b35c1b6f64765cf9762d804c74091125b5
 Verdict: pass
 
-Fidelity review of slice Q2, `git diff b68b223 09f8049`, against gotoesdev/gotoes at `d9c89c7`. Go has none of the slice's new behaviour (`GO-FINDINGS.md` 31). The review checks three things: that the Go tests for the behaviour the slice touches still have Rust equivalents that pass and name their Go test; that no ported test was loosened or removed; and that the new tests say they are new.
+Second-round fidelity review of slice Q2, against gotoesdev/gotoes at `d9c89c7`. The first round, at `09f8049`, passed with two minor notes (findings 7 and 8). This round reads `git diff 09f8049 440909b`. The diff holds the fixes for the cold review, the fixes for notes 7 and 8, and tests for the adversary's survivors. The review checks three things: that no ported Go test was removed or weakened since round 1, that the new tests say they are new, and that the suite passes.
 
-The whole suite was run in a scratch worktree at `09f8049`, with its own target directory and the PostgreSQL setup script: `cargo nextest run --workspace --all-targets`, 2999 tests run, 2999 passed. The worktree and its target directory were removed afterwards.
+The whole suite was run in a scratch worktree at `440909b`, with its own target directory and the PostgreSQL setup script (`.config/nextest.toml`): `cargo nextest run --workspace --all-targets --no-tests=fail`, 3004 tests run, 3004 passed, exit 0. Round 1 ran 2999. The diff adds exactly five tests and removes none. The worktree and its target directory were removed afterwards.
 
 ## Go tests for the behaviour the slice touches
 
-Every `_test.go` file at `d9c89c7` was searched for `LatestN`, `latest_n`, `cursorBeforeLatestN`, `startBeforeLatestN` and `resolveStart`. Each Go test found is listed below, with its Rust test. None of these Rust test files is changed by the diff unless the table says so. Each still names its Go test, and each passes at `09f8049`.
+The table from round 1 still holds. None of the Rust files it lists as ports is changed by `git diff 09f8049 440909b`. Each still names its Go test, and each passes at `440909b`.
 
 | Go test | Status | Rust test |
 |---|---|---|
-| `postgresstore/store_extended_test.go` `TestStore_QueryEvents_Pagination` (historical `LatestN` 3 of 10 gives 3) | ported, unchanged | `gotoes-postgres` `database_tests/read_tests/extended_tests.rs:63` |
-| `postgresstore/store_extended_test.go` `TestStore_ConcurrentOperations` (readers with `LatestN` 20 beside writers) | ported, unchanged | `extended_tests.rs:127` |
-| `postgresstore/live_start_rule_test.go` `TestLiveStart_GivenAHeldSequenceBelowTheLatestRow_WhenALatestNStreamOpens_...` | ported, unchanged | `live_tests/start_rule_tests.rs:54` |
-| `postgresstore/live_start_not_ready_test.go` (the `LatestN 1` cases) | ported, unchanged | `live_tests/not_ready_tests.rs:56`, `:93` |
-| `postgresstore/from_now_reader_test.go` `TestLiveOpen_...` (the `LatestN 1` case) | ported, unchanged | `live_tests/not_ready_tests.rs:128` |
-| `postgresstore/shared_reader_failure_test.go` `TestSharedReader_GivenALatestNStreamNotYetRead_...` | ported, unchanged | `live_tests/reports_tests.rs:201` |
-| `memorystore/live_stream_test.go` `TestAppendsConcurrentWithLatestNStreamCreationDoNotDeadlock` | ported, unchanged | `gotoes-memorystore` `src/live/tests.rs:164` |
-| `memorystore/live_stream_test.go` `TestFromLatestSchemaTypeLiveStreamRefusesOtherStartSelectorsAndDeliversTheTail` | ported, unchanged | `src/live/tests.rs:213` |
-| `sse/handler_resume_test.go` `TestHandler_GivenAnyInitialStartSelector_...` (the `LatestN` case) | ported, unchanged | `gotoes-server` `routes/stream/request_tests.rs:31` |
-| `sse/config_test.go` (the "FromNow and LatestN" case) | ported, unchanged | `gotoes-server` `src/table_tests.rs:437` |
-| `internal/store/query_options_at_least_test.go` (the `LatestN` case) | ported, unchanged | `gotoes-protocol` `query/options_tests.rs`, `query/table_tests.rs`; `gotoes` `query_options/table_tests.rs:115` |
-| `internal/eventclient/client_test.go` `TestClient_QueryEvents` | ported. Changed only so that the test server sends the start line first, which `PROTOCOL.md` section 6 (Q2) now requires. The assertions are unchanged. | `gotoes-client` `tests/client/query.rs:89` |
-| `memorystore/store_test.go` `TestMemoryStore_BasicOperations`, `store_extended_test.go` `TestQueryEvents_MultipleFilters` (through the query route) | ported. `lines()` now also asserts that the start line comes first, then strips it; the line count goes from 3 to 4 for that line. No assertion is removed. | `gotoes-server` `routes/query_tests.rs` |
-| the memory store's cursor (`cursorBeforeLatestN`) through the stream route | ported. The `id:` values are unchanged and the window assertions are added, so the test is stronger. | `routes/stream/start_tests.rs:136-165`, `routes/stream/authorised_tests.rs:221` |
-| `postgresstore/routing_test.go` (the "historical, LatestN" case), `replica_job_at_least_test.go` `TestReplicaJob_..._ThenLatestNCountsBack...` | not applicable: replicas are phase G, `MAPPING.md:555` (`NewWithEndpoints`, "not yet mapped") and `MAPPING.md:753` | none; the slice does not touch them |
-| `internal/eventserver/latest_sequence_error_test.go` | not applicable: Go's long-polling server, `GO-FINDINGS.md` 28 and `MAPPING.md:1192` | none; the slice does not touch it |
+| `postgresstore/store_extended_test.go` `TestStore_QueryEvents_Pagination` (historical `LatestN` 3 of 10 gives 3) | ported, unchanged; passes with the new watermark-bounded `LatestN` start | `gotoes-postgres` `database_tests/read_tests/extended_tests.rs` |
+| `postgresstore/store_extended_test.go` `TestStore_ConcurrentOperations` | ported, unchanged; passes | `extended_tests.rs` |
+| `postgresstore/live_start_rule_test.go` `TestLiveStart_GivenAHeldSequenceBelowTheLatestRow_WhenALatestNStreamOpens_...` | ported, unchanged | `live_tests/start_rule_tests.rs` |
+| `postgresstore/live_start_not_ready_test.go` (the `LatestN 1` cases) | ported, unchanged | `live_tests/not_ready_tests.rs` |
+| `postgresstore/from_now_reader_test.go` `TestLiveOpen_...` (the `LatestN 1` case) | ported, unchanged | `live_tests/not_ready_tests.rs` |
+| `postgresstore/shared_reader_failure_test.go` `TestSharedReader_GivenALatestNStreamNotYetRead_...` | ported, unchanged | `live_tests/reports_tests.rs` |
+| `memorystore/live_stream_test.go` `TestAppendsConcurrentWithLatestNStreamCreationDoNotDeadlock`, `TestFromLatestSchemaTypeLiveStreamRefusesOtherStartSelectorsAndDeliversTheTail` | ported, unchanged | `gotoes-memorystore` `src/live/tests.rs` |
+| `sse/handler_resume_test.go` (the `LatestN` case), `sse/config_test.go` (the "FromNow and LatestN" case) | ported, unchanged | `gotoes-server` `routes/stream/request_tests.rs`, `src/table_tests.rs` |
+| `internal/store/query_options_at_least_test.go` (the `LatestN` case) | ported, unchanged | `gotoes-protocol` `query/options_tests.rs`, `query/table_tests.rs`; `gotoes` `query_options/table_tests.rs` |
+| `internal/eventclient/client_test.go` `TestClient_QueryEvents` | ported, unchanged since round 1 | `gotoes-client` `tests/client/query.rs` |
+| `memorystore/store_test.go` `TestMemoryStore_BasicOperations`, `store_extended_test.go` `TestQueryEvents_MultipleFilters` (through the query route) | ported, unchanged since round 1 | `gotoes-server` `routes/query_tests.rs` |
+| the memory store's cursor (`cursorBeforeLatestN`) through the stream route | ported. In this round only two doc comments in the file moved (finding 3). | `routes/stream/start_tests.rs` |
+| `postgresstore/routing_test.go` (the "historical, LatestN" case), `replica_job_at_least_test.go` | not applicable: replicas are phase G, `MAPPING.md` (`NewWithEndpoints`, "not yet mapped") | none |
+| `internal/eventserver/latest_sequence_error_test.go` | not applicable: Go's long-polling server, `GO-FINDINGS.md` 28 and `MAPPING.md` | none |
 
 ## Findings
 
-1. **No ported Go test is missing or weakened.** Every changed test in the files the brief names (`resume.rs`, `query.rs`, `query_tests.rs`, `stream/start_tests.rs`) either still asserts what it asserted before or asserts more. The changes add the start line to scripted responses, or check the new window.
+1. **No ported Go test is missing or weakened.** The diff changes these test files:
+   - test-file headers only: `retry_strategy/tests.rs`, `stream/window/tests.rs`, `routes/window/tests.rs`;
+   - doc comments moved: `stream/start_tests.rs`;
+   - new tests added at the end of the file: `live_window.rs`, `resume_latest.rs`, `reported_start_tests.rs`, `historical_start_tests.rs`, `query_start_tests.rs`;
+   - `fault_tests.rs` (finding 2) and the kit's `window.rs` (finding 4).
 
-2. **Five `latest_n` resume tests were removed from `crates/gotoes-client/tests/client/resume.rs`.** They are `given_latest_n_when_cut_off_...`, `given_latest_n_and_a_smaller_limit_...`, `given_a_response_cut_off_before_any_event_...`, `given_latest_n_with_fewer_stored_...` and `given_latest_n_below_the_limit_...`. One more latest_n case was also removed from `given_a_cut_off_after_the_last_event_of_a_limit_...`. None of these was a Go port: the file says "no Go test is ported here". Each is now covered in `crates/gotoes-client/tests/client/resume_latest.rs`:
-   - with `top_up_to_n`, the same inputs and the same expected requests (`:68`, `:216`, `:236`, `:168`);
-   - by default, the fixed-end rule of the approved rows (`:50`, `:88`, `:145`, `:188`, `:198`).
+   No test is deleted, and no assertion is removed or loosened.
 
-   Nothing was lost.
+2. **`all_stores_runs_each_case` in `crates/gotoes-testkit/src/contract/fault_tests.rs:346-366` now names two window cases.** Under `Fault::StartAboveByOne` it names `Window/Historical/FewerThanN`, and under `Fault::StartAlwaysNone` it names `Window/Historical/MoreThanN`. These replace the live-start cases "from now on an empty store reports no start" and "after a sequence reports that sequence". This is not a weakening, for three reasons:
+   - The test is the kit's own test, not a Go port. Its file header says "Not in Go: Go's suites have no tests of their own".
+   - `assert_all_stores` (`all_stores.rs:51-56`) runs `window` before `assert_live_start`. The window cases now check `start_after` (finding 4), so each of these two faults is now caught first by a window case, and the test asserts the first failing case.
+   - The two live-start cases still refuse the same faults directly, and those tests are unchanged: `fault_tests/live_start_tests.rs:10` (`from_now_on_an_empty_store_refuses_a_start_reported`), `:12`, `:13` (`after_a_sequence_refuses_no_start`), `:14` and `:17`. The `Fault::StartNeverRefused` row still names the live-start case "a store not started gives its refusal", so the test still shows that the suite reaches `assert_live_start`.
 
-3. **`given_a_limit_whose_response_ends_then_the_end_is_read_as_before` was renamed and now asserts the opposite of what it asserted before** (`crates/gotoes-client/tests/client/resume.rs:295-328`). It used to require that an error line after the limit's last event was yielded. It now requires that the stream ends without reading that line. This change has support: `PROTOCOL.md` section 6 (Q2) says "ends once it has received that many events, without reading further", `TIDY.md` "2026-12-18, slice Q2" item 6 records it, and the resume row in `MAPPING.md` approves it. It was not a Go port. Not a weakening.
+3. **Notes 7 and 8 from round 1 are fixed.**
+   - Note 7: the three unit-test headers now say "New in slice Q2" and give the reason: `crates/gotoes-server/src/routes/window/tests.rs:1-2`, `crates/gotoes-client/src/stream/window/tests.rs:1-2` and `crates/gotoes-client/src/retry_strategy/tests.rs:1-2`.
+   - Note 8: in `crates/gotoes-server/src/routes/stream/start_tests.rs:26-43`, each doc comment is now on its own function.
 
-4. **One parse case was removed from `crates/gotoes-client/src/stream/frame/tests.rs:68-79`.** The frame `id: 1\ndata: {}` used to be malformed and is now a start frame carrying data. Section 7 (Q2, `PROTOCOL.md:244`) allows a `data:` line on a start frame, and `given_a_start_frame_with_a_data_line_then_its_data_is_kept` (`:96`) covers it. The file ports no Go test.
+4. **The kit's window cases are stronger** (`crates/gotoes-testkit/src/contract/window.rs:96-116`, `reported_window`). Every window case now also requires two things: `start_after` is reported within `DEADLINE`, and it equals the sequence before the window's first event (none for an empty window). No earlier assertion is removed. Go has no window, and the file header says each case is new.
 
-5. **The old "historical stream is NotSupported" tests were replaced by tests of the new rule.** These are:
-   - `crates/gotoes-client/tests/client/live_start.rs:210`;
-   - `crates/gotoes-memorystore/src/live/reported_start_tests.rs:121`;
-   - `crates/gotoes-testkit/src/contract/live_start.rs:154`;
-   - the kit's fault cases in `fault_tests/live_start_tests.rs`;
-   - `crates/gotoes-testkit/tests/forwarding_store.rs:27`.
+5. **The new tests say they are new.** Five tests were added:
+   - `live_window.rs` `given_latest_n_and_a_limit_then_a_window_above_the_limit_is_a_malformed_response`
+   - `resume_latest.rs` `given_filters_when_cut_off_then_the_default_resume_sends_them_again`
+   - `reported_start_tests.rs` `given_a_stream_ended_at_its_limit_then_it_still_reports_its_start_and_window`
+   - `historical_start_tests.rs` `given_an_append_held_below_the_newest_then_the_window_waits_for_it_and_holds_what_is_delivered`
+   - `query_start_tests.rs` `given_a_start_with_no_sequence_then_the_start_line_has_no_after_whatever_the_store_reports`
 
-   Each of these was marked "New" before the slice and is marked "New (slice Q2)" now. The snapshot's refusal is still tested (`reported_start_tests.rs:155`, `client/snapshot.rs:60`). This follows the approved `LiveStart` row.
+   Each sits in a file whose header says that no Go test is ported and that each case is new. The `reported_start_tests.rs` test also carries its own "New (slice Q2)" comment, as that file's header asks.
 
-6. **Rust tests that assert behaviour Go does not have.** Each has a source outside Go:
-   - The PostgreSQL historical `LatestN` read ends at its window (`database_tests/read_tests/historical_start_tests.rs`). This departs from Go's `ordered_reader.go`. It is recorded in `TIDY.md` item 3 and approved in the PostgreSQL `LiveStart` row (rows review `reviews/Q2/rows.md`, finding 6). No Go test reads events appended above the latest n, so no ported test conflicts with it: `TestStore_ConcurrentOperations` asserts only that there is no error.
-   - A historical `Now` read reports the highest sequence assigned: `TIDY.md` item 5 and the memory and PostgreSQL rows.
-   - The client stops at the count: `TIDY.md` item 6 and `PROTOCOL.md:216`.
+6. **Rust behaviour Go does not have now has a recorded source.**
+   - A historical PostgreSQL `LatestN` read now selects its latest N at or below its contiguous watermark, after it has advanced that watermark. This departs from Go further than round 1's finding 6. It is recorded in `TIDY.md` "2026-12-18, slice Q2" item 3, which was extended in this diff and cites `reviews/Q2/cold.md` finding 1. It is to go to `GO-FINDINGS.md` beside 31, and it sits under the approved PostgreSQL `LiveStart` row. No Go test conflicts with it: `TestStore_QueryEvents_Pagination` has no held append, and it still gets 3 of 10.
+   - A live stream that ends at its limit keeps its start (`store_stream.rs:186-190`). This follows decision 77's `LiveStart` and matches the memory store.
+   - A start by time, interval or schema type writes `after` null on the query route. This is the existing rule of `PROTOCOL.md` section 6, now tested.
 
    Nothing found lacks a source.
-
-7. **New tests say they are new, with three exceptions** (minor; not a fidelity failure). Each new test file and each changed test outside these three says "New" or "No Go test". The exceptions are unit-test files whose headers name neither a Go test nor that the tests are new:
-   - `crates/gotoes-server/src/routes/window/tests.rs:1`
-   - `crates/gotoes-client/src/stream/window/tests.rs:1`
-   - `crates/gotoes-client/src/retry_strategy/tests.rs:1`
-
-   Nobody can mistake them for ports, but they do not say they are new.
-
-8. **A doc comment was split by an insertion** (minor; documentation only). In `crates/gotoes-server/src/routes/stream/start_tests.rs:26-29`, the new `id_and_window` doc comment was placed under `start_frame`'s doc comment. As a result `id_and_window` carries both comments, and `start_frame` (`:43`) carries none.
