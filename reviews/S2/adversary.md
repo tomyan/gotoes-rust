@@ -1,191 +1,147 @@
-Commit: 45d43be0d1c3eb7322fd74421e43f305e90fb756
-Verdict: fail
+Commit: 3044c057e11239ac3e6921e1ea0f8bcc93a2787c
+Verdict: capped
 
-# Slice S2: test-adversary review, round 1
+# Slice S2: test-adversary review, round 2 of 2
 
-Reviewed `git diff 68e104f 45d43be` (spec/LiveStream.tla, spec/models/*.cfg, spec/check). Each attempt below was one edit (or the edits shown) to a copy of `spec/LiveStream.tla` in a scratch worktree, followed by `spec/check` with TLC v1.7.4 (the pinned jar). "Caught" names the model and the property TLC reported first. The baseline passed: Protocol 464,235 states, BrokenServer 997,300, LatestStart.fails failing as expected.
+Reviewed `spec/` at 3044c05 against round 1 (45d43be), with the fixes in `git diff 45d43be 3044c05 -- spec`. Each attempt is one edit, or the edits shown, to a copy of `spec/LiveStream.tla` in a scratch worktree, checked with TLC v1.7.4 (the pinned jar), `-workers 1 -deadlock`.
 
-Eleven wrong models of class (a) and one of class (b) passed `spec/check`. They fall into five gaps:
+To screen attempts I used copies of `Protocol.cfg` and `BrokenServer.cfg` with `MaxEvents = 2` and nothing else changed ("P2", 977,210 distinct states; "B2", 1,842,752). Both pass on the model as committed, and so does `Latest.cfg` (279,118). A caught attempt below was caught on P2, B2 or `Latest.cfg` as named. A survivor was confirmed at the committed bounds as follows:
 
-1. No property says the client stops after a refusal or a malformed response.
-2. No property checks how the wait grows, or that only a start frame resets it.
-3. The start-selector semantics (`Resolve`) are checked against the start the server itself reports.
-4. `"latest"` is in no passing configuration.
-5. `MaxDrops = 2` hides a client that gives up after `MaxWait + 1` failures.
+- R-1, R-3 and R-4: one combined copy (all three edits together) against the full `models/Protocol.cfg`. The result is given under "Full-bound confirmation" at the end.
+- R-2: on its own against the full `models/BrokenServer.cfg`. It passed (23,047,602 distinct states, 5 min 21 s).
+- R-3: also on its own against `models/Latest.cfg`. It passed (313,732 distinct states).
+
+## Round-1 survivors on the new model
+
+All ten wrong models of round 1 were applied again to the new model (only `gStartWm` had to be added to the UNCHANGED lists). Nine are now refused. Of S-10, only the part that hid mistake 3 is refused.
+
+| Round 1 | Edit | Now caught by |
+|---|---|---|
+| S-1 | `Refuse`: `cstate' = "waiting"` (cerr `"refused"`) | P2, `Invariant StoppedAtError` |
+| S-2 | `StopAt`: `cstate' = (IF e = "malformed" THEN "waiting" ELSE "stopped")` | B2, `Invariant StoppedAtError` |
+| S-3 | `Reconnect`: `wait' = wait` | P2, `Action property WaitRule` |
+| S-4 | `Reconnect`: `Min(wait + 1, MaxWait - 1)` | P2, `WaitRule` |
+| S-5 | `Accept`: `wait' = 0` | P2, `WaitRule` |
+| S-6 | `OnHeartbeat`: `wait' = 0` | P2, `WaitRule` |
+| S-7 | `Reconnect`: guard `/\ wait < MaxWait` | P2, temporal (`WaitingReconnects`; MaxDrops is still 2) |
+| S-8 | `Resolve`: `"time"` after `FromSeq`; `"now"` after 0; `"since"` after `SinceSeq + 1` | P2, `Invariant StartIsSelector` (all three) |
+| S-9 | `Resolve`: `"latest"` after `LatestOf(LatestType)` | `Latest`, `StartIsSelector` |
+| S-10 with mistake 3 | `OnError`: `StopAt("error")`, and `CloseStore` without `~Serving` | P2, `Invariant NoStoreClosed` |
+| S-10 alone | `OnError`: `StopAt("error")` | **not caught** (P2 passes, 977,210 states). Listed again below as R-5 |
 
 ## Survivors
 
-### S-1 (a): the client reconnects after a refusal
+### R-1 (a): the client retries a refusal as if it were a 5xx
 
 ```diff
  Refuse ==
      /\ cstate = "connecting" /\ phase = "running"
 -    /\ cstate' = "stopped" /\ cerr' = "refused" /\ gDisrupted' = TRUE
-+    /\ cstate' = "waiting" /\ cerr' = "refused" /\ gDisrupted' = TRUE
++    /\ cstate' = "waiting" /\ cerr' = "none" /\ gDisrupted' = TRUE
 ```
 
-Passed (Protocol 845,168 states, BrokenServer 2,143,324). Section 7 says the client "gives up, and returns the error from the response" after a non-5xx error response. `FinalIsFinal` applies only once `cstate` is `"stopped"`, and `Refuse` sets `gDisrupted`, which turns off `Liveness`. This client would keep retrying a revoked grant for ever.
-Needed: an invariant in Protocol, `RefusalStops == cerr = "refused" => cstate = "stopped"`. A ghost `gRefused` set by `Refuse` (`gRefused => cstate = "stopped"`, like `ErrorStops`) is better, because it does not depend on the client setting `cerr`.
+Passed P2 (1,012,668 states). This client puts the non-5xx response in its retry branch, and that branch records no error. It is the usual way to get S-1 wrong: a client that retries does not also keep an error. `StoppedAtError` reads the client's own `cerr`, so a client that does not set it is not checked. `Refuse` sets `gDisrupted`, so `Liveness` does not apply, and nothing else looks at the refusal. As in round 1, this client retries a revoked grant for ever.
+Needed: a ghost `gRefused`, set by `Refuse`, with the invariant `RefusedStops == gRefused => cstate = "stopped"` in Protocol (round 1 suggested this as the better form).
 
-### S-2 (a): the client reconnects after a malformed response
+### R-2 (a): the client treats a malformed response as a closed connection
 
 ```diff
  StopAt(e) ==
 -    /\ cstate' = "stopped" /\ cerr' = e
-+    /\ cstate' = (IF e = "malformed" THEN "waiting" ELSE "stopped") /\ cerr' = e
++    /\ cstate' = (IF e = "malformed" THEN "waiting" ELSE "stopped")
++    /\ cerr' = (IF e = "malformed" THEN "none" ELSE e)
 ```
 
-Passed (BrokenServer 1,664,891 states). Section 7 says the client "does not reconnect after" a malformed response. Because `MaxFaults = 1`, the reconnect reaches a server that keeps the rules, and every property still holds. (Ignoring the malformed frame and reading on, attempt C-1 below, is caught.)
-Needed: in BrokenServer, a ghost `gMalformed` set when `OnStart` or `OnEvent` takes the malformed branch, with the invariant `gMalformed => cstate = "stopped"`. A weaker alternative is `cerr # "none" => cstate = "stopped"`, which together with S-1 catches both survivors as written.
+Passed B2 (2,551,622 states) and the full `BrokenServer.cfg` (23,047,602 states). The cause is the same as R-1: `StoppedAtError` trusts `cerr`. SSE clients often reconnect on any read or parse failure. Section 7 says the client "does not reconnect after" a malformed response. The broken frame is refused, so `gBad` stays false, and the reconnect reaches a server that keeps the rules.
+Needed: a ghost `gMalformed`, set where `OnStart` or `OnEvent` takes the malformed branch, with `gMalformed => cstate = "stopped"` in BrokenServer. (If the ghost is set in `StopAt`, the mutant above moves it with the client's code. It has to be set at the decision.)
 
-### S-3 (a): the wait never grows
+### R-3 (a): gap markers are delivered, because selection is shared by the server and the properties
+
+```diff
+-Sel(s) == log[s].st = "committed" /\ log[s].t \in Selected
++Sel(s) == log[s].st # "pending" /\ log[s].t \in Selected
+```
+
+Passed P2 (1,101,504 states) and `Latest` (313,732). This is the server that reads "every row the watermark has passed" and sends the rolled-back sequence's gap marker as an event. Detail 3 forbids that. `SendNext` (what the server sends), `Expected` (and through it `YieldsSelected`, `EndedComplete`) and `Complete` (`Liveness`) all use `Sel`. Round 1's S-8 had the same shape with `Resolve`. If only the server is changed (`SendNext` tests `log[s].st # "pending"` itself, attempt A-1 below), `YieldsSelected` catches it. That shows the gap rows are reached, and that what lets R-3 through is the shared definition.
+Needed: an invariant that does not use `Sel`, for example
+
+```tla
+YieldsCommitted ==
+    \A i \in 1..Len(yielded) :
+        log[yielded[i]].st = "committed" /\ log[yielded[i]].t \in Selected
+```
+
+in Protocol and Latest. Checked: with `YieldsCommitted` added to P2, R-3 is refused (`Invariant YieldsCommitted is violated`, 23,610 states).
+
+### R-4 (a): the wait grows faster than doubling, which `MaxWait = 1` cannot show
 
 ```diff
 -    /\ cstate' = "connecting" /\ req' = lastId /\ wait' = Min(wait + 1, MaxWait)
-+    /\ cstate' = "connecting" /\ req' = lastId /\ wait' = wait
++    /\ cstate' = "connecting" /\ req' = lastId /\ wait' = Min(wait + 2, MaxWait)
 ```
 
-Passed. The client retries every 100 ms for ever.
+and, with the same result, `wait' = MaxWait`.
 
-### S-4 (a): the wait cap is one step too low
+Both passed P2 with exactly the committed model's state count (977,210 states). For `wait` in `0..1` they are equal to the model, so `WaitRule` cannot tell them apart. The `+ 2` form is a client that doubles twice per attempt: 100 ms, 400 ms, 1.6 s. That happens when two code paths each double, for example the error branch and the reconnect loop. The other form waits 100 ms and then always 5 s. README says `MaxWait = 1` "is the least that has a cap to reach", but that is too few to show growth below the cap. The exemption for bounds does not apply, because one value of `MaxWait` is checked, not a range.
+Needed: `MaxWait = 2` in Protocol (`MaxDrops = 2` already allows two failed attempts in a row, 0 to 1 to 2). Checked: with P2 at `MaxWait = 2`, both forms are refused (`Action property WaitRule is violated`, 80 states).
 
-```diff
--    ... wait' = Min(wait + 1, MaxWait)
-+    ... wait' = Min(wait + 1, MaxWait - 1)
-```
-
-Passed. The longest wait is 2.5 s, not 5 s. (The cap one step too high, `MaxWait + 1`, is caught by `TypeOK`.)
-
-### S-5 (a): the 200 response resets the wait, not the start frame
-
-```diff
- Accept ==
-     /\ cstate = "connecting" /\ phase = "running"
--    /\ cstate' = "open" /\ cstarted' = FALSE
-+    /\ cstate' = "open" /\ cstarted' = FALSE /\ wait' = 0
-     ...
--    /\ UNCHANGED <<storeVars, cfgVars, req, lastId, wait, yielded, cerr, ghostVars>>
-+    /\ UNCHANGED <<storeVars, cfgVars, req, lastId, yielded, cerr, ghostVars>>
-```
-
-Passed. Resetting back-off on a successful response is the common pattern, so this is a mistake an author is likely to make. Here it means a draining server, which answers 200 and closes, is retried at 100 ms. `StartResetsWait` only checks that a start does reset the wait. It does not check that nothing else resets it.
-
-### S-6 (a): a heartbeat resets the wait
-
-```diff
--OnHeartbeat == UNCHANGED <<cliVars, gAfter, gBad, gEndSeen, gErrSeen>>
-+OnHeartbeat == wait' = 0 /\ UNCHANGED <<cstate, req, lastId, cstarted, yielded, cerr,
-+                                        gAfter, gBad, gEndSeen, gErrSeen>>
-```
-
-Passed (the "reset on any frame" variant of S-5).
-
-**The property S-3 to S-6 need.** README says that the model checks only the reset of the wait, so these four survive by design. They still break the rule "starting at 100 ms and doubling to at most 5 s". One action property in Protocol and BrokenServer refuses all four:
-
-```tla
-WaitRule ==
-    [][ IF cstate = "waiting" /\ cstate' = "connecting"
-        THEN wait' = Min(wait + 1, MaxWait)
-        ELSE IF cstate' = "open" /\ ~cstarted /\ cstarted'
-             THEN wait' = 0
-             ELSE wait' = wait ]_vars
-```
-
-### S-7 (a), hidden by the bounds: the client gives up once the wait reaches the cap
-
-```diff
- Reconnect ==
--    /\ cstate = "waiting"
-+    /\ cstate = "waiting" /\ wait < MaxWait
-```
-
-Passed with `MaxDrops = 2`. Two interruptions take `wait` from 0 to 2 (= `MaxWait`), and the start frame then resets it, so a third consecutive failure never happens. With Protocol at `MaxDrops = 3` and nothing else changed, TLC reports `Temporal properties were violated` (`Liveness`). This is the retry-count cap that clients often carry by mistake. The model uses a single value of `MaxDrops`, not a range, so the exemption for bounds does not apply.
-Needed: Protocol with `MaxDrops >= MaxWait + 1` (3 here). Alternatively, a liveness property that a waiting client eventually reconnects (`[](cstate = "waiting" => <>(cstate = "connecting"))`, which the fairness on `Reconnect` should give).
-
-### S-8 (a): a start selector resolved wrongly by the server
-
-```diff
--           [] mode = "time"   -> [after |-> FromSeq - 1, id |-> None]
-+           [] mode = "time"   -> [after |-> FromSeq, id |-> None]
-```
-
-Passed: `from_time` skips the event at its own time.
-
-```diff
--           [] mode = "now"    -> [after |-> Len(log), id |-> Len(log)]
-+           [] mode = "now"    -> [after |-> 0, id |-> 0]
-```
-
-Passed: `from_now` replays the whole store.
-
-```diff
--           [] mode = "since"  -> [after |-> SinceSeq, id |-> SinceSeq]
-+           [] mode = "since"  -> [after |-> SinceSeq + 1, id |-> SinceSeq + 1]
-```
-
-Passed as well.
-
-`YieldsSelected`, `EndedComplete` and `Liveness` measure what the client yields against `gAfter`. `gAfter` is the ghost `after` field of the first start frame, which the server fills in from `Resolve`. The same operator therefore defines both what the server does and what the properties expect, so any wrong resolution that stays stable on resume passes. (Resolutions that differ between first connection and resume, such as `s03` and `s08` below, are caught.)
-Needed: an invariant that states each selector's start without using `Resolve`. For example, a ghost `gSelAfter` set at the first `StartStream` of a request with no Last-Event-ID to `0`, `SinceSeq`, `Len(log)`, `FromSeq - 1` or `LatestOf(LatestType) - 1` (clamped at 0) according to `mode`, and `StartIsSelector == gAfter # None => gAfter = gSelAfter`.
-
-### S-9 (a): `from_latest_schema_type` starts after the latest event instead of at it
-
-```diff
--                [after |-> IF LatestOf(LatestType) = 0 THEN 0
--                           ELSE LatestOf(LatestType) - 1,
-+                [after |-> LatestOf(LatestType),
-```
-
-Passed. `"latest"` appears only in `LatestStart.fails.cfg`, which passes whenever `YieldsSelected` is violated somehow, and the mutant still violates it. No passing configuration exercises `"latest"`.
-Needed: a passing configuration with `Modes = {"latest"}` and `MaxDrops = 0` (no reconnect before the first event, so finding 1 cannot occur) that checks `YieldsSelected`, `EndedComplete`, `Liveness` and `StartIsSelector` from S-8. S-8's ghost alone would not catch this in that configuration, because `gAfter` comes from the same `Resolve`.
-
-### S-10 (b): the client reports `store_closed` as a plain error
+### R-5 (b): the client reads `gotoes.error` `store_closed` as a plain error (round 1's S-10, in part)
 
 ```diff
 -    /\ StopAt(IF f.kind = "store_closed" THEN "store_closed" ELSE "error")
 +    /\ StopAt("error")
 ```
 
-Passed. On its own it changes results only when a server ends a stream with `store_closed`, which the model's server never does once the shutdown order holds. The problem is that `NoStoreClosed` reads the client's `cerr`. With this edit in place, mistake 3 of README (closing the store before the streams) also passes, because the shutdown order is checked only through the client's mapping.
-Needed: `NoStoreClosed` stated over the server, with a ghost set in `SendStoreClosed`. The client's mapping would then be checked separately, in a configuration where the store may close outside a shutdown.
+Passed P2 (977,210 states, the same state count as the committed model). Round 1 asked for two things: `NoStoreClosed` stated over the server, and the client's mapping checked separately "in a configuration where the store may close outside a shutdown". The first is done (row 24: with mistake 3 added, `NoStoreClosed` now catches it). The second is not. The model's server never sends `store_closed`, so `cerr = "store_closed"` cannot be reached in any configuration. I keep round 1's class (b), because the model's server never sends this frame. A real server does send it (section 7: "the store is not started or is closed"), and the mapping could instead be left to the Rust client's per-frame tests. If that is the choice, README should say the model leaves it out.
+Needed: either a configuration in which the store may close while a stream is served, outside a shutdown, with `cerr = "store_closed"` checked when that stream's `gotoes.error` is read (for example a ghost `gStoreClosedSeen => cerr = "store_closed"`), or a line in README's "not modelled" text that hands the mapping to the client's unit tests.
 
 ## Attempts that were caught
 
-| # | Wrong model (edit) | Caught by |
-|---|---|---|
-| C-1 | `StopAt`: a malformed frame is ignored and reading goes on (`cstate' = (IF e = "malformed" THEN cstate ELSE "stopped")`, `cerr` likewise) | BrokenServer, `EndedComplete` |
-| C-2 | Wait cap one step too high, `Min(wait + 1, MaxWait + 1)` | Protocol and BrokenServer, `TypeOK` |
-| C-3 | A heartbeat clears the last id (`OnHeartbeat == lastId' = None /\ ...`) | Protocol `EndedComplete`; BrokenServer `YieldsSelected` |
-| C-4 | Treats 0 as no last id when checking the start id: `lastId > 0 /\ f.id # lastId` | BrokenServer, `NoBadAccepted` |
-| C-5 | Does not send `Last-Event-ID: 0`: `req' = (IF lastId = 0 THEN None ELSE lastId)` | Protocol, `Liveness` |
-| C-6 | Accepts a start id above the last id: `f.id < lastId` in place of `f.id # lastId` | BrokenServer, `NoBadAccepted` |
-| C-7 | `OnClosed` discards unread frames (no `net = <<>>` guard, `net' = <<>>`) | Protocol, `Liveness` |
-| C-8 | Reconnect resends the first request's Last-Event-ID: `req' = (IF req = None THEN lastId ELSE req)` | Protocol, `Liveness` |
-| C-9 | An event frame updates `lastId` only when it was None | Protocol and BrokenServer, `YieldsSelected` |
-| C-10 | No `cstarted' = FALSE` in `Accept`, `AcceptWhileDraining`, `OnClosed` or `GiveUpQuiet` (all four) | Protocol `Liveness`; BrokenServer `NoBadAccepted` |
-| C-11 | Server sends `gotoes.stream_end` once caught up with the store (`spos >= Limit`) rather than at `to_sequence` | Protocol and BrokenServer, `EndedComplete` |
-| C-12 | Resumed stream ignores `to_sequence` (`slei # None` bypasses the limit in `SendNext`; `SendEnd` only when `slei = None`) | Protocol and BrokenServer, `YieldsSelected` |
-| C-13 (s03) | Resume restarts from sequence 0 with id `lei`: `[after \|-> 0, id \|-> lei]` | Protocol, `Liveness` (the client stops on the repeated event) |
-| C-14 | Unselected events sent (`SendNext` appends every event) | BrokenServer, `YieldsSelected` |
-| C-15 | Shutdown sends `gotoes.stream_end` instead of closing silently | Protocol and BrokenServer, `EndedComplete` |
-| C-16 | `Drop` may also lose a frame from the middle of `net` | Protocol `YieldsSelected`; BrokenServer `NoBadAccepted` |
-| C-17 | `to_sequence` off by one (`spos < toSeq - 1` in `SendNext`, `spos >= toSeq - 1` in `SendEnd`) | Protocol and BrokenServer, `EndedComplete` |
-| C-18 (s08) | `from_now` re-applied on resume (`IF lei # None /\ mode # "now"`) | Protocol, `Liveness` |
+| # | Wrong model (edit) | Config | Caught by |
+|---|---|---|---|
+| A-1 | Server sends gap markers: in `SendNext`, `IF log[s].st # "pending" /\ log[s].t \in Selected` in place of `IF Sel(s)` | P2 | `YieldsSelected` |
+| A-2 | `from_latest_schema_type` looks over every row, not up to the watermark: `LatestOf` over `1..Len(log)` | Latest | `StartIsSelector` |
+| A-3 | The watermark stops at a gap marker (`Wm` counts only committed rows as contiguous) | P2 | temporal (`Liveness`) |
+| A-4 | Commit-order assumption: `Wm == Cardinality({i : log[i].st # "pending"})` (the count of finished rows) | P2 | `NowStartsAtWatermark` |
+| A-5 | `Wm` is the highest finished row (ignores held rows below it) | P2 | `NowStartsAtWatermark` |
+| A-6 | `from_now` after the highest sequence taken (`Len(log)`, held rows included) | P2 | `NowStartsAtWatermark` |
+| A-7 | The server's stream stops at a gap marker as if it were held (`SendNext` also needs `log[spos + 1].st = "committed"`) | P2 | temporal (`Liveness`) |
+| A-8 | Only a start frame with an id resets the wait: `wait' = (IF f.id = None THEN wait ELSE 0)` | P2 | `WaitRule` |
+| A-9 | `from_latest_schema_type` with no event of the type starts after the watermark (`THEN Wm` in place of `THEN 0`) | Latest | `StartIsSelector` |
+| A-10 | `LatestOf` picks the earliest event of the type (`r >= s`) | Latest | `StartIsSelector` |
+| A-11 | `LatestOf` ignores the type | Latest | `StartIsSelector` |
+| A-12 | `LatestOf` counts gap markers as events of the type (`st # "pending"`) | Latest | `StartIsSelector` |
+| A-13 | A malformed response ends the stream with no error (`cstate' = "ended"`, `cerr' = "none"`) | B2 | `EndedComplete` |
+| A-14 | A refusal ends the stream with no error | P2 | `EndedComplete` |
 
-## Attempts equivalent to the model (not survivors)
+Notes on the new properties:
 
-- Removing `cstarted' = FALSE` from only one of `Accept`, `OnClosed` or `GiveUpQuiet`. `Accept` resets it on every new connection, so the reset in each of the other actions is redundant. Removing it everywhere is caught (C-10).
-- Checking the start id against `req` (the Last-Event-ID sent) rather than `lastId`. When the start frame arrives they are always equal: `Reconnect` sets `req' = lastId`, and `lastId` changes only through `OnStart` or `OnEvent`, both of which need a start frame first (the `cstarted` check comes first).
-- An empty id leaving a known last id unchanged (`lastId' = IF f.id = None THEN lastId ELSE f.id`). An empty id is sent only to a request with no Last-Event-ID, where `lastId` is `None`. A broken server's empty id on a resumed stream already fails `f.id # lastId`.
-- `AcceptWhileDraining` opening a normal stream (`sphase' = "resolving"`, not closed). `EndStream` then closes it, which section 7 allows.
+- **`StartIsSelector`** is independent of `Resolve` for each selector, and every wrong resolution I tried was caught (S-8, S-9, A-2, A-6, A-9 to A-12). It shares `gStartWm` with the server's `Wm`. A wrong `Wm` would therefore pass it, but `NowStartsAtWatermark` and `Liveness` refuse each wrong watermark I tried (A-3 to A-5), so I found no gap there.
+- **`WaitRule`** is not vacuous: it catches S-3 to S-6 and A-8. Its one weakness is the bound, R-4.
+- **`WaitingReconnects`** is not vacuous: it catches S-7.
+- **`StoppedAtError`** is not vacuous, but it depends on the client's own `cerr`: R-1 and R-2.
+- **`NowStartsAtWatermark`** catches watermark mistakes that `StartIsSelector` cannot see, because both sides share `Wm` (A-4 to A-6).
+- **The store.** A server that reads committed rows above a held one is mistake 11. I found no hole in held rows, rollbacks or the commit order, other than R-3, which comes from the shared `Sel`.
 
-## Bounds
+## Equivalent to the model
 
-- `MaxDrops = 2` hides S-7. Protocol at `MaxDrops = 3` catches it, with about 79k states explored before the violation.
-- `MaxFaults = 1` with a reconnect after the fault is why S-2 passes: one broken frame, then a correct server. S-2 needs the property, not a larger bound.
-- "latest" in no passing configuration hides S-9 (a coverage gap rather than a bound).
-- Not tried: `MaxEvents` above 3, two heartbeats per connection, two selected types. None of the survivors depends on them.
+- In `SendNext`, reading the next row when it is no longer held (`log[spos + 1].st # "pending"`) in place of `spos < Wm`. Whenever `spos <= Wm` the two are the same. When `spos > Wm` (a `since` or `time` start above a held row), the variant is correct behaviour for that stream, and the model's `Expected` (bounded by `Wm`) would refuse it. That makes the model stricter than the protocol here, not looser. Not run.
 
 ## Class (c) variants
 
-None. Every survivor above is a mistake an author could make without meaning to.
+None.
+
+## Full-bound confirmation
+
+- R-1, R-3 and R-4 (the `+ 2` form) together, against the full `models/Protocol.cfg`: passed (9,578,608 distinct states, with `Liveness`, `WaitingReconnects`, `FinalIsFinal` and `WaitRule` checked, 21 min 34 s). Each of the three passed P2 on its own as well, so the combined run does not hide one edit behind another.
+- R-2 against the full `models/BrokenServer.cfg`: passed (23,047,602 distinct states).
+- R-3 against `models/Latest.cfg`: passed (313,732 distinct states).
+- R-5 was run only on P2. It has the committed model's state count there, because the frame it changes is never sent.
+
+## Entries for TIDY.md
+
+- `reviews/S2/adversary.md` R-1, class (a): a client that retries a non-5xx refusal and records no error passes, because `StoppedAtError` reads the client's `cerr`. Refused by a ghost `gRefused` set in `Refuse` and the invariant `gRefused => cstate = "stopped"` in `models/Protocol.cfg`.
+- `reviews/S2/adversary.md` R-2, class (a): a client that reconnects after a malformed response and records no error passes. Refused by a ghost `gMalformed` set where `OnStart` or `OnEvent` takes the malformed branch, and the invariant `gMalformed => cstate = "stopped"` in `models/BrokenServer.cfg`.
+- `reviews/S2/adversary.md` R-3, class (a): a server that delivers gap markers passes when `Sel` counts any row that is not held, because `Sel` defines both what the server sends and what `YieldsSelected`, `EndedComplete` and `Liveness` expect. Refused by `YieldsCommitted` (every yielded sequence is committed and of a selected type, written without `Sel`) in `models/Protocol.cfg` and `models/Latest.cfg`.
+- `reviews/S2/adversary.md` R-4, class (a): a wait that grows by two steps per attempt, or jumps to the longest, passes, because `MaxWait = 1` cannot show growth below the cap. Refused by `WaitRule` with `MaxWait = 2` in `models/Protocol.cfg`.
+- `reviews/S2/adversary.md` R-5, class (b): a client that maps `gotoes.error` `store_closed` to a plain error passes, because no configuration lets the server send `store_closed`. Refused by a configuration in which the store may close under a served stream outside a shutdown, checking `cerr = "store_closed"` once that frame is read. Otherwise README should hand the mapping to the Rust client's tests.

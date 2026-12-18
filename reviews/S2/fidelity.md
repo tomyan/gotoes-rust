@@ -1,110 +1,131 @@
-Commit: 45d43be0d1c3eb7322fd74421e43f305e90fb756
-Verdict: fail
+Commit: 3044c057e11239ac3e6921e1ea0f8bcc93a2787c
+Verdict: pass
 
-# Fidelity review of slice S2, round 1
+# Fidelity review of slice S2, round 2
 
-Base `68e104f`, commit `45d43be`. Go reference `gotoes` at `d9c89c7`; `PROTOCOL.md` section 7 read from gotoes-meta at `a61a75a`. The slice has no Rust code and ports no Go tests. It adds a TLA+ model (`spec/`). For this slice the table lists rules, not Go tests. Each rule of section 7, decisions 78, 80, 82 and 83, and the stream ordering invariant is recorded as one of:
+Base `b68b223`, commit `3044c05`. Round 1 reviewed `45d43be` and failed it on one missing rule (the response headers), with notes N1 to N3. This round reads the fixes (`git diff 45d43be 3044c05 -- spec TIDY.md`) and checks every rule again against the changed model. The Go reference is `gotoes` at `d9c89c7` (`docs/design/event-storage.md`, "Stream ordering invariant", read in full). `PROTOCOL.md` section 7 is read from gotoes-meta at `a61a75a`. PLAN.md decisions 78, 80, 82 and 83 are the same as in round 1.
+
+The slice has no Rust code and ports no Go tests. For this slice the table lists rules, not Go tests. Each rule is recorded as one of:
 - modelled: the action or property that holds it;
 - not modelled, with the reason recorded in `spec/README.md`;
 - missing: neither.
 
-One rule is missing: the response headers. The fix is one sentence in `spec/README.md`.
+No rule is missing.
+
+## Round 1 findings, checked again
+
+| Item | Round 1 | Now |
+|---|---|---|
+| F1: response headers | missing | Fixed. README quotes "200 with `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`" and gives the reason they are not modelled: they set no order of frames, and a proxy that buffered would only delay frames, which the model already allows. `Accept` is the 200. |
+| N1: CR/LF rule and the "promptly" rule elided | note | Fixed. README says the CR/LF case is one case of `SendError`, and that a server that is not prompt is a quiet connection, which `GiveUpQuiet` covers at any time. |
+| N2: read scope narrowed between connections | note | Fixed. README says a scope that changes without being revoked is not modelled, because `Selected` is fixed, and that section 7 states only the revoked case. |
+| N3: ordering invariant assumed, not modelled | note | Fixed. The model now has held sequences (`StoreAppend` with `"pending"`), `StoreCommit` and `StoreRollBack` in any order, gap markers (`"gap"`), the contiguous watermark `Wm`, and `SendNext` reads only up to `Wm`. Rows below. |
 
 ## Section 7: the request and the response
 
 | # | Rule | Status | Where |
 |---|---|---|---|
-| 1 | Request: `GET /v1/events/stream?query=`; `QueryEvents` with `Stream`; `from_primary` and `at_least_sequence` refused | not modelled, reason recorded | README "the request and resuming": they are refused before any stream exists. The query is `mode`, `toSeq` and `Selected`, fixed at `Init`. |
-| 2 | Resuming: `Last-Event-ID` replaces every start selector and `latest_n` with `since_sequence`, and keeps `to_sequence` and the filters | modelled | `Resolve(lei)`; `toSeq` and `Selected` are constants. Mistake 6 (resuming after `lei + 1`) is caught by `YieldsSelected`. |
-| 2a | Resuming: a malformed `Last-Event-ID` is refused with 400 | not modelled, reason recorded | README: the client never sends one. |
-| 3 | Response: 200 with `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no` | **missing** | `Accept` models the 200; its comment says "200 and the stream's headers". The three headers are not represented, and the README neither quotes this sentence (its quote of "the response" starts at "**Start frame.**") nor gives a reason for leaving them out. |
-| 4 | Start frame with an `id`: sent once the start is resolved, before any event frame, holding the sequence the stream starts after, for every caller; a resume from it yields what the original would have yielded | modelled | `StartStream` (after `Accept`, before `SendNext` can run); `Resolve` (`"now"` uses `Len(log)` over every type, not only `Selected`, so the start is not limited to what the caller may read); `YieldsSelected` against `gAfter` of the first start frame. |
-| 5 | Empty `id` for `from_time`, `from_interval` and `from_latest_schema_type`; a reconnect before the first event repeats the request with no `Last-Event-ID` | modelled | `Resolve` gives `None` for `"time"` and `"latest"`. `OnStart` sets `lastId` to `None`. `Reconnect` sets `req' = lastId`. Mistake 1 is caught (spot-checked). `from_interval` is covered by `"time"` and `"latest"` (README). `LatestStart.fails.cfg` records the hole (finding 1). |
-| 6 | A client must not yield the start frame as an event | modelled | `OnStart` leaves `yielded` unchanged; `YieldsSelected`. |
-| 7 | Heartbeats may come before the start frame | modelled | `SendHeartbeat` is enabled while `Serving`, which includes `"resolving"`. |
-| 8 | The first frame that is not a comment is the start frame, or `gotoes.error` in its place | modelled | The server's actions only allow `StartStream`, `SendError` or `SendStoreClosed` in `"resolving"` (and `EventFirst` only for a broken server). `SendError` before the start frame can be reached (checked with an `Assert` in a scratch copy). |
-| 9 | Event frames, one per event, in strictly increasing sequence order | modelled | `SendNext` (`spos + 1`); `YieldsSelected` (in order, no gap, each once). The schema type and data lines are not modelled; README gives the reason (the check is per frame and has no state). |
-| 10 | Control frames: `event:` with no `id:`; told apart by the `id:` line; no reserved prefix | not modelled, reason recorded | README: this is decided per frame and is not modelled; frames have a kind. |
-| 11 | `gotoes.stream_end` when `to_sequence` is reached, then close | modelled | `SendEnd`; `EndedComplete`; `EndEnds`. |
-| 12 | `gotoes.error` when the store's stream returns an error after the 200, before or after the start frame, then close | modelled | `SendError`, `SendStoreClosed`; `ErrorStops`; `FinalIsFinal`. |
-| 13 | A schema type containing CR or LF is not written; `gotoes.error` `internal` and close | modelled by subsumption | Schema-type text is not modelled. The rule's effect on the wire, a `gotoes.error` and a close at any point while serving, is `SendError`, which can run at any time. The README quote elides this sentence with "[...]" and does not say that `SendError` covers it. Note N1. |
-| 14 | Heartbeat at the server's interval; the first heartbeat or frame comes promptly after the 200 | modelled, time not modelled (reason recorded) | `SendHeartbeat`, at most once per connection, which bounds the state space. README: "Time is not modelled". `GiveUpQuiet` may run at any time, which covers a server that is late. The README quote elides the "promptly" sentence. Note N1. |
-| 15 | Close with no final frame on write timeout | modelled | `Drop`, which loses the frames not yet written (`SubSeq(net, 1, n)`). Mistake 4 relies on this. |
-| 16 | Close with no final frame at the maximum connection duration | modelled | `Drop`. |
+| 1 | Request: `GET /v1/events/stream?query=`; `QueryEvents` with `Stream`; `from_primary` and `at_least_sequence` refused | not modelled, reason recorded | README: they are refused before any stream exists. The query is `mode`, `toSeq` and `Selected`, fixed at `Init`. |
+| 2 | Resuming: `Last-Event-ID` replaces every start selector and `latest_n` with `since_sequence`, and keeps `to_sequence` and the filters | modelled | `Resolve(lei)`; `toSeq` and `Selected` are constants. Mistake 6. |
+| 2a | A malformed `Last-Event-ID` is refused with 400 | not modelled, reason recorded | README: the client never sends one. |
+| 3 | Response: 200 with the three headers | 200 modelled; headers not modelled, reason recorded | `Accept`; README paragraph after the quote (F1 above). |
+| 4 | Start frame with an `id`, once the start is resolved, before any event frame; the sequence the stream starts after, for every caller; a resume from it yields what the original would have | modelled | `StartStream` after `Accept`, before `SendNext` can run; `Resolve` for `"now"` uses `Wm` over every row, not only `Selected`; `YieldsSelected` against `gAfter`; `StartIsSelector` (new, written apart from `Resolve`). |
+| 5 | Empty `id` for `from_time`, `from_interval`, `from_latest_schema_type`; a reconnect before the first event repeats the request with no `Last-Event-ID` | modelled | `Resolve` gives `None` for `"time"` and `"latest"`; `OnStart`; `Reconnect`. Mistake 1. `Latest.cfg` (new) checks a `"latest"` start with no interruption; `LatestStart.fails.cfg` records finding 1 (reproduced: `Invariant YieldsSelected is violated`). |
+| 6 | A client must not yield the start frame | modelled | `OnStart` leaves `yielded` unchanged; `YieldsSelected`. |
+| 7 | Heartbeats may come before the start frame | modelled | `SendHeartbeat` while `Serving`, which includes `"resolving"`. |
+| 8 | The first frame that is not a comment is the start frame or `gotoes.error` | modelled | In `"resolving"` the server's actions are `StartStream`, `SendError`, `SendStoreClosed`, `Drop`, `EndStream` (and `EventFirst`/`WrongStartId` only for a broken server). |
+| 9 | Event frames, one per event, in strictly increasing order | modelled | `SendNext` (`spos + 1`); `YieldsSelected`. Schema type and data lines: not modelled, reason recorded (per-frame check, no state). |
+| 10 | Control frames: `event:` with no `id:`; told apart by the `id:` line | not modelled, reason recorded | README: per frame; frames have a kind. |
+| 11 | `gotoes.stream_end` at `to_sequence`, then close | modelled | `SendEnd`; `EndedComplete`; `EndEnds`. |
+| 12 | `gotoes.error` when the store's stream returns an error after the 200, then close | modelled | `SendError`, `SendStoreClosed`; `ErrorStops`; `StoppedAtError`; `FinalIsFinal`. |
+| 13 | Schema type with CR or LF: `gotoes.error` `internal` and close | modelled by subsumption, now recorded | `SendError` at any point; README, control-frames paragraph. |
+| 14 | Heartbeat at the interval; first frame promptly after the 200 | modelled, time not modelled (reason recorded) | `SendHeartbeat`; `GiveUpQuiet`; README heartbeat paragraph. |
+| 15 | Close with no final frame on write timeout | modelled | `Drop`, losing unwritten frames (`SubSeq`). Mistake 4. |
+| 16 | Close with no final frame at the maximum duration | modelled | `Drop`. |
 | 17 | Close with no final frame at shutdown | modelled | `BeginShutdown`, `EndStream`. |
-| 18 | Shutdown order: close each stream's connection before the store, so no `store_closed` | modelled | `CloseStore` (`~Serving`); `NoStoreClosed`. Mistake 3 is caught (spot-checked). In the correct model `SendStoreClosed` is never reached (checked with an `Assert`), as it should be. |
-| 19 | A stream arriving during shutdown may be answered 200 and closed before any frame | modelled | `AcceptWhileDraining`, which can be reached (checked with an `Assert`). |
-| 20 | Authorisation resolved again at each connection; the maximum duration bounds a revoked grant | modelled | `Refuse` (a revoked grant gives a non-5xx at the next connection) with `Drop` (maximum duration). A grant that is narrowed but not revoked, so that `Selected` changes between connections, is not modelled. Section 7's stated consequence is about revocation. Note N2. |
+| 18 | Shutdown closes each stream's connection before the store; no `store_closed` | modelled | `CloseStore` (`~Serving`); `NoStoreClosed`, now on the server's side (`sphase # "store_closed"`). Mistakes 3 and 24. |
+| 19 | A stream arriving during shutdown may be answered 200 and closed before any frame | modelled | `AcceptWhileDraining`. |
+| 20 | Authorisation resolved at each connection; the maximum duration bounds a revoked grant | modelled; a narrowed scope not modelled, reason recorded | `Refuse` with `Drop`; README (N2 above). |
 
 ## Section 7: the client
 
 | # | Rule | Status | Where |
 |---|---|---|---|
-| 21 | Reconnect after a close with neither `stream_end` nor `gotoes.error` | modelled | `OnClosed`, `GiveUpQuiet`, `Reconnect`; `Liveness`. Mistake 9 is caught (spot-checked: "Temporal properties were violated"). |
-| 22 | `Last-Event-ID` is the last `id` received from an event or start frame, or none after an empty-`id` start with no event since | modelled | `Reconnect` `req' = lastId`; `OnStart` and `OnEvent` set `lastId`. Mistakes 1 and 4 are caught. |
-| 23 | Yield each event once | modelled | `YieldsSelected`; `EndedComplete`. Mistake 10 is caught. |
-| 24 | On `gotoes.stream_end`, end | modelled | `OnEnd`; `EndEnds`; `FinalIsFinal`. Mistake 8 is caught. |
-| 25 | On `gotoes.error`, return it and do not reconnect | modelled | `OnError` via `StopAt`; `ErrorStops`; `FinalIsFinal`. |
-| 26 | Give up on a non-5xx error response; try again on a 5xx | modelled | `Refuse` (stopped, `cerr = "refused"`); `NoStream` (waiting, then `Reconnect`). |
+| 21 | Reconnect after a close with neither final frame | modelled | `OnClosed`, `GiveUpQuiet`, `Reconnect`; `Liveness`, `WaitingReconnects` (new). Mistakes 9 and 19. |
+| 22 | `Last-Event-ID` is the last `id` received, or none after an empty-`id` start with no event since | modelled | `Reconnect` `req' = lastId`; `OnStart`, `OnEvent`. Mistakes 1 and 4 (mistake 4 is now caught by `StartIsSelector`). |
+| 23 | Yield each event once | modelled | `YieldsSelected`; `EndedComplete`. Mistake 10. |
+| 24 | On `gotoes.stream_end`, end | modelled | `OnEnd`; `EndEnds`; `FinalIsFinal`. Mistake 8. |
+| 25 | On `gotoes.error`, return it and do not reconnect | modelled | `OnError` via `StopAt`; `ErrorStops`; `StoppedAtError`; `FinalIsFinal`. |
+| 26 | Give up on a non-5xx error response; try again on a 5xx | modelled | `Refuse`; `NoStream`; `StoppedAtError`. Mistake 13. |
 | 27 | Give up when the caller cancels | not modelled, reason recorded | README: cancelling ends the stream at once and yields nothing more. |
-| 28 | Waits between attempts start at 100 ms and double to at most 5 s | partly modelled, reason recorded | `wait` index, `Min(wait + 1, MaxWait)` in `Reconnect`; `TypeOK` bounds it. README: time is not modelled, because the waits' lengths change no order of frames. |
-| 29 | No frame for three heartbeat intervals means closed; `GoToES-Heartbeat-Ms` header | modelled, time abstracted | `GiveUpQuiet`, which may run at any time within `MaxDrops` and so includes every time section 7 allows. The header value is time, which README records as not modelled. |
-| 30 | Malformed: an event frame before the connection's start frame | modelled | `OnEvent` `~cstarted`; `EventFirst` in `BrokenServer`. Mistake 5 is caught (spot-checked: `YieldsSelected`). |
-| 31 | Malformed: a second start frame on one connection | modelled | `OnStart` `cstarted`; `SecondStart`; `NoBadAccepted`. Mistake 2 (claimed). |
-| 32 | Malformed: a start frame whose `id` is not the `Last-Event-ID` sent | modelled | `OnStart` `lastId # None /\ f.id # lastId`. On the start frame of a connection `lastId` equals `req`, since nothing changes `lastId` between `Reconnect` and that frame. `WrongStartId`; `NoBadAccepted`. Removing the check fails `BrokenServer` with `NoBadAccepted` (my own edit, not in the README table). |
-| 32a | After any of the three, do not reconnect | modelled | `StopAt` gives `stopped`; `FinalIsFinal`. |
-| 33 | After a reconnect with no `Last-Event-ID`, accept any start frame | modelled | `OnStart` accepts when `lastId = None`. Requiring `f.id = lastId` even then fails `Protocol` on `Liveness` (my own edit). |
-| 34 | A start frame, with or without a sequence, resets the wait to 100 ms | modelled | `OnStart` `wait' = 0`; `StartResetsWait`. Mistake 7 is caught (spot-checked). |
-| 35 | `Online` false, `QueuedCount` 0, `Position.Sequence` the last event yielded | not modelled, reason recorded | README: no rule of the stream's order depends on them. |
+| 28 | Waits start at 100 ms and double to at most 5 s | modelled as an index, time not modelled (reason recorded) | `Reconnect` `Min(wait + 1, MaxWait)`; `WaitRule` (replaces `StartResetsWait`): each reconnect raises the index to at most the longest, nothing but a reconnect or an accepted start frame changes it. Mistakes 15 to 18. Note N4. |
+| 29 | No frame for three heartbeat intervals means closed; `GoToES-Heartbeat-Ms` | modelled, time abstracted | `GiveUpQuiet` at any time within `MaxDrops`. |
+| 30 | Malformed: an event frame before the start frame | modelled | `OnEvent` `~cstarted`; `EventFirst`. Mistake 5. |
+| 31 | Malformed: a second start frame on one connection | modelled | `OnStart` `cstarted`; `SecondStart`; `NoBadAccepted`. Mistake 2. |
+| 32 | Malformed: a start frame whose `id` is not the `Last-Event-ID` sent | modelled | `OnStart` `lastId # None /\ f.id # lastId`; `WrongStartId`; `NoBadAccepted`. |
+| 32a | After any of the three, do not reconnect | modelled | `StopAt`; `StoppedAtError`; `FinalIsFinal`. Mistake 14. |
+| 33 | After a reconnect with no `Last-Event-ID`, accept any start frame | modelled | `OnStart` accepts when `lastId = None`. |
+| 34 | A start frame, with or without a sequence, resets the wait to 100 ms | modelled | `OnStart` `wait' = 0`; `WaitRule`. Mistake 7. |
+| 35 | `Online` false, `QueuedCount` 0, `Position.Sequence` | not modelled, reason recorded | README: no rule of the stream's order depends on them. |
 
 ## Decisions and the ordering invariant
 
 | Rule | Status | Where |
 |---|---|---|
-| Decision 78 (empty `id` for a start not at a sequence) | modelled | `Resolve` for `"time"` and `"latest"`; `OnStart`; mistake 1; finding 1 (`LatestStart.fails.cfg`). |
+| Decision 78 (empty `id` for a start not at a sequence) | modelled | `Resolve` for `"time"` and `"latest"`; `OnStart`; mistake 1; `Latest.cfg`; finding 1. |
 | Decision 80 (the client's start-frame rules) | modelled | `OnStart`, rules 31 to 34. |
-| Decision 82 (shutdown order; a stream during shutdown) | modelled | `CloseStore`, `EndStream`, `AcceptWhileDraining`; `NoStoreClosed`; mistake 3. Section 9 waits and section 6 appends are outside the live stream; README records that section 9 is not modelled. |
+| Decision 82 (shutdown order; a stream during shutdown) | modelled | `CloseStore`, `EndStream`, `AcceptWhileDraining`; `NoStoreClosed`; mistakes 3 and 24. Section 9 waits: not modelled, reason recorded. |
 | Decision 83 (an event frame before the start frame) | modelled | `OnEvent`; `EventFirst`; mistake 5. |
-| Stream ordering invariant (`event-storage.md`): strictly increasing order | modelled | `SendNext`; `YieldsSelected`. |
-| Stream ordering invariant: never deliver N while a lower sequence can still commit; read only up to the contiguous watermark | not modelled, reason recorded | README: `log` is appended at the end, so every sequence below the latest is committed (the memory store, or PostgreSQL at or below its watermark). Uncommitted sequences, gap markers and the watermark are not modelled. Note N3. |
+| Invariant: strictly increasing sequence order | modelled | `SendNext`; `YieldsSelected`. |
+| Invariant: never deliver N while a lower sequence can still commit | modelled | `SendNext` guard `spos < Wm`; `YieldsSelected` (a held sequence that commits after the stream passed it breaks the prefix). Mistake 11, reproduced. |
+| Invariant: a reader advances only up to the contiguous watermark (committed row, event or gap marker) | modelled | `Wm` counts committed and `"gap"` rows, stops below the first `"pending"`. |
+| "Why PostgreSQL needs it": sequences allocated at insert, committed in any order; a rollback leaves its sequence unused for ever | modelled | `StoreAppend` (held), `StoreCommit`, `StoreRollBack`, any order across sequences; a `"gap"` row never becomes anything else. |
+| Detail 1: contiguity is judged over every row; filters do not change it | modelled | `Wm` over all of `log`; `Sel` applies the filter only to delivery. |
+| Detail 2: gap fill with markers, the fill's wait, the append retry after a lost sequence | not modelled, reason recorded | README: they decide when a sequence stops being held, which `StoreCommit` and `StoreRollBack` already let happen at any time. The rollback outcome (a gap marker) is modelled. |
+| Detail 3: gap markers and checkpoints are never returned | modelled (markers); checkpoints not modelled, reason recorded | `Sel` requires `"committed"`. Own edit (`SendNext` also sends `"gap"` rows): `Invariant YieldsSelected is violated`. Checkpoints: README lists them as not modelled. |
+| Detail 4: a reader delivers what is readable before it waits | not modelled, reason recorded | Covered by the same README sentence as detail 2 (when a sequence stops being held); fairness on `SendNext` delivers below `Wm`. |
+| Persisted watermark, notifications, shared reader and buffer, erasure | not modelled, reason recorded | README lists the persisted watermark, checkpoints, erasure and the shared reader's buffer as not modelled, with the reason above; TIDY S2 item 6 repeats it. |
+| Start positions: `FromNow` after the bound (contiguous watermark at open); none missed | modelled | `Resolve` `"now"` after `Wm`; `NowStartsAtWatermark`; `StartIsSelector`. Mistakes 12 and 21. |
+| Start positions: `FromLatestSchemaType` at the latest event of the type at or below the bound; from the beginning when none | modelled | `LatestOf` over `1..Wm`; `StartIsSelector` with `gStartWm`. Mistake 23. |
+| Start positions: `LatestN` | not modelled as a mode, reason recorded | README: its start frame carries a sequence, so its resume is that of `"since"`. Decisions 87, 88 and 90 postdate `a61a75a`; TIDY S2 item 6 records that they are not modelled. |
+| Start positions: no selector or `FromTime` starts before sequence 1 | modelled | `Resolve` `"first"` (0) and `"time"` (`FromSeq - 1`, the store skipping to what it selects); `StartIsSelector`. Mistake 20. |
+| Memory store: contiguous by construction | modelled | README: the case where every append commits at once (a behaviour of the model). |
 
 ## Properties and configurations
 
-All ten properties in the README table appear in a `.cfg`. `Protocol.cfg` lists all ten: `TypeOK`, `YieldsSelected`, `EndedComplete`, `EndEnds`, `ErrorStops`, `NoBadAccepted`, `NoStoreClosed`, `FinalIsFinal`, `StartResetsWait`, `Liveness`. `BrokenServer.cfg` lists `TypeOK`, `YieldsSelected`, `EndedComplete`, `NoBadAccepted`, `NoStoreClosed` and `FinalIsFinal`. `NoBadAccepted` holds trivially in `Protocol`, where `MaxFaults = 0`, and does real work in `BrokenServer`.
+Every property in README's table is listed in a `.cfg`:
 
-`spec/check` at the commit, using the pinned jar (SHA-256 checked by the script), exit 0:
-- `BrokenServer`: 997,300 distinct states, 9 s.
-- `LatestStart.fails`: fails as expected (`Invariant YieldsSelected is violated`), 1 s.
-- `Protocol`: 464,235 distinct states, 8 s.
-
-These match the README.
-
-### Edits applied in a scratch copy and checked with TLC
-
-| Edit | Model | TLC reported | Matches README |
+| Property | Protocol | BrokenServer | Latest |
 |---|---|---|---|
-| Mistake 1: `lastId' = (IF f.id = None THEN 0 ELSE f.id)` in `OnStart` | Protocol | Invariant YieldsSelected is violated | yes |
-| Mistake 3: `CloseStore` without `/\ ~Serving` | Protocol | Invariant NoStoreClosed is violated | yes |
-| Mistake 5: `OnEvent` without `~cstarted \/` | BrokenServer | Invariant YieldsSelected is violated | yes |
-| Mistake 7: `UNCHANGED wait` in `OnStart` | Protocol | Action property StartResetsWait is violated | yes |
-| Mistake 9: `OnClosed` sets `cstate' = "stopped"` | Protocol | Temporal properties were violated | yes |
-| Own: `OnStart` without the wrong-id check (`IF cstarted`) | BrokenServer | Invariant NoBadAccepted is violated | n/a |
-| Own: `OnStart` requires `f.id = lastId` even with no `Last-Event-ID` | Protocol | Temporal properties were violated | n/a |
-| Own: reachability `Assert`s in `AcceptWhileDraining` and in `SendError` before the start frame | Protocol | Assert reached (both can be reached) | n/a |
-| Own: reachability `Assert` in `SendStoreClosed` | Protocol | not reached (as the shutdown order requires) | n/a |
+| `YieldsSelected`, `EndedComplete`, `NoBadAccepted`, `NoStoreClosed`, `NowStartsAtWatermark`, `StoppedAtError`, `StartIsSelector` | yes | yes | yes |
+| `EndEnds`, `ErrorStops` | yes | no | yes |
+| `FinalIsFinal`, `WaitRule` | yes | yes | yes |
+| `WaitingReconnects`, `Liveness` | yes | no | yes |
 
-Five of the ten claimed mistakes were reproduced, each with the property the README names.
+`TypeOK` is in all three as well. `StartResetsWait` is gone from the model and from every `.cfg`.
+
+## Mistake table, spot-checked
+
+Each edit applied to a copy of `spec/` from the scratch worktree at `3044c05`, run with `tlc2.TLC -workers 1 -deadlock`, jar `spec/.tools/tla2tools.jar`.
+
+| Row | Edit | Model | TLC reported | Matches README |
+|---|---|---|---|---|
+| 11 | `SendNext`: `spos < Len(log)` for `spos < Wm` | Protocol | Invariant YieldsSelected is violated | yes |
+| 12 | `Resolve` `"now"`: after the highest committed sequence | Protocol | Invariant StartIsSelector is violated; with `StartIsSelector` removed from the cfg, Invariant NowStartsAtWatermark is violated | yes (both claims) |
+| 13 | `Refuse`: `cstate' = "waiting"` | Protocol | Invariant StoppedAtError is violated | yes |
+| 14 | `StopAt`: `waiting` for `"malformed"` | BrokenServer | Invariant StoppedAtError is violated | yes |
+| 17 | `Accept`: `wait' = 0` | Protocol | Action property WaitRule is violated | yes |
+| 20 | `Resolve` `"time"`: `after \|-> FromSeq` | Protocol | Invariant StartIsSelector is violated | yes |
+| 23 | `Resolve` `"latest"`: `LatestOf(LatestType)` for `LatestOf(LatestType) - 1` | Latest | Invariant StartIsSelector is violated | yes |
+| own | `SendNext` also sends a `"gap"` row | Protocol | Invariant YieldsSelected is violated | n/a |
+
+Unmodified: `Latest` passes ("No error has been found", 29 s); `LatestStart.fails` fails with `Invariant YieldsSelected is violated`, as its first line asks. Full passes of `Protocol` and `BrokenServer` were not rerun, as the brief asked (README: 332 s and 128 s on 4 workers).
 
 ## Behaviour the model asserts beyond section 7
 
-`OnEvent` treats an event frame whose `id` is not above the last `id` as malformed. Section 7 does not list this among the client's rules, though the Rust client does it. The README ("Findings" 2) and `TIDY.md` (S2 item 2) record it and propose adding it to section 7. Recorded, not a defect.
-
-## Findings
-
-- **F1 (missing): the response headers (rule 3).** `spec/README.md` neither quotes nor accounts for "200 with `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`". Fix: quote the sentence and state that the header values are not modelled, giving the reason (for example, they set no order of frames; `Accept` is the 200).
+Unchanged from round 1: `OnEvent` treats an event frame whose `id` is not above the last `id` as malformed. Section 7 does not list it; README "Findings" 2 and `TIDY.md` S2 item 2 record it. Recorded, not a defect.
 
 ## Notes (not failing)
 
-- **N1.** The README quotes elide two rules with "[...]": the CR/LF rule, and the server's duty to send the first frame promptly. The model covers each by subsumption (`SendError` at any time; `GiveUpQuiet` at any time and "time is not modelled"), but the README does not say so. One clause each would make the record complete.
-- **N2.** Authorisation: only a revoked grant (`Refuse`) is modelled. A read scope narrowed between connections, which changes the selection on a resume, is not modelled and has no recorded reason. Section 7 states only the revocation consequence, so this is not counted as missing.
-- **N3.** Decision 86 asks for a model "of the stream ordering invariant". The model assumes the watermark part of that invariant: the server reads all of `log`, and every sequence in it is committed. It checks only the client-visible consequence (in order, no gap). The README records this. Whether that satisfies decision 86 is for the lead or the founder to judge, not this review.
+- **N4.** `MaxWait` dropped from 2 to 1 in every configuration. With two wait levels, a reconnect that jumps straight to the longest wait gives the same result as `Min(wait + 1, MaxWait)`, so TLC no longer tells doubling apart from jumping to the cap. With `MaxWait = 2` it could. README gives the reason for the bound ("the least that has a cap to reach"), and time is not modelled, so this is a weaker check of rule 28 at the chosen bound, not a missing rule.
+- **N5.** `Sel` is shared by `SendNext` and `Expected`, so a mistake in `Sel` itself (for example, treating a `"gap"` row as selected) would change both sides and not be caught. A mistake in the server's use of it is caught (own edit above).
