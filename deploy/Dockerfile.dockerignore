@@ -1,0 +1,11 @@
+# The build context is the repository root; the build needs the workspace
+# manifests, Cargo.lock and crates/. BuildKit reads this file because it is
+# named after the Dockerfile beside it.
+.git
+target
+mutants.out*
+reviews
+handover
+docs
+bench
+golden
