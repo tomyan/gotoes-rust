@@ -22,7 +22,7 @@ pub(super) async fn window<F: StoreFactory>(factory: &F) {
 }
 
 /// Runs every case of the window on `delivery`.
-async fn on<F: StoreFactory>(factory: &F, delivery: Delivery) {
+pub(super) async fn on<F: StoreFactory>(factory: &F, delivery: Delivery) {
     fewer_than_n(factory, delivery).await;
     exactly_n(factory, delivery).await;
     more_than_n(factory, delivery).await;

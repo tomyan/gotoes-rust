@@ -63,7 +63,7 @@ enum State<S, C> {
     LiveFetching(live::LiveFetch<S, C>),
     /// A live read reporting its start, with the item of a read that
     /// finished first, kept for the next poll.
-    LiveStarting(start::LiveStartFetch<S, C>, Option<Box<live::Item>>),
+    LiveStarting(live::LiveStartFetch<S, C>, Option<Box<live::Item>>),
     /// A live read with the item of a read that finished while its start
     /// was asked for, kept for the next poll.
     LiveHeld(Box<LiveStream<S, C>>, Box<live::Item>),

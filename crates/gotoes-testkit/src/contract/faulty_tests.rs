@@ -139,6 +139,10 @@ pub(super) enum Fault {
     StartAlwaysRefused,
     /// A stream's start never comes.
     StartNeverReturns,
+    /// A stream reports no window, whatever the store's.
+    WindowAlwaysNone,
+    /// A stream reports an empty window, whatever the store's.
+    WindowAlwaysEmpty,
     /// A stream that the store refused as not started ends in place of
     /// yielding the refusal.
     RefusalEndsStream,

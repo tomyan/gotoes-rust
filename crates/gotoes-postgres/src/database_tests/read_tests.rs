@@ -16,6 +16,7 @@ mod refusal_tests;
 pub(crate) mod seam_tests;
 mod selection_tests;
 mod snapshot_tests;
+mod start_during_read_tests;
 mod stream_error_tests;
 mod watermark_read_tests;
 

@@ -330,6 +330,8 @@ kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_al
 mod limit_tests;
 #[cfg(test)]
 mod live_start_tests;
+#[cfg(test)]
+mod window_tests;
 
 /// The case named in the failure of [`super::assert_all_stores`] on a
 /// store under `fault`.

@@ -74,3 +74,19 @@ fn method_of(call: &Call, filters: &[Filter]) -> Option<Method> {
     };
     Some(method)
 }
+
+// New (slice Q2): a forwarded stream gives the store's window, here the
+// empty window of a `LatestN` query on an empty store.
+#[tokio::test]
+async fn given_a_latest_n_query_then_the_forwarded_stream_gives_the_stores_window() {
+    let store = ForwardingStore::new(MemoryStore::new());
+    let options =
+        QueryOptions::default().with_start(gotoes::Start::LatestN(std::num::NonZeroU32::MIN));
+    let mut stream: ForwardedStream<QueryStream, Error> =
+        store.query_events(Vec::new(), options).await;
+    let window = tokio::time::timeout(DEADLINE, stream.window()).await;
+    assert_eq!(
+        window.expect("a window within the deadline").ok(),
+        Some(Some(gotoes::StartWindow::Empty))
+    );
+}

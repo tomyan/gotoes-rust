@@ -12,9 +12,7 @@ use std::task::{Context, Poll};
 
 use gotoes::{Clock, Event, LiveStart, NotSupported, Seq, StartWindow};
 
-use super::live::Item;
 use super::{State, Step, StoreStream};
-use crate::live_stream::LiveStream;
 use crate::ordered_reader::OrderedReader;
 use crate::{ConnectionSource, Error};
 
@@ -22,25 +20,9 @@ use crate::{ConnectionSource, Error};
 /// of a `LatestN` query.
 pub(super) type Started = (Option<Seq>, Option<StartWindow>);
 
-/// A live read's start, with the read handed back.
-pub(super) type LiveStartFetch<S, C> =
-    Pin<Box<dyn Future<Output = (LiveStream<S, C>, Result<Started, Error>)> + Send>>;
-
 /// A historical read's start, with the read handed back.
 pub(super) type StartFetch<S, C> =
     Pin<Box<dyn Future<Output = (OrderedReader<S, C>, Result<(), Error>)> + Send>>;
-
-/// The future of `stream`'s start.
-fn fetch_start<S, C>(mut stream: LiveStream<S, C>) -> LiveStartFetch<S, C>
-where
-    S: ConnectionSource + 'static,
-    C: Clock + 'static,
-{
-    Box::pin(async move {
-        let start = stream.start().await;
-        (stream, start)
-    })
-}
 
 /// The future of `reader`'s start.
 fn fetch_historical_start<S, C>(mut reader: OrderedReader<S, C>) -> StartFetch<S, C>
@@ -52,15 +34,6 @@ where
         let start = reader.start().await;
         (reader, start)
     })
-}
-
-/// The state a live read goes back to once its start is known: holding
-/// `held`, the item of a read that finished first, if there is one.
-fn after_start<S, C>(stream: LiveStream<S, C>, held: Option<Box<Item>>) -> State<S, C> {
-    match held {
-        Some(item) => State::LiveHeld(Box::new(stream), item),
-        None => State::Live(Box::new(stream)),
-    }
 }
 
 /// The refusal of the start of a snapshot's stream.
@@ -110,6 +83,7 @@ where
                 ControlFlow::Continue(())
             }
             State::Starting(pending, batch) => self.poll_historical_start(pending, batch, context),
+            State::HistoricalHeld(reader, error) => self.held_start(reader, error),
             State::Fetching(mut pending) => match pending.as_mut().poll(context) {
                 Poll::Pending => {
                     self.state = State::Fetching(pending);
@@ -129,43 +103,6 @@ where
                 ControlFlow::Break(Poll::Ready(Err(snapshot_start())))
             }
         }
-    }
-
-    /// One step of a live read's start from `state`, a live state.
-    fn live_start_step(
-        &mut self,
-        state: State<S, C>,
-        context: &mut Context<'_>,
-    ) -> ControlFlow<Poll<Result<Started, Error>>> {
-        match state {
-            State::Live(stream) => {
-                self.state = State::LiveStarting(fetch_start(*stream), None);
-            }
-            State::LiveHeld(stream, item) => {
-                self.state = State::LiveStarting(fetch_start(*stream), Some(item));
-            }
-            State::LiveFetching(mut pending) => match pending.as_mut().poll(context) {
-                Poll::Pending => {
-                    self.state = State::LiveFetching(pending);
-                    return ControlFlow::Break(Poll::Pending);
-                }
-                Poll::Ready((stream, item)) => {
-                    self.state = State::LiveHeld(Box::new(stream), Box::new(item));
-                }
-            },
-            State::LiveStarting(mut pending, held) => match pending.as_mut().poll(context) {
-                Poll::Pending => {
-                    self.state = State::LiveStarting(pending, held);
-                    return ControlFlow::Break(Poll::Pending);
-                }
-                Poll::Ready((stream, start)) => {
-                    self.state = after_start(stream, held);
-                    return ControlFlow::Break(Poll::Ready(start));
-                }
-            },
-            other => self.state = other,
-        }
-        ControlFlow::Continue(())
     }
 
     /// One poll of a historical read's start: once resolved, the read is
@@ -214,38 +151,28 @@ where
     }
 
     /// A historical batch read while the start was asked for: its events
-    /// are kept for the polls; its error, once the start is resolved, is
-    /// kept for the next poll, and before then is the start's failure.
+    /// are kept for the polls, and its error is held (`held_start`).
     fn held_batch(&mut self, reader: OrderedReader<S, C>, read: Result<Vec<Event>, Error>) {
-        match read {
-            Ok(events) => self.state = State::Idle(Box::new(reader), events.into()),
-            Err(error) if reader.started().is_some() => {
-                self.state = State::HistoricalHeld(Box::new(reader), error);
-            }
-            Err(_) => self.state = State::Idle(Box::new(reader), VecDeque::new()),
-        }
+        self.state = match read {
+            Ok(events) => State::Idle(Box::new(reader), events.into()),
+            Err(error) => State::HistoricalHeld(Box::new(reader), error),
+        };
     }
 
-    /// One step of a poll while the live read's start is being reported:
-    /// once it is known, the read goes on, from the held item if there is
-    /// one. A failed start is not yielded: the next read resolves the
-    /// start again and yields its error.
-    pub(super) fn starting_step(
+    /// The start of a historical read that holds `error`: once the start
+    /// is resolved, the error is kept for the next poll; before then the
+    /// start is resolved again, and its failure is the one given.
+    fn held_start(
         &mut self,
-        mut pending: LiveStartFetch<S, C>,
-        held: Option<Box<Item>>,
-        context: &mut Context<'_>,
-    ) -> Step {
-        match pending.as_mut().poll(context) {
-            Poll::Pending => {
-                self.state = State::LiveStarting(pending, held);
-                ControlFlow::Break(Poll::Pending)
-            }
-            Poll::Ready((stream, _)) => {
-                self.state = after_start(stream, held);
-                ControlFlow::Continue(())
-            }
+        reader: Box<OrderedReader<S, C>>,
+        error: Error,
+    ) -> ControlFlow<Poll<Result<Started, Error>>> {
+        if let Some(started) = reader.started() {
+            self.state = State::HistoricalHeld(reader, error);
+            return ControlFlow::Break(Poll::Ready(Ok(started)));
         }
+        self.state = State::Idle(reader, VecDeque::new());
+        ControlFlow::Continue(())
     }
 }
 

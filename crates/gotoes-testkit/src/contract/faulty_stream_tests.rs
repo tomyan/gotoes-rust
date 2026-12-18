@@ -235,9 +235,14 @@ impl gotoes::LiveStart for FaultyStream {
 
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, FaultyError> {
         let fault = self.fault;
-        gotoes::LiveStart::window(&mut self.inner)
+        let window = gotoes::LiveStart::window(&mut self.inner)
             .await
-            .map_err(|error| FaultyError::new(error, fault))
+            .map_err(|error| FaultyError::new(error, fault))?;
+        Ok(match fault {
+            Fault::WindowAlwaysNone => None,
+            Fault::WindowAlwaysEmpty => Some(gotoes::StartWindow::Empty),
+            _ => window,
+        })
     }
 }
 

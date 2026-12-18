@@ -33,7 +33,8 @@ pub(super) fn field<'a>(fields: &'a Fields, name: &str) -> Option<&'a RawValue> 
 /// exponent or sign.
 pub(super) fn integer(raw: &RawValue) -> Option<u64> {
     let text = raw.get();
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+    // An empty text has only digits and does not parse.
+    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
