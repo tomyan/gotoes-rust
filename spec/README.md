@@ -2,7 +2,7 @@
 
 An experiment the founder approved on 2026-12-17 (`PLAN.md` decision 86): a TLA+ model of the live stream of `PROTOCOL.md` section 7, checked with TLC. It is not part of the gate (`scripts/check`); `spec/check` runs it. `TIDY.md` ("2026-12-17, slice S2") says whether it should join the deep gate.
 
-TLC was first run on 2026-12-18. Every model gives the result its file name asks for, and each of the 24 mistakes under "Mistakes the model catches" was reported by TLC with a trace.
+TLC was first run on 2026-12-18. Every model gives the result its file name asks for, and each of the 29 mistakes under "Mistakes the model catches" was reported by TLC with a trace.
 
 ## Files
 
@@ -21,7 +21,7 @@ TLC was first run on 2026-12-18. Every model gives the result its file name asks
 - SHA-256: `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88` (2,274,532 bytes; its manifest says `Implementation-Version: 2.0 2024-08-08`). `spec/check` refuses any other jar.
 - JDK: OpenJDK 21 (`openjdk version "21.0.13.1"`, the Ubuntu 24.04 package already in the container).
 - Place the jar at `spec/.tools/tla2tools.jar` (ignored by git) or name it in `TLA2TOOLS`, then run `spec/check`.
-- Run time: `spec/check` took 475 s on a 4-core container (2026-12-18): `Protocol` 332 s, `BrokenServer` 128 s, `Latest` 12 s, `LatestStart.fails` 3 s. The first version, before the stream ordering invariant and the properties the reviews asked for, took 18 s.
+- Run time: `spec/check` took 600 s on a 4-core container (2026-12-18): `Protocol` 444 s, `BrokenServer` 140 s, `Latest` 12 s, `LatestStart.fails` 4 s. The first version, before the stream ordering invariant and the properties the reviews asked for, took 18 s.
 
 ## What is modelled
 
@@ -125,7 +125,7 @@ The model's store is `log`: `StoreAppend` takes the next sequence and holds it (
 
 > Between attempts it waits, starting at 100 ms and doubling to at most 5 s.
 
-`wait` is the index of the next wait (0 is 100 ms) and `Reconnect` raises it to at most `MaxWait`. Time is not modelled: the waits' lengths change no order of frames. `WaitRule` checks that each reconnect doubles the wait up to the longest, that a start frame resets it, and that nothing else changes it; `MaxWait = 1` (two waits, the first and the longest) is the least that has a cap to reach. `WaitingReconnects` checks that a waiting client reconnects.
+`wait` is the index of the next wait (0 is 100 ms) and `Reconnect` raises it to at most `MaxWait`. Time is not modelled: the waits' lengths change no order of frames. `WaitRule` checks that each reconnect doubles the wait up to the longest, that a start frame resets it, and that nothing else changes it; `MaxWait = 2` (three waits: the first, one doubled, and the longest) is the least that tells doubling from a jump to the longest, or from two doublings at once (the second adversary review's R-4, which `MaxWait = 1` let through). `WaitingReconnects` checks that a waiting client reconnects.
 
 > It must treat a connection with no frame for three heartbeat intervals as closed; the server states its interval in the `GoToES-Heartbeat-Ms` response header.
 
@@ -133,7 +133,7 @@ The model's store is `log`: `StoreAppend` takes the next sequence and holds it (
 
 > It treats as a malformed response, and does not reconnect after, an event frame before the connection's start frame, a second start frame on one connection, and a start frame whose `id` is not the last `id` it received (the `Last-Event-ID` it sent, if any); after a reconnect that sent no `Last-Event-ID` it accepts any start frame. A start frame, with or without a sequence, resets the wait between attempts to 100 ms.
 
-`OnEvent` (an event frame before the start frame: decision 83) and `OnStart` (a second start frame, a start frame whose id is not `lastId`: decision 80). `OnStart` sets `wait` to 0. `OnEvent` also stops at an event frame whose id is not above the last id received, which the Rust client does (`crates/gotoes-client/src/stream/live.rs`, `Live::event`); section 7 states strictly increasing order as the server's duty and does not list this among the client's rules (see "Findings").
+`OnEvent` (an event frame before the start frame: decision 83) and `OnStart` (a second start frame, a start frame whose id is not `lastId`: decision 80). `OnStart` sets `wait` to 0. `OnEvent` also stops at an event frame whose id is not above the last id received, which the Rust client does (`crates/gotoes-client/src/stream/live/event.rs`, `Live::event`); section 7 states strictly increasing order as the server's duty and does not list this among the client's rules (see "Findings").
 
 > The stream state `Online` and `QueuedCount` are not carried in version 1. [...] `Position.Sequence` is the sequence of the last event yielded.
 
@@ -158,10 +158,12 @@ Section 9's shutdown rule is for waits (`GET /v1/events/wait/{seq}`), not for st
 |---|---|---|
 | `YieldsSelected` | invariant | What the client has yielded is a prefix of the events, after the start its first start frame reported, that the query selects, up to `to_sequence`: each once, in sequence order, with no gap, and no other event. |
 | `EndedComplete` | invariant | A client that ended at `gotoes.stream_end` yielded every such event. |
-| `EndEnds`, `ErrorStops` | invariant | After `gotoes.stream_end` the client has ended; after `gotoes.error` it has stopped. |
+| `EndEnds` | invariant | After `gotoes.stream_end` the client has ended. |
+| `ErrorStops` | invariant | After `gotoes.error`, a frame section 7 calls malformed (judged by `Malformed`, written apart from `OnStart` and `OnEvent`), or a refusal, the client has stopped, whatever error it recorded. |
+| `YieldsCommitted` | invariant | Every event the client yielded is a committed event of a selected type, read from the store apart from `Sel`. |
 | `NoBadAccepted` | invariant | The client never accepts a frame a broken server sent against section 7. |
 | `NoStoreClosed` | invariant | The server never ends a stream with `gotoes.error` `store_closed` (in the model, only a shutdown closes the store). Stated on the server's side, so that a client that reads the error's kind wrongly cannot hide it. |
-| `StoppedAtError` | invariant | A client with an error (a refusal, `gotoes.error`, a malformed response) has stopped. |
+| `StoppedAtError` | invariant | A client that recorded an error has stopped. |
 | `NowStartsAtWatermark` | invariant | A `from_now` stream starts where no lower sequence can still commit, so it misses no event appended after it opened. |
 | `StartIsSelector` | invariant | The first start the client accepted is the one its selector names, written apart from `Resolve`: 0 with no selector, `SinceSeq`, the watermark when the start was resolved (`gStartWm`), `FromSeq - 1`, or just before the latest event of `LatestType` at or below that watermark (0 when there is none). |
 | `FinalIsFinal` | action | Once ended or stopped, the client yields nothing more and does not reconnect. |
@@ -171,17 +173,21 @@ Section 9's shutdown rule is for waits (`GET /v1/events/wait/{seq}`), not for st
 
 Fairness is weak fairness on appending, committing (a rollback is never forced), answering 200, the start frame, each next sequence, `gotoes.stream_end`, reading a frame, noticing a closed connection and reconnecting. Interruptions are bounded by `MaxDrops`, so that a client is not cut off for ever.
 
+### What the model does not check
+
+`gotoes.error` frames carry only a kind, `store_closed` or another. In every configuration the store closes only at a shutdown, after the streams, so no server sends `store_closed`, and how the client reads the kind of an error body is not checked here (the second adversary review's R-5, class (b)): it is the Rust client's tests that check it, against section 10.
+
 ### A broken server
 
 `models/BrokenServer.cfg` lets the server break one rule once: `SecondStart`, `EventFirst`, `WrongStartId` (only on a resumed connection: on a first connection the client accepts any start frame, as section 7 says, so a wrong id there cannot be told), `RepeatEvent`. `YieldsSelected` and `NoBadAccepted` must still hold: the client stops at a malformed response rather than yielding a wrong event. `SkipEvent`, a selected event passed over with no frame, is in the model but in no passing configuration: nothing on the wire shows it, so no client rule can catch it; the client trusts the server for the selection and for completeness.
 
 ## Bounds
 
-`MaxEvents = 3` (three sequences, each committed or rolled back), two schema types with one selected, `SinceSeq = 1`, `FromSeq = 2`, `to_sequence` none or 2, at most two interruptions (one with a broken server, none in `Latest`), one heartbeat per connection, `MaxWait = 1`. Distinct states: `Protocol` 7,915,195 (with `Liveness`, `WaitingReconnects`, `FinalIsFinal` and `WaitRule` checked over them), `BrokenServer` 16,581,799, `Latest` 279,118.
+`MaxEvents = 3` (three sequences, each committed or rolled back), two schema types with one selected, `SinceSeq = 1`, `FromSeq = 2`, `to_sequence` none or 2, at most two interruptions (one with a broken server, none in `Latest`), one heartbeat per connection, `MaxWait = 2`. Distinct states: `Protocol` 9,931,871 (with `Liveness`, `WaitingReconnects`, `FinalIsFinal` and `WaitRule` checked over them), `BrokenServer` 17,078,291, `Latest` 303,770.
 
 ## Mistakes the model catches
 
-Each was made in a copy of the model, checked with TLC on 2026-12-18 against the model as committed, and reverted: the committed model has none of them. Each row names the property TLC reported first (TLC v1.7.4 reports a broken temporal property as "Temporal properties were violated" without naming which). Rows 13 to 24 are the wrong models the first test-adversary review (`reviews/S2/adversary.md`, round 1 at 45d43be) found passing; `StoppedAtError`, `StartIsSelector`, `WaitRule`, `WaitingReconnects`, the server-side `NoStoreClosed` and `models/Latest.cfg` were added to refuse them.
+Each was made in a copy of the model, checked with TLC on 2026-12-18 against the model as committed, and reverted: the committed model has none of them. Each row names the property TLC reported first (TLC v1.7.4 reports a broken temporal property as "Temporal properties were violated" without naming which). Rows 25 to 29 are those the second review (round 2 at 3044c05) found passing; `ErrorStops` over the ghost `gMustStop`, `YieldsCommitted` and `MaxWait = 2` were added to refuse them. Rows 13 to 24 are the wrong models the first test-adversary review (`reviews/S2/adversary.md`, round 1 at 45d43be) found passing; `StoppedAtError`, `StartIsSelector`, `WaitRule`, `WaitingReconnects`, the server-side `NoStoreClosed` and `models/Latest.cfg` were added to refuse them.
 
 | # | Mistake | Edit | Model | TLC reported |
 |---|---|---|---|---|
@@ -195,10 +201,10 @@ Each was made in a copy of the model, checked with TLC on 2026-12-18 against the
 | 8 | The client reconnects after `gotoes.stream_end`. | In `OnEnd`, `cstate' = "waiting"`. | `Protocol` | `Invariant EndEnds is violated`. |
 | 9 | The client stops, with no error, when a connection closes, instead of reconnecting. | In `OnClosed`, `cstate' = "stopped"`. | `Protocol` | `Temporal properties were violated` (`Liveness`), with no safety property broken. |
 | 10 | The client does not check that an event frame's id is above the last id received (finding 2). | In `OnEvent`, `IF ~cstarted`, without the id check. | `BrokenServer` | `Invariant YieldsSelected is violated`: the repeated frame of `RepeatEvent` is yielded twice. |
-| 11 | The server's stream reads past a sequence still held by an append (the reader that "moves past 2" in "Why PostgreSQL needs it"). | In `SendNext`, `spos < Len(log)` in place of `spos < Wm`. | `Protocol` | `Invariant YieldsSelected is violated`: the held sequence commits after the stream passed it and is never yielded. |
+| 11 | The server's stream reads past a sequence still held by an append (the reader that "moves past 2" in "Why PostgreSQL needs it"). | In `SendNext`, `spos < Len(log)` in place of `spos < Wm`. | `Protocol` | `Invariant YieldsSelected is violated`: the client yields 2 while 1 is still held, which the stream has passed, so 1 can never be yielded in order. |
 | 12 | `from_now` starts after the highest committed sequence, not the contiguous watermark (the defect decision 77 removed). | In `Resolve`, `"now"` starts after the highest committed sequence. | `Protocol` | `Invariant StartIsSelector is violated` (`NowStartsAtWatermark` refuses it too). |
-| 13 | The client reconnects after a refusal. | In `Refuse`, `cstate' = "waiting"`. | `Protocol` | `Invariant StoppedAtError is violated`. |
-| 14 | The client reconnects after a malformed response. | In `StopAt`, `cstate' = (IF e = "malformed" THEN "waiting" ELSE "stopped")`. | `BrokenServer` | `Invariant StoppedAtError is violated`. |
+| 13 | The client reconnects after a refusal. | In `Refuse`, `cstate' = "waiting"`. | `Protocol` | `Invariant ErrorStops is violated` (`StoppedAtError` refuses it too). |
+| 14 | The client reconnects after a malformed response. | In `StopAt`, `cstate' = (IF e = "malformed" THEN "waiting" ELSE "stopped")`. | `BrokenServer` | `Invariant ErrorStops is violated`. |
 | 15 | The wait never grows. | In `Reconnect`, `wait' = wait`. | `Protocol` | `Action property WaitRule is violated`. |
 | 16 | The longest wait is one step short. | In `Reconnect`, `Min(wait + 1, MaxWait - 1)`. | `Protocol` | `Action property WaitRule is violated`. |
 | 17 | The 200 resets the wait. | In `Accept`, `wait' = 0`. | `Protocol` | `Action property WaitRule is violated`. |
@@ -209,6 +215,11 @@ Each was made in a copy of the model, checked with TLC on 2026-12-18 against the
 | 22 | `since_sequence` starts one late. | In `Resolve`, `[after \|-> SinceSeq + 1, id \|-> SinceSeq + 1]`. | `Protocol` | `Invariant StartIsSelector is violated`. |
 | 23 | `from_latest_schema_type` starts after the latest event of the type, not at it. | In `Resolve`, `LatestOf(LatestType)` in place of `LatestOf(LatestType) - 1`. | `Latest` | `Invariant StartIsSelector is violated`. |
 | 24 | The client reads `gotoes.error` `store_closed` as another error, together with mistake 3. | In `OnError`, `StopAt("error")`; and mistake 3's edit. | `Protocol` | `Invariant NoStoreClosed is violated`. |
+| 25 | The client retries a refusal like a 5xx and records no error. | In `Refuse`, `cstate' = "waiting" /\ cerr' = "none"`. | `Protocol` | `Invariant ErrorStops is violated`. |
+| 26 | The client treats a malformed start frame as a closed connection and reconnects. | In `OnStart`, the malformed branch goes to `"waiting"` with no error. | `BrokenServer` | `Invariant ErrorStops is violated`. |
+| 27 | Gap markers are delivered, in the server and in what the client is measured against. | `Sel(s) == log[s].st # "pending" /\ ...`. | `Protocol` | `Invariant YieldsCommitted is violated`. |
+| 28 | Each reconnect doubles the wait twice. | In `Reconnect`, `Min(wait + 2, MaxWait)`. | `Protocol` | `Action property WaitRule is violated`. |
+| 29 | Each reconnect jumps to the longest wait. | In `Reconnect`, `wait' = MaxWait`. | `Protocol` | `Action property WaitRule is violated`. |
 
 ## Findings
 

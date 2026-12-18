@@ -16,8 +16,8 @@ cd "$(dirname "$0")"
 TLC_VERSION=v1.7.4
 TLC_URL="https://github.com/tlaplus/tlaplus/releases/download/$TLC_VERSION/tla2tools.jar"
 TLC_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-# Seconds per model. The longest, Protocol, took 332 s on a 4-core
-# container (2026-12-18). 1200 s is about three and a half times that:
+# Seconds per model. The longest, Protocol, took 444 s on a 4-core
+# container (2026-12-18). 1200 s is about two and a half times that:
 # room for a slower or busier machine, while a model whose state space has
 # grown without bound after an edit is still stopped within twenty minutes.
 MODEL_TIMEOUT=1200

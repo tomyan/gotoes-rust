@@ -89,14 +89,15 @@ VARIABLES
                 \* request was refused: the stream need not complete
     gBad,       \* the client accepted a frame a broken server sent
     gEndSeen,   \* the client read gotoes.stream_end
-    gErrSeen    \* the client read gotoes.error
+    gMustStop   \* the client read gotoes.error or a frame section 7 calls
+                \* malformed, or a request was refused: it must stop
 
 storeVars == <<log, storeOpen, phase>>
 cfgVars   == <<mode, toSeq>>
 srvVars   == <<sphase, spos, slei, shb, slast>>
 netVars   == <<net, closed>>
 cliVars   == <<cstate, req, lastId, cstarted, wait, yielded, cerr>>
-ghostVars == <<gAfter, gStartWm, gDrops, gFaults, gDisrupted, gBad, gEndSeen, gErrSeen>>
+ghostVars == <<gAfter, gStartWm, gDrops, gFaults, gDisrupted, gBad, gEndSeen, gMustStop>>
 vars == <<storeVars, cfgVars, srvVars, netVars, cliVars, ghostVars>>
 
 -----------------------------------------------------------------------------
@@ -168,7 +169,7 @@ Init ==
     /\ cstate = "connecting" /\ req = None /\ lastId = None
     /\ cstarted = FALSE /\ wait = 0 /\ yielded = <<>> /\ cerr = "none"
     /\ gAfter = None /\ gStartWm = None /\ gDrops = 0 /\ gFaults = 0 /\ gDisrupted = FALSE
-    /\ gBad = FALSE /\ gEndSeen = FALSE /\ gErrSeen = FALSE
+    /\ gBad = FALSE /\ gEndSeen = FALSE /\ gMustStop = FALSE
 
 -----------------------------------------------------------------------------
 (* The store.                                                              *)
@@ -229,16 +230,16 @@ NoStream ==
     /\ cstate' = "waiting"
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, netVars, req, lastId, cstarted,
                    wait, yielded, cerr, gAfter, gStartWm, gFaults, gDisrupted, gBad,
-                   gEndSeen, gErrSeen>>
+                   gEndSeen, gMustStop>>
 
 \* An error response that is not 5xx (a revoked grant, for example): the
 \* client gives up with that error.
 Refuse ==
     /\ cstate = "connecting" /\ phase = "running"
     /\ cstate' = "stopped" /\ cerr' = "refused" /\ gDisrupted' = TRUE
+    /\ gMustStop' = TRUE
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, netVars, req, lastId, cstarted,
-                   wait, yielded, gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen,
-                   gErrSeen>>
+                   wait, yielded, gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen>>
 
 -----------------------------------------------------------------------------
 (* The server: the frames of one connection.                               *)
@@ -256,7 +257,7 @@ StartStream ==
     \* the one it will accept first: earlier connections' frames are gone.
     /\ gStartWm' = IF gAfter = None THEN Wm ELSE gStartWm
     /\ UNCHANGED <<storeVars, cfgVars, slei, shb, slast, closed, cliVars,
-                   gAfter, gDrops, gFaults, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gDrops, gFaults, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 \* The next sequence: an event frame when the query selects its event.
 SendNext ==
@@ -287,7 +288,7 @@ SendError ==
     /\ net' = Append(net, ErrorFrame("other")) /\ closed' = TRUE
     /\ sphase' = "done" /\ gDisrupted' = TRUE
     /\ UNCHANGED <<storeVars, cfgVars, spos, slei, shb, slast, cliVars,
-                   gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen, gMustStop>>
 
 \* A stream whose store is closed under it ends with gotoes.error
 \* store_closed. Under the shutdown order of section 7 this never happens.
@@ -305,7 +306,7 @@ Drop ==
     /\ \E n \in 0..Len(net) : net' = SubSeq(net, 1, n)
     /\ closed' = TRUE /\ sphase' = "done" /\ gDrops' = gDrops + 1
     /\ UNCHANGED <<storeVars, cfgVars, spos, slei, shb, slast, cliVars,
-                   gAfter, gStartWm, gFaults, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gFaults, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 -----------------------------------------------------------------------------
 (* Shutdown (decision 82): the server closes each stream's connection     *)
@@ -315,7 +316,7 @@ BeginShutdown ==
     /\ phase = "running"
     /\ phase' = "draining" /\ gDisrupted' = TRUE
     /\ UNCHANGED <<log, storeOpen, cfgVars, srvVars, netVars, cliVars,
-                   gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gFaults, gBad, gEndSeen, gMustStop>>
 
 EndStream ==
     /\ phase = "draining" /\ Serving
@@ -338,7 +339,7 @@ SecondStart ==
     /\ net' = Append(net, StartFrame(spos, spos, TRUE))
     /\ gFaults' = gFaults + 1
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, cliVars,
-                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 \* An event frame before the connection's start frame.
 EventFirst ==
@@ -346,7 +347,7 @@ EventFirst ==
     /\ \E s \in 1..Wm : Sel(s) /\ net' = Append(net, EventFrame(s, TRUE))
     /\ gFaults' = gFaults + 1
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, cliVars,
-                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 \* A resumed stream whose start frame names another sequence than the
 \* Last-Event-ID sent, and which streams from there.
@@ -357,7 +358,7 @@ WrongStartId ==
           /\ spos' = i
     /\ sphase' = "streaming" /\ gFaults' = gFaults + 1
     /\ UNCHANGED <<storeVars, cfgVars, slei, shb, slast, closed, cliVars,
-                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 \* The last event frame of this connection sent again.
 RepeatEvent ==
@@ -365,7 +366,7 @@ RepeatEvent ==
     /\ net' = Append(net, EventFrame(slast, TRUE))
     /\ gFaults' = gFaults + 1
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, cliVars,
-                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 \* A selected event passed over with no frame. Nothing on the wire shows
 \* it, so no rule of section 7 can catch it (spec/README.md).
@@ -374,7 +375,7 @@ SkipEvent ==
     /\ spos < Wm /\ (toSeq = 0 \/ spos < toSeq) /\ Sel(spos + 1)
     /\ spos' = spos + 1 /\ gFaults' = gFaults + 1
     /\ UNCHANGED <<storeVars, cfgVars, sphase, slei, shb, slast, netVars, cliVars,
-                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gErrSeen>>
+                   gAfter, gStartWm, gDrops, gDisrupted, gBad, gEndSeen, gMustStop>>
 
 BrokenServer == SecondStart \/ EventFirst \/ WrongStartId \/ RepeatEvent \/ SkipEvent
 
@@ -411,28 +412,37 @@ OnEvent(f) ==
          /\ UNCHANGED <<cstate, req, cstarted, wait, cerr, gAfter, gStartWm>>
 
 \* A heartbeat is read and changes nothing.
-OnHeartbeat == UNCHANGED <<cliVars, gAfter, gStartWm, gBad, gEndSeen, gErrSeen>>
+OnHeartbeat == UNCHANGED <<cliVars, gAfter, gStartWm, gBad, gEndSeen>>
 
 \* gotoes.stream_end: the client ends the stream.
 OnEnd ==
     /\ cstate' = "ended" /\ gEndSeen' = TRUE
-    /\ UNCHANGED <<req, lastId, cstarted, wait, yielded, cerr, gAfter, gStartWm, gBad, gErrSeen>>
+    /\ UNCHANGED <<req, lastId, cstarted, wait, yielded, cerr, gAfter, gStartWm, gBad>>
 
 \* gotoes.error: the client returns that error and does not reconnect.
 OnError(f) ==
     /\ StopAt(IF f.kind = "store_closed" THEN "store_closed" ELSE "error")
-    /\ gErrSeen' = TRUE
     /\ UNCHANGED gEndSeen
+
+\* Whether section 7 calls frame f malformed, read now: an event frame
+\* before the connection's start frame (decision 83), a second start frame,
+\* a start frame whose id is not the last id received (decision 80), or an
+\* event frame whose id is not above the last id received. Written apart
+\* from OnStart and OnEvent, for the ghost gMustStop.
+Malformed(f) ==
+    \/ f.k = "start" /\ (cstarted \/ (lastId # None /\ f.id # lastId))
+    \/ f.k = "event" /\ (~cstarted \/ (lastId # None /\ f.id <= lastId))
 
 Receive ==
     /\ cstate = "open" /\ net # <<>>
     /\ LET f == Head(net)
        IN  /\ net' = Tail(net)
            /\ CASE f.k = "hb"    -> OnHeartbeat
-                [] f.k = "start" -> OnStart(f) /\ UNCHANGED <<gEndSeen, gErrSeen>>
-                [] f.k = "event" -> OnEvent(f) /\ UNCHANGED <<gEndSeen, gErrSeen>>
+                [] f.k = "start" -> OnStart(f) /\ UNCHANGED gEndSeen
+                [] f.k = "event" -> OnEvent(f) /\ UNCHANGED gEndSeen
                 [] f.k = "end"   -> OnEnd
                 [] f.k = "error" -> OnError(f)
+           /\ gMustStop' = (gMustStop \/ f.k = "error" \/ Malformed(f))
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, gDrops, gFaults, gDisrupted>>
 
 \* The connection closed with no final frame: reconnect after a wait.
@@ -452,7 +462,7 @@ GiveUpQuiet ==
     /\ sphase' = IF Serving THEN "done" ELSE sphase
     /\ UNCHANGED <<storeVars, cfgVars, spos, slei, shb, slast, req, lastId,
                    wait, yielded, cerr, gAfter, gStartWm, gFaults, gDisrupted, gBad,
-                   gEndSeen, gErrSeen>>
+                   gEndSeen, gMustStop>>
 
 \* After the wait, a new request with the last id received as
 \* Last-Event-ID (none when there is none); the next wait doubles, to at
@@ -507,10 +517,21 @@ YieldsSelected ==
 EndedComplete ==
     cstate = "ended" => gAfter # None /\ yielded = Expected(gAfter)
 
-\* After gotoes.stream_end the client has ended; after gotoes.error it has
-\* stopped.
-EndEnds   == gEndSeen => cstate = "ended"
-ErrorStops == gErrSeen => cstate = "stopped"
+\* After gotoes.stream_end the client has ended.
+EndEnds == gEndSeen => cstate = "ended"
+
+\* After gotoes.error, a malformed frame or a refusal, the client has
+\* stopped. gMustStop is set apart from the client's own handling, so a
+\* client that reconnects and records no error is refused too.
+ErrorStops == gMustStop => cstate = "stopped"
+
+\* The client yields only committed events its filter selects, read from
+\* the store apart from Sel.
+YieldsCommitted ==
+    \A i \in 1..Len(yielded) :
+        /\ yielded[i] \in 1..Len(log)
+        /\ log[yielded[i]].st = "committed"
+        /\ log[yielded[i]].t \in Selected
 
 \* A frame a broken server sent is never accepted: the client stops at a
 \* malformed response instead.
