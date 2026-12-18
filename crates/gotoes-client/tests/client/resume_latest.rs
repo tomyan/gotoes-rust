@@ -255,3 +255,23 @@ async fn given_a_limit_below_latest_n_with_top_up_to_n_then_the_resume_asks_for_
         json!({"since_sequence": 7, "limit": 1})
     );
 }
+
+// By default the resume sends the query's filters again (adversary, slice
+// Q2, V15).
+#[tokio::test(start_paused = true)]
+async fn given_filters_when_cut_off_then_the_default_resume_sends_them_again() {
+    let server = Server::start(vec![
+        within(&window_of(3, 4), &[3], false),
+        resumed(&[4], true),
+    ])
+    .await;
+    let filter = gotoes::Filter::default().with_namespace("quotes");
+    let mut stream = open(&server, vec![filter], latest(2)).await;
+    assert_eq!(read(&mut stream).await.expect("read"), [3, 4]);
+    let received = server.received();
+    for request in &received {
+        let body: serde_json::Value = serde_json::from_slice(&request.body).expect("JSON");
+        assert_eq!(body["filters"], json!([{"namespace": "quotes"}]));
+    }
+    assert_eq!(received.len(), 2);
+}

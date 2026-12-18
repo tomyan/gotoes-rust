@@ -294,3 +294,25 @@ async fn given_a_filter_map_that_fails_within_the_window_then_it_is_the_error_re
         "event filter/map failed: the quote cannot be shown"
     );
 }
+
+// A start by time, by interval or by schema type writes `after` null,
+// whatever the store reports (adversary, slice Q2, V11; the stream
+// route's start frame has the same rule).
+#[tokio::test]
+async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whatever_the_store_reports()
+ {
+    let starts = Starts {
+        after: Some(Seq::try_from(7).expect("a sequence")),
+        ..Starts::default()
+    };
+    for options in [
+        r#"{"from_time": "2026-01-01T00:00:00Z"}"#,
+        r#"{"from_interval_ms": 60000}"#,
+        r#"{"from_latest_schema_type": "quote_received_v1"}"#,
+    ] {
+        let router = starting(vec![Ok(stream_event(1))], starts);
+        let body = format!(r#"{{"options": {options}}}"#);
+        let (start, _) = start_and_seqs(&router, &body).await;
+        assert_eq!(start, json!({"start": {"after": null}}), "{options}");
+    }
+}

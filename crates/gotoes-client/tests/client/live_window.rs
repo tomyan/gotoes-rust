@@ -184,3 +184,16 @@ async fn given_a_reconnects_start_frame_with_a_window_then_it_is_not_read() {
     }
     assert!(next_item(&mut stream).await.is_none());
 }
+
+// A window above the request's limit, though within latest_n, is refused
+// (adversary, slice Q2, V20).
+#[tokio::test(start_paused = true)]
+async fn given_latest_n_and_a_limit_then_a_window_above_the_limit_is_a_malformed_response() {
+    let options = latest(5).with_limit(NonZeroU32::new(2).expect("not zero"));
+    let error = opening_error(
+        vec![start_with_window(0, &window_of(1, 3)), Piece::Hold],
+        options,
+    )
+    .await;
+    assert!(error.to_string().contains("above the 2"), "{error}");
+}
