@@ -1,14 +1,17 @@
-# PostgreSQL's whole log of one Rust harness run, slice H6, 2026-12-18: what the
+# PostgreSQL's log of one Rust harness run, slice H6, 2026-12-18: what the
 # appends of 100 events over 100 ms ran beside. Made with:
 #   d=$(bench/start-postgres)
 #   psql -h "$d" -U postgres -c "alter system set log_min_duration_statement=100" \
 #     -c "alter system set log_autovacuum_min_duration=0" -c "alter system set log_lock_waits=on" \
 #     -c "alter system set deadlock_timeout='10ms'" -c "alter system set log_checkpoints=on" \
 #     -c "select pg_reload_conf()"
-#   target/release/gotoes-bench --postgres-host "$d"; bench/stop-postgres "$d"
+#   target/release/gotoes-bench --postgres-host "$d"
+#   cp "$d/server.log" log.txt   # before the stop, which deletes the directory
+#   bench/stop-postgres "$d"
 # The slice's branch at 8732b4b (main 0ab46dd with commit 8732b4b, which changes only
 # bench/start-postgres). The harness's own lines are the .jsonl of the same name.
-# Below this header, the server's log unchanged. Tables bench_rust_<pid>_N are the
+# Below this header, the server's log as copied before the stop, unchanged (so it
+# has no shutdown lines). Tables bench_rust_<pid>_N are the
 # run's cases in order: 0 append-1, 1 append-10, 2 append-100, 3 live-1, 4 live-10 embedded; 5 append-1, 6 append-10, 7 append-100, 8 live-1, 9 live-10 through HTTP.
 2026-12-18 10:57:57.425 UTC [18476] LOG:  starting PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
 2026-12-18 10:57:57.425 UTC [18476] LOG:  listening on Unix socket "/tmp/gotoes-bench-pg.ojMsrd/.s.PGSQL.5432"
