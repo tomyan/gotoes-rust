@@ -1,88 +1,76 @@
-Commit: 5fe09359887d12add144357e943006866b35807c
+Commit: f6d2187474a3924bea1bdac66b1bb7d5078195f7
 Verdict: pass
 
-# Slice H6, test-adversary review, round 2
+# Slice H6, test-adversary review, round 2 (confirmed at f6d2187)
 
-The slice is a measurement, so the question is whether the method, scripts or harnesses favour one side in a way the report (`docs/measurements/2026-12-18-latency.md`) does not state. Round 1, at `7954ec1`, found three unstated class (b) biases. This commit answers all three by stating them. It changes no harness and no script. I checked each new statement against the raw lines and against both PostgreSQL logs, then looked for anything else left unstated. I ran no measurement and made no worktree; I only read the committed files.
+This confirms my round-2 pass at `5fe0935` against `f6d2187`, which changed the report, the logs' headers and `TIDY.md` for the cold reviewer's findings. I checked the diff (`git diff 5fe0935 f6d2187 -- . ':!reviews'`) against the raw lines and both PostgreSQL logs. I ran no measurement and made no worktree.
 
-## Round 1's three findings
+The commit changes no harness and no script. Everything round 2 cleared still holds; the details are under "Round 2's findings" below.
 
-### 1. What runs before each case favours Go (stated accurately)
+## What the commit changes, and whether it is accurate
 
-The new paragraph "What runs before each case: a difference that favours Go" in "Method" now says:
+### "Result" sentence
 
-- that the Rust harness runs its HTTP batch cases before its HTTP live cases, and that Go has no HTTP batch cases (`run.rs`; `main.go`, `runStore`);
-- that a checkpoint started by WAL size begins at 10:58:45.799 and is still running when the log ends;
-- that autovacuum analyses `_7` at 10:58:48.388, during HTTP live-1;
-- that the logged Go run has no checkpoint;
-- that the logged Rust run's HTTP live-1 p99 was 1701 µs, with the caveat that its HTTP append-1 was also high;
-- the remedy, which is TIDY item 5.
+It now names two figures where the middle of Rust's runs is above Go's in both runs without being beyond the noise in either:
 
-Each of these matches the files:
+| Figure | First run, Rust / Go | Confirmation run, Rust / Go |
+|---|---|---|
+| PostgreSQL embedded append-10 p99 | 2521.1 / 2457.5 µs | 2701.3 / 2618.1 µs |
+| PostgreSQL embedded append-100 maximum | 307.7 / 267.2 ms | 290.4 / 247.6 ms |
 
-- **Checkpoint in the Rust log.** The whole Rust log (`2026-12-18-latency-postgres-log.txt`, now uncut) has one checkpoint line, "checkpoint starting: wal" at line 658. No line reports it complete.
-- **No checkpoint in the Go log.** The Go log (`2026-12-18-latency-postgres-log-go.txt`) was made with `log_checkpoints=on` (its header) and has no checkpoint line.
-- **Rust's p99 is above every measured run.** 1701 µs is above every Rust HTTP live-1 p99 in the two measured runs; the highest is 1189.1 µs.
-- **Rust still faster at HTTP live.** The claim "Rust's PostgreSQL HTTP live figures are faster than Go's despite it" holds:
-  - HTTP live-10 median and p90 are beyond the noise in both runs.
-  - HTTP live-1 medians are lower in both runs (439.1 against 581.3 µs; 412.7 against 669.3 µs). Only the confirmation run puts live-1 beyond the noise. The report does not claim more than that.
+It names the memory HTTP single-append maximum separately: beyond the noise in the first run (shortfall 3), and with Rust's middle above Go's in the confirmation run too.
 
-### 2. Autovacuum timing left in the measurement (stated accurately)
+This is accurate:
 
-"Method" now says the 1 s naptime "shortens that time; it does not take it out of the measurement". It gives the log's times: `_1` at 17.924 after 15.851, `_2` at 20.139 after 18.340, `_6` at 38.608 after 36.536. Those are 2.07, 1.80 and 2.07 s, which matches the "1.8 to 2.1 s" the report states. The rest of the paragraph also holds:
+- **First run, memory HTTP single-append maximum.** Rust ranges 411.4 to 534.3 µs and Go 344.6 to 370.7 µs, so the ranges do not overlap. The first-run row of round 1's table was therefore wrong to call it "without being beyond the noise", and the correction is right.
+- **Confirmation run.** The ranges overlap: Rust 445.4 to 1362.9 µs, Go 205.4 to 1249.9 µs. The middles are 559.8 against 397.1 µs.
 
-- The append-10 case lasted about 2.5 s.
-- The p90 is about twice the median at batches of 10: Go 793.6 and 1726.1 µs, Rust 775.7 and 1876.5 µs, from the first run's tables.
-- The report says the effect widens the ranges and favours neither side.
-- "Since H3" no longer says "taken out of the measurement".
-- The remedy, `ANALYZE` after the warm-up, is TIDY item 7.
+### Slow-append claim in "Found while measuring" and TIDY item 2
 
-### 3. "As fast as Go or faster" (corrected)
+The claim is now limited to the three logged cases (`_2` and `_7` in the Rust log, `_2` in the Go log). The measured runs' maxima are said to be of the same size, and the report says it is likely but not shown that they have the same cause.
 
-"Result" now says "Where the ranges overlap the report does not call the two equal". It names the three figures where the middle of Rust's runs is above Go's in both runs, and its values match my round-1 computation from the two `.jsonl` files:
+The measured runs' lines hold only each case's maximum, so this states no more than they show.
 
-- PostgreSQL embedded append-10 p99: 2521.1 against 2457.5 µs, and 2701.3 against 2618.1 µs.
-- PostgreSQL embedded append-100 maximum: 307.7 against 267.2 ms, and 290.4 against 247.6 ms.
-- Memory HTTP append-1 maximum: 419.0 against 347.8 µs, and 559.8 against 397.1 µs.
+### Which tables' first-analysis times the log shows ("Method" and TIDY item 7)
 
-Other wording has changed to match:
+The report now says the times are those of `_1`, `_2` and `_6`, and not of `_7` or of any Go table. This is correct:
 
-- "Found while measuring" now says "the ranges overlap, though Rust's middle is above Go's in both runs" in place of "favours neither side".
-- Shortfall 1's "At 100 events the medians are equal" now reads "within the noise of each other".
-- Shortfall 3 now gives the confirmation run's values in round order and says Rust's middle is above Go's there too.
+- The Rust log has a connection reset for the end of `_0`, `_1` and `_5`.
+- It has none for the end of `_6`, the case before `_7`.
+- The Go harness's closes leave no reset lines in the Go log.
 
-## New content checked
+The three times it gives (2.07, 1.80 and 2.07 s) are unchanged and match the log.
 
-- **The Go run's slow statement.** Each logged run has one append of 100 events over 100 ms on each append-100 table (Go: 248.3 ms on `_2`, at line 160). It started 3 ms after the first vacuum ended (17.574 − 0.248 = 17.326, against 17.323) and ended 132 ms after the first analysis (17.442). Both fall inside the report's "within 6 ms" and "113 to 150 ms".
-- **The Go harness's maximum.** For that case it was 251.3 ms (`-go.jsonl`), as stated.
-- **No checkpoint beside the slow statements.** "No checkpoint ran beside any of the three" holds. The Rust statements end at 20.289 and 40.908, before the checkpoint at 45.799, and the Go log has none.
-- **The Rust log.** It is now the server's whole log. Its time-stamped lines are those of round 1's cut version, so the times quoted in round 1 stand.
-- **The two other HTTP differences now stated** (client attempt timeout and listener write timeout on Rust's side; the SSE owner filter on Go's side). These come from the fidelity review. Each costs its own side a little and is stated with its source files. TIDY item 6 records them.
-- **The "Since H3" correction.** Rust is faster than Go at the median of memory HTTP `live-10` in both runs, and of `live-10-last` in the first run only. That matches the joined `bench/summarise` output from round 1 and the per-run tables.
+### Logs' recipe
 
-## Other candidates
+Both logs' headers now say the log was copied before `bench/stop-postgres`, so it has no shutdown lines. That matches both files, which end without shutdown lines.
 
-I found no further unstated bias of class (a) or (b). The candidates checked in round 1 stand as they were:
+The copy was made after the harness exited, so the Go log covers the whole harness run. "The logged Go run has no checkpoint" therefore still stands: the Go log was made with `log_checkpoints=on` and has no checkpoint line.
 
-- running Go first, which the confirmation run covers;
-- load on the machine;
-- cluster settings, which are identical for both harnesses;
-- build profile and runtime settings;
-- warm-up;
-- the three-round rule and the pooled six rounds;
-- the timed spans;
-- `add_event` against `add_event_batch`, which is not a plan difference.
+### TIDY item 3(f)
 
-None of them is an unstated bias.
+It now says which side each harness difference works against:
 
-The report's conclusions no longer claim more than the raw lines show. The remaining interpretive claim is that Rust's PostgreSQL HTTP live figures are faster than Go's "despite" the case order. That holds for the medians in both runs, and the report claims "beyond the noise" only where the tables show it.
+- the case order and Rust's timers work against Rust;
+- Go's owner filter works against Go.
+
+This matches the report's "Method".
+
+## Round 2's findings: unchanged and still accurate
+
+- **Case order favours Go.** The paragraph "What runs before each case: a difference that favours Go" is unchanged, including the checkpoint at 10:58:45.799 that runs through Rust's HTTP live cases, the analysis of `_7` during Rust's HTTP live-1, and the Go log having "no checkpoint at all". Its remedy is TIDY item 5.
+- **Autovacuum timing left in the measurement.** It is still stated in "Method", now with the scope of the log made exact. Its remedy is TIDY item 7.
+- **Interpretation.** No sentence calls overlapping ranges equal. The report claims "beyond the noise" only where the tables show it.
+- **The two other differences through HTTP.** The paragraph is unchanged: Rust's client and listener timers, and Go's SSE owner filter.
+
+No new bias appears. The report's conclusions claim no more than the raw lines show.
 
 ## Class (c) variants that passed
 
-These do not fail the slice and are listed for the founder:
+These are unchanged from round 2. They do not fail the slice and are listed for the founder:
 
-- **Time since the cluster started.** Go runs more memory-store cases first, so its PostgreSQL cases start later after the cluster starts. At a 1 s naptime the launcher's phase is effectively random for each case. This would be refused by having both harnesses record each case's start time.
-- **Replans after autovacuum's analyses during live cases.** About one analysis a second on each live table invalidates cached plans, in both harnesses alike. This would be refused by TIDY item 7's `ANALYZE` after the warm-up, together with a naptime long enough that no analysis falls inside a case.
-- **Autovacuum workers start during memory-store cases.** Both clusters have the same 1 s naptime, so this affects both harnesses alike. This would be refused by starting the cluster only for the PostgreSQL cases.
+- **Time since the cluster started.** Go runs more memory-store cases first, so its PostgreSQL cases start later after the cluster starts. At a 1 s naptime, the autovacuum launcher's timing is effectively random for each case. A test that would refuse it: have both harnesses record each case's start time.
+- **Replans after autovacuum's analyses during live cases.** Autovacuum analyses each live table about once a second, and each analysis invalidates cached plans, in both harnesses alike. A test that would refuse it: TIDY item 7's `ANALYZE` after the warm-up, with a naptime long enough that no analysis falls inside a case.
+- **Autovacuum workers during memory-store cases.** Workers start about once a second during the memory-store cases, in both harnesses alike. A test that would refuse it: start the cluster only for the PostgreSQL cases.
 
 No worktree was created.
