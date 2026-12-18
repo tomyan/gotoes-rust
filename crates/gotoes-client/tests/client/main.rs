@@ -39,6 +39,8 @@ mod live_errors;
 #[cfg(test)]
 mod live_failures;
 #[cfg(test)]
+mod live_limit;
+#[cfg(test)]
 mod live_start;
 #[cfg(test)]
 mod live_timing;
@@ -50,6 +52,10 @@ mod query_request;
 mod read;
 #[cfg(test)]
 mod reserved_key;
+#[cfg(test)]
+mod resume;
+#[cfg(test)]
+mod resume_opening;
 #[cfg(test)]
 mod retry;
 #[cfg(test)]

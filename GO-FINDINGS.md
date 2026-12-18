@@ -175,3 +175,27 @@ We are not asking Go to change anything in particular. Where a section ends with
 - **Go:** `projection/writer.go:15`. The comment on `WriterConfig` says the scope's source schema types must not include a rollup schema. Neither `NewWriter` nor `FastLoad` checks it, and a writer whose scope lists its own rollup schema folds its earlier rollups into the next one.
 - **Why it is open:** is the comment a rule to enforce?
 - **Rust:** follows Go and checks nothing. If Go enforces it, the port does too. (`TIDY.md`, "2026-12-05, slice D1" item 4; `PLAN.md` decision 59.)
+
+### 27. A `limit` on a query, and resuming a cut-off historical query
+
+- **Go:** `internal/store/store.go` `QueryOptions` has no limit on the number of events a query yields, and the client reports a cut-off historical response as an error (`PROTOCOL.md` section 6 v1).
+- **Why it is open:** the Rust port departs: it adds a query option `limit` (the most events a query yields, historical or live) and a client that resumes a cut-off historical query after the last event received. Go at `d9c89c7` has neither. Does Go want them?
+- **Rust:** has both (`PLAN.md` decisions 87 and 88; `PROTOCOL.md` section 12, Q1; `TIDY.md` "2026-12-17, slice Q1").
+
+### 28. The long-polling client: `FromNow` ignored, and an event lost now and then
+
+- **Go:** `internal/eventclient`'s live stream does not read `QueryOptions.FromNow`: it starts after `SinceSequence`, or 0, so a "from now" stream replays the whole store. In the benchmarks it lost an event now and then (a delivery not made within 5 s, memory store only; sequences 708, 819, 1020, 370 and 399 across several runs), not traced; the long-poll handler in `internal/eventserver` or the client's `resumeAfterSeq` cursor is the likelier place, since the memory store scans by sequence.
+- **Why it is open:** `internal/eventclient` and `internal/eventserver` are prototypes the protocol replaces; does Go fix them or retire them?
+- **Rust:** not ported (left out, `PLAN.md` section 1). (`TIDY.md`, "2026-12-10, slice H3" item 2.)
+
+### 29. The batch append's generic plan on a new table
+
+- **Go:** `postgresstore`'s batch append statement plans its `existing` lookup, in the prepared statement's generic plan, as a hash join over a sequential scan when the plan is made while the table is small, and PostgreSQL keeps that plan until something such as `ANALYZE` invalidates it. Until then each batch of 100 reads the whole table: a median of 22.5 ms over 2000 appends with autovacuum off, against 3.6 to 3.7 ms with the table analysed within a second; batches of 10 are hit too (`docs/measurements/2026-12-10-batch-append.md` in the Rust repository, sections 3 and 4).
+- **Why it is open:** which remedy does Go want: `ANALYZE` when the schema is applied and once the table holds rows; an `existing` lookup only an index can serve (a `LATERAL` lookup per input row); or a custom plan for the batch statement?
+- **Rust:** behaves as Go and follows Go's choice. (`TIDY.md`, "2026-12-10, slice T19" item 3.)
+
+### 30. The two stores report different starts for `LatestN`
+
+- **Go:** `postgresstore` starts a `LatestN` stream one below the first of the at most n latest matching events, and reports no start when none match (`postgresstore/ordered_reader.go:167-178`); `memorystore` gives 0 when n or fewer match, and otherwise the sequence of the stored event just before the first of the n (`memorystore/store.go:238-253`). Both deliver the same events; the start differs, and since the live stream reports its start (decision 77 of the port, `PROTOCOL.md` section 7) the same request gives a different start frame on each store.
+- **Why it is open:** which is meant?
+- **Rust:** each store as its Go counterpart, pending the founder's decision (`TIDY.md`, "2026-12-12, slice B6" item 1).

@@ -12,7 +12,7 @@ use super::super::details::{erasure_overdue, go_seconds};
 use super::super::evaluate::evaluate_health;
 use super::super::inputs::{ProblemKind, WriteSource};
 use super::{FIRST, at, conditions, failure, started_inputs};
-use crate::reader_error_log::ERASURE_OVERDUE_ALERT;
+use crate::reader_failure_log::ERASURE_OVERDUE_ALERT;
 use crate::{ErasureOverdue, ErasureReport, LogLevel, ReaderFailure, ReaderStep};
 
 const HOUR: Duration = Duration::from_hours(1);

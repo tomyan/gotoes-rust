@@ -1,22 +1,22 @@
 //! What the end-to-end tests share: a store that records its live
-//! queries, a server on a loopback port, and reading a stream under a
-//! deadline.
+//! queries (the kit's forwarding store), a server on a loopback port, and
+//! reading a stream under a deadline.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{
-    Delivery, Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq,
-    StreamEvent,
-};
+use gotoes::{Delivery, EventParams, EventStore, Payload, QueryOptions, Seq, StreamEvent};
 use gotoes_client::Client;
 
-use gotoes_memorystore::{Error, MemoryStore, QueryStream};
+use gotoes_memorystore::MemoryStore;
 use gotoes_server::{NonZeroDuration, Server, StreamSettings};
+use gotoes_testkit::{Call, ForwardingStore};
 use serde::Serialize;
 use serve::serve_router;
 
+#[path = "../support/next_seq.rs"]
+mod next_seq;
 #[path = "../support/serve.rs"]
 mod serve;
 
@@ -35,67 +35,39 @@ impl Payload for Quote {
     const SCHEMA_TYPE: &'static str = "quote_received_v1";
 }
 
-/// A memory store that records the options of each live query.
-#[derive(Default)]
-pub(crate) struct Recorder {
-    pub(crate) store: MemoryStore,
-    live: Mutex<Vec<QueryOptions>>,
+/// A memory store that records its calls: the kit's forwarding store.
+pub(crate) type Recorder = ForwardingStore<MemoryStore>;
+
+/// What the tests read from a [`Recorder`], and the quotes they append.
+pub(crate) trait Recorded {
+    /// The options of each live query, in order.
+    fn live_queries(&self) -> Vec<QueryOptions>;
+
+    /// Appends a quote of `carrier` to the store, and returns its sequence.
+    fn quote(&self, carrier: &'static str) -> impl Future<Output = Seq>;
 }
 
-impl Recorder {
-    pub(crate) fn live_queries(&self) -> Vec<QueryOptions> {
-        self.live.lock().expect("not poisoned").clone()
+impl Recorded for Recorder {
+    fn live_queries(&self) -> Vec<QueryOptions> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::QueryEvents { options, .. } if options.delivery == Delivery::Live => {
+                    Some(options)
+                }
+                _ => None,
+            })
+            .collect()
     }
 
-    pub(crate) async fn quote(&self, carrier: &'static str) -> Seq {
+    async fn quote(&self, carrier: &'static str) -> Seq {
         let params = EventParams::new("delivery", "delivery-1", Quote { carrier });
-        self.store.add_event(params).await.expect("appended")
-    }
-}
-
-impl EventStore for Recorder {
-    type Error = Error;
-    type EventStream = QueryStream;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        params: EventParams<P>,
-    ) -> Result<Seq, Error> {
-        self.store.add_event(params).await
-    }
-
-    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.store.add_event_batch(batch).await
-    }
-
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream {
-        if options.delivery == Delivery::Live {
-            self.live
-                .lock()
-                .expect("not poisoned")
-                .push(options.clone());
-        }
-        self.store.query_events(filters, options).await
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.store.event_by_seq(seq).await
-    }
-
-    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
-        self.store.wait_for_sequence(seq).await
+        self.store().add_event(params).await.expect("appended")
     }
 }
 
 pub(crate) fn millis(value: u64) -> NonZeroDuration {
     NonZeroDuration::new(Duration::from_millis(value)).expect("not zero")
-}
-
-impl gotoes::HealthReporter for Recorder {
-    /// The memory store's health.
-    fn health(&self) -> gotoes::Health {
-        gotoes::HealthReporter::health(&self.store)
-    }
 }
 
 /// Serves the routes over `store` on a loopback port, and returns a
@@ -129,6 +101,5 @@ pub(crate) async fn next_seq<St>(stream: &mut St) -> i64
 where
     St: Stream<Item = Result<StreamEvent, gotoes_client::Error>> + Unpin,
 {
-    let item = next(stream).await.expect("an item").expect("an event");
-    item.event.metadata.seq.get()
+    next_seq::next_seq(stream, ITEM_DEADLINE).await
 }

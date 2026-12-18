@@ -1,5 +1,6 @@
 //! The live form of the stream: one future at a time for the live read's
-//! next event, which hands the read back. A live stream never ends: after
+//! next event, which hands the read back. A live stream ends only once it
+//! has delivered its limit (`StoreStream`'s step checks it): after
 //! an error it yields the next item when polled again, which is the same
 //! error for one that has ended (Go's `failure`, and `ErrStreamClosed`
 //! after `Close`).

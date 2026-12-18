@@ -2,8 +2,8 @@
 //! (`MAPPING.md` "Shutdown (slice H4)"; `TIDY.md` "2026-12-14, slice H4"):
 //! stop accepting connections and end the live streams and waits, then
 //! wait for the requests in progress up to a deadline. A second signal
-//! exits the process at once, from the thread that listens for signals. Go has no server binary at `d9c89c7`; this is
-//! the port's own.
+//! exits the process at once, from the thread that listens for signals.
+//! Go has no server binary at `d9c89c7`; this is the port's own.
 
 use std::future::{Future, IntoFuture, pending};
 use std::io;

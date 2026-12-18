@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::super::scripted_tests::{refused, scripted, stream_event};
 use super::heartbeat_ms;
-use super::support_tests::{Spy, router, stream};
+use super::support_tests::{Spy, Spying, router, stream};
 use crate::{NonZeroDuration, StreamSettings};
 
 fn millis(value: u64) -> NonZeroDuration {
@@ -33,7 +33,7 @@ fn data_of(frame: &str) -> serde_json::Value {
 async fn given_a_stored_event_then_the_frames_and_headers_are_the_protocols() {
     let spy = Spy::started();
     let seq = spy.quote("owner-a", "acme").await;
-    let event = spy.store.event_by_seq(seq).await.unwrap();
+    let event = spy.store().event_by_seq(seq).await.unwrap();
 
     let mut opened = stream(&router(&spy, StreamSettings::default()), "{}", None).await;
 

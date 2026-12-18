@@ -14,7 +14,7 @@ use crate::support::{Wrapped, serve, within};
 #[tokio::test]
 async fn given_a_memory_store_then_the_client_reads_ok_with_no_reasons_before_start_while_started_and_after_close()
  {
-    let store = Arc::new(Wrapped::new());
+    let store = Arc::new(Wrapped::default());
     let client = serve(&store).await;
     let ok = |health: HealthResponse| {
         assert_eq!(health.state, WireName::from(HealthState::Ok));
@@ -22,9 +22,9 @@ async fn given_a_memory_store_then_the_client_reads_ok_with_no_reasons_before_st
     };
 
     ok(within(client.health()).await.unwrap());
-    store.store.start().expect("the store starts");
+    store.store().start().expect("the store starts");
     ok(within(client.health()).await.unwrap());
-    store.store.close();
+    store.store().close();
     ok(within(client.health()).await.unwrap());
 }
 
@@ -38,10 +38,7 @@ async fn given_each_state_then_the_client_reads_it_with_its_reasons() {
             "expired quotes of table quotes are not yet erased".to_owned(),
         );
         let given = Health::new(state, vec![reason], since);
-        let store = Arc::new(Wrapped {
-            health: Some(given.clone()),
-            ..Wrapped::new()
-        });
+        let store = Arc::new(Wrapped::default().with_health(given.clone()));
         let client = serve(&store).await;
 
         let health = within(client.health()).await.unwrap();

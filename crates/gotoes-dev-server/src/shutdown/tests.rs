@@ -7,15 +7,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gotoes::{
-    Event, EventBatch, EventParams, EventStore, Filter, HealthReporter, Payload, QueryOptions, Seq,
-};
-use gotoes_memorystore::{Error, MemoryStore, QueryStream};
+use gotoes_memorystore::MemoryStore;
 use gotoes_server::Server;
+use gotoes_testkit::{ForwardingStore, Method};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::{Ended, serve_until_signal};
@@ -26,58 +24,15 @@ use super::{Ended, serve_until_signal};
 /// which nextest reports a test as slow.
 const STEP: Duration = Duration::from_secs(2);
 
-/// A started memory store whose appends never finish, and which tells
-/// when one begins.
-struct Stuck {
-    store: MemoryStore,
-    appending: Notify,
-}
+/// A started memory store whose appends never finish: the kit's
+/// forwarding store, which records when an append begins.
+type Stuck = ForwardingStore<MemoryStore>;
 
-impl Stuck {
-    fn new() -> Arc<Self> {
-        let store = MemoryStore::new();
-        store.start().expect("the store starts");
-        Arc::new(Self {
-            store,
-            appending: Notify::new(),
-        })
-    }
-}
-
-impl EventStore for Stuck {
-    type Error = Error;
-    type EventStream = QueryStream;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        params: EventParams<P>,
-    ) -> Result<Seq, Error> {
-        self.store.add_event(params).await
-    }
-
-    /// The server's append route appends a batch of one.
-    async fn add_event_batch(&self, _: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.appending.notify_one();
-        std::future::pending().await
-    }
-
-    async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream {
-        self.store.query_events(filters, options).await
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.store.event_by_seq(seq).await
-    }
-
-    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
-        self.store.wait_for_sequence(seq).await
-    }
-}
-
-impl HealthReporter for Stuck {
-    fn health(&self) -> gotoes::Health {
-        self.store.health()
-    }
+/// A [`Stuck`] store. The server's append route appends a batch of one.
+fn stuck() -> Arc<Stuck> {
+    let store = MemoryStore::new();
+    store.start().expect("the store starts");
+    Arc::new(ForwardingStore::new(store).with_hold(Method::AddEventBatch, std::future::pending))
 }
 
 /// Serving the routes over `store` until a signal, with `deadline`.
@@ -129,16 +84,14 @@ async fn append_held(store: &Stuck, address: SocketAddr) -> TcpStream {
         .write_all(request.as_bytes())
         .await
         .expect("the request is sent");
-    tokio::time::timeout(STEP, store.appending.notified())
-        .await
-        .expect("the append reaches the store");
+    store.called_within(Method::AddEventBatch, 1, STEP).await;
     socket
 }
 
 // New: with nothing in progress, a signal ends serving in time.
 #[tokio::test]
 async fn given_no_request_when_a_signal_comes_then_serving_ends_in_time() {
-    let store = Stuck::new();
+    let store = stuck();
     let running = run(&store, STEP).await;
 
     running.signal();
@@ -151,7 +104,7 @@ async fn given_no_request_when_a_signal_comes_then_serving_ends_in_time() {
 #[tokio::test]
 async fn given_a_live_stream_when_a_signal_comes_then_its_connection_closes_with_no_error_and_serving_ends_in_time()
  {
-    let store = Stuck::new();
+    let store = stuck();
     let running = run(&store, STEP).await;
     let mut socket = TcpStream::connect(running.address)
         .await
@@ -189,7 +142,7 @@ async fn given_a_live_stream_when_a_signal_comes_then_its_connection_closes_with
 #[test]
 fn given_an_append_in_progress_at_the_deadline_then_the_runtime_shutdown_lets_go_of_the_store() {
     let runtime = Runtime::new().expect("a runtime");
-    let store = runtime.block_on(async { Stuck::new() });
+    let store = runtime.block_on(async { stuck() });
     // The client's socket stays open until after the runtime's shutdown,
     // so that the route is not dropped because the client went away.
     let (ended, socket) = runtime.block_on(async {

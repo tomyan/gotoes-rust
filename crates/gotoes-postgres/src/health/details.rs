@@ -5,8 +5,7 @@
 
 use std::time::Duration;
 
-use time::OffsetDateTime;
-
+use crate::go_time::format_rfc3339;
 use crate::reader_failure::go_age;
 use crate::{ErasureOverdue, ErasureReport, ReaderFailure, ReaderFailureCause, ReaderStep};
 
@@ -53,7 +52,7 @@ pub(crate) fn erasure_overdue(failure: &ReaderFailure) -> String {
         }) => {
             return format!(
                 "the oldest row due for erasure could not be measured, and erasure runs have failed since {}",
-                rfc3339(failure.since)
+                format_rfc3339(failure.since)
             );
         }
         ReaderStep::Erase(report) => (report.overdue, report.previous),
@@ -77,29 +76,4 @@ pub(crate) fn go_seconds(duration: Duration) -> String {
         (0, _) => format!("{minutes}m{seconds}s"),
         _ => format!("{hours}h{minutes}m{seconds}s"),
     }
-}
-
-/// `time` as Go's `time.RFC3339` layout writes it: to the second, with
-/// `Z` for UTC and the offset otherwise.
-pub(crate) fn rfc3339(time: OffsetDateTime) -> String {
-    let offset = time.offset();
-    let zone = if offset.is_utc() {
-        "Z".to_owned()
-    } else {
-        let sign = if offset.is_negative() { '-' } else { '+' };
-        format!(
-            "{sign}{:02}:{:02}",
-            offset.whole_hours().unsigned_abs(),
-            offset.minutes_past_hour().unsigned_abs()
-        )
-    };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone}",
-        time.year(),
-        u8::from(time.month()),
-        time.day(),
-        time.hour(),
-        time.minute(),
-        time.second(),
-    )
 }

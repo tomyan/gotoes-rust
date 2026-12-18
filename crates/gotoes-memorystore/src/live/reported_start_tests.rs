@@ -3,12 +3,15 @@
 //! (`liveStartCursor`, `cursorBeforeLatestN`, `createFromNowLiveStream`,
 //! `createLatestSchemaLiveStream`). No Go test reads it; each case below
 //! is new, and the comment above it says so.
+//! The cases that are the same on every store (`Now` on an empty store,
+//! `AfterSeq`, the starts that report no start, a store not started, a
+//! historical read) are the kit's `assert_live_start`, which this store's
+//! run of `assert_all_stores` runs (slice T21).
 
 use gotoes::{
     Delivery, EventParams, EventStore, Filter, LiveStart, QueryOptions, Seq, Start, StoreError,
     StoreErrorKind,
 };
-use time::macros::datetime;
 
 use crate::fixture_tests::{Now, live_from, next_ids, quote_received, started};
 use crate::{Error, MemoryStore, QueryStream};
@@ -65,25 +68,6 @@ async fn given_a_stream_from_now_whose_filter_matches_older_events_then_it_repor
     assert_eq!(start_of(&mut stream), Ok(Some(seq(2))));
 }
 
-// New: a stream from now on an empty store starts before the first sequence.
-#[tokio::test]
-async fn given_an_empty_store_then_a_stream_from_now_reports_no_start() {
-    let store = started();
-    let mut stream = live_from(&store, Vec::new(), Start::Now);
-    assert_eq!(start_of(&mut stream), Ok(None));
-}
-
-// New: a stream after a sequence starts after it, whether or not the store has reached it.
-#[tokio::test]
-async fn given_a_stream_after_a_sequence_then_it_reports_that_sequence() {
-    let store = started();
-    append(&store, "acme", &["first", "second"]);
-    for after in [1, 2, 5] {
-        let mut stream = live_from(&store, Vec::new(), Start::AfterSeq(seq(after)));
-        assert_eq!(start_of(&mut stream), Ok(Some(seq(after))), "after {after}");
-    }
-}
-
 // New: a stream of the latest n reports Go's cursorBeforeLatestN: the stored event before the
 // first of them, unfiltered, and none when n or fewer are selected.
 #[tokio::test]
@@ -125,31 +109,6 @@ async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_th
     assert_eq!(erased, Ok(1));
     let mut stream = live_from(&store, Vec::new(), Start::LatestN(1.try_into().expect("1")));
     assert_eq!(start_of(&mut stream), Ok(Some(seq(1))));
-}
-
-// New: the starts that select by time or schema type, and the first event, start before the first sequence.
-#[tokio::test]
-async fn given_a_start_by_time_by_schema_type_or_from_the_first_event_then_it_reports_no_start() {
-    let store = started();
-    append(&store, "acme", &["first", "second"]);
-    let starts = [
-        Start::Beginning,
-        Start::Time(datetime!(2000-01-01 0:00 UTC)),
-        Start::Interval(std::time::Duration::from_mins(1)),
-        Start::LatestOfSchemaType("quote_received_v1".to_owned()),
-    ];
-    for start in starts {
-        let mut stream = live_from(&store, Vec::new(), start.clone());
-        assert_eq!(start_of(&mut stream), Ok(None), "{start:?}");
-    }
-}
-
-// New: a refused live query gives its refusal.
-#[tokio::test]
-async fn given_a_store_not_started_then_the_stream_gives_its_refusal() {
-    let store = MemoryStore::new();
-    let mut stream = live_from(&store, Vec::new(), Start::Now);
-    assert_eq!(start_of(&mut stream), Err(Error::StoreNotStarted));
 }
 
 // New: a closed stream gives StreamClosed, as its polls do.

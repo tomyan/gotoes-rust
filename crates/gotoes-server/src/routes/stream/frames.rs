@@ -3,8 +3,8 @@
 //! frame for each item of the store's stream, and a heartbeat each time
 //! the interval passes, before the start frame too, until the start cannot
 //! be reported, the store's stream ends or errs, `to_sequence` is reached,
-//! the server's shutdown ends it (the body then fails),
-//! or the connection has been open for its maximum duration.
+//! the server's shutdown ends it (the body then fails), or the connection
+//! has been open for its maximum duration.
 //!
 //! Go's stores do not end a live stream at `ToSequence`: they leave out
 //! the events above it and wait. So the stream also ends, with
@@ -31,7 +31,7 @@ use event::frame_for;
 use crate::frame::{STREAM_END_FRAME, StartFrame, error_frame};
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::routes::Observer;
-use crate::shutdown::{Ended, StreamEnded};
+use crate::shutdown::{EndedByShutdown, ShutdownSignal};
 use crate::write_timeout::take_timed_out;
 use crate::{CloseReason, HEARTBEAT_FRAME, NonZeroDuration, Observation, ObservationKind};
 
@@ -68,7 +68,7 @@ pub(super) struct Frames<St> {
     /// closed.
     observing: Option<Observing>,
     /// Completes when the server's shutdown ends the stream.
-    shutdown: Ended,
+    shutdown: ShutdownSignal,
 }
 
 /// The connection's limits, as the stream settings give them.
@@ -110,13 +110,13 @@ impl<St> Frames<St> {
     /// is sent once, and the next ones keep their times, as Go's
     /// `time.Ticker` drops missed ticks. The observer, if any, is told the
     /// connection opened. Once `shutdown` completes, the frames end with
-    /// [`StreamEnded`].
+    /// [`EndedByShutdown`].
     pub(super) fn new(
         opening: Opening<St>,
         to_seq: Option<Seq>,
         timing: &Timing,
         observing: Option<Observing>,
-        shutdown: Ended,
+        shutdown: ShutdownSignal,
     ) -> Self {
         let interval = timing.heartbeat.get().min(LONGEST_WAIT);
         let mut heartbeat = tokio::time::interval_at(after(interval), interval);
@@ -182,7 +182,7 @@ where
     St: Stream<Item = Result<StreamEvent, E>>,
     E: StoreError,
 {
-    type Item = Result<Bytes, StreamEnded>;
+    type Item = Result<Bytes, EndedByShutdown>;
 
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         // `Frames` is `Unpin` whatever `St` is: the opening, the store's
@@ -196,7 +196,7 @@ where
         // H4" item 3).
         if this.shutdown.as_mut().poll(context).is_ready() {
             this.close(CloseReason::RequestCancelled);
-            return Poll::Ready(Some(Err(StreamEnded)));
+            return Poll::Ready(Some(Err(EndedByShutdown)));
         }
         if Instant::now() >= this.closes_at || this.closing.as_mut().poll(context).is_ready() {
             this.close(CloseReason::MaxDuration);
@@ -232,7 +232,7 @@ impl<St> Frames<St> {
     fn started(
         &mut self,
         opened: Result<(StartFrame, St), ErrorBody>,
-    ) -> Poll<Option<Result<Bytes, StreamEnded>>> {
+    ) -> Poll<Option<Result<Bytes, EndedByShutdown>>> {
         match opened {
             Ok((start, events)) => {
                 self.source = Source::Reading(Box::pin(events));
@@ -252,7 +252,7 @@ impl<St> Frames<St> {
     fn frame_for<E: StoreError>(
         &mut self,
         item: Option<Result<StreamEvent, E>>,
-    ) -> Poll<Option<Result<Bytes, StreamEnded>>> {
+    ) -> Poll<Option<Result<Bytes, EndedByShutdown>>> {
         match frame_for(item) {
             Ok((frame, seq)) => {
                 self.reached = reaches(Some(seq), self.to_seq);

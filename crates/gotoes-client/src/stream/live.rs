@@ -6,19 +6,19 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 use bytes::Bytes;
-use gotoes::Seq;
 use http::header::HeaderName;
 use http::{HeaderValue, StatusCode};
 use tokio::time::Instant;
 
 use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
-use super::frame::{Frame, parse_id};
+use super::frame::Frame;
 use super::lines::LineTooLong;
-use super::{Item, Reader, Start, stream_event};
+use super::resend::Resend;
+use super::{Item, Reader, StartAfter};
 
+mod event;
 mod start;
-use crate::event_object::decode_event;
 use crate::exchange::{Outgoing, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
 use crate::response::{in_stream_error, refusal};
@@ -58,11 +58,14 @@ pub(crate) struct Live {
     start: FirstStart,
     /// Whether the open connection has sent its start frame.
     started: bool,
+    /// The query, and the events yielded, for a reconnect's `limit`.
+    resend: Resend,
 }
 
 impl Live {
-    /// The stream at `path`, not yet connected.
-    fn new(client: &Client, path: String) -> Self {
+    /// The stream at `path`, of the query `resend` holds, not yet
+    /// connected.
+    fn new(client: &Client, path: String, resend: Resend) -> Self {
         let request = Outgoing::get(path);
         Self {
             client: client.clone(),
@@ -74,6 +77,7 @@ impl Live {
             pending: None,
             start: FirstStart::Unread,
             started: false,
+            resend,
         }
     }
 
@@ -81,8 +85,12 @@ impl Live {
     /// that is not a comment, connecting again after an interruption
     /// until the retry deadline; with where the stream starts
     /// ([`Self::start`]), or the error that says why it has no start.
-    pub(crate) async fn open(client: &Client, path: String) -> (Reader, Start) {
-        let mut live = Self::new(client, path);
+    pub(crate) async fn open(
+        client: &Client,
+        path: String,
+        resend: Resend,
+    ) -> (Reader, StartAfter) {
+        let mut live = Self::new(client, path, resend);
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;
         loop {
@@ -112,7 +120,8 @@ impl Live {
     }
 
     /// The next event, the error that ends the stream, or `None` at its
-    /// end, connecting again after each interruption.
+    /// end, connecting again after each interruption, unless the stream
+    /// has yielded as many events as its limit allows.
     pub(crate) async fn next(&mut self) -> Option<Item> {
         if let Some(item) = self.pending.take() {
             return Some(item);
@@ -124,6 +133,9 @@ impl Live {
                     ControlFlow::Break(item) => return item,
                 },
                 Err(Interruption::Final(error)) => return Some(Err(error)),
+                Err(Interruption::Retry(_)) if self.resend.live_remaining() == Some(0) => {
+                    return None;
+                }
                 Err(Interruption::Retry(_)) => self.wait().await,
             }
         }
@@ -171,9 +183,12 @@ impl Live {
     }
 
     /// A new connection, sending the last `id` received as
-    /// `Last-Event-ID`.
+    /// `Last-Event-ID`, and what remains of the limit as `limit`.
     async fn connect(&mut self) -> Result<Connection, Interruption> {
         self.started = false;
+        if let Some(path) = self.resend.live().map_err(Interruption::Final)? {
+            self.request.path = path;
+        }
         if let Some(id) = self.last_id {
             self.request.headers.insert(
                 HeaderName::from_static("last-event-id"),
@@ -231,36 +246,6 @@ impl Live {
             Frame::OtherControl => ControlFlow::Continue(()),
             Frame::Malformed(problem) => ControlFlow::Break(Some(Err(self.malformed(problem, "")))),
         }
-    }
-
-    /// The event of an event frame: its `id` a sequence above the last
-    /// `id` received, its `event` the event's schema type, and its `data`
-    /// an event object whose sequence is its `id`.
-    fn event(&mut self, id: &str, schema_type: &str, data: &str) -> Item {
-        let seq = parse_id(id)
-            .and_then(|seq| Seq::try_from(seq).ok())
-            .ok_or_else(|| {
-                self.malformed(
-                    format!("an event frame whose id {id:?} is not a sequence"),
-                    data,
-                )
-            })?;
-        if self.last_id.is_some_and(|last| seq.get() <= last) {
-            let problem =
-                format!("an event frame whose id {seq} is not above the last id received");
-            return Err(self.malformed(problem, data));
-        }
-        let event =
-            decode_event(data.as_bytes()).map_err(|problem| self.malformed(problem, data))?;
-        if event.metadata.seq != seq || event.metadata.schema_type != schema_type {
-            let problem = format!(
-                "an event frame whose id {seq} and event {schema_type:?} are not its event's sequence {} and schema type {:?}",
-                event.metadata.seq, event.metadata.schema_type
-            );
-            return Err(self.malformed(problem, data));
-        }
-        self.last_id = Some(seq.get());
-        Ok(stream_event(event))
     }
 
     fn failed(&self, failure: Failure) -> Error {

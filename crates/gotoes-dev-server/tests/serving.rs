@@ -1,8 +1,7 @@
 //! The built binary serves the routes on the loopback address it is given.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 /// How long a read from the binary or its socket may wait: it starts and
@@ -10,42 +9,19 @@ use std::time::Duration;
 /// which nextest reports a test as slow.
 const READ_DEADLINE: Duration = Duration::from_secs(2);
 
-/// Kills the binary when the test ends, whatever its outcome.
-struct Running(Child);
+#[cfg(test)]
+#[path = "support/binary.rs"]
+mod binary;
 
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+use binary::Running;
 
 #[test]
 fn given_a_loopback_address_then_the_binary_answers_an_append() {
-    let child = Command::new(env!("CARGO_BIN_EXE_gotoes-dev-server"))
-        .arg("127.0.0.1:0")
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the binary runs");
-    let mut running = Running(child);
-    let stderr = running.0.stderr.take().expect("standard error");
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stderr).read_line(&mut line);
-        let _ = sender.send(line);
-    });
-    let line = receiver
-        .recv_timeout(READ_DEADLINE)
-        .expect("a line within its deadline");
-    let address = line
-        .trim()
-        .strip_prefix("gotoes-dev-server: listening on http://")
-        .expect("the address it listens on");
+    let (_running, _messages, address) = Running::start(READ_DEADLINE);
     assert!(address.starts_with("127.0.0.1:"), "{address}");
 
     let body = r#"{"aggregate_type": "delivery", "aggregate_id": "delivery-1", "schema_type": "quote_received_v1", "data": {"carrier": "acme"}}"#;
-    let mut socket = TcpStream::connect(address).expect("a connection");
+    let mut socket = TcpStream::connect(&address).expect("a connection");
     socket
         .set_read_timeout(Some(READ_DEADLINE))
         .expect("a deadline");

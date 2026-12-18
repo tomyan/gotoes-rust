@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gotoes::{Health, HealthCondition, HealthReason, HealthState};
 
 use super::inputs::{HealthInputs, Phase, Tracked};
-use crate::reader_error_log::{READER_ERROR_ESCALATION, problem_escalated};
+use crate::reader_failure_log::{READER_ERROR_ESCALATION, problem_escalated};
 use crate::timestamp::Timestamp;
 
 /// How long the sequence directly above the shared reader's watermark

@@ -112,7 +112,7 @@ impl fmt::Display for PrimaryUnavailable {
             "postgresstore: on the store on {}, endpoint {} {case} (down since {}: {}): {}",
             refused.table_name,
             PRIMARY,
-            crate::health::details::rfc3339(refused.down.since.wall),
+            crate::go_time::format_rfc3339(refused.down.since.wall),
             refused.down.cause,
             PRIMARY_UNAVAILABLE,
         )

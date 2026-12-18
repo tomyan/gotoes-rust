@@ -58,6 +58,7 @@ fn given_the_default_then_it_is_a_historical_read_from_the_beginning_with_no_bou
         })
     );
     assert_eq!(options.to_seq, None);
+    assert_eq!(options.limit, None);
     assert_eq!(Start::default(), Start::Beginning);
     assert_eq!(Delivery::default(), options.delivery);
     assert_eq!(
@@ -77,6 +78,7 @@ fn given_each_with_method_then_it_sets_its_field_and_keeps_the_others() {
     });
     let options = QueryOptions::default()
         .with_to_seq(seq(9))
+        .with_limit(latest(5))
         .with_delivery(delivery)
         .with_start(Start::Now);
     assert_eq!(
@@ -85,15 +87,18 @@ fn given_each_with_method_then_it_sets_its_field_and_keeps_the_others() {
             start: Start::Now,
             delivery,
             to_seq: Some(seq(9)),
+            limit: Some(latest(5)),
         }
     );
     let replaced = options
         .with_start(Start::LatestN(latest(4)))
         .with_delivery(Delivery::Live)
-        .with_to_seq(seq(12));
+        .with_to_seq(seq(12))
+        .with_limit(latest(6));
     assert_eq!(replaced.start, Start::LatestN(latest(4)));
     assert_eq!(replaced.delivery, Delivery::Live);
     assert_eq!(replaced.to_seq, Some(seq(12)));
+    assert_eq!(replaced.limit, Some(latest(6)));
 }
 
 #[test]

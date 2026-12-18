@@ -8,6 +8,8 @@
 pub(crate) mod live;
 mod start;
 
+use std::num::NonZeroU32;
+
 use gotoes::{Clock, Event, Filter, Seq, Start};
 use time::OffsetDateTime;
 
@@ -46,6 +48,8 @@ pub(crate) struct Selection {
     /// Each branch's boundary, for a read that starts at the latest event
     /// of a schema type; `None` until resolved.
     pub(crate) boundaries: Option<Vec<Option<Seq>>>,
+    /// The most events the read returns (`QueryOptions::limit`).
+    pub(crate) limit: Option<NonZeroU32>,
 }
 
 /// A historical read in progress. Go: `orderedReader`.
@@ -66,11 +70,15 @@ pub(crate) struct OrderedReader<S, C> {
     /// A row that did not read, met after events that are returned first;
     /// every later batch returns it. Go: `failure`.
     failure: Option<ReadError>,
+    /// How many more events the read returns under its limit; `None` for
+    /// no limit. Not in Go, which has no limit.
+    remaining: Option<u32>,
 }
 
 impl<S, C> OrderedReader<S, C> {
     /// A read of `selection` through `store`.
-    pub(crate) const fn new(store: Store<S, C>, selection: Selection) -> Self {
+    pub(crate) fn new(store: Store<S, C>, selection: Selection) -> Self {
+        let remaining = selection.limit.map(NonZeroU32::get);
         Self {
             store,
             selection,
@@ -80,7 +88,29 @@ impl<S, C> OrderedReader<S, C> {
             anchored: false,
             fill_refusal_warned: false,
             failure: None,
+            remaining,
         }
+    }
+
+    /// Whether the read has returned as many events as its limit allows.
+    pub(crate) const fn at_limit(&self) -> bool {
+        matches!(self.remaining, Some(0))
+    }
+
+    /// Counts `returned` events against the limit.
+    fn count(&mut self, returned: usize) {
+        if let Some(remaining) = &mut self.remaining {
+            let returned = u32::try_from(returned).unwrap_or(u32::MAX);
+            *remaining = remaining.saturating_sub(returned);
+        }
+    }
+
+    /// The rows one query reads: [`READ_BATCH_SIZE`], or what the limit
+    /// leaves when that is fewer, so that the limit is in the SQL.
+    pub(crate) fn batch_size(&self) -> usize {
+        self.remaining
+            .and_then(|remaining| usize::try_from(remaining).ok())
+            .map_or(READ_BATCH_SIZE, |remaining| remaining.min(READ_BATCH_SIZE))
     }
 
     /// The read's time start, which stays a condition of every query.
@@ -97,6 +127,9 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// watermark and its `to_seq`, advancing the watermark as needed; empty
     /// when nothing more is readable. Go: `start` and `nextBatch`.
     pub(crate) async fn next_batch(&mut self) -> Result<Vec<Event>, Error> {
+        if self.at_limit() {
+            return Ok(Vec::new());
+        }
         self.start().await?;
         let limit = self.selection.to_seq.map_or(0, Seq::get);
         loop {
@@ -195,7 +228,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         if let Some(failure) = &self.failure {
             return Err(Error::Read(failure.clone()));
         }
-        if self.position >= upper {
+        if self.position >= upper || self.at_limit() {
             return Ok(Vec::new());
         }
         let query = ReadQuery {
@@ -206,7 +239,9 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             to_seq: Some(upper),
             latest_n: None,
         };
-        let (events, failure) = self.store.read_matching(&query, READ_BATCH_SIZE).await?;
+        let batch_size = self.batch_size();
+        let (events, failure) = self.store.read_matching(&query, batch_size).await?;
+        self.count(events.len());
         if let Some(failure) = failure {
             // Go returns the events before the row, then the failure, at
             // once when no event came before it.
@@ -220,7 +255,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         // read that finds none ends there, as Go's loop does on its next
         // turn.
         self.position = match events.last() {
-            Some(last) if events.len() == READ_BATCH_SIZE => last.metadata.seq.get(),
+            Some(last) if events.len() == batch_size => last.metadata.seq.get(),
             _ => upper,
         };
         Ok(events)

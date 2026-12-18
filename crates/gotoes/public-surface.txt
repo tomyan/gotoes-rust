@@ -661,6 +661,7 @@ src/query_options.rs: pub struct QueryOptions {
 src/query_options.rs: pub start: Start,
 src/query_options.rs: pub delivery: Delivery,
 src/query_options.rs: pub to_seq: Option<Seq>,
+src/query_options.rs: pub limit: Option<NonZeroU32>,
 src/query_options.rs: impl QueryOptions {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn with_start(mut self, start: Start) -> Self {
@@ -668,6 +669,8 @@ src/query_options.rs: #[must_use]
 src/query_options.rs: pub const fn with_delivery(mut self, delivery: Delivery) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub const fn with_to_seq(mut self, to_seq: Seq) -> Self {
+src/query_options.rs: #[must_use]
+src/query_options.rs: pub const fn with_limit(mut self, limit: NonZeroU32) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: #[must_use]

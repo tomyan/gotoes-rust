@@ -60,7 +60,15 @@ impl<C: Clock + 'static> MemoryStore<C> {
             _ => usize::MAX,
         };
         let skip = selected.len().saturating_sub(keep);
-        Ok(selected.into_iter().skip(skip).cloned().collect())
+        let limit = options.limit.map_or(usize::MAX, |limit| {
+            usize::try_from(limit.get()).unwrap_or(usize::MAX)
+        });
+        Ok(selected
+            .into_iter()
+            .skip(skip)
+            .take(limit)
+            .cloned()
+            .collect())
     }
 
     /// The visible event with sequence `seq`, the caller's own copy. Go:

@@ -18,6 +18,8 @@ mod decode_tests;
 #[cfg(test)]
 mod filter_tests;
 #[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
 mod options_tests;
 #[cfg(test)]
 mod table_tests;
@@ -87,7 +89,7 @@ pub struct QueryFilter {
 }
 
 /// The options of a query, as Go's `QueryOptions` holds them, field for
-/// field, less `Stream`: the flat form that [`gotoes::QueryOptions`]'s
+/// field, less `Stream`, and with `limit`: the flat form that [`gotoes::QueryOptions`]'s
 /// `TryFrom` (a historical query) and [`into_live`](Self::into_live) (a
 /// live one) check with Go's rules. The route says whether a query is
 /// live, so no field does.
@@ -135,6 +137,11 @@ pub struct QueryRequestOptions {
     /// Go's `AtLeastSequence`: the read must see at least this sequence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_least_sequence: Option<i64>,
+    /// The most events the query yields, which Go does not have (founder
+    /// decision 87). Any integer is read; the conversion refuses one below
+    /// 1 or above `u32::MAX`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
 }
 
 #[expect(

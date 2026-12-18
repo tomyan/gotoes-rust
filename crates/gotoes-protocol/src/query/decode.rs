@@ -69,6 +69,7 @@ fn wire_options(mut fields: Fields) -> Result<QueryRequestOptions, String> {
             .optional("from_primary", "a boolean")?
             .unwrap_or(false),
         at_least_sequence: fields.optional("at_least_sequence", INTEGER)?,
+        limit: fields.optional("limit", INTEGER)?,
     };
     // The unknown fields are refused before the time is parsed, as
     // `erasure` does in `append.rs`.

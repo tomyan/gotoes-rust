@@ -23,6 +23,16 @@ pub(super) enum Field {
     Strings,
 }
 
+/// A start of a live query that reports no sequence on a store holding
+/// events: [`Fault::StartAtOne`] breaks one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoSequenceStart {
+    Beginning,
+    Time,
+    Interval,
+    LatestOfSchemaType,
+}
+
 /// The one way a [`Faulty`] store breaks the contracts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fault {
@@ -38,6 +48,10 @@ pub(super) enum Fault {
     IgnoreTimeStart,
     /// Queries leave out their upper bound.
     IgnoreToSeq,
+    /// Queries leave out their limit.
+    IgnoreLimit,
+    /// Queries ask for one event more than their limit.
+    LimitAboveByOne,
     /// Each stream yields its first event twice.
     DuplicateFirst,
     /// Each stream yields its second event twice.
@@ -96,6 +110,39 @@ pub(super) enum Fault {
     NamespaceReplaced,
     /// Every event read has the aggregate type `other`.
     AggregateTypeReplaced,
+    /// A stream reports its start one sequence above the store's, and
+    /// sequence 1 for no start.
+    StartAboveByOne,
+    /// A stream reports no start, whatever the store's.
+    StartAlwaysNone,
+    /// A stream that the store refuses to report a start for reports no
+    /// start.
+    StartNeverRefused,
+    /// A stream reports a start above sequence 2 as 2, as a store that
+    /// clamps the start to its newest event would in the suite's case.
+    StartAtMostTwo,
+    /// A stream whose query starts as given reports sequence 1 for no
+    /// start: one fault for each start, so that a case that leaves one
+    /// out is refused (adversary, slice T21, L2b and L2c).
+    StartAtOne(NoSequenceStart),
+    /// A stream that reports no start reports instead the newest sequence
+    /// the store held when the factory's `caught_up` last ran: the
+    /// reader's position, which a case that reports no start must not
+    /// give (adversary, slice T22, L3 and L4).
+    StartAtCaughtUp,
+    /// A stream's refusal to report a start as not started has another
+    /// text than the store's.
+    NotStartedRetold,
+    /// A stream's refusal to report a start as not supported has another
+    /// text than the store's.
+    NotSupportedRetold,
+    /// Every stream refuses to report a start.
+    StartAlwaysRefused,
+    /// A stream's start never comes.
+    StartNeverReturns,
+    /// A stream that the store refused as not started ends in place of
+    /// yielding the refusal.
+    RefusalEndsStream,
     /// A stream yields an error before it ends.
     ErrorAtEnd,
     /// A stream yields an error after its first event, then goes on.
@@ -245,8 +292,11 @@ impl<const BUFFERED: bool, const READER: bool> StoreFactory for Faulty<BUFFERED,
         store
     }
 
-    async fn caught_up(&self, _: &FaultyStore) {
+    async fn caught_up(&self, store: &FaultyStore) {
         assert!(self.fault != Fault::CaughtUpPanics, "caught_up was called");
+        if self.fault == Fault::StartAtCaughtUp {
+            store.caught_up_at(store.highest().await);
+        }
     }
 
     async fn buffer(&self, store: &FaultyStore) -> Buffer {

@@ -1,13 +1,17 @@
 //! The GoToES development server: the routes of `gotoes-server` over a
-//! memory store, with no authorisation, on a loopback address only.
+//! memory store, with no authorisation, on a loopback address unless told
+//! to trust every caller.
 //!
 //! ```text
-//! gotoes-dev-server [ADDRESS]
+//! [GOTOES_DEV_SERVER_TRUST=every-caller] gotoes-dev-server [ADDRESS]
 //! ```
 //!
-//! `ADDRESS` is a socket address on loopback, `127.0.0.1:8080` when it is
-//! not given. Any other address is refused before anything listens, with
-//! exit status 2. The store is started, so that it erases expired events.
+//! `ADDRESS` is a socket address, `127.0.0.1:8080` when it is not given.
+//! An address that is not loopback is refused before anything listens,
+//! with exit status 2, unless `GOTOES_DEV_SERVER_TRUST` is `every-caller`:
+//! then it is listened on, and a warning that no caller is checked is
+//! written to standard error. Any other value of the variable is refused
+//! with exit status 2. The store is started, so that it erases expired events.
 //! A write that waits longer than the default write timeout ends its
 //! connection.
 //!
@@ -62,7 +66,8 @@ const DEADLINES: Deadlines = Deadlines {
 };
 
 fn main() -> ExitCode {
-    let address = match address::listen_address(std::env::args_os().skip(1)) {
+    let trust = std::env::var_os(address::TRUST_VARIABLE);
+    let address = match address::listen_address(std::env::args_os().skip(1), trust) {
         Ok(address) => address,
         Err(refusal) => {
             report(&format!("gotoes-dev-server: {refusal}"));
@@ -135,8 +140,9 @@ fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> 
 }
 
 /// Serves the routes over `store` on `address` until a signal, and waits
-/// up to `deadline` for the requests in progress; a second signal exits at once with
-/// status 1 ([`os_signals`]). The error is the reason serving failed.
+/// up to `deadline` for the requests in progress; a second signal exits at
+/// once with status 1 ([`os_signals`]). The error is the reason serving
+/// failed.
 async fn serve(
     store: &Arc<MemoryStore>,
     address: std::net::SocketAddr,
@@ -149,6 +155,9 @@ async fn serve(
     let signals = os_signals().map_err(|error| format!("cannot listen for signals: {error}"))?;
     // The address bound, which names the port the system chose for port 0.
     let bound = listener.local_addr().unwrap_or(address);
+    if let Some(warning) = address::trust_warning(bound) {
+        report(&format!("gotoes-dev-server: {warning}"));
+    }
     report(&format!("gotoes-dev-server: listening on http://{bound}"));
     let listener = listen(&server, listener);
     serving_result(serve_until_signal(listener, server, signals, deadline).await)

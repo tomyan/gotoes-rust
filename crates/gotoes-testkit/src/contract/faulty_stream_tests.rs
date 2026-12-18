@@ -14,7 +14,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 
 use super::faulty_store_tests::FaultyError;
-use super::faulty_tests::{Dropped, Fault, Field};
+use super::faulty_tests::{Dropped, Fault, Field, NoSequenceStart};
 use crate::ManualClock;
 
 /// How long [`Fault::SlowDelivery`] holds each event: five times the 10 ms
@@ -41,6 +41,11 @@ pub(in crate::contract) struct FaultyStream {
     errored: bool,
     /// The event [`Fault::SlowDelivery`] holds until its sleep ends.
     slow: Option<(StreamEvent, Pin<Box<tokio::time::Sleep>>)>,
+    /// The query's start, for [`Fault::StartAtOne`].
+    start: Option<gotoes::Start>,
+    /// The newest sequence when the factory's `caught_up` last ran, for
+    /// [`Fault::StartAtCaughtUp`].
+    caught_up: Option<gotoes::Seq>,
 }
 
 impl FaultyStream {
@@ -62,7 +67,36 @@ impl FaultyStream {
             dropped,
             errored: false,
             slow: None,
+            start: None,
+            caught_up: None,
         }
+    }
+
+    /// This stream, given the store's newest sequence when the factory's
+    /// `caught_up` last ran.
+    pub(super) const fn caught_up_at(mut self, caught_up: Option<gotoes::Seq>) -> Self {
+        self.caught_up = caught_up;
+        self
+    }
+
+    /// This stream, its query's start `start`.
+    pub(super) fn starting_at(mut self, start: gotoes::Start) -> Self {
+        self.start = Some(start);
+        self
+    }
+
+    /// Whether the query starts as `start` names.
+    const fn starts_as(&self, start: NoSequenceStart) -> bool {
+        matches!(
+            (start, &self.start),
+            (NoSequenceStart::Beginning, Some(gotoes::Start::Beginning))
+                | (NoSequenceStart::Time, Some(gotoes::Start::Time(_)))
+                | (NoSequenceStart::Interval, Some(gotoes::Start::Interval(_)))
+                | (
+                    NoSequenceStart::LatestOfSchemaType,
+                    Some(gotoes::Start::LatestOfSchemaType(_))
+                )
+        )
     }
 
     /// This stream, ended before it yields anything.
@@ -152,14 +186,40 @@ impl FaultyStream {
     }
 }
 
-/// The memory store's start, unaltered by every fault.
+/// The memory store's start, altered only by the faults of the start.
 impl gotoes::LiveStart for FaultyStream {
     type Error = FaultyError;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, FaultyError> {
-        gotoes::LiveStart::start_after(&mut self.inner)
-            .await
-            .map_err(|error| FaultyError::new(error, self.fault))
+        let fault = self.fault;
+        match fault {
+            Fault::StartNeverReturns => std::future::pending().await,
+            Fault::StartAlwaysRefused => {
+                let refused = gotoes_memorystore::Error::StoreClosed;
+                return Err(FaultyError::new(refused, fault));
+            }
+            _ => {}
+        }
+        let start = gotoes::LiveStart::start_after(&mut self.inner).await;
+        let at = |value: i64| Ok(Some(gotoes::Seq::try_from(value).expect("a sequence")));
+        match (fault, start) {
+            (Fault::StartAboveByOne, Ok(start)) => at(start.map_or(1, |seq| seq.get() + 1)),
+            (Fault::StartAtMostTwo, Ok(Some(seq))) if seq.get() > 2 => at(2),
+            (Fault::StartAtOne(start), Ok(None)) if self.starts_as(start) => at(1),
+            (Fault::StartAtCaughtUp, Ok(None)) => Ok(self.caught_up),
+            (Fault::StartAlwaysNone, _) | (Fault::StartNeverRefused, Err(_)) => Ok(None),
+            (Fault::NotStartedRetold, Err(error))
+                if error.kind() == StoreErrorKind::StoreNotStarted =>
+            {
+                Err(FaultyError::new(error, fault).retold())
+            }
+            (Fault::NotSupportedRetold, Err(error))
+                if error.kind() == StoreErrorKind::NotSupported =>
+            {
+                Err(FaultyError::new(error, fault).retold())
+            }
+            (_, start) => start.map_err(|error| FaultyError::new(error, fault)),
+        }
     }
 }
 
@@ -183,6 +243,13 @@ impl Stream for FaultyStream {
                     Some(item) => Poll::Ready(Some(Ok(item))),
                     None => continue,
                 },
+                Poll::Ready(Some(Err(error)))
+                    if this.fault == Fault::RefusalEndsStream
+                        && error.kind() == StoreErrorKind::StoreNotStarted =>
+                {
+                    this.ended = true;
+                    Poll::Ready(None)
+                }
                 Poll::Ready(Some(Err(error)))
                     if this.fault == Fault::StreamsOutliveClose
                         && error.kind() == StoreErrorKind::StreamClosed =>

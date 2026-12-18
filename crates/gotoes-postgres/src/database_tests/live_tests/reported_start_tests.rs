@@ -2,14 +2,17 @@
 //! 77): the position Go's `startLive` resolves, which Go keeps to itself
 //! (`postgresstore/live_start.go`, `ordered_reader.go`). No Go test reads
 //! it; each case below is new, and the comment above it says so.
+//! The cases that are the same on every store (`Now` on an empty store,
+//! `AfterSeq`, the starts that report no start, a store not started, a
+//! historical read) are the kit's `assert_live_start`, which this store's
+//! run of `assert_all_stores` runs (slice T21).
 
 use std::pin::Pin;
 use std::task::{Context, Waker};
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{Delivery, EventStore, HistoricalRead, LiveStart, QueryOptions, Seq, Start};
-use gotoes::{StoreError, StoreErrorKind};
+use gotoes::{EventStore, LiveStart, Seq, Start};
 
 use super::super::proxy_tests::Mode;
 use super::super::read_tests::hold;
@@ -56,28 +59,6 @@ async fn given_the_reader_held_below_the_newest_row_then_a_stream_from_now_repor
     assert_eq!(id_of(&mut stream).await, "held");
     assert_eq!(id_of(&mut stream).await, "newest");
     assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
-}
-
-// New: a stream from now on a table with no event starts before the first sequence.
-#[tokio::test]
-async fn given_an_empty_table_then_a_stream_from_now_reports_no_start() {
-    let table = LiveTable::started().await;
-    let mut stream = table.stream(Vec::new(), Start::Now).await;
-    assert_eq!(start_of(&mut stream).await.expect("a start"), None);
-}
-
-// New: a stream after a sequence starts after it, whether or not the table has reached it.
-#[tokio::test]
-async fn given_a_stream_after_a_sequence_then_it_reports_that_sequence() {
-    let table = LiveTable::started().await;
-    table.append("first").await;
-    for after in [1, 5] {
-        let mut stream = table.stream(Vec::new(), Start::AfterSeq(seq(after))).await;
-        assert_eq!(
-            start_of(&mut stream).await.expect("a start"),
-            Some(seq(after))
-        );
-    }
 }
 
 // New: a stream of the latest n starts one below the first of the at most n latest at or below
@@ -152,30 +133,6 @@ async fn given_the_reader_held_below_the_newest_row_then_a_stream_of_the_latest_
     held.commit().await;
 }
 
-// New: the starts that select by time or schema type, and the first event, start before the
-// first sequence, as Go's resolveStart gives 0 for them.
-#[tokio::test]
-async fn given_a_start_by_time_by_schema_type_or_from_the_first_event_then_it_reports_no_start() {
-    let table = LiveTable::started().await;
-    table.append("first").await;
-    table.append("second").await;
-    table.reader_at(2).await;
-    let starts = [
-        Start::Beginning,
-        Start::Time(time::macros::datetime!(2000-01-01 0:00 UTC)),
-        Start::Interval(Duration::from_mins(1)),
-        Start::LatestOfSchemaType("quote_received_v1".to_owned()),
-    ];
-    for start in starts {
-        let mut stream = table.stream(Vec::new(), start.clone()).await;
-        assert_eq!(
-            start_of(&mut stream).await.expect("a start"),
-            None,
-            "{start:?}"
-        );
-    }
-}
-
 // New: a stream refused at its open gives its refusal; a stream the store closes gives
 // StreamClosed, as its polls do.
 #[tokio::test]
@@ -208,23 +165,6 @@ async fn given_a_store_not_started_or_closed_then_the_stream_gives_the_error_its
         start_of(&mut after).await,
         Err(Error::StoreClosed)
     ));
-}
-
-// New: a historical read has no live start.
-#[tokio::test]
-async fn given_a_historical_read_then_it_gives_not_supported() {
-    let table = LiveTable::started().await;
-    table.append("first").await;
-    let options =
-        QueryOptions::default().with_delivery(Delivery::Historical(HistoricalRead::default()));
-    let mut stream = table.store.query_events(Vec::new(), options).await;
-    let refused = start_of(&mut stream).await.expect_err("not live");
-    assert_eq!(refused.kind(), StoreErrorKind::NotSupported);
-    assert_eq!(
-        refused.to_string(),
-        "the start of a stream that is not live is not supported"
-    );
-    assert_eq!(id_of(&mut stream).await, "first");
 }
 
 // New: a read in progress when the start is asked for is finished first, and its event kept for

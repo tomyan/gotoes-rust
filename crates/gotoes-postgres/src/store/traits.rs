@@ -111,6 +111,7 @@ where
             to_seq: options.to_seq,
             at_least,
             boundaries: None,
+            limit: options.limit,
         };
         if let (Start::LatestOfSchemaType(schema_type), None) = (&selection.start, at_least) {
             let resolved = self
@@ -160,6 +161,7 @@ where
             to_seq: options.to_seq,
             at_least: None,
             boundaries: None,
+            limit: options.limit,
         };
         let bound = match self.open_bound(&reader, &selection.start).await {
             Ok(bound) => bound,

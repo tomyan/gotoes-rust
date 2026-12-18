@@ -1,4 +1,6 @@
-//! The development server's listener.
+//! The development server's listener and the shutdown's last steps: the
+//! result of serving, the deadlines, and closing the store once serving
+//! has ended.
 
 use std::sync::Arc;
 
@@ -68,18 +70,6 @@ fn given_each_way_serving_ends_then_the_serving_result_is_as_the_row_says() {
     );
 }
 
-// New (adversary review of 269a6e3, D3): the deadlines are the default
-// write timeout and 5 s, as their documentation says.
-#[test]
-fn given_the_binary_then_its_deadlines_are_15_s_and_5_s() {
-    assert_eq!(
-        super::REQUESTS_DEADLINE,
-        StreamSettings::DEFAULT_WRITE_TIMEOUT.get()
-    );
-    assert_eq!(super::REQUESTS_DEADLINE, std::time::Duration::from_secs(15));
-    assert_eq!(super::RUNTIME_DEADLINE, std::time::Duration::from_secs(5));
-}
-
 // New (adversary review of 269a6e3, D2): a route still running when
 // serving ends is dropped by the runtime's shutdown, so that nothing holds
 // the store, which is then closed, and the shutdown succeeds.
@@ -103,15 +93,22 @@ fn given_a_route_still_holding_the_store_then_close_after_drops_it_and_closes_th
     ));
 }
 
-// New (slice T20; `reviews/H4/adversary.md` D8): the binary gives the
-// requests in progress 15 s and the runtime's shutdown 5 s.
+// New (adversary review of 269a6e3, D3; slice T20, `reviews/H4/adversary.md`
+// D8): the binary's deadlines are the requests' and the runtime's, the
+// requests' is the default write timeout, and they are 15 s and 5 s, as
+// their documentation says.
 #[test]
-fn given_the_binary_then_requests_get_15_s_and_the_runtime_5_s() {
+fn given_the_binary_then_requests_get_the_default_write_timeout_of_15_s_and_the_runtime_5_s() {
     assert_eq!(
-        super::DEADLINES.requests,
-        std::time::Duration::from_secs(15)
+        (super::DEADLINES.requests, super::DEADLINES.runtime),
+        (super::REQUESTS_DEADLINE, super::RUNTIME_DEADLINE)
     );
-    assert_eq!(super::DEADLINES.runtime, std::time::Duration::from_secs(5));
+    assert_eq!(
+        super::REQUESTS_DEADLINE,
+        StreamSettings::DEFAULT_WRITE_TIMEOUT.get()
+    );
+    assert_eq!(super::REQUESTS_DEADLINE, std::time::Duration::from_secs(15));
+    assert_eq!(super::RUNTIME_DEADLINE, std::time::Duration::from_secs(5));
 }
 
 /// A loopback address with a port no listener holds as this returns.

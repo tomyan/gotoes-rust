@@ -7,10 +7,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use gotoes::{
-    Event, EventBatch, EventParams, EventStore, Filter, HealthReporter, Payload, QueryOptions, Seq,
-};
-use gotoes_memorystore::{Error, MemoryStore, QueryStream};
+use gotoes_memorystore::MemoryStore;
+use gotoes_testkit::ForwardingStore;
 use http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use tokio::time::Instant;
@@ -147,50 +145,13 @@ async fn given_streams_ended_when_a_stream_arrives_then_it_is_200_and_its_body_f
     );
 }
 
-/// A memory store whose live and historical queries never open.
-struct Unopened(MemoryStore);
-
-impl EventStore for Unopened {
-    type Error = Error;
-    type EventStream = QueryStream;
-
-    async fn add_event<P: Payload + Send + 'static>(
-        &self,
-        params: EventParams<P>,
-    ) -> Result<Seq, Error> {
-        self.0.add_event(params).await
-    }
-
-    async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.0.add_event_batch(batch).await
-    }
-
-    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> QueryStream {
-        std::future::pending().await
-    }
-
-    async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.0.event_by_seq(seq).await
-    }
-
-    async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
-        self.0.wait_for_sequence(seq).await
-    }
-}
-
-impl HealthReporter for Unopened {
-    fn health(&self) -> gotoes::Health {
-        self.0.health()
-    }
-}
-
 // New: a stream whose store has not opened its live query at the shutdown
 // is sent its 200 and closed before any frame.
 #[tokio::test]
 async fn given_a_stream_not_yet_open_when_streams_are_ended_then_it_is_200_and_its_body_fails() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&seen);
-    let server = Server::new(Arc::new(Unopened(MemoryStore::new())))
+    let server = Server::new(Arc::new(unopened()))
         .with_observer(move |_, observation| record.lock().unwrap().push(observation));
     let router = server.clone().into_router();
     let opening = tokio::spawn(async move { open_stream(&router).await });
@@ -469,4 +430,11 @@ async fn given_streams_and_waits_ended_twice_then_a_stream_and_a_wait_are_still_
     let path = "/v1/events/wait/1?timeout_ms=60000";
     let answer = send_within(&router, Method::GET, path, "", Duration::from_secs(1)).await;
     answer.error("wait_timeout", StatusCode::REQUEST_TIMEOUT);
+}
+
+/// A memory store (the kit's forwarding store) whose live and historical
+/// queries never open.
+fn unopened() -> ForwardingStore<MemoryStore> {
+    ForwardingStore::new(MemoryStore::new())
+        .with_hold(gotoes_testkit::Method::QueryEvents, std::future::pending)
 }

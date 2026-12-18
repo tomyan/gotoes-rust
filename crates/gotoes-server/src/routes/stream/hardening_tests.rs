@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use super::super::authorised_support_tests::{
     Bearer, Denied, FeedOrigin, OwnEvents, OwnMapped, OwnScope, own,
 };
-use super::support_tests::{FRAME_DEADLINE, Spy, stream_as};
+use super::support_tests::{FRAME_DEADLINE, Spy, Spying, stream_as};
 use crate::{CloseReason, NonZeroDuration, Observation, ObservationKind, Server, StreamSettings};
 
 /// The observations of a server, in order.

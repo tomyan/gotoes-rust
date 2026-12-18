@@ -19,7 +19,7 @@ pub(crate) struct Shutdown {
 }
 
 /// A future that completes once the streams and waits are ended.
-pub(crate) type Ended = Pin<Box<dyn Future<Output = ()> + Send>>;
+pub(crate) type ShutdownSignal = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 impl Shutdown {
     /// A server whose streams and waits are served.
@@ -36,7 +36,7 @@ impl Shutdown {
 
     /// A future that completes once the streams and waits are ended: at
     /// once when they are already.
-    pub(crate) fn ended(&self) -> Ended {
+    pub(crate) fn ended(&self) -> ShutdownSignal {
         let mut receiver = self.ended.subscribe();
         Box::pin(async move {
             // The sender lives as long as the server's shared state, which
@@ -51,7 +51,10 @@ impl Shutdown {
 
 /// The output of `future`, or `None` when `ended` completes first. `future`
 /// is polled first, so an output ready at the same time is kept.
-pub(crate) async fn unless_ended<F: Future>(future: F, mut ended: Ended) -> Option<F::Output> {
+pub(crate) async fn unless_ended<F: Future>(
+    future: F,
+    mut ended: ShutdownSignal,
+) -> Option<F::Output> {
     let mut future = pin!(future);
     poll_fn(|context| {
         if let Poll::Ready(output) = future.as_mut().poll(context) {
@@ -66,12 +69,12 @@ pub(crate) async fn unless_ended<F: Future>(future: F, mut ended: Ended) -> Opti
 /// `hyper` closes the connection with no final frame, whatever its
 /// keep-alive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StreamEnded;
+pub(crate) struct EndedByShutdown;
 
-impl fmt::Display for StreamEnded {
+impl fmt::Display for EndedByShutdown {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("the server ended the stream as it shuts down")
     }
 }
 
-impl std::error::Error for StreamEnded {}
+impl std::error::Error for EndedByShutdown {}

@@ -324,6 +324,13 @@ refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores:
 refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);
 kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
 
+// The limit cases (slice Q1) and the live start suite (slice T21), each
+// in a file of its own.
+#[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
+mod live_start_tests;
+
 /// The case named in the failure of [`super::assert_all_stores`] on a
 /// store under `fault`.
 fn all_stores_failure(fault: Fault) -> String {
@@ -343,6 +350,18 @@ fn all_stores_runs_each_case() {
         (Fault::WaitReturns, "TestWaitForSequence"),
         (Fault::LiveAsHistorical, "TestStreaming"),
         (Fault::RefuseUnnamed, "TestExample_NewStyle"),
+        (
+            Fault::StartAboveByOne,
+            "from now on an empty store reports no start",
+        ),
+        (
+            Fault::StartAlwaysNone,
+            "after a sequence reports that sequence",
+        ),
+        (
+            Fault::StartNeverRefused,
+            "a store not started gives its refusal",
+        ),
     ];
     for (fault, case) in cases {
         let failure = all_stores_failure(fault);

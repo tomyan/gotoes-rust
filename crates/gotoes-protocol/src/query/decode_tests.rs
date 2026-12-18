@@ -49,7 +49,7 @@ fn given_every_option_then_each_is_read() {
         r#"{"options": {"since_sequence": -4, "from_time": "2026-12-05T09:00:00+02:00",
             "from_interval_ms": 1500, "from_now": true,
             "from_latest_schema_type": "quote_received_v1", "latest_n": 3,
-            "to_sequence": 9, "from_primary": true, "at_least_sequence": 0}}"#,
+            "to_sequence": 9, "from_primary": true, "at_least_sequence": 0, "limit": 5}}"#,
     )
     .unwrap();
     assert_eq!(
@@ -64,6 +64,7 @@ fn given_every_option_then_each_is_read() {
             to_sequence: Some(9),
             from_primary: true,
             at_least_sequence: Some(0),
+            limit: Some(5),
         }
     );
     assert!(request.filters.is_empty());
@@ -83,7 +84,8 @@ fn given_absent_or_null_fields_then_they_are_absent() {
             "aggregate_type": null, "aggregate_ids": null}],
             "options": {"since_sequence": null, "from_time": null, "from_interval_ms": null,
             "from_now": null, "from_latest_schema_type": null, "latest_n": null,
-            "to_sequence": null, "from_primary": null, "at_least_sequence": null}}"#,
+            "to_sequence": null, "from_primary": null, "at_least_sequence": null,
+            "limit": null}}"#,
     )
     .unwrap();
     assert_eq!(nulls.filters, [QueryFilter::default()]);

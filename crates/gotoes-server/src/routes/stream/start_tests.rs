@@ -10,7 +10,7 @@ use http::StatusCode;
 use serde::Serialize;
 
 use super::super::support_tests::seq;
-use super::support_tests::{Spy, router, stream};
+use super::support_tests::{Spy, Spying, router, stream};
 use crate::StreamSettings;
 
 /// A delivery booked, an event of a second schema type.
@@ -159,10 +159,10 @@ async fn given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_
     let spy = Spy::started();
     spy.quote("owner-a", "acme").await;
     let booked = EventParams::new("delivery", "delivery-1", Booked { carrier: "acme" });
-    spy.store.add_event(booked).await.unwrap();
+    spy.store().add_event(booked).await.unwrap();
     spy.quote("owner-a", "north").await;
     let booked = EventParams::new("delivery", "delivery-1", Booked { carrier: "north" });
-    spy.store.add_event(booked).await.unwrap();
+    spy.store().add_event(booked).await.unwrap();
 
     let query = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
     let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
@@ -232,7 +232,7 @@ async fn given_a_start_the_store_cannot_report_then_gotoes_error_is_sent_in_plac
     ];
     for query in queries {
         let spy = Spy::started();
-        spy.store.close();
+        spy.store().close();
         let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
 
         assert_eq!(opened.status, StatusCode::OK, "{query}");

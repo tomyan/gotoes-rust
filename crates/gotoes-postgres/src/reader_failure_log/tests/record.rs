@@ -10,8 +10,8 @@ use std::time::Duration;
 use gotoes::Seq;
 use time::OffsetDateTime;
 
-use crate::reader_error_log::{default_log_level, default_log_message};
 use crate::reader_failure::go_age;
+use crate::reader_failure_log::{default_log_level, default_log_message};
 use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
 
 /// The value of one attribute of a log record.

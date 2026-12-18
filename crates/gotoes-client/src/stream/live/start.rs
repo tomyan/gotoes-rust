@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 
 use gotoes::Seq;
 
-use super::{Live, Reader, Start, Step};
+use super::{Live, Reader, StartAfter, Step};
 use crate::reconnect_waits::FIRST_WAIT;
 
 /// The first start frame a live stream received.
@@ -20,7 +20,7 @@ pub(super) enum FirstStart {
 
 impl Live {
     /// The reader of the opened stream, and where it starts.
-    pub(super) fn opened(self) -> (Reader, Start) {
+    pub(super) fn opened(self) -> (Reader, StartAfter) {
         let start = self.start();
         (Reader::Live(Box::new(self)), start)
     }
@@ -32,7 +32,7 @@ impl Live {
     /// them (founder decision 83), so the last arm is reached by no
     /// response; it keeps the start an error whenever no start frame was
     /// read.
-    fn start(&self) -> Start {
+    fn start(&self) -> StartAfter {
         match (self.start, &self.pending) {
             (FirstStart::Read(id), _) => Ok(id.and_then(|id| Seq::try_from(id).ok())),
             (FirstStart::Unread, Some(Err(error))) => Err(error.clone()),

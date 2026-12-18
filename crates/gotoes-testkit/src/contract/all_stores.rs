@@ -15,8 +15,10 @@ mod streamed;
 use payloads::{CustomerCreated, ExampleEvent, OrderCreated, test_event};
 pub(super) use streamed::streamed;
 
+use super::limit::limit;
+use super::live_start::assert_live_start;
 use super::support::{append, named, read_events};
-use crate::{ManualClock, StoreFactory};
+use crate::{LifecycleFactory, ManualClock, StoreFactory};
 
 /// Go's `TestStreaming` reads for at most 2 s: the deadline of its reading
 /// as a whole, and of each read of a historical stream. Go's wait for an
@@ -30,7 +32,12 @@ const LATER_WAIT: Duration = Duration::from_millis(100);
 
 /// Runs Go's tests of every store, each on a new store from `factory`.
 /// Go: the tests of `internal/testutil/eventstore_test.go` and
-/// `TestExample_NewStyle`, which Go runs with `testutil.RunWithAllStores`.
+/// `TestExample_NewStyle`, which Go runs with `testutil.RunWithAllStores`;
+/// then the cases of the query option `limit`, which Go does not have
+/// (founder decision 87).
+/// Then runs [`assert_live_start`](crate::assert_live_start), whose case
+/// of a store not started is why `factory` is a [`LifecycleFactory`]
+/// (founder decision 85).
 ///
 /// Runs on either flavour of the Tokio runtime: the one case with a writer
 /// beside its reader (`TestStreaming`) spawns the writer, which runs while
@@ -39,7 +46,14 @@ const LATER_WAIT: Duration = Duration::from_millis(100);
 /// # Panics
 ///
 /// When a store breaks a case; the panic names the case.
-pub async fn assert_all_stores<F: StoreFactory>(factory: &F) {
+pub async fn assert_all_stores<F: LifecycleFactory>(factory: &F) {
+    go_tests(factory).await;
+    limit(factory).await;
+    assert_live_start(factory).await;
+}
+
+/// Go's seven tests of every store, in turn.
+async fn go_tests<F: StoreFactory>(factory: &F) {
     two_appends(factory).await;
     identical_retry(factory).await;
     namespace_query(factory).await;

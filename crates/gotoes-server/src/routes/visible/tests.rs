@@ -6,17 +6,14 @@ use std::pin::pin;
 use std::sync::Arc;
 
 use futures_core::Stream;
-use gotoes::{Event, IdempotencyConflictReason, StoreError, StoreErrorKind, StreamEvent};
+use gotoes::{EventMetadata, IdempotencyConflictReason, StoreError, StoreErrorKind, StreamEvent};
+use gotoes_authorise::filter_map_fn;
+use serde_json::value::RawValue;
 
-use super::{FilterMapFailure, Served, Visible};
-use crate::authorisation::{BoxError, BoxFuture, FilterMap};
+use super::{Served, Visible};
+use crate::authorisation::{FilterMap, scoped};
 use crate::routes::error_body_tests::Refused;
 use crate::routes::scripted_tests::{Items, stream_event};
-
-/// Leaves out even sequences, fails at `fail`, and keeps the rest.
-struct Odd {
-    fail: i64,
-}
 
 #[derive(Debug)]
 struct Unreadable;
@@ -29,18 +26,22 @@ impl std::fmt::Display for Unreadable {
 
 impl std::error::Error for Unreadable {}
 
-impl FilterMap for Odd {
-    fn apply(&self, event: Event) -> BoxFuture<Result<Option<Event>, BoxError>> {
-        let seq = event.metadata.seq.get();
-        let fail = self.fail;
-        Box::pin(async move {
-            tokio::task::yield_now().await;
-            if seq == fail {
-                return Err(Box::new(Unreadable) as BoxError);
+/// A scope's filter/map, as the read routes apply it: leaves out even
+/// sequences, fails at `fail`, and keeps the rest.
+fn odd(fail: i64) -> Arc<dyn FilterMap> {
+    let filter_map = filter_map_fn(
+        move |_: &String, metadata: &EventMetadata, data: Box<RawValue>| {
+            let seq = metadata.seq.get();
+            async move {
+                tokio::task::yield_now().await;
+                if seq == fail {
+                    return Err(Unreadable);
+                }
+                Ok((seq % 2 == 1).then_some(data))
             }
-            Ok((seq % 2 == 1).then_some(event))
-        })
-    }
+        },
+    );
+    scoped(filter_map, Arc::new("carrier:north".to_owned()))
 }
 
 fn items(seqs: &[i64], last: Option<Refused>) -> Items {
@@ -81,7 +82,7 @@ async fn given_no_filter_map_then_the_stores_items_pass_through() {
 
 #[tokio::test]
 async fn given_a_filter_map_then_left_out_events_are_skipped_and_its_first_error_ends_the_stream() {
-    let filter_map: Arc<dyn FilterMap> = Arc::new(Odd { fail: 5 });
+    let filter_map = odd(5);
     let (seqs, error) = read(Visible::new(
         items(&[1, 2, 3, 4, 5, 7], None),
         Some(Arc::clone(&filter_map)),
@@ -118,9 +119,15 @@ fn given_a_stores_error_as_a_served_error_then_its_kind_and_details_pass_through
     assert_eq!(served.batch_position(), Some(2));
 }
 
-#[test]
-fn given_a_filter_maps_failure_as_a_served_error_then_its_kind_is_other_with_no_details() {
-    let failed: Served<Refused> = Served::FilterMap(FilterMapFailure(Box::new(Unreadable)));
+#[tokio::test]
+async fn given_a_filter_maps_failure_as_a_served_error_then_its_kind_is_other_with_no_details() {
+    let mut events = pin!(Visible::new(items(&[1], None), Some(odd(1))));
+    let item = poll_fn(|context| events.as_mut().poll_next(context)).await;
+    let failed: Served<Refused> = item.expect("an item").expect_err("the failure");
+    assert_eq!(
+        failed.to_string(),
+        "event filter/map failed: the quote cannot be read"
+    );
     assert_eq!(failed.kind(), StoreErrorKind::Other);
     assert_eq!(failed.existing_seq(), None);
     assert_eq!(failed.conflict_reason(), None);

@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 use super::tests::record::{LogValue, default_log_record};
-use crate::reader_error_log::{
-    ERASURE_OVERDUE_ALERT, LogLevel, READER_ERROR_ESCALATION, default_log_level,
-};
 use crate::reader_failure::golden_tests::{
     Attribute, LevelCase, NOT_DUE, after, cause, golden, instant_of, moment, nanoseconds, next,
     report, since, step_with, watermark,
+};
+use crate::reader_failure_log::{
+    ERASURE_OVERDUE_ALERT, LogLevel, READER_ERROR_ESCALATION, default_log_level,
 };
 use crate::table_name::tests::table_name;
 use crate::{Next, ReaderFailure, ReaderStep};

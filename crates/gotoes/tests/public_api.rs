@@ -198,8 +198,10 @@ fn given_only_public_items_then_query_options_are_built_and_resolved() {
     let options = QueryOptions::default()
         .with_start(Start::Interval(Duration::from_mins(1)))
         .with_delivery(Delivery::Historical(read))
-        .with_to_seq(to_seq);
+        .with_to_seq(to_seq)
+        .with_limit(NonZeroU32::new(3).expect("3 is not zero"));
     assert_eq!(options.at_least_target(), Some(to_seq));
+    assert_eq!(options.limit.map(NonZeroU32::get), Some(3));
     let resolved = options.resolve_time_start(OffsetDateTime::UNIX_EPOCH);
     assert_eq!(
         resolved.start,
@@ -209,6 +211,7 @@ fn given_only_public_items_then_query_options_are_built_and_resolved() {
     assigned.start = Start::Now;
     assigned.delivery = Delivery::Live;
     assigned.to_seq = None;
+    assigned.limit = None;
     assert_eq!(assigned.at_least_target(), None);
 }
 
@@ -303,6 +306,7 @@ fn given_the_default_query_options_then_they_read_from_the_beginning_with_no_bou
         Delivery::Historical(HistoricalRead::default())
     );
     assert_eq!(options.to_seq, None);
+    assert_eq!(options.limit, None);
     assert_eq!(Start::default(), Start::Beginning);
     assert_eq!(Delivery::default(), options.delivery);
 }

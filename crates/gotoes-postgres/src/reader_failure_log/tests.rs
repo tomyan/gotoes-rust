@@ -12,11 +12,11 @@ use time::macros::datetime;
 
 use record::{LogRecord, LogValue, default_log_record};
 
-use crate::reader_error_log::{
+use crate::reader_failure::golden_tests::{NOT_DUE, cause, instant_of, watermark};
+use crate::reader_failure_log::{
     ERASURE_OVERDUE_ALERT, READER_ERROR_ESCALATION, default_log_level, erasure_overdue_alerting,
     problem_escalated,
 };
-use crate::reader_failure::golden_tests::{NOT_DUE, cause, instant_of, watermark};
 use crate::table_name::tests::table_name;
 use crate::{ErasureOverdue, ErasureReport, LogLevel, Next, ReaderFailure, ReaderStep};
 

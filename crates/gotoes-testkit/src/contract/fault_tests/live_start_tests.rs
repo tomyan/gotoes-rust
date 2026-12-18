@@ -1,0 +1,90 @@
+//! The live start suite's own tests (slice T21): each case refuses a
+//! store that breaks it, and the suite keeps the memory store. Not in Go.
+
+use std::time::{Duration, Instant};
+
+use super::super::faulty_tests::{Fault, NoSequenceStart};
+use super::super::live_start;
+use super::{Plain, failure};
+
+refused!(from_now_on_an_empty_store_refuses_a_start_reported: Plain(Fault::StartAboveByOne), live_start::from_now_on_an_empty_store);
+refused!(from_now_on_an_empty_store_refuses_no_delivery: Plain(Fault::StopAfter(0)), live_start::from_now_on_an_empty_store);
+refused!(after_a_sequence_refuses_another_sequence: Plain(Fault::StartAboveByOne), live_start::after_a_sequence);
+refused!(after_a_sequence_refuses_no_start: Plain(Fault::StartAlwaysNone), live_start::after_a_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_reported: Plain(Fault::StartAboveByOne), live_start::starts_with_no_sequence);
+refused!(not_started_refuses_a_start_reported: Plain(Fault::StartNeverRefused), live_start::not_started);
+refused!(not_started_refuses_another_kind: Plain(Fault::ErrorsAsOther), live_start::not_started);
+refused!(historical_refuses_a_start_reported: Plain(Fault::StartNeverRefused), live_start::historical);
+refused!(historical_refuses_another_kind: Plain(Fault::ErrorsAsOther), live_start::historical);
+refused!(historical_refuses_no_delivery: Plain(Fault::StopAfter(0)), live_start::historical);
+kept!(live_start_keeps_the_memory_store: Plain(Fault::Nothing), crate::assert_live_start);
+refused!(after_a_sequence_refuses_a_start_clamped_to_the_newest: Plain(Fault::StartAtMostTwo), live_start::after_a_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_time: Plain(Fault::StartAtOne(NoSequenceStart::Time)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_from_the_beginning: Plain(Fault::StartAtOne(NoSequenceStart::Beginning)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_interval: Plain(Fault::StartAtOne(NoSequenceStart::Interval)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_a_start_by_schema_type: Plain(Fault::StartAtOne(NoSequenceStart::LatestOfSchemaType)), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPanics), live_start::starts_with_no_sequence);
+refused!(starts_with_no_sequence_refuses_the_readers_position: Plain(Fault::StartAtCaughtUp), live_start::starts_with_no_sequence);
+refused!(not_started_refuses_a_start_with_another_text: Plain(Fault::NotStartedRetold), live_start::not_started);
+refused!(not_started_refuses_a_refusal_that_is_not_polled: Plain(Fault::RefusalEndsStream), live_start::not_started);
+refused!(historical_refuses_another_text: Plain(Fault::NotSupportedRetold), live_start::historical);
+refused!(from_now_on_an_empty_store_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::from_now_on_an_empty_store);
+refused!(after_a_sequence_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::after_a_sequence);
+refused!(starts_with_no_sequence_refuses_a_refused_start: Plain(Fault::StartAlwaysRefused), live_start::starts_with_no_sequence);
+
+// The suite runs each case, which its failure names.
+#[test]
+fn live_start_runs_each_case() {
+    let cases = [
+        (
+            Fault::StartAboveByOne,
+            "from now on an empty store reports no start",
+        ),
+        (
+            Fault::StartAtMostTwo,
+            "after a sequence reports that sequence",
+        ),
+        (
+            Fault::StartAtOne(NoSequenceStart::Interval),
+            "a start by time, by schema type or from the first event reports no start",
+        ),
+        (
+            Fault::RefusalEndsStream,
+            "a store not started gives its refusal",
+        ),
+        (
+            Fault::NotSupportedRetold,
+            "a historical stream gives NotSupported",
+        ),
+    ];
+    for (fault, case) in cases {
+        let failure = failure(Plain::new(fault), |factory| {
+            Box::pin(crate::assert_live_start(factory))
+        });
+        let failure = failure.expect("the suite failed");
+        assert!(
+            failure.starts_with(&format!("contract case failed: {case}: ")),
+            "under {fault:?}: {failure}"
+        );
+    }
+}
+
+/// How long a case may take to fail on a start that never comes: its
+/// deadline for a start is 5 s, and nextest stops a test at 10 s. Chosen
+/// between the two, so a case that waits for nextest fails this test.
+const NEVER_STARTED_BOUND: Duration = Duration::from_secs(8);
+
+// A start that never comes fails the case at its deadline.
+#[test]
+fn from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline() {
+    let began = Instant::now();
+
+    let failure = failure(Plain::new(Fault::StartNeverReturns), |factory| {
+        Box::pin(live_start::from_now_on_an_empty_store(factory))
+    });
+
+    let failure = failure.expect("the case failed");
+    assert!(failure.contains("no start reported within 5s"), "{failure}");
+    let took = began.elapsed();
+    assert!(took < NEVER_STARTED_BOUND, "took {took:?}");
+}

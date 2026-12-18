@@ -9,7 +9,7 @@ use super::{FIRST, at, failure, just_before, only_reason, reason, summary};
 use crate::ReaderStep;
 use crate::health::HealthTracker;
 use crate::health::inputs::{ProblemKind, WriteSource};
-use crate::reader_error_log::READER_ERROR_ESCALATION;
+use crate::reader_failure_log::READER_ERROR_ESCALATION;
 
 /// A started tracker built and started at `FIRST`.
 fn started() -> HealthTracker {

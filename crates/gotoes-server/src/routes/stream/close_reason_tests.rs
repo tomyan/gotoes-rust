@@ -12,7 +12,7 @@ use http::StatusCode;
 
 use super::super::authorised_support_tests::{Bearer, FeedOrigin, OwnEvents, OwnScope};
 use super::super::scripted_tests::{refused, store, stream_event};
-use super::support_tests::{Spy, stream, stream_as};
+use super::support_tests::{Spy, Spying, stream, stream_as};
 use crate::{CloseReason, NonZeroDuration, Observation, RequestLimits, Server, StreamSettings};
 
 /// The observations of a server, in order.

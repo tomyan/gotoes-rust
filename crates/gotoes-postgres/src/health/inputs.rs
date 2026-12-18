@@ -10,7 +10,7 @@ pub(crate) use super::conditions::{Hole, Lag};
 use super::details::{erasure_overdue, first_failure, sqlstate_of};
 use super::endpoint::EndpointDown;
 use crate::error_class::{ErrorFacts, is_write_refusal};
-use crate::reader_error_log::erasure_overdue_alerting;
+use crate::reader_failure_log::erasure_overdue_alerting;
 use crate::timestamp::Timestamp;
 use crate::{ReaderFailure, ReaderStep};
 

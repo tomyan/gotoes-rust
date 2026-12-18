@@ -20,7 +20,7 @@ src/clock.rs: pub struct ManualSleep {
 src/clock.rs: impl fmt::Debug for ManualSleep {
 src/clock.rs: impl Future for ManualSleep {
 src/clock.rs: impl Drop for ManualSleep {
-src/contract/all_stores.rs: pub async fn assert_all_stores<F: StoreFactory>(factory: &F) {
+src/contract/all_stores.rs: pub async fn assert_all_stores<F: LifecycleFactory>(factory: &F) {
 src/contract/appends.rs: pub async fn assert_time_erasure<F: StoreFactory>(factory: &F) {
 src/contract/appends.rs: pub async fn assert_reserved_keys<F>(factory: &F)
 src/contract/appends.rs: where
@@ -36,6 +36,7 @@ src/contract/behind.rs: pub const BEHIND_CONSUMER_BOUND_BYTES: usize = 64 * 1024
 src/contract/behind.rs: pub async fn assert_behind_consumer<F: StoreFactory>(factory: &F) {
 src/contract/latest_schema.rs: pub async fn assert_latest_schema_type<F: StoreFactory>(factory: &F) {
 src/contract/lifecycle.rs: pub async fn assert_store_lifecycle<F: LifecycleFactory>(factory: &F) {
+src/contract/live_start.rs: pub async fn assert_live_start<F: LifecycleFactory>(factory: &F) {
 src/contract/ordering.rs: pub async fn assert_stream_ordering<F: StoreFactory>(factory: &F) {
 src/contract/seq_ref.rs: pub async fn assert_seq_ref_encoding<F: StoreFactory>(factory: &F) {
 src/contract/start_position.rs: pub async fn assert_start_position<F: StoreFactory>(factory: &F) {
@@ -44,6 +45,7 @@ src/contract.rs: pub use appends::{assert_reserved_keys, assert_snapshot_append,
 src/contract.rs: pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
 src/contract.rs: pub use latest_schema::assert_latest_schema_type;
 src/contract.rs: pub use lifecycle::assert_store_lifecycle;
+src/contract.rs: pub use live_start::assert_live_start;
 src/contract.rs: pub use ordering::assert_stream_ordering;
 src/contract.rs: pub use seq_ref::assert_seq_ref_encoding;
 src/contract.rs: pub use start_position::assert_start_position;
@@ -68,17 +70,92 @@ src/factory.rs: type StartError: Display;
 src/factory.rs: fn unstarted(&self, clock: ManualClock) -> impl Future<Output = Self::Store>;
 src/factory.rs: fn start(&self, store: &Self::Store) -> impl Future<Output = Result<(), Self::StartError>>;
 src/factory.rs: fn close(&self, store: &Self::Store) -> impl Future<Output = ()>;
+src/forwarding/call.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/forwarding/call.rs: #[non_exhaustive]
+src/forwarding/call.rs: pub enum Call {
+src/forwarding/call.rs: AddEvent,
+src/forwarding/call.rs: AddEventBatch,
+src/forwarding/call.rs: QueryEvents {
+src/forwarding/call.rs: filters: Vec<Filter>,
+src/forwarding/call.rs: options: QueryOptions,
+src/forwarding/call.rs: },
+src/forwarding/call.rs: EventBySeq(Seq),
+src/forwarding/call.rs: WaitForSequence(Seq),
+src/forwarding/call.rs: impl Call {
+src/forwarding/call.rs: #[must_use]
+src/forwarding/call.rs: pub fn method(&self) -> Method {
+src/forwarding/call.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/forwarding/call.rs: #[non_exhaustive]
+src/forwarding/call.rs: pub enum Method {
+src/forwarding/call.rs: AddEvent,
+src/forwarding/call.rs: AddEventBatch,
+src/forwarding/call.rs: QueryEvents,
+src/forwarding/call.rs: EventBySeq,
+src/forwarding/call.rs: WaitForSequence,
+src/forwarding/store.rs: impl<S> EventStore for ForwardingStore<S>
+src/forwarding/store.rs: where
+src/forwarding/store.rs: S: EventStore,
+src/forwarding/store.rs: S::EventStream: Unpin,
+src/forwarding/store.rs: {
+src/forwarding/stream.rs: #[must_use = "streams do nothing unless polled"]
+src/forwarding/stream.rs: pub struct ForwardedStream<St, E> {
+src/forwarding/stream.rs: impl<St, E> ForwardedStream<St, E> {
+src/forwarding/stream.rs: impl<St, E> Stream for ForwardedStream<St, E>
+src/forwarding/stream.rs: where
+src/forwarding/stream.rs: St: Stream<Item = Result<StreamEvent, E>> + Unpin,
+src/forwarding/stream.rs: {
+src/forwarding/stream.rs: impl<St, E> FusedStream for ForwardedStream<St, E>
+src/forwarding/stream.rs: where
+src/forwarding/stream.rs: St: FusedStream<Item = Result<StreamEvent, E>> + Unpin,
+src/forwarding/stream.rs: {
+src/forwarding/stream.rs: impl<St, E> LiveStart for ForwardedStream<St, E>
+src/forwarding/stream.rs: where
+src/forwarding/stream.rs: St: LiveStart<Error = E> + Send,
+src/forwarding/stream.rs: E: Send,
+src/forwarding/stream.rs: {
+src/forwarding/stream.rs: impl<St: fmt::Debug, E> fmt::Debug for ForwardedStream<St, E> {
+src/forwarding/stream.rs: impl<St, E> Drop for ForwardedStream<St, E> {
+src/forwarding.rs: pub use call::{Call, Method};
+src/forwarding.rs: pub use stream::ForwardedStream;
+src/forwarding.rs: pub struct ForwardingStore<S: EventStore> {
+src/forwarding.rs: impl<S: EventStore> ForwardingStore<S> {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn new(store: S) -> Self {
+src/forwarding.rs: pub fn store(&self) -> &S {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn with_hold<H, F>(mut self, method: Method, hold: H) -> Self
+src/forwarding.rs: where
+src/forwarding.rs: H: Fn() -> F + Send + Sync + 'static,
+src/forwarding.rs: F: Future<Output = ()> + Send + 'static,
+src/forwarding.rs: {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn with_refusal(self, method: Method, error: S::Error) -> Self
+src/forwarding.rs: where
+src/forwarding.rs: S::Error: Clone,
+src/forwarding.rs: {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn calls(&self) -> Vec<Call> {
+src/forwarding.rs: pub async fn called_within(&self, method: Method, count: usize, within: Duration) {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn streams_dropped(&self) -> usize {
+src/forwarding.rs: impl<S: EventStore + HealthReporter> ForwardingStore<S> {
+src/forwarding.rs: #[must_use]
+src/forwarding.rs: pub fn with_health(mut self, health: Health) -> Self {
+src/forwarding.rs: impl<S: EventStore + HealthReporter> HealthReporter for ForwardingStore<S> {
+src/forwarding.rs: impl<S: EventStore + Default> Default for ForwardingStore<S> {
+src/forwarding.rs: impl<S: EventStore + fmt::Debug> fmt::Debug for ForwardingStore<S> {
 src/helpers.rs: #[must_use]
 src/helpers.rs: pub fn seq(value: i64) -> Seq {
 src/helpers.rs: pub fn assert_value_type<T: Clone + Debug + PartialEq + Eq + Send + Sync + 'static>() {}
 src/lib.rs: pub use clock::{ManualClock, ManualSleep};
 src/lib.rs: pub use contract::{
 src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
-src/lib.rs: assert_latest_schema_type, assert_reserved_keys, assert_seq_ref_encoding,
+src/lib.rs: assert_latest_schema_type, assert_live_start, assert_reserved_keys, assert_seq_ref_encoding,
 src/lib.rs: assert_snapshot_append, assert_start_position, assert_store_lifecycle, assert_stream_ordering,
 src/lib.rs: assert_time_erasure,
 src/lib.rs: };
 src/lib.rs: pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
+src/lib.rs: pub use forwarding::{Call, ForwardedStream, ForwardingStore, Method};
 src/lib.rs: pub use helpers::{assert_value_type, seq};
 src/lib.rs: pub use next_within::{NextWithin, next_within};
 src/next_within.rs: #[track_caller]

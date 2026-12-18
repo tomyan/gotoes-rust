@@ -70,6 +70,9 @@ pub(crate) struct LiveRead<C> {
     /// The sequence the stream reports it starts after: Go's cursor, which
     /// for an `AfterSeq` or `LatestN` start is not the position.
     start: Option<Seq>,
+    /// How many more events the stream yields before it ends, under the
+    /// query's limit; `None` for no limit.
+    remaining: Option<u32>,
 }
 
 impl<C: Clock + 'static> MemoryStore<C> {
@@ -111,6 +114,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
             position,
             opened_at: state.highest,
             start,
+            remaining: options.limit.map(std::num::NonZeroU32::get),
         })
     }
 }
@@ -177,12 +181,26 @@ impl Subscription {
 }
 
 impl<C: Clock> LiveRead<C> {
-    /// The next event, the refusal of a closed stream, or a wait. Go:
-    /// `liveEventStream.Next`.
+    /// The next event, the refusal of a closed stream, a wait, or `None`
+    /// once the stream has yielded as many events as its limit allows. Go:
+    /// `liveEventStream.Next`, less the limit, which Go does not have.
     pub(crate) fn poll_next(
         &mut self,
         context: &mut Context<'_>,
-    ) -> Poll<Result<StreamEvent, Error>> {
+    ) -> Poll<Option<Result<StreamEvent, Error>>> {
+        if self.remaining == Some(0) {
+            return Poll::Ready(None);
+        }
+        self.poll_event(context).map(|item| {
+            if item.is_ok() {
+                self.remaining = self.remaining.map(|remaining| remaining.saturating_sub(1));
+            }
+            Some(item)
+        })
+    }
+
+    /// The next event, the refusal of a closed stream, or a wait.
+    fn poll_event(&mut self, context: &mut Context<'_>) -> Poll<Result<StreamEvent, Error>> {
         // The waker is kept before the checks, so that a close or an
         // append after them wakes this poll's task.
         self.subscription.wait_with(context.waker());

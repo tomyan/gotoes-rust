@@ -11,6 +11,8 @@
 //!   (and [`LifecycleFactory`]) for the store and await each suite.
 //!   [`assert_all_stores`] runs the tests Go runs on every store
 //!   (`RunWithAllStores`).
+//! - [`ForwardingStore`], a store for tests that forwards to another and
+//!   changes one answer.
 //! - [`seq`], [`assert_value_type`] and [`next_within`], which the tests
 //!   of several crates use.
 //!
@@ -25,16 +27,18 @@
 mod clock;
 mod contract;
 mod factory;
+mod forwarding;
 mod helpers;
 mod next_within;
 
 pub use clock::{ManualClock, ManualSleep};
 pub use contract::{
     BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
-    assert_latest_schema_type, assert_reserved_keys, assert_seq_ref_encoding,
+    assert_latest_schema_type, assert_live_start, assert_reserved_keys, assert_seq_ref_encoding,
     assert_snapshot_append, assert_start_position, assert_store_lifecycle, assert_stream_ordering,
     assert_time_erasure,
 };
 pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
+pub use forwarding::{Call, ForwardedStream, ForwardingStore, Method};
 pub use helpers::{assert_value_type, seq};
 pub use next_within::{NextWithin, next_within};

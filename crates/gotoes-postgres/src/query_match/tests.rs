@@ -126,6 +126,7 @@ fn selection(filters: Vec<Filter>, start: Start, to_seq: Option<Seq>) -> Selecti
         to_seq,
         at_least: None,
         boundaries: None,
+        limit: None,
     }
 }
 

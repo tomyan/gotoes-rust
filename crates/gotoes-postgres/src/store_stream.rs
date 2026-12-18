@@ -154,6 +154,9 @@ where
                 ControlFlow::Break(Poll::Ready(Some(Ok(StreamEvent { event, state }))))
             }
             State::Idle(reader, batch) => self.next_of(*reader, batch),
+            // A live read ends once it has delivered its limit; the read is
+            // dropped.
+            State::Live(stream) if stream.at_limit() => ControlFlow::Break(Poll::Ready(None)),
             State::Live(stream) => {
                 self.state = State::LiveFetching(live::fetch(*stream));
                 ControlFlow::Continue(())

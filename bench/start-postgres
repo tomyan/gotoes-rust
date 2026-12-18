@@ -4,6 +4,13 @@
 # Unix socket only (no TCP), fsync=off, trust authentication, the postgres
 # user (as root, the cluster is made and run by the postgres user through
 # su). Prints the socket directory; stop it with bench/stop-postgres DIR.
+# One setting differs from the test run's: autovacuum_naptime=1s, so that
+# autovacuum analyses each case's new table within about a second of its
+# first rows. At the default 60 s the batch append's prepared statement
+# keeps a generic plan made while the table was small, a sequential scan of
+# the whole table, until the first analysis, and when that comes decides a
+# case's batch figures for either harness (docs/measurements/
+# 2026-12-10-batch-append.md; TIDY.md, "2026-12-10, slice T19" item 4).
 # PG_BIN names the directory of initdb and pg_ctl
 # (default /usr/lib/postgresql/16/bin).
 set -euo pipefail
@@ -18,6 +25,6 @@ if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
 # start, far above the 0.9 s slice E0 measured.
 as_owner "timeout 10 '$bin/initdb' -D '$dir/data' -U postgres --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1" \
   || { cat "$dir/initdb.log" >&2; rm -rf "$dir"; exit 1; }
-as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k '$dir' -p 5432 -c listen_addresses='' -c fsync=off\" start > /dev/null" \
+as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k '$dir' -p 5432 -c listen_addresses='' -c fsync=off -c autovacuum_naptime=1s\" start > /dev/null" \
   || { cat "$dir/server.log" >&2; as_owner "'$bin/pg_ctl' -D '$dir/data' -m immediate -w -t 5 stop" > /dev/null 2>&1 || true; rm -rf "$dir"; exit 1; }
 echo "$dir"

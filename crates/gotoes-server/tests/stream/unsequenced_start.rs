@@ -10,7 +10,7 @@ use std::time::Duration;
 use gotoes::{Clock, EventStore, LiveStart, Start, SystemClock};
 use gotoes_server::StreamSettings;
 
-use crate::support::{ITEM_DEADLINE, Recorder, live, millis, next_seq, serve};
+use crate::support::{ITEM_DEADLINE, Recorded, Recorder, live, millis, next_seq, serve};
 
 /// Long enough for the server to close a connection of 200 ms, and short
 /// enough that the client's reconnect, 100 ms after it, has not yet been
@@ -22,7 +22,7 @@ const PAST_THE_FIRST_CONNECTION: Duration = Duration::from_millis(250);
 async fn given_a_stream_from_a_time_cut_before_its_first_event_then_the_reconnect_yields_only_the_events_from_the_time()
  {
     let store = Arc::new(Recorder::default());
-    store.store.start().expect("started");
+    store.store().start().expect("started");
     let settings = StreamSettings::default()
         .with_heartbeat(millis(50))
         .with_max_connection_duration(millis(200));

@@ -75,6 +75,8 @@ struct WireOptions {
     from_primary: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     at_least_sequence: Option<Seq>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<u32>,
 }
 
 /// The route and the request of a query of `filters` with `options`.
@@ -94,6 +96,7 @@ pub(crate) fn route(filters: &[Filter], options: &QueryOptions) -> Result<Route,
         .collect::<Result<_, _>>()?;
     let mut wire = start(&options.start)?;
     wire.to_sequence = options.to_seq;
+    wire.limit = options.limit.map(std::num::NonZeroU32::get);
     let live = match options.delivery {
         Delivery::Historical(read) => {
             wire.from_primary = read.from_primary.then_some(true);

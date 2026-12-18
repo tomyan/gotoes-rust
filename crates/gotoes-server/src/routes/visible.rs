@@ -8,28 +8,16 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
-use gotoes::{Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState};
+use std::num::NonZeroU32;
+
+use gotoes::{
+    QueryOptions, Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState,
+};
 
 use crate::authorisation::{Answer, BoxError, FilterMap};
 
 #[cfg(test)]
 mod tests;
-
-/// The failure of a filter/map: Go's `event filter/map failed: %w`.
-#[derive(Debug)]
-pub(crate) struct FilterMapFailure(pub(crate) BoxError);
-
-impl fmt::Display for FilterMapFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "event filter/map failed: {}", self.0)
-    }
-}
-
-impl std::error::Error for FilterMapFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&*self.0)
-    }
-}
 
 /// An error of a read as the server serves it: the store's, or the
 /// filter/map's, whose kind is `Other` and so is answered `internal`.
@@ -37,8 +25,11 @@ impl std::error::Error for FilterMapFailure {
 pub(crate) enum Served<E> {
     /// The store's error, answered as slice B1 answers it.
     Store(E),
-    /// The filter/map's error.
-    FilterMap(FilterMapFailure),
+    /// The filter/map's error: a boxed
+    /// [`FilterMapError`](gotoes_authorise::FilterMapError), whose text is
+    /// Go's `event filter/map failed: %w` and whose source is the
+    /// callback's error.
+    FilterMap(BoxError),
 }
 
 impl<E: StoreError + 'static> Served<E> {
@@ -54,7 +45,7 @@ impl<E: fmt::Display> fmt::Display for Served<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Store(error) => fmt::Display::fmt(error, formatter),
-            Self::FilterMap(failure) => fmt::Display::fmt(failure, formatter),
+            Self::FilterMap(failure) => fmt::Display::fmt(&**failure, formatter),
         }
     }
 }
@@ -105,6 +96,21 @@ pub(crate) struct Visible<St> {
     filter_map: Option<Arc<dyn FilterMap>>,
     /// The filter/map's answer for an event read, with the event's state.
     pending: Option<(StreamState, Answer)>,
+    /// How many more events are yielded before the stream ends, for a
+    /// query whose limit is counted here (`limit_after_filter_map`).
+    remaining: Option<u32>,
+}
+
+/// `options` as the store is asked for them, and the limit the route counts
+/// itself: with a filter/map, which may leave events out, the store is
+/// asked with no limit and the route counts the events that pass it, so
+/// that the limit counts what the caller is sent (`MAPPING.md`, slice Q1).
+pub(crate) fn limit_after_filter_map(
+    mut options: QueryOptions,
+    filter_map: Option<&Arc<dyn FilterMap>>,
+) -> (QueryOptions, Option<NonZeroU32>) {
+    let counted = filter_map.and_then(|_| options.limit.take());
+    (options, counted)
 }
 
 impl<St> Visible<St> {
@@ -114,7 +120,14 @@ impl<St> Visible<St> {
             events: Some(Box::pin(events)),
             filter_map,
             pending: None,
+            remaining: None,
         }
+    }
+
+    /// This stream ending after `limit` events, when it is `Some`.
+    pub(crate) fn with_limit(mut self, limit: Option<NonZeroU32>) -> Self {
+        self.remaining = limit.map(NonZeroU32::get);
+        self
     }
 }
 
@@ -128,6 +141,29 @@ where
 
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = Pin::into_inner(self);
+        if this.remaining == Some(0) {
+            // The limit is reached: the store's stream is dropped.
+            this.events = None;
+            return Poll::Ready(None);
+        }
+        let polled = this.poll_visible(context);
+        if let Poll::Ready(Some(Ok(_))) = &polled {
+            this.remaining = this.remaining.map(|remaining| remaining.saturating_sub(1));
+        }
+        polled
+    }
+}
+
+impl<St, E> Visible<St>
+where
+    St: Stream<Item = Result<StreamEvent, E>>,
+{
+    /// The next event the caller may see, an error, or the end.
+    fn poll_visible(
+        &mut self,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<StreamEvent, Served<E>>>> {
+        let this = self;
         loop {
             if let Some(answer) = this.poll_pending(context) {
                 return answer;
@@ -176,9 +212,7 @@ impl<St> Visible<St> {
             Ok(None) => None,
             Err(error) => {
                 self.events = None;
-                Some(Poll::Ready(Some(Err(Served::FilterMap(FilterMapFailure(
-                    error,
-                ))))))
+                Some(Poll::Ready(Some(Err(Served::FilterMap(error)))))
             }
         }
     }

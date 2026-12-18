@@ -109,8 +109,8 @@ impl HistoricalRead {
     }
 }
 
-/// Configures a query: where it starts, how it is served, and the highest
-/// sequence it reads.
+/// Configures a query: where it starts, how it is served, the highest
+/// sequence it reads, and the most events it yields.
 ///
 /// # Examples
 ///
@@ -126,10 +126,15 @@ impl HistoricalRead {
 ///     .with_to_seq(Seq::try_from(90)?);
 /// assert_eq!(options.to_seq.map(Seq::get), Some(90));
 ///
-/// // A live stream of the quotes received from now on.
-/// let live = QueryOptions::default().with_start(Start::Now).with_delivery(Delivery::Live);
+/// // A live stream of the next ten quotes received from now on.
+/// let ten = std::num::NonZeroU32::new(10).ok_or("ten is not zero")?;
+/// let live = QueryOptions::default()
+///     .with_start(Start::Now)
+///     .with_delivery(Delivery::Live)
+///     .with_limit(ten);
 /// assert_eq!(live.at_least_target(), None);
-/// # Ok::<(), gotoes::SeqOutOfRange>(())
+/// assert_eq!(live.limit.map(std::num::NonZeroU32::get), Some(10));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -141,6 +146,12 @@ pub struct QueryOptions {
     /// The upper bound of the read, historical or live: events up to and
     /// including this sequence. `None` reads with no upper bound.
     pub to_seq: Option<Seq>,
+    /// The most events the query yields: the first `limit` of the events
+    /// its start, filters and `to_seq` select, in sequence order, after
+    /// which the stream ends, live or historical. With
+    /// [`Start::LatestN`], the oldest `limit` of the latest N. `None`
+    /// yields every event selected.
+    pub limit: Option<NonZeroU32>,
 }
 
 impl QueryOptions {
@@ -162,6 +173,13 @@ impl QueryOptions {
     #[must_use]
     pub const fn with_to_seq(mut self, to_seq: Seq) -> Self {
         self.to_seq = Some(to_seq);
+        self
+    }
+
+    /// These options yielding at most `limit` events.
+    #[must_use]
+    pub const fn with_limit(mut self, limit: NonZeroU32) -> Self {
+        self.limit = Some(limit);
         self
     }
 
