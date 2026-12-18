@@ -48,12 +48,16 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     }
 
     /// The start of a `LatestN` read: the watermark advanced from the
-    /// persisted one until nothing more is visible, then the latest N at
-    /// or below it. Advanced from the persisted watermark, the watermark
-    /// holds for the whole table.
+    /// persisted one until nothing more is visible or it has reached the
+    /// read's `to_seq`, as the batches stop there (Go's `nextBatch`), then
+    /// the latest N at or below it. Advanced from the persisted watermark,
+    /// the watermark holds for the whole table.
     async fn latest_n_start(&mut self) -> Result<i64, Error> {
         self.anchored = true;
-        while self.advance().await? == super::AfterAdvance::Again {}
+        let to_seq = self.selection.to_seq.map(Seq::get);
+        while to_seq.is_none_or(|to_seq| self.watermark < to_seq)
+            && self.advance().await? == super::AfterAdvance::Again
+        {}
         if let Ok(bound) = Seq::try_from(self.watermark) {
             return self.start_below(bound).await;
         }

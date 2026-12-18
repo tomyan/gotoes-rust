@@ -172,3 +172,20 @@ async fn given_an_append_held_below_the_newest_then_the_window_waits_for_it_and_
     assert_eq!(stream.start_after().await.expect("a start"), Some(seq(1)));
     assert_eq!(seqs_of(&mut stream).await, [2, 3]);
 }
+
+#[tokio::test]
+async fn given_an_append_held_above_the_to_seq_then_the_window_does_not_wait_for_it() {
+    let table = ReadTable::new().await;
+    table.append("q1").await;
+    table.append("q2").await;
+    let held = super::hold(&table.table, "q3", "delivery-1").await;
+    table.append("q4").await;
+    let options = latest(2).with_to_seq(seq(2));
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    let window = super::in_time(stream.window()).await;
+    let window = window.expect("a window").expect("the window of latest(2)");
+    assert_eq!(window.first().map(|end| end.seq), Some(seq(1)));
+    assert_eq!(window.last().map(|end| end.seq), Some(seq(2)));
+    assert_eq!(seqs_of(&mut stream).await, [1, 2]);
+    held.rollback().await;
+}
