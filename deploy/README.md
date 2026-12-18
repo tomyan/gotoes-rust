@@ -44,4 +44,4 @@ A different address goes after the image name, as the binary's one argument: `do
 - `deploy/Dockerfile`: a two-stage build. `rust:1.97.0-slim-bookworm` builds the binary (the toolchain of `rust-toolchain.toml`); `gcr.io/distroless/cc-debian12:nonroot` runs it as the user `nonroot` (uid 65532). Both are pinned by digest.
 - No `HEALTHCHECK`: the runtime image has no shell and no HTTP client to request `GET /v1/health` with. Check the route from the host, as above.
 - On SIGTERM (`docker stop`) the binary shuts down in order: it waits up to 15 s for the requests in progress and up to 5 s for its runtime (`MAPPING.md`, "Shutdown (slice H4)"). `docker stop` kills a container 10 s after SIGTERM by default, so use `docker stop -t 30` to let every step run; the compose file sets `stop_grace_period: 30s`.
-- `deploy/Dockerfile.dockerignore` keeps the build context to what the build needs.
+- `deploy/Dockerfile.dockerignore` leaves out of the build context everything but `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` and `crates/`, so that no other file in your checkout, tracked or not, is copied into the build stage.

@@ -1,11 +1,11 @@
-# The build context is the repository root; the build needs the workspace
-# manifests, Cargo.lock and crates/. BuildKit reads this file because it is
-# named after the Dockerfile beside it.
-.git
-target
-mutants.out*
-reviews
-handover
-docs
-bench
-golden
+# The build context is the repository root. Everything is left out but what
+# the build needs: the workspace manifest, the lock file, the toolchain file
+# and crates/, so that no other file in the checkout, tracked or not, is
+# copied by the Dockerfile's `COPY . .`. BuildKit reads this file because it
+# is named after the Dockerfile beside it.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+crates/*/target
