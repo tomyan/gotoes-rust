@@ -22,22 +22,35 @@ impl Running {
     /// writes to standard error after the first, and the address it
     /// listens on, which the first line must give within `deadline`.
     pub(crate) fn start(deadline: Duration) -> (Self, mpsc::Receiver<String>, String) {
-        let child = Command::new(env!("CARGO_BIN_EXE_gotoes-dev-server"))
-            .arg("127.0.0.1:0")
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the binary runs");
-        let mut running = Self(child);
-        let messages = lines(running.0.stderr.take().expect("standard error"));
+        let (running, messages) = Self::spawn("127.0.0.1:0", None);
         let line = messages
             .recv_timeout(deadline)
             .expect("a line within its deadline");
-        let address = line
-            .strip_prefix("gotoes-dev-server: listening on http://")
-            .expect("the address it listens on")
-            .to_owned();
+        let address = listening_address(&line);
         (running, messages, address)
     }
+
+    /// Runs the binary on `address`, with `GOTOES_DEV_SERVER_TRUST` set to
+    /// `trust` when it is given and removed otherwise, and returns it and
+    /// every line it writes to standard error.
+    pub(crate) fn spawn(address: &str, trust: Option<&str>) -> (Self, mpsc::Receiver<String>) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_gotoes-dev-server"));
+        command.arg(address).stderr(Stdio::piped());
+        match trust {
+            Some(value) => command.env("GOTOES_DEV_SERVER_TRUST", value),
+            None => command.env_remove("GOTOES_DEV_SERVER_TRUST"),
+        };
+        let mut running = Self(command.spawn().expect("the binary runs"));
+        let messages = lines(running.0.stderr.take().expect("standard error"));
+        (running, messages)
+    }
+}
+
+/// The address a `listening on` line gives.
+pub(crate) fn listening_address(line: &str) -> String {
+    line.strip_prefix("gotoes-dev-server: listening on http://")
+        .unwrap_or_else(|| panic!("the address it listens on: {line}"))
+        .to_owned()
 }
 
 /// The lines the binary writes to standard error, read on a thread of

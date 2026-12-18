@@ -1,0 +1,17 @@
+# The GoToES development server, for development only: it checks no caller.
+# The port is published on the host's loopback only. Do not change
+# 127.0.0.1 to another address. See deploy/README.md.
+#
+#   docker compose -f deploy/compose.yaml up --build
+name: gotoes-dev-server
+services:
+  gotoes-dev-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: gotoes-dev-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    # The binary's shutdown waits up to 15 s and then 5 s (MAPPING.md,
+    # "Shutdown (slice H4)"); compose's default is 10 s.
+    stop_grace_period: 30s
