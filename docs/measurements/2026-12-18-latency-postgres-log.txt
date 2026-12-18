@@ -1,0 +1,104 @@
+# PostgreSQL's log of one Rust harness run, slice H6, 2026-12-18: what the
+# appends of 100 events over 100 ms ran beside. Made with:
+#   d=$(bench/start-postgres)
+#   psql -h "$d" -U postgres -c "alter system set log_min_duration_statement=100" \
+#     -c "alter system set log_autovacuum_min_duration=0" -c "alter system set log_lock_waits=on" \
+#     -c "alter system set deadlock_timeout='10ms'" -c "alter system set log_checkpoints=on" \
+#     -c "select pg_reload_conf()"
+#   target/release/gotoes-bench --postgres-host "$d"; bench/stop-postgres "$d"
+# Main 8732b4b. The lines below are every line of the server's log that
+# begins with a time, unchanged, cut at 160 characters; the statement text
+# and the detail lines that follow some of them are left out. Tables
+# bench_rust_<pid>_N are the run's cases in order: 0 append-1, 1 append-10,
+# 2 append-100, 3 live-1, 4 live-10 embedded; 5 append-1, 6 append-10,
+# 7 append-100, 8 live-1, 9 live-10 through HTTP.
+2026-12-18 10:57:57.425 UTC [18476] LOG:  starting PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubun
+2026-12-18 10:57:57.425 UTC [18476] LOG:  listening on Unix socket "/tmp/gotoes-bench-pg.ojMsrd/.s.PGSQL.5432"
+2026-12-18 10:57:57.426 UTC [18479] LOG:  database system was shut down at 2026-12-18 10:57:57 UTC
+2026-12-18 10:57:57.429 UTC [18476] LOG:  database system is ready to accept connections
+2026-12-18 10:57:57.527 UTC [18476] LOG:  received SIGHUP, reloading configuration files
+2026-12-18 10:57:57.528 UTC [18476] LOG:  parameter "log_min_duration_statement" changed to "100"
+2026-12-18 10:57:57.528 UTC [18476] LOG:  parameter "log_autovacuum_min_duration" changed to "0"
+2026-12-18 10:57:57.528 UTC [18476] LOG:  parameter "log_lock_waits" changed to "on"
+2026-12-18 10:57:57.528 UTC [18476] LOG:  parameter "deadlock_timeout" changed to "10ms"
+2026-12-18 10:57:58.545 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_type"
+2026-12-18 10:57:58.553 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_attribute"
+2026-12-18 10:57:58.554 UTC [18493] LOG:  automatic aggressive vacuum of table "template1.pg_catalog.pg_class": index scans: 0
+2026-12-18 10:57:58.558 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_class"
+2026-12-18 10:57:58.561 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_constraint"
+2026-12-18 10:57:58.561 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_rewrite"
+2026-12-18 10:57:58.565 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_description"
+2026-12-18 10:57:58.565 UTC [18493] LOG:  automatic aggressive vacuum of table "template1.pg_catalog.pg_depend": index scans: 0
+2026-12-18 10:57:58.567 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_depend"
+2026-12-18 10:57:58.567 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_ts_config_map"
+2026-12-18 10:57:58.567 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_init_privs"
+2026-12-18 10:57:58.568 UTC [18493] LOG:  automatic analyze of table "template1.pg_catalog.pg_collation"
+2026-12-18 10:57:58.569 UTC [18493] LOG:  automatic analyze of table "template1.information_schema.sql_features"
+2026-12-18 10:57:59.635 UTC [18495] LOG:  automatic aggressive vacuum of table "template1.pg_catalog.pg_statistic": index scans: 1
+2026-12-18 10:58:15.851 UTC [18528] LOG:  could not receive data from client: Connection reset by peer
+2026-12-18 10:58:16.835 UTC [18538] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_0": index scans: 0
+2026-12-18 10:58:16.850 UTC [18538] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_0"
+2026-12-18 10:58:17.847 UTC [18540] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_1": index scans: 0
+2026-12-18 10:58:17.924 UTC [18540] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_1"
+2026-12-18 10:58:18.340 UTC [18535] LOG:  could not receive data from client: Connection reset by peer
+2026-12-18 10:58:18.841 UTC [18546] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_1": index scans: 0
+2026-12-18 10:58:18.961 UTC [18546] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_1"
+2026-12-18 10:58:19.965 UTC [18548] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:20.139 UTC [18548] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_2"
+2026-12-18 10:58:20.289 UTC [18542] LOG:  duration: 318.388 ms  execute s20: 
+2026-12-18 10:58:20.289 UTC [18542] DETAIL:  parameters: $1 = '2026-12-18 10:58:19.969287988Z', $2 = '01MA4CV161VFNA1H0AWKJMPKV0', $3 = 'default', $4 = 'quote_r
+2026-12-18 10:58:21.059 UTC [18550] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:21.285 UTC [18550] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_2"
+2026-12-18 10:58:22.069 UTC [18552] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:22.319 UTC [18552] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_2"
+2026-12-18 10:58:23.172 UTC [18554] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:23.461 UTC [18554] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_2"
+2026-12-18 10:58:24.273 UTC [18556] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:25.654 UTC [18558] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_2"
+2026-12-18 10:58:25.868 UTC [18543] LOG:  could not receive data from client: Connection reset by peer
+2026-12-18 10:58:26.496 UTC [18564] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_2": index scans: 0
+2026-12-18 10:58:27.440 UTC [18566] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_3"
+2026-12-18 10:58:28.542 UTC [18568] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_3"
+2026-12-18 10:58:29.642 UTC [18570] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_3"
+2026-12-18 10:58:31.243 UTC [18576] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_3"
+2026-12-18 10:58:32.241 UTC [18578] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_4"
+2026-12-18 10:58:33.342 UTC [18580] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_4"
+2026-12-18 10:58:34.442 UTC [18582] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_4"
+2026-12-18 10:58:35.550 UTC [18588] LOG:  automatic analyze of table "postgres.pg_catalog.pg_attribute"
+2026-12-18 10:58:36.536 UTC [18584] LOG:  could not receive data from client: Connection reset by peer
+2026-12-18 10:58:36.541 UTC [18591] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_5": index scans: 0
+2026-12-18 10:58:36.557 UTC [18591] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_5"
+2026-12-18 10:58:37.548 UTC [18596] LOG:  automatic analyze of table "postgres.pg_catalog.pg_class"
+2026-12-18 10:58:37.552 UTC [18596] LOG:  automatic analyze of table "postgres.pg_catalog.pg_index"
+2026-12-18 10:58:37.554 UTC [18596] LOG:  automatic analyze of table "postgres.pg_catalog.pg_depend"
+2026-12-18 10:58:38.540 UTC [18598] LOG:  automatic vacuum of table "postgres.pg_catalog.pg_statistic": index scans: 1
+2026-12-18 10:58:38.552 UTC [18598] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_6": index scans: 0
+2026-12-18 10:58:38.608 UTC [18598] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_6"
+2026-12-18 10:58:39.550 UTC [18604] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_6": index scans: 0
+2026-12-18 10:58:39.665 UTC [18604] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_6"
+2026-12-18 10:58:40.663 UTC [18606] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:40.795 UTC [18606] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:40.908 UTC [18603] LOG:  duration: 242.510 ms  execute s55: 
+2026-12-18 10:58:40.908 UTC [18603] DETAIL:  parameters: $1 = '2026-12-18 10:58:40.663164781Z', $2 = '01MA4CVNCPS6GY2GZ68SEZRNK7', $3 = 'default', $4 = 'quote_r
+2026-12-18 10:58:41.763 UTC [18608] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:41.964 UTC [18608] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:42.770 UTC [18610] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:42.990 UTC [18610] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:43.771 UTC [18612] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:44.000 UTC [18612] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:44.769 UTC [18614] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:45.013 UTC [18614] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:45.799 UTC [18477] LOG:  checkpoint starting: wal
+2026-12-18 10:58:46.135 UTC [18616] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:47.006 UTC [18618] LOG:  automatic vacuum of table "postgres.public.bench_rust_18487_7": index scans: 0
+2026-12-18 10:58:47.309 UTC [18618] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:47.718 UTC [18603] LOG:  could not receive data from client: Connection reset by peer
+2026-12-18 10:58:48.388 UTC [18624] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_7"
+2026-12-18 10:58:49.144 UTC [18626] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_8"
+2026-12-18 10:58:50.245 UTC [18628] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_8"
+2026-12-18 10:58:51.248 UTC [18630] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_8"
+2026-12-18 10:58:52.247 UTC [18632] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_8"
+2026-12-18 10:58:53.347 UTC [18638] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_8"
+2026-12-18 10:58:54.444 UTC [18640] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_9"
+2026-12-18 10:58:55.548 UTC [18642] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_9"
+2026-12-18 10:58:56.647 UTC [18644] LOG:  automatic analyze of table "postgres.public.bench_rust_18487_9"
