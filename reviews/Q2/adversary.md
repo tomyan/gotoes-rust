@@ -1,5 +1,24 @@
-Commit: 03274ba072be270ef20f2c107230bd00e8061b80
+Commit: c3af98612fe41ad90a0644e6971e601c43e76e07
 Verdict: capped
+
+## Confirmation at c3af986
+
+c3af986 merges origin/main at c6b0e14 (slice S2) into slice-Q2 at 03274ba.
+No new round of variants was run: the two-round cap was reached at
+03274ba. `git diff 03274ba c3af986 -- . ':!reviews'` changes `FACTORY.md`
+(one line on `spec/`), `TIDY.md` (the slice S2 section, and item 8 of the
+slice Q2 section) and files under `spec/`. It changes no file under
+`crates/`, no test file and no gate file, so the verdict and survivors of
+the pass at 03274ba, below, stand unchanged. `TIDY.md`, "2026-12-18, slice
+Q2", item 8, names `reviews/Q2/adversary.md` and both survivors, T2 (class
+(a)) and T4 (class (b)), with the test that would refuse each.
+
+The suite was run once on the merged tree, in a scratch worktree at
+c3af986 with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=2`, under
+`timeout`: `cargo nextest run --workspace` ran 3007 tests, all of which
+passed, in 35.3 s. The worktree has since been removed.
+
+## Pass at 03274ba
 
 Confirming pass of the test-adversary review of slice Q2, after round 2 of
 2 (the last round). Round 2 reviewed 440909b and was capped with four

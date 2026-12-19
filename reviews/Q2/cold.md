@@ -1,6 +1,23 @@
-Commit: 03274ba072be270ef20f2c107230bd00e8061b80
+Commit: c3af98612fe41ad90a0644e6971e601c43e76e07
 Verdict: pass
 
+Third confirm pass of the cold review of slice Q2, on the merge commit c3af986, which merges origin/main at c6b0e14 (slice S2) into slice-Q2 at 6df7c02. The second confirm pass, at 03274ba072be270ef20f2c107230bd00e8061b80, passed; its text follows under "Second confirm pass, at 03274ba".
+
+## The merge
+
+- `git diff 03274ba c3af986 -- . ':!reviews'` changes `FACTORY.md` (one line), `TIDY.md` and `spec/` only. No file under `crates/`, no `MAPPING.md` row and no file of the gate changes.
+- `git diff 6df7c02 c3af986` (the merge against its Q2 parent) has the same file list and line counts as `git diff b68b223 c6b0e14` (main's change since the merge base), and only adds lines. So the merge brings main's change and nothing else.
+- `git diff c6b0e14 c3af986 -- TIDY.md` only adds lines: the section "2026-12-17, slice S2" is kept as main has it. The section "2026-12-18, slice Q2" is kept whole, with item 8 and the "Finished at `03274ba`" line from 6df7c02. Both sections are kept, S2's first, in date order.
+- The rest of `git diff 03274ba c3af986 -- TIDY.md` is 6df7c02's own change (item 8, the adversary's survivors T2 and T4, and the "Finished at" line), a `docs:` change to TIDY.md only.
+- Nothing from Q2 is lost or changed by the merge.
+
+Gate: I ran `scripts/check full` in a scratch worktree at c3af986, with its own CARGO_TARGET_DIR and CARGO_BUILD_JOBS=2. It exited 0 ("full gate passed"): 3007 tests run, 3007 passed, 0 skipped, test stage 23.3 s. I then removed the worktree and its target directory.
+
+## Findings at c3af986
+
+Findings 1 to 6 below stay fixed: the merge changes no file they concern. No new finding.
+
+## Second confirm pass, at 03274ba
 Second confirm pass of the cold review of slice Q2. The first confirm pass, at 440909b35c1b6f64765cf9762d804c74091125b5, failed with two new findings (5 and 6). Findings 1 to 4 were confirmed fixed at that commit. This pass reads `git diff 440909b 03274ba -- . ':!reviews'` against findings 5 and 6, and checks that the change adds no new fault. There is no Go reference for the window itself (`GO-FINDINGS.md` 31). The reference is founder decision 90, the approved rows in MAPPING.md for slice Q2, and Go `gotoesdev/gotoes` d9c89c7 (`nextBatch`) for the historical read's batches.
 
 Gate: I ran `scripts/check full` in a scratch worktree at 03274ba, with its own CARGO_TARGET_DIR. It exited 0: 3007 tests run, 3007 passed, 0 skipped, test stage 23.7 s. I then removed the worktree and its target directory.
