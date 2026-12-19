@@ -1,23 +1,20 @@
-Commit: 9976f045607acdbcae0eee43474b2251c2f0a843
+Commit: 6f80b7a325ba6ce347c99bf0e7c1392a24a1c99f
 Verdict: pass
 
-# Fidelity review of slice S2, round 4
+# Fidelity review of slice S2, round 5
 
-Base `b68b223`, commit `9976f04`. Round 3 reviewed `c3c9601` and passed it. This round reads `git diff c3c9601 9976f04 -- spec TIDY.md` and checks each rule's place in the model and its recorded reason again. Section 7 is read from gotoes-meta `PROTOCOL.md` at `a61a75a` (the "Client" paragraph read again: it lists three malformed frames). PLAN.md decisions 78, 80, 82 and 83 and the Go reference for the stream ordering invariant (`gotoes` `docs/design/event-storage.md`) are unchanged since round 3.
+Base `b68b223`, commit `6f80b7a`. Round 4 reviewed `9976f04` and passed it. This round reads `git diff 9976f04 6f80b7a -- spec TIDY.md`, which touches one place: the expression in `Receive` that sets the ghost `gMustStop`. Nothing in `spec/README.md`, `spec/models/` or `TIDY.md` changed. Section 7 is read from gotoes-meta `PROTOCOL.md` at `a61a75a`. PLAN.md decisions 78, 80, 82 and 83 and the Go reference for the stream ordering invariant (`gotoes` `docs/design/event-storage.md`) are unchanged since round 4.
 
 The slice has no Rust code and ports no Go tests. The table lists rules, not Go tests. Each rule is one of: modelled (the action or property that holds it); not modelled, with the reason recorded in `spec/README.md`; missing.
 
-No rule is missing, and no rule lost its part of the model or its recorded reason in this change. The diff touches only `gMustStop`, `Refuse`, `Receive`, the comment on `Malformed`, `ErrorStops`, README's `ErrorStops` row, the mistake count, the mistake table's preamble and row 30, and TIDY S2's count and item 7. No action that holds a rule below lost a conjunct.
+No rule is missing, and no rule lost its part of the model or its recorded reason in this change. No action other than `Receive` changed, and `Receive` lost no conjunct: only the right-hand side of `gMustStop'` was rewritten.
 
 ## What changed, checked
 
 | Change | Check | Result |
 |---|---|---|
-| `gMustStop` is now the cause of a stop (`"none"`, `"error"`, `"store_closed"`, `"malformed"`, `"refused"`), the first one recorded | `Init` sets `"none"`; `Refuse` sets `"refused"` only when `"none"`; `Receive` keeps an existing cause, else `"store_closed"` / `"error"` for a `gotoes.error` by kind, `"malformed"` when `Malformed(f)`, else `"none"`. Every other action still lists it as unchanged (grep of the model). The values are the same strings `StopAt` and `Refuse` write to `cerr`, and `OnError` maps the kind to `cerr` exactly as `Receive` maps it to `gMustStop`. | correct |
-| `ErrorStops == gMustStop # "none" => cstate = "stopped" /\ cerr = gMustStop` | Strictly stronger than round 3's form: still holds rules 25, 26 and 32a (the client does not reconnect), and now also that it records the cause. Mistakes 13, 14, 25, 26 still caught (25 reproduced). It is consistent with the committed model: `Latest` passes with it. | correct |
-| Comment on `Malformed` and README's `ErrorStops` row | Now say that three of `Malformed`'s conditions are section 7's (event frame before the start frame, decision 83; second start frame and start frame whose `id` is not the last `id`, decision 80) and the fourth, an event frame whose `id` is not above the last `id`, is the Rust client's, recorded in README "Findings" 2 and TIDY S2 item 2. Matches section 7's "Client" paragraph at `a61a75a`. The conditions themselves are unchanged and still identical to those of `OnStart` and `OnEvent`. | correct; round 3's description of `Malformed` as "a frame section 7 calls malformed" is corrected |
-| README mistake 30, preamble, count 29 to 30; TIDY count 24 to 30 | Row 30 reproduced (below). TIDY's earlier "24" was stale since round 2; 30 matches README. | consistent |
-| TIDY S2 item 7 | R-5 (class (b), `store_closed` read as another error) is still left; README "What the model does not check" still records why (no configuration sends `store_closed`; `NoStoreClosed` holds the server's side; the Rust client's tests hold the reading). Item 7 notes `ErrorStops` would now check the kind whenever such a frame is read, which is what the model says. | a recorded reason, not a missing rule |
+| `gMustStop'` in `Receive`: a `CASE` whose guards overlap (`gMustStop # "none"` with every other arm; `f.k = "error" /\ f.kind = "store_closed"` with `f.k = "error"`) replaced by nested `IF`/`THEN`/`ELSE` | The nested form takes the arms in the order the `CASE` listed them: keep an existing cause; else, for a `gotoes.error`, `"store_closed"` or `"error"` by kind; else `"malformed"` when `Malformed(f)`; else `"none"`. `Malformed(f)` is true only for `f.k` of `"start"` or `"event"`, so the order between the `error` branch and the `Malformed` branch decides nothing. In TLA+ a `CASE` with more than one true guard picks one unspecified arm; the nested form gives the cause that was intended and that TLC's evaluation of the `CASE` gave. The kind mapping is still the one `OnError` applies to `cerr`, so `ErrorStops` (`cerr = gMustStop`) still checks the same thing. | equivalent to the intended model; the unspecified choice is removed |
+| Everything else | `Refuse` still sets `"refused"` only when `"none"`; every other action still lists `gMustStop` as unchanged (grep of the model at `6f80b7a`); `Malformed`, `OnStart`, `OnEvent`, `OnError`, `StopAt`, `ErrorStops` unchanged. | unchanged |
 
 ## Section 7: the request and the response
 
@@ -61,7 +58,7 @@ No rule is missing, and no rule lost its part of the model or its recorded reaso
 | 30 | Malformed: an event frame before the start frame | modelled | `OnEvent` `~cstarted`; `Malformed` (`f.k = "event" /\ ~cstarted`); `EventFirst`. Mistake 5. |
 | 31 | Malformed: a second start frame on one connection | modelled | `OnStart` `cstarted`; `Malformed` (`f.k = "start" /\ cstarted`); `SecondStart`; `NoBadAccepted`. Mistake 2. |
 | 32 | Malformed: a start frame whose `id` is not the `Last-Event-ID` sent | modelled | `OnStart` and `Malformed`, both `lastId # None /\ f.id # lastId`. Before the start frame `lastId` is the `Last-Event-ID` sent (`Reconnect` sets `req' = lastId`, and `lastId` changes only on an accepted frame), so this is section 7's rule. `WrongStartId`; `NoBadAccepted`. Own edit (drop the id check from `OnStart`): `Invariant NoBadAccepted is violated` on `BrokenServer`. |
-| 32a | After any of the three, do not reconnect | modelled | `StopAt("malformed")`; `ErrorStops` over `gMustStop` (set to `"malformed"` by `Malformed`, apart from what the client does; the client must record `"malformed"`); `StoppedAtError`; `FinalIsFinal`. Mistakes 14, 26 and 30 (30 reproduced at `9976f04`: `Invariant ErrorStops is violated`). |
+| 32a | After any of the three, do not reconnect | modelled | `StopAt("malformed")`; `ErrorStops` over `gMustStop` (set to `"malformed"` by `Malformed`, apart from what the client does; the client must record `"malformed"`); `StoppedAtError`; `FinalIsFinal`. Mistakes 14, 26 and 30 (30 reproduced at `9976f04` and again at `6f80b7a`: `Invariant ErrorStops is violated`). |
 | 33 | After a reconnect with no `Last-Event-ID`, accept any start frame | modelled | `OnStart` accepts when `lastId = None`. |
 | 34 | A start frame, with or without a sequence, resets the wait to 100 ms | modelled | `OnStart` `wait' = 0`; `WaitRule`. Mistake 7. |
 | 35 | `Online` false, `QueuedCount` 0, `Position.Sequence` | not modelled, reason recorded | README: no rule of the stream's order depends on them. |
@@ -104,15 +101,13 @@ Every property in README's table is listed in a `.cfg`:
 
 ## Mistake table, spot-checked
 
-Each edit applied to a copy of `spec/LiveStream.tla` from a scratch worktree at `9976f04` (detached), run with `tlc2.TLC -workers 1`, jar `spec/.tools/tla2tools.jar`. Every run stopped at the first violation, in under a second.
+Edit applied to `spec/LiveStream.tla` in a scratch worktree at `6f80b7a` (detached), run with `tlc2.TLC -workers 1`, jar `spec/.tools/tla2tools.jar`. The worktree was removed afterwards.
 
 | Row | Edit | Model | TLC reported | Matches README |
 |---|---|---|---|---|
-| 30 | `OnStart` and `OnEvent`: `StopAt("error")` in place of `StopAt("malformed")` | BrokenServer | Invariant ErrorStops is violated (4,489 distinct states) | yes |
-| 25 | `Refuse`: `cstate' = "waiting" /\ cerr' = "none"` | Protocol | Invariant ErrorStops is violated (13 states) | yes |
-| own | `Refuse`: `cerr' = "error"` in place of `"refused"` | Protocol | Invariant ErrorStops is violated (13 states) | n/a |
+| 30 | `OnStart` and `OnEvent`: `StopAt("error")` in place of `StopAt("malformed")` | BrokenServer | Invariant ErrorStops is violated (4,489 distinct states, as in round 4) | yes |
 
-Unmodified at `9976f04`: `Latest` passes ("No error has been found", 303,770 distinct states, as README says); `LatestStart.fails` fails with `Invariant YieldsSelected is violated`, as its first line asks. Full passes of `Protocol` and `BrokenServer` were not run, as the brief asked. Round 3's runs of rows 26 to 29 are not repeated: the diff does not touch `OnStart`'s guard, `Sel`, `Reconnect` or `WaitRule`, and row 26's property, `ErrorStops`, only became stronger.
+Unmodified at `6f80b7a`: `Latest` passes ("No error has been found", 303,770 distinct states, as README says and as in round 4). Full passes of `Protocol` and `BrokenServer` and `spec/check` as a whole were not run, as the brief asked. Rows 25 to 29 are not repeated: the diff does not touch `Refuse`, `OnStart`'s guard, `Sel`, `Reconnect` or `WaitRule`.
 
 ## Behaviour the model asserts beyond section 7
 
