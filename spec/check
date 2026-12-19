@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# spec/check: runs TLC on every model under spec/models (spec/README.md).
+#   models/NAME.cfg        must pass: TLC exits 0, no violation.
+#   models/NAME.fails.cfg  must fail as its first line says: the line
+#                          "\* expect: <text>" names the text TLC must print
+#                          (for example "Invariant YieldsSelected is violated").
+# Each model runs under a timeout; a run that passes it fails the check.
+# Success is the exit code. Not part of scripts/check (TIDY.md says why).
+#
+# TLC is tla2tools.jar at the version pinned below, checked against its
+# SHA-256 before every run. The jar is not committed: put it at
+# spec/.tools/tla2tools.jar, or name it in TLA2TOOLS.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+TLC_VERSION=v1.7.4
+TLC_URL="https://github.com/tlaplus/tlaplus/releases/download/$TLC_VERSION/tla2tools.jar"
+TLC_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+# Seconds per model. The longest, Protocol, took 444 s on a 4-core
+# container (2026-12-18). 1200 s is about two and a half times that:
+# room for a slower or busier machine, while a model whose state space has
+# grown without bound after an edit is still stopped within twenty minutes.
+MODEL_TIMEOUT=1200
+
+jar="${TLA2TOOLS:-.tools/tla2tools.jar}"
+if [ ! -f "$jar" ]; then
+  echo "spec/check: no TLC at $jar; download $TLC_URL there" >&2
+  exit 1
+fi
+actual=$(sha256sum "$jar" | cut -d' ' -f1)
+if [ "$actual" != "$TLC_SHA256" ]; then
+  echo "spec/check: $jar has SHA-256 $actual, not the pinned $TLC_SHA256 of TLC $TLC_VERSION" >&2
+  exit 1
+fi
+command -v java > /dev/null || { echo "spec/check: no java on PATH" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failures=0
+started_all=$SECONDS
+for cfg in models/*.cfg; do
+  name=$(basename "$cfg" .cfg)
+  log="$work/$name.log"
+  started=$SECONDS
+  status=0
+  timeout --foreground "$MODEL_TIMEOUT" java -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
+    -workers auto -deadlock -cleanup -metadir "$work/$name.states" \
+    -config "$cfg" LiveStream.tla > "$log" 2>&1 || status=$?
+  took=$((SECONDS - started))
+  if [ "$status" -eq 124 ]; then
+    echo "FAILED: $name passed its timeout of ${MODEL_TIMEOUT}s" >&2
+    failures=$((failures + 1)); continue
+  fi
+  case "$name" in
+    *.fails)
+      expect=$(sed -n '1s/^\\\* expect: //p' "$cfg")
+      if [ -z "$expect" ]; then
+        echo "FAILED: $name has no '\\* expect: ' first line" >&2; failures=$((failures + 1))
+      elif [ "$status" -ne 0 ] && grep -qF "$expect" "$log"; then
+        echo "ok: $name fails as expected: $expect (${took}s)"
+      else
+        echo "FAILED: $name did not report \"$expect\" (exit $status)" >&2
+        tail -n 30 "$log" >&2; failures=$((failures + 1))
+      fi ;;
+    *)
+      if [ "$status" -eq 0 ] && grep -q 'Model checking completed. No error has been found' "$log"; then
+        echo "ok: $name ($(grep -o '[0-9,]* distinct states found' "$log" | tail -n 1), ${took}s)"
+      else
+        echo "FAILED: $name (exit $status)" >&2
+        sed -n '/^Error:/,$p' "$log" | head -n 200 >&2; failures=$((failures + 1))
+      fi ;;
+  esac
+done
+echo "spec/check: $((SECONDS - started_all))s"
+[ "$failures" -eq 0 ] || exit 1
