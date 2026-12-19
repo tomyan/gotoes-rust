@@ -447,11 +447,10 @@ Receive ==
                 [] f.k = "end"   -> OnEnd
                 [] f.k = "error" -> OnError(f)
            /\ gMustStop' =
-                 CASE gMustStop # "none"                     -> gMustStop
-                   [] f.k = "error" /\ f.kind = "store_closed" -> "store_closed"
-                   [] f.k = "error"                           -> "error"
-                   [] Malformed(f)                            -> "malformed"
-                   [] OTHER                                   -> "none"
+                 IF gMustStop # "none" THEN gMustStop
+                 ELSE IF f.k = "error"
+                      THEN IF f.kind = "store_closed" THEN "store_closed" ELSE "error"
+                      ELSE IF Malformed(f) THEN "malformed" ELSE "none"
     /\ UNCHANGED <<storeVars, cfgVars, srvVars, closed, gDrops, gFaults, gDisrupted>>
 
 \* The connection closed with no final frame: reconnect after a wait.
