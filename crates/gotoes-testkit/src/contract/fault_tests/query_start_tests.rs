@@ -1,4 +1,4 @@
-//! The live start suite's own tests (slice T21): each case refuses a
+//! The query start suite's own tests (slice T21): each case refuses a
 //! store that breaks it, and the suite keeps the memory store. Not in Go.
 
 use std::time::{Duration, Instant};
