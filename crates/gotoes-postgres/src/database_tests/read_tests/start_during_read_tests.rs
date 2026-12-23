@@ -1,5 +1,5 @@
 //! A historical read's start asked for while a batch is being read
-//! (`gotoes::LiveStart`; `MAPPING.md`, slice Q2): the batch is kept, and
+//! (`gotoes::QueryStart`; `MAPPING.md`, slice Q2): the batch is kept, and
 //! its failure is given once the start is known. No Go test: no Go stream
 //! reports its start (`GO-FINDINGS.md` 31). Each case is new.
 
@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::task::{Context, Waker};
 
 use futures_core::Stream;
-use gotoes::{EventStore, LiveStart, QueryOptions, Start};
+use gotoes::{EventStore, QueryOptions, QueryStart, Start};
 
 use super::{ReadTable, seq};
 use crate::StoreStream;

@@ -57,7 +57,7 @@ fn filters() -> Vec<Filter> {
 
 /// A snapshot is not a live stream, so it has no start (slice B6).
 async fn assert_not_live(snapshot: &mut QueryStream) {
-    let start = gotoes::LiveStart::start_after(snapshot).await;
+    let start = gotoes::QueryStart::start_after(snapshot).await;
     assert!(
         matches!(&start, Err(Error::NotSupported(unsupported))
             if unsupported.reason() == gotoes_client::UnsupportedReason::SnapshotStart),

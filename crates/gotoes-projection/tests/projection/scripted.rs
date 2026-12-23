@@ -15,8 +15,8 @@ use std::task::Poll;
 use futures_core::Stream;
 use futures_util::stream;
 use gotoes::{
-    ConsistentSnapshotStore, Event, EventBatch, EventParams, EventStore, Filter, LiveStart,
-    Payload, QueryOptions, Seq, SnapshotError, StoreError, StoreErrorKind, StreamEvent,
+    ConsistentSnapshotStore, Event, EventBatch, EventParams, EventStore, Filter, Payload,
+    QueryOptions, QueryStart, Seq, SnapshotError, StoreError, StoreErrorKind, StreamEvent,
 };
 
 /// An error with the kind and sequence the test chose.
@@ -61,7 +61,7 @@ impl Stream for ScriptedStream {
 }
 
 /// The projection reads no live stream: no start to report.
-impl LiveStart for ScriptedStream {
+impl QueryStart for ScriptedStream {
     type Error = ScriptedError;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, ScriptedError> {

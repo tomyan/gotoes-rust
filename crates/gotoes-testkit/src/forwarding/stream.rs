@@ -8,7 +8,7 @@ use std::task::{Context, Poll};
 
 use futures_core::Stream;
 use futures_core::stream::FusedStream;
-use gotoes::{LiveStart, Seq, StreamEvent};
+use gotoes::{QueryStart, Seq, StreamEvent};
 
 use super::MakeError;
 
@@ -85,9 +85,9 @@ where
     }
 }
 
-impl<St, E> LiveStart for ForwardedStream<St, E>
+impl<St, E> QueryStart for ForwardedStream<St, E>
 where
-    St: LiveStart<Error = E> + Send,
+    St: QueryStart<Error = E> + Send,
     E: Send,
 {
     type Error = E;

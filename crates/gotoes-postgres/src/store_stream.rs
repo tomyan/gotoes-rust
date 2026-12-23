@@ -254,7 +254,7 @@ where
 
 #[expect(
     clippy::missing_fields_in_debug,
-    reason = "the start is what `LiveStart` reports; `Debug` writes what the stream is doing"
+    reason = "the start is what `QueryStart` reports; `Debug` writes what the stream is doing"
 )]
 impl<S, C> fmt::Debug for StoreStream<S, C> {
     /// What the stream is doing: refused, reading, live or ended.

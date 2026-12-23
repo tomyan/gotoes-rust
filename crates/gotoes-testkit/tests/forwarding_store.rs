@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{EventStore, Filter, LiveStart, QueryOptions};
+use gotoes::{EventStore, Filter, QueryOptions, QueryStart};
 use gotoes_memorystore::{Error, MemoryStore, QueryStream};
 use gotoes_testkit::{Call, ForwardedStream, ForwardingStore, Method, assert_value_type, seq};
 

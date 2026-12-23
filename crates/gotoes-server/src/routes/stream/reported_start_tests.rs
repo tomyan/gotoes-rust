@@ -37,7 +37,7 @@ impl futures_core::Stream for StartingStream {
     }
 }
 
-impl gotoes::LiveStart for StartingStream {
+impl gotoes::QueryStart for StartingStream {
     type Error = Error;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {

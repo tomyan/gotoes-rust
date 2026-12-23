@@ -77,7 +77,7 @@ fn unsupported_query(unsupported: &UnsupportedQuery) -> String {
 fn assert_stream<S>(_: &S)
 where
     S: Stream<Item = Result<gotoes::StreamEvent, Error>>
-        + gotoes::LiveStart<Error = Error>
+        + gotoes::QueryStart<Error = Error>
         + FusedStream
         + Unpin
         + Send

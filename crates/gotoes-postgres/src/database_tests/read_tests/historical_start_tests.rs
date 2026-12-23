@@ -1,11 +1,11 @@
 //! Where a historical read starts and the window of its `latest_n` query
-//! (`gotoes::LiveStart`; `MAPPING.md`, slice Q2). No Go test: no Go stream
+//! (`gotoes::QueryStart`; `MAPPING.md`, slice Q2). No Go test: no Go stream
 //! reports its start or window (`GO-FINDINGS.md` 31). Each case is new.
 
 use std::num::NonZeroU32;
 
 use gotoes::{
-    ConsistentSnapshotStore, EventParams, EventStore, Filter, LiveStart, QueryOptions, Start,
+    ConsistentSnapshotStore, EventParams, EventStore, Filter, QueryOptions, QueryStart, Start,
     StartWindow, StoreError, StoreErrorKind,
 };
 

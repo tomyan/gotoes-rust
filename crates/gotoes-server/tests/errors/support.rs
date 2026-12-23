@@ -98,12 +98,12 @@ pub(crate) enum Items {
 }
 
 /// The memory store's start, or the given error.
-impl gotoes::LiveStart for Items {
+impl gotoes::QueryStart for Items {
     type Error = Given;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Given> {
         match self {
-            Self::Memory(stream) => gotoes::LiveStart::start_after(stream)
+            Self::Memory(stream) => gotoes::QueryStart::start_after(stream)
                 .await
                 .map_err(Given::Memory),
             Self::Refused(error) => error.clone().map_or(Ok(None), Err),
@@ -112,7 +112,7 @@ impl gotoes::LiveStart for Items {
 
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Given> {
         match self {
-            Self::Memory(stream) => gotoes::LiveStart::window(stream)
+            Self::Memory(stream) => gotoes::QueryStart::window(stream)
                 .await
                 .map_err(Given::Memory),
             Self::Refused(error) => error.clone().map_or(Ok(None), Err),

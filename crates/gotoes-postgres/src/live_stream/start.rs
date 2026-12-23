@@ -1,5 +1,5 @@
 //! Where a live stream starts and the window of its `LatestN` query
-//! (`gotoes::LiveStart`, founder decisions 77 and 90). Go keeps the start
+//! (`gotoes::QueryStart`, founder decisions 77 and 90). Go keeps the start
 //! to itself (`startLive`) and has no window.
 
 use std::sync::Arc;

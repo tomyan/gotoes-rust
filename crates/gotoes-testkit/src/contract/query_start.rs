@@ -1,6 +1,7 @@
-//! Where a live stream starts (`gotoes::LiveStart`, founder decision 77):
-//! the cases that are the same on every store (founder decision 85;
-//! factoring finding 148). No Go test reads a live stream's start; each
+//! Where a query's stream starts (`gotoes::QueryStart`, founder decisions
+//! 77 and 91), live and historical: the cases that are the same on every
+//! store (founder decision 85; factoring finding 148). No Go test reads a
+//! stream's start; each
 //! case is new. `LatestN` is left to each store's own tests, since the
 //! memory store and PostgreSQL report it differently (`TIDY.md`
 //! "2026-12-12, slice B6" item 1).
@@ -8,7 +9,7 @@
 use std::time::Duration;
 
 use gotoes::{
-    Delivery, EventStore, HistoricalRead, LiveStart, QueryOptions, Seq, Start, StoreError,
+    Delivery, EventStore, HistoricalRead, QueryOptions, QueryStart, Seq, Start, StoreError,
     StoreErrorKind,
 };
 use time::macros::datetime;
@@ -16,7 +17,7 @@ use time::macros::datetime;
 use super::support::{DEADLINE, Tail, append, caught_up, named, next_event, tail};
 use crate::{LifecycleFactory, ManualClock, seq};
 
-/// Runs the cases of [`LiveStart`]'s contract that are the same on every
+/// Runs the cases of [`QueryStart`]'s contract that are the same on every
 /// store, each on a new store from `factory`.
 ///
 /// Each start must be reported within 5 s, the suites' deadline for a
@@ -25,7 +26,7 @@ use crate::{LifecycleFactory, ManualClock, seq};
 /// # Panics
 ///
 /// When a store breaks a case; the panic names the case.
-pub async fn assert_live_start<F: LifecycleFactory>(factory: &F) {
+pub async fn assert_query_start<F: LifecycleFactory>(factory: &F) {
     from_now_on_an_empty_store(factory).await;
     after_a_sequence(factory).await;
     starts_with_no_sequence(factory).await;
@@ -41,7 +42,7 @@ fn live(start: Start) -> QueryOptions {
 }
 
 /// The start `stream` reports, which must come within [`DEADLINE`].
-async fn start_of<St: LiveStart>(stream: &mut St) -> Result<Option<Seq>, St::Error> {
+async fn start_of<St: QueryStart>(stream: &mut St) -> Result<Option<Seq>, St::Error> {
     tokio::time::timeout(DEADLINE, stream.start_after())
         .await
         .unwrap_or_else(|_| panic!("no start reported within {DEADLINE:?}"))

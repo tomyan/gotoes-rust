@@ -24,7 +24,7 @@ use std::future::Future;
 use futures_core::Stream;
 
 use crate::{
-    EraseScope, Event, EventBatch, EventParams, Filter, LiveStart, Payload, QueryOptions, Seq,
+    EraseScope, Event, EventBatch, EventParams, Filter, Payload, QueryOptions, QueryStart, Seq,
     StoreError, StreamEvent,
 };
 pub use snapshot_error::SnapshotError;
@@ -71,9 +71,9 @@ pub trait EventStore: Send + Sync {
     /// stream has ended (Go's `StreamState.Done`). As in Go, an error does
     /// not end the stream. Dropping it releases what it holds (Go's
     /// `Close`). It does not borrow the store. A live query's stream
-    /// reports where it starts ([`LiveStart`]).
+    /// reports where it starts ([`QueryStart`]).
     type EventStream: Stream<Item = Result<StreamEvent, Self::Error>>
-        + LiveStart<Error = Self::Error>
+        + QueryStart<Error = Self::Error>
         + Send
         + 'static;
 

@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::task::Poll;
 
 use futures_core::FusedStream;
-use gotoes::{Clock, Delivery, EventParams, EventStore, LiveStart, QueryOptions, Seq, Start};
+use gotoes::{Clock, Delivery, EventParams, EventStore, QueryOptions, QueryStart, Seq, Start};
 
 use crate::MemoryStore;
 use crate::fixture_tests::{Blocking, Now, ids, quote_received, ready, seq, started};

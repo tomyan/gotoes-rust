@@ -1,10 +1,10 @@
-//! The start a live stream reports (`gotoes::LiveStart`, founder decision
+//! The start a live stream reports (`gotoes::QueryStart`, founder decision
 //! 77): the position Go's `startLive` resolves, which Go keeps to itself
 //! (`postgresstore/live_start.go`, `ordered_reader.go`). No Go test reads
 //! it; each case below is new, and the comment above it says so.
 //! The cases that are the same on every store (`Now` on an empty store,
 //! `AfterSeq`, the starts that report no start, a store not started, a
-//! historical read) are the kit's `assert_live_start`, which this store's
+//! historical read) are the kit's `assert_query_start`, which this store's
 //! run of `assert_all_stores` runs (slice T21).
 
 use std::pin::Pin;
@@ -12,7 +12,7 @@ use std::task::{Context, Waker};
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{EventStore, LiveStart, Seq, Start};
+use gotoes::{EventStore, QueryStart, Seq, Start};
 
 use super::super::proxy_tests::Mode;
 use super::super::read_tests::hold;
@@ -23,7 +23,7 @@ use crate::Error;
 use crate::fixture_tests::seq;
 
 /// The start `stream` reports, which must come within [`DELIVERY`].
-async fn start_of<T: LiveStart<Error = Error>>(stream: &mut T) -> Result<Option<Seq>, Error> {
+async fn start_of<T: QueryStart<Error = Error>>(stream: &mut T) -> Result<Option<Seq>, Error> {
     tokio::time::timeout(DELIVERY, stream.start_after())
         .await
         .expect("the start within its deadline")

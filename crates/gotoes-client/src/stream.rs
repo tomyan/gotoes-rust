@@ -7,14 +7,14 @@ mod frame;
 mod historical;
 mod lines;
 mod live;
-mod live_start;
+mod query_start;
 mod reader;
 mod resend;
 mod window;
 
 use std::collections::VecDeque;
 
-pub(crate) use live_start::Started;
+pub(crate) use query_start::Started;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;

@@ -1,4 +1,4 @@
-//! The window of a `LatestN` query (`gotoes::LiveStart::window`, founder
+//! The window of a `LatestN` query (`gotoes::QueryStart::window`, founder
 //! decision 90): the cases that are the same on every store, run by
 //! [`assert_all_stores`](crate::assert_all_stores) so that the memory
 //! store, the PostgreSQL store and the client against the server on each
@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 
 use gotoes::{
-    Delivery, Event, EventStore, Filter, LiveStart, QueryOptions, Seq, Start, StartWindow,
+    Delivery, Event, EventStore, Filter, QueryOptions, QueryStart, Seq, Start, StartWindow,
     WindowEnd,
 };
 
@@ -96,7 +96,7 @@ async fn window_and_events<S: EventStore>(
 
 /// The window `stream` reports, within [`DEADLINE`], once its start,
 /// which it then reports within [`DEADLINE`], is checked against it.
-async fn reported_window<St: LiveStart>(stream: &mut St) -> Option<StartWindow>
+async fn reported_window<St: QueryStart>(stream: &mut St) -> Option<StartWindow>
 where
     St::Error: std::fmt::Display,
 {

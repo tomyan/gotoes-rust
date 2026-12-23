@@ -1,12 +1,12 @@
 //! The start line of a historical query's response (`PROTOCOL.md` section
 //! 6; `MAPPING.md`, slice Q2): read and checked before the query's future
-//! completes, its window kept for `LiveStart::window`. No Go test: no Go
+//! completes, its window kept for `QueryStart::window`. No Go test: no Go
 //! client reads the NDJSON response (`GO-FINDINGS.md` 31). Each case below
 //! is new.
 
 use std::num::NonZeroU32;
 
-use gotoes::{LiveStart, QueryOptions, Start, StartWindow, WindowEnd};
+use gotoes::{QueryOptions, QueryStart, Start, StartWindow, WindowEnd};
 use gotoes_client::Error;
 use time::macros::datetime;
 

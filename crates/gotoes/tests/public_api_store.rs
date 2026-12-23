@@ -16,7 +16,7 @@ use futures_core::Stream;
 use gotoes::{
     BackoffError, BackoffOptions, BatchContext, Clock, ConsistentSnapshotStore, DrawMarkerError,
     EraseScope, EraseScopeError, EraserStore, ErrorBackoff, Event, EventBatch, EventMetadata,
-    EventParams, EventStore, Filter, HealthReporter, LiveStart, Payload, QueryOptions, Seq,
+    EventParams, EventStore, Filter, HealthReporter, Payload, QueryOptions, QueryStart, Seq,
     SnapshotError, StoreError, StoreErrorKind, StreamEvent, StreamPosition, StreamState,
     SystemClock,
 };
@@ -76,7 +76,7 @@ impl Stream for Items {
 
 /// A store in another crate with no live queries: its stream reports no
 /// start.
-impl LiveStart for Items {
+impl QueryStart for Items {
     type Error = CarrierStoreError;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, CarrierStoreError> {
@@ -90,7 +90,7 @@ impl LiveStart for Items {
 
 /// The start a live query of `store` reports, through the bound
 /// `EventStore` puts on its stream.
-async fn live_start<S: EventStore>(store: &S) -> Result<Option<Seq>, S::Error> {
+async fn query_start<S: EventStore>(store: &S) -> Result<Option<Seq>, S::Error> {
     let live = QueryOptions::default().with_delivery(gotoes::Delivery::Live);
     let mut stream = store.query_events(Vec::new(), live).await;
     stream.start_after().await
@@ -260,7 +260,7 @@ async fn given_a_store_in_another_crate_then_it_appends_reads_and_queries_throug
         .join()
         .unwrap();
     assert_eq!(state, gotoes::HealthState::Ok);
-    let refused = live_start(&*store).await.unwrap_err();
+    let refused = query_start(&*store).await.unwrap_err();
     assert_eq!(refused.kind(), StoreErrorKind::NotSupported);
 }
 

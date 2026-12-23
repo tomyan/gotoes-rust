@@ -1,14 +1,14 @@
-//! The start a live stream reports (`gotoes::LiveStart`, founder decision
+//! The start a live stream reports (`gotoes::QueryStart`, founder decision
 //! 77): Go's cursor, which Go's memory store keeps to itself
 //! (`liveStartCursor`, `cursorBeforeLatestN`, `createFromNowLiveStream`,
 //! `createLatestSchemaLiveStream`). No Go test reads it; each case below
 //! is new, and the comment above it says so.
 //! The cases that are the same on every store (`Now` on an empty store,
 //! `AfterSeq`, the starts that report no start, a store not started, a
-//! historical read) are the kit's `assert_live_start`, which this store's
+//! historical read) are the kit's `assert_query_start`, which this store's
 //! run of `assert_all_stores` runs (slice T21).
 
-use gotoes::{Delivery, EventParams, EventStore, Filter, LiveStart, QueryOptions, Seq, Start};
+use gotoes::{Delivery, EventParams, EventStore, Filter, QueryOptions, QueryStart, Seq, Start};
 
 use crate::fixture_tests::{Now, live_from, next_ids, quote_received, started};
 use crate::{Error, MemoryStore, QueryStream};

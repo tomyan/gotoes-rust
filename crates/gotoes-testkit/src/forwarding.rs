@@ -30,7 +30,7 @@ type MakeError<E> = Arc<dyn Fn() -> E + Send + Sync>;
 
 /// A store that forwards every method of [`EventStore`] to `store`, and
 /// every method of the stream it gives to the store's stream,
-/// [`LiveStart::start_after`](gotoes::LiveStart::start_after) among them;
+/// [`QueryStart::start_after`](gotoes::QueryStart::start_after) among them;
 /// records each call; and, where a test asks, holds a method's calls,
 /// refuses its next call or reports a health of the test's.
 ///

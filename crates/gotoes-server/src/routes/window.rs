@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use gotoes::{
-    ErasureConfig, LiveStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
+    ErasureConfig, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
 };
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use serde::Serialize;
@@ -42,7 +42,7 @@ pub(super) async fn open_read<St, E>(
     limit: Option<NonZeroU32>,
 ) -> Result<Opened<St>, ErrorBody>
 where
-    St: LiveStart<Error = E> + Stream<Item = Result<StreamEvent, E>>,
+    St: QueryStart<Error = E> + Stream<Item = Result<StreamEvent, E>>,
     E: StoreError + 'static,
 {
     let after = events.start_after().await.map_err(refused)?;

@@ -1,10 +1,10 @@
-//! The start a live stream reports (`gotoes::LiveStart`, founder decision
+//! The start a live stream reports (`gotoes::QueryStart`, founder decision
 //! 77): the start frame's `id` received when the stream opened. No Go
 //! test: Go has no client of section 7's stream, and no Go stream reports
 //! its start. Each case below is new.
 
 use gotoes::StoreErrorKind;
-use gotoes::{Delivery, EventStore, Filter, LiveStart, Owners, QueryOptions, StoreError};
+use gotoes::{Delivery, EventStore, Filter, Owners, QueryOptions, QueryStart, StoreError};
 use gotoes_client::{Error, UnsupportedReason};
 use http::StatusCode;
 

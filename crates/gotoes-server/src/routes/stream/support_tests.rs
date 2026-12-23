@@ -286,7 +286,7 @@ pub(in crate::routes) struct PacedStream {
 }
 
 /// A live stream from the first event.
-impl gotoes::LiveStart for PacedStream {
+impl gotoes::QueryStart for PacedStream {
     type Error = Error;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {

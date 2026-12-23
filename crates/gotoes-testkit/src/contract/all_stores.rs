@@ -16,7 +16,7 @@ use payloads::{CustomerCreated, ExampleEvent, OrderCreated, test_event};
 pub(super) use streamed::streamed;
 
 use super::limit::limit;
-use super::live_start::assert_live_start;
+use super::query_start::assert_query_start;
 use super::support::{append, named, read_events};
 use super::window::window;
 use crate::{LifecycleFactory, ManualClock, StoreFactory};
@@ -37,7 +37,7 @@ const LATER_WAIT: Duration = Duration::from_millis(100);
 /// then the cases of the query option `limit`, which Go does not have
 /// (founder decision 87), and of the window of a `LatestN` query (founder
 /// decision 90).
-/// Then runs [`assert_live_start`](crate::assert_live_start), whose case
+/// Then runs [`assert_query_start`](crate::assert_query_start), whose case
 /// of a store not started is why `factory` is a [`LifecycleFactory`]
 /// (founder decision 85).
 ///
@@ -52,7 +52,7 @@ pub async fn assert_all_stores<F: LifecycleFactory>(factory: &F) {
     go_tests(factory).await;
     limit(factory).await;
     window(factory).await;
-    assert_live_start(factory).await;
+    assert_query_start(factory).await;
 }
 
 /// Go's seven tests of every store, in turn.

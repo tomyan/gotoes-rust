@@ -329,7 +329,7 @@ kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_al
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]
-mod live_start_tests;
+mod query_start_tests;
 #[cfg(test)]
 mod window_tests;
 

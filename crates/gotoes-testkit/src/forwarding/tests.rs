@@ -8,7 +8,7 @@ use futures_core::Stream;
 use futures_core::stream::FusedStream;
 use gotoes::{
     Delivery, EventBatch, EventParams, EventStore, Filter, Health, HealthReporter, HealthState,
-    LiveStart, Payload, QueryOptions, Start,
+    Payload, QueryOptions, QueryStart, Start,
 };
 use gotoes_memorystore::{Error, MemoryStore};
 use serde::Serialize;

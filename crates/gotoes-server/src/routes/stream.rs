@@ -28,7 +28,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use gotoes::{EventStore, Filter, LiveStart, QueryOptions, Seq, Start};
+use gotoes::{EventStore, Filter, QueryOptions, QueryStart, Seq, Start};
 use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE, QueryRequest, QueryRequestOptions};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use http::request::Parts;
@@ -56,7 +56,7 @@ const HEARTBEAT_MS: &str = "gotoes-heartbeat-ms";
 
 /// Answers a stream request: a refusal of the request is an error
 /// response; otherwise 200, then the start frame once the store's stream
-/// has reported where it starts (`LiveStart::start_after`, founder
+/// has reported where it starts (`QueryStart::start_after`, founder
 /// decision 77), with an empty `id` for a start at no sequence (decision
 /// 78), with a heartbeat each interval until then, and the frames of the
 /// live query. A start the store cannot report is `gotoes.error` in place
@@ -159,7 +159,7 @@ async fn started<St, E>(
     at_sequence: bool,
 ) -> Result<(StartFrame, Visible<St>), ErrorBody>
 where
-    St: LiveStart<Error = E> + futures_core::Stream<Item = Result<gotoes::StreamEvent, E>>,
+    St: QueryStart<Error = E> + futures_core::Stream<Item = Result<gotoes::StreamEvent, E>>,
     E: gotoes::StoreError + 'static,
 {
     let opened = open_read(events, filter_map, limit).await?;

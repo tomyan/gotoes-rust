@@ -1,6 +1,6 @@
 //! The start frame: the sequence a stream starts after, for each start a
 //! query can name (`PROTOCOL.md` section 7), as the store's live stream
-//! reports it (`gotoes::LiveStart`, founder decision 77), here the memory
+//! reports it (`gotoes::QueryStart`, founder decision 77), here the memory
 //! store's: unfiltered, with no read of the store but the live query.
 
 use std::num::NonZeroU32;

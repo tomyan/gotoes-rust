@@ -30,8 +30,8 @@ pub enum UnsupportedReason {
     /// A [`Delivery`](gotoes::Delivery) this crate does not know.
     UnknownDelivery,
     /// The start of a snapshot's stream, asked of
-    /// [`LiveStart::start_after`](gotoes::LiveStart::start_after) or
-    /// [`LiveStart::window`](gotoes::LiveStart::window): the stream a
+    /// [`QueryStart::start_after`](gotoes::QueryStart::start_after) or
+    /// [`QueryStart::window`](gotoes::QueryStart::window): the stream a
     /// [`ConsistentSnapshotStore`](gotoes::ConsistentSnapshotStore) builder
     /// is given, which has no start to report.
     SnapshotStart,

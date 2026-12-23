@@ -17,8 +17,8 @@ mod latest_schema;
 mod lifecycle;
 mod lifecycle_close;
 mod limit;
-mod live_start;
 mod ordering;
+mod query_start;
 mod seq_ref;
 mod seq_ref_random;
 #[cfg(test)]
@@ -36,7 +36,7 @@ pub use appends::{assert_reserved_keys, assert_snapshot_append, assert_time_eras
 pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
 pub use latest_schema::assert_latest_schema_type;
 pub use lifecycle::assert_store_lifecycle;
-pub use live_start::assert_live_start;
 pub use ordering::assert_stream_ordering;
+pub use query_start::assert_query_start;
 pub use seq_ref::assert_seq_ref_encoding;
 pub use start_position::assert_start_position;

@@ -1,12 +1,12 @@
 //! The window a live stream's first start frame carries on its `data:`
 //! line (`PROTOCOL.md` section 7; `MAPPING.md`, slice Q2): read and
-//! checked when the request has `latest_n`, kept for `LiveStart::window`,
+//! checked when the request has `latest_n`, kept for `QueryStart::window`,
 //! and not changed by a reconnect. No Go test: Go's `sse` handler writes
 //! no start frame (`GO-FINDINGS.md` 31). Each case below is new.
 
 use std::num::NonZeroU32;
 
-use gotoes::{EventStore, LiveStart, QueryOptions, Start, StartWindow};
+use gotoes::{EventStore, QueryOptions, QueryStart, Start, StartWindow};
 use gotoes_client::{Error, QueryStream};
 
 use crate::live::{

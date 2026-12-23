@@ -1,7 +1,7 @@
-//! Where a query's stream starts, and its window (`gotoes::LiveStart`;
+//! Where a query's stream starts, and its window (`gotoes::QueryStart`;
 //! `MAPPING.md`, slices B6 and Q2).
 
-use gotoes::{LiveStart, Seq, StartWindow};
+use gotoes::{QueryStart, Seq, StartWindow};
 
 use super::QueryStream;
 use crate::Error;
@@ -19,7 +19,7 @@ pub(crate) struct Started {
     pub(super) window: Option<StartWindow>,
 }
 
-impl LiveStart for QueryStream {
+impl QueryStart for QueryStream {
     type Error = Error;
 
     /// Where the stream starts: for a historical query, the `after` of

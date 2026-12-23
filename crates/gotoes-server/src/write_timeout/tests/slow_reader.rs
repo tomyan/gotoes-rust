@@ -49,7 +49,7 @@ struct PulledStream {
 }
 
 /// A live stream from the first event.
-impl gotoes::LiveStart for PulledStream {
+impl gotoes::QueryStart for PulledStream {
     type Error = Error;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {

@@ -13,9 +13,9 @@ use crate::{Seq, StartWindow};
 
 /// A query's stream that reports the sequence it starts after and, for a
 /// [`Start::LatestN`](crate::Start::LatestN) query, its window. Every
-/// store's stream implements it ([`EventStore::EventStream`]). Named for
-/// the live stream's start frame, for which it was made; a historical
-/// query's stream reports both too.
+/// store's stream implements it ([`EventStore::EventStream`]), for a
+/// historical query and a live stream alike (founder decision 91, which
+/// renamed it from `LiveStart`).
 ///
 /// [`EventStore::EventStream`]: crate::EventStore::EventStream
 ///
@@ -24,7 +24,7 @@ use crate::{Seq, StartWindow};
 /// The start of a live stream of a carrier's quotes, on any store:
 ///
 /// ```
-/// use gotoes::{Delivery, EventStore, Filter, LiveStart, QueryOptions, Seq, Start};
+/// use gotoes::{Delivery, EventStore, Filter, QueryStart, QueryOptions, Seq, Start};
 ///
 /// async fn quotes_from_now<S: EventStore>(store: &S) -> Result<Option<Seq>, S::Error> {
 ///     let quotes = Filter::default().with_schema_types(["quote_received_v1"]);
@@ -35,7 +35,7 @@ use crate::{Seq, StartWindow};
 ///     stream.start_after().await
 /// }
 /// ```
-pub trait LiveStart {
+pub trait QueryStart {
     /// The stream's error.
     type Error;
 

@@ -76,7 +76,7 @@ pub enum Error {
     StreamClosed,
     /// An option this store does not know: a `Start` or `Delivery` variant
     /// added to `gotoes` after it; or the start of a snapshot's stream,
-    /// asked of [`gotoes::LiveStart`]. Go: `ErrNotSupported`.
+    /// asked of [`gotoes::QueryStart`]. Go: `ErrNotSupported`.
     NotSupported(NotSupported),
     /// Any other failure of a read.
     Read(ReadError),

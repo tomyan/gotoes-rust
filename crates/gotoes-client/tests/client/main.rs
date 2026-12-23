@@ -41,8 +41,6 @@ mod live_failures;
 #[cfg(test)]
 mod live_limit;
 #[cfg(test)]
-mod live_start;
-#[cfg(test)]
 mod live_timing;
 #[cfg(test)]
 mod live_window;
@@ -50,6 +48,8 @@ mod live_window;
 mod query;
 #[cfg(test)]
 mod query_request;
+#[cfg(test)]
+mod query_start;
 #[cfg(test)]
 mod query_start_line;
 #[cfg(test)]

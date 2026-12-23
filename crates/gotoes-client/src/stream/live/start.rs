@@ -1,4 +1,4 @@
-//! Where a live stream starts (`gotoes::LiveStart`, founder decision 77):
+//! Where a live stream starts (`gotoes::QueryStart`, founder decision 77):
 //! the start frame's `id`, which is empty for a stream that does not start
 //! at a sequence (founder decision 78), and the window its `data:` line
 //! carries for a `latest_n` query (`MAPPING.md`, slice Q2).

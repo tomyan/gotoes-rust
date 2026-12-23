@@ -500,10 +500,10 @@ src/lib.rs: pub use idempotency::{
 src/lib.rs: EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
 src/lib.rs: idempotency_conflict_reason,
 src/lib.rs: };
-src/lib.rs: pub use live_start::LiveStart;
 src/lib.rs: pub use payload::{EventSeqRef, Payload};
 src/lib.rs: pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
+src/lib.rs: pub use query_start::QueryStart;
 src/lib.rs: pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, check_reserved_key};
 src/lib.rs: pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
@@ -515,10 +515,6 @@ src/lib.rs: };
 src/lib.rs: pub use start_window::{StartWindow, WindowEnd};
 src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
-src/live_start.rs: pub trait LiveStart {
-src/live_start.rs: type Error;
-src/live_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
-src/live_start.rs: fn window(&mut self) -> impl Future<Output = Result<Option<StartWindow>, Self::Error>> + Send;
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
 src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
@@ -677,6 +673,10 @@ src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn at_least_target(&self) -> Option<Seq> {
+src/query_start.rs: pub trait QueryStart {
+src/query_start.rs: type Error;
+src/query_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
+src/query_start.rs: fn window(&mut self) -> impl Future<Output = Result<Option<StartWindow>, Self::Error>> + Send;
 src/registry/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/registry/error.rs: #[non_exhaustive]
 src/registry/error.rs: pub struct RegisterError {
@@ -890,7 +890,7 @@ src/store.rs: pub use snapshot_error::SnapshotError;
 src/store.rs: pub trait EventStore: Send + Sync {
 src/store.rs: type Error: StoreError + Send + Sync + 'static;
 src/store.rs: type EventStream: Stream<Item = Result<StreamEvent, Self::Error>>
-src/store.rs: + LiveStart<Error = Self::Error>
+src/store.rs: + QueryStart<Error = Self::Error>
 src/store.rs: + Send
 src/store.rs: + 'static;
 src/store.rs: fn add_event<P>(

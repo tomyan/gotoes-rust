@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use deadpool_postgres::Pool;
 use futures_core::{FusedStream, Stream};
-use gotoes::{Clock, LiveStart, Seq, StartWindow, StreamEvent, SystemClock};
+use gotoes::{Clock, QueryStart, Seq, StartWindow, StreamEvent, SystemClock};
 
 use crate::{Error, StoreStream};
 
@@ -60,7 +60,7 @@ impl<C: Clock + 'static> Stream for QueryStream<C> {
     }
 }
 
-impl<C: Clock + 'static> LiveStart for QueryStream<C> {
+impl<C: Clock + 'static> QueryStart for QueryStream<C> {
     type Error = Error;
 
     /// Where a query starts. A live query: the position Go's `startLive`
@@ -101,7 +101,7 @@ impl<C: Clock + 'static> LiveStart for QueryStream<C> {
     ///
     /// # Errors
     ///
-    /// As [`start_after`](LiveStart::start_after)'s.
+    /// As [`start_after`](QueryStart::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
         self.core.window().await
     }

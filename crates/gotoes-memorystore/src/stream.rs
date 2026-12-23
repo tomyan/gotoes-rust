@@ -10,7 +10,7 @@ use std::vec;
 
 use futures_core::{FusedStream, Stream};
 use gotoes::{
-    Clock, Event, LiveStart, NotSupported, Seq, StartWindow, StreamEvent, StreamPosition,
+    Clock, Event, NotSupported, QueryStart, Seq, StartWindow, StreamEvent, StreamPosition,
     StreamState, SystemClock,
 };
 
@@ -42,7 +42,7 @@ pub struct QueryStream<C = SystemClock> {
 }
 
 /// Where a query's stream started, fixed when the query was made: what
-/// [`LiveStart`] reports.
+/// [`QueryStart`] reports.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Started {
     /// The sequence the stream starts after.
@@ -155,7 +155,7 @@ impl<C: Clock> Stream for QueryStream<C> {
     }
 }
 
-impl<C: Clock> LiveStart for QueryStream<C> {
+impl<C: Clock> QueryStart for QueryStream<C> {
     type Error = Error;
 
     /// Where a read starts, fixed when the query was made: for a live
@@ -202,7 +202,7 @@ fn offline(event: Event) -> StreamEvent {
 
 #[expect(
     clippy::missing_fields_in_debug,
-    reason = "where the stream started is what `LiveStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+    reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
 )]
 impl<C> fmt::Debug for QueryStream<C> {
     /// Writes what the stream holds: a refusal, how many historical

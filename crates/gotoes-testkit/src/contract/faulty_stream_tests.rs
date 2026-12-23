@@ -216,7 +216,7 @@ impl FaultyStream {
 }
 
 /// The memory store's start, altered only by the faults of the start.
-impl gotoes::LiveStart for FaultyStream {
+impl gotoes::QueryStart for FaultyStream {
     type Error = FaultyError;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, FaultyError> {
@@ -229,13 +229,13 @@ impl gotoes::LiveStart for FaultyStream {
             }
             _ => {}
         }
-        let start = gotoes::LiveStart::start_after(&mut self.inner).await;
+        let start = gotoes::QueryStart::start_after(&mut self.inner).await;
         self.altered_start(start)
     }
 
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, FaultyError> {
         let fault = self.fault;
-        let window = gotoes::LiveStart::window(&mut self.inner)
+        let window = gotoes::QueryStart::window(&mut self.inner)
             .await
             .map_err(|error| FaultyError::new(error, fault))?;
         Ok(match fault {

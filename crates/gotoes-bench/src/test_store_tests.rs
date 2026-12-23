@@ -125,15 +125,15 @@ pub(crate) struct Faulty {
 }
 
 /// The memory store's start, unaltered by every fault.
-impl gotoes::LiveStart for Faulty {
+impl gotoes::QueryStart for Faulty {
     type Error = Error;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
-        gotoes::LiveStart::start_after(self.inner.as_mut().get_mut()).await
+        gotoes::QueryStart::start_after(self.inner.as_mut().get_mut()).await
     }
 
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
-        gotoes::LiveStart::window(self.inner.as_mut().get_mut()).await
+        gotoes::QueryStart::window(self.inner.as_mut().get_mut()).await
     }
 }
 

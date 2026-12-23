@@ -1,4 +1,4 @@
-//! Where a stream starts (`gotoes::LiveStart`, founder decisions 77 and
+//! Where a stream starts (`gotoes::QueryStart`, founder decisions 77 and
 //! 90): asked of the stream between polls, with nothing lost when the
 //! asking future is dropped, since every step of it is held in the
 //! stream's state. Go keeps the start to itself (`startLive`,
@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use gotoes::{Clock, Event, LiveStart, NotSupported, Seq, StartWindow};
+use gotoes::{Clock, Event, NotSupported, QueryStart, Seq, StartWindow};
 
 use super::{State, Step, StoreStream};
 use crate::ordered_reader::OrderedReader;
@@ -176,7 +176,7 @@ where
     }
 }
 
-impl<S, C> LiveStart for StoreStream<S, C>
+impl<S, C> QueryStart for StoreStream<S, C>
 where
     S: ConnectionSource + 'static,
     C: Clock + 'static,
