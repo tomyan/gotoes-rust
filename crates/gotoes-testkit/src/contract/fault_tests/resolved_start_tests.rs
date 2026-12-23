@@ -127,5 +127,9 @@ fn a_refused_start_fails_with_the_refusal() {
     assert!(failure.contains("the start refused"), "{failure}");
 }
 
+// The suite runs its cases, and the reopened cases' runner runs each.
+refused!(resolved_start_runs_its_cases: Plain(Fault::LatestNStartNone), resolved_start::resolved_start);
+refused!(reopened_runs_each_case: Plain(Fault::StartTimeAlwaysNone), resolved_start::reopened::each_case);
+
 // The suite keeps the memory store.
 kept!(resolved_start_keeps_the_memory_store: Plain(Fault::Nothing), resolved_start::resolved_start);

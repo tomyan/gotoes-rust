@@ -131,7 +131,8 @@ pub(super) async fn start_time<F: LifecycleFactory>(factory: &F, delivery: Deliv
         // PostgreSQL suite's does), so the real time is measured from here.
         let made = std::time::Instant::now();
         let store = holding(factory, clock.clone(), &["t1"]).await;
-        let hour_before = ManualClock::DEFAULT_START - Duration::from_hours(1);
+        // An hour before the case's clock.
+        let hour_before = time::macros::datetime!(2026-12-03 8:30 UTC);
         let starts = [
             (Start::Time(hour_before), Some(hour_before)),
             (Start::Beginning, None),
@@ -150,7 +151,7 @@ pub(super) async fn start_time<F: LifecycleFactory>(factory: &F, delivery: Deliv
         let earliest = gotoes::Clock::now(&clock) - ten_minutes;
         let interval = query(Start::Interval(ten_minutes), delivery);
         let (_, time, _) = reported(&store, Vec::new(), interval).await;
-        let latest = gotoes::Clock::now(&clock) + made.elapsed() - ten_minutes;
+        let latest = earliest + made.elapsed();
         let time = time.expect("the time of an interval");
         assert!(
             earliest - Duration::from_micros(1) <= time

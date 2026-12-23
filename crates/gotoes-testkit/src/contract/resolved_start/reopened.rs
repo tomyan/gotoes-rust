@@ -12,7 +12,7 @@ use super::{boundary, holding, of, query, reported};
 use crate::{LifecycleFactory, ManualClock};
 
 /// Runs every case, each on a new store from `factory`.
-pub(super) async fn each_case<F: LifecycleFactory>(factory: &F) {
+pub(in crate::contract) async fn each_case<F: LifecycleFactory>(factory: &F) {
     reopened_from_an_interval(factory).await;
     reopened_from_a_schema_type(factory).await;
     reopened_from_the_latest_n(factory).await;
