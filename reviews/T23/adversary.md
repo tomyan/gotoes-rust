@@ -1,7 +1,61 @@
-Commit: 7bb6341ca64ce93d347a27080352ade97bc282b9
+Commit: 3b39cd579caefad5e9588de51e5377f209119064
 Verdict: pass
 
-# Slice T23, adversary review, round 2
+# Confirm pass at 3b39cd5 (after round 2)
+
+Not a new round. Round 2 (below) is the last round and passed at
+7bb6341ca64ce93d347a27080352ade97bc282b9. Since then the branch has
+taken merge 26d5e14 (origin/main 12e0965; slice Q2 renamed the kit's
+`live_start` suite to `query_start`), 422d974 (N4: the bound in
+`query_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`
+is now `took <= NEVER_STARTED_BOUND`, 5 s, where it was `< 8 s`), and merge
+3b39cd5 (origin/main 034704c, docs only).
+
+How I ran them: a detached worktree at 3b39cd5 in the scratch
+directory, its own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=2`, each
+`cargo nextest run -p gotoes-testkit -E 'test(deadline_tests::) |
+test(query_start_tests::)'` under `flock` and `timeout`. Unchanged, all
+30 of these tests passed. I applied each variant on its own and reverted
+it before the next.
+
+## Kit variants, re-run with Q2's names
+
+| Variant | Edit | Result at 3b39cd5 |
+|---|---|---|
+| T2 | `appends.rs`: `timeout(SNAPSHOT_WAIT_BOUND, during)` to 30 s | refused, `deadline_tests::snapshot_append_refuses_a_lock` (`took 30s`) |
+| N1b | the same with 2010 ms | refused, same test (`took 2.01s`) |
+| T3 | `lifecycle_close.rs`: `timeout(CLOSE_WAKE_BOUND, reading)` to 30 s | refused, `store_lifecycle_runs_its_close_cases` and `blocked_read_refuses_a_stream_that_outlives_the_close` (`took 30s`) |
+| T1 | the same with `DEADLINE` (5 s) | refused by both (`took 5s`) |
+| N2b | the same with 1010 ms | refused by both (`took 1.01s`) |
+| N4 (7 s) | `query_start.rs` `start_of`: `timeout(DEADLINE, stream.start_after())` to 7 s, message still "5s" | refused, `query_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` (`took 7s`) |
+| N4 (5.1 s) | the same with 5100 ms | refused, same test (`took 5.1s`) |
+
+Q2's merge did not reopen any of them. N4, a gap on main in round 2,
+is now closed by 422d974. In the kit, `start_of` in `query_start.rs` is
+the only place the slice's suites wait on `start_after()`. The other
+wait, in `window.rs`, came with Q2 on main and is outside this slice.
+
+## PostgreSQL
+
+`git diff 7bb6341 3b39cd5 -- crates/gotoes-postgres` is not empty. Every
+change in it comes from Q2's merge of main (start windows, `LatestN`
+start resolution moved to `store/latest_window.rs`, new read tests). None
+of the files round 2 relied on changed: `append.rs`, `cancel_tests`,
+`drop_tests`, the reconnect test and the checkpoint report test. In
+`store/read.rs` the only change removes `start_before_latest_n`;
+`read_event_by_seq` and `rows_in` are as before. So I carry forward the
+results for P1 (refused by `cancel_tests`) and D1 (passes; a gap on main,
+not slice-made, recorded in `TIDY.md`, "2026-12-23, slice T23", item 7),
+along with round 2's notes on `drop_tests`, `checkpoint_report_tests` and
+`reconnect_tests`.
+
+## Summary of this pass
+
+Verdict `pass`. No slice-made survivor of class (a) or (b) at 3b39cd5.
+The gaps on main still open are D1 and N3 (`TIDY.md`, slice T23, item 7).
+N4 is closed. No class (c) variants passed.
+
+# Slice T23, adversary review, round 2 (at 7bb6341)
 
 Base: c6b0e144274acb236dc3b136835f51401cb33dcd. I started this round on
 2b2f3c0b71ee6cf46d929b58a317260b6c3642d3. The coordinator then moved the

@@ -1,43 +1,62 @@
-Commit: 7bb6341ca64ce93d347a27080352ade97bc282b9
+Commit: 3b39cd579caefad5e9588de51e5377f209119064
 Verdict: pass
 
-# Slice T23: fidelity review (third round)
+# Slice T23: fidelity review (fourth round)
 
-Base: c6b0e144274acb236dc3b136835f51401cb33dcd. Go: /home/user/gotoes at d9c89c7.
+Compared against main: origin/main 034704c319bceb58f1317cf626c52b9d4ce9d618.
+Go: /home/user/gotoes (read-only). Previous round: pass at 7bb6341.
 
-## Change since the second round (2b2f3c0)
+## Change since the third round (7bb6341)
 
-`git diff 2b2f3c0 7bb6341` touches `deadline_tests.rs`, `TIDY.md` (item 5)
-and `reviews/T23/` only. In `deadline_tests.rs` the only code changes are:
+- 26d5e14 merges origin/main 12e0965 (slice Q2: the kit's live start suite
+  and its tests renamed to query start). 3b39cd5 merges origin/main 034704c
+  (docs only).
+- 422d974 changes `query_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`
+  from `took < 8s` on the real clock to `took <= 5s` on the paused clock
+  (`failure_on_paused_time` from `deadline_tests.rs`). `took <= 5s` admits
+  a subset of `took < 8s`; the fault, case and message assertion
+  ("no start reported within 5s") are as on main. The 5 s is `DEADLINE`
+  in `support.rs:22`, which `query_start.rs:45-47` waits on with
+  `tokio::time::timeout`, and `Fault::StartNeverReturns` is
+  `std::future::pending()` (`faulty_stream_tests.rs:225`), so the paused
+  clock measures the deadline. Stronger than on main.
+- `deadline_tests.rs`, `reconnect_tests.rs`, `drop_tests.rs`,
+  `checkpoint_report_tests.rs` and `live_tests.rs` are byte-identical
+  between 7bb6341 and 3b39cd5; the third round's analysis of them stands.
 
-- `SNAPSHOT_BOUND` 3 s to 2 s, and `took < SNAPSHOT_BOUND` to
-  `took <= SNAPSHOT_BOUND`;
-- `CLOSE_BOUND` 2 s to 1 s, and both `took < CLOSE_BOUND` to
-  `took <= CLOSE_BOUND`;
-- the comments on the two constants.
+## Scope against main (034704c)
 
-`took <= 2s` admits a subset of what `took < 3s` admitted, and
-`took <= 1s` a subset of `took < 2s`, so each of the three tests is
-stricter than at 2b2f3c0 and still stricter than at the base (where it
-asserted only that the case failed). The new bounds equal the waits the
-asserted messages name (`SNAPSHOT_WAIT_BOUND` = 2 s in `appends.rs:24`,
-`CLOSE_WAKE_BOUND` = 1 s in `support.rs:32`); the case-name and reason
-assertions are unchanged. The TIDY.md edit states the new bounds and
-matches the code.
+- `git diff --name-only origin/main 3b39cd5`: every file is a `*_tests.rs`
+  file, `TIDY.md` or under `reviews/T23/`. No library code differs.
+- A recursive diff of `crates/` at main and at 3b39cd5 differs only in
+  `fault_tests.rs`, `fault_tests/query_start_tests.rs`, the new
+  `fault_tests/deadline_tests.rs` and the four PostgreSQL test files above.
+- `fault_tests.rs` against main: three `refused!` lines and the
+  `streamed_reports_a_writer_whose_append_never_returns` test with its
+  constant removed, `mod deadline_tests;` added. The four tests are in
+  `deadline_tests.rs` under the same names (see the table below).
+- `query_start_tests.rs` against main: only the 422d974 hunk (bound,
+  clock, import). Every other line, including all of Q2's tests and
+  assertions, is as on main.
+- Merges lost nothing of Q2: every Q2 file (`window_tests.rs`,
+  `query_start_tests.rs`, `faulty_stream_tests.rs`, the client, server,
+  memory store and PostgreSQL tests) is identical to main except the one
+  hunk above.
+- Test count: the sorted multiset of test names (`#[test]`/`#[tokio::test]`
+  functions plus `refused!`/`kept!` invocations) is 3008 at main and 3008
+  at 3b39cd5, and the two lists are identical (`diff` empty). The macro
+  count falls from 186 to 183 because three `refused!` tests became
+  `#[test]` functions of the same names. No `#[ignore]` at either commit.
 
-## Scope
+## Runs
 
-- `git diff c6b0e14 7bb6341 --name-only`: every changed file is a test file
-  (`*_tests.rs`), `TIDY.md` or a file under `reviews/`. No library code changed.
-- `cancel_tests.rs` is identical to its base version (`git diff --quiet` passes).
-- Test count unchanged: the sorted multiset of test names (`#[test]` and
-  `#[tokio::test]` functions plus `refused!`/`kept!` invocations) is the same
-  at base and at 7bb6341, 2943 names (recomputed for this round). Three `refused!` tests and one `#[test]` moved
-  from `fault_tests.rs` to `fault_tests/deadline_tests.rs` under the same
-  names. No `#[ignore]` added, no test removed.
-- The five kit tests on the paused clock were run in a scratch worktree at
-  7bb6341 (own target directory, under the run lock, then removed): all
-  five pass with the stricter bounds.
+In a scratch worktree at 3b39cd5 (own target directory, under the run
+lock, removed afterwards): `cargo test -p gotoes-testkit --lib --
+fault_tests::deadline_tests fault_tests::query_start_tests`: 30 passed.
+Variant (worktree only, reverted): with `took < NEVER_STARTED_BOUND` the
+never-started test fails with "took 5s", so the case takes exactly its
+5 s deadline on the paused clock and `<= 5s` is the tightest bound that
+holds.
 
 ## Go tests behind the changed Rust tests
 
@@ -82,11 +101,11 @@ Notes:
 | `store_lifecycle_runs_its_close_cases` | `refused!`: `Fault::StreamsOutliveClose`, `assert_store_lifecycle`, asserts only that it failed | same fault and case; asserts the blocked-read case's name and "not woken within 1s", and `took <= 1s` | stronger |
 | `blocked_read_refuses_a_stream_that_outlives_the_close` | `refused!`: `Fault::StreamsOutliveClose`, `lifecycle_close::blocked_read_woken`, asserts only that it failed | same fault and case; same message check as above and `took <= 1s` | stronger |
 | `streamed_reports_a_writer_whose_append_never_returns` | `Fault::AppendHangs("stream-event-1")`, `all_stores::streamed`, message prefix, `took < 5s` real time | same fault, case, message prefix and 5 s bound, `took` read on the paused clock | same strength |
-| `live_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` | `Fault::StartNeverReturns`, `from_now_on_an_empty_store`, "no start reported within 5s", `took < 8s` real time | same fault, case, message and 8 s bound, `took` on the paused clock | same strength |
+| `query_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` (renamed from `live_start_tests` by Q2) | main 034704c: `Fault::StartNeverReturns`, `query_start::from_now_on_an_empty_store`, "no start reported within 5s", `took < 8s` real time | same fault, case and message; `took <= 5s` on the paused clock | stronger |
 
 The paused clock measures these bounds faithfully: every wait in the cases
 involved is a Tokio timer (`tokio::time::timeout`/`timeout_at`/`sleep` in
-`streamed.rs`, `lifecycle_close.rs`, `live_start.rs`, `appends.rs`), and
+`streamed.rs`, `lifecycle_close.rs`, `query_start.rs`, `appends.rs`), and
 each fault's never-ending call is a pending future
 (`std::future::pending`, `Poll::Pending`, a held Tokio mutex), so no
 blocking wait escapes the clock. A case whose deadline was longer than its
@@ -97,7 +116,7 @@ case failing early for another reason on that runtime would not match the
 asserted name and reason, so it cannot count as refusing the fault.
 
 The messages asserted are the kit's own (`lifecycle_close.rs:27,49`,
-`appends.rs:214,246`, `live_start.rs:51`, `streamed.rs:92`); no Rust test
+`appends.rs:214,246`, `query_start.rs:47`, `streamed.rs:92`); no Rust test
 asserts behaviour without support in the Go tests or the kit's source.
 
 `checkpoint_report_tests.rs` gained a comment only beyond the change above.
