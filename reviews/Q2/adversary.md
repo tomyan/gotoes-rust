@@ -1,7 +1,257 @@
-Commit: c3af98612fe41ad90a0644e6971e601c43e76e07
+Commit: 5114f1a749e46ad39cf565590df261f68c2fd1c0
 Verdict: capped
 
-## Confirmation at c3af986
+Note by the slice's builder, not the reviewer. The push's commit rules refused two unpushed commit kinds, so the commits after 9fda39e were rebuilt with the same trees. 65a0547 (`refactor:`) became 4414301 (`slice(Q2):`), because a refactor commit may not change test files' impl lines. f5d40c1 (`tidy:`) became a9579b2 (`test:`, the three test-file comments) and 5114f1a (`tidy:`, the module header), because a tidy commit may change no test file. abdd175, 511ad3a and 1fef638 became 791d3f4, fc45dc7 and 0c7d7c4. Each new commit's tree equals the old one's (`git diff` is empty), and 5114f1a's tree is f5d40c1's, the tree reviewed here. Line 1 names 5114f1a, and the text below keeps the old hashes.
+
+## Confirmation at f5d40c1
+
+This is a confirm pass after the two-round cap. Since 511ad3a
+(`git diff 511ad3a f5d40c1`):
+
+- 1fef638 turns the `top_up_to_n` "cut off before any event" test in
+  `crates/gotoes-client/tests/client/resume_latest.rs` into a table of
+  three cases:
+  - window 5 to 6, `latest_n` 2, `limit` 4, resumed with
+    `{"since_sequence": 4, "limit": 2}`;
+  - window 1 to 2, `latest_n` 5, resumed with `{"limit": 5}`;
+  - window 3 to 5, `latest_n` 5, `limit` 3, resumed with
+    `{"since_sequence": 2, "limit": 3}`.
+- f5d40c1 changes comments only (in gotoes-testkit, and the test's
+  comment).
+
+`crates/gotoes-client/src/stream/resend.rs` is the same as at 511ad3a.
+
+I worked in the scratch worktree at f5d40c1 with its own `CARGO_TARGET_DIR`
+and `CARGO_BUILD_JOBS=2`. Baseline: `cargo nextest run -p gotoes-client`
+ran 270 tests, all of which passed. I applied each variant on its own, ran
+the gotoes-client suite against it under `timeout` with `--no-fail-fast`,
+and then restored the code with `git checkout -- crates`.
+
+The new table refuses A7, A8 and A12. T2 and T4 still stand. One new
+variant passes: B6, class (a). B3 also passes, but it is equivalent to the
+code for every response the client accepts, so it is not a survivor.
+
+### A7, A8 and A12, run again
+
+| # | Wrong implementation (diffs in the 511ad3a section below) | Refused by |
+|---|---|---|
+| A7 | a window from 1 is resent as it was | `resume_latest::given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window` (case: window 1 to 2) |
+| A8 | a window from 1 is resumed with `since_sequence: 1` | the same test |
+| A12 | `limit` is the window's count | the same test |
+
+### New variants of the resume before the first event
+
+| # | Wrong implementation | Result |
+|---|---|---|
+| B1 | before any event, `limit` is `latest_n` and the query's `limit` is ignored | refused by the same test (case: `limit` 3 below `latest_n` 5) |
+| B2 | before any event, `limit` is the query's `limit` when it has one, and `latest_n` is ignored | refused by the same test (case: `latest_n` 2, `limit` 4) |
+| B3 | before any event, `limit` is the larger of what remains and the window's count | passed; equivalent, see below |
+| B6 | `Start::Beginning` when the window's first sequence is 2 or below | **passed**, class (a) |
+
+#### B3: the larger of what remains and the window's count (equivalent)
+
+```diff
+-        if let Some(remaining) = self.historical_remaining() {
++        let remaining = match (self.last, self.window) {
++            (None, Some(window)) => self.historical_remaining().map(|r| r.max(window.count())),
++            _ => self.historical_remaining(),
++        };
++        if let Some(remaining) = remaining {
+```
+
+No test caught it, and none can. `crates/gotoes-client/src/stream/window.rs`
+refuses a window whose count is above what the query asks for, which is
+the smaller of `latest_n` and `limit`. Before any event, what remains is
+that same smaller number. So the maximum is always what remains, and the
+request sent is the same. This is not a wrong implementation, and I do not
+count it as a survivor.
+
+#### B6: the beginning when the window starts at 2 (class a)
+
+```diff
+             (None, Some(StartWindow::Events { first, .. })) => {
+-                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
++                if first.seq.get() > 2 {
++                    Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
++                } else {
++                    Start::Beginning
++                }
+             }
+```
+
+No test caught it. The table's windows start at 5, 1 and 3, so the
+boundary between starting from the beginning (a first sequence of 1) and
+starting after a sequence (2 and above) is checked only on the side of 1.
+With a window from 2, the variant resumes from the beginning, not after 1.
+With `limit` n the server then sends event 1, which is outside the window,
+and leaves out the window's last event. Results change. A window starts
+at 2 when the store holds n + 1 events, or when the filters skip event 1,
+both ordinary. Writing the bound as `> 2` where `> 1` is meant is the
+off-by-one a careless author makes when they write out the
+`Seq::try_from` fallback by hand, so I class it (a).
+
+Test needed: one more row in the table in
+`given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window`:
+`(latest(2), (2, 3), vec![2, 3], json!({"since_sequence": 1, "limit": 2}))`.
+I added this row temporarily. It passes at f5d40c1 and refuses B6. It has
+since been removed.
+
+### Class (c) variants that passed (f5d40c1)
+
+A11 from the 511ad3a section (an event after an empty window stops the
+resume) is unchanged. It is reachable only from a server that breaks the
+protocol. No new class (c) variant passed.
+
+## Earlier pass: confirmation at 511ad3a
+
+This is a confirm pass after the two-round cap. It covers the changes since
+c3af986 (`git diff c3af986 511ad3a`):
+
+1. `Resend::historical()` in `crates/gotoes-client/src/stream/resend.rs`.
+   With `top_up_to_n`, a `latest_n` query that is cut off after its start
+   line and before its first event now resumes from one below the window's
+   first sequence (`Start::Beginning` when that is 0), with `limit` set to
+   what remains. An empty window gives `None`, so it is not resumed. This
+   follows `PROTOCOL.md` section 6 at gotoes-meta 2181ce7. The new and
+   changed tests are in `crates/gotoes-client/tests/client/resume_latest.rs`.
+2. The rename of `LiveStart` to `QueryStart`. It does not change behaviour,
+   so I tried no variants of it.
+
+I worked in a scratch worktree at 511ad3a with its own `CARGO_TARGET_DIR`
+and `CARGO_BUILD_JOBS=2`. Baseline: `cargo nextest run -p gotoes-client`
+ran 270 tests, all of which passed, in 2.5 s. `cargo nextest run --workspace --all-targets`
+ran 3008 tests, all of which passed, in 23.4 s.
+I applied each variant on its own, ran the gotoes-client suite against it
+under `timeout` with `--no-fail-fast`, and then restored the tree with
+`git checkout -- .`.
+
+T2 and T4 from the pass at 03274ba are still entries in `TIDY.md` ("2026-12-18,
+slice Q2", item 8). No file they concern has changed since then, so they
+stand. Of the variants of change 1, nine compiled and were refused, one did
+not compile, and four passed:
+
+- A7, class (a): a window whose first sequence is 1 is resent as it was.
+- A8, class (a): a window whose first sequence is 1 is resumed after 1,
+  which drops event 1.
+- A12, class (a): `limit` is set to the window's count, not to what
+  `latest_n` and `limit` leave.
+- A11, class (c): an event yielded from an empty window stops the resume.
+  This arm is unreachable for a server that follows the protocol.
+
+All three class (a) survivors come from one gap. No test cuts off a
+`top_up_to_n` query before its first event when the window starts at
+sequence 1, or when the window holds fewer than `latest_n` events. The only
+such test uses `window_of(5, 6)` with `latest_n` 2 and `limit` 4, so the
+window's count and `min(latest_n, limit)` are both 2, and the first
+sequence is never 1. I wrote a temporary test, since removed:
+`window_of(1, 2)`, `latest(5)`, cut off before any event, then resumed with
+`[1, 2, 3, 4, 5]`. It asserts that the second request's options are
+`{"limit": 5}` and that the stream yields `[1, 2, 3, 4, 5]`. It passes at
+511ad3a and refuses A7, A8 and A12.
+
+### A7: the request is resent as it was when the window starts at 1 (class a)
+
+```diff
+             (None, Some(StartWindow::Events { first, .. })) => {
+-                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
++                let Ok(after) = Seq::try_from(first.seq.get() - 1) else {
++                    return historical_body(&self.filters, &self.options).map(Some);
++                };
++                Start::AfterSeq(after)
+             }
+```
+
+No test caught it. When the window's first sequence is 1, the variant
+sends the original `latest_n` request again, which is how slice Q1 resumed.
+It does not ask from the beginning with what remains. A window starts at 1
+whenever the store holds no more than `latest_n` events, or the latest n
+begin at the store's first event. That is usual for a new or small store.
+If events are appended before the resume, the resent `latest_n` selects a
+later set than the first response did. An author could easily write this
+as a fallback for a case they thought could not happen, so I class it (a).
+
+### A8: the start is after 1, not the beginning, when the window starts at 1 (class a)
+
+```diff
+-                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
++                Seq::try_from(first.seq.get() - 1).map_or(Start::AfterSeq(first.seq), Start::AfterSeq)
+```
+
+No test caught it. When the window's first sequence is 1, the resume sends
+`since_sequence: 1`, so event 1 is never yielded. This is an off-by-one in
+the fallback, for the inputs described under A7. Class (a).
+
+### A12: `limit` is the window's count (class a)
+
+```diff
+-        if let Some(remaining) = self.historical_remaining() {
++        let remaining = match (self.last, self.window) {
++            (None, Some(window)) => Some(window.count()),
++            _ => self.historical_remaining(),
++        };
++        if let Some(remaining) = remaining {
+```
+
+No test caught it. Before any event, the resume's `limit` is the window's
+count, not the smaller of `latest_n` and `limit`. When the store holds
+fewer than `latest_n` events (window 1 to 2 with `latest_n` 5), the
+resume asks for 2. The events appended since are not used to make up n,
+which is what `top_up_to_n` is for. The variant takes the default
+resume's bound (the window's count, as `historical_remaining` uses under
+`resumed_within`) into the top-up branch. An author could make that
+mistake without meaning to. Class (a).
+
+### Test needed for A7, A8 and A12
+
+In `crates/gotoes-client/tests/client/resume_latest.rs`, with
+`top_up_to_n`: the first response is `within(&window_of(1, 2), &[], false)`
+and the second is `resumed(&[1, 2, 3, 4, 5], true)`. Read with `latest(5)`.
+Assert that the stream yields `[1, 2, 3, 4, 5]` and that `sent_options` is
+`[{"latest_n": 5}, {"limit": 5}]`.
+
+### Class (c) variants that passed (511ad3a)
+
+### A11: an event yielded from an empty window stops the resume
+
+```diff
+-            (Some(last), _) => Start::AfterSeq(last),
++            (Some(last), None | Some(StartWindow::Events { .. })) => Start::AfterSeq(last),
++            (Some(_), Some(_)) => return Ok(None),
+```
+
+No test caught it. The new arm is reached only when the stream has yielded
+an event after a start line whose window has a count of 0. A server that
+follows `PROTOCOL.md` section 6 never sends such an event. Writing the arm
+takes a deliberate edit that hides behind a case no test can reach, so I
+class it (c). A test that would refuse it: a fake server sends an empty
+window, then an event, then cuts off, and the test asserts that the query
+is resumed after that event. That server breaks the protocol, so this test
+may not be worth writing.
+
+### Variants the tests refused (511ad3a)
+
+| # | Wrong implementation | Refused by |
+|---|---|---|
+| A1 | the start is after `first.seq`, not one below it | `resume_latest::given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window` |
+| A2 | the start is two below `first.seq` | the same test |
+| A3 | an empty window sends the request again as it was | `resume_latest::given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed` |
+| A4 | an empty window resumes from `Start::Beginning` | the same test |
+| A5 | the original `limit` is kept when no event was yielded | `..._then_the_resume_starts_below_the_window` |
+| A6 | no `limit` is sent when no event was yielded | the same test |
+| A9 | with neither an event nor a window, the query is not resumed | `resume::given_a_first_response_quiet_for_longer_than_the_retry_deadline_then_it_is_resumed`, `resume_opening::given_an_opening_that_needed_retries_then_the_first_resume_waits_the_first_wait` |
+| A13 | the window is used only when the query has a `limit`, otherwise the request is resent as it was | `resume_latest::given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed` |
+| A10 | the window's first sequence takes priority over the last event yielded | did not compile (non-exhaustive match); not counted |
+
+The event-received branch is otherwise unchanged. The existing
+`given_fewer_than_n_stored_when_cut_off_with_top_up_to_n_...` and
+`given_n_stored_when_cut_off_...` tests fix it to
+`since_sequence: last` with `limit` set to what remains. I did not try
+the no-window branch with the start kept and `limit` set to
+`historical_remaining()`. For every query that reaches that branch, that
+form sends the same request as the code, so it is not a wrong
+implementation.
+
+## Earlier pass: confirmation at c3af986
 
 c3af986 merges origin/main at c6b0e14 (slice S2) into slice-Q2 at 03274ba.
 No new round of variants was run: the two-round cap was reached at
@@ -18,7 +268,7 @@ c3af986 with its own `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=2`, under
 `timeout`: `cargo nextest run --workspace` ran 3007 tests, all of which
 passed, in 35.3 s. The worktree has since been removed.
 
-## Pass at 03274ba
+## Earlier pass: pass at 03274ba
 
 Confirming pass of the test-adversary review of slice Q2, after round 2 of
 2 (the last round). Round 2 reviewed 440909b and was capped with four
@@ -150,6 +400,9 @@ None.
 
 ## Entries for TIDY.md
 
+Carried over from the pass at 03274ba. These are already `TIDY.md`
+"2026-12-18, slice Q2", item 8:
+
 - `reviews/Q2/adversary.md` T2, class (a): in
   `crates/gotoes-postgres/src/ordered_reader/start.rs:58`, the `LatestN`
   start's advance can stop one short of `to_seq` (`self.watermark + 1 <
@@ -167,3 +420,16 @@ None.
   `historical_start_tests.rs`, a checkpoint row written directly at 3, an
   append held at 4, and `latest(2).with_to_seq(seq(2))` from a new store
   reports its window within `in_time`.
+
+New at f5d40c1 (the 511ad3a survivors A7, A8 and A12 are refused by
+1fef638 and are no longer listed):
+
+- `reviews/Q2/adversary.md` B6, class (a): in
+  `crates/gotoes-client/src/stream/resend.rs` `historical()`, a
+  `top_up_to_n` `latest_n` query cut off before its first event can resume
+  from `Start::Beginning` when the window's first sequence is 2, not with
+  `since_sequence: 1`, without a test failing. Event 1, outside the window,
+  is then yielded. Test needed: a row in the table of
+  `resume_latest::given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window`:
+  `latest(2)`, window 2 to 3, events `[2, 3]`, resume
+  `{"since_sequence": 1, "limit": 2}`.
