@@ -1,7 +1,7 @@
-Commit: 4121d0a8760f6dc9dc00dcb3b39f1b15ae8f4d7c
+Commit: dc5b3bbec12edafcf3c929df4d7f8c44e0ac0853
 Verdict: pass
 
-Confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff d7b0ab9 4121d0a`, against the Go checkout at `d9c89c7`. The first round passed at `f46ac41`. This round checks the commits since then: the refactor commits `4708a57`, `6c65ea4` and `d882ed1` (factoring findings 150, 151 and 143, 152), the fixes and new tests in `18a01be`, and the merge of `origin/main` (`d7b0ab9`) in `4121d0a`. I read the code and ran no build or tests.
+Second confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 4121d0a dc5b3bb`, against the Go checkout at `d9c89c7`. The previous pass passed at `4121d0a` (committed in `34cdddf`). In a scratch worktree with its own target directory I ran `cargo test -p gotoes-memorystore` (all 189 pass) and, with nextest, the PostgreSQL tests whose names match `reported_start`, `start_rule` and `historical_start` (21 run, 21 pass), plus one variant described below. I removed the worktree afterwards.
 
 ## Scope
 
@@ -13,6 +13,26 @@ The Go test files are those of the first round, unchanged in the Go checkout: `i
 - `18a01be`: library changes in `gotoes-postgres` (`live_stream/start.rs`, `ordered_reader/live.rs`, `ordered_reader/start.rs`: the read position goes back to Go's, the reported start is kept). In the test files it only adds: no assertion, case or test is removed or loosened. The only lines removed are a widened `use` line and one comment sentence that was extended (client `resolved_start.rs`). Additions: client `resolved_start.rs` (a case `after: 0`, and two malformed-response tests), PostgreSQL `live_tests/reported_start_tests.rs` (microsecond rounding) and `read_tests/historical_start_tests.rs` (empty historical `LatestN` above the watermark), server `query_start_tests.rs` (read scope that narrows the filters), new server `start_time_tests.rs` (registered in `routes.rs`), and two filter shapes in the kit's `resolved_start.rs` `latest_of_schema_type`.
 - `4121d0a` (merge): the test files it brings in are slice T23's (`database_tests/live_tests.rs`, `checkpoint_report_tests.rs`, `reconnect_tests.rs`, `read_tests/drop_tests.rs`, the kit's `fault_tests.rs`, `fault_tests/deadline_tests.rs`, `fault_tests/query_start_tests.rs`), reviewed under T23. Only `fault_tests.rs` was changed on both sides; the resolution keeps both `mod deadline_tests;` and R1's `mod resolved_start_tests;` (`fault_tests.rs:328` and `:334`).
 - None of the Rust files holding the ports listed below changed between `f46ac41` and `4121d0a` (the four test files in the R1 scope that did change only gained tests), so every port and line reference of the first round still holds.
+
+## What changed since `4121d0a`
+
+- `crates/gotoes-memorystore/src/start.rs`: `starts` replaces `reported_start` and `start_position`. It returns both the reported start and the live position from one selection. The reported start is unchanged for every start. The position changes only for `LatestN(n)`. It is now one below the first of the last `n` selected when more than `n` are selected, and none otherwise. Before, it was the reported start, which is the highest sequence for an empty window. `live.rs` and `query.rs` call `starts`. `query.rs` uses only `.reported`, so historical reads are unchanged.
+- `crates/gotoes-postgres/src/ordered_reader/live.rs`: a doc comment only.
+- `MAPPING.md`: the PostgreSQL `QueryStart` row now says the read position is Go's and only the reported start moves. `TIDY.md`: item 6 extended and item 12 added.
+- One new test, `crates/gotoes-postgres/src/database_tests/live_tests/reported_start_tests.rs` `given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`.
+- No other test file changed. No test, case or assertion was removed or loosened.
+
+## The memory store's live `LatestN` position against Go
+
+Go (`memorystore/store.go:228-256`): for `LatestN > 0`, `liveStartCursor` returns `cursorBeforeLatestN`. That function collects the indices of the matching events. It returns 0 when `len(matching) <= n`. Otherwise it returns the `Seq` of the stored event before the n-th match from the end, or 0 when that match is at index 0.
+
+Rust (`start.rs` `starts`, `Start::LatestN(n)`): `more` is true when more than `n` are selected. When none is selected the position is none. Otherwise the position is `first.seq - 1` when `more` is true and none when it is not. This matches Go case by case:
+
+- `n` or fewer match, none included: Go gives 0, Rust none. Same.
+- More than `n` match: Go gives the sequence of the stored event before the first of the window. Rust gives the first's sequence minus 1. The values differ only where the store holds no event between the two (sequences removed, for example by erasure), so both read the same events after it. Where the first is the first stored event, Go gives 0 and Rust `first.seq - 1`. Again no stored event lies below it. Delivery is the same.
+- `n` too large for `usize`: `more` is false and the position is none, as Go's `len(matching) <= n` gives. Rust cannot build `LatestN` 0 (`NonZero`), so Go's `> 0` guard has no Rust case.
+
+Observability: I built a variant that sets the position back to the reported start, as at `4121d0a`. All 189 memory-store tests still pass. The position shows only in the stream's `Debug` output (`live_after`). A selection at a later `now` can only drop events (`visibility.rs` `within`: expiry and `to_seq`); it never adds one below the position. So both positions deliver the same events. No Go test reads Go's cursor either. So no Go test is missing for this change, and no behaviour a test could check through delivered events was lost. Nothing tests the position, so the fix is confirmed only by reading the code, and the code matches Go's cursor.
 
 ## Go tests and their status
 
@@ -111,8 +131,10 @@ None of these is missing or weakened, and none contradicts Go or a decision. Eac
 4. On PostgreSQL an empty historical `LatestN` window reports the highest assigned sequence (`TIDY.md` item 3). Decision 94 says "as a `Now` start reports it", and a historical `Now` read on PostgreSQL reports that, so this is supported. New since `f46ac41`: `historical_start_tests.rs` `given_latest_n_selecting_nothing_then_a_historical_read_reports_the_highest_sequence_assigned` (compares with a `Now` read, with an append held above the watermark).
 5. A start line's `after: 0` is resumed with no start option (client `resolved_start.rs`, case added in `18a01be`). Supported: sequences start at 1, so Go's `SinceSequence` 0 selects what no selector selects, and the client already resumed a `latest_n` window below sequence 1 in the same way.
 
+6. New at `dc5b3bb`: `live_tests/reported_start_tests.rs` `given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`. An empty live `LatestN` stream on PostgreSQL, with an append held above the reader's watermark, reports `Some(seq(1))`. That is the bound fixed when the stream opened, not 2 (the highest sequence assigned). The stream then delivers the held event once it commits. This is supported. Decision 94 says an empty window reports "as a `Now` start reports it", and a live `Now` stream on PostgreSQL reports its open bound. The `MAPPING.md` row for `cursorBeforeLatestN` / `startBeforeLatestN` says "on PostgreSQL, live, the bound fixed when the stream opened". Delivering the held event is Go's live start rule (`TestLiveStart_GivenAHeldSequenceBelowTheLatestRow_...`, ported at `start_rule_tests.rs:54`). The test's comment gives its origin as "New (founder decision 94; `reviews/R1/adversary.md` N1)". It passes.
+
 The first round's note 4 (no test of PostgreSQL's microsecond rounding of the reported `start_time`) is closed: `reported_start_tests.rs` `given_a_start_time_with_nanoseconds_then_the_stream_reports_it_rounded_to_the_microsecond` checks 1.5 microseconds reported as 2, live and historical, as Go's `roundFromTime` (`Round(time.Microsecond)`) rounds.
 
 ## Verdict
 
-Every Go test function and table case of the first round's files is still ported, or not applicable under the same `MAPPING.md` row. The refactor commits touch no test. `18a01be` only adds tests and the merge keeps R1's test modules. No ported test was lost or loosened. The new tests assert behaviour that Go or decisions 92 and 94 support, or slice choices recorded in `TIDY.md` and the proposed `MAPPING.md` rows (listed above). Pass.
+Every Go test function and table case of the first round's files is still ported, or not applicable under the same `MAPPING.md` row. The mapping above is unchanged from the previous pass, and none of the files holding those ports changed since `4121d0a`. No ported test was lost or loosened. The memory store's live `LatestN` position now follows Go's `cursorBeforeLatestN`: none when `n` or fewer match. Its value differs from Go's only where no stored event lies between the two, so the same events are delivered. No test can see the position through delivered events, and no Go test checks it. The one new test asserts behaviour that decision 94 and its `MAPPING.md` row support. Pass.
