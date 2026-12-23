@@ -1,5 +1,33 @@
-Commit: 6a83504e5d57a0da0c101dfead9ecd689d0cb7b8
+Commit: 3d2a5a29ea7085595268eb5840dc988891659eb7
 Verdict: pass
+Sixth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 6a83504 6051a12`, against the Go checkout at `d9c89c7`. The previous pass passed at `6a83504`; its text follows this section unchanged except for its first two lines, which this section's replace. The mapping of Go tests to Rust tests below is unchanged. The reviewed tree is unchanged: the commit I reviewed as `6051a12` was rewritten as `3d2a5a2` with the same tree (`f5de0ef`) and the same parent (`6f9ea81`), and `git diff 6051a12 3d2a5a2` is empty. The push refused it as a `test:` commit, because it also adds `mod start_time_tests;` to `forwarding.rs`, a file that is not a test file, so only its subject and message changed, to a `slice(R1):` commit.
+
+## What changed since `6a83504` (this pass)
+
+`git diff --stat 6a83504 6051a12` lists two commits: `6f9ea81` (docs: the sixth-round reviews, `reviews/R1/` only) and `6051a12` (`test:`). Outside `reviews/`, `6051a12` changes three files under `crates/gotoes-testkit/src/`, and no source file outside them. `MAPPING.md` did not change.
+
+- `contract/fault_tests/resolved_start_tests.rs`: the helper `refused_under` now takes the case's name, and asserts that the case fails and that its failure text contains `"<name>:"`, where before it asserted only that the case failed. Every call passes the name that `resolved_start::case` builds (`ResolvedStart/{Historical,Live}/<case>`, and `ResolvedStart/Live/Reopened...` for the three reopened cases), with the same faults and the same runs as before. This makes the check stricter: a fault test now passes only if the named case fails, not if any panic happens. No test, fault or call was removed.
+- The same file has one new test, `a_refused_start_fails_with_the_refusal`. On a store under `Fault::StartAlwaysRefused` (a fault already used in `query_start_tests.rs`), the live `LatestNWithMatches` case must fail with text containing `the start refused`. That is the panic `resolved_start::reported` raises when `start_after` or `start_time` gives an error (`contract/resolved_start.rs:68`), as opposed to `no start reported within`. The behaviour is supported by the `start_time` row (`MAPPING.md:255`: "It resolves the start first, as `start_after` does, with the same errors in the same order") and the `window` row (`MAPPING.md:237`: "a refused stream its refusal"). It is new and has no Go counterpart, because Go exposes no resolved start (GO-FINDINGS 30 and 31).
+- `forwarding.rs` declares the new module `start_time_tests` under `#[cfg(test)]`. The new file `forwarding/start_time_tests.rs` has one test, `given_a_stream_from_a_time_then_it_passes_on_the_start_time`. On a `ForwardingStore` over a started `MemoryStore`, a stream with `Start::Time(2026-12-01 09:00 UTC)` must report `Ok(Some(that time))` from `start_time` within a 2 s deadline, and the code says where the number comes from. The behaviour is supported by `MAPPING.md:265` ("The forwarding stream and `Faulty` forward it, as they forward `start_after` and `window`") and by `MAPPING.md:255` (for `Start::Time(t)` the time is `t`; the memory store does not round). The file's comment says it is new and has no Go test, and names decision 92.
+
+No line was removed from any test except the old body of `refused_under` and the old call layout, which the new calls replace one for one. No assertion was loosened.
+
+## Test run at `6051a12`
+
+In a scratch worktree at `6051a12`, with its own target directory and `CARGO_BUILD_JOBS=2`, `cargo test -p gotoes-testkit` under `timeout`:
+
+- The first run, which also built the crate from cold, exited 101. I filtered its output to the `contract-case thread panicked` lines, which the fault tests produce on purpose, so I did not capture which test failed.
+- 11 further full runs exited 0: one alone, six in a row, and five under four busy-loop processes on the 4-CPU machine. Each run had 274 lib tests, 2, 13 and 6 in the other targets, and all passed.
+- 20 further runs of the lib test binary alone all passed.
+
+The failure did not happen again. I cannot say which test failed, or whether it was one of the new tests. The new tests do not wait on timing, except for the 2 s deadline on an in-memory store, so I think it is unlikely that one of them failed. I record it here so that whoever lands the slice can check that `scripts/check deep` passes. It changes no row of the mapping. I removed the worktree and its target directory afterwards.
+
+## Verdict for this pass
+
+No Go-derived test was removed or weakened. `refused_under` now asserts more than it did. The two new tests assert behaviour that `MAPPING.md` rows support (lines 237, 255 and 265, under decision 92; the rows are still proposed, as earlier passes note). Neither asserts behaviour that no row or Go source supports. Pass.
+
+## Previous pass (at `6a83504`)
+
 Fifth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 396bf29 bc53d1b`, against the Go checkout at `d9c89c7`. The previous pass passed at `396bf29`; its text follows this section unchanged except for the verdict, which now covers this pass too. The reviewed tree is unchanged: the commit first reviewed as `bc53d1b` was rewritten as `6a83504` with the same tree (`2da3b57`; `git diff bc53d1b 6a83504` is empty), because the push refused a `slice:` commit that adds no test lines, so only its subject and message changed, to a `tidy:` commit.
 
 ## What changed since `396bf29` (this pass)

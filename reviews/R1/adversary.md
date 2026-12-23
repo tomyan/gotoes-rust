@@ -1,7 +1,138 @@
-Commit: 6a83504e5d57a0da0c101dfead9ecd689d0cb7b8
+Commit: 3d2a5a29ea7085595268eb5840dc988891659eb7
 Verdict: capped
 
-# Test-adversary review, slice R1, round 6 (confirm pass; the cap applies)
+# Test-adversary review, slice R1, round 7 (confirm pass; the cap applies)
+
+Reviewed `git diff 6a83504 6051a12`. Outside `reviews/` it is one `test:`
+commit, all in `crates/gotoes-testkit`: the `resolved_start` fault tests
+now check that each failure names its case and that a refused start fails
+with the refusal (`a_refused_start_fails_with_the_refusal`), and a new
+test, `forwarding::start_time_tests::given_a_stream_from_a_time_then_it_passes_on_the_start_time`,
+checks that `ForwardedStream::start_time` passes on the store's start
+time. No library code changed, so round 5's survivor E (below; `TIDY.md`,
+"2026-12-23, slice R1", item 14) still passes every test.
+The review was made at 6051a12, which was then rewritten as 3d2a5a2 with
+the same tree and parent (`git diff 6051a12 3d2a5a2` is empty, both trees
+f5de0ef): the push refused it as a `test:` commit because it also adds
+`mod start_time_tests;` in `crates/gotoes-testkit/src/forwarding.rs`, a
+file that is not a test file, so only its subject and message changed, to
+a `slice(R1):` commit.
+
+Worked in a detached worktree of 6051a12 under the scratch directory, with
+its own target directory, `CARGO_BUILD_JOBS=2`, every command under
+`timeout`. Baseline: `cargo nextest run -p gotoes-testkit --no-fail-fast`,
+289 passed. Each attempt was applied alone, run with that command, and
+reverted; the two that passed were then run across the workspace
+(`cargo nextest run --workspace --no-fail-fast`, 3033 passed each). The
+worktree and its target directory are removed.
+
+Result: the new tests refuse the four wrong versions they target (V1, V3,
+V4, and V2 for the name) and two more (V7, V8). Two further wrong versions
+passed: V5, class (a), and V6, class (b). With E, three survivors of class
+(a) or (b) stand. The cap applies, so the verdict is `capped`; V5 and V6
+are added to "Entries for TIDY.md" at the end.
+
+### Wrong implementations that were caught
+
+`resolved_start.rs` is `crates/gotoes-testkit/src/contract/resolved_start.rs`;
+`stream.rs` is `crates/gotoes-testkit/src/forwarding/stream.rs`. The
+`resolved_start_tests` named are in `contract::fault_tests`.
+
+| | Wrong version | Refused by |
+|---|---|---|
+| V1 | `case` returns `String::new()` | `resolved_start_tests::{latest_n_with_matches,latest_n_without_matches,start_time,latest_of_schema_type}_refuses_a_wrong_start` (4 failed) |
+| V2 | `case` swaps `"Live"` and `"Historical"` | the same four tests |
+| V7 | `case` leaves out the name: `format!("ResolvedStart/{delivery}")` | the same four tests |
+| V3 | the refused arm of `reported` deleted, so a refusal panics with "no start reported within 5s" | `resolved_start_tests::a_refused_start_fails_with_the_refusal` |
+| V4 | `ForwardedStream::start_time`, forwarding arm, returns `Ok(None)` | `forwarding::start_time_tests::given_a_stream_from_a_time_then_it_passes_on_the_start_time` |
+| V8 | forwarding arm calls `start_after` and returns `Ok(None)` after it | the same test |
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (V1)
+-    format!("ResolvedStart/{delivery}/{name}")
++    String::new()
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (V3)
+         (Ok(Ok(after)), Ok(Ok(time))) => (after, time, stream),
+-        (Ok(Err(error)), _) | (_, Ok(Err(error))) => panic!("the start refused: {error}"),
+         _ => panic!("no start reported within {DEADLINE:?}"),
+--- a/crates/gotoes-testkit/src/forwarding/stream.rs   (V4)
+-            Inner::Forwarding(stream) => stream.start_time().await,
++            Inner::Forwarding(_) => Ok(None),
+```
+
+### Wrong implementations that passed
+
+#### V5. A refused query's stream answers `start_time` with no time (class a)
+
+289 passed in `gotoes-testkit`, 3033 across the workspace. No test caught it.
+
+```diff
+--- a/crates/gotoes-testkit/src/forwarding/stream.rs
++++ b/crates/gotoes-testkit/src/forwarding/stream.rs
+@@ -109,7 +109,7 @@ where
+     async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, E> {
+         match &mut self.inner {
+             Inner::Forwarding(stream) => stream.start_time().await,
+-            Inner::Refused(error) => Err(error()),
++            Inner::Refused(_) => Ok(None),
+         }
+     }
+ }
+```
+
+`ForwardedStream::start_time` is new in this slice. Its refused arm is not
+reached by any test: `forwarding::tests::given_a_refused_query_then_its_stream_gives_the_error_every_time_and_never_ends`
+checks `start_after` and the polls of a refused stream, not `start_time`.
+The test's own comment, and the type's promise, is that a refused query's
+stream "gives the error from every poll and every start". Under V5 a kit
+user that refuses `QueryEvents` and asks the stream for its start time
+gets `Ok(None)`, "no start time", in place of the refusal. The server's
+`open_read` (`crates/gotoes-server/src/routes/window.rs`) asks
+`start_after` first and stops at its error, so the server's tests do not
+reach it either. Treating a refused stream as one with no time is a
+mistake an author can make without intent, so I class it (a).
+
+Test needed: in that forwarding test, after the first `start_after`,
+`assert_eq!(refused.start_time().await, Err(Error::StoreClosed));`.
+
+#### V6. `reported` reports a refusal of `start_after` only (class b)
+
+289 passed in `gotoes-testkit`, 3033 across the workspace. No test caught it.
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs
++++ b/crates/gotoes-testkit/src/contract/resolved_start.rs
+@@ -65,7 +65,7 @@ async fn reported<S: EventStore>(
+     let time = tokio::time::timeout(DEADLINE, stream.start_time()).await;
+     match (after, time) {
+         (Ok(Ok(after)), Ok(Ok(time))) => (after, time, stream),
+-        (Ok(Err(error)), _) | (_, Ok(Err(error))) => panic!("the start refused: {error}"),
++        (Ok(Err(error)), _) => panic!("the start refused: {error}"),
+         _ => panic!("no start reported within {DEADLINE:?}"),
+     }
+ }
+```
+
+`a_refused_start_fails_with_the_refusal` uses `Fault::StartAlwaysRefused`,
+which refuses `start_after` only (`faulty_stream_tests.rs`); no fault
+refuses `start_time` alone. Under V6 a store whose `start_time` refuses
+while `start_after` answers still fails every `ResolvedStart` case, but
+with "no start reported within 5s" in place of the refusal, so the person
+reading the failure looks for a hang that is not there. Only the text of
+a failure changes, and only for a store with that fault, so I class it (b).
+
+Test needed: a fault that refuses `start_time` only (for example
+`Fault::StartTimeAlwaysRefused` in `faulty_tests.rs`, handled in
+`FaultyStream::start_time`), and a test like
+`a_refused_start_fails_with_the_refusal` under it that checks the failure
+contains "the start refused".
+
+### Class (c) variants that passed
+
+None in this round.
+
+
+## Round 6, at 6a83504 (kept as written then)
 
 Reviewed `git diff 396bf29 bc53d1b`. Outside `reviews/` and `TIDY.md` it
 changes one line, a doc comment in `crates/gotoes-memorystore/src/live.rs`
@@ -655,3 +786,17 @@ leaves out the latest event of the type would refuse it.
   stored and the reader at 4, a live `LatestN(1)` stream whose filter
   matches nothing and whose `to_seq` is 2 reports 4 (the probe in round
   5, E).
+
+- `reviews/R1/adversary.md` V5, class (a): `ForwardedStream::start_time`
+  on a refused query's stream could return `Ok(None)` in place of the
+  refusal, and no test in 6051a12 refuses it. Test needed: in
+  `forwarding::tests::given_a_refused_query_then_its_stream_gives_the_error_every_time_and_never_ends`,
+  `assert_eq!(refused.start_time().await, Err(Error::StoreClosed));`
+  (the probe in round 7, V5).
+- `reviews/R1/adversary.md` V6, class (b): the kit's `reported` in
+  `contract/resolved_start.rs` could report a refusal of `start_after`
+  only, so a store whose `start_time` alone refuses fails with "no start
+  reported within 5s" in place of the refusal, and no test in 6051a12
+  refuses it. Test needed: a fault that refuses `start_time` only, and a
+  fault test under it that checks the failure contains "the start
+  refused" (the probe in round 7, V6).
