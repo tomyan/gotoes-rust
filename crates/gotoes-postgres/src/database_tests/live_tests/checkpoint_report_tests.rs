@@ -212,7 +212,9 @@ async fn given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_
     let _held = hold(&table.table, "in-flight", "delivery-1").await;
     table.append("committed").await;
     // Each failed start's store and what its handler was given, kept to
-    // the end of the test.
+    // the end of the test. A closed store may still hold a session: 21
+    // failed starts were seen to leave 22 open, so at most 40 here, within
+    // PostgreSQL's default limit of 100 for the run's cluster.
     let mut failed = Vec::new();
     for round in 0..40_u64 {
         let reporting = reporting(&table, Some("-c default_transaction_read_only=on"), None);

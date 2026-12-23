@@ -165,9 +165,8 @@ async fn given_a_call_blocked_on_a_lock_when_its_future_is_dropped_then_the_stat
 
 // Go: the `deadline` cases of
 // TestStoreCall_GivenAStatementBlockedOnALock_WhenTheContextEnds_ReturnsTheContextError.
-// The deadline passes once the statement is seen waiting on the lock: the
-// call is then dropped, as `tokio::time::timeout` drops it, and the lock
-// wait's own deadline (`WAIT`) fails the test if it is never seen. The two
+// The deadline is 1 s: the statement reaches the lock wait in
+// milliseconds, and the join fails the test if it never does. The two
 // calls run at once, each on a table, store and pool of its own.
 #[tokio::test]
 async fn given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled()
@@ -184,7 +183,10 @@ async fn call_past_its_deadline(call: Call) {
     let (table, store, pool, holder) = locked_store("store_deadline_").await;
 
     // When the deadline passes while the statement waits on the lock
-    let result = until_its_lock_wait(call, &store, table.table.as_str()).await;
+    let (result, _) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(1), call.run(&store, "late")),
+        await_lock_wait(table.table.as_str()),
+    );
 
     // Then
     assert!(
@@ -193,19 +195,6 @@ async fn call_past_its_deadline(call: Call) {
     );
     await_connection_discarded(&pool).await;
     after_the_lock(&table, &store, &holder, call).await;
-}
-
-/// `call` on `store`, dropped once its statement is seen waiting on a lock
-/// on `table`: what it returned before that, or the deadline.
-async fn until_its_lock_wait(
-    call: Call,
-    store: &Store,
-    table: &str,
-) -> Result<Result<(), Error>, &'static str> {
-    tokio::select! {
-        returned = call.run(store, "late") => Ok(returned),
-        _ = await_lock_wait(table) => Err("the deadline passed"),
-    }
 }
 
 // No Go test: lib/pq closes a connection only when a call's context ended
