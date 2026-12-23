@@ -13,7 +13,7 @@ use crate::selection::Selection;
 use crate::store::State;
 use crate::stream::Started;
 use crate::visibility::{ReadRange, expired};
-use crate::window::window_of;
+use crate::window::{delivered, window_of};
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -67,20 +67,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         };
         let selection = Selection::new(&state, filters, &options.start, &range)?;
         let selected: Vec<&Event> = selection.select(&state.events, now).collect();
-        let keep = match &options.start {
-            Start::LatestN(latest) => usize::try_from(latest.get()).unwrap_or(usize::MAX),
-            _ => usize::MAX,
-        };
-        let skip = selected.len().saturating_sub(keep);
-        let limit = options.limit.map_or(usize::MAX, |limit| {
-            usize::try_from(limit.get()).unwrap_or(usize::MAX)
-        });
-        let events: Vec<Event> = selected
-            .into_iter()
-            .skip(skip)
-            .take(limit)
-            .cloned()
-            .collect();
+        let events: Vec<Event> = delivered(selected, options).cloned().collect();
         let started = Started {
             after: reported_start(&state, &selection, &options.start, now, None),
             window: matches!(options.start, Start::LatestN(_)).then(|| window_of(&events)),

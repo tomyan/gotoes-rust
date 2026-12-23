@@ -35,23 +35,45 @@ fn end(event: &Event) -> WindowEnd {
     }
 }
 
+/// The events a stream of `start` delivers from `selected`, in sequence
+/// order: for `LatestN(n)`, the latest `n`; for any other start, all of
+/// them.
+pub(crate) fn latest<'a>(
+    selected: Vec<&'a Event>,
+    start: &Start,
+) -> impl Iterator<Item = &'a Event> {
+    let keep = match start {
+        Start::LatestN(latest) => usize::try_from(latest.get()).unwrap_or(usize::MAX),
+        _ => usize::MAX,
+    };
+    let skip = selected.len().saturating_sub(keep);
+    selected.into_iter().skip(skip)
+}
+
+/// What a query of `options` delivers from `selected`: [`latest`], then
+/// the oldest `limit` of them (founder decision 90).
+pub(crate) fn delivered<'a>(
+    selected: Vec<&'a Event>,
+    options: &QueryOptions,
+) -> impl Iterator<Item = &'a Event> {
+    let limit = options.limit.map_or(usize::MAX, |limit| {
+        usize::try_from(limit.get()).unwrap_or(usize::MAX)
+    });
+    latest(selected, &options.start).take(limit)
+}
+
 /// The window of a live `LatestN` query of `selection` over `state` at
-/// `now`: its latest `n` selected events, then the oldest `limit` of them;
-/// `None` for any other start.
+/// `now`: what it delivers of the events selected; `None` for any other
+/// start.
 pub(crate) fn live_window(
     state: &State,
     selection: &Selection,
     options: &QueryOptions,
     now: OffsetDateTime,
 ) -> Option<StartWindow> {
-    let Start::LatestN(latest) = options.start else {
+    if !matches!(options.start, Start::LatestN(_)) {
         return None;
-    };
+    }
     let selected: Vec<&Event> = selection.select(&state.events, now).collect();
-    let latest = usize::try_from(latest.get()).unwrap_or(usize::MAX);
-    let limit = options.limit.map_or(usize::MAX, |limit| {
-        usize::try_from(limit.get()).unwrap_or(usize::MAX)
-    });
-    let skip = selected.len().saturating_sub(latest);
-    Some(window_of(selected.into_iter().skip(skip).take(limit)))
+    Some(window_of(delivered(selected, options)))
 }
