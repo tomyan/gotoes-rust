@@ -74,15 +74,15 @@ fn snapshot_append_refuses_a_lock() {
         "Given a snapshot append whose builder is running, when another writer appends to the snapshot's scope, then that append completes before the builder returns",
         "an ordinary append made while the builder ran: did not return within 2s",
     );
-    assert!(took < SNAPSHOT_BOUND, "took {took:?}");
+    assert!(took <= SNAPSHOT_BOUND, "took {took:?}");
 }
 
 /// How long the snapshot append case may take with an append that never
-/// returns: the 2 s its message names, and 1 s for the rest. Chosen: an
-/// append given half as long again (3 s) would take the case past it, so
-/// a wait longer than the message says is refused
-/// (`reviews/T23/adversary.md`).
-const SNAPSHOT_BOUND: Duration = Duration::from_secs(3);
+/// returns: the 2 s its message names, `SNAPSHOT_WAIT_BOUND`, and no
+/// more. On the paused clock the case takes exactly that (measured), since
+/// nothing else in it waits on a timer, so an append given any longer
+/// than its message says is refused (`reviews/T23/adversary.md`).
+const SNAPSHOT_BOUND: Duration = Duration::from_secs(2);
 
 #[test]
 fn store_lifecycle_runs_its_close_cases() {
@@ -91,7 +91,7 @@ fn store_lifecycle_runs_its_close_cases() {
             Box::pin(super::super::assert_store_lifecycle(factory))
         });
     failed_for(failure, BLOCKED_READ, NOT_WOKEN);
-    assert!(took < CLOSE_BOUND, "took {took:?}");
+    assert!(took <= CLOSE_BOUND, "took {took:?}");
 }
 
 #[test]
@@ -101,16 +101,16 @@ fn blocked_read_refuses_a_stream_that_outlives_the_close() {
             Box::pin(lifecycle_close::blocked_read_woken(factory))
         });
     failed_for(failure, BLOCKED_READ, NOT_WOKEN);
-    assert!(took < CLOSE_BOUND, "took {took:?}");
+    assert!(took <= CLOSE_BOUND, "took {took:?}");
 }
 
 /// How long the lifecycle cases may take, up to the blocked read's
 /// failure, with a stream that outlives the close: the 1 s wake bound its
-/// message names, and 1 s for the rest (the earlier cases take no time on
-/// the paused clock; 1 s in all was measured). Chosen: a read given twice
-/// the wake bound would take the case past it, so a wait longer than the
-/// message says is refused (`reviews/T23/adversary.md`).
-const CLOSE_BOUND: Duration = Duration::from_secs(2);
+/// message names, `CLOSE_WAKE_BOUND`, and no more. On the paused clock the
+/// cases take exactly that (measured), since the earlier cases wait on no
+/// timer, so a read given any longer than its message says is refused
+/// (`reviews/T23/adversary.md`).
+const CLOSE_BOUND: Duration = Duration::from_secs(1);
 
 // Not in Go: Go joins its writer with no deadline; the port's join has one
 // (CLAUDE.md: every wait has a deadline). The case takes the 2 s reading
