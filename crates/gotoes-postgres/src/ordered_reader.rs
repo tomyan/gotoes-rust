@@ -10,7 +10,7 @@ mod start;
 
 use std::num::NonZeroU32;
 
-use gotoes::{Clock, Event, Filter, Seq, Start};
+use gotoes::{Clock, Event, Filter, Seq, Start, StartWindow};
 use time::OffsetDateTime;
 
 use crate::error::read::ReadFailure;
@@ -73,6 +73,11 @@ pub(crate) struct OrderedReader<S, C> {
     /// How many more events the read returns under its limit; `None` for
     /// no limit. Not in Go, which has no limit.
     remaining: Option<u32>,
+    /// The position the start resolved, kept as the position moves on.
+    started_after: i64,
+    /// The window of a `LatestN` read, once its start is resolved; `None`
+    /// for any other start. Not in Go (founder decision 90).
+    window: Option<StartWindow>,
 }
 
 impl<S, C> OrderedReader<S, C> {
@@ -89,7 +94,16 @@ impl<S, C> OrderedReader<S, C> {
             fill_refusal_warned: false,
             failure: None,
             remaining,
+            started_after: 0,
+            window: None,
         }
+    }
+
+    /// Where the read started, once its start is resolved: the sequence it
+    /// starts after (`None` for 0) and the window of a `LatestN` read.
+    pub(crate) fn started(&self) -> Option<(Option<Seq>, Option<StartWindow>)> {
+        self.started
+            .then(|| (Seq::try_from(self.started_after).ok(), self.window))
     }
 
     /// Whether the read has returned as many events as its limit allows.

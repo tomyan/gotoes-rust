@@ -6,7 +6,7 @@
 //! (founder decision 79). No Go test: Go has no client of section 7's
 //! stream.
 
-use gotoes::{EventStore, LiveStart, Start, StoreError, StoreErrorKind};
+use gotoes::{EventStore, QueryStart, Start, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 
 use crate::live::{

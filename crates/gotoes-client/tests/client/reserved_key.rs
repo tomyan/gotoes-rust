@@ -77,7 +77,11 @@ async fn given_a_batch_whose_second_event_is_under_a_reserved_key_then_it_is_ref
 async fn given_a_snapshot_append_under_a_reserved_key_then_it_is_refused_and_not_sent() {
     for aggregate_type in RESERVED {
         let done = Piece::Send("{\"done\":true}\n".to_owned());
-        let snapshot = Step::Stream(vec![("content-type", "application/x-ndjson")], vec![done]);
+        let start = Piece::Send("{\"start\":{\"after\":0}}\n".to_owned());
+        let snapshot = Step::Stream(
+            vec![("content-type", "application/x-ndjson")],
+            vec![start, done],
+        );
         let server = Server::start(vec![snapshot, appended()]).await;
         let error = server
             .client()

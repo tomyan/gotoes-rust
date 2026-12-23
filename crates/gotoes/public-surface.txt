@@ -500,10 +500,10 @@ src/lib.rs: pub use idempotency::{
 src/lib.rs: EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
 src/lib.rs: idempotency_conflict_reason,
 src/lib.rs: };
-src/lib.rs: pub use live_start::LiveStart;
 src/lib.rs: pub use payload::{EventSeqRef, Payload};
 src/lib.rs: pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 src/lib.rs: pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
+src/lib.rs: pub use query_start::QueryStart;
 src/lib.rs: pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 src/lib.rs: pub use reserved_key::{ReservedKeyError, check_reserved_key};
 src/lib.rs: pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
@@ -512,11 +512,9 @@ src/lib.rs: DrawMarkerError, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, RandomSourc
 src/lib.rs: SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
 src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
+src/lib.rs: pub use start_window::{StartWindow, WindowEnd};
 src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
-src/live_start.rs: pub trait LiveStart {
-src/live_start.rs: type Error;
-src/live_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
 src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
@@ -675,6 +673,10 @@ src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn resolve_time_start(mut self, query_started_at: OffsetDateTime) -> Self {
 src/query_options.rs: #[must_use]
 src/query_options.rs: pub fn at_least_target(&self) -> Option<Seq> {
+src/query_start.rs: pub trait QueryStart {
+src/query_start.rs: type Error;
+src/query_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
+src/query_start.rs: fn window(&mut self) -> impl Future<Output = Result<Option<StartWindow>, Self::Error>> + Send;
 src/registry/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/registry/error.rs: #[non_exhaustive]
 src/registry/error.rs: pub struct RegisterError {
@@ -850,6 +852,25 @@ src/seq_ref.rs: pub use error::SeqRefError;
 src/seq_ref.rs: pub use find::{SeqRefMarker, find_seq_ref_markers};
 src/seq_ref.rs: pub use markers::{MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, SeqRefMarkers, random_seq_ref_marker};
 src/seq_ref.rs: pub use patch::{patch_seq_ref_markers, seq_refs_as_written};
+src/start_window.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/start_window.rs: pub enum StartWindow {
+src/start_window.rs: Empty,
+src/start_window.rs: Events {
+src/start_window.rs: count: NonZeroU32,
+src/start_window.rs: first: WindowEnd,
+src/start_window.rs: last: WindowEnd,
+src/start_window.rs: },
+src/start_window.rs: impl StartWindow {
+src/start_window.rs: #[must_use]
+src/start_window.rs: pub const fn count(&self) -> u32 {
+src/start_window.rs: #[must_use]
+src/start_window.rs: pub const fn first(&self) -> Option<WindowEnd> {
+src/start_window.rs: #[must_use]
+src/start_window.rs: pub const fn last(&self) -> Option<WindowEnd> {
+src/start_window.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/start_window.rs: pub struct WindowEnd {
+src/start_window.rs: pub seq: Seq,
+src/start_window.rs: pub created: OffsetDateTime,
 src/store/snapshot_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/store/snapshot_error.rs: pub enum SnapshotError<S, B> {
 src/store/snapshot_error.rs: Store(S),
@@ -869,7 +890,7 @@ src/store.rs: pub use snapshot_error::SnapshotError;
 src/store.rs: pub trait EventStore: Send + Sync {
 src/store.rs: type Error: StoreError + Send + Sync + 'static;
 src/store.rs: type EventStream: Stream<Item = Result<StreamEvent, Self::Error>>
-src/store.rs: + LiveStart<Error = Self::Error>
+src/store.rs: + QueryStart<Error = Self::Error>
 src/store.rs: + Send
 src/store.rs: + 'static;
 src/store.rs: fn add_event<P>(

@@ -20,16 +20,48 @@ pub(super) struct Scripted {
     items: Mutex<Vec<Result<StreamEvent, Refused>>>,
     /// The sequences every batch append is answered with.
     seqs: Vec<i64>,
+    /// What every query's stream answers `QueryStart` with.
+    starts: Starts,
 }
 
-pub(super) struct Items(pub(super) VecDeque<Result<StreamEvent, Refused>>);
+/// What a scripted stream answers `QueryStart` with: a start and a window,
+/// or the kind of the error each gives.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Starts {
+    pub(super) after: Option<Seq>,
+    pub(super) window: Option<gotoes::StartWindow>,
+    pub(super) after_refused: Option<StoreErrorKind>,
+    pub(super) window_refused: Option<StoreErrorKind>,
+}
 
-/// The scripted items stand for a live stream from the first event.
-impl gotoes::LiveStart for Items {
+pub(super) struct Items(
+    pub(super) VecDeque<Result<StreamEvent, Refused>>,
+    pub(super) Starts,
+);
+
+/// The scripted items stand for a stream that starts and has the window
+/// its `Starts` say: by default from the first event, with no window.
+impl gotoes::QueryStart for Items {
     type Error = Refused;
 
     async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Refused> {
-        Ok(None)
+        match self.1.after_refused {
+            Some(kind) => Err(Refused {
+                kind: Some(kind),
+                ..Refused::default()
+            }),
+            None => Ok(self.1.after),
+        }
+    }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Refused> {
+        match self.1.window_refused {
+            Some(kind) => Err(Refused {
+                kind: Some(kind),
+                ..Refused::default()
+            }),
+            None => Ok(self.1.window),
+        }
     }
 }
 
@@ -61,7 +93,7 @@ impl EventStore for Scripted {
     }
 
     async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> Items {
-        Items(self.items.lock().unwrap().drain(..).collect())
+        Items(self.items.lock().unwrap().drain(..).collect(), self.starts)
     }
 
     async fn event_by_seq(&self, _: Seq) -> Result<Event, Refused> {
@@ -118,7 +150,19 @@ pub(super) fn store(items: Vec<Result<StreamEvent, Refused>>, seqs: Vec<i64>) ->
     Arc::new(Scripted {
         items: Mutex::new(items),
         seqs,
+        starts: Starts::default(),
     })
+}
+
+/// The router over a store whose queries give `items`, and whose streams
+/// answer `QueryStart` as `starts` says.
+pub(super) fn starting(items: Vec<Result<StreamEvent, Refused>>, starts: Starts) -> axum::Router {
+    Server::new(Arc::new(Scripted {
+        items: Mutex::new(items),
+        seqs: Vec::new(),
+        starts,
+    }))
+    .into_router()
 }
 
 pub(super) fn refused(kind: StoreErrorKind) -> Result<StreamEvent, Refused> {

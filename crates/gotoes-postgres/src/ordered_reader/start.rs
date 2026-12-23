@@ -4,7 +4,7 @@
 //! (`at_least_sequence.go`) at commit d9c89c7, on the store's one
 //! endpoint, its primary.
 
-use gotoes::{Clock, Start};
+use gotoes::{Clock, Seq, Start, StartWindow};
 
 use super::OrderedReader;
 use crate::error::read::ReadFailure;
@@ -16,25 +16,53 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// with `at_least` left to now, the start position, and the
     /// contiguity check's start, at the persisted watermark when the
     /// position is below it. Go: `start` on a store whose endpoint is its
-    /// primary.
-    pub(super) async fn start(&mut self) -> Result<(), Error> {
+    /// primary. A `LatestN` read first advances the watermark over every
+    /// sequence visible, as its batches would, and selects its latest N at
+    /// or below it, so that its window holds every event it delivers; Go
+    /// selects the latest N from the table as it stands (founder decision
+    /// 90; `TIDY.md` "2026-12-18, slice Q2" item 3).
+    pub(crate) async fn start(&mut self) -> Result<(), Error> {
         if self.started {
             return Ok(());
         }
         self.refuse_uncommitted().await?;
         self.resolve_boundaries().await?;
-        let start = self.resolve_start().await?;
         let store = &self.store;
         let persisted = store
             .persisted_watermark_value(&|| store.timestamp())
             .await
             .map_err(|error| Error::Read(ReadError::new(ReadFailure::WatermarkLoad(error))))?;
-        let persisted = persisted.map_or(0, gotoes::Seq::get);
+        self.watermark = persisted.map_or(0, gotoes::Seq::get);
+        let start = if matches!(self.selection.start, Start::LatestN(_)) {
+            self.latest_n_start().await?
+        } else {
+            self.resolve_start().await?
+        };
+        self.end_at_window();
         self.position = start;
-        self.watermark = start.max(persisted);
-        self.anchored = start <= persisted;
+        self.started_after = start;
+        self.anchored = start <= self.watermark;
+        self.watermark = start.max(self.watermark);
         self.started = true;
         Ok(())
+    }
+
+    /// The start of a `LatestN` read: the watermark advanced from the
+    /// persisted one until nothing more is visible or it has reached the
+    /// read's `to_seq`, as the batches stop there (Go's `nextBatch`), then
+    /// the latest N at or below it. Advanced from the persisted watermark,
+    /// the watermark holds for the whole table.
+    async fn latest_n_start(&mut self) -> Result<i64, Error> {
+        self.anchored = true;
+        let to_seq = self.selection.to_seq.map(Seq::get);
+        while to_seq.is_none_or(|to_seq| self.watermark < to_seq)
+            && self.advance().await? == super::AfterAdvance::Again
+        {}
+        if let Ok(bound) = Seq::try_from(self.watermark) {
+            return self.start_below(bound).await;
+        }
+        self.window = Some(StartWindow::Empty);
+        Ok(0)
     }
 
     /// Refuses a read with `at_least` above every sequence the table has
@@ -73,10 +101,29 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         Ok(())
     }
 
+    /// Bounds a historical `LatestN` read by its window, so that it
+    /// delivers what the window counts: its upper bound the window's last
+    /// sequence, and an empty window nothing. Go reads on above the latest
+    /// N, to events appended while it reads; not here (founder decision
+    /// 90, `TIDY.md` "2026-12-18, slice Q2" item 3).
+    fn end_at_window(&mut self) {
+        match self.window {
+            Some(StartWindow::Empty) => self.remaining = Some(0),
+            Some(StartWindow::Events { last, .. }) => {
+                let bounded = self
+                    .selection
+                    .to_seq
+                    .map_or(last.seq, |to| to.min(last.seq));
+                self.selection.to_seq = Some(bounded);
+            }
+            None => {}
+        }
+    }
+
     /// The position the read starts after: the sequence of `AfterSeq`, the
     /// one before the first of the latest N matching events for `LatestN`,
-    /// or 0. Go: `resolveStart`.
-    pub(super) async fn resolve_start(&self) -> Result<i64, Error> {
+    /// whose window it keeps, or 0. Go: `resolveStart`.
+    pub(super) async fn resolve_start(&mut self) -> Result<i64, Error> {
         match self.selection.start {
             Start::AfterSeq(seq) => Ok(seq.get()),
             Start::LatestN(latest_n) => {
@@ -88,7 +135,12 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
                     to_seq: self.selection.to_seq.map(gotoes::Seq::get),
                     latest_n: Some(latest_n),
                 };
-                Ok(self.store.start_before_latest_n(&query).await?)
+                let (start, window) = self
+                    .store
+                    .start_before_latest_n(&query, self.selection.limit)
+                    .await?;
+                self.window = Some(window);
+                Ok(start)
             }
             _ => Ok(0),
         }

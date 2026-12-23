@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use deadpool_postgres::Pool;
 use futures_core::{FusedStream, Stream};
-use gotoes::{Clock, LiveStart, Seq, StreamEvent, SystemClock};
+use gotoes::{Clock, QueryStart, Seq, StartWindow, StreamEvent, SystemClock};
 
 use crate::{Error, StoreStream};
 
@@ -60,12 +60,12 @@ impl<C: Clock + 'static> Stream for QueryStream<C> {
     }
 }
 
-impl<C: Clock + 'static> LiveStart for QueryStream<C> {
+impl<C: Clock + 'static> QueryStart for QueryStream<C> {
     type Error = Error;
 
-    /// Where a live query starts: the position Go's `startLive` resolves.
-    /// For `Now`, the bound fixed when the stream opened (the shared
-    /// reader's watermark, or on a reader not ready the persisted
+    /// Where a query starts. A live query: the position Go's `startLive`
+    /// resolves. For `Now`, the bound fixed when the stream opened (the
+    /// shared reader's watermark, or on a reader not ready the persisted
     /// watermark; Go's `fixOpenBound`), `None` when it covers no sequence;
     /// for `AfterSeq`, its sequence. Both are given at once. For
     /// `LatestN(n)`, one below the first of the at most `n` latest
@@ -74,16 +74,36 @@ impl<C: Clock + 'static> LiveStart for QueryStream<C> {
     /// start, `None`. Those wait, as the first poll does, for the shared
     /// reader to be ready, and make the start's queries; the wait has no
     /// deadline of its own, as a poll's has none. A read in progress is
-    /// finished first and its item kept for the next poll.
+    /// finished first and its item kept for the next poll. A historical
+    /// read: the position its start resolves (Go's `resolveStart`), by the
+    /// same rules, its checks made first as its first poll makes them;
+    /// for `Now`, the highest sequence the table had assigned when the
+    /// query was made, though the read yields nothing. A batch being read
+    /// is finished first and kept.
     ///
     /// # Errors
     ///
     /// The refusal of a refused query; [`Error::StreamClosed`] once the
-    /// store has closed, or closes during the wait; the reader's failure
-    /// ([`Error::Read`]); a start query's error; [`Error::NotSupported`]
-    /// for a historical or snapshot stream.
+    /// store has closed a live stream, or closes during the wait; the
+    /// reader's failure ([`Error::Read`]); a start query's error, or an
+    /// error of a historical read's checks
+    /// ([`Error::SequenceNotCommitted`]); [`Error::NotSupported`] for a
+    /// snapshot's stream.
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
         self.core.start_after().await
+    }
+
+    /// The window of a `LatestN` query, read by the query that resolves
+    /// its start: the latest `n` matching events (on a live stream, at or
+    /// below the bound fixed when it opened), then the oldest `limit` of
+    /// them; `None` for any other start. A historical `LatestN` read
+    /// delivers no event above the window's last sequence.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](QueryStart::start_after)'s.
+    async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
+        self.core.window().await
     }
 }
 

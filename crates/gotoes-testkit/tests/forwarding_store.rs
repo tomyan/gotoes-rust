@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{EventStore, Filter, LiveStart, QueryOptions};
+use gotoes::{EventStore, Filter, QueryOptions, QueryStart};
 use gotoes_memorystore::{Error, MemoryStore, QueryStream};
 use gotoes_testkit::{Call, ForwardedStream, ForwardingStore, Method, assert_value_type, seq};
 
@@ -24,10 +24,10 @@ async fn given_a_forwarding_store_then_its_calls_name_their_methods_and_argument
     let mut stream: ForwardedStream<QueryStream, Error> = store
         .query_events(filters.clone(), QueryOptions::default())
         .await;
-    assert!(
-        stream.start_after().await.is_err(),
-        "a historical stream is not live"
-    );
+    // A historical stream from the beginning starts at no sequence and
+    // has no window (slice Q2).
+    assert_eq!(stream.start_after().await.ok(), Some(None));
+    assert_eq!(stream.window().await.ok(), Some(None));
     assert_eq!(stream.size_hint(), (0, Some(0)));
     assert!(store.event_by_seq(seq(1)).await.is_err());
     assert!(
@@ -73,4 +73,20 @@ fn method_of(call: &Call, filters: &[Filter]) -> Option<Method> {
         _ => return None,
     };
     Some(method)
+}
+
+// New (slice Q2): a forwarded stream gives the store's window, here the
+// empty window of a `LatestN` query on an empty store.
+#[tokio::test]
+async fn given_a_latest_n_query_then_the_forwarded_stream_gives_the_stores_window() {
+    let store = ForwardingStore::new(MemoryStore::new());
+    let options =
+        QueryOptions::default().with_start(gotoes::Start::LatestN(std::num::NonZeroU32::MIN));
+    let mut stream: ForwardedStream<QueryStream, Error> =
+        store.query_events(Vec::new(), options).await;
+    let window = tokio::time::timeout(DEADLINE, stream.window()).await;
+    assert_eq!(
+        window.expect("a window within the deadline").ok(),
+        Some(Some(gotoes::StartWindow::Empty))
+    );
 }

@@ -19,9 +19,9 @@ use time::macros::datetime;
 
 use super::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 use crate::{
-    BatchContext, EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter, LiveStart,
-    MIN_SEQ_REF_MARKER, Payload, QueryOptions, Seq, StoreError, StoreErrorKind, StreamEvent,
-    StreamPosition, StreamState,
+    BatchContext, EraseScope, Event, EventBatch, EventMetadata, EventParams, Filter,
+    MIN_SEQ_REF_MARKER, Payload, QueryOptions, QueryStart, Seq, StoreError, StoreErrorKind,
+    StreamEvent, StreamPosition, StreamState,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 10:15 UTC);
@@ -90,10 +90,17 @@ impl Stream for Items {
 }
 
 /// The stream of a store with no live queries: no start to report.
-impl LiveStart for Items {
+impl QueryStart for Items {
     type Error = QuoteStoreError;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, QuoteStoreError> {
+        Err(QuoteStoreError {
+            kind: StoreErrorKind::NotSupported,
+            existing: None,
+        })
+    }
+
+    async fn window(&mut self) -> Result<Option<crate::StartWindow>, QuoteStoreError> {
         Err(QuoteStoreError {
             kind: StoreErrorKind::NotSupported,
             existing: None,

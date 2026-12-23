@@ -29,8 +29,22 @@ fn event_line(seq: i64) -> Piece {
     line(&format!(r#"{{"event":{}}}"#, event_object(seq)))
 }
 
-/// A server that answers every query with `pieces` as an NDJSON body.
+/// The start line `{"start":{"after":0}}` (slice Q2), of a query without
+/// `latest_n` from the first sequence.
+pub(crate) fn start_line() -> Piece {
+    line(r#"{"start":{"after":0}}"#)
+}
+
+/// A server that answers every query with the start line, then `pieces`,
+/// as an NDJSON body.
 pub(crate) async fn answering(pieces: Vec<Piece>) -> Server {
+    let pieces = std::iter::once(start_line()).chain(pieces).collect();
+    answering_lines(pieces).await
+}
+
+/// A server that answers every query with `pieces` alone as an NDJSON
+/// body, its start line among them if it has one.
+pub(crate) async fn answering_lines(pieces: Vec<Piece>) -> Server {
     Server::start(vec![Step::Stream(vec![NDJSON], pieces)]).await
 }
 
@@ -362,8 +376,11 @@ async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
         vec![("content-type", "text/application/x-ndjson")],
         Vec::new(),
     ] {
-        let server =
-            Server::start(vec![Step::Stream(headers, vec![line(r#"{"done":true}"#)])]).await;
+        let server = Server::start(vec![Step::Stream(
+            headers,
+            vec![start_line(), line(r#"{"done":true}"#)],
+        )])
+        .await;
         let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
         let error = next_item(&mut stream)
             .await
@@ -376,7 +393,7 @@ async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
     }
     let server = Server::start(vec![Step::Stream(
         vec![("content-type", "Application/X-NDJSON; charset=utf-8")],
-        vec![line(r#"{"done":true}"#)],
+        vec![start_line(), line(r#"{"done":true}"#)],
     )])
     .await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
@@ -387,7 +404,10 @@ async fn given_a_200_that_is_not_ndjson_then_it_is_a_response_error() {
 async fn given_a_query_unanswered_once_then_it_is_sent_again() {
     let server = Server::start(vec![
         Step::Hang,
-        Step::Stream(vec![NDJSON], vec![event_line(9), line(r#"{"done":true}"#)]),
+        Step::Stream(
+            vec![NDJSON],
+            vec![start_line(), event_line(9), line(r#"{"done":true}"#)],
+        ),
     ])
     .await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;

@@ -11,7 +11,9 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
 use crate::base_url::path_prefix;
-use crate::{BaseUrlError, Settings};
+use gotoes::{Filter, QueryOptions};
+
+use crate::{BaseUrlError, QueryStream, RetryStrategy, Settings};
 
 /// A client of one GoToES server, speaking `PROTOCOL.md` version 1 over
 /// HTTP/1.1.
@@ -140,6 +142,42 @@ impl Client {
     #[must_use]
     pub const fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// The events matching any of `filters`, as `options` asks, as
+    /// [`query_events`](gotoes::EventStore::query_events) gives them, with
+    /// a historical query that is cut off resumed as `retry` says.
+    /// `query_events` is this with [`RetryStrategy::default`].
+    ///
+    /// # Examples
+    ///
+    /// The latest three quotes for a delivery, topped up after a cut-off
+    /// with quotes received since the query started:
+    ///
+    /// ```no_run
+    /// use std::num::NonZeroU32;
+    ///
+    /// use gotoes::{Filter, QueryOptions, Start};
+    /// use gotoes_client::{Client, QueryStream, RetryStrategy};
+    ///
+    /// async fn latest_quotes(client: &Client) -> QueryStream {
+    ///     let filter = Filter::default()
+    ///         .with_aggregate_type("delivery")
+    ///         .with_aggregate_ids(["delivery-1"]);
+    ///     let latest = Start::LatestN(NonZeroU32::new(3).expect("not zero"));
+    ///     let options = QueryOptions::default().with_start(latest);
+    ///     let retry = RetryStrategy::default().with_top_up_to_n(true);
+    ///     client.query_events_with(vec![filter], options, retry).await
+    /// }
+    /// # let _ = latest_quotes;
+    /// ```
+    pub async fn query_events_with(
+        &self,
+        filters: Vec<Filter>,
+        options: QueryOptions,
+        retry: RetryStrategy,
+    ) -> QueryStream {
+        QueryStream::open(self, &filters, &options, retry).await
     }
 }
 

@@ -10,8 +10,8 @@ use std::vec;
 
 use futures_core::{FusedStream, Stream};
 use gotoes::{
-    Clock, Event, LiveStart, NotSupported, Seq, StreamEvent, StreamPosition, StreamState,
-    SystemClock,
+    Clock, Event, NotSupported, QueryStart, Seq, StartWindow, StreamEvent, StreamPosition,
+    StreamState, SystemClock,
 };
 
 use crate::Error;
@@ -35,6 +35,20 @@ use crate::live::LiveRead;
 #[must_use = "a stream does nothing unless it is polled"]
 pub struct QueryStream<C = SystemClock> {
     inner: Inner<C>,
+    /// Where a query's stream started; `None` for a refused query, whose
+    /// refusal answers, and for a snapshot's stream, which is not a
+    /// query's.
+    started: Option<Started>,
+}
+
+/// Where a query's stream started, fixed when the query was made: what
+/// [`QueryStart`] reports.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Started {
+    /// The sequence the stream starts after.
+    pub(crate) after: Option<Seq>,
+    /// The window of a `LatestN` query.
+    pub(crate) window: Option<StartWindow>,
 }
 
 enum Inner<C> {
@@ -49,21 +63,50 @@ impl<C> QueryStream<C> {
     pub(crate) fn refused(refusal: Error) -> Self {
         Self {
             inner: Inner::Refused(refusal),
+            started: None,
         }
     }
 
-    /// A stream of `events`, offline.
-    pub(crate) fn historical(events: Vec<Event>) -> Self {
+    /// A historical query's stream of `events`, offline, which started as
+    /// `started` says.
+    pub(crate) fn historical(events: Vec<Event>, started: Started) -> Self {
         Self {
             inner: Inner::Historical(events.into_iter()),
+            started: Some(started),
         }
     }
 
-    /// A stream of `read`.
-    pub(crate) fn live(read: LiveRead<C>) -> Self {
+    /// A snapshot's stream of `events`, offline: not a query's, so it
+    /// reports no start.
+    pub(crate) fn snapshot(events: Vec<Event>) -> Self {
+        Self {
+            inner: Inner::Historical(events.into_iter()),
+            started: None,
+        }
+    }
+
+    /// A stream of `read`, which started as `started` says.
+    pub(crate) fn live(read: LiveRead<C>, started: Started) -> Self {
         Self {
             inner: Inner::Live(read),
+            started: Some(started),
         }
+    }
+
+    /// Where the stream started: the refusal of a refused query;
+    /// [`Error::StreamClosed`] once the store has closed a live stream;
+    /// [`Error::NotSupported`] for a snapshot's stream.
+    fn started(&self) -> Result<Started, Error> {
+        match &self.inner {
+            Inner::Refused(refusal) => return Err(refusal.clone()),
+            Inner::Live(read) => {
+                read.start()?;
+            }
+            Inner::Historical(_) | Inner::Ended => {}
+        }
+        self.started.ok_or_else(|| {
+            Error::NotSupported(NotSupported::new("the start of a snapshot's stream"))
+        })
     }
 }
 
@@ -112,15 +155,16 @@ impl<C: Clock> Stream for QueryStream<C> {
     }
 }
 
-impl<C: Clock> LiveStart for QueryStream<C> {
+impl<C: Clock> QueryStart for QueryStream<C> {
     type Error = Error;
 
-    /// Where a live read starts, fixed when the query was made: for
+    /// Where a read starts, fixed when the query was made: for a live
     /// `Now`, the highest sequence assigned then; for `AfterSeq`, its
     /// sequence; for `LatestN(n)`, the sequence of the stored event just
     /// before the first of the last `n` events the query selected, `None`
     /// when it selected `n` or fewer or that first is the first stored;
-    /// for any other start, `None`. Go: the cursor of `liveStartCursor`
+    /// for any other start, `None`; a historical `Now`, which selects
+    /// nothing, reports the highest sequence assigned, as a live one does. Go: the cursor of `liveStartCursor`
     /// (`cursorBeforeLatestN`), `createFromNowLiveStream` and
     /// `createLatestSchemaLiveStream`. The future completes when first
     /// polled.
@@ -128,16 +172,22 @@ impl<C: Clock> LiveStart for QueryStream<C> {
     /// # Errors
     ///
     /// The refusal of a refused query; [`Error::StreamClosed`] once the
-    /// store has closed the stream; [`Error::NotSupported`] for a
-    /// historical read.
+    /// store has closed a live stream; [`Error::NotSupported`] for a
+    /// snapshot's stream.
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        match &self.inner {
-            Inner::Refused(refusal) => Err(refusal.clone()),
-            Inner::Live(read) => read.start(),
-            Inner::Historical(_) | Inner::Ended => Err(Error::NotSupported(NotSupported::new(
-                "the start of a stream that is not live",
-            ))),
-        }
+        self.started().map(|started| started.after)
+    }
+
+    /// The window of a `LatestN` read, fixed when the query was made: the
+    /// latest `n` events it selected, then the oldest `limit` of them;
+    /// on a live read, of the events stored then. `None` for any other
+    /// start. The future completes when first polled.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](Self::start_after)'s.
+    async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
+        self.started().map(|started| started.window)
     }
 }
 
@@ -150,6 +200,10 @@ fn offline(event: Event) -> StreamEvent {
     }
 }
 
+#[expect(
+    clippy::missing_fields_in_debug,
+    reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+)]
 impl<C> fmt::Debug for QueryStream<C> {
     /// Writes what the stream holds: a refusal, how many historical
     /// events are left, a live position, or nothing once it has ended.

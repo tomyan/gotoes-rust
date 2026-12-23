@@ -15,7 +15,7 @@ use super::Store;
 use crate::error::read::ReadFailure;
 use crate::event_row::event_of_row;
 use crate::filter_sql::QueryArgs;
-use crate::query_sql::{ReadQuery, boundary_query, latest_n_start_query};
+use crate::query_sql::{ReadQuery, boundary_query};
 use crate::read_sql::{
     event_by_seq_query, sequence_bounds_query, sequence_exists_query, visible_sequences_query,
 };
@@ -171,20 +171,6 @@ fn first_seq(context: &str, rows: &[tokio_postgres::Row]) -> Result<Option<Seq>,
 }
 
 impl<S: ConnectionSource, C: Clock> Store<S, C> {
-    /// The position before the first event of a `LatestN` read's window,
-    /// or 0 when nothing matches. Go: `startBeforeLatestN`.
-    pub(crate) async fn start_before_latest_n(
-        &self,
-        query: &ReadQuery<'_>,
-    ) -> Result<i64, ReadError> {
-        let context = "resolve LatestN start";
-        let (read, args) = query.select(&self.parts.table_name);
-        let rows = self
-            .rows_in(context, &latest_n_start_query(&read), &args)
-            .await?;
-        Ok(first_seq(context, &rows)?.map_or(0, |first| first.get() - 1))
-    }
-
     /// The highest sequence the table has assigned: its highest row, or the
     /// identity sequence's last value when higher; `None` for none. Go:
     /// `readSequenceBounds`, its `assigned`.

@@ -26,6 +26,12 @@ pub(crate) fn start(id: i64) -> Piece {
     Piece::Send(format!("id: {id}\n\n"))
 }
 
+/// A start frame with `window`, the JSON of a `latest_n` query's window,
+/// on its `data:` line (slice Q2).
+pub(crate) fn start_with_window(id: i64, window: &str) -> Piece {
+    Piece::Send(format!("id: {id}\ndata: {{\"window\":{window}}}\n\n"))
+}
+
 pub(crate) fn event(id: i64) -> Piece {
     Piece::Send(format!(
         "id: {id}\nevent: quote_received_v1\ndata: {}\n\n",

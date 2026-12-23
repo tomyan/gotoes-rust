@@ -231,7 +231,7 @@ impl Live {
     /// one, so it needs no reset of its own.
     fn step(&mut self, frame: Frame) -> Step {
         match frame {
-            Frame::Start(id) => self.start_frame(id),
+            Frame::Start(id, data) => self.start_frame(id, data.as_deref()),
             Frame::Event { data, .. } if !self.started => self.event_before_start(&data),
             Frame::Event { id, event, data } => {
                 ControlFlow::Break(Some(self.event(&id, &event, &data)))

@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use gotoes::{Clock, Event, Seq, Start, StreamEvent, StreamPosition, StreamState};
+use gotoes::{Clock, Event, Seq, StreamEvent, StreamPosition, StreamState};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -25,6 +25,7 @@ use crate::query_match::matches_query;
 use crate::shared_reader::SharedReader;
 use crate::{ConnectionSource, Error, ReadError};
 
+mod start;
 #[cfg(test)]
 mod tests;
 
@@ -169,41 +170,6 @@ impl<S, C> LiveStream<S, C> {
 }
 
 impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
-    /// The sequence the stream starts after. `Now` and `AfterSeq` are
-    /// fixed at the open and given at once; any other start is resolved
-    /// first, once the reader is ready, if it has not been.
-    pub(crate) async fn start(&mut self) -> Result<Option<Seq>, Error> {
-        if let Some(ended) = self.ended() {
-            return Err(ended);
-        }
-        match self.table.selection().start {
-            Start::Now => Ok(self.bound),
-            Start::AfterSeq(seq) => Ok(Some(seq)),
-            _ => self.resolve().await,
-        }
-    }
-
-    /// Resolves the stream's start once the reader is ready, if it has not
-    /// been, and returns it. Go: the start of `next`, up to `startLive`.
-    async fn resolve(&mut self) -> Result<Option<Seq>, Error> {
-        if let Resolution::After(start) = self.start {
-            return Ok(start);
-        }
-        let shared = Arc::clone(&self.shared);
-        until_closed(&mut self.closed, async {
-            shared.await_ready().await;
-            Ok(())
-        })
-        .await?;
-        if let Some(ended) = self.ended() {
-            return Err(ended);
-        }
-        until_closed(&mut self.closed, self.table.start_live(self.bound)).await?;
-        let start = self.table.position();
-        self.start = Resolution::After(start);
-        Ok(start)
-    }
-
     /// The next event. Go: `next`.
     pub(crate) async fn next(&mut self) -> Result<StreamEvent, Error> {
         if let Some(ended) = self.ended() {

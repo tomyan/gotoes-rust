@@ -9,12 +9,14 @@ mod drop_tests;
 mod extended_tests;
 mod fill_tests;
 mod filter_contract_tests;
+mod historical_start_tests;
 mod limit_tests;
 mod query_match_tests;
 mod refusal_tests;
 pub(crate) mod seam_tests;
 mod selection_tests;
 mod snapshot_tests;
+mod start_during_read_tests;
 mod stream_error_tests;
 mod watermark_read_tests;
 

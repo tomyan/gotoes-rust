@@ -171,8 +171,14 @@ pub(crate) fn boundary_query(
     (query, args)
 }
 
-/// The query that reads the first sequence of a `LatestN` read's window:
-/// the read's own `SELECT` around it. Go: `startBeforeLatestN`.
-pub(crate) fn latest_n_start_query(read: &str) -> String {
-    format!("SELECT seq FROM ({read}) AS latest ORDER BY seq LIMIT 1")
+/// The query that reads a `LatestN` read's window: the read's own
+/// `SELECT` around it, the oldest `limit` of its events when it has one,
+/// giving in one row their count and the first and last sequence and
+/// creation time (null when none). Go: `startBeforeLatestN`, which reads
+/// the first sequence alone; the window is not Go's (founder decision 90).
+pub(crate) fn latest_n_start_query(read: &str, limit: Option<NonZeroU32>) -> String {
+    let limit = limit.map_or_else(String::new, |limit| format!(" LIMIT {limit}"));
+    format!(
+        "SELECT count(*), min(seq), max(seq), (array_agg(created ORDER BY seq))[1], (array_agg(created ORDER BY seq DESC))[1] FROM (SELECT seq, created FROM ({read}) AS latest ORDER BY seq{limit}) AS selected"
+    )
 }

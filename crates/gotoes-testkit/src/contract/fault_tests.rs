@@ -322,14 +322,16 @@ refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stor
 kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
 
 // The cases that fail at a deadline, on the paused clock (slice T23), the
-// limit cases (slice Q1) and the live start suite (slice T21), each in a
+// limit cases (slice Q1) and the query start suite (slice T21), each in a
 // file of its own.
 #[cfg(test)]
 mod deadline_tests;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]
-mod live_start_tests;
+mod query_start_tests;
+#[cfg(test)]
+mod window_tests;
 
 /// The case named in the failure of [`super::assert_all_stores`] on a
 /// store under `fault`.
@@ -350,14 +352,8 @@ fn all_stores_runs_each_case() {
         (Fault::WaitReturns, "TestWaitForSequence"),
         (Fault::LiveAsHistorical, "TestStreaming"),
         (Fault::RefuseUnnamed, "TestExample_NewStyle"),
-        (
-            Fault::StartAboveByOne,
-            "from now on an empty store reports no start",
-        ),
-        (
-            Fault::StartAlwaysNone,
-            "after a sequence reports that sequence",
-        ),
+        (Fault::StartAboveByOne, "Window/Historical/FewerThanN"),
+        (Fault::StartAlwaysNone, "Window/Historical/MoreThanN"),
         (
             Fault::StartNeverRefused,
             "a store not started gives its refusal",

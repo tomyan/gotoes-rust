@@ -7,22 +7,24 @@ mod frame;
 mod historical;
 mod lines;
 mod live;
+mod query_start;
 mod reader;
 mod resend;
+mod window;
 
 use std::collections::VecDeque;
+
+pub(crate) use query_start::Started;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{
-    Event, Filter, LiveStart, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState,
-};
+use gotoes::{Event, Filter, QueryOptions, StreamEvent, StreamPosition, StreamState};
 
 use crate::query::{Route, route};
-use crate::{Client, Error, UnsupportedQuery, UnsupportedReason};
+use crate::{Client, Error, RetryStrategy, UnsupportedQuery, UnsupportedReason};
 use historical::Historical;
 use live::Live;
 use reader::Reader;
@@ -31,8 +33,9 @@ use resend::Resend;
 /// An item of a stream.
 type Item = Result<StreamEvent, Error>;
 
-/// Where a live stream starts, or why the stream has no start to report.
-type StartAfter = Result<Option<Seq>, Error>;
+/// Where a stream starts and its window, or why the stream has no start to
+/// report.
+type StartAfter = Result<Started, Error>;
 
 /// The future of one item, which hands back the reader.
 type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
@@ -76,10 +79,20 @@ enum State {
 /// waiting 100 ms doubling to 5 s, until
 /// [`Settings::retry_deadline`](crate::Settings::retry_deadline) after the
 /// first interruption since the response opened or the last event was
-/// yielded. After an event has been yielded it is resumed: the same
-/// filters, upper bound and historical read, starting after the last event
+/// yielded. Each response opens with a start line (section 6). A query
+/// with [`Start::LatestN`](gotoes::Start::LatestN) is resumed, by default,
+/// within the window its first response reported: the same filters and
+/// historical read, after the last event yielded (before any, below the
+/// window's first event), to the window's last sequence, with no `limit`,
+/// so that an interruption does not change the events it yields (founder
+/// decision 90); it ends once it has yielded the window's count. With
+/// [`RetryStrategy::top_up_to_n`], and for a query without `latest_n`,
+/// after an event has been yielded it is resumed with the same filters,
+/// upper bound and historical read, starting after the last event
 /// yielded, with `limit` set to what the query's `limit` or `latest_n`
-/// leaves, so that it yields each event once (founder decision 87).
+/// leaves; it ends once it has yielded that many. Either way it yields
+/// each event once (founder decision 87), and ends without reading the
+/// rest of the response.
 ///
 /// # Live streams
 ///
@@ -124,25 +137,23 @@ enum State {
 pub struct QueryStream {
     state: State,
     reads: &'static str,
-    /// Where a live stream starts, fixed when it opened.
+    /// Where the stream starts and its window, fixed when it opened.
     start: StartAfter,
 }
 
 impl QueryStream {
     /// The stream of a query of `filters` with `options`, opened by
-    /// `client`.
-    pub(crate) async fn open(client: &Client, filters: &[Filter], options: &QueryOptions) -> Self {
+    /// `client`, resumed as `retry` says.
+    pub(crate) async fn open(
+        client: &Client,
+        filters: &[Filter],
+        options: &QueryOptions,
+        retry: RetryStrategy,
+    ) -> Self {
+        let resend = Resend::new(filters, options, retry);
         let (reader, start) = match route(filters, options) {
-            Ok(Route::Historical(body)) => {
-                let resend = Resend::new(filters, options);
-                let reader = Historical::open(client, resend, body).await;
-                let start = match &reader {
-                    Reader::Failed(error) => Err(error.clone()),
-                    _ => Err(not_live()),
-                };
-                (reader, start)
-            }
-            Ok(Route::Live(path)) => Live::open(client, path, Resend::new(filters, options)).await,
+            Ok(Route::Historical(body)) => Historical::open(client, resend, body).await,
+            Ok(Route::Live(path)) => Live::open(client, path, resend).await,
             Err(error) => (Reader::Failed(error.clone()), Err(error)),
         };
         Self::new(reader, start)
@@ -150,7 +161,7 @@ impl QueryStream {
 
     /// A stream of `events`, already read.
     pub(crate) fn read(events: VecDeque<StreamEvent>) -> Self {
-        Self::new(Reader::Read(events), Err(not_live()))
+        Self::new(Reader::Read(events), Err(snapshot_start()))
     }
 
     fn new(reader: Reader, start: StartAfter) -> Self {
@@ -162,30 +173,9 @@ impl QueryStream {
     }
 }
 
-/// The refusal of the start of a stream that is not live.
-fn not_live() -> Error {
-    UnsupportedQuery::new(UnsupportedReason::NotLive).into()
-}
-
-impl LiveStart for QueryStream {
-    type Error = Error;
-
-    /// The `id` of the start frame a live stream received when it opened,
-    /// `None` for `id: 0` and for an empty `id`, which a server sends for
-    /// a stream that does not start at a sequence (`PROTOCOL.md` section
-    /// 7); a reconnect does not change it. The future completes when first
-    /// polled.
-    ///
-    /// # Errors
-    ///
-    /// The error of a stream that failed to open, or of a live stream
-    /// whose first frame was `gotoes.error`; [`Error::Response`] for a
-    /// live stream whose first frame was not a start frame;
-    /// [`Error::NotSupported`] with [`UnsupportedReason::NotLive`] for a
-    /// historical query's stream or a snapshot.
-    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        self.start.clone()
-    }
+/// The refusal of the start of a snapshot's stream.
+fn snapshot_start() -> Error {
+    UnsupportedQuery::new(UnsupportedReason::SnapshotStart).into()
 }
 
 impl Stream for QueryStream {

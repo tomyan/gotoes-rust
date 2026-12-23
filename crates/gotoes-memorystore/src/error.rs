@@ -95,9 +95,9 @@ pub enum Error {
     StreamClosed,
     /// A query option this store does not know: a start or a delivery
     /// that `gotoes` adds after this store was written; the operation is
-    /// `this start` or `this delivery`. Or the start of a stream that is
-    /// not live, asked of [`gotoes::LiveStart::start_after`]; the
-    /// operation is `the start of a stream that is not live`.
+    /// `this start` or `this delivery`. Or the start or window of a
+    /// snapshot's stream, asked of [`gotoes::QueryStart`]; the operation is
+    /// `the start of a snapshot's stream`.
     NotSupported(NotSupported),
 }
 

@@ -49,17 +49,18 @@ mod generated_tests;
 mod go_quote;
 mod health;
 mod idempotency;
-mod live_start;
 mod non_empty;
 mod object_only;
 mod payload;
 mod prepare;
 mod query_options;
+mod query_start;
 mod registry;
 mod reserved_key;
 mod rfc3339;
 mod seq;
 mod seq_ref;
+mod start_window;
 mod store;
 mod stream_state;
 
@@ -81,10 +82,10 @@ pub use idempotency::{
     EventContent, IdempotencyConflictReason, ParseConflictReasonError, equal_json,
     idempotency_conflict_reason,
 };
-pub use live_start::LiveStart;
 pub use payload::{EventSeqRef, Payload};
 pub use prepare::{BatchContext, EventKey, EventParams, PrepareCause, PrepareError, PreparedEvent};
 pub use query_options::{Delivery, HistoricalRead, QueryOptions, Start};
+pub use query_start::QueryStart;
 pub use registry::{DecodeError, Decoded, RegisterError, Registry};
 pub use reserved_key::{ReservedKeyError, check_reserved_key};
 pub use seq::{ParseSeqError, Seq, SeqOutOfRange};
@@ -93,5 +94,6 @@ pub use seq_ref::{
     SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_markers,
     random_seq_ref_marker, seq_refs_as_written,
 };
+pub use start_window::{StartWindow, WindowEnd};
 pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
 pub use stream_state::{StreamEvent, StreamPosition, StreamState};

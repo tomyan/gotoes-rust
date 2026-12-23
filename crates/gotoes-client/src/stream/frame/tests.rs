@@ -23,7 +23,7 @@ fn given_each_form_of_section_7_then_it_is_read() {
              event: gotoes.error\n\nevent: gotoes.progress\n\nretry: 5\n\n"
         ),
         [
-            Frame::Start(Some(0)),
+            Frame::Start(Some(0), None),
             Frame::Event {
                 id: "3".to_owned(),
                 event: "quote_received_v1".to_owned(),
@@ -42,7 +42,7 @@ fn given_a_field_written_twice_in_a_frame_then_its_last_value_is_read() {
     assert_eq!(
         frames("id: 1\nid: 2\n\nid: 3\nevent: a\nevent: b\ndata: {}\n\n"),
         [
-            Frame::Start(Some(2)),
+            Frame::Start(Some(2), None),
             Frame::Event {
                 id: "3".to_owned(),
                 event: "b".to_owned(),
@@ -57,18 +57,20 @@ fn given_frames_each_within_the_limit_then_the_limit_starts_again_at_each() {
     let mut fields = Fields::default();
     for _ in 0..3 {
         assert_eq!(fields.line(b"id: 12345678", 12), None);
-        assert_eq!(fields.line(b"", 12), Some(Frame::Start(Some(12_345_678))));
+        assert_eq!(
+            fields.line(b"", 12),
+            Some(Frame::Start(Some(12_345_678), None))
+        );
     }
 }
 
 #[test]
 fn given_frames_of_no_form_then_each_is_malformed() {
     assert_eq!(
-        frames("data: {}\n\nid: 1\nevent: e\n\nid: 1\ndata: {}\n\nid: x\n\nid:  \n\n"),
+        frames("data: {}\n\nid: 1\nevent: e\n\nid: x\n\nid:  \n\n"),
         [
             malformed("a frame with data and neither an id nor an event"),
-            malformed("a frame with an id and only one of an event and data"),
-            malformed("a frame with an id and only one of an event and data"),
+            malformed("a frame with an id and an event but no data"),
             malformed("a start frame whose id \"x\" is not an integer from 0 to 9007199254740991"),
             malformed("a start frame whose id \" \" is not an integer from 0 to 9007199254740991"),
         ]
@@ -82,11 +84,24 @@ fn given_a_start_frame_with_an_empty_id_then_it_is_a_start_at_no_sequence() {
     assert_eq!(
         frames("id:\n\nid: \n\nid\n\nid: 4\nid:\n\nid:\nid: 0\n\n"),
         [
-            Frame::Start(None),
-            Frame::Start(None),
-            Frame::Start(None),
-            Frame::Start(None),
-            Frame::Start(Some(0)),
+            Frame::Start(None, None),
+            Frame::Start(None, None),
+            Frame::Start(None, None),
+            Frame::Start(None, None),
+            Frame::Start(Some(0), None),
+        ]
+    );
+}
+
+// New (slice Q2): a start frame may carry a `data:` line, the window of
+// a `latest_n` query, which the frame hands over as it is.
+#[test]
+fn given_a_start_frame_with_a_data_line_then_its_data_is_kept() {
+    assert_eq!(
+        frames("id: 3\ndata: {\"window\":{\"count\":0}}\n\nid:\ndata: x\n\n"),
+        [
+            Frame::Start(Some(3), Some(r#"{"window":{"count":0}}"#.to_owned())),
+            Frame::Start(None, Some("x".to_owned())),
         ]
     );
 }

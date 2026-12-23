@@ -36,8 +36,8 @@ src/contract/behind.rs: pub const BEHIND_CONSUMER_BOUND_BYTES: usize = 64 * 1024
 src/contract/behind.rs: pub async fn assert_behind_consumer<F: StoreFactory>(factory: &F) {
 src/contract/latest_schema.rs: pub async fn assert_latest_schema_type<F: StoreFactory>(factory: &F) {
 src/contract/lifecycle.rs: pub async fn assert_store_lifecycle<F: LifecycleFactory>(factory: &F) {
-src/contract/live_start.rs: pub async fn assert_live_start<F: LifecycleFactory>(factory: &F) {
 src/contract/ordering.rs: pub async fn assert_stream_ordering<F: StoreFactory>(factory: &F) {
+src/contract/query_start.rs: pub async fn assert_query_start<F: LifecycleFactory>(factory: &F) {
 src/contract/seq_ref.rs: pub async fn assert_seq_ref_encoding<F: StoreFactory>(factory: &F) {
 src/contract/start_position.rs: pub async fn assert_start_position<F: StoreFactory>(factory: &F) {
 src/contract.rs: pub use all_stores::assert_all_stores;
@@ -45,8 +45,8 @@ src/contract.rs: pub use appends::{assert_reserved_keys, assert_snapshot_append,
 src/contract.rs: pub use behind::{BEHIND_CONSUMER_BOUND_BYTES, assert_behind_consumer};
 src/contract.rs: pub use latest_schema::assert_latest_schema_type;
 src/contract.rs: pub use lifecycle::assert_store_lifecycle;
-src/contract.rs: pub use live_start::assert_live_start;
 src/contract.rs: pub use ordering::assert_stream_ordering;
+src/contract.rs: pub use query_start::assert_query_start;
 src/contract.rs: pub use seq_ref::assert_seq_ref_encoding;
 src/contract.rs: pub use start_position::assert_start_position;
 src/factory.rs: pub trait StoreFactory {
@@ -108,9 +108,9 @@ src/forwarding/stream.rs: impl<St, E> FusedStream for ForwardedStream<St, E>
 src/forwarding/stream.rs: where
 src/forwarding/stream.rs: St: FusedStream<Item = Result<StreamEvent, E>> + Unpin,
 src/forwarding/stream.rs: {
-src/forwarding/stream.rs: impl<St, E> LiveStart for ForwardedStream<St, E>
+src/forwarding/stream.rs: impl<St, E> QueryStart for ForwardedStream<St, E>
 src/forwarding/stream.rs: where
-src/forwarding/stream.rs: St: LiveStart<Error = E> + Send,
+src/forwarding/stream.rs: St: QueryStart<Error = E> + Send,
 src/forwarding/stream.rs: E: Send,
 src/forwarding/stream.rs: {
 src/forwarding/stream.rs: impl<St: fmt::Debug, E> fmt::Debug for ForwardedStream<St, E> {
@@ -150,7 +150,7 @@ src/helpers.rs: pub fn assert_value_type<T: Clone + Debug + PartialEq + Eq + Sen
 src/lib.rs: pub use clock::{ManualClock, ManualSleep};
 src/lib.rs: pub use contract::{
 src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
-src/lib.rs: assert_latest_schema_type, assert_live_start, assert_reserved_keys, assert_seq_ref_encoding,
+src/lib.rs: assert_latest_schema_type, assert_query_start, assert_reserved_keys, assert_seq_ref_encoding,
 src/lib.rs: assert_snapshot_append, assert_start_position, assert_store_lifecycle, assert_stream_ordering,
 src/lib.rs: assert_time_erasure,
 src/lib.rs: };

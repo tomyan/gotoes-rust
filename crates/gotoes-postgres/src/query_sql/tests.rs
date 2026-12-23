@@ -122,9 +122,19 @@ fn given_latest_n_then_the_select_is_gos_sub_select_and_its_start_query_wraps_it
         "SELECT * FROM (SELECT {COLUMNS} FROM events WHERE {conditions} ORDER BY seq DESC LIMIT 3) AS subq ORDER BY seq"
     );
     assert_eq!(sql, expected);
+    let window = "SELECT count(*), min(seq), max(seq), (array_agg(created ORDER BY seq))[1], (array_agg(created ORDER BY seq DESC))[1]";
     assert_eq!(
-        latest_n_start_query(&sql),
-        format!("SELECT seq FROM ({expected}) AS latest ORDER BY seq LIMIT 1")
+        latest_n_start_query(&sql, None),
+        format!(
+            "{window} FROM (SELECT seq, created FROM ({expected}) AS latest ORDER BY seq) AS selected"
+        )
+    );
+    // New (slice Q2): the window of the oldest `limit` of the latest n.
+    assert_eq!(
+        latest_n_start_query(&sql, std::num::NonZeroU32::new(2)),
+        format!(
+            "{window} FROM (SELECT seq, created FROM ({expected}) AS latest ORDER BY seq LIMIT 2) AS selected"
+        )
     );
 }
 

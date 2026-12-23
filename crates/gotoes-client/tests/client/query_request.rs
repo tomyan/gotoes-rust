@@ -12,13 +12,19 @@ use gotoes_client::{Error, UnsupportedReason};
 use serde_json::{Value, json};
 use time::macros::datetime;
 
-use crate::query::{answering, line, query};
+use crate::query::{answering, answering_lines, line, query};
 use crate::seq;
 use crate::support::next_item;
 
-/// The body sent for `filters` and `options`.
+/// The body sent for `filters` and `options`. The start line carries an
+/// empty window, which a query with `latest_n` must have (slice Q2) and
+/// any other query leaves unread.
 async fn sent(filters: Vec<Filter>, options: QueryOptions) -> Value {
-    let server = answering(vec![line(r#"{"done":true}"#)]).await;
+    let server = answering_lines(vec![
+        line(r#"{"start":{"after":0,"window":{"count":0}}}"#),
+        line(r#"{"done":true}"#),
+    ])
+    .await;
     let mut stream = query(&server, filters, options).await;
     assert!(next_item(&mut stream).await.is_none());
     serde_json::from_slice(&server.only().body).expect("JSON")

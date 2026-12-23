@@ -15,6 +15,7 @@ mod erase;
 pub(crate) mod erasure_loop;
 mod failure;
 mod health;
+mod latest_window;
 mod lifecycle;
 mod listening;
 mod read;

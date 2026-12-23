@@ -52,14 +52,24 @@ async fn query(router: &axum::Router, carrier: Option<&str>, body: &str) -> Answ
     .await
 }
 
-/// The JSON lines of a query's response.
+/// The JSON lines of a query's response after its start line, which must
+/// be first (slice Q2).
 fn lines(answer: &Answer) -> Vec<Value> {
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
-    answer
+    let mut lines: Vec<Value> = answer
         .text()
         .lines()
         .map(|line| serde_json::from_str(line).expect("a JSON line"))
-        .collect()
+        .collect();
+    assert!(
+        lines
+            .first()
+            .is_some_and(|line| line.get("start").is_some()),
+        "{}",
+        answer.text()
+    );
+    lines.remove(0);
+    lines
 }
 
 /// The sequences of a query's event lines.

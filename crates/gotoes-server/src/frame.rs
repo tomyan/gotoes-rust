@@ -56,11 +56,21 @@ pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
 /// The control frame sent when the store's stream ends.
 pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
 
-/// What a stream's start frame says (`PROTOCOL.md` section 7).
+/// What a stream's start frame says (`PROTOCOL.md` section 7): where the
+/// stream starts, and the window of a `latest_n` query on its `data:` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartFrame {
+    pub(crate) at: StartAt,
+    /// The `data:` line's JSON, `{"window":W}`, on one line; `None` for a
+    /// start frame with no `data:` line.
+    pub(crate) window: Option<String>,
+}
+
+/// Where a stream starts, as its start frame's `id` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StartFrame {
-    /// `id: N` alone: the stream starts after sequence N, or before the
-    /// first sequence when `None` (`id: 0`).
+pub(crate) enum StartAt {
+    /// `id: N`: the stream starts after sequence N, or before the first
+    /// sequence when `None` (`id: 0`).
     After(Option<Seq>),
     /// `id:` with an empty value: the stream does not start at a sequence
     /// (`from_time`, `from_interval`, `from_latest_schema_type`; founder
@@ -70,19 +80,27 @@ pub(crate) enum StartFrame {
 
 impl StartFrame {
     /// The sequence the stream starts after, if it starts at one.
-    pub(crate) fn after(self) -> Option<Seq> {
-        match self {
-            Self::After(start) => start,
-            Self::NoSequence => None,
+    pub(crate) fn after(&self) -> Option<Seq> {
+        match self.at {
+            StartAt::After(start) => start,
+            StartAt::NoSequence => None,
         }
     }
 
-    /// The frame's bytes.
-    pub(crate) fn frame(self) -> Bytes {
-        match self {
-            Self::After(start) => Bytes::from(format!("id: {}\n\n", start.map_or(0, Seq::get))),
-            Self::NoSequence => Bytes::from_static(b"id:\n\n"),
+    /// The frame's bytes: the `id` line, the `data:` line when there is a
+    /// window, and the blank line.
+    pub(crate) fn frame(&self) -> Bytes {
+        let mut frame = match self.at {
+            StartAt::After(start) => format!("id: {}\n", start.map_or(0, Seq::get)),
+            StartAt::NoSequence => "id:\n".to_owned(),
+        };
+        if let Some(window) = &self.window {
+            frame.push_str("data: ");
+            frame.push_str(window);
+            frame.push('\n');
         }
+        frame.push('\n');
+        Bytes::from(frame)
     }
 }
 

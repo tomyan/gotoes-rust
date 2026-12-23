@@ -80,6 +80,7 @@ mod store;
 mod stream;
 mod traits;
 mod visibility;
+mod window;
 
 pub use error::Error;
 pub use lifecycle::StartError;

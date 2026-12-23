@@ -440,3 +440,13 @@ pub fn query_parameter(target: &str) -> serde_json::Value {
     }
     serde_json::from_slice(&bytes).expect("JSON")
 }
+
+/// The JSON of a window (slice Q2) of the events `first` to `last`, every
+/// one of them, created when [`event_object`]'s events are.
+pub fn window_of(first: i64, last: i64) -> String {
+    let count = last - first + 1;
+    let created = "2026-11-29T10:15:30Z";
+    format!(
+        r#"{{"count":{count},"first":{{"seq":{first},"created":"{created}"}},"last":{{"seq":{last},"created":"{created}"}}}}"#
+    )
+}

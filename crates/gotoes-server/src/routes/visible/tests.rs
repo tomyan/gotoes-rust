@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 use super::{Served, Visible};
 use crate::authorisation::{FilterMap, scoped};
 use crate::routes::error_body_tests::Refused;
-use crate::routes::scripted_tests::{Items, stream_event};
+use crate::routes::scripted_tests::{Items, Starts, stream_event};
 
 #[derive(Debug)]
 struct Unreadable;
@@ -47,7 +47,7 @@ fn odd(fail: i64) -> Arc<dyn FilterMap> {
 fn items(seqs: &[i64], last: Option<Refused>) -> Items {
     let mut items: VecDeque<_> = seqs.iter().map(|seq| Ok(stream_event(*seq))).collect();
     items.extend(last.map(Err));
-    Items(items)
+    Items(items, Starts::default())
 }
 
 /// The sequences a stream yields until its end or its first error, and

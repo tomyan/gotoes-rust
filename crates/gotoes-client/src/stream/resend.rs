@@ -1,15 +1,37 @@
-//! What a query sends again after an interruption (founder decision 87):
-//! a historical query resumed after the last event it yielded, with what
-//! its `latest_n` or `limit` leaves, and a live stream's reconnect with
-//! what its `limit` leaves.
+//! What a query sends again after an interruption (founder decisions 87
+//! and 90): a historical query resumed after the last event it yielded, to
+//! its window's last sequence, or, with `RetryStrategy::top_up_to_n` and
+//! for a query without `latest_n`, with what its `latest_n` or `limit`
+//! leaves; and a live stream's reconnect with what its `limit` leaves.
 
 use std::num::NonZeroU32;
 
 use bytes::Bytes;
-use gotoes::{Filter, QueryOptions, Seq, Start};
+use gotoes::{Filter, QueryOptions, Seq, Start, StartWindow};
 
 use crate::query::{Route, route};
-use crate::{Error, UnsupportedQuery, UnsupportedReason};
+use crate::{Error, RetryStrategy, UnsupportedQuery, UnsupportedReason};
+
+/// What a request asked for that the response's start line is checked
+/// against (`MAPPING.md`, slice Q2): its `latest_n` and its `limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Asked {
+    pub(super) latest_n: Option<NonZeroU32>,
+    pub(super) limit: Option<NonZeroU32>,
+}
+
+impl Asked {
+    /// What a request with `options` asks for.
+    fn of(options: &QueryOptions) -> Self {
+        Self {
+            latest_n: match options.start {
+                Start::LatestN(latest) => Some(latest),
+                _ => None,
+            },
+            limit: options.limit,
+        }
+    }
+}
 
 /// A query's filters and options, and the events its stream has yielded,
 /// from which the request sent again is made.
@@ -21,17 +43,40 @@ pub(super) struct Resend {
     received: u32,
     /// The sequence of the last event the stream yielded.
     last: Option<Seq>,
+    /// How the query is resumed.
+    retry: RetryStrategy,
+    /// The window of the first response's start line or start frame.
+    window: Option<StartWindow>,
 }
 
 impl Resend {
-    /// The query of `filters` with `options`, before any event.
-    pub(super) fn new(filters: &[Filter], options: &QueryOptions) -> Self {
+    /// The query of `filters` with `options`, resumed as `retry` says,
+    /// before any event.
+    pub(super) fn new(filters: &[Filter], options: &QueryOptions, retry: RetryStrategy) -> Self {
         Self {
             filters: filters.to_vec(),
             options: options.clone(),
             received: 0,
             last: None,
+            retry,
+            window: None,
         }
+    }
+
+    /// What the query's first request asks for.
+    pub(super) fn asked(&self) -> Asked {
+        Asked::of(&self.options)
+    }
+
+    /// Records the window of the first response.
+    pub(super) const fn set_window(&mut self, window: Option<StartWindow>) {
+        self.window = window;
+    }
+
+    /// The window a cut-off historical query is resumed within: the first
+    /// response's, for a `latest_n` query without `top_up_to_n`.
+    fn resumed_within(&self) -> Option<StartWindow> {
+        self.window.filter(|_| !self.retry.top_up_to_n)
     }
 
     /// Records that the stream yielded the event at `seq`.
@@ -45,10 +90,14 @@ impl Resend {
         self.last
     }
 
-    /// How many more events a historical query yields: the smaller of its
-    /// `latest_n` and its `limit`, less the events yielded; `None` for a
-    /// query with neither.
+    /// How many more events a historical query yields: its window's count
+    /// less the events yielded (`resumed_within`); otherwise the smaller of
+    /// its `latest_n` and its `limit`, less the events yielded; `None` for
+    /// a query with neither.
     pub(super) fn historical_remaining(&self) -> Option<u32> {
+        if let Some(window) = self.resumed_within() {
+            return Some(window.count().saturating_sub(self.received));
+        }
         let latest = match self.options.start {
             Start::LatestN(latest) => Some(latest.get()),
             _ => None,
@@ -69,16 +118,43 @@ impl Resend {
             .map(|limit| limit.get().saturating_sub(self.received))
     }
 
-    /// The body of the request that resumes a historical query: the
-    /// request as it was before any event was yielded; after one, the same
-    /// filters, `to_seq` and historical read, starting after the last event
-    /// yielded, with `limit` set to what remains. `None` when nothing
-    /// remains.
-    pub(super) fn historical(&self) -> Result<Option<Bytes>, Error> {
-        let Some(last) = self.last else {
-            return historical_body(&self.filters, &self.options).map(Some);
+    /// The body of the request that resumes a historical query, and what
+    /// it asks for. Within a window (`resumed_within`): the same filters
+    /// and historical read, after the last event yielded (before any, one
+    /// below the window's first sequence), to the window's last sequence,
+    /// with no `limit`. Otherwise: the same filters, `to_seq` and
+    /// historical read, starting after the last event yielded (before any,
+    /// one below the first response's window's first sequence), with
+    /// `limit` set to what remains; with neither an event yielded nor a
+    /// window, the request as it was (`PROTOCOL.md` section 6 at
+    /// gotoes-meta `2181ce7`). `None` when nothing remains or the window
+    /// is empty.
+    pub(super) fn historical(&self) -> Result<Option<(Bytes, Asked)>, Error> {
+        if self.historical_remaining() == Some(0) {
+            return Ok(None);
+        }
+        if let Some(StartWindow::Events { first, last, .. }) = self.resumed_within() {
+            let after = self
+                .last
+                .or_else(|| Seq::try_from(first.seq.get() - 1).ok());
+            let mut options = self
+                .options
+                .clone()
+                .with_start(after.map_or(Start::Beginning, Start::AfterSeq));
+            options.limit = None;
+            options.to_seq = Some(last.seq);
+            return historical_body(&self.filters, &options).map(Some);
+        }
+        let start = match (self.last, self.window) {
+            (Some(last), _) => Start::AfterSeq(last),
+            (None, Some(StartWindow::Events { first, .. })) => {
+                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
+            }
+            // An empty window has yielded all its events.
+            (None, Some(_)) => return Ok(None),
+            (None, None) => return historical_body(&self.filters, &self.options).map(Some),
         };
-        let mut options = self.options.clone().with_start(Start::AfterSeq(last));
+        let mut options = self.options.clone().with_start(start);
         options.limit = None;
         if let Some(remaining) = self.historical_remaining() {
             let Some(remaining) = NonZeroU32::new(remaining) else {
@@ -107,10 +183,11 @@ impl Resend {
     }
 }
 
-/// The body of the historical query of `filters` with `options`.
-fn historical_body(filters: &[Filter], options: &QueryOptions) -> Result<Bytes, Error> {
+/// The body of the historical query of `filters` with `options`, and what
+/// it asks for.
+fn historical_body(filters: &[Filter], options: &QueryOptions) -> Result<(Bytes, Asked), Error> {
     match route(filters, options)? {
-        Route::Historical(body) => Ok(body),
+        Route::Historical(body) => Ok((body, Asked::of(options))),
         Route::Live(_) => Err(unknown_delivery()),
     }
 }

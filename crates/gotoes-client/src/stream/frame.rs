@@ -16,10 +16,11 @@ const STREAM_ERROR: &str = "gotoes.error";
 /// A frame of section 7.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Frame {
-    /// `id:` alone: the sequence the stream starts after, or `None` when
-    /// the `id` is empty, a stream that does not start at a sequence
-    /// (founder decision 78).
-    Start(Option<i64>),
+    /// `id:` with no `event:` line: the sequence the stream starts after,
+    /// or `None` when the `id` is empty, a stream that does not start at a
+    /// sequence (founder decision 78); and its `data:`, if it has one
+    /// (the window of a `latest_n` query; `MAPPING.md`, slice Q2).
+    Start(Option<i64>, Option<String>),
     /// An event: its `id`, its `event` (the schema type) and its `data`.
     Event {
         id: String,
@@ -97,10 +98,10 @@ impl Fields {
     fn frame(self) -> Option<Frame> {
         Some(match (self.id, self.event, self.data) {
             (None, None, None) => return None,
-            (Some(id), None, None) => start(&id),
+            (Some(id), None, data) => start(&id, data),
             (Some(id), Some(event), Some(data)) => Frame::Event { id, event, data },
             (Some(_), _, _) => {
-                Frame::Malformed("a frame with an id and only one of an event and data".to_owned())
+                Frame::Malformed("a frame with an id and an event but no data".to_owned())
             }
             (None, Some(name), data) => match name.as_str() {
                 STREAM_END => Frame::End,
@@ -114,14 +115,14 @@ impl Fields {
     }
 }
 
-/// The start frame whose `id` is `id`; an empty `id` is a start at no
-/// sequence.
-fn start(id: &str) -> Frame {
+/// The start frame whose `id` is `id` and whose data is `data`; an empty
+/// `id` is a start at no sequence.
+fn start(id: &str, data: Option<String>) -> Frame {
     if id.is_empty() {
-        return Frame::Start(None);
+        return Frame::Start(None, data);
     }
     match parse_id(id) {
-        Some(seq) => Frame::Start(Some(seq)),
+        Some(seq) => Frame::Start(Some(seq), data),
         None => Frame::Malformed(format!(
             "a start frame whose id {id:?} is not an integer from 0 to {MAX_SEQUENCE}"
         )),

@@ -24,13 +24,15 @@ use time::OffsetDateTime;
 
 use crate::selection::Selection;
 use crate::store::Shared;
+use crate::stream::Started;
 use crate::visibility::ReadRange;
+use crate::window::live_window;
 use crate::{Error, MemoryStore, QueryStream};
 use cursor::{reported_start, start_position};
 
 #[cfg(test)]
 mod contract_tests;
-mod cursor;
+pub(crate) mod cursor;
 #[cfg(test)]
 mod race_tests;
 #[cfg(test)]
@@ -101,13 +103,18 @@ impl<C: Clock + 'static> MemoryStore<C> {
         };
         let position = start_position(&state, &selection, &options.start, now);
         let start = reported_start(&state, &selection, &options.start, now, position);
+        let window = live_window(&state, &selection, options, now);
         let subscription = Arc::new(Subscription {
             selection,
             waker: Mutex::new(None),
             closed: AtomicBool::new(false),
         });
         let id = shared.subscribers().register(Arc::clone(&subscription));
-        QueryStream::live(LiveRead {
+        let started = Started {
+            after: start,
+            window,
+        };
+        let read = LiveRead {
             shared: Arc::clone(shared),
             id,
             subscription,
@@ -115,7 +122,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
             opened_at: state.highest,
             start,
             remaining: options.limit.map(std::num::NonZeroU32::get),
-        })
+        };
+        QueryStream::live(read, started)
     }
 }
 

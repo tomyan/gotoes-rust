@@ -1,7 +1,8 @@
 //! The resume of a historical query (founder decision 87): a response cut
 //! off, broken or quiet, no response, and a 5xx are sent again with the
 //! live stream's waits until the retry deadline, resuming after the last
-//! event yielded with what the query's `limit` or `latest_n` leaves. Go's
+//! event yielded with what the query's `limit` leaves. A `latest_n`
+//! query's resume is in `resume_latest.rs`. Go's
 //! client does not resume (`PROTOCOL.md` section 6 makes a cut-off an
 //! error), so no Go test is ported here.
 
@@ -9,39 +10,45 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use futures_core::FusedStream;
-use gotoes::{Delivery, EventStore, Filter, HistoricalRead, QueryOptions, Start};
+use gotoes::{Delivery, EventStore, Filter, HistoricalRead, QueryOptions};
 use gotoes_client::{Error, QueryStream, Settings};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::query::line;
+use crate::query::{line, start_line};
 use crate::seq;
 use crate::support::{Piece, Server, Step, Within, event_object, next_item};
 
-const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
+pub(crate) const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
 
-fn count(value: u32) -> NonZeroU32 {
+pub(crate) fn count(value: u32) -> NonZeroU32 {
     NonZeroU32::new(value).expect("a test's count is 1 or more")
 }
 
-fn event(seq: i64) -> Piece {
+pub(crate) fn event(seq: i64) -> Piece {
     line(&format!(r#"{{"event":{}}}"#, event_object(seq)))
 }
 
-fn done() -> Piece {
+pub(crate) fn done() -> Piece {
     line(r#"{"done":true}"#)
 }
 
 /// A response of these events, then the end when `ends`, or cut off.
 pub(crate) fn response(seqs: &[i64], ends: bool) -> Step {
-    let mut pieces: Vec<Piece> = seqs.iter().map(|seq| event(*seq)).collect();
+    let mut pieces: Vec<Piece> = std::iter::once(start_line())
+        .chain(seqs.iter().map(|seq| event(*seq)))
+        .collect();
     if ends {
         pieces.push(done());
     }
     Step::Stream(vec![NDJSON], pieces)
 }
 
-async fn open(server: &Server, filters: Vec<Filter>, options: QueryOptions) -> QueryStream {
+pub(crate) async fn open(
+    server: &Server,
+    filters: Vec<Filter>,
+    options: QueryOptions,
+) -> QueryStream {
     server
         .client()
         .query_events(filters, options)
@@ -60,7 +67,7 @@ pub(crate) async fn read(stream: &mut QueryStream) -> Result<Vec<i64>, Error> {
 }
 
 /// The options of each request the server received.
-fn sent_options(server: &Server) -> Vec<Value> {
+pub(crate) fn sent_options(server: &Server) -> Vec<Value> {
     server
         .received()
         .iter()
@@ -114,36 +121,6 @@ async fn given_a_limit_when_cut_off_then_the_resume_asks_for_what_remains() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn given_latest_n_when_cut_off_then_the_resume_asks_for_n_less_the_events_received() {
-    let server = Server::start(vec![response(&[7, 8], false), response(&[9], true)]).await;
-    let options = QueryOptions::default().with_start(Start::LatestN(count(3)));
-    let mut stream = open(&server, Vec::new(), options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [7, 8, 9]);
-    assert_eq!(
-        sent_options(&server),
-        [
-            json!({"latest_n": 3}),
-            json!({"since_sequence": 8, "limit": 1})
-        ]
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn given_latest_n_and_a_smaller_limit_when_cut_off_then_the_resume_asks_for_the_smaller_less_received()
- {
-    let server = Server::start(vec![response(&[7], false), response(&[8], true)]).await;
-    let options = QueryOptions::default()
-        .with_start(Start::LatestN(count(5)))
-        .with_limit(count(2));
-    let mut stream = open(&server, Vec::new(), options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [7, 8]);
-    assert_eq!(
-        sent_options(&server)[1],
-        json!({"since_sequence": 7, "limit": 1})
-    );
-}
-
-#[tokio::test(start_paused = true)]
 async fn given_a_historical_read_when_resumed_then_from_primary_and_at_least_are_kept() {
     let server = Server::start(vec![response(&[1], false), response(&[2], true)]).await;
     let read_from = HistoricalRead::default()
@@ -154,24 +131,6 @@ async fn given_a_historical_read_when_resumed_then_from_primary_and_at_least_are
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     let expected = json!({"since_sequence": 1, "from_primary": true, "at_least_sequence": 2});
     assert_eq!(sent_options(&server)[1], expected);
-}
-
-#[tokio::test(start_paused = true)]
-async fn given_a_response_cut_off_before_any_event_then_the_request_is_sent_as_it_was() {
-    let server = Server::start(vec![response(&[], false), response(&[5], true)]).await;
-    let options = QueryOptions::default()
-        .with_start(Start::LatestN(count(2)))
-        .with_limit(count(4));
-    let mut stream = open(&server, Vec::new(), options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [5]);
-    let sent = sent_options(&server);
-    assert_eq!(
-        sent,
-        [
-            json!({"latest_n": 2, "limit": 4}),
-            json!({"latest_n": 2, "limit": 4})
-        ]
-    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -240,8 +199,8 @@ async fn given_a_4xx_after_a_cut_off_then_it_is_the_streams_error() {
 #[tokio::test(start_paused = true)]
 async fn given_a_response_that_breaks_or_is_quiet_then_the_query_resumes() {
     let server = Server::start(vec![
-        Step::Stream(vec![NDJSON], vec![event(1), Piece::Break]),
-        Step::Stream(vec![NDJSON], vec![event(2), Piece::Hold]),
+        Step::Stream(vec![NDJSON], vec![start_line(), event(1), Piece::Break]),
+        Step::Stream(vec![NDJSON], vec![start_line(), event(2), Piece::Hold]),
         response(&[3], true),
     ])
     .await;
@@ -330,14 +289,14 @@ async fn given_a_cut_off_after_the_last_event_of_a_limit_then_the_stream_ends() 
     let mut stream = open(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     assert_eq!(server.received().len(), 1);
-    let latest = QueryOptions::default().with_start(Start::LatestN(count(2)));
-    let mut stream = open(&server, Vec::new(), latest).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
-    assert_eq!(server.received().len(), 2);
 }
 
+// Slice Q2 (section 6: the client "ends once it has received that many
+// events, without reading further"): once a query with a limit has
+// yielded that many events, the stream ends without reading the rest of
+// the response, where slice Q1 read on to its last line.
 #[tokio::test(start_paused = true)]
-async fn given_a_limit_whose_response_ends_then_the_end_is_read_as_before() {
+async fn given_a_limit_reached_then_the_stream_ends_without_reading_further() {
     let server = Server::start(vec![response(&[1, 2], true)]).await;
     let options = QueryOptions::default().with_limit(count(2));
     let mut stream = open(&server, Vec::new(), options).await;
@@ -346,6 +305,7 @@ async fn given_a_limit_whose_response_ends_then_the_end_is_read_as_before() {
     let error_after = Server::start(vec![Step::Stream(
         vec![NDJSON],
         vec![
+            start_line(),
             event(1),
             line(r#"{"error":{"kind":"internal","message":"the read failed"}}"#),
         ],
@@ -354,11 +314,21 @@ async fn given_a_limit_whose_response_ends_then_the_end_is_read_as_before() {
     let options = QueryOptions::default().with_limit(count(1));
     let mut stream = open(&error_after, Vec::new(), options).await;
     assert!(next_item(&mut stream).await.expect("an item").is_ok());
-    let error = next_item(&mut stream)
-        .await
-        .expect("an item")
-        .expect_err("the error line");
-    assert!(error.to_string().contains("the read failed"), "{error}");
+    assert!(
+        next_item(&mut stream).await.is_none(),
+        "the error line is not read"
+    );
+    let held = Server::start(vec![Step::Stream(
+        vec![NDJSON],
+        vec![start_line(), event(1), Piece::Hold],
+    )])
+    .await;
+    let mut stream = open(&held, Vec::new(), options_of_limit(1)).await;
+    assert_eq!(read(&mut stream).await.expect("read"), [1]);
+}
+
+fn options_of_limit(limit: u32) -> QueryOptions {
+    QueryOptions::default().with_limit(count(limit))
 }
 
 #[tokio::test(start_paused = true)]
@@ -385,31 +355,22 @@ async fn given_a_resumed_response_that_repeats_an_event_then_it_is_a_response_er
     );
 }
 
-// Decision 87: a resumed `latest_n` query is not a snapshot at one instant;
-// with fewer than n stored, the events appended since make up the count.
-#[tokio::test(start_paused = true)]
-async fn given_latest_n_with_fewer_stored_when_cut_off_then_events_appended_since_make_up_the_count()
- {
-    let server = Server::start(vec![response(&[1, 2], false), response(&[3, 4, 5], true)]).await;
-    let options = QueryOptions::default().with_start(Start::LatestN(count(5)));
-    let mut stream = open(&server, Vec::new(), options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [1, 2, 3, 4, 5]);
-    assert_eq!(
-        sent_options(&server)[1],
-        json!({"since_sequence": 2, "limit": 3})
-    );
-}
-
 // A response the protocol does not allow is not sent again, whatever the
 // retry deadline: only no response, a 5xx and a cut-off are.
 #[tokio::test(start_paused = true)]
 async fn given_a_response_the_protocol_does_not_allow_then_it_is_not_sent_again() {
     let long = format!(r#"{{"note":"{}"}}"#, "x".repeat(2048));
     let cases = [
-        Step::Stream(vec![NDJSON], vec![event(1), line("not json")]),
-        Step::Stream(vec![NDJSON], vec![event(1), line(&long)]),
-        Step::Stream(vec![("content-type", "text/plain")], vec![event(1), done()]),
-        Step::Stream(vec![NDJSON], vec![event(1), line(r#"{"event":{}}"#)]),
+        Step::Stream(vec![NDJSON], vec![start_line(), event(1), line("not json")]),
+        Step::Stream(vec![NDJSON], vec![start_line(), event(1), line(&long)]),
+        Step::Stream(
+            vec![("content-type", "text/plain")],
+            vec![start_line(), event(1), done()],
+        ),
+        Step::Stream(
+            vec![NDJSON],
+            vec![start_line(), event(1), line(r#"{"event":{}}"#)],
+        ),
     ];
     for step in cases {
         let server = Server::start(vec![step, response(&[2], true)]).await;
@@ -442,7 +403,7 @@ async fn first_error(stream: &mut QueryStream) -> Error {
 #[tokio::test(start_paused = true)]
 async fn given_a_first_response_quiet_for_longer_than_the_retry_deadline_then_it_is_resumed() {
     let server = Server::start(vec![
-        Step::Stream(vec![NDJSON], vec![Piece::Hold]),
+        Step::Stream(vec![NDJSON], vec![start_line(), Piece::Hold]),
         response(&[1], true),
     ])
     .await;
@@ -457,21 +418,4 @@ async fn given_a_first_response_quiet_for_longer_than_the_retry_deadline_then_it
         .await;
     assert_eq!(read(&mut stream).await.expect("read"), [1]);
     assert_eq!(server.received().len(), 2);
-}
-
-// With latest_n below the limit, the resume asks for latest_n less the
-// events received (adversary, slice Q1, survivor H).
-#[tokio::test(start_paused = true)]
-async fn given_latest_n_below_the_limit_when_cut_off_then_the_resume_asks_for_latest_n_less_received()
- {
-    let server = Server::start(vec![response(&[7], false), response(&[8, 9], true)]).await;
-    let options = QueryOptions::default()
-        .with_start(Start::LatestN(count(3)))
-        .with_limit(count(10));
-    let mut stream = open(&server, Vec::new(), options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [7, 8, 9]);
-    assert_eq!(
-        sent_options(&server)[1],
-        json!({"since_sequence": 7, "limit": 2})
-    );
 }

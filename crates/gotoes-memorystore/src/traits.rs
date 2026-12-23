@@ -147,7 +147,7 @@ impl<C: Clock + 'static> ConsistentSnapshotStore for MemoryStore<C> {
         E: Send,
     {
         let snapshot = self.snapshot(filters);
-        let params = build(QueryStream::historical(snapshot))
+        let params = build(QueryStream::snapshot(snapshot))
             .await
             .map_err(SnapshotError::Build)?;
         self.add_event(params).await.map_err(SnapshotError::Store)

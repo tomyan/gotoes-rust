@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use super::scripted_tests::{refused, scripted, stream_event};
 use super::support_tests::{Answer, post, serve};
 
-fn lines(answer: &Answer) -> Vec<Value> {
+/// Every line of a 200 response, the start line first.
+pub(super) fn all_lines(answer: &Answer) -> Vec<Value> {
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
     assert_eq!(answer.content_type.as_deref(), Some("application/x-ndjson"));
     assert!(answer.body.ends_with(b"\n"), "{}", answer.text());
@@ -21,6 +22,22 @@ fn lines(answer: &Answer) -> Vec<Value> {
         .split_terminator('\n')
         .map(|line| serde_json::from_str(line).expect("one JSON value a line"))
         .collect()
+}
+
+/// The lines of a 200 response after its start line, which must be first
+/// (slice Q2).
+fn lines(answer: &Answer) -> Vec<Value> {
+    let mut lines = all_lines(answer);
+    assert!(
+        lines
+            .first()
+            .and_then(|line| line["start"].get("after"))
+            .is_some(),
+        "{}",
+        answer.text()
+    );
+    lines.remove(0);
+    lines
 }
 
 async fn append(router: &axum::Router, id: &str, namespace: &str) {
@@ -61,7 +78,7 @@ async fn given_stored_events_when_queried_then_each_is_an_event_line_and_the_las
     assert_eq!(lines[2], json!({"done": true}));
     assert_eq!(
         answer.text().matches('\n').count(),
-        3,
+        4,
         "a payload's line feed is a space"
     );
     let event: Event = serde_json::from_value(lines[0]["event"].clone()).unwrap();
@@ -273,10 +290,13 @@ async fn given_a_store_that_issues_a_sequence_above_the_highest_then_an_append_i
 }
 
 #[tokio::test]
-async fn given_an_empty_store_then_the_only_line_is_done() {
+async fn given_an_empty_store_then_the_start_line_and_done_are_the_only_lines() {
     let router = scripted(Vec::new());
     let answer = post(&router, "/v1/events/query", "{}").await;
-    assert_eq!(answer.text(), "{\"done\":true}\n");
+    assert_eq!(
+        answer.text(),
+        "{\"start\":{\"after\":0}}\n{\"done\":true}\n"
+    );
 }
 
 #[tokio::test]

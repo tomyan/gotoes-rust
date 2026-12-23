@@ -75,10 +75,11 @@ async fn given_a_payload_with_carriage_returns_then_each_line_holds_one_json_val
     let text = answer.text();
     assert!(!text.contains('\r'), "{text:?}");
     let lines: Vec<&str> = text.split_terminator('\n').collect();
-    assert_eq!(lines.len(), 2, "{text:?}");
-    let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(lines.len(), 3, "{text:?}");
+    assert_eq!(lines[0], r#"{"start":{"after":0}}"#);
+    let first: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
     assert_eq!(first["event"]["data"], json!({"lines": [1, 2]}));
-    assert_eq!(lines[1], r#"{"done":true}"#);
+    assert_eq!(lines[2], r#"{"done":true}"#);
 }
 
 #[tokio::test]

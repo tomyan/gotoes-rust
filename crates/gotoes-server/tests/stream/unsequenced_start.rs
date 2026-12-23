@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gotoes::{Clock, EventStore, LiveStart, Start, SystemClock};
+use gotoes::{Clock, EventStore, QueryStart, Start, SystemClock};
 use gotoes_server::StreamSettings;
 
 use crate::support::{ITEM_DEADLINE, Recorded, Recorder, live, millis, next_seq, serve};

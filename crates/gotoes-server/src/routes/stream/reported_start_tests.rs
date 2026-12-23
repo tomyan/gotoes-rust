@@ -37,7 +37,7 @@ impl futures_core::Stream for StartingStream {
     }
 }
 
-impl gotoes::LiveStart for StartingStream {
+impl gotoes::QueryStart for StartingStream {
     type Error = Error;
 
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
@@ -45,6 +45,10 @@ impl gotoes::LiveStart for StartingStream {
             Some(start) => Ok(Some(start)),
             None => std::future::pending().await,
         }
+    }
+
+    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
+        Ok(None)
     }
 }
 

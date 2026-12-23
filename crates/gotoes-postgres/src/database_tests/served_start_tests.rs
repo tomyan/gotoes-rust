@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use gotoes::{
-    Clock, Delivery, EventParams, EventStore, LiveStart, Payload, QueryOptions, Seq, Start,
+    Clock, Delivery, EventParams, EventStore, Payload, QueryOptions, QueryStart, Seq, Start,
     StreamEvent, SystemClock,
 };
 use gotoes_client::Client;
