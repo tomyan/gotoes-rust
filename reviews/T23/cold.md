@@ -1,81 +1,81 @@
-Commit: 78f69a57b4079e7e07967f32cf26d04646ccb1c5
+Commit: 2b2f3c0b71ee6cf46d929b58a317260b6c3642d3
 Verdict: fail
 
-Cold review of slice T23 (a faster test suite), base c6b0e144, Go reference d9c89c7.
+Cold review of slice T23 (a faster test suite), round 2 (confirm). Base c6b0e144, Go reference d9c89c7. The round 1 review was of 78f69a5. The fixes are in b41b938 and 2b2f3c0.
 
-What I ran (in a scratch worktree, own target directory, under the shared lock):
+What I ran (in a scratch worktree, with its own target directory, under the shared lock; worktree removed afterwards):
 
-- `scripts/check full` on 78f69a5: exit 0. The test step: `Summary [17.529s] 2945 tests run: 2945 passed`. That is the same count as TIDY.md's "Before", so no test was removed.
-- `git diff c6b0e144 78f69a57`: nothing changed outside test files and TIDY.md. No library code, nothing in `scripts/`, `.config/`, `clippy.toml` or any `Cargo.toml`. No public item was added, so no MAPPING.md rows are needed.
-- The four changed PostgreSQL tests, 15 runs each: all passed. Times were cancel 0.06-0.09 s, reconnect 0.21-0.38 s, close-races-start 0.54-0.59 s and drop 0.35-0.37 s, which matches TIDY.md's figures.
-- Variants, all reverted:
-  - The streamed case's writer join lengthened by 1 s: `streamed_reports_a_writer_whose_append_never_returns` fails, "took 5s".
-  - The live start's `start_of` timeout doubled: `from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` fails, "took 10s".
-  - So the bounds are still checked on the paused clock, as TIDY.md item 5 says.
-  - The drop test instrumented: 3 backends wait on the table's lock at once during the window. So its comment, "each on a connection of its own", is true.
-  - The close-races-start test instrumented: 21 failed starts, 22 client sessions open at the end (see observation 1).
+- `scripts/check full` on 2b2f3c0: exit 0. The test step: `Summary [18.268s] 2945 tests run: 2945 passed, 0 skipped`. That is the same count as at base, so no test was removed.
+- `git diff c6b0e144 2b2f3c0`: only test files, TIDY.md and `reviews/T23/` changed. No library code changed, and nothing in `scripts/`, `.config/`, `clippy.toml` or any `Cargo.toml`. No public item was added.
+- The four tests on the paused clock, instrumented to print `took`. On that clock the time is exact:
+  - `snapshot_append_refuses_a_lock`: 2 s.
+  - `store_lifecycle_runs_its_close_cases`: 1 s.
+  - `blocked_read_refuses_a_stream_that_outlives_the_close`: 1 s.
+- A variant, reverted afterwards (see finding 1):
+  - the blocked read's timeout set to 1.9 s, with its message still "within 1s";
+  - the snapshot append's timeout set to 2.9 s, with its message still "within 2s".
+  - All three tests passed: `took` was 1.9 s, 2.9 s and 1.9 s.
+
+## Earlier findings
+
+### Round 1, finding 1 (the `deadline` lock test no longer had a deadline): answered
+
+- `cancel_tests.rs` is now byte for byte the same as at base. `git diff c6b0e144 2b2f3c0 -- crates/gotoes-postgres/src/database_tests/append_tests` is empty.
+- The 1 s `tokio::time::timeout` and its `Elapsed` are back, so the test's name, the module doc and the assertion message are true again.
+- TIDY.md item 3 now records the change as tried and reverted, with the reason (adversary P1, the 500 ms `lock_timeout`). It also notes that the "After" timings were taken with the test shortened.
+
+### Round 1, observation 1 (failed stores hold sessions): answered with a comment
+
+`checkpoint_report_tests.rs:214-217` now says that closed stores may hold sessions, and gives the 21-to-22 measurement and the limit of 100.
+
+The comment's "at most 40" is an inference from that one measurement, which showed at most one session per store. It is not a bound the code enforces. I do not count this.
 
 ## Findings
 
-### 1. The `deadline` lock test no longer has a deadline, and its name and the module doc say it does
+### 1. The new bound comments say that any wait longer than the message is refused; a wait almost twice as long passes
 
-`crates/gotoes-postgres/src/database_tests/append_tests/store_append_tests/cancel_tests.rs`, lines 166-209 (`given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled`, `call_past_its_deadline`, `until_its_lock_wait`).
+File: `crates/gotoes-testkit/src/contract/fault_tests/deadline_tests.rs`.
 
-What the code does now:
-- `until_its_lock_wait` runs `tokio::select!` between the call and `await_lock_wait`.
-- It drops the call once the lock wait is seen, and returns `Err("the deadline passed")`. That is a `&'static str` the test makes up.
-- No `tokio::time::timeout` runs, and nothing returns `Elapsed`.
+The two comments:
 
-Why that is wrong:
-- This is the same mechanism as the `cancel` test above it (lines 145-163): select against `await_lock_wait`, then drop. The two tests now prove the same thing. The `deadline` case no longer gives the call up through a deadline.
-- These statements are now false:
-  - the test's name, "then it returns elapsed";
-  - the module doc, lines 7-8: "or by `tokio::time::timeout`, which returns `Elapsed` (`deadline`)";
-  - the assertion message, "returned before its deadline";
-  - the new comment, "The deadline passes once the statement is seen waiting on the lock".
+- Lines 80-85, `SNAPSHOT_BOUND`: "Chosen: an append given half as long again (3 s) would take the case past it, so a wait longer than the message says is refused".
+- Lines 107-113, `CLOSE_BOUND`: "Chosen: a read given twice the wake bound would take the case past it, so a wait longer than the message says is refused".
 
-Go agrees on when the deadline should fire: `postgresstore/context_error_test.go:94-104` fires the deadline once the call is seen blocked (`newFiredDeadline`, `ctx.fire` passed to `callOnceBlocked`, lines 120-129). What Go's case asserts that the cancel case does not is the deadline's own result, `context.DeadlineExceeded`. The Rust counterpart of that is `Elapsed` from `tokio::time::timeout`.
+What the code does. On the paused clock `took` is exact: 2 s for the snapshot case and 1 s for the close cases. Nothing else in either case moves the clock. So:
 
-Suggested fix, which keeps the time saved:
-- Keep the select against `await_lock_wait` with a pinned future.
-- Then give the call up through `tokio::time::timeout(Duration::ZERO, running)`. That polls the call once more and returns `Err(Elapsed)` while the statement still waits on the lock.
-- Assert `Err(Elapsed)`. The name and the module doc are then true again, and the case still differs from the cancel case.
+- The snapshot test refuses only an append wait of 3 s or more under a message that says 2 s.
+- The close tests refuse only a wake wait of 2 s or more under a message that says 1 s.
 
-## Observations (not counted against the verdict)
+How I know: the variant above. The blocked read's timeout was set to 1.9 s and the snapshot append's to 2.9 s, with both messages unchanged. All three tests passed, with `took` printed as 1.9 s, 2.9 s and 1.9 s.
 
-### 1. Close-races-start now keeps every failed store's connections open until the end of the test
+So the clause "so a wait longer than the message says is refused" is false. The first half of each sentence is true (3 s, or twice the bound, is refused). The pre-existing `HUNG_WRITER_BOUND` comment states only that first half, and is true.
 
-`checkpoint_report_tests.rs`, lines 216-237: each failed start's store is held to the end of the test.
+TIDY.md item 5 is accurate. It claims only that each test fails with a 30 s wait, and that T1's 5 s `DEADLINE` is closed. Both follow from the numbers above.
 
-- Measured: 21 failed starts left 22 client sessions open on the cluster.
-- With 40 failed starts (Go measured 23 of 40), that is about 40 sessions, next to seven other tests running at once.
-- The test cluster runs PostgreSQL's default `max_connections` of 100; `scripts/test-postgres` sets only `fsync=off`.
-- Before this change, one store was open at a time.
+This is not weaker than base: at base these three tests had no time bound except nextest's 10 s timeout. The fault is the statement, not the strength of the test.
 
-The limit is not reached in my runs, and the change gives each failed start at least Go's 50 ms. But the comment does not say that the stores hold sessions. If "too many clients" ever shows up in the suite, start looking here.
+Fix, either of:
 
-### 2. The slice's commits name no Go commit
+- Make the comments say what is checked: a wait of half as long again, or twice as long, is refused.
+- Or use what the paused clock allows and bound exactly: `took <= SNAPSHOT_WAIT_BOUND` and `took <= CLOSE_WAKE_BOUND`. `took` is deterministic on that clock, as measured, so a wait any longer than the message says would then be refused, as the comments claim.
 
-None of the slice's commits names the Go commit. The slice ports nothing new, and the deep gate's commit rules passed, so I do not count this.
+## Checked and correct (whole slice, `git diff c6b0e14 2b2f3c0`)
 
-## Checked and correct
-
-- **Reconnect test** (`reconnect_tests.rs:229-250`).
-  - The next back-off is asked for only after a failed attempt, so `asked_back_offs(..).len() > attempt` is a fair end to the poll.
-  - Back-off counting is the same as `back_offs` / `next_attempt` already use. `asked_back_offs` is split out with no change to its filter.
-  - A false pass is not possible: `recovered()` is read again after the poll.
-  - Go (`unreachable_recovery_test.go:361-377`) only asks that the store is eventually OK.
-- **Close-races-start** (`checkpoint_report_tests.rs:206-242`).
-  - Every failed start still gets at least 50 ms, now with its store alive for the whole wait.
-  - The assertions are unchanged, and are at least as strict as Go's (`shared_reader_start_test.go:142-163`).
-  - The comment says where the 50 ms comes from.
-- **Drop test** (`read_tests/drop_tests.rs:31-66`).
-  - The three reads wait at once on a pool of 4 (`read_tests.rs:110`), with the store not started.
-  - Measured: 3 lock waiters at once, so no read can time out waiting for a pool connection instead of the lock.
-  - Each assertion is kept.
-- **Paused-clock fault tests** (`fault_tests/deadline_tests.rs`, `live_start_tests.rs:73-90`).
-  - The cases' waits are all `tokio::time` (`all_stores/streamed.rs:44, 88-92`; `live_start.rs:48-51`), so the paused clock measures them.
-  - The two bound checks still catch a longer wait (variants above).
-  - The three tests that went through `refused!` now assert the case name and the reason. That is stronger than `failure.is_some()`, and it guards against a deadline reached early for another reason.
-  - The moved tests are not named in any configuration file.
-- **TIDY.md's "2026-12-23, slice T23" claims**: the per-test times, the totals (about 18 s, the 15 s goal not reached) and "test files only" agree with what I measured and read.
+- **Cancel test**: the same as at base (above).
+- **Reconnect test** (`reconnect_tests.rs`): unchanged since round 1, where it was checked.
+  - The poll ends on recovery or on a back-off asked for after a failed attempt.
+  - `recovered()` is read again after the poll, so it cannot pass for the wrong reason.
+- **Close-races-start** (`checkpoint_report_tests.rs:206-243`):
+  - Each failed start still gets at least Go's 50 ms with its store held.
+  - The assertions are unchanged.
+  - The new comment says where 50 ms and the session count come from.
+- **Drop test** (`read_tests/drop_tests.rs`): unchanged since round 1.
+  - Three reads wait on the lock at once on a pool of four.
+  - TIDY.md item 7 now records the 300 ms-window gap the adversary found (D1) as present on main, not made here.
+- **Paused-clock tests**:
+  - `failure_on_paused_time` reads `took` on the runtime's paused clock, after the case's panic is caught.
+  - `failed_for` asserts the case name and the reason, which is stronger than the old `refused!` check that only a failure happened.
+  - The three formerly `refused!` tests are removed from `fault_tests.rs` and defined once in `deadline_tests.rs`.
+  - `HUNG_WRITER_BOUND` and `NEVER_STARTED_BOUND` are still checked.
+  - With the new bounds, adversary T2/T3 (30 s waits) and T1 (`DEADLINE`, 5 s) are refused: 30 s and 5 s are both at or past 3 s and 2 s.
+- **TIDY.md "2026-12-23, slice T23"**: the 2945 count, the test step of about 18 s (goal of 15 s not reached), "test files only", and the revert of item 3 all match what I ran and read.
