@@ -1741,3 +1741,16 @@ Test time by kind after (mean of runs 1, 3 and 4): `gotoes-postgres` live tests 
 5. **`reader_tests::given_a_checkpoint_that_does_not_decode_when_the_reader_loads_it_then_every_live_read_yields_it`** (1.1 s) waits the store's 1 s `WATERMARK_REFRESH` on real time. On a `ManualClock` it would not, if the refresh reads the store's clock; not checked, so not changed. `reader_tests::given_a_read_only_connection_and_a_hole_when_started_then_start_succeeds_and_the_reader_backs_off` sleeps 700 ms of the reader's real 1 s back-off; on a `ManualClock` it could assert the 1 s asked for and wait one window. Each would save under 1 s of test time, about 0.1 s of the run.
 6. **Tests whose waits are what they test.** `served_start_tests`' and `gotoes-server`'s reconnect tests wait for the server's 200 ms connection limit; `recovery_tests` wait a window while the reader waits out its back-off; the watermark read tests insert 20 000 rows.
 7. **A gap on main found by the adversary, not made by this slice** (`reviews/T23/adversary.md`, round 1, D1). `drop_tests` gives each blocked read one 300 ms window, so a read given a 500 ms `lock_timeout` passes, on main and here. It needs a test of its own: a read blocked on a lock must still wait after longer than any timeout an author might pick. Not done, since this slice only makes tests faster. The other such gap, T1 (the close case waiting `DEADLINE`, 5 s, for the wake), is closed by item 5's `CLOSE_BOUND`. Round 2 found two more on main: N4 (the query start case's deadline lengthened to 7 s), closed by item 5's exact `NEVER_STARTED_BOUND`; and N3, open: the snapshot append case can wait 100 ms in place of its 2 s and still pass, since no fault test keeps a store whose append made during a snapshot is slow but within the bound. The test it needs keeps such a store (an append that takes about 1.5 s, on the paused clock).
+
+### The lead's gate items, 2026-12-23
+
+Items 1 and 2 of "For the lead: the gate" are done; items 3 and 4 stand. Measured on a 4-core container with cargo-nextest 0.9.154, three runs each of `cargo nextest run --workspace --all-targets --no-tests=fail` after the build (nextest's summary time, 3008 tests):
+
+| | Run | Setup script |
+|---|---|---|
+| main 8b42602, 8 threads, `initdb` each run | 20.77 s, 19.79 s, 19.07 s | not taken |
+| 12 threads, `initdb` each run (d83e9c4) | 16.89 s, 17.14 s, 16.76 s | 0.66 s to 0.74 s |
+| 12 threads, data directory copied from a template | 16.83 s, 16.22 s, 16.62 s | 0.19 s to 0.20 s |
+
+1. **Test threads: done.** `test-threads = 12` (d83e9c4); FACTORY.md "Tests" records why.
+2. **The setup script: done.** `scripts/test-postgres` keeps `initdb`'s output as a template under `target/test-postgres/` and copies it for each run; FACTORY.md "Tests that need PostgreSQL" records the key, the fallbacks and the timings. It saves about 0.5 s of the setup, which holds every test back.
