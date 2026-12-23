@@ -198,7 +198,7 @@ We are not asking Go to change anything in particular. Where a section ends with
 
 - **Go:** `postgresstore` starts a `LatestN` stream one below the first of the at most n latest matching events, and reports no start when none match (`postgresstore/ordered_reader.go:167-178`); `memorystore` gives 0 when n or fewer match, and otherwise the sequence of the stored event just before the first of the n (`memorystore/store.go:238-253`). Both deliver the same events; the start differs, and since the live stream reports its start (decision 77 of the port, `PROTOCOL.md` section 7) the same request gives a different start frame on each store.
 - **Why it is open:** which is meant?
-- **Rust:** each store as its Go counterpart, pending the founder's decision (`TIDY.md`, "2026-12-12, slice B6" item 1).
+- **Rust:** each store as its Go counterpart, pending the founder's decision (`TIDY.md`, "2026-12-12, slice B6" item 1). Founder decision 94 (`PLAN.md`, 2026-12-23) settles it: one rule for both stores, one below the first event of the window when events match and the highest sequence when the query started when none match, never empty; a departure from `memorystore` and from `postgresstore`'s empty start.
 
 ### 31. The start window, and resuming a cut-off `latest_n` query to a fixed end
 
