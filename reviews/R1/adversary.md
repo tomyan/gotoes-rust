@@ -1,7 +1,151 @@
-Commit: dc5b3bbec12edafcf3c929df4d7f8c44e0ac0853
+Commit: d96da7b855a3d1fd932b708cdb533fe183ffe344
 Verdict: capped
 
-# Test-adversary review, slice R1, round 3 (confirm pass; the cap applies)
+# Test-adversary review, slice R1, round 4 (confirm pass; the cap applies)
+
+Reviewed `git diff dc5b3bb d96da7b`: both stores' live `LatestN` streams
+now read on from the start they report (`crates/gotoes-memorystore/src/start.rs`;
+`crates/gotoes-postgres/src/ordered_reader/live.rs`, `latest_n_live`),
+and the memory store's new test
+`live::start_tests::given_the_clock_set_back_then_a_live_latest_n_stream_delivers_nothing_at_or_below_its_start`.
+
+Worked in a detached worktree of d96da7b with its own target directory
+(`CARGO_BUILD_JOBS=2`), every command under `timeout`. Baseline: `cargo
+nextest run --no-fail-fast -p gotoes-memorystore -p gotoes-server -p
+gotoes-client -p gotoes-postgres -p gotoes-testkit`, 2110 passed
+(PostgreSQL through the nextest setup script). Each memory-store attempt
+was applied alone and run with `-p gotoes-memorystore -p gotoes-testkit
+-p gotoes-client -p gotoes-server` (1113 tests); each PostgreSQL attempt
+with `-p gotoes-postgres` (998 tests with my probe below), and P1 also
+with `-p gotoes-server`. Each was then reverted. The worktree is removed.
+
+Result: round 3's survivors are all refused. Under the new rule the
+intended code is M1's, and both Go's position (dc5b3bb's `starts`) and
+its `>=` variant (M2) are refused by the new memory-store test. Of four
+wrong implementations of the PostgreSQL change, one passed: P1, Go's
+position for an empty window (dc5b3bb's `start_live`). I class it (a),
+because the case needs no clock set back (see below). The verdict is
+`capped`.
+
+## Round 3's survivors, run again
+
+The diffs are against `crates/gotoes-memorystore/src/start.rs`.
+
+| Variant | What it does now | Refused by |
+|---|---|---|
+| MG: Go's cursor (dc5b3bb's `start.rs` in full) | position `None` for a window of `n` or fewer and for an empty window | `live::start_tests::given_the_clock_set_back_then_a_live_latest_n_stream_delivers_nothing_at_or_below_its_start` (1 failed) |
+| M2 on Go's cursor (dc5b3bb's `start.rs`, `selected.len() >= n`) | position `None` for fewer than `n` and for an empty window | the same test (1 failed) |
+| M1b, the other way round now: empty window reads from `state.highest`, a window that holds events keeps Go's `below.filter(\|_\| more)` | position `None` for fewer than or exactly `n` | the same test (1 failed) |
+| M1c, the other way round now: `None => unread(state.highest)`, a window that holds events reads from `below` | empty window reads from the first event | the same test (1 failed) |
+
+M1 itself is the code at d96da7b, so it is not a wrong implementation
+under the new rule.
+
+## Other wrong implementations of the memory store's `starts` (all caught)
+
+| Variant | Diff | Refused by (first two) |
+|---|---|---|
+| MH | `LatestN` position always `state.highest` | `limit_tests::given_a_live_read_of_latest_n_with_a_larger_limit_then_appended_events_make_up_the_count`, `live::start_tests::given_fewer_events_than_the_latest_window_when_read_live_then_each_comes_and_then_a_later_one`; 15 failed |
+| MN | `Start::Now => unread(state.highest)` (position `None`) | `limit_tests::given_a_live_read_from_now_with_a_limit_then_it_counts_appended_events_only`, `live::reported_start_tests::given_a_stream_from_now_then_it_reports_the_highest_sequence_before_and_after_delivering`; 14 failed |
+
+The new test covers none, fewer than `n` and exactly `n` selected, so
+each way of letting the position fall below the reported start for one of
+those windows is refused.
+
+## Wrong implementations of PostgreSQL's `start_live` that passed
+
+### P1. An empty live `LatestN` window reads from 0, Go's position, and reports the bound (class a)
+
+998 passed without my probe. No test in the commit caught it.
+
+```diff
+--- a/crates/gotoes-postgres/src/ordered_reader/live.rs
++++ b/crates/gotoes-postgres/src/ordered_reader/live.rs
+-            (Start::LatestN(_), _) => self.latest_n_live(bound).await?,
++            (Start::LatestN(_), _) => self.latest_n_below(bound).await?,
+...
+-        self.started_after = match self.selection.start {
+-            Start::LatestOfSchemaType(_) => self.boundary_start(),
++        self.started_after = match (&self.selection.start, bound, self.window) {
++            (Start::LatestN(_), Some(bound), Some(gotoes::StartWindow::Empty)) => bound.get(),
++            (Start::LatestOfSchemaType(_), _, _) => self.boundary_start(),
+             _ => position,
+         };
+```
+
+This is `start_live` as it was at dc5b3bb (applied by `git show
+dc5b3bb:crates/gotoes-postgres/src/ordered_reader/live.rs`). TIDY.md item
+13 records that the PostgreSQL side has no test. It says a test "needs a
+clock that can be set back in that suite". That is not so. The two halves
+of PostgreSQL's live read judge expiry on different clocks: the window and
+the table pages use the database's `NOW()` (`query_sql.rs`, `NOT_EXPIRED`).
+The buffer read in `live_stream.rs` (`next`, `matches_query(metadata,
+selection, now)`) uses the store's clock. A store clock that is behind
+the database's is enough. I confirmed this with a probe test, not
+committed, in `database_tests::live_tests::reported_start_tests`. It uses
+a store clock fixed at the real time when the test begins:
+
+```rust
+let table = LiveTable::new().await;
+let opened = time::OffsetDateTime::now_utc();
+let clock = ProbeClock(Arc::new(Mutex::new(opened)));   // now() fixed; instant and sleep the system's
+let store = table.store.with_clock(clock.clone());
+super::start(&store).await.expect("started");
+let params = super::quote("expiring")
+    .with_erasure(gotoes::ErasureConfig::at(opened + Duration::from_millis(1000)));
+store.add_event(params).await.expect("append");
+let mut all = store.query_events(Vec::new(), live(Start::Beginning)).await;
+assert_eq!(id_of(&mut all).await, "expiring");          // the reader has buffered sequence 1
+tokio::time::sleep(Duration::from_millis(1500)).await;  // expired by the database's NOW()
+let mut stream = store.query_events(Vec::new(), live(latest(1))).await;
+assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+store.add_event(super::quote("later")).await.expect("append");
+assert_eq!(id_of(&mut stream).await, "later");
+```
+
+It passes at d96da7b. Under P1 it fails with `left: "expiring", right:
+"later"`. The stream reports 1, then delivers the event at sequence 1 from
+the buffer, against `QueryStart`'s "every event the stream delivers is
+above it".
+
+Why class (a), not (b) as the memory store's M1 was in round 3: the
+memory store needs its one clock set back. Here the inputs are ordinary
+(a live `LatestN` stream, events with an erasure expiry), and the
+condition is a store host whose clock runs behind the database server's.
+That is ordinary in deployment, and the clock does not have to move back.
+Delivery changes only when a matching event's expiry falls between the
+two clocks' readings at the open, a window as wide as the skew. That is
+rare, but it is realistic. Not (c): P1 is the previous commit's code as
+an author wrote it.
+
+Test needed: the probe above (or one like it on the suite's own
+helpers), in `live_tests/reported_start_tests.rs`. An uncommitted test of
+this shape,
+`given_the_store_clock_behind_the_database_then_an_empty_latest_n_stream_delivers_nothing_at_or_below_its_start`,
+appeared in the original working tree while I worked (not mine; it also
+touches `ordered_reader/live.rs`). I did not review it, and it is not
+part of d96da7b.
+
+## Wrong implementations of PostgreSQL's `start_live` that were caught
+
+| Variant | Diff | Refused by |
+|---|---|---|
+| P2 | `latest_n_live` reads `self.window == Some(Empty)` before calling `latest_n_below`, which sets it, so an empty window starts and reports 0 | `reported_start_tests::given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`, `kit_tests::given_the_tests_of_every_store_then_the_store_keeps_them`, `served_kit_tests::…served_store_keeps_them` (and my probe) |
+| P3 | N1 on the new code: an empty window starts at `highest_assigned()` at the first poll, not the bound | `reported_start_tests::given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`, `kit_tests::given_the_tests_of_every_store_then_the_store_keeps_them` |
+| P4 | emptiness judged as `start == 0` in place of the window, so a window whose first event is sequence 1 starts at the bound | `reported_start_tests::given_a_stream_of_the_latest_n_then_it_reports_one_below_the_first_of_them`, `start_rule_tests::given_a_held_sequence_below_the_latest_row_when_a_latest_n_stream_opens_then_it_delivers_the_held_event`, `not_ready_tests::…delivers_from_its_bound`, both kit runs |
+
+Not run: reporting Go's start (0) while reading from the bound. Its
+reported start is `None` for an empty window, and
+`given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`
+asserts `Some(seq(1))`.
+
+## Class (c) variants that passed
+
+None in this round. The round-2 point still stands, as TIDY.md item 12
+records: the kit's one-filter namespace case uses a namespace every event
+of the case has.
+
+## Round 3, at dc5b3bb (kept as written then)
 
 Reviewed `git diff 4121d0a dc5b3bb`: the new PostgreSQL test
 `database_tests::live_tests::reported_start_tests::given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound`,
@@ -27,7 +171,7 @@ what is delivered when the clock moves back past an event's expiry, and
 they change the stream's `Debug` output (`live_after`) for ordinary
 inputs. Class (b). The verdict is `capped`.
 
-## Which position is right is open
+### Which position is right is open
 
 I judged M1 and M2 against dc5b3bb, which takes Go's cursor as the
 position. The cold review of the same commit (`reviews/R1/cold.md`, third
@@ -45,7 +189,7 @@ uncommitted changes appeared in the original working tree (not mine)
 that add such a test to `live/start_tests.rs` for the reported-start
 rule. I did not review them.
 
-## N1, run again
+### N1, run again
 
 N1 (round 2, below) applied to `crates/gotoes-postgres/src/ordered_reader/live.rs`
 at dc5b3bb, `cargo nextest run -p gotoes-postgres --no-fail-fast`: 996
@@ -55,11 +199,11 @@ passed, 1 failed. Refused by
 identity sequence, which counts the held append, so the test does not
 need the later append my round-2 probe made.
 
-## Wrong implementations of `starts` that passed
+### Wrong implementations of `starts` that passed
 
 The diffs are against `crates/gotoes-memorystore/src/start.rs` at dc5b3bb.
 
-### M1. The live `LatestN` position is the reported start (class b)
+#### M1. The live `LatestN` position is the reported start (class b)
 
 1112 passed. No test caught it.
 
@@ -79,7 +223,7 @@ M1b (only the empty window: `position: state.highest`) and M1c (only the
 window of `n` or fewer: `position: below`) are each half of M1. Each
 passed, 1112 tests.
 
-### M2. "More than `n`" counted as "`n` or more" (class b)
+#### M2. "More than `n`" counted as "`n` or more" (class b)
 
 1112 passed. No test caught it.
 
@@ -92,7 +236,7 @@ When exactly `n` events are selected, the position is one below the first
 of them, where Go's `cursorBeforeLatestN` (`len(matching) <= n`) gives
 none.
 
-### What goes wrong, and why the tests miss it
+#### What goes wrong, and why the tests miss it
 
 A live stream reads from its position the events its selection accepts
 at each poll (`live.rs`, `poll_event`). While the clock only moves forward,
@@ -143,7 +287,7 @@ rule none delivers it. Or, more cheaply, though it pins only the position: the
 `QueryStream { live_after: None }`, and with more than `n` selected it is
 `Some` of one below the first of the window.
 
-## Wrong implementations of `starts` that were caught
+### Wrong implementations of `starts` that were caught
 
 | Variant | Diff | Refused by (first two) |
 |---|---|---|
@@ -156,7 +300,7 @@ rule none delivers it. Or, more cheaply, though it pins only the position: the
 | M9 | reported start the first of the window, not one below | `the_memory_store_keeps_the_query_start_contract`, `resolved_start_keeps_the_memory_store` |
 | M10 | `selected.len() > n + 1` | `query_start_keeps_the_memory_store`, `the_memory_store_keeps_the_query_start_contract` |
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None in this round. The round-2 point still stands, as TIDY.md item 12
 records: the kit's one-filter namespace case uses a namespace every event
@@ -319,7 +463,7 @@ leaves out the latest event of the type would refuse it.
   held event (the probe in N1). Alternatively, a kit case in which a
   matching event is appended after the open and before `start_after`.
 
-## Entries for TIDY.md
+### Entries for TIDY.md at round 3 (M1, M1b, M1c and M2, refused in round 4)
 
 - `reviews/R1/adversary.md` M1 (with its halves M1b and M1c), class (b):
   the memory store's live `LatestN` position could be one below the
@@ -339,3 +483,19 @@ leaves out the latest event of the type would refuse it.
   `n` a position where Go gives none, and no test refuses it. Test needed:
   the case above with exactly `n` selected (n = 1, one event), by delivery
   on a clock set back or by `Debug`.
+
+## Entries for TIDY.md
+
+- `reviews/R1/adversary.md` P1, class (a): PostgreSQL's live `LatestN`
+  stream with an empty window could read from 0 (Go's position, the code at
+  dc5b3bb) while it reports the open's bound, and no test in d96da7b
+  refuses it. It then delivers an event at or below the start it reported
+  when the store's clock is behind the database's past that event's
+  expiry: the window is judged on the database's `NOW()`, the buffer read
+  on the store's clock. No clock set back is needed, so TIDY.md item 13's
+  "needs a clock that can be set back" is not so. Test needed: in
+  `database_tests::live_tests::reported_start_tests`, a store on a clock
+  fixed behind the database's, an event buffered by the reader that expires
+  between the two clocks' times, then a live `LatestN(1)` stream opened
+  after it expired in the database: it reports the bound and delivers the
+  next append, not the expired event (the probe in round 4, P1).
