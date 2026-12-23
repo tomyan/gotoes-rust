@@ -166,25 +166,42 @@ async fn given_a_cut_off_before_any_event_then_the_default_asks_for_the_window()
     }
 }
 
-// Cut off before any event with `top_up_to_n`: the request is sent as it
-// was (slice Q1).
+// Cut off before any event with `top_up_to_n`: the resume asks for what
+// `latest_n` and `limit` leave from one below the window's first sequence,
+// as `PROTOCOL.md` section 6 says at gotoes-meta `2181ce7` (decision 91),
+// where slice Q1 sent the request again as it was.
 #[tokio::test(start_paused = true)]
-async fn given_a_cut_off_before_any_event_with_top_up_to_n_then_the_request_is_sent_as_it_was() {
+async fn given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window()
+{
     let server = Server::start(vec![
-        within(&window_of(5, 5), &[], false),
-        within(&window_of(5, 5), &[5], true),
+        within(&window_of(5, 6), &[], false),
+        resumed(&[5, 6], true),
     ])
     .await;
     let options = latest(2).with_limit(count(4));
     let mut stream = topped_up(&server, options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [5]);
+    assert_eq!(read(&mut stream).await.expect("read"), [5, 6]);
     assert_eq!(
         sent_options(&server),
         [
             json!({"latest_n": 2, "limit": 4}),
-            json!({"latest_n": 2, "limit": 4})
+            json!({"since_sequence": 4, "limit": 2})
         ]
     );
+}
+
+// An empty window is not resumed with `top_up_to_n` either: it has yielded
+// all its events (`PROTOCOL.md` section 6 at gotoes-meta `2181ce7`).
+#[tokio::test(start_paused = true)]
+async fn given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed() {
+    let server = Server::start(vec![
+        within(r#"{"count":0}"#, &[], false),
+        resumed(&[1], true),
+    ])
+    .await;
+    let mut stream = topped_up(&server, latest(3)).await;
+    assert_eq!(read(&mut stream).await.expect("read"), Vec::<i64>::new());
+    assert_eq!(server.received().len(), 1);
 }
 
 // An empty window has nothing to yield: the stream ends without reading

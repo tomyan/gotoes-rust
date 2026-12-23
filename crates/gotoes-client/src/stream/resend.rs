@@ -122,10 +122,13 @@ impl Resend {
     /// it asks for. Within a window (`resumed_within`): the same filters
     /// and historical read, after the last event yielded (before any, one
     /// below the window's first sequence), to the window's last sequence,
-    /// with no `limit`. Otherwise: the request as it was before any event
-    /// was yielded; after one, the same filters, `to_seq` and historical
-    /// read, starting after the last event yielded, with `limit` set to
-    /// what remains. `None` when nothing remains.
+    /// with no `limit`. Otherwise: the same filters, `to_seq` and
+    /// historical read, starting after the last event yielded (before any,
+    /// one below the first response's window's first sequence), with
+    /// `limit` set to what remains; with neither an event yielded nor a
+    /// window, the request as it was (`PROTOCOL.md` section 6 at
+    /// gotoes-meta `2181ce7`). `None` when nothing remains or the window
+    /// is empty.
     pub(super) fn historical(&self) -> Result<Option<(Bytes, Asked)>, Error> {
         if self.historical_remaining() == Some(0) {
             return Ok(None);
@@ -142,10 +145,16 @@ impl Resend {
             options.to_seq = Some(last.seq);
             return historical_body(&self.filters, &options).map(Some);
         }
-        let Some(last) = self.last else {
-            return historical_body(&self.filters, &self.options).map(Some);
+        let start = match (self.last, self.window) {
+            (Some(last), _) => Start::AfterSeq(last),
+            (None, Some(StartWindow::Events { first, .. })) => {
+                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
+            }
+            // An empty window has yielded all its events.
+            (None, Some(_)) => return Ok(None),
+            (None, None) => return historical_body(&self.filters, &self.options).map(Some),
         };
-        let mut options = self.options.clone().with_start(Start::AfterSeq(last));
+        let mut options = self.options.clone().with_start(start);
         options.limit = None;
         if let Some(remaining) = self.historical_remaining() {
             let Some(remaining) = NonZeroU32::new(remaining) else {
