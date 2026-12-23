@@ -1,10 +1,9 @@
 //! Where a query's stream starts (`gotoes::QueryStart`, founder decisions
 //! 77 and 91), live and historical: the cases that are the same on every
 //! store (founder decision 85; factoring finding 148). No Go test reads a
-//! stream's start; each
-//! case is new. `LatestN` is left to each store's own tests, since the
-//! memory store and PostgreSQL report it differently (`TIDY.md`
-//! "2026-12-12, slice B6" item 1).
+//! stream's start; each case is new. `LatestN` is left to each store's
+//! own tests, since the memory store and PostgreSQL report it differently
+//! (`TIDY.md` "2026-12-12, slice B6" item 1).
 
 use std::time::Duration;
 
