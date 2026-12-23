@@ -1,7 +1,26 @@
-Commit: 396bf290ca3987397e78ae12230b39a8b3d11d33
+Commit: 6a83504e5d57a0da0c101dfead9ecd689d0cb7b8
 Verdict: capped
 
-# Test-adversary review, slice R1, round 5 (confirm pass; the cap applies)
+# Test-adversary review, slice R1, round 6 (confirm pass; the cap applies)
+
+Reviewed `git diff 396bf29 bc53d1b`. Outside `reviews/` and `TIDY.md` it
+changes one line, a doc comment in `crates/gotoes-memorystore/src/live.rs`
+(the field `start` of `LiveRead`: "is not the position" becomes "is not
+always the position"). No code and no test changed, so round 5's results
+stand and no mutation run was made again; no worktree was needed.
+The review was made at bc53d1b, which was then rewritten as 6a83504 with
+the same tree (`git diff bc53d1b 6a83504` is empty, both trees 2da3b57):
+the push refused it as a `slice:` commit that adds no test lines, so only
+its subject and message changed, to a `tidy:` commit.
+
+`TIDY.md`, "2026-12-23, slice R1", item 14 records round 5's one survivor,
+E (class (b)), and names `reviews/R1/adversary.md`, with the test that
+would refuse it. E still passes every test, since nothing it depends on
+changed. The verdict is `capped`. The "Entries for TIDY.md" section at the
+end is unchanged.
+
+
+## Round 5, at 396bf29 (kept as written then)
 
 Reviewed `git diff d96da7b 396bf29`: the PostgreSQL test
 `database_tests::live_tests::reported_start_tests::given_the_store_clock_behind_the_database_then_an_empty_latest_n_stream_delivers_nothing_at_or_below_its_start`,
@@ -21,16 +40,16 @@ Result: P1 is refused. Of twelve further wrong implementations, eleven
 were caught or are the same code in effect. One passed: E, an empty
 window lowered to `to_seq`. I class it (b). The verdict is `capped`.
 
-## P1, run again
+### P1, run again
 
 P1 (round 4, below; `git show dc5b3bb:crates/gotoes-postgres/src/ordered_reader/live.rs`
 over the file): 997 passed, 1 failed. Refused by
 `reported_start_tests::given_the_store_clock_behind_the_database_then_an_empty_latest_n_stream_delivers_nothing_at_or_below_its_start`
 (`left: "expiring", right: "later"`).
 
-## Wrong implementations that passed
+### Wrong implementations that passed
 
-### E. An empty live `LatestN` window starts at the bound lowered to `to_seq` (class b)
+#### E. An empty live `LatestN` window starts at the bound lowered to `to_seq` (class b)
 
 998 passed. No test caught it.
 
@@ -98,7 +117,7 @@ stores are held to it: a live `LatestN` stream with a `to_seq` below the
 highest sequence and no matching event at or below `to_seq` reports the
 highest sequence when it opened.
 
-## Wrong implementations that were caught or are the same code
+### Wrong implementations that were caught or are the same code
 
 All in `crates/gotoes-postgres/src/ordered_reader/live.rs`. "Refused by"
 names the tests outside the two kit runs (`kit_tests::given_the_tests_of_every_store_then_the_store_keeps_them`,
@@ -119,7 +138,7 @@ noted.
 | R | Q for fewer than `n` only | `reported_start_tests::given_a_stream_ended_at_its_limit_then_it_still_reports_its_start_and_window`, both kit runs |
 | I | `Some(Empty) \| None` treated as empty | passed (998), but not a wrong implementation: after `latest_n_below` returns `Ok`, `self.window` is always `Some` (`latest_n_below` sets `Empty` for no bound; `resolve_start` sets it for `LatestN`), so the code behaves the same |
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None in this round. The round-2 point still stands, as TIDY.md item 12
 records: the kit's one-filter namespace case uses a namespace every event

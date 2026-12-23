@@ -1,5 +1,18 @@
-Commit: 396bf290ca3987397e78ae12230b39a8b3d11d33
+Commit: 6a83504e5d57a0da0c101dfead9ecd689d0cb7b8
 Verdict: pass
+Fifth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 396bf29 bc53d1b`, against the Go checkout at `d9c89c7`. The previous pass passed at `396bf29`; its text follows this section unchanged except for the verdict, which now covers this pass too. The reviewed tree is unchanged: the commit first reviewed as `bc53d1b` was rewritten as `6a83504` with the same tree (`2da3b57`; `git diff bc53d1b 6a83504` is empty), because the push refused a `slice:` commit that adds no test lines, so only its subject and message changed, to a `tidy:` commit.
+
+## What changed since `396bf29` (this pass)
+
+`git diff --stat 396bf29 bc53d1b` lists five files: `TIDY.md`, `reviews/R1/adversary.md`, `reviews/R1/cold.md`, `reviews/R1/fidelity.md` and `crates/gotoes-memorystore/src/live.rs`. No test file (`*tests*` or `tests/`) and not `MAPPING.md` changed.
+
+- `crates/gotoes-memorystore/src/live.rs`: one line of the doc comment of `LiveRead::start`, "is not the position" to "is not always the position" (for an `AfterSeq` or `LatestOfSchemaType` start). This is a comment, not code, and it is in a source file, not a test file. It matches `start.rs` at `bc53d1b`: `unread` sets the position to none and the reported start to the sequence or `boundary_start()`, which can itself be none, so the two are not always different.
+- `TIDY.md`: item 14 added. It records the adversary's round-5 finding E, class (b): the reported start of an empty live `LatestN` window under a `to_seq` below the bound has no test, and a test is left for a later slice. The reported start is not observable in Go (GO-FINDINGS 30 and 31), so no Go test covers it, and the finding names no Go test that lost a port. It does not change the mapping below.
+
+Since no test changed, I did not rerun the suite or build variants on this pass, as instructed; the test run, test lists and variants below are those of the previous pass at `396bf29`, and the test code is byte-for-byte the same at `bc53d1b`.
+
+## Previous pass (at `396bf29`)
+
 
 Fourth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff d96da7b 396bf29`, against the Go checkout at `d9c89c7`. The previous pass passed at `d96da7b` (committed in `46457ec`). In a scratch worktree at `396bf29` with its own target directory I ran, with nextest, every test of `gotoes-memorystore`, `gotoes-postgres`, `gotoes-testkit` and `gotoes-server` (1834 run, 1834 pass). I listed the tests of the same four crates at `d96da7b` and at `396bf29` with `cargo nextest list`: 1833 and 1834, and the only difference is the one new PostgreSQL test. I ran two variants, described below. I removed the worktree and its target directory afterwards.
 
@@ -148,4 +161,4 @@ The first round's note 4 (no test of PostgreSQL's microsecond rounding of the re
 
 ## Verdict
 
-Every Go test function and table case of the first round's files is still ported, or not applicable under the same `MAPPING.md` row. The mapping above is unchanged from the previous pass. The diff since `d96da7b` removes only comment lines from `crates/`, and the test lists of the four crates differ only by the one added test: no ported test was lost or loosened, and every test passes. The one new test asserts behaviour that the trait row and the amended `LatestN` row support, not Go; it is listed above (item 8) with item 7, so that whoever lands the slice sees that both rest on a proposed departure from Go's `startBeforeLatestN` / `cursorBeforeLatestN` awaiting the founder (`TIDY.md` item 13). Nothing is missing or weakened. Pass.
+Every Go test function and table case of the first round's files is still ported, or not applicable under the same `MAPPING.md` row. The mapping above is unchanged from the previous pass. The diff since `d96da7b` removes only comment lines from `crates/`, and the test lists of the four crates differ only by the one added test: no ported test was lost or loosened, and every test passes. The one new test asserts behaviour that the trait row and the amended `LatestN` row support, not Go; it is listed above (item 8) with item 7, so that whoever lands the slice sees that both rest on a proposed departure from Go's `startBeforeLatestN` / `cursorBeforeLatestN` awaiting the founder (`TIDY.md` item 13). At `bc53d1b` the only change outside `reviews/` and `TIDY.md` is one doc comment line in `crates/gotoes-memorystore/src/live.rs`; no test changed, so this holds at `bc53d1b`. Nothing is missing or weakened. Pass.
