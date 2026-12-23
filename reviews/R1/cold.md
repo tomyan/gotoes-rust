@@ -1,73 +1,32 @@
-Commit: b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd
-Verdict: pass
+Commit: f46ac416c7e4587e0c77af2d0c8ceeb83bf86954
+Verdict: fail
 
-Cold review of slice R1 against base c2b67a70ef64ab7d33f7e7753df8bdff149af770,
-Go reference 9bdd029850e897c1fc5c037eb7c7e7a2a98d2514. This is the confirm
-pass. The first pass reviewed 0834031da63b64110728dfaadc4dc210b25a14a1 and
-failed it on one finding.
+Cold review of slice R1, `git diff 034704c f46ac41`, against Go `d9c89c7`, founder decisions 92 to 94, `GO-FINDINGS.md` 30, the approved rows of `MAPPING.md` "The resolved start of a stream, and where a `LatestN` stream starts (slice R1)" and `TIDY.md` "2026-12-23, slice R1".
 
-Gate: `scripts/check full` exited 0 at b99b9ce (run in a detached worktree
-at that commit; last line "full gate passed").
+`scripts/check full`, run in a scratch worktree at `f46ac41` with its own target directory, exited 0. 3020 tests passed, the PostgreSQL ones included (setup `scripts/test-postgres` passed, 0 skipped), in 23.0 s.
 
-## Earlier finding, checked against b99b9ce
+## What I checked and found right
 
-1. Commit message gave the U+1C89 texts with the bare character. Fixed.
-   `git diff 0834031 b99b9ce` is empty, and both commits have tree
-   6b487a7c27428f625b399d7bec6fa5fef938c4e4 and parent c2b67a7. So only the
-   message changed. A diff of the two messages differs in line 30 alone. It
-   now reads `texts are "evᲉents" and 'Ᲊ'`, and `od -c` shows
-   ASCII backslash-u escapes, not bytes E1 B2 89. These are the texts Go
-   1.24.7 writes for `strconv.Quote` and `strconv.QuoteRune` (checked with
-   `go run` under go1.24.7 in the first pass). They are also the texts that
-   `crates/gotoes-postgres/tests/names_and_schema/go_quote_tests.rs:107-114`
-   asserts. The rest of the message is the same as before, and the first
-   pass found it true (see below).
+- Memory store (`live/cursor.rs` `reported_start`, `latest_schema.rs` `start_after`) and PostgreSQL (`ordered_reader/start.rs` `reported`, `boundary_start`; `ordered_reader/live.rs` `start_live`) report the same `LatestN` and `LatestOfSchemaType` starts as the rows say. `LatestN` with matches gives one below the window's first sequence. With none matching it gives the highest sequence: the bound live and `highest_assigned` historically on PostgreSQL, and `state.highest` on the memory store. `LatestOfSchemaType` gives one below the boundary only for at most one filter whose `schema_types` is empty or holds the type, and `None` otherwise. In that case `AfterSeq(boundary − 1)` with the same filter selects the boundary event, since its type is held and it matches the filter with schema types left out. It also selects the same later events, so the resume is exact.
+- `start_time`: memory gives the resolved `Time` to the nanosecond. PostgreSQL gives the selection's start after `round_time_start` (`store/traits.rs:98-99`, `:154-155`), the same time the read compares with.
+- The server computes `starts_at_sequence` from the filters after the read scope narrows them (`routes/stream.rs`, `routes/query.rs`), which are the filters the store receives. It uses the same condition as both stores. `from_time` goes on the start frame's `data:` line and on the start line.
+- The client reads `from_time` only on the first start of a time query. `Resend::set_started` replaces the start with `Start::Time(T)`, or with `AfterSeq(after)` / `Beginning` for a `LatestOfSchemaType` start that was at a sequence, as the client row says.
+- PostgreSQL's position changes (read from `boundary − 1` for a `LatestOfSchemaType` read that one sequence can resume, and from the bound for an empty live `LatestN`) deliver the same events as Go's start at 0. Nothing at or below those positions is selected: the bound is the contiguous watermark, and expired rows stay expired.
+- Kit cases (`resolved_start.rs`, `reopened.rs`) run through `assert_all_stores`, live and historical, on the memory store, on PostgreSQL, and on the client against a server over each store (`gotoes-client/tests/contracts`, `served_kit_tests.rs:132`). The empty-match `latest_n` start is checked on each. The reopened interval case tells a re-resolved start apart from the reported one: a second resolution would lose `t2`.
+- TIDY item 7 holds as stated. The route tests run on the memory store. On PostgreSQL, the `id`, `after` and `from_time` the server writes are read back through the client in `served_kit_tests`. Its limit is that the client maps `id:` (empty) and `id: 0` both to `None`, so on PostgreSQL that difference is checked only by the store-independent route tests on the memory store.
+- The client tests for each reconnect case use a paused clock (`tests/client/resolved_start.rs`). The model is unchanged, and `spec/README.md` finding 1 is updated.
+- No `#[allow]` or new `#[expect]`. The only new public item is `QueryStart::start_time`, which matches its approved row.
 
 ## Findings
 
-None.
+1. **A row states something the code does not do.** `MAPPING.md:257`, the `LatestN` row, ends "Where the stream reads from is unchanged." But `crates/gotoes-postgres/src/ordered_reader/live.rs:68-77` moves a live PostgreSQL `LatestN` stream with an empty window from position 0 (Go: `startBeforeLatestN` returns 0 on `sql.ErrNoRows`, `postgresstore/ordered_reader.go:166-169`, and `startLive` starts there) to the open bound: `self.position = position` takes the bound. No delivered event changes, because nothing at or below the contiguous bound matched. But the row is untrue, and `TIDY.md:1668` (item 6), which records the PostgreSQL position change for `LatestOfSchemaType`, does not record this one. Either keep the position at `start` and report the bound only as `started_after`, as the historical path does (`ordered_reader/start.rs` `reported`), or correct the row and add the change to item 6.
 
-## Checked and found true (carried forward from the first pass; the tree is unchanged)
+2. **Behaviour stated in the rows has no test. Mutants of it survive.**
+   - The client row says a first start line or start frame of a `from_time` or `from_interval_ms` query without a `from_time`, or with one that does not read, is `Error::Response` and is not retried. No test covers this, on either the live or the historical path. I changed `read_from_time` (`crates/gotoes-client/src/stream/window.rs:141`) to accept a missing `from_time`, and all 634 tests of `gotoes-server` and `gotoes-client` still passed. The window has its own malformed-response tests (`tests/client/live_window.rs:107`, `:124`); `from_time` has none.
+   - The stream-route and query-route rows say a `start_time` before year 0 is written as `0000-01-01T00:00:00Z` (`crates/gotoes-server/src/routes/window.rs:164`). No test covers this: I widened the clamp to year −1095 and every test still passed.
+   - The same rows say a `start_time` that fails is sent as `gotoes.error`, or answered before the 200. No test covers this. `Starts::time` and `Starts::time_refused` (`crates/gotoes-server/src/routes/scripted_tests.rs:35-36`) were added for these tests, but no test sets them.
+   - PostgreSQL's rounding of `start_time` to the microsecond, which the trait and the client rows state, is not checked anywhere. The kit's `StartTime` case uses whole-microsecond times on purpose.
 
+3. **A note that decision 93 makes untrue (not blocking by itself).** `spec/README.md:246` still reads "Section 7 does not list an event frame whose id is not above the last id as a malformed response." Decision 93 (`PLAN.md`) says section 7 now lists it (gotoes-meta, section 12 Q3), and `TIDY.md` "2026-12-23, slice R1" says the slice builds decision 93 with no code. The note should say the section now lists the rule, or say that it is pending in gotoes-meta.
 
-- Behaviour against Go. `TableCatalogue::differences_from`
-  (`crates/gotoes-postgres/src/schema_check.rs:137-158`) has the same order
-  and sentences as Go's `differencesFrom`, `columnDifferences`,
-  `indexDifferences` and `namedDifference`
-  (`postgresstore/schema_check.go:137-228`). Index and constraint names come
-  from `index_name` and `constraint_name`, as Go's `indexName` and
-  `constraintName` do. The values of `EVENT_COLUMNS`, `EVENT_INDEXES`,
-  `EVENT_CONSTRAINTS` and `RETIRED_COLUMNS` in `src/schema.rs` match the
-  values of the deleted `src/schema_check/expected.rs`, field by field.
-  `RETIRED_COLUMNS` matches Go's `retired_columns.go`.
-- The one `%q` writer (`src/go_quote.rs`). For `"`, `\`, the ASCII range and
-  the escape forms, it does what both earlier writers did. `quote_char`
-  escapes `'` and leaves `"` alone, which matches Go (`'"'`, `'\''`, checked
-  with go1.24.7). Printability now comes from `NOT_PRINTABLE`, which is
-  unchanged except that its visibility went from `pub(super)` to
-  `pub(crate)`. The tests still compare it with the reference file.
-- Tests. `cargo nextest list` at the base and at this commit differ only by
-  the two new tests
-  (`go_quote_tests::a_character_assigned_after_go_s_unicode_version_is_written_as_an_escape`
-  and
-  `schema_tests::a_retired_column_is_not_a_column_of_the_table_and_the_text_does_not_create_it`).
-  No test was removed. The rewritten golden and unit tests read the same
-  values as before: the reference schema for 11 table names, the 287
-  `quotes` cases, the boundary walk of the table, and the 41 `go_quote`
-  cases of `postgres_records.json`. They now read them through the one
-  definition and the one writer.
-- Public surface. Every changed item is `pub(crate)` or private. The four
-  lines removed from `public-surface.txt` are the derives and the `impl` of
-  the deleted `expected.rs`, as the message says.
-- `MAPPING.md`. The rewritten rows (lines 169, 309-310, 318, 346, 348) say
-  what the code does. No row or comment outside `TIDY.md` and the history
-  text of `MAPPING.md` still names `ExpectedSchema`, `ExpectedColumn`,
-  `ExpectedDefinition`, `schema_check/go_quote` or `escape_debug`.
-- `TIDY.md`, `LEDGER.md` and the generator comment
-  (`golden/gen/postgres_schema_check_gen_test.go.txt:20`) are true.
-- The new `#[cfg_attr(not(test), expect(dead_code, ...))]` on
-  `mod go_quote_table` (`src/lib.rs:79-86`) uses the same reason as its
-  neighbours. Outside tests, the table is reached only through `go_quote`,
-  which nothing uses yet.
-- The rest of the commit message (what moved, what was deleted, which
-  callers use `crate::go_quote`) is true.
+Standing condition from the rows review (`reviews/R1/rows.md`): the founder's answer on `TIDY.md` "2026-12-23, slice R1" item 1, and the founder's approval of the proposed `PROTOCOL.md` text, are still needed before the slice lands.

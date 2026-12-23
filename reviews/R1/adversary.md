@@ -1,152 +1,376 @@
-Commit: b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd
-Verdict: pass
+Commit: f46ac416c7e4587e0c77af2d0c8ceeb83bf86954
+Verdict: fail
 
-# Test adversary, slice R1, round 2
+# Test-adversary review, slice R1, round 1
 
-Round 2 reviews b99b9cedfb3ddfbec7d9aa2c437f17183890c1dd. It is the round-1
-commit 0834031da63b64110728dfaadc4dc210b25a14a1 with only the commit message
-amended: `git diff 0834031 b99b9ce` is empty, both commits have tree
-6b487a7c27428f625b399d7bec6fa5fef938c4e4, and both have parent
-c2b67a70ef64ab7d33f7e7753df8bdff149af770. The code and tests are the same, so
-the round-1 attempts and their results below apply to b99b9ce unchanged. I did
-not rerun them.
+Base 034704c. Worked in a worktree of f46ac41 with its own target
+directory. Baseline: `cargo nextest run -p gotoes-memorystore -p
+gotoes-server -p gotoes-client` 819 passed; `-p gotoes-postgres -p
+gotoes-testkit` 1281 passed (PostgreSQL through the nextest setup script).
+Each attempt below was applied alone (C3 and P3 together), run with
+`cargo nextest run --no-fail-fast` on the crates named, then reverted.
 
-## Round 1 findings (at 0834031, same tree)
+Nine wrong implementations passed: eight of class (a) and one of class (b).
 
-I worked in a separate detached worktree at 0834031. Each wrong
-implementation was applied by itself, then `cargo nextest run -p gotoes-postgres
---no-fail-fast` ran under `timeout 300`, then the tree was restored. The
-baseline run was 311 tests, all passing. There were 27 attempts and the tests
-refused every one. No variant of class (a), (b) or (c) passed.
+## Wrong implementations that passed
 
-Paths below are under `crates/gotoes-postgres/src/`. "Caught by" names one or
-more of the failing tests, not all of them.
+### S1. Server: a single filter with empty `schema_types` is not resumable (class a)
 
-## The `%q` writer (`go_quote.rs`)
+Crates run: gotoes-server, gotoes-client. 634 passed. No test caught it.
 
-1. Range end made exclusive in the printability lookup.
-   ```diff
-   -  .any(|range| matches!(range, &[start, end] if start <= code && code <= end)),
-   +  .any(|range| matches!(range, &[start, end] if start <= code && code < end)),
-   ```
-   Caught by `go_quote_tests::a_character_go_does_not_print_is_written_as_four_hex_digits_below_0x10000`, `checkpoint::tests::the_id_in_an_error_is_quoted_as_go_quotes_it`, `go_text::tests::every_golden_string_is_quoted_as_the_q_verb_quotes_it`.
+```diff
+--- a/crates/gotoes-server/src/routes/window.rs
++++ b/crates/gotoes-server/src/routes/window.rs
+@@ -199,8 +199,7 @@ pub(super) fn starts_at_sequence(filters: &[Filter], start: &Start) -> bool {
+         Start::LatestOfSchemaType(schema_type) => match filters {
+             [] => true,
+             [only] => {
+-                only.schema_types.is_empty()
+-                    || only.schema_types.iter().any(|held| held == schema_type)
++                only.schema_types.iter().any(|held| held == schema_type)
+             }
+             _ => false,
+         },
+```
 
-2. Range start made exclusive (`start < code`).
-   Caught by `schema_check::golden_tests::every_boundary_of_the_table_is_quoted_as_the_table_says`, `go_quote_tests::a_character_assigned_after_go_s_unicode_version_is_written_as_an_escape`.
+What goes wrong: `from_latest_schema_type` with one filter that has no
+schema types (for example `{"namespaces":["quotes"]}`, the usual shape) gets
+an empty `id:` and `after: null` even though the store reports a start. A
+reconnect before the first event then works out the start again, which is
+the gap decision 92 closes. The route tests use only no filter, `[{}, {}]`
+and `[{"schema_types":["quote_withdrawn_v1"]}]`. The kit's
+`LatestOfSchemaType` case uses no filter and `[of::<Tail>()]` but never one
+filter with empty schema types, so the served kit runs do not catch it
+either.
 
-3. `quote_char` uses `"` as its delimiter.
-   ```diff
-   -    push_escaped(&mut quoted, character, '\'');
-   +    push_escaped(&mut quoted, character, '"');
-   ```
-   Caught by `go_quote_tests::a_single_quote_and_a_backslash_are_escaped_in_a_character_and_a_double_quote_is_not`, `golden_tests::every_byte_value_is_described_as_go_describes_it`.
+Test needed: add one filter with empty schema types and another field set
+(e.g. `Filter::default().with_namespace(..)` or an aggregate type) to the
+kit case `latest_of_schema_type` (`resolved_start.rs`), expecting
+`Some(seq(1))`. Through `served_kit_tests` and the client's contract suite
+this refuses S1 and P1. Alternatively add a route test with
+`[{"namespaces":[...]}]` that expects `id: <n>`.
 
-4. Printable test placed before the delimiter test, so both quote marks are escaped in both forms.
-   ```diff
-   +  _ if is_print(code) && character != '\\' && character != '"' => quoted.push(character),
-      _ if character == delimiter || character == '\\' => ...
-   -  _ if is_print(code) => quoted.push(character),
-   ```
-   Caught by the same test as attempt 3, and by `table_name_tests::an_ascii_byte_is_described_as_its_character_and_any_other_as_its_hex_value`.
+### P1. PostgreSQL: the same omission in `boundary_start` (class a)
 
-5. `quote` also escapes `'`.
-   ```diff
-   +  if character == '\'' { quoted.push_str("\\'"); continue; }
-   ```
-   Caught by `go_quote_tests::a_double_quote_and_a_backslash_are_escaped_in_a_string_and_a_single_quote_is_not`, `schema_check::golden_tests::a_string_is_quoted_as_go_s_percent_q_quotes_it`.
+Crate run: gotoes-postgres (includes `kit_tests` and `served_kit_tests`).
+994 passed. No test caught it.
 
-6. ASCII printable range made exclusive (`0x20..0x7e`), so `~` is escaped.
-   Caught by `go_quote_tests::a_string_of_printable_characters_is_written_between_double_quotes`, `schema_check::golden_tests::a_string_is_quoted_as_go_s_percent_q_quotes_it`.
+```diff
+--- a/crates/gotoes-postgres/src/ordered_reader/start.rs
++++ b/crates/gotoes-postgres/src/ordered_reader/start.rs
+@@ -187,8 +187,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
+         let resumable = match self.selection.filters.as_slice() {
+             [] => true,
+             [only] => {
+-                only.schema_types.is_empty()
+-                    || only.schema_types.iter().any(|held| held == schema_type)
++                only.schema_types.iter().any(|held| held == schema_type)
+             }
+             _ => false,
+         };
+```
 
-7. DEL (0x7F) counted as printable (`0x20..=0x7f`).
-   Caught by `go_quote_tests::any_other_control_character_below_0x80_is_written_as_two_hex_digits`, `table_name_tests::an_ascii_byte_is_described_as_its_character_and_any_other_as_its_hex_value`.
+What goes wrong: a PostgreSQL `LatestOfSchemaType` stream with one filter
+that has no schema types reports `None`. The server's own rule still treats
+that filter as resumable, so it writes `id: 0` / `after: 0`. A client that
+reconnects or resumes before the first event then reads from the first
+event and delivers events from below the boundary. The memory store has the
+same expression, but there the no-filter case also goes through it (its
+branches become `[Filter::default()]`), so the kit catches the memory
+version. Inspection only, not run.
 
-8. The `\x` form extended to U+00FF (`'\u{00}'..='\u{ff}'`).
-   Caught by `go_quote_tests::a_character_go_does_not_print_is_written_as_four_hex_digits_below_0x10000`, `checkpoint::tests::the_id_in_an_error_is_quoted_as_go_quotes_it`.
+Test needed: the kit case given under S1.
 
-9. The `\u` form ends before U+FFFF (`'\u{80}'..'\u{ffff}'`).
-   Caught by the four-hex-digit test above and `every_boundary_of_the_table_is_quoted_as_the_table_says`.
+### M1. One filter holding the type with other types is not resumable (class a)
 
-10. `\U` written with 6 digits, not 8.
-    Caught by `go_quote_tests::a_character_go_does_not_print_is_written_as_eight_hex_digits_from_0x10000`, `every_boundary_of_the_table_is_quoted_as_the_table_says`.
+Crates run: gotoes-memorystore, gotoes-testkit, gotoes-client,
+gotoes-server. 1106 passed. No test caught it.
 
-11. Upper-case hex digits (`.map(|c| c.to_ascii_uppercase())`).
-    Caught by `go_quote_tests::any_other_control_character_below_0x80_is_written_as_two_hex_digits`, `checkpoint::tests::the_id_in_an_error_is_quoted_as_go_quotes_it`.
+```diff
+--- a/crates/gotoes-memorystore/src/latest_schema.rs
++++ b/crates/gotoes-memorystore/src/latest_schema.rs
+@@ -37,7 +37,7 @@ impl LatestSchemaBoundaries {
+         let resumable = match branches.as_slice() {
+             [only] => {
+                 only.schema_types.is_empty()
+-                    || only.schema_types.iter().any(|held| held == schema_type)
++                    || only.schema_types == [schema_type.clone()]
+             }
+             _ => false,
+         };
+```
 
-12. No zero padding (`format!("{code:x}")`).
-    Caught by the two-, four- and eight-digit tests in `go_quote_tests`.
+What goes wrong: a filter of several schema types, one of them the start's
+type (e.g. `["quote_received_v1","quote_withdrawn_v1"]` from the latest
+`quote_received_v1`), reports `None`, so the stream cannot be resumed. No
+test anywhere uses a filter with more than one schema type together with
+`LatestOfSchemaType`. The same edit in the PostgreSQL `boundary_start` and
+the server's `starts_at_sequence` is uncovered for the same reason
+(inspection; not run). A server-only version gives `id:` empty against a
+store that reports a start, and a PostgreSQL-only version gives `id: 0` (as
+P1).
 
-13. The `\v` arm removed, so U+000B is written as `\x0b`.
-    Caught by `go_quote_tests::the_seven_control_characters_go_names_are_written_by_name`, `schema_check::golden_tests::every_catalogue_gets_go_s_result_or_go_s_error_text`.
+Test needed: add `Filter::default().with_schema_types([Tail::SCHEMA_TYPE,
+Boundary::SCHEMA_TYPE])` to the kit case `latest_of_schema_type`, expecting
+`Some(seq(1))`. It runs on both stores and through the server.
 
-14. The `\a` arm removed. Caught by the same tests as attempt 13.
+### S2. Server: resumability judged on the request's filters, not the narrowed ones (class a)
 
-15. Lookup rewritten as a binary search that treats an odd `partition_point` as inside a range. This misses a code point equal to a range start.
-    ```diff
-    -  _ => !NOT_PRINTABLE.chunks_exact(2).any(...),
-    +  _ => NOT_PRINTABLE.partition_point(|&bound| bound < code) % 2 == 0,
-    ```
-    Caught by `every_boundary_of_the_table_is_quoted_as_the_table_says`, `go_quote_tests::a_character_assigned_after_go_s_unicode_version_is_written_as_an_escape`.
+Crates run: gotoes-server, gotoes-client. 634 passed. No test caught it.
 
-16. Printability from Rust's char predicates, with the table cut to its first 500 ranges.
-    Caught by `go_quote_tests::a_character_go_does_not_print_is_written_as_eight_hex_digits_from_0x10000`, `schema_check::golden_tests::a_string_is_quoted_as_go_s_percent_q_quotes_it`.
+```diff
+--- a/crates/gotoes-server/src/routes/query.rs
++++ b/crates/gotoes-server/src/routes/query.rs
+@@ -44,8 +44,8 @@ pub(crate) async fn query<S: EventStore>(
+         let caller = identify(&shared, &head).await?;
+         let (filters, options) = read_query(body, shared.limits.max_body_bytes.get()).await?;
++        let at_sequence = starts_at_sequence(&filters, &options.start);
+         let access = read_access(caller.as_ref(), filters).await?;
+-        let at_sequence = starts_at_sequence(&access.filters, &options.start);
+--- a/crates/gotoes-server/src/routes/stream.rs
++++ b/crates/gotoes-server/src/routes/stream.rs
+@@ -120,9 +120,9 @@ async fn open<S: EventStore>(
+     let to_seq = options.to_seq;
++    let at_sequence = starts_at_sequence(&filters, &options.start);
+     let reads = async {
+         let access = read_access(caller.as_ref(), filters).await?;
+-        let at_sequence = starts_at_sequence(&access.filters, &options.start);
+```
 
-## Callers' use of the writer
+This is where the code stood before the slice, with only the new argument
+added, so it is an easy mistake to make. What goes wrong: on an authorised
+server, a read grant can narrow a request with no filter into several
+filters, or into one whose schema types leave the type out (`grant.narrow`
+in `authorisation.rs`). The server then decides "at a sequence" while the
+store reports `None`, and writes `id: 0` / `after: 0`. A reconnect or resume
+before the first event then reads from the first event. No route test
+combines `from_latest_schema_type` with a read scope.
 
-17. `checkpoint.rs` `malformed_checkpoint`: `quote(id)` replaced by `format!("{id:?}")`.
-    Caught by `checkpoint::tests::every_golden_stored_checkpoint_is_read_as_go_reads_it`.
+Test needed: a stream-route test and a query-route test on an authorised
+server whose read grant narrows `[]` to two filters (or to a filter whose
+schema types leave the type out). They should expect an empty `id:` and
+`"after": null` for `from_latest_schema_type`, and, the other way round, a
+sequence when the narrowed query is resumable.
 
-18. `malformed_checkpoint`: `quote(id)` replaced by `format!("\"{id}\"")`, with no escaping.
-    Caught by the same test as attempt 17.
+### C1. Client: `from_time` optional on the first start (class a)
 
-19. `mismatched_checkpoint`: `quote(id)` replaced by `format!("{id:?}")`.
-    Caught by `checkpoint::tests::the_id_in_an_error_is_quoted_as_go_quotes_it` and the golden checkpoint test.
+Crate run: gotoes-client. 275 passed. No test caught it.
 
-20. `table_name.rs` `InvalidByte`: `quote(table_name)` replaced by `format!("{table_name:?}")`.
-    Caught by `golden_tests::validation_accepts_what_go_accepts_and_refuses_with_gos_text`.
+```diff
+--- a/crates/gotoes-client/src/stream/window.rs
++++ b/crates/gotoes-client/src/stream/window.rs
+@@ -145,9 +145,7 @@ pub(super) fn read_from_time(
+     if !asked.at_time {
+         return Ok(None);
+     }
+-    fields
++    Ok(fields
+         .and_then(|fields| field(fields, "from_time"))
+-        .and_then(time)
+-        .map(Some)
+-        .ok_or("the first start of a query from a time without a from_time that is a time")
++        .and_then(time))
+ }
+```
 
-21. `InvalidByte`: `quote(table_name)` replaced by `format!("\"{table_name}\"")`.
-    Caught by the same test as attempt 20.
+What goes wrong: MAPPING's client row and TIDY item 4 say that a first
+start line or start frame of a `from_time`/`from_interval_ms` query without
+a readable `from_time` is `Error::Response` and is not retried. With this
+edit the client accepts it: `start_time` gives `None`, a reconnect sends
+the original interval again, and a `from_time` that does not parse is
+silently ignored. Against a server built before this slice, which TIDY item
+4 says is refused, the stream runs and selects events again from a
+different time. No client test sends a time-start response without
+`from_time` or with one that does not parse.
 
-22. `schema_check.rs` default difference: `quote(..)` replaced by `format!("{:?}", ..)`.
-    Caught by `schema_check::golden_tests::every_catalogue_gets_go_s_result_or_go_s_error_text`, `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
+Test needed: client tests in `resolved_start.rs` (historical and live) in
+which the first start line `{"start":{"after":null}}`, and the first start
+frame `id:\n\n`, of a `from_interval_ms` query, and one with
+`"from_time":"not a time"`, give `Error::Response` after exactly one
+request.
 
-I did not try replacing `quote(table_name)` or `quote(longest)` in
-`DerivedNameTooLong` with plain wrapping. Validation refuses every non-identifier
-byte before the length is checked, so that text is only reached with
-`[a-z0-9_]` names, where plain wrapping gives the same output. Such a variant
-is an equivalent program, not a wrong one.
+### C2. Client: a historical `after: 0` from a schema type is resent as asked (class a)
 
-## `schema_check` use of `crate::schema`
+Crate run: gotoes-client. 275 passed. No test caught it.
 
-23. Constraints named with `index_name`.
-    Caught by `schema_check::tests::given_a_table_that_differs_from_apply_schema_then_the_error_names_the_table_and_every_difference` and seven other tests.
+```diff
+--- a/crates/gotoes-client/src/stream/resend.rs
++++ b/crates/gotoes-client/src/stream/resend.rs
+@@ -83,8 +83,10 @@ impl Resend {
+             (Start::Time(_) | Start::Interval(_), Some(time)) => {
+                 self.options.start = Start::Time(time);
+             }
+-            (Start::LatestOfSchemaType(_), _) if started.at_sequence => {
+-                self.options.start = started.after.map_or(Start::Beginning, Start::AfterSeq);
++            (Start::LatestOfSchemaType(_), _) => {
++                if let Some(after) = started.after {
++                    self.options.start = Start::AfterSeq(after);
++                }
+             }
+             _ => {}
+         }
+```
 
-24. Index names built for a fixed table name (`index_name("events", ..)`), ignoring the argument.
-    Caught by `schema_check::catalogue_tests::given_the_rows_of_a_table_of_another_name_then_every_index_and_constraint_is_missing` and others.
+What goes wrong: the server sends `after: 0` when no event of the type
+exists yet or the boundary is sequence 1. A cut-off historical query then
+sends `from_latest_schema_type` again in place of a start from the first
+event. If an event of the type was appended in between, the resumed query
+starts at that event and drops the earlier ones. This mistake comes
+naturally from `Started.after` being `None` for both null and 0. The test
+`given_a_historical_query_from_a_schema_type_cut_off_before_its_first_event_then_it_resumes_from_the_reported_sequence`
+covers `after: 4` and `after: null` only.
 
-25. Retired-column check moved after the index checks, so the sentences are out of Go's order.
-    Caught by `schema_check::golden_tests::every_catalogue_gets_go_s_result_or_go_s_error_text`, `the_differences_are_the_sentences_of_go_s_error_in_its_order`.
+Test needed: a third case in that test, `{"after":0}`, expecting the second
+request to have neither `from_latest_schema_type` nor `since_sequence`
+(`{}`).
 
-26. Retired column reported only when the table has more columns than defined. The check is missed when a defined column is also missing.
-    ```diff
-    -  if self.columns.contains_key(name) {
-    +  if self.columns.contains_key(name) && self.columns.len() > EVENT_COLUMNS.len() {
-    ```
-    Caught by `schema_check::tests::given_the_shapes_the_migrations_handle_then_the_table_is_refused` only.
+### P2. PostgreSQL: an empty historical `LatestN` reports the persisted watermark (class a)
 
-27. `schema.rs` `constraint_name` drops `unique_` from the suffix.
-    Caught by `golden_tests::the_schema_text_is_gos_byte_for_byte`, `table_name_tests::the_derived_identifiers_are_the_schema_index_and_constraint_names`, `schema_check::tests::given_a_table_of_the_old_sql_file_shape_then_the_error_names_every_difference`.
+Crate run: gotoes-postgres. 994 passed. No test caught it.
+
+```diff
+--- a/crates/gotoes-postgres/src/ordered_reader/start.rs
++++ b/crates/gotoes-postgres/src/ordered_reader/start.rs
+@@ -86,8 +86,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
+         if self.window != Some(StartWindow::Empty) {
+             return Ok(start);
+         }
+-        let highest = self.store.highest_assigned().await?;
+-        Ok(highest.map_or(0, Seq::get))
++        Ok(self.watermark)
+     }
+```
+
+What goes wrong: `self.watermark` here is the cached persisted watermark,
+which can be behind the highest sequence assigned (in-flight transactions,
+or the cache's refresh interval). The MAPPING row and TIDY item 3 say that
+an empty historical `LatestN` reports the highest sequence assigned, as a
+historical `Now` read does. With this edit it reports less soon after an
+append. The kit case `latest_n_without_matches` waits for the reader to
+catch up (`holding` calls `caught_up`), so the two values are equal there.
+A historical `latest_n` query is not resumed, so only the reported value
+changes, but it changes for ordinary queries made just after a write.
+
+Test needed: a PostgreSQL test (`database_tests`) that appends, then
+straight away (inside the watermark cache's refresh interval, or with a
+transaction held open below a committed one) makes a historical
+`LatestN(1)` query that matches nothing. It should expect `start_after` to
+equal the highest assigned sequence, the same value a historical `Now`
+query reports at that moment.
+
+### S3. Server: the year-0 clamp removed (class a)
+
+Crates run: gotoes-server, gotoes-client. 634 passed. No test caught it.
+
+```diff
+--- a/crates/gotoes-server/src/routes/window.rs
++++ b/crates/gotoes-server/src/routes/window.rs
+@@ -159,9 +159,7 @@
+ fn time_json(time: OffsetDateTime) -> Result<String, ErrorBody> {
+     let not_written = || internal("a time cannot be written as RFC 3339 in UTC");
+-    let year_zero = OffsetDateTime::from_unix_timestamp(YEAR_ZERO).map_err(|_| not_written())?;
+     let utc = time
+-        .max(year_zero)
+         .checked_to_offset(UtcOffset::UTC)
+         .ok_or_else(not_written)?;
+```
+
+(The constant was kept with an `#[expect(dead_code)]` so that the edit
+compiles; an author would delete it.)
+
+What goes wrong: a `from_interval_ms` that reaches back before year 0 (the
+server accepts up to 2^64 − 1 ms, and a client may send such a value to mean
+"everything") is no longer written as `0000-01-01T00:00:00Z`. Instead the
+store's saturated time is written in a form that is not RFC 3339, or is
+refused as `internal`. TIDY item 5 says such requests are served today, so
+the slice would break them. No test sends an interval that reaches before
+year 0.
+
+Test needed: route tests (stream and query) with `from_interval_ms`
+18446744073709551615, expecting `"from_time":"0000-01-01T00:00:00Z"` on
+the start frame's `data:` line and on the start line.
+
+### S4. Server: the clamp at the wrong bound (class b)
+
+Crates run: gotoes-server, gotoes-client. 634 passed. No test caught it.
+
+```diff
+--- a/crates/gotoes-server/src/routes/window.rs
++++ b/crates/gotoes-server/src/routes/window.rs
+@@ -174,7 +174,7 @@
+-const YEAR_ZERO: i64 = -62_167_219_200;
++const YEAR_ZERO: i64 = 0;
+```
+
+What goes wrong: every `from_time`, and every window `created`, before 1970
+is written as `1970-01-01T00:00:00Z`. A wrong constant like this is an
+accident, not intent. The events selected change only if some event was
+created before 1970, but the reported `from_time`, and so the client's
+`start_time`, is wrong for any request with an earlier time, such as
+`"from_time":"1900-01-01T00:00:00Z"`. Times before 1970 are outside
+realistic use for event times, so this is class (b).
+
+Test needed: a route test with `"from_time":"1900-01-01T00:00:00Z"`
+expecting that time written back, together with the year-0 test under S3.
+The two tests together pin the bound.
+
+## Wrong implementations that were caught
+
+- **M2.** Memory store: an empty `LatestN` reports `None`
+  (`None => state.highest` changed to `None => None` in `live/cursor.rs`).
+  Caught by
+  `live::reported_start_tests::given_a_stream_of_the_latest_n_then_it_reports_one_below_the_first_of_them`,
+  `contract::fault_tests::resolved_start_tests::resolved_start_keeps_the_memory_store`,
+  `the_memory_store_keeps_the_query_start_contract` and four other tests.
+- **C3.** Client: a historical schema-type query with `after: null` resumed
+  from the first event (the `if started.at_sequence` guard removed in
+  `resend.rs`). Caught by
+  `resolved_start::given_a_historical_query_from_a_schema_type_cut_off_before_its_first_event_then_it_resumes_from_the_reported_sequence`
+  and
+  `live_empty_start::given_a_connection_closed_after_an_empty_start_frame_then_the_reconnect_repeats_the_request_without_last_event_id`.
+- **P3.** PostgreSQL: an empty live `LatestN` starts at 0, not at the bound
+  (the `bound.get()` branch in `ordered_reader/live.rs` replaced by
+  `start`). Run together with C3. Caught by
+  `database_tests::kit_tests::given_the_tests_of_every_store_then_the_store_keeps_them`
+  and `served_kit_tests`.
+
+Also looked at, not run, because the tests clearly refuse them:
+- Dropping the `[] => true` arm, in the server or in PostgreSQL. The no-filter
+  route test (`id: 2`) and the kit's no-filter case refuse it.
+- Ignoring `resumable` in the memory store's `start_after`. The kit's
+  `[of::<Boundary>()]` case refuses it.
+- Resending only an `Interval` and not a `Time` (`set_started`). The client
+  test of a live stream from a time refuses it.
+- Dropping `from_time` from the historical start line. The table in
+  `query_start_tests` refuses it.
+- `start_time` returning `None` for `Time` on live PostgreSQL. The kit's
+  `StartTime` case refuses it on both deliveries.
 
 ## Class (c) variants that passed
 
-None.
+None were attempted. One point for the founder: no test checks that the
+PostgreSQL `start_time` is rounded to the microsecond. The kit uses whole
+microseconds on purpose. `time_start` reads the selection, which is already
+rounded, so leaving the rounding out would take a deliberate move of the
+rounding step. A kit or PostgreSQL test with `Start::Time` at
+`…00.1234567` expecting `…00.123457` would refuse it.
 
-## Notes
+## Tests needed (summary)
 
-- `quote_char` has no golden cases outside ASCII. Its non-ASCII behaviour is
-  pinned by the hand-written cases in `go_quote_tests` (U+0080 to U+10FFFF and
-  U+1C89). It shares `push_escaped` with `quote`, which the golden boundary
-  test covers, so no wrong variant of it got through.
-- Attempt 26 is refused by a single hand-written test. The golden cases that
-  name the retired column all have it next to a full set of defined columns.
+1. Kit `latest_of_schema_type`: one filter with empty schema types and
+   another field set, and one filter holding the type and another type,
+   each expecting `Some(seq(1))`. Refuses S1, P1 and M1, and M1 also in its
+   server and PostgreSQL forms.
+2. Server route tests on an authorised server whose read grant narrows the
+   filters, for `from_latest_schema_type` (stream and query). Refuses S2.
+3. Client tests: a first time-start start line or start frame without a
+   `from_time`, or with one that does not parse, gives `Error::Response`.
+   Refuses C1.
+4. Client test: a historical schema-type query whose start line has
+   `after: 0`, cut off, is resent with no start option. Refuses C2.
+5. PostgreSQL test: an empty historical `LatestN` made before the persisted
+   watermark has caught up reports the highest sequence assigned. Refuses
+   P2.
+6. Server route tests: `from_interval_ms` 2^64 − 1 writes
+   `0000-01-01T00:00:00Z`, and a `from_time` in 1900 is written back as
+   sent. Refuses S3 and S4.
