@@ -144,7 +144,6 @@ refused!(time_erasure_refuses_a_dropped_expiry: Plain(Fault::DropErasure), super
 refused!(reserved_keys_refuse_appends_that_store_nothing: Plain(Fault::AppendsNothing), super::assert_reserved_keys);
 refused!(snapshot_append_refuses_a_refused_append: Plain(Fault::Refuse("during")), super::assert_snapshot_append);
 refused!(delivered_while_started_reads_what_was_stored_before_the_open: Plain(Fault::LiveFromNow), lifecycle::delivered_while_started);
-refused!(snapshot_append_refuses_a_lock: Plain(Fault::SnapshotLocks), super::assert_snapshot_append);
 
 refused!(behind_consumer_refuses_a_duplicate: Plain(Fault::DuplicateFirst), super::assert_behind_consumer);
 kept!(behind_consumer_keeps_a_buffered_store: Buffered(Fault::Nothing), super::assert_behind_consumer);
@@ -157,12 +156,10 @@ refused!(since_at_the_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStar
 refused!(since_at_the_boundary_starts_below_the_buffer: Buffered(Fault::BelowBufferTwice), behind::since_at_the_boundary);
 
 refused!(store_lifecycle_runs_its_refusal_cases: Plain(Fault::NowAsHistorical), super::assert_store_lifecycle);
-refused!(store_lifecycle_runs_its_close_cases: Plain(Fault::StreamsOutliveClose), super::assert_store_lifecycle);
 refused!(store_lifecycle_runs_its_transition_cases: Plain(Fault::StartIgnoresRefusal), super::assert_store_lifecycle);
 refused!(delivered_while_started_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle::delivered_while_started);
 refused!(historical_without_start_refuses_a_duplicate: Plain(Fault::DuplicateFirst), lifecycle::historical_without_start);
 refused!(historical_after_close_refuses_a_duplicate: Plain(Fault::DuplicateFirst), lifecycle::historical_after_close);
-refused!(blocked_read_refuses_a_stream_that_outlives_the_close: Plain(Fault::StreamsOutliveClose), lifecycle_close::blocked_read_woken);
 refused!(idle_stream_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::idle_stream_ended);
 refused!(every_stream_refuses_a_historical_read: Plain(Fault::LiveAsHistorical), lifecycle_close::every_stream_ended);
 refused!(started_twice_refuses_an_ignored_refusal: Plain(Fault::StartIgnoresRefusal), lifecycle_close::started_twice);
@@ -324,8 +321,11 @@ refused!(streamed_refuses_a_duplicate: Plain(Fault::DuplicateFirst), all_stores:
 refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stores::example);
 kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
 
-// The limit cases (slice Q1) and the live start suite (slice T21), each
-// in a file of its own.
+// The cases that fail at a deadline, on the paused clock (slice T23), the
+// limit cases (slice Q1) and the live start suite (slice T21), each in a
+// file of its own.
+#[cfg(test)]
+mod deadline_tests;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]
@@ -446,33 +446,6 @@ fn streamed_keeps_a_store_that_delivers_after_the_writer_ends() {
 
     assert_eq!(failure, None);
 }
-
-// Not in Go: Go joins its writer with no deadline; the port's join has one
-// (CLAUDE.md: every wait has a deadline). The case takes the 2 s reading
-// and the 2 s join, and not longer: a join that waits past the 2 s its
-// message names is refused (`reviews/T18/adversary.md`, K4).
-#[test]
-fn streamed_reports_a_writer_whose_append_never_returns() {
-    let began = Instant::now();
-
-    let failure = failure(
-        Plain::new(Fault::AppendHangs("stream-event-1")),
-        |factory| Box::pin(all_stores::streamed(factory)),
-    );
-
-    let failure = failure.expect("the case failed");
-    assert!(
-        failure.starts_with("contract case failed: TestStreaming: the writer still runs after 2s"),
-        "{failure}"
-    );
-    let took = began.elapsed();
-    assert!(took < HUNG_WRITER_BOUND, "took {took:?}");
-}
-
-/// How long `TestStreaming` may take with a writer that never returns:
-/// the 2 s reading and the 2 s join, and 1 s for the rest. Chosen: a join
-/// that waited half as long again (3 s) would take the case past it.
-const HUNG_WRITER_BOUND: Duration = Duration::from_secs(5);
 
 // Not in Go: Go's writer goroutine cannot panic into its reader; the
 // port's reading ends when the writer has panicked, as when it has failed,
