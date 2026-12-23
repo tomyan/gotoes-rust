@@ -1594,3 +1594,63 @@ Slice S2, a TLA+ model of the live stream of `PROTOCOL.md` section 7, checked wi
 5. **Whether `spec/check` should join the deep gate (lead).** It took 600 s on a 4-core container (2026-12-18; 9.9 million distinct states for `Protocol`, 17.1 million for `BrokenServer`). It needs a JDK and the pinned jar on the machine, which the gate's other stages do not; and the model checks the protocol, not the code, so it changes only when section 7 or the model does. Recommendation: not in the deep gate; run it in CI only on a change under `spec/` or to `PROTOCOL.md`'s recorded commit.
 6. **The model's bounds and what it leaves out (lead).** `spec/README.md`, "What is modelled" and "Bounds": one client, three sequences, two schema types, two interruptions; no time, no erasure, no persisted watermark or buffer, no cancellation by the caller, no Rust open-retry deadline (`Settings::retry_deadline`, which section 7 does not state). The stream ordering invariant is modelled (uncommitted sequences that commit or roll back in any order, gap markers, the contiguous watermark), after the cold review of 45d43be (finding 1) found that the first version assumed it, where decision 86 asks for it. The model is of section 7 at gotoes-meta `a61a75a`. It does not model what decisions 87, 88 and 90 add after that text (`limit`, which can end a live stream; the start window that a `latest_n` start frame carries; gotoes-meta `39bcada` for decision 88 and `10cf4de` for decision 90), which a later slice can add to `Resolve` and `SendEnd`.
 7. **The test adversary's survivors, capped (lead; `reviews/S2/adversary.md`, verdict `capped` at 3044c05 and again at c3c9601).** R-1 to R-4 of round 2 are refused since by `ErrorStops` over the ghost `gMustStop`, `YieldsCommitted` and `MaxWait = 2` (`spec/README.md`, mistakes 25 to 29), and N-3 of the pass at c3c9601 (a malformed response recorded as another error, class (a)) by `ErrorStops` checking the error recorded (mistake 30). Left: `reviews/S2/adversary.md` R-5, class (b): the client may read `gotoes.error` `store_closed` as another error, since no configuration lets a server send `store_closed` outside the shutdown order that forbids it. What would refuse it: a configuration in which the store can close under a stream outside a shutdown, with the client's recorded kind checked (`ErrorStops` now checks it whenever the frame is read); or the Rust client's tests of section 10's kinds, which hold it for the code (`crates/gotoes-client/tests/client/live_empty_start.rs`, `tests/client/errors.rs`).
+
+## 2026-12-23, slice T23
+
+Slice T23, a faster test suite (founder's decision of 2026-12-23: bring the run down, do not raise the limit). Goal: the fast gate's test step under about 15 s on 4 cores. No test is removed, skipped, ignored or loosened.
+
+### Before (main c6b0e14)
+
+Measured on a 4-core container (`nproc` 4), so nextest ran with its configured 8 threads (`.config/nextest.toml`); `RUST_BACKTRACE` not set; cargo-nextest 0.9.154. `cargo nextest run --workspace --all-targets --no-tests=fail --status-level all`, three runs, 2945 tests:
+
+| Run | Summary | Test time (sum of every test's time) |
+|---|---|---|
+| 1 | 22.60 s | 149.8 s |
+| 2 | 22.25 s | 150.1 s |
+| 3 | 22.14 s | 149.9 s |
+
+Processor time of one run: the test processes 23.7 s user and 9.2 s system; PostgreSQL's server processes 19.3 s (the postmaster's own and its children's times at the end of the run); the whole machine 52 s busy and 37 s idle over 22.2 s on 4 cores. The run is bounded by test time over 8 threads (150 s / 8 is about 19 s) and, close behind, by processor time (52 s / 4 is 13 s). With `--test-threads 16` it took 18.7 s: the processor is then the bound.
+
+Test time by kind (mean of three runs):
+
+| Kind | Tests | Test time |
+|---|---|---|
+| `gotoes-postgres` live tests (`database_tests::live_tests`) | 186 | 43.7 s |
+| `gotoes-postgres` other database tests | 264 | 24.3 s |
+| the kit's suites run on a store (`kit_tests`, `served_kit_tests`, `tests/contracts`, `tests/memory_store`) | 53 | 20.7 s |
+| the kit's fault tests (`fault_tests`, `faulty_*`) | 204 | 17.2 s |
+| `gotoes-postgres` tests that need no database | 515 | 11.1 s |
+| `gotoes` (idempotency tables 5.5 s of it) | 477 | 13.1 s |
+| `gotoes-server` | 343 | 6.5 s |
+| every other crate | 917 | 13.4 s |
+
+Where the waiting goes:
+
+- **Deadlines waited out to show that something does not happen.** 68 tests take 0.30 s to 0.40 s (23.2 s together); in the database tests that is nearly always one `WINDOW` (300 ms, three of the reader's 100 ms polls, Go's `orderingWindow` and `3 * livePollInterval`) waited to show that a stream delivers nothing more. The kit's suites wait their own `WINDOW` (300 ms) the same way in many cases. The kit's fault tests wait the bound they test: `from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` 5.01 s (the live start suite's 5 s), `streamed_reports_a_writer_whose_append_never_returns` 4.01 s, `snapshot_append_refuses_a_lock` 2.01 s (`SNAPSHOT_WAIT_BOUND`), `blocked_read_refuses_a_stream_that_outlives_the_close` and `store_lifecycle_runs_its_close_cases` 1.01 s each (`CLOSE_WAKE_BOUND`).
+- **Polls that wait out their whole deadline when the answer is no.** `reconnect_tests`' role check with no reply (2.22 s) polls for recovery for `REPORTED` (2 s) after an attempt that cannot recover.
+- **Real back-offs and lock deadlines.** `recovery_tests`' refused fill each 1 s (1.05 s) and refusals with and without progress (0.76 s); `cancel_tests`' call blocked on a lock (1.08 s); `drop_tests`' reads blocked on a lock (0.95 s); `checkpoint_report_tests`' close racing start (2.04 s).
+- **Fixed sleeps in tests.** 29 lines call `sleep(` outside library code; most are 5 ms to 10 ms steps of a poll.
+- **PostgreSQL set-up per test.** 470 database tests, median 43 ms; 27.1 s of their 83.9 s is the first 100 ms of each. The run opened 2118 server sessions (`pg_stat_database.sessions`): about 4.5 a test, a pool, a `LISTEN` connection and a client, each a new server process.
+- **Work, not waiting.** The served and direct stream ordering suites (1.1 s to 1.9 s each) append 655 events one at a time; the buffer's golden scripts 2.08 s; `gotoes`'s deep-text idempotency shares 0.43 s to 0.77 s each and the health's generated character ranges 0.28 s to 0.62 s each are processor-bound.
+
+The slowest tests (mean of three runs, seconds):
+
+| Test | Time | What it waits for |
+|---|---|---|
+| testkit `live_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` | 5.01 | the suite's 5 s start deadline, which it tests |
+| testkit `streamed_reports_a_writer_whose_append_never_returns` | 4.01 | the streamed case's deadlines, which it tests |
+| postgres `reconnect_tests::given_the_reconnects_role_check_got_no_reply_when_that_connection_ends_then_the_store_recovers` | 2.22 | a 2 s poll after an attempt that cannot recover |
+| postgres `buffer::tests::golden::every_script_with_a_rust_form_…` | 2.08 | work |
+| postgres `checkpoint_report_tests::given_a_recoverable_proof_failure_when_close_races_start_…` | 2.04 | a deadline |
+| testkit `snapshot_append_refuses_a_lock` | 2.01 | `SNAPSHOT_WAIT_BOUND`, which it tests |
+| postgres `served_kit_tests` stream ordering / start position | 1.89 / 1.81 | work; windows |
+| client `suites::given_the_start_position_contract_then_the_client_keeps_it` | 1.45 | windows |
+| postgres `retry_tests::given_gap_fillers_racing_…` | 1.43 | work |
+| postgres `served_kit_tests` every store / latest schema / behind | 1.38 / 1.23 / 1.17 | windows, work |
+| postgres `kit_tests` ordering / start position / every store | 1.13 / 1.07 / 0.96 | work, windows |
+| postgres `reader_tests::given_a_checkpoint_that_does_not_decode_…` | 1.10 | a deadline |
+| postgres `cancel_tests::given_a_call_blocked_on_a_lock_…` | 1.08 | a lock deadline |
+| postgres `recovery_tests::given_a_refused_fill_while_running_…_after_1_s_each_time` | 1.05 | the reader's real 1 s back-off |
+| testkit `store_lifecycle_runs_its_close_cases`, `blocked_read_refuses_a_stream_that_outlives_the_close` | 1.01 each | `CLOSE_WAKE_BOUND`, which they test |
+| postgres `loop_tests::given_a_quiet_table_with_no_checkpoint_when_two_minutes_pass_…` | 0.96 | windows |
+| postgres `drop_tests::given_reads_blocked_on_a_lock_…` | 0.95 | a lock deadline |
