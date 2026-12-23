@@ -237,3 +237,24 @@ async fn given_a_stream_ended_at_its_limit_then_it_still_reports_its_start_and_w
     assert_eq!(window.count(), 1);
     assert_eq!(window.first().map(|end| end.seq), Some(seq(3)));
 }
+
+// New (founder decision 92; `reviews/R1/fidelity.md` point 4): a stream from a time reports the
+// time rounded to the microsecond, as its read compares it (Go's roundFromTime), live and
+// historical.
+#[tokio::test]
+async fn given_a_start_time_with_nanoseconds_then_the_stream_reports_it_rounded_to_the_microsecond()
+{
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let asked = time::macros::datetime!(2026-12-23 09:20:00.000_001_500 UTC);
+    let rounded = time::macros::datetime!(2026-12-23 09:20:00.000_002 UTC);
+    let historical = gotoes::QueryOptions::default().with_start(Start::Time(asked));
+    for options in [live(Start::Time(asked)), historical] {
+        let mut stream = table.store.query_events(Vec::new(), options).await;
+        let time = tokio::time::timeout(DELIVERY, stream.start_time())
+            .await
+            .expect("the time within its deadline");
+        assert_eq!(time.expect("a time"), Some(rounded));
+    }
+}

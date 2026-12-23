@@ -55,20 +55,21 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         let position = match (&self.selection.start, bound) {
             (Start::Now, _) => bound.map_or(0, Seq::get),
-            (Start::LatestN(_), _) => {
-                let start = self.latest_n_below(bound).await?;
-                // An empty window starts at the bound, as `Now` does
-                // (founder decision 94): nothing at or below it matches.
-                match (bound, self.window) {
-                    (Some(bound), Some(gotoes::StartWindow::Empty)) => bound.get(),
-                    _ => start,
-                }
-            }
+            (Start::LatestN(_), _) => self.latest_n_below(bound).await?,
             (Start::LatestOfSchemaType(_), Some(bound)) => self.start_below(bound).await?,
             _ => self.resolve_start().await?,
         };
         self.position = position;
-        self.started_after = position;
+        // An empty `LatestN` window reports the bound, as `Now` does
+        // (founder decision 94): nothing at or below it matches, so a read
+        // after it selects what this one selects; a `LatestOfSchemaType`
+        // stream reports its `boundary_start` (founder decision 92). The
+        // read itself starts where Go's does.
+        self.started_after = match (&self.selection.start, bound, self.window) {
+            (Start::LatestN(_), Some(bound), Some(gotoes::StartWindow::Empty)) => bound.get(),
+            (Start::LatestOfSchemaType(_), _, _) => self.boundary_start(),
+            _ => position,
+        };
         self.started = true;
         Ok(())
     }

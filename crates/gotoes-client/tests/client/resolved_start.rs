@@ -10,10 +10,12 @@ use std::time::Duration;
 use gotoes::{Delivery, Filter, QueryOptions, Start};
 use serde_json::{Value, json};
 
-use crate::live::{connection, event, last_event_ids, read_to_end, send, stream_end};
+use crate::live::{
+    connection, event, last_event_ids, read_to_end, read_to_error, send, stream_end,
+};
 use crate::query::line;
 use crate::resume::{NDJSON, count, done, open, read, sent_options};
-use crate::support::{Server, Step, query_parameter};
+use crate::support::{Piece, Server, Step, Within, query_parameter};
 
 /// The time a test's server reports as a start.
 const FROM_TIME: &str = "2026-12-23T09:50:00.123456Z";
@@ -152,14 +154,17 @@ async fn given_a_historical_query_from_an_interval_cut_off_before_its_first_even
 
 // New (founder decision 92): a historical query from the latest event of
 // a schema type cut off before its first event resumes after the sequence
-// its start line reported; with no sequence reported, it is asked again
-// as it was.
+// its start line reported, from the first event for 0; with no sequence
+// reported, it is asked again as it was.
 #[tokio::test(start_paused = true)]
 async fn given_a_historical_query_from_a_schema_type_cut_off_before_its_first_event_then_it_resumes_from_the_reported_sequence()
  {
     let asked = json!({"from_latest_schema_type": "quote_received_v1"});
     let cases = [
         (r#"{"after":4}"#, Vec::new(), json!({"since_sequence": 4})),
+        // `after` 0 resumes from the first event, with no start option
+        // (`reviews/R1/adversary.md` C2).
+        (r#"{"after":0}"#, Vec::new(), json!({})),
         (
             r#"{"after":null}"#,
             vec![
@@ -180,5 +185,78 @@ async fn given_a_historical_query_from_a_schema_type_cut_off_before_its_first_ev
         let mut stream = open(&server, filters, options).await;
         assert_eq!(read(&mut stream).await.expect("the events"), [5], "{start}");
         assert_eq!(sent_options(&server), [asked.clone(), again], "{start}");
+    }
+}
+
+/// The error a query of `options` yields when its server answers once with
+/// `answer`: the start time it reports, and its first item, the same
+/// malformed response; the query is not made again.
+async fn first_start_error(answer: Step, options: QueryOptions) -> gotoes_client::Error {
+    let server = Server::start(vec![answer]).await;
+    let mut stream = open(&server, Vec::new(), options).await;
+    let reported = gotoes::QueryStart::start_time(&mut stream)
+        .within()
+        .await
+        .expect_err("no start time");
+    let error = read_to_error(&mut stream, &[]).await;
+    assert_eq!(error.to_string(), reported.to_string());
+    assert_malformed_once(&server, &error);
+    error
+}
+
+/// `error` is a malformed response, and `server` was asked once.
+fn assert_malformed_once(server: &Server, error: &gotoes_client::Error) {
+    assert!(
+        matches!(error, gotoes_client::Error::Response(_)),
+        "{error:?}"
+    );
+    assert_eq!(server.received().len(), 1, "not made again: {error}");
+}
+
+// New (`MAPPING.md`, slice R1; `TIDY.md` "2026-12-23, slice R1" item 4):
+// the first start frame of a live stream from a time or an interval
+// without a `from_time` that is a time is a malformed response.
+#[tokio::test(start_paused = true)]
+async fn given_a_live_stream_from_a_time_whose_first_start_frame_has_no_from_time_then_it_is_a_malformed_response()
+ {
+    let starts = [
+        Start::Interval(Duration::from_mins(10)),
+        Start::Time(time::macros::datetime!(2026-12-23 09:50 UTC)),
+    ];
+    let frames = [
+        "id:\n\n",
+        "id:\ndata: {}\n\n",
+        "id:\ndata: {\"from_time\":null}\n\n",
+        "id:\ndata: {\"from_time\":\"yesterday\"}\n\n",
+    ];
+    for start in starts {
+        for frame in frames {
+            let answer = connection(vec![send(frame), Piece::Hold]);
+            let error = first_start_error(answer, live(start.clone())).await;
+            assert!(
+                error.to_string().ends_with(
+                    "the first start of a query from a time without a from_time that is a time"
+                ),
+                "{start:?} {frame:?}: {error}"
+            );
+        }
+    }
+}
+
+// New (`MAPPING.md`, slice R1): the start line of a historical query from
+// an interval without a `from_time` that is a time is a malformed
+// response.
+#[tokio::test(start_paused = true)]
+async fn given_a_historical_query_from_an_interval_whose_start_line_has_no_from_time_then_it_is_a_malformed_response()
+ {
+    let options = QueryOptions::default().with_start(Start::Interval(Duration::from_mins(10)));
+    for start in [r#"{"after":null}"#, r#"{"after":null,"from_time":5}"#] {
+        let error = first_start_error(response(start, &[3], true), options.clone()).await;
+        assert!(
+            error
+                .to_string()
+                .contains("without a from_time that is a time"),
+            "{start}: {error}"
+        );
     }
 }

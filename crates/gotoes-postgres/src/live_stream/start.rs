@@ -73,7 +73,9 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
             return Err(ended);
         }
         until_closed(&mut self.closed, self.table.start_live(self.bound)).await?;
-        let start = self.table.position();
+        // The start the reader reports, which is not always its position
+        // (founder decisions 92 and 94).
+        let start = self.table.started().and_then(|started| started.after);
         self.start = Resolution::After(start);
         Ok(start)
     }

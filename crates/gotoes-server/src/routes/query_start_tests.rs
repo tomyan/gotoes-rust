@@ -343,3 +343,36 @@ async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whateve
         assert_eq!(start, json!({"start": {"after": null}}), "{options}");
     }
 }
+
+// New (founder decision 92; `reviews/R1/adversary.md` S2): whether one
+// sequence resumes a `from_latest_schema_type` query is judged on the
+// filters the read scope leaves: a request with no filter narrowed to one
+// filter starts at a sequence, and narrowed to two it does not.
+#[tokio::test]
+async fn given_a_read_scope_that_narrows_the_filters_then_the_start_is_judged_on_what_it_leaves() {
+    let owned = |owner: &str| {
+        gotoes::Filter::default().with_owners(gotoes::Owners::Only(vec![owner.to_owned()]))
+    };
+    let store = Spy::started();
+    store.quote("o", "acme").await;
+    store.quote("o", "north").await;
+    let body = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
+    for (grant, after, frame) in [
+        (vec![owned("o")], json!(1), "id: 1\n\n"),
+        (vec![owned("o"), owned("p")], Value::Null, "id:\n\n"),
+    ] {
+        let router = authorised_router(
+            &store,
+            super::authorised_support_tests::Granting(grant),
+            OwnScope,
+            FeedOrigin,
+        );
+        let answer = send_as(&router, Method::POST, "/v1/events/query", Some("o"), body).await;
+        let (start, sent) = start_and_seqs_of(&answer);
+        assert_eq!(start, json!({"start": {"after": after}}), "{frame:?}");
+        assert_eq!(sent, vec![2], "{frame:?}");
+        let mut opened =
+            super::stream::support_tests::stream_as(&router, body, None, Some("o")).await;
+        assert_eq!(opened.frame().await.as_deref(), Some(frame));
+    }
+}

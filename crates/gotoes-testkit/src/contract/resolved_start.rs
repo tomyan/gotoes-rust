@@ -174,9 +174,16 @@ pub(super) async fn latest_of_schema_type<F: LifecycleFactory>(factory: &F, deli
             )
         };
         let two = vec![of::<Tail>(), of::<Boundary>()];
+        // One filter whose schema types are empty but which sets another
+        // field, and one whose schema types hold the type among others,
+        // are resumable (`reviews/R1/adversary.md` S1, P1 and M1).
+        let namespace = Filter::default().with_namespace("domain");
+        let both = Filter::default().with_schema_types([Tail::SCHEMA_TYPE, Boundary::SCHEMA_TYPE]);
         let filters = [
             (Vec::new(), Some(seq(1))),
             (vec![of::<Tail>()], Some(seq(1))),
+            (vec![namespace], Some(seq(1))),
+            (vec![both], Some(seq(1))),
             (two, None),
             (vec![of::<Boundary>()], None),
         ];

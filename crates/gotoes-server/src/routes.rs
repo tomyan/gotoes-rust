@@ -56,6 +56,8 @@ mod scripted_tests;
 #[cfg(test)]
 mod shutdown_tests;
 #[cfg(test)]
+mod start_time_tests;
+#[cfg(test)]
 mod support_tests;
 #[cfg(test)]
 mod wait_tests;
