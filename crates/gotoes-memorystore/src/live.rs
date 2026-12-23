@@ -70,7 +70,7 @@ pub(crate) struct LiveRead<C> {
     opened_at: Option<Seq>,
     /// The sequence the stream reports it starts after
     /// (`crate::start::Starts`), which for an `AfterSeq` or
-    /// `LatestOfSchemaType` start is not the position.
+    /// `LatestOfSchemaType` start is not always the position.
     start: Option<Seq>,
     /// How many more events the stream yields before it ends, under the
     /// query's limit; `None` for no limit.
