@@ -40,10 +40,12 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     }
 
     /// Resolves the stream's start once: `Now` at `bound`; `LatestN` before
-    /// the n-th latest matching event at or below `bound`, or at `bound`
-    /// when none matches (founder decision 94);
+    /// the n-th latest matching event at or below `bound`, reporting
+    /// `bound` as its start when none matches (founder decision 94);
     /// `LatestOfSchemaType` from the latest event of the type at or below
-    /// `bound`, per branch, one query each; any other start where it says.
+    /// `bound`, per branch, one query each, reporting its
+    /// `boundary_start` (founder decision 92); any other start where it
+    /// says.
     /// `bound` is the reader's watermark when the stream opened, `None`
     /// when it covered no sequence, which has no event at or below it: a
     /// `LatestN` stream then starts before the first sequence, and a

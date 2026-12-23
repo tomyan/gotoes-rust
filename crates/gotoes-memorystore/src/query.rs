@@ -9,7 +9,7 @@ use gotoes::{
 use time::OffsetDateTime;
 
 use crate::selection::Selection;
-use crate::start::reported_start;
+use crate::start::starts;
 use crate::store::State;
 use crate::stream::Started;
 use crate::visibility::{ReadRange, expired};
@@ -54,7 +54,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let state = self.read();
         // A historical `Now` read returns no event before the at-least
         // check and the selection, as Go's does (`from_now.go`); it reports
-        // the start `reported_start` gives `Now`.
+        // the start `starts` reports for `Now`.
         if options.start == Start::Now {
             let started = Started {
                 after: state.highest,
@@ -72,7 +72,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let selected: Vec<&Event> = selection.select(&state.events, now).collect();
         let events: Vec<Event> = delivered(selected, options).cloned().collect();
         let started = Started {
-            after: reported_start(&state, &selection, &options.start, now),
+            after: starts(&state, &selection, &options.start, now).reported,
             window: matches!(options.start, Start::LatestN(_)).then(|| window_of(&events)),
             time: time_of(&options.start),
         };

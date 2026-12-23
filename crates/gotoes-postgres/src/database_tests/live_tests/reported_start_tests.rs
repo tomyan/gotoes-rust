@@ -258,3 +258,20 @@ async fn given_a_start_time_with_nanoseconds_then_the_stream_reports_it_rounded_
         assert_eq!(time.expect("a time"), Some(rounded));
     }
 }
+
+// New (founder decision 94; `reviews/R1/adversary.md` N1): a live stream of the latest n that
+// selects nothing reports the bound fixed when it opened, not the highest sequence assigned: an
+// append held above the bound when it opened is delivered, so a stream opened again after the
+// reported start must deliver it too.
+#[tokio::test]
+async fn given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let held = hold(&table.table, "held", "delivery-2").await;
+    let other = vec![gotoes::Filter::default().with_aggregate_ids(["delivery-2"])];
+    let mut stream = table.stream(other, latest(1)).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    held.commit().await;
+    assert_eq!(id_of(&mut stream).await, "held");
+}
