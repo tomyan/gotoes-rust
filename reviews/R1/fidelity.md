@@ -1,24 +1,18 @@
-Commit: f46ac416c7e4587e0c77af2d0c8ceeb83bf86954
+Commit: 4121d0a8760f6dc9dc00dcb3b39f1b15ae8f4d7c
 Verdict: pass
 
-Fidelity review of slice R1 (founder decisions 92 and 94), on `git diff 034704c f46ac41`, against the Go checkout at `d9c89c7`. I read the code and ran no build or tests.
+Confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff d7b0ab9 4121d0a`, against the Go checkout at `d9c89c7`. The first round passed at `f46ac41`. This round checks the commits since then: the refactor commits `4708a57`, `6c65ea4` and `d882ed1` (factoring findings 150, 151 and 143, 152), the fixes and new tests in `18a01be`, and the merge of `origin/main` (`d7b0ab9`) in `4121d0a`. I read the code and ran no build or tests.
 
 ## Scope
 
-Go does not expose a stream's resolved start: no Go test reads it (GO-FINDINGS 30 and 31). The Go tests that cover this slice's behaviour therefore check the events a stream delivers from each start selector, and the time resolution that feeds the start. I searched the Go checkout for `LatestN`, `FromLatestSchemaType`, `FromInterval`, `FromTime`, `cursorBeforeLatestN`, `resolveStart`, `roundFromTime`, `resolveLatestSchemaBoundaries` and the SSE resume tests. The files that check this behaviour are:
+The Go test files are those of the first round, unchanged in the Go checkout: `internal/testutil/start_position_contract.go`, `internal/testutil/from_latest_schema_type_contract.go`, `internal/store/query_options_test.go`, `postgresstore/query_match_test.go`, `postgresstore/query_builder_time_test.go`, `postgresstore/query_builder_latest_schema_test.go`, `postgresstore/live_start_rule_test.go`, `postgresstore/live_start_not_ready_test.go`, `postgresstore/from_now_reader_test.go`, `memorystore/live_stream_test.go` (the `LatestN` and `FromLatestSchemaType` tests) and `sse/handler_resume_test.go`. Go does not expose a stream's resolved start (GO-FINDINGS 30 and 31), so no Go test reads it.
 
-- `internal/testutil/start_position_contract.go` (run by `memorystore/start_position_test.go` and `postgresstore/start_position_test.go`)
-- `internal/testutil/from_latest_schema_type_contract.go` (run by `memorystore/from_latest_schema_type_test.go` and `postgresstore/from_latest_schema_type_test.go`)
-- `internal/store/query_options_test.go` (`ResolveTimeStart`)
-- `postgresstore/query_match_test.go` (`roundFromTime` and `resolveLatestSchemaBoundaries`)
-- `postgresstore/query_builder_time_test.go`, `postgresstore/query_builder_latest_schema_test.go`
-- `postgresstore/live_start_rule_test.go`, `postgresstore/live_start_not_ready_test.go`, `postgresstore/from_now_reader_test.go`
-- `memorystore/live_stream_test.go` (the `LatestN` and `FromLatestSchemaType` tests)
-- `sse/handler_resume_test.go`
+## What changed since `f46ac41`
 
-The other hits use a selector only in passing (processor, coordination, routing, buffer, replica job and lifecycle tests). They do not check where a stream starts.
-
-The diff removes no test. It changes six existing tests, all Rust-only tests of the reported start. Each now says "Changed (founder decision 92)" or "Changed (founder decision 94)", and each changed assertion matches the decision (listed below). No Go-derived test in the files above was touched. Their ports still exist in the tree at `f46ac41`, and they check the code the slice changed (the memory store's cursor, `latest_schema.rs`, and PostgreSQL's `resolve_start`, `latest_n_start` and live start).
+- `4708a57`, `6c65ea4`, `d882ed1`: library code only (`gotoes-memorystore` `query.rs`, `window.rs`, `live.rs`, `live/cursor.rs` moved to `start.rs`; `gotoes-postgres` `ordered_reader/live.rs` and `ordered_reader/start.rs`). No test file is touched.
+- `18a01be`: library changes in `gotoes-postgres` (`live_stream/start.rs`, `ordered_reader/live.rs`, `ordered_reader/start.rs`: the read position goes back to Go's, the reported start is kept). In the test files it only adds: no assertion, case or test is removed or loosened. The only lines removed are a widened `use` line and one comment sentence that was extended (client `resolved_start.rs`). Additions: client `resolved_start.rs` (a case `after: 0`, and two malformed-response tests), PostgreSQL `live_tests/reported_start_tests.rs` (microsecond rounding) and `read_tests/historical_start_tests.rs` (empty historical `LatestN` above the watermark), server `query_start_tests.rs` (read scope that narrows the filters), new server `start_time_tests.rs` (registered in `routes.rs`), and two filter shapes in the kit's `resolved_start.rs` `latest_of_schema_type`.
+- `4121d0a` (merge): the test files it brings in are slice T23's (`database_tests/live_tests.rs`, `checkpoint_report_tests.rs`, `reconnect_tests.rs`, `read_tests/drop_tests.rs`, the kit's `fault_tests.rs`, `fault_tests/deadline_tests.rs`, `fault_tests/query_start_tests.rs`), reviewed under T23. Only `fault_tests.rs` was changed on both sides; the resolution keeps both `mod deadline_tests;` and R1's `mod resolved_start_tests;` (`fault_tests.rs:328` and `:334`).
+- None of the Rust files holding the ports listed below changed between `f46ac41` and `4121d0a` (the four test files in the R1 scope that did change only gained tests), so every port and line reference of the first round still holds.
 
 ## Go tests and their status
 
@@ -96,7 +90,7 @@ The kit's suites run on the memory store, on PostgreSQL (`database_tests/kit_tes
 |---|---|
 | `TestHandler_GivenAnyInitialStartSelector_WhenSubscriberReconnectsWithLastEventID_ThenStreamResumesStrictlyAfterIt`, all 7 cases (SinceSequence, FromNow, FromTime, FromInterval, FromLatestSchemaType, LatestN, FromNow with a ToSequence upper bound) | ported: `gotoes-server/src/routes/stream/request_tests.rs:31`, unchanged by the slice. It checks the next event, one query, `AfterSeq` of the cursor, live delivery and the kept `to_seq`. The resumed start frame stays `id: 1` with no `data:`, since the resumed start is `AfterSeq` |
 
-## Changed tests (all Rust-only reported-start tests; no Go test reads a start)
+## Tests changed in the first round (at `f46ac41`; unchanged since)
 
 - `gotoes-memorystore/src/live/reported_start_tests.rs`: the latest-n table and the erasure-gap case now expect one below the first of the window, and the highest sequence when nothing matches (new case `carrier("dpd")`, `Some(seq(4))`). This is decision 94. The case marked "Changed (founder decision 94)" replaces Go's `cursorBeforeLatestN`, as decision 94 requires.
 - `gotoes-server/src/routes/stream/start_tests.rs`: `latest_n` 10 gives `id: 1` (decision 94). Time and interval start frames carry `data: {"from_time":...}`, and an unfiltered `from_latest_schema_type` gives `id: 2` (decision 92). The assertions are exact strings, except the interval frame, which checks a prefix because the time depends on the clock.
@@ -107,15 +101,18 @@ The kit's suites run on the memory store, on PostgreSQL (`database_tests/kit_tes
 
 New tests (`gotoes-testkit/src/contract/resolved_start.rs`, `resolved_start/reopened.rs`, `fault_tests/resolved_start_tests.rs`, `gotoes-client/tests/client/resolved_start.rs`) are marked "New (founder decision 92/94)". Each fault test shows that its kit case refuses a wrong start.
 
-## Rust tests asserting behaviour neither Go nor the decisions settle
+## Rust tests asserting behaviour neither Go nor decisions 92 to 94 settle
 
-None of these is missing or weakened. They are slice choices that the decisions leave open. They are recorded in `TIDY.md` "2026-12-23, slice R1" and are listed here so that whoever lands the slice can see them:
+None of these is missing or weakened, and none contradicts Go or a decision. Each is a slice choice recorded in `TIDY.md` "2026-12-23, slice R1" and in a `MAPPING.md` row of status proposed (area A, slice R1, for example row 261), listed so whoever lands the slice can see them:
 
-1. `from_latest_schema_type` reports a start only when the query has at most one filter and that filter's `schema_types` is empty or holds the type. Otherwise the store reports `None`, and the frame has an empty `id` and the line `after: null`. Tests: kit `latest_of_schema_type` (two filters, or a filter that leaves the type out, expect `None`), server `query_start_tests.rs` and `reported_start_tests.rs` (filters `[{}, {}]` and `[{"schema_types": ["quote_withdrawn_v1"]}]`), and client `live_empty_start.rs`. Decision 92 says only "the sequence just before the event it started from". The restriction follows from Go's per-filter boundaries (`resolveLatestSchemaBoundaries`), but the founder has not ruled on it: this is `TIDY.md` item 1. `reviews/R1/rows.md` makes the founder's answer on item 1 a condition for landing.
-2. A `from_time` start also carries `from_time` in the start frame and start line (`start_tests.rs`, `query_start_tests.rs`, kit `start_time`). Decision 92 names only `from_interval_ms`. `TIDY.md` item 4.
-3. On PostgreSQL, an empty historical `LatestN` window reports the highest assigned sequence (`TIDY.md` item 3). The kit's `latest_n_without_matches` runs historically on both stores.
-4. A note only: no test checks that PostgreSQL's reported `start_time` is rounded to the microsecond, although `TIDY.md` item 4 and `started.rs` say it is (Go's `roundFromTime` rounds with `Round(time.Microsecond)`). The kit's `start_time` case uses a whole-second time. The delivered events at a sub-microsecond time are checked by the port of `TestQueryMatch_GivenAFromTimeWithASubMicrosecondPart_*`. No Go test exists for the reported time, so this does not affect the verdict.
+1. `from_latest_schema_type` reports a start only when the query, after the read scope narrows it, has at most one filter whose `schema_types` is empty or holds the type; otherwise `None` and an empty `id` / `after: null` (`TIDY.md` item 1, founder not yet ruled; `reviews/R1/rows.md` makes the answer a condition for landing). New since `f46ac41` and resting on the same rule: server `query_start_tests.rs` `given_a_read_scope_that_narrows_the_filters_then_the_start_is_judged_on_what_it_leaves`, and the kit's two added shapes in `latest_of_schema_type` (a filter with empty schema types and a namespace, and a filter whose schema types hold the type among others, both `Some(seq(1))`). They follow from Go's per-filter boundaries (`resolveLatestSchemaBoundaries`), but decision 92 says only "the sequence just before the event it started from".
+2. A `from_time` start carries `from_time` too, and a first start of a time or interval query without a `from_time` that is a time is a malformed response (`TIDY.md` item 4). Decision 92 names only `from_interval_ms`. New since `f46ac41`: client `given_a_live_stream_from_a_time_whose_first_start_frame_has_no_from_time_then_it_is_a_malformed_response` and `given_a_historical_query_from_an_interval_whose_start_line_has_no_from_time_then_it_is_a_malformed_response`.
+3. A start time before year 0 is written as `0000-01-01T00:00:00Z` (`TIDY.md` item 5; Go cannot hold such an interval). New since `f46ac41`: server `start_time_tests.rs` `given_a_start_time_before_and_after_year_0_then_each_route_writes_it_from_year_0` and `given_the_longest_interval_or_a_time_in_1900_then_each_route_writes_its_start_time`. The same file's `given_a_start_time_the_store_refuses_then_it_is_the_error_on_each_route` checks that a failed `start_time` is sent as `start_after`'s failure is (the `MAPPING.md` row); no Go test exists, since Go writes no start time.
+4. On PostgreSQL an empty historical `LatestN` window reports the highest assigned sequence (`TIDY.md` item 3). Decision 94 says "as a `Now` start reports it", and a historical `Now` read on PostgreSQL reports that, so this is supported. New since `f46ac41`: `historical_start_tests.rs` `given_latest_n_selecting_nothing_then_a_historical_read_reports_the_highest_sequence_assigned` (compares with a `Now` read, with an append held above the watermark).
+5. A start line's `after: 0` is resumed with no start option (client `resolved_start.rs`, case added in `18a01be`). Supported: sequences start at 1, so Go's `SinceSequence` 0 selects what no selector selects, and the client already resumed a `latest_n` window below sequence 1 in the same way.
+
+The first round's note 4 (no test of PostgreSQL's microsecond rounding of the reported `start_time`) is closed: `reported_start_tests.rs` `given_a_start_time_with_nanoseconds_then_the_stream_reports_it_rounded_to_the_microsecond` checks 1.5 microseconds reported as 2, live and historical, as Go's `roundFromTime` (`Round(time.Microsecond)`) rounds.
 
 ## Verdict
 
-Every Go test function and table case that covers the slice's behaviour is ported. The rest are not applicable under a `MAPPING.md` row. No ported test was removed or loosened. The changed tests are Rust-only reported-start tests, each marked with the decision that changes it, and their new expected values are the ones decisions 92 and 94 give. Pass.
+Every Go test function and table case of the first round's files is still ported, or not applicable under the same `MAPPING.md` row. The refactor commits touch no test. `18a01be` only adds tests and the merge keeps R1's test modules. No ported test was lost or loosened. The new tests assert behaviour that Go or decisions 92 and 94 support, or slice choices recorded in `TIDY.md` and the proposed `MAPPING.md` rows (listed above). Pass.
