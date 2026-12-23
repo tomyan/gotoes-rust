@@ -226,12 +226,27 @@ async fn given_the_reconnects_role_check_got_no_reply_when_that_connection_ends_
     // before that sends nothing, and the next one passes.
     for attempt in 2..=4 {
         proxied.next_attempt(attempt).await;
-        let recovered = || (proxied.store.current_health().state == HealthState::Ok).then_some(());
-        if polled(recovered).await.is_some() {
+        if attempt_recovers(&proxied, attempt).await {
             return;
         }
     }
     panic!("still {:?}", proxied.store.current_health());
+}
+
+/// Whether the reconnect's `attempt`th try brings the store's health to
+/// `Ok`. It is looked at every 5 ms until the health is `Ok`, or until the
+/// store has asked its clock for the next back-off, which it does only
+/// once the attempt has failed; then once more, for a health that changed
+/// as the back-off was asked. Looking for at most [`REPORTED`], as
+/// `polled` does.
+async fn attempt_recovers(proxied: &Proxied, attempt: usize) -> bool {
+    let recovered = || proxied.store.current_health().state == HealthState::Ok;
+    let ended = || {
+        let failed = super::asked_back_offs(&proxied.clock).len() > attempt;
+        (recovered() || failed).then_some(())
+    };
+    polled(ended).await;
+    recovered()
 }
 
 // Go: TestStart_GivenTheListenerAttemptStalls_WhenTheContextIsCancelled_ThenStartReturnsAtOnceAndTheStoreIsNotStarted,

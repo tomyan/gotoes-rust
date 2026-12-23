@@ -1,10 +1,11 @@
 //! The query start suite's own tests (slice T21): each case refuses a
 //! store that breaks it, and the suite keeps the memory store. Not in Go.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::super::faulty_tests::{Fault, NoSequenceStart};
 use super::super::query_start;
+use super::deadline_tests::failure_on_paused_time;
 use super::{Plain, failure};
 
 refused!(from_now_on_an_empty_store_refuses_a_start_reported: Plain(Fault::StartAboveByOne), query_start::from_now_on_an_empty_store);
@@ -69,22 +70,23 @@ fn query_start_runs_each_case() {
     }
 }
 
-/// How long a case may take to fail on a start that never comes: its
-/// deadline for a start is 5 s, and nextest stops a test at 10 s. Chosen
-/// between the two, so a case that waits for nextest fails this test.
-const NEVER_STARTED_BOUND: Duration = Duration::from_secs(8);
+/// How long a case may take, on its clock, to fail on a start that never
+/// comes: its deadline for a start, `DEADLINE`, the 5 s its message names,
+/// and no more. On the paused clock the case takes exactly that
+/// (measured), since nothing else in it waits on a timer, so a case that
+/// waits past the deadline its message names fails this test
+/// (`reviews/T23/adversary.md`, round 2, N4).
+const NEVER_STARTED_BOUND: Duration = Duration::from_secs(5);
 
-// A start that never comes fails the case at its deadline.
+// A start that never comes fails the case at its deadline. On the paused
+// clock (`deadline_tests.rs`), which reads the time the case took.
 #[test]
 fn from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline() {
-    let began = Instant::now();
-
-    let failure = failure(Plain::new(Fault::StartNeverReturns), |factory| {
+    let (failure, took) = failure_on_paused_time(Plain::new(Fault::StartNeverReturns), |factory| {
         Box::pin(query_start::from_now_on_an_empty_store(factory))
     });
 
     let failure = failure.expect("the case failed");
     assert!(failure.contains("no start reported within 5s"), "{failure}");
-    let took = began.elapsed();
-    assert!(took < NEVER_STARTED_BOUND, "took {took:?}");
+    assert!(took <= NEVER_STARTED_BOUND, "took {took:?}");
 }

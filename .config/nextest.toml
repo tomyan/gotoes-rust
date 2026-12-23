@@ -6,9 +6,9 @@
 experimental = ["setup-scripts"]
 
 [profile.default]
-# Eight threads on a 4-core machine: many tests wait rather than compute.
+# Twelve threads on a 4-core machine: many tests wait rather than compute.
 # FACTORY.md, "Gates", records the measurement.
-test-threads = 8
+test-threads = 12
 slow-timeout = { period = "5s", terminate-after = 2 }
 fail-fast = true
 status-level = "fail"
@@ -21,9 +21,10 @@ final-status-level = "fail"
 # run.
 [scripts.setup.postgres]
 command = "scripts/test-postgres"
-# The script's own deadlines are 10 s for initdb and 5 s each for the
-# start and for a stop after a failed start; nextest kills it after 30 s,
-# the run's whole budget (scripts/check).
+# The script's own deadlines are 10 s for initdb, 5 s for each copy of
+# the data directory and 5 s each for the start and for a stop after a
+# failed start, 25 s at most in one run; nextest kills it after 30 s, the
+# run's whole budget (scripts/check).
 slow-timeout = { period = "10s", terminate-after = 3 }
 
 [[profile.default.scripts]]

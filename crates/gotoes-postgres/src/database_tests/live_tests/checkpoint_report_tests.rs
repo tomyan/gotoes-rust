@@ -211,7 +211,11 @@ async fn given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_
     let table = LiveTable::new().await;
     let _held = hold(&table.table, "in-flight", "delivery-1").await;
     table.append("committed").await;
-    let (mut failed_starts, mut reported) = (0, 0);
+    // Each failed start's store and what its handler was given, kept to
+    // the end of the test. A closed store may still hold a session: 21
+    // failed starts were seen to leave 22 open, so at most 40 here, within
+    // PostgreSQL's default limit of 100 for the run's cluster.
+    let mut failed = Vec::new();
     for round in 0..40_u64 {
         let reporting = reporting(&table, Some("-c default_transaction_read_only=on"), None);
         let store = std::sync::Arc::new(reporting.store);
@@ -222,10 +226,17 @@ async fn given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_
         if started.await.expect("the start ends").is_ok() {
             continue;
         }
-        failed_starts += 1;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        reported += usize::from(!reporting.failures.all().is_empty());
+        failed.push((store, reporting.failures));
     }
+    // Go waits 50 ms after each failed start, within which a report handed
+    // over would arrive. One wait of 50 ms after the last gives every
+    // failed start at least that long, its store still held.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let failed_starts = failed.len();
+    let reported = failed
+        .iter()
+        .filter(|(_, failures)| !failures.all().is_empty())
+        .count();
     assert_ne!(failed_starts, 0, "no start failed, so this run cannot tell");
     assert_eq!(
         reported, 0,

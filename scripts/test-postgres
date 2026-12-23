@@ -15,6 +15,18 @@
 # initdb refuses to run as root, so as root the cluster is made and run by
 # the postgres user. That user must reach the directory, so it is made
 # under /tmp and not under a directory only root can enter.
+#
+# The first run makes the data directory with initdb and keeps a copy of
+# it, before the server has started, as a template under
+# target/test-postgres/. Later runs copy the template into a new directory
+# in place of running initdb, so each run still starts a new cluster that
+# no earlier run has touched. The template's name is a hash of everything
+# that decides what initdb writes: the binaries, the arguments below, the
+# locale and time zone settings initdb reads, and the user who owns the
+# cluster. When any of them changes the name changes, no template of that
+# name exists, and the run runs initdb and keeps a new one. A template is
+# renamed into place only once it is complete, so a run never copies one
+# that is half written.
 set -euo pipefail
 
 bin="${PG_BIN:-/usr/lib/postgresql/16/bin}"
@@ -54,10 +66,46 @@ if [ "$(id -u)" = 0 ]; then chown postgres: "$dir"; fi
 # means the cluster is not going to start or stop. Together they stay
 # under the 30 s after which nextest kills this script
 # (.config/nextest.toml), so the script itself always cleans up.
-if ! as_owner "timeout 10 '$bin/initdb' -D '$dir/data' -U $user --auth=trust -E UTF8 --no-sync > '$dir/initdb.log' 2>&1"; then
-  cat "$dir/initdb.log" >&2
-  rm -rf "$dir"
-  exit 1
+initdb_args="-U $user --auth=trust -E UTF8 --no-sync"
+templates="$(cd "$(dirname "$0")/.." && pwd)/target/test-postgres"
+key=$(
+  {
+    echo "$initdb_args"
+    "$bin/initdb" --version
+    stat -L -c '%n %s %Y' "$bin/initdb" "$bin/postgres"
+    locale
+    echo "TZ=${TZ:-}"
+    readlink -f /etc/localtime || true
+    if [ "$(id -u)" = 0 ]; then id -u postgres; else id -u; fi
+  } 2>&1 | sha256sum | cut -c1-16
+)
+template="$templates/template-$key"
+
+# Copies of 39 MB measured at 0.04 s (2026-12-23, 4-core container); 5 s
+# is far above that. A run that copies does not run initdb, and one that
+# runs initdb makes one copy, so the deadlines before the start stay at
+# most 15 s.
+from_template=false
+if [ -f "$template/global/pg_control" ] && timeout 5 cp -a "$template" "$dir/data" 2> /dev/null; then
+  from_template=true
+  if [ "$(id -u)" = 0 ]; then chown -R postgres: "$dir/data"; fi
+else
+  rm -rf "$dir/data"
+  if ! as_owner "timeout 10 '$bin/initdb' -D '$dir/data' $initdb_args > '$dir/initdb.log' 2>&1"; then
+    cat "$dir/initdb.log" >&2
+    rm -rf "$dir"
+    exit 1
+  fi
+  # Keeping the template is best effort: if it cannot be written, the run
+  # goes on and the next run runs initdb again.
+  partial="$templates/partial-$key-$$"
+  # Only a template changed by hand lacks pg_control: one this script
+  # writes is renamed into place complete. Such a template is replaced.
+  if [ -d "$template" ] && [ ! -f "$template/global/pg_control" ]; then rm -rf "$template"; fi
+  if mkdir -p "$templates" 2> /dev/null && timeout 5 cp -a "$dir/data" "$partial" 2> /dev/null; then
+    mv -T "$partial" "$template" 2> /dev/null || true
+  fi
+  rm -rf "$partial"
 fi
 if ! as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k '$dir' -p $port -c listen_addresses='' -c fsync=off\" start > /dev/null"; then
   cat "$dir/server.log" >&2
@@ -65,6 +113,9 @@ if ! as_owner "'$bin/pg_ctl' -D '$dir/data' -l '$dir/server.log' -w -t 5 -o \"-k
   # launched running, so the server is stopped before its directory goes.
   as_owner "'$bin/pg_ctl' -D '$dir/data' -m immediate -w -t 5 stop" > /dev/null 2>&1 || true
   rm -rf "$dir"
+  # A template that did not start is not used again: the next run runs
+  # initdb and keeps a new one.
+  if [ "$from_template" = true ]; then rm -rf "$template"; fi
   exit 1
 fi
 
