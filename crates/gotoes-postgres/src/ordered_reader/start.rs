@@ -1,8 +1,9 @@
-//! Where a historical read starts. Go: `orderedReader.start`,
-//! `startWatermark`, `prepareAtLeast`, `resolveDeferredBoundaries`,
-//! `resolveStart` (`ordered_reader.go`) and `refuseUncommitted`
-//! (`at_least_sequence.go`) at commit d9c89c7, on the store's one
-//! endpoint, its primary.
+//! Where a read starts: a historical read's whole start, and the start
+//! below a bound that a historical `LatestN` read and a live stream share.
+//! Go: `orderedReader.start`, `startWatermark`, `prepareAtLeast`,
+//! `resolveDeferredBoundaries`, `resolveStart`, `startAt`
+//! (`ordered_reader.go`) and `refuseUncommitted` (`at_least_sequence.go`)
+//! at commit d9c89c7, on the store's one endpoint, its primary.
 
 use gotoes::{Clock, Seq, Start, StartWindow};
 
@@ -70,11 +71,38 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         while to_seq.is_none_or(|to_seq| self.watermark < to_seq)
             && self.advance().await? == super::AfterAdvance::Again
         {}
-        if let Ok(bound) = Seq::try_from(self.watermark) {
-            return self.start_below(bound).await;
-        }
-        self.window = Some(StartWindow::Empty);
-        Ok(0)
+        self.latest_n_below(Seq::try_from(self.watermark).ok())
+            .await
+    }
+
+    /// The start of a `LatestN` read at or below `bound`: [`start_below`];
+    /// below no sequence (`None`), it selects nothing, so its window is
+    /// empty and it starts at 0.
+    ///
+    /// [`start_below`]: Self::start_below
+    pub(super) async fn latest_n_below(&mut self, bound: Option<Seq>) -> Result<i64, Error> {
+        let Some(bound) = bound else {
+            self.window = Some(StartWindow::Empty);
+            return Ok(0);
+        };
+        self.start_below(bound).await
+    }
+
+    /// The start of a `LatestN` or `LatestOfSchemaType` read with
+    /// `to_seq` lowered to `bound`, which stays the read's own `to_seq`
+    /// for every read after.
+    pub(super) async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
+        let to_seq = self.selection.to_seq;
+        self.selection.to_seq = Some(lowered(to_seq, bound));
+        let resolved = self.resolve_boundaries_and_start().await;
+        self.selection.to_seq = to_seq;
+        resolved
+    }
+
+    /// The boundaries, then the start, of the selection as it stands.
+    async fn resolve_boundaries_and_start(&mut self) -> Result<i64, Error> {
+        self.resolve_boundaries().await?;
+        self.resolve_start().await
     }
 
     /// The start a read whose position starts after `start` reports:
@@ -197,4 +225,10 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             _ => 0,
         }
     }
+}
+
+/// `to_seq` lowered to `bound`, as Go lowers `ToSequence` to the open's
+/// bound.
+fn lowered(to_seq: Option<Seq>, bound: Seq) -> Seq {
+    to_seq.map_or(bound, |to_seq| to_seq.min(bound))
 }

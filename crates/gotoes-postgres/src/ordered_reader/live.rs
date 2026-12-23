@@ -10,12 +10,6 @@ use time::OffsetDateTime;
 use super::OrderedReader;
 use crate::{ConnectionSource, Error};
 
-/// `to_seq` lowered to `bound`, as Go lowers `ToSequence` to the open's
-/// bound.
-fn lowered(to_seq: Option<Seq>, bound: Seq) -> Seq {
-    to_seq.map_or(bound, |to_seq| to_seq.min(bound))
-}
-
 impl<S, C> OrderedReader<S, C> {
     /// Every matching event at or below it has been delivered; `None`
     /// before the first sequence.
@@ -61,18 +55,13 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         let position = match (&self.selection.start, bound) {
             (Start::Now, _) => bound.map_or(0, Seq::get),
-            (Start::LatestN(_), None) => {
-                self.window = Some(gotoes::StartWindow::Empty);
-                0
-            }
-            (Start::LatestN(_), Some(bound)) => {
-                let start = self.start_below(bound).await?;
+            (Start::LatestN(_), _) => {
+                let start = self.latest_n_below(bound).await?;
                 // An empty window starts at the bound, as `Now` does
                 // (founder decision 94): nothing at or below it matches.
-                if self.window == Some(gotoes::StartWindow::Empty) {
-                    bound.get()
-                } else {
-                    start
+                match (bound, self.window) {
+                    (Some(bound), Some(gotoes::StartWindow::Empty)) => bound.get(),
+                    _ => start,
                 }
             }
             (Start::LatestOfSchemaType(_), Some(bound)) => self.start_below(bound).await?,
@@ -82,23 +71,6 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         self.started_after = position;
         self.started = true;
         Ok(())
-    }
-
-    /// The start of a `LatestN` or `LatestOfSchemaType` stream with
-    /// `to_seq` lowered to `bound`, which stays the stream's own `to_seq`
-    /// for every read after.
-    pub(super) async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
-        let to_seq = self.selection.to_seq;
-        self.selection.to_seq = Some(lowered(to_seq, bound));
-        let resolved = self.resolve_live_start().await;
-        self.selection.to_seq = to_seq;
-        resolved
-    }
-
-    /// The boundaries, then the start, of the selection as it stands.
-    async fn resolve_live_start(&mut self) -> Result<i64, Error> {
-        self.resolve_boundaries().await?;
-        self.resolve_start().await
     }
 
     /// The next page of matching events in (position, `upper`], read from
