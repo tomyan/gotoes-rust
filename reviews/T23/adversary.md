@@ -1,19 +1,28 @@
-Commit: 78f69a57b4079e7e07967f32cf26d04646ccb1c5
-Verdict: fail
+Commit: 7bb6341ca64ce93d347a27080352ade97bc282b9
+Verdict: pass
 
-# Slice T23, adversary review, round 1
+# Slice T23, adversary review, round 2
 
-Base: c6b0e144274acb236dc3b136835f51401cb33dcd. The slice changes only
-tests. For each changed test I wrote wrong versions of the library code
-(or, in the kit, of the suite case) that the test covers. I ran each one
-against the slice's tests and against the base commit's versions of the
-same tests, in a scratch worktree with its own target directory.
-`cargo nextest run` ran under `flock` and `timeout`. "Slice-made" means
-the base test refused the variant and the slice's test does not.
+Base: c6b0e144274acb236dc3b136835f51401cb33dcd. I started this round on
+2b2f3c0b71ee6cf46d929b58a317260b6c3642d3. The coordinator then moved the
+target to 7bb6341, which changes only the bounds in
+`crates/gotoes-testkit/src/contract/fault_tests/deadline_tests.rs`, plus
+`TIDY.md` and `reviews/`. `SNAPSHOT_BOUND` is now 2 s and `CLOSE_BOUND`
+1 s, both checked with `<=`. The PostgreSQL tests are the same in both
+commits, so the PostgreSQL results below come from 2b2f3c0. I re-ran every
+kit variant on 7bb6341.
 
-## Variants that passed
+How I ran them: in a scratch worktree with its own `CARGO_TARGET_DIR`,
+`CARGO_BUILD_JOBS=2`, and each `cargo nextest run` under `flock` and
+`timeout`. I ran only the tests each variant concerns. "Slice-made" means
+the test at base refused the variant and the slice's test does not.
+Before any variant, the unchanged tests all passed: the five paused-clock
+kit tests, and the twelve PostgreSQL tests in `cancel_tests`,
+`drop_tests`, the reconnect test and the checkpoint race test.
 
-### P1: appends give up on a lock after 500 ms (slice-made, class (a))
+## Round 1 survivors, re-run
+
+### P1: appends give up on a lock after 500 ms: refused
 
 ```diff
 --- a/crates/gotoes-postgres/src/append.rs
@@ -23,34 +32,14 @@ the base test refused the variant and the slice's test does not.
              .await?;
 +        drop(self.client.batch_execute("SET lock_timeout = '500ms'").await);
          let rows = match self
-             .query_append_statement(&prepared, &sequence_name, now())
 ```
 
-- Slice: the whole `gotoes-postgres` suite passes (983 of 983).
-- Base: refused by
-  `cancel_tests::given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled`
-  with `AddEventBatch returned before its deadline:
-  Ok(Err(... 55P03 "canceling statement due to lock timeout"))`.
-- Why: the old test let the call run for 1 s, so an append that gave up on
-  the lock within that second returned and the test refused it. The new
-  `until_its_lock_wait` drops the call as soon as `pg_stat_activity` shows
-  it waiting (polled every 10 ms), so the deadline test now checks the
-  same thing as the `cancel` test beside it. No other test holds an append
-  on a lock for any length of time.
-- Class (a): an author can make this mistake without meaning to (a lock
-  timeout on writes, or the gap marker's `lock_timeout` set with `SET`
-  where `SET LOCAL` is needed, so that it stays on the pooled
-  connection). Applications would see different results: an append queued
-  behind a schema apply or a long transaction fails after 500 ms, where Go
-  waits.
-- Test needed: an append blocked on a lock must still be waiting, and must
-  not have returned, after a set time (the old 1 s, or `WINDOW`) once it
-  is seen waiting. Add that to the deadline test (for example, after
-  `await_lock_wait` resolves, give the call `WINDOW` more before dropping
-  it), or write it as a test of its own. The drop at the lock wait can stay
-  for the cancel check.
+`cancel_tests.rs` is now the same as at base. The variant is refused by
+`cancel_tests::given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled`:
+`AddEvent returned before its deadline: Ok(Err(... 55P03 "canceling
+statement due to lock timeout"))`.
 
-### T2/T3: a suite case whose wait is far longer than its message says (slice-made, class (a))
+### T2: the snapshot case waits 30 s under a message that says 2 s: refused
 
 ```diff
 --- a/crates/gotoes-testkit/src/contract/appends.rs
@@ -60,6 +49,10 @@ the base test refused the variant and the slice's test does not.
 +    match tokio::time::timeout(Duration::from_secs(30), during).await {
 ```
 
+Refused by `deadline_tests::snapshot_append_refuses_a_lock` (`took 30s`).
+
+### T3: the close case waits 30 s for the wake: refused
+
 ```diff
 --- a/crates/gotoes-testkit/src/contract/lifecycle_close.rs
 +++ b/crates/gotoes-testkit/src/contract/lifecycle_close.rs
@@ -68,45 +61,21 @@ the base test refused the variant and the slice's test does not.
 +        let (first, mut events) = tokio::time::timeout(std::time::Duration::from_secs(30), reading)
 ```
 
-- Slice: `deadline_tests::snapshot_append_refuses_a_lock`,
-  `deadline_tests::store_lifecycle_runs_its_close_cases` and
-  `deadline_tests::blocked_read_refuses_a_stream_that_outlives_the_close`
-  all pass. The 30 s wait takes no real time on the paused clock, and the
-  message still names 2 s and 1 s.
-- Base: `snapshot_append_refuses_a_lock`,
-  `blocked_read_refuses_a_stream_that_outlives_the_close` and
-  `store_lifecycle_runs_its_close_cases` hit nextest's 10 s timeout.
-- Why: the slice moves these three tests to the paused clock, but they
-  read the `took` the helper returns and never check it. The other two
-  tests on that clock, `streamed_reports_a_writer_whose_append_never_returns`
-  and `from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`,
-  do check it. I tried the same mistake on those two (a 3 s join in
-  `streamed.rs`, a 30 s start deadline in `live_start.rs`), and both were
-  refused (`took 5s`, `took 30s`).
-- Class (a): a wait that no longer matches its message is an easy slip.
-  With it, the kit passes a store whose blocked read is woken, or whose
-  append made while a snapshot builder runs returns, 10 to 30 s late, when
-  the case's own text says 1 s or 2 s. Stores run the kit, so their results
-  change.
-- Test needed: in each of the three tests, assert
-  `took < bound + slack` on the paused clock, as the other two do. For
-  example, `took < SNAPSHOT_WAIT_BOUND + 1 s` for the snapshot test, and
-  `took` under `CLOSE_WAKE_BOUND` plus the case's other waits for the
-  two close tests. At base, these bounds were checked only as a side effect
-  of nextest's 10 s kill.
+Refused by `deadline_tests::store_lifecycle_runs_its_close_cases` and
+`deadline_tests::blocked_read_refuses_a_stream_that_outlives_the_close`
+(`took 30s`).
 
-### T1: the close case waits `DEADLINE` (5 s) for the wake (not slice-made, class (a))
+### T1: the close case waits `DEADLINE` (5 s) for the wake: refused (not slice-made; this gap was on main)
 
 ```diff
 -        let (first, mut events) = tokio::time::timeout(CLOSE_WAKE_BOUND, reading)
 +        let (first, mut events) = tokio::time::timeout(DEADLINE, reading)
 ```
 
-This passes at the slice and at base (at base the two refused tests take
-about 5 s and are marked slow). The slice did not open this gap; the
-`took` bounds asked for above for T2/T3 would also close it.
+Refused by both close tests (`took 5s`). This gap was on main, and the
+slice now closes it.
 
-### D1: `event_by_seq` gives up on a lock after 500 ms (not slice-made, class (a))
+### D1: `event_by_seq` gives up on a lock after 500 ms: passes (not slice-made, class (a), recorded in `TIDY.md`)
 
 ```diff
 --- a/crates/gotoes-postgres/src/store/read.rs
@@ -116,64 +85,104 @@ about 5 s and are marked slow). The slice did not open this gap; the
 +            .rows_in_with_lock_timeout(
 ```
 
-(`rows_in_with_lock_timeout` is `rows_in` with
-`SET lock_timeout = '500ms'` sent on the connection before the query.)
+`rows_in_with_lock_timeout` is `rows_in` with
+`SET lock_timeout = '500ms'` sent on the connection before the query.
+`drop_tests` still passes with it (4 of 4). In round 1 it also passed at
+base. Both versions give each blocked read one 300 ms `WINDOW`, so this
+gap was on main. `TIDY.md`, "2026-12-23, slice T23", item 7 records it,
+with the test it needs: a read blocked on a lock must still be waiting
+after longer than any timeout an author might pick.
 
-This passes the whole suite at the slice, and `read_tests::drop_tests`
-at base. Both versions give each read one 300 ms `WINDOW`, so a read that
-gives up between 300 ms and any later time passes both. The slice's
-concurrent window leaves this as it was. Applying the same timeout to
-every read in `rows_in` is refused by an unchanged test
-(`health_tests::given_a_writable_stores_reader_waiting_in_its_fill_then_the_hole_is_tracked_while_it_waits_and_reported_after_thirty_seconds`).
-Test needed (not for this slice): a read blocked on a lock must still be
-waiting after longer than any timeout an author might pick.
+## New variants on 7bb6341
 
-## Variants refused
+### Kit suites, against the paused-clock fault tests
 
-- K1, `streamed.rs`: the writer's join waits 3 s rather than
-  `ITEM_DEADLINE`. Refused by
-  `deadline_tests::streamed_reports_a_writer_whose_append_never_returns`
-  (`took 5s`).
-- K2, `live_start.rs`: `start_of` waits 30 s rather than `DEADLINE`.
-  Refused by
-  `live_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`
-  (`took 30s`).
-- Changing `SNAPSHOT_WAIT_BOUND` or `CLOSE_WAKE_BOUND` themselves changes
-  the message, and `failed_for` checks the message, so these are refused.
-  At base, `refused!` checked only that the case failed, so the new tests
-  are stronger here. The same `failed_for` check refuses a case that fails
-  for another reason at a deadline reached early.
+The bounds are now exact: on the paused clock a case takes exactly its
+timer waits, so `took` equals the bound the message names.
 
-## Changed tests checked by reading, not by a variant
+| Variant | Diff (one line) | Result at 7bb6341 | Result at base |
+|---|---|---|---|
+| N1 | `appends.rs`: `timeout(SNAPSHOT_WAIT_BOUND, during)` to `timeout(Duration::from_millis(2900), during)` | refused, `snapshot_append_refuses_a_lock` (`took 2.9s`) | passed (2.91 s, real time) |
+| N1b | the same with 2010 ms | refused (`took 2.01s`) | not run; it passes as N1 does |
+| N2 | `lifecycle_close.rs`: `timeout(CLOSE_WAKE_BOUND, reading)` to `timeout(Duration::from_millis(1900), reading)` | refused by both close tests (`took 1.9s`) | passed (1.91 s, real time) |
+| N2b | the same with 1010 ms | refused by both (`took 1.01s`) | not run; it passes as N2 does |
+| N3 | `appends.rs`: the snapshot wait 100 ms, message still 2 s | **passes** (all four `snapshot` tests) | **passes** |
+| N4 | `live_start.rs` `start_of`: `timeout(DEADLINE, ...)` to `timeout(Duration::from_secs(7), ...)`, message still 5 s | **passes** `from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` | **passes** (7.01 s, marked slow) |
 
-- `reconnect_tests` (`attempt_recovers`): it returns true only when the
-  health is `Ok`. It stops looking at the same point the old 2 s `polled`
-  did, or earlier. Anything that passes the new test passes the old one,
-  so it cannot let a wrong implementation through that the old test
-  refused. It can only fail more often.
-- `checkpoint_report_tests` (close racing start): every failed start now
-  gets at least 50 ms with its store held, and every one but the last gets
-  more. That is at least what the old per-start 50 ms gave, so it is as
-  strong or stronger. A report sent only when the store is dropped was
-  not seen by either version.
-- `read_tests::drop_tests`: the three reads together get one window, each
-  read on its own connection. Each read still gets 300 ms. See D1 for the
-  gap both versions share.
+N1 and N2 passed the bounds at 2b2f3c0 (3 s and 2 s) and at base.
+7bb6341's exact bounds refuse them, so for these variants the slice's
+tests are now stronger than the base's.
+
+N3 and N4 are not slice-made: each passes at base as well. I report them
+here as gaps on main:
+
+- N3 (class (a), not slice-made). The case waits less than its message
+  says, so the kit would refuse a correct store whose append made during
+  a snapshot takes between 100 ms and 2 s. No test sets a lower bound on
+  the wait: the only store the kit's tests keep is the memory store, and
+  its appends return at once. Test needed (not for this slice): keep a
+  store whose append made while the builder runs returns after most of
+  `SNAPSHOT_WAIT_BOUND` (for example 1.5 s, on the paused clock). The same
+  holds for `CLOSE_WAKE_BOUND`.
+- N4 (class (a), not slice-made). `NEVER_STARTED_BOUND` is 8 s at base and
+  in the slice. A start deadline of up to 8 s passes, under a message that
+  says 5 s. On the paused clock `took` is exact, so the bound could be
+  `DEADLINE` checked with `<=`, as 7bb6341 does for the other three.
+  Test needed: `took <= DEADLINE` in
+  `from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`.
+  The slice did not weaken this test: at base the same 8 s bound was read
+  in real time.
+
+The runtime changed from two worker threads to one paused thread. Any
+difference this makes would make the fault tests stricter, not weaker. A
+case that blocks its thread hangs on the single-thread runtime, so
+nextest stops it. A case that fails for another reason, for example at a
+deadline reached early, is refused by `failed_for`, which checks the
+failure's case and reason.
+
+### PostgreSQL tests
+
+- `drop_tests` (three reads in one window at once). I looked for a read
+  that does not wait on the lock but would now pass because it queues
+  behind another read. The three reads use three of the pool's four
+  connections. A read that does not touch the locked table returns
+  inside the window and is refused, as at base. Only a store-wide lock
+  that puts `wait_for_sequence` behind `event_by_seq` would get through.
+  That takes two deliberate changes (class (c) by construction). I did
+  not build it. D1 above is the gap both versions share.
+- `checkpoint_report_tests` (one 50 ms wait after the last failed start).
+  Each failed start's handler is still observed, with its store held, at
+  least 50 ms after the start failed. Every start except the last gets
+  longer. `Kept` only adds entries. So the new test sees every report the
+  old one saw, and more. A report sent only when the store is dropped is
+  not seen by either version, as in round 1. I found no variant that
+  passes the new test and fails the old.
+- `reconnect_tests` (`attempt_recovers`, `asked_back_offs`). The test
+  returns `true` only when the health is `Ok`, as the old `polled` did.
+  It can only stop looking sooner. Anything that passes it passes the
+  old test, so it lets no wrong implementation through. It can only fail
+  more often.
 
 ## Class (c) variants that passed
 
-None.
+None built. The store-wide read lock described under `drop_tests` would
+be class (c). The test that would refuse it: one read at a time, each
+given its own window, as at base.
 
 ## Summary
 
-Verdict `fail` (round 1). Two slice-made class (a) gaps survive:
+Verdict `pass` (round 2). No slice-made variant of class (a) or (b)
+survives on 7bb6341:
 
-1. P1. Needed: a test that an append blocked on a lock is still waiting a
-   set time after it is first seen waiting (in the deadline test in
-   `cancel_tests.rs`).
-2. T2/T3. Needed: a `took` bound in `deadline_tests::snapshot_append_refuses_a_lock`,
-   `deadline_tests::store_lifecycle_runs_its_close_cases` and
-   `deadline_tests::blocked_read_refuses_a_stream_that_outlives_the_close`.
+- P1, T1, T2 and T3 are now refused.
+- So are the near-bound variants N1 and N2, which the bounds at 2b2f3c0
+  let through.
 
-T1 and D1 are class (a) gaps the slice did not make. They are reported
-here and do not count against the slice.
+Gaps on main that the slice did not make, reported and not counted
+against it:
+
+- D1, `event_by_seq` with a 500 ms lock timeout (already in `TIDY.md`,
+  item 7).
+- N3, a suite wait shorter than its message says.
+- N4, a live start deadline of up to 8 s under a 5 s message, which a
+  `took <= DEADLINE` check would refuse.
