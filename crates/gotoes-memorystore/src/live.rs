@@ -69,8 +69,8 @@ pub(crate) struct LiveRead<C> {
     /// above it is online.
     opened_at: Option<Seq>,
     /// The sequence the stream reports it starts after
-    /// (`crate::start::Starts`), which for an `AfterSeq`, `LatestN` or
-    /// `LatestOfSchemaType` start is not always the position.
+    /// (`crate::start::Starts`), which for an `AfterSeq` or
+    /// `LatestOfSchemaType` start is not the position.
     start: Option<Seq>,
     /// How many more events the stream yields before it ends, under the
     /// query's limit; `None` for no limit.

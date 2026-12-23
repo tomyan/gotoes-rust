@@ -1,7 +1,10 @@
 //! The start a live stream reports (`gotoes::QueryStart`, founder decision
-//! 77): the position Go's `startLive` resolves, which Go keeps to itself
-//! (`postgresstore/live_start.go`, `ordered_reader.go`). No Go test reads
-//! it; each case below is new, and the comment above it says so.
+//! 77, 92 and 94): the position Go's `startLive` resolves, which Go keeps
+//! to itself (`postgresstore/live_start.go`, `ordered_reader.go`), but for
+//! a `LatestOfSchemaType` stream, which reports its boundary start, and an
+//! empty `LatestN` window, which reports the bound and reads on from it.
+//! No Go test reads it; each case below is new, and the comment above it
+//! says so.
 //! The cases that are the same on every store (`Now` on an empty store,
 //! `AfterSeq`, the starts that report no start, a store not started, a
 //! historical read) are the kit's `assert_query_start`, which this store's
@@ -274,4 +277,36 @@ async fn given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_repo
     assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
     held.commit().await;
     assert_eq!(id_of(&mut stream).await, "held");
+}
+
+// New (`reviews/R1/cold.md`, third and fourth rounds): a live stream of the latest n reads on
+// from the start it reports. The store's clock, here behind the database's, judges expiry in
+// the live read, and the database judges the window: an event expired in the database but not
+// on the store's clock leaves the window empty, and is not delivered below the reported bound.
+#[tokio::test]
+async fn given_the_store_clock_behind_the_database_then_an_empty_latest_n_stream_delivers_nothing_at_or_below_its_start()
+ {
+    let table = LiveTable::new().await;
+    let (store, clock) = super::clocked_store(&table, None, None);
+    super::start(&store).await.expect("the store starts");
+    let expires = gotoes::Clock::now(&clock) + Duration::from_mins(1);
+    assert!(
+        expires < time::OffsetDateTime::now_utc(),
+        "the store's clock is behind"
+    );
+    let expiring = super::quote("expiring").with_erasure(gotoes::ErasureConfig::at(expires));
+    store.add_event(expiring).await.expect("append a quote");
+    let reached = tokio::time::timeout(DELIVERY, async {
+        while store.buffer_stats().and_then(|stats| stats.watermark) < Some(seq(1)) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(reached.await.is_ok(), "the reader did not reach 1");
+    let mut stream = store.query_events(Vec::new(), live(latest(1))).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    store
+        .add_event(super::quote("later"))
+        .await
+        .expect("append a quote");
+    assert_eq!(id_of(&mut stream).await, "later");
 }

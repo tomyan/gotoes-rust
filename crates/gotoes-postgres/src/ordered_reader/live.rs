@@ -77,9 +77,11 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// `latest_n_below`, but at `bound` when its window is empty, as `Now`
     /// starts (founder decision 94), so that it reads on from the start it
     /// reports and delivers no event at or below it, even one that had
-    /// expired when it opened and is visible again because the clock went
-    /// back (`reviews/R1/cold.md`, third round). A departure from Go, which
-    /// starts an empty window at 0.
+    /// expired when it opened and is visible to the live read: because the
+    /// clock went back, or because the store's clock, which judges expiry
+    /// in the live read, is behind the database's, which judges the window
+    /// (`reviews/R1/cold.md`, third and fourth rounds). A departure from
+    /// Go, which starts an empty window at 0.
     async fn latest_n_live(&mut self, bound: Option<Seq>) -> Result<i64, Error> {
         let start = self.latest_n_below(bound).await?;
         Ok(match (bound, self.window) {
