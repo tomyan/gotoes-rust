@@ -1654,3 +1654,46 @@ The slowest tests (mean of three runs, seconds):
 | testkit `store_lifecycle_runs_its_close_cases`, `blocked_read_refuses_a_stream_that_outlives_the_close` | 1.01 each | `CLOSE_WAKE_BOUND`, which they test |
 | postgres `loop_tests::given_a_quiet_table_with_no_checkpoint_when_two_minutes_pass_…` | 0.96 | windows |
 | postgres `drop_tests::given_reads_blocked_on_a_lock_…` | 0.95 | a lock deadline |
+
+### What the slice changed
+
+Test files only; no library code, no public item, nothing in `scripts/` or `.config/`.
+
+1. **`reconnect_tests::given_the_reconnects_role_check_got_no_reply_when_that_connection_ends_then_the_store_recovers`** (2.22 s to about 0.37 s). After each attempt it polled for recovery for `REPORTED` (2 s), and the first attempt cannot recover. It now looks until the health is `Ok` or the store has asked its clock for the next back-off, which it does only once the attempt has failed (`attempt_recovers`, with `asked_back_offs` split out of `back_offs`).
+2. **`checkpoint_report_tests::given_a_recoverable_proof_failure_when_close_races_start_then_a_failed_start_reports_nothing`** (2.04 s to about 0.55 s). Go waits 50 ms after each failed start for a report; the test now keeps every failed start's store and handler and waits 50 ms once after the last, so each has at least as long.
+3. **`cancel_tests::given_a_call_blocked_on_a_lock_when_its_deadline_passes_then_it_returns_elapsed_and_the_statement_is_cancelled`** (1.08 s to about 0.06 s). The 1 s deadline was an upper bound on reaching the lock wait; the call is now dropped once its statement is seen waiting on the lock (`until_its_lock_wait`), and the lock wait's own `WAIT` fails the test if it never is.
+4. **`drop_tests::given_reads_blocked_on_a_lock_when_their_deadline_passes_then_they_end_and_the_store_reads_again`** (0.95 s to about 0.35 s). Its three reads wait one `WINDOW` at once, each on a connection of its own from the store's pool of four, in place of three windows in turn.
+5. **The kit's five fault tests that wait out a case's deadline** (13 s of test time to under 0.05 s): `live_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline`, and, moved to `fault_tests/deadline_tests.rs`, `streamed_reports_a_writer_whose_append_never_returns`, `snapshot_append_refuses_a_lock`, `store_lifecycle_runs_its_close_cases` and `blocked_read_refuses_a_stream_that_outlives_the_close`. They run on a runtime of one thread with Tokio's clock paused (`failure_on_paused_time`); the time a case took is read on that clock, so `NEVER_STARTED_BOUND` and `HUNG_WRITER_BOUND` are checked as before (checked: a join lengthened to 3 s fails the hung-writer test at once). The three that only asserted a failure now assert the failure's case and reason, since on that clock a deadline reached early would also fail a case. T13 item 6 said the kit's case runtime cannot use paused time; that holds for the start position suite, which refuses a runtime of one thread, and not for these cases. These tests were also the run's tail: the kit's binary runs last, and the 5 s and 4 s tests started 16.8 s and 17.4 s into a 21.8 s run, after every other test had ended.
+
+### After (branch head before the reviews)
+
+Same container, configuration and command as "Before":
+
+| Run | Summary | Test time | Machine busy |
+|---|---|---|---|
+| 1 | 17.88 s | 136.5 s | 53 s |
+| 2 | 21.36 s | 163.2 s | 66 s |
+| 3 | 17.91 s | 136.8 s | 52 s |
+| 4 | 18.37 s | 140.5 s | 55 s |
+
+Run 2 ran under load from outside the run (14 s more processor time on the machine than the others) and is reported, not counted; run 4 replaced it. The fast gate's own test step measured 17.6 s and 18.5 s in two commit hooks. With `--test-threads 12` (not the gate's configuration): 15.57 s, 15.45 s, 15.15 s.
+
+Test time by kind after (mean of runs 1, 3 and 4): `gotoes-postgres` live tests 41.5 s, other database tests 24.0 s, the kit's suites on stores 22.2 s, `gotoes` 13.3 s, `gotoes-postgres` without a database 11.3 s, `gotoes-server` 6.7 s, the kit's fault tests 4.4 s (17.2 s before), every other crate 14.6 s.
+
+**The goal of about 15 s is not reached** in the gate's configuration: about 18 s, from about 22 s. The run is now bounded by test time over 8 threads (137 s / 8 is about 17 s), with about a second before any test starts (below), and close behind by processor time (52 s / 4 cores is 13 s). What is left of the test time is mostly what the tests prove or work they do (below), so a further large cut needs one of the decisions below.
+
+### For the lead: the gate (not changed; `scripts/` and `.config/` are the lead's)
+
+1. **Test threads.** `test-threads = 12` in `.config/nextest.toml` measured 15.2 s to 15.6 s (above). The processor is then the bound: 52 s busy over 4 cores is 13 s, and the machine was idle about 9 s of 61 s of core time at 12 threads against 19 s at 8. It is a change of the gate's configuration, not of a limit, and FACTORY.md "Tests" records why 8 was chosen.
+2. **The PostgreSQL setup script holds every test back for about a second.** nextest runs a setup script before any test of the run starts, and `scripts/test-postgres` runs `initdb` (0.6 s to 0.9 s, E0's measurement) and `pg_ctl start`: in the first second of every run only the script runs (seen in nextest's JUnit report, whose test start times begin at 0.99 s). A copy of a data directory made once by `initdb` and kept between runs, keyed by the PostgreSQL version, would cost the copy instead; not measured.
+3. **Test priority.** nextest's `priority` in `[[profile.default.overrides]]` runs the tests it names first (tried with a configuration given by `--config-file`, cargo-nextest 0.9.154: 21.8 s to 18.3 s before item 5 above). Item 5 made it unneeded for those tests; it is the fix if a long test that cannot be shortened lands at the end of the order again (nextest runs binaries in name order, so the kit's and the server's run last). Whether 0.9.152, which FACTORY.md names, has it was not checked.
+4. **An unrepeated failure.** One of the five runs with that priority configuration failed one test, at 10.3 s, and its output was not kept; eleven later runs of the whole suite, four of them with that configuration, passed. Whether it was one of this slice's tests is not known.
+
+### Left, and why
+
+1. **`WINDOW`, 300 ms (founder, if wanted).** About 68 tests (about 23 s of test time) wait one window to show that a stream delivers nothing more, and the kit's suites wait their own. 300 ms is Go's `orderingWindow` and the `3 * livePollInterval` of Go's PostgreSQL tests, three of the reader's 100 ms polls. A shorter window proves less against a reader that delivers late, and would make the ported tests weaker than Go's, which this slice may not do. Left as it is.
+2. **The kit's suites run their cases one after another (founder: the kit is public).** 22.2 s of test time on the stores; a PostgreSQL case's set-up (a table, a pool, a start) is about 45 ms, and the stream ordering suite appends 655 events one at a time (1.4 s direct, 2.0 s served). Running a suite's cases at once would change what the public suites do with a user's factory, and Go runs its subtests in order. Not done.
+3. **PostgreSQL's processor time, 19.3 s of the 52 s.** The run opens 2118 sessions, about 4.5 a database test. Server settings were tried for the lead's item 2 (`full_page_writes=off`, `synchronous_commit=off`, `wal_level=minimal`, `max_wal_senders=0`, `autovacuum=off`, with `fsync=off` already set): 19.4 s and 19.6 s, no change, so none is proposed. Fewer sessions would mean tests sharing pools or stores, which these tests do not do (each has a table, store and pool of its own; `PLAN.md`, section 6).
+4. **Processor-bound tests.** The buffer's golden scripts take 1.0 s alone and 2.1 s to 2.2 s in the run, which is the processor shared with seven other tests; writing each step's failure text only on failure was tried and saved nothing, so it was not kept. `gotoes`'s idempotency tables (5.5 s) and the health's generated character ranges (about 3 s) compute what they test.
+5. **`reader_tests::given_a_checkpoint_that_does_not_decode_when_the_reader_loads_it_then_every_live_read_yields_it`** (1.1 s) waits the store's 1 s `WATERMARK_REFRESH` on real time. On a `ManualClock` it would not, if the refresh reads the store's clock; not checked, so not changed. `reader_tests::given_a_read_only_connection_and_a_hole_when_started_then_start_succeeds_and_the_reader_backs_off` sleeps 700 ms of the reader's real 1 s back-off; on a `ManualClock` it could assert the 1 s asked for and wait one window. Each would save under 1 s of test time, about 0.1 s of the run.
+6. **Tests whose waits are what they test.** `served_start_tests`' and `gotoes-server`'s reconnect tests wait for the server's 200 ms connection limit; `recovery_tests` wait a window while the reader waits out its back-off; the watermark read tests insert 20 000 rows.
