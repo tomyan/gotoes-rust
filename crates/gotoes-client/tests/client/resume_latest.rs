@@ -169,25 +169,50 @@ async fn given_a_cut_off_before_any_event_then_the_default_asks_for_the_window()
 // Cut off before any event with `top_up_to_n`: the resume asks for what
 // `latest_n` and `limit` leave from one below the window's first sequence,
 // as `PROTOCOL.md` section 6 says at gotoes-meta `2181ce7` (decision 91),
-// where slice Q1 sent the request again as it was.
+// where slice Q1 sent the request again as it was. From sequence 1 it has
+// no `since_sequence`; a window of fewer than n is topped up to n; the
+// smaller of `latest_n` and `limit` is sent, each the smaller once (cold
+// review finding 8 and the adversary's A7, A8 and A12, slice Q2).
 #[tokio::test(start_paused = true)]
 async fn given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_starts_below_the_window()
 {
-    let server = Server::start(vec![
-        within(&window_of(5, 6), &[], false),
-        resumed(&[5, 6], true),
-    ])
-    .await;
-    let options = latest(2).with_limit(count(4));
-    let mut stream = topped_up(&server, options).await;
-    assert_eq!(read(&mut stream).await.expect("read"), [5, 6]);
-    assert_eq!(
-        sent_options(&server),
-        [
-            json!({"latest_n": 2, "limit": 4}),
-            json!({"since_sequence": 4, "limit": 2})
-        ]
-    );
+    let cases = [
+        (
+            latest(2).with_limit(count(4)),
+            (5, 6),
+            vec![5, 6],
+            json!({"since_sequence": 4, "limit": 2}),
+        ),
+        (latest(5), (1, 2), vec![1, 2, 3, 4, 5], json!({"limit": 5})),
+        (
+            latest(5).with_limit(count(3)),
+            (3, 5),
+            vec![3, 4, 5],
+            json!({"since_sequence": 2, "limit": 3}),
+        ),
+    ];
+    for (options, (first, last), events, resume) in cases {
+        let server = Server::start(vec![
+            within(&window_of(first, last), &[], false),
+            resumed(&events, true),
+        ])
+        .await;
+        let mut stream = topped_up(&server, options.clone()).await;
+        assert_eq!(read(&mut stream).await.expect("read"), events);
+        let mut asked = json!({"latest_n": count_of(&options)});
+        if let Some(limit) = options.limit {
+            asked["limit"] = json!(limit.get());
+        }
+        assert_eq!(sent_options(&server), [asked, resume]);
+    }
+}
+
+/// The `latest_n` of `options`.
+fn count_of(options: &QueryOptions) -> u32 {
+    match options.start {
+        Start::LatestN(n) => n.get(),
+        _ => panic!("a latest_n query"),
+    }
 }
 
 // An empty window is not resumed with `top_up_to_n` either: it has yielded
