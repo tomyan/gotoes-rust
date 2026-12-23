@@ -7,11 +7,13 @@ use super::super::faulty_tests::{Fault, NoSequenceStart};
 use super::super::resolved_start;
 use super::{Plain, Run, failure};
 
-/// Fails unless `run` fails on a store under each of `faults`.
-fn refused_under(faults: &[Fault], run: Run<Plain>) {
+/// Fails unless `run` fails on a store under each of `faults`, with a
+/// failure that names the case `name`.
+fn refused_under(faults: &[Fault], name: &str, run: Run<Plain>) {
     for fault in faults {
         let failure = failure(Plain::new(*fault), run);
-        assert!(failure.is_some(), "the case passed under {fault:?}");
+        let failure = failure.unwrap_or_else(|| panic!("the case passed under {fault:?}"));
+        assert!(failure.contains(&format!("{name}:")), "{failure}");
     }
 }
 
@@ -20,13 +22,17 @@ fn refused_under(faults: &[Fault], run: Run<Plain>) {
 #[test]
 fn latest_n_with_matches_refuses_a_wrong_start() {
     let faults = [Fault::LatestNStartNone, Fault::StartAboveByOne];
-    refused_under(&faults, |f| {
-        Box::pin(resolved_start::latest_n_with_matches(
-            f,
-            Delivery::default(),
-        ))
-    });
-    refused_under(&faults, |f| {
+    refused_under(
+        &faults,
+        "ResolvedStart/Historical/LatestNWithMatches",
+        |f| {
+            Box::pin(resolved_start::latest_n_with_matches(
+                f,
+                Delivery::default(),
+            ))
+        },
+    );
+    refused_under(&faults, "ResolvedStart/Live/LatestNWithMatches", |f| {
         Box::pin(resolved_start::latest_n_with_matches(f, Delivery::Live))
     });
 }
@@ -36,13 +42,17 @@ fn latest_n_with_matches_refuses_a_wrong_start() {
 #[test]
 fn latest_n_without_matches_refuses_a_wrong_start() {
     let faults = [Fault::LatestNStartNone, Fault::StartAboveByOne];
-    refused_under(&faults, |f| {
-        Box::pin(resolved_start::latest_n_without_matches(
-            f,
-            Delivery::default(),
-        ))
-    });
-    refused_under(&faults, |f| {
+    refused_under(
+        &faults,
+        "ResolvedStart/Historical/LatestNWithoutMatches",
+        |f| {
+            Box::pin(resolved_start::latest_n_without_matches(
+                f,
+                Delivery::default(),
+            ))
+        },
+    );
+    refused_under(&faults, "ResolvedStart/Live/LatestNWithoutMatches", |f| {
         Box::pin(resolved_start::latest_n_without_matches(f, Delivery::Live))
     });
 }
@@ -52,10 +62,10 @@ fn latest_n_without_matches_refuses_a_wrong_start() {
 #[test]
 fn start_time_refuses_a_wrong_time() {
     let faults = [Fault::StartTimeAlwaysNone, Fault::StartTimeNeverNone];
-    refused_under(&faults, |f| {
+    refused_under(&faults, "ResolvedStart/Historical/StartTime", |f| {
         Box::pin(resolved_start::start_time(f, Delivery::default()))
     });
-    refused_under(&faults, |f| {
+    refused_under(&faults, "ResolvedStart/Live/StartTime", |f| {
         Box::pin(resolved_start::start_time(f, Delivery::Live))
     });
 }
@@ -68,13 +78,17 @@ fn latest_of_schema_type_refuses_a_wrong_start() {
         Fault::StartAlwaysNone,
         Fault::StartAtOne(NoSequenceStart::LatestOfSchemaType),
     ];
-    refused_under(&faults, |f| {
-        Box::pin(resolved_start::latest_of_schema_type(
-            f,
-            Delivery::default(),
-        ))
-    });
-    refused_under(&faults, |f| {
+    refused_under(
+        &faults,
+        "ResolvedStart/Historical/LatestOfSchemaType",
+        |f| {
+            Box::pin(resolved_start::latest_of_schema_type(
+                f,
+                Delivery::default(),
+            ))
+        },
+    );
+    refused_under(&faults, "ResolvedStart/Live/LatestOfSchemaType", |f| {
         Box::pin(resolved_start::latest_of_schema_type(f, Delivery::Live))
     });
 }
@@ -85,15 +99,32 @@ fn latest_of_schema_type_refuses_a_wrong_start() {
 // the case's 5 s deadline, and the cases above refuse it.
 #[test]
 fn each_reopened_case_refuses_a_wrong_start() {
-    refused_under(&[Fault::StartTimeAlwaysNone], |f| {
-        Box::pin(resolved_start::reopened::reopened_from_an_interval(f))
+    refused_under(
+        &[Fault::StartTimeAlwaysNone],
+        "ResolvedStart/Live/ReopenedFromAnInterval",
+        |f| Box::pin(resolved_start::reopened::reopened_from_an_interval(f)),
+    );
+    refused_under(
+        &[Fault::StartAlwaysNone],
+        "ResolvedStart/Live/ReopenedFromASchemaType",
+        |f| Box::pin(resolved_start::reopened::reopened_from_a_schema_type(f)),
+    );
+    refused_under(
+        &[Fault::LatestNStartNone],
+        "ResolvedStart/Live/ReopenedFromTheLatestN",
+        |f| Box::pin(resolved_start::reopened::reopened_from_the_latest_n(f)),
+    );
+}
+
+// A store that refuses the start fails each case with the refusal, not as a start that did not
+// come.
+#[test]
+fn a_refused_start_fails_with_the_refusal() {
+    let failure = failure(Plain::new(Fault::StartAlwaysRefused), |f| {
+        Box::pin(resolved_start::latest_n_with_matches(f, Delivery::Live))
     });
-    refused_under(&[Fault::StartAlwaysNone], |f| {
-        Box::pin(resolved_start::reopened::reopened_from_a_schema_type(f))
-    });
-    refused_under(&[Fault::LatestNStartNone], |f| {
-        Box::pin(resolved_start::reopened::reopened_from_the_latest_n(f))
-    });
+    let failure = failure.expect("the case failed");
+    assert!(failure.contains("the start refused"), "{failure}");
 }
 
 // The suite keeps the memory store.
