@@ -1,22 +1,43 @@
-Commit: 2b2f3c0b71ee6cf46d929b58a317260b6c3642d3
+Commit: 7bb6341ca64ce93d347a27080352ade97bc282b9
 Verdict: pass
 
-# Slice T23: fidelity review (second round)
+# Slice T23: fidelity review (third round)
 
 Base: c6b0e144274acb236dc3b136835f51401cb33dcd. Go: /home/user/gotoes at d9c89c7.
 
+## Change since the second round (2b2f3c0)
+
+`git diff 2b2f3c0 7bb6341` touches `deadline_tests.rs`, `TIDY.md` (item 5)
+and `reviews/T23/` only. In `deadline_tests.rs` the only code changes are:
+
+- `SNAPSHOT_BOUND` 3 s to 2 s, and `took < SNAPSHOT_BOUND` to
+  `took <= SNAPSHOT_BOUND`;
+- `CLOSE_BOUND` 2 s to 1 s, and both `took < CLOSE_BOUND` to
+  `took <= CLOSE_BOUND`;
+- the comments on the two constants.
+
+`took <= 2s` admits a subset of what `took < 3s` admitted, and
+`took <= 1s` a subset of `took < 2s`, so each of the three tests is
+stricter than at 2b2f3c0 and still stricter than at the base (where it
+asserted only that the case failed). The new bounds equal the waits the
+asserted messages name (`SNAPSHOT_WAIT_BOUND` = 2 s in `appends.rs:24`,
+`CLOSE_WAKE_BOUND` = 1 s in `support.rs:32`); the case-name and reason
+assertions are unchanged. The TIDY.md edit states the new bounds and
+matches the code.
+
 ## Scope
 
-- `git diff c6b0e14 2b2f3c0 --name-only`: every changed file is a test file
+- `git diff c6b0e14 7bb6341 --name-only`: every changed file is a test file
   (`*_tests.rs`), `TIDY.md` or a file under `reviews/`. No library code changed.
 - `cancel_tests.rs` is identical to its base version (`git diff --quiet` passes).
 - Test count unchanged: the sorted multiset of test names (`#[test]` and
   `#[tokio::test]` functions plus `refused!`/`kept!` invocations) is the same
-  at base and head, 2943 names. Three `refused!` tests and one `#[test]` moved
+  at base and at 7bb6341, 2943 names (recomputed for this round). Three `refused!` tests and one `#[test]` moved
   from `fault_tests.rs` to `fault_tests/deadline_tests.rs` under the same
   names. No `#[ignore]` added, no test removed.
 - The five kit tests on the paused clock were run in a scratch worktree at
-  2b2f3c0 (own target directory, then removed): all five pass.
+  7bb6341 (own target directory, under the run lock, then removed): all
+  five pass with the stricter bounds.
 
 ## Go tests behind the changed Rust tests
 
@@ -57,9 +78,9 @@ Notes:
 
 | Test | Base | Head | Status |
 |---|---|---|---|
-| `snapshot_append_refuses_a_lock` | `refused!`: `Fault::SnapshotLocks`, `assert_snapshot_append`, asserts only that it failed | same fault and case; asserts the case's name and reason ("did not return within 2s") and `took < 3s` on the paused clock | stronger |
-| `store_lifecycle_runs_its_close_cases` | `refused!`: `Fault::StreamsOutliveClose`, `assert_store_lifecycle`, asserts only that it failed | same fault and case; asserts the blocked-read case's name and "not woken within 1s", and `took < 2s` | stronger |
-| `blocked_read_refuses_a_stream_that_outlives_the_close` | `refused!`: `Fault::StreamsOutliveClose`, `lifecycle_close::blocked_read_woken`, asserts only that it failed | same fault and case; same message check as above and `took < 2s` | stronger |
+| `snapshot_append_refuses_a_lock` | `refused!`: `Fault::SnapshotLocks`, `assert_snapshot_append`, asserts only that it failed | same fault and case; asserts the case's name and reason ("did not return within 2s") and `took <= 2s` on the paused clock | stronger |
+| `store_lifecycle_runs_its_close_cases` | `refused!`: `Fault::StreamsOutliveClose`, `assert_store_lifecycle`, asserts only that it failed | same fault and case; asserts the blocked-read case's name and "not woken within 1s", and `took <= 1s` | stronger |
+| `blocked_read_refuses_a_stream_that_outlives_the_close` | `refused!`: `Fault::StreamsOutliveClose`, `lifecycle_close::blocked_read_woken`, asserts only that it failed | same fault and case; same message check as above and `took <= 1s` | stronger |
 | `streamed_reports_a_writer_whose_append_never_returns` | `Fault::AppendHangs("stream-event-1")`, `all_stores::streamed`, message prefix, `took < 5s` real time | same fault, case, message prefix and 5 s bound, `took` read on the paused clock | same strength |
 | `live_start_tests::from_now_on_an_empty_store_fails_a_start_that_never_comes_at_its_deadline` | `Fault::StartNeverReturns`, `from_now_on_an_empty_store`, "no start reported within 5s", `took < 8s` real time | same fault, case, message and 8 s bound, `took` on the paused clock | same strength |
 
