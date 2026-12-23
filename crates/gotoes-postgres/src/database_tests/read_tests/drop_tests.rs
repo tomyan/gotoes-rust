@@ -33,18 +33,21 @@ async fn given_reads_blocked_on_a_lock_when_their_deadline_passes_then_they_end_
     let table = ReadTable::new().await;
     let stored = table.append("before").await;
     let holder = lock(&table).await;
-    let by_seq = tokio::time::timeout(WINDOW, table.store.event_by_seq(stored)).await;
-    assert!(by_seq.is_err(), "event_by_seq did not wait on the lock");
-    let wait = tokio::time::timeout(WINDOW, table.store.wait_for_sequence(stored)).await;
-    assert!(wait.is_err(), "wait_for_sequence did not wait on the lock");
     let mut stream = table
         .store
         .query_events(Vec::new(), QueryOptions::default())
         .await;
-    assert!(
-        nothing_within(&mut stream, WINDOW).await,
-        "the query did not wait"
+    // The three reads wait at once, each on a connection of its own from
+    // the store's pool of four, so one window shows that each of them
+    // waited on the lock.
+    let (by_seq, wait, quiet) = tokio::join!(
+        tokio::time::timeout(WINDOW, table.store.event_by_seq(stored)),
+        tokio::time::timeout(WINDOW, table.store.wait_for_sequence(stored)),
+        nothing_within(&mut stream, WINDOW),
     );
+    assert!(by_seq.is_err(), "event_by_seq did not wait on the lock");
+    assert!(wait.is_err(), "wait_for_sequence did not wait on the lock");
+    assert!(quiet, "the query did not wait");
     drop(stream);
     holder
         .batch_execute("COMMIT")

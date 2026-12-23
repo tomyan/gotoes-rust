@@ -77,16 +77,7 @@ const REPORTED: Duration = Duration::from_secs(2);
 /// next run, a minute, which is the longest retry delay too, so that delay
 /// is not counted.
 async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Duration> {
-    let delays: Vec<Duration> = (1..=6)
-        .map(crate::reader_problem::reader_retry_delay)
-        .collect();
-    let asked = || -> Vec<Duration> {
-        clock
-            .requested_sleeps()
-            .into_iter()
-            .filter(|sleep| delays.contains(sleep))
-            .collect()
-    };
+    let asked = || asked_back_offs(clock);
     tokio::time::timeout(BACK_OFF_ASKED, async {
         loop {
             let backs = asked();
@@ -98,6 +89,19 @@ async fn back_offs(clock: &gotoes_testkit::ManualClock, count: usize) -> Vec<Dur
     })
     .await
     .unwrap_or_else(|_| panic!("{count} back-offs asked for; got {:?}", asked()))
+}
+
+/// The back-offs the reader and the listener have asked `clock` for so
+/// far, in the order asked, as [`back_offs`] counts them.
+fn asked_back_offs(clock: &gotoes_testkit::ManualClock) -> Vec<Duration> {
+    let delays: Vec<Duration> = (1..=6)
+        .map(crate::reader_problem::reader_retry_delay)
+        .collect();
+    clock
+        .requested_sleeps()
+        .into_iter()
+        .filter(|sleep| delays.contains(sleep))
+        .collect()
 }
 
 /// Moves `clock` past the reader's `count`th back-off, once the reader has
