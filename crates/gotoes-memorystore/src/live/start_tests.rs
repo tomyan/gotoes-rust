@@ -244,3 +244,67 @@ async fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_syste
     assert_eq!(next_ids(&mut stream, 2).await, ["late-boundary", "tail"]);
     store.close();
 }
+
+/// A clock whose wall time a test sets, and may set back; its instants and
+/// sleeps are the system's.
+#[derive(Clone)]
+struct SetClock(std::sync::Arc<std::sync::Mutex<OffsetDateTime>>);
+
+impl SetClock {
+    fn set(&self, now: OffsetDateTime) {
+        *self.0.lock().expect("the clock") = now;
+    }
+}
+
+impl Clock for SetClock {
+    type Sleep = <gotoes::SystemClock as Clock>::Sleep;
+
+    fn now(&self) -> OffsetDateTime {
+        *self.0.lock().expect("the clock")
+    }
+
+    fn instant(&self) -> std::time::Instant {
+        gotoes::SystemClock.instant()
+    }
+
+    fn sleep(&self, duration: Duration) -> Self::Sleep {
+        gotoes::SystemClock.sleep(duration)
+    }
+}
+
+// New (`reviews/R1/cold.md`, third round): a live stream of the latest n reads on from the
+// start it reports, so an event that had expired when it opened, visible again because the
+// clock went back, is not delivered: with none, fewer than n and exactly n selected
+// (`reviews/R1/adversary.md`, round 3, M1 and M2, here refused).
+#[tokio::test]
+async fn given_the_clock_set_back_then_a_live_latest_n_stream_delivers_nothing_at_or_below_its_start()
+ {
+    let opened = ManualClock::DEFAULT_START;
+    for (latest, kept, start) in [(1, false, 1), (5, true, 1), (1, true, 1)] {
+        let clock = SetClock(std::sync::Arc::new(std::sync::Mutex::new(opened)));
+        let store = MemoryStore::with_clock(clock.clone());
+        store.start().expect("started");
+        append_owned(
+            &store,
+            "expiring",
+            "scope-a",
+            Some(opened + Duration::from_secs(1)),
+        );
+        if kept {
+            append_owned(&store, "kept", "scope-a", None);
+        }
+        clock.set(opened + Duration::from_secs(2));
+        let n = NonZeroU32::new(latest).expect("not zero");
+        let mut stream = live_from(&store, Vec::new(), Start::LatestN(n));
+        let reported = gotoes::QueryStart::start_after(&mut stream).now();
+        assert_eq!(reported, Ok(Seq::try_from(start).ok()), "latest {latest}");
+        clock.set(opened);
+        append_owned(&store, "later", "scope-a", None);
+        let expected: &[&str] = if kept { &["kept", "later"] } else { &["later"] };
+        assert_eq!(
+            next_ids(&mut stream, expected.len()).await,
+            expected,
+            "latest {latest}"
+        );
+    }
+}

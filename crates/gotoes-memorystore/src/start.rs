@@ -23,14 +23,17 @@ pub(crate) struct Starts {
     /// below the boundary of a read with one filter that does not leave the
     /// type out (founder decision 92); for any other start, none.
     pub(crate) reported: Option<Seq>,
-    /// The sequence before a live stream's first event, as Go's cursor
-    /// gives it: the highest sequence for `Now`; for `LatestN(n)`, one
-    /// below the first of the last `n` selected when more than `n` are
-    /// selected, and none when `n` or fewer are (Go's
-    /// `cursorBeforeLatestN`); none for any other start: an `AfterSeq` or
+    /// The sequence before a live stream's first event: the reported start
+    /// for `Now` and `LatestN`, so that no event at or below it is
+    /// delivered, even one that had expired when the stream opened and is
+    /// visible again because the clock went back (`reviews/R1/cold.md`,
+    /// third round); none for any other start: an `AfterSeq` or
     /// `LatestOfSchemaType` stream reads from the first event, and its
-    /// selection refuses every event up to its start. Go:
-    /// `liveStartCursor`, and the cursors of `createFromNowLiveStream` and
+    /// selection refuses every event up to its start. For `LatestN` a
+    /// departure from Go's `cursorBeforeLatestN`, which gives 0 when `n` or
+    /// fewer match and the stored event before the first otherwise, and
+    /// which no stream shows but for that clock. Go: `liveStartCursor`,
+    /// and the cursors of `createFromNowLiveStream` and
     /// `createLatestSchemaLiveStream`.
     pub(crate) position: Option<Seq>,
 }
@@ -42,29 +45,37 @@ pub(crate) fn starts(
     start: &Start,
     now: OffsetDateTime,
 ) -> Starts {
-    let reported = |reported| Starts {
+    match start {
+        Start::AfterSeq(seq) => unread(Some(*seq)),
+        Start::Now => read_from(state.highest),
+        Start::LatestN(_) => {
+            let selected: Vec<&Event> = selection.select(&state.events, now).collect();
+            read_from(
+                latest(selected, start)
+                    .next()
+                    .map_or(state.highest, |first| {
+                        Seq::try_from(first.metadata.seq.get() - 1).ok()
+                    }),
+            )
+        }
+        Start::LatestOfSchemaType(_) => unread(selection.boundary_start()),
+        _ => unread(None),
+    }
+}
+
+/// A start reported at `reported` that a live stream also reads on from.
+const fn read_from(reported: Option<Seq>) -> Starts {
+    Starts {
+        reported,
+        position: reported,
+    }
+}
+
+/// A start reported at `reported` whose live stream reads from the first
+/// event.
+const fn unread(reported: Option<Seq>) -> Starts {
+    Starts {
         reported,
         position: None,
-    };
-    match start {
-        Start::AfterSeq(seq) => reported(Some(*seq)),
-        Start::Now => Starts {
-            reported: state.highest,
-            position: state.highest,
-        },
-        Start::LatestN(n) => {
-            let selected: Vec<&Event> = selection.select(&state.events, now).collect();
-            let more = usize::try_from(n.get()).is_ok_and(|n| selected.len() > n);
-            let Some(first) = latest(selected, start).next() else {
-                return reported(state.highest);
-            };
-            let below = Seq::try_from(first.metadata.seq.get() - 1).ok();
-            Starts {
-                reported: below,
-                position: below.filter(|_| more),
-            }
-        }
-        Start::LatestOfSchemaType(_) => reported(selection.boundary_start()),
-        _ => reported(None),
     }
 }
