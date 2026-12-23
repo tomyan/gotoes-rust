@@ -9,6 +9,8 @@ use gotoes::{ErasureConfig, Seq, StartWindow, WindowEnd};
 use gotoes_protocol::MAX_SEQUENCE;
 use serde_json::value::RawValue;
 
+use super::resend::Asked;
+
 #[cfg(test)]
 mod tests;
 
@@ -130,4 +132,22 @@ fn time(raw: &RawValue) -> Option<time::OffsetDateTime> {
     serde_json::from_str::<ErasureConfig>(&object)
         .ok()?
         .expires_at
+}
+
+/// The `from_time` of a start line's or start frame's `fields`, of a
+/// request that asked `asked`: read only when the request starts at a time
+/// (`MAPPING.md`, slice R1), when it must be present and an RFC 3339 time;
+/// or what is wrong, in the words of a malformed response.
+pub(super) fn read_from_time(
+    fields: Option<&Fields>,
+    asked: Asked,
+) -> Result<Option<time::OffsetDateTime>, &'static str> {
+    if !asked.at_time {
+        return Ok(None);
+    }
+    fields
+        .and_then(|fields| field(fields, "from_time"))
+        .and_then(time)
+        .map(Some)
+        .ok_or("the first start of a query from a time without a from_time that is a time")
 }

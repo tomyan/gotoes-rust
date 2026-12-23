@@ -32,12 +32,14 @@ pub(super) fn start_position(
     }
 }
 
-/// The start a live stream reports, and a historical read too: Go's
-/// cursor. For `AfterSeq`, its
-/// sequence; for `LatestN(n)`, Go's `cursorBeforeLatestN`: the sequence
-/// of the stored event just before the first of the last `n` selected,
-/// `None` when `n` or fewer are selected or that first is the first
-/// stored; for any other start, `position`.
+/// The start a live stream reports, and a historical read too. For
+/// `AfterSeq`, its sequence; for `LatestN(n)`, one below the first of the
+/// last `n` selected, or, when none is selected, the highest sequence
+/// assigned, as `Now` reports it (founder decision 94; Go's
+/// `cursorBeforeLatestN` gives the stored event before the first, and 0
+/// when `n` or fewer are selected); for `LatestOfSchemaType`, one below
+/// the boundary of a read with one filter that does not leave the type out
+/// (founder decision 92); for any other start, `position`.
 pub(crate) fn reported_start(
     state: &State,
     selection: &Selection,
@@ -48,20 +50,15 @@ pub(crate) fn reported_start(
     match start {
         Start::AfterSeq(seq) => Some(*seq),
         Start::LatestN(latest) => {
-            let selected: Vec<usize> = state
-                .events
-                .iter()
-                .enumerate()
-                .filter(|(_, event)| selection.accepts(event, now))
-                .map(|(index, _)| index)
-                .collect();
+            let selected: Vec<&Event> = selection.select(&state.events, now).collect();
             let latest = usize::try_from(latest.get()).unwrap_or(usize::MAX);
-            let first = match selected.len().checked_sub(latest) {
-                Some(first) if first > 0 => selected.get(first)?,
-                _ => return None,
-            };
-            Some(state.events.get(first.checked_sub(1)?)?.metadata.seq)
+            let first = selected.len().saturating_sub(latest);
+            match selected.get(first) {
+                Some(first) => Seq::try_from(first.metadata.seq.get() - 1).ok(),
+                None => state.highest,
+            }
         }
+        Start::LatestOfSchemaType(_) => selection.boundary_start(),
         _ => position,
     }
 }

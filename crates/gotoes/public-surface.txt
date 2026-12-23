@@ -677,6 +677,9 @@ src/query_start.rs: pub trait QueryStart {
 src/query_start.rs: type Error;
 src/query_start.rs: fn start_after(&mut self) -> impl Future<Output = Result<Option<Seq>, Self::Error>> + Send;
 src/query_start.rs: fn window(&mut self) -> impl Future<Output = Result<Option<StartWindow>, Self::Error>> + Send;
+src/query_start.rs: fn start_time(
+src/query_start.rs: &mut self,
+src/query_start.rs: ) -> impl Future<Output = Result<Option<OffsetDateTime>, Self::Error>> + Send;
 src/registry/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/registry/error.rs: #[non_exhaustive]
 src/registry/error.rs: pub struct RegisterError {

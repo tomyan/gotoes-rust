@@ -17,11 +17,12 @@ use crate::seq;
 use crate::support::next_item;
 
 /// The body sent for `filters` and `options`. The start line carries an
-/// empty window, which a query with `latest_n` must have (slice Q2) and
-/// any other query leaves unread.
+/// empty window, which a query with `latest_n` must have (slice Q2), and a
+/// `from_time`, which a query from a time must have (slice R1); any other
+/// query leaves them unread.
 async fn sent(filters: Vec<Filter>, options: QueryOptions) -> Value {
     let server = answering_lines(vec![
-        line(r#"{"start":{"after":0,"window":{"count":0}}}"#),
+        line(r#"{"start":{"after":0,"window":{"count":0},"from_time":"2026-11-29T10:15:30Z"}}"#),
         line(r#"{"done":true}"#),
     ])
     .await;

@@ -7,11 +7,8 @@ use std::sync::Arc;
 use gotoes::{Clock, Seq, Start, StartWindow};
 
 use super::{LiveStream, Resolution, until_closed};
+use crate::started::Started;
 use crate::{ConnectionSource, Error};
-
-/// Where a stream started: the sequence it starts after, and the window
-/// of a `LatestN` query.
-type Started = (Option<Seq>, Option<StartWindow>);
 
 impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
     /// The start and the window of a `LatestN` stream: `Now` and `AfterSeq`
@@ -24,7 +21,7 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
             return Ok(started);
         }
         let after = self.resolve().await?;
-        Ok((after, self.window()))
+        Ok(self.started_after(after))
     }
 
     /// Where the stream started, once that is known: `Now` and `AfterSeq`
@@ -39,12 +36,25 @@ impl<S: ConnectionSource, C: Clock> LiveStream<S, C> {
                 Resolution::Pending => return None,
             },
         };
-        Some((after, self.window()))
+        Some(self.started_after(after))
+    }
+
+    /// Where the stream started, after `after`.
+    fn started_after(&self, after: Option<Seq>) -> Started {
+        let time = match self.table.selection().start {
+            Start::Time(time) => Some(time),
+            _ => None,
+        };
+        Started {
+            after,
+            window: self.window(),
+            time,
+        }
     }
 
     /// The window of a `LatestN` stream whose start is resolved.
     fn window(&self) -> Option<StartWindow> {
-        self.table.started().and_then(|(_, window)| window)
+        self.table.started().and_then(|started| started.window)
     }
 
     /// Resolves the stream's start once the reader is ready, if it has not

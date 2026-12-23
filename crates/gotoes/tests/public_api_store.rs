@@ -86,6 +86,10 @@ impl QueryStart for Items {
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, CarrierStoreError> {
         Err(CarrierStoreError(StoreErrorKind::NotSupported))
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, CarrierStoreError> {
+        Err(CarrierStoreError(StoreErrorKind::NotSupported))
+    }
 }
 
 /// The start a live query of `store` reports, through the bound
@@ -93,6 +97,11 @@ impl QueryStart for Items {
 async fn query_start<S: EventStore>(store: &S) -> Result<Option<Seq>, S::Error> {
     let live = QueryOptions::default().with_delivery(gotoes::Delivery::Live);
     let mut stream = store.query_events(Vec::new(), live).await;
+    let refused = stream.start_time().await.err();
+    assert_eq!(
+        refused.map(|error| error.kind()),
+        Some(StoreErrorKind::NotSupported)
+    );
     stream.start_after().await
 }
 

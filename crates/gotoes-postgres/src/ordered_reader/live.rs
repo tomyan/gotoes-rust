@@ -46,7 +46,8 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     }
 
     /// Resolves the stream's start once: `Now` at `bound`; `LatestN` before
-    /// the n-th latest matching event at or below `bound`;
+    /// the n-th latest matching event at or below `bound`, or at `bound`
+    /// when none matches (founder decision 94);
     /// `LatestOfSchemaType` from the latest event of the type at or below
     /// `bound`, per branch, one query each; any other start where it says.
     /// `bound` is the reader's watermark when the stream opened, `None`
@@ -64,9 +65,17 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
                 self.window = Some(gotoes::StartWindow::Empty);
                 0
             }
-            (Start::LatestN(_) | Start::LatestOfSchemaType(_), Some(bound)) => {
-                self.start_below(bound).await?
+            (Start::LatestN(_), Some(bound)) => {
+                let start = self.start_below(bound).await?;
+                // An empty window starts at the bound, as `Now` does
+                // (founder decision 94): nothing at or below it matches.
+                if self.window == Some(gotoes::StartWindow::Empty) {
+                    bound.get()
+                } else {
+                    start
+                }
             }
+            (Start::LatestOfSchemaType(_), Some(bound)) => self.start_below(bound).await?,
             _ => self.resolve_start().await?,
         };
         self.position = position;

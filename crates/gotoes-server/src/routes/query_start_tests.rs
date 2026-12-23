@@ -56,27 +56,49 @@ fn window(count: u32, first: &Value, last: &Value) -> Value {
     json!({"count": count, "first": first, "last": last})
 }
 
+// Changed (founder decision 92): a start by time writes the time it
+// starts from, and one by the latest event of a schema type the sequence
+// below that event.
 #[tokio::test]
 async fn given_each_start_then_the_start_line_says_where_the_query_starts() {
     let router = three_quotes().await;
     let table = [
-        ("{}", json!(0)),
-        (r#"{"options": {"since_sequence": 2}}"#, json!(2)),
-        (r#"{"options": {"from_now": true}}"#, json!(3)),
+        ("{}", json!({"after": 0})),
+        (r#"{"options": {"since_sequence": 2}}"#, json!({"after": 2})),
+        (r#"{"options": {"from_now": true}}"#, json!({"after": 3})),
         (
             r#"{"options": {"from_time": "2026-01-01T00:00:00Z"}}"#,
-            Value::Null,
+            json!({"after": null, "from_time": "2026-01-01T00:00:00Z"}),
         ),
-        (r#"{"options": {"from_interval_ms": 60000}}"#, Value::Null),
         (
             r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#,
-            Value::Null,
+            json!({"after": 2}),
         ),
     ];
-    for (body, after) in table {
+    for (body, expected) in table {
         let (start, _) = start_and_seqs(&router, body).await;
-        assert_eq!(start, json!({"start": {"after": after}}), "{body}");
+        assert_eq!(start, json!({"start": expected}), "{body}");
     }
+}
+
+// New (founder decision 92): a start by interval writes the store's
+// clock, when the query was made, less the interval.
+#[tokio::test]
+async fn given_a_start_by_interval_then_the_start_line_has_the_time_it_starts_from() {
+    let router = three_quotes().await;
+    let minute = time::Duration::minutes(1);
+    let earliest = time::OffsetDateTime::now_utc() - minute;
+    let body = r#"{"options": {"from_interval_ms": 60000}}"#;
+    let (start, _) = start_and_seqs(&router, body).await;
+    let latest = time::OffsetDateTime::now_utc() - minute;
+    assert_eq!(start["start"]["after"], Value::Null);
+    let text = start["start"]["from_time"].as_str().expect("a from_time");
+    let from = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .expect("an RFC 3339 time");
+    assert!(
+        earliest <= from && from <= latest,
+        "{from} from {earliest} to {latest}"
+    );
 }
 
 #[tokio::test]
@@ -123,6 +145,8 @@ async fn given_latest_n_then_the_start_line_carries_the_window_of_what_is_sent()
     }
 }
 
+// Changed (founder decision 94): with none matching, the start is the
+// highest sequence, as `from_now` writes it.
 #[tokio::test]
 async fn given_latest_n_and_no_event_matching_then_the_window_is_empty() {
     let router = three_quotes().await;
@@ -130,7 +154,7 @@ async fn given_latest_n_and_no_event_matching_then_the_window_is_empty() {
     let (start, sent) = start_and_seqs(&router, none).await;
     assert_eq!(
         start,
-        json!({"start": {"after": 0, "window": {"count": 0}}})
+        json!({"start": {"after": 3, "window": {"count": 0}}})
     );
     assert!(sent.is_empty());
 }
@@ -295,7 +319,8 @@ async fn given_a_filter_map_that_fails_within_the_window_then_it_is_the_error_re
     );
 }
 
-// A start by time, by interval or by schema type writes `after` null,
+// A start by time, by interval, or by schema type with filters that one
+// sequence cannot resume (founder decision 92), writes `after` null,
 // whatever the store reports (adversary, slice Q2, V11; the stream
 // route's start frame has the same rule).
 #[tokio::test]
@@ -308,7 +333,9 @@ async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whateve
     for options in [
         r#"{"from_time": "2026-01-01T00:00:00Z"}"#,
         r#"{"from_interval_ms": 60000}"#,
-        r#"{"from_latest_schema_type": "quote_received_v1"}"#,
+        r#"{"from_latest_schema_type": "quote_received_v1"}, "filters": [{}, {}]"#,
+        r#"{"from_latest_schema_type": "quote_received_v1"},
+            "filters": [{"schema_types": ["quote_withdrawn_v1"]}]"#,
     ] {
         let router = starting(vec![Ok(stream_event(1))], starts);
         let body = format!(r#"{{"options": {options}}}"#);

@@ -14,6 +14,9 @@ use crate::visibility::{ReadRange, within};
 /// filter, which accepts every event.
 pub(crate) struct LatestSchemaBoundaries {
     branches: Vec<(Filter, Option<Seq>)>,
+    /// One filter, whose schema types are empty or hold the type: a read
+    /// after one below its boundary selects what this one selects.
+    resumable: bool,
 }
 
 impl LatestSchemaBoundaries {
@@ -30,6 +33,13 @@ impl LatestSchemaBoundaries {
             vec![Filter::default()]
         } else {
             filters.to_vec()
+        };
+        let resumable = match branches.as_slice() {
+            [only] => {
+                only.schema_types.is_empty()
+                    || only.schema_types.iter().any(|held| held == schema_type)
+            }
+            _ => false,
         };
         let branches = branches
             .into_iter()
@@ -49,7 +59,24 @@ impl LatestSchemaBoundaries {
                 (branch, boundary)
             })
             .collect();
-        Self { branches }
+        Self {
+            branches,
+            resumable,
+        }
+    }
+
+    /// One below the boundary of a read with one filter whose schema
+    /// types are empty or hold the type, after which a read selects what
+    /// this one selects (founder decision 92): `None` when it has no
+    /// boundary, and it selects from the first event, or the boundary is
+    /// the first sequence. `None` for any other read, which no one sequence
+    /// reproduces (`TIDY.md` "2026-12-23, slice R1" item 1).
+    pub(crate) fn start_after(&self) -> Option<Seq> {
+        let [(_, boundary)] = self.branches.as_slice() else {
+            return None;
+        };
+        let boundary = boundary.filter(|_| self.resumable)?;
+        Seq::try_from(boundary.get() - 1).ok()
     }
 
     /// Whether `event`, visible and within the read's `to_seq`, is

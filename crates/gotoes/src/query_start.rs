@@ -9,6 +9,8 @@
 
 use std::future::Future;
 
+use time::OffsetDateTime;
+
 use crate::{Seq, StartWindow};
 
 /// A query's stream that reports the sequence it starts after and, for a
@@ -76,4 +78,23 @@ pub trait QueryStart {
     ///
     /// As [`start_after`](Self::start_after)'s.
     fn window(&mut self) -> impl Future<Output = Result<Option<StartWindow>, Self::Error>> + Send;
+
+    /// The time a stream that starts at a time starts from: for
+    /// [`Start::Time`](crate::Start::Time), the time the store compares
+    /// with, rounded as the store rounds it; for
+    /// [`Start::Interval`](crate::Start::Interval), the time the store
+    /// resolved it to when the query was made; `None` for any other start.
+    /// Every event the stream delivers was created at or after it, and a
+    /// query that starts at that time selects what the stream selects
+    /// (founder decision 92). Every call that succeeds gives the same time.
+    ///
+    /// The start is resolved first, as [`start_after`](Self::start_after)
+    /// resolves it, and dropping the future loses nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](Self::start_after)'s.
+    fn start_time(
+        &mut self,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, Self::Error>> + Send;
 }

@@ -85,7 +85,7 @@ impl Historical {
                 // The opening's attempts do not count against a resume.
                 historical.interrupted = None;
                 historical.delay = FIRST_WAIT;
-                historical.resend.set_window(started.window);
+                historical.resend.set_started(&started);
                 (Reader::Historical(Box::new(historical)), Ok(started))
             }
             Err(error) => (Reader::Failed(error.clone()), Err(error)),

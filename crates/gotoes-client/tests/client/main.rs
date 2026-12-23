@@ -57,6 +57,8 @@ mod read;
 #[cfg(test)]
 mod reserved_key;
 #[cfg(test)]
+mod resolved_start;
+#[cfg(test)]
 mod resume;
 #[cfg(test)]
 mod resume_latest;

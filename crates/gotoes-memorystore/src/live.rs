@@ -113,6 +113,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let started = Started {
             after: start,
             window,
+            time: crate::query::time_of(&options.start),
         };
         let read = LiveRead {
             shared: Arc::clone(shared),

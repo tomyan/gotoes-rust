@@ -27,23 +27,35 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         self.refuse_uncommitted().await?;
         self.resolve_boundaries().await?;
+        self.load_watermark().await?;
+        let start = self.position_of_start().await?;
+        self.end_at_window();
+        self.position = start;
+        self.started_after = self.reported(start).await?;
+        self.anchored = start <= self.watermark;
+        self.watermark = start.max(self.watermark);
+        self.started = true;
+        Ok(())
+    }
+
+    /// The position the read starts after: `latest_n_start` for a
+    /// `LatestN` read, `resolve_start` for any other.
+    async fn position_of_start(&mut self) -> Result<i64, Error> {
+        if matches!(self.selection.start, Start::LatestN(_)) {
+            self.latest_n_start().await
+        } else {
+            self.resolve_start().await
+        }
+    }
+
+    /// Sets the watermark to the persisted one, or 0 when none is.
+    async fn load_watermark(&mut self) -> Result<(), Error> {
         let store = &self.store;
         let persisted = store
             .persisted_watermark_value(&|| store.timestamp())
             .await
             .map_err(|error| Error::Read(ReadError::new(ReadFailure::WatermarkLoad(error))))?;
         self.watermark = persisted.map_or(0, gotoes::Seq::get);
-        let start = if matches!(self.selection.start, Start::LatestN(_)) {
-            self.latest_n_start().await?
-        } else {
-            self.resolve_start().await?
-        };
-        self.end_at_window();
-        self.position = start;
-        self.started_after = start;
-        self.anchored = start <= self.watermark;
-        self.watermark = start.max(self.watermark);
-        self.started = true;
         Ok(())
     }
 
@@ -63,6 +75,19 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         self.window = Some(StartWindow::Empty);
         Ok(0)
+    }
+
+    /// The start a read whose position starts after `start` reports:
+    /// `start`, but for an empty `LatestN` window the highest sequence the
+    /// table has assigned, as a historical `Now` read reports it (founder
+    /// decision 94). The read's position stays at `start`: the read ends
+    /// at once.
+    async fn reported(&self, start: i64) -> Result<i64, Error> {
+        if self.window != Some(StartWindow::Empty) {
+            return Ok(start);
+        }
+        let highest = self.store.highest_assigned().await?;
+        Ok(highest.map_or(0, Seq::get))
     }
 
     /// Refuses a read with `at_least` above every sequence the table has
@@ -122,7 +147,9 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
 
     /// The position the read starts after: the sequence of `AfterSeq`, the
     /// one before the first of the latest N matching events for `LatestN`,
-    /// whose window it keeps, or 0. Go: `resolveStart`.
+    /// whose window it keeps, `boundary_start` for `LatestOfSchemaType`
+    /// (founder decision 92; Go starts at 0), or 0.
+    /// Go: `resolveStart`.
     pub(super) async fn resolve_start(&mut self) -> Result<i64, Error> {
         match self.selection.start {
             Start::AfterSeq(seq) => Ok(seq.get()),
@@ -142,7 +169,32 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
                 self.window = Some(window);
                 Ok(start)
             }
+            Start::LatestOfSchemaType(_) => Ok(self.boundary_start()),
             _ => Ok(0),
+        }
+    }
+
+    /// The start of a `LatestOfSchemaType` read with one filter whose
+    /// schema types are empty or hold the type: one below its boundary,
+    /// below which it selects no event and after which a read selects what
+    /// this one selects (founder decision 92); 0 when it has no boundary,
+    /// and for any other read, which no one sequence reproduces (`TIDY.md`
+    /// "2026-12-23, slice R1" item 1).
+    fn boundary_start(&self) -> i64 {
+        let Start::LatestOfSchemaType(schema_type) = &self.selection.start else {
+            return 0;
+        };
+        let resumable = match self.selection.filters.as_slice() {
+            [] => true,
+            [only] => {
+                only.schema_types.is_empty()
+                    || only.schema_types.iter().any(|held| held == schema_type)
+            }
+            _ => false,
+        };
+        match self.selection.boundaries.as_deref() {
+            Some([Some(boundary)]) if resumable => boundary.get() - 1,
+            _ => 0,
         }
     }
 }

@@ -32,6 +32,8 @@ pub(super) struct Starts {
     pub(super) window: Option<gotoes::StartWindow>,
     pub(super) after_refused: Option<StoreErrorKind>,
     pub(super) window_refused: Option<StoreErrorKind>,
+    pub(super) time: Option<time::OffsetDateTime>,
+    pub(super) time_refused: Option<StoreErrorKind>,
 }
 
 pub(super) struct Items(
@@ -61,6 +63,16 @@ impl gotoes::QueryStart for Items {
                 ..Refused::default()
             }),
             None => Ok(self.1.window),
+        }
+    }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Refused> {
+        match self.1.time_refused {
+            Some(kind) => Err(Refused {
+                kind: Some(kind),
+                ..Refused::default()
+            }),
+            None => Ok(self.1.time),
         }
     }
 }

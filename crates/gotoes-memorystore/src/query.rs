@@ -56,6 +56,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
             let started = Started {
                 after: state.highest,
                 window: None,
+                time: None,
             };
             return Ok((Vec::new(), started));
         }
@@ -83,6 +84,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let started = Started {
             after: reported_start(&state, &selection, &options.start, now, None),
             window: matches!(options.start, Start::LatestN(_)).then(|| window_of(&events)),
+            time: time_of(&options.start),
         };
         Ok((events, started))
     }
@@ -97,6 +99,15 @@ impl<C: Clock + 'static> MemoryStore<C> {
             .filter(|event| !expired(event, now))
             .cloned()
             .ok_or(Error::EventNotFound(EventNotFound::new(seq)))
+    }
+}
+
+/// The time a resolved start starts from: a `Time` start's, which an
+/// `Interval` start has become; `None` for any other start.
+pub(crate) const fn time_of(start: &Start) -> Option<OffsetDateTime> {
+    match start {
+        Start::Time(time) => Some(*time),
+        _ => None,
     }
 }
 

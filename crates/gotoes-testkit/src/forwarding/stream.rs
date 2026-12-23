@@ -105,6 +105,13 @@ where
             Inner::Refused(error) => Err(error()),
         }
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, E> {
+        match &mut self.inner {
+            Inner::Forwarding(stream) => stream.start_time().await,
+            Inner::Refused(error) => Err(error()),
+        }
+    }
 }
 
 impl<St: fmt::Debug, E> fmt::Debug for ForwardedStream<St, E> {

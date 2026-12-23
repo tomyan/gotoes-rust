@@ -2,6 +2,7 @@
 //! `MAPPING.md`, slices B6 and Q2).
 
 use gotoes::{QueryStart, Seq, StartWindow};
+use time::OffsetDateTime;
 
 use super::QueryStream;
 use crate::Error;
@@ -17,6 +18,11 @@ pub(crate) struct Started {
     pub(super) after: Option<Seq>,
     /// The window of a `latest_n` query.
     pub(super) window: Option<StartWindow>,
+    /// The `from_time` of a query that starts at a time.
+    pub(super) time: Option<OffsetDateTime>,
+    /// Whether the start was a sequence: `after` an integer, or the `id`
+    /// not empty.
+    pub(super) at_sequence: bool,
 }
 
 impl QueryStart for QueryStream {
@@ -52,5 +58,18 @@ impl QueryStart for QueryStream {
     /// As [`start_after`](Self::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
         self.start.clone().map(|started| started.window)
+    }
+
+    /// The time a `from_time` or `from_interval_ms` query starts from: the
+    /// `from_time` of its first response's start line, or of its first
+    /// start frame, the time the server's store compares with (founder
+    /// decision 92); `None` for any other start. A resume or a reconnect
+    /// does not change it. The future completes when first polled.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](Self::start_after)'s.
+    async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
+        self.start.clone().map(|started| started.time)
     }
 }

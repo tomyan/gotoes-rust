@@ -77,6 +77,16 @@ impl Selection {
         }
     }
 
+    /// The start of a `LatestOfSchemaType` selection
+    /// ([`LatestSchemaBoundaries::start_after`]); `None` for any other
+    /// start.
+    pub(crate) fn boundary_start(&self) -> Option<Seq> {
+        match &self.rule {
+            Rule::Boundaries(boundaries) => boundaries.start_after(),
+            _ => None,
+        }
+    }
+
     /// Whether `event` is selected at `now`.
     pub(crate) fn accepts(&self, event: &Event, now: OffsetDateTime) -> bool {
         let range = ReadRange {

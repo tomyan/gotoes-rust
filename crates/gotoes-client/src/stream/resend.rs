@@ -9,15 +9,18 @@ use std::num::NonZeroU32;
 use bytes::Bytes;
 use gotoes::{Filter, QueryOptions, Seq, Start, StartWindow};
 
+use super::Started;
 use crate::query::{Route, route};
 use crate::{Error, RetryStrategy, UnsupportedQuery, UnsupportedReason};
 
 /// What a request asked for that the response's start line is checked
-/// against (`MAPPING.md`, slice Q2): its `latest_n` and its `limit`.
+/// against (`MAPPING.md`, slices Q2 and R1): its `latest_n`, its `limit`,
+/// and whether it starts at a time, whose start carries `from_time`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Asked {
     pub(super) latest_n: Option<NonZeroU32>,
     pub(super) limit: Option<NonZeroU32>,
+    pub(super) at_time: bool,
 }
 
 impl Asked {
@@ -29,6 +32,7 @@ impl Asked {
                 _ => None,
             },
             limit: options.limit,
+            at_time: matches!(options.start, Start::Time(_) | Start::Interval(_)),
         }
     }
 }
@@ -68,9 +72,22 @@ impl Resend {
         Asked::of(&self.options)
     }
 
-    /// Records the window of the first response.
-    pub(super) const fn set_window(&mut self, window: Option<StartWindow>) {
-        self.window = window;
+    /// Records where the first response started: its window, and the
+    /// start every request sent after takes (founder decision 92): for a
+    /// query from a time or an interval, its `from_time`; for a query from
+    /// the latest event of a schema type that the server started at a
+    /// sequence, after that sequence (from the first event for 0).
+    pub(super) fn set_started(&mut self, started: &Started) {
+        self.window = started.window;
+        match (&self.options.start, started.time) {
+            (Start::Time(_) | Start::Interval(_), Some(time)) => {
+                self.options.start = Start::Time(time);
+            }
+            (Start::LatestOfSchemaType(_), _) if started.at_sequence => {
+                self.options.start = started.after.map_or(Start::Beginning, Start::AfterSeq);
+            }
+            _ => {}
+        }
     }
 
     /// The window a cut-off historical query is resumed within: the first

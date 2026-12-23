@@ -106,6 +106,13 @@ impl QueryStart for Items {
             existing: None,
         })
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, QuoteStoreError> {
+        Err(QuoteStoreError {
+            kind: StoreErrorKind::NotSupported,
+            existing: None,
+        })
+    }
 }
 
 /// A store over a vector: enough of one to show the traits' bounds hold.

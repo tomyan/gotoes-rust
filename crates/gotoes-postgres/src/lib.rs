@@ -73,6 +73,7 @@ mod schema;
 mod schema_check;
 mod send;
 mod shared_reader;
+mod started;
 mod statement_cache;
 mod store;
 mod store_stream;

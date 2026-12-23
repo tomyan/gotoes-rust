@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 use deadpool_postgres::Pool;
 use futures_core::{FusedStream, Stream};
 use gotoes::{Clock, QueryStart, Seq, StartWindow, StreamEvent, SystemClock};
+use time::OffsetDateTime;
 
 use crate::{Error, StoreStream};
 
@@ -69,16 +70,21 @@ impl<C: Clock + 'static> QueryStart for QueryStream<C> {
     /// watermark; Go's `fixOpenBound`), `None` when it covers no sequence;
     /// for `AfterSeq`, its sequence. Both are given at once. For
     /// `LatestN(n)`, one below the first of the at most `n` latest
-    /// matching events at or below that bound and the query's `to_seq`,
-    /// `None` when none match or the first is sequence 1; for any other
-    /// start, `None`. Those wait, as the first poll does, for the shared
+    /// matching events at or below that bound and the query's `to_seq`
+    /// (`None` when the first is sequence 1), and that bound when none
+    /// match, as `Now` reports it (founder decision 94); for
+    /// `LatestOfSchemaType` with one filter whose schema types are empty
+    /// or hold the type, one below its boundary, `None` when it has none
+    /// (founder decision 92); for any other start, `None`. Those wait, as the first poll does, for the shared
     /// reader to be ready, and make the start's queries; the wait has no
     /// deadline of its own, as a poll's has none. A read in progress is
     /// finished first and its item kept for the next poll. A historical
     /// read: the position its start resolves (Go's `resolveStart`), by the
     /// same rules, its checks made first as its first poll makes them;
     /// for `Now`, the highest sequence the table had assigned when the
-    /// query was made, though the read yields nothing. A batch being read
+    /// query was made, though the read yields nothing, and for a `LatestN`
+    /// read that matches nothing, the highest it has assigned when the
+    /// start is resolved. A batch being read
     /// is finished first and kept.
     ///
     /// # Errors
@@ -104,6 +110,19 @@ impl<C: Clock + 'static> QueryStart for QueryStream<C> {
     /// As [`start_after`](QueryStart::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
         self.core.window().await
+    }
+
+    /// The time a `Time` or `Interval` query starts from: the `Interval`
+    /// resolved at the store clock's time when the query was made, and
+    /// either rounded to the microsecond, as the read compares it (Go's
+    /// `roundFromTime`); `None` for any other start. A query that starts
+    /// at that time selects what this stream selects.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](QueryStart::start_after)'s.
+    async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
+        self.core.start_time().await
     }
 }
 
