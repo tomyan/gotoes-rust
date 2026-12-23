@@ -204,4 +204,4 @@ We are not asking Go to change anything in particular. Where a section ends with
 
 - **Go:** has no start record on a historical query, and a live stream's resolved start is not exposed (finding 3 of `PROTOCOL.md` section 12). `LatestN` selects its set when the query starts, but nothing reports it.
 - **Why it is open:** the Rust port departs: a historical response opens with a start line, and with `latest_n` the start line and the live start frame carry the window (count, and first and last sequence and time). A cut-off historical `latest_n` query resumes to the window's last sequence. Does Go want them?
-- **Rust:** has both (`PLAN.md` decision 90; `PROTOCOL.md` section 12, Q2).
+- **Rust:** has both (`PLAN.md` decisions 90 and 91; `PROTOCOL.md` section 12, Q2). The PostgreSQL store's historical `LatestN` read also departs from Go's `postgresstore`: it selects the latest n at or below the contiguous watermark, after advancing the watermark up to `to_sequence` over what is visible, and ends at the last of them, where Go reads on into events appended during the read.
