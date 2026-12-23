@@ -23,16 +23,15 @@ use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, Strea
 use time::OffsetDateTime;
 
 use crate::selection::Selection;
+use crate::start::{reported_start, start_position};
 use crate::store::Shared;
 use crate::stream::Started;
 use crate::visibility::ReadRange;
 use crate::window::live_window;
 use crate::{Error, MemoryStore, QueryStream};
-use cursor::{reported_start, start_position};
 
 #[cfg(test)]
 mod contract_tests;
-pub(crate) mod cursor;
 #[cfg(test)]
 mod race_tests;
 #[cfg(test)]
@@ -69,8 +68,9 @@ pub(crate) struct LiveRead<C> {
     /// The highest sequence assigned when the stream was made: an event
     /// above it is online.
     opened_at: Option<Seq>,
-    /// The sequence the stream reports it starts after: Go's cursor, which
-    /// for an `AfterSeq` or `LatestN` start is not the position.
+    /// The sequence the stream reports it starts after
+    /// (`crate::start::reported_start`), which for an `AfterSeq` or
+    /// `LatestOfSchemaType` start is not the position.
     start: Option<Seq>,
     /// How many more events the stream yields before it ends, under the
     /// query's limit; `None` for no limit.
@@ -101,8 +101,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
             Ok(selection) => selection,
             Err(refusal) => return QueryStream::refused(refusal),
         };
-        let position = start_position(&state, &selection, &options.start, now);
-        let start = reported_start(&state, &selection, &options.start, now, position);
+        let start = reported_start(&state, &selection, &options.start, now);
+        let position = start_position(&options.start, start);
         let window = live_window(&state, &selection, options, now);
         let subscription = Arc::new(Subscription {
             selection,
