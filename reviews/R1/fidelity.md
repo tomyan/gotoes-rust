@@ -1,5 +1,29 @@
-Commit: 3d2a5a29ea7085595268eb5840dc988891659eb7
+Commit: a54d94379e9a801d3b94f431c0baf18f6218e76d
 Verdict: pass
+Seventh confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 3d2a5a2 a54d943`, against the Go checkout at `d9c89c7`. The previous pass passed at `3d2a5a2`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
+
+## What changed since `3d2a5a2` (this pass)
+
+`git diff --stat 3d2a5a2 a54d943` lists two commits: `dfb4e98` (docs: the seventh-round reviews, `reviews/R1/` only) and `a54d943` (`slice(R1):`). Outside `reviews/` and `TIDY.md`, `a54d943` changes three testkit files and nothing else. `MAPPING.md` did not change. No Go-derived test is touched.
+
+- `contract/resolved_start.rs`, case `start_time`:
+  - The earlier time was `ManualClock::DEFAULT_START - Duration::from_hours(1)`. It is now the literal `2026-12-03 8:30 UTC`. `DEFAULT_START` is `2026-12-03 09:30 UTC` (`clock.rs:75`), so the value is the same. The case's clock is still `ManualClock::default()`. The five `(start, expected)` pairs and their `assert_eq!` are unchanged.
+  - The interval's upper bound was `Clock::now(&clock) + made.elapsed() - ten_minutes`. It is now `earliest + made.elapsed()`, where `earliest = Clock::now(&clock) - ten_minutes`. `ManualClock::now` is `start + elapsed`, and `elapsed` changes only when the clock is advanced (`clock.rs:182-185`). Nothing advances the clock between the two readings, so both are the same instant and the bound is the same value. The lower bound, the 1 microsecond tolerance on each side and the `expect` on the time are unchanged. The assertion is no looser.
+- `contract/resolved_start/reopened.rs`: `each_case` goes from `pub(super)` to `pub(in crate::contract)`, so the fault tests can call it. This changes only its visibility inside the testkit crate. Its body, which runs the three reopened cases, is unchanged.
+- `contract/fault_tests/resolved_start_tests.rs`: two new tests, both using the existing `refused!` macro, which asserts that the run fails (`fault_tests.rs:86-97`):
+  - `resolved_start_runs_its_cases`: `resolved_start::resolved_start` must fail on a store under `Fault::LatestNStartNone`. The suite runs `latest_n_with_matches` first, and `latest_n_with_matches_refuses_a_wrong_start` already shows that this case refuses that fault. The test fails if the suite runs none of its cases.
+  - `reopened_runs_each_case`: `reopened::each_case` must fail under `Fault::StartTimeAlwaysNone`. It runs `reopened_from_an_interval` first, and `each_reopened_case_refuses_a_wrong_start` already shows that this case refuses that fault. The test fails if the runner runs none of its cases.
+
+  These tests check the kit's own runners, not store behaviour. They assert nothing new about a store beyond what the existing fault tests assert, which rest on `MAPPING.md` rows 237, 255 and 265 (decision 92), as earlier passes note. Go has no counterpart, because Go reports no resolved start (GO-FINDINGS 30 and 31). `resolved_start_keeps_the_memory_store` (a `kept!` test) is still there and unchanged.
+
+No test was removed. No assertion was removed or loosened. As instructed, I did not rerun the suite: the changed lines give the same values or add tests, and nothing in them called for a run.
+
+## Verdict for this pass
+
+No Go-derived test was removed or weakened. The `start_time` case asserts the same values with the same bounds. The two new tests check that the kit's runners run their cases, and they assert no store behaviour that a `MAPPING.md` row or Go source does not support. Pass.
+
+## Previous pass (at `3d2a5a2`)
+
 Sixth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 6a83504 6051a12`, against the Go checkout at `d9c89c7`. The previous pass passed at `6a83504`; its text follows this section unchanged except for its first two lines, which this section's replace. The mapping of Go tests to Rust tests below is unchanged. The reviewed tree is unchanged: the commit I reviewed as `6051a12` was rewritten as `3d2a5a2` with the same tree (`f5de0ef`) and the same parent (`6f9ea81`), and `git diff 6051a12 3d2a5a2` is empty. The push refused it as a `test:` commit, because it also adds `mod start_time_tests;` to `forwarding.rs`, a file that is not a test file, so only its subject and message changed, to a `slice(R1):` commit.
 
 ## What changed since `6a83504` (this pass)

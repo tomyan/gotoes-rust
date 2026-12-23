@@ -1,7 +1,233 @@
-Commit: 3d2a5a29ea7085595268eb5840dc988891659eb7
+Commit: a54d94379e9a801d3b94f431c0baf18f6218e76d
 Verdict: capped
 
-# Test-adversary review, slice R1, round 7 (confirm pass; the cap applies)
+# Test-adversary review, slice R1, round 8 (confirm pass; the cap applies)
+
+Reviewed `git diff 3d2a5a2 a54d943 -- crates`. It changes testkit code
+only: two fault tests in `contract/fault_tests/resolved_start_tests.rs`,
+`resolved_start_runs_its_cases` (`Fault::LatestNStartNone`, on
+`resolved_start::resolved_start`) and `reopened_runs_each_case`
+(`Fault::StartTimeAlwaysNone`, on `resolved_start::reopened::each_case`,
+now `pub(in crate::contract)`); and in the kit's `start_time` case the
+earlier time is the literal `2026-12-03 8:30 UTC` and the interval's time
+is bounded above by `earliest + made.elapsed()`. No library code changed,
+so E (round 5) stands, and V5 and V6 (round 7) stand: no test was added
+for either.
+
+Worked in a detached worktree of a54d943 under the scratch directory,
+with its own target directory, `CARGO_BUILD_JOBS=2`, every command under
+`timeout`. Baseline: `cargo nextest run -p gotoes-testkit --no-fail-fast`,
+291 passed. Each attempt was applied alone, run with that command, and
+reverted. The survivors only take checks away or widen a bound, so none
+can fail a workspace test that passes at baseline; to confirm this, two
+workspace runs were made (`cargo nextest run --workspace --no-fail-fast`):
+one with A5, A6, A8, B2 and C1 applied together, and one with A9 alone.
+Both had 3035 passed. The worktree and its target directory are removed.
+
+Result: the new tests refuse what they target, a runner that runs nothing
+(A1, A2), and `reopened_runs_each_case` refuses an `each_case` without
+its interval case (A7). They do not refuse a runner that leaves out
+some cases. Each runner test checks only that the runner fails under
+one fault, and it fails as soon as any one case it still runs refuses
+that fault. The kit's other suites have a "runs each case" test that
+checks the failure names the case (`query_start_runs_each_case`,
+`all_stores_runs_each_case`, `window_tests::the_suite_runs_each_delivery`);
+these runners do not. Further, `assert_query_start` can drop its call to
+`resolved_start` (A9) and every test still passes, so neither the memory
+store nor PostgreSQL would run any resolved-start case. In the `start_time` case, the
+earlier time set to the case's clock (B2) or the upper bound widened (C1,
+C2) passes; each lets through a store with a plausible fault. With E,
+V5 and V6 still open, the cap applies and the verdict is `capped`. The
+survivors are added to "Entries for TIDY.md" at the end.
+
+`resolved_start.rs` is `crates/gotoes-testkit/src/contract/resolved_start.rs`,
+`reopened.rs` is `crates/gotoes-testkit/src/contract/resolved_start/reopened.rs`,
+`query_start.rs` is `crates/gotoes-testkit/src/contract/query_start.rs`.
+The tests named are in `gotoes-testkit`'s `contract::fault_tests`.
+
+### Wrong implementations that were caught
+
+| | Wrong version | Refused by |
+|---|---|---|
+| A1 | `resolved_start` body replaced by `let _ = factory;` | `resolved_start_tests::resolved_start_runs_its_cases` |
+| A2 | `each_case` body replaced by `let _ = factory;` | `resolved_start_tests::reopened_runs_each_case` |
+| A7 | `each_case` without `reopened_from_an_interval` | `resolved_start_tests::reopened_runs_each_case` |
+| C3 | `earliest` lowered by a further ten minutes (`now - ten_minutes - ten_minutes`) | five tests, among them `resolved_start_tests::resolved_start_keeps_the_memory_store` and `memory_store::the_memory_store_keeps_the_query_start_contract` (the upper bound, `earliest + elapsed`, falls below the memory store's time) |
+
+### Wrong implementations that passed
+
+291 passed in `gotoes-testkit` for each one; no test caught any.
+
+#### A3, A4, A6, A11. `resolved_start` leaves out cases (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (A6; A11 is the same with latest_n_with_matches)
+     for delivery in [Delivery::default(), Delivery::Live] {
+         latest_n_with_matches(factory, delivery).await;
+         latest_n_without_matches(factory, delivery).await;
+-        start_time(factory, delivery).await;
+         latest_of_schema_type(factory, delivery).await;
+     }
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (A4)
+-    reopened::each_case(factory).await;
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (A3)
+-    for delivery in [Delivery::default(), Delivery::Live] {
+-        latest_n_with_matches(factory, delivery).await;
+-        latest_n_without_matches(factory, delivery).await;
+-        start_time(factory, delivery).await;
+-        latest_of_schema_type(factory, delivery).await;
+-    }
+     reopened::each_case(factory).await;
+```
+
+`resolved_start_runs_its_cases` uses `Fault::LatestNStartNone`, which
+`latest_n_with_matches`, `latest_n_without_matches` and
+`reopened_from_the_latest_n` all refuse, so it passes while any one of
+them is still run. Under A6 a store that reports a wrong start time, or
+none, passes the kit's `assert_query_start` on every delivery (the
+reopened interval case would catch `StartTimeAlwaysNone`, but not a
+store that reports a wrong time that still delivers the same events).
+Leaving a new case out of its runner is a mistake an author makes
+without intent, and it lets a broken store pass the kit, so I class
+these (a). A3, the whole loop deleted, is a larger edit, but it needs no
+intent either and the same test refuses it.
+
+Test needed: `resolved_start_runs_each_case`, built like
+`query_start_runs_each_case`: under each fault, the failure of
+`resolved_start::resolved_start` starts with
+`contract case failed: <case>: `. A probe at a54d943 shows faults that
+exist give three of the cases first: `LatestNStartNone`,
+`ResolvedStart/Historical/LatestNWithMatches`; `StartTimeAlwaysNone`,
+`ResolvedStart/Historical/StartTime`; `StartAtOne(LatestOfSchemaType)`,
+`ResolvedStart/Historical/LatestOfSchemaType`. `LatestNWithoutMatches`
+and the reopened cases need a fault that only they refuse (none exists:
+every fault probed fails an earlier case first).
+
+#### A5. `resolved_start` runs the historical delivery only (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs
+-    for delivery in [Delivery::default(), Delivery::Live] {
++    for delivery in [Delivery::default()] {
+```
+
+No test runs the suite on a fault that only a live case refuses. A store
+whose live streams report a wrong start passes the four live cases'
+checks (the reopened cases are live, but test only a reopen, not the
+start of a `LatestN` stream with matches, say). Class (a). Test
+needed: as `window_tests::the_suite_runs_each_delivery` does, a fault
+that breaks the start of live streams only, under which
+`resolved_start::resolved_start` fails with
+`ResolvedStart/Live/LatestNWithMatches`.
+
+#### A8, A10. `each_case` leaves out a reopened case (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start/reopened.rs   (A8; A10 is the same with reopened_from_a_schema_type)
+     reopened_from_an_interval(factory).await;
+     reopened_from_a_schema_type(factory).await;
+-    reopened_from_the_latest_n(factory).await;
+```
+
+`reopened_runs_each_case` uses `StartTimeAlwaysNone`, which only the
+first case refuses, so it refuses A7 (in the table above) and nothing after. Class (a)
+as for A6. Test needed, all with faults that exist (probe at a54d943): the
+failure of `reopened::each_case` names `ResolvedStart/Live/ReopenedFromAnInterval`
+under `StartTimeAlwaysNone`, `ResolvedStart/Live/ReopenedFromASchemaType`
+under `StartAlwaysNone`, and `ResolvedStart/Live/ReopenedFromTheLatestN`
+under `LatestNStartNone`.
+
+#### A9. `assert_query_start` does not run `resolved_start` (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/query_start.rs
+     historical(factory).await;
+-    super::resolved_start::resolved_start(factory).await;
+ }
+```
+
+Added in this slice (14c8890). Without it, no store runs any case of
+the resolved-start suite: the memory store's and PostgreSQL's
+`keeps_the_query_start_contract` tests still pass, and so do all 3035
+tests in the workspace. `query_start_runs_each_case` lists the five
+earlier cases only. Forgetting to wire a new suite into its parent is an
+easy mistake, and it removes slice R1's contract from every store's
+tests. Class (a). Test needed: in `query_start_runs_each_case`, the entry
+`(Fault::StartTimeAlwaysNone, "ResolvedStart/Historical/StartTime")`
+(probed at a54d943: under that fault `assert_query_start` fails first in
+that case).
+
+#### B2. The earlier time is the case's clock (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs
+-        let hour_before = time::macros::datetime!(2026-12-03 8:30 UTC);
++        let hour_before = time::macros::datetime!(2026-12-03 9:30 UTC);
+```
+
+The faults the start time test uses (`StartTimeAlwaysNone`,
+`StartTimeNeverNone`) do not depend on the value. Under B2, a store whose
+`Time` stream reports its clock's time and not the time asked for passes
+the case, because the case's `ManualClock` stays at 09:30: the case asks
+for 09:30 and the store's clock reads 09:30. At 08:30 that store is refused. A
+slip in a literal is careless, and a store that confuses a `Time` start
+with the time the query was made is a plausible fault, so I class it (a).
+Test needed: a fault under which a `Time` stream reports the store's
+clock, and `start_time_refuses_a_wrong_time` run under it.
+
+#### C1, C2. The interval's upper bound widened (class a)
+
+```diff
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (C1)
+-        let latest = earliest + made.elapsed();
++        let latest = gotoes::Clock::now(&clock) + made.elapsed();
+--- a/crates/gotoes-testkit/src/contract/resolved_start.rs   (C2)
+-                && time <= latest + Duration::from_micros(1),
++                && time <= latest + Duration::from_hours(1),
+```
+
+C1 is the pre-a54d943 expression without its `- ten_minutes`. Under
+either, a store whose `Interval` stream reports the clock's time, not
+the clock less the interval, passes the case; the reopened interval case
+does not refuse it either (reopening from a later time on a case whose
+next event comes after it delivers the same events). No fault gives that
+time, so only the kept memory store, which reports the exact time, tests
+the bound, and a wide bound still holds it. Class (a). Test needed: a
+fault under which an `Interval` stream reports the store's clock, and
+`start_time_refuses_a_wrong_time` run under it.
+
+#### B1. The earlier time is an hour after the case's clock (class b)
+
+```diff
+-        let hour_before = time::macros::datetime!(2026-12-03 8:30 UTC);
++        let hour_before = time::macros::datetime!(2026-12-03 10:30 UTC);
+```
+
+The comment becomes untrue, but the case still requires the time asked for
+back, and a store that reports its clock is still refused (09:30 is not
+10:30). What gets through is a store that reports the later of a past
+`Time` start and something such as its clock or its first event, for
+`Time` starts only (the interval case refuses it for intervals). That is
+not a realistic store, so I class it (b). Test needed: a fault under
+which a `Time` stream reports the later of its start and the store's
+clock, refused by `start_time_refuses_a_wrong_time`.
+
+### The same code in effect
+
+- C4, `let latest = earliest + made.elapsed() + made.elapsed();`, passed.
+  The allowance is real time since the store was made, a fraction of a
+  second; the memory store on a `ManualClock` reports the exact time, and
+  a store whose clock runs on (PostgreSQL's suite) is right anywhere in
+  that allowance. No store a test could build, without a store clock
+  that does not run on, is refused by one bound and kept by the other.
+  Not counted.
+
+### Class (c) variants that passed
+
+None in this round.
+
+
+## Round 7, at 3d2a5a2 (kept as written then)
 
 Reviewed `git diff 6a83504 6051a12`. Outside `reviews/` it is one `test:`
 commit, all in `crates/gotoes-testkit`: the `resolved_start` fault tests
@@ -800,3 +1026,50 @@ leaves out the latest event of the type would refuse it.
   refuses it. Test needed: a fault that refuses `start_time` only, and a
   fault test under it that checks the failure contains "the start
   refused" (the probe in round 7, V6).
+
+- `reviews/R1/adversary.md` round 8, A3, A4, A6, A11, class (a): the
+  kit's `resolved_start` runner (`contract/resolved_start.rs`) could
+  leave out any of its cases (one case, the delivery loop, or
+  `reopened::each_case`), and no test in a54d943 refuses it:
+  `resolved_start_runs_its_cases` checks only that the runner fails under
+  `Fault::LatestNStartNone`. Test needed: `resolved_start_runs_each_case`,
+  as `query_start_runs_each_case`, checking the failure names
+  `ResolvedStart/Historical/LatestNWithMatches` under `LatestNStartNone`,
+  `ResolvedStart/Historical/StartTime` under `StartTimeAlwaysNone` and
+  `ResolvedStart/Historical/LatestOfSchemaType` under
+  `StartAtOne(LatestOfSchemaType)`, with new faults for
+  `LatestNWithoutMatches` and the reopened cases.
+- `reviews/R1/adversary.md` round 8, A5, class (a): `resolved_start`
+  could run the historical delivery only, and no test in a54d943 refuses
+  it. Test needed: a fault that breaks the start of live streams only,
+  under which the runner fails with `ResolvedStart/Live/LatestNWithMatches`
+  (as `window_tests::the_suite_runs_each_delivery`).
+- `reviews/R1/adversary.md` round 8, A8, A10, class (a): `reopened::each_case`
+  could leave out its schema type or `LatestN` case, and no test in
+  a54d943 refuses it (`reopened_runs_each_case` refuses only a missing
+  interval case). Test needed: the failure of `each_case` names
+  `ReopenedFromAnInterval` under `StartTimeAlwaysNone`,
+  `ReopenedFromASchemaType` under `StartAlwaysNone` and
+  `ReopenedFromTheLatestN` under `LatestNStartNone`.
+- `reviews/R1/adversary.md` round 8, A9, class (a): `assert_query_start`
+  (`contract/query_start.rs`) could drop its call to `resolved_start`, so
+  no store runs any resolved-start case, and all 3035 workspace tests
+  still pass. Test needed: in `query_start_runs_each_case`, the entry
+  `(Fault::StartTimeAlwaysNone, "ResolvedStart/Historical/StartTime")`.
+- `reviews/R1/adversary.md` round 8, B2, class (a): the kit's `start_time`
+  case with its earlier time set to the case's clock, 09:30, passes, and
+  then a store whose `Time` stream reports its clock's time passes the
+  case. Test needed: a fault under which a `Time` stream reports the
+  store's clock, refused by `start_time_refuses_a_wrong_time`.
+- `reviews/R1/adversary.md` round 8, C1, C2, class (a): the `start_time`
+  case's upper bound for an interval widened (the clock's time plus the
+  elapsed time, or a tolerance of an hour) passes, and then a store whose
+  `Interval` stream reports the clock's time, not the clock less the
+  interval, passes the case. Test needed: a fault under which an
+  `Interval` stream reports the store's clock, refused by
+  `start_time_refuses_a_wrong_time`.
+- `reviews/R1/adversary.md` round 8, B1, class (b): the earlier time set
+  an hour after the case's clock passes; a store that reports the later
+  of a `Time` start and its clock, for `Time` starts only, then passes.
+  Test needed: a fault giving that time, refused by
+  `start_time_refuses_a_wrong_time`.
