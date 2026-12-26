@@ -1,5 +1,27 @@
-Commit: e896927cdf796412e72cbc2af87b6e8084752673
+Commit: 7313cc736502d1397b16e5939a89dccb087fe8e1
 Verdict: capped
+
+# Test-adversary review, slice R1, round 10 (confirm pass; the cap applies)
+
+Reviewed `git diff --stat e896927 7313cc7`. Outside `reviews/`, it
+changes documents only: `PLAN.md` (decision 92's text on decision 103),
+`TIDY.md` (item 1 gains a "Still open" case for the founder before slice
+LB1; item 13 records the founder's decision of 2026-12-26) and
+`spec/README.md` (finding 1 names the same open case). `git diff --stat
+e896927 7313cc7 -- crates golden Cargo.toml Cargo.lock scripts
+clippy.toml` is empty: no library code, test, golden file, build file or
+check script changed. Round 8's results therefore stand unchanged, and no
+mutation runs were made in this round.
+
+TIDY.md at 7313cc7 still names `reviews/R1/adversary.md` for every
+survivor, with the same text as at e896927: item 14 (round 5, E, class
+(b)), item 15 (round 7, V5, class (a)), item 16 (round 7, V6, class (b))
+and item 17 (round 8, A3 to A11, B2, C1, C2 class (a); B1 class (b)). The
+entries in "Entries for TIDY.md" below are unchanged.
+
+Class (a) and (b) variants still pass, and this is round ten, so the cap
+applies and the verdict is `capped`.
+
 
 # Test-adversary review, slice R1, round 9 (confirm pass; the cap applies)
 

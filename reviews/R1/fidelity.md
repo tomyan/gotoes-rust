@@ -1,5 +1,18 @@
-Commit: e896927cdf796412e72cbc2af87b6e8084752673
+Commit: 7313cc736502d1397b16e5939a89dccb087fe8e1
 Verdict: pass
+Ninth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff e896927 7313cc7`, against the Go checkout at `d9c89c7`. The previous pass passed at `e896927`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
+
+## What changed since `e896927` (this pass)
+
+`git diff --stat e896927 7313cc7` lists `PLAN.md`, `TIDY.md`, `spec/README.md` and three files under `reviews/R1/`. `git diff e896927 7313cc7 -- crates golden` is empty. No test, no test data and no library code changed, so no Go-derived test was removed or weakened and no Rust test gained an assertion. As instructed, I did not run the suite.
+
+The document changes are wording only:
+
+- `PLAN.md` decision 92 and `spec/README.md` finding 1 now say that decision 103 settles the several-filter case, and that one case stays open for the founder before slice LB1: a stream whose every filter's schema types leave the type out delivers the boundary event, and a resume from one below it does not select it again.
+- `TIDY.md` item 1 records that open case; item 13 is marked decided (the founder kept R1's live `LatestN` behaviour, decision 94, `GO-FINDINGS.md` 33).
+
+None of these changes what R1 builds or what its tests check. R1 still reports a start only for a query of at most one filter whose schema types are empty or hold the type, which its tests check; the open case concerns LB1's future rule and is Rust-only (Go reports no resolved start, GO-FINDINGS 30 and 31), so no Go test maps to it.
+
 Eighth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff a54d943 e896927`, against the Go checkout at `d9c89c7`. The previous pass passed at `a54d943`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
 
 ## What changed since `a54d943` (this pass)
