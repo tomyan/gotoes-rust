@@ -1,0 +1,220 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 0e65165..ddc6bfe 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -281,9 +281,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
+ dependencies = [
+  "cfg-if",
++ "js-sys",
+  "libc",
+  "r-efi 5.3.0",
+  "wasip2",
++ "wasm-bindgen",
+ ]
+ 
+ [[package]]
+diff --git a/crates/gotoes-client/Cargo.toml b/crates/gotoes-client/Cargo.toml
+index ebc66f2..c797235 100644
+--- a/crates/gotoes-client/Cargo.toml
++++ b/crates/gotoes-client/Cargo.toml
+@@ -21,12 +21,16 @@ http-body-util = "0.1"
+ # The HTTP library (TIDY.md, "2026-12-05, slice K1"): hyper's HTTP/1.1
+ # client with hyper-util's connection pool, over plain TCP.
+ hyper = { version = "1", features = ["client", "http1"] }
+-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
++hyper-util = { version = "0.1", features = ["http1"] }
+ serde = { workspace = true }
+ serde_json = { workspace = true }
+ time = { workspace = true }
+ tokio = { workspace = true, features = ["time"] }
+ 
++# WASM EXPERIMENT: the legacy client and its tokio connector off wasm32 only.
++[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
++hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
++
+ [dev-dependencies]
+ # The server the contract suites reach the client's stores through
+ # (PLAN.md phase B step 5): the routes over a memory store, served on a
+diff --git a/crates/gotoes-client/src/client.rs b/crates/gotoes-client/src/client.rs
+index 4c825da..5539f3a 100644
+--- a/crates/gotoes-client/src/client.rs
++++ b/crates/gotoes-client/src/client.rs
+@@ -3,11 +3,16 @@
+ 
+ use std::fmt;
+ 
++#[cfg(not(target_arch = "wasm32"))]
+ use bytes::Bytes;
+ use http::{HeaderValue, Uri};
++#[cfg(not(target_arch = "wasm32"))]
+ use http_body_util::Full;
++#[cfg(not(target_arch = "wasm32"))]
+ use hyper_util::client::legacy::Client as HttpClient;
++#[cfg(not(target_arch = "wasm32"))]
+ use hyper_util::client::legacy::connect::HttpConnector;
++#[cfg(not(target_arch = "wasm32"))]
+ use hyper_util::rt::TokioExecutor;
+ 
+ use crate::base_url::path_prefix;
+@@ -77,7 +82,10 @@ use crate::{BaseUrlError, QueryStream, RetryStrategy, Settings};
+ /// ```
+ #[derive(Clone)]
+ pub struct Client {
++    #[cfg(not(target_arch = "wasm32"))]
+     pub(crate) http: HttpClient<HttpConnector, Full<Bytes>>,
++    #[cfg(target_arch = "wasm32")]
++    pub(crate) http: wasm_stub::NoTransport,
+     base_url: Uri,
+     /// The scheme and authority of `base_url`: `http://host:port`.
+     pub(crate) origin: String,
+@@ -107,7 +115,10 @@ impl Client {
+                 .map_or("", |authority| authority.as_str())
+         );
+         Ok(Self {
++            #[cfg(not(target_arch = "wasm32"))]
+             http: HttpClient::builder(TokioExecutor::new()).build_http(),
++            #[cfg(target_arch = "wasm32")]
++            http: wasm_stub::NoTransport,
+             base_url,
+             origin,
+             prefix,
+@@ -193,3 +204,43 @@ impl fmt::Debug for Client {
+             .finish_non_exhaustive()
+     }
+ }
++
++// WASM EXPERIMENT: hyper-util's legacy client needs tokio::net, which does
++// not build on wasm32-unknown-unknown. A Workers transport (worker::Fetch)
++// would replace this stub.
++#[cfg(target_arch = "wasm32")]
++pub(crate) mod wasm_stub {
++    use bytes::Bytes;
++    use http::{Request, Response};
++    use http_body_util::Full;
++    use hyper::body::Incoming;
++
++    #[derive(Clone, Debug)]
++    pub(crate) struct NoTransport;
++
++    #[derive(Debug)]
++    pub(crate) struct NoTransportError;
++
++    impl std::fmt::Display for NoTransportError {
++        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++            f.write_str("no transport on wasm32")
++        }
++    }
++
++    impl std::error::Error for NoTransportError {}
++
++    impl NoTransportError {
++        pub(crate) const fn is_connect(&self) -> bool {
++            true
++        }
++    }
++
++    impl NoTransport {
++        pub(crate) async fn request(
++            &self,
++            _request: Request<Full<Bytes>>,
++        ) -> Result<Response<Incoming>, NoTransportError> {
++            Err(NoTransportError)
++        }
++    }
++}
+diff --git a/crates/gotoes-server/Cargo.toml b/crates/gotoes-server/Cargo.toml
+index 45ee81c..c0361b5 100644
+--- a/crates/gotoes-server/Cargo.toml
++++ b/crates/gotoes-server/Cargo.toml
+@@ -12,7 +12,7 @@ workspace = true
+ 
+ [dependencies]
+ # The HTTP server library (PLAN.md section 4), HTTP/1.1 over Tokio only.
+-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
++axum = { version = "0.8", default-features = false, features = ["http1"] }
+ # For `Bytes`, the type of a frame (founder decision 23 (d)).
+ bytes = "1"
+ futures-core = { workspace = true }
+@@ -32,6 +32,10 @@ time = { workspace = true }
+ # shutdown, which the routes watch.
+ tokio = { workspace = true, features = ["sync", "time"] }
+ 
++# WASM EXPERIMENT: axum::serve and its tokio listener off wasm32 only.
++[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
++axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
++
+ [dev-dependencies]
+ # The client the stream route is tested with, end to end.
+ gotoes-client = { path = "../gotoes-client", version = "0.0.0" }
+diff --git a/crates/gotoes-server/src/lib.rs b/crates/gotoes-server/src/lib.rs
+index b2f2f76..6f26e2a 100644
+--- a/crates/gotoes-server/src/lib.rs
++++ b/crates/gotoes-server/src/lib.rs
+@@ -46,7 +46,15 @@ mod settings;
+ mod shutdown;
+ #[cfg(test)]
+ mod table_tests;
++#[cfg(not(target_arch = "wasm32"))]
+ mod write_timeout;
++// WASM EXPERIMENT: no axum::serve and no tokio task ids on wasm32.
++#[cfg(target_arch = "wasm32")]
++mod write_timeout {
++    pub(crate) fn take_timed_out() -> bool {
++        false
++    }
++}
+ 
+ pub use caller::{CallerFn, CallerResolver, caller_fn};
+ pub use error::Error;
+@@ -56,4 +64,5 @@ pub use non_zero_duration::{NonZeroDuration, ZeroDurationError};
+ pub use observability::{CloseReason, Observation, ObservationKind};
+ pub use server::Server;
+ pub use settings::StreamSettings;
++#[cfg(not(target_arch = "wasm32"))]
+ pub use write_timeout::{WriteTimeoutIo, WriteTimeoutListener};
+diff --git a/crates/gotoes-server/src/server.rs b/crates/gotoes-server/src/server.rs
+index 72fcfd6..954f6c1 100644
+--- a/crates/gotoes-server/src/server.rs
++++ b/crates/gotoes-server/src/server.rs
+@@ -6,6 +6,7 @@ use std::sync::Arc;
+ 
+ use axum::Router;
+ use axum::routing::{get, post};
++#[cfg(not(target_arch = "wasm32"))]
+ use axum::serve::Listener;
+ use gotoes::{EventStore, HealthReporter};
+ use gotoes_authorise::{OriginResolver, ReadScopeResolver, WriteScopeResolver};
+@@ -16,7 +17,9 @@ use crate::routes::{
+     Observer, Shared, append, append_batch, event, health, not_found, query, stream, wait,
+ };
+ use crate::shutdown::Shutdown;
+-use crate::{CallerResolver, Observation, RequestLimits, StreamSettings, WriteTimeoutListener};
++use crate::{CallerResolver, Observation, RequestLimits, StreamSettings};
++#[cfg(not(target_arch = "wasm32"))]
++use crate::WriteTimeoutListener;
+ 
+ /// The routes of `PROTOCOL.md` version 1 over one store: `POST /v1/events`
+ /// (section 4), `POST /v1/events/batch` (section 5),
+@@ -210,6 +213,7 @@ impl<S: EventStore + HealthReporter + 'static> Server<S> {
+     /// `axum::serve(server.write_timeout_listener(listener), server.into_router())`.
+     /// Go: `sse.Config.WriteTimeout`.
+     #[must_use]
++    #[cfg(not(target_arch = "wasm32"))]
+     pub fn write_timeout_listener<L: Listener>(&self, listener: L) -> WriteTimeoutListener<L> {
+         WriteTimeoutListener::new(listener, self.shared.stream.write_timeout)
+     }
+diff --git a/crates/gotoes/Cargo.toml b/crates/gotoes/Cargo.toml
+index adcda09..fe91052 100644
+--- a/crates/gotoes/Cargo.toml
++++ b/crates/gotoes/Cargo.toml
+@@ -19,6 +19,9 @@ time = { workspace = true }
+ tokio = { workspace = true, features = ["time"] }
+ ulid = { workspace = true }
+ 
++[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
++getrandom = { workspace = true, features = ["std", "wasm_js"] }
++
+ [dev-dependencies]
+ gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+ tokio = { workspace = true, features = ["macros", "rt", "time"] }
