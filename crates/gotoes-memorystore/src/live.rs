@@ -4,7 +4,9 @@
 //! (`createFromNowLiveStream`), `createLatestSchemaLiveStream`
 //! (`latest_schema.go`), and `createLiveStream`, `liveStartCursor`,
 //! `cursorBeforeLatestN`, `notifySubscribers` and `removeSubscription`
-//! (`store.go`).
+//! (`store.go`). Which events a stream selects and where it starts are
+//! the shared rules of `gotoes::query_rules`, which `liveStartCursor` and
+//! `cursorBeforeLatestN` are ported to.
 //!
 //! A live stream holds no copy of the events: it is a position in the
 //! store's events, and each poll delivers the next event after it that
@@ -15,24 +17,21 @@
 //! sees the events or wakes the stream after it.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
+use gotoes::query_rules::{ResolvedStart, Selection};
 use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState};
 use time::OffsetDateTime;
 
-use crate::selection::Selection;
-use crate::store::Shared;
+use crate::store::{Shared, newest_first};
 use crate::stream::Started;
-use crate::visibility::ReadRange;
-use crate::window::live_window;
 use crate::{Error, MemoryStore, QueryStream};
-use cursor::{reported_start, start_position};
 
 #[cfg(test)]
 mod contract_tests;
-pub(crate) mod cursor;
 #[cfg(test)]
 mod race_tests;
 #[cfg(test)]
@@ -93,17 +92,19 @@ impl<C: Clock + 'static> MemoryStore<C> {
             return QueryStream::refused(refusal);
         }
         let state = shared.read();
-        let range = ReadRange {
-            to_seq: options.to_seq,
-            now,
-        };
-        let selection = match Selection::new(&state, filters, &options.start, &range) {
+        let selection = match Selection::new(filters, options, now, newest_first(&state)) {
             Ok(selection) => selection,
-            Err(refusal) => return QueryStream::refused(refusal),
+            Err(refusal) => return QueryStream::refused(Error::NotSupported(refusal)),
         };
-        let position = start_position(&state, &selection, &options.start, now);
-        let start = reported_start(&state, &selection, &options.start, now, position);
-        let window = live_window(&state, &selection, options, now);
+        let Ok(resolved) = ResolvedStart::new(
+            &selection,
+            state.highest,
+            now,
+            newest_first::<Infallible>(&state),
+        );
+        let position = resolved.position();
+        let start = resolved.start_after();
+        let window = resolved.window();
         let subscription = Arc::new(Subscription {
             selection,
             waker: Mutex::new(None),
@@ -142,7 +143,7 @@ impl Subscribers {
         for subscription in self.registered.values() {
             if appended
                 .iter()
-                .any(|event| subscription.selection.accepts(event, now))
+                .any(|event| subscription.selection.accepts(&event.metadata, now))
             {
                 subscription.wake();
             }
@@ -220,7 +221,7 @@ impl<C: Clock> LiveRead<C> {
         let next = state
             .events_after(self.position)
             .iter()
-            .find(|event| self.subscription.selection.accepts(event, now));
+            .find(|event| self.subscription.selection.accepts(&event.metadata, now));
         let Some(event) = next else {
             return Poll::Pending;
         };

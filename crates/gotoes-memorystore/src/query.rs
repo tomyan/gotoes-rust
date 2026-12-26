@@ -1,19 +1,20 @@
 //! Queries: what a historical read returns, and reads by sequence. Go:
 //! `memorystore/store.go` (`QueryEvents`, `GetEventBySeq`,
-//! `refuseUncommitted`) and the historical answer of `from_now.go`.
+//! `refuseUncommitted`) and the historical answer of `from_now.go`. The
+//! selection, the `LatestN` cut and the start reported are the shared
+//! rules of `gotoes::query_rules`.
 
+use std::convert::Infallible;
+
+use gotoes::query_rules::{ResolvedStart, Selection};
 use gotoes::{
     Clock, Delivery, Event, EventNotFound, Filter, NotSupported, QueryOptions, Seq,
     SequenceNotCommitted, Start,
 };
 use time::OffsetDateTime;
 
-use crate::live::cursor::reported_start;
-use crate::selection::Selection;
-use crate::store::State;
+use crate::store::{State, newest_first};
 use crate::stream::Started;
-use crate::visibility::{ReadRange, expired};
-use crate::window::window_of;
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -60,30 +61,22 @@ impl<C: Clock + 'static> MemoryStore<C> {
             return Ok((Vec::new(), started));
         }
         refuse_uncommitted(&state, options)?;
-        let range = ReadRange {
-            to_seq: options.to_seq,
+        let selection = Selection::new(filters, options, now, newest_first(&state))
+            .map_err(Error::NotSupported)?;
+        let Ok(resolved) = ResolvedStart::new(
+            &selection,
+            state.highest,
             now,
-        };
-        let selection = Selection::new(&state, filters, &options.start, &range)?;
-        let selected: Vec<&Event> = selection.select(&state.events, now).collect();
-        let keep = match &options.start {
-            Start::LatestN(latest) => usize::try_from(latest.get()).unwrap_or(usize::MAX),
-            _ => usize::MAX,
-        };
-        let skip = selected.len().saturating_sub(keep);
-        let limit = options.limit.map_or(usize::MAX, |limit| {
-            usize::try_from(limit.get()).unwrap_or(usize::MAX)
-        });
-        let events: Vec<Event> = selected
-            .into_iter()
-            .skip(skip)
-            .take(limit)
-            .cloned()
-            .collect();
+            newest_first::<Infallible>(&state),
+        );
         let started = Started {
-            after: reported_start(&state, &selection, &options.start, now, None),
-            window: matches!(options.start, Start::LatestN(_)).then(|| window_of(&events)),
+            after: resolved.start_after(),
+            window: resolved.window(),
         };
+        let events = resolved.into_latest().map_or_else(
+            || selected(&state, &selection, options, now),
+            |latest| latest.into_iter().cloned().collect(),
+        );
         Ok((events, started))
     }
 
@@ -98,6 +91,33 @@ impl<C: Clock + 'static> MemoryStore<C> {
             .cloned()
             .ok_or(Error::EventNotFound(EventNotFound::new(seq)))
     }
+}
+
+/// The events of `state` that `selection` accepts at `now`, the oldest
+/// `options.limit` of them, copied: a historical read of any start but
+/// `LatestN`.
+fn selected(
+    state: &State,
+    selection: &Selection,
+    options: &QueryOptions,
+    now: OffsetDateTime,
+) -> Vec<Event> {
+    let limit = options.limit.map_or(usize::MAX, |limit| {
+        usize::try_from(limit.get()).unwrap_or(usize::MAX)
+    });
+    state
+        .events
+        .iter()
+        .filter(|event| selection.accepts(&event.metadata, now))
+        .take(limit)
+        .cloned()
+        .collect()
+}
+
+/// Whether `event` is expired at `now`: a read by sequence does not return
+/// it. Go: the expiry check of `GetEventBySeq`.
+fn expired(event: &Event, now: OffsetDateTime) -> bool {
+    event.metadata.is_expired(now)
 }
 
 /// [`Error::SequenceNotCommitted`] when the read's target is above the

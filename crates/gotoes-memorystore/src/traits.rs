@@ -8,6 +8,7 @@
 //! the caller's builder: the store's work is done under its locks, in
 //! memory, so each other future completes the first time it is polled.
 
+use gotoes::query_rules::Selection;
 use gotoes::{
     Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,
     EventStore, Filter, Health, HealthReporter, HealthState, Payload, QueryOptions, Seq,
@@ -15,7 +16,6 @@ use gotoes::{
 };
 use time::macros::datetime;
 
-use crate::selection::Selection;
 use crate::{Error, MemoryStore, QueryStream};
 
 #[cfg(test)]
@@ -158,9 +158,14 @@ impl<C: Clock> MemoryStore<C> {
     /// The visible events `filters` accept, copied. Go: `snapshotOf`.
     fn snapshot(&self, filters: Vec<Filter>) -> Vec<Event> {
         let now = self.shared().clock.now();
-        let selection = Selection::filters_only(filters);
+        let selection = Selection::from(filters);
         let state = self.read();
-        selection.select(&state.events, now).cloned().collect()
+        state
+            .events
+            .iter()
+            .filter(|event| selection.accepts(&event.metadata, now))
+            .cloned()
+            .collect()
     }
 }
 

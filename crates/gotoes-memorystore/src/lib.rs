@@ -69,18 +69,14 @@ mod error;
 mod filter_contract_tests;
 #[cfg(test)]
 mod fixture_tests;
-mod latest_schema;
 mod lifecycle;
 #[cfg(test)]
 mod limit_tests;
 mod live;
 mod query;
-mod selection;
 mod store;
 mod stream;
 mod traits;
-mod visibility;
-mod window;
 
 pub use error::Error;
 pub use lifecycle::StartError;

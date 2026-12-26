@@ -121,6 +121,13 @@ impl State {
     }
 }
 
+/// The stored events of `state` newest first, as the shared query rules
+/// read them: a read of memory, which cannot fail. The error type is the
+/// caller's choice, since no item is an error.
+pub(crate) fn newest_first<X>(state: &State) -> impl Iterator<Item = Result<&Event, X>> {
+    state.events.iter().rev().map(Ok)
+}
+
 /// The key `metadata` is stored under. Go: `eventKey`.
 pub(crate) fn key_of(metadata: &EventMetadata) -> EventKey {
     EventKey {

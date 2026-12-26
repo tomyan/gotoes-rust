@@ -12,7 +12,6 @@ use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 
 use crate::MemoryStore;
 use crate::store::{State, key_of};
-use crate::visibility::expires_at;
 
 #[cfg(test)]
 mod aggregate_tests;
@@ -81,5 +80,10 @@ fn erasable_before(now: OffsetDateTime) -> OffsetDateTime {
 
 /// Whether `event`'s expiry is before `before`. Go: `erasable`.
 fn erasable(event: &Event, before: OffsetDateTime) -> bool {
-    expires_at(event).is_some_and(|expires_at| expires_at < before)
+    event
+        .metadata
+        .erasure
+        .as_ref()
+        .and_then(|erasure| erasure.expires_at)
+        .is_some_and(|expires_at| expires_at < before)
 }
