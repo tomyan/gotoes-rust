@@ -1,5 +1,24 @@
-Commit: a54d94379e9a801d3b94f431c0baf18f6218e76d
+Commit: e896927cdf796412e72cbc2af87b6e8084752673
 Verdict: capped
+
+# Test-adversary review, slice R1, round 9 (confirm pass; the cap applies)
+
+Reviewed `git diff --stat a54d943 e896927`. Outside `reviews/`, it
+changes documents only: `GO-FINDINGS.md`, `MAPPING.md`, `PLAN.md`,
+`TIDY.md` and `spec/README.md`, recording the founder's answers of
+2026-12-26. `git diff --stat a54d943 e896927 -- crates golden Cargo.toml
+Cargo.lock scripts clippy.toml` is empty: no library code, test, golden
+file, build file or check script changed. Round 8's results therefore
+stand unchanged, and no mutation runs were made in this round.
+
+TIDY.md at e896927 still names `reviews/R1/adversary.md` for every
+survivor: item 14 (round 5, E, class (b)), item 15 (round 7, V5, class
+(a)), item 16 (round 7, V6, class (b)) and item 17 (round 8, A3 to A11,
+B2, C1, C2 class (a); B1 class (b)). The entries in "Entries for
+TIDY.md" below are unchanged.
+
+Class (a) and (b) variants still pass, and this is round nine, so the cap
+applies and the verdict is `capped`.
 
 # Test-adversary review, slice R1, round 8 (confirm pass; the cap applies)
 

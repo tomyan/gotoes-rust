@@ -1,5 +1,38 @@
-Commit: a54d94379e9a801d3b94f431c0baf18f6218e76d
+Commit: e896927cdf796412e72cbc2af87b6e8084752673
 Verdict: pass
+Eighth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff a54d943 e896927`, against the Go checkout at `d9c89c7`. The previous pass passed at `a54d943`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
+
+## What changed since `a54d943` (this pass)
+
+`git diff --name-only a54d943 e896927` lists `GO-FINDINGS.md`, `MAPPING.md`, `PLAN.md`, `TIDY.md`, `spec/README.md` and three files under `reviews/R1/`. `git diff a54d943 e896927 -- crates golden` is empty. No test, no test data and no library code changed, so no Go-derived test was removed or weakened and no Rust test gained an assertion. As instructed, I did not run the suite.
+
+The document changes record the founder's answers of 2026-12-26:
+
+- `MAPPING.md`: the row for `start_after` of a `Start::LatestOfSchemaType` stream gains a note that founder decision 103 replaces the one-filter rule with one boundary for the whole stream, built in slice LB1. The rule R1 built, which its tests check, is unchanged. The row is still `proposed`.
+- `PLAN.md` decisions 92 and 94: decision 103 is recorded, and decision 94 is kept. `TIDY.md` items 1 and 13 are marked decided; `spec/README.md` points to decision 103.
+- `TIDY.md` item 17 records the eighth adversary round: the resolved-start suite's runners, and the `start_time` case's data, could be changed without any test failing (A9 is the most serious: removing the call of `resolved_start::resolved_start` from `assert_query_start` passes every test). That item is left for a later slice. Every case it names checks Rust-only behaviour (decision 92; Go reports no resolved start, GO-FINDINGS 30 and 31), so no Go test maps to it. The item says how strong the kit is against mutation. It does not record a Go-derived test being removed or loosened, and none was.
+
+## GO-FINDINGS 32 and 33 against Go at `d9c89c7`
+
+Finding 32 (`from_latest_schema_type` resolves one boundary per filter) describes Go correctly:
+
+- `memorystore/latest_schema.go` `resolveLatestSchemaBoundaries` makes one boundary per filter (one empty filter when the list is empty). For each event at or below `ToSequence` whose schema type is the requested type, it sets `branch.SchemaTypes = nil` and keeps the latest matching sequence. `postgresstore/latest_schema.go` does the same per filter with `filterConditions(branch, false, ...)`; the `false` is `includeSchemaTypes` (`query_builder.go:86,100`). It also leaves out expired and internal rows.
+- The boundary event is selected even when the filter's schema types refuse it: `eventMatchesQuery` (memory) and `matchesBranch` (`postgresstore/query_match.go:43-48`) accept `Seq == boundary` without `MatchesFilter`, and `seq = $b OR (seq > $b AND ...)` in `query_builder.go:31`.
+- A filter with no boundary (0) selects with `MatchesFilter` alone, that is from the first event.
+- So a query with several filters has several starts, and no one sequence resumes it. The finding's statement is literal and accurate.
+
+Finding 33 (a live `latest_n` stream cut off before its first event resolves its window again) describes Go correctly:
+
+- `sse/handler.go` writes `writeFrame(..., nil, ...)` after the headers. `writer.go` writes the zero-length frame and flushes, so no start frame and no `id` is sent before the first event.
+- `sse/query_options.go` `streamOptions`: without `Last-Event-ID` it returns the configured options unchanged, `LatestN` included, so a client that has no last event ID repeats the request and the store selects the latest n again at the time of the reconnect. Only with `Last-Event-ID` does `resumeAfter` clear `LatestN` and set `SinceSequence`.
+- That events appended in between move the window, and the events the first stream would have delivered first are skipped, follows from the store selecting the latest n when the query is made.
+
+## Verdict for this pass
+
+No file under `crates/` or `golden/` changed, so the mapping below still holds. GO-FINDINGS 32 and 33 describe Go at `d9c89c7` correctly. The `MAPPING.md` change is a note, and it does not change the behaviour R1 built or tests. Pass.
+
+## Previous pass (at `a54d943`)
+
 Seventh confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 3d2a5a2 a54d943`, against the Go checkout at `d9c89c7`. The previous pass passed at `3d2a5a2`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
 
 ## What changed since `3d2a5a2` (this pass)
