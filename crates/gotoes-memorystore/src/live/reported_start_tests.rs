@@ -180,3 +180,31 @@ async fn given_a_snapshot_then_its_stream_gives_not_supported() {
         [Err(text.clone()), Err(text)]
     );
 }
+
+// New (slice SR1, `reviews/SR1/adversary.md` round 1, m22 and m23b): once the newest event is
+// erased, a `Now` stream and a `LatestN` stream that selects nothing, live or historical, report
+// the highest sequence assigned, not the highest sequence still stored.
+#[tokio::test]
+async fn given_the_newest_event_erased_then_a_stream_reports_the_highest_sequence_assigned() {
+    let store = started();
+    append(&store, "acme", &["first"]);
+    append(&store, "parcel_co", &["erased"]);
+    let scope =
+        gotoes::EraseScope::new("default", "quotes", "delivery", "parcel_co").expect("a scope");
+    let erased = gotoes::EraserStore::erase_aggregate_events(&store, &scope).now();
+    assert_eq!(erased, Ok(1));
+    let historical = |start: Start| {
+        QueryOptions::default()
+            .with_delivery(Delivery::Historical(gotoes::HistoricalRead::default()))
+            .with_start(start)
+    };
+    let none_selected = || Start::LatestN(1.try_into().expect("1"));
+    let mut now = live_from(&store, Vec::new(), Start::Now);
+    let mut live = live_from(&store, vec![carrier("dpd")], none_selected());
+    let mut past = store
+        .query_events(vec![carrier("dpd")], historical(none_selected()))
+        .now();
+    assert_eq!(start_of(&mut now), Ok(Some(seq(2))), "now");
+    assert_eq!(start_of(&mut live), Ok(Some(seq(2))), "live latest");
+    assert_eq!(start_of(&mut past), Ok(Some(seq(2))), "historical latest");
+}

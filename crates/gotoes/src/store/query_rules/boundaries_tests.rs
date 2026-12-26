@@ -119,10 +119,11 @@ fn given_two_filters_then_each_starts_at_its_own_revision_and_the_reads_are_join
 #[test]
 fn given_a_revision_expired_at_the_read_then_the_one_before_it_is_the_boundary() {
     let events = [
-        quote(1, "delivery-1", REVISED),
-        received(2, "delivery-1"),
-        expiring(quote(3, "delivery-1", REVISED), NOW),
-        received(4, "delivery-1"),
+        received(1, "delivery-1"),
+        quote(2, "delivery-1", REVISED),
+        received(3, "delivery-1"),
+        expiring(quote(4, "delivery-1", REVISED), NOW),
+        received(5, "delivery-1"),
     ];
 
     let selected = selected(
@@ -131,31 +132,32 @@ fn given_a_revision_expired_at_the_read_then_the_one_before_it_is_the_boundary()
         &from_latest_revision(),
     );
 
-    assert_eq!(selected, [1, 2, 4]);
+    assert_eq!(selected, [2, 3, 5]);
 }
 
 #[test]
 fn given_a_revision_above_the_to_seq_then_the_one_at_or_below_it_is_the_boundary() {
     let events = [
-        quote(1, "delivery-1", REVISED),
-        received(2, "delivery-1"),
-        quote(3, "delivery-1", REVISED),
-        received(4, "delivery-1"),
+        received(1, "delivery-1"),
+        quote(2, "delivery-1", REVISED),
+        received(3, "delivery-1"),
+        quote(4, "delivery-1", REVISED),
+        received(5, "delivery-1"),
     ];
 
-    let at_two = selected(
-        &events,
-        vec![delivery("delivery-1")],
-        &from_latest_revision().with_to_seq(seq(2)),
-    );
     let at_three = selected(
         &events,
         vec![delivery("delivery-1")],
         &from_latest_revision().with_to_seq(seq(3)),
     );
+    let at_four = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision().with_to_seq(seq(4)),
+    );
 
-    assert_eq!(at_two, [1, 2]);
-    assert_eq!(at_three, [3]);
+    assert_eq!(at_three, [2, 3]);
+    assert_eq!(at_four, [4]);
 }
 
 #[test]
@@ -250,4 +252,17 @@ fn given_a_failed_read_then_the_selection_fails_with_it() {
         Selection::new(Vec::new(), &from_latest_revision(), NOW, failing).expect_err("a failure");
 
     assert_eq!(refused.to_string(), "reading row 1 is not supported");
+}
+
+#[test]
+fn given_two_filters_accepting_the_same_revision_then_it_is_the_boundary_of_both() {
+    let events = [
+        quote(1, "delivery-1", REVISED),
+        received(2, "delivery-1"),
+        quote(3, "delivery-1", REVISED),
+        received(4, "delivery-1"),
+    ];
+    let filters = vec![delivery("delivery-1"), Filter::default()];
+
+    assert_eq!(selected(&events, filters, &from_latest_revision()), [3, 4]);
 }

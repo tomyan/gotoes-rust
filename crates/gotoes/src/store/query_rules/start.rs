@@ -149,8 +149,9 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
     /// For a historical `LatestN(n)` query, the events of
     /// [`window`](Self::window): the last `n` selected, then the oldest
     /// `limit` of them, in ascending sequence order; what the historical
-    /// read returns. `None` for a live query, which keeps only the
-    /// window's ends, and for any other start.
+    /// read returns. `None` for a live query, which keeps no event, only
+    /// the sequence and creation time of each event in the window, and
+    /// for any other start.
     #[must_use]
     pub fn into_latest(self) -> Option<Vec<E>> {
         self.latest

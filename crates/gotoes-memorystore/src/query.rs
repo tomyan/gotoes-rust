@@ -55,7 +55,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let state = self.read();
         // A historical `Now` read returns no event before the at-least
         // check and the selection, as Go's does (`from_now.go`); it reports
-        // the start `starts` reports for `Now`.
+        // the start `ResolvedStart::start_after` gives for `Now`: the
+        // highest sequence assigned.
         if options.start == Start::Now {
             let started = Started {
                 after: state.highest,
