@@ -28,3 +28,10 @@ pub use error::Error;
 pub use lifecycle::StartError;
 pub use store::SqliteStore;
 pub use stream::QueryStream;
+
+#[cfg(test)]
+mod filter_contract_tests;
+#[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
+mod limit_tests;

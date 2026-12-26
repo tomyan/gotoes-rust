@@ -189,3 +189,6 @@ impl<C: Clock> HealthReporter for SqliteStore<C> {
         Health::new(HealthState::Ok, Vec::new(), datetime!(0001-01-01 00:00 UTC))
     }
 }
+
+#[cfg(test)]
+mod tests;

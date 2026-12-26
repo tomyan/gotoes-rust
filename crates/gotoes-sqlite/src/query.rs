@@ -9,9 +9,8 @@ use gotoes::{
 use time::OffsetDateTime;
 
 use crate::live::cursor::reported_start;
-use crate::selection::Selection;
 use crate::sql;
-use crate::store::State;
+use crate::store::{Needs, State};
 use crate::stream::Started;
 use crate::visibility::{ReadRange, expired};
 use crate::window::window_of;
@@ -51,14 +50,14 @@ impl<C: Clock + 'static> SqliteStore<C> {
             };
             return Ok((Vec::new(), started));
         }
-        let state = State::load(&database)?;
-        drop(database);
-        refuse_uncommitted(&state, options)?;
+        refuse_uncommitted(sql::highest(&database)?, options)?;
         let range = ReadRange {
             to_seq: options.to_seq,
             now,
         };
-        let selection = Selection::new(&state, filters, &options.start, &range)?;
+        let (state, selection) =
+            State::resolve(&database, filters, &options.start, &range, Needs::All)?;
+        drop(database);
         let selected: Vec<&Event> = selection.select(&state.events, now).collect();
         let keep = match &options.start {
             Start::LatestN(latest) => usize::try_from(latest.get()).unwrap_or(usize::MAX),
@@ -94,11 +93,20 @@ impl<C: Clock + 'static> SqliteStore<C> {
 
 /// [`Error::SequenceNotCommitted`] when the read's target is above the
 /// highest sequence assigned. Go: `refuseUncommitted`.
-fn refuse_uncommitted(state: &State, options: &QueryOptions) -> Result<(), Error> {
+fn refuse_uncommitted(highest: Option<Seq>, options: &QueryOptions) -> Result<(), Error> {
     match options.at_least_target() {
-        Some(wanted) if state.highest < Some(wanted) => Err(Error::SequenceNotCommitted(
-            SequenceNotCommitted::new(wanted, state.highest),
+        Some(wanted) if highest < Some(wanted) => Err(Error::SequenceNotCommitted(
+            SequenceNotCommitted::new(wanted, highest),
         )),
         _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod at_least_tests;
+#[cfg(test)]
+mod latest_schema_tests;
+#[cfg(test)]
+mod start_tests;
+#[cfg(test)]
+mod tests;

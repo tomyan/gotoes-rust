@@ -60,3 +60,10 @@ fn erasable_before(now: OffsetDateTime) -> OffsetDateTime {
 fn erasable(event: &Event, before: OffsetDateTime) -> bool {
     expires_at(event).is_some_and(|expires_at| expires_at < before)
 }
+
+#[cfg(test)]
+mod aggregate_tests;
+#[cfg(test)]
+mod expired_tests;
+#[cfg(test)]
+mod tests;

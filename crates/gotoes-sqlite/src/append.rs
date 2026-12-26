@@ -179,3 +179,14 @@ fn duplicate(schema_type: &str, data: &[u8], stored: (EventContent<'_>, Option<S
         None => Error::EventAlreadyExists(EventAlreadyExists::new(seq)),
     }
 }
+
+#[cfg(test)]
+mod batch_tests;
+#[cfg(test)]
+mod idempotency_tests;
+#[cfg(test)]
+mod random_seq_ref_tests;
+#[cfg(test)]
+mod seq_ref_tests;
+#[cfg(test)]
+mod tests;

@@ -3,8 +3,8 @@
 //! a Durable Object adapter could run the same statements through
 //! `SqlStorage::exec` (`docs/research/2026-12-26-sqlite-store.md`).
 //!
-//! The events are in one table whose `seq` is the row id. The next
-//! sequence is kept in a one-row table, `sequence_counter`, read and
+//! The events are in one table whose `seq` is the row id. The highest
+//! sequence given is kept in a one-row table, `sequence_counter`, read and
 //! updated in the transaction that inserts the events it numbers: the
 //! sequences are given in order with no gap, and erasing the newest event
 //! does not give its sequence again, as `max(seq) + 1` would.
@@ -33,9 +33,9 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE TABLE IF NOT EXISTS sequence_counter (
     only     INTEGER PRIMARY KEY CHECK (only = 1),
-    next_seq INTEGER NOT NULL
+    last_seq INTEGER NOT NULL
 );
-INSERT OR IGNORE INTO sequence_counter (only, next_seq) VALUES (1, 1);
+INSERT OR IGNORE INTO sequence_counter (only, last_seq) VALUES (1, 0);
 ";
 
 /// The columns an event is read from, in the order [`event_of`] reads.
@@ -47,20 +47,16 @@ pub(crate) fn create_schema(connection: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-/// The next sequence to give: one above the highest ever given.
-pub(crate) fn next_seq(connection: &Connection) -> Result<i64, Error> {
-    let next = connection.query_row(
-        "SELECT next_seq FROM sequence_counter WHERE only = 1",
+/// The highest sequence given, erased events included; `None` before the
+/// first append. The counter holds the highest, not the next, so that
+/// `i64::MAX` can be given and then refused as exhausted.
+pub(crate) fn highest(connection: &Connection) -> Result<Option<Seq>, Error> {
+    let last: i64 = connection.query_row(
+        "SELECT last_seq FROM sequence_counter WHERE only = 1",
         [],
         |row| row.get(0),
     )?;
-    Ok(next)
-}
-
-/// The highest sequence given, erased events included; `None` before the
-/// first append.
-pub(crate) fn highest(connection: &Connection) -> Result<Option<Seq>, Error> {
-    Ok(Seq::try_from(next_seq(connection)? - 1).ok())
+    Ok(Seq::try_from(last).ok())
 }
 
 /// The stored event with `key`: its schema type, data and sequence.
@@ -125,8 +121,8 @@ pub(crate) fn insert(connection: &Connection, events: &[Event]) -> Result<(), Er
     }
     if let Some(last) = events.last() {
         connection.execute(
-            "UPDATE sequence_counter SET next_seq = ?1 WHERE only = 1",
-            params![last.metadata.seq.get() + 1],
+            "UPDATE sequence_counter SET last_seq = ?1 WHERE only = 1",
+            params![last.metadata.seq.get()],
         )?;
     }
     Ok(())
@@ -150,6 +146,34 @@ pub(crate) fn all_events(connection: &Connection) -> Result<Vec<Event>, Error> {
     while let Some(row) = rows.next()? {
         events.push(event_of(row)?);
     }
+    Ok(events)
+}
+
+/// The stored events from the `wanted`-th latest that `accepts` takes, in
+/// sequence order: the rows are read from the newest back, and the read
+/// stops at that event, or at the oldest row when fewer are taken.
+pub(crate) fn latest_selected(
+    connection: &Connection,
+    accepts: impl Fn(&Event) -> bool,
+    wanted: usize,
+) -> Result<Vec<Event>, Error> {
+    let sql = format!("SELECT {EVENT_COLUMNS} FROM events ORDER BY seq DESC");
+    let mut statement = connection.prepare_cached(&sql)?;
+    let mut rows = statement.query([])?;
+    let mut events = Vec::new();
+    let mut taken = 0;
+    while let Some(row) = rows.next()? {
+        let event = event_of(row)?;
+        let accepted = accepts(&event);
+        events.push(event);
+        if accepted {
+            taken += 1;
+            if taken == wanted {
+                break;
+            }
+        }
+    }
+    events.reverse();
     Ok(events)
 }
 

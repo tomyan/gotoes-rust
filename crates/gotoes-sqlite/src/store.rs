@@ -4,13 +4,17 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gotoes::{Clock, DrawMarkerError, Event, Seq, SystemClock, random_seq_ref_marker};
+use gotoes::{
+    Clock, DrawMarkerError, Event, Filter, Seq, Start, SystemClock, random_seq_ref_marker,
+};
 use rusqlite::Connection;
 
 use crate::Error;
 use crate::lifecycle::Lifecycle;
 use crate::live::Subscribers;
+use crate::selection::Selection;
 use crate::sql;
+use crate::visibility::ReadRange;
 
 /// The source of the markers that stand for sequence references while a
 /// batch is prepared. Go: `store.SeqRefMarkerSource`.
@@ -50,13 +54,51 @@ pub(crate) struct State {
     pub(crate) highest: Option<Seq>,
 }
 
+/// Which stored events a query's start must be resolved over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Needs {
+    /// Every stored event: a historical read from a sequence or a time,
+    /// and any read from the latest event of a schema type.
+    All,
+    /// None: a live stream that starts at a sequence, a time or the
+    /// beginning reads the events itself as it goes.
+    None,
+}
+
 impl State {
-    /// Every stored event and the highest sequence, read from `connection`.
-    pub(crate) fn load(connection: &Connection) -> Result<Self, Error> {
-        Ok(Self {
-            events: sql::all_events(connection)?,
+    /// The highest sequence and the stored events `start` needs, read from
+    /// `connection`, and the selection of `filters` from `start` in
+    /// `range`. A `LatestN(n)` start reads the rows backwards and stops
+    /// once it holds `n + 1` selected events: enough to know where the
+    /// last `n` begin and which stored event comes before them.
+    pub(crate) fn resolve(
+        connection: &Connection,
+        filters: Vec<Filter>,
+        start: &Start,
+        range: &ReadRange,
+        needs: Needs,
+    ) -> Result<(Self, Selection), Error> {
+        let mut state = Self {
+            events: Vec::new(),
             highest: sql::highest(connection)?,
-        })
+        };
+        if let Start::LatestN(latest) = start {
+            let selection = Selection::new(&state, filters, start, range)?;
+            let wanted = usize::try_from(latest.get())
+                .unwrap_or(usize::MAX)
+                .saturating_add(1);
+            state.events = sql::latest_selected(
+                connection,
+                |event| selection.accepts(event, range.now),
+                wanted,
+            )?;
+            return Ok((state, selection));
+        }
+        if needs == Needs::All || matches!(start, Start::LatestOfSchemaType(_)) {
+            state.events = sql::all_events(connection)?;
+        }
+        let selection = Selection::new(&state, filters, start, range)?;
+        Ok((state, selection))
     }
 }
 
@@ -80,7 +122,13 @@ impl<C: Clock> SqliteStore<C> {
     ///
     /// As [`open_in_memory`](SqliteStore::open_in_memory).
     pub fn with_clock(clock: C) -> Result<Self, Error> {
-        Self::with_connection(Connection::open_in_memory()?, clock)
+        Self::with_parts(clock, Arc::new(random_seq_ref_marker))
+    }
+
+    /// An empty store in a database held in memory that reads `clock` and
+    /// draws its markers from `markers`. Go: `newStore`.
+    pub(crate) fn with_parts(clock: C, markers: Arc<MarkerSource>) -> Result<Self, Error> {
+        Self::with_connection(Connection::open_in_memory()?, clock, markers)
     }
 
     /// The store in the database file at `path`, created when it does not
@@ -90,18 +138,26 @@ impl<C: Clock> SqliteStore<C> {
     ///
     /// As [`open_in_memory`](SqliteStore::open_in_memory).
     pub fn open(path: &Path, clock: C) -> Result<Self, Error> {
-        Self::with_connection(Connection::open(path)?, clock)
+        Self::with_connection(
+            Connection::open(path)?,
+            clock,
+            Arc::new(random_seq_ref_marker),
+        )
     }
 
     /// The store in `connection`'s database, with its tables created.
-    fn with_connection(connection: Connection, clock: C) -> Result<Self, Error> {
+    fn with_connection(
+        connection: Connection,
+        clock: C,
+        markers: Arc<MarkerSource>,
+    ) -> Result<Self, Error> {
         sql::create_schema(&connection)?;
         Ok(Self {
             shared: Arc::new(Shared {
                 database: Mutex::new(connection),
                 subscribers: Mutex::default(),
                 lifecycle: Mutex::default(),
-                markers: Arc::new(random_seq_ref_marker),
+                markers,
                 clock,
             }),
         })

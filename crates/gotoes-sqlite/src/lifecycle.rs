@@ -186,3 +186,6 @@ fn run_if_started<C: Clock>(shared: &Shared<C>) -> bool {
     let _ = crate::erasure::erase_expired_at(&mut shared.database(), shared.clock.now());
     true
 }
+
+#[cfg(test)]
+mod tests;

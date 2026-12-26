@@ -24,7 +24,7 @@ use time::OffsetDateTime;
 
 use crate::selection::Selection;
 use crate::sql;
-use crate::store::{Shared, State};
+use crate::store::{Needs, Shared, State};
 use crate::stream::Started;
 use crate::visibility::ReadRange;
 use crate::window::live_window;
@@ -93,12 +93,12 @@ impl<C: Clock + 'static> SqliteStore<C> {
         let lifecycle = shared.lifecycle();
         lifecycle.live_refusal()?;
         let database = shared.database();
-        let state = State::load(&database)?;
         let range = ReadRange {
             to_seq: options.to_seq,
             now,
         };
-        let selection = Selection::new(&state, filters, &options.start, &range)?;
+        let (state, selection) =
+            State::resolve(&database, filters, &options.start, &range, Needs::None)?;
         let position = start_position(&state, &selection, &options.start, now);
         let start = reported_start(&state, &selection, &options.start, now, position);
         let window = live_window(&state, &selection, options, now);
@@ -147,6 +147,12 @@ impl Subscribers {
                 subscription.wake();
             }
         }
+    }
+
+    /// The number of registered streams.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.registered.len()
     }
 
     /// Closes every registered stream and forgets them. Go: the streams
@@ -251,3 +257,14 @@ impl<C> Drop for LiveRead<C> {
         self.shared.subscribers().registered.remove(&self.id);
     }
 }
+
+#[cfg(test)]
+mod contract_tests;
+#[cfg(test)]
+mod race_tests;
+#[cfg(test)]
+mod reported_start_tests;
+#[cfg(test)]
+mod start_tests;
+#[cfg(test)]
+mod tests;
