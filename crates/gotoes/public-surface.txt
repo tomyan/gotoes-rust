@@ -304,6 +304,7 @@ src/event.rs: pub struct Event<T = Box<RawValue>> {
 src/event.rs: pub metadata: EventMetadata,
 src/event.rs: #[serde(deserialize_with = "present")]
 src/event.rs: pub data: T,
+src/event.rs: impl<T> AsRef<EventMetadata> for Event<T> {
 src/event.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: #[non_exhaustive]
@@ -324,6 +325,9 @@ src/event.rs: skip_serializing_if = "Option::is_none"
 src/event.rs: )]
 src/event.rs: pub erasure: Option<ErasureConfig>,
 src/event.rs: pub origin: Origin,
+src/event.rs: impl EventMetadata {
+src/event.rs: #[must_use]
+src/event.rs: pub fn is_expired(&self, now: OffsetDateTime) -> bool {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct Origin {
@@ -513,7 +517,7 @@ src/lib.rs: SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_mar
 src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
 src/lib.rs: pub use start_window::{StartWindow, WindowEnd};
-src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError};
+src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, query_rules};
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
@@ -871,6 +875,40 @@ src/start_window.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/start_window.rs: pub struct WindowEnd {
 src/start_window.rs: pub seq: Seq,
 src/start_window.rs: pub created: OffsetDateTime,
+src/store/query_rules/start.rs: #[derive(Debug, Clone)]
+src/store/query_rules/start.rs: pub struct ResolvedStart<E> {
+src/store/query_rules/start.rs: impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
+src/store/query_rules/start.rs: pub fn new<X>(
+src/store/query_rules/start.rs: selection: &Selection,
+src/store/query_rules/start.rs: highest: Option<Seq>,
+src/store/query_rules/start.rs: now: OffsetDateTime,
+src/store/query_rules/start.rs: newest_first: impl IntoIterator<Item = Result<E, X>>,
+src/store/query_rules/start.rs: ) -> Result<Self, X> {
+src/store/query_rules/start.rs: #[must_use]
+src/store/query_rules/start.rs: pub const fn position(&self) -> Option<Seq> {
+src/store/query_rules/start.rs: #[must_use]
+src/store/query_rules/start.rs: pub const fn start_after(&self) -> Option<Seq> {
+src/store/query_rules/start.rs: #[must_use]
+src/store/query_rules/start.rs: pub const fn window(&self) -> Option<StartWindow> {
+src/store/query_rules/start.rs: #[must_use]
+src/store/query_rules/start.rs: pub fn into_latest(self) -> Option<Vec<E>> {
+src/store/query_rules.rs: pub use start::ResolvedStart;
+src/store/query_rules.rs: #[derive(Debug, Clone)]
+src/store/query_rules.rs: pub struct Selection {
+src/store/query_rules.rs: impl Selection {
+src/store/query_rules.rs: pub fn new<E, X>(
+src/store/query_rules.rs: filters: Vec<Filter>,
+src/store/query_rules.rs: options: &QueryOptions,
+src/store/query_rules.rs: now: OffsetDateTime,
+src/store/query_rules.rs: newest_first: impl IntoIterator<Item = Result<E, X>>,
+src/store/query_rules.rs: ) -> Result<Self, X>
+src/store/query_rules.rs: where
+src/store/query_rules.rs: E: AsRef<EventMetadata>,
+src/store/query_rules.rs: X: From<NotSupported>,
+src/store/query_rules.rs: {
+src/store/query_rules.rs: #[must_use]
+src/store/query_rules.rs: pub fn accepts(&self, metadata: &EventMetadata, now: OffsetDateTime) -> bool {
+src/store/query_rules.rs: impl From<Vec<Filter>> for Selection {
 src/store/snapshot_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/store/snapshot_error.rs: pub enum SnapshotError<S, B> {
 src/store/snapshot_error.rs: Store(S),
@@ -886,6 +924,7 @@ src/store/snapshot_error.rs: where
 src/store/snapshot_error.rs: S: StoreError,
 src/store/snapshot_error.rs: B: std::error::Error,
 src/store/snapshot_error.rs: {
+src/store.rs: pub mod query_rules;
 src/store.rs: pub use snapshot_error::SnapshotError;
 src/store.rs: pub trait EventStore: Send + Sync {
 src/store.rs: type Error: StoreError + Send + Sync + 'static;

@@ -32,6 +32,14 @@ pub struct Event<T = Box<RawValue>> {
     pub data: T,
 }
 
+impl<T> AsRef<EventMetadata> for Event<T> {
+    /// The event's metadata, so that code that reads only metadata, such
+    /// as a store's query rules, takes a stored event.
+    fn as_ref(&self) -> &EventMetadata {
+        &self.metadata
+    }
+}
+
 /// Decodes a field that must be present. Without it, serde lets a field
 /// whose type is an `Option` be absent.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
@@ -110,6 +118,21 @@ pub struct EventMetadata {
     pub erasure: Option<ErasureConfig>,
     /// The provenance of the event.
     pub origin: Origin,
+}
+
+impl EventMetadata {
+    /// Whether the erasure has an expiry that is not after `now`: such an
+    /// event is not returned by any read, though its store may hold it
+    /// until the erasure of expired events runs. `false` with no erasure,
+    /// or with an erasure that has no time. Go: the expiry check of
+    /// `memorystore`'s `eventMatchesRange`.
+    #[must_use]
+    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
+        self.erasure
+            .as_ref()
+            .and_then(|erasure| erasure.expires_at)
+            .is_some_and(|expires_at| expires_at <= now)
+    }
 }
 
 /// The principal responsible for creating an event and, optionally, the

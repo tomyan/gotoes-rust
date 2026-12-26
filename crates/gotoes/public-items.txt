@@ -77,5 +77,6 @@ find_seq_ref_markers
 idempotency_conflict_reason
 matches_filters
 patch_seq_ref_markers
+query_rules
 random_seq_ref_marker
 seq_refs_as_written

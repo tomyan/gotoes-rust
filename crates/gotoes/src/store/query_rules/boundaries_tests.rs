@@ -1,0 +1,253 @@
+//! Tests of a read from each filter's last event of a schema type. Go:
+//! `resolveLatestSchemaBoundaries` and `eventMatchesQuery`
+//! (`memorystore/latest_schema.go`); the memory store's
+//! `query/latest_schema_tests.rs` and the kit's latest schema type suite
+//! test the same rule through the stores.
+
+use std::cell::Cell;
+
+use time::Duration;
+
+use super::Selection;
+use super::fixture_tests::{
+    AcceptsEvent, NOW, counted, delivery, expiring, newest_first, quote, received, seqs,
+};
+use crate::fixture_tests::seq;
+use crate::{Event, Filter, QueryOptions, Start};
+
+const REVISED: &str = "quote_revised_v1";
+
+fn from_latest_revision() -> QueryOptions {
+    QueryOptions::default().with_start(Start::LatestOfSchemaType(REVISED.to_owned()))
+}
+
+/// The sequences of `events` that the selection of `filters` with
+/// `options`, resolved over `events`, accepts.
+fn selected(events: &[Event], filters: Vec<Filter>, options: &QueryOptions) -> Vec<i64> {
+    let selection =
+        Selection::new(filters, options, NOW, newest_first(events)).expect("a known start");
+    seqs(
+        events
+            .iter()
+            .filter(|event| selection.accepts_event(event, NOW)),
+    )
+}
+
+#[test]
+fn given_a_filter_with_a_revision_then_the_read_starts_at_its_last_revision() {
+    let events = [
+        received(1, "delivery-1"),
+        quote(2, "delivery-1", REVISED),
+        received(3, "delivery-1"),
+        quote(4, "delivery-1", REVISED),
+        received(5, "delivery-1"),
+        received(6, "delivery-2"),
+    ];
+
+    let selected = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision(),
+    );
+
+    assert_eq!(selected, [4, 5]);
+}
+
+#[test]
+fn given_a_filter_of_other_schema_types_then_its_boundary_is_still_the_revision_and_is_selected() {
+    let events = [
+        received(1, "delivery-1"),
+        quote(2, "delivery-1", REVISED),
+        received(3, "delivery-1"),
+        quote(4, "delivery-1", "quote_withdrawn_v1"),
+    ];
+    let filter = delivery("delivery-1").with_schema_types(["quote_received_v1"]);
+
+    let selected = selected(&events, vec![filter], &from_latest_revision());
+
+    assert_eq!(selected, [2, 3]);
+}
+
+#[test]
+fn given_a_filter_with_no_revision_then_the_filter_alone_decides() {
+    let events = [
+        received(1, "delivery-1"),
+        quote(2, "delivery-2", REVISED),
+        received(3, "delivery-1"),
+    ];
+
+    let selected = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision(),
+    );
+
+    assert_eq!(selected, [1, 3]);
+}
+
+#[test]
+fn given_no_filters_then_the_read_starts_at_the_last_revision_of_any_aggregate() {
+    let events = [
+        quote(1, "delivery-1", REVISED),
+        received(2, "delivery-1"),
+        quote(3, "delivery-2", REVISED),
+        received(4, "delivery-1"),
+    ];
+
+    let selected = selected(&events, Vec::new(), &from_latest_revision());
+
+    assert_eq!(selected, [3, 4]);
+}
+
+#[test]
+fn given_two_filters_then_each_starts_at_its_own_revision_and_the_reads_are_joined() {
+    let events = [
+        quote(1, "delivery-1", REVISED),
+        received(2, "delivery-1"),
+        received(3, "delivery-2"),
+        quote(4, "delivery-2", REVISED),
+        received(5, "delivery-2"),
+        received(6, "delivery-1"),
+    ];
+    let filters = vec![delivery("delivery-1"), delivery("delivery-2")];
+
+    let selected = selected(&events, filters, &from_latest_revision());
+
+    assert_eq!(selected, [1, 2, 4, 5, 6]);
+}
+
+#[test]
+fn given_a_revision_expired_at_the_read_then_the_one_before_it_is_the_boundary() {
+    let events = [
+        quote(1, "delivery-1", REVISED),
+        received(2, "delivery-1"),
+        expiring(quote(3, "delivery-1", REVISED), NOW),
+        received(4, "delivery-1"),
+    ];
+
+    let selected = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision(),
+    );
+
+    assert_eq!(selected, [1, 2, 4]);
+}
+
+#[test]
+fn given_a_revision_above_the_to_seq_then_the_one_at_or_below_it_is_the_boundary() {
+    let events = [
+        quote(1, "delivery-1", REVISED),
+        received(2, "delivery-1"),
+        quote(3, "delivery-1", REVISED),
+        received(4, "delivery-1"),
+    ];
+
+    let at_two = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision().with_to_seq(seq(2)),
+    );
+    let at_three = selected(
+        &events,
+        vec![delivery("delivery-1")],
+        &from_latest_revision().with_to_seq(seq(3)),
+    );
+
+    assert_eq!(at_two, [1, 2]);
+    assert_eq!(at_three, [3]);
+}
+
+#[test]
+fn given_the_boundaries_fixed_then_a_later_revision_does_not_move_them() {
+    let events = [quote(1, "delivery-1", REVISED), received(2, "delivery-1")];
+    let selection = Selection::new(
+        Vec::new(),
+        &from_latest_revision(),
+        NOW,
+        newest_first(&events),
+    )
+    .expect("a known start");
+
+    assert!(selection.accepts_event(&quote(3, "delivery-1", REVISED), NOW));
+    assert!(selection.accepts_event(&received(4, "delivery-1"), NOW));
+}
+
+#[test]
+fn given_a_boundary_expiring_later_then_it_stops_being_selected_and_the_boundary_stays() {
+    let events = [
+        received(1, "delivery-1"),
+        expiring(quote(2, "delivery-1", REVISED), NOW + Duration::hours(1)),
+        received(3, "delivery-1"),
+    ];
+    let selection = Selection::new(
+        Vec::new(),
+        &from_latest_revision(),
+        NOW,
+        newest_first(&events),
+    )
+    .expect("a known start");
+    let later = NOW + Duration::hours(1);
+
+    assert_eq!(
+        seqs(events.iter().filter(|e| selection.accepts_event(e, later))),
+        [3]
+    );
+}
+
+#[test]
+fn given_every_filter_has_its_boundary_then_no_older_event_is_read() {
+    let events = [
+        received(1, "delivery-1"),
+        quote(2, "delivery-2", REVISED),
+        received(3, "delivery-1"),
+        quote(4, "delivery-1", REVISED),
+        received(5, "delivery-2"),
+    ];
+    let filters = vec![delivery("delivery-1"), delivery("delivery-2")];
+    let read = Cell::new(0);
+
+    Selection::new(
+        filters,
+        &from_latest_revision(),
+        NOW,
+        counted(&events, &read),
+    )
+    .expect("a known start");
+
+    assert_eq!(read.get(), 4);
+}
+
+#[test]
+fn given_a_filter_with_no_boundary_then_every_event_is_read() {
+    let events = [
+        received(1, "delivery-1"),
+        quote(2, "delivery-2", REVISED),
+        received(3, "delivery-1"),
+    ];
+    let filters = vec![delivery("delivery-1"), delivery("delivery-2")];
+    let read = Cell::new(0);
+
+    Selection::new(
+        filters,
+        &from_latest_revision(),
+        NOW,
+        counted(&events, &read),
+    )
+    .expect("a known start");
+
+    assert_eq!(read.get(), 3);
+}
+
+#[test]
+fn given_a_failed_read_then_the_selection_fails_with_it() {
+    let events = [received(1, "delivery-1"), received(2, "delivery-1")];
+    let failing = newest_first(&events)
+        .take(1)
+        .chain([Err(crate::NotSupported::new("reading row 1"))]);
+
+    let refused =
+        Selection::new(Vec::new(), &from_latest_revision(), NOW, failing).expect_err("a failure");
+
+    assert_eq!(refused.to_string(), "reading row 1 is not supported");
+}

@@ -14,6 +14,7 @@
 //! and some are generic over the payload type. Code that takes a store is
 //! generic over it.
 
+pub mod query_rules;
 mod snapshot_error;
 
 #[cfg(test)]
