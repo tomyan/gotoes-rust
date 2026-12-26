@@ -4,7 +4,8 @@ Date: 2026-12-26. Branch `spike-sqlite`, from `main` at `d7b0ab9`. Go reference:
 
 ## Summary
 
-- **Sequences from a counter row work, and need none of the PostgreSQL ordering machinery.** The prototype store (`crates/gotoes-sqlite`, on rusqlite 0.44 with SQLite bundled) passes all eleven contract suites the memory store and the PostgreSQL store run, at the first attempt, plus four tests of its own for the counter. Its rules are the memory store's: one writer, sequences given and published under one lock, so it is contiguous by construction (Go design doc, "Stream ordering invariant", "Memory store"). No gap markers, watermark, checkpoints, append retry or LISTEN/NOTIFY.
+- **Sequences from a counter row work, and need none of the PostgreSQL ordering machinery.** The prototype store (`crates/gotoes-sqlite`, on rusqlite 0.44 with SQLite bundled) passes all eleven contract suites the memory store and the PostgreSQL store run, at the first attempt, the memory store's own unit tests ported to it, and four tests of its own for the counter; the mutation gate passes on it. Its rules are the memory store's: one writer, sequences given and published under one lock, so it is contiguous by construction (Go design doc, "Stream ordering invariant", "Memory store"). No gap markers, watermark, checkpoints, append retry or LISTEN/NOTIFY.
+- **The contract suites alone do not pin a store down.** On the prototype with the suites only, the mutation gate missed 56 of 247 mutants, among them a live stream never woken by an append, a snapshot append handed an empty snapshot, and `SequenceNotCommitted` never returned. The memory store's unit tests catch them; a new store needs its own unit tests, or the kit needs more cases.
 - **The crates build for `wasm32-unknown-unknown` with a small patch, but do not run there.** `gotoes`, the memory store, the kit, the protocol, the authoriser and the projection need only getrandom's `wasm_js` feature. The server and the client need Tokio's networking left out. Every crate that reads the clock or waits would panic at run time on Workers. `Clock::instant()` returns `std::time::Instant`, which cannot be made on wasm32 at all.
 - **The store traits cannot be implemented by a Durable Object type as they stand**, because of their `Send` bounds. `SendWrapper` around the JS handles fixes that without changing the traits. The `Clock::instant` signature needs a change to approved public surface.
 - **Estimates:** a real SQLite store (native, rusqlite), about 2 to 3 weeks of slices. A Durable Object adapter on top of it, about 3 to 5 weeks, most of it in the clock, timers, transactions and the test harness rather than in SQL.
@@ -53,12 +54,13 @@ On a Durable Object the store's own lock is not needed for thread safety (one th
 
 ### What was built
 
-`crates/gotoes-sqlite`, 2163 lines of library code, adapted from the memory store (`crates/gotoes-memorystore`): the selection rules, start positions, windows, sequence-reference patching, idempotency classification, live streams and lifecycle are the memory store's code, with its in-memory `State` replaced by SQLite. Commit `e9b21f9` on this branch.
+`crates/gotoes-sqlite`, 2302 lines of library code and about 5 600 of tests, adapted from the memory store (`crates/gotoes-memorystore`): the selection rules, start positions, windows, sequence-reference patching, idempotency classification, live streams and lifecycle are the memory store's code, with its in-memory `State` replaced by SQLite. Commits `e9b21f9` (the store) and `cb1118c` (the ported tests and two fixes they forced) on this branch.
 
-- **Schema** (`src/sql.rs`): one table `events` with `seq INTEGER PRIMARY KEY` (the row id, no `AUTOINCREMENT`), the five key columns under a `UNIQUE` constraint, `schema_type`, `has_expiry`, the metadata as JSON text and the payload as JSON text. A one-row table `sequence_counter (only INTEGER PRIMARY KEY CHECK (only = 1), next_seq INTEGER NOT NULL)`.
-- **Append** (`src/append.rs`): under the store's one lock, one transaction reads the counter, prepares the batch through `gotoes::EventBatch::prepare` (so reserved keys and sequence references are handled as in the memory store, `EventSeqRef` patched with `patch_seq_ref_markers` from the counter's sequences), looks each key up in the table for duplicate and conflict classification, inserts the rows, sets the counter past the last of them, and commits. A refused batch drops the transaction, which rolls back, so it takes no sequence. After the commit, still under the lock, the appended events wake every live stream whose selection accepts one.
+- **Schema** (`src/sql.rs`): one table `events` with `seq INTEGER PRIMARY KEY` (the row id, no `AUTOINCREMENT`), the five key columns under a `UNIQUE` constraint, `schema_type`, `has_expiry`, the metadata as JSON text and the payload as JSON text. A one-row table `sequence_counter (only INTEGER PRIMARY KEY CHECK (only = 1), last_seq INTEGER NOT NULL)`, holding the highest sequence given (0 before the first). It held the next sequence at first; the memory store's tests give `i64::MAX` and expect the next append refused as exhausted, and the next after `i64::MAX` cannot be stored.
+- **Append** (`src/append.rs`): under the store's one lock, one transaction reads the counter, prepares the batch through `gotoes::EventBatch::prepare` (so reserved keys and sequence references are handled as in the memory store, `EventSeqRef` patched with `patch_seq_ref_markers` from the counter's sequences), looks each key up in the table for duplicate and conflict classification, inserts the rows, sets the counter to the last of them, and commits. A refused batch drops the transaction, which rolls back, so it takes no sequence. After the commit, still under the lock, the appended events wake every live stream whose selection accepts one.
 - **Sequences**: gap-free and in order, because only the counter gives them and only under the lock. Erasing the newest event does not let its number be given again (`max(seq) + 1` would): `tests/sequences.rs` checks this, also across a database file closed and opened again.
-- **Reads**: a read by sequence is one indexed `SELECT`. A live stream's poll reads `WHERE seq > position ORDER BY seq` with a lazy cursor and stops at the first event its selection accepts. Opening a query (historical, or live) loads every row once and resolves the start over it with the memory store's code; the filters are applied in Rust, not in SQL. This is the prototype's main shortcut (see "Work for a real store").
+- **Reads**: a read by sequence is one indexed `SELECT`. A live stream's poll reads `WHERE seq > position ORDER BY seq` with a lazy cursor and stops at the first event its selection accepts. Opening a query resolves its start with the memory store's code over the rows it needs (`State::resolve` in `src/store.rs`): a `LatestN(n)` start reads the rows from the newest back until it holds n + 1 selected events (enough to know where the last n begin and which stored event comes before them); a live stream from the beginning, a sequence or a time reads none; a historical read and any `LatestOfSchemaType` start read every row. The filters are applied in Rust, not in SQL. This is the prototype's main shortcut (see "Work for a real store").
+- **What the ported tests found.** At first every query opened read the whole table. Go's `TestAppendsConcurrentWithLatestNStreamCreationDoNotDeadlock`, ported with the memory store's tests (3000 appends on one thread while `LatestN` streams are opened on another), then overran its 8 s bound: not a deadlock, but quadratic work, each opening decoding every row of a growing table. With the backward read it takes 0.3 s.
 - **Erasure**: of an aggregate, one `DELETE`; of expired events, every minute between `start` and `close`, a transaction that reads the rows with `has_expiry = 1` and deletes those past the margin. A failed run is dropped and retried at the next; a real store would report it.
 - **Lock**: `Mutex<rusqlite::Connection>`. Lock order: lifecycle, database, subscribers.
 
@@ -80,13 +82,23 @@ All suites the memory store runs, run from `crates/gotoes-sqlite/tests/contracts
 | `assert_behind_consumer` | pass |
 | `assert_stream_ordering` | pass |
 
-None failed; nothing was changed in the kit or in the suites to make them pass. The crate's 15 tests (11 suites, 4 counter tests) take about 0.35 s. The fast gate's whole run on this branch: 3023 tests, 15.4 s to 16.5 s, under the 30 s budget.
+None failed; nothing was changed in the kit or in the suites to make them pass.
 
-The memory store's own unit tests (about 5 300 lines in its `tests.rs` and `*_tests.rs` files) were not ported; they test internals the prototype shares with the memory store.
+The memory store's unit tests (about 5 300 lines in its `tests.rs` and `*_tests.rs` files, Go's `memorystore` tests among them) were then ported, with the fixtures changed where they read the in-memory state: the stored ids and keys are read from the table, and the highest sequence is set by an `UPDATE` of the counter written in the test fixture, not in `src/sql.rs`, since no library code needs it. All pass after the two fixes above. The crate has 189 tests, which take about 2.2 s in all (the slowest, eight readers at different speeds, 2.0 s). The fast gate's whole run on this branch: 3197 tests, 17.2 s, under the 30 s budget.
+
+The mutation gate (`scripts/mutation-gate`, every mutant in the lines changed since `main`):
+
+| Tests present | Mutants | Caught | Unviable | Missed |
+|---|---|---|---|---|
+| contract suites and the 4 counter tests | 247 | 79 | 112 | 56 |
+| with the memory store's unit tests ported | 252 | 137 | 114 | 1 |
+| after the backward read was rewritten | 250 | 136 | 114 | 0 |
+
+The 56 misses with the suites alone fell in: the expired-erasure loop and its arithmetic (`erasable`, `erasable_before`, `next_due`, `run_if_started`), the live streams' wake-up (`Subscribers::wake` and `Subscription::wait_with` replaced by nothing), whether an event is online, a stream's deregistration on drop, `refuse_uncommitted`, the snapshot's contents (an empty snapshot), the counts erasure returns, `Error::source` and `batch_position`, `Debug`, `FusedStream` and `size_hint`. The suites' polling with deadlines hides a missing wake-up. The one miss after porting was an equivalent mutant: `<` to `<=` in the backward read's stopping test reads one more row and gives the same answers; the loop was rewritten so that its stopping test has no equivalent mutant.
 
 ### Rough measurements
 
-Release build, database in memory, one run each on the 4-core container, by a throwaway test not committed: 2000 single-event appends 24 ms (about 12 µs each); 80 batches of 100 events 71 ms; a historical read filtered to one aggregate over 10 000 events 11 ms (100 hits; it decodes all 10 000 rows); opening a live `LatestN(1)` stream and reading its first event over 10 000 events 12 ms; an append and its live delivery 0.18 ms. The read costs grow with the table, because filters are applied in Rust after a full scan.
+Release build, database in memory, one run each on the 4-core container, by a throwaway test not committed: 2000 single-event appends 31 ms (about 15 µs each); 80 batches of 100 events 89 ms; a historical read filtered to one aggregate over 10 000 events 14 ms (100 hits; it decodes all 10 000 rows); opening a live `LatestN(1)` stream filtered to one aggregate and reading its first event over 10 000 events 1.2 ms (12 ms before the backward read); an append and its live delivery 0.17 ms. A historical read's cost grows with the table, because filters are applied in Rust after a full scan.
 
 ### Where rusqlite and the Durable Object `SqlStorage` API differ
 
@@ -106,7 +118,7 @@ A real native SQLite store (crate `gotoes-sqlite`, rusqlite), in slices, assumin
 
 1. Factor the memory store's selection, start and window rules so that they work over a source of events rather than a `Vec` (they are copied in the prototype). 2–3 days. This also stops two stores drifting.
 2. Push the filters, `to_seq` and the start into SQL: indexes on the key columns and on `schema_type`; `LatestN` as `ORDER BY seq DESC LIMIT n`; `LatestOfSchemaType` boundaries as one query per filter branch, as the PostgreSQL store does. 4–6 days, with the filter-to-SQL translation the largest part and the one to test hardest (the kit's suites and the memory store's unit tests both apply).
-3. Port the memory store's unit tests that apply (append, batch, idempotency, sequence references, erasure, live races). 3–4 days.
+3. Keep the memory store's unit tests running on it (done in the spike by copying; a real slice would share them, or the fixtures, between the two stores). 1–2 days.
 4. Report failures of the expired-erasure run through the store's health, as the PostgreSQL store does. 1 day.
 5. File-backed use: journal mode (WAL), `busy_timeout` if another process may open the file, and the schema's version. 1–2 days.
 
@@ -141,9 +153,11 @@ Public surface (proposed; none of it is in `MAPPING.md`, and none of it has a Go
 
 ## Commits and gates
 
-- `e9b21f9 slice(SQ0): prototype a SQLite store with a sequence counter row`. The pre-commit hook's fast gate passed (3023 tests, 15.4 s).
-- The `docs:` commit holding this report and the wasm patch.
-- `scripts/check full` passed on the prototype once rusqlite was 0.44 (format, structure, lints, tests, doc tests, docs, dependencies); its first run, on 0.37, failed at the dependency check as above. The pre-push hook runs `scripts/check deep`, which adds the commit rules and the mutation gate over the new crate; its result is in the last section.
+- `e9b21f9 slice(SQ0): prototype a SQLite store with a sequence counter row`. Fast gate passed in the pre-commit hook (3023 tests, 15.4 s).
+- `d40df24 docs: report spike SQ0 on a SQLite store and wasm readiness`.
+- `cb1118c slice(SQ0): port the memory store's unit tests to the SQLite prototype`. Fast gate passed (3197 tests, 17.2 s).
+- A `docs:` commit bringing this report up to date.
+- `scripts/check full` passed on the prototype once rusqlite was 0.44 (format, structure, lints, tests, doc tests, docs, dependencies); its first run, on 0.37, failed at the dependency check as above. The mutation gate failed on `e9b21f9` (56 missed) and passed on `cb1118c` (0 missed), as in the table above. The push of the branch runs `scripts/check deep` in the pre-push hook: full, the commit rules, and the mutation gate.
 - No `MAPPING.md` rows were added: the gate does not require them (the structure check reads `public-items.txt` and `public-surface.txt`, which the crate has), and the rows above are proposals only.
 - Tools: cargo-nextest, cargo-deny and cargo-mutants were not installed in the container and were installed with `cargo install --locked`. The `wasm32-unknown-unknown` target was added with rustup.
 - Changes to other crates: none on this branch. The step 1 experiment changed `gotoes`, `gotoes-server` and `gotoes-client` in a separate worktree; the patch file holds it.
