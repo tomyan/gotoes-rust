@@ -1,14 +1,13 @@
 //! Where a query's stream starts (`gotoes::QueryStart`, founder decisions
 //! 77 and 91), live and historical: the cases that are the same on every
-//! store (founder decision 85; factoring finding 148). No Go test reads a
-//! stream's start; each case is new. `LatestN` is left to each store's
-//! own tests, since the memory store and PostgreSQL report it differently
-//! (`TIDY.md` "2026-12-12, slice B6" item 1).
+//! store (founder decision 85; factoring finding 148), with the starts
+//! of founder decisions 92 and 94 (`resolved_start`). No Go test reads a
+//! stream's start; each case is new.
 
 use std::time::Duration;
 
 use gotoes::{
-    Delivery, EventStore, HistoricalRead, QueryOptions, QueryStart, Seq, Start, StoreError,
+    Delivery, EventStore, Filter, HistoricalRead, QueryOptions, QueryStart, Seq, Start, StoreError,
     StoreErrorKind,
 };
 use time::macros::datetime;
@@ -31,6 +30,7 @@ pub async fn assert_query_start<F: LifecycleFactory>(factory: &F) {
     starts_with_no_sequence(factory).await;
     not_started(factory).await;
     historical(factory).await;
+    super::resolved_start::resolved_start(factory).await;
 }
 
 /// A live query with `start`.
@@ -97,8 +97,10 @@ pub(super) async fn after_a_sequence<F: LifecycleFactory>(factory: &F) {
     .await;
 }
 
-// New: the starts that select by time or schema type, and the first
-// event, start before the first sequence.
+// New: the starts that select by time, and the first event, start before
+// the first sequence. A start by schema type reports one when one filter
+// keeps the type (founder decision 92), and none otherwise: two filters
+// here.
 pub(super) async fn starts_with_no_sequence<F: LifecycleFactory>(factory: &F) {
     named(
         "a start by time, by schema type or from the first event reports no start",
@@ -110,8 +112,17 @@ pub(super) async fn starts_with_no_sequence<F: LifecycleFactory>(factory: &F) {
                 Start::Interval(Duration::from_mins(1)),
                 Start::LatestOfSchemaType(<Tail as gotoes::Payload>::SCHEMA_TYPE.to_owned()),
             ];
+            let two = vec![
+                Filter::default().with_owners(gotoes::Owners::Only(vec!["scope-a".to_owned()])),
+                Filter::default().with_namespace("domain"),
+            ];
             for start in starts {
-                let mut stream = store.query_events(Vec::new(), live(start.clone())).await;
+                let filters = if matches!(start, Start::LatestOfSchemaType(_)) {
+                    two.clone()
+                } else {
+                    Vec::new()
+                };
+                let mut stream = store.query_events(filters, live(start.clone())).await;
                 match start_of(&mut stream).await {
                     Ok(reported) => assert_eq!(reported, None, "{start:?}"),
                     Err(error) => panic!("{start:?}: {error}"),
@@ -154,9 +165,8 @@ pub(super) async fn not_started<F: LifecycleFactory>(factory: &F) {
 // New: a historical stream reports its start too (founder decision 90:
 // the start line of `PROTOCOL.md` section 6), by the rule of a live
 // stream of the same store, and still delivers its event after being
-// asked. `LatestN(1)` over two events at sequences 1 and 2 starts after 1
-// on both stores (memory: the stored event before the first of the latest
-// one; PostgreSQL: one below that first).
+// asked. `LatestN(1)` over two events at sequences 1 and 2 starts after 1,
+// one below the first of the latest one (founder decision 94).
 pub(super) async fn historical<F: LifecycleFactory>(factory: &F) {
     named("a historical stream reports its start", async {
         let store = with_two(factory).await;

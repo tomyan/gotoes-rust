@@ -71,6 +71,10 @@ impl QueryStart for ScriptedStream {
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, ScriptedError> {
         unused()
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, ScriptedError> {
+        unused()
+    }
 }
 
 /// A stream of `items` that then ends, and fails the test if it is polled

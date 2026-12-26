@@ -120,15 +120,15 @@ async fn open<S: EventStore>(
     let caller = identify(shared, head).await?;
     let (filters, options) = read_request(head.uri.query(), head.headers.get(LAST_EVENT_ID))?;
     let to_seq = options.to_seq;
-    let at_sequence = starts_at_sequence(&options.start);
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
+        let at_sequence = starts_at_sequence(&access.filters, &options.start);
         let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let query = shared.store.query_events(access.filters, options);
         let events = unless_ended(query, shared.shutdown.ended()).await;
-        Ok::<_, ErrorBody>((events, access.filter_map, limit))
+        Ok::<_, ErrorBody>((events, access.filter_map, limit, at_sequence))
     };
-    let (events, filter_map, limit) = tokio::time::timeout_at(timing.closes_at, reads)
+    let (events, filter_map, limit, at_sequence) = tokio::time::timeout_at(timing.closes_at, reads)
         .await
         .map_err(|_| {
             ErrorBody::new(
@@ -147,11 +147,12 @@ async fn open<S: EventStore>(
 
 /// The start frame of `events`, which starts where the store reports, or
 /// at no sequence unless `at_sequence`, with the window of its `latest_n`
-/// query on its `data:` line (`open_read`), and `events` passed through
-/// `filter_map` and ended after `limit` events, when the route counts the
-/// limit after the filter/map; or the error body sent in place of the
-/// start frame: the store's error, or `internal` for a start or window
-/// above the protocol's highest sequence.
+/// query, or the time a time start starts from, on its `data:` line
+/// (`open_read`), and `events` passed through `filter_map` and ended after
+/// `limit` events, when the route counts the limit after the filter/map;
+/// or the error body sent in place of the start frame: the store's error,
+/// or `internal` for a start or window above the protocol's highest
+/// sequence.
 async fn started<St, E>(
     events: St,
     filter_map: Option<Arc<dyn crate::authorisation::FilterMap>>,
@@ -163,25 +164,28 @@ where
     E: gotoes::StoreError + 'static,
 {
     let opened = open_read(events, filter_map, limit).await?;
-    let at = if at_sequence {
-        StartAt::After(opened.after)
-    } else {
-        StartAt::NoSequence
+    let at = at_sequence.then_some(StartAt::After(opened.after));
+    let at = at.unwrap_or(StartAt::NoSequence);
+    let data = StartData {
+        window: opened.window.as_ref(),
+        from_time: opened.from_time.as_deref(),
     };
-    let window = match opened.window {
-        Some(window) => Some(
-            serde_json::to_string(&WindowData { window: &window })
-                .map_err(|error| ErrorBody::new(ErrorKind::Internal, error.to_string()))?,
-        ),
-        None => None,
-    };
+    let window = (data.window.is_some() || data.from_time.is_some())
+        .then(|| serde_json::to_string(&data))
+        .transpose()
+        .map_err(|error| ErrorBody::new(ErrorKind::Internal, error.to_string()))?;
     Ok((StartFrame { at, window }, opened.events))
 }
 
-/// The start frame's `data:` line, `{"window":W}`.
+/// The start frame's `data:` line, `{"window":W}` or `{"from_time":T}`;
+/// a start frame has neither when its query has no `latest_n` and does
+/// not start at a time.
 #[derive(serde::Serialize)]
-struct WindowData<'a> {
-    window: &'a WindowJson,
+struct StartData<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    window: Option<&'a WindowJson>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_time: Option<&'a str>,
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

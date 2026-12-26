@@ -78,6 +78,8 @@ mod boundaries_tests;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]
+mod latest_n_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod tests;
@@ -176,6 +178,15 @@ impl Selection {
                 metadata.created >= *from && matches_filters(metadata, &self.filters)
             }
             Rule::Boundaries(boundaries) => boundaries.selects(metadata),
+        }
+    }
+
+    /// The start of a `LatestOfSchemaType` selection
+    /// (`Boundaries::start_after`); `None` for any other start.
+    fn boundary_start(&self) -> Option<Seq> {
+        match &self.rule {
+            Rule::Boundaries(boundaries) => boundaries.start_after(),
+            _ => None,
         }
     }
 }

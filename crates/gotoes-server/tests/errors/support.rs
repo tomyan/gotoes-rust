@@ -118,6 +118,15 @@ impl gotoes::QueryStart for Items {
             Self::Refused(error) => error.clone().map_or(Ok(None), Err),
         }
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Given> {
+        match self {
+            Self::Memory(stream) => gotoes::QueryStart::start_time(stream)
+                .await
+                .map_err(Given::Memory),
+            Self::Refused(error) => error.clone().map_or(Ok(None), Err),
+        }
+    }
 }
 
 impl Stream for Items {

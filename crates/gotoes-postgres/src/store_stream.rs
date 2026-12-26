@@ -38,7 +38,7 @@ pub(crate) struct StoreStream<S = deadpool_postgres::Pool, C = SystemClock> {
     /// Where the stream started, once it is known and no longer in the
     /// state: fixed when a historical `Now` read was made, or kept when a
     /// historical read ended.
-    known: Option<start::Started>,
+    known: Option<crate::started::Started>,
 }
 
 /// Where the stream is.
@@ -93,7 +93,7 @@ impl<S, C> StoreStream<S, C> {
     pub(crate) const fn of_now(after: Option<gotoes::Seq>) -> Self {
         Self {
             state: State::Events(VecDeque::new()),
-            known: Some((after, None)),
+            known: Some(crate::started::Started::after(after)),
         }
     }
 

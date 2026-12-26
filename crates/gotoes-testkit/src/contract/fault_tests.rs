@@ -322,14 +322,16 @@ refused!(example_refuses_a_refused_append: Plain(Fault::RefuseUnnamed), all_stor
 kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_all_stores);
 
 // The cases that fail at a deadline, on the paused clock (slice T23), the
-// limit cases (slice Q1) and the query start suite (slice T21), each in a
-// file of its own.
+// limit cases (slice Q1), the query start suite (slice T21) and its
+// resolved starts (slice R1), each in a file of its own.
 #[cfg(test)]
 mod deadline_tests;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]
 mod query_start_tests;
+#[cfg(test)]
+mod resolved_start_tests;
 #[cfg(test)]
 mod window_tests;
 

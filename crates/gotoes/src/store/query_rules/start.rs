@@ -2,8 +2,10 @@
 //! of a `LatestN` query. Go: `liveStartCursor`, `cursorBeforeLatestN`,
 //! the cursors of `createFromNowLiveStream` and
 //! `createLatestSchemaLiveStream`, and the `LatestN` cut of `QueryEvents`
-//! (`memorystore/store.go`, `from_now.go`, `latest_schema.go`). The window
-//! is founder decision 90's; Go has none (`GO-FINDINGS.md` 31).
+//! (`memorystore/store.go`, `from_now.go`, `latest_schema.go`), with
+//! founder decisions 92 and 94, which change the start a `LatestN` and a
+//! `LatestOfSchemaType` stream reports. The window is founder decision
+//! 90's; Go has none (`GO-FINDINGS.md` 31).
 
 use std::num::NonZeroU32;
 
@@ -28,7 +30,7 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
     /// The start of a query of `selection`, when the highest sequence the
     /// store has assigned, erased events included, is `highest`. For a
     /// `LatestN(n)` start it reads `newest_first`, the store's events in
-    /// descending sequence order, until it has read `n + 1` events
+    /// descending sequence order, until it has read `n` events
     /// `selection` accepts at `now` or the events end; for any other
     /// start it does not read it.
     ///
@@ -44,11 +46,9 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
         Ok(match &selection.start {
             Start::Now => Self::at(highest, highest),
             Start::AfterSeq(after) => Self::at(None, Some(*after)),
-            Start::LatestN(latest) => Self::latest(selection, *latest, now, newest_first)?,
-            Start::Beginning
-            | Start::Time(_)
-            | Start::Interval(_)
-            | Start::LatestOfSchemaType(_) => Self::at(None, None),
+            Start::LatestN(latest) => Self::latest(selection, *latest, highest, now, newest_first)?,
+            Start::LatestOfSchemaType(_) => Self::at(None, selection.boundary_start()),
+            Start::Beginning | Start::Time(_) | Start::Interval(_) => Self::at(None, None),
         })
     }
 
@@ -62,11 +62,14 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
         }
     }
 
-    /// The start of a `LatestN(latest)` query. Go: `cursorBeforeLatestN`,
-    /// and the cut of `QueryEvents`.
+    /// The start of a `LatestN(latest)` query: one below the first of the
+    /// window's events, read from and reported, or `highest` when none is
+    /// selected (founder decision 94). Go: `cursorBeforeLatestN`, and the
+    /// cut of `QueryEvents`.
     fn latest<X>(
         selection: &Selection,
         latest: NonZeroU32,
+        highest: Option<Seq>,
         now: OffsetDateTime,
         newest_first: impl IntoIterator<Item = Result<E, X>>,
     ) -> Result<Self, X> {
@@ -87,13 +90,9 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
                 events.push(event);
             }
         }
-        let (position, start_after) = if ends.len() == wanted {
-            let first = ends.last().map(|first| first.seq.get() - 1);
-            let position = first.and_then(|first| Seq::try_from(first).ok());
-            (position, stored_before(older, selection, now)?)
-        } else {
-            (None, None)
-        };
+        let start = ends
+            .last()
+            .map_or(highest, |first| Seq::try_from(first.seq.get() - 1).ok());
         ends.reverse();
         events.reverse();
         if let Some(limit) = selection.limit {
@@ -102,8 +101,8 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
             events.truncate(limit);
         }
         Ok(Self {
-            position,
-            start_after,
+            position: start,
+            start_after: start,
             window: Some(window_of(&ends)),
             latest: selection.historical.then_some(events),
         })
@@ -111,21 +110,27 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
 
     /// Where a live stream reads from: the sequence after which it looks
     /// for its first event, `None` to look from the first stored event.
-    /// For `Now`, the highest sequence assigned; for `LatestN(n)`, one
-    /// below the first of the last `n` selected events when at least `n`
-    /// are selected (`None` when that first is sequence 1), and `None`
-    /// when fewer are, which delivers the same events; otherwise `None`.
+    /// For `Now` and `LatestN`, the start it reports
+    /// ([`start_after`](Self::start_after)), so that it delivers no event
+    /// at or below it, even one that had expired when the stream opened
+    /// and is visible again because the clock went back; otherwise `None`:
+    /// an `AfterSeq` or `LatestOfSchemaType` stream reads from the first
+    /// event, and its selection refuses every event up to its start.
     #[must_use]
     pub const fn position(&self) -> Option<Seq> {
         self.position
     }
 
     /// The start a stream reports, as [`QueryStart::start_after`] gives
-    /// it (Go's cursor): for `Now`, the highest sequence assigned; for
-    /// `AfterSeq(s)`, `s`; for `LatestN(n)`, the sequence of the stored
-    /// event, selected or not, just before the first of the last `n`
-    /// selected, `None` when `n` or fewer are selected (Go's
-    /// `cursorBeforeLatestN`); otherwise `None`.
+    /// it: for `Now`, the highest sequence assigned; for `AfterSeq(s)`,
+    /// `s`; for `LatestN(n)`, one below the first of the last `n` selected
+    /// (`None` when that is sequence 1), or the highest sequence assigned
+    /// when none is selected (founder decision 94; Go's
+    /// `cursorBeforeLatestN` gives the stored event before the first, and
+    /// 0 when `n` or fewer are selected); for `LatestOfSchemaType`, one
+    /// below the boundary of a read with one filter whose schema types are
+    /// empty or hold the type, `None` when it has none or for any other
+    /// read (founder decision 92); for any other start, `None`.
     ///
     /// [`QueryStart::start_after`]: crate::QueryStart::start_after
     #[must_use]
@@ -150,31 +155,6 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
     pub fn into_latest(self) -> Option<Vec<E>> {
         self.latest
     }
-}
-
-/// The sequence of the next event of `older`, the stored events before
-/// the first of the last `n` selected, newest first, when it or an event
-/// after it in `older` is selected at `now`; `None` otherwise. Reads up
-/// to the first selected event, or the first `Err`, which it returns.
-fn stored_before<E: AsRef<EventMetadata>, X>(
-    mut older: impl Iterator<Item = Result<E, X>>,
-    selection: &Selection,
-    now: OffsetDateTime,
-) -> Result<Option<Seq>, X> {
-    let Some(before) = older.next() else {
-        return Ok(None);
-    };
-    let before = before?;
-    let before = before.as_ref();
-    if selection.accepts(before, now) {
-        return Ok(Some(before.seq));
-    }
-    for event in older {
-        if selection.accepts(event?.as_ref(), now) {
-            return Ok(Some(before.seq));
-        }
-    }
-    Ok(None)
 }
 
 /// The window of `ends`, the ends of the window's events in sequence

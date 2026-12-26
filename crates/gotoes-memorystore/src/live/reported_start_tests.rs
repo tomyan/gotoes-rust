@@ -65,11 +65,11 @@ async fn given_a_stream_from_now_whose_filter_matches_older_events_then_it_repor
     assert_eq!(start_of(&mut stream), Ok(Some(seq(2))));
 }
 
-// New: a stream of the latest n reports Go's cursorBeforeLatestN: the stored event before the
-// first of them, unfiltered, and none when n or fewer are selected.
+// Changed (founder decision 94): a stream of the latest n reports one below the first of them,
+// in place of Go's cursorBeforeLatestN; none when that is below the first sequence; and the
+// highest sequence, as `Now` does, when none are selected.
 #[tokio::test]
-async fn given_a_stream_of_the_latest_n_then_it_reports_the_stored_event_before_the_first_of_them()
-{
+async fn given_a_stream_of_the_latest_n_then_it_reports_one_below_the_first_of_them() {
     let store = started();
     append(&store, "acme", &["first"]);
     append(&store, "parcel_co", &["second"]);
@@ -81,8 +81,9 @@ async fn given_a_stream_of_the_latest_n_then_it_reports_the_stored_event_before_
         (Vec::new(), 5, None),
         (vec![carrier("acme")], 2, Some(seq(2))),
         (vec![carrier("acme")], 3, None),
-        (vec![carrier("parcel_co")], 1, None),
+        (vec![carrier("parcel_co")], 1, Some(seq(1))),
         (vec![carrier("acme")], 4, None),
+        (vec![carrier("dpd")], 1, Some(seq(4))),
     ];
     for (filters, latest, want) in cases {
         let start = Start::LatestN(latest.try_into().expect("not zero"));
@@ -91,11 +92,11 @@ async fn given_a_stream_of_the_latest_n_then_it_reports_the_stored_event_before_
     }
 }
 
-// New: after an erasure leaves a gap below the first of the latest n, the start is the stored
-// event before it, as Go's cursorBeforeLatestN, not one below the first.
+// Changed (founder decision 94): after an erasure leaves a gap below the first of the latest n,
+// the start is still one below the first, in place of Go's stored event before it.
 #[tokio::test]
-async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_the_stored_event_before_them()
- {
+async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_one_below_the_first()
+{
     let store = started();
     append(&store, "acme", &["first"]);
     append(&store, "parcel_co", &["erased"]);
@@ -105,7 +106,7 @@ async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_th
     let erased = gotoes::EraserStore::erase_aggregate_events(&store, &scope).now();
     assert_eq!(erased, Ok(1));
     let mut stream = live_from(&store, Vec::new(), Start::LatestN(1.try_into().expect("1")));
-    assert_eq!(start_of(&mut stream), Ok(Some(seq(1))));
+    assert_eq!(start_of(&mut stream), Ok(Some(seq(2))));
 }
 
 // New: a closed stream gives StreamClosed, as its polls do.

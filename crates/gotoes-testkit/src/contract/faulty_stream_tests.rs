@@ -244,6 +244,18 @@ impl gotoes::QueryStart for FaultyStream {
             _ => window,
         })
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, FaultyError> {
+        let fault = self.fault;
+        let time = gotoes::QueryStart::start_time(&mut self.inner)
+            .await
+            .map_err(|error| FaultyError::new(error, fault))?;
+        Ok(match fault {
+            Fault::StartTimeAlwaysNone => None,
+            Fault::StartTimeNeverNone => time.or(Some(crate::ManualClock::DEFAULT_START)),
+            _ => time,
+        })
+    }
 }
 
 impl Stream for FaultyStream {

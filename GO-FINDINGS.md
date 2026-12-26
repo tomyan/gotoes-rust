@@ -198,10 +198,22 @@ We are not asking Go to change anything in particular. Where a section ends with
 
 - **Go:** `postgresstore` starts a `LatestN` stream one below the first of the at most n latest matching events, and reports no start when none match (`postgresstore/ordered_reader.go:167-178`); `memorystore` gives 0 when n or fewer match, and otherwise the sequence of the stored event just before the first of the n (`memorystore/store.go:238-253`). Both deliver the same events; the start differs, and since the live stream reports its start (decision 77 of the port, `PROTOCOL.md` section 7) the same request gives a different start frame on each store.
 - **Why it is open:** which is meant?
-- **Rust:** each store as its Go counterpart, pending the founder's decision (`TIDY.md`, "2026-12-12, slice B6" item 1).
+- **Rust:** each store as its Go counterpart, pending the founder's decision (`TIDY.md`, "2026-12-12, slice B6" item 1). Founder decision 94 (`PLAN.md`, 2026-12-23) settles it: one rule for both stores, one below the first event of the window when events match and the highest sequence when the query started when none match, never empty; a departure from `memorystore` and from `postgresstore`'s empty start.
 
 ### 31. The start window, and resuming a cut-off `latest_n` query to a fixed end
 
 - **Go:** has no start record on a historical query, and a live stream's resolved start is not exposed (finding 3 of `PROTOCOL.md` section 12). `LatestN` selects its set when the query starts, but nothing reports it.
 - **Why it is open:** the Rust port departs: a historical response opens with a start line, and with `latest_n` the start line and the live start frame carry the window (count, and first and last sequence and time). A cut-off historical `latest_n` query resumes to the window's last sequence. Does Go want them?
 - **Rust:** has both (`PLAN.md` decisions 90 and 91; `PROTOCOL.md` section 12, Q2). The PostgreSQL store's historical `LatestN` read also departs from Go's `postgresstore`: it selects the latest n at or below the contiguous watermark, after advancing the watermark up to `to_sequence` over what is visible, and ends at the last of them, where Go reads on into events appended during the read.
+
+### 32. `from_latest_schema_type` resolves one boundary per filter
+
+- **Go:** both stores resolve a `FromLatestSchemaType` start per filter (`resolveLatestSchemaBoundaries`): each filter has its own boundary, the latest event of the type that the filter accepts with its schema types left out; the boundary event is selected even when the filter's schema types refuse it; and a filter with no boundary selects from the first event. A query with several filters therefore has several starts, and no one sequence resumes it.
+- **Why it is open:** was one boundary for the whole stream meant?
+- **Rust:** founder decision 103 (`PLAN.md`, in decision 92, 2026-12-26): one boundary for the whole stream, the latest event of the type at or below `to_seq` that any filter matches, each filter's schema types left out of that match; the boundary event is delivered, then every later event the filter list accepts; with no boundary, from the beginning. The founder's Go session is changing Go. Built in slice LB1; until then the Rust stores resolve per filter, as Go does, and report a start only for a query of at most one filter whose schema types are empty or hold the type (`TIDY.md` "2026-12-23, slice R1" item 1).
+
+### 33. A live `latest_n` stream cut off before its first event resolves its window again
+
+- **Go:** the `sse` handler writes no start frame, so a client cut off before its first event holds no last event ID and repeats the request; the store then selects the latest n again, at the time of the reconnect. Events appended in between move the window, so events the first stream would have delivered first are skipped.
+- **Why it is open:** does Go want the reconnect to reproduce the stream?
+- **Rust:** founder decisions 92 and 94, kept on 2026-12-26 (`PLAN.md`, in decision 94): the start frame carries the start (one below the window's first event, or the highest sequence when the window is empty), the client resumes from it, and a live stream reads on from it, so the reconnect delivers the events the first stream would have (`TIDY.md` "2026-12-23, slice R1" item 13).

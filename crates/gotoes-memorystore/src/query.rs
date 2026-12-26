@@ -53,10 +53,14 @@ impl<C: Clock + 'static> MemoryStore<C> {
         now: OffsetDateTime,
     ) -> Result<(Vec<Event>, Started), Error> {
         let state = self.read();
+        // A historical `Now` read returns no event before the at-least
+        // check and the selection, as Go's does (`from_now.go`); it reports
+        // the start `starts` reports for `Now`.
         if options.start == Start::Now {
             let started = Started {
                 after: state.highest,
                 window: None,
+                time: None,
             };
             return Ok((Vec::new(), started));
         }
@@ -72,6 +76,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let started = Started {
             after: resolved.start_after(),
             window: resolved.window(),
+            time: time_of(&options.start),
         };
         let events = resolved.into_latest().map_or_else(
             || selected(&state, &selection, options, now),
@@ -118,6 +123,15 @@ fn selected(
 /// it. Go: the expiry check of `GetEventBySeq`.
 fn expired(event: &Event, now: OffsetDateTime) -> bool {
     event.metadata.is_expired(now)
+}
+
+/// The time a resolved start starts from: a `Time` start's, which an
+/// `Interval` start has become; `None` for any other start.
+pub(crate) const fn time_of(start: &Start) -> Option<OffsetDateTime> {
+    match start {
+        Start::Time(time) => Some(*time),
+        _ => None,
+    }
 }
 
 /// [`Error::SequenceNotCommitted`] when the read's target is above the

@@ -10,12 +10,6 @@ use time::OffsetDateTime;
 use super::OrderedReader;
 use crate::{ConnectionSource, Error};
 
-/// `to_seq` lowered to `bound`, as Go lowers `ToSequence` to the open's
-/// bound.
-fn lowered(to_seq: Option<Seq>, bound: Seq) -> Seq {
-    to_seq.map_or(bound, |to_seq| to_seq.min(bound))
-}
-
 impl<S, C> OrderedReader<S, C> {
     /// Every matching event at or below it has been delivered; `None`
     /// before the first sequence.
@@ -46,9 +40,12 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     }
 
     /// Resolves the stream's start once: `Now` at `bound`; `LatestN` before
-    /// the n-th latest matching event at or below `bound`;
+    /// the n-th latest matching event at or below `bound`, or at `bound`
+    /// when none matches (founder decision 94);
     /// `LatestOfSchemaType` from the latest event of the type at or below
-    /// `bound`, per branch, one query each; any other start where it says.
+    /// `bound`, per branch, one query each, reporting its
+    /// `boundary_start` (founder decision 92); any other start where it
+    /// says.
     /// `bound` is the reader's watermark when the stream opened, `None`
     /// when it covered no sequence, which has no event at or below it: a
     /// `LatestN` stream then starts before the first sequence, and a
@@ -60,36 +57,37 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         let position = match (&self.selection.start, bound) {
             (Start::Now, _) => bound.map_or(0, Seq::get),
-            (Start::LatestN(_), None) => {
-                self.window = Some(gotoes::StartWindow::Empty);
-                0
-            }
-            (Start::LatestN(_) | Start::LatestOfSchemaType(_), Some(bound)) => {
-                self.start_below(bound).await?
-            }
+            (Start::LatestN(_), _) => self.latest_n_live(bound).await?,
+            (Start::LatestOfSchemaType(_), Some(bound)) => self.start_below(bound).await?,
             _ => self.resolve_start().await?,
         };
         self.position = position;
-        self.started_after = position;
+        // A `LatestOfSchemaType` stream reports its `boundary_start`
+        // (founder decision 92) and reads from Go's position: its
+        // selection refuses every event below each boundary.
+        self.started_after = match self.selection.start {
+            Start::LatestOfSchemaType(_) => self.boundary_start(),
+            _ => position,
+        };
         self.started = true;
         Ok(())
     }
 
-    /// The start of a `LatestN` or `LatestOfSchemaType` stream with
-    /// `to_seq` lowered to `bound`, which stays the stream's own `to_seq`
-    /// for every read after.
-    pub(super) async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
-        let to_seq = self.selection.to_seq;
-        self.selection.to_seq = Some(lowered(to_seq, bound));
-        let resolved = self.resolve_live_start().await;
-        self.selection.to_seq = to_seq;
-        resolved
-    }
-
-    /// The boundaries, then the start, of the selection as it stands.
-    async fn resolve_live_start(&mut self) -> Result<i64, Error> {
-        self.resolve_boundaries().await?;
-        self.resolve_start().await
+    /// The start of a live `LatestN` stream at or below `bound`:
+    /// `latest_n_below`, but at `bound` when its window is empty, as `Now`
+    /// starts (founder decision 94), so that it reads on from the start it
+    /// reports and delivers no event at or below it, even one that had
+    /// expired when it opened and is visible to the live read: because the
+    /// clock went back, or because the store's clock, which judges expiry
+    /// in the live read, is behind the database's, which judges the window
+    /// (`reviews/R1/cold.md`, third and fourth rounds). A departure from
+    /// Go, which starts an empty window at 0.
+    async fn latest_n_live(&mut self, bound: Option<Seq>) -> Result<i64, Error> {
+        let start = self.latest_n_below(bound).await?;
+        Ok(match (bound, self.window) {
+            (Some(bound), Some(gotoes::StartWindow::Empty)) => bound.get(),
+            _ => start,
+        })
     }
 
     /// The next page of matching events in (position, `upper`], read from

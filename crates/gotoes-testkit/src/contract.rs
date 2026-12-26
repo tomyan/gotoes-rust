@@ -19,6 +19,7 @@ mod lifecycle_close;
 mod limit;
 mod ordering;
 mod query_start;
+mod resolved_start;
 mod seq_ref;
 mod seq_ref_random;
 #[cfg(test)]

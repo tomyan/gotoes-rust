@@ -11,14 +11,13 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use gotoes::{Clock, Event, NotSupported, QueryStart, Seq, StartWindow};
+use time::OffsetDateTime;
 
 use super::{State, Step, StoreStream};
 use crate::ordered_reader::OrderedReader;
 use crate::{ConnectionSource, Error};
 
-/// Where a stream started: the sequence it starts after, and the window
-/// of a `LatestN` query.
-pub(super) type Started = (Option<Seq>, Option<StartWindow>);
+pub(super) use crate::started::Started;
 
 /// A historical read's start, with the read handed back.
 pub(super) type StartFetch<S, C> =
@@ -187,13 +186,20 @@ where
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
         poll_fn(|context| self.poll_start(context))
             .await
-            .map(|(after, _)| after)
+            .map(|started| started.after)
     }
 
     /// As [`QueryStream`](crate::QueryStream)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
         poll_fn(|context| self.poll_start(context))
             .await
-            .map(|(_, window)| window)
+            .map(|started| started.window)
+    }
+
+    /// As [`QueryStream`](crate::QueryStream)'s.
+    async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
+        poll_fn(|context| self.poll_start(context))
+            .await
+            .map(|started| started.time)
     }
 }

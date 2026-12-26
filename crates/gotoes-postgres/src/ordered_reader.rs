@@ -100,10 +100,13 @@ impl<S, C> OrderedReader<S, C> {
     }
 
     /// Where the read started, once its start is resolved: the sequence it
-    /// starts after (`None` for 0) and the window of a `LatestN` read.
-    pub(crate) fn started(&self) -> Option<(Option<Seq>, Option<StartWindow>)> {
-        self.started
-            .then(|| (Seq::try_from(self.started_after).ok(), self.window))
+    /// starts after (`None` for 0), the `LatestN` window, the start time.
+    pub(crate) fn started(&self) -> Option<crate::started::Started> {
+        self.started.then(|| crate::started::Started {
+            after: Seq::try_from(self.started_after).ok(),
+            window: self.window,
+            time: self.time_start(),
+        })
     }
 
     /// Whether the read has returned as many events as its limit allows.

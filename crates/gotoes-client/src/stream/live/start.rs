@@ -7,19 +7,25 @@ use std::ops::ControlFlow;
 
 use gotoes::{Seq, StartWindow};
 use serde_json::value::RawValue;
+use time::OffsetDateTime;
 
 use super::super::Started;
-use super::super::window::{field, object, read_window};
+use super::super::window::{field, object, read_from_time, read_window};
 use super::{Live, Reader, StartAfter, Step};
 use crate::reconnect_waits::FIRST_WAIT;
+
+/// What the first start frame's data gives: its window and its
+/// `from_time`.
+type Read = (Option<StartWindow>, Option<OffsetDateTime>);
 
 /// The first start frame a live stream received.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FirstStart {
     /// None yet.
     Unread,
-    /// Its `id`, `None` when empty, and the window it carried.
-    Read(Option<i64>, Option<StartWindow>),
+    /// Its `id`, `None` when empty, the window it carried, and its
+    /// `from_time`.
+    Read(Option<i64>, Option<StartWindow>, Option<OffsetDateTime>),
 }
 
 impl Live {
@@ -38,9 +44,11 @@ impl Live {
     /// read.
     fn start(&self) -> StartAfter {
         match (self.start, &self.pending) {
-            (FirstStart::Read(id, window), _) => Ok(Started {
+            (FirstStart::Read(id, window, time), _) => Ok(Started {
                 after: id.and_then(|id| Seq::try_from(id).ok()),
                 window,
+                time,
+                at_sequence: id.is_some(),
             }),
             (FirstStart::Unread, Some(Err(error))) => Err(error.clone()),
             (FirstStart::Unread, _) => {
@@ -56,7 +64,8 @@ impl Live {
     /// sent, if any (section 7: the resumed stream starts after it). An
     /// empty `id` leaves the last `id` unset, so a reconnect before any
     /// event repeats the request as it was (founder decision 78). Its data
-    /// is read as [`Self::window`] reads it.
+    /// is read as [`Self::start_data`] reads it. The first start frame's
+    /// window and `from_time` are recorded for the requests sent after.
     pub(super) fn start_frame(&mut self, id: Option<i64>, data: Option<&str>) -> Step {
         if self.started {
             let problem = "a second start frame on one connection";
@@ -77,8 +86,8 @@ impl Live {
             };
             return ControlFlow::Break(Some(Err(self.malformed(problem, ""))));
         }
-        let window = match self.window(data) {
-            Ok(window) => window,
+        let (window, time) = match self.start_data(data) {
+            Ok(read) => read,
             Err(problem) => {
                 return ControlFlow::Break(Some(Err(self.malformed(problem, data.unwrap_or("")))));
             }
@@ -87,19 +96,23 @@ impl Live {
         // Here the last id is unset, or is `id`: an empty id leaves it unset.
         self.last_id = id;
         if self.start == FirstStart::Unread {
-            self.start = FirstStart::Read(id, window);
+            self.start = FirstStart::Read(id, window, time);
+            if let Ok(started) = self.start() {
+                self.resend.set_started(&started);
+            }
         }
         self.delay = FIRST_WAIT;
         ControlFlow::Continue(())
     }
 
-    /// The window a start frame whose data is `data` carries, or what is
-    /// wrong with its data. The data, when there is any, must be a JSON
-    /// object. The window is read only from the first start frame of a
-    /// stream whose request has `latest_n`, which must carry one; any
-    /// other start frame's window (a reconnect's, whose request sends
-    /// `Last-Event-ID` and so has no `latest_n`) is not read or checked.
-    fn window(&self, data: Option<&str>) -> Result<Option<StartWindow>, String> {
+    /// The window and the `from_time` a start frame whose data is `data`
+    /// carries, or what is wrong with its data. The data, when there is
+    /// any, must be a JSON object. The window is read only from the first
+    /// start frame of a stream whose request has `latest_n`, and
+    /// `from_time` only from the first start frame of a stream whose
+    /// request starts at a time; each must then be present. Any other
+    /// start frame's (a reconnect's) are not read or checked.
+    fn start_data(&self, data: Option<&str>) -> Result<Read, String> {
         let fields = match data {
             Some(data) => Some(
                 serde_json::from_str::<Box<RawValue>>(data)
@@ -110,15 +123,19 @@ impl Live {
             ),
             None => None,
         };
+        if self.start != FirstStart::Unread {
+            return Ok((None, None));
+        }
         let asked = self.resend.asked();
-        let Some(latest_n) = asked.latest_n.filter(|_| self.start == FirstStart::Unread) else {
-            return Ok(None);
+        let time = read_from_time(fields.as_ref(), asked)?;
+        let Some(latest_n) = asked.latest_n else {
+            return Ok((None, time));
         };
         let window = fields
             .as_ref()
             .and_then(|fields| field(fields, "window"))
             .ok_or("the first start frame of a latest_n stream without a window")?;
-        read_window(window, latest_n, asked.limit).map(Some)
+        Ok((Some(read_window(window, latest_n, asked.limit)?), time))
     }
 
     /// An event frame read before the connection's start frame: a

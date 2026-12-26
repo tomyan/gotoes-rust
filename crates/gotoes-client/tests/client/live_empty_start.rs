@@ -66,10 +66,16 @@ async fn given_a_connection_closed_after_an_empty_start_frame_then_the_reconnect
         connection(vec![empty_start(), event(7), stream_end()]),
     ])
     .await;
-    let options = live().with_start(Start::Interval(std::time::Duration::from_mins(1)));
+    // Two filters: a stream that one sequence cannot resume (founder
+    // decision 92), so its start frame has an empty id and no `data:`.
+    let options = live().with_start(Start::LatestOfSchemaType("quote_received_v1".to_owned()));
+    let filters = vec![
+        gotoes::Filter::default().with_aggregate_type("delivery"),
+        gotoes::Filter::default().with_namespace("quotes"),
+    ];
     let mut stream = server
         .client()
-        .query_events(Vec::new(), options)
+        .query_events(filters, options)
         .within()
         .await;
     assert_eq!(read_to_end(&mut stream).await, [7]);

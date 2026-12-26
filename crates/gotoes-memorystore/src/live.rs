@@ -68,8 +68,9 @@ pub(crate) struct LiveRead<C> {
     /// The highest sequence assigned when the stream was made: an event
     /// above it is online.
     opened_at: Option<Seq>,
-    /// The sequence the stream reports it starts after: Go's cursor, which
-    /// for an `AfterSeq` or `LatestN` start is not the position.
+    /// The sequence the stream reports it starts after
+    /// (`crate::start::Starts`), which for an `AfterSeq` or
+    /// `LatestOfSchemaType` start is not always the position.
     start: Option<Seq>,
     /// How many more events the stream yields before it ends, under the
     /// query's limit; `None` for no limit.
@@ -114,6 +115,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let started = Started {
             after: start,
             window,
+            time: crate::query::time_of(&options.start),
         };
         let read = LiveRead {
             shared: Arc::clone(shared),

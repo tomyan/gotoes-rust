@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use gotoes::{
-    ErasureConfig, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
+    ErasureConfig, Filter, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
 };
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use serde::Serialize;
 use serde_json::Value;
-use time::UtcOffset;
+use time::{OffsetDateTime, UtcOffset};
 
 use super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use super::visible::Visible;
@@ -23,14 +23,17 @@ use crate::authorisation::FilterMap;
 mod tests;
 
 /// A read the route has opened: where it starts, its window as JSON when
-/// its query has `latest_n`, and its events as the caller may see them.
+/// its query has `latest_n`, the time it starts from as JSON when it
+/// starts at a time, and its events as the caller may see them.
 pub(super) struct Opened<St> {
     pub(super) after: Option<Seq>,
     pub(super) window: Option<WindowJson>,
+    pub(super) from_time: Option<String>,
     pub(super) events: Visible<St>,
 }
 
-/// Asks `events` where it starts, then for its window, then, with a
+/// Asks `events` where it starts, then for its window, then for the time
+/// it starts from (founder decision 92), then, with a
 /// filter/map, reads the events the window counts through it (they are
 /// held and yielded first) and counts the window of those it passes,
 /// within `limit`. The store's error, the filter/map's, and a sequence
@@ -50,6 +53,12 @@ where
         return Err(sequence_too_large(seq));
     }
     let window = events.window().await.map_err(refused)?;
+    let from_time = events
+        .start_time()
+        .await
+        .map_err(refused)?
+        .map(time_json)
+        .transpose()?;
     let filtered = filter_map.is_some();
     let mut events = Visible::new(events, filter_map).with_limit(limit);
     let window = match window {
@@ -63,6 +72,7 @@ where
     Ok(Opened {
         after,
         window,
+        from_time,
         events,
     })
 }
@@ -135,18 +145,23 @@ fn end_json(end: WindowEnd) -> Result<EndJson, ErrorBody> {
     }
     Ok(EndJson {
         seq: end.seq.get(),
-        created: created_json(end)?,
+        created: time_json(end.created)?,
     })
 }
 
-/// The end's time as the `gotoes` crate writes a time (`MAPPING.md`,
-/// "times in JSON"), in UTC. That crate's encoding is private to it; its
-/// one public type that writes a single time is [`ErasureConfig`], so the
-/// time is written through one, as `gotoes-protocol` writes its times.
-fn created_json(end: WindowEnd) -> Result<String, ErrorBody> {
+/// `time` as the `gotoes` crate writes a time (`MAPPING.md`, "times in
+/// JSON"), in UTC, a time before 0000-01-01T00:00:00Z written as that
+/// time: RFC 3339 cannot write an earlier year, and no event the protocol
+/// carries was created before it, so a start from it selects the same
+/// events (`TIDY.md` "2026-12-23, slice R1" item 5). That crate's
+/// encoding is private to it; its one public type that writes a single
+/// time is [`ErasureConfig`], so the time is written through one, as
+/// `gotoes-protocol` writes its times.
+fn time_json(time: OffsetDateTime) -> Result<String, ErrorBody> {
     let not_written = || internal("a time cannot be written as RFC 3339 in UTC");
-    let utc = end
-        .created
+    let year_zero = OffsetDateTime::from_unix_timestamp(YEAR_ZERO).map_err(|_| not_written())?;
+    let utc = time
+        .max(year_zero)
         .checked_to_offset(UtcOffset::UTC)
         .ok_or_else(not_written)?;
     let mut written = serde_json::to_value(ErasureConfig::at(utc))
@@ -157,22 +172,38 @@ fn created_json(end: WindowEnd) -> Result<String, ErrorBody> {
     }
 }
 
+/// 0000-01-01T00:00:00Z, in seconds from the Unix epoch: the earliest time
+/// RFC 3339 writes.
+const YEAR_ZERO: i64 = -62_167_219_200;
+
 /// The `internal` error body with `message`.
 fn internal(message: &str) -> ErrorBody {
     ErrorBody::new(
         ErrorKind::Internal,
-        format!("the window could not be written: {message}"),
+        format!("the start could not be written: {message}"),
     )
 }
 
-/// Whether a stream from `start` starts at a sequence. A stream from a
-/// time, an interval or the newest event of a schema type starts before
-/// the first sequence and skips to the events its start selects, so its
-/// start frame has no sequence (founder decision 78; `PROTOCOL.md`
-/// section 7). A resume is a start after a sequence.
-pub(super) fn starts_at_sequence(start: &Start) -> bool {
-    !matches!(
-        start,
-        Start::Time(_) | Start::Interval(_) | Start::LatestOfSchemaType(_)
-    )
+/// Whether a stream of `filters` from `start` starts at a sequence. A
+/// stream from a time or an interval starts before the first sequence and
+/// skips to the events its start selects, so its start frame has no
+/// sequence (founder decision 78; `PROTOCOL.md` section 7). A stream from
+/// the newest event of a schema type starts at a sequence when it has at
+/// most one filter and that filter's schema types are empty or hold the
+/// type, so that a query after the store's start selects what it selects
+/// (founder decision 92), and otherwise has none (`TIDY.md` "2026-12-23,
+/// slice R1" item 1). A resume is a start after a sequence.
+pub(super) fn starts_at_sequence(filters: &[Filter], start: &Start) -> bool {
+    match start {
+        Start::Time(_) | Start::Interval(_) => false,
+        Start::LatestOfSchemaType(schema_type) => match filters {
+            [] => true,
+            [only] => {
+                only.schema_types.is_empty()
+                    || only.schema_types.iter().any(|held| held == schema_type)
+            }
+            _ => false,
+        },
+        _ => true,
+    }
 }

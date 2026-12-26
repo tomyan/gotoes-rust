@@ -135,6 +135,10 @@ impl gotoes::QueryStart for Faulty {
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
         gotoes::QueryStart::window(self.inner.as_mut().get_mut()).await
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Error> {
+        gotoes::QueryStart::start_time(self.inner.as_mut().get_mut()).await
+    }
 }
 
 impl Stream for Faulty {

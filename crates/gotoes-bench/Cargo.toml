@@ -26,3 +26,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-postgres = { workspace = true }
+
+[dev-dependencies]
+time = { workspace = true }

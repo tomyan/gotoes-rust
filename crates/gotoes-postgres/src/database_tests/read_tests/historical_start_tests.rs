@@ -189,3 +189,25 @@ async fn given_an_append_held_above_the_to_seq_then_the_window_does_not_wait_for
     assert_eq!(seqs_of(&mut stream).await, [1, 2]);
     held.rollback().await;
 }
+
+// New (founder decision 94; `reviews/R1/adversary.md` P2): a historical `LatestN` read that
+// selects nothing reports the highest sequence the table has assigned, as a historical `Now`
+// read does, also when it is above the reader's watermark: here an append held at the top.
+#[tokio::test]
+async fn given_latest_n_selecting_nothing_then_a_historical_read_reports_the_highest_sequence_assigned()
+ {
+    let table = five_quotes().await;
+    let held = table.hold("q6").await;
+    let other = vec![Filter::default().with_aggregate_ids(["delivery-2"])];
+    let mut stream = table.store.query_events(other, latest(2)).await;
+    assert_eq!(
+        stream.window().await.expect("a window"),
+        Some(StartWindow::Empty)
+    );
+    let start = stream.start_after().await.expect("a start");
+    let now = QueryOptions::default().with_start(Start::Now);
+    let mut now = table.store.query_events(Vec::new(), now).await;
+    assert_eq!(start, now.start_after().await.expect("a start"));
+    assert_eq!(start, gotoes::Seq::try_from(held.seq).ok());
+    held.commit().await;
+}

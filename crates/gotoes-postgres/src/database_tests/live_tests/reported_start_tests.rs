@@ -1,7 +1,10 @@
 //! The start a live stream reports (`gotoes::QueryStart`, founder decision
-//! 77): the position Go's `startLive` resolves, which Go keeps to itself
-//! (`postgresstore/live_start.go`, `ordered_reader.go`). No Go test reads
-//! it; each case below is new, and the comment above it says so.
+//! 77, 92 and 94): the position Go's `startLive` resolves, which Go keeps
+//! to itself (`postgresstore/live_start.go`, `ordered_reader.go`), but for
+//! a `LatestOfSchemaType` stream, which reports its boundary start, and an
+//! empty `LatestN` window, which reports the bound and reads on from it.
+//! No Go test reads it; each case below is new, and the comment above it
+//! says so.
 //! The cases that are the same on every store (`Now` on an empty store,
 //! `AfterSeq`, the starts that report no start, a store not started, a
 //! historical read) are the kit's `assert_query_start`, which this store's
@@ -236,4 +239,74 @@ async fn given_a_stream_ended_at_its_limit_then_it_still_reports_its_start_and_w
         .expect("the window of a latest n stream");
     assert_eq!(window.count(), 1);
     assert_eq!(window.first().map(|end| end.seq), Some(seq(3)));
+}
+
+// New (founder decision 92; `reviews/R1/fidelity.md` point 4): a stream from a time reports the
+// time rounded to the microsecond, as its read compares it (Go's roundFromTime), live and
+// historical.
+#[tokio::test]
+async fn given_a_start_time_with_nanoseconds_then_the_stream_reports_it_rounded_to_the_microsecond()
+{
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let asked = time::macros::datetime!(2026-12-23 09:20:00.000_001_500 UTC);
+    let rounded = time::macros::datetime!(2026-12-23 09:20:00.000_002 UTC);
+    let historical = gotoes::QueryOptions::default().with_start(Start::Time(asked));
+    for options in [live(Start::Time(asked)), historical] {
+        let mut stream = table.store.query_events(Vec::new(), options).await;
+        let time = tokio::time::timeout(DELIVERY, stream.start_time())
+            .await
+            .expect("the time within its deadline");
+        assert_eq!(time.expect("a time"), Some(rounded));
+    }
+}
+
+// New (founder decision 94; `reviews/R1/adversary.md` N1): a live stream of the latest n that
+// selects nothing reports the bound fixed when it opened, not the highest sequence assigned: an
+// append held above the bound when it opened is delivered, so a stream opened again after the
+// reported start must deliver it too.
+#[tokio::test]
+async fn given_an_append_held_above_the_bound_then_an_empty_latest_n_stream_reports_the_bound() {
+    let table = LiveTable::started().await;
+    table.append("first").await;
+    table.reader_at(1).await;
+    let held = hold(&table.table, "held", "delivery-2").await;
+    let other = vec![gotoes::Filter::default().with_aggregate_ids(["delivery-2"])];
+    let mut stream = table.stream(other, latest(1)).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    held.commit().await;
+    assert_eq!(id_of(&mut stream).await, "held");
+}
+
+// New (`reviews/R1/cold.md`, third and fourth rounds): a live stream of the latest n reads on
+// from the start it reports. The store's clock, here behind the database's, judges expiry in
+// the live read, and the database judges the window: an event expired in the database but not
+// on the store's clock leaves the window empty, and is not delivered below the reported bound.
+#[tokio::test]
+async fn given_the_store_clock_behind_the_database_then_an_empty_latest_n_stream_delivers_nothing_at_or_below_its_start()
+ {
+    let table = LiveTable::new().await;
+    let (store, clock) = super::clocked_store(&table, None, None);
+    super::start(&store).await.expect("the store starts");
+    let expires = gotoes::Clock::now(&clock) + Duration::from_mins(1);
+    assert!(
+        expires < time::OffsetDateTime::now_utc(),
+        "the store's clock is behind"
+    );
+    let expiring = super::quote("expiring").with_erasure(gotoes::ErasureConfig::at(expires));
+    store.add_event(expiring).await.expect("append a quote");
+    let reached = tokio::time::timeout(DELIVERY, async {
+        while store.buffer_stats().and_then(|stats| stats.watermark) < Some(seq(1)) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(reached.await.is_ok(), "the reader did not reach 1");
+    let mut stream = store.query_events(Vec::new(), live(latest(1))).await;
+    assert_eq!(start_of(&mut stream).await.expect("a start"), Some(seq(1)));
+    store
+        .add_event(super::quote("later"))
+        .await
+        .expect("append a quote");
+    assert_eq!(id_of(&mut stream).await, "later");
 }

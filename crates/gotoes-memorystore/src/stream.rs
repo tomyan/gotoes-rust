@@ -14,6 +14,8 @@ use gotoes::{
     StreamState, SystemClock,
 };
 
+use time::OffsetDateTime;
+
 use crate::Error;
 use crate::live::LiveRead;
 
@@ -49,6 +51,9 @@ pub(crate) struct Started {
     pub(crate) after: Option<Seq>,
     /// The window of a `LatestN` query.
     pub(crate) window: Option<StartWindow>,
+    /// The time of a `Time` start, or of an `Interval` start once
+    /// resolved.
+    pub(crate) time: Option<OffsetDateTime>,
 }
 
 enum Inner<C> {
@@ -158,16 +163,15 @@ impl<C: Clock> Stream for QueryStream<C> {
 impl<C: Clock> QueryStart for QueryStream<C> {
     type Error = Error;
 
-    /// Where a read starts, fixed when the query was made: for a live
-    /// `Now`, the highest sequence assigned then; for `AfterSeq`, its
-    /// sequence; for `LatestN(n)`, the sequence of the stored event just
-    /// before the first of the last `n` events the query selected, `None`
-    /// when it selected `n` or fewer or that first is the first stored;
-    /// for any other start, `None`; a historical `Now`, which selects
-    /// nothing, reports the highest sequence assigned, as a live one does. Go: the cursor of `liveStartCursor`
-    /// (`cursorBeforeLatestN`), `createFromNowLiveStream` and
-    /// `createLatestSchemaLiveStream`. The future completes when first
-    /// polled.
+    /// Where a read starts, fixed when the query was made: for `Now`, the
+    /// highest sequence assigned then (a historical `Now` selects nothing);
+    /// for `AfterSeq`, its sequence; for `LatestN(n)`, one below the first
+    /// of the last `n` events the query selected, and the highest sequence
+    /// assigned when it selected none (founder decision 94; Go's
+    /// `cursorBeforeLatestN` gives the stored event before the first, or 0);
+    /// for `LatestOfSchemaType` with one filter whose schema types are
+    /// empty or hold the type, one below its boundary, `None` when it has
+    /// none (founder decision 92); for any other start, `None`. The future completes when first polled.
     ///
     /// # Errors
     ///
@@ -188,6 +192,18 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// As [`start_after`](Self::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
         self.started().map(|started| started.window)
+    }
+
+    /// The time a `Time` or `Interval` read starts from, fixed when the
+    /// query was made: an `Interval` resolved at the store clock's time
+    /// then, to the nanosecond. `None` for any other start. The future
+    /// completes when first polled.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_after`](Self::start_after)'s.
+    async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
+        self.started().map(|started| started.time)
     }
 }
 

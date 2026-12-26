@@ -55,10 +55,6 @@ async fn three_quotes(spy: &Spy) {
 
 const OWNER_A: &str = r#""filters": [{"owners": ["owner-a"]}]"#;
 
-/// The start frame of a stream that does not start at a sequence: an
-/// `id:` line with an empty value (founder decision 78).
-const EMPTY_ID: &str = "id:\n\n";
-
 #[tokio::test]
 async fn given_no_start_then_the_stream_starts_after_0_and_makes_one_query() {
     let spy = Spy::started();
@@ -134,9 +130,8 @@ async fn given_latest_n_then_the_stream_starts_where_the_store_says() {
     three_quotes(&spy).await;
     spy.quote("owner-a", "south").await;
 
-    // The memory store's cursor (Go's cursorBeforeLatestN): the stored
-    // event before the first of the latest n, and 0 when n or fewer match.
-    // The window (slice Q2) is on the `data:` line: owner-a's events are
+    // Founder decision 94: one below the first of the latest n, in place
+    // of the memory store's cursor (Go's cursorBeforeLatestN). The window (slice Q2) is on the `data:` line: owner-a's events are
     // 2, 3 and 4.
     let latest_two = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 2}}}}"#);
     let (id, window) = id_and_window(&start_frame(&spy, &latest_two).await);
@@ -148,7 +143,7 @@ async fn given_latest_n_then_the_stream_starts_where_the_store_says() {
     assert_eq!(window["last"]["seq"], 4);
     let latest_ten = format!(r#"{{{OWNER_A}, "options": {{"latest_n": 10}}}}"#);
     let (id, window) = id_and_window(&start_frame(&spy, &latest_ten).await);
-    assert_eq!(id, "id: 0");
+    assert_eq!(id, "id: 1");
     assert_eq!(
         (window["count"].clone(), window["first"]["seq"].clone()),
         (3.into(), 2.into())
@@ -170,20 +165,28 @@ async fn given_a_start_time_then_the_start_frame_has_an_empty_id_and_the_stream_
     three_quotes(&spy).await;
 
     // Founder decision 78: a stream from a time or an interval does not
-    // start at a sequence, so its start frame's id is empty.
+    // start at a sequence, so its start frame's id is empty. Founder
+    // decision 92: its `data:` line has the time it starts from.
     let past = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2020-01-01T00:00:00Z"}}}}"#);
     let mut opened = stream(&router(&spy, StreamSettings::default()), &past, None).await;
-    assert_eq!(opened.frame().await.as_deref(), Some(EMPTY_ID));
+    assert_eq!(
+        opened.frame().await.as_deref(),
+        Some("id:\ndata: {\"from_time\":\"2020-01-01T00:00:00Z\"}\n\n")
+    );
     assert!(opened.frame().await.unwrap().starts_with("id: 2\n"));
     let interval = format!(r#"{{{OWNER_A}, "options": {{"from_interval_ms": 3600000}}}}"#);
-    assert_eq!(start_frame(&spy, &interval).await, EMPTY_ID);
+    let frame = start_frame(&spy, &interval).await;
+    assert!(frame.starts_with("id:\ndata: {\"from_time\":\""), "{frame}");
     let future = format!(r#"{{{OWNER_A}, "options": {{"from_time": "2999-01-01T00:00:00Z"}}}}"#);
-    assert_eq!(start_frame(&spy, &future).await, EMPTY_ID);
+    assert_eq!(
+        start_frame(&spy, &future).await,
+        "id:\ndata: {\"from_time\":\"2999-01-01T00:00:00Z\"}\n\n"
+    );
     assert_eq!(spy.queries().len(), 3);
 }
 
 #[tokio::test]
-async fn given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_the_stream_delivers_from_its_newest_event()
+async fn given_from_latest_schema_type_then_the_start_frame_has_the_sequence_below_its_newest_event_and_the_stream_delivers_from_it()
  {
     let spy = Spy::started();
     spy.quote("owner-a", "acme").await;
@@ -196,7 +199,8 @@ async fn given_from_latest_schema_type_then_the_start_frame_has_an_empty_id_and_
     let query = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
     let mut opened = stream(&router(&spy, StreamSettings::default()), query, None).await;
 
-    assert_eq!(opened.frame().await.as_deref(), Some(EMPTY_ID));
+    // Founder decision 92: with no filter, one sequence resumes the stream.
+    assert_eq!(opened.frame().await.as_deref(), Some("id: 2\n\n"));
     assert!(opened.frame().await.unwrap().starts_with("id: 3\n"));
     let start = Start::LatestOfSchemaType("quote_received_v1".to_owned());
     assert_eq!(spy.queries().len(), 1);

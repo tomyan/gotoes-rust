@@ -139,6 +139,10 @@ pub(super) enum Fault {
     StartAlwaysRefused,
     /// A stream's start never comes.
     StartNeverReturns,
+    /// A stream reports no start time, whatever the store's.
+    StartTimeAlwaysNone,
+    /// A stream that has no start time reports the clock's default start.
+    StartTimeNeverNone,
     /// A stream reports no window, whatever the store's.
     WindowAlwaysNone,
     /// A stream reports an empty window, whatever the store's.

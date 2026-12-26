@@ -296,6 +296,10 @@ impl gotoes::QueryStart for PacedStream {
     async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
         Ok(None)
     }
+
+    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Error> {
+        Ok(None)
+    }
 }
 
 impl Stream for PacedStream {
