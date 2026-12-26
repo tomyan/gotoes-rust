@@ -1,5 +1,34 @@
-Commit: 928600978bc96ec3c04c0db9957d49a1c21ec4b2
+Commit: 383a2815a19625d6684aa85935cfd653f4b92a0d
 Verdict: pass
+
+This is the confirm pass at 383a281, the fix commit after slice SR1's
+first-round reviews of 9286009. `git diff 9286009 383a281 -- MAPPING.md`
+changes two places in the SR1 section. Both come from `reviews/SR1/cold.md`,
+findings 2 and 3.
+
+- **The preamble and the memory-store row no longer say `live/cursor.rs`
+  is moved by SR1.** They now say slice R1 had already moved it into
+  `start.rs`. This is true:
+  - the deletion is in R1's commit 6c65ea4;
+  - at 5211ab4 (main), the memory store has `start.rs` and no
+    `live/cursor.rs`;
+  - at 383a281, none of `selection.rs`, `latest_schema.rs`,
+    `visibility.rs`, `window.rs` or `start.rs` remains in
+    `crates/gotoes-memorystore/src`.
+- **The `ResolvedStart` row's `into_latest` text now says a live query
+  keeps no event, only the sequence and creation time of each event in the
+  window.** This matches `crates/gotoes/src/store/query_rules/start.rs` at
+  383a281. `latest` collects a `WindowEnd` (`seq`, `created`) for every
+  selected event of the window, and pushes the events themselves only when
+  `selection.historical` holds. `into_latest`'s doc comment changed the
+  same way. The earlier wording ("only the window's ends") understated what
+  is kept.
+
+No other row text changed, and no public signature changed. Earlier
+findings 1 to 10 stay resolved as recorded below. No open findings.
+
+The record of the confirm at 9286009 follows.
+
 
 This is the rows-first review (founder decision 24) of "Shared query rules
 for stores (slice SR1)" in `MAPPING.md`, confirmed on the merge of

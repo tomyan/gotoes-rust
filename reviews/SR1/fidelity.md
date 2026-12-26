@@ -1,5 +1,48 @@
-Commit: 928600978bc96ec3c04c0db9957d49a1c21ec4b2
+Commit: 383a2815a19625d6684aa85935cfd653f4b92a0d
 Verdict: pass
+
+Confirm pass at 383a281 (branch slice-SR1). The first round reviewed
+9286009 and passed; its findings follow this section, still true at 383a281.
+
+## Changes from 9286009 to 383a281
+
+`git diff 9286009 383a281` changes, beyond `reviews/` and `MAPPING.md`
+wording (the preamble on `live/cursor.rs`, and `into_latest`'s live case
+described as keeping each window event's sequence and creation time):
+- `query_rules/boundaries_tests.rs`:
+  - `given_a_revision_expired_at_the_read_then_the_one_before_it_is_the_boundary`
+    now puts the older revision at 2 above a `received` at 1, with the
+    expired revision at 4: it expects `[2, 3, 5]`. The old fixture had the
+    older revision at 1, so a rule that fell back to the beginning gave the
+    same result; the new one tells the two apart. Matches Go:
+    `resolveLatestSchemaBoundaries` skips the expired event
+    (`eventMatchesRange`), the boundary is 2, and `eventMatchesQuery` hides
+    4 and selects 5. Stronger, not weaker.
+  - `given_a_revision_above_the_to_seq_then_the_one_at_or_below_it_is_the_boundary`
+    now has the revisions at 2 and 4: `to_seq` 3 gives `[2, 3]` and
+    `to_seq` 4 gives `[4]`. Matches Go (boundaries resolved with
+    `ToSequence` only; 5 is above `to_seq`). Stronger in the same way.
+  - New: `given_two_filters_accepting_the_same_revision_then_it_is_the_boundary_of_both`
+    (a delivery filter and an empty filter, both with boundary 3, expects
+    `[3, 4]`). Matches Go's per-filter boundaries and `eventMatchesQuery`.
+- `gotoes-memorystore/src/live/reported_start_tests.rs`, new:
+  `given_the_newest_event_erased_then_a_stream_reports_the_highest_sequence_assigned`.
+  It is marked "New" and does not claim to be a Go port; the module comment
+  already says no Go test reads the reported start. `Now` reporting the
+  highest sequence assigned matches Go's `createFromNowLiveStream`
+  (`nextSeq - 1`, which counts erased events). `LatestN` with nothing
+  selected reporting the same is founder decision 94.
+- `gotoes-memorystore/src/query.rs` and `query_rules/start.rs`: comment
+  and doc wording only; no code changes.
+
+No test was removed or loosened. I ran
+`cargo test -p gotoes -p gotoes-memorystore` at 383a281 in the scratch
+worktree `fid-sr1-confirm-383a281`, under a timeout and with
+`CARGO_BUILD_JOBS=2`. Every binary passes. The memory store's unit tests go
+from 444 to 445 and `gotoes`'s unit tests from 175 to 176. Every other test
+binary has the same count as at 9286009.
+
+## First-round findings (9286009), still true at 383a281
 
 Fidelity review of slice SR1 (the shared query rules in `gotoes::query_rules`)
 at 9286009, against base 5211ab4 and Go `d9c89c7` (`/home/user/gotoes`).
