@@ -1,0 +1,78 @@
+src/append.rs: impl<C: Clock> SqliteStore<C> {
+src/erasure.rs: impl<C> SqliteStore<C> {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Prepare(PrepareError),
+src/error.rs: SeqRef {
+src/error.rs: position: usize,
+src/error.rs: source: SeqRefError,
+src/error.rs: },
+src/error.rs: PatchedData {
+src/error.rs: position: usize,
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: EventAlreadyExists(EventAlreadyExists),
+src/error.rs: IdempotencyConflict(IdempotencyConflict),
+src/error.rs: EventNotFound(EventNotFound),
+src/error.rs: SequenceNotCommitted(SequenceNotCommitted),
+src/error.rs: SequencesExhausted,
+src/error.rs: SequenceNotAvailable {
+src/error.rs: seq: Seq,
+src/error.rs: },
+src/error.rs: StoreNotStarted,
+src/error.rs: StoreClosed,
+src/error.rs: StreamClosed,
+src/error.rs: NotSupported(NotSupported),
+src/error.rs: Storage {
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<PrepareError> for Error {
+src/error.rs: impl From<rusqlite::Error> for Error {
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use lifecycle::StartError;
+src/lib.rs: pub use store::SqliteStore;
+src/lib.rs: pub use stream::QueryStream;
+src/lifecycle.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/lifecycle.rs: #[non_exhaustive]
+src/lifecycle.rs: pub enum StartError {
+src/lifecycle.rs: AlreadyStarted,
+src/lifecycle.rs: Closed,
+src/lifecycle.rs: NoRuntime,
+src/lifecycle.rs: impl fmt::Display for StartError {
+src/lifecycle.rs: impl std::error::Error for StartError {}
+src/lifecycle.rs: impl<C: Clock + 'static> SqliteStore<C> {
+src/lifecycle.rs: pub fn start(&self) -> Result<(), StartError> {
+src/lifecycle.rs: impl<C> SqliteStore<C> {
+src/lifecycle.rs: pub fn close(&self) {
+src/live.rs: impl<C: Clock + 'static> SqliteStore<C> {
+src/query.rs: impl<C: Clock + 'static> SqliteStore<C> {
+src/store.rs: pub struct SqliteStore<C = SystemClock> {
+src/store.rs: impl SqliteStore {
+src/store.rs: pub fn open_in_memory() -> Result<Self, Error> {
+src/store.rs: impl<C: Clock> SqliteStore<C> {
+src/store.rs: pub fn with_clock(clock: C) -> Result<Self, Error> {
+src/store.rs: pub fn open(path: &Path, clock: C) -> Result<Self, Error> {
+src/store.rs: impl<C> SqliteStore<C> {
+src/store.rs: impl<C> Clone for SqliteStore<C> {
+src/store.rs: impl<C> fmt::Debug for SqliteStore<C> {
+src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/stream.rs: pub struct QueryStream<C = SystemClock> {
+src/stream.rs: impl<C> QueryStream<C> {
+src/stream.rs: impl<C: Clock> FusedStream for QueryStream<C> {
+src/stream.rs: impl<C: Clock> Stream for QueryStream<C> {
+src/stream.rs: impl<C: Clock> QueryStart for QueryStream<C> {
+src/stream.rs: #[expect(
+src/stream.rs: clippy::missing_fields_in_debug,
+src/stream.rs: reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+src/stream.rs: )]
+src/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
+src/traits.rs: impl<C: Clock + 'static> EventStore for SqliteStore<C> {
+src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for SqliteStore<C> {
+src/traits.rs: impl<C: Clock> SqliteStore<C> {
+src/traits.rs: impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
+src/traits.rs: impl<C: Clock> HealthReporter for SqliteStore<C> {

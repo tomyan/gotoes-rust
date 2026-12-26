@@ -1,0 +1,26 @@
+[package]
+name = "gotoes-sqlite"
+version = "0.0.0"
+description = "GoToES for Rust: a prototype event store on SQLite (spike SQ0, not for main)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-core = { workspace = true }
+gotoes = { path = "../gotoes", version = "0.0.0" }
+# The SQLite driver, with SQLite compiled in (`bundled`). Approved by the
+# founder for spike SQ0 only, not for main.
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
