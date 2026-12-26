@@ -1,5 +1,19 @@
-Commit: 7313cc736502d1397b16e5939a89dccb087fe8e1
+Commit: b1514af2bfa83e904dc1a94979008db59549ef8d
 Verdict: pass
+Tenth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff 7313cc7 b1514af`, against the Go checkout at `d9c89c7`. The previous pass passed at `7313cc7`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
+
+## What changed since `7313cc7` (this pass)
+
+`git diff --stat 7313cc7 b1514af` lists `PLAN.md`, `TIDY.md`, `spec/README.md` and three files under `reviews/R1/`. `git diff 7313cc7 b1514af -- crates golden` is empty. No test, no test data and no library code changed, so no Go-derived test was removed or weakened and no Rust test gained an assertion. As instructed, I did not run the suite.
+
+The document changes are wording only. They restate the case of founder decision 103 that is still open:
+
+- `PLAN.md` decision 92 now says that decision 103 replaces the per-filter rule with one boundary for the whole stream. It states the open case as: unless every filter's schema types are empty or hold the type, the boundary event can be one that no filter accepts with its schema types, and a resume from one below it does not select it again.
+- `TIDY.md` "2026-12-23, slice R1" item 1 says the same and adds a second example: filter A (namespace `carrier_a`, `schema_types` `["quote_accepted_v1"]`) with filter B (namespace `carrier_b`, `schema_types` `["quote_requested_v1"]`), when the latest `quote_requested_v1` event is in `carrier_a`.
+- `spec/README.md` finding 1 changes "when a filter's schema types are empty or hold the type" to "when every filter's schema types are empty or hold the type", and restates the open case to match.
+
+None of these changes what R1 builds or what its tests check. R1 still reports a start only for a query of at most one filter whose schema types are empty or hold the type, and its tests check that. The open case is about the rule slice LB1 will build. That behaviour exists only in Rust (Go reports no resolved start, GO-FINDINGS 30 and 31), so no Go test maps to it.
+
 Ninth confirm fidelity review of slice R1 (founder decisions 92, 93 and 94), on `git diff e896927 7313cc7`, against the Go checkout at `d9c89c7`. The previous pass passed at `e896927`. Its text follows this section unchanged, except for its first two lines, which this section's first two lines replace. The mapping of Go tests to Rust tests below is unchanged.
 
 ## What changed since `e896927` (this pass)
