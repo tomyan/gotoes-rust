@@ -1754,3 +1754,10 @@ Items 1 and 2 of "For the lead: the gate" are done; items 3 and 4 stand. Measure
 
 1. **Test threads: done.** `test-threads = 12` (d83e9c4); FACTORY.md "Tests" records why.
 2. **The setup script: done.** `scripts/test-postgres` keeps `initdb`'s output as a template under `target/test-postgres/` and copies it for each run; FACTORY.md "Tests that need PostgreSQL" records the key, the fallbacks and the timings. It saves about 0.5 s of the setup, which holds every test back.
+
+## 2026-12-26, slice SR1
+
+Points slice SR1 (the shared query rules, `gotoes::query_rules`; `MAPPING.md`, "Shared query rules for stores (slice SR1)") found.
+
+1. **The SQLite store's approval is not recorded (lead).** The slice's brief says the founder approved building a SQLite store after spike SQ0, and this slice's public items exist for it; `PLAN.md` records no such decision. Record it in `PLAN.md` section 12. The brief chose a module of `gotoes` over a new crate by default; the slice kept that choice (the rows say why).
+2. **What the PostgreSQL store could take from the shared rules (lead).** `gotoes-postgres` resolves its starts in SQL and was not changed. Its `query_match.rs` (`expired_at`, `matches_range`, `matches_branches`, `matches_branch`) is the Go form of the same selection rule, applied to buffered rows: `expired_at` is `EventMetadata::is_expired`, and `matches_query` less `is_internal_row` is `Selection::accepts` with the boundaries the SQL resolved. Moving it onto `Selection` needs a way to build a selection from boundaries already resolved, a public item this slice did not add; a later slice can propose it.
