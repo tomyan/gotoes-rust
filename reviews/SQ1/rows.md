@@ -1,189 +1,141 @@
-Commit: 7fd53b6ac73e05def5eeb732805b34fa20cec842
+Commit: 39ecd85ac9d51dce8e55cff9265f71fbb88a0e96
 Verdict: fail
 
-Rows-first review of slice SQ1 (founder decision 24): the proposed rows of
-`MAPPING.md`, "## Area Q: the SQLite store (`gotoes-sqlite` crate)", "### Store,
-constructors and errors (slice SQ1)", as added by `git diff 0142cbf 7fd53b6`.
-I checked them against Rust idiom (item 4), and against items 2, 3, 5 and 7
-where a row says what an item does. The reference was the memory store's rows
-(area M), the `gotoes::query_rules` rows (`Selection`, `ResolvedStart`),
-`gotoes::QueryStart` (`crates/gotoes/src/query_start.rs`), founder decisions
-94, 96, 97, 104 and 105 (`PLAN.md` section 13), and spike SQ0's report
-(`origin/spike-sqlite:docs/research/2026-12-26-sqlite-store.md`). No code was
-built and the gate was not run, because no code exists yet.
+Confirm pass of the rows-first review of slice SQ1 (founder decision 24). I
+checked the rows of `MAPPING.md`, "### Store, constructors and errors (slice
+SQ1)", at 39ecd85 against the eight findings of the first round (at 7fd53b6).
+I also looked for new problems in what changed (`git diff 7fd53b6 39ecd85 --
+MAPPING.md`). As the coordinator directed, a rule that is marked as the lead's
+proposal for the founder, and stated plainly, counts as answered here. No code
+exists, so nothing was built or run.
 
-The shape of the API is sound. These parts follow Rust idiom: `open` and
-`open_in_memory` as fallible associated functions with no `Default`; an
-`OpenOptions` builder in the manner of `std::fs`, whose `clock` setter changes
-the type; `#[non_exhaustive]` on `OpenError`, `Error` and `StartError`; leaving
-`#[non_exhaustive]` off `OpenOptions`, with the reason stated (private fields);
-`Option<Seq>` for "no stored seed"; and no public `rusqlite` type or
-`From<rusqlite::Error>`. The findings below are about what the rows say the
-items do, or leave unsaid.
+## Earlier findings
 
-## Findings
+1. **Waits with no deadline, and blocking I/O: answered.**
+   - The `SqliteStore` row now says that the store's work runs on the thread
+     that polls, and that SQLite's disk I/O blocks that thread.
+   - It says that a wait for the lock has no deadline, and gives the reason
+     (one statement or transaction, no network, no `await` while the lock is
+     held). This is marked as the lead's proposal for the founder.
+   - A remark for the founder, not a finding: "on a local database" is part of
+     the reason, but `open` takes any path, and nothing stops a path on a
+     network filesystem. The founder should weigh that when deciding the
+     proposal.
 
-1. **Waits with no deadline, and blocking I/O inside futures and polls**
-   (rows `SqliteStore`, `start`/`close`, the trait impls, `QueryStream`;
-   CLAUDE.md "Every wait has a deadline"; item 5).
-   - Every method, every live poll and every erasure run takes the store's one
-     lock. The SQLite work runs under that lock with no `await` ("SQLite's work
-     is done under the store's lock, without an `await`").
-   - `close` "waits for a run in progress, whose wait is for the store's lock,
-     held while SQLite runs one statement or transaction".
-   - None of these rows gives a deadline, or a reason why none applies.
-   - The memory store's rows justify the same wait with no deadline because the
-     lock is held only for work in memory: "no input or output, no `await`"
-     (area M, `MemoryStore::close` row). That reason does not hold here. On a
-     file, a statement or commit does disk I/O (including the sync on commit),
-     and its length has no bound.
-   - The rows also do not say that this I/O runs on the thread that polls the
-     future or stream, so it blocks that Tokio worker for the whole statement.
+2. **Live-stream wake-up not stated: resolved.**
+   - The `QueryStream` row says that an append through any handle (clone) of
+     the store wakes each waiting stream whose selection accepts the appended
+     event, and that dropping a stream removes its registration.
+   - The `SqliteStore` row says that another writer's appends wake no stream.
 
-   Change: state the deadline, or the reason no deadline applies (a founder
-   decision if it is "none"). State that the futures and polls block the
-   polling thread for SQLite's I/O, or move the work off it (for example
-   `spawn_blocking`; that would also change the claim that "each method's
-   future completes the first time it is polled").
+3. **A failed start against `QueryStart`'s contract: resolved for the start;
+   a new gap follows from the change (new finding A).**
+   - A query whose start fails to resolve is now held unresolved. Each poll or
+     `QueryStart` call tries again and yields `Err(Error::Storage)` while the
+     reads fail. This matches `crates/gotoes/src/query_start.rs:56-62`.
+   - The live stream's start is fixed when the future completes, or at the
+     first resolution that succeeds.
 
-2. **The live stream's wake-up is not stated** (row `QueryStream`; item 7).
-   - The row says "a live stream holds a position and reads the next selected
-     row after it at each poll". It does not say what wakes a stream that found
-     no row and returned `Pending`.
-   - On the memory store, the private `subscription` row (area M) says this: an
-     append wakes each registered stream whose selection accepts an appended
-     event, and dropping the stream removes its registration.
-   - "The memory store's `QueryStream`, with the same items, ends, refusals and
-     starts" does not cover the wake-up.
-   - The spike found that the suites' polling with deadlines hides a missing
-     wake-up (report, line 97). So the row is the only place where this
-     behaviour is pinned down.
+4. **"Start after S" true only before the first append: resolved.**
+   - The row now says that a `Now` start, and a `LatestN` start that selects
+     nothing, start after the highest sequence given (decision 94), which is S
+     until the store's first append.
 
-   Change: state that an append through any handle (clone) of this store wakes
-   each registered live stream whose selection accepts one of its events, under
-   the lock after the commit. State that dropping the stream deregisters it.
-   State that appends through another `SqliteStore` on the same file, or
-   through another process, do not wake it.
+5. **Rules no founder decision settles: answered.**
+   - The rule for reads at or below S (served from the store's own events,
+     neither refused nor read from the source) is stated plainly. The spike's
+     alternatives are named, and it is marked as the lead's proposal for the
+     founder.
+   - The reopen rule is stated plainly and marked the same way.
 
-3. **A start that fails to resolve, against `QueryStart`'s contract** (row
-   `QueryStream`; items 2 and 7).
-   - `QueryStart::start_after` (`crates/gotoes/src/query_start.rs:56-62`)
-     separates a refused stream's refusal from "the error of a failure while
-     resolving the start, after which a later call or poll tries again".
-   - The row makes a historical read that fails when the future completes "refused with
-     `Error::Storage` on every poll". That turns a failed resolve (for example
-     the backward read of a `LatestN` window, or the counter read for `Now`)
-     into a permanent refusal. The trait says a later call or poll tries again.
-   - For a live stream, the row covers a failed read after the position is
-     fixed ("its next poll reads again from the same position"). It says
-     nothing about a live query whose position could not be fixed when the
-     future completed: there is no "same position" to read from again.
+6. **What counts as a new database, and a database this store did not write:
+   partly resolved; two statements are still not true as written (new
+   findings B and C).**
+   - The row now defines a new database as one with no counter row. It says
+     that `open` creates the missing tables and the counter row, and leaves
+     the rows already there alone.
+   - It says that a database with this store's table names and columns is
+     taken as this store's.
 
-   Change: either try the resolution again at the next poll or `start_after`
-   call, as the trait says, or state in the row why a failed resolution is a
-   refusal here and get that agreed, since it narrows the trait's contract.
-   Say what a live query does when its start cannot be resolved.
+7. **Outcome of a second writer not stated: resolved.**
+   - The `SqliteStore` row now says that, until SQ3's `busy_timeout`, a
+     statement that meets the other writer's lock fails at once with
+     `Error::Storage` (`OpenError::Storage` while opening).
+   - It says that an append takes `BEGIN IMMEDIATE` before it reads the
+     counter, so sequences stay unique and gap-free.
+   - It says that the other writer's appends wake no stream of this store.
 
-4. **"Start after S" is true only before the first append** (row
-   `seeded_after`; item 7).
-   - The row says "a `Now` start, and a `LatestN` start that selects no event,
-     start after S (`QueryStart::start_after` gives S)".
-   - Under `ResolvedStart` (MAPPING.md, the `query_rules` row) and decision 94,
-     both starts give `highest`: the highest sequence the store has given,
-     which is the counter. That is S only until the store's first append. On a
-     seeded store with its own events S+1 to S+10, `Now` starts after S+10.
-   - As written, the row states a different rule from the one the shared code
-     applies.
+8. **`SeedMismatch` message unclear: resolved.**
+   - The texts are now `sqlite: the database's sequences start after
+     {stored}, not after {seed}` and `sqlite: the database was created without
+     a seed, not seeded after {seed}`. Each says what was compared.
 
-   Change: say that the counter, and so the `highest` passed to
-   `ResolvedStart::new`, is `Some(S)` on a new seeded database. Then these
-   starts report the highest sequence given, which is S until the first append.
+## New findings
 
-5. **Behaviour the rows settle that no decision settles** (row `seeded_after`,
-   row `OpenError`; item 2).
+A. **A historical read whose events cannot be read is no longer described**
+   (row `QueryStream`; items 5 and 7).
+   - The first-round row said: "Where a read fails, a historical query is
+     refused with `Error::Storage` on every poll". 39ecd85 removed that
+     sentence.
+   - What replaced it covers only "the reads that resolve a query's start".
+   - A historical query reads its events when its future completes. For
+     example, a `Beginning` or `AfterSeq` read, whose start needs no read at
+     all, can fail on the read of the events themselves, or on a stored row it
+     cannot decode. No row now says what that stream does. Whether reading the
+     events counts as "resolving the start" is not stated.
 
-   (a) Reads that start at or below S.
-   - Decision 97 says only that 1 to S are "before this store ... not as not
-     yet written", and that "forks themselves are built later".
-   - Spike SQ0 (report, line 172) left two options open for a query that
-     starts at or below S: refuse it with an error that names the source and S,
-     or serve a read across the source and the fork.
-   - The row picks a third rule: such reads are served from the store's own
-     events with no sign that history is missing, by treating 1 to S as erased
-     sequences.
-   - This rule is consistent with the existing contract for an assigned
-     sequence whose event is gone (`event_by_seq` gives `EventNotFound`,
-     `wait_for_sequence` gives `Ok`, `at_least` is not refused, `AfterSeq(s)`
-     starts after `s`). I think it is the smallest rule that fits.
-   - But the row presents it as following from decision 97, which leaves it
-     open. Once forks exist it fixes what a reader at or below S sees.
+   Change: say that the historical read of the events is treated as the start
+   is: held unresolved, and read again at each poll or `QueryStart` call, with
+   `Err(Error::Storage)` while the read fails. Or say that it is refused on
+   every poll. Name which.
 
-   (b) The reopen policy.
-   - A different stored seed is refused. A database created without a seed is
-     refused when a seed is given ("none counts as not S"). Any database is
-     accepted when no seed is given.
-   - None of this is in decision 97 or any other decision.
+B. **"A new database is one with no counter row" contradicts "never given
+   again"** (rows `seeded_after` and the trait impls; item 7).
+   - Under the `seeded_after` row, a database that holds this store's events
+     table with rows, but no counter row, counts as new. `open` then creates a
+     counter row starting at S, or at 0, and "leaves alone the rows already
+     there".
+   - The next append then gives sequences at or below the stored events'.
+     That contradicts the impl row ("sequences ... are never given again").
+     Depending on the table's key, it gives either `Error::Storage` on every
+     append or duplicate sequences.
+   - Such a database arises if the tables and the counter row are not created
+     in one transaction and the open is cut off between them, or if the file
+     was damaged or edited. The rows do not say that the creation is one
+     transaction.
 
-   Change: mark both in the rows as proposals for the founder, and name the
-   spike's alternatives in (a), so that approving the rows decides them
-   knowingly.
+   Change: state that `open` creates the tables and the counter row (with its
+   seed) in one transaction. State that a database whose events table has rows
+   but which has no counter row is refused at `open` (`OpenError::Storage`, or
+   a named variant). Do not treat it as new.
 
-6. **What counts as "a new database", and a database this store did not
-   write** (rows `SqliteStore`, `seeded_after`, `OpenError`; items 5 and 7).
-   - `open` "creat[es] it when it does not exist". The seed applies to "a new
-     database" and is checked on "a database created before". The rows do not
-     say how the store tells these apart.
-   - Unclear cases: a file that exists but is empty; a SQLite database with no
-     tables of this store; a database with this store's tables but no counter
-     row; a database whose `events` table another program wrote with other
-     columns.
-   - Until SQ3's schema version, the rows do not say whether `open` refuses any
-     of these. If it accepts them, the failure surfaces later as
-     `Error::Storage` on the first statement, which is input accepted without
-     being recognised.
+C. **The refusal of a database with other columns is stated wider than the
+   check** (row `seeded_after`; items 5 and 7).
+   - The row says: "a database whose tables have this store's names but other
+     columns is refused at `open` with `OpenError::Storage`, when the
+     statements that read the counter and its seed fail".
+   - Those statements read only the counter table. A database whose counter
+     table matches but whose events table has other columns passes `open`, and
+     then fails later as `Error::Storage` on the first append or read.
+   - So "is refused at `open`" is not true of that database. If the sentence
+     is read as a condition ("refused when those statements fail"), the
+     remaining case is input accepted without being recognised, and the row
+     does not say so.
 
-   Change: state the rule. For example: the open creates the tables when they
-   are absent and applies the seed in the same transaction; an existing empty
-   file counts as new. Also state what `open` does with tables it did not
-   create, or with a missing counter row (refused with `OpenError::Storage`,
-   or a named variant), and that SQ3 replaces this check with the schema
-   version.
-
-7. **"Does not support" a second writer: the outcome is not stated** (row
-   `SqliteStore`; item 7).
-   - The row says the store "does not support another process, or another
-     `SqliteStore`, writing the same file at the same time". It does not say
-     what happens if one does.
-   - Opening the same path twice in one process is an easy mistake, so the
-     outcome should be stated.
-   - With no `busy_timeout` until SQ3, a statement that meets the other
-     connection's lock fails at once (`SQLITE_BUSY`, here `Error::Storage`).
-     Live streams are not woken by the other handle's appends (see finding 2).
-   - Sequences stay unique only if the append reads and moves the counter
-     inside one write transaction.
-
-   Change: state these outcomes. State that the append's transaction takes the
-   write lock before it reads the counter (or why a deferred transaction is
-   still safe).
-
-8. **`SeedMismatch` text does not say what it means** (row `OpenError`;
-   item 7).
-   - The proposed text is `sqlite: the database was created after sequence
-     {stored or "none"}, not after {seed}`. "Created after sequence 5" reads as
-     a time, and "created after sequence none" is not a sentence.
-   - The text is public behaviour.
-
-   Change: use a text that says what was compared. For example `sqlite: the
-   database is seeded after sequence {stored}, not after {seed}`, and for
-   `None`, `sqlite: the database has no seed; asked for a seed after
-   {seed}`.
+   Change: either check every table of the store at `open` (for example by
+   preparing each statement the store runs, or by reading `PRAGMA
+   table_info`), so that the sentence holds for every table, or narrow the
+   sentence to the counter table. In the second case, state that a database
+   whose events table differs is accepted by `open` and fails on its first
+   read or append with `Error::Storage` until SQ3's schema version.
 
 ## Not findings
 
-- `gotoes_sqlite::SqliteStore` repeats "sqlite" from the crate name. The memory
-  store's approved `gotoes_memorystore::MemoryStore` is the precedent, and a
-  server that names several stores side by side needs the distinct names.
-- `OpenOptions` derives `Debug` with a bound on `C`, while `SqliteStore`'s
-  `Debug` has none. That is consistent with what each type holds.
-- A seed of `i64::MAX` makes the first append fail with `SequencesExhausted`,
-  as the `Error` row says. `Seq` cannot exceed `i64::MAX`.
+- The note "a caller on a Tokio runtime that wants them off its workers runs
+  them in `spawn_blocking`" is advice to callers. It is true for a single
+  future driven by a blocking executor inside the closure. It is awkward for a
+  live stream polled by a server route, but it promises nothing the store
+  does.
+- The rows not changed in 39ecd85 (`OpenOptions`, `Error`, `StartError`,
+  `start`/`close`, the trait impls, the dependency) still match the first
+  round's assessment.
