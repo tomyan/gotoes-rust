@@ -1,5 +1,119 @@
-Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
+Commit: 22924b5436c4649709d83e2aa9c4831becacd897
 Verdict: pass
+
+# Adversary review, slice LB1, confirm pass (round 2)
+
+I reviewed `git diff 6d069c5 22924b5` (`TIDY.md` LB1 item 7) in a scratch
+worktree at 22924b5, with its own `CARGO_TARGET_DIR` and
+`CARGO_BUILD_JOBS=2`. The commit changes kit tests only: new fault tests in
+`contract/fault_tests/latest_schema_tests.rs`, four runners made
+`pub(in crate::contract)`, and the event `c-tail` added to
+`filter_list::a_filter_without_a_boundary`. No library code changes, so every
+library variant of rounds 1 and 2 meets the same library code and the same
+or more tests. Without changes the commit passes
+`cargo nextest run --workspace --all-targets`: 3122 tests passed. I applied
+each variant below alone, ran it against the whole workspace
+(`--no-fail-fast`), then reverted it.
+
+No class (a) or (b) variant of the library passed, in this pass or in the
+earlier rounds.
+
+## Variants of the kit's test code
+
+These edit the kit's cases and runners, not a store, so they change no
+store's results. I ran them to check whether the new tests hold.
+
+| Variant | Change | Result |
+|---|---|---|
+| u2 | `rewound` reads with no filters, whatever the case passes | refused: `latest_schema_type_keeps_the_memory_store` (new), the latest_schema contract on every store and the client |
+| u4 | `reproduced` skips `live_too` | refused: `boundary_refused_by_every_filter_refuses_live_as_historical` (new), and only that test |
+| u1 | `resumed::start_of` queries `two_carriers()` whatever the `Shape` (the round-2 observation) | passes |
+| u3 | `filter_list::each_case` leaves out `a_filter_without_a_boundary` | passes |
+| u7 | `filter_list::each_case` leaves out `later_boundary` | passes |
+| u6 | `delivery::each_case` leaves out `live_requested_quote_not_delivered` | passes |
+| u5 | `resumed::each_case` leaves out `one_filter_refusing_the_boundary` (the case added in round 2) | passes |
+
+The new fault tests refuse what `TIDY.md` item 7 names: a runner emptied
+whole, and a resumed case whose live half or historical start is not
+checked. They do not refuse a runner that leaves out one case. Each new
+runner test uses a fault that more than one of the runner's cases refuses.
+Each case also has its own fault test that calls it directly. So a case can
+be dropped from its runner, and so from `assert_latest_schema_type`, which
+the stores and the client run, with no test failing.
+
+u1 passes for the reason given in round 2. Both filter lists resolve the
+same boundary (`b-requested`), so `start_of` reports the same start for
+either list.
+
+How I class them: none is class (a) or (b) as this review defines them. No
+store returns a different result, and no application that uses the crates
+breaks: a correct store still passes a suite with one case fewer. They do
+weaken the contract that the memory store, the PostgreSQL store and the
+client are checked against. u5 combined with round 2's r05 (the PostgreSQL
+start rule for one filter) would let r05 through. That takes two edits. u3,
+u5, u6 and u7 each delete one line, which can happen without intent. u1
+needs a deliberate edit. They do not affect the verdict. I list them so the
+founder can see what the rule let through. Tests that would refuse them:
+
+- u3, u5, u6, u7: for each runner, one fault that only the left-out case
+  refuses among the cases before it, run through the runner. Or a fault
+  store that a case's own steps can single out. Running the runners under the
+  faults already used for the single cases does not do this, because an
+  earlier case fails first.
+- u1: give `one_filter_refusing_the_boundary` (or `ACCEPTED_ONLY`) steps where
+  the accepted-only filter's boundary differs from the boundary of
+  `two_carriers()`. For example, a requested quote of a third carrier after
+  `b-requested`: `two_carriers()` does not accept it, and the accepted-only
+  filter accepts it with its schema types left out.
+
+## Diffs of the confirm-pass variants
+
+All diffs are against 22924b5. Only the lines that change are shown.
+
+### u1_start_of_ignores_shape
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    let mut stream = store.query_events((shape.filters)(), options).await;
++    let _ = shape;
++    let mut stream = store.query_events(two_carriers(), options).await;
+```
+### u2_rewound_drops_filters
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema.rs
+-    read_ids(&store, filters, from(rewind())).await
++    let _ = filters;
++    read_ids(&store, Vec::new(), from(rewind())).await
+```
+### u3_filter_list_skips_case
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/filter_list.rs
+-    a_filter_without_a_boundary(factory).await;
+```
+### u4_resumed_skips_live
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    live_too::<F::Store>(store, shape, expected, start).await;
++    let _ = (shape, expected, start);
+```
+### u5_resumed_skips_new_case
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    one_filter_refusing_the_boundary(factory).await;
+```
+### u6_delivery_skips_live
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/delivery.rs
+-    live_requested_quote_not_delivered(factory).await;
+```
+### u7_filter_list_skips_later
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/filter_list.rs
+-    later_boundary(factory).await;
+```
+
+---
+
+# Round 2 (commit 6d069c5aaf148091b7add3fe915a5d7a8bc818a6, verdict pass)
 
 # Adversary review, slice LB1, round 2
 

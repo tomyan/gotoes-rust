@@ -1,7 +1,50 @@
-Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
+Commit: 22924b5436c4649709d83e2aa9c4831becacd897
 Verdict: pass
 
-## Confirm pass at `6d069c5`
+## Second confirm pass at `22924b5`
+
+I read `git diff 6d069c5 22924b5`; TIDY LB1 item 7 describes the change. I
+ran `scripts/check full` in a scratch worktree of `22924b5` with its own
+target directory. It exited 0 ("full gate passed"; 3122 tests run, 3122
+passed, 0 skipped). The test stage took 25.7 s on this loaded host, close to
+its 30 s limit.
+
+- The commit changes test code and `TIDY.md` only. It changes no library
+  code, no public item and no `MAPPING.md` row.
+- **Visibility.** `latest_schema::filter_list_cases`, `delivery_cases`,
+  `filter_list::each_case` and `delivery::each_case` widen from private or
+  `pub(super)` to `pub(in crate::contract)`. They stay inside the kit and
+  are not public.
+- **New fault tests**
+  (`crates/gotoes-testkit/src/contract/fault_tests/latest_schema_tests.rs`).
+  - Each runner is refused under a fault that its cases refuse:
+    `IgnoreStart` for the filter-list runners and `IgnoreFilters` for the
+    delivery runners.
+  - `assert_latest_schema_type` is kept on a store that breaks nothing.
+  - `resumed::boundary_refused_by_every_filter` is refused under
+    `LiveAsHistorical`.
+  - `a_resumed_case_checks_the_historical_start_first` expects
+    "the start reported: Some(Seq(3)), want Some(Seq(2))". In that case the
+    boundary `a-requested` is sequence 3, so the start is 2, and a start one
+    too high is 3. "the start reported" is the text of the historical check
+    (`historical`); the live check says "the start a live stream reports".
+    The test therefore shows the historical half fails first, as its comment
+    says.
+- **`filter_list::a_filter_without_a_boundary` gains `c-tail`**, of
+  `scope-c`, which no filter accepts. The expected ids stay
+  `["a-boundary", "b-tail"]`, which is correct under Go `8fb72a1`'s rule.
+  The extra event only makes the case refuse a store, or a filter list,
+  that accepts everything. It does not change what the case asserts about
+  the boundary. The case keeps Go's name, and the code comment and TIDY
+  item 7 both say the event is not in Go's case. I do not count this as a
+  finding: it adds to the case's checks and is disclosed. The
+  `assert_latest_schema_type` row ("Go's cases, each ported") still holds,
+  since every Go case is ported and none is weakened.
+
+No finding. The first round's findings stay fixed (see the first confirm
+pass below); the commit does not touch the lines involved.
+
+## First confirm pass, at `6d069c5` (verdict then: pass)
 
 Read `git diff 8192da5 6d069c5`. Ran `scripts/check full` in a scratch
 worktree of `6d069c5` with its own target directory: exit 0 ("full gate

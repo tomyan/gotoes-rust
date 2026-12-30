@@ -1,5 +1,53 @@
-Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
+Commit: 22924b5436c4649709d83e2aa9c4831becacd897
 Verdict: pass
+
+Fidelity review of slice LB1, third round (confirm). I read
+`git diff 6d069c5 22924b5`. I did not build or run anything.
+
+## The change to `filter_list::a_filter_without_a_boundary`
+
+Go's case ("Given one filter with a boundary event and one without when
+queried from the latest schema type then the filter without one starts at
+the boundary too", `from_latest_schema_type_filters_contract.go`) appends
+`b-before` (scope-b, tail), `a-boundary` (scope-a, boundary), `b-tail`
+(scope-b, tail), queries with the filters scope-a and scope-b from the
+latest boundary type, and requires exactly `[a-boundary, b-tail]`.
+
+The Rust case appends the same three events in the same order, then
+`c-tail` (scope-c, tail type), with the same filters and start, and
+compares the whole result with `[a-boundary, b-tail]` (`same_ids`, an
+exact comparison).
+
+- `c-tail` is not of the boundary type, so the boundary is still
+  `a-boundary` under Go's rule (the latest event of the type that a
+  filter accepts with its schema types left out).
+- No filter accepts scope-c, so under Go's rule `c-tail` is not
+  delivered: the expected result is the same as Go's.
+- Every store that Go's case refuses, the Rust case refuses: the three
+  events and the expectation are Go's, and the comparison is exact. A
+  store that ignores the start still returns `b-before`. The extra event
+  also refuses a store that ignores the filters even when it otherwise
+  starts at the boundary.
+
+The case is Go's inputs plus one, with Go's expected result. It is not
+weakened; it asserts more.
+
+## The rest of the diff
+
+- `crates/gotoes-testkit/src/contract/fault_tests/latest_schema_tests.rs`:
+  the suite's own tests (`kept!`, `refused!`, and
+  `a_resumed_case_checks_the_historical_start_first`). Go's suites have no
+  tests of their own. They assert no store behaviour.
+- `filter_list_cases`, `delivery_cases`, `filter_list::each_case` and
+  `delivery::each_case` widened from `pub(super)` or private to
+  `pub(in crate::contract)` for those tests. They run the same cases.
+- `TIDY.md` and the review files.
+
+No Go test's port is changed except as above. Nothing is missing or
+weakened.
+
+# Second round (at 6d069c5aaf148091b7add3fe915a5d7a8bc818a6, Verdict: pass)
+
 
 Fidelity review of slice LB1, confirm round. I read
 `git diff 8192da5 6d069c5` and Go `8fb72a1` (`postgresstore/store.go`
