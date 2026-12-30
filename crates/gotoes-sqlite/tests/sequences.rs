@@ -1,7 +1,8 @@
 //! Sequences across opening a file again: a sequence is never given twice,
 //! even after the newest event is erased and the file is closed and opened.
-//! Go: the counter rule of founder decision 97; Go has no `SQLite` store, and
-//! its memory store keeps its highest sequence in memory only.
+//! The counter rule of founder decision 97 and `MAPPING.md` Area Q; Go has no
+//! `SQLite` store, and its memory store keeps its highest sequence in memory
+//! only.
 
 use std::path::PathBuf;
 

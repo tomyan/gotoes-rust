@@ -93,7 +93,7 @@ src/stream.rs: impl<C: Clock> FusedStream for QueryStream<C> {
 src/stream.rs: impl<C: Clock> Stream for QueryStream<C> {
 src/stream.rs: #[expect(
 src/stream.rs: clippy::missing_fields_in_debug,
-src/stream.rs: reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+src/stream.rs: reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds: the shapes its row in MAPPING.md lists, and an unresolved query's last failure (TIDY.md, slice SQ1, item 6)"
 src/stream.rs: )]
 src/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
 src/traits.rs: impl<C: Clock + 'static> EventStore for SqliteStore<C> {

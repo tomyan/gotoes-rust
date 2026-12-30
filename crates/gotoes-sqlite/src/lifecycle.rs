@@ -206,9 +206,9 @@ fn run_if_started<C: Clock>(shared: &Shared<C>) -> bool {
     if lifecycle.phase != Phase::Started {
         return false;
     }
-    // A failed run is rolled back and tried again at the next interval;
-    // slice SQ3 reports it through health (`TIDY.md`, "2026-12-30, slice
-    // SQ1").
-    let _rolled_back = crate::erasure::erase_expired_at(&mut shared.database(), shared.clock.now());
+    // The run's result is not reported: a failed run is rolled back and
+    // tried again at the next interval, and slice SQ3 reports it through
+    // health (`TIDY.md`, "2026-12-30, slice SQ1").
+    let _unreported = crate::erasure::erase_expired_at(&mut shared.database(), shared.clock.now());
     true
 }

@@ -157,8 +157,9 @@ impl<C> QueryStream<C> {
 
 impl<C: Clock> QueryStream<C> {
     /// Makes an unresolved query again, and becomes its stream, which is
-    /// unresolved again, with the new failure, when its reads fail again.
-    /// Any other stream is left as it is.
+    /// unresolved again, with the new failure, when its reads fail again,
+    /// and yields [`Error::StreamClosed`] when the store has been closed
+    /// since the query was made. Any other stream is left as it is.
     fn resolve(&mut self) {
         let Inner::Unresolved(unresolved) = &self.inner else {
             return;
@@ -169,7 +170,13 @@ impl<C: Clock> QueryStream<C> {
             options,
             ..
         } = unresolved.as_ref();
-        *self = store.open_query(filters.clone(), options.clone());
+        let again = store.open_query(filters.clone(), options.clone());
+        // The query was made while the store was open, so a refusal of the
+        // closed store ends it as the store's close ends a live stream.
+        *self = match again.inner {
+            Inner::Refused(Error::StoreClosed) => Self::refused(Error::StreamClosed),
+            _ => again,
+        };
     }
 }
 
@@ -231,7 +238,7 @@ fn offline(event: Event) -> StreamEvent {
 
 #[expect(
     clippy::missing_fields_in_debug,
-    reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+    reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds: the shapes its row in MAPPING.md lists, and an unresolved query's last failure (TIDY.md, slice SQ1, item 6)"
 )]
 impl<C> fmt::Debug for QueryStream<C> {
     /// Writes what the stream holds: a refusal, how many historical

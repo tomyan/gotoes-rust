@@ -252,46 +252,90 @@ fn given_events_and_no_counter_when_opened_then_it_is_refused_and_nothing_is_cha
     assert_eq!(tables, 0, "the refused open created the counter");
 }
 
-#[test]
-fn given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused() {
-    for missing in ["has_expiry", "data"] {
-        let path = TempPath::new("column");
-        let columns = [
-            "seq INTEGER PRIMARY KEY",
-            "owner TEXT",
-            "namespace TEXT",
-            "aggregate_type TEXT",
-            "aggregate_id TEXT",
-            "id TEXT",
-            "schema_type TEXT",
-            "has_expiry INTEGER",
-            "metadata TEXT",
-            "data TEXT",
-        ]
-        .into_iter()
-        .filter(|column| !column.starts_with(missing))
+/// The columns of the events table, as the store creates them.
+const EVENT_COLUMNS: [(&str, &str); 10] = [
+    ("seq", "INTEGER PRIMARY KEY"),
+    ("owner", "TEXT"),
+    ("namespace", "TEXT"),
+    ("aggregate_type", "TEXT"),
+    ("aggregate_id", "TEXT"),
+    ("id", "TEXT"),
+    ("schema_type", "TEXT"),
+    ("has_expiry", "INTEGER"),
+    ("metadata", "TEXT"),
+    ("data", "TEXT"),
+];
+
+/// The columns of the counter table, as the store creates them.
+const COUNTER_COLUMNS: [(&str, &str); 3] = [
+    ("only", "INTEGER PRIMARY KEY"),
+    ("last_seq", "INTEGER"),
+    ("seed", "INTEGER"),
+];
+
+/// A file holding `table` with every column of `columns` but `missing`.
+fn without_column(table: &str, columns: &[(&str, &str)], missing: &str) -> TempPath {
+    let path = TempPath::new(&format!("{table}-{missing}"));
+    let kept = columns
+        .iter()
+        .filter(|(name, _)| *name != missing)
+        .map(|(name, kind)| format!("{name} {kind}"))
         .collect::<Vec<_>>()
         .join(", ");
-        let raw = Connection::open(&path.0).expect("the file");
-        raw.execute_batch(&format!("CREATE TABLE events ({columns})"))
-            .expect("created");
-
-        let refused = SqliteStore::open(&path.0);
-
-        assert!(
-            matches!(&refused, Err(OpenError::Storage { detail }) if detail.contains(missing)),
-            "{missing}: {refused:?}"
-        );
-    }
-    let path = TempPath::new("counter-column");
     let raw = Connection::open(&path.0).expect("the file");
-    raw.execute_batch("CREATE TABLE sequence_counter (only INTEGER PRIMARY KEY, last_seq INTEGER)")
+    raw.execute_batch(&format!("CREATE TABLE {table} ({kept})"))
         .expect("created");
+    path
+}
+
+#[test]
+fn given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused() {
+    let tables = [
+        ("events", EVENT_COLUMNS.as_slice()),
+        ("sequence_counter", COUNTER_COLUMNS.as_slice()),
+    ];
+    for (table, columns) in tables {
+        for (missing, _) in columns {
+            let path = without_column(table, columns, missing);
+
+            let refused = SqliteStore::open(&path.0);
+
+            // SQLite's message, with the statement rusqlite adds after it.
+            let column = format!("no such column: {missing} ");
+            assert!(
+                matches!(&refused, Err(OpenError::Storage { detail }) if detail.starts_with(&column)),
+                "{table} without {missing}: {refused:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn given_events_and_a_counter_table_without_its_row_when_opened_then_it_is_refused() {
+    let path = TempPath::new("no-counter-row");
+    let store = SqliteStore::open(&path.0).expect("a new file");
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    drop(store);
+    let raw = Connection::open(&path.0).expect("the file");
+    raw.execute_batch("DELETE FROM sequence_counter")
+        .expect("deleted");
+
     let refused = SqliteStore::open(&path.0);
-    assert!(
-        matches!(&refused, Err(OpenError::Storage { detail }) if detail.contains("seed")),
-        "{refused:?}"
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the database holds events and no sequence counter".to_owned()
+        })
     );
+    let rows: i64 = raw
+        .query_row("SELECT COUNT(*) FROM sequence_counter", [], |row| {
+            row.get(0)
+        })
+        .expect("a count");
+    assert_eq!(rows, 0, "the refused open wrote a counter");
 }
 
 #[test]
@@ -356,4 +400,56 @@ fn given_options_then_new_and_default_are_the_same_and_the_clock_is_the_stores()
     assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(10)));
     let event = store.event_by_seq_now(seq(10)).expect("the event");
     assert_eq!(event.metadata.created, clock.now());
+}
+
+#[test]
+fn given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once() {
+    let path = TempPath::new("locked");
+    let store = SqliteStore::open(&path.0).expect("a new file");
+    let other = Connection::open(&path.0).expect("the file");
+    other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
+    let started = std::time::Instant::now();
+
+    let added = store.add_event_now(quote("quote-1", "acme"));
+
+    assert!(matches!(added, Err(Error::Storage { .. })), "{added:?}");
+    // rusqlite's own busy timeout is 5 s; a refusal within 1 s is one that
+    // did not wait for it.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the append waited {:?}",
+        started.elapsed()
+    );
+    other.execute_batch("ROLLBACK").expect("released");
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
+}
+
+#[test]
+fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
+    let cases = [
+        (
+            "UPDATE sequence_counter SET last_seq = -1",
+            "the sequence counter holds -1, below 0",
+        ),
+        (
+            "UPDATE sequence_counter SET seed = 0",
+            "the sequence counter's seed is 0, below 1",
+        ),
+    ];
+    for (change, detail) in cases {
+        let path = TempPath::new("counter");
+        drop(SqliteStore::open(&path.0).expect("a new file"));
+        let raw = Connection::open(&path.0).expect("the file");
+        raw.execute_batch(change).expect("changed");
+
+        let refused = OpenOptions::new().seeded_after(seq(5)).open(&path.0);
+
+        assert_eq!(
+            refused.err(),
+            Some(OpenError::Storage {
+                detail: detail.to_owned()
+            }),
+            "{change}"
+        );
+    }
 }

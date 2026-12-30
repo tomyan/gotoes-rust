@@ -1,5 +1,6 @@
 //! Every SQL statement the store runs, and the conversion of a row to an
-//! [`Event`]. Nothing else in the crate names a table or a column. Each
+//! [`Event`]. Nothing else in the library code names a table or a column;
+//! the tests do. Each
 //! statement's text is a constant and is prepared when it is run, with no
 //! statement cache, and rows are handed back through an iterator, so that
 //! a Durable Object adapter can run the same statements through
@@ -94,8 +95,10 @@ pub(crate) fn create_tables(connection: &Connection) -> Result<(), Error> {
 }
 
 /// The counter's row, or `None` when the database has none.
+/// A counter whose highest sequence is below 0, or whose seed is below 1,
+/// is one the store did not write, and is refused.
 pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error> {
-    connection
+    let counter = connection
         .query_row(COUNTER, [], |row| {
             Ok(Counter {
                 last: row.get(0)?,
@@ -103,7 +106,18 @@ pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error>
             })
         })
         .optional()
-        .map_err(storage)
+        .map_err(storage)?;
+    match counter {
+        Some(Counter { last, .. }) if last < 0 => Err(storage(format!(
+            "the sequence counter holds {last}, below 0"
+        ))),
+        Some(Counter {
+            seed: Some(seed), ..
+        }) if seed < 1 => Err(storage(format!(
+            "the sequence counter's seed is {seed}, below 1"
+        ))),
+        counter => Ok(counter),
+    }
 }
 
 /// Writes the counter's row of a new database: `seed` given, or 0.

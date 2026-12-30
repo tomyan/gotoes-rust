@@ -6,8 +6,8 @@
 use std::task::Poll;
 
 use gotoes::{
-    EraserStore, ErasureConfig, EventParams, EventStore, Filter, QueryOptions, QueryStart, Start,
-    StoreError, StoreErrorKind,
+    ConsistentSnapshotStore, EraserStore, ErasureConfig, EventParams, EventStore, Filter,
+    QueryOptions, QueryStart, Start, StoreError, StoreErrorKind,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -248,4 +248,201 @@ fn given_storage_then_its_text_and_kind() {
 
     assert_eq!(error.to_string(), "sqlite: disk I/O error");
     assert_eq!(error.kind(), StoreErrorKind::Other);
+    assert!(std::error::Error::source(&error).is_none());
+    assert!(error.held_store_error().is_none());
+    assert_eq!(error.batch_position(), None);
+}
+
+#[test]
+fn given_an_insert_refused_part_way_through_a_batch_then_nothing_is_stored() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    store
+        .database()
+        .execute_batch(
+            "CREATE TRIGGER held BEFORE INSERT ON events WHEN new.id = 'quote-2' \
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        )
+        .expect("a trigger");
+
+    let added = store.add_batch_now([quote("quote-1", "acme"), quote("quote-2", "swift")]);
+
+    assert!(added.as_ref().is_err_and(is_storage), "{added:?}");
+    assert_eq!(stored_ids(&store), Vec::<String>::new());
+    store
+        .database()
+        .execute_batch("DROP TRIGGER held")
+        .expect("dropped");
+    assert_eq!(store.add_event_now(quote("quote-3", "rapid")), Ok(seq(1)));
+}
+
+#[test]
+fn given_an_unreadable_expiring_row_when_expired_events_are_erased_then_none_are_and_the_run_fails()
+{
+    let now = OffsetDateTime::now_utc();
+    let store = SqliteStore::open_in_memory().expect("a store");
+    for id in ["expired-1", "expired-2", "expired-3"] {
+        store
+            .add_event_now(expiring(id, now - Duration::hours(1)))
+            .expect("appended");
+    }
+    spoil(&store, 2);
+
+    let run = erase_expired_at(&mut store.database(), now);
+
+    assert!(run.as_ref().is_err_and(is_storage), "{run:?}");
+    assert_eq!(stored_ids(&store), ["expired-1", "expired-2", "expired-3"]);
+}
+
+#[tokio::test]
+async fn given_an_unreadable_row_when_a_snapshot_is_taken_then_storage_before_the_build() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote("quote-2", "swift"))
+        .expect("appended");
+    spoil(&store, 2);
+    let built = std::sync::atomic::AtomicBool::new(false);
+
+    let appended = store
+        .append_event_from_snapshot(vec![Filter::default()], |_| {
+            built.store(true, std::sync::atomic::Ordering::Relaxed);
+            async { Ok::<_, std::convert::Infallible>(quote("rollup-1", "acme")) }
+        })
+        .await;
+
+    assert!(
+        matches!(&appended, Err(gotoes::SnapshotError::Store(error)) if is_storage(error)),
+        "{appended:?}"
+    );
+    assert!(!built.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(stored_ids(&store), ["quote-1", "quote-2"]);
+}
+
+/// A historical query of `start` on a store holding one quote whose row is
+/// unreadable when the query is made and mended after: the query's stream.
+fn unresolved_then_mended(store: &SqliteStore, start: Start) -> crate::QueryStream {
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    let metadata = keep(store, 1);
+    spoil(store, 1);
+    let options = QueryOptions::default().with_start(start);
+    let mut stream = store.query_events(vec![Filter::default()], options).now();
+    assert!(matches!(ready(&mut stream), Poll::Ready(Some(Err(ref error))) if is_storage(error)));
+    mend(store, 1, &metadata);
+    stream
+}
+
+#[test]
+fn given_an_unresolved_latest_n_query_when_mended_then_its_window_is_reported_first() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    let mut stream = unresolved_then_mended(&store, Start::LatestN(std::num::NonZeroU32::MIN));
+
+    assert!(
+        stream.window().now().is_ok_and(|window| window.is_some()),
+        "the window is reported once the query resolves"
+    );
+}
+
+#[test]
+fn given_an_unresolved_time_query_when_mended_then_its_start_time_is_reported_first() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    let time = OffsetDateTime::UNIX_EPOCH;
+    let mut stream = unresolved_then_mended(&store, Start::Time(time));
+
+    assert_eq!(stream.start_time().now(), Ok(Some(time)));
+}
+
+#[tokio::test]
+async fn given_an_unreadable_row_when_a_live_query_is_made_then_storage_until_it_is_mended() {
+    let store = crate::fixture_tests::started();
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    let metadata = keep(&store, 1);
+    spoil(&store, 1);
+    let mut stream = live_from(
+        &store,
+        Vec::new(),
+        Start::LatestN(std::num::NonZeroU32::MIN),
+    );
+    assert!(matches!(ready(&mut stream), Poll::Ready(Some(Err(ref error))) if is_storage(error)));
+
+    mend(&store, 1, &metadata);
+
+    let event = next(&mut stream).await.expect("an event");
+    assert_eq!(event.event.metadata.id, "quote-1");
+}
+
+#[tokio::test]
+async fn given_a_live_read_with_a_limit_then_a_storage_error_is_not_counted_against_it() {
+    let store = crate::fixture_tests::started();
+    let options = QueryOptions::default()
+        .with_delivery(gotoes::Delivery::Live)
+        .with_limit(std::num::NonZeroU32::new(2).expect("two"));
+    let mut stream = store.query_events(Vec::new(), options).now();
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote("quote-2", "swift"))
+        .expect("appended");
+    let metadata = keep(&store, 2);
+    spoil(&store, 2);
+
+    assert_eq!(
+        next(&mut stream).await.expect("an event").event.metadata.id,
+        "quote-1"
+    );
+    let failed = next(&mut stream).await;
+    assert!(failed.as_ref().is_err_and(is_storage), "{failed:?}");
+    mend(&store, 2, &metadata);
+
+    assert_eq!(
+        next(&mut stream).await.expect("an event").event.metadata.id,
+        "quote-2"
+    );
+    assert!(matches!(ready(&mut stream), Poll::Ready(None)));
+}
+
+#[tokio::test]
+async fn given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream_is_closed() {
+    let store = crate::fixture_tests::started();
+    store
+        .add_event_now(quote("quote-1", "acme"))
+        .expect("appended");
+    spoil(&store, 1);
+    let mut stream = live_from(
+        &store,
+        Vec::new(),
+        Start::LatestN(std::num::NonZeroU32::MIN),
+    );
+    assert!(matches!(ready(&mut stream), Poll::Ready(Some(Err(ref error))) if is_storage(error)));
+
+    store.close();
+
+    for _ in 0..2 {
+        assert!(matches!(
+            ready(&mut stream),
+            Poll::Ready(Some(Err(Error::StreamClosed)))
+        ));
+    }
+    assert_eq!(stream.start_after().now(), Err(Error::StreamClosed));
+}
+
+#[test]
+fn given_metadata_that_cannot_be_written_as_json_when_appended_then_storage_and_nothing_stored() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    let year_before_1 = time::Date::from_calendar_date(-1, time::Month::January, 1)
+        .expect("a date")
+        .midnight()
+        .assume_utc();
+
+    let added = store.add_event_now(expiring("expired-1", year_before_1));
+
+    assert!(added.as_ref().is_err_and(is_storage), "{added:?}");
+    assert_eq!(stored_ids(&store), Vec::<String>::new());
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 }

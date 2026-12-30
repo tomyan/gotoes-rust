@@ -168,6 +168,13 @@ impl<C: Clock> OpenOptions<C> {
         mut connection: Connection,
         markers: Arc<MarkerSource>,
     ) -> Result<SqliteStore<C>, OpenError> {
+        // rusqlite gives every connection it opens a busy timeout of 5 s;
+        // the `SqliteStore` row in MAPPING.md has a statement that meets
+        // another connection's lock fail at once, until slice SQ3 sets a
+        // timeout of its own, so the wait is turned off.
+        connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .map_err(open_storage)?;
         prepare(&mut connection, self.seed)?;
         Ok(SqliteStore::with_connection(
             connection, self.clock, markers,
