@@ -1,0 +1,27 @@
+[package]
+name = "gotoes-sqlite"
+version = "0.0.0"
+description = "Event sourcing: an event store in one SQLite database."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-core = { workspace = true }
+gotoes = { path = "../gotoes", version = "0.0.0" }
+# SQLite with its C source compiled in (`bundled`). Founder decision 96:
+# 0.41 or later, as cargo-deny refuses earlier versions (RUSTSEC-2026-0459).
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

@@ -1,0 +1,101 @@
+//! GoToES for Rust: an event store in one `SQLite` database, in a file or
+//! held in memory.
+//!
+//! The store, [`SqliteStore`], implements the store traits of `gotoes` with
+//! the behaviour of the memory store (`gotoes-memorystore`): appends of one
+//! event and of a batch, with idempotency and sequence references;
+//! historical and live queries with filters and start positions, as a
+//! [`QueryStream`]; reads by sequence; the snapshot append; and erasure of
+//! one aggregate. The selection of a query's events and where it starts
+//! are the rules of `gotoes::query_rules`, which the memory store shares,
+//! applied to the rows read from `SQLite`. Sequences come from a one-row
+//! counter moved in each append's transaction, so they are given in order
+//! with no gap and never again; [`OpenOptions::seeded_after`] starts them
+//! above 0, for a fork of a document (founder decision 97). Live queries
+//! are served between [`SqliteStore::start`] and [`SqliteStore::close`],
+//! which also run the erasure of expired events. Every SQL statement is in
+//! one private module, written so that a Durable Object adapter can run
+//! the same statements.
+//!
+//! # Examples
+//!
+//! Two carriers' quotes for one delivery, the read of the latest one, and
+//! a live read that sees a third:
+//!
+//! ```
+//! use std::num::NonZeroU32;
+//!
+//! use futures_util::StreamExt;
+//! use gotoes::{Delivery, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Start};
+//! use gotoes_sqlite::SqliteStore;
+//!
+//! #[derive(serde::Serialize)]
+//! struct QuoteReceived {
+//!     carrier: String,
+//!     price: String,
+//! }
+//!
+//! impl Payload for QuoteReceived {
+//!     const SCHEMA_TYPE: &'static str = "quote_received_v1";
+//! }
+//!
+//! let quote = |carrier: &str, price: &str| {
+//!     let payload = QuoteReceived { carrier: carrier.into(), price: price.into() };
+//!     EventParams::new("delivery", "delivery-1", payload).with_namespace("quotes")
+//! };
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
+//! let store = SqliteStore::open_in_memory()?;
+//! store.start()?;
+//! let batch: EventBatch = [quote("acme", "12.50"), quote("swift", "11.75")].into_iter().collect();
+//! store.add_event_batch(batch).await?;
+//!
+//! let delivery = Filter::default().with_aggregate_ids(["delivery-1"]);
+//! let latest = QueryOptions::default()
+//!     .with_start(Start::LatestN(NonZeroU32::MIN))
+//!     .with_delivery(Delivery::Live);
+//! let mut quotes = store.query_events(vec![delivery], latest).await;
+//! let swift = quotes.next().await.expect("an event")?;
+//! assert_eq!(swift.event.data.get(), r#"{"carrier":"swift","price":"11.75"}"#);
+//!
+//! store.add_event(quote("rapid", "10.90")).await?;
+//! let rapid = quotes.next().await.expect("an event")?;
+//! assert!(rapid.state.online);
+//! store.close();
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # })?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod append;
+mod erasure;
+mod error;
+#[cfg(test)]
+#[path = "../../gotoes-memorystore/src/filter_contract_tests.rs"]
+mod filter_contract_tests;
+#[cfg(test)]
+mod fixture_tests;
+mod lifecycle;
+#[cfg(test)]
+#[path = "../../gotoes-memorystore/src/limit_tests.rs"]
+mod limit_tests;
+mod live;
+mod open;
+mod query;
+mod sql;
+#[cfg(test)]
+mod storage_tests;
+mod store;
+mod stream;
+mod traits;
+
+// The memory store's unit tests, compiled here with `#[path]`, name the
+// store `crate::MemoryStore` (`fixture_tests.rs`).
+#[cfg(test)]
+use fixture_tests::MemoryStore;
+
+pub use error::Error;
+pub use lifecycle::StartError;
+pub use open::{OpenError, OpenOptions};
+pub use store::SqliteStore;
+pub use stream::QueryStream;
