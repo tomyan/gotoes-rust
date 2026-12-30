@@ -11,7 +11,9 @@ use std::num::NonZeroU32;
 use super::fixture_tests::{NOW, counted, created, delivery, newest_first, no_events, received};
 use super::{ResolvedStart, Selection};
 use crate::fixture_tests::seq;
-use crate::{Delivery, Event, NotSupported, QueryOptions, Seq, Start, StartWindow, WindowEnd};
+use crate::{
+    Delivery, Event, Filter, NotSupported, Owners, QueryOptions, Seq, Start, StartWindow, WindowEnd,
+};
 
 pub(super) fn latest(n: u32) -> Start {
     Start::LatestN(NonZeroU32::new(n).expect("a test's n is 1 or more"))
@@ -161,23 +163,26 @@ fn given_a_latest_schema_type_start_with_one_filter_then_it_reports_one_below_th
     assert!(resolved.into_latest().is_none());
 }
 
-/// Founder decision 92: one below the boundary for no filters, which read
-/// as one filter of every event, and for one filter that holds the type;
-/// none when no one sequence reproduces the read: two filters, or a filter
-/// that leaves the type out.
+/// Founder decisions 92, 103 and 106: one below the one boundary for every
+/// filter list: no filters, a filter that leaves the type out, two
+/// filters (the later of their latest events of the type), and one filter
+/// that holds the type; none when no filter accepts an event of the type,
+/// or the boundary is the first sequence.
 #[test]
-fn given_a_latest_schema_type_start_then_it_reports_one_below_the_boundary_only_for_one_filter() {
+fn given_a_latest_schema_type_start_then_it_reports_one_below_the_boundary_for_every_filter_list() {
     let events = five();
     let received_type = "quote_received_v1";
     let options = live(Start::LatestOfSchemaType(received_type.to_owned()));
     let other_type = delivery("delivery-2").with_schema_types(["quote_revised_v1"]);
     let both = vec![delivery("delivery-1"), delivery("delivery-2")];
     let holding = delivery("delivery-2").with_schema_types([received_type]);
+    let first = vec![Filter::default().with_owners(Owners::Only(vec!["carrier:other".into()]))];
     for (filters, reported) in [
         (Vec::new(), Some(seq(4))),
-        (vec![other_type], None),
-        (both, None),
+        (vec![other_type], Some(seq(3))),
+        (both, Some(seq(4))),
         (vec![holding], Some(seq(3))),
+        (first, None),
     ] {
         let selection = Selection::new(filters.clone(), &options, NOW, newest_first(&events))
             .expect("a known start");
@@ -188,4 +193,15 @@ fn given_a_latest_schema_type_start_then_it_reports_one_below_the_boundary_only_
         assert_eq!(resolved.start_after(), reported, "{filters:?}");
         assert_eq!(resolved.position(), None, "{filters:?}");
     }
+    let to_two = options.with_to_seq(seq(2));
+    let at_first = Selection::new(
+        vec![delivery("delivery-2")],
+        &to_two,
+        NOW,
+        newest_first(&events),
+    )
+    .expect("a known start");
+    let resolved =
+        ResolvedStart::new(&at_first, Some(seq(5)), NOW, no_events()).expect("no failure");
+    assert_eq!(resolved.start_after(), None, "a boundary at sequence 1");
 }

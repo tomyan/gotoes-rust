@@ -1,5 +1,10 @@
 //! The rewind-boundary contract. Go: `RunFromLatestSchemaTypeContract`
-//! (`internal/testutil/from_latest_schema_type_contract.go`).
+//! (`internal/testutil/from_latest_schema_type_contract.go`), at
+//! `8fb72a1`, which gives a query from the latest event of a schema type
+//! one boundary for the whole filter list and delivers the boundary event
+//! only if the filters accept it, as the port's founder decisions 103 and
+//! 106 do; and cases of those decisions that Go does not have
+//! (`resumed`).
 
 use gotoes::{Filter, Payload, Start};
 
@@ -9,6 +14,11 @@ use super::support::{
     owned_by, read_ids, same_ids,
 };
 use crate::{ManualClock, StoreFactory};
+
+pub(super) mod delivery;
+pub(super) mod filter_list;
+pub(super) mod resolution;
+pub(super) mod resumed;
 
 /// Runs every case of Go's rewind-boundary contract, the queries that
 /// start at the latest event of a schema type, on stores from `factory`.
@@ -23,10 +33,23 @@ use crate::{ManualClock, StoreFactory};
 /// error.
 pub async fn assert_latest_schema_type<F: StoreFactory>(factory: &F) {
     one_branch_cases(factory).await;
-    a_boundary_for_each_branch(factory).await;
+    filter_list_cases(factory).await;
+    delivery_cases(factory).await;
+    resolution::each_case(factory).await;
+    resumed::each_case(factory).await;
+}
+
+/// The cases of more than one filter.
+async fn filter_list_cases<F: StoreFactory>(factory: &F) {
     overlapping_branches(factory).await;
+    filter_list::each_case(factory).await;
+}
+
+/// The cases of which events are delivered from the boundary on.
+async fn delivery_cases<F: StoreFactory>(factory: &F) {
     boundary_type_not_in_the_filter(factory).await;
     live_rewind(factory).await;
+    delivery::each_case(factory).await;
 }
 
 async fn one_branch_cases<F: StoreFactory>(factory: &F) {
@@ -145,33 +168,6 @@ pub(super) async fn other_owner_after_boundary<F: StoreFactory>(factory: &F) {
     .await;
 }
 
-pub(super) async fn a_boundary_for_each_branch<F: StoreFactory>(factory: &F) {
-    let name = "Given scopes with different boundaries when queried from the latest schema type then each branch contributes its own boundary and tail";
-    named(name, async {
-        let steps = [
-            Step::Tail("a-before", "scope-a", "domain"),
-            Step::Boundary("b-boundary", "scope-b", "rollup"),
-            Step::Tail("b-tail", "scope-b", "domain"),
-            Step::Boundary("a-boundary", "scope-a", "rollup"),
-            Step::Tail("a-tail", "scope-a", "domain"),
-        ];
-
-        let read = rewound(
-            factory,
-            &steps,
-            vec![owned_by("scope-a"), owned_by("scope-b")],
-        )
-        .await;
-
-        same_ids(
-            &read,
-            &["b-boundary", "b-tail", "a-boundary", "a-tail"],
-            "the events read",
-        );
-    })
-    .await;
-}
-
 pub(super) async fn overlapping_branches<F: StoreFactory>(factory: &F) {
     let name = "Given overlapping branches when queried from the latest schema type then matching events are emitted once in global sequence order";
     named(name, async {
@@ -192,7 +188,7 @@ pub(super) async fn overlapping_branches<F: StoreFactory>(factory: &F) {
 }
 
 pub(super) async fn boundary_type_not_in_the_filter<F: StoreFactory>(factory: &F) {
-    let name = "Given the boundary type is absent from the tail filter when queried from the latest schema type then the boundary and later tail types are returned";
+    let name = "Given the boundary type is absent from the tail filter when queried from the latest schema type then only the later tail types are returned";
     named(name, async {
         let steps = [
             Step::Tail("before", "scope-a", "domain"),
@@ -203,7 +199,9 @@ pub(super) async fn boundary_type_not_in_the_filter<F: StoreFactory>(factory: &F
 
         let read = rewound(factory, &steps, vec![tails_of_a]).await;
 
-        same_ids(&read, &["boundary", "tail"], "the events read");
+        // The boundary marks where the stream starts and is delivered only
+        // if the filters accept it (founder decision 106; Go `8fb72a1`).
+        same_ids(&read, &["tail"], "the events read");
     })
     .await;
 }

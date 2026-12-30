@@ -24,7 +24,6 @@ refused!(after_a_sequence_refuses_a_start_clamped_to_the_newest: Plain(Fault::St
 refused!(starts_with_no_sequence_refuses_a_start_by_time: Plain(Fault::StartAtOne(NoSequenceStart::Time)), query_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_refuses_a_start_from_the_beginning: Plain(Fault::StartAtOne(NoSequenceStart::Beginning)), query_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_refuses_a_start_by_interval: Plain(Fault::StartAtOne(NoSequenceStart::Interval)), query_start::starts_with_no_sequence);
-refused!(starts_with_no_sequence_refuses_a_start_by_schema_type: Plain(Fault::StartAtOne(NoSequenceStart::LatestOfSchemaType)), query_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_waits_for_the_reader: Plain(Fault::CaughtUpPanics), query_start::starts_with_no_sequence);
 refused!(starts_with_no_sequence_refuses_the_readers_position: Plain(Fault::StartAtCaughtUp), query_start::starts_with_no_sequence);
 refused!(not_started_refuses_a_start_with_another_text: Plain(Fault::NotStartedRetold), query_start::not_started);
@@ -47,7 +46,7 @@ fn query_start_runs_each_case() {
         ),
         (
             Fault::StartAtOne(NoSequenceStart::Interval),
-            "a start by time, by schema type or from the first event reports no start",
+            "a start by time or from the first event reports no start",
         ),
         (
             Fault::RefusalEndsStream,

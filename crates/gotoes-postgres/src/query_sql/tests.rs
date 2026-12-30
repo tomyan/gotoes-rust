@@ -1,6 +1,7 @@
-//! Tests of the read statements' text. The two ported from Go name their
+//! Tests of the read statements' text. The four ported from Go name their
 //! Go test; the others check Go's text for each clause, transcribed from
-//! `postgresstore/query_builder.go` and `latest_schema.go` at d9c89c7.
+//! `postgresstore/query_builder.go` and `latest_schema.go` at d9c89c7, and
+//! for a read from a boundary at 8fb72a1.
 
 use gotoes::{Filter, Owners, Seq};
 use time::macros::datetime;
@@ -19,6 +20,9 @@ fn seq(value: i64) -> Seq {
 
 const TAIL: &str = " AND (erasure_expires_at IS NULL OR erasure_expires_at > NOW()) AND NOT (owner = 'system' AND (schema_type = 'gap_marker_v1' OR (schema_type = 'gap_filled_checkpoint_v1' AND namespace = 'system' AND aggregate_type = 'watermark')))";
 
+/// Go's text for the boundary and two filters, at 8fb72a1.
+const EXPECTED_TWO_FILTERS_FROM_BOUNDARY: &str = "(seq >= $5 AND (owner IN ($1) AND schema_type IN ($2) OR owner IN ($3) AND schema_type IN ($4)))";
+
 const COLUMNS: &str = "seq, id, owner, created, schema_type, aggregate_type, aggregate_id, namespace, data, erasure_expires_at, origin_actor, origin_agent";
 
 fn owned_by(owner: &str, schema_type: &str) -> Filter {
@@ -27,35 +31,64 @@ fn owned_by(owner: &str, schema_type: &str) -> Filter {
         .with_schema_types(vec![schema_type.to_owned()])
 }
 
-// Go: TestBuildQuery_GivenPerBranchBoundariesWhenBuildingTheTailQueryThenBranchesAreCombinedWithOr
+// Go: TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQueryThenTheBoundaryAppliesToTheOrOfTheFilters
+// (`query_builder_latest_schema_test.go` at 8fb72a1)
 #[test]
-fn given_per_branch_boundaries_when_building_the_tail_query_then_branches_are_combined_with_or() {
+fn given_one_boundary_and_two_filters_when_building_the_tail_query_then_the_boundary_applies_to_the_or_of_the_filters()
+ {
     let filters = [
         owned_by("scope-a", "contract_tail_v1"),
         owned_by("scope-b", "contract_tail_v1"),
     ];
-    let boundaries = [Some(seq(12)), Some(seq(4))];
     let query = ReadQuery {
         filters: &filters,
-        boundaries: Some(&boundaries),
+        boundary: Some(seq(12)),
         ..ReadQuery::default()
     };
     let (sql, args) = query.select(&table());
-    assert!(sql.contains("(seq = $3 OR (seq > $3 AND owner IN ($1) AND schema_type IN ($2))) OR (seq = $6 OR (seq > $6 AND owner IN ($4) AND schema_type IN ($5)))"), "{sql}");
+    assert!(sql.contains(EXPECTED_TWO_FILTERS_FROM_BOUNDARY), "{sql}");
     assert_eq!(
         args.values(),
         [
             "scope-a",
             "contract_tail_v1",
-            "12",
             "scope-b",
             "contract_tail_v1",
-            "4"
+            "12"
         ]
     );
-    assert_eq!(args.types()[2], Type::INT8);
-    assert_eq!(args.types()[5], Type::INT8);
+    assert_eq!(args.types()[4], Type::INT8);
     assert_eq!(args.types()[0], Type::TEXT);
+}
+
+// Go: TestBuildQuery_GivenOneBoundaryAndNoFiltersWhenBuildingTheTailQueryThenEveryRowFromTheBoundaryIsSelected
+// (`query_builder_latest_schema_test.go` at 8fb72a1)
+#[test]
+fn given_one_boundary_and_no_filters_when_building_the_tail_query_then_every_row_from_the_boundary_is_selected()
+ {
+    let query = ReadQuery {
+        boundary: Some(seq(7)),
+        ..ReadQuery::default()
+    };
+    let (sql, args) = query.select(&table());
+    assert!(sql.contains("WHERE seq >= $1 AND"), "{sql}");
+    assert_eq!(args.values(), ["7"]);
+}
+
+// Go: TestBuildQuery_GivenNoBoundaryWhenBuildingTheQueryThenOnlyTheFiltersSelect
+// (`query_builder_latest_schema_test.go` at 8fb72a1)
+#[test]
+fn given_no_boundary_when_building_the_query_then_only_the_filters_select() {
+    let filters = [Filter::default().with_owners(Owners::Only(vec!["scope-a".to_owned()]))];
+    let query = ReadQuery {
+        filters: &filters,
+        ..ReadQuery::default()
+    };
+    let (sql, args) = query.select(&table());
+    assert!(sql.contains("WHERE (owner IN ($1)) AND"), "{sql}");
+    assert!(!sql.contains("seq ="), "{sql}");
+    assert!(!sql.contains("seq >="), "{sql}");
+    assert_eq!(args.values(), ["scope-a"]);
 }
 
 // Go: TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter
@@ -136,30 +169,6 @@ fn given_latest_n_then_the_select_is_gos_sub_select_and_its_start_query_wraps_it
             "{window} FROM (SELECT seq, created FROM ({expected}) AS latest ORDER BY seq LIMIT 2) AS selected"
         )
     );
-}
-
-#[test]
-fn given_a_latest_of_schema_type_read_with_no_filters_then_it_has_one_branch_that_matches_every_event()
- {
-    let boundaries = [Some(seq(7))];
-    let query = ReadQuery {
-        boundaries: Some(&boundaries),
-        ..ReadQuery::default()
-    };
-    let (sql, args) = query.select(&table());
-    assert!(
-        sql.contains("WHERE ((seq = $1 OR (seq > $1 AND TRUE))) AND"),
-        "{sql}"
-    );
-    assert_eq!(args.values(), ["7"]);
-    let none: [Option<Seq>; 1] = [None];
-    let query = ReadQuery {
-        boundaries: Some(&none),
-        ..ReadQuery::default()
-    };
-    let (sql, args) = query.select(&table());
-    assert!(sql.contains("WHERE (TRUE) AND"), "{sql}");
-    assert!(args.values().is_empty());
 }
 
 #[test]

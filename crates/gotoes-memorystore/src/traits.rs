@@ -76,8 +76,11 @@ impl<C: Clock + 'static> EventStore for MemoryStore<C> {
     /// `options.to_seq`, and it is at or after the start: after the
     /// sequence of `AfterSeq`; created at or after the time of `Time`, or
     /// within the `Interval` before the call; the last `n` selected for
-    /// `LatestN`; from each filter's last event of the schema type for
-    /// `LatestOfSchemaType`; none for `Now`. A live read selects in the
+    /// `LatestN`; for `LatestOfSchemaType`, at or above the latest event
+    /// of the schema type that some filter accepts with its schema types
+    /// left out, when there is one (founder decisions 103 and 106: one
+    /// boundary for the whole filter list, its event returned only if the
+    /// filters accept it); none for `Now`. A live read selects in the
     /// same way, and starts before the first event, after the sequence of
     /// `AfterSeq`, after the last event assigned for `Now`, or before the
     /// last `n` selected for `LatestN`.

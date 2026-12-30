@@ -17,6 +17,8 @@ mod reported_start_tests;
 #[cfg(test)]
 mod request_tests;
 #[cfg(test)]
+mod resume_latest_schema_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 pub(super) mod support_tests;
@@ -122,7 +124,7 @@ async fn open<S: EventStore>(
     let to_seq = options.to_seq;
     let reads = async {
         let access = read_access(caller.as_ref(), filters).await?;
-        let at_sequence = starts_at_sequence(&access.filters, &options.start);
+        let at_sequence = starts_at_sequence(&options.start);
         let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let query = shared.store.query_events(access.filters, options);
         let events = unless_ended(query, shared.shutdown.ended()).await;

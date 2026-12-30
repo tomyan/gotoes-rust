@@ -43,14 +43,14 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// the n-th latest matching event at or below `bound`, or at `bound`
     /// when none matches (founder decision 94);
     /// `LatestOfSchemaType` from the latest event of the type at or below
-    /// `bound`, per branch, one query each, reporting its
-    /// `boundary_start` (founder decision 92); any other start where it
-    /// says.
+    /// `bound` that any filter accepts with its schema types left out,
+    /// reporting its `boundary_start` (founder decisions 92 and 103); any
+    /// other start where it says.
     /// `bound` is the reader's watermark when the stream opened, `None`
     /// when it covered no sequence, which has no event at or below it: a
     /// `LatestN` stream then starts before the first sequence, and a
-    /// `LatestOfSchemaType` stream's branches have no boundary, as Go's do
-    /// with a bound of 0. Go: `bufferedLiveStream.startLive`.
+    /// `LatestOfSchemaType` stream has no boundary, as Go's has none with
+    /// a bound of 0. Go: `bufferedLiveStream.startLive`.
     pub(crate) async fn start_live(&mut self, bound: Option<Seq>) -> Result<(), Error> {
         if self.started {
             return Ok(());
@@ -63,8 +63,8 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         };
         self.position = position;
         // A `LatestOfSchemaType` stream reports its `boundary_start`
-        // (founder decision 92) and reads from Go's position: its
-        // selection refuses every event below each boundary.
+        // (founder decisions 92 and 103) and reads from Go's position: its
+        // selection refuses every event below the boundary.
         self.started_after = match self.selection.start {
             Start::LatestOfSchemaType(_) => self.boundary_start(),
             _ => position,

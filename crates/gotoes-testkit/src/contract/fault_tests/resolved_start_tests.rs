@@ -70,8 +70,8 @@ fn start_time_refuses_a_wrong_time() {
     });
 }
 
-// A start by schema type reported as none with one filter, or as a
-// sequence with two, fails the case.
+// A start by schema type reported as none, or as a sequence when no
+// filter accepts an event of the type, fails the case.
 #[test]
 fn latest_of_schema_type_refuses_a_wrong_start() {
     let faults = [

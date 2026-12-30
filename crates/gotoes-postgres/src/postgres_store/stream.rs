@@ -73,9 +73,9 @@ impl<C: Clock + 'static> QueryStart for QueryStream<C> {
     /// matching events at or below that bound and the query's `to_seq`
     /// (`None` when the first is sequence 1), and that bound when none
     /// match, as `Now` reports it (founder decision 94); for
-    /// `LatestOfSchemaType` with one filter whose schema types are empty
-    /// or hold the type, one below its boundary, `None` when it has none
-    /// (founder decision 92); for any other start, `None`. Those wait, as the first poll does, for the shared
+    /// `LatestOfSchemaType`, for every filter list, one below its
+    /// boundary, `None` when it has none (founder decisions 92 and 103);
+    /// for any other start, `None`. Those wait, as the first poll does, for the shared
     /// reader to be ready, and make the start's queries; the wait has no
     /// deadline of its own, as a poll's has none. A read in progress is
     /// finished first and its item kept for the next poll. A historical

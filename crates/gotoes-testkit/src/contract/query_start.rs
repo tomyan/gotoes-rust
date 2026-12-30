@@ -7,12 +7,12 @@
 use std::time::Duration;
 
 use gotoes::{
-    Delivery, EventStore, Filter, HistoricalRead, QueryOptions, QueryStart, Seq, Start, StoreError,
+    Delivery, EventStore, HistoricalRead, QueryOptions, QueryStart, Seq, Start, StoreError,
     StoreErrorKind,
 };
 use time::macros::datetime;
 
-use super::support::{DEADLINE, Tail, append, caught_up, named, next_event, tail};
+use super::support::{DEADLINE, append, caught_up, named, next_event, tail};
 use crate::{LifecycleFactory, ManualClock, seq};
 
 /// Runs the cases of [`QueryStart`]'s contract that are the same on every
@@ -98,31 +98,21 @@ pub(super) async fn after_a_sequence<F: LifecycleFactory>(factory: &F) {
 }
 
 // New: the starts that select by time, and the first event, start before
-// the first sequence. A start by schema type reports one when one filter
-// keeps the type (founder decision 92), and none otherwise: two filters
-// here.
+// the first sequence. A start by schema type reports one below its
+// boundary for every filter list since slice LB1 (founder decision 103),
+// which the `ResolvedStart` cases check.
 pub(super) async fn starts_with_no_sequence<F: LifecycleFactory>(factory: &F) {
     named(
-        "a start by time, by schema type or from the first event reports no start",
+        "a start by time or from the first event reports no start",
         async {
             let store = with_two(factory).await;
             let starts = [
                 Start::Beginning,
                 Start::Time(datetime!(2000-01-01 0:00 UTC)),
                 Start::Interval(Duration::from_mins(1)),
-                Start::LatestOfSchemaType(<Tail as gotoes::Payload>::SCHEMA_TYPE.to_owned()),
-            ];
-            let two = vec![
-                Filter::default().with_owners(gotoes::Owners::Only(vec!["scope-a".to_owned()])),
-                Filter::default().with_namespace("domain"),
             ];
             for start in starts {
-                let filters = if matches!(start, Start::LatestOfSchemaType(_)) {
-                    two.clone()
-                } else {
-                    Vec::new()
-                };
-                let mut stream = store.query_events(filters, live(start.clone())).await;
+                let mut stream = store.query_events(Vec::new(), live(start.clone())).await;
                 match start_of(&mut stream).await {
                     Ok(reported) => assert_eq!(reported, None, "{start:?}"),
                     Err(error) => panic!("{start:?}: {error}"),

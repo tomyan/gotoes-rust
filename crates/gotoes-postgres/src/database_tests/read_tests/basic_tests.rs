@@ -162,7 +162,9 @@ async fn given_a_start_after_a_sequence_or_at_the_latest_n_then_the_read_begins_
 }
 
 // Go: the start selectors of ordered_reader.go's resolveStart and
-// latest_schema.go, as above.
+// latest_schema.go, as above, with the boundary event delivered only if
+// the filters accept it (Go 8fb72a1, founder decision 106): the
+// withdrawal w4 is the boundary, and the filter of quotes refuses it.
 #[tokio::test]
 async fn given_a_start_at_a_schema_type_now_or_a_time_then_the_read_begins_where_go_begins_it() {
     let table = five_events().await;
@@ -172,7 +174,7 @@ async fn given_a_start_at_a_schema_type_now_or_a_time_then_the_read_begins_where
         .with_schema_types(vec![<Quote as gotoes::Payload>::SCHEMA_TYPE.to_owned()]);
     assert_eq!(
         table.ids(vec![quotes_only], latest_of.clone()).await,
-        ["w4", "q5"]
+        ["q5"]
     );
     let missing_type =
         QueryOptions::default().with_start(Start::LatestOfSchemaType("none_v1".to_owned()));

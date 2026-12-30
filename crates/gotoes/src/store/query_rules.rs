@@ -4,7 +4,8 @@
 //! that reads its events from `SQLite` can, so that the stores cannot
 //! differ. Go: the private methods `eventMatchesFilters`,
 //! `eventMatchesRange`, `eventMatchesQuery`,
-//! `resolveLatestSchemaBoundaries`, `liveStartCursor` and
+//! `resolveLatestSchemaBoundaries` (`resolveLatestSchemaBoundary` since Go
+//! `8fb72a1`), `liveStartCursor` and
 //! `cursorBeforeLatestN` of `memorystore.Store`.
 //!
 //! A store hands the rules its stored events newest first, as an iterator
@@ -68,7 +69,7 @@ use time::OffsetDateTime;
 use crate::{
     Delivery, EventMetadata, Filter, NotSupported, QueryOptions, Seq, Start, matches_filters,
 };
-use boundaries::Boundaries;
+use boundaries::Boundary;
 
 mod boundaries;
 mod start;
@@ -113,17 +114,19 @@ enum Rule {
     After(Seq),
     /// Created at or after a time: `Time`.
     CreatedFrom(OffsetDateTime),
-    /// From each filter's boundary: `LatestOfSchemaType`.
-    Boundaries(Boundaries),
+    /// From the boundary of the whole filter list: `LatestOfSchemaType`.
+    FromBoundary(Boundary),
 }
 
 impl Selection {
     /// The selection of `filters` from `options`' start, not above its
-    /// `to_seq`. For a `LatestOfSchemaType` start it reads
+    /// `to_seq`. For a `LatestOfSchemaType(t)` start it reads
     /// `newest_first`, the store's events in descending sequence order,
-    /// until each filter's boundary is found or the events end, among the
-    /// events not expired at `now`; for any other start it does not read
-    /// it. Go: `resolveLatestSchemaBoundaries`.
+    /// until it finds the boundary of the whole filter list (founder
+    /// decision 103), the latest event of `t` not expired at `now` and not
+    /// above `to_seq` that some filter accepts with its schema types left
+    /// out, or the events end; for any other start it does not read it.
+    /// Go: `resolveLatestSchemaBoundary` at `8fb72a1`.
     ///
     /// # Errors
     ///
@@ -144,7 +147,7 @@ impl Selection {
             Start::Beginning | Start::LatestN(_) | Start::Now => Rule::Filters,
             Start::AfterSeq(after) => Rule::After(*after),
             Start::Time(from) => Rule::CreatedFrom(*from),
-            Start::LatestOfSchemaType(schema_type) => Rule::Boundaries(Boundaries::resolve(
+            Start::LatestOfSchemaType(schema_type) => Rule::FromBoundary(Boundary::resolve(
                 &filters,
                 schema_type,
                 options.to_seq,
@@ -165,7 +168,10 @@ impl Selection {
 
     /// Whether the event of `metadata` is selected at `now`: it is not
     /// expired at `now`, not above the query's `to_seq`, and the start's
-    /// rule and the filters accept it.
+    /// rule and the filters accept it. For `LatestOfSchemaType` the rule
+    /// is that the event is at or above the boundary, when there is one:
+    /// the boundary event too is selected only if the filters, schema
+    /// types included, accept it (founder decision 106).
     #[must_use]
     pub fn accepts(&self, metadata: &EventMetadata, now: OffsetDateTime) -> bool {
         if !within(metadata, self.to_seq, now) {
@@ -177,15 +183,15 @@ impl Selection {
             Rule::CreatedFrom(from) => {
                 metadata.created >= *from && matches_filters(metadata, &self.filters)
             }
-            Rule::Boundaries(boundaries) => boundaries.selects(metadata),
+            Rule::FromBoundary(boundary) => boundary.selects(metadata, &self.filters),
         }
     }
 
     /// The start of a `LatestOfSchemaType` selection
-    /// (`Boundaries::start_after`); `None` for any other start.
+    /// (`Boundary::start_after`); `None` for any other start.
     fn boundary_start(&self) -> Option<Seq> {
         match &self.rule {
-            Rule::Boundaries(boundaries) => boundaries.start_after(),
+            Rule::FromBoundary(boundary) => boundary.start_after(),
             _ => None,
         }
     }

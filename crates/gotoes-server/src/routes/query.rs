@@ -45,7 +45,7 @@ pub(crate) async fn query<S: EventStore>(
         let caller = identify(&shared, &head).await?;
         let (filters, options) = read_query(body, shared.limits.max_body_bytes.get()).await?;
         let access = read_access(caller.as_ref(), filters).await?;
-        let at_sequence = starts_at_sequence(&access.filters, &options.start);
+        let at_sequence = starts_at_sequence(&options.start);
         let (options, limit) = limit_after_filter_map(options, access.filter_map.as_ref());
         let events = shared.store.query_events(access.filters, options).await;
         let opened = open_read(events, access.filter_map, limit).await?;

@@ -87,7 +87,7 @@ fn a_buffered_payload_that_is_not_json_is_not_counted_against_the_limit() {
         start: Start::Beginning,
         to_seq: None,
         at_least: None,
-        boundaries: None,
+        boundary: None,
         limit: NonZeroU32::new(1),
     };
     let (_close, closed) = watch::channel(false);
