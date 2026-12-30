@@ -1,5 +1,54 @@
-Commit: 2773a666c4ecdd5e7e659d21d97f1cb06d104714
-Verdict: fail
+Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
+Verdict: pass
+
+Fidelity review of slice LB1, confirm round. I read
+`git diff 8192da5 6d069c5` and Go `8fb72a1` (`postgresstore/store.go`
+`QueryEvents`, `memorystore/latest_schema.go`). I did not build or run
+anything.
+
+## First-round finding
+
+### 1. Weakened: the builder tests did not compare the parameters' types. Fixed.
+
+In `crates/gotoes-postgres/src/query_sql/tests.rs` the three ports of
+`query_builder_latest_schema_test.go` now compare every parameter's type,
+as Go's `require.Equal` on typed values does:
+
+- `given_one_boundary_and_two_filters_...`:
+  `[TEXT, TEXT, TEXT, TEXT, INT8]` (Go: four strings and `int64(12)`).
+- `given_one_boundary_and_no_filters_...`: `[INT8]` (Go: `int64(7)`).
+- `given_no_boundary_...`: `[TEXT]` (Go: `"scope-a"`).
+
+Each still compares the text of every parameter and Go's SQL fragment.
+
+## New tests in 6d069c5
+
+- `resumed::one_filter_refusing_the_boundary` (kit, Rust-only, founder
+  decisions 103 and 106): one filter of accepted quotes. The boundary is
+  `b-requested`, the latest requested quote, which the filter accepts once
+  its schema types are left out (Go `resolveLatestSchemaBoundary`). It is
+  not delivered because the filter's schema types refuse it (Go
+  `eventMatchesQuery`: `Seq >= boundary && eventMatchesFilters`). The
+  expected `["b-accepted", "a-accepted"]` and, live, the extra
+  `b-accepted-live` and `a-accepted-live` (not `b-requested-live`) are what
+  Go's rule selects. The reported start (one below the boundary) is
+  decision 92's and 103's; Go reports none. No contradiction with Go.
+- `given_no_at_least_then_the_boundary_is_read_when_the_query_is_made_not_at_the_first_poll`
+  (`database_tests/read_tests/selection_tests.rs`): Go's `QueryEvents`
+  (`postgresstore/store.go` lines 202-219 at `8fb72a1`) calls
+  `resolveLatestSchemaBoundary` in the call for a historical read without
+  `AtLeastSequence`; only a read that `waitsBeforeStart` resolves it
+  later. So `w6`, appended after the call, is not the boundary, and the
+  read from `w4` returns `w4`, `q5`, `w6`. Agrees with Go.
+
+The rest of the diff is doc comments (`query_sql.rs`, `frame.rs`,
+`query_options.rs`), `TIDY.md`, and the kit's fault tests for the new
+case. No other test changes.
+
+Nothing is missing or weakened.
+
+# First round (at 2773a666c4ecdd5e7e659d21d97f1cb06d104714, Verdict: fail)
+
 
 Fidelity review of slice LB1 (founder decisions 103 and 106), first
 round. Base `0142cbf`. Go reference: gotoesdev/gotoes `8fb72a1` (merge of

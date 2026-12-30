@@ -1,5 +1,60 @@
-Commit: 2773a666c4ecdd5e7e659d21d97f1cb06d104714
-Verdict: fail
+Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
+Verdict: pass
+
+## Confirm pass at `6d069c5`
+
+Read `git diff 8192da5 6d069c5`. Ran `scripts/check full` in a scratch
+worktree of `6d069c5` with its own target directory: exit 0 ("full gate
+passed"; 3115 tests run, 3115 passed, 0 skipped).
+
+- **Finding 1, fixed.** `crates/gotoes/src/query_options.rs:57-61`. The doc
+  now says the start is the newest event of the type that a filter accepts
+  with its schema types left out (any event of the type with no filters),
+  that the event is delivered only if the filters accept it, and that every
+  matching event is delivered when there is none. This is what
+  `query_rules/boundaries.rs` and the PostgreSQL store do. The change is to
+  the doc only. TIDY LB1 item 2 records the lead's permission.
+- **Finding 2, fixed.** `crates/gotoes-server/src/frame.rs:75-78`. The doc
+  of `StartAt::NoSequence` names only `from_time` and `from_interval`, and
+  says a `from_latest_schema_type` stream starts at a sequence. This agrees
+  with `starts_at_sequence`.
+- **Finding 3, fixed.** The new kit case is
+  `latest_schema::resumed::one_filter_refusing_the_boundary`. Its filter is
+  `schema_types` `["quote_accepted_v1"]` and its boundary is `b-requested`.
+  It expects `b-accepted` and `a-accepted`, and the start one below the
+  boundary. It checks a historical read and a read after that start, then a
+  kept live stream and a live stream reopened after the start. Both live
+  streams must deliver `b-accepted-live` and `a-accepted-live` and nothing
+  more: the `b-requested-live` appended after the open does not move a
+  boundary fixed at the open, and the filter refuses it. I worked the case
+  through against Go `8fb72a1`'s rule and the expected ids are correct.
+  Three fault tests refuse a start one too high, no start, and an ignored
+  start. The TIDY R1 item 1 sentence now names
+  `one_filter_refusing_the_boundary` and `boundary_refused_by_every_filter`
+  for the two examples, which is true.
+- **Note on `boundary_query`, fixed.**
+  `crates/gotoes-postgres/src/query_sql.rs:141-144` now names Go's
+  `latestOfSchemaTypeInBranch` at `8fb72a1`, and says the boundary is the
+  highest of the per-filter answers.
+- **Builder tests' argument types.**
+  `crates/gotoes-postgres/src/query_sql/tests.rs` now compares the whole
+  type list in each of the three tests ported from Go's
+  `query_builder_latest_schema_test.go`. The values match those lists.
+- **The new PostgreSQL selection test.**
+  `selection_tests::given_no_at_least_then_the_boundary_is_read_when_the_query_is_made_not_at_the_first_poll`.
+  Go's `QueryEvents` resolves the boundary of a read without
+  `AtLeastSequence` when it is called. The test appends `w6` after the
+  query and before the first poll, and expects `["w4", "q5", "w6"]`. I
+  deleted the `boundary.is_some()` guard in `OrderedReader::resolve_boundary`
+  in the scratch worktree and reran: this test was the only one of 1000 in
+  `gotoes-postgres` to fail. I then restored the guard.
+
+No public item, row or behaviour changed apart from the docs above. No new
+`#[expect]` or `#[allow]`, and no wait without a deadline. The scratch
+worktree and its target directory are removed.
+
+## First round, at `2773a66` (verdict then: fail)
+
 
 Cold review of slice LB1, first round. Base `0142cbf`; Go reference
 `gotoesdev/gotoes` `8fb72a1` (the merge of `dba19de`).

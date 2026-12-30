@@ -1,5 +1,152 @@
-Commit: 2773a666c4ecdd5e7e659d21d97f1cb06d104714
+Commit: 6d069c5aaf148091b7add3fe915a5d7a8bc818a6
 Verdict: pass
+
+# Adversary review, slice LB1, round 2
+
+I reviewed the fixes in `git diff 8192da5 6d069c5` in a scratch worktree at
+6d069c5, with its own `CARGO_TARGET_DIR`. Without changes the commit passes
+`cargo nextest run --workspace --all-targets`: 3115 tests passed. I applied
+each variant alone, ran it against the whole workspace (`--no-fail-fast`),
+then reverted it.
+
+## Results
+
+| Variant | What it does wrong | Caught by |
+|---|---|---|
+| r01 | the round-1 survivor: deletes the guard in `OrderedReader::resolve_boundary`, so a historical read resolves its boundary again at the first poll | `selection_tests::given_no_at_least_then_the_boundary_is_read_when_the_query_is_made_not_at_the_first_poll` |
+| r04 | a historical PostgreSQL read always defers its boundary to the first poll (the `at_least` test in `traits.rs` inverted) | the new `selection_tests` test, and `given_at_least_then_the_boundary_is_read_at_the_first_poll_not_when_the_query_is_made` |
+| r02 | memory store: reports a start only when every filter's schema types are empty or hold the type (base behaviour), otherwise `None` | `start_tests::..._for_every_filter_list`, query_start and resolved_start contracts, server resume test |
+| r03 | PostgreSQL: the same rule in `boundary_start` | latest_schema contract on PostgreSQL, direct and served |
+| r05 | PostgreSQL: reports 0 only for one filter whose schema types leave the type out (the shape of the new kit case alone) | latest_schema contract and tests of every store on PostgreSQL, direct and served |
+| r06 | memory store: the same one-filter rule | `start_tests::..._for_every_filter_list`, query_start, resolved_start and every-store contracts, client |
+| r07 | round-1 p06 again: boundary query drops the expiry condition | `query_sql::tests::given_a_branch_and_a_bound_then_the_boundary_query_is_gos` |
+| r08 | the boundary's parameter sent as text, not `int8` | the builder tests' new type checks, and the PostgreSQL read tests (12 tests) |
+| r09 | round-1 m04 again: the boundary event always selected | `latest_schema_tests`, `boundaries_tests`, server resume test, latest_schema contract |
+
+The fixes change tests and doc comments only. The one change in library code
+is the doc comment of `boundary_query`. The changed builder tests only add
+checks. So the round-1 variants stay caught. I re-ran r07 and r09 as samples
+to confirm.
+
+No class (a) or (b) variant passed.
+
+## Class (c) variants that passed
+
+None in the library code.
+
+## Variants of the new test code
+
+These change the kit's tests, not the library. I ran them against the
+library as it is, to see whether the new case depends on its `Shape`.
+
+| Variant | Change | Result |
+|---|---|---|
+| t2 | `live_too` expects `TWO_CARRIERS.accepted_live` whatever the shape | fails: latest_schema contract on every store and the client |
+| t3 | `historical` reads with `two_carriers()` whatever the shape | fails: the same tests |
+| t1 | `start_of` queries `two_carriers()` whatever the shape | passes |
+
+t1 passes because both filter lists resolve the same boundary
+(`b-requested`, which the carrier_b filter accepts as it is and the
+accepted-only filter accepts with its schema types left out). So the
+reported start is the same either way. Under t1 the new case would no longer
+check the start that the accepted-only filter list reports. As written, the
+case does check it: r05 shows that. This is a weakness only if the helper is
+edited later. It lets no wrong library implementation through and does not
+affect the verdict. If wanted, the case could use a filter list whose
+boundary differs from `two_carriers()`' boundary.
+
+## Diffs of the round-2 variants
+
+All diffs are against 6d069c5. Only the lines that change are shown.
+
+### r01_reresolve
+```diff
++++ b/crates/gotoes-postgres/src/ordered_reader/start.rs
+-        if self.selection.boundary.is_some() {
+-            return Ok(());
+-        }
+```
+### r02_core_resumable_rule
+```diff
++++ b/crates/gotoes/src/store/query_rules.rs
+-            Rule::FromBoundary(boundary) => boundary.start_after(),
++            Rule::FromBoundary(boundary)
++                if self.filters.iter().all(|filter| {
++                    filter.schema_types.is_empty()
++                        || matches!(&self.start, Start::LatestOfSchemaType(t) if filter.schema_types.contains(t))
++                }) =>
++            {
++                boundary.start_after()
++            }
+```
+### r03_pg_resumable_rule
+```diff
++++ b/crates/gotoes-postgres/src/ordered_reader/start.rs
++        let Start::LatestOfSchemaType(schema_type) = &self.selection.start else { return 0; };
++        if !self.selection.filters.iter().all(|f| f.schema_types.is_empty() || f.schema_types.contains(schema_type)) { return 0; }
+```
+### r04_hist_always_deferred
+```diff
++++ b/crates/gotoes-postgres/src/store/traits.rs
+-        if let (Start::LatestOfSchemaType(schema_type), None) = (&selection.start, at_least) {
++        if let (Start::LatestOfSchemaType(schema_type), Some(_)) = (&selection.start, at_least) {
+```
+### r05_pg_one_filter_rule
+```diff
++++ b/crates/gotoes-postgres/src/ordered_reader/start.rs
++        let Start::LatestOfSchemaType(schema_type) = &self.selection.start else { return 0; };
++        if let [only] = self.selection.filters.as_slice() && !only.schema_types.is_empty() && !only.schema_types.contains(schema_type) { return 0; }
+```
+### r06_core_one_filter_rule
+```diff
++++ b/crates/gotoes/src/store/query_rules.rs
+-            Rule::FromBoundary(boundary) => boundary.start_after(),
++            Rule::FromBoundary(boundary)
++                if !matches!((self.filters.as_slice(), &self.start), ([only], Start::LatestOfSchemaType(t)) if !only.schema_types.is_empty() && !only.schema_types.contains(t)) =>
++            {
++                boundary.start_after()
++            }
+```
+### r07_p06_again
+```diff
++++ b/crates/gotoes-postgres/src/query_sql.rs
+-    conditions.push(NOT_EXPIRED.to_owned());
+```
+### r08_boundary_text_param
+```diff
++++ b/crates/gotoes-postgres/src/query_sql.rs
+-    let placeholder = add_seq(args, boundary.get());
++    let placeholder = args.add(&boundary.get().to_string());
+```
+### r09_m04_again
+```diff
++++ b/crates/gotoes/src/store/query_rules/boundaries.rs
+-        self.0.is_none_or(|boundary| metadata.seq >= boundary) && matches_filters(metadata, filters)
++        self.0.is_none_or(|boundary| metadata.seq >= boundary) && (Some(metadata.seq) == self.0 || matches_filters(metadata, filters))
+```
+### t1_start_of_ignores_shape
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    let mut stream = store.query_events((shape.filters)(), options).await;
++    let _ = shape;
++    let mut stream = store.query_events(two_carriers(), options).await;
+```
+### t2_live_ignores_shape
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    wanted.extend(shape.accepted_live);
++    wanted.extend(TWO_CARRIERS.accepted_live);
+```
+### t3_reads_ignore_shape
+```diff
++++ b/crates/gotoes-testkit/src/contract/latest_schema/resumed.rs
+-    let read = read_ids(store, (shape.filters)(), historical.clone()).await;
++    let read = read_ids(store, two_carriers(), historical.clone()).await;
+```
+
+---
+
+# Round 1 (commit 2773a666c4ecdd5e7e659d21d97f1cb06d104714, verdict pass)
 
 # Adversary review, slice LB1, round 1
 
