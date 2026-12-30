@@ -241,8 +241,9 @@ fn offline(event: Event) -> StreamEvent {
     reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds: the shapes its row in MAPPING.md lists, and an unresolved query's last failure (TIDY.md, slice SQ1, item 6)"
 )]
 impl<C> fmt::Debug for QueryStream<C> {
-    /// Writes what the stream holds: a refusal, how many historical
-    /// events are left, a live position, or nothing once it has ended.
+    /// Writes what the stream holds: a refusal, an unresolved query's last
+    /// failure, how many historical events are left, a live position, or
+    /// that it has ended.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut debug = formatter.debug_struct("QueryStream");
         match &self.inner {

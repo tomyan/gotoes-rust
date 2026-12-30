@@ -14,6 +14,8 @@ use rusqlite::Connection;
 use crate::fixture_tests::{Blocking, Now, quote, scope, seq, stored_ids};
 use crate::{Error, OpenError, OpenOptions, SqliteStore};
 
+mod lock_tests;
+
 /// A path for a database file in the system's temporary directory, unique
 /// to the test, deleted with its journal when dropped.
 struct TempPath(PathBuf);
@@ -403,28 +405,6 @@ fn given_options_then_new_and_default_are_the_same_and_the_clock_is_the_stores()
 }
 
 #[test]
-fn given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once() {
-    let path = TempPath::new("locked");
-    let store = SqliteStore::open(&path.0).expect("a new file");
-    let other = Connection::open(&path.0).expect("the file");
-    other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
-    let started = std::time::Instant::now();
-
-    let added = store.add_event_now(quote("quote-1", "acme"));
-
-    assert!(matches!(added, Err(Error::Storage { .. })), "{added:?}");
-    // rusqlite's own busy timeout is 5 s; a refusal within 1 s is one that
-    // did not wait for it.
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(1),
-        "the append waited {:?}",
-        started.elapsed()
-    );
-    other.execute_batch("ROLLBACK").expect("released");
-    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
-}
-
-#[test]
 fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
     let cases = [
         (
@@ -435,22 +415,34 @@ fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
             "UPDATE sequence_counter SET seed = 0",
             "the sequence counter's seed is 0, below 1",
         ),
+        (
+            "UPDATE sequence_counter SET last_seq = 4",
+            "the sequence counter holds 4, below its seed 5",
+        ),
     ];
     for (change, detail) in cases {
-        let path = TempPath::new("counter");
-        drop(SqliteStore::open(&path.0).expect("a new file"));
-        let raw = Connection::open(&path.0).expect("the file");
-        raw.execute_batch(change).expect("changed");
+        for asked in [None, Some(seq(5))] {
+            let path = TempPath::new("counter");
+            let created = OpenOptions::new().seeded_after(seq(5)).open(&path.0);
+            drop(created.expect("a new file"));
+            let raw = Connection::open(&path.0).expect("the file");
+            raw.execute_batch(change).expect("changed");
+            let options = OpenOptions::new();
+            let options = match asked {
+                Some(seed) => options.seeded_after(seed),
+                None => options,
+            };
 
-        let refused = OpenOptions::new().seeded_after(seq(5)).open(&path.0);
+            let refused = options.open(&path.0);
 
-        assert_eq!(
-            refused.err(),
-            Some(OpenError::Storage {
-                detail: detail.to_owned()
-            }),
-            "{change}"
-        );
+            assert_eq!(
+                refused.err(),
+                Some(OpenError::Storage {
+                    detail: detail.to_owned()
+                }),
+                "{change}, seed asked {asked:?}"
+            );
+        }
     }
 }
 

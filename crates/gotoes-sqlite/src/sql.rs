@@ -95,8 +95,10 @@ pub(crate) fn create_tables(connection: &Connection) -> Result<(), Error> {
 }
 
 /// The counter's row, or `None` when the database has none.
-/// A counter whose highest sequence is below 0, or whose seed is below 1,
-/// is one the store did not write, and is refused.
+/// A counter whose highest sequence is below 0, whose seed is below 1, or
+/// whose highest sequence is below its seed is one the store did not
+/// write, and is refused: the store writes the seed as the highest
+/// sequence and only moves the highest sequence up.
 pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error> {
     let counter = connection
         .query_row(COUNTER, [], |row| {
@@ -115,6 +117,12 @@ pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error>
             seed: Some(seed), ..
         }) if seed < 1 => Err(storage(format!(
             "the sequence counter's seed is {seed}, below 1"
+        ))),
+        Some(Counter {
+            last,
+            seed: Some(seed),
+        }) if seed > last => Err(storage(format!(
+            "the sequence counter holds {last}, below its seed {seed}"
         ))),
         counter => Ok(counter),
     }
