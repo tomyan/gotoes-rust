@@ -22,6 +22,9 @@ refused!(boundary_refused_by_every_filter_refuses_no_start: Plain(Fault::StartAl
 refused!(boundary_refused_by_every_filter_refuses_an_ignored_start: Plain(Fault::IgnoreStart), resumed::boundary_refused_by_every_filter);
 refused!(boundary_accepted_by_a_filter_refuses_a_start_above: Plain(Fault::StartAboveByOne), resumed::boundary_accepted_by_a_filter);
 refused!(boundary_accepted_by_a_filter_refuses_no_start: Plain(Fault::StartAlwaysNone), resumed::boundary_accepted_by_a_filter);
+refused!(one_filter_refusing_the_boundary_refuses_a_start_above: Plain(Fault::StartAboveByOne), resumed::one_filter_refusing_the_boundary);
+refused!(one_filter_refusing_the_boundary_refuses_no_start: Plain(Fault::StartAlwaysNone), resumed::one_filter_refusing_the_boundary);
+refused!(one_filter_refusing_the_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), resumed::one_filter_refusing_the_boundary);
 refused!(no_boundary_refuses_a_start_reported: Plain(Fault::StartAtOne(super::super::faulty_tests::NoSequenceStart::LatestOfSchemaType)), resumed::no_boundary);
 refused!(no_boundary_refuses_a_duplicate: Plain(Fault::DuplicateFirst), resumed::no_boundary);
 

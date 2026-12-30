@@ -57,8 +57,10 @@ fn given_one_boundary_and_two_filters_when_building_the_tail_query_then_the_boun
             "12"
         ]
     );
-    assert_eq!(args.types()[4], Type::INT8);
-    assert_eq!(args.types()[0], Type::TEXT);
+    assert_eq!(
+        args.types(),
+        [Type::TEXT, Type::TEXT, Type::TEXT, Type::TEXT, Type::INT8]
+    );
 }
 
 // Go: TestBuildQuery_GivenOneBoundaryAndNoFiltersWhenBuildingTheTailQueryThenEveryRowFromTheBoundaryIsSelected
@@ -73,6 +75,7 @@ fn given_one_boundary_and_no_filters_when_building_the_tail_query_then_every_row
     let (sql, args) = query.select(&table());
     assert!(sql.contains("WHERE seq >= $1 AND"), "{sql}");
     assert_eq!(args.values(), ["7"]);
+    assert_eq!(args.types(), [Type::INT8]);
 }
 
 // Go: TestBuildQuery_GivenNoBoundaryWhenBuildingTheQueryThenOnlyTheFiltersSelect
@@ -89,6 +92,7 @@ fn given_no_boundary_when_building_the_query_then_only_the_filters_select() {
     assert!(!sql.contains("seq ="), "{sql}");
     assert!(!sql.contains("seq >="), "{sql}");
     assert_eq!(args.values(), ["scope-a"]);
+    assert_eq!(args.types(), [Type::TEXT]);
 }
 
 // Go: TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter

@@ -54,8 +54,11 @@ pub enum Start {
     Interval(Duration),
     /// After the store's contiguous reader position when the query begins.
     Now,
-    /// From the newest matching event of this schema type, then the
-    /// matching events after it. A rewind boundary, not a delivery filter.
+    /// From the newest event of this schema type that a filter accepts
+    /// with its schema types left out (any event of the type with no
+    /// filters): that event if the filters accept it, then the matching
+    /// events after it; every matching event when there is none. A rewind
+    /// boundary, not a delivery filter.
     LatestOfSchemaType(String),
     /// From the N most recent matching events.
     LatestN(NonZeroU32),

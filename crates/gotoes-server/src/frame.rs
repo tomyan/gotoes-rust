@@ -73,8 +73,9 @@ pub(crate) enum StartAt {
     /// sequence when `None` (`id: 0`).
     After(Option<Seq>),
     /// `id:` with an empty value: the stream does not start at a sequence
-    /// (`from_time`, `from_interval`, `from_latest_schema_type`; founder
-    /// decision 78), so a client holds no last event ID.
+    /// (`from_time`, `from_interval`; founder decision 78), so a client
+    /// holds no last event ID. A `from_latest_schema_type` stream starts at
+    /// one (founder decision 103).
     NoSequence,
 }
 

@@ -140,7 +140,8 @@ fn add_seq(args: &mut QueryArgs, seq: i64) -> String {
 
 /// The query that finds the latest event of `schema_type` that `filter`'s
 /// conditions other than its schema types select, at or below `to_seq`:
-/// one branch's boundary. Go: the query of `resolveLatestSchemaBoundaries`.
+/// one filter's part of the boundary, the highest of which is the boundary.
+/// Go: `latestOfSchemaTypeInBranch` at `8fb72a1`.
 pub(crate) fn boundary_query(
     table_name: &TableName,
     filter: &Filter,
