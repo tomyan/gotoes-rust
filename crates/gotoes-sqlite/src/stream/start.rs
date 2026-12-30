@@ -27,7 +27,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// store has closed a live stream; [`Error::NotSupported`] for a
     /// snapshot's stream.
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        self.resolve()?;
+        self.resolve();
         self.started().map(|started| started.after)
     }
 
@@ -40,7 +40,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
-        self.resolve()?;
+        self.resolve();
         self.started().map(|started| started.window)
     }
 
@@ -53,7 +53,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
-        self.resolve()?;
+        self.resolve();
         self.started().map(|started| started.time)
     }
 }

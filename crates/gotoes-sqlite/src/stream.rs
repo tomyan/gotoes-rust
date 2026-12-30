@@ -156,12 +156,12 @@ impl<C> QueryStream<C> {
 }
 
 impl<C: Clock> QueryStream<C> {
-    /// Makes an unresolved query again, and becomes its stream; the
-    /// failure when its reads fail again. Any other stream is left as it
-    /// is.
-    fn resolve(&mut self) -> Result<(), Error> {
+    /// Makes an unresolved query again, and becomes its stream, which is
+    /// unresolved again, with the new failure, when its reads fail again.
+    /// Any other stream is left as it is.
+    fn resolve(&mut self) {
         let Inner::Unresolved(unresolved) = &self.inner else {
-            return Ok(());
+            return;
         };
         let Unresolved {
             store,
@@ -170,10 +170,6 @@ impl<C: Clock> QueryStream<C> {
             ..
         } = unresolved.as_ref();
         *self = store.open_query(filters.clone(), options.clone());
-        match &self.inner {
-            Inner::Unresolved(again) => Err(again.failure.clone()),
-            _ => Ok(()),
-        }
     }
 }
 
@@ -190,9 +186,7 @@ impl<C: Clock> Stream for QueryStream<C> {
     type Item = Result<StreamEvent, Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if let Err(failure) = self.resolve() {
-            return Poll::Ready(Some(Err(failure)));
-        }
+        self.resolve();
         let inner = &mut self.inner;
         let item = match inner {
             Inner::Refused(refusal) => Some(Err(refusal.clone())),
