@@ -453,3 +453,21 @@ fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
         );
     }
 }
+
+#[test]
+fn given_a_file_seeded_after_1_when_opened_again_with_that_seed_then_it_is_taken() {
+    let path = TempPath::new("seed-1");
+    drop(
+        OpenOptions::new()
+            .seeded_after(seq(1))
+            .open(&path.0)
+            .expect("a new file"),
+    );
+
+    let store = OpenOptions::new()
+        .seeded_after(seq(1))
+        .open(&path.0)
+        .expect("the file again");
+
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(2)));
+}
