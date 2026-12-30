@@ -1,5 +1,39 @@
-Commit: 6bc26f545ffdccef4df25d98666e63936c7c9c69
+Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
 Verdict: fail
+
+## Confirm pass (round 2) at b8aeba4
+
+Changes reviewed: `git diff 6bc26f5 b8aeba4` (crate code, tests, `TIDY.md` "2026-12-30, slice SQ1" items 5 and 9 to 12, `public-surface.txt`). Go `d9c89c7`; the behaviour reference is still the store contract and `gotoes-memorystore`.
+
+### Gate
+
+`scripts/check full`, in a scratch worktree with its own target directory, `CARGO_BUILD_JOBS=2`: exit 0 on the first run. `3347 tests run: 3347 passed (3 slow)` in 26.1 s; format, structure, lints, doc tests, docs and dependencies passed. The worktree has been removed.
+
+### Round-1 findings
+
+1. Busy timeout: fixed. `open.rs:171-177` sets `busy_timeout(Duration::ZERO)` before `prepare`, and the comment says where the 5 s came from and why it is turned off. In rusqlite 0.44 this calls `sqlite3_busy_timeout(db, 0)`, which clears the busy handler (`busy.rs:24-32`, `inner_connection.rs:88-97`). `open/tests.rs` `given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once` checks for a refusal within 1 s. `TIDY.md` item 5 now states this.
+2. Unresolved live stream after `close`: fixed. `stream.rs:173-179` turns a `Refused(StoreClosed)` from the query made again into `Refused(StreamClosed)`. `live_refusal` (`lifecycle.rs:96`) is the only source of `StoreClosed` on that path. An unresolved live query was made after `live_refusal` passed, so the store was started then, and `StoreClosed` can only mean it has been closed since. A historical query made again does not check the phase, so the mapping does not touch it. `poll_next` and the three `QueryStart` methods both go through `resolve`, and the `QueryStart` doc (`stream/start.rs:25-27`) already names `StreamClosed`. Tested by `storage_tests::given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream_is_closed`.
+3. Metadata that cannot be written as JSON: recorded for the founder in `TIDY.md` item 9, and a test pins the current behaviour. Not changed, as asked.
+4. Empty agent: recorded for the founder in `TIDY.md` item 10. Not changed, as asked.
+5. Unresolved `Debug` shape: recorded in `TIDY.md` item 6, and the `#[expect]` reason at `stream.rs:238-241` now names the unresolved shape. But the doc comment on the `fmt` method itself was not updated; see new finding B.
+6. Counter values: the two cases are fixed. `sql.rs:100-121` refuses a `last_seq` below 0 and a seed below 1 with `Storage`; `prepare` maps that to `OpenError::Storage` at open. `given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` and the seed-of-1 test check them. A third counter state the store never writes is still accepted; see new finding A.
+7. Names and comments: fixed. `lifecycle.rs:212` binds `_unreported`; `sql.rs:2-3` says "Nothing else in the library code names a table or a column; the tests do."
+
+### New findings
+
+A. **A counter whose seed is above its highest sequence is accepted, and the store then gives sequences at or below the seed.** The store writes `last_seq = seed` when it creates the counter (`sql.rs:124-131`, `insert_counter`) and only ever moves `last_seq` up (`MOVE_COUNTER`). So `seed > last_seq` is a row the store did not write. Neither `counter` (`sql.rs:100-121`) nor `check_seed` (`open.rs:204-215`) refuses it. Probe (a test added in the scratch worktree): open a file with `seeded_after(5)`, set `last_seq = 0` through a second `rusqlite::Connection`, and open it again with `seeded_after(5)`. The open succeeded, and `add_event_now` returned `Ok(Seq(1))`. The approved `seeded_after` row (`MAPPING.md` line 353) says "a store seeded after S gives S + 1 to its first event" and "no read returns an event at or below S", and the store now does neither. This is the same class as round-1 finding 6 (a database changed by hand, so low impact). The fix there added a rule for "a counter ... the store did not write" (`sql.rs:98-99`) that leaves this case out. Refusing `seed > last` in `counter` with `Storage` would close it.
+
+B. **`stream.rs:243-244`: the doc comment on `QueryStream`'s `Debug::fmt` says it writes "a refusal, how many historical events are left, a live position, or nothing once it has ended".** The match below it also writes `unresolved` with the last failure (`stream.rs:249`). The round-1 fix corrected the `#[expect]` reason above it but left this comment. It says something the code does not do (review item 7). `TIDY.md` item 6 is the record for the founder about the row, not for this comment.
+
+### Checked in the fixes and found sound
+
+- No public item was added or changed. The only change to `public-surface.txt` is the `#[expect]` reason.
+- `TIDY.md` items 9 to 12 describe the code and tests as they are at this commit. Go's `time.Time.MarshalJSON` refuses years outside 0 to 9999, as item 9 says.
+- The new tests do not add test-only behaviour to library code. Each file test deletes its database when it ends.
+
+---
+
+# Round 1 report (at 6bc26f5), kept as written
 
 Cold review of slice SQ1 (round 1): the crate `gotoes-sqlite`, its store, constructors and errors. Base `f85d753`, Go `d9c89c7`. Go has no SQLite store, so the behaviour reference was the store contract and the memory store (`gotoes-memorystore`, ported from Go's `memorystore/`).
 

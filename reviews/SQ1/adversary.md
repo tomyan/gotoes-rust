@@ -1,5 +1,204 @@
-Commit: 6bc26f545ffdccef4df25d98666e63936c7c9c69
-Verdict: fail
+Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
+Verdict: capped
+
+# Test-adversary review, slice SQ1, round 2
+
+Round 1 reviewed 6bc26f545ffdccef4df25d98666e63936c7c9c69 (verdict fail);
+its report is kept below. This round reviews
+b8aeba4693cfc941c7efbabfc7376221d326e7cd. Each attempt was made in a
+scratch worktree with its own `CARGO_TARGET_DIR` and run with
+`cargo nextest run -p gotoes-sqlite --no-fail-fast` (225 tests; all pass on
+the commit as reviewed). Paths in the diffs are under
+`crates/gotoes-sqlite/src/`.
+
+Every round-1 survivor, and the round-1 class (c) variant, is now refused.
+Of the new attempts, one class (a) and one class (b) variant passed, and
+one class (c) variant passed. This is round two, so the verdict is
+`capped`. The entries for `TIDY.md` are at the end of this file, after
+the round-1 report.
+
+## Round-1 variants applied again
+
+| Round-1 variant | Refused by |
+|---|---|
+| 1. `failed` keeps the `sqlite: ` prefix | `open::tests::given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused`, `open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` |
+| 2. column check leaves out `owner` (and, run on its own, `id`) | `open::tests::given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused` |
+| 3. `window` does not retry | `storage_tests::given_an_unresolved_latest_n_query_when_mended_then_its_window_is_reported_first` |
+| 4. `start_time` does not retry | `storage_tests::given_an_unresolved_time_query_when_mended_then_its_start_time_is_reported_first` |
+| 5. a live query whose reads fail when made is refused for good | `storage_tests::given_an_unreadable_row_when_a_live_query_is_made_then_storage_until_it_is_mended`, `storage_tests::given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream_is_closed` |
+| 6. snapshot drops unreadable rows | `storage_tests::given_an_unreadable_row_when_a_snapshot_is_taken_then_storage_before_the_build` |
+| 7. erasure skips unreadable rows | `storage_tests::given_an_unreadable_expiring_row_when_expired_events_are_erased_then_none_are_and_the_run_fails` |
+| 8. append without a transaction | `storage_tests::given_an_insert_refused_part_way_through_a_batch_then_nothing_is_stored` |
+| 9. "no counter" read as "no counter table" | `open::tests::given_events_and_a_counter_table_without_its_row_when_opened_then_it_is_refused` |
+| 10. (c) live limit counts storage errors | `storage_tests::given_a_live_read_with_a_limit_then_a_storage_error_is_not_counted_against_it` |
+
+## Wrong implementations that passed
+
+### R2-1. The busy timeout is turned off after the open's transaction, not before (class a)
+
+```diff
+--- a/open.rs
++++ b/open.rs
+-        connection
+-            .busy_timeout(std::time::Duration::ZERO)
+-            .map_err(open_storage)?;
+         prepare(&mut connection, self.seed)?;
++        connection
++            .busy_timeout(std::time::Duration::ZERO)
++            .map_err(open_storage)?;
+```
+
+Caught by: none. Appends then fail at once, as
+`open::tests::given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once`
+checks, but the open itself keeps rusqlite's 5 s busy timeout: its
+`BEGIN IMMEDIATE` in `prepare` waits up to 5 s for another connection's
+write lock, and opens if the lock is released within that time. The
+`SqliteStore` row says a statement that meets such a lock fails at once
+"(`OpenError::Storage` while opening)". Opening a file that another process
+is writing to is ordinary use, and "set the connection up once the store is
+prepared" is an easy order to write, so (a). I checked that the test below
+fails on this variant (`the open waited 5.015889035s`) and passes on the
+commit:
+
+```rust
+#[test]
+fn given_another_connection_holding_the_write_lock_when_opened_then_storage_at_once() {
+    let path = TempPath::new("locked-open");
+    drop(SqliteStore::open(&path.0).expect("a new file"));
+    let other = Connection::open(&path.0).expect("the file");
+    other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
+    let started = std::time::Instant::now();
+
+    let opened = SqliteStore::open(&path.0);
+
+    assert!(matches!(opened, Err(OpenError::Storage { .. })), "{opened:?}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the open waited {:?}",
+        started.elapsed()
+    );
+}
+```
+
+Test needed: that one, in `open/tests.rs`.
+
+### R2-2. A counter the store did not write is refused only when a seed is asked for (class b)
+
+```diff
+--- a/sql.rs
++++ b/sql.rs
+@@ pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error>
+-    match counter {
+-        Some(Counter { last, .. }) if last < 0 => Err(storage(format!(
++    Ok(counter)
++}
++
++pub(crate) fn check_counter(counter: Counter) -> Result<(), Error> {
++    match counter {
++        Counter { last, .. } if last < 0 => Err(storage(format!(
+             "the sequence counter holds {last}, below 0"
+         ))),
+-        Some(Counter {
++        Counter {
+             seed: Some(seed), ..
+-        }) if seed < 1 => Err(storage(format!(
++        } if seed < 1 => Err(storage(format!(
+             "the sequence counter's seed is {seed}, below 1"
+         ))),
+-        counter => Ok(counter),
++        _ => Ok(()),
+     }
+--- a/open.rs
++++ b/open.rs
+-        Some(counter) => check_seed(seed, counter.seed)?,
++        Some(counter) => {
++            if seed.is_some() {
++                sql::check_counter(counter).map_err(failed)?;
++            }
++            check_seed(seed, counter.seed)?;
++        }
+```
+
+Caught by: none. The same mistake is written more naturally by moving the
+two checks into `check_seed`, after its `let Some(seed) = seed else {
+return Ok(()) }`. A file whose `last_seq` is -1, opened without a seed, is
+then taken, `highest` reads -1 as "nothing given", and the next append is
+given sequence 1 again: the case cold-review finding 6 asked the open to
+refuse. `open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused`
+opens every case with `seeded_after(seq(5))`, so the path without a seed is
+never taken. The input is a counter changed by hand, so (b). I checked that
+the test below fails on this variant (`left: None`) and passes on the
+commit:
+
+```rust
+#[test]
+fn given_a_counter_below_0_when_opened_without_a_seed_then_it_is_refused() {
+    let path = TempPath::new("counter-no-seed");
+    drop(SqliteStore::open(&path.0).expect("a new file"));
+    let raw = Connection::open(&path.0).expect("the file");
+    raw.execute_batch("UPDATE sequence_counter SET last_seq = -1")
+        .expect("changed");
+
+    let refused = SqliteStore::open(&path.0);
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the sequence counter holds -1, below 0".to_owned()
+        })
+    );
+}
+```
+
+Test needed: that one, or the existing case table run once with
+`SqliteStore::open` and once with `seeded_after`.
+
+## Class (c) variants that passed
+
+### R2-3. A busy timeout below 1 s in place of none (class c)
+
+```diff
+--- a/open.rs
++++ b/open.rs
+         connection
+-            .busy_timeout(std::time::Duration::ZERO)
++            .busy_timeout(std::time::Duration::from_millis(500))
+             .map_err(open_storage)?;
+```
+
+Caught by: none. The lock test accepts any refusal within 1 s. Writing a
+number other than zero beside a comment that says the wait is turned off
+takes intent, so (c).
+Test that would refuse it: read the setting back and assert it is 0, e.g.
+`store.database().pragma_query_value(None, "busy_timeout", |row| row.get::<_, i64>(0))`
+equals `Ok(0)`.
+
+## Attempts that were caught
+
+| Attempt | Caught by |
+|---|---|
+| a closed store refuses a live query with `StreamClosed` (in `live_refusal`) in place of the mapping in `resolve` | `lifecycle::tests::given_each_state_when_started_or_closed_then_go_s_transitions_hold`, `lifecycle::tests::given_an_unstarted_or_a_closed_store_when_a_live_read_is_made_with_each_start_then_every_read_is_refused`, `contracts::given_the_store_lifecycle_contract_then_the_store_keeps_it` |
+| `DELETE_AGGREGATE` without `aggregate_type` | `erasure::aggregate_tests::given_an_aggregate_and_neighbours_differing_by_one_part_when_erased_then_only_its_events_go` and one other |
+| `OLDEST_AFTER` with `seq >= ?1` | 20 tests, among them `live::tests::given_five_events_when_read_live_after_the_third_then_the_fourth_and_fifth_come` |
+
+Read without a variant, because a test named covers it: the busy-timeout
+call removed (`open::tests::given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once`,
+which times the append); the counter bounds moved by one (`last < -1`,
+`seed < 0` are refused by the -1 and 0 cases of
+`given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused`;
+`seed <= 1` by `given_a_file_seeded_after_1_when_opened_again_with_that_seed_then_it_is_taken`;
+`last <= 0` by every test that opens a new file); the `StreamClosed`
+mapping made only on a poll and not on a `QueryStart` call
+(`given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream_is_closed`
+asserts `start_after` too). Mapping every refusal of the remade query, not
+only `StoreClosed`, to `StreamClosed` changes nothing: a query that was
+made once can be refused again only because the store has closed.
+
+---
+
+# Round 1
+
+The round-1 report, as committed at 6bc26f5. The entries for `TIDY.md` from round 2 follow it, at the end of this file.
 
 # Test-adversary review, slice SQ1, round 1
 
@@ -296,3 +495,21 @@ In one run (variant `BY_KEY`), with other reviewers building on the host,
 `live::tests::given_eight_readers_at_different_speeds_then_each_sees_every_event_once_in_order`
 reached nextest's 10 s timeout. It passed in every other run. I note it
 only as a timing observation under load.
+
+# Entries for TIDY.md
+
+From round 2.
+
+- `reviews/SQ1/adversary.md`, R2-1, class (a): the busy timeout turned off
+  after the open's transaction leaves the open waiting up to 5 s for
+  another connection's write lock. Test that would refuse it:
+  `open::tests::given_another_connection_holding_the_write_lock_when_opened_then_storage_at_once`
+  (text in R2-1).
+- `reviews/SQ1/adversary.md`, R2-2, class (b): a counter below 0 (or a
+  seed below 1) refused only when the open asks for a seed. Test that would
+  refuse it:
+  `open::tests::given_a_counter_below_0_when_opened_without_a_seed_then_it_is_refused`
+  (text in R2-2).
+- `reviews/SQ1/adversary.md`, R2-3, class (c), listed for the founder: a
+  busy timeout below 1 s in place of 0. Test that would refuse it: assert
+  `PRAGMA busy_timeout` reads 0 on an opened store.

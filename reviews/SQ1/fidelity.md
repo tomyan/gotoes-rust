@@ -1,7 +1,68 @@
-Commit: 6bc26f545ffdccef4df25d98666e63936c7c9c69
+Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
 Verdict: pass
 
+# Fidelity review of slice SQ1, round 2 (confirm pass)
+
+Reviewed: b8aeba4693cfc941c7efbabfc7376221d326e7cd, against round 1's commit 6bc26f545ffdccef4df25d98666e63936c7c9c69. Go reference: /home/user/gotoes at d9c89c7.
+
+## What changed
+
+`git diff 6bc26f5 b8aeba4` touches these files in `crates/`: `gotoes-sqlite/src/open/tests.rs`, `src/storage_tests.rs`, `tests/sequences.rs` (its header comment only), and the library files `open.rs`, `sql.rs`, `stream.rs`, `lifecycle.rs` and `public-surface.txt`. It changes nothing in `crates/gotoes-memorystore`, `crates/gotoes-testkit` or `crates/gotoes`, and nothing in `gotoes-sqlite`'s `fixture_tests.rs`, `tests/contracts.rs`, the `#[path]` lines, or the three ported copies (`append/tests.rs`, `erasure/expired_tests.rs`, `lifecycle/tests.rs`). The source of every Go-derived test that runs on the SQLite store is therefore byte for byte what round 1 checked.
+
+The library changes are: rusqlite's busy timeout set to zero at open; `sql::counter` refuses a counter whose highest sequence is below 0 or whose seed is below 1; an unresolved query whose store has closed since resolves to `StreamClosed`; and comment and `#[expect]` reason text. None of them changes what a Go-derived test asserts.
+
+## The account in round 1 still holds
+
+I built the crate in a scratch worktree (own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=2`, under `timeout`) and then removed it. Every test passes:
+
+| Binary | gotoes-sqlite at round 1 | at b8aeba4 |
+|---|---|---|
+| unit tests (`src/`) | 198 | 211 |
+| `tests/contracts.rs` | 10 | 10 |
+| `tests/public_api.rs` | 2 | 2 |
+| `tests/sequences.rs` | 2 | 2 |
+
+I compared the `--list` output of the two unit-test binaries again. All 176 of the memory store's unit tests still run in `gotoes-sqlite` under the same path and name, except the two renamed in the ported `append/tests.rs`, as in round 1. The 211 are 174 shared names, the 2 renamed tests, 18 in `open::tests` (was 14) and 17 in `storage_tests` (was 8). `tests/contracts.rs` runs the same ten kit suites. The round-1 table below therefore holds unchanged for this commit.
+
+## Go-derived tests lost or weakened
+
+None. One test was removed and replaced in `open/tests.rs`, and it has no Go counterpart (Area Q only):
+
+- `given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused` keeps its name. Before, it removed `has_expiry` and `data` from `events` and `seed` from `sequence_counter`, and checked that the detail contained the column's name. Now it removes every column of both tables in turn (13 cases, the 3 old ones included) and checks that the detail starts with `no such column: <name> `. More cases and a stricter comparison: not weakened.
+
+`storage_tests::given_storage_then_its_text_and_kind` gains three assertions (no `source`, no held store error, no batch position), which closes the MAPPING gap round 1 reported.
+
+## New Rust tests and what supports them
+
+Go has no SQLite store, so none of these has a Go test behind it. Each is checked against `MAPPING.md` Area Q.
+
+Supported by an Area Q row:
+
+- `open::tests::given_events_and_a_counter_table_without_its_row_when_opened_then_it_is_refused`: the `seeded_after` row ("a database that holds events and no counter row is refused at `open` with `OpenError::Storage`"). It asserts the exact detail, as the round-1 test of the same refusal does; the row gives no text (round 1's note applies).
+- `open::tests::given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once`: the `SqliteStore` row ("a statement that meets such a writer's lock fails at once with `Error::Storage`"). The 1 s bound is against rusqlite's 5 s default, and the comment says so.
+- `open::tests::given_a_file_seeded_after_1_when_opened_again_with_that_seed_then_it_is_taken`: the `seeded_after` row (a seed on a database created before is checked; the same seed is taken; the first event is S + 1).
+- `storage_tests::given_an_insert_refused_part_way_through_a_batch_then_nothing_is_stored`: the `Error` row ("A failed append stores nothing ... and takes no sequence").
+- `storage_tests::given_an_unreadable_expiring_row_when_expired_events_are_erased_then_none_are_and_the_run_fails`: the `start`/`close` row (a failed run is rolled back) and the `Error` row.
+- `storage_tests::given_an_unreadable_row_when_a_snapshot_is_taken_then_storage_before_the_build`: the trait-impl row (`Error::Storage` added to each method's errors; the snapshot's behaviour is the memory store's, which reads before it calls the builder).
+- `storage_tests::given_an_unresolved_latest_n_query_when_mended_then_its_window_is_reported_first`, `..._time_query_when_mended_then_its_start_time_is_reported_first`, `given_an_unreadable_row_when_a_live_query_is_made_then_storage_until_it_is_mended`: the `QueryStream` row's unresolved-query rule.
+- `storage_tests::given_a_live_read_with_a_limit_then_a_storage_error_is_not_counted_against_it`: the `QueryStream` row (a failed live poll yields `Storage` and reads again from the same position) with the memory store's limit rule (slice Q1), which counts events, not errors.
+- `storage_tests::given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream_is_closed`: supported by inference, not by explicit text. The `QueryStream` row gives the memory store's ends and refusals (a live stream yields `StreamClosed` once `close` is called; `QueryStart` gives `StreamClosed` for a live read the store has closed) and, separately, says an unresolved query yields `Storage` while its reads fail. It does not say which applies to an unresolved live query after `close`. The test picks `StreamClosed`, which matches Go's memory store (`Next` after `Close` returns `ErrStreamClosed`). The row could say so.
+
+Not supported by any Go test, Go source or Area Q row (for the founder; not a missing or weakened Go test):
+
+1. `open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` asserts that a counter with `last_seq` below 0 or `seed` below 1 is refused at `open` with `OpenError::Storage` and the exact details `the sequence counter holds -1, below 0` and `the sequence counter's seed is 0, below 1`. No row states this refusal. The `OpenError` row describes `Storage` as SQLite failing to open or create the tables, with SQLite's message as the detail; these details are the store's own text. `TIDY.md` item 11 records the change (cold finding 6) but no row was added.
+2. `storage_tests::given_metadata_that_cannot_be_written_as_json_when_appended_then_storage_and_nothing_stored` asserts that an event whose expiry is in the year -1 is refused with `Error::Storage`. The `Error` row defines `Storage` as a failed statement or an unreadable stored row, which this is not, and the trait-impl row says each method's behaviour is the memory store's, which stores such an event (as Go's memory store does; no Go test uses such a time, checked by searching Go's tests at d9c89c7). This test asserts a departure from the memory-store contract. `TIDY.md` item 9 records it for the founder with two choices (add it to the row, or store the times as columns in SQ2).
+
+## Missing or weakened
+
+None.
+
+---
+
+
 # Fidelity review of slice SQ1, round 1
+
+Reviewed: 6bc26f545ffdccef4df25d98666e63936c7c9c69. Verdict at that commit: pass.
 
 Base: f85d753bdbe1e6351c2c1a0ee06205895ab8bb55. Go reference: /home/user/gotoes at d9c89c7.
 
