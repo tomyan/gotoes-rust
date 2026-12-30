@@ -15,7 +15,7 @@ use super::super::support::{
 use super::{Step, rewind, rewound, store_with};
 use crate::StoreFactory;
 
-pub(super) async fn each_case<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn each_case<F: StoreFactory>(factory: &F) {
     later_boundary(factory).await;
     a_filter_without_a_boundary(factory).await;
     live_later_boundary(factory).await;
@@ -57,10 +57,13 @@ pub(in crate::contract) async fn later_boundary<F: StoreFactory>(factory: &F) {
 pub(in crate::contract) async fn a_filter_without_a_boundary<F: StoreFactory>(factory: &F) {
     let name = "Given one filter with a boundary event and one without when queried from the latest schema type then the filter without one starts at the boundary too";
     named(name, async {
+        // c-tail, of a third scope, is not in Go's case: no filter accepts
+        // it, so a store or a case that drops the filters is refused.
         let steps = [
             Step::Tail("b-before", "scope-b", "domain"),
             Step::Boundary("a-boundary", "scope-a", "rollup"),
             Step::Tail("b-tail", "scope-b", "domain"),
+            Step::Tail("c-tail", "scope-c", "domain"),
         ];
 
         let read = rewound(factory, &steps, two_scopes()).await;

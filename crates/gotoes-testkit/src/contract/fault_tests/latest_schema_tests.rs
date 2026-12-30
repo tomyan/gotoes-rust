@@ -5,6 +5,7 @@
 use super::super::faulty_tests::Fault;
 use super::super::latest_schema::{delivery, filter_list, resolution, resumed};
 use super::{Plain, failure};
+use crate::contract::latest_schema;
 
 refused!(a_filter_without_a_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), filter_list::a_filter_without_a_boundary);
 refused!(live_later_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), filter_list::live_later_boundary);
@@ -27,6 +28,29 @@ refused!(one_filter_refusing_the_boundary_refuses_no_start: Plain(Fault::StartAl
 refused!(one_filter_refusing_the_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), resumed::one_filter_refusing_the_boundary);
 refused!(no_boundary_refuses_a_start_reported: Plain(Fault::StartAtOne(super::super::faulty_tests::NoSequenceStart::LatestOfSchemaType)), resumed::no_boundary);
 refused!(no_boundary_refuses_a_duplicate: Plain(Fault::DuplicateFirst), resumed::no_boundary);
+
+kept!(latest_schema_type_keeps_the_memory_store: Plain(Fault::Nothing), crate::assert_latest_schema_type);
+refused!(filter_list_cases_refuse_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::filter_list_cases);
+refused!(filter_list_each_case_refuses_an_ignored_start: Plain(Fault::IgnoreStart), filter_list::each_case);
+refused!(delivery_cases_refuse_ignored_filters: Plain(Fault::IgnoreFilters), latest_schema::delivery_cases);
+refused!(delivery_each_case_refuses_ignored_filters: Plain(Fault::IgnoreFilters), delivery::each_case);
+// The live half of a resumed case: a live query read as historical ends
+// before the quotes appended after it.
+refused!(boundary_refused_by_every_filter_refuses_live_as_historical: Plain(Fault::LiveAsHistorical), resumed::boundary_refused_by_every_filter);
+
+// The historical half of a resumed case is checked first: a start one
+// above is refused by the historical query's start, before the live one.
+#[test]
+fn a_resumed_case_checks_the_historical_start_first() {
+    let failure = failure(Plain::new(Fault::StartAboveByOne), |factory| {
+        Box::pin(resumed::boundary_refused_by_every_filter(factory))
+    });
+    let failure = failure.expect("the case failed");
+    assert!(
+        failure.contains(": the start reported: Some(Seq(3)), want Some(Seq(2))"),
+        "{failure}"
+    );
+}
 
 // The suite runs each case of decisions 103 and 106, which its failure
 // names.

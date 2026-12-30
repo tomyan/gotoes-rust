@@ -40,13 +40,13 @@ pub async fn assert_latest_schema_type<F: StoreFactory>(factory: &F) {
 }
 
 /// The cases of more than one filter.
-async fn filter_list_cases<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn filter_list_cases<F: StoreFactory>(factory: &F) {
     overlapping_branches(factory).await;
     filter_list::each_case(factory).await;
 }
 
 /// The cases of which events are delivered from the boundary on.
-async fn delivery_cases<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn delivery_cases<F: StoreFactory>(factory: &F) {
     boundary_type_not_in_the_filter(factory).await;
     live_rewind(factory).await;
     delivery::each_case(factory).await;

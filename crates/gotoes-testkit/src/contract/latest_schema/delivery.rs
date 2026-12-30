@@ -15,7 +15,7 @@ use super::super::support::{
 };
 use crate::{ManualClock, StoreFactory};
 
-pub(super) async fn each_case<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn each_case<F: StoreFactory>(factory: &F) {
     requested_quote_not_delivered(factory).await;
     live_requested_quote_not_delivered(factory).await;
 }
