@@ -8,7 +8,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::matches_query;
 use crate::fixture_tests::seq;
-use crate::ordered_reader::Selection;
+use crate::ordered_reader::{Boundary, Selection};
 
 /// One row of the fixture, inserted at its sequence. Go: `matchRow`.
 #[derive(Debug, Clone)]
@@ -125,7 +125,7 @@ fn selection(filters: Vec<Filter>, start: Start, to_seq: Option<Seq>) -> Selecti
         start,
         to_seq,
         at_least: None,
-        boundaries: None,
+        boundary: None,
         limit: None,
     }
 }
@@ -269,6 +269,24 @@ fn latest_queries() -> Vec<MatchQuery> {
             received(),
             None,
         ),
+        // Row 10 is the boundary of both: the first query's filter refuses
+        // it, the second query's filter accepts it. Go: the two queries
+        // dba19de added to `matchQueries` at 8fb72a1.
+        query(
+            "latest of a schema type whose boundary row the filters reject",
+            vec![quotes().with_schema_types(vec!["quote_withdrawn_v1".to_owned()])],
+            received(),
+            None,
+        ),
+        query(
+            "latest of a schema type whose boundary row the filters accept",
+            vec![quotes().with_schema_types(vec![
+                "quote_received_v1".to_owned(),
+                "quote_withdrawn_v1".to_owned(),
+            ])],
+            received(),
+            None,
+        ),
         query(
             "latest of a schema type no row has",
             vec![quotes()],
@@ -332,7 +350,7 @@ fn given_the_fixture_when_each_query_is_judged_then_it_selects_the_rows_the_sql_
     let now = OffsetDateTime::now_utc();
     let rows = match_fixture(now);
     let t0 = rows[0].created;
-    let expected: [&[i64]; 18] = [
+    let expected: [&[i64]; 20] = [
         &[1, 4, 5, 7, 8, 9, 10, 11],
         &[1, 5, 7, 9, 10, 11],
         &[1, 9, 10],
@@ -349,15 +367,19 @@ fn given_the_fixture_when_each_query_is_judged_then_it_selects_the_rows_the_sql_
         &[8, 9, 10, 11],
         &[10, 11],
         &[10, 11],
-        &[8, 9],
+        &[9],
+        &[11],
+        &[10, 11],
         &[1, 5, 7, 9, 10, 11],
     ];
-    // The boundaries the store reads for the three latest-of-type queries.
-    let mut latest = [vec![Some(seq(10))], vec![Some(seq(9)), None], vec![None]].into_iter();
+    // The boundary the store reads for each of the latest-of-type queries.
+    let mut latest = [Some(10), Some(9), Some(10), Some(10), None]
+        .map(|boundary| Boundary(boundary.map(seq)))
+        .into_iter();
     for (query, expected) in match_queries(t0).into_iter().zip(expected) {
         let mut selection = query.selection;
         if matches!(selection.start, Start::LatestOfSchemaType(_)) {
-            selection.boundaries = latest.next();
+            selection.boundary = latest.next();
         }
         assert_eq!(selected(&rows, &selection, now), expected, "{}", query.name);
     }

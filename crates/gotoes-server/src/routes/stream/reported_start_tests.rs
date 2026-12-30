@@ -129,19 +129,17 @@ async fn given_a_start_above_the_protocol_highest_sequence_then_gotoes_error_int
 }
 
 // New (founder decision 78; `reviews/B7/adversary.md` V22 and V23): for a
-// stream from a time, an interval, or the newest event of a schema type
-// under filters that one sequence cannot resume (founder decision 92), the
-// start frame has an empty id whatever sequence the store reports, and a
-// start above the protocol's highest sequence is still refused.
+// stream from a time or an interval, the start frame has an empty id
+// whatever sequence the store reports, and a start above the protocol's
+// highest sequence is still refused. A stream from the newest event of a
+// schema type starts at a sequence for every filter list (founder
+// decision 103): `given_from_latest_schema_type_with_any_filters_then_the_frame_has_the_sequence_the_store_reports`.
 #[tokio::test]
 async fn given_a_start_at_no_sequence_then_the_frame_has_an_empty_id_whatever_the_store_reports_and_a_start_too_high_is_refused()
  {
     let queries = [
         r#"{"options": {"from_time": "2020-01-01T00:00:00Z"}}"#,
         r#"{"options": {"from_interval_ms": 3600000}}"#,
-        r#"{"options": {"from_latest_schema_type": "quote_received_v1"}, "filters": [{}, {}]}"#,
-        r#"{"options": {"from_latest_schema_type": "quote_received_v1"},
-            "filters": [{"schema_types": ["quote_withdrawn_v1"]}]}"#,
     ];
     for query in queries {
         for reported in [2, MAX_SEQUENCE] {
@@ -162,5 +160,29 @@ async fn given_a_start_at_no_sequence_then_the_frame_has_an_empty_id_whatever_th
         );
         assert!(frame.contains(r#""kind":"internal""#), "{query}: {frame}");
         assert_eq!(opened.frame().await, None, "{query}");
+    }
+}
+
+// Changed (founder decision 103, slice LB1; was an empty id under
+// decision 92): a stream from the newest event of a schema type has the
+// sequence the store reports in its start frame, whatever its filters.
+#[tokio::test]
+async fn given_from_latest_schema_type_with_any_filters_then_the_frame_has_the_sequence_the_store_reports()
+ {
+    let queries = [
+        r#"{"options": {"from_latest_schema_type": "quote_received_v1"}, "filters": [{}, {}]}"#,
+        r#"{"options": {"from_latest_schema_type": "quote_received_v1"},
+            "filters": [{"schema_types": ["quote_withdrawn_v1"]}]}"#,
+    ];
+    for query in queries {
+        let start = Seq::try_from(2).expect("a sequence");
+        let store = Arc::new(Starting { start: Some(start) });
+        let mut opened = stream(&router(&store, StreamSettings::default()), query, None).await;
+        assert_eq!(opened.status, StatusCode::OK, "{query}");
+        assert_eq!(
+            opened.frame().await.as_deref(),
+            Some("id: 2\n\n"),
+            "{query}"
+        );
     }
 }

@@ -11,9 +11,7 @@ use time::{OffsetDateTime, UtcOffset};
 use tokio_postgres::types::Type;
 
 use crate::TableName;
-use crate::filter_sql::{
-    QueryArgs, any_branch, filter_condition, filter_conditions, filters_condition,
-};
+use crate::filter_sql::{QueryArgs, filter_conditions, filters_condition};
 use crate::pq_text::pq_timestamp;
 
 #[cfg(test)]
@@ -33,15 +31,17 @@ pub(crate) const NOT_EXPIRED: &str = "(erasure_expires_at IS NULL OR erasure_exp
 pub(crate) const EXCLUDE_INTERNAL_ROWS: &str = "NOT (owner = 'system' AND (schema_type = 'gap_marker_v1' OR (schema_type = 'gap_filled_checkpoint_v1' AND namespace = 'system' AND aggregate_type = 'watermark')))";
 
 /// What one read of events selects. Go: the filters, the options and the
-/// boundaries `buildQueryAndArgsWithBoundaries` takes.
+/// boundary `buildQueryAndArgsWithBoundary` takes (`8fb72a1`).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ReadQuery<'a> {
     /// The filters, each a branch of the condition.
     pub(crate) filters: &'a [Filter],
-    /// `Some` when the read starts at the latest event of a schema type
-    /// (Go's `FromLatestSchemaType`): each branch's boundary, in the
-    /// branches' order, `None` for a branch with none (Go's 0).
-    pub(crate) boundaries: Option<&'a [Option<Seq>]>,
+    /// The boundary of a read that starts at the latest event of a schema
+    /// type (Go's `FromLatestSchemaType`), when it has one: only the events
+    /// at or above it that the filters accept (founder decisions 103 and
+    /// 106). `None` for no boundary (Go's 0), which selects what the
+    /// filters accept.
+    pub(crate) boundary: Option<Seq>,
     /// Only events above this sequence. Go: `SinceSequence`, which the
     /// reader sets to its position, 0 included.
     pub(crate) after: Option<i64>,
@@ -56,7 +56,7 @@ pub(crate) struct ReadQuery<'a> {
 
 impl ReadQuery<'_> {
     /// The `SELECT` of the matching events in sequence order, with its
-    /// parameters. Go: `buildQueryAndArgsWithBoundaries` with
+    /// parameters. Go: `buildQueryAndArgsWithBoundary` with
     /// `isCountQuery` false.
     pub(crate) fn select(&self, table_name: &TableName) -> (String, QueryArgs) {
         let WhereClause {
@@ -73,7 +73,7 @@ impl ReadQuery<'_> {
     }
 
     /// [`Self::select`] with at most `batch_size` rows. Go:
-    /// `buildBatchedQueryAndArgsWithBoundaries`.
+    /// `buildBatchedQueryAndArgsWithBoundary`.
     pub(crate) fn batched(&self, table_name: &TableName, batch_size: usize) -> (String, QueryArgs) {
         let (query, args) = self.select(table_name);
         (format!("{query} LIMIT {batch_size}"), args)
@@ -81,11 +81,12 @@ impl ReadQuery<'_> {
 
     /// ` WHERE` and the conditions, in Go's order, with their parameters.
     fn where_clause(&self) -> WhereClause {
-        let (branches, mut args) = match self.boundaries {
-            None => filters_condition(self.filters),
-            Some(boundaries) => self.bounded_branches(boundaries),
+        let (filters, mut args) = filters_condition(self.filters);
+        let selection = match self.boundary {
+            None => filters,
+            Some(boundary) => Some(from_boundary(filters, boundary, &mut args)),
         };
-        let mut conditions: Vec<String> = branches.into_iter().collect();
+        let mut conditions: Vec<String> = selection.into_iter().collect();
         if let Some(after) = self.after {
             conditions.push(format!("seq > {}", add_seq(&mut args, after)));
         }
@@ -109,28 +110,18 @@ impl ReadQuery<'_> {
             args,
         }
     }
+}
 
-    /// The branches of a read that starts at the latest event of a schema
-    /// type: each branch's conditions joined with `AND`, or `TRUE`, and
-    /// inside `(seq = $b OR (seq > $b AND ...))` when the branch has a
-    /// boundary; the branches joined with `OR` in one pair of parentheses.
-    /// With no filters there is one branch, which matches every event.
-    fn bounded_branches(&self, boundaries: &[Option<Seq>]) -> (Option<String>, QueryArgs) {
-        let every_event = [Filter::default()];
-        let branches = match self.filters {
-            [] => &every_event[..],
-            filters => filters,
-        };
-        any_branch(branches, |index, filter, args| {
-            let ordinary = filter_condition(filter, args);
-            match boundaries.get(index).copied().flatten() {
-                Some(boundary) => {
-                    let placeholder = add_seq(args, boundary.get());
-                    format!("(seq = {placeholder} OR (seq > {placeholder} AND {ordinary}))")
-                }
-                None => ordinary,
-            }
-        })
+/// The rows at or above `boundary` that `filters` select, or every row at
+/// or above it when there are no filters: the boundary marks where the
+/// read starts, and its row is selected only if the filters accept it
+/// (founder decision 106). The boundary's parameter comes after the
+/// filters'. Go: `selectionCondition` at `8fb72a1`.
+fn from_boundary(filters: Option<String>, boundary: Seq, args: &mut QueryArgs) -> String {
+    let placeholder = add_seq(args, boundary.get());
+    match filters {
+        None => format!("seq >= {placeholder}"),
+        Some(filters) => format!("(seq >= {placeholder} AND {filters})"),
     }
 }
 
@@ -149,7 +140,8 @@ fn add_seq(args: &mut QueryArgs, seq: i64) -> String {
 
 /// The query that finds the latest event of `schema_type` that `filter`'s
 /// conditions other than its schema types select, at or below `to_seq`:
-/// one branch's boundary. Go: the query of `resolveLatestSchemaBoundaries`.
+/// one filter's part of the boundary, the highest of which is the boundary.
+/// Go: `latestOfSchemaTypeInBranch` at `8fb72a1`.
 pub(crate) fn boundary_query(
     table_name: &TableName,
     filter: &Filter,

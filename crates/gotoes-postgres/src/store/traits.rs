@@ -16,7 +16,7 @@ use super::Store;
 use super::lifecycle::Serving;
 use crate::error::primary::Purpose;
 use crate::live_stream::LiveStream;
-use crate::ordered_reader::{OrderedReader, Selection};
+use crate::ordered_reader::{Boundary, OrderedReader, Selection};
 use crate::store_stream::Refusal;
 use crate::{ConnectionSource, Error, StoreStream};
 
@@ -91,7 +91,7 @@ where
     C: Clock + Clone + 'static,
 {
     /// A historical query's stream: its start resolved, and its
-    /// boundaries read unless it has `at_least`. Go: the historical half of
+    /// boundary read unless it has `at_least`. Go: the historical half of
     /// `QueryEvents` and `createHistoricalStream`.
     async fn historical(&self, filters: Vec<Filter>, options: QueryOptions) -> StoreStream<S, C> {
         let at_least = options.at_least_target();
@@ -117,15 +117,15 @@ where
             start,
             to_seq: options.to_seq,
             at_least,
-            boundaries: None,
+            boundary: None,
             limit: options.limit,
         };
         if let (Start::LatestOfSchemaType(schema_type), None) = (&selection.start, at_least) {
             let resolved = self
-                .latest_schema_boundaries(&selection.filters, schema_type, selection.to_seq)
+                .latest_schema_boundary(&selection.filters, schema_type, selection.to_seq)
                 .await;
             match resolved {
-                Ok(boundaries) => selection.boundaries = Some(boundaries),
+                Ok(boundary) => selection.boundary = Some(Boundary(boundary)),
                 Err(error) => return StoreStream::refused(Refusal::Read(error)),
             }
         }
@@ -167,7 +167,7 @@ where
             start,
             to_seq: options.to_seq,
             at_least: None,
-            boundaries: None,
+            boundary: None,
             limit: options.limit,
         };
         let bound = match self.open_bound(&reader, &selection.start).await {

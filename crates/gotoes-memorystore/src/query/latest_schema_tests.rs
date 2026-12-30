@@ -1,5 +1,6 @@
-//! A historical read from each filter's last event of a schema type: the
-//! reads Go's `RunFromLatestSchemaTypeContract` does not make. The cases of Go's contract suites run from `tests/contracts.rs`,
+//! A historical read from the latest event of a schema type, one boundary
+//! for the whole filter list (founder decisions 103 and 106): the reads
+//! Go's `RunFromLatestSchemaTypeContract` does not make. The cases of Go's contract suites run from `tests/contracts.rs`,
 //! through `gotoes-testkit`.
 
 use gotoes::{Clock, ErasureConfig, EventParams, Filter, Owners, Payload, QueryOptions, Start};
@@ -75,8 +76,7 @@ fn given_two_boundaries_then_the_read_starts_from_the_last() {
 }
 
 #[test]
-fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_and_tail_are_returned()
- {
+fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_is_not_returned() {
     let store = MemoryStore::new();
     tail(&store, "before", "scope-a", "domain");
     boundary(&store, "boundary", "scope-a", "rollup");
@@ -85,8 +85,10 @@ fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_a
     let tails_of_a = owner("scope-a").with_schema_types([Tail::SCHEMA_TYPE]);
 
     // The last boundary of the owner is b-boundary: the filter's schema
-    // types are left out when the boundary is found.
-    assert_eq!(read(&store, &[tails_of_a], &from_latest()), ["b-boundary"]);
+    // types are left out when the boundary is found, and it is returned
+    // only if the filter accepts it (founder decision 106), which it does
+    // not. Nothing of the owner's comes after it.
+    assert!(read(&store, &[tails_of_a], &from_latest()).is_empty());
 }
 
 #[test]
@@ -157,8 +159,7 @@ fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_cloc
 }
 
 #[test]
-fn given_an_event_of_one_filter_between_another_filters_boundary_and_its_own_then_it_is_not_returned()
- {
+fn given_two_filters_then_an_event_below_the_later_ones_boundary_is_not_returned() {
     let store = MemoryStore::new();
     boundary(&store, "b-boundary", "scope-b", "rollup");
     tail(&store, "a-between", "scope-a", "domain");
@@ -171,7 +172,9 @@ fn given_an_event_of_one_filter_between_another_filters_boundary_and_its_own_the
             &[owner("scope-a"), owner("scope-b")],
             &from_latest()
         ),
-        ["b-boundary", "a-boundary", "a-tail"]
+        // One boundary, the latest event of the type either filter
+        // accepts (founder decision 103): b-boundary is below it.
+        ["a-boundary", "a-tail"]
     );
 }
 

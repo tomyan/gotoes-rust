@@ -1,12 +1,12 @@
 //! Whether a buffered row is one a live stream delivers: the Go form of
 //! the `WHERE` clause a table read sends (`query_sql::ReadQuery`). Go:
 //! `matchesQuery` and the functions beside it (`query_match.go`) at
-//! commit d9c89c7. `Start::LatestN` is not judged here: a live stream
-//! resolves it to its start position.
+//! commit d9c89c7, with Go `8fb72a1`'s `matchesSelection` for a read from
+//! the latest event of a schema type (founder decisions 103 and 106).
+//! `Start::LatestN` is not judged here: a live stream resolves it to its
+//! start position.
 
-use std::cmp::Ordering;
-
-use gotoes::{EventMetadata, Filter, Seq, Start};
+use gotoes::{EventMetadata, Start, matches_filters};
 use time::OffsetDateTime;
 
 use crate::internal_row::is_internal_row;
@@ -22,50 +22,24 @@ pub(crate) fn matches_query(
     selection: &Selection,
     now: OffsetDateTime,
 ) -> bool {
-    matches_branches(metadata, selection)
+    matches_selection(metadata, selection)
         && matches_range(metadata, selection)
         && !expired_at(metadata, now)
         && !is_internal_row(metadata)
 }
 
-/// The OR of the filter branches. A branch with a boundary of the latest
-/// event of a schema type selects the boundary row itself and the rows
-/// above it that the branch matches. With no filters, a read from the
-/// latest event of a schema type has one branch that matches every row.
-/// Go: `matchesBranches`.
-fn matches_branches(metadata: &EventMetadata, selection: &Selection) -> bool {
-    let latest = matches!(selection.start, Start::LatestOfSchemaType(_));
-    let every_row = [Filter::default()];
-    let branches: &[Filter] = if selection.filters.is_empty() && latest {
-        &every_row
-    } else {
-        &selection.filters
-    };
-    if branches.is_empty() {
-        return true;
-    }
-    branches.iter().enumerate().any(|(index, branch)| {
-        let boundary = latest.then(|| boundary_of(selection, index)).flatten();
-        matches_branch(metadata, branch, boundary)
-    })
-}
-
-/// The branch's boundary, or `None` when it has none. Go: `boundaryOf`,
-/// whose 0 is `None`.
-fn boundary_of(selection: &Selection, index: usize) -> Option<Seq> {
-    selection.boundaries.as_ref()?.get(index).copied().flatten()
-}
-
-/// Go: `matchesBranch`.
-fn matches_branch(metadata: &EventMetadata, branch: &Filter, boundary: Option<Seq>) -> bool {
-    match boundary {
-        None => branch.matches(metadata),
-        Some(boundary) => match metadata.seq.cmp(&boundary) {
-            Ordering::Equal => true,
-            Ordering::Greater => branch.matches(metadata),
-            Ordering::Less => false,
-        },
-    }
+/// The filters accept the row, and for a read from the latest event of a
+/// schema type with a boundary, the row is at or above the boundary: the
+/// boundary row too is selected only if the filters accept it (founder
+/// decisions 103 and 106). Only that start resolves a boundary. With no
+/// filters every row is accepted. Go:
+/// `matchesSelection` at `8fb72a1`, which replaces `matchesBranches`,
+/// `matchesBranch` and `boundaryOf`.
+fn matches_selection(metadata: &EventMetadata, selection: &Selection) -> bool {
+    selection
+        .resolved_boundary()
+        .is_none_or(|boundary| metadata.seq >= boundary)
+        && matches_filters(metadata, &selection.filters)
 }
 
 /// Above an `AfterSeq` start, at or below `to_seq`, and created at or

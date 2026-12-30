@@ -133,7 +133,7 @@ refused!(boundary_and_tail_refuses_an_ignored_start: Plain(Fault::IgnoreStart), 
 refused!(no_boundary_refuses_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::no_boundary);
 refused!(other_owner_no_boundary_refuses_ignored_filters: Plain(Fault::IgnoreFilters), latest_schema::other_owner_no_boundary);
 refused!(other_owner_after_boundary_refuses_ignored_filters: Plain(Fault::IgnoreFilters), latest_schema::other_owner_after_boundary);
-refused!(each_branch_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::a_boundary_for_each_branch);
+refused!(later_boundary_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::filter_list::later_boundary);
 refused!(overlapping_branches_refuse_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::overlapping_branches);
 refused!(boundary_type_not_in_the_filter_refuses_an_ignored_start: Plain(Fault::IgnoreStart), latest_schema::boundary_type_not_in_the_filter);
 refused!(live_rewind_refuses_a_duplicate: Plain(Fault::DuplicateFirst), latest_schema::live_rewind);
@@ -323,9 +323,12 @@ kept!(all_stores_keeps_the_memory_store: Plain(Fault::Nothing), super::assert_al
 
 // The cases that fail at a deadline, on the paused clock (slice T23), the
 // limit cases (slice Q1), the query start suite (slice T21) and its
-// resolved starts (slice R1), each in a file of its own.
+// resolved starts (slice R1), and the latest schema type cases of slice
+// LB1, each in a file of its own.
 #[cfg(test)]
 mod deadline_tests;
+#[cfg(test)]
+mod latest_schema_tests;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]

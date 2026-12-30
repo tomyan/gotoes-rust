@@ -3,17 +3,18 @@
 //! Go: `orderedReader.start`, `startWatermark`, `prepareAtLeast`,
 //! `resolveDeferredBoundaries`, `resolveStart`, `startAt`
 //! (`ordered_reader.go`) and `refuseUncommitted` (`at_least_sequence.go`)
-//! at commit d9c89c7, on the store's one endpoint, its primary.
+//! at commit d9c89c7, on the store's one endpoint, its primary, with the
+//! one boundary of Go `8fb72a1` (founder decision 103).
 
 use gotoes::{Clock, Seq, Start, StartWindow};
 
-use super::OrderedReader;
+use super::{Boundary, OrderedReader};
 use crate::error::read::ReadFailure;
 use crate::query_sql::ReadQuery;
 use crate::{ConnectionSource, Error, ReadError};
 
 impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
-    /// Resolves the start once: the at-least check, the boundaries a read
+    /// Resolves the start once: the at-least check, the boundary a read
     /// with `at_least` left to now, the start position, and the
     /// contiguity check's start, at the persisted watermark when the
     /// position is below it. Go: `start` on a store whose endpoint is its
@@ -27,7 +28,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             return Ok(());
         }
         self.refuse_uncommitted().await?;
-        self.resolve_boundaries().await?;
+        self.resolve_boundary().await?;
         self.load_watermark().await?;
         let start = self.position_of_start().await?;
         self.end_at_window();
@@ -94,14 +95,14 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     pub(super) async fn start_below(&mut self, bound: Seq) -> Result<i64, Error> {
         let to_seq = self.selection.to_seq;
         self.selection.to_seq = Some(lowered(to_seq, bound));
-        let resolved = self.resolve_boundaries_and_start().await;
+        let resolved = self.resolve_boundary_and_start().await;
         self.selection.to_seq = to_seq;
         resolved
     }
 
-    /// The boundaries, then the start, of the selection as it stands.
-    async fn resolve_boundaries_and_start(&mut self) -> Result<i64, Error> {
-        self.resolve_boundaries().await?;
+    /// The boundary, then the start, of the selection as it stands.
+    async fn resolve_boundary_and_start(&mut self) -> Result<i64, Error> {
+        self.resolve_boundary().await?;
         self.resolve_start().await
     }
 
@@ -109,7 +110,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
     /// `start`, but for an empty `LatestN` window the highest sequence the
     /// table has assigned, as a historical `Now` read reports it (founder
     /// decision 94), and for `LatestOfSchemaType` its `boundary_start`
-    /// (founder decision 92). The read's position stays at `start`, where
+    /// (founder decisions 92 and 103). The read's position stays at `start`, where
     /// Go's starts: an empty window ends the read at once, and a
     /// `LatestOfSchemaType` read selects no event below its boundary.
     async fn reported(&self, start: i64) -> Result<i64, Error> {
@@ -141,21 +142,21 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         ))
     }
 
-    /// Resolves the boundaries of a read that starts at the latest event
-    /// of a schema type, when the query left them to the first poll (a
-    /// read with `at_least`). Go: `resolveDeferredBoundaries`.
-    pub(super) async fn resolve_boundaries(&mut self) -> Result<(), Error> {
+    /// Resolves the boundary of a read that starts at the latest event of
+    /// a schema type, when the query left it to the first poll (a read
+    /// with `at_least`). Go: `resolveDeferredBoundary` at `8fb72a1`.
+    pub(super) async fn resolve_boundary(&mut self) -> Result<(), Error> {
         let Start::LatestOfSchemaType(schema_type) = &self.selection.start else {
             return Ok(());
         };
-        if self.selection.boundaries.is_some() {
+        if self.selection.boundary.is_some() {
             return Ok(());
         }
-        let boundaries = self
+        let boundary = self
             .store
-            .latest_schema_boundaries(&self.selection.filters, schema_type, self.selection.to_seq)
+            .latest_schema_boundary(&self.selection.filters, schema_type, self.selection.to_seq)
             .await?;
-        self.selection.boundaries = Some(boundaries);
+        self.selection.boundary = Some(Boundary(boundary));
         Ok(())
     }
 
@@ -187,7 +188,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
             Start::LatestN(latest_n) => {
                 let query = ReadQuery {
                     filters: &self.selection.filters,
-                    boundaries: self.selection.boundaries.as_deref(),
+                    boundary: self.selection.resolved_boundary(),
                     after: None,
                     from_time: self.time_start(),
                     to_seq: self.selection.to_seq.map(gotoes::Seq::get),
@@ -204,28 +205,15 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
     }
 
-    /// The start of a `LatestOfSchemaType` read with one filter whose
-    /// schema types are empty or hold the type: one below its boundary,
-    /// below which it selects no event and after which a read selects what
-    /// this one selects (founder decision 92); 0 when it has no boundary,
-    /// and for any other read, which no one sequence reproduces (`TIDY.md`
-    /// "2026-12-23, slice R1" item 1).
+    /// The start of a `LatestOfSchemaType` read, for every filter list:
+    /// one below its boundary, below which it selects no event and after
+    /// which a read selects what this one selects; 0 when it has no
+    /// boundary, as it then reads from the beginning (founder decisions 92
+    /// and 103).
     pub(super) fn boundary_start(&self) -> i64 {
-        let Start::LatestOfSchemaType(schema_type) = &self.selection.start else {
-            return 0;
-        };
-        let resumable = match self.selection.filters.as_slice() {
-            [] => true,
-            [only] => {
-                only.schema_types.is_empty()
-                    || only.schema_types.iter().any(|held| held == schema_type)
-            }
-            _ => false,
-        };
-        match self.selection.boundaries.as_deref() {
-            Some([Some(boundary)]) if resumable => boundary.get() - 1,
-            _ => 0,
-        }
+        self.selection
+            .resolved_boundary()
+            .map_or(0, |boundary| boundary.get() - 1)
     }
 }
 

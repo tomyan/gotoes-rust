@@ -1,5 +1,5 @@
 //! The start a store resolves and reports (`gotoes::QueryStart`, founder
-//! decisions 92 and 94): where a `LatestN` and a `LatestOfSchemaType`
+//! decisions 92, 94 and 103): where a `LatestN` and a `LatestOfSchemaType`
 //! stream start, the time a `Time` or `Interval` stream starts from, and a
 //! live stream dropped before its first event and opened again from the
 //! start it reported, which must deliver what the stream would have. No Go
@@ -162,9 +162,11 @@ pub(super) async fn start_time<F: LifecycleFactory>(factory: &F, delivery: Deliv
     .await;
 }
 
-// New (founder decision 92): a stream from the latest event of a schema
-// type with one filter that keeps the type starts one below that event;
-// with two filters, or one that leaves the type out, it reports no start.
+// New (founder decisions 92, 103 and 106): a stream from the latest event
+// of a schema type starts one below that event, the latest that some
+// filter accepts with its schema types left out, whatever the filters: two
+// filters, or one that leaves the type out, too (slice LB1; before, those
+// reported no start). With no such event, it reports no start.
 pub(super) async fn latest_of_schema_type<F: LifecycleFactory>(factory: &F, delivery: Delivery) {
     named(case("LatestOfSchemaType", delivery), async {
         let store = holding(factory, ManualClock::default(), &["t1", "t2"]).await;
@@ -176,17 +178,20 @@ pub(super) async fn latest_of_schema_type<F: LifecycleFactory>(factory: &F, deli
         };
         let two = vec![of::<Tail>(), of::<Boundary>()];
         // One filter whose schema types are empty but which sets another
-        // field, and one whose schema types hold the type among others,
-        // are resumable (`reviews/R1/adversary.md` S1, P1 and M1).
+        // field, and one whose schema types hold the type among others
+        // (`reviews/R1/adversary.md` S1, P1 and M1).
         let namespace = Filter::default().with_namespace("domain");
         let both = Filter::default().with_schema_types([Tail::SCHEMA_TYPE, Boundary::SCHEMA_TYPE]);
+        // No event of the type in this namespace: no boundary.
+        let elsewhere = Filter::default().with_namespace("rollup");
         let filters = [
             (Vec::new(), Some(seq(1))),
             (vec![of::<Tail>()], Some(seq(1))),
             (vec![namespace], Some(seq(1))),
             (vec![both], Some(seq(1))),
-            (two, None),
-            (vec![of::<Boundary>()], None),
+            (two, Some(seq(1))),
+            (vec![of::<Boundary>()], Some(seq(1))),
+            (vec![elsewhere], None),
         ];
         for (filters, expected) in filters {
             let (after, _, _) = reported(&store, filters.clone(), latest()).await;

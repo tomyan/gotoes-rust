@@ -6,11 +6,12 @@
 //! with one endpoint.
 
 pub(crate) mod live;
+mod selection;
 mod start;
 
 use std::num::NonZeroU32;
 
-use gotoes::{Clock, Event, Filter, Seq, Start, StartWindow};
+use gotoes::{Clock, Event, Seq, Start, StartWindow};
 use time::OffsetDateTime;
 
 use crate::error::read::ReadFailure;
@@ -22,6 +23,8 @@ use crate::shared_reader::LIVE_POLL_INTERVAL;
 use crate::store::AdvanceFailure;
 use crate::{ConnectionSource, Error, ReadError, Store};
 
+pub(crate) use selection::{Boundary, Selection};
+
 /// How many matching events one query reads. Go: `readBatchSize`.
 pub(crate) const READ_BATCH_SIZE: usize = 100;
 
@@ -32,24 +35,6 @@ enum AfterAdvance {
     Ended,
     /// Read again from the new watermark.
     Again,
-}
-
-/// What the read selects, fixed when it is made.
-#[derive(Debug, Clone)]
-pub(crate) struct Selection {
-    /// The filters.
-    pub(crate) filters: Vec<Filter>,
-    /// Where the read starts, its time start resolved.
-    pub(crate) start: Start,
-    /// The highest sequence the read returns.
-    pub(crate) to_seq: Option<Seq>,
-    /// The sequence a read with `at_least` must include.
-    pub(crate) at_least: Option<Seq>,
-    /// Each branch's boundary, for a read that starts at the latest event
-    /// of a schema type; `None` until resolved.
-    pub(crate) boundaries: Option<Vec<Option<Seq>>>,
-    /// The most events the read returns (`QueryOptions::limit`).
-    pub(crate) limit: Option<NonZeroU32>,
 }
 
 /// A historical read in progress. Go: `orderedReader`.
@@ -250,7 +235,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
         }
         let query = ReadQuery {
             filters: &self.selection.filters,
-            boundaries: self.selection.boundaries.as_deref(),
+            boundary: self.selection.resolved_boundary(),
             after: Some(self.position),
             from_time: self.time_start(),
             to_seq: Some(upper),

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use futures_core::Stream;
 use gotoes::{
-    ErasureConfig, Filter, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
+    ErasureConfig, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
 };
 use gotoes_protocol::{ErrorBody, ErrorKind};
 use serde::Serialize;
@@ -184,26 +184,14 @@ fn internal(message: &str) -> ErrorBody {
     )
 }
 
-/// Whether a stream of `filters` from `start` starts at a sequence. A
-/// stream from a time or an interval starts before the first sequence and
-/// skips to the events its start selects, so its start frame has no
-/// sequence (founder decision 78; `PROTOCOL.md` section 7). A stream from
-/// the newest event of a schema type starts at a sequence when it has at
-/// most one filter and that filter's schema types are empty or hold the
-/// type, so that a query after the store's start selects what it selects
-/// (founder decision 92), and otherwise has none (`TIDY.md` "2026-12-23,
-/// slice R1" item 1). A resume is a start after a sequence.
-pub(super) fn starts_at_sequence(filters: &[Filter], start: &Start) -> bool {
-    match start {
-        Start::Time(_) | Start::Interval(_) => false,
-        Start::LatestOfSchemaType(schema_type) => match filters {
-            [] => true,
-            [only] => {
-                only.schema_types.is_empty()
-                    || only.schema_types.iter().any(|held| held == schema_type)
-            }
-            _ => false,
-        },
-        _ => true,
-    }
+/// Whether a stream from `start` starts at a sequence. A stream from a
+/// time or an interval starts before the first sequence and skips to the
+/// events its start selects, so its start frame has no sequence (founder
+/// decision 78; `PROTOCOL.md` section 7). A stream from the newest event
+/// of a schema type starts at a sequence for every filter list: one below
+/// its one boundary, so that a query after that sequence selects what it
+/// selects (founder decisions 92 and 103). A resume is a start after a
+/// sequence.
+pub(super) fn starts_at_sequence(start: &Start) -> bool {
+    !matches!(start, Start::Time(_) | Start::Interval(_))
 }

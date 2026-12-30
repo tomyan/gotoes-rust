@@ -319,10 +319,9 @@ async fn given_a_filter_map_that_fails_within_the_window_then_it_is_the_error_re
     );
 }
 
-// A start by time, by interval, or by schema type with filters that one
-// sequence cannot resume (founder decision 92), writes `after` null,
-// whatever the store reports (adversary, slice Q2, V11; the stream
-// route's start frame has the same rule).
+// A start by time or by interval writes `after` null, whatever the store
+// reports (adversary, slice Q2, V11; the stream route's start frame has
+// the same rule).
 #[tokio::test]
 async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whatever_the_store_reports()
  {
@@ -333,9 +332,6 @@ async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whateve
     for options in [
         r#"{"from_time": "2026-01-01T00:00:00Z"}"#,
         r#"{"from_interval_ms": 60000}"#,
-        r#"{"from_latest_schema_type": "quote_received_v1"}, "filters": [{}, {}]"#,
-        r#"{"from_latest_schema_type": "quote_received_v1"},
-            "filters": [{"schema_types": ["quote_withdrawn_v1"]}]"#,
     ] {
         let router = starting(vec![Ok(stream_event(1))], starts);
         let body = format!(r#"{{"options": {options}}}"#);
@@ -344,12 +340,36 @@ async fn given_a_start_with_no_sequence_then_the_start_line_has_no_after_whateve
     }
 }
 
-// New (founder decision 92; `reviews/R1/adversary.md` S2): whether one
-// sequence resumes a `from_latest_schema_type` query is judged on the
-// filters the read scope leaves: a request with no filter narrowed to one
-// filter starts at a sequence, and narrowed to two it does not.
+// Changed (founder decision 103, slice LB1; was "no `after`" under
+// decision 92): a start by schema type writes the sequence the store
+// reports for every filter list, as one sequence below the one boundary
+// resumes it.
 #[tokio::test]
-async fn given_a_read_scope_that_narrows_the_filters_then_the_start_is_judged_on_what_it_leaves() {
+async fn given_a_start_by_schema_type_with_any_filters_then_the_start_line_has_the_after_the_store_reports()
+ {
+    let starts = Starts {
+        after: Some(Seq::try_from(7).expect("a sequence")),
+        ..Starts::default()
+    };
+    for options in [
+        r#"{"from_latest_schema_type": "quote_received_v1"}, "filters": [{}, {}]"#,
+        r#"{"from_latest_schema_type": "quote_received_v1"},
+            "filters": [{"schema_types": ["quote_withdrawn_v1"]}]"#,
+    ] {
+        let router = starting(vec![Ok(stream_event(8))], starts);
+        let body = format!(r#"{{"options": {options}}}"#);
+        let (start, _) = start_and_seqs(&router, &body).await;
+        assert_eq!(start, json!({"start": {"after": 7}}), "{options}");
+    }
+}
+
+// New (founder decision 92; `reviews/R1/adversary.md` S2), changed
+// (founder decision 103, slice LB1): a `from_latest_schema_type` query
+// starts one below the boundary of the filters the read scope leaves,
+// narrowed to one filter or to two.
+#[tokio::test]
+async fn given_a_read_scope_that_narrows_the_filters_then_the_start_is_below_the_boundary_of_what_it_leaves()
+ {
     let owned = |owner: &str| {
         gotoes::Filter::default().with_owners(gotoes::Owners::Only(vec![owner.to_owned()]))
     };
@@ -359,7 +379,7 @@ async fn given_a_read_scope_that_narrows_the_filters_then_the_start_is_judged_on
     let body = r#"{"options": {"from_latest_schema_type": "quote_received_v1"}}"#;
     for (grant, after, frame) in [
         (vec![owned("o")], json!(1), "id: 1\n\n"),
-        (vec![owned("o"), owned("p")], Value::Null, "id:\n\n"),
+        (vec![owned("o"), owned("p")], json!(1), "id: 1\n\n"),
     ] {
         let router = authorised_router(
             &store,

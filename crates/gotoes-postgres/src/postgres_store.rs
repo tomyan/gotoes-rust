@@ -204,8 +204,8 @@ impl<C: Clock + Clone + 'static> EventStore for PostgresStore<C> {
     }
 
     /// A historical query reads as its stream is polled. A start at the
-    /// latest event of a schema type reads each branch's boundary first,
-    /// unless the read has `at_least`, which reads them at its first poll,
+    /// latest event of a schema type reads its one boundary first, unless
+    /// the read has `at_least`, which reads it at its first poll,
     /// after its check. A live query reads the shared reader's buffer, and
     /// the table below it; before `start` it is refused with
     /// [`Error::StoreNotStarted`], after `close` with

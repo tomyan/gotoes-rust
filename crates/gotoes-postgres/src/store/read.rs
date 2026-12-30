@@ -1,6 +1,6 @@
 //! The store's statements of a read, each on one connection from the
 //! source: an event by its sequence, the visible sequences above a
-//! position, a batch of matching events, the latest-of-schema boundaries,
+//! position, a batch of matching events, the latest-of-schema boundary,
 //! a `LatestN` read's start, the sequence bounds and the wait for a
 //! sequence. Go: `store.go`, `contiguity.go`, `ordered_reader.go`,
 //! `latest_schema.go`, `at_least_sequence.go` and `wait_for_sequence.go`
@@ -131,29 +131,33 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
         Ok((events, None))
     }
 
-    /// Each branch's latest event of `schema_type` at or below `to_seq`:
-    /// one query per filter, or one for no filters. Go:
-    /// `resolveLatestSchemaBoundaries`.
-    pub(crate) async fn latest_schema_boundaries(
+    /// The one boundary of the filter list: the latest event of
+    /// `schema_type` at or below `to_seq` that any filter accepts with its
+    /// schema types left out, any event of the type with no filters, and
+    /// `None` when there is none (founder decision 103). One query per
+    /// filter, or one for no filters, and the highest answer taken, as
+    /// each query can use the table's index. Go:
+    /// `resolveLatestSchemaBoundaryExcluding` at `8fb72a1`.
+    pub(crate) async fn latest_schema_boundary(
         &self,
         filters: &[Filter],
         schema_type: &str,
         to_seq: Option<Seq>,
-    ) -> Result<Vec<Option<Seq>>, ReadError> {
+    ) -> Result<Option<Seq>, ReadError> {
         let every_event = [Filter::default()];
         let branches = if filters.is_empty() {
             &every_event[..]
         } else {
             filters
         };
-        let mut boundaries = Vec::with_capacity(branches.len());
+        let mut boundary = None;
         for (index, branch) in branches.iter().enumerate() {
             let context = format!("resolve latest schema boundary for branch {index}");
             let (sql, args) = boundary_query(&self.parts.table_name, branch, schema_type, to_seq);
             let rows = self.rows_in(context.clone(), &sql, &args).await?;
-            boundaries.push(first_seq(&context, &rows)?);
+            boundary = boundary.max(first_seq(&context, &rows)?);
         }
-        Ok(boundaries)
+        Ok(boundary)
     }
 }
 

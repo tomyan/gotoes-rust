@@ -3,8 +3,8 @@
 //! the cursors of `createFromNowLiveStream` and
 //! `createLatestSchemaLiveStream`, and the `LatestN` cut of `QueryEvents`
 //! (`memorystore/store.go`, `from_now.go`, `latest_schema.go`), with
-//! founder decisions 92 and 94, which change the start a `LatestN` and a
-//! `LatestOfSchemaType` stream reports. The window is founder decision
+//! founder decisions 92, 94 and 103, which change the start a `LatestN`
+//! and a `LatestOfSchemaType` stream reports. The window is founder decision
 //! 90's; Go has none (`GO-FINDINGS.md` 31).
 
 use std::num::NonZeroU32;
@@ -128,9 +128,9 @@ impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
     /// when none is selected (founder decision 94; Go's
     /// `cursorBeforeLatestN` gives the stored event before the first, and
     /// 0 when `n` or fewer are selected); for `LatestOfSchemaType`, one
-    /// below the boundary of a read with one filter whose schema types are
-    /// empty or hold the type, `None` when it has none or for any other
-    /// read (founder decision 92); for any other start, `None`.
+    /// below the boundary, `None` when there is none or it is the first
+    /// sequence, for every filter list (founder decisions 92, 103 and
+    /// 106); for any other start, `None`.
     ///
     /// [`QueryStart::start_after`]: crate::QueryStart::start_after
     #[must_use]

@@ -106,7 +106,7 @@ async fn given_a_buffered_event_that_does_not_read_then_it_is_not_counted_agains
         start: Start::Beginning,
         to_seq: None,
         at_least: None,
-        boundaries: None,
+        boundary: None,
         limit: Some(count(1)),
     };
     let mut reader = OrderedReader::new(table.store.handle(), selection);
@@ -148,7 +148,7 @@ async fn given_a_limit_then_a_batch_is_the_smaller_of_100_and_what_remains() {
             start: Start::Beginning,
             to_seq: None,
             at_least: None,
-            boundaries: None,
+            boundary: None,
             limit,
         };
         OrderedReader::new(table.store.handle(), selection)

@@ -5,7 +5,7 @@ use gotoes::Start;
 use time::OffsetDateTime;
 
 use super::ReadTable;
-use crate::ordered_reader::Selection;
+use crate::ordered_reader::{Boundary, Selection};
 use crate::pq_text::pq_timestamp;
 use crate::query_match::tests::{MatchRow, match_fixture, match_queries, selected};
 use crate::query_sql::ReadQuery;
@@ -54,12 +54,12 @@ async fn given_every_kind_of_row_when_each_query_runs_as_the_predicate_and_as_sq
     for query in match_queries(t0) {
         let mut selection = query.selection;
         if let Start::LatestOfSchemaType(schema_type) = &selection.start {
-            let boundaries = table
+            let boundary = table
                 .store
-                .latest_schema_boundaries(&selection.filters, schema_type, selection.to_seq)
+                .latest_schema_boundary(&selection.filters, schema_type, selection.to_seq)
                 .await
-                .expect("read the boundaries");
-            selection.boundaries = Some(boundaries);
+                .expect("read the boundary");
+            selection.boundary = Some(Boundary(boundary));
         }
         let in_sql = selected_in_sql(&table, &selection).await;
         let in_rust = selected(&rows, &selection, now);
@@ -71,7 +71,7 @@ async fn given_every_kind_of_row_when_each_query_runs_as_the_predicate_and_as_sq
 async fn selected_in_sql(table: &ReadTable, selection: &Selection) -> Vec<i64> {
     let read = ReadQuery {
         filters: &selection.filters,
-        boundaries: selection.boundaries.as_deref(),
+        boundary: selection.resolved_boundary(),
         after: match selection.start {
             Start::AfterSeq(after) => Some(after.get()),
             _ => None,

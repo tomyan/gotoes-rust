@@ -169,9 +169,9 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// of the last `n` events the query selected, and the highest sequence
     /// assigned when it selected none (founder decision 94; Go's
     /// `cursorBeforeLatestN` gives the stored event before the first, or 0);
-    /// for `LatestOfSchemaType` with one filter whose schema types are
-    /// empty or hold the type, one below its boundary, `None` when it has
-    /// none (founder decision 92); for any other start, `None`. The future completes when first polled.
+    /// for `LatestOfSchemaType`, one below its one boundary, `None` when it
+    /// has none or the boundary is the first sequence, whatever the filters
+    /// (founder decisions 92, 103 and 106); for any other start, `None`. The future completes when first polled.
     ///
     /// # Errors
     ///

@@ -88,6 +88,25 @@ async fn given_at_least_then_the_boundary_is_read_at_the_first_poll_not_when_the
     );
 }
 
+// Go: QueryEvents resolves the boundary of a read without AtLeastSequence
+// when the query is made (`resolveLatestSchemaBoundary` at 8fb72a1), so an
+// event of the type appended before the first poll is not the boundary.
+// New in slice LB1 (`reviews/LB1/adversary.md`, round 1, the survivor).
+#[tokio::test]
+async fn given_no_at_least_then_the_boundary_is_read_when_the_query_is_made_not_at_the_first_poll()
+{
+    let table = ReadTable::new().await;
+    five_events(&table).await;
+    let options = latest_of("quote_withdrawn_v1");
+    let mut stream = table.store.query_events(Vec::new(), options).await;
+    withdraw(&table, "w6").await;
+    let mut read = Vec::new();
+    while let Some(item) = gotoes_testkit::next_within(&mut stream, WAIT).await {
+        read.push(item.expect("an event").event.metadata.id);
+    }
+    assert_eq!(read, ["w4", "q5", "w6"]);
+}
+
 // Go: resolveLatestSchemaBoundaries' failure, the stream's error
 // (stream.NewErrorStream in QueryEvents).
 #[tokio::test]
