@@ -1,5 +1,31 @@
-Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
-Verdict: fail
+Commit: 602ce2877f548b7b06669def4821a78887a19eb5
+Verdict: pass
+
+## Confirm pass (round 3) at 602ce28
+
+Changes reviewed: `git diff b8aeba4 602ce28` (`sql.rs`, `stream.rs`, `open/tests.rs`, the new `open/tests/lock_tests.rs`, `TIDY.md` "2026-12-30, slice SQ1" items 13 and 14). Go `d9c89c7`; the behaviour reference is still the store contract and `gotoes-memorystore`. No public item, and no row of `MAPPING.md`, changed.
+
+### Gate
+
+`scripts/check full`, in a scratch worktree with its own target directory, `CARGO_BUILD_JOBS=2`: exit 0 on the first run. `3349 tests run: 3349 passed (3 slow)` in 25.7 s; format, structure, lints, doc tests, docs and dependencies passed. The worktree has been removed.
+
+### Round-2 findings
+
+A. Counter whose seed is above its highest sequence: fixed. `sql.rs:121-126` (the `seed > last` arm at line 124) refuses `Some(Counter { last, seed: Some(seed) })` with `seed > last` with `Storage` ("the sequence counter holds {last}, below its seed {seed}"). The check is in `counter`, so it applies at `open` (through `prepare`, `open.rs:193`, mapped to `OpenError::Storage`) whether or not a seed is asked for, and on every append through `highest`. The earlier arms catch `last < 0` and `seed < 1` first, so each case gets its own text. A database created without a seed (`seed` NULL, `last_seq` 0 or above) and one the store wrote with a seed (`last_seq` starts at the seed and only moves up, `insert_counter` and `MOVE_COUNTER`) are both still taken. The doc comment at `sql.rs:97-101` says what the code does. `open/tests.rs` `given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` now has the case `last_seq = 4` under seed 5, and runs every case with and without `seeded_after(5)`.
+
+B. Doc of `QueryStream`'s `Debug::fmt`: fixed. `stream.rs:244-246` now lists the unresolved query's last failure, and "that it has ended", which matches `ended: true` at `stream.rs:254`.
+
+### Checked in the changes and found sound
+
+- `lock_tests.rs` moves the append-under-lock test unchanged and adds an open-under-lock test and a `PRAGMA busy_timeout` read of 0 for both constructors. They use `SqliteStore::database`, which library code already uses (`traits.rs`, `query.rs`, `erasure.rs`), so no test-only item was added. Each file test deletes its database.
+- `TIDY.md` item 13 describes the fixes and tests as they are at this commit. Item 14 records for the founder the two behaviours no row states: the store's own text in `OpenError::Storage` for a counter it did not write (the row says `detail` is SQLite's message), and `StreamClosed` from an unresolved live query on a closed store. These are held for the founder, as the rules ask, and are not findings of this pass.
+
+### New findings
+
+None.
+
+---
+
 
 ## Confirm pass (round 2) at b8aeba4
 

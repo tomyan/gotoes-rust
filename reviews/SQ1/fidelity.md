@@ -1,5 +1,40 @@
-Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
+Commit: 602ce2877f548b7b06669def4821a78887a19eb5
 Verdict: pass
+
+# Fidelity review of slice SQ1, round 3 (second confirm pass)
+
+Reviewed: 602ce2877f548b7b06669def4821a78887a19eb5, against round 2's commit b8aeba4693cfc941c7efbabfc7376221d326e7cd. Go reference: /home/user/gotoes at d9c89c7. I did not build; the change is small enough to check by reading the diff.
+
+## What changed
+
+`git diff b8aeba4 602ce28` touches these files outside `reviews/`: `crates/gotoes-sqlite/src/open/tests.rs`, the new `crates/gotoes-sqlite/src/open/tests/lock_tests.rs`, the library files `sql.rs` and `stream.rs`, and `TIDY.md` (items 13 and 14 of slice SQ1). It changes nothing in `crates/gotoes-memorystore`, `crates/gotoes-testkit`, `crates/gotoes` or `MAPPING.md`, and nothing in `gotoes-sqlite`'s `fixture_tests.rs`, `storage_tests.rs`, `tests/`, the `#[path]` lines, or the three ported copies (`append/tests.rs`, `erasure/expired_tests.rs`, `lifecycle/tests.rs`). The source of every Go-derived test that runs on the SQLite store is therefore byte for byte what rounds 1 and 2 checked.
+
+Library changes: `sql::counter` also refuses a counter whose highest sequence is below its seed (`the sequence counter holds {last}, below its seed {seed}`); the doc comment of `QueryStream`'s `Debug::fmt` is reworded. The new refusal cannot be met by a database the store wrote (the store writes the seed as the highest sequence and only moves it up), so it changes no Go-derived test's outcome.
+
+## The account of which memory-store tests run on the SQLite store still holds
+
+No file that carries or includes a memory-store test changed, and no `mod` or `#[path]` line that brings them in changed (the only new `mod` line is `mod lock_tests;` in `open/tests.rs`). The round-1 table below therefore holds unchanged for this commit.
+
+## Go-derived tests lost or weakened
+
+None. The diff removes and rewrites tests only in `open/tests.rs`, all of which are Area Q only (Go has no SQLite store):
+
+- `given_another_connection_holding_the_write_lock_when_appended_then_storage_at_once` moved from `open::tests` to `open::tests::lock_tests` with its body unchanged. Not weakened.
+- `given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` keeps its two cases and their exact details, adds a third (highest sequence 4 below seed 5), and now opens each case both with `seeded_after(5)` and without a seed (6 opens, was 2). More cases, the same exact comparison: not weakened.
+
+## New Rust tests and what supports them
+
+- `lock_tests::given_another_connection_holding_the_write_lock_when_opened_then_storage_at_once`: the `SqliteStore` row ("a statement that meets such a writer's lock fails at once with `Error::Storage` (`OpenError::Storage` while opening)"). The 1 s bound is against rusqlite's 5 s default, and the comment says so.
+- `lock_tests::given_an_opened_store_then_its_connection_does_not_wait_for_a_lock` (`PRAGMA busy_timeout` reads 0 on an in-memory and a file store): the same row ("Until slice SQ3 sets `busy_timeout`"). It checks the mechanism behind the row's rule rather than the rule itself; it asserts nothing beyond the row.
+- The third case of `given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` (highest sequence below the seed): not supported by any Go test, Go source or Area Q row. Like the two cases round 2 reported (item 1 under "Not supported"), it asserts a refusal at `open` with `OpenError::Storage` and the store's own text, where the `OpenError` row describes `Storage` as SQLite failing to open or create the tables with SQLite's message as `detail`. `TIDY.md` item 14 (a) now records this for the founder, covering all three cases. It is consistent with the `seeded_after` row's account of the counter (it starts at S and holds the highest sequence given), but no row states the refusal.
+
+Round 2's other unsupported item (`storage_tests::given_metadata_that_cannot_be_written_as_json_when_appended_then_storage_and_nothing_stored`, `TIDY.md` item 9) and its inferred item (an unresolved live query after `close` yields `StreamClosed`, now `TIDY.md` item 14 (b)) are unchanged. `MAPPING.md` has not been changed for any of them; they remain for the founder and are not missing or weakened Go tests.
+
+## Missing or weakened
+
+None.
+
+---
 
 # Fidelity review of slice SQ1, round 2 (confirm pass)
 

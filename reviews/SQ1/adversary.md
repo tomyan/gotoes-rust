@@ -1,5 +1,164 @@
-Commit: b8aeba4693cfc941c7efbabfc7376221d326e7cd
+Commit: 602ce2877f548b7b06669def4821a78887a19eb5
 Verdict: capped
+
+# Test-adversary review, slice SQ1, round 3 (confirm pass)
+
+Round 2 reviewed b8aeba4693cfc941c7efbabfc7376221d326e7cd (verdict
+`capped`); its report, and round 1's, are kept below. This pass reviews
+602ce2877f548b7b06669def4821a78887a19eb5 and is kept to the changes since
+b8aeba4: the tests for R2-1, R2-2 and R2-3, and the new arm of
+`sql::counter` that refuses a counter whose highest sequence is below its
+seed. Each attempt was made in a scratch worktree with its own
+`CARGO_TARGET_DIR` and run with `cargo nextest run -p gotoes-sqlite
+--no-fail-fast` (227 tests; all pass on the commit as reviewed). Paths in
+the diffs are under `crates/gotoes-sqlite/src/`.
+
+R2-1, R2-2 and R2-3 are each refused. Of the new attempts, one class (b)
+variant passed: the change to
+`open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused`
+now creates every file with `seeded_after(seq(5))`, so no test opens a
+file created without a seed whose counter is below 0, which the test at
+b8aeba4 did. The adversary rounds are capped at two, so the verdict is
+`capped`. The entry for `TIDY.md` is at the end of this file, after the
+earlier rounds.
+
+## Round-2 variants applied again
+
+| Round-2 variant | Refused by |
+|---|---|
+| R2-1. busy timeout turned off after the open's transaction | `open::tests::lock_tests::given_another_connection_holding_the_write_lock_when_opened_then_storage_at_once` (the open waited about 5 s) |
+| R2-2. counter checks applied only when a seed is asked for (written as the checks moved into `check_seed` after its early return) | `open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` (the cases opened without a seed) |
+| R2-3. (c) busy timeout of 500 ms in place of 0 | `open::tests::lock_tests::given_an_opened_store_then_its_connection_does_not_wait_for_a_lock` |
+
+## Wrong implementations that passed
+
+### R3-1. A counter below 0 refused only when the counter has a seed (class b)
+
+```diff
+--- a/sql.rs
++++ b/sql.rs
+@@ pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error>
+     match counter {
+-        Some(Counter { last, .. }) if last < 0 => Err(storage(format!(
+-            "the sequence counter holds {last}, below 0"
+-        ))),
+-        Some(Counter {
+-            seed: Some(seed), ..
+-        }) if seed < 1 => Err(storage(format!(
+-            "the sequence counter's seed is {seed}, below 1"
+-        ))),
+-        Some(Counter {
+-            last,
+-            seed: Some(seed),
+-        }) if seed > last => Err(storage(format!(
+-            "the sequence counter holds {last}, below its seed {seed}"
+-        ))),
++        Some(Counter {
++            last,
++            seed: Some(seed),
++        }) => {
++            if last < 0 {
++                Err(storage(format!("the sequence counter holds {last}, below 0")))
++            } else if seed < 1 {
++                Err(storage(format!("the sequence counter's seed is {seed}, below 1")))
++            } else if seed > last {
++                Err(storage(format!(
++                    "the sequence counter holds {last}, below its seed {seed}"
++                )))
++            } else {
++                Ok(counter)
++            }
++        }
+         counter => Ok(counter),
+     }
+```
+
+Caught by: none. The one-line form, `Some(Counter { last, seed: Some(_) })
+if last < 0` in the first arm, passes too. Gathering the checks that read
+the seed into one arm for a seeded counter is an easy refactor once the
+third check is added, and it drops the check of `last` for a counter
+created without a seed. A file created without a seed whose `last_seq` is
+-1 is then taken at open; `highest` reads -1 as "nothing given", and the
+next append is given sequence 1 again (cold-review finding 6, the case the
+`last < 0` check exists for). At b8aeba4 the case table created each file
+with `SqliteStore::open`, so this case was tested; 602ce28 creates each
+with `seeded_after(seq(5))` so that the new below-seed case can be
+expressed, and every case now has a seed in the counter. The input is a
+counter changed by hand, so (b), as R2-2 was. I checked that the test
+below fails on this variant (`left: None`) and passes on the commit:
+
+```rust
+#[test]
+fn given_a_file_created_without_a_seed_and_its_counter_below_0_when_opened_then_it_is_refused() {
+    let path = TempPath::new("counter-unseeded");
+    drop(SqliteStore::open(&path.0).expect("a new file"));
+    let raw = Connection::open(&path.0).expect("the file");
+    raw.execute_batch("UPDATE sequence_counter SET last_seq = -1")
+        .expect("changed");
+
+    let refused = SqliteStore::open(&path.0);
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the sequence counter holds -1, below 0".to_owned()
+        })
+    );
+}
+```
+
+Test needed: that one in `open/tests.rs`, or the `last_seq = -1` case of
+the existing table run also on a file created without a seed.
+
+## Attempts that passed and are not faults against the rows
+
+### R3-2. The below-seed check made at open only, not on every read of the counter
+
+```diff
+--- a/sql.rs
++++ b/sql.rs
+-        Some(Counter {
+-            last,
+-            seed: Some(seed),
+-        }) if seed > last => Err(storage(format!(
+-            "the sequence counter holds {last}, below its seed {seed}"
+-        ))),
+--- a/open.rs
++++ b/open.rs
+     match sql::counter(&transaction).map_err(failed)? {
++        Some(sql::Counter { last, seed: Some(stored) }) if stored > last => {
++            return Err(OpenError::Storage { detail: format!("the sequence counter holds {last}, below its seed {stored}") });
++        }
+         Some(counter) => check_seed(seed, counter.seed)?,
+```
+
+Caught by: none. The open behaves the same; only `sql::highest`, read by
+each append, no longer refuses such a counter. A counter can fall below
+its seed after the open only if something else writes the file while the
+store has it open, which the `SqliteStore` row says the store does not
+support, and the rows (and `TIDY.md` "2026-12-30, slice SQ1" item 14)
+place the refusal at `open`. I do not count it. The doc comment of
+`sql::counter` would then be wrong, which a reader would see.
+
+## Class (c) variants that passed
+
+None in this pass.
+
+## Attempts that were caught
+
+| Attempt | Caught by |
+|---|---|
+| below-seed arm with `seed >= last` | 9 tests, among them `open::tests::given_a_store_seeded_after_s_then_its_first_event_is_s_plus_1` |
+| below-seed arm with `seed > last + 1` | `open::tests::given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused` (`last_seq = 4` against seed 5) |
+| below-seed arm placed before the `last < 0` arm | the same test (the -1 case gives the below-seed text) |
+| below-seed arm removed | the same test |
+
+---
+
+# Round 2
+
+The round-2 report, as committed at 602ce28. Its entries for `TIDY.md`
+are kept at the end of this file, before this pass's entry.
 
 # Test-adversary review, slice SQ1, round 2
 
@@ -496,9 +655,7 @@ In one run (variant `BY_KEY`), with other reviewers building on the host,
 reached nextest's 10 s timeout. It passed in every other run. I note it
 only as a timing observation under load.
 
-# Entries for TIDY.md
-
-From round 2.
+## Entries for TIDY.md from round 2 (refused at 602ce28)
 
 - `reviews/SQ1/adversary.md`, R2-1, class (a): the busy timeout turned off
   after the open's transaction leaves the open waiting up to 5 s for
@@ -513,3 +670,16 @@ From round 2.
 - `reviews/SQ1/adversary.md`, R2-3, class (c), listed for the founder: a
   busy timeout below 1 s in place of 0. Test that would refuse it: assert
   `PRAGMA busy_timeout` reads 0 on an opened store.
+
+# Entries for TIDY.md
+
+From round 3 (confirm pass at 602ce2877f548b7b06669def4821a78887a19eb5).
+
+- `reviews/SQ1/adversary.md`, R3-1, class (b): a counter below 0 refused
+  only when the counter has a seed, so a file created without a seed whose
+  counter is -1 is taken and gives sequence 1 again. Test that would refuse
+  it:
+  `open::tests::given_a_file_created_without_a_seed_and_its_counter_below_0_when_opened_then_it_is_refused`
+  (text in R3-1), or the `last_seq = -1` case of
+  `given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused`
+  run also on a file created without a seed.
