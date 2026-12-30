@@ -1,86 +1,43 @@
-Commit: 4368ccc6621c593d6086d1f2a8317bfeebe546aa
-Verdict: fail
+Commit: 15363cf6a2d562f844773982e951a819fbfa9ccb
+Verdict: pass
 
-Rows-first review of slice SQ2 (founder decision 24): the changed text of `MAPPING.md` Area Q, `git diff ac4b8b2 4368ccc -- MAPPING.md`. That covers the new SQ2 paragraph and the changed rows for `seeded_after`, `OpenError`, `Error`, `QueryStream` and the trait impls. No code exists yet for SQ2. I checked each statement that describes existing behaviour against `crates/gotoes-sqlite/src` at `4368ccc`, and each statement about the reads against `gotoes::query_rules` (`crates/gotoes/src/store/query_rules.rs`, `query_rules/start.rs`, `query_rules/boundaries.rs`) and `crates/gotoes/src/filter.rs`. I did not run the gate, because no code changed.
+Confirm pass of the rows-first review of slice SQ2 (founder decision 24). I checked the changed text of `MAPPING.md` Area Q and `TIDY.md` ("2026-12-30, slice SQ2") in `git diff 4368ccc 15363cf -- MAPPING.md TIDY.md`, and read the whole SQ2 change again in `git diff ac4b8b2 15363cf -- MAPPING.md`. I checked each statement about existing behaviour against `crates/gotoes-sqlite/src` (`sql.rs`, `open.rs`, `lib.rs`, `fixture_tests.rs`) and each statement about the reads against `gotoes::query_rules` (`crates/gotoes/src/store/query_rules.rs`, `query_rules/start.rs`, `query_rules/boundaries.rs`), `crates/gotoes/src/filter.rs` and `crates/gotoes/src/event.rs`. No code changed, so I did not run the gate.
 
-## Findings
+## First round (at `4368ccc`, verdict fail)
 
-### 1. The `QueryStream` row's statement of the boundary and `LatestN` reads does not match the shared rules
+1. The `QueryStream` row's statement of the boundary and `LatestN` reads did not match the shared rules: it left out "schema types left out" and the empty filter list.
+2. "Candidate rows" and "one statement of the rules" were false for reads with a SQL limit. A row that the limit leaves out cannot be put back by `query_rules`.
+3. The `OpenError` row's account of `detail` left out two cases: missing columns (including an SQ1 file) and a counter value of the wrong type.
+4. Idiom: `OpenError::Storage` and `Error::Storage` carry reasons the store decides itself as free text, where an enum fits.
+5. The refusal of SQ1 files was a decision the store made itself, and the row did not mark it as a proposal.
+6. The `seeded_after` row did not say that `open` creates indexes.
 
-`MAPPING.md` Area Q, `QueryStream` row, says: "a `LatestN(n)` start reads at most `n` rows a filter selects, newest first, and a `from_latest_schema_type` start reads its boundary as one row a filter selects, the highest of them taken".
+## Each finding at `15363cf`
 
-- The boundary is not "a row a filter selects". `crates/gotoes/src/store/query_rules/boundaries.rs:22-50` (`Boundary::resolve`) defines it as the newest event that:
-  - is of the start's schema type `t`;
-  - some filter accepts *with its schema types left out*;
-  - is not expired and not above `to_seq`.
+1. **Closed.** The `QueryStream` row now states both reads correctly:
+   - `LatestN(n)`: for each filter, or once when the list is empty, at most `n` of the rows it selects, newest first, then the newest `n` of them all. The newest `n` events the list accepts are all in that union. Each one is accepted by some filter, and fewer than `n` events that filter accepts are newer than it, so the result equals `ResolvedStart::latest` (`start.rs:66-106`).
+   - `from_latest_schema_type(t)`: for each filter, the newest row of `t` that the filter accepts with its schema types left out (any row of `t` when the list is empty), then the highest of those. This matches `Boundary::resolve` (`boundaries.rs:22-50`).
 
-  A filter whose `schema_types` exclude `t` still contributes a boundary (founder decisions 103 and 106). Read literally, the row selects with the filter's schema types applied, which would find no boundary in that case.
-- With an empty filter list there is no filter, so by the row's wording there is no boundary row. The rules say "any event of `schema_type` when there are no filters" (`boundaries.rs:25`). `matches_filters` accepts every event for an empty list (`crates/gotoes/src/filter.rs:161-162`).
-- The same empty-list case applies to the `LatestN` sentence: "rows a filter selects" reads as no rows when there are no filters.
+   The paragraph makes `to_seq` and expiry conditions of every statement, as `within` applies them (`query_rules.rs:219-221`).
+2. **Closed.** The paragraph now says that the limited reads stop at a number of rows in SQL, so the conditions must be the rules written exactly in SQL and not a looser preselection. I checked each condition it names against the code:
+   - `Owners::listed`, where an empty `Only` matches no owner and the wildcard matches all (`filter.rs:129-145`);
+   - `Some("")` matches only `""`, and an empty list of aggregate IDs or schema types matches all (`filter.rs:97-103`, `148-156`);
+   - `matches_filters`, where an empty list accepts every event (`filter.rs:161-162`);
+   - `is_expired`, where an expiry at or before now hides the event (`event.rs:130-135`);
+   - `Selection::accepts` (`query_rules.rs:176-188`).
 
-The row has to state the boundary as the rules do (of type `t`, each filter without its schema types, any event of `t` when there are no filters), and state the empty filter list for both reads. Otherwise a build that matches the row's words differs from the memory store.
+   The way they are kept in step is named and exists: the memory store's shared tests and `filter_contract_tests.rs` are compiled into this crate with `#[path]` (`crates/gotoes-sqlite/src/lib.rs:74-75`, `fixture_tests.rs`).
+3. **Closed.** `detail` is now "the text of SQLite or of the driver over it", which names both missing cases:
+   - a missing column as `no such column: …`. That is SQLite's text both for a prepare of a missing column and for `CREATE INDEX` on one, so it holds whichever statement an SQ1 file fails first.
+   - a value of the wrong type in the counter, which is rusqlite's conversion error from `row.get` (`sql.rs:105-110`).
 
-### 2. "Candidate rows" and "one statement of the rules" are not true for reads with a SQL limit
+   The four texts of the store's own are unchanged and match `sql.rs:116-131` and `open.rs:191-193`.
+4. **Answered as a proposal to the founder.** The row now states that a caller tells these cases apart only by the text, and that a reason enum would add public items. It leaves the enum to slice SQ3, marked as the lead's proposal, for the founder. `TIDY.md` "2026-12-30, slice SQ2" item 1 records it for the founder. This is the same handling the SQ1 rows review accepted. The founder approves rows, so this no longer blocks the rows review.
+5. **Closed.** The paragraph now marks the refusal of SQ1 files as "the lead's proposal, for the founder: neither Go nor the store contract settles it, and no decision covers it". It gives the premise as well: the crate is not published and nothing depends on it, which is true (`publish.workspace = true`, and no crate depends on `gotoes-sqlite`). `TIDY.md` item 2 records it.
+6. **Closed.** The `seeded_after` row now says that `open` creates "the tables, their indexes and the counter row where they are missing", "so an open of a database made before can add an index, and nothing else". For a database this store made, which has all its tables and its counter row, `CREATE ... IF NOT EXISTS` adds only what is missing, and that is an index. The `OpenError` row's "tables or indexes" now agrees with it.
 
-The new SQ2 paragraph says the SQL conditions "select the candidate rows; `gotoes::query_rules` still decides what is selected, applied to those rows, so the two stores keep one statement of the rules".
+## New text checked
 
-Four reads in the row carry a SQL limit:
-- the `LatestN(n)` read ("at most `n` rows");
-- the boundary read ("one row ... per filter branch");
-- the live poll ("reads the next selected row");
-- a historical read with `limit`, if its limit goes into SQL.
-
-In each of these the SQL conditions decide which rows are returned. `query_rules` applied afterwards can drop a row but cannot recover one that the limit left out:
-- `ResolvedStart::latest` (`query_rules/start.rs:66-106`) keeps reading until it has `n` accepted events. Given only `n` SQL rows, it finds fewer than `n` whenever SQL accepted a row the rules refuse.
-- `Boundary::resolve` returns the first match it finds. Given one row per branch, it returns no boundary whenever the rules refuse that row.
-
-So for these reads the SQL is a second statement of the rules (filters, owners wildcard, empty `Owners::Only`, empty `aggregate_ids` and `schema_types`, `to_seq`, expiry at `now`, the start's bound), and it must agree with `query_rules` exactly, not as a superset. That is the drift decision 104 relies on the shared rules to prevent ("The shared rules from slice SR1 keep the two stores from drifting"). The paragraph should say that the SQL conditions of a limited read must equal the rules, and say how that agreement is held (for example, which shared suites run on both stores). As written it states something the design cannot do.
-
-### 3. The `OpenError` row's account of `detail` misses cases the code produces
-
-The changed row says `detail` is "SQLite's message, or, for a database the store cannot use, the store's own text", followed by four texts. The code at `4368ccc` gives these other cases:
-- A database whose tables lack a column the store uses is, by the row's own definition, "a database the store cannot use". Its `detail` is SQLite's prepare error (for example "no such column: ..."), not one of the four store texts. See `crates/gotoes-sqlite/src/sql.rs:91-96` (`create_tables` prepares `EVENT_COLUMNS` and `COUNTER`) and `open.rs:181`. The same holds for the SQ1-format file that the paragraph and the `seeded_after` row say is refused: it fails this way.
-- A counter column holding a value of another type (for example `last_seq` as TEXT) fails in `row.get` (`sql.rs:105-110`). The `detail` is rusqlite's conversion error text, which is neither SQLite's message nor one of the store's texts.
-
-The four store texts themselves match the code: `open.rs:191-193` and `sql.rs:116-131`.
-
-### 4. Idiom (item 4): `OpenError::Storage { detail: String }` now carries store-defined reasons as fixed strings
-
-The row now names four reasons the store decides itself:
-- events and no counter;
-- a counter below 0;
-- a seed below 1;
-- a counter below its seed.
-
-It also says an SQ1-format file is refused through the same variant. All of these come through the free text of `Storage`, a variant documented as "SQLite could not open ...". A caller that wants to tell a damaged or foreign database (or an old-format file) apart from an I/O failure has to match on text. This is the "strings where an enum fits" case. Typed reasons would fit, for example a variant such as `Unusable { reason: UnusableReason }` with a `#[non_exhaustive]` reason enum, or one variant per reason, with `Storage` kept for SQLite's own failures. The same applies, more weakly, to `Error::Storage`, whose changed row now lists decode failures of a stored row beside failed statements.
-
-The brief says SQ2 adds no public item, so the fix needs the founder. The rows should not fix these strings as the contract without that decision. (SQ3's schema-version variant is due to cover the old-format file; the corrupt-counter reasons are not covered by any planned variant.)
-
-### 5. Item 2: refusing SQ1 files is a decision the row does not mark as a proposal
-
-The paragraph says: "A database file created by slice SQ1's store is not opened by this one ... SQ1 files exist only in tests". Nothing in Go or the store contract settles this, and the decisions cited do not cover it:
-- decision 107 records the approval of SQ1's rows and the adapter dependencies;
-- decisions 96, 97 and 104 say nothing about older files.
-
-The row marks the store's other self-made rules "the lead's proposal, for the founder" (for example the seed's read rule and the reopen rule in the `seeded_after` row), but does not mark this one. The factual premise holds: the crate is `publish = false` and no other crate depends on `gotoes-sqlite`. The decision still has to be marked so the founder approves it explicitly.
-
-### 6. The `seeded_after` row's account of what `open` creates is now incomplete
-
-The changed `OpenError` row says `open` creates "the tables or indexes". The `seeded_after` row still says "`open` creates the tables and the counter row where they are missing, in one transaction, and leaves alone the rows already there". If SQ2 creates indexes with `IF NOT EXISTS`, opening an existing database that lacks them changes its schema. That is consistent with "leaves alone the rows", but the row does not mention it, and the two rows now disagree about what an open writes. The `seeded_after` row should name the indexes.
-
-## Statements checked and found true
-
-- `QueryStream`'s `Debug` for an unresolved query is `QueryStream { unresolved: <its last failure's Debug> }`: `crates/gotoes-sqlite/src/stream.rs:252-262` (`debug_struct("QueryStream").field("unresolved", &unresolved.failure)`). This closes TIDY SQ1 item 6.
-- A live query held unresolved on a store closed since it was made yields `Error::StreamClosed` from every poll and every `QueryStart` call:
-  - `stream.rs:160-180` (`resolve` maps `Refused(StoreClosed)` to `refused(StreamClosed)`);
-  - `stream/start.rs` (each method calls `resolve`, then `started`);
-  - `live.rs:93` (`live_refusal` runs before any read, so a live query is held unresolved only on a started store, and a closed store cannot be started again).
-- A historical query is resolved as before after `close`: `query.rs:54-71` (`open_query` makes no lifecycle check on the historical path). This closes TIDY SQ1 item 14(b).
-- The four counter texts and their parenthetical reason match `sql.rs:98-131` and `open.rs:186-198`. This closes TIDY SQ1 item 14(a), subject to finding 3.
-- The trait row's "exactly as appended" claims match the memory store's types, which store `EventMetadata` as it is:
-  - `Some("")` agent (`crates/gotoes/src/event.rs:151`);
-  - `Some(ErasureConfig::default())` versus `None` (`event.rs:118`, `event.rs:205-216`);
-  - any `OffsetDateTime` (`time` has no `large-dates` in the workspace, so years are within ±9999, and seconds since the epoch fit in `i64`).
-
-  "Every value `gotoes::EventMetadata` can hold has a stored form" is true of the types as they are today. `ErasureConfig` is `#[non_exhaustive]`, so a field added later will need a column too.
-- No public item is added or removed by the diff.
+- No public item is added, removed or reshaped. The changed text is all notes, so item 4 (idiom) raises nothing new beyond finding 4.
+- The new text decides no behaviour where Go is silent other than the two items marked as proposals (findings 4 and 5).
+- Note for the build review, not a finding: the `LatestN` read takes "the newest `n` of them all" from reads per filter. An event that two filters accept is one row and must count once. The review of the built slice should check that the code removes duplicates by sequence, for example with `UNION` and not `UNION ALL`, or by merging on `seq`. Otherwise a store with overlapping filters returns fewer than `n` distinct events.
