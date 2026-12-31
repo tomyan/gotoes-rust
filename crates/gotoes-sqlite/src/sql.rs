@@ -1,10 +1,10 @@
 //! Every SQL statement the store runs, and the conversion of a row to an
 //! [`Event`]. Nothing else in the library code names a table or a column;
 //! the tests do. Each
-//! statement's text is a constant and is prepared when it is run, with no
-//! statement cache, and rows are handed back through an iterator, so that
-//! a Durable Object adapter can run the same statements through
-//! `SqlStorage::exec`, which has neither prepared statements nor `BEGIN`
+//! statement's text is a constant for its shape, with bound parameters, and
+//! rows are handed back through an iterator, so that a Durable Object
+//! adapter can run the same statements through `SqlStorage::exec`, which has
+//! neither prepared statements nor `BEGIN`
 //! (`docs/research/2026-12-26-sqlite-store.md` on the branch
 //! `spike-sqlite`, "Where rusqlite and the Durable Object `SqlStorage` API
 //! differ").

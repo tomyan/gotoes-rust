@@ -224,7 +224,7 @@ fn given_every_bound_then_each_condition_in_order_with_its_parameters() {
 
     let bounds = " AND seq > ?3 AND seq <= ?4 \
          AND (created_seconds, created_nanos) >= (?5, ?6) AND +namespace = ?7";
-    assert_eq!(built[0].text, text(bounds, "DESC LIMIT ?8"));
+    assert_eq!(built[0].text, text(bounds, "DESC LIMIT +?8"));
     assert_eq!(
         built[0].parameters,
         parameters(&[
@@ -257,7 +257,7 @@ fn given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_typ
 
     let first = " AND seq <= ?3 AND +schema_type = ?4 \
          AND aggregate_id IN (SELECT value FROM json_each(?5))";
-    assert_eq!(built[0].text, text(first, "DESC LIMIT ?6"));
+    assert_eq!(built[0].text, text(first, "DESC LIMIT +?6"));
     let received = value("quote_received_v1");
     assert_eq!(
         built[0].parameters,
@@ -269,7 +269,7 @@ fn given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_typ
         ])
     );
     let second = " AND seq <= ?3 AND schema_type = ?4 AND +namespace = ?5";
-    assert_eq!(built[1].text, text(second, "DESC LIMIT ?6"));
+    assert_eq!(built[1].text, text(second, "DESC LIMIT +?6"));
     assert_eq!(
         built[1].parameters,
         parameters(&[
@@ -288,7 +288,7 @@ fn given_a_boundary_and_no_filters_then_one_statement_for_the_type() {
     assert_eq!(built.len(), 1);
     assert_eq!(
         built[0].text,
-        text(" AND schema_type = ?3", "DESC LIMIT ?4")
+        text(" AND schema_type = ?3", "DESC LIMIT +?4")
     );
 }
 
@@ -359,4 +359,38 @@ fn given_only_owners_namespace_and_aggregate_type_then_the_table_is_read_in_sequ
         read.starts_with("SEARCH events USING INTEGER PRIMARY KEY (rowid>?)"),
         "{read}"
     );
+}
+
+// Not ported: SQLite prepares a statement a second time on its first step when
+// the planner reads a bound value, as it does for a bare `LIMIT ?`.
+#[test]
+fn given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once() {
+    let connection = rusqlite::Connection::open_in_memory().expect("a database");
+    super::create_tables(&connection).expect("the tables");
+    let every = Filter::default()
+        .with_owners(Owners::Only(vec!["carrier:acme".to_owned()]))
+        .with_namespace("quotes")
+        .with_aggregate_type("delivery")
+        .with_schema_types(["quote_received_v1"])
+        .with_aggregate_ids(["delivery-1"]);
+    let mut conditions = conditions(vec![every, Filter::default()]);
+    conditions.to_seq = Some(seq(9));
+    conditions.created_from = Some(NOW);
+    let candidates = Candidates {
+        conditions: &conditions,
+        after: Some(seq(4)),
+        now: NOW,
+    };
+
+    for built in statements(&candidates, SchemaTypes::Filter, Order::Newest, Some(3)) {
+        let mut statement = connection.prepare(&built.text).expect("a statement");
+        let mut rows = statement
+            .query(rusqlite::params_from_iter(&built.parameters))
+            .expect("the rows");
+        while rows.next().expect("a row").is_some() {}
+        drop(rows);
+
+        let prepared_again = statement.get_status(rusqlite::StatementStatus::RePrepare);
+        assert_eq!(prepared_again, 0, "{}", built.text);
+    }
 }

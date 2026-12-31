@@ -130,6 +130,11 @@ pub(crate) fn due<T>(
 }
 
 /// `read` called with the rows of `statements`, each in `order`, merged.
+///
+/// Each statement is taken from rusqlite's cache of prepared statements on
+/// the connection, so that a live read's poll does not parse its statement
+/// again. Nothing depends on the cache: a statement that is not in it is
+/// prepared, and the text and parameters are the same either way.
 fn run<T>(
     connection: &Connection,
     statements: &[super::select::Statement],
@@ -138,7 +143,7 @@ fn run<T>(
 ) -> Result<T, Error> {
     let mut prepared = statements
         .iter()
-        .map(|statement| connection.prepare(&statement.text))
+        .map(|statement| connection.prepare_cached(&statement.text))
         .collect::<Result<Vec<_>, _>>()
         .map_err(storage)?;
     let mut rows = Vec::with_capacity(prepared.len());

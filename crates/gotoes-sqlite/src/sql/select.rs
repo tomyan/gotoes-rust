@@ -93,8 +93,11 @@ fn statement(
         Order::Newest => "DESC",
     };
     let conditions = built.conditions.join(" AND ");
+    // The unary plus stops SQLite reading the bound limit while it plans the
+    // statement: a bare `LIMIT ?` makes it prepare the statement a second time
+    // on its first step, which doubled the cost of each live poll.
     let limit = limit.map_or_else(String::new, |limit| {
-        format!(" LIMIT {}", built.bind(Value::Integer(i64::from(limit))))
+        format!(" LIMIT +{}", built.bind(Value::Integer(i64::from(limit))))
     });
     let text =
         format!("SELECT {COLUMNS} FROM events WHERE {conditions} ORDER BY seq {direction}{limit}");
