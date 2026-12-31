@@ -5,19 +5,20 @@
 
 use std::fmt::Debug;
 use std::future::{Future, poll_fn};
-use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{
-    Delivery, Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq,
-};
+use gotoes::{Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq};
 use serde::Serialize;
 
 use crate::{StoreFactory, next_within};
+
+mod values;
+
+pub(crate) use values::{case, count};
 
 /// How long a read that must deliver may take. Go's `deliveryDeadline`
 /// (`internal/testutil/stream_ordering_contract.go`): chosen, not
@@ -207,6 +208,28 @@ pub(crate) async fn nothing_more<S: EventStore>(events: &mut Events<S>, reason: 
     }
 }
 
+/// Fails when any of `streams` yields anything within one [`WINDOW`]:
+/// [`nothing_more`] for each of them at once, so that their windows run
+/// together and not one after another. `reasons` names each stream's
+/// failure, in the same order.
+pub(crate) async fn nothing_more_from_any<S: EventStore, const N: usize>(
+    mut streams: [&mut Events<S>; N],
+    reasons: [&str; N],
+) {
+    let read = poll_fn(|context| {
+        for (index, events) in streams.iter_mut().enumerate() {
+            if let Poll::Ready(item) = events.as_mut().poll_next(context) {
+                return Poll::Ready((index, item));
+            }
+        }
+        Poll::Pending
+    });
+    if let Ok((index, item)) = tokio::time::timeout(WINDOW, read).await {
+        let item = item.map(|item| item.map(|item| item.event.metadata.id));
+        panic!("{}: the stream yielded {item:?}", reasons[index]);
+    }
+}
+
 /// Every event a historical query of `filters` with `options` returns, in
 /// order, to its end, each read within `within`.
 pub(crate) async fn read_events<S: EventStore>(
@@ -248,20 +271,4 @@ pub(crate) fn same<T: PartialEq + Debug + ?Sized>(actual: &T, expected: &T, what
 /// Checks the IDs `actual` are `expected`, naming `what`.
 pub(crate) fn same_ids(actual: &[String], expected: &[&str], what: &str) {
     assert!(actual == expected, "{what}: {actual:?}, want {expected:?}");
-}
-
-/// The name of the case `name` of the suite `suite` on `delivery`, such as
-/// `Window/Live/ExactlyN`.
-pub(crate) fn case(suite: &str, name: &str, delivery: Delivery) -> String {
-    let delivery = if delivery == Delivery::Live {
-        "Live"
-    } else {
-        "Historical"
-    };
-    format!("{suite}/{delivery}/{name}")
-}
-
-/// A count the case knows is 1 or more, such as a `LatestN` or a limit.
-pub(crate) fn count(value: u32) -> NonZeroU32 {
-    NonZeroU32::new(value).unwrap_or(NonZeroU32::MIN)
 }

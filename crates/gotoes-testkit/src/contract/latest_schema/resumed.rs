@@ -13,8 +13,8 @@ use gotoes::{EventParams, EventStore, Filter, Payload, QueryOptions, QueryStart,
 
 use super::super::start_position::{from, live};
 use super::super::support::{
-    DEADLINE, Events, append, caught_up, contract_event, named, next_ids, nothing_more, open,
-    read_ids, same, same_ids,
+    DEADLINE, Events, append, caught_up, contract_event, named, next_ids, nothing_more_from_any,
+    open, read_ids, same, same_ids,
 };
 use super::delivery::{QuoteAccepted, QuoteRequested, from_the_latest_request};
 use crate::{ManualClock, StoreFactory};
@@ -134,7 +134,7 @@ async fn historical<S: EventStore>(
 /// requested quote, kept, and one opened after the start a second live
 /// stream reported (that stream dropped before its first event), with
 /// three quotes appended between, both deliver `expected` and the two
-/// appended quotes the filters accept, and nothing more.
+/// appended quotes the filters accept, and nothing more within one window.
 async fn live_too<S: EventStore>(store: &S, shape: &Shape, expected: &[&str], start: Option<Seq>) {
     let mut kept = open(store, (shape.filters)(), live(from_the_latest_request())).await;
     let after = start_of(store, shape, live(from_the_latest_request())).await;
@@ -143,8 +143,17 @@ async fn live_too<S: EventStore>(store: &S, shape: &Shape, expected: &[&str], st
     let mut wanted = expected.to_vec();
     wanted.extend(shape.accepted_live);
     let mut reopened = open(store, (shape.filters)(), live(resumed(after))).await;
-    delivers_only::<S>(&mut kept, &wanted, "the kept stream").await;
-    delivers_only::<S>(&mut reopened, &wanted, "the stream opened again").await;
+    delivers::<S>(&mut kept, &wanted, "the kept stream").await;
+    delivers::<S>(&mut reopened, &wanted, "the stream opened again").await;
+    // The two streams' windows run together: one window, not two.
+    nothing_more_from_any::<S, 2>(
+        [&mut kept, &mut reopened],
+        [
+            "the kept stream delivered no more",
+            "the stream opened again delivered no more",
+        ],
+    )
+    .await;
 }
 
 /// Appends a quote accepted of `carrier_b`, a quote requested of
@@ -155,12 +164,11 @@ async fn append_three_quotes<S: EventStore>(store: &S) {
     append(store, accepted("a-accepted-live", "carrier_a")).await;
 }
 
-/// Checks that `events` delivers `wanted`, each within [`DEADLINE`], and
-/// nothing more within the support's window; `what` names the stream.
-async fn delivers_only<S: EventStore>(events: &mut Events<S>, wanted: &[&str], what: &str) {
+/// Checks that `events` delivers `wanted`, each within [`DEADLINE`];
+/// `what` names the stream.
+async fn delivers<S: EventStore>(events: &mut Events<S>, wanted: &[&str], what: &str) {
     let delivered = next_ids::<S>(events, wanted.len(), DEADLINE).await;
     same_ids(&delivered, wanted, &format!("the events {what} delivered"));
-    nothing_more::<S>(events, &format!("{what} delivered no more")).await;
 }
 
 /// One below `boundary`.
