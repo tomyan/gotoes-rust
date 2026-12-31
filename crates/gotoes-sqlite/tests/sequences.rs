@@ -4,10 +4,12 @@
 //! `SQLite` store, and its memory store keeps its highest sequence in memory
 //! only.
 
-use std::path::PathBuf;
-
 use gotoes::{EraseScope, EraserStore, EventParams, EventStore, Payload, Seq};
 use gotoes_sqlite::{OpenOptions, SqliteStore};
+use temp_path::TempPath;
+
+#[path = "support/temp_path.rs"]
+mod temp_path;
 
 #[derive(serde::Serialize)]
 struct QuoteReceived {
@@ -25,27 +27,6 @@ fn quote(id: &str, delivery: &str) -> EventParams<QuoteReceived> {
     EventParams::new("delivery", delivery, payload)
         .with_namespace("quotes")
         .with_id(id)
-}
-
-/// A database file in the system's temporary directory, unique to `name`
-/// and this process, deleted with its journal when dropped.
-struct TempPath(PathBuf);
-
-impl TempPath {
-    fn new(name: &str) -> Self {
-        let file = format!("gotoes-sqlite-{name}-{}.db", std::process::id());
-        Self(std::env::temp_dir().join(file))
-    }
-}
-
-impl Drop for TempPath {
-    fn drop(&mut self) {
-        for suffix in ["", "-journal"] {
-            let mut path = self.0.clone().into_os_string();
-            path.push(suffix);
-            let _ignored = std::fs::remove_file(path);
-        }
-    }
 }
 
 fn seq(value: i64) -> Result<Seq, gotoes::SeqOutOfRange> {

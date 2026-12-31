@@ -2,9 +2,6 @@
 //! sequences (founder decision 97), and the databases an open refuses. Not
 //! in Go, which has no `SQLite` store.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use gotoes::{
     Clock, Delivery, EraserStore, EventStore, Filter, QueryOptions, QueryStart, Seq, Start,
 };
@@ -13,31 +10,11 @@ use rusqlite::Connection;
 
 use crate::fixture_tests::{Blocking, Now, quote, scope, seq, stored_ids};
 use crate::{Error, OpenError, OpenOptions, SqliteStore};
+use temp_path::TempPath;
 
 mod lock_tests;
-
-/// A path for a database file in the system's temporary directory, unique
-/// to the test, deleted with its journal when dropped.
-struct TempPath(PathBuf);
-
-impl TempPath {
-    fn new(name: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let file = format!("gotoes-sqlite-{name}-{}-{unique}.db", std::process::id());
-        Self(std::env::temp_dir().join(file))
-    }
-}
-
-impl Drop for TempPath {
-    fn drop(&mut self) {
-        for suffix in ["", "-journal"] {
-            let mut path = self.0.clone().into_os_string();
-            path.push(suffix);
-            let _ignored = std::fs::remove_file(path);
-        }
-    }
-}
+#[path = "../../tests/support/temp_path.rs"]
+mod temp_path;
 
 /// A store seeded after `seed`, in memory.
 fn seeded(seed: i64) -> SqliteStore {
