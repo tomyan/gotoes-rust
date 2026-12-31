@@ -1,10 +1,35 @@
-Commit: 255feb0554f6225388f7b19c0652dd70d242252a
+Commit: 06add3608da7ef659f808631bac047cd97cac290
 Verdict: pass
 
-# Fidelity review, slice DO1 (confirm pass)
+# Fidelity review, slice DO1 (second confirm pass)
 
-Base 51cd00f, head 255feb0. Go reference /home/user/gotoes at 8fb72a1. I read the
+Base 51cd00f, head 06add36. Go reference /home/user/gotoes at 8fb72a1. I read the
 code only; I ran no tests and built nothing.
+
+## Changes since the previous confirm pass (255feb0)
+
+`git diff --stat 255feb0 06add36` touches only `scripts/check`, `FACTORY.md`,
+`TIDY.md`, `reviews/DO1/adversary.md`, `reviews/DO1/cold.md` and
+`reviews/DO1/fidelity.md`. No code, test, test helper, manifest or lock file
+changed. `git diff 51cd00f <head>` with `reviews/`, `FACTORY.md`, `TIDY.md` and
+`scripts/check` left out has the same SHA-1 at 255feb0 and at 06add36
+(`4efa612b29525af801bf716112e2f0c0f38fd5ac`).
+
+What changed:
+
+- `scripts/check` adds a `wasm lints` stage at the `full` level, after the wasm
+  build: `cargo clippy -p gotoes --target wasm32-unknown-unknown -- -D warnings`
+  with a run-time `clippy.toml` (the root one plus `disallowed-methods` for
+  `std::time::Instant::now` and `std::time::SystemTime::now`). It adds a check;
+  it removes, skips or loosens no test stage and changes no test.
+- `FACTORY.md` describes that stage and rewords the wasm build entry.
+- `TIDY.md` rewrites item 9 and adds item 12 (adversary round 2 survivors V9 and
+  V8b, for a later slice). Neither changes a test or what a test asserts; both
+  concern wasm-only behaviour with no Go counterpart.
+
+The conclusions below hold for the slice diff `51cd00f..06add36`. The earlier
+report follows, unchanged apart from its header; where it says 255feb0, the
+test and helper content is identical at 06add36.
 
 ## Changes since the first round (a686ed5)
 
