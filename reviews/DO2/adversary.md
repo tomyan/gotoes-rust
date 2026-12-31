@@ -1,7 +1,114 @@
-Commit: fd3227721bd9076de6ed2ca112bd2232210611d5
+Commit: 704455cea19acb9c2241e2b1f98f6df06213aa85
 Verdict: capped
 
-# Slice DO2: test-adversary review, round 2
+# Slice DO2: test-adversary review, round 3 (final commit)
+
+Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 2 reviewed
+fd3227721bd9076de6ed2ca112bd2232210611d5 and round 1 reviewed
+c4f3069feb74bffdeb67eb01e434d0348740a783; their records follow this
+round's. Rounds are capped at two, so this pass on the commit being merged
+takes round two's verdict rules: a surviving variant of class (a) or (b)
+gives `capped`.
+
+Worked in a scratch worktree at 704455ce with its own `CARGO_TARGET_DIR`
+(`CARGO_BUILD_JOBS=2`, no incremental build, no debug information). Each
+wrong implementation was applied alone and its crate was run with
+`timeout 300 cargo nextest run -p <crate> --no-fail-fast`
+(gotoes-sqlite: 283 tests; gotoes-durableobject: 83). Both crates pass on
+the commit. The worktree has been removed.
+
+Round 2's three survivors are now refused. Of the sixteen new wrong
+implementations, one passed: M5, class (b). The verdict is `capped`, and M5
+is listed under "Entries for TIDY.md". The test suggested for it was
+written in the scratch worktree and run: it passes on 704455ce and fails on
+M5.
+
+## Round 2's survivors, applied again
+
+| Variant | Test that refuses it now |
+| --- | --- |
+| N2 `kind_of` words `Null` as "NULL" | `common::database::tests::given_a_null_where_an_integer_or_text_is_wanted_then_its_type_is_null` |
+| N3 `kind_of` words `Integer` as "Int" | `common::database::tests::given_an_integer_where_text_is_wanted_then_its_type_is_integer` |
+| N8b the counter's refusal returned before `check_tables` | `open::tests::version_tests::given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused` |
+
+## Round 3: wrong implementations that passed
+
+### M5: `optional_integer` asks for the column as text (b)
+
+```diff
+--- a/crates/gotoes-sqlite/src/common/database.rs
++++ b/crates/gotoes-sqlite/src/common/database.rs
+@@ -149,7 +149,7 @@ impl Columns {
+     /// The next column, an integer or `NULL`.
+     pub(crate) fn optional_integer(&mut self) -> Result<Option<i64>, Error> {
+-        match self.next_value(false)? {
++        match self.next_value(true)? {
+             Value::Integer(integer) => Ok(Some(integer)),
+```
+
+Passed: no test caught it. When a column read by `optional_integer`
+(`expires_seconds`, `expires_nanos`, `expires_offset`, the counter's `seed`)
+holds text that is not UTF-8, the read gives rusqlite's UTF-8 error
+(`invalid utf-8 sequence of 1 bytes from index 0 at index 11`) in place of
+the type error that rusqlite's `Row::get::<Option<i64>>` gave
+(`Invalid column type Text at index: 11, name: expires_seconds`). The new
+tests try the UTF-8 cell with `integer`, `text` and `optional_text`, but not
+with `optional_integer`. Setting the wrong flag on one of four readers is an
+easy slip. The store never writes such text, so only a database changed by
+another program shows the difference: class (b).
+Test that refuses it (written and run): add to the cases of
+`row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column`
+the change `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)` with
+the detail `Invalid column type Text at index: 11, name: expires_seconds`;
+or, in `common/database/tests.rs`, assert that `not_utf8().optional_integer()`
+is `Storage { detail: "Invalid column type Text at index: 0, name: version" }`.
+
+## Round 3: wrong implementations that were caught
+
+| Variant | Test that caught it |
+| --- | --- |
+| M1 `next_value` gives the UTF-8 error whatever type is wanted (`Some(utf8) =>`, `if text` dropped) | `database::tests::given_an_unreadable_column_then_it_is_refused_with_its_type_or_its_utf8_error`, `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column` |
+| M2 `next_value` never gives the UTF-8 error (its arm removed) | the same two |
+| M3 `optional_text` asks with `next_value(false)` | `database::tests::given_an_unreadable_column_...` |
+| M4 `integer` asks with `next_value(true)` | the same two as M1 |
+| M6 `text` asks with `next_value(false)` | the same two as M1 |
+| M7 `kind_of` words `Text` as "String" | `database::tests::given_text_where_an_integer_is_wanted_then_its_type_is_text`, `row_tests::given_a_column_of_the_wrong_type_...`, `version_tests::given_a_version_other_than_1_when_opened_then_it_is_refused` |
+| M8 the condition inverted (`Some(utf8) if !text`) | the same two as M1 |
+| M9 `column` words a real as "Float" | `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column` |
+| M10 `column` words a blob as "Real" (copied arm) | the same |
+| M11 `column` words non-UTF-8 text as "Blob" | the same |
+| M12 `column`'s UTF-8 error has index 0 in place of the column's | the same |
+| M13 `column` hands over non-UTF-8 text with `utf8: None` | the same |
+| M14 `column` gives a real as `Value::Null` | the same |
+| M15 `column` gives a blob as `Value::Null` | the same |
+| M16 `column`'s UTF-8 error is `Utf8Error`'s own text, without rusqlite's " at index N" | the same |
+
+## Class (c) variants that passed
+
+None was attempted that needs intent.
+
+Not counted, because no native test can reach them (Workers only, as
+recorded in `TIDY.md`, "2026-12-31, slice DO2", for the Miniflare slice):
+`Sql::rows` in `crates/gotoes-durableobject/src/binding.rs` wraps each
+value as `read(value).map(Ok)`, so a real, a boolean or a blob refuses the
+whole query when the row is read, not when the store reaches the column as
+on the `SQLite` store. `read` itself is tested natively
+(`binding::tests::given_the_columns_the_store_writes_then_they_are_read` and
+the test after it), but the wrapping is not. Wrong implementations that
+would pass:
+
+- W1: `.map(|value| Ok(read(value).map_err(|_| Unreadable { kind: "Real", utf8: None })))`:
+  every refused value, a blob or a boolean too, is handed over and named
+  `Real` when it is read.
+- W2: `.map(|value| Ok(read(value).unwrap_or(Value::Null)))`: a real or a
+  blob is read as `NULL`, so an optional column takes it as absent and
+  nothing is refused.
+- W3 (from round 2): `Row::new(cells, Arc::from([]))`: the type error names
+  no column.
+
+## Round 2 record (at fd3227721bd9076de6ed2ca112bd2232210611d5, verdict capped)
+
+### Slice DO2: test-adversary review, round 2
 
 Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 1 reviewed
 c4f3069feb74bffdeb67eb01e434d0348740a783; its record follows this round's.
@@ -18,7 +125,7 @@ the verdict is `capped` and the three are listed under "Entries for
 TIDY.md". For each, the test suggested below was written in the scratch
 worktree and run: each passes on fd322772 and fails on its variant.
 
-## Round 1's variants, applied again
+#### Round 1's variants, applied again
 
 | Variant | Test that refuses it now |
 | --- | --- |
@@ -35,9 +142,9 @@ worktree and run: each passes on fd322772 and fails on its variant.
 | V11 `PatchedData`'s kind changed | `error::tests::given_a_patched_payload_that_is_not_json_then_its_text_kind_and_position` |
 | V12 `within` before `refuse` | `append::order_tests::given_a_batch_past_the_last_sequence_that_the_size_check_refuses_then_the_size_refusal_is_returned` |
 
-## Round 2: wrong implementations that passed
+#### Round 2: wrong implementations that passed
 
-### N2: `Columns::wrong` words a NULL column as "NULL" (b)
+##### N2: `Columns::wrong` words a NULL column as "NULL" (b)
 
 ```diff
 --- a/crates/gotoes-sqlite/src/common/database.rs
@@ -60,7 +167,7 @@ test of `common/database.rs`:
 `Columns::new(Row::new(vec![Value::Null], ["version"])).integer()` is
 `Err(Storage { detail: "Invalid column type Null at index: 0, name: version" })`.
 
-### N3: `Columns::wrong` words an integer column as "Int" (b)
+##### N3: `Columns::wrong` words an integer column as "Int" (b)
 
 ```diff
 --- a/crates/gotoes-sqlite/src/common/database.rs
@@ -79,7 +186,7 @@ difference. Test that refuses it (written and run): in the same test as
 N2, `Columns::new(Row::new(vec![Value::Integer(5)], ["version"])).text()` is
 `Err(Storage { detail: "Invalid column type Integer at index: 0, name: version" })`.
 
-### N8b: the open returns the counter's refusal before it checks the columns (b)
+##### N8b: the open returns the counter's refusal before it checks the columns (b)
 
 ```diff
 --- a/crates/gotoes-sqlite/src/common/open.rs
@@ -119,7 +226,7 @@ in `open/tests/version_tests.rs` or `open/tests.rs`: `changed(...,
 expires_offset")`, opened, is `OpenError::Storage` whose detail starts with
 `no such column: expires_offset`.
 
-## Round 2: wrong implementations that were caught
+#### Round 2: wrong implementations that were caught
 
 | Variant | Test that caught it |
 | --- | --- |
@@ -149,7 +256,7 @@ Two variants passed but are not counted, because they give the same results:
   `order_tests::given_a_batch_past_the_last_sequence_then_it_is_refused_and_nothing_is_stored`
   passes on it.
 
-## Class (c) variants that passed
+#### Class (c) variants that passed
 
 None was attempted that needs intent. As in round 1, the Workers-only code
 (the calls in `alarm/storage.rs` and `scheduled`, `run_alarm`, the store's
@@ -467,16 +574,11 @@ would refuse them.
 
 ## Entries for TIDY.md
 
-- `reviews/DO2/adversary.md`, N2, class (b): `Columns::wrong` can word a
-  NULL column as "NULL" in place of rusqlite's "Null". Test that would
-  refuse it: `Columns::new(Row::new(vec![Value::Null], ["version"])).integer()`
-  is `Storage { detail: "Invalid column type Null at index: 0, name: version" }`.
-- `reviews/DO2/adversary.md`, N3, class (b): `Columns::wrong` can word an
-  integer column as "Int" in place of "Integer". Test that would refuse it:
-  `Columns::new(Row::new(vec![Value::Integer(5)], ["version"])).text()` is
-  `Storage { detail: "Invalid column type Integer at index: 0, name: version" }`.
-- `reviews/DO2/adversary.md`, N8b, class (b): the open can return the
-  counter's refusal (no counter row with events, or another seed) before it
-  checks the tables' columns. Test that would refuse it: a database whose
-  counter row is deleted and whose events table lacks `expires_offset`,
-  opened, is refused with a detail starting `no such column: expires_offset`.
+- `reviews/DO2/adversary.md`, round 3, M5, class (b): `Columns::optional_integer`
+  can call `next_value(true)`, so that text that is not UTF-8 in an optional
+  integer column (`expires_seconds`, `expires_nanos`, `expires_offset`, the
+  counter's `seed`) gives rusqlite's UTF-8 error in place of
+  `Invalid column type Text`. Test that would refuse it: in
+  `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column`,
+  the case `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)` with the
+  detail `Invalid column type Text at index: 11, name: expires_seconds`.

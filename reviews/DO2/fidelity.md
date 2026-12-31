@@ -1,9 +1,9 @@
-Commit: fd3227721bd9076de6ed2ca112bd2232210611d5
+Commit: 704455cea19acb9c2241e2b1f98f6df06213aa85
 Verdict: pass
 
 # Fidelity review, slice DO2
 
-Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below.
+Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
 
 ## Method
 
@@ -51,6 +51,23 @@ Tests added, and what supports them:
 
 None of the Go tests in the table below lost its Rust test or had it changed, except where noted above, and every change asserts the same or more.
 
+## Since `fd322772`
+
+Method: `git diff fd322772 704455ce -- crates MAPPING.md TIDY.md` was read in full. No line holding `#[test]` or a test function was removed from any file, and no `#[path]` line changed. In a scratch worktree at `704455ce` with its own target directory, `cargo test -p gotoes-sqlite -p gotoes-durableobject -p gotoes-localstore --all-features` passed under a timeout, with 0 ignored and 0 filtered: `gotoes-sqlite` lib 269 (264 at `fd322772`, plus the 4 tests of `common/database/tests.rs` and 1 in `version_tests.rs`), contracts 10, sequences 2, public_api 2, doc tests 6; `gotoes-durableobject` lib 83 (79, plus the same 4 tests, which it compiles through its `#[path]` to `gotoes-sqlite/src/common/mod.rs`), doc tests 8; `gotoes-localstore` lib 48, doc tests 5. No file in `gotoes-memorystore`, `gotoes-localstore` or `gotoes-sqlite/tests/` changed.
+
+Changes to existing tests:
+- `row_tests.rs` `given_a_column_of_the_wrong_type_then_its_read_names_the_column`: its three cases are unchanged, and four are added (text that is not UTF-8 in `erasure`; text in `erasure` with a blob in a later column, `actor`; a blob in `actor`; text that is not UTF-8 in `owner`, read as text). Each is still an exact comparison of the `Storage` text. It asserts more.
+- `gotoes-durableobject` `store/tests.rs`: the fake `Answering` wraps each value in `Ok`, as the shared `Row` now takes cells. No assertion changed.
+
+Tests added, and what supports them:
+- The four new `row_tests` cases: the same support as the first three (rusqlite's `Row::get` text before the refactor, columns refused in the order the store reads them; Area O's "How the SQL is shared" row requires no change of behaviour). This round checked that claim by running: the test at `704455ce`, all seven cases, was added to `sql/row_tests.rs` in a scratch worktree at `2891e773` (before the move into `common/`), and passed there. So each expected text is the one the store gave before the refactor.
+- `common::database::tests::*` (4: a `NULL` where an integer or text is wanted; an integer where text is wanted; text where an integer is wanted; an unreadable real, and text that is not UTF-8 read as an integer and as text): the shared reader's texts, rusqlite's `InvalidColumnType` text naming the type, index and column, and rusqlite's UTF-8 error for text read as text. They are the texts the store gave before the refactor (the same support as above; the `Null`, `Integer` and `Text` kinds are rusqlite's `Type` names, which the `2891e773` run shows for `Text`, `Real` and `Blob`). Each comparison is exact.
+- `open::tests::version_tests::given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused`: at `6a3a6c7f` the open's `create_tables` prepared `EVENT_COLUMNS`, which fails for a missing column with `SQLite`'s `no such column` text, before `prepare` read the counter or refused "events and no sequence counter" (`open.rs:188-200`, `sql.rs` `create_tables`). The order is therefore the store's before the slice, and "no change of behaviour" keeps it. The test compares the start of the text (`no such column: expires_offset`) rather than all of it, as `SQLite` appends where in the statement the column was missing; the variant it refuses (the counter refused first, N8b) gives a different text, so the comparison is enough for what it checks. No Go test is involved.
+
+`MAPPING.md`: the `WorkersClock` row now says that natively a sleep of zero is ready at once and only a sleep above zero panics. This settles the observation of the earlier rounds: `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` now matches the row's own wording. The `EventBatch::earliest_expiry` row's change records the cold review's pass, and changes no behaviour.
+
+None of the Go tests in the table below lost its Rust test or had it changed in this round.
+
 ## Go tests and their status
 
 | Go test | Status | Rust test |
@@ -89,6 +106,6 @@ Go has no source for any of these, so each was checked against its `MAPPING.md` 
   - `open::*`: `OpenOptions` row.
   - `clock::*`: `WorkersClock`/`WorkersSleep` rows.
 
-One observation, not a finding, unchanged since the first round: `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` checks that a zero sleep is ready natively. The `WorkersClock` row still says, without exception, that natively "`sleep`'s future panics when first polled"; the code's `# Panics` says "for a duration above zero". The test is supported by the `WorkersSleep` row ("ready once its duration has passed, as `Clock::sleep` asks"), so it asserts nothing the rows do not support, and no Go test is involved. The `WorkersClock` row's wording could add "for a duration above zero" to match; that is a wording fix to the row, not a missing or weakened test, so it does not count against the verdict.
+The observation of the first two rounds, on `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` against the `WorkersClock` row's wording, is settled: at `704455ce` the row says that a sleep of zero is ready at once natively (see "Since `fd322772`").
 
 No Rust test the slice adds asserts behaviour that its rows do not support.
