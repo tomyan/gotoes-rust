@@ -2,8 +2,10 @@
 //! memory store's (Go: `memorystore/store.go`, `QueryEvents`,
 //! `GetEventBySeq`, `refuseUncommitted`, and the historical answer of
 //! `from_now.go`). The selection, the `LatestN` cut and the start reported
-//! are the shared rules of `gotoes::query_rules`, over the rows read from
-//! `SQLite`.
+//! are the shared rules of `gotoes::query_rules`, over the rows that the
+//! statements of `crate::sql` select.
+
+use std::iter;
 
 use gotoes::query_rules::{ResolvedStart, Selection};
 use gotoes::{
@@ -13,7 +15,7 @@ use gotoes::{
 use rusqlite::Connection;
 use time::OffsetDateTime;
 
-use crate::sql;
+use crate::sql::{self, Candidates, Conditions};
 use crate::stream::Started;
 use crate::{Error, QueryStream, SqliteStore};
 
@@ -91,16 +93,25 @@ impl<C: Clock> SqliteStore<C> {
             return Ok((Vec::new(), started));
         }
         refuse_uncommitted(highest, options)?;
-        let selection = selection(&connection, filters, options, now)?;
-        let resolved = resolve(&connection, &selection, highest, now)?;
+        let conditions = Conditions::new(filters, options);
+        let (selection, resolved) = resolve(&connection, &conditions, options, highest, now)?;
         let started = Started {
             after: resolved.start_after(),
             window: resolved.window(),
             time: time_of(&options.start),
         };
-        let events = match resolved.into_latest() {
-            Some(latest) => latest,
-            None => selected(&connection, &selection, options, now)?,
+        // A read of any start but `LatestN` reads from the start's lower
+        // bound: after the sequence of an `AfterSeq` start, from the
+        // boundary of a `LatestOfSchemaType` one; `None` for any other.
+        let from_start = Candidates {
+            conditions: &conditions,
+            after: started.after,
+            now,
+        };
+        let events = if let Some(latest) = resolved.into_latest() {
+            latest
+        } else {
+            selected(&connection, &from_start, &selection, options.limit)?
         };
         Ok((events, started))
     }
@@ -120,63 +131,114 @@ fn expired(event: &Event, now: OffsetDateTime) -> bool {
     event.metadata.is_expired(now)
 }
 
-/// The selection of `filters` from `options`' start, over the stored
-/// events newest first.
-pub(crate) fn selection(
+/// The selection of `conditions`' filters from `options`' start. For a
+/// `LatestOfSchemaType(t)` start it reads the boundary rows of `t`, one
+/// for each filter, newest first (`sql::boundary`); for any other it
+/// reads nothing.
+fn selection(
     connection: &Connection,
-    filters: Vec<Filter>,
+    conditions: &Conditions,
     options: &QueryOptions,
     now: OffsetDateTime,
 ) -> Result<Selection, Error> {
-    sql::newest_first(connection, |events| {
-        Selection::new(
+    let filters = conditions.filters.clone();
+    let selected = match &options.start {
+        Start::LatestOfSchemaType(schema_type) => {
+            let candidates = Candidates {
+                conditions,
+                after: None,
+                now,
+            };
+            sql::boundary(connection, &candidates, schema_type, |events| {
+                Selection::new(
+                    filters,
+                    options,
+                    now,
+                    events.map(|event| event.map_err(Failed)),
+                )
+            })?
+        }
+        _ => Selection::new(
             filters,
             options,
             now,
-            events.map(|event| event.map_err(Failed)),
-        )
-    })?
-    .map_err(|Failed(error)| error)
+            iter::empty::<Result<Event, Failed>>(),
+        ),
+    };
+    selected.map_err(|Failed(error)| error)
 }
 
-/// Where a query of `selection` starts, over the stored events newest
-/// first, when the highest sequence given is `highest`.
+/// The selection of a query of `conditions` and `options` at `now`, and
+/// where it starts, when the highest sequence given is `highest`.
 pub(crate) fn resolve(
     connection: &Connection,
-    selection: &Selection,
+    conditions: &Conditions,
+    options: &QueryOptions,
     highest: Option<Seq>,
     now: OffsetDateTime,
+) -> Result<(Selection, ResolvedStart<Event>), Error> {
+    let selection = selection(connection, conditions, options, now)?;
+    let candidates = Candidates {
+        conditions,
+        after: None,
+        now,
+    };
+    let start = resolve_start(connection, &candidates, &options.start, &selection, highest)?;
+    Ok((selection, start))
+}
+
+/// Where a query of `selection` from `start` starts, when the highest
+/// sequence given is `highest`. For a `LatestN(n)` start it reads the
+/// newest `n` rows of each filter of `candidates`, newest first
+/// (`sql::newest`); for any other it reads nothing.
+fn resolve_start(
+    connection: &Connection,
+    candidates: &Candidates<'_>,
+    start: &Start,
+    selection: &Selection,
+    highest: Option<Seq>,
 ) -> Result<ResolvedStart<Event>, Error> {
-    sql::newest_first(connection, |events| {
-        ResolvedStart::new(
+    let now = candidates.now;
+    let resolved = match start {
+        Start::LatestN(latest) => sql::newest(connection, candidates, latest.get(), |events| {
+            ResolvedStart::new(
+                selection,
+                highest,
+                now,
+                events.map(|event| event.map_err(Failed)),
+            )
+        })?,
+        _ => ResolvedStart::new(
             selection,
             highest,
             now,
-            events.map(|event| event.map_err(Failed)),
-        )
-    })?
-    .map_err(|Failed(error)| error)
+            iter::empty::<Result<Event, Failed>>(),
+        ),
+    };
+    resolved.map_err(|Failed(error)| error)
 }
 
-/// The stored events that `selection` accepts at `now`, the oldest
-/// `options.limit` of them: a historical read of any start but `LatestN`.
+/// The rows of `candidates` that `selection` accepts, the oldest `limit`
+/// of them: a historical read of any start but `LatestN`.
 fn selected(
     connection: &Connection,
+    candidates: &Candidates<'_>,
     selection: &Selection,
-    options: &QueryOptions,
-    now: OffsetDateTime,
+    limit: Option<std::num::NonZeroU32>,
 ) -> Result<Vec<Event>, Error> {
-    let limit = options.limit.map_or(usize::MAX, |limit| {
-        usize::try_from(limit.get()).unwrap_or(usize::MAX)
+    let limit = limit.map(std::num::NonZeroU32::get);
+    let now = candidates.now;
+    let taken = limit.map_or(usize::MAX, |limit| {
+        usize::try_from(limit).unwrap_or(usize::MAX)
     });
-    sql::oldest_after(connection, None, |events| {
+    sql::oldest(connection, candidates, limit, |events| {
         events
             .filter(|event| {
                 event
                     .as_ref()
                     .map_or(true, |event| selection.accepts(&event.metadata, now))
             })
-            .take(limit)
+            .take(taken)
             .collect()
     })?
 }

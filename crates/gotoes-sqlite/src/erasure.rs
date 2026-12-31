@@ -3,9 +3,11 @@
 //! `eraseExpired` and `erasable` of `memorystore/erase_expired.go`, and
 //! `ErasableBefore` and `ExpiredErasureMargin` of `internal/store`).
 //!
-//! The margin and `erasable_before` are copies of the memory store's, which
-//! are copies of `gotoes-postgres`'s (`TIDY.md`, "2026-12-05, slice M1",
-//! item 2, and "2026-12-30, slice SQ1").
+//! The margin and `erasable_before` are copies of
+//! `gotoes::expired_erasure::MARGIN` and `erasable_before`, which the
+//! memory store and `gotoes-postgres` use; this crate keeps its own until
+//! they move with the shared store crate (`TIDY.md`, "2026-12-31, slice
+//! T24", items 7 and 9).
 
 use gotoes::{EraseScope, Event, Seq};
 use rusqlite::{Connection, TransactionBehavior};
@@ -48,7 +50,7 @@ pub(crate) fn erase_expired_at(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
-    let erased: Vec<Seq> = sql::expiring(&transaction, |events| {
+    let erased: Vec<Seq> = sql::due(&transaction, before, |events| {
         events
             .filter_map(|event| match event {
                 Ok(event) => erasable(&event, before).then_some(Ok(event.metadata.seq)),

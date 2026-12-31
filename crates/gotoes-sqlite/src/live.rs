@@ -5,8 +5,9 @@
 //! where it starts are the shared rules of `gotoes::query_rules`.
 //!
 //! A live stream holds no copy of the events: it is a position, a
-//! sequence, and each poll reads the rows after it in sequence order and
-//! delivers the first its query selects. An erasure that deletes rows does
+//! sequence, and each poll reads, for each filter, the first row after it
+//! that the filter selects (`sql::oldest`), and delivers the first of them
+//! its query selects. An erasure that deletes rows does
 //! not move it. An append wakes each stream whose selection accepts an
 //! appended event; a stream registers its waker before it reads, so an
 //! append either commits before the read or wakes the stream after it. A
@@ -22,8 +23,8 @@ use gotoes::query_rules::Selection;
 use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState};
 use time::OffsetDateTime;
 
-use crate::query::{resolve, selection};
-use crate::sql;
+use crate::query::resolve;
+use crate::sql::{self, Candidates, Conditions};
 use crate::store::Shared;
 use crate::stream::Started;
 use crate::{Error, QueryStream, SqliteStore};
@@ -65,6 +66,8 @@ pub(crate) struct LiveRead<C> {
     shared: Arc<Shared<C>>,
     id: u64,
     subscription: Arc<Subscription>,
+    /// What the stream's reads select in SQL.
+    conditions: Conditions,
     /// The sequence of the last event delivered, or where the stream
     /// starts; `None` before the first event.
     position: Option<Seq>,
@@ -95,8 +98,8 @@ impl<C: Clock> SqliteStore<C> {
         lifecycle.live_refusal()?;
         let connection = shared.database();
         let highest = sql::highest(&connection)?;
-        let selection = selection(&connection, filters, options, now)?;
-        let resolved = resolve(&connection, &selection, highest, now)?;
+        let conditions = Conditions::new(filters, options);
+        let (selection, resolved) = resolve(&connection, &conditions, options, highest, now)?;
         let position = resolved.position();
         let start = resolved.start_after();
         let window = resolved.window();
@@ -115,6 +118,7 @@ impl<C: Clock> SqliteStore<C> {
             shared: Arc::clone(shared),
             id,
             subscription,
+            conditions,
             position,
             opened_at: highest,
             start,
@@ -225,19 +229,26 @@ impl<C: Clock> LiveRead<C> {
         Poll::Ready(Ok(StreamEvent { event, state }))
     }
 
-    /// The first stored event after the position that the stream selects,
-    /// read in sequence order; the first failed read ends the search.
+    /// The first stored event after the position that the stream selects:
+    /// the first row after it of each filter, and after the start, below
+    /// which the selection of an `AfterSeq` or `LatestOfSchemaType` stream
+    /// accepts nothing; the first failed read ends the search.
     fn next_selected(&self) -> Result<Option<Event>, Error> {
         let now = self.shared.clock.now();
         let selection = &self.subscription.selection;
-        sql::oldest_after(&self.shared.database(), self.position, |mut events| {
-            events
-                .find(|event| {
-                    event
-                        .as_ref()
-                        .map_or(true, |event| selection.accepts(&event.metadata, now))
-                })
-                .transpose()
+        let candidates = Candidates {
+            conditions: &self.conditions,
+            after: self.position.max(self.start),
+            now,
+        };
+        let accepted = |event: &Result<Event, Error>| {
+            event
+                .as_ref()
+                .map_or(true, |event| selection.accepts(&event.metadata, now))
+        };
+        let database = self.shared.database();
+        sql::oldest(&database, &candidates, Some(1), |mut events| {
+            events.find(accepted).transpose()
         })?
     }
 }

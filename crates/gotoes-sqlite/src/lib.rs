@@ -7,8 +7,9 @@
 //! historical and live queries with filters and start positions, as a
 //! [`QueryStream`]; reads by sequence; the snapshot append; and erasure of
 //! one aggregate. The selection of a query's events and where it starts
-//! are the rules of `gotoes::query_rules`, which the memory store shares,
-//! applied to the rows read from `SQLite`. Sequences come from a one-row
+//! are the rules of `gotoes::query_rules`, which the memory store shares:
+//! each read's statements select its rows with the same rules written in
+//! SQL, over indexes, and the rules are applied again to the rows read. Sequences come from a one-row
 //! counter moved in each append's transaction, so they are given in order
 //! with no gap and never again; [`OpenOptions::seeded_after`] starts them
 //! above 0, for a fork of a document (founder decision 97). Live queries
@@ -82,6 +83,8 @@ mod limit_tests;
 mod live;
 mod open;
 mod query;
+#[cfg(test)]
+mod reads_tests;
 mod sql;
 #[cfg(test)]
 mod storage_tests;

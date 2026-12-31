@@ -15,7 +15,7 @@ use gotoes::{
 };
 use time::macros::datetime;
 
-use crate::sql;
+use crate::sql::{self, Candidates, Conditions};
 use crate::{Error, QueryStream, SqliteStore};
 
 #[cfg(test)]
@@ -167,8 +167,14 @@ impl<C: Clock> SqliteStore<C> {
     /// The visible events `filters` accept, copied. Go: `snapshotOf`.
     fn snapshot(&self, filters: Vec<Filter>) -> Result<Vec<Event>, Error> {
         let now = self.now();
+        let conditions = Conditions::from(filters.clone());
         let selection = Selection::from(filters);
-        sql::oldest_after(&self.database(), None, |events| {
+        let candidates = Candidates {
+            conditions: &conditions,
+            after: None,
+            now,
+        };
+        sql::oldest(&self.database(), &candidates, None, |events| {
             events
                 .filter(|event| {
                     event
