@@ -1,5 +1,55 @@
-Commit: 33c625f279b423a03ab5bf7d397a3c2de37295a5
+Commit: 1110a0cb61131ac5e434246d7b9b186da71e851f
 Verdict: capped
+
+## Confirmation at `1110a0c`
+
+This is the round-2 result confirmed at `1110a0c`; it is not a third round.
+Between `33c625f` and `1110a0c` no code or test changed. Outside `reviews/`
+the changes are `TIDY.md` (V9 and V8b entered as "2026-12-31, slice DO1"
+item 12), `FACTORY.md`, and `scripts/check`'s `wasm_lints`, which now fails
+hard when `mktemp` fails, when it returns an empty or missing directory, or
+when writing the configuration fails (`cat clippy.toml && cat <<TOML`, in
+place of `;`).
+
+I worked in a scratch worktree at `1110a0c` with its own `CARGO_TARGET_DIR`
+and `CARGO_BUILD_JOBS=4`, one run at a time, under a timeout. The "wasm
+build" and "wasm lints" stages were run as copied verbatim from
+`1110a0c`'s `scripts/check` (its `stage` function and the lines from
+`stage "wasm build"` to `stage "wasm lints"`). Both pass at the commit.
+
+| Variant | wasm build | wasm lints | tests (nextest) | Result |
+|---|---|---|---|---|
+| V8 | ok | refused: `std::time::Instant::now` at `clock.rs:85:9` | not needed | refused |
+| V8d | ok | refused: same, `clock.rs:85:9` | not needed | refused |
+| V8c | ok | refused: same, `clock.rs:85:37` (the function pointer) | not needed | refused |
+| V8b | ok | ok | 3411 of 3411 passed | passes, class (a) |
+| V9 | ok | ok | 3411 of 3411 passed (`Cargo.lock` loses one line) | passes, class (a) |
+
+### The set-up change opens no way past the stage
+
+Each of these was run with V8 applied; each failed the stage:
+
+- `clippy.toml` with no final newline: the concatenation joins its last line
+  and `disallowed-methods = [`; clippy stops with "error reading Clippy's
+  configuration file: expected newline". Failed.
+- `disallowed-methods = []` added to the workspace `clippy.toml`: "duplicate
+  key `disallowed-methods`". Failed.
+- `clippy.toml` deleted: `cat` fails and the new `&&` and `if !` return 1
+  before clippy runs. Failed (before the change, the stage would have run
+  with only the two entries, and still refused V8).
+- An empty `crates/gotoes/clippy.toml`: `CLIPPY_CONF_DIR` wins over the
+  crate directory, and V8 was still refused (`disallowed method
+  std::time::Instant::now`).
+- `mktemp` failing (`TMPDIR` set to a missing directory, unmodified tree):
+  the stage failed, exit 1.
+
+The change only turns set-up failures, which before could reach clippy with
+a partial configuration, into stage failures. It adds no path on which the
+stage passes and did not before.
+
+The round-2 report follows, unchanged except where `TIDY.md` now holds V8b
+(item 12).
+
 
 # Test adversary, slice DO1, round 2 (the last)
 
@@ -172,14 +222,14 @@ round two, so the verdict is `capped`.
 ## Entries for TIDY.md
 
 1. `reviews/DO1/adversary.md`, V9 (time's `wasm-bindgen` feature removed),
-   class (a); already `TIDY.md` "2026-12-31, slice DO1" item 9. Test that
+   class (a); `TIDY.md` "2026-12-31, slice DO1" items 9 and 12. Test that
    would refuse it: a test run on wasm32-unknown-unknown
    (`wasm-bindgen-test` under Node.js; a new dependency, decision 22) that
    reads `SystemClock.now()` and `SystemClock.instant()` (the second
    reading also refuses V16).
 2. `reviews/DO1/adversary.md`, V8b (`lib.rs` re-exports
    `std::time::Instant` while `clock.rs` keeps `web_time::Instant`), class
-   (a); not yet in `TIDY.md`. `gotoes::Instant` is then not the type
+   (a); `TIDY.md` "2026-12-31, slice DO1" item 12. `gotoes::Instant` is then not the type
    `Clock::instant` returns on the target, so applications that name it
    fail to compile there. Test that would refuse it: code built for
    wasm32-unknown-unknown that names `gotoes::Instant` as a clock reading

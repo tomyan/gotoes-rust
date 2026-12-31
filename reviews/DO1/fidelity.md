@@ -1,12 +1,37 @@
-Commit: 06add3608da7ef659f808631bac047cd97cac290
+Commit: 1110a0cb61131ac5e434246d7b9b186da71e851f
 Verdict: pass
 
-# Fidelity review, slice DO1 (second confirm pass)
+# Fidelity review, slice DO1 (third confirm pass)
 
-Base 51cd00f, head 06add36. Go reference /home/user/gotoes at 8fb72a1. I read the
-code only; I ran no tests and built nothing.
+Base 51cd00f, head 1110a0c. Go reference /home/user/gotoes at 8fb72a1. I read the
+code only. I ran no tests and built nothing.
 
-## Changes since the previous confirm pass (255feb0)
+## Changes since the previous confirm pass (06add36)
+
+`git diff --stat 06add36 1110a0c` touches only `FACTORY.md`, `scripts/check`,
+`reviews/DO1/cold.md` and `reviews/DO1/fidelity.md`. No code, test, test helper,
+manifest, lock file, `MAPPING.md` or `TIDY.md` changed. `git diff 51cd00f <head>`,
+leaving out `reviews/`, `FACTORY.md`, `TIDY.md` and `scripts/check`, has the same
+SHA-1 at 06add36 and at 1110a0c (`4efa612b29525af801bf716112e2f0c0f38fd5ac`). It is
+also the same SHA-1 recorded at 255feb0.
+
+What changed:
+
+- `scripts/check`, `wasm_lints`: the stage now fails if `mktemp -d` fails or
+  returns something that is not a directory, or if the configuration cannot be
+  written. When the write fails, the stage removes the temporary directory first.
+  The header comment now says "built and linted". This makes the stage stricter.
+  It removes, skips or loosens no test stage and changes no test.
+- `FACTORY.md`: the level table says "built and linted for wasm32". The toolchain
+  and measurement sentences move from the wasm lints entry to the wasm build
+  entry. A sentence about removing the temporary directory is added. These are
+  documentation changes only.
+
+The conclusions below hold for the slice diff `51cd00f..1110a0c`. The earlier
+report follows, unchanged apart from its header. Where it names 255feb0 or 06add36,
+the test and helper content is identical at 1110a0c.
+
+## Changes in the second confirm pass (255feb0 to 06add36)
 
 `git diff --stat 255feb0 06add36` touches only `scripts/check`, `FACTORY.md`,
 `TIDY.md`, `reviews/DO1/adversary.md`, `reviews/DO1/cold.md` and
