@@ -6,26 +6,20 @@
 //! `store.RunExpiredErasure` (`internal/store/erase_expired.go`) at commit
 //! d9c89c7.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gotoes::Clock;
+use gotoes::expired_erasure::INTERVAL;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use super::Store;
-use crate::erasure::expiry::EXPIRED_ERASURE_INTERVAL;
 use crate::health::inputs::ProblemKind;
 use crate::reader_problem::{FailedAttempt, ReaderProblem, Retry};
 use crate::ticker::next_tick;
 use crate::{
     ConnectionSource, ErasureOverdue, ErasureReport, Next, ReaderFailureCause, ReaderStep,
 };
-
-/// The time from `start` to the first run and between runs, one minute,
-/// as the waits on the clock take it.
-fn interval() -> Duration {
-    EXPIRED_ERASURE_INTERVAL.unsigned_abs()
-}
 
 /// The erasure problem, and the overdue age its last failed run measured,
 /// which the next failed run carries as its `previous`. Go:
@@ -42,7 +36,7 @@ where
     C: Clock + Clone + 'static,
 {
     /// Spawns, on `runtime`, the task that makes a run every
-    /// [`EXPIRED_ERASURE_INTERVAL`], the first one interval after it is
+    /// [`INTERVAL`], the first one interval after it is
     /// spawned, until it is dropped, which drops a run in progress. Go:
     /// `eraseExpiredLoop` under `begin`.
     pub(super) fn spawn_erasure(&self, runtime: &Handle) -> JoinHandle<()> {
@@ -62,7 +56,7 @@ where
         let mut problem = ErasureProblem::default();
         let mut tick = started;
         loop {
-            let (wait, next) = next_tick(tick, clock.instant(), interval());
+            let (wait, next) = next_tick(tick, clock.instant(), INTERVAL);
             tick = next;
             if !wait.is_zero() {
                 clock.sleep(wait).await;
@@ -104,7 +98,7 @@ impl<S: ConnectionSource + 'static, C: Clock> Store<S, C> {
                 overdue,
                 previous: problem.last_overdue,
             }),
-            retry: Retry::Then(Next::RetryIn(interval())),
+            retry: Retry::Then(Next::RetryIn(INTERVAL)),
         };
         let report = problem.problem.record(attempt, self.timestamp(), false);
         problem.last_overdue = Some(overdue);

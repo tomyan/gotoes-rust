@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use gotoes::expired_erasure::erasable_before;
 use gotoes::{Clock, EraseScope, Seq};
 use time::OffsetDateTime;
 use tokio_postgres::Client;
@@ -21,7 +22,6 @@ use crate::erasure::aggregate::erase_aggregate_statement;
 use crate::erasure::expired::{
     ERASURE_BATCH_SIZE, erase_expired_statement, erasure_overdue_statement,
 };
-use crate::erasure::expiry::erasable_before;
 use crate::error::erase::EraseFailure;
 use crate::error::primary::Purpose;
 use crate::event_row::PgTimestamp;

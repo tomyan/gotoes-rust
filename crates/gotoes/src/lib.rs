@@ -95,5 +95,7 @@ pub use seq_ref::{
     random_seq_ref_marker, seq_refs_as_written,
 };
 pub use start_window::{StartWindow, WindowEnd};
-pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, query_rules};
+pub use store::{
+    ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, expired_erasure, query_rules,
+};
 pub use stream_state::{StreamEvent, StreamPosition, StreamState};

@@ -133,6 +133,25 @@ impl EventMetadata {
             .and_then(|erasure| erasure.expires_at)
             .is_some_and(|expires_at| expires_at <= now)
     }
+
+    /// Whether the erasure of expired events run at `now` removes the
+    /// event: its erasure has an expiry before
+    /// [`expired_erasure::erasable_before`]`(now)`. `false` with no erasure,
+    /// or with an erasure that has no time. An erasable event is also
+    /// expired ([`is_expired`](Self::is_expired)); one expired by less than
+    /// [`expired_erasure::MARGIN`] is not erasable. Go: `memorystore`'s
+    /// `erasable`.
+    ///
+    /// [`expired_erasure::erasable_before`]: crate::expired_erasure::erasable_before
+    /// [`expired_erasure::MARGIN`]: crate::expired_erasure::MARGIN
+    #[must_use]
+    pub fn is_erasable(&self, now: OffsetDateTime) -> bool {
+        let before = crate::expired_erasure::erasable_before(now);
+        self.erasure
+            .as_ref()
+            .and_then(|erasure| erasure.expires_at)
+            .is_some_and(|expires_at| expires_at < before)
+    }
 }
 
 /// The principal responsible for creating an event and, optionally, the

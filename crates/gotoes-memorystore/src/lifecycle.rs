@@ -6,9 +6,10 @@
 
 use std::fmt;
 use std::sync::Weak;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gotoes::Clock;
+use gotoes::expired_erasure::INTERVAL;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -17,10 +18,6 @@ use crate::{Error, MemoryStore};
 
 #[cfg(test)]
 mod tests;
-
-/// How long the erasure loop waits before each run, the first included.
-/// Go: `store.ExpiredErasureInterval`, which its comment says was chosen.
-const EXPIRED_ERASURE_INTERVAL: Duration = Duration::from_mins(1);
 
 /// Whether the store serves live queries, and its erasure loop. Go:
 /// `store.Lifecycle` and `expiredErasure`.
@@ -126,8 +123,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
         }
         let runtime = Handle::try_current().map_err(|_| StartError::NoRuntime)?;
         let clock = &self.shared().clock;
-        let first_due = clock.instant() + EXPIRED_ERASURE_INTERVAL;
-        let first_wait = clock.sleep(EXPIRED_ERASURE_INTERVAL);
+        let first_due = clock.instant() + INTERVAL;
+        let first_wait = clock.sleep(INTERVAL);
         let shared = std::sync::Arc::downgrade(self.shared());
         let erasure = erase_expired_every_interval(shared, first_due, first_wait);
         lifecycle.erasure = Some(runtime.spawn(erasure));
@@ -190,10 +187,9 @@ async fn erase_expired_every_interval<C: Clock>(
 /// whole interval after `due`, or, when that has passed, the last whole
 /// interval at or before `now`, which is then run at once.
 fn next_due(due: Instant, now: Instant) -> Instant {
-    let passed =
-        now.saturating_duration_since(due).as_nanos() / EXPIRED_ERASURE_INTERVAL.as_nanos();
+    let passed = now.saturating_duration_since(due).as_nanos() / INTERVAL.as_nanos();
     let passed = u32::try_from(passed.max(1)).unwrap_or(u32::MAX);
-    due + EXPIRED_ERASURE_INTERVAL.saturating_mul(passed)
+    due + INTERVAL.saturating_mul(passed)
 }
 
 /// One run of the erasure, if the store is still started; whether it was.

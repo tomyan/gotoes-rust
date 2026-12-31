@@ -13,7 +13,9 @@ use gotoes::{
 };
 use time::macros::datetime;
 
-use super::{EXPIRED_ERASURE_INTERVAL, next_due};
+use gotoes::expired_erasure::INTERVAL as EXPIRED_ERASURE_INTERVAL;
+
+use super::next_due;
 use crate::fixture_tests::{
     Now, live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
 };

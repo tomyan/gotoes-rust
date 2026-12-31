@@ -3,9 +3,9 @@
 use std::fmt;
 
 use gotoes::Seq;
+use gotoes::expired_erasure::erasable_before;
 use time::OffsetDateTime;
 
-use super::expiry::erasable_before;
 use crate::TableName;
 use crate::bound_statement::{BoundStatement, Parameter};
 
@@ -38,7 +38,7 @@ impl std::error::Error for BatchSizeBelowOne {}
 /// refused and there is no statement. The statement of Go's
 /// `EraseExpiredEvents`, which reads the clock itself.
 ///
-/// [`erasable_before`]: super::expiry::erasable_before
+/// [`erasable_before`]: gotoes::expired_erasure::erasable_before
 pub(crate) fn erase_expired_statement(
     table_name: &TableName,
     now: OffsetDateTime,
@@ -66,7 +66,7 @@ pub(crate) fn erase_expired_statement(
 /// holding `NULL` when no row is due. Parameters: `$1` that instant, `$2`
 /// `bound`. The statement of Go's `erasureOverdue`.
 ///
-/// [`erasable_before`]: super::expiry::erasable_before
+/// [`erasable_before`]: gotoes::expired_erasure::erasable_before
 pub(crate) fn erasure_overdue_statement(
     table_name: &TableName,
     now: OffsetDateTime,

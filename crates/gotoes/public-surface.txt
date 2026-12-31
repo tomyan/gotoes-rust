@@ -328,6 +328,8 @@ src/event.rs: pub origin: Origin,
 src/event.rs: impl EventMetadata {
 src/event.rs: #[must_use]
 src/event.rs: pub fn is_expired(&self, now: OffsetDateTime) -> bool {
+src/event.rs: #[must_use]
+src/event.rs: pub fn is_erasable(&self, now: OffsetDateTime) -> bool {
 src/event.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 src/event.rs: #[serde(remote = "Self")]
 src/event.rs: pub struct Origin {
@@ -517,7 +519,9 @@ src/lib.rs: SeqRefMarker, SeqRefMarkers, find_seq_ref_markers, patch_seq_ref_mar
 src/lib.rs: random_seq_ref_marker, seq_refs_as_written,
 src/lib.rs: };
 src/lib.rs: pub use start_window::{StartWindow, WindowEnd};
-src/lib.rs: pub use store::{ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, query_rules};
+src/lib.rs: pub use store::{
+src/lib.rs: ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, expired_erasure, query_rules,
+src/lib.rs: };
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
@@ -878,6 +882,10 @@ src/start_window.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/start_window.rs: pub struct WindowEnd {
 src/start_window.rs: pub seq: Seq,
 src/start_window.rs: pub created: OffsetDateTime,
+src/store/expired_erasure.rs: pub const MARGIN: Duration = Duration::from_mins(5);
+src/store/expired_erasure.rs: pub const INTERVAL: Duration = Duration::from_mins(1);
+src/store/expired_erasure.rs: #[must_use]
+src/store/expired_erasure.rs: pub fn erasable_before(now: OffsetDateTime) -> OffsetDateTime {
 src/store/query_rules/start.rs: #[derive(Debug, Clone)]
 src/store/query_rules/start.rs: pub struct ResolvedStart<E> {
 src/store/query_rules/start.rs: impl<E: AsRef<EventMetadata>> ResolvedStart<E> {
@@ -927,6 +935,7 @@ src/store/snapshot_error.rs: where
 src/store/snapshot_error.rs: S: StoreError,
 src/store/snapshot_error.rs: B: std::error::Error,
 src/store/snapshot_error.rs: {
+src/store.rs: pub mod expired_erasure;
 src/store.rs: pub mod query_rules;
 src/store.rs: pub use snapshot_error::SnapshotError;
 src/store.rs: pub trait EventStore: Send + Sync {

@@ -1,6 +1,7 @@
 //! The erasure statements and rules against `golden/postgres_erasure.json`:
 //! every case the Go generator recorded, compared byte for byte.
 
+use gotoes::expired_erasure::{INTERVAL, MARGIN, erasable_before};
 use gotoes::{EraseScope, Seq};
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -8,7 +9,6 @@ use time::format_description::well_known::Rfc3339;
 
 use super::aggregate::erase_aggregate_statement;
 use super::expired::{ERASURE_BATCH_SIZE, erase_expired_statement, erasure_overdue_statement};
-use super::expiry::{EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_MARGIN, erasable_before};
 use crate::bound_statement::tests::{GOLDEN, Sent, accepted_table, sent};
 use crate::fixture_tests::seq;
 
@@ -95,11 +95,11 @@ fn given_gos_constants_then_the_interval_margin_and_batch_size_are_the_same() {
     let constants = golden().constants;
 
     assert_eq!(
-        EXPIRED_ERASURE_INTERVAL.whole_nanoseconds(),
+        i128::try_from(INTERVAL.as_nanos()).expect("in range"),
         constants.expired_erasure_interval_nanos
     );
     assert_eq!(
-        EXPIRED_ERASURE_MARGIN.whole_nanoseconds(),
+        i128::try_from(MARGIN.as_nanos()).expect("in range"),
         constants.expired_erasure_margin_nanos
     );
     assert_eq!(ERASURE_BATCH_SIZE, constants.erasure_batch_size);
