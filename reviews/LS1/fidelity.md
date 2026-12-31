@@ -1,11 +1,117 @@
-Commit: 6eef7d0d1140a5df2e4ca4b05b7ff7f8efa69a00
-Verdict: fail
+Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Verdict: pass
 
 # Slice LS1: fidelity review
 
+## Confirm pass, at c6aaec6
+
+This pass reviews the changes in `git diff 6eef7d0 c6aaec6`, described in
+`TIDY.md` "2026-12-31, slice LS1" item 10. Go reference `gotoes` at 8fb72a1.
+
+### Method
+
+- I read the full diff of `crates/` and `MAPPING.md`.
+- I ran `cargo test -p gotoes-memorystore -p gotoes-sqlite -p gotoes-localstore`
+  at c6aaec6 in a scratch worktree with its own target directory, with
+  CARGO_BUILD_JOBS=4. Every target passed: localstore 47 (43 before),
+  memorystore 174 + 10 contracts + 1 public API, sqlite 252 + 10 contracts +
+  2 public API + 2 sequences, and the doctests.
+
+### Findings
+
+1. **First-pass finding 5 is closed.** Each of the five tests of Go's
+   `internal/store/lifecycle_test.go` is now named by the
+   `gotoes-localstore` tests that cover it, and the parts with no Rust form
+   have a row in `MAPPING.md` Area L (`lifecycle_test.go`, `internal/store`,
+   5): `Close`'s error, a second `Untrack`, and `Startable`.
+   - `TestLifecycle_GivenANewLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsNotStarted`
+     is covered by `lifecycle/tests.rs`
+     `given_each_phase_then_a_live_query_is_refused_unless_started`, which
+     names it.
+   - `TestLifecycle_GivenAClosedLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsClosedAndNotClosedByClose`
+     is covered by the same test, which names it. Go's check that `Close`
+     does not close the refused stream is recorded as having no Rust form,
+     because a refused live query never registers. The row describes this
+     ("refused (`ensure_live`, before a stream registers)").
+   - `TestLifecycle_GivenTrackedStreams_WhenClosed_ThenEachIsClosedOnceAndTheFirstErrorIsReturned`
+     is covered by the new `live/tests.rs`
+     `given_waiting_streams_when_closed_twice_then_each_is_woken_once`, which
+     names it. Two streams, `close_all` twice, each woken exactly once:
+     this checks that each stream is closed once and that a second close
+     does nothing. The first error has no Rust form (row).
+   - `TestLifecycle_GivenAnUntrackedStream_WhenClosed_ThenItIsNotClosed` is
+     covered by `live/tests.rs`
+     `given_a_live_stream_when_it_is_dropped_then_its_registration_is_removed`,
+     which names it, and by
+     `given_registrations_when_each_is_dropped_then_only_its_own_is_removed`.
+     A dropped registration is no longer in the set that `close_all`
+     closes. The second `Untrack` has no Rust form (row).
+   - `TestLifecycle_GivenAStartedLifecycle_WhenStartedAgain_ThenTheErrorNamesTheState`
+     is covered by `lifecycle/tests.rs`
+     `given_a_started_and_then_a_closed_lifecycle_when_started_again_then_the_state_is_named`,
+     which names it: `AlreadyStarted`, and the phase stays `Started`, which
+     `ensure_live` accepts. The "already started" text is checked by
+     `error/tests.rs` and by each store's lifecycle tests. `Startable` has
+     no Rust form (row: only Go's PostgreSQL store calls it).
+
+2. **No test or assertion was lost since 6eef7d0.**
+   - The memory-store and sqlite unit-test counts are unchanged (174, 252).
+   - The only change to a store test file is in
+     `append/random_seq_ref_tests.rs`, which now builds its store with the
+     fixture's `store_with_markers`. Both fixtures give the same store as
+     before: system clock, the given marker source, and in sqlite an empty
+     database in memory. `OpenOptions::new()` without `.clock` is the
+     system clock, as the return type `Store` (= `SqliteStore<SystemClock>`)
+     confirms.
+   - The only existing localstore test that changed,
+     `given_waiting_streams_when_events_are_appended_then_only_those_that_select_one_are_woken`,
+     gained a third stream and an assertion and lost none.
+
+3. **The four new localstore tests for adversary survivors S1 to S4 check
+   behaviour that Go or a recorded Rust choice supports.**
+   - `given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once`:
+     Go's `time.Ticker` drops missed ticks. This matches the M2 schedule row
+     and the moved `next_due` test.
+   - `given_waiting_streams_when_closed_twice_then_each_is_woken_once`: see
+     finding 1.
+   - `given_a_waiting_stream_when_all_are_closed_then_it_is_closed_before_it_is_woken`:
+     Go's `Lifecycle.Close` closes each stream before its reader wakes.
+   - `given_a_closed_stream_when_polled_then_the_poll_s_waker_is_kept`:
+     no Go test supports this. It checks a Rust detail of polling, that the
+     waker is kept before the closed check so that a close cannot be
+     missed. It supports the wake-up the `MAPPING.md` live-stream rows
+     describe, and it adds no behaviour that a caller can see. Not
+     blocking.
+
+4. **Go test names.** Every ported test in the shared store files still
+   names its Go test, and so do the localstore tests that cover
+   `lifecycle_test.go`. The other new localstore tests are not ports. Each
+   cites the Go behaviour it relies on, or says that it is a Rust detail.
+
+### Status of the five tests of `internal/store/lifecycle_test.go` at c6aaec6
+
+| Go test | Status | Rust test |
+|---|---|---|
+| TestLifecycle_GivenANewLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsNotStarted | ported | localstore `given_each_phase_then_a_live_query_is_refused_unless_started` |
+| TestLifecycle_GivenAClosedLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsClosedAndNotClosedByClose | ported; "not closed by Close" not applicable (MAPPING.md Area L `lifecycle_test.go` row: a refused stream never registers) | localstore `given_each_phase_then_a_live_query_is_refused_unless_started`, `given_a_new_lifecycle_when_closed_twice_then_it_is_closed` |
+| TestLifecycle_GivenTrackedStreams_WhenClosed_ThenEachIsClosedOnceAndTheFirstErrorIsReturned | ported; the error not applicable (same row) | localstore `given_waiting_streams_when_closed_twice_then_each_is_woken_once` |
+| TestLifecycle_GivenAnUntrackedStream_WhenClosed_ThenItIsNotClosed | ported; the second `Untrack` not applicable (same row) | localstore `given_a_live_stream_when_it_is_dropped_then_its_registration_is_removed`, `given_registrations_when_each_is_dropped_then_only_its_own_is_removed` |
+| TestLifecycle_GivenAStartedLifecycle_WhenStartedAgain_ThenTheErrorNamesTheState | ported; `Startable` not applicable (same row) | localstore `given_a_started_and_then_a_closed_lifecycle_when_started_again_then_the_state_is_named`, `given_each_refused_start_then_its_text_is_the_stores_without_its_name` |
+
+The other Go tests in the first pass's table are unchanged in status: each
+is ported on both stores or not applicable by a `MAPPING.md` row.
+
+### Verdict
+
+Pass. Nothing is missing or weakened. First-pass finding 5 is closed, and
+findings 1 to 4 and 6 of the first pass still hold at c6aaec6.
+
+
+## First pass, at 6eef7d0 (verdict: fail)
+
 Base cd6d916, reviewed commit 6eef7d0, Go reference `gotoes` at 8fb72a1.
 
-## Method
+### Method
 
 - I listed every unit test of `gotoes-memorystore` and `gotoes-sqlite` at
   cd6d916 and at 6eef7d0 with `cargo test --lib -- --list`, each in a
@@ -28,7 +134,7 @@ Base cd6d916, reviewed commit 6eef7d0, Go reference `gotoes` at 8fb72a1.
   memorystore 174 + 10 contracts + 1 public API, sqlite 252 + 10 contracts +
   2 public API + 2 sequences, and the doctests.
 
-## Test counts
+### Test counts
 
 | crate | cd6d916 | 6eef7d0 | removed | added |
 |---|---|---|---|---|
@@ -40,7 +146,7 @@ In each store, two of the four removals are renames. The other two moved to
 `gotoes-localstore` (finding 2). Each store's list differs from its old list
 by exactly these six names, and no other test was lost.
 
-## Findings
+### Findings
 
 1. **No Go-derived store test or assertion was lost by LS1.** The three
    `gotoes-sqlite` copies that were removed had the same test names and
@@ -144,7 +250,7 @@ by exactly these six names, and no other test was lost.
 
    None of them is new behaviour. This finding does not block.
 
-## Go tests and their status at 6eef7d0
+### Go tests and their status at 6eef7d0
 
 "both stores" means the test is in a memory-store file that `gotoes-sqlite`
 also compiles with `#[path]`.
@@ -186,7 +292,7 @@ also compiles with `#[path]`.
 | internal/store/lifecycle_test.go TestLifecycle_GivenAnUntrackedStream_WhenClosed_ThenItIsNotClosed | behaviour covered, Go test not named; "Untrack twice" has no row (finding 5) | localstore `given_registrations_when_each_is_dropped_then_only_its_own_is_removed`, `given_a_live_stream_when_it_is_dropped_then_its_registration_is_removed` |
 | internal/store/lifecycle_test.go TestLifecycle_GivenAStartedLifecycle_WhenStartedAgain_ThenTheErrorNamesTheState | behaviour covered, Go test not named; `Startable` has no row (finding 5) | localstore `given_a_started_and_then_a_closed_lifecycle_when_started_again_then_the_state_is_named`, `given_each_refused_start_then_its_text_is_the_stores_without_its_name`; the stores' `given_each_state_when_started_or_closed_then_go_s_transitions_hold` |
 
-## What the verdict rests on
+### What the verdict rests on
 
 LS1 itself lost no test and no assertion in either store, and its moves are
 faithful (findings 1 to 3). The verdict is `fail` only because of finding 5.

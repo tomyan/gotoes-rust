@@ -1,7 +1,104 @@
-Commit: 6eef7d0d1140a5df2e4ca4b05b7ff7f8efa69a00
-Verdict: fail
+Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Verdict: pass
 
-# Test-adversary review of slice LS1, round 1
+# Test-adversary review of slice LS1
+
+# Round 2, at c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec (verdict: pass)
+
+Fixes reviewed: `git diff 6eef7d0 c6aaec6`. The library code is unchanged
+but for a doc comment on `EraseExpired::erase_expired`; the change is new
+tests in `gotoes-localstore` and a test fixture (`store_with_markers`) in
+both stores. Each attempt was built in a scratch worktree with its own
+`CARGO_TARGET_DIR` and run with
+`cargo nextest run -p gotoes-localstore -p gotoes-memorystore -p gotoes-sqlite -p gotoes-testkit --all-targets --no-fail-fast`
+(833 tests; all pass on the unchanged commit).
+
+## Round-1 survivors, re-run against the new tests
+
+Each round-1 diff (below, under Round 1) was applied unchanged.
+
+| Survivor | Now refused by |
+|---|---|
+| S1 (a): `Subscribers::wake` returns after the first wake | `live::tests::given_waiting_streams_when_events_are_appended_then_only_those_that_select_one_are_woken`. Two of its three streams select the append, so whatever order the map gives, one of them goes unwoken and the test fails every run. |
+| S2 (b): `close_all` wakes before it marks closed | `live::tests::given_a_waiting_stream_when_all_are_closed_then_it_is_closed_before_it_is_woken`. Deterministic: the waker reads the closed flag when it is woken. |
+| S3 (b): `wait_with` after the closed check | `live::tests::given_a_closed_stream_when_polled_then_the_poll_s_waker_is_kept` |
+| S4 (b): next due time computed before the run | `lifecycle::tests::given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once` |
+| S4's other form, `due += INTERVAL` | the same test (sleeps `[INTERVAL, 0, 0, 0, INTERVAL / 2]`) |
+| C1 (c): `close` drops the loop's handle without aborting | still passes, as expected; class (c), see below |
+
+## New attempts
+
+### N1 (c): the waker is woken while its lock is held
+
+```diff
+--- a/crates/gotoes-localstore/src/live.rs
++++ b/crates/gotoes-localstore/src/live.rs
+     fn wake(&self) {
+-        let waker = lock(&self.waker).take();
+-        if let Some(waker) = waker {
++        if let Some(waker) = lock(&self.waker).take() {
+             waker.wake();
+         }
+```
+
+Every test passes. In edition 2024 the guard made in the `if let`
+condition lives through the body, so `Waker::wake` runs under the
+registration's waker lock. The only waker that sees a difference is one
+whose `wake` polls the same stream on the same thread before it returns.
+That poll's `wait_with` then deadlocks on the lock it already holds.
+Neither store supports such a waker even without the change: both call
+`Subscribers::wake` while holding the lock the read takes (the memory
+store's state write lock, the SQLite store's connection), so a waker of
+that kind already deadlocks on the first append. The difference shows
+only for a close, and only with a waker that neither store can serve, so
+I class it (c): no executor in realistic use wakes like that, and the
+behaviour is otherwise the same. A test that would refuse it: in
+`live/tests.rs`, a waker whose `wake` calls
+`registration.wait_with(..)` (as an inline poll would), then
+`close_all`, run under a deadline.
+
+### N2 (c): the SQLite live read's lower bound `or` in place of `max`
+
+```diff
+--- a/crates/gotoes-sqlite/src/live.rs
++++ b/crates/gotoes-sqlite/src/live.rs
+-            after: after.max(self.start),
++            after: after.or(self.start),
+```
+
+Every test passes, and the two are equivalent. `ResolvedStart::position`
+is `None` unless the start is `Now` or `LatestN`, and for those two it
+equals `start_after`. Once the stream has delivered an event, its
+position is at or above the start. So `after` is never `Some` and below
+`start`, and the bound is the same either way. The selection also
+refuses every event up to the start.
+
+### Read and judged covered or equivalent without a run
+
+- `wait_with` always replacing the waker, without `clone_from`: equivalent.
+- `wake` selecting at the event's own time rather than `now`: equivalent,
+  because an appended event's time is the append's `now`.
+- `run_if_started` testing `!= Closed` for `== Started`: equivalent,
+  because the loop exists only after `start`.
+- The memory store waking from one event before the batch: an extra wake,
+  which a poll answers with `Pending`. Not wrong.
+- Spawning on `tokio::spawn` for `runtime.spawn`: equivalent.
+
+## Class (c) variants that passed (both rounds)
+
+- C1 (round 1): `Lifecycle::close` drops the loop's handle without
+  aborting it. No run follows the close; the task lives up to one
+  interval longer. A test that would refuse it: after `close`, the
+  runtime's `metrics().num_alive_tasks()` reaches 0 within the deadline
+  without the clock moving.
+- N1: the waker is woken under its lock. Only an inline-polling waker
+  sees it, and neither store can serve one. A test that would refuse it
+  is given above.
+- N2: SQLite's `after.or(self.start)` is equivalent to the `max`.
+
+No class (a) or (b) variant survives round 2.
+
+# Round 1, at 6eef7d0d1140a5df2e4ca4b05b7ff7f8efa69a00 (verdict: fail)
 
 Base cd6d916. Each attempt was built in a scratch worktree with its own
 `CARGO_TARGET_DIR` and run with
@@ -12,9 +109,9 @@ Classes: (a) a wrong behaviour a caller could see; (b) wrong only at an
 edge (overflow, panic, a race window, a stall); (c) equivalent or not
 wrong.
 
-## Survivors of class (a) or (b)
+### Survivors of class (a) or (b)
 
-### S1 (a): an append wakes only the first waiting stream that selects it
+#### S1 (a): an append wakes only the first waiting stream that selects it
 
 ```diff
 --- a/crates/gotoes-localstore/src/live.rs
@@ -46,7 +143,7 @@ counterpart (two live queries on one store, both blocked in `next`, one
 append, both receive it within the wake bound) belongs in the testkit
 live contract.
 
-### S2 (b): close marks a stream closed after waking it
+#### S2 (b): close marks a stream closed after waking it
 
 ```diff
 --- a/crates/gotoes-localstore/src/live.rs
@@ -76,7 +173,7 @@ hold the stream in an `Arc<Mutex<_>>`, poll it pending with a waker whose
 `Error::StreamClosed`. That is, a stream must be closed by the time it is
 woken.
 
-### S3 (b): a poll keeps its waker after the closed check
+#### S3 (b): a poll keeps its waker after the closed check
 
 ```diff
 --- a/crates/gotoes-localstore/src/live/read.rs
@@ -107,7 +204,7 @@ assert in a unit test that a poll whose registration is closed has still
 replaced the held waker (the waker of a closed-refused poll is the one
 held afterwards), which pins the order.
 
-### S4 (b): the erasure loop computes its next due time before the run
+#### S4 (b): the erasure loop computes its next due time before the run
 
 ```diff
 --- a/crates/gotoes-localstore/src/lifecycle.rs
@@ -146,9 +243,9 @@ once); assert two runs before the next interval and
 `requested_sleeps() == [INTERVAL, 0, INTERVAL / 2]` (the zero being the
 immediate run).
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
-### C1: close drops the loop's handle without aborting it
+#### C1: close drops the loop's handle without aborting it
 
 ```diff
 -        if let Some(erasure) = self.erasure.take() {
@@ -164,7 +261,7 @@ one interval longer. Not a result a caller sees. A test that would refuse
 it: after `close`, the runtime's `metrics().num_alive_tasks()` reaches 0
 within the deadline without the clock moving.
 
-## Attempts that were caught
+### Attempts that were caught
 
 | Attempt | Change | Caught by |
 |---|---|---|
@@ -188,7 +285,7 @@ dropped store; `next_due` rounding up; `Started::of` dropping the time or
 the window; a closed live stream's `QueryStart` answering `Ok`; the
 historical and limited live streams not reaching `Ended`.
 
-## Tests needed
+### Tests needed
 
 1. S1: two waiting streams that both select one append are each woken
    (`crates/gotoes-localstore/src/live/tests.rs`, and a store-level live

@@ -1,5 +1,34 @@
-Commit: 6eef7d0d1140a5df2e4ca4b05b7ff7f8efa69a00
-Verdict: fail
+Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Verdict: pass
+
+## Confirm pass at c6aaec6
+
+I read `git diff 6eef7d0 c6aaec6` (commits 41b3348, c45cf58, b1665d4 and c6aaec6) and `TIDY.md` "2026-12-31, slice LS1" item 10. The only change to library code is the doc comment at `crates/gotoes-localstore/src/lifecycle.rs:37-38`. Every other change is in test files, `MAPPING.md`, `TIDY.md` and `reviews/`. No public item changed.
+
+I ran `scripts/check full` myself in a scratch worktree of c6aaec6, with its own target directory. It exited 0: 3453 tests passed in 20.4 s; doc tests, docs and dependencies passed. I have since removed the worktree.
+
+### Earlier findings
+
+1. **Resolved.**
+   - `crates/gotoes-memorystore/src/append/random_seq_ref_tests.rs:163` now calls the fixture's `store_with_markers`. Both crates' `fixture_tests.rs` define it.
+   - The SQLite fixture's test-only `SqliteStore::with_parts` is gone. Its `store_with_markers` builds the store through `OpenOptions::open_in_memory_with`, inside its own fixture.
+   - I searched every memory-store file that `gotoes-sqlite` compiles by `#[path]` for `with_parts`. Only the two `store.rs` and `fixture_tests.rs` files have it, so no private name crosses any more.
+   - The header at `crates/gotoes-memorystore/src/fixture_tests.rs:4-13` now lists `store_with_marker` and `store_with_markers`. It also says that `Store::new` and `Store::with_clock` are the memory store's public constructors, which the SQLite fixture gives too. That is true, and so is the `MAPPING.md` row that makes the same claim.
+2. **Resolved.** `crates/gotoes-localstore/src/lifecycle.rs:37-38` now reads "the events erasable at `now` ([`gotoes::EventMetadata::is_erasable`])". This is what both implementations do.
+
+### New changes since 6eef7d0
+
+- **New tests.** The new tests in `gotoes-localstore/src/lifecycle/tests.rs` and `live/tests.rs` (adversary S1 to S4, and the Go names of fidelity finding 5) are tests only. Each names its Go test or says it is not in Go. They live in `tests.rs` files.
+  - The `Fake` store's `lasting` runs move the manual clock forward. That is a test fake, not library code.
+  - `given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once` checks the waits `[INTERVAL, 0, INTERVAL / 2]`. That is what `next_due` gives for a run that lasts 3.5 intervals.
+- **New `MAPPING.md` row.** The Area L row for `internal/store/lifecycle_test.go` adds no public item. Its statements match the tests it names.
+  - One clause, "a dropped stream is not closed by a later close", is covered by `given_a_live_stream_when_it_is_dropped_then_its_registration_is_removed`. That test checks that the registration is removed and does not call `close_all` after the drop. A removed registration cannot be reached by `close_all`, and a dropped stream cannot be observed, so the clause holds.
+
+No new findings.
+
+---
+
+## First pass at 6eef7d0 (Verdict: fail)
 
 Cold review of slice LS1, `git diff cd6d916 6eef7d0` (six commits, 683ae87 to 6eef7d0). Go reference `8fb72a1` (`/home/user/gotoes`).
 
