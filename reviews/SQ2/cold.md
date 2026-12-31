@@ -1,7 +1,47 @@
-Commit: 85c21d65c9278c7acb531341e6a891108393e97a
-Verdict: pass
+Commit: 6cb694913129359de0cfc2e44edd3e317085e372
+Verdict: fail
 
-## Fifth pass, at 85c21d6
+## Sixth pass, at 6cb6949: the merge of origin/main (slice T24, d7c9d5d)
+
+`git diff 85c21d6 6cb6949 -- crates/gotoes-sqlite` is empty. T24 moved the erasure rule into `gotoes::expired_erasure` and `EventMetadata::is_erasable` (founder decision 109). It also changed the memory store's `erasure.rs`, `lifecycle.rs`, `query.rs`, `live.rs` and `stream.rs`, and the test kit's contract suites.
+
+Gate: `scripts/check full` exited 0 in a scratch worktree at `6cb6949`, with a separate target directory and `CARGO_BUILD_JOBS=2`.
+
+### Behaviour
+
+`gotoes-sqlite` compiles 19 of the memory store's test files by `#[path]`.
+
+- T24 changed one of them, `live/reported_start_tests.rs`, and only in its module doc.
+- `erasure/tests.rs`, which is shared, still calls `super::erasable_before`. In `gotoes-sqlite` that is the store's own copy, at `erasure.rs:70`.
+- The ported `lifecycle/tests.rs` is `gotoes-sqlite`'s own file. It still uses the local `EXPIRED_ERASURE_INTERVAL`.
+
+`gotoes-sqlite` keeps its private copies of the margin, `erasable_before` and the interval. The founder approved this ("2026-12-31, slice T24" items 7 and 9 in `TIDY.md`; the decision-109 note in `MAPPING.md`). The copies give the same results as `gotoes::expired_erasure`:
+
+- the margin is five minutes and the interval one minute;
+- `erasable` is `expires_at < before`;
+- `erasable_before` differs only in saturating the `i128` subtraction, which cannot overflow for an `OffsetDateTime`.
+
+The kit's contract suites, which `tests/contracts.rs` runs on this store, pass in the gate.
+
+### MAPPING and TIDY after the auto-merge
+
+The merge left Area Q, and every SQ2 change to its rows, as at `85c21d6`. T24's new rows and the decision-109 note say that `gotoes-sqlite` keeps its copy. That matches the code. `TIDY.md` "2026-12-30, slice SQ2" is unchanged.
+
+### Finding
+
+A. **`crates/gotoes-sqlite/src/erasure.rs:6-8` is false on the merged tree.** It says: "The margin and `erasable_before` are copies of the memory store's, which are copies of `gotoes-postgres`'s ...".
+
+- Since T24, the memory store has no margin and no `erasable_before` of its own. Its `erasure.rs` uses `EventMetadata::is_erasable`, and imports `gotoes::expired_erasure::erasable_before` only under `#[cfg(test)]`.
+- `gotoes-postgres`'s copy, in `erasure/expiry.rs`, is gone too: T24 moved its tests to `crates/gotoes/src/store/expired_erasure/tests.rs`.
+
+The copies in `gotoes-sqlite` are now copies of `gotoes::expired_erasure`'s `MARGIN` and `erasable_before`, and of Go's `store.ExpiredErasureMargin` and `ErasableBefore`. They are kept by decision (`TIDY.md` "2026-12-31, slice T24" item 7). The fix is to say that in place of these lines.
+
+This changes no behaviour or public API. It is a statement made false by the merge, in the crate this slice may change.
+
+`lifecycle.rs:1-3` still calls the lifecycle a copy of the memory store's. That holds for the loop and `next_due`, which are unchanged apart from the memory store now reading `gotoes::expired_erasure::INTERVAL`. I do not report it.
+
+## Fifth pass, at 85c21d6 (verdict pass)
+
 
 The only change since `f0f23ea` is two new tests in `crates/gotoes-sqlite/src/storage_tests.rs`, for the adversary's S6 (`git diff f0f23ea 85c21d6 -- . ':!reviews'`). No library code changed.
 

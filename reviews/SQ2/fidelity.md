@@ -1,7 +1,33 @@
-Commit: 85c21d65c9278c7acb531341e6a891108393e97a
+Commit: 6cb694913129359de0cfc2e44edd3e317085e372
 Verdict: pass
 
-Fourth confirm review of the SQ2 fidelity findings, at 85c21d6. The earlier passes follow, newest first.
+Fifth confirm review of the SQ2 fidelity findings, at the merge commit 6cb6949, which merges origin/main (slice T24, d7c9d5d) into slice-SQ2. The earlier passes follow, newest first.
+
+## Confirm at 6cb6949
+
+`git diff 85c21d6 6cb6949 -- crates/gotoes-sqlite` is empty. T24 changed some shared files that gotoes-sqlite compiles or runs. None of the tests that the Go-test table cites changed:
+- `crates/gotoes-memorystore/src/query/` (`tests.rs`, `latest_schema_tests.rs`, `start_tests.rs`, `at_least_tests.rs`): unchanged.
+- `crates/gotoes-testkit/src/contract/latest_schema.rs` (`no_boundary`, `other_owner_no_boundary`) and `latest_schema/filter_list.rs` (`later_boundary`): unchanged.
+- `golden/filter_contract.json`: unchanged.
+- The shared test files that did change make no difference to the table:
+  - `lifecycle/tests.rs` only takes `EXPIRED_ERASURE_INTERVAL` from its new home in `gotoes::expired_erasure`.
+  - `live/reported_start_tests.rs` changes one doc-comment line.
+  - The kit's `limit.rs` moves its `count` helper into `support`.
+  - `latest_schema/delivery.rs` makes a helper `pub(super)`.
+  - The rest of the kit changes add cases or restructure them. They do not touch the cases in the table.
+
+On the merged tree, in a scratch worktree (now removed) with a separate target directory, I ran `cargo test -p gotoes-sqlite`. Every test binary passed: lib 254, contracts 10, and the rest 2, 2 and 6, with 0 failed. I also ran the cited tests by name, and all 14 passed:
+- `reads_tests::given_a_filter_of_*` (the ports of `TestQueryBuilder_SingleFilter` and `TestQueryBuilder_MultipleAggregateIDs`);
+- `select_tests::given_a_boundary*` (the tail-query and boundary tests);
+- `query::tests::given_the_filter_contract_*`;
+- `query::latest_schema_tests`.
+
+I did not run `scripts/check`.
+
+The Go-test table below still holds on the merged tree. Findings: none.
+
+## Earlier pass at 85c21d6 (verdict pass)
+
 
 ## Confirm at 85c21d6
 

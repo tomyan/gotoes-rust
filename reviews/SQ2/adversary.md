@@ -1,5 +1,56 @@
-Commit: 85c21d65c9278c7acb531341e6a891108393e97a
+Commit: 6cb694913129359de0cfc2e44edd3e317085e372
 Verdict: pass
+
+## Re-check at 6cb6949: the merge of origin/main, slice T24 (not a new round)
+
+`git diff 85c21d6 6cb6949 -- crates/gotoes-sqlite` is empty. The merge does
+change test code that this crate runs:
+
+- the memory store's `live/reported_start_tests.rs`, which `gotoes-sqlite`
+  compiles by `#[path]`
+- the kit's contract suites (`contract/latest_schema/*`, `limit.rs`,
+  `window.rs`, `resolved_start.rs`, `support.rs`), which
+  `tests/contracts.rs` runs
+
+I read these changes. They are:
+
+- a doc comment
+- helpers (`count`, `case`, `from_the_latest_request`) moved into the
+  shared support code
+- one contract case that now checks across both streams
+  (`nothing_more_from_any`) where it used to check each stream on its own
+- one contract case whose boundary is now another carrier's request, so
+  that the two filter lists resolve different starts
+
+None of them loosens a test. `lifecycle/tests.rs` is not one of the files
+`gotoes-sqlite` compiles by `#[path]`.
+
+I re-ran a sample of the earlier variants in a fresh worktree at 6cb6949.
+I chose the variants that the shared tests and the kit contracts had caught,
+with `cargo nextest run -p gotoes-sqlite --no-fail-fast` under a 600 s
+timeout. The baseline is 268 tests. Every variant is still refused:
+
+| Variant | Wrong implementation | Refused by (one of) |
+|---------|----------------------|---------------------|
+| M01 | live poll without `.max(self.start)` | `live::tests::given_five_events_when_read_live_after_the_third_then_the_fourth_and_fifth_come`, `live::start_tests` (2), 4 contracts |
+| M02 | historical lower bound `None` | `limit_tests::given_a_limit_after_a_sequence_then_it_counts_from_the_start`, contract `tests_of_every_store` |
+| M03 | `to_seq` dropped from `Conditions` | `query::start_tests::given_a_latest_window_and_an_upper_bound_when_read_then_the_window_ends_at_the_bound`, `reads_tests::given_to_seq_below_the_newest_quote_...` |
+| M04 | `created_from` dropped | contracts `start_position`, `tests_of_every_store`; `reads_tests::given_a_time_start_and_a_limit_...` |
+| M09 | erasure due-check compares seconds only | `erasure::expired_tests::given_an_event_that_expired_exactly_the_margin_ago_then_it_is_kept` |
+| M20 | historical lower bound only for `AfterSeq` | contract `tests_of_every_store` |
+| M25 | live poll ignores `created_from` | contracts `start_position`, `tests_of_every_store` |
+| M27 | historical read on the system clock | `traits::tests::given_a_store_on_its_own_clock_when_read_historically_...`, `query::latest_schema_tests::given_a_store_on_its_own_clock_...`, `reads_tests` |
+| M28 | live poll on the system clock | 3 `live::start_tests` |
+| M29 | boundary reads only the first filter | contract `latest_schema_type` |
+| M31 | `LatestN` resolved on the system clock | `live::start_tests::given_a_store_on_its_own_clock_when_read_live_from_the_latest_two_...`, `reads_tests::given_an_expiry_at_the_clocks_time_...` |
+| M37 | live poll keeps only the indexed filter columns | `live::contract_tests::given_the_filter_contract_...`, `live::start_tests`, contract `latest_schema_type` |
+
+No class (a) or (b) survivor remains, and no class (c) variant passed.
+Verdict at 6cb6949: pass.
+
+---
+
+# History
 
 ## Re-check at 85c21d6 (not a new round)
 
@@ -24,8 +75,6 @@ The S6 entry for TIDY.md is removed from the f0f23ea section below, because
 S6 is now refused.
 
 ---
-
-# History
 
 ## Re-check at f0f23ea: the merge rewrite (not a new round)
 
