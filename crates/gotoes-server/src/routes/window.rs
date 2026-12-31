@@ -33,12 +33,11 @@ pub(super) struct Opened<St> {
 }
 
 /// Asks `events` where it starts, then for its window, then for the time
-/// it starts from (founder decision 92), then, with a
-/// filter/map, reads the events the window counts through it (they are
-/// held and yielded first) and counts the window of those it passes,
-/// within `limit`. The store's error, the filter/map's, and a sequence
-/// above the protocol's highest are refused with the error body that
-/// answers them.
+/// it starts from (founder decision 92). With a filter/map, it then reads
+/// the events the window counts through the filter/map (they are held and
+/// yielded first) and counts the window of those it passes, within
+/// `limit`. The store's error, the filter/map's, and a sequence above the
+/// protocol's highest are refused with the error body that answers them.
 pub(super) async fn open_read<St, E>(
     mut events: St,
     filter_map: Option<Arc<dyn FilterMap>>,
