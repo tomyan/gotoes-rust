@@ -1,88 +1,81 @@
-Commit: db67e682ab22fdc809f8a87a53615b41ae0a07c4
-Verdict: fail
+Commit: f853c6e446041ba6dc48e36faa91dfde17ad10c3
+Verdict: pass
 
-Rows review of slice DO1 (founder decision 24). Base 51cd00f. Rows reviewed:
-`MAPPING.md` lines 163 (`Clock`), 165 (`SystemClock`), 166 (`gotoes::Instant`,
-new), 169 (new dependencies, slice DO1), 1319 (`ManualClock`) and 1321
-(`ManualClock::with_start_instant`).
+Rows review of slice DO1 (founder decision 24), confirm pass. First round:
+fail at db67e682ab22fdc809f8a87a53615b41ae0a07c4. Changed since then
+(`git diff db67e68 f853c6e`): `MAPPING.md` rows 165 (`SystemClock`) and 166
+(`gotoes::Instant`), and `TIDY.md` "2026-12-31, slice DO1" item 1. Rows 163,
+169, 1319 and 1321 are unchanged and stand as reviewed in the first round.
 
-## Choice of the re-export: idiomatic, no finding
+## First-round findings and how each was answered
 
-`pub use web_time::Instant;` at the `gotoes` root is idiomatic Rust: a crate
-whose public signature (`Clock::instant`) returns a dependency's type exposes
-that type itself, so that callers and implementers name it without a
-dependency of their own and cannot get a second, mismatched version. No
-stutter, no Go shape. The type's traits are web-time's (on wasm:
-`Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd`, with
-`Add/Sub/AddAssign/SubAssign`, web-time-1.1.0/src/time/instant.rs:14, 76-120;
-on native, std's), and decision 19 does not apply to a re-exported foreign
-type, as the row says. It satisfies decision 95 (the return type is
-`web_time::Instant`, by another path) and decision 107 (`web-time` stays a
-dependency of `gotoes` alone; on native it is already compiled through `ulid`,
-Cargo.lock:1323-1329, so native builds gain nothing).
+1. Row 165 gave the missing runtime as the cause of `sleep`'s panic.
+   Answered. The row now says `sleep` panics "runtime or not, because
+   `tokio::time::sleep` reads `std::time::Instant::now()` (tokio 1.54.1,
+   `src/time/sleep.rs`)". That is true: tokio 1.54.1 `src/time/sleep.rs:123-124`
+   computes `Instant::now() + safe_delay(duration)` before it looks for a
+   runtime.
 
-Facts in the rows checked and true:
-- web-time re-exports `std::time::*` off wasm (web-time-1.1.0/src/lib.rs:140-141)
-  and its own type on `all(target_family = "wasm", target_os = "unknown")` (lib.rs:134-144).
-- web-time 1.1.0 is in Cargo.lock through ulid 3.0.0 (Cargo.lock:1323-1329, 1461-1468).
-- `gotoes` uses getrandom 0.3.4 (Cargo.lock:344); its CHANGELOG (0.3.4, lines 9-17)
-  says the `wasm_js` feature alone now selects the backend, as quoted.
-- time 0.3.55's `OffsetDateTime::now_utc` reads `js_sys::Date` with the
-  `wasm-bindgen` feature on wasm (time-0.3.55/src/offset_date_time.rs:105-120).
-- No other public row names the type and was missed: the rows at 728, 731, 736,
-  740, 938-945 and 1110 are gotoes-postgres (native only); the remaining uses
-  of `std::time::Instant` with `Clock::instant` (gotoes-memorystore and
-  gotoes-sqlite `lifecycle.rs`, test clocks) are private.
+2. Row 165 settled whether `SystemClock` exists on wasm32-unknown-unknown,
+   which decisions 95 and 107 leave open. Answered by leaving it open. The row
+   now states that `SystemClock` being defined there "is what the code does
+   once `gotoes` builds there, not a settled choice", gives the consequence
+   (the stores' `C = SystemClock` default compiles and panics at the first
+   wait, where leaving it out would fail at compile time), and sends the
+   question to the founder in `TIDY.md` item 1, which sets out both ways, what
+   leaving it out does to the stores' default parameter, and the slice's
+   recommendation, marked as a recommendation. The `# Panics` documentation
+   asked for is now in the row.
 
-## Findings
+   Acceptable under decision 112 (`PLAN.md` section 13, line 330). What 112
+   keeps for the founder is a row that "settles a behaviour the decisions
+   leave open". This row no longer settles it: it changes nothing in
+   `SystemClock`'s definition (no `cfg` added or removed), records the
+   present state as provisional, and names where the question waits. Both
+   answers stay open at no cost: no code on that target exists before the
+   Durable Object adapter, so leaving `SystemClock` out later breaks no user.
+   One condition for the lead: the line to the founder that decision 112
+   requires should name `TIDY.md` "2026-12-31, slice DO1" item 1 as an open
+   question for the founder, not only list what the rows add, so the
+   question reaches the founder and is not only filed. The claim "panics at
+   the first wait" matches the code: `MemoryStore::start`
+   (`crates/gotoes-memorystore/src/lifecycle.rs:124-130`) calls
+   `clock.sleep(INTERVAL)` in the call itself, after `Handle::try_current`.
 
-1. Row 165 (`SystemClock`) says something untrue about the cause of the panic.
-   "`sleep` panics there, as `tokio::time::sleep` does with no runtime" makes the
-   missing runtime the cause. It is not. tokio 1.54.1 `src/time/sleep.rs:123-124`:
-   `sleep` first computes `Instant::now() + safe_delay(duration)` with tokio's
-   `Instant`, which is `std::time::Instant::now()`, and that panics on
-   wasm32-unknown-unknown with or without a runtime. No runtime a Workers
-   application could provide makes `SystemClock::sleep` work there. Restate it:
-   `sleep` panics on that target because `tokio::time::sleep` reads
-   `std::time::Instant::now()`.
+## First-round notes and how each was answered
 
-2. Row 165 settles a behaviour that decisions 95 and 107 leave open (review
-   item 2; decision 112 sends such a row to the founder). The row decides that
-   on wasm32-unknown-unknown `SystemClock` compiles, with a working `now` and
-   `instant` and a `sleep` that panics. Neither decision says so. The decision
-   matters because `MemoryStore<C: Clock = SystemClock>` (row 302),
-   `SqliteStore<C: Clock = SystemClock>` and `OpenOptions<C = SystemClock>`
-   (rows 367-368) and both `QueryStream`s default to it: a Workers application
-   that calls `SqliteStore::open_in_memory()` compiles and panics at run time at
-   the first wait, where an absent `SystemClock` on that target would fail at
-   compile time. The alternatives (leave it as the row has it; leave
-   `SystemClock` out on that target, with what that does to the stores'
-   default parameter; or give it a working sleep) are the founder's choice,
-   not this slice's. If the row stands, it should also say that `SystemClock`'s
-   documentation states the panic (a `# Panics` section), since clippy's
-   `missing_panics_doc` does not see a panic inside tokio.
+3. wasm64-unknown-unknown (web-time and time switch on `target_family`, row
+   169 on `target_arch = "wasm32"`). Not changed. The rows claim wasm32 only
+   throughout, so they remain consistent with what they say. Still a note.
 
-## Notes that do not change the verdict
+4. Row 166 lacked web-time's time-origin limit. Answered: the row now says
+   the wasm `Instant` counts from the time origin, that `Instant - Duration`
+   past it panics and `checked_sub` returns `None`, which matches
+   web-time-1.1.0 `src/time/instant.rs:15, 28-37, 66-73` (the instant is a
+   `Duration` of `performance.now()`; without the `atomics` target feature no
+   origin is added).
 
-3. Row 169 turns the features on for `cfg(all(target_arch = "wasm32", target_os = "unknown"))`,
-   while web-time switches on `target_family = "wasm"` (lib.rs:134) and time's
-   `Date` path on `target_family = "wasm"` too. On wasm64-unknown-unknown (tier 3)
-   `Instant` would be web-time's while time's feature is off, so `now` would
-   panic. The rows say wasm32 throughout, so this is consistent with what they
-   claim; worth one sentence if the slice means wasm32 only.
+5. Row 166's list of crates omitted `gotoes-sqlite`. Answered: it now names
+   "the memory store's and the SQLite store's erasure loops", which are the
+   private `lifecycle.rs` users of `Clock::instant`
+   (`crates/gotoes-memorystore/src/lifecycle.rs:9, 126, 179-182`;
+   `crates/gotoes-sqlite/src/lifecycle.rs`).
 
-4. Row 166: "with the same methods and trait implementations" is true of the
-   signatures. web-time's wasm `Instant` is a `Duration` from the performance
-   time origin (instant.rs:15, 66-73, 96-102), so `Sub<Duration>` panics and
-   `checked_sub` returns `None` for any instant before that origin, which on a
-   Worker is close to the present; std's native origin is usually boot. Code
-   that counts a clock back (as `with_start_instant`'s tests do, a clock
-   "behind the system's") behaves differently there. A clause would make the
-   row complete.
+## Changed rows read again for idiom and accuracy
 
-5. Row 166 lists the crates that name the type through `gotoes` (testkit,
-   memory store, Durable Object adapter) but not `gotoes-sqlite`, whose
-   private `lifecycle.rs` (lines 10, 175, 196) holds `Clock::instant` results
-   as `std::time::Instant` and will need the same change to build on wasm, the
-   store decision 95's spike was about. The list reads as examples, so not a
-   finding of the row.
+No finding. Row 165 still describes a unit struct with the standard derives,
+exhaustive with its reason stated; row 166 is the same re-export, judged
+idiomatic in the first round. The new text in both rows and in `TIDY.md`
+item 1 agrees with the sources named.
+
+## Note that does not change the verdict
+
+6. Row 166: "it counts from the page's (the isolate's) time origin ... which a
+   clock set behind the system's ... would reach". What web-time does is
+   verified above. What `performance.now()` counts from inside a Cloudflare
+   Worker (the isolate's start, the request's, or a fixed origin such as
+   the Unix epoch) is the runtime's, and I could not check it here (the
+   Cloudflare documentation host is not reachable from this session). If the
+   Workers origin is far in the past, "would reach" overstates it. Safer
+   wording: "counts from `performance.timeOrigin`", and "can reach" in place
+   of "would reach". The adapter slice can check this against the runtime.
