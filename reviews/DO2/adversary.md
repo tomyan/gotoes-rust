@@ -1,7 +1,49 @@
-Commit: 3a0ca33b203ed64120c0050431a782e4f7374d70
+Commit: b89371129bcef0e959d00e2fd35d0deea88180d0
 Verdict: pass
 
-# Slice DO2: test-adversary review, round 5 (final commit)
+# Slice DO2: test-adversary review, round 6 (final commit)
+
+Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 5 reviewed
+3a0ca33b203ed64120c0050431a782e4f7374d70 (pass), round 4
+a76853ea4e5c32fa4bf084b1e1e704e389a1877b, round 3
+704455cea19acb9c2241e2b1f98f6df06213aa85, round 2
+fd3227721bd9076de6ed2ca112bd2232210611d5 and round 1
+c4f3069feb74bffdeb67eb01e434d0348740a783; their records follow this
+round's. Rounds are capped at two, so this pass on the commit being merged
+takes round two's verdict rules: a surviving variant of class (a) or (b)
+would give `capped`.
+
+## Changes since 3a0ca33b
+
+`git diff 3a0ca33b b8937112 -- . ':!reviews'` gives two files:
+
+- `crates/gotoes-durableobject/src/clock.rs`: the doc comment of
+  `WorkersClock::sleep` has its `# Panics` section replaced by `# Aborts`,
+  which says that outside wasm32 a sleep above zero aborts the process when
+  first polled (the native stand-in for `wasm-bindgen` panics inside an
+  `extern "C"` function, which cannot unwind), and that a sleep of zero
+  makes no `Delay` and is ready at once. Doc comment lines only; the
+  function body is unchanged.
+- `MAPPING.md`: the `WorkersClock` and `WorkersSleep` rows say the same
+  (abort, not panic).
+
+The rest of the diff is under `reviews/DO2/`. No library code and no test
+changed.
+
+Every wrong implementation tried in earlier rounds meets the same code and
+the same tests as at 3a0ca33b, and a doc comment or a `MAPPING.md` row is
+not code a wrong implementation can live in, so no new attempts were made
+and nothing was built. Round 5's verdict holds: no variant of class (a) or
+(b) survives.
+
+## Class (c) variants that passed
+
+None new. Round 3's list (W1 to W3, Workers only, not reachable by a native
+test) stands as recorded below.
+
+## Round 5 record (at 3a0ca33b203ed64120c0050431a782e4f7374d70, verdict pass)
+
+### Slice DO2: test-adversary review, round 5 (final commit)
 
 Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 4 reviewed
 a76853ea4e5c32fa4bf084b1e1e704e389a1877b (pass), round 3
@@ -12,7 +54,7 @@ round's. Rounds are capped at two, so this pass on the commit being merged
 takes round two's verdict rules: a surviving variant of class (a) or (b)
 would give `capped`.
 
-## Changes since a76853ea
+### Changes since a76853ea
 
 `git diff a76853ea 3a0ca33b -- . ':!reviews'` gives one line of
 `MAPPING.md`: the `WorkersSleep` row's sentence on `Send` through
@@ -27,7 +69,7 @@ wrong implementation can live in, so no new attempts were made and nothing
 was built. Round 4's verdict holds: no variant of class (a) or (b)
 survives.
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None new. Round 3's list (W1 to W3, Workers only, not reachable by a native
 test) stands as recorded below.

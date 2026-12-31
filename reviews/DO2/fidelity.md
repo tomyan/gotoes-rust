@@ -1,9 +1,9 @@
-Commit: 3a0ca33b203ed64120c0050431a782e4f7374d70
+Commit: b89371129bcef0e959d00e2fd35d0deea88180d0
 Verdict: pass
 
 # Fidelity review, slice DO2
 
-Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The fourth round adds the changes from `704455ce` to `a76853ea`, in the section "Since `704455ce`". The fifth round adds the changes from `a76853ea` to `3a0ca33b`, in the section "Since `a76853ea`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
+Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The fourth round adds the changes from `704455ce` to `a76853ea`, in the section "Since `704455ce`". The fifth round adds the changes from `a76853ea` to `3a0ca33b`, in the section "Since `a76853ea`". The sixth round adds the changes from `3a0ca33b` to `b8937112`, in the section "Since `3a0ca33b`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
 
 ## Method
 
@@ -91,6 +91,19 @@ The note now says that natively a sleep above zero panics on its first poll, in 
 - `given_a_duration_then_it_is_rounded_up_to_a_whole_millisecond`, `given_a_wait_longer_than_a_timeout_takes_then_it_is_waited_in_steps` and `given_the_workers_clock_natively_then_its_times_are_read`: the parts of the `WorkersSleep` and `WorkersClock` rows they rest on did not change.
 
 No test asserts the native panic, and the note adds no behaviour that a test would need. No test is left without a row to support it.
+
+None of the Go tests in the table below lost its Rust test or had it changed in this round.
+
+## Since `3a0ca33b`
+
+Method: `git rev-parse HEAD` gives `b89371129bcef0e959d00e2fd35d0deea88180d0`. `git diff --stat 3a0ca33b b8937112` lists `MAPPING.md`, `crates/gotoes-durableobject/src/clock.rs` and three files under `reviews/DO2/`, and nothing else. `git diff 3a0ca33b b8937112 -- . ':!reviews'` was read in full. In `clock.rs` the one change is the doc comment of `WorkersClock::sleep`: its `# Panics` section becomes `# Aborts`, saying that outside wasm32 a sleep above zero aborts the process when first polled (its first `worker::Delay` builds its JavaScript callback, and `wasm-bindgen`'s native stand-in panics inside an `extern "C"` function, which cannot unwind), and that a sleep of zero makes no `Delay` and is ready at once. No line of code changed. In `MAPPING.md` the `WorkersClock` and `WorkersSleep` rows say the same in place of "panics"; nothing else in either row changed. No test file changed, so the test counts are those of `a76853ea`, and nothing was built this round.
+
+The `clock::*` tests remain backed:
+- `given_a_sleep_of_zero_then_it_is_ready_when_first_polled`: both rows and the doc comment still say a sleep of zero is ready at once, with no `Delay`.
+- `given_a_sleep_not_yet_polled_then_it_shows_its_milliseconds_and_no_timer`: the abort happens only on the first poll, so a sleep not yet polled still shows its milliseconds and no timer.
+- `given_a_duration_then_it_is_rounded_up_to_a_whole_millisecond`, `given_a_wait_longer_than_a_timeout_takes_then_it_is_waited_in_steps` and `given_the_workers_clock_natively_then_its_times_are_read`: the parts of the rows they rest on (rounding, steps of at most `i32::MAX` milliseconds, `now` and `instant` working natively) did not change.
+
+No test in the crate asserts the native panic or abort (no `should_panic` and no `catch_unwind` in `gotoes-durableobject`), so the change from a panic to an abort leaves no test asserting the old behaviour. No test is left without a row to support it.
 
 None of the Go tests in the table below lost its Rust test or had it changed in this round.
 

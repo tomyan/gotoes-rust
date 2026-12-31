@@ -1,61 +1,43 @@
-Commit: 3a0ca33b203ed64120c0050431a782e4f7374d70
-Verdict: fail
+Commit: b89371129bcef0e959d00e2fd35d0deea88180d0
+Verdict: pass
 
-This is the fourth confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). The base is `6a3a6c7f` and the Go reference is `8fb72a1`. The last pass was at `a76853ea`, with verdict fail on finding 8's `Send` note. Outside `reviews/`, `git diff a76853ea 3a0ca33b` changes only that note in `MAPPING.md`'s `WorkersSleep` row (line 438). No code changed.
+This is the fifth confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). The base is `6a3a6c7f` and the Go reference is `8fb72a1`. The last pass was at `3a0ca33b`, with verdict fail on finding 8 (the `WorkersSleep` row's `Send` note) and finding 9 (the sleep's `# Panics` doc and the `WorkersClock` row). Outside `reviews/`, `git diff 3a0ca33b b8937112` changes only two things:
 
-Gate: I ran `scripts/check full` at `3a0ca33b` in a scratch worktree. It had its own `CARGO_TARGET_DIR`, with `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_BUILD_JOBS=2`. These settings change only how it builds; no check was changed. It exited 0 with "full gate passed". Deep was not run, as instructed.
+- the doc comment of `WorkersClock::sleep` in `crates/gotoes-durableobject/src/clock.rs`;
+- the `WorkersClock` and `WorkersSleep` rows of `MAPPING.md` (lines 437 and 438).
 
-The verdict is `fail`. The new note is still untrue, on two points. Natively, a sleep above zero does not panic in `setTimeout`, and the panic does not unwind: it aborts the process. I ran it to check (below). The same abort makes the `# Panics` text in `clock.rs` and the `WorkersClock` row untrue as well. I missed that in the earlier passes. It is recorded below as finding 9.
+No code changed.
+
+Gate: I ran `scripts/check full` at `b8937112` in a scratch worktree, which I have since removed. The run had its own `CARGO_TARGET_DIR`, and set `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_BUILD_JOBS=2`, under `timeout 1800`. These settings change only how the code is built; no check was changed. It exited 0 with "full gate passed". I did not run deep, as instructed.
 
 ## Earlier findings
 
 ### 1 to 7: still resolved
 
-No code changed since `a76853ea`, so what the last pass recorded for each of them still holds. This includes finding 1's `WRONG_TYPE` table and its `expires_seconds` case in `common/sql/row_tests.rs`.
+No code changed since `3a0ca33b`, and none since `a76853ea` apart from this doc comment. What the earlier passes recorded for each of these findings therefore still holds, including finding 1's `WRONG_TYPE` table and its `expires_seconds` case in `common/sql/row_tests.rs`.
 
-### 8. Two `MAPPING.md` rows disagreed on a sleep of zero: zero case resolved, `Send` note still untrue
+### 8. The `WorkersSleep` row's `Send` note: resolved
 
-The zero case is still resolved. "A sleep of zero makes no `Delay`" is true: at `clock.rs:105-107`, the first poll returns `Ready` when `remaining` is 0, before line 111 builds any `Delay`.
+`MAPPING.md:438` now says: natively, a sleep above zero "aborts the process on its first poll, when its first `Delay` builds its JavaScript callback, as `WorkersClock`'s row says, and a sleep of zero makes no `Delay`". I checked this against the sources:
 
-The note for a sleep above zero now says it "panics on its first poll, in its first `Delay`'s `setTimeout`, on the thread that polls it, with nothing left running". This is wrong in two ways.
+- **worker 0.10.0, `src/delay.rs:50-74`.** `Delay::poll` builds the closure (`Closure::wrap_assert_unwind_safe`, line 63) before it calls `set_timeout` (line 67).
+- **wasm-bindgen 0.2.132, `src/lib.rs:117-131`.** On a target that is not `all(target_family = "wasm", not(target_os = "wasi"))`, every extern is an `unsafe extern "C" fn` that panics with "function not implemented on non-wasm32 targets". A panic cannot unwind out of that function, so the process aborts.
 
-- **It fails before `setTimeout`.** In `worker` 0.10.0's `src/delay.rs`, `Delay::poll` builds its callback first, with `Closure::wrap_assert_unwind_safe`, and only then calls `set_timeout`. In wasm-bindgen 0.2.132 (the version in `Cargo.lock`), building the closure goes through `__rt::wbg_cast` (`src/rt/mod.rs:47-130`). That calls `describe::inform`, which calls `__wbindgen_describe`. On a target that is not wasm, `__wbindgen_describe` is a Rust stand-in that panics: the `externs!` macro, `src/lib.rs:115-131`, with the message "function not implemented on non-wasm32 targets". So the failure happens while the closure is built, and `setTimeout` is never reached.
-- **It is not a panic that unwinds.** That stand-in is an `unsafe extern "C" fn`. A panic cannot unwind out of an `extern "C"` function, so Rust reports "panic in a function that cannot unwind" and aborts the process. Nothing can catch it, and the thread does not unwind.
+This is the abort I reproduced on the last pass: exit 134, "thread caused non-unwinding panic. aborting", with `Delay::poll` building its closure on the stack and `catch_unwind` never returning. The author reports the same result.
 
-I checked this by running it, in a scratch crate outside the repository with its own target directory, since removed. The crate depends on `gotoes-durableobject` at `3a0ca33b`. It polls `WorkersClock.sleep(Duration::from_millis(5))` once, with `Waker::noop()`, inside `std::panic::catch_unwind`. It prints:
+The zero case still holds. At `clock.rs:109-111`, the first poll returns `Ready` when `remaining` is 0, before any `Delay` is built.
 
-```
-panicked at .../wasm-bindgen-0.2.132/src/lib.rs:1371:1:
-function not implemented on non-wasm32 targets
-...
-panic in a function that cannot unwind
-  12: wasm_bindgen::__wbindgen_describe
-  13: wasm_bindgen::__rt::wbg_cast::breaks_if_inlined::<OwnedClosure<..>, JsClosure>
-  15: ScopedClosure::wrap_maybe_aborting::<true, <worker::delay::Delay as Future>::poll::{closure#0}::{closure#0}>
-  19: <worker::delay::Delay as Future>::poll
-  20: <worker::send::SendFuture<Delay> as Future>::poll
-  21: <gotoes_durableobject::clock::WorkersSleep as Future>::poll::{closure#0}
-thread caused non-unwinding panic. aborting.
-```
+### 9. "Panics" where the process aborts: resolved
 
-It exited with status 134 (SIGABRT), and `catch_unwind` never returned.
+- **`clock.rs:54-61`.** The section is now `# Aborts`. It says that a sleep above zero, outside wasm32, aborts the process when first polled. It gives the cause: the `Delay` builds its callback, and wasm-bindgen's native stand-in panics inside an `extern "C"` function, which cannot unwind, so no caller can catch it. It says that a sleep of zero makes no `Delay` and is ready at once. All of this matches the sources above.
+- **`MAPPING.md:437`.** The `WorkersClock` row now says the same, and points to the `# Aborts` section.
 
-The `Send` conclusion still holds, and holds more simply: natively the process ends on the first poll of a sleep above zero. But the stated reason is untrue.
+**Other statements in the slice that a native sleep panics.** I ran `git grep` for "panic" and "setTimeout" across the crate, `MAPPING.md`, `TIDY.md`, `GO-FINDINGS.md`, `PLAN.md` and `FACTORY.md`. No statement now says that `WorkersClock`'s sleep panics or unwinds.
 
-Fix: say what happens. For example: "natively a sleep above zero aborts the process on its first poll, when its first `Delay` builds its JavaScript callback (wasm-bindgen's native stand-in panics inside an `extern "C"` function, which cannot unwind), and a sleep of zero makes no `Delay`".
-
-### 9. New: the `# Panics` text and the `WorkersClock` row say "panics" where the process aborts
-
-These statements predate this pass; I did not catch them before.
-
-- `crates/gotoes-durableobject/src/clock.rs:54-57` (`WorkersClock::sleep`, `# Panics`) says: "Its future, for a duration above zero, panics when first polled outside a Worker, where there is no `setTimeout`."
-- `MAPPING.md:437` (`WorkersClock`) says: "for a duration above zero, `sleep`'s future panics when first polled (no `setTimeout` outside a Worker), which its `# Panics` says".
-
-As finding 8 shows, natively that first poll aborts the process. A `# Panics` section tells the caller that a panic unwinds, which a test or a `catch_unwind` can catch. Here the process ends instead. The cause is also not the missing `setTimeout`: the failure comes earlier, when the `Delay` builds its callback through wasm-bindgen.
-
-Fix: state the abort in both places. For example: "aborts the process when first polled outside a wasm32 target: `worker::Delay` builds a wasm-bindgen closure, whose native stand-in panics where it cannot unwind". Consider moving the text out of `# Panics` into an `# Aborts` note or the main description, since no unwinding panic happens.
+- `clock.rs:3-4` and `MAPPING.md:437` say that `gotoes::SystemClock`'s sleep panics on Workers. That is a different clock, and it panics because of `tokio::time::sleep` (slice DO1). It is not this sleep.
+- `FACTORY.md:71` says the functions excluded from mutation, the sleep's `poll` among them, "panic in `wasm-bindgen`" natively. That is literally true: the panic is raised there, and it then aborts the process. The sentence's point, that no native test can catch those mutants, holds all the more.
 
 ## Checked, not a finding
 
-- `SendFuture`'s thread check: on a Worker, the future is polled only on its one thread. Natively, finding 8 shows that the first poll which builds a `Delay` ends the process, so no `Delay` is ever held on another thread.
-- In the `WorkersSleep` row, nothing other than the `Send` note changed.
+- **"Outside wasm32" in the doc.** wasm-bindgen also uses its stand-ins on `wasm32-wasi*`. The workspace does not target WASI, though: `crates/gotoes/Cargo.toml:28-31` leaves WASI out and enables the wasm32 dependencies only for `target_os = "unknown"`. The gate builds for native and for `wasm32-unknown-unknown`, and the rows say "natively". On the targets the slice supports, the statement is true.
+- **`SendFuture`'s thread check.** On a Worker, the future is polled only on its one thread. Natively, the first poll that builds a `Delay` ends the process, so no `Delay` is ever held on another thread.
