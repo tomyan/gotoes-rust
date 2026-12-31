@@ -7,8 +7,8 @@ use gotoes::{Clock, ErasureConfig, EventParams, Filter, Owners, Payload, QueryOp
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
-use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::ids;
 use gotoes_testkit::ManualClock;
 
@@ -36,13 +36,13 @@ fn params<P>(id: &str, owner: &str, namespace: &str, payload: P) -> EventParams<
         .with_namespace(namespace)
 }
 
-fn boundary(store: &MemoryStore, id: &str, owner: &str, namespace: &str) {
+fn boundary(store: &Store, id: &str, owner: &str, namespace: &str) {
     store
         .add_event_now(params(id, owner, namespace, Boundary {}))
         .expect("appended");
 }
 
-fn tail(store: &MemoryStore, id: &str, owner: &str, namespace: &str) {
+fn tail(store: &Store, id: &str, owner: &str, namespace: &str) {
     store
         .add_event_now(params(id, owner, namespace, Tail {}))
         .expect("appended");
@@ -57,7 +57,7 @@ fn from_latest() -> QueryOptions {
 }
 
 fn read<C: Clock + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     filters: &[Filter],
     options: &QueryOptions,
 ) -> Vec<String> {
@@ -66,7 +66,7 @@ fn read<C: Clock + 'static>(
 
 #[test]
 fn given_two_boundaries_then_the_read_starts_from_the_last() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     boundary(&store, "old-boundary", "scope-a", "rollup");
     tail(&store, "between", "scope-a", "domain");
     boundary(&store, "boundary", "scope-a", "rollup");
@@ -77,7 +77,7 @@ fn given_two_boundaries_then_the_read_starts_from_the_last() {
 
 #[test]
 fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_is_not_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     tail(&store, "before", "scope-a", "domain");
     boundary(&store, "boundary", "scope-a", "rollup");
     tail(&store, "tail", "scope-a", "domain");
@@ -94,7 +94,7 @@ fn given_a_filter_whose_schema_types_leave_out_the_boundarys_then_the_boundary_i
 #[test]
 fn given_an_upper_bound_below_the_last_boundary_then_the_read_starts_from_the_last_boundary_within_it()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     boundary(&store, "first-boundary", "scope-a", "rollup");
     tail(&store, "between", "scope-a", "domain");
     let upper = store
@@ -112,7 +112,7 @@ fn given_an_upper_bound_below_the_last_boundary_then_the_read_starts_from_the_la
 
 #[test]
 fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before_it() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     boundary(&store, "first-boundary", "scope-a", "rollup");
     tail(&store, "between", "scope-a", "domain");
     store
@@ -137,7 +137,7 @@ fn given_the_last_boundary_expired_then_the_read_starts_from_the_boundary_before
 fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_clock_only_then_the_read_starts_from_it()
  {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     let expires_at = clock.now() + Duration::hours(1);
     store
         .add_event_now(params("first-boundary", "scope-a", "rollup", Boundary {}))
@@ -160,7 +160,7 @@ fn given_a_store_on_its_own_clock_whose_last_boundary_expired_on_the_system_cloc
 
 #[test]
 fn given_two_filters_then_an_event_below_the_later_ones_boundary_is_not_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     boundary(&store, "b-boundary", "scope-b", "rollup");
     tail(&store, "a-between", "scope-a", "domain");
     boundary(&store, "a-boundary", "scope-a", "rollup");
@@ -197,7 +197,7 @@ impl Payload for BoundaryShouted {
 #[test]
 fn given_later_events_whose_schema_types_extend_or_differ_in_case_from_the_boundarys_then_neither_is_a_boundary()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     tail(&store, "before", "scope-a", "domain");
     boundary(&store, "boundary", "scope-a", "rollup");
     store

@@ -6,8 +6,9 @@ use gotoes::{
 };
 use serde::Serialize;
 
+use crate::Error;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{Blocking, Now, stored_ids, stored_keys};
-use crate::{Error, MemoryStore};
 
 /// Go's `EraseFactEvent`.
 #[derive(Serialize)]
@@ -65,19 +66,14 @@ fn scope<'a>(
 }
 
 /// Erases the aggregate `at` names.
-fn erase(store: &MemoryStore, at: Parts<'_>) -> Result<u64, Error> {
+fn erase(store: &Store, at: Parts<'_>) -> Result<u64, Error> {
     store
         .erase_aggregate_events(&at.scope().expect("a scope"))
         .now()
 }
 
 /// Go's `appendEraseEvent`.
-fn append<P: Payload + Send + 'static>(
-    store: &MemoryStore,
-    at: Parts<'_>,
-    id: &str,
-    payload: P,
-) -> Seq {
+fn append<P: Payload + Send + 'static>(store: &Store, at: Parts<'_>, id: &str, payload: P) -> Seq {
     store
         .add_event_now(
             EventParams::new(at.aggregate_type, at.aggregate_id, payload)
@@ -95,7 +91,7 @@ fn fact(message: &str) -> Fact {
 }
 
 /// Go's `countAggregateEvents`.
-fn count(store: &MemoryStore, at: Parts<'_>) -> usize {
+fn count(store: &Store, at: Parts<'_>) -> usize {
     let filter = Filter::default()
         .with_owners(Owners::Only(vec![at.owner.to_owned()]))
         .with_namespace(at.namespace)
@@ -110,7 +106,7 @@ fn count(store: &MemoryStore, at: Parts<'_>) -> usize {
 // Go: TestEraseAggregateEventsDeletesFactsAndRollupsForExactlyOneAggregate
 #[test]
 fn given_an_aggregate_and_neighbours_differing_by_one_part_when_erased_then_only_its_events_go() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let target = scope("family-a", "dino", "child_log", "child-1");
     let neighbours = [
         scope("family-a", "dino", "child_log", "child-2"),
@@ -170,7 +166,7 @@ fn given_a_scope_with_an_empty_part_when_erased_then_it_is_refused_naming_it_and
         ),
     ];
     for (empty, refusal) in cases {
-        let store = MemoryStore::new();
+        let store = Store::new();
         let target = scope("family-a", "dino", "child_log", "child-1");
         append(&store, target, "op-1", fact("fact"));
 
@@ -182,7 +178,7 @@ fn given_a_scope_with_an_empty_part_when_erased_then_it_is_refused_naming_it_and
 // Go: TestEraseAggregateEventsRemovesIdempotencyKeysSoErasedIDsCanBeReused
 #[test]
 fn given_an_erased_event_when_its_id_is_appended_again_with_other_content_then_it_is_a_new_event() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let target = scope("family-a", "dino", "child_log", "child-1");
     let erased = append(&store, target, "op-1", fact("before erase"));
     erase(&store, target).expect("erased");
@@ -201,7 +197,7 @@ fn given_an_erased_event_when_its_id_is_appended_again_with_other_content_then_i
 // Go: TestEraseAggregateEventsReturnsZeroWhenNothingMatches
 #[test]
 fn given_no_event_of_the_aggregate_when_erased_then_none_are_removed() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let sibling = scope("family-a", "dino", "child_log", "child-2");
     append(&store, sibling, "op-1", fact("sibling"));
 
@@ -213,7 +209,7 @@ fn given_no_event_of_the_aggregate_when_erased_then_none_are_removed() {
 
 #[test]
 fn given_an_event_between_erased_ones_then_reads_by_sequence_still_find_it() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let target = scope("family-a", "dino", "child_log", "child-1");
     let other = scope("family-a", "dino", "child_log", "child-2");
     append(&store, target, "op-1", fact("one"));
@@ -237,7 +233,7 @@ fn given_an_event_between_erased_ones_then_reads_by_sequence_still_find_it() {
 fn given_neighbours_whose_parts_extend_or_differ_in_case_from_the_targets_when_erased_then_each_is_kept()
  {
     // Each part is matched exactly: not as a prefix, and with its case.
-    let store = MemoryStore::new();
+    let store = Store::new();
     let target = scope("family-a", "dino", "child_log", "child-1");
     let neighbours = [
         scope("family-a", "dino", "child_log", "child-10"),

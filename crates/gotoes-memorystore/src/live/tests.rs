@@ -12,10 +12,11 @@ use std::time::Duration;
 use futures_core::Stream;
 use gotoes::{EraserStore, EventStore, Filter, Start};
 
+use crate::Error;
 use crate::fixture_tests::{
     Now, QuoteReceived, live_from, next, next_seqs, quote_received, ready, scope, seqs, started,
 };
-use crate::{Error, MemoryStore};
+use crate::fixture_tests::{Store, subscriber_count};
 
 /// The namespace Go's live tests read.
 fn test_namespace() -> Vec<Filter> {
@@ -24,7 +25,7 @@ fn test_namespace() -> Vec<Filter> {
 
 /// Go's `appendTestEvents`: `count` events of aggregate `aggregate_id` in
 /// the namespace `test`.
-async fn append(store: &MemoryStore, aggregate_id: &str, count: usize) {
+async fn append(store: &Store, aggregate_id: &str, count: usize) {
     for index in 0..count {
         let params = gotoes::EventParams::new(
             "test",
@@ -141,7 +142,7 @@ async fn read_at_speed(stream: &mut crate::QueryStream, count: usize, slow: bool
 
 /// What a thread of the deadlock test does `rounds` times: append, or
 /// make a `LatestN` live stream and drop it.
-fn append_or_open(store: &MemoryStore, appends: bool, rounds: usize) {
+fn append_or_open(store: &Store, appends: bool, rounds: usize) {
     for _ in 0..rounds {
         if appends {
             let params = gotoes::EventParams::new("test", "a-1", quote_received("acme", "1"))
@@ -165,7 +166,7 @@ const DEADLOCK_BOUND: Duration = Duration::from_secs(8);
 #[test]
 fn given_appends_on_one_thread_when_latest_n_streams_are_made_on_another_then_both_finish() {
     const ROUNDS: usize = 3000;
-    let store = MemoryStore::new();
+    let store = Store::new();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()
@@ -290,7 +291,7 @@ fn in_namespace(namespace: &str) -> Vec<Filter> {
     vec![Filter::default().with_namespace(namespace)]
 }
 
-async fn append_in(store: &MemoryStore, namespace: &str) {
+async fn append_in(store: &Store, namespace: &str) {
     let params = gotoes::EventParams::new("test", "a-1", quote_received("acme", "1"))
         .with_namespace(namespace);
     store.add_event(params).await.expect("appended");
@@ -303,12 +304,12 @@ async fn given_two_live_streams_when_one_is_dropped_then_only_the_other_is_regis
     let store = started();
     let first = live_from(&store, in_namespace("a"), Start::Beginning);
     let second = live_from(&store, in_namespace("b"), Start::Beginning);
-    assert_eq!(store.shared().subscribers().len(), 2);
+    assert_eq!(subscriber_count(&store), 2);
 
     drop(first);
-    assert_eq!(store.shared().subscribers().len(), 1);
+    assert_eq!(subscriber_count(&store), 1);
     drop(second);
-    assert_eq!(store.shared().subscribers().len(), 0);
+    assert_eq!(subscriber_count(&store), 0);
 }
 
 // Go: TestPublisherSignalsOnlyTheSubscribersWhoseStreamWouldReturnTheEvent

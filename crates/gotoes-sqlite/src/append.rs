@@ -28,6 +28,7 @@ mod random_seq_ref_tests;
 #[path = "../../gotoes-memorystore/src/append/seq_ref_tests.rs"]
 mod seq_ref_tests;
 #[cfg(test)]
+#[path = "../../gotoes-memorystore/src/append/tests.rs"]
 mod tests;
 
 /// The owner of an event appended without one. Go: the literal `"default"`

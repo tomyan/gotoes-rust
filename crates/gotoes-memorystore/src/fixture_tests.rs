@@ -1,5 +1,13 @@
 //! Payloads and helpers the crate's tests share: quotes from carriers for
 //! a delivery, as the Go repository's examples use.
+//!
+//! `gotoes-sqlite` compiles most of this crate's test files with `#[path]`
+//! and gives them a `fixture_tests.rs` of its own with the same names. The
+//! test files reach the store only through the crate's public items and
+//! the fixture interface below (`Store`, `empty_store`, `STORE_PREFIX`,
+//! `STORE_DEBUG`, `subscriber_count`, `hold_store_lock`, `set_highest`,
+//! `erase_expired`, `stored_ids`, `stored_keys`), never through a private
+//! name, so that each crate's private items are its own.
 
 use std::future::Future;
 use std::pin::{Pin, pin};
@@ -14,6 +22,43 @@ use gotoes::{
 use serde::Serialize;
 
 use crate::{Error, MemoryStore, QueryStream};
+
+/// The store the shared test files run on.
+pub(crate) type Store<C = SystemClock> = MemoryStore<C>;
+
+/// The name of the store at the start of its `StartError` texts.
+pub(crate) const STORE_PREFIX: &str = "memorystore";
+
+/// What `Debug` writes for a store.
+pub(crate) const STORE_DEBUG: &str = "MemoryStore { .. }";
+
+/// An empty store on the system clock, made by `Default`.
+pub(crate) fn empty_store() -> Store {
+    MemoryStore::default()
+}
+
+/// The number of live streams registered with the store.
+pub(crate) fn subscriber_count<C>(store: &Store<C>) -> usize {
+    store.shared().subscribers().len()
+}
+
+/// Holds the store's lock until the guard is dropped, so that an append
+/// or a read waits.
+pub(crate) fn hold_store_lock<C>(
+    store: &Store<C>,
+) -> std::sync::RwLockWriteGuard<'_, crate::store::State> {
+    store.write()
+}
+
+/// Sets the highest sequence the store has assigned to `highest`.
+pub(crate) fn set_highest<C>(store: &Store<C>, highest: i64) {
+    store.write().highest = Some(seq(highest));
+}
+
+/// One run of the erasure of expired events at `now`: how many it erased.
+pub(crate) fn erase_expired<C>(store: &Store<C>, now: time::OffsetDateTime) -> u64 {
+    crate::erasure::erase_expired_at(&mut store.write(), now)
+}
 
 /// A carrier's quote.
 #[derive(Debug, Clone, Serialize)]

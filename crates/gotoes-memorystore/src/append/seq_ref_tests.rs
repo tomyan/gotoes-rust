@@ -9,9 +9,10 @@ use gotoes::{
 };
 use serde::Serialize;
 
+use crate::Error;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{all_events, quote, seq, store_with_marker};
-use crate::{Error, MemoryStore};
 
 /// Go's `fixedSeqRefMarker`.
 const FIXED_MARKER: i64 = 1_234_567_890_123_456;
@@ -84,7 +85,7 @@ fn given_a_marker_whose_digits_are_in_another_field_when_appended_then_it_is_ref
 #[test]
 fn given_a_stored_referencing_event_when_retried_with_another_target_then_it_conflicts_at_its_sequence()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let seqs = store
         .add_batch_now([
             params(noted(None, "first")).with_id("first"),
@@ -123,7 +124,7 @@ fn given_a_repeat_of_a_stored_referencing_event_whose_literal_equals_its_stored_
  {
     // A repeat of a stored key is compared with the stored, patched data,
     // in which the reference is the sequence it was given.
-    let store = MemoryStore::new();
+    let store = Store::new();
     let seqs = store
         .add_batch_now([
             params(any(AnyRef::Literal(serde_json::json!("first")))),
@@ -152,7 +153,7 @@ fn given_a_stored_referencing_event_retried_where_its_position_equals_its_stored
     // A repeat of a stored key is compared on the patched data: the
     // retry's reference names position 1, as the stored one holds
     // sequence 1, but it is patched to the sequence position 1 takes now.
-    let store = MemoryStore::new();
+    let store = Store::new();
     let seqs = store
         .add_batch_now([
             params(any(AnyRef::Literal(serde_json::json!("first")))),

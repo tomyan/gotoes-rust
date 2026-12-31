@@ -3,11 +3,12 @@
 
 use gotoes::{EventParams, IdempotencyConflictReason, Origin, Payload, StoreError};
 
+use crate::Error;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{
     QuoteReceived, QuoteRevised, all_events, quote_received, seq, stored_keys,
 };
-use crate::{Error, MemoryStore};
 
 /// Go's `idempotencyParams`: one event key for every payload.
 fn keyed<P: Payload>(payload: P, origin: Origin) -> EventParams<P> {
@@ -25,7 +26,7 @@ fn original() -> QuoteReceived {
 #[test]
 fn given_an_identical_key_and_content_when_retried_then_it_already_exists_at_the_original_sequence()
 {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let params = || keyed(original(), Origin::new("user:1"));
     let first = store.add_event_now(params()).expect("appended");
 
@@ -50,7 +51,7 @@ fn given_an_identical_key_and_content_when_retried_then_it_already_exists_at_the
 #[test]
 fn given_an_identical_key_and_payload_with_another_origin_when_retried_then_the_original_origin_is_kept()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first_origin = Origin::new("user:1").with_agent("device:1");
     let first = store
         .add_event_now(keyed(original(), first_origin.clone()))
@@ -77,7 +78,7 @@ fn given_an_identical_key_and_payload_with_another_origin_when_retried_then_the_
 #[test]
 fn given_an_identical_key_with_another_payload_when_retried_then_it_conflicts_and_keeps_the_original()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first = store
         .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
@@ -112,7 +113,7 @@ fn given_an_identical_key_with_another_payload_when_retried_then_it_conflicts_an
 #[test]
 fn given_an_identical_key_with_another_schema_type_when_retried_then_it_conflicts_and_keeps_the_original()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first = store
         .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
@@ -155,7 +156,7 @@ fn json(text: &str) -> Json {
 #[test]
 fn given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_when_retried_then_it_already_exists()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first = store
         .add_event_now(keyed(
             json(r#"{"carrier":"acme","price":12.5}"#),
@@ -184,7 +185,7 @@ fn given_the_same_payload_with_keys_reordered_and_a_number_spelled_otherwise_whe
 #[test]
 fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_from_the_batch_is_stored()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first = store
         .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");
@@ -219,7 +220,7 @@ fn given_a_batch_holding_a_conflicting_stored_key_when_appended_then_nothing_fro
 
 #[test]
 fn given_a_key_with_another_owner_namespace_aggregate_or_id_when_appended_then_it_is_a_new_event() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(keyed(original(), Origin::default()))
         .expect("appended");

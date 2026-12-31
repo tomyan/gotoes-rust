@@ -17,6 +17,7 @@ use crate::store::Shared;
 use crate::{Error, SqliteStore};
 
 #[cfg(test)]
+#[path = "../../gotoes-memorystore/src/lifecycle/tests.rs"]
 mod tests;
 
 /// How long the erasure loop waits before each run, the first included.

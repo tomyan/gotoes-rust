@@ -3,11 +3,12 @@
 use gotoes::{EventParams, EventSeqRef, IdempotencyConflictReason, Seq};
 use serde::Deserialize;
 
+use crate::Error;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{
     DeliveryStep, accepting, all_events, ids, quote, quote_received, seq, step, stored_ids,
 };
-use crate::{Error, MemoryStore};
 
 /// A step of the batch tests' delivery: Go's `batchParams`, with one
 /// payload type for both of Go's (`MAPPING.md`, "Store core (slice M1)").
@@ -27,7 +28,7 @@ struct StepRead {
 // Go: TestAddEventBatch_GivenAnEmptyBatch_WhenAppended_ThenReturnsNoSequences
 #[test]
 fn given_an_empty_batch_when_appended_then_it_returns_no_sequences() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let seqs = store.add_batch_now(Vec::<EventParams<DeliveryStep>>::new());
 
@@ -40,7 +41,7 @@ fn given_an_empty_batch_when_appended_then_it_returns_no_sequences() {
 #[test]
 fn given_a_later_event_that_is_refused_when_appended_then_nothing_is_stored_and_sequences_are_unchanged()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let invalid = EventParams::new("order", "", step("missing aggregate ID"))
         .with_namespace("batch-tests")
         .with_id("invalid-event");
@@ -68,7 +69,7 @@ fn given_a_later_event_that_is_refused_when_appended_then_nothing_is_stored_and_
 #[test]
 fn given_an_id_repeated_with_another_payload_within_the_batch_when_appended_then_it_conflicts_at_no_sequence_and_nothing_is_stored()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let refused = store.add_batch_now([
         step_params("duplicate", step("first")),
@@ -87,7 +88,7 @@ fn given_an_id_repeated_with_another_payload_within_the_batch_when_appended_then
 #[test]
 fn given_an_id_repeated_with_the_same_payload_within_the_batch_when_appended_then_it_already_exists_at_no_sequence()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let refused = store.add_batch_now([
         step_params("duplicate", step("same")),
@@ -111,7 +112,7 @@ fn given_an_id_repeated_with_the_same_payload_within_the_batch_when_appended_the
 #[test]
 fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_nothing_from_the_batch_is_stored()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(step_params("existing", step("existing")))
         .expect("appended");
@@ -141,7 +142,7 @@ fn given_an_id_already_stored_with_another_payload_when_a_batch_repeats_it_then_
 #[test]
 fn given_a_reference_to_an_earlier_event_when_appended_then_it_reads_back_as_that_events_sequence()
 {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("earlier", "acme"))
         .expect("appended");
@@ -167,7 +168,7 @@ fn given_a_reference_to_an_earlier_event_when_appended_then_it_reads_back_as_tha
 
 #[test]
 fn given_references_to_each_earlier_event_when_appended_then_each_reads_back_as_its_sequence() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("earlier", "acme"))
         .expect("appended");
@@ -195,8 +196,8 @@ fn given_references_to_each_earlier_event_when_appended_then_each_reads_back_as_
 // Go: TestAppend_GivenOneEvent_WhenUsingSingleOrBatchAppend_ThenStoresEquivalentEvents
 #[test]
 fn given_one_event_when_appended_alone_or_as_a_batch_then_the_stored_events_are_the_same() {
-    let single_store = MemoryStore::new();
-    let batch_store = MemoryStore::new();
+    let single_store = Store::new();
+    let batch_store = Store::new();
     let params = || step_params("same-event", step("same payload"));
 
     let single_seq = single_store.add_event_now(params()).expect("appended");
@@ -212,7 +213,7 @@ fn given_one_event_when_appended_alone_or_as_a_batch_then_the_stored_events_are_
 
 #[test]
 fn given_a_batch_when_appended_then_its_events_share_one_created_time() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     store
         .add_batch_now([quote("a", "acme"), quote("b", "swift"), quote("c", "acme")])
@@ -228,7 +229,7 @@ fn given_a_batch_when_appended_then_its_events_share_one_created_time() {
 
 #[test]
 fn given_a_batch_from_a_lazy_iterator_when_appended_then_each_event_is_stored_in_order() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let carriers = ["acme", "swift", "parcel"];
 
     let seqs = store

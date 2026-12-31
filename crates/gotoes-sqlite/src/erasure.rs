@@ -20,6 +20,7 @@ use crate::{Error, SqliteStore};
 #[path = "../../gotoes-memorystore/src/erasure/aggregate_tests.rs"]
 mod aggregate_tests;
 #[cfg(test)]
+#[path = "../../gotoes-memorystore/src/erasure/expired_tests.rs"]
 mod expired_tests;
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/erasure/tests.rs"]
