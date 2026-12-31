@@ -1,9 +1,9 @@
 //! Payloads and helpers the crate's tests share: quotes from carriers for
 //! a delivery, as the Go repository's examples use. The memory store's
 //! unit tests run on this store, compiled from its files with `#[path]`;
-//! they call the store `MemoryStore` and use the helpers below by the
-//! names the memory store's `fixture_tests.rs` gives them, so this file
-//! keeps those names, and gives the store the constructors they call.
+//! they reach the store through the fixture interface the memory store's
+//! `fixture_tests.rs` names, so this file gives the same names, and gives
+//! the store the constructors the tests call.
 
 use std::future::Future;
 use std::pin::{Pin, pin};
@@ -22,12 +22,39 @@ use rusqlite::Connection;
 use crate::store::MarkerSource;
 use crate::{Error, OpenOptions, QueryStream, SqliteStore};
 
-/// The store, by the name the memory store's tests give it.
-pub(crate) type MemoryStore<C = SystemClock> = SqliteStore<C>;
+/// The store the shared test files run on.
+pub(crate) type Store<C = SystemClock> = SqliteStore<C>;
+
+/// The name of the store at the start of its `StartError` texts.
+pub(crate) const STORE_PREFIX: &str = "sqlite";
+
+/// What `Debug` writes for a store.
+pub(crate) const STORE_DEBUG: &str = "SqliteStore { .. }";
+
+/// An empty store in memory on the system clock.
+pub(crate) fn empty_store() -> Store {
+    SqliteStore::open_in_memory().expect("an empty store in memory")
+}
+
+/// The number of live streams registered with the store.
+pub(crate) fn subscriber_count<C>(store: &Store<C>) -> usize {
+    store.shared().subscribers().len()
+}
+
+/// Holds the database's lock until the guard is dropped, so that an
+/// append or a read waits.
+pub(crate) fn hold_store_lock<C>(store: &Store<C>) -> std::sync::MutexGuard<'_, Connection> {
+    store.database()
+}
+
+/// One run of the erasure of expired events at `now`: how many it erased.
+pub(crate) fn erase_expired<C>(store: &Store<C>, now: time::OffsetDateTime) -> u64 {
+    crate::erasure::erase_expired_at(&mut store.database(), now).expect("a run")
+}
 
 impl SqliteStore {
     /// An empty store in memory on the system clock: the memory store's
-    /// `MemoryStore::new`, which its tests call.
+    /// `MemoryStore::new`, which the shared tests call.
     pub(crate) fn new() -> Self {
         Self::open_in_memory().expect("an empty store in memory")
     }
@@ -40,23 +67,6 @@ impl<C: Clock> SqliteStore<C> {
             .clock(clock)
             .open_in_memory()
             .expect("an empty store in memory")
-    }
-
-    /// An empty store in memory on `clock` that draws its markers from
-    /// `markers`: `MemoryStore::with_parts`.
-    pub(crate) fn with_parts(clock: C, markers: Arc<MarkerSource>) -> Self {
-        OpenOptions::new()
-            .clock(clock)
-            .open_in_memory_with(markers)
-            .expect("an empty store in memory")
-    }
-}
-
-impl<C> SqliteStore<C> {
-    /// The database, locked: the memory store's `write`, which its tests
-    /// hold to keep a query or an append waiting.
-    pub(crate) fn write(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.database()
     }
 }
 
@@ -151,7 +161,7 @@ pub(crate) use gotoes_testkit::seq;
 
 /// Every event a historical read from the beginning returns. Go:
 /// `collectMemoryEvents`.
-pub(crate) fn all_events<C: Clock + 'static>(store: &MemoryStore<C>) -> Vec<Event> {
+pub(crate) fn all_events<C: Clock + 'static>(store: &Store<C>) -> Vec<Event> {
     store
         .read_events(&[], &QueryOptions::default())
         .expect("a historical read")
@@ -167,7 +177,7 @@ pub(crate) fn ids(events: &[Event]) -> Vec<String> {
 
 /// The IDs of every event the store holds, expired or not, in sequence
 /// order. Go: `StoredIDs` (`export_test.go`).
-pub(crate) fn stored_ids<C>(store: &MemoryStore<C>) -> Vec<String> {
+pub(crate) fn stored_ids<C>(store: &Store<C>) -> Vec<String> {
     let database = store.database();
     let mut statement = database
         .prepare("SELECT id FROM events ORDER BY seq")
@@ -181,14 +191,25 @@ pub(crate) fn stored_ids<C>(store: &MemoryStore<C>) -> Vec<String> {
 
 /// The number of keys the store holds: one for each row, as the table's
 /// keys are unique.
-pub(crate) fn stored_keys<C>(store: &MemoryStore<C>) -> usize {
+pub(crate) fn stored_keys<C>(store: &Store<C>) -> usize {
     usize::try_from(integer(store, "SELECT COUNT(*) FROM events")).expect("a count")
 }
 
 /// A store whose every marker is `marker`. Go: `NewWithSeqRefMarkers`
 /// with a fixed source.
-pub(crate) fn store_with_marker(marker: i64) -> MemoryStore {
-    MemoryStore::with_parts(SystemClock, Arc::new(move || Ok(marker)))
+pub(crate) fn store_with_marker(marker: i64) -> Store {
+    store_with_markers(move || Ok(marker))
+}
+
+/// An empty store in memory on the system clock that draws its markers
+/// from `markers`. Go: `NewWithSeqRefMarkers`.
+pub(crate) fn store_with_markers(
+    markers: impl Fn() -> Result<i64, gotoes::DrawMarkerError> + Send + Sync + 'static,
+) -> Store {
+    let markers: Arc<MarkerSource> = Arc::new(markers);
+    OpenOptions::new()
+        .open_in_memory_with(markers)
+        .expect("an empty store in memory")
 }
 
 /// The aggregate `owner`, `namespace`, `aggregate_type`, `aggregate_id`.
@@ -243,7 +264,7 @@ pub(crate) trait Blocking {
     fn erase_now(&self, scope: &EraseScope) -> u64;
 }
 
-impl<C: Clock + 'static> Blocking for MemoryStore<C> {
+impl<C: Clock + 'static> Blocking for Store<C> {
     fn add_event_now<P: Payload + Send + 'static>(
         &self,
         params: EventParams<P>,
@@ -322,7 +343,7 @@ pub(crate) fn seqs(from: i64, to: i64) -> Vec<i64> {
 
 /// A live read from `start` of `filters`.
 pub(crate) fn live_from<C: Clock + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     filters: Vec<Filter>,
     start: gotoes::Start,
 ) -> QueryStream<C> {
@@ -334,8 +355,8 @@ pub(crate) fn live_from<C: Clock + 'static>(
 
 /// A started store on the system clock, which the test closes when it
 /// drops the store's last handle or calls `close`.
-pub(crate) fn started() -> MemoryStore {
-    let store = MemoryStore::new();
+pub(crate) fn started() -> Store {
+    let store = Store::new();
     store.start().expect("started");
     store
 }

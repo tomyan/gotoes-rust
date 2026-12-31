@@ -6,7 +6,7 @@
 
 use time::{Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::erasable_before;
+use gotoes::expired_erasure::erasable_before;
 
 fn earliest() -> OffsetDateTime {
     PrimitiveDateTime::MIN.assume_utc()

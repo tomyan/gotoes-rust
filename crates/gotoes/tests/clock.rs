@@ -38,6 +38,21 @@ fn given_the_system_clock_when_its_instant_is_read_then_it_is_between_two_reads_
     assert!(before <= read && read <= after);
 }
 
+// New (slice DO1, founder decision 95): no Go counterpart. On a native
+// target the instant a clock returns is the standard library's own type,
+// so code that names `std::time::Instant` is unchanged.
+#[test]
+fn given_a_native_target_when_a_clock_is_read_then_its_instant_is_the_standard_library_instant() {
+    let before = std::time::Instant::now();
+    let read: std::time::Instant = SystemClock.instant();
+
+    assert!(before <= read);
+    assert_eq!(
+        std::any::TypeId::of::<gotoes::Instant>(),
+        std::any::TypeId::of::<std::time::Instant>()
+    );
+}
+
 #[tokio::test]
 async fn given_the_system_clock_when_slept_then_the_sleep_ends_after_its_duration() {
     let asked = Duration::from_millis(20);

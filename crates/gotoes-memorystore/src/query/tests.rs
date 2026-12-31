@@ -10,10 +10,11 @@ use gotoes::{
 };
 use time::{Duration, OffsetDateTime};
 
+use crate::Error;
 use crate::filter_contract_tests::{append_fixture, filter_contract};
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{QuoteRevised, all_events, ids, quote, quote_received, seq};
-use crate::{Error, MemoryStore};
 
 /// A historical read with no start, from the beginning.
 fn history() -> QueryOptions {
@@ -22,8 +23,8 @@ fn history() -> QueryOptions {
 
 /// Go's two events of `TestStore_EventMatchesSingleFilter`, and their
 /// sequences.
-fn two_events() -> (MemoryStore, Seq, Seq) {
-    let store = MemoryStore::new();
+fn two_events() -> (Store, Seq, Seq) {
+    let store = Store::new();
     let first = store
         .add_event_now(
             EventParams::new("order", "order-123", quote_received("acme", "12.50"))
@@ -138,7 +139,7 @@ fn given_two_events_when_read_with_each_filter_then_the_filter_decides_which_is_
 // Go: TestQueryEvents_MultipleFilters (memorystore/store_extended_test.go)
 #[test]
 fn given_two_filters_when_read_then_events_either_accepts_are_returned_in_order() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     for (namespace, id) in [("ns1", "id1"), ("ns2", "id2"), ("ns3", "id3")] {
         store
             .add_event_now(
@@ -168,7 +169,7 @@ fn given_two_filters_when_read_then_events_either_accepts_are_returned_in_order(
 fn given_the_filter_contract_when_each_case_is_read_historically_then_it_returns_the_contracts_events()
  {
     let contract = filter_contract();
-    let store = MemoryStore::new();
+    let store = Store::new();
     for fixture in &contract.fixtures {
         append_fixture(&store, fixture);
     }
@@ -183,7 +184,7 @@ fn given_the_filter_contract_when_each_case_is_read_historically_then_it_returns
 // Go: TestFromPrimary_GivenAHistoricalQuery_ThenItReadsAsWithout (memorystore/from_primary_test.go)
 #[test]
 fn given_a_read_from_the_primary_then_it_reads_as_without() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -200,7 +201,7 @@ fn given_a_read_from_the_primary_then_it_reads_as_without() {
 fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it() {
     let at = OffsetDateTime::now_utc();
     let mut event = all_events(&{
-        let store = MemoryStore::new();
+        let store = Store::new();
         store
             .add_event_now(expiring("quote-1", at + Duration::hours(1)))
             .expect("appended");
@@ -209,18 +210,18 @@ fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it
     .remove(0);
     event.metadata.erasure = Some(ErasureConfig::at(at));
 
-    assert!(super::expired(&event, at));
-    assert!(super::expired(&event, at + Duration::nanoseconds(1)));
-    assert!(!super::expired(&event, at - Duration::nanoseconds(1)));
+    assert!(event.metadata.is_expired(at));
+    assert!(event.metadata.is_expired(at + Duration::nanoseconds(1)));
+    assert!(!event.metadata.is_expired(at - Duration::nanoseconds(1)));
     event.metadata.erasure = Some(ErasureConfig::default());
-    assert!(!super::expired(&event, at));
+    assert!(!event.metadata.is_expired(at));
     event.metadata.erasure = None;
-    assert!(!super::expired(&event, at));
+    assert!(!event.metadata.is_expired(at));
 }
 
 #[test]
 fn given_a_read_then_each_event_returned_is_a_copy_the_store_does_not_share() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -234,7 +235,7 @@ fn given_a_read_then_each_event_returned_is_a_copy_the_store_does_not_share() {
 // Go: TestGetEventBySeq_GivenAStoredEvent_WhenReadBySequence_ThenReturnsIt (memorystore/get_by_seq_test.go)
 #[test]
 fn given_a_stored_event_when_read_by_sequence_then_it_is_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("first", "acme"))
         .expect("appended");
@@ -255,7 +256,7 @@ fn given_a_stored_event_when_read_by_sequence_then_it_is_returned() {
 // Go: TestGetEventBySeq_GivenAMissingSequence_WhenRead_ThenReturnsTypedNotFound (memorystore/get_by_seq_test.go)
 #[test]
 fn given_a_missing_sequence_when_read_then_it_is_not_found() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("first", "acme"))
         .expect("appended");
@@ -280,7 +281,7 @@ fn expiring(
 // Go: TestGetEventBySeq_GivenAnExpiredEvent_WhenRead_ThenReturnsTypedNotFound (memorystore/get_by_seq_test.go)
 #[test]
 fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let expired = store
         .add_event_now(expiring(
             "expired-event",
@@ -298,7 +299,7 @@ fn given_an_expired_event_when_read_by_sequence_then_it_is_not_found() {
 
 #[test]
 fn given_an_event_expiring_later_when_read_then_it_is_returned_by_sequence_and_query() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let seq = store
         .add_event_now(expiring(
             "later",
@@ -318,7 +319,7 @@ fn given_an_event_expiring_later_when_read_then_it_is_returned_by_sequence_and_q
 #[test]
 fn given_an_expired_event_written_in_another_zone_when_read_then_it_is_hidden_by_sequence_and_query()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let expires_at = (OffsetDateTime::now_utc() - Duration::minutes(1))
         .to_offset(time::UtcOffset::from_hms(9, 0, 0).expect("an offset"));
     let seq = store

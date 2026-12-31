@@ -18,6 +18,19 @@ serde_json = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 ulid = { workspace = true }
+web-time = { workspace = true }
+
+# On wasm32-unknown-unknown only (founder decision 107), so that native builds
+# are unchanged: randomness from the JavaScript host's
+# `crypto.getRandomValues` (getrandom's `wasm_js`; from getrandom 0.3.4 the
+# feature alone selects it, with no `--cfg getrandom_backend` flag), and the
+# wall time from JavaScript's `Date` (time's `wasm-bindgen`), where the
+# standard library's `SystemTime::now` panics. WASI targets are left out:
+# getrandom and time have their own WASI support, which these features would
+# not change.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+time = { workspace = true, features = ["wasm-bindgen"] }
 
 [dev-dependencies]
 gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }

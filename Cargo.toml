@@ -17,6 +17,11 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 # Event ids (founder decision 6). Without the default `std` feature it does
 # not pull in `rand`; the random part comes from `getrandom`.
 ulid = { version = "3", default-features = false }
+# The monotonic time a clock returns (founder decision 95): the standard
+# library's `Instant` on native targets, and one read from JavaScript's
+# `performance.now()` on wasm32-unknown-unknown, where the standard
+# library's panics.
+web-time = "1"
 # The versions the E0 driver check ran against (PLAN.md, section 4), pinned
 # so that a change of driver is a change of this file.
 tokio = { version = "=1.54.1" }

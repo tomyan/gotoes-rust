@@ -188,9 +188,9 @@ impl<C: Clock> SqliteStore<C> {
 
 impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
     /// Deletes every event of exactly the aggregate `scope` names, so that
-    /// its ID can be appended again, and returns the number deleted. A live stream that has not reached them
-    /// goes on with the next event it would deliver. Go:
-    /// `Store.EraseAggregateEvents`.
+    /// its ID can be appended again, and returns the number deleted. A live
+    /// stream that has not reached them goes on with the next event it
+    /// would deliver. Go: `Store.EraseAggregateEvents`.
     ///
     /// # Errors
     ///

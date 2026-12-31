@@ -13,8 +13,8 @@ use gotoes::{EventParams, EventSeqRef, MAX_SEQ_REF_MARKER, MIN_SEQ_REF_MARKER, P
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::store_with_markers;
 
 /// Go's `randomSeqRefBatchSize`.
 const BATCH_SIZE: usize = 200;
@@ -160,10 +160,7 @@ fn given_a_long_batch_of_random_content_and_references_with_random_markers_then_
             u64::try_from(elapsed.as_nanos() % u128::from(u64::MAX)).expect("fits")
         });
     let markers = Arc::new(Mutex::new(Numbers(seed ^ 0x5EED)));
-    let store = MemoryStore::with_parts(
-        gotoes::SystemClock,
-        Arc::new(move || Ok(markers.lock().expect("not poisoned").marker())),
-    );
+    let store = store_with_markers(move || Ok(markers.lock().expect("not poisoned").marker()));
     let mut numbers = Numbers(seed);
     let contents: Vec<RandomContent> = (0..BATCH_SIZE)
         .map(|position| random_content(&mut numbers, position))

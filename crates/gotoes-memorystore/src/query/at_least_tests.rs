@@ -5,17 +5,18 @@ use gotoes::{
     Delivery, EventParams, HistoricalRead, QueryOptions, Seq, StoreError, StoreErrorKind,
 };
 
+use crate::Error;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{Blocking, scope};
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
-use crate::{Error, MemoryStore};
 
 fn params(aggregate_id: &str) -> EventParams<QuoteReceived> {
     EventParams::new("a", aggregate_id, quote_received("acme", "1")).with_namespace("n")
 }
 
 /// Go's `atLeastStore`: one event, at sequence 1.
-fn store_of_one() -> MemoryStore {
-    let store = MemoryStore::new();
+fn store_of_one() -> Store {
+    let store = Store::new();
     store.add_event_now(params("1")).expect("appended");
     store
 }
@@ -26,7 +27,7 @@ fn at_least(wanted: Seq) -> QueryOptions {
     ))
 }
 
-fn seqs(store: &MemoryStore, options: &QueryOptions) -> Result<Vec<Seq>, Error> {
+fn seqs(store: &Store, options: &QueryOptions) -> Result<Vec<Seq>, Error> {
     let events = store.read_events(&[], options)?;
     Ok(events.iter().map(|event| event.metadata.seq).collect())
 }
@@ -59,7 +60,7 @@ fn given_a_sequence_above_every_assigned_one_then_the_read_is_refused_naming_bot
 
 #[test]
 fn given_an_empty_store_then_a_read_for_at_least_sequence_1_is_refused_with_no_highest() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let refused = seqs(&store, &at_least(seq(1))).expect_err("refused");
 

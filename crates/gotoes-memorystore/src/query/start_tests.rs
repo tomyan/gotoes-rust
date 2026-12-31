@@ -8,8 +8,8 @@ use std::time::Duration as StdDuration;
 
 use gotoes::{Clock, EventParams, Filter, Owners, QueryOptions, Seq, Start};
 
-use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{QuoteReceived, ids, quote_received, seq};
 use gotoes_testkit::ManualClock;
 
@@ -27,7 +27,7 @@ const INTERVAL_WAIT: StdDuration = StdDuration::from_millis(150);
 const BETWEEN_APPENDS: StdDuration = StdDuration::from_millis(2);
 
 /// Go's `appendContractEvent`.
-fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str, owner: &str) -> Seq {
+fn append<C: Clock + 'static>(store: &Store<C>, id: &str, owner: &str) -> Seq {
     store
         .add_event_now(
             EventParams::new("contract", "a", quote_received("acme", "1"))
@@ -39,7 +39,7 @@ fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str, owner: &str) -> 
 }
 
 fn read<C: Clock + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     filters: &[Filter],
     options: &QueryOptions,
 ) -> Vec<String> {
@@ -56,7 +56,7 @@ fn latest(n: u32) -> Start {
 
 #[test]
 fn given_a_start_after_the_highest_sequence_when_read_then_nothing_is_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let last = append(&store, "first", "scope-a");
 
     assert!(read(&store, &[], &from(Start::AfterSeq(last))).is_empty());
@@ -64,7 +64,7 @@ fn given_a_start_after_the_highest_sequence_when_read_then_nothing_is_returned()
 
 #[test]
 fn given_only_an_upper_bound_when_read_then_events_up_to_it_are_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     append(&store, "first", "scope-a");
     let upper = append(&store, "second", "scope-a");
     append(&store, "third", "scope-a");
@@ -78,7 +78,7 @@ fn given_only_an_upper_bound_when_read_then_events_up_to_it_are_returned() {
 // selects. Go's contract tests it on a live stream only.
 #[test]
 fn given_more_events_than_the_latest_window_when_read_then_the_last_n_selected_are_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     append(&store, "first", "scope-a");
     append(&store, "other", "scope-b");
     append(&store, "second", "scope-a");
@@ -93,7 +93,7 @@ fn given_more_events_than_the_latest_window_when_read_then_the_last_n_selected_a
 
 #[test]
 fn given_fewer_events_than_the_latest_window_when_read_then_all_are_returned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     append(&store, "first", "scope-a");
     append(&store, "second", "scope-a");
 
@@ -104,7 +104,7 @@ fn given_fewer_events_than_the_latest_window_when_read_then_all_are_returned() {
 
 #[test]
 fn given_a_latest_window_and_an_upper_bound_when_read_then_the_window_ends_at_the_bound() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     append(&store, "first", "scope-a");
     append(&store, "second", "scope-a");
     let upper = append(&store, "third", "scope-a");
@@ -117,7 +117,7 @@ fn given_a_latest_window_and_an_upper_bound_when_read_then_the_window_ends_at_th
 
 #[test]
 fn given_a_latest_window_above_a_hundred_when_read_then_it_is_not_capped() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let batch: Vec<EventParams<QuoteReceived>> = (0..150)
         .map(|index| {
             EventParams::new("contract", "a", quote_received("acme", "1"))
@@ -139,7 +139,7 @@ fn scope(owner: &str) -> Filter {
 #[test]
 fn given_a_start_after_a_sequence_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let boundary = append(&store, "a-first", "scope-a");
     append(&store, "b-later", "scope-b");
     append(&store, "a-later", "scope-a");
@@ -158,7 +158,7 @@ fn given_a_start_after_a_sequence_and_a_filter_when_read_then_only_later_events_
 fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_accepts_are_returned()
  {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     append(&store, "a-earlier", "scope-a");
     clock.advance(BETWEEN_APPENDS);
     let boundary = append(&store, "a-boundary", "scope-a");
@@ -180,7 +180,7 @@ fn given_a_time_start_and_a_filter_when_read_then_only_later_events_the_filter_a
 fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window_the_filter_accepts_are_returned()
  {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     append(&store, "a-outside", "scope-a");
     clock.advance(INTERVAL_WAIT);
     append(&store, "b-inside", "scope-b");
@@ -194,7 +194,7 @@ fn given_an_interval_start_and_a_filter_when_read_then_only_events_in_the_window
 #[test]
 fn given_a_latest_window_and_a_filter_when_events_it_leaves_out_are_the_newest_then_the_window_holds_the_last_n_it_accepts()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     append(&store, "a-first", "scope-a");
     append(&store, "a-second", "scope-a");
     append(&store, "b-newest", "scope-b");

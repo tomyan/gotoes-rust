@@ -1,0 +1,122 @@
+src/append.rs: pub trait StoredKeys {
+src/append.rs: type Error;
+src/append.rs: fn stored(&self, key: &EventKey) -> Result<Option<StoredEvent<'_>>, Self::Error>;
+src/append.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/append.rs: pub struct StoredEvent<'a> {
+src/append.rs: pub schema_type: Cow<'a, str>,
+src/append.rs: pub data: Cow<'a, [u8]>,
+src/append.rs: pub seq: Option<Seq>,
+src/append.rs: pub fn accept_batch<K: StoredKeys + ?Sized>(
+src/append.rs: batch: EventBatch,
+src/append.rs: keys: &K,
+src/append.rs: highest: Option<Seq>,
+src/append.rs: now: OffsetDateTime,
+src/append.rs: markers: impl FnMut() -> Result<i64, DrawMarkerError>,
+src/append.rs: ) -> Result<Vec<Event>, Error<K::Error>> {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: pub enum Error<E = Infallible> {
+src/error.rs: Prepare(PrepareError),
+src/error.rs: SeqRef {
+src/error.rs: position: usize,
+src/error.rs: source: SeqRefError,
+src/error.rs: },
+src/error.rs: PatchedData {
+src/error.rs: position: usize,
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: EventAlreadyExists(EventAlreadyExists),
+src/error.rs: IdempotencyConflict(IdempotencyConflict),
+src/error.rs: SequenceNotCommitted(SequenceNotCommitted),
+src/error.rs: SequencesExhausted,
+src/error.rs: StoreNotStarted,
+src/error.rs: StoreClosed,
+src/error.rs: StreamClosed,
+src/error.rs: NotSupported(NotSupported),
+src/error.rs: Store(E),
+src/error.rs: impl<E> Error<E> {
+src/error.rs: impl<E: fmt::Display> fmt::Display for Error<E> {
+src/error.rs: impl<E: std::error::Error + 'static> std::error::Error for Error<E> {
+src/error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/error.rs: pub enum StartError {
+src/error.rs: AlreadyStarted,
+src/error.rs: Closed,
+src/error.rs: NoRuntime,
+src/error.rs: impl fmt::Display for StartError {
+src/error.rs: impl std::error::Error for StartError {}
+src/lib.rs: pub use append::{StoredEvent, StoredKeys, accept_batch};
+src/lib.rs: pub use error::{Error, StartError};
+src/lib.rs: pub use lifecycle::{EraseExpired, Lifecycle};
+src/lib.rs: pub use live::{LiveSource, Subscribers, Subscription};
+src/lib.rs: pub use stream::{QueryStream, Started};
+src/lifecycle.rs: pub trait EraseExpired: Send + Sync + 'static {
+src/lifecycle.rs: type Clock: Clock + 'static;
+src/lifecycle.rs: fn clock(&self) -> &Self::Clock;
+src/lifecycle.rs: fn lifecycle(&self) -> MutexGuard<'_, Lifecycle>;
+src/lifecycle.rs: fn erase_expired(&self, now: OffsetDateTime);
+src/lifecycle.rs: #[derive(Default)]
+src/lifecycle.rs: pub struct Lifecycle {
+src/lifecycle.rs: impl Lifecycle {
+src/lifecycle.rs: pub fn ensure_live<E>(&self) -> Result<(), Error<E>> {
+src/lifecycle.rs: pub fn start<S: EraseExpired>(&mut self, store: &Arc<S>) -> Result<(), StartError> {
+src/lifecycle.rs: pub fn close(&mut self) {
+src/lifecycle.rs: impl fmt::Debug for Lifecycle {
+src/live.rs: pub trait LiveSource {
+src/live.rs: type Error;
+src/live.rs: fn next_event(
+src/live.rs: &self,
+src/live.rs: after: Option<Seq>,
+src/live.rs: selection: &Selection,
+src/live.rs: ) -> Result<Option<Event>, Self::Error>;
+src/live.rs: #[derive(Default, Clone)]
+src/live.rs: pub struct Subscribers {
+src/live.rs: #[must_use = "dropping a registration removes it"]
+src/live.rs: pub struct Subscription {
+src/live.rs: impl Subscribers {
+src/live.rs: pub fn register(&self, selection: Selection) -> Subscription {
+src/live.rs: pub fn wake(&self, appended: &[Event], now: OffsetDateTime) {
+src/live.rs: pub fn close_all(&self) {
+src/live.rs: #[must_use]
+src/live.rs: pub fn len(&self) -> usize {
+src/live.rs: #[must_use]
+src/live.rs: pub fn is_empty(&self) -> bool {
+src/live.rs: impl fmt::Debug for Subscribers {
+src/live.rs: impl Subscription {
+src/live.rs: impl Drop for Subscription {
+src/live.rs: impl fmt::Debug for Subscription {
+src/stream/start.rs: impl<R, E> QueryStart for QueryStream<R, E>
+src/stream/start.rs: where
+src/stream/start.rs: R: LiveSource<Error = E> + Send,
+src/stream/start.rs: E: Clone + Send,
+src/stream/start.rs: {
+src/stream.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/stream.rs: pub struct Started {
+src/stream.rs: impl Started {
+src/stream.rs: #[must_use]
+src/stream.rs: pub fn of<M: AsRef<EventMetadata>>(resolved: &ResolvedStart<M>, start: &Start) -> Self {
+src/stream.rs: #[must_use]
+src/stream.rs: pub const fn after(highest: Option<Seq>) -> Self {
+src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/stream.rs: pub struct QueryStream<R, E = Infallible> {
+src/stream.rs: impl<R, E> QueryStream<R, E> {
+src/stream.rs: pub fn refused(refusal: Error<E>) -> Self {
+src/stream.rs: pub fn historical(events: Vec<Event>, started: Started) -> Self {
+src/stream.rs: pub fn snapshot(events: Vec<Event>) -> Self {
+src/stream.rs: pub fn live<M: AsRef<EventMetadata>>(
+src/stream.rs: source: R,
+src/stream.rs: subscription: Subscription,
+src/stream.rs: resolved: &ResolvedStart<M>,
+src/stream.rs: options: &QueryOptions,
+src/stream.rs: opened_at: Option<Seq>,
+src/stream.rs: ) -> Self
+src/stream.rs: where
+src/stream.rs: R: LiveSource<Error = E>,
+src/stream.rs: {
+src/stream.rs: impl<R, E: Clone> QueryStream<R, E> {
+src/stream.rs: impl<R, E> Unpin for QueryStream<R, E> {}
+src/stream.rs: impl<R: LiveSource<Error = E>, E: Clone> FusedStream for QueryStream<R, E> {
+src/stream.rs: impl<R: LiveSource<Error = E>, E: Clone> Stream for QueryStream<R, E> {
+src/stream.rs: #[expect(
+src/stream.rs: clippy::missing_fields_in_debug,
+src/stream.rs: reason = "where the stream started is what `QueryStart` reports; `Debug` writes what the stream holds, as its row in MAPPING.md says"
+src/stream.rs: )]
+src/stream.rs: impl<R, E: fmt::Debug> fmt::Debug for QueryStream<R, E> {

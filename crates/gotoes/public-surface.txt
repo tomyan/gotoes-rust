@@ -523,6 +523,7 @@ src/lib.rs: pub use store::{
 src/lib.rs: ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, expired_erasure, query_rules,
 src/lib.rs: };
 src/lib.rs: pub use stream_state::{StreamEvent, StreamPosition, StreamState};
+src/lib.rs: pub use web_time::Instant;
 src/payload.rs: pub trait Payload: Serialize {
 src/payload.rs: const SCHEMA_TYPE: &'static str;
 src/payload.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]

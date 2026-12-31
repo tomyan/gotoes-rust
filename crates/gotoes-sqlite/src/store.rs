@@ -5,10 +5,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gotoes::{Clock, DrawMarkerError, SystemClock};
+use gotoes_localstore::{Lifecycle, Subscribers};
 use rusqlite::Connection;
 
-use crate::lifecycle::Lifecycle;
-use crate::live::Subscribers;
 use crate::{OpenError, OpenOptions};
 
 /// The source of the markers that stand for sequence references while a
@@ -83,7 +82,7 @@ pub(crate) struct Shared<C> {
     /// The database. Every statement runs under this lock.
     pub(crate) database: Mutex<Connection>,
     /// The live streams to wake on an append.
-    pub(crate) subscribers: Mutex<Subscribers>,
+    pub(crate) subscribers: Subscribers,
     /// Whether the store is started, and its erasure loop.
     pub(crate) lifecycle: Mutex<Lifecycle>,
     pub(crate) markers: Arc<MarkerSource>,
@@ -125,7 +124,7 @@ impl<C> SqliteStore<C> {
         Self {
             shared: Arc::new(Shared {
                 database: Mutex::new(connection),
-                subscribers: Mutex::default(),
+                subscribers: Subscribers::default(),
                 lifecycle: Mutex::default(),
                 markers,
                 clock,
@@ -159,16 +158,13 @@ impl<C> Shared<C> {
         self.database.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The live streams' registrations. No code that can panic part way
-    /// runs under this lock, so a poisoned one is used as it is.
-    pub(crate) fn subscribers(&self) -> MutexGuard<'_, Subscribers> {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    /// The live streams' registrations.
+    pub(crate) fn subscribers(&self) -> &Subscribers {
+        &self.subscribers
     }
 
-    /// The lifecycle; poisoning as for
-    /// [`subscribers`](Self::subscribers).
+    /// The lifecycle. No code that can panic part way runs under this
+    /// lock, so a poisoned one is used as it is.
     pub(crate) fn lifecycle(&self) -> MutexGuard<'_, Lifecycle> {
         self.lifecycle
             .lock()

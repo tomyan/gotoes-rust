@@ -17,11 +17,6 @@ mod expired_tests;
 #[cfg(test)]
 mod tests;
 
-// The margin's tests in `tests.rs`, which `gotoes-sqlite` also compiles,
-// call `super::erasable_before`.
-#[cfg(test)]
-use gotoes::expired_erasure::erasable_before;
-
 impl<C> MemoryStore<C> {
     /// Removes every event of exactly the aggregate `scope` names, with
     /// its idempotency key, and returns the number removed. Go:
