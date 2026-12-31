@@ -196,7 +196,7 @@ impl<S: ConnectionSource, C: Clock> OrderedReader<S, C> {
                 };
                 let (start, window) = self
                     .store
-                    .start_before_latest_n(&query, self.selection.limit)
+                    .latest_n_window(&query, self.selection.limit)
                     .await?;
                 self.window = Some(window);
                 Ok(start)

@@ -15,7 +15,7 @@ use super::connection::{Connection, EVENT_STREAM};
 use super::frame::Frame;
 use super::lines::LineTooLong;
 use super::resend::Resend;
-use super::{Item, Reader, StartAfter};
+use super::{Item, Reader, Started};
 
 mod event;
 mod start;
@@ -89,7 +89,7 @@ impl Live {
         client: &Client,
         path: String,
         resend: Resend,
-    ) -> (Reader, StartAfter) {
+    ) -> (Reader, Result<Started, Error>) {
         let mut live = Self::new(client, path, resend);
         let started = Instant::now();
         let deadline = client.settings.retry_deadline;
