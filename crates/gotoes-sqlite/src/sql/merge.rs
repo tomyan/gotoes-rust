@@ -27,21 +27,18 @@ impl<I: Iterator<Item = Result<Event, Error>>> Merged<I> {
 
     /// The statement whose next row comes first in the order, with that
     /// row's sequence; a statement whose next row failed comes first, with
-    /// none.
+    /// none. Of two statements whose next rows have the same sequence, the
+    /// one listed first is taken.
     fn first(&mut self) -> Option<(usize, Option<Seq>)> {
         let order = self.order;
-        let mut first: Option<(usize, Seq)> = None;
-        for (index, rows) in self.rows.iter_mut().enumerate() {
-            let seq = match rows.peek() {
-                None => continue,
-                Some(Err(_)) => return Some((index, None)),
-                Some(Ok(event)) => event.metadata.seq,
-            };
-            if first.is_none_or(|(_, held)| order.before(seq, held)) {
-                first = Some((index, seq));
-            }
-        }
-        first.map(|(index, seq)| (index, Some(seq)))
+        self.rows
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, rows)| match rows.peek()? {
+                Err(_) => Some((index, None)),
+                Ok(event) => Some((index, Some(event.metadata.seq))),
+            })
+            .min_by_key(|&(_, seq)| seq.map_or(i64::MIN, |seq| order.rank(seq)))
     }
 }
 
@@ -59,11 +56,13 @@ impl<I: Iterator<Item = Result<Event, Error>>> Merged<I> {
 }
 
 impl Order {
-    /// Whether `seq` comes before `other` in this order.
-    fn before(self, seq: Seq, other: Seq) -> bool {
+    /// The rank of `seq` in this order: a lower rank comes first. A
+    /// sequence is at least 1, so its negation is above `i64::MIN`, the
+    /// rank of a failed row.
+    fn rank(self, seq: Seq) -> i64 {
         match self {
-            Self::Oldest => seq < other,
-            Self::Newest => seq > other,
+            Self::Oldest => seq.get(),
+            Self::Newest => -seq.get(),
         }
     }
 }
