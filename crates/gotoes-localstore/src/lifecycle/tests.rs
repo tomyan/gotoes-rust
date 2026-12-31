@@ -321,3 +321,20 @@ async fn given_a_dropped_store_when_an_interval_passes_then_the_loop_ends() {
     assert!(ended.is_ok(), "the loop did not end");
     assert_eq!(clock.requested_sleeps(), [INTERVAL]);
 }
+
+// Not in Go, whose stores all run the erasure loop.
+#[test]
+fn given_a_live_only_lifecycle_then_it_serves_live_queries_and_has_no_loop() {
+    let mut lifecycle = Lifecycle::live_only();
+
+    assert_eq!(lifecycle.ensure_live::<Infallible>(), Ok(()));
+    assert_eq!(lifecycle.phase, Phase::Started);
+    assert!(lifecycle.erasure.is_none());
+    let fake = Fake::new(&ManualClock::default());
+    assert_eq!(lifecycle.start(&fake), Err(StartError::AlreadyStarted));
+    lifecycle.close();
+    assert_eq!(
+        lifecycle.ensure_live::<Infallible>(),
+        Err(Error::StoreClosed)
+    );
+}

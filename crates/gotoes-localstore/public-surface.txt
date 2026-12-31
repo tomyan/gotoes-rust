@@ -56,6 +56,8 @@ src/lifecycle.rs: fn erase_expired(&self, now: OffsetDateTime);
 src/lifecycle.rs: #[derive(Default)]
 src/lifecycle.rs: pub struct Lifecycle {
 src/lifecycle.rs: impl Lifecycle {
+src/lifecycle.rs: #[must_use]
+src/lifecycle.rs: pub const fn live_only() -> Self {
 src/lifecycle.rs: pub fn ensure_live<E>(&self) -> Result<(), Error<E>> {
 src/lifecycle.rs: pub fn start<S: EraseExpired>(&mut self, store: &Arc<S>) -> Result<(), StartError> {
 src/lifecycle.rs: pub fn close(&mut self) {

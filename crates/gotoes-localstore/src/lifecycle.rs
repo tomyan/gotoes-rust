@@ -71,6 +71,19 @@ enum Phase {
 }
 
 impl Lifecycle {
+    /// A lifecycle that is started, serving live queries, with no erasure
+    /// loop: for a store whose erasure of expired events runs another way,
+    /// as the Durable Object store's runs on the object's alarm. Its
+    /// [`start`](Self::start) is refused as [`StartError::AlreadyStarted`],
+    /// and [`close`](Self::close) closes it as any other.
+    #[must_use]
+    pub const fn live_only() -> Self {
+        Self {
+            phase: Phase::Started,
+            erasure: None,
+        }
+    }
+
     /// `Ok(())` while started, so that a live query may be served;
     /// [`Error::StoreNotStarted`] before `start` and [`Error::StoreClosed`]
     /// after `close`. Go: `Lifecycle.LiveRefusal`.
