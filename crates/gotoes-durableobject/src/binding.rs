@@ -54,12 +54,12 @@ impl Sql {
         cursor
             .raw()
             .map(|row| {
-                let values = row
+                let cells = row
                     .map_err(storage)?
                     .into_iter()
-                    .map(read)
+                    .map(|value| read(value).map(Ok))
                     .collect::<Result<_, _>>()?;
-                Ok(Row::new(values, Arc::clone(&names)))
+                Ok(Row::new(cells, Arc::clone(&names)))
             })
             .collect()
     }

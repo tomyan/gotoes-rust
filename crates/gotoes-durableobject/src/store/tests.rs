@@ -27,7 +27,7 @@ impl Answering {
         Self {
             rows: rows
                 .into_iter()
-                .map(|values| Row::new(values, Arc::clone(&names)))
+                .map(|values| Row::new(values.into_iter().map(Ok).collect(), Arc::clone(&names)))
                 .collect(),
             asked: Mutex::new(Vec::new()),
         }

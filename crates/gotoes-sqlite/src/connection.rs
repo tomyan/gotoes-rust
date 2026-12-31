@@ -8,6 +8,7 @@ use rusqlite::types::{Assign, ValueRef};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params_from_iter};
 
 use crate::Error;
+use crate::common::database::Unreadable;
 use crate::common::{Database, Row, Value};
 
 /// A failure of rusqlite or `SQLite`, as the store's error.
@@ -28,21 +29,28 @@ impl ToSql for Value {
     }
 }
 
-/// A column as `SQLite` gives it: text that is not UTF-8, a real or a blob,
-/// none of which the store writes, is refused, with rusqlite's error, as
-/// its `Row::get` gives it; `name` is the column's name.
-fn column(value: ValueRef<'_>, index: usize, name: &str) -> rusqlite::Result<Value> {
+/// A column as `SQLite` gives it. Text that is not UTF-8, a real and a
+/// blob, none of which the store writes, are handed over as
+/// [`Unreadable`], so that the store refuses one only when it reads that
+/// column, as rusqlite's `Row::get` did.
+fn column(value: ValueRef<'_>, index: usize) -> Result<Value, Unreadable> {
     match value {
         ValueRef::Null => Ok(Value::Null),
         ValueRef::Integer(integer) => Ok(Value::Integer(integer)),
         ValueRef::Text(text) => std::str::from_utf8(text)
             .map(|text| Value::Text(text.to_owned()))
-            .map_err(|error| rusqlite::Error::Utf8Error(index, error)),
-        other => Err(rusqlite::Error::InvalidColumnType(
-            index,
-            name.to_owned(),
-            other.data_type(),
-        )),
+            .map_err(|error| Unreadable {
+                kind: "Text",
+                utf8: Some(rusqlite::Error::Utf8Error(index, error).to_string()),
+            }),
+        ValueRef::Real(_) => Err(Unreadable {
+            kind: "Real",
+            utf8: None,
+        }),
+        ValueRef::Blob(_) => Err(Unreadable {
+            kind: "Blob",
+            utf8: None,
+        }),
     }
 }
 
@@ -66,12 +74,10 @@ impl Database for Connection {
         let names: Arc<[String]> = statement.column_names().map(str::to_owned).collect();
         let rows = statement
             .query_map(params_from_iter(parameters), |row| {
-                let values = names
-                    .iter()
-                    .enumerate()
-                    .map(|(index, name)| column(row.get_ref(index)?, index, name))
-                    .collect::<rusqlite::Result<Vec<Value>>>()?;
-                Ok(Row::new(values, Arc::clone(&names)))
+                let cells = (0..names.len())
+                    .map(|index| Ok(column(row.get_ref(index)?, index)))
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(Row::new(cells, Arc::clone(&names)))
             })
             .map_err(|e| storage(&e))?;
         rows.collect::<rusqlite::Result<Vec<Row>>>()

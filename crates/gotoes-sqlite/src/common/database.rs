@@ -30,14 +30,27 @@ pub(crate) enum Value {
 /// the wrong type gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Row {
-    values: Vec<Value>,
+    cells: Vec<Result<Value, Unreadable>>,
     names: Arc<[String]>,
 }
 
+/// A column that is none of the values the store writes: a real, a blob,
+/// or text that is not UTF-8. It is refused only when the store reads it,
+/// in column order, as rusqlite's `Row::get` refused it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unreadable {
+    /// The column's type as rusqlite names it: `Real`, `Blob` or `Text`.
+    pub(crate) kind: &'static str,
+    /// For text that is not UTF-8, rusqlite's error for a read of it as
+    /// text.
+    pub(crate) utf8: Option<String>,
+}
+
 impl Row {
-    /// The row of `values`, whose columns are named `names`, in order.
-    pub(crate) fn new(values: Vec<Value>, names: Arc<[String]>) -> Self {
-        Self { values, names }
+    /// The row of `cells`, its columns in order, named `names`; a column
+    /// the store cannot take is [`Unreadable`].
+    pub(crate) fn new(cells: Vec<Result<Value, Unreadable>>, names: Arc<[String]>) -> Self {
+        Self { cells, names }
     }
 }
 
@@ -80,7 +93,7 @@ impl From<Option<&str>> for Value {
 /// The columns of a row, taken in order, each read as the type the store
 /// wrote: a column of another type is [`Error::Storage`], naming the column.
 pub(crate) struct Columns {
-    values: std::vec::IntoIter<Value>,
+    values: std::vec::IntoIter<Result<Value, Unreadable>>,
     names: Arc<[String]>,
     index: usize,
 }
@@ -89,31 +102,33 @@ impl Columns {
     /// The columns of `row`.
     pub(crate) fn new(row: Row) -> Self {
         Self {
-            values: row.values.into_iter(),
+            values: row.cells.into_iter(),
             names: row.names,
             index: 0,
         }
     }
 
-    fn next_value(&mut self) -> Result<Value, Error> {
+    /// The next column, which is wanted as text when `text`: an
+    /// [`Unreadable`] column is refused here, with rusqlite's text.
+    fn next_value(&mut self, text: bool) -> Result<Value, Error> {
         let index = self.index;
         self.index += 1;
-        self.values
+        let cell = self
+            .values
             .next()
-            .ok_or_else(|| super::sql::storage(format!("the row has no column {index}")))
+            .ok_or_else(|| super::sql::storage(format!("the row has no column {index}")))?;
+        cell.map_err(|unreadable| match unreadable.utf8 {
+            Some(utf8) if text => super::sql::storage(utf8),
+            _ => self.wrong(unreadable.kind),
+        })
     }
 
     /// The error for a column of the wrong type, in rusqlite's words
     /// (`Invalid column type Text at index: 10, name: erasure`), as the
     /// `SQLite` store gave it when it read its rows with rusqlite's
     /// `Row::get`.
-    fn wrong(&self, value: &Value) -> Error {
+    fn wrong(&self, kind: &str) -> Error {
         let index = self.index - 1;
-        let kind = match value {
-            Value::Null => "Null",
-            Value::Integer(_) => "Integer",
-            Value::Text(_) => "Text",
-        };
         let name = self.names.get(index).map_or("", String::as_str);
         super::sql::storage(format!(
             "Invalid column type {kind} at index: {index}, name: {name}"
@@ -122,35 +137,35 @@ impl Columns {
 
     /// The next column, an integer.
     pub(crate) fn integer(&mut self) -> Result<i64, Error> {
-        match self.next_value()? {
+        match self.next_value(false)? {
             Value::Integer(integer) => Ok(integer),
-            other => Err(self.wrong(&other)),
+            other => Err(self.wrong(kind_of(&other))),
         }
     }
 
     /// The next column, an integer or `NULL`.
     pub(crate) fn optional_integer(&mut self) -> Result<Option<i64>, Error> {
-        match self.next_value()? {
+        match self.next_value(false)? {
             Value::Integer(integer) => Ok(Some(integer)),
             Value::Null => Ok(None),
-            other @ Value::Text(_) => Err(self.wrong(&other)),
+            other @ Value::Text(_) => Err(self.wrong(kind_of(&other))),
         }
     }
 
     /// The next column, text.
     pub(crate) fn text(&mut self) -> Result<String, Error> {
-        match self.next_value()? {
+        match self.next_value(true)? {
             Value::Text(text) => Ok(text),
-            other => Err(self.wrong(&other)),
+            other => Err(self.wrong(kind_of(&other))),
         }
     }
 
     /// The next column, text or `NULL`.
     pub(crate) fn optional_text(&mut self) -> Result<Option<String>, Error> {
-        match self.next_value()? {
+        match self.next_value(true)? {
             Value::Text(text) => Ok(Some(text)),
             Value::Null => Ok(None),
-            other @ Value::Integer(_) => Err(self.wrong(&other)),
+            other @ Value::Integer(_) => Err(self.wrong(kind_of(&other))),
         }
     }
 
@@ -158,5 +173,14 @@ impl Columns {
     /// as `SQLite` reads one.
     pub(crate) fn boolean(&mut self) -> Result<bool, Error> {
         Ok(self.integer()? != 0)
+    }
+}
+
+/// A value's type as rusqlite names it.
+fn kind_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "Null",
+        Value::Integer(_) => "Integer",
+        Value::Text(_) => "Text",
     }
 }
