@@ -1,5 +1,17 @@
-Commit: 6cb694913129359de0cfc2e44edd3e317085e372
+Commit: d852cf72ee2352ceb2bf780601673d65209c48d7
 Verdict: pass
+
+## Re-check at d852cf7 (not a new round)
+
+`git diff 6cb6949 d852cf7 -- . ':!reviews'` changes only the `//!` header
+comment of `crates/gotoes-sqlite/src/erasure.rs`: 5 lines added, 3 removed.
+The comment now says where the margin and `erasable_before` are copied
+from. No code and no test changed, so the pass at 6cb6949 holds.
+
+No class (a) or (b) survivor remains, and no class (c) variant passed.
+Verdict at d852cf7: pass.
+
+---
 
 ## Re-check at 6cb6949: the merge of origin/main, slice T24 (not a new round)
 

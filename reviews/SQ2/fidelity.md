@@ -1,7 +1,16 @@
-Commit: 6cb694913129359de0cfc2e44edd3e317085e372
+Commit: d852cf72ee2352ceb2bf780601673d65209c48d7
 Verdict: pass
 
-Fifth confirm review of the SQ2 fidelity findings, at the merge commit 6cb6949, which merges origin/main (slice T24, d7c9d5d) into slice-SQ2. The earlier passes follow, newest first.
+Sixth confirm review of the SQ2 fidelity findings, at d852cf7. The earlier passes follow, newest first.
+
+## Confirm at d852cf7
+
+Since my pass at 6cb6949, the only change outside `reviews/` is commit d852cf7 (`git diff 6cb6949 d852cf7 -- . ':!reviews'`). It changes the module doc comment of `crates/gotoes-sqlite/src/erasure.rs` (5 lines added, 3 removed). The comment now says that the margin and `erasable_before` are copies of `gotoes::expired_erasure`. No code and no test changed, so I did not rebuild: the test results from 6cb6949 still apply.
+
+The Go-test table below still holds. Findings: none.
+
+## Earlier pass at 6cb6949 (verdict pass)
+
 
 ## Confirm at 6cb6949
 

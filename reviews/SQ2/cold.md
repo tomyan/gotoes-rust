@@ -1,7 +1,22 @@
-Commit: 6cb694913129359de0cfc2e44edd3e317085e372
-Verdict: fail
+Commit: d852cf72ee2352ceb2bf780601673d65209c48d7
+Verdict: pass
 
-## Sixth pass, at 6cb6949: the merge of origin/main (slice T24, d7c9d5d)
+## Seventh pass, at d852cf7
+
+The only change since `6cb6949` is a comment: the module header of `crates/gotoes-sqlite/src/erasure.rs`. I checked it with `git diff 6cb6949 d852cf7 -- . ':!reviews'`.
+
+**Finding A of the sixth pass: closed.** Lines 6-10 now say that the margin and `erasable_before` are copies of `gotoes::expired_erasure::MARGIN` and `erasable_before`, which the memory store and `gotoes-postgres` use, and that this crate keeps its own until they move with the shared store crate (`TIDY.md` "2026-12-31, slice T24", items 7 and 9). Each part of that is true on this tree:
+- **The values match.** The local constant is five minutes and the local `erasable_before` gives the same instant.
+- **The memory store uses the shared rule.** It calls `EventMetadata::is_erasable`, which reads `expired_erasure::erasable_before` and `MARGIN`.
+- **`gotoes-postgres` uses the shared module.** `erasure.rs:9` names `gotoes::expired_erasure`.
+- **TIDY says the same.** Items 7 and 9 record that `gotoes-sqlite` keeps its copy.
+
+Gate: `scripts/check full` exited 0 in a scratch worktree at `d852cf7`, with a separate target directory and `CARGO_BUILD_JOBS=2`.
+
+There are no findings. The history of the earlier passes follows.
+
+
+## Sixth pass, at 6cb6949: the merge of origin/main (slice T24, d7c9d5d) (verdict fail)
 
 `git diff 85c21d6 6cb6949 -- crates/gotoes-sqlite` is empty. T24 moved the erasure rule into `gotoes::expired_erasure` and `EventMetadata::is_erasable` (founder decision 109). It also changed the memory store's `erasure.rs`, `lifecycle.rs`, `query.rs`, `live.rs` and `stream.rs`, and the test kit's contract suites.
 
