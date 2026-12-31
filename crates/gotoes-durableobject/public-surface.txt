@@ -5,4 +5,98 @@ src/clock.rs: #[must_use = "a sleep does nothing unless it is awaited"]
 src/clock.rs: pub struct WorkersSleep {
 src/clock.rs: impl Future for WorkersSleep {
 src/clock.rs: impl fmt::Debug for WorkersSleep {
+src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/error.rs: #[non_exhaustive]
+src/error.rs: pub enum Error {
+src/error.rs: Prepare(PrepareError),
+src/error.rs: SeqRef {
+src/error.rs: position: usize,
+src/error.rs: source: SeqRefError,
+src/error.rs: },
+src/error.rs: PatchedData {
+src/error.rs: position: usize,
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: EventAlreadyExists(EventAlreadyExists),
+src/error.rs: IdempotencyConflict(IdempotencyConflict),
+src/error.rs: EventNotFound(EventNotFound),
+src/error.rs: SequenceNotCommitted(SequenceNotCommitted),
+src/error.rs: SequencesExhausted,
+src/error.rs: SequenceNotAvailable {
+src/error.rs: seq: Seq,
+src/error.rs: },
+src/error.rs: StoreNotStarted,
+src/error.rs: StoreClosed,
+src/error.rs: StreamClosed,
+src/error.rs: NotSupported(NotSupported),
+src/error.rs: Storage {
+src/error.rs: detail: String,
+src/error.rs: },
+src/error.rs: EventTooLarge {
+src/error.rs: position: usize,
+src/error.rs: size: usize,
+src/error.rs: limit: usize,
+src/error.rs: },
+src/error.rs: impl Error {
+src/error.rs: impl fmt::Display for Error {
+src/error.rs: impl std::error::Error for Error {
+src/error.rs: impl StoreError for Error {
+src/error.rs: impl From<PrepareError> for Error {
 src/lib.rs: pub use clock::{WorkersClock, WorkersSleep};
+src/lib.rs: pub use error::Error;
+src/lib.rs: pub use limits::{EVENT_SIZE_LIMIT, SEQ_LIMIT};
+src/lib.rs: pub use open::OpenOptions;
+src/lib.rs: pub use open_error::OpenError;
+src/lib.rs: pub use store::DurableObjectStore;
+src/lib.rs: pub use stream::QueryStream;
+src/limits.rs: pub const EVENT_SIZE_LIMIT: usize = 8_000_000;
+src/limits.rs: pub const SEQ_LIMIT: i64 = 9_007_199_254_740_991;
+src/open.rs: #[derive(Debug, Clone)]
+src/open.rs: pub struct OpenOptions<C = WorkersClock> {
+src/open.rs: impl OpenOptions {
+src/open.rs: #[must_use]
+src/open.rs: pub fn new() -> Self {
+src/open.rs: impl Default for OpenOptions {
+src/open.rs: impl<C: Clock> OpenOptions<C> {
+src/open.rs: #[must_use]
+src/open.rs: pub fn clock<D: Clock>(self, clock: D) -> OpenOptions<D> {
+src/open.rs: #[must_use]
+src/open.rs: pub fn seeded_after(self, seq: Seq) -> Self {
+src/open.rs: pub fn open(self, storage: Storage) -> Result<DurableObjectStore<C>, OpenError> {
+src/open_error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/open_error.rs: #[non_exhaustive]
+src/open_error.rs: pub enum OpenError {
+src/open_error.rs: Storage {
+src/open_error.rs: detail: String,
+src/open_error.rs: },
+src/open_error.rs: SeedMismatch {
+src/open_error.rs: seed: Seq,
+src/open_error.rs: stored: Option<Seq>,
+src/open_error.rs: },
+src/open_error.rs: SeedOutOfRange {
+src/open_error.rs: seed: Seq,
+src/open_error.rs: },
+src/open_error.rs: impl fmt::Display for OpenError {
+src/open_error.rs: impl std::error::Error for OpenError {}
+src/store.rs: pub struct DurableObjectStore<C = WorkersClock> {
+src/store.rs: impl DurableObjectStore {
+src/store.rs: pub fn open(storage: Storage) -> Result<Self, OpenError> {
+src/store.rs: impl<C: Clock> DurableObjectStore<C> {
+src/store.rs: #[expect(
+src/store.rs: clippy::manual_async_fn,
+src/store.rs: reason = "the signature states that the future is Send, which an async fn does not"
+src/store.rs: )]
+src/store.rs: pub fn run_alarm(&self) -> impl Future<Output = Result<Option<OffsetDateTime>, Error>> + Send {
+src/store.rs: impl<C> Clone for DurableObjectStore<C> {
+src/store.rs: impl<C> fmt::Debug for DurableObjectStore<C> {
+src/stream/start.rs: impl<C: Clock> QueryStart for QueryStream<C> {
+src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
+src/stream.rs: pub struct QueryStream<C = WorkersClock> {
+src/stream.rs: impl<C> QueryStream<C> {
+src/stream.rs: impl<C: Clock> FusedStream for QueryStream<C> {
+src/stream.rs: impl<C: Clock> Stream for QueryStream<C> {
+src/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
+src/traits.rs: impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
+src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for DurableObjectStore<C> {
+src/traits.rs: impl<C: Clock + 'static> EraserStore for DurableObjectStore<C> {
+src/traits.rs: impl<C: Clock> HealthReporter for DurableObjectStore<C> {

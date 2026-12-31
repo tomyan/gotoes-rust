@@ -476,7 +476,12 @@ dependencies = [
 name = "gotoes-durableobject"
 version = "0.0.0"
 dependencies = [
+ "futures-core",
  "gotoes",
+ "gotoes-localstore",
+ "gotoes-testkit",
+ "serde",
+ "serde_json",
  "time",
  "worker",
 ]

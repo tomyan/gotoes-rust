@@ -1,2 +1,9 @@
+DurableObjectStore
+EVENT_SIZE_LIMIT
+Error
+OpenError
+OpenOptions
+QueryStream
+SEQ_LIMIT
 WorkersClock
 WorkersSleep

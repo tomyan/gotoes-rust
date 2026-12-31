@@ -1,0 +1,154 @@
+//! The store: its handle, its open with the default options, and the
+//! erasure alarm's entry point.
+
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+
+use gotoes::Clock;
+use time::OffsetDateTime;
+use worker::Storage;
+
+use crate::alarm::{self, Alarm};
+use crate::binding::Sql;
+use crate::common::{Database, Store, erase_expired_at};
+use crate::{Error, OpenError, OpenOptions, WorkersClock};
+
+#[cfg(test)]
+mod tests;
+
+/// The query of the earliest expiry among the stored events, over the
+/// expiry index.
+const EARLIEST_EXPIRY: &str = concat!(
+    "SELECT expires_seconds, expires_nanos FROM ",
+    table!(events),
+    " WHERE expires_seconds IS NOT NULL ORDER BY expires_seconds, expires_nanos LIMIT 1"
+);
+
+/// An event store in one Durable Object's `SQLite` storage.
+///
+/// The application opens it in its object's constructor, from the object's
+/// storage, and shares it by `Clone`: one store per object, one document's
+/// events (founder decision 101). A second `open` on the same storage makes
+/// a second store on the same tables, whose appends do not wake the first
+/// one's live streams and whose knowledge of the alarm is its own, so the
+/// alarm's guarantee ([`run_alarm`](Self::run_alarm)) holds only for one
+/// store per object. The store's tables are `gotoes_events`,
+/// `gotoes_sequence_counter` and `gotoes_schema_version`, with indexes
+/// named from `gotoes_events`; the application must not use these names.
+///
+/// The store serves live queries from `open` on: there is no `start` and no
+/// `close`, as the erasure of expired events runs on the object's alarm.
+/// Nothing in it holds a task or a timer between calls, so it does not keep
+/// the object awake. When the object hibernates, the store and its streams
+/// go with its memory; the application opens the store again in the woken
+/// object's constructor, and each stream with `Start::AfterSeq` of the last
+/// sequence its client was given.
+///
+/// # Examples
+///
+/// ```no_run
+/// use gotoes_durableobject::DurableObjectStore;
+///
+/// fn open(state: &worker::State) -> Result<DurableObjectStore, gotoes_durableobject::OpenError> {
+///     DurableObjectStore::open(state.storage())
+/// }
+/// ```
+pub struct DurableObjectStore<C = WorkersClock> {
+    pub(crate) inner: Store<Sql, C>,
+    pub(crate) alarm: Arc<Alarm>,
+}
+
+impl DurableObjectStore {
+    /// Opens the store on `storage`, the object's storage, with the Workers
+    /// clock and no seed: [`OpenOptions::open`] with [`OpenOptions::new`].
+    ///
+    /// # Errors
+    ///
+    /// As [`OpenOptions::open`].
+    pub fn open(storage: Storage) -> Result<Self, OpenError> {
+        OpenOptions::new().open(storage)
+    }
+}
+
+impl<C: Clock> DurableObjectStore<C> {
+    /// Runs the erasure of expired events and sets the alarm for the next
+    /// one: the entry point of the object's `alarm()` handler (founder
+    /// decisions 99 and 109). It may be called at any other time too.
+    ///
+    /// It deletes, in one transaction, the events whose expiry is more than
+    /// [`gotoes::expired_erasure::MARGIN`] before the clock's time, then
+    /// returns the next time an event becomes erasable (the earliest expiry
+    /// among the stored events and the margin, rounded up to the first
+    /// whole millisecond after it), or `None` when no stored event has an
+    /// expiry. The alarm is set at or before that time; the store only ever
+    /// moves the alarm earlier and never deletes it. An application that
+    /// uses the alarm for its own work sets its own time only after this
+    /// returns, keeping the earlier of the two; if it deletes the alarm, or
+    /// sets a later time, at any other moment, it calls this afterwards.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Storage`] when the erasure fails (it is rolled back, and the
+    /// alarm is set one [`gotoes::expired_erasure::INTERVAL`] from now, so
+    /// that it is tried again), or when the storage refuses the alarm.
+    #[expect(
+        clippy::manual_async_fn,
+        reason = "the signature states that the future is Send, which an async fn does not"
+    )]
+    pub fn run_alarm(&self) -> impl Future<Output = Result<Option<OffsetDateTime>, Error>> + Send {
+        async move {
+            let now = self.inner.now();
+            let next = {
+                let mut database = self.inner.database();
+                erase_expired_at(&mut *database, now).and_then(|_| earliest_expiry(&*database))
+            };
+            match next {
+                Ok(next) => {
+                    let next = next.and_then(alarm::alarm_at);
+                    self.alarm.rearm(next).await?;
+                    Ok(next.and_then(alarm::time_of))
+                }
+                Err(error) => {
+                    let _retry_reported_as_the_run = self.alarm.rearm(alarm::retry_at(now)).await;
+                    Err(error)
+                }
+            }
+        }
+    }
+}
+
+/// The earliest expiry among the stored events, `None` when none has one.
+fn earliest_expiry<D: Database + ?Sized>(database: &D) -> Result<Option<OffsetDateTime>, Error> {
+    let Some(row) = database.query(EARLIEST_EXPIRY, &[])?.into_iter().next() else {
+        return Ok(None);
+    };
+    let mut columns = crate::common::database::Columns::new(row);
+    let seconds = i128::from(columns.integer()?);
+    let nanos = i128::from(columns.integer()?);
+    let instant = seconds * 1_000_000_000 + nanos;
+    OffsetDateTime::from_unix_timestamp_nanos(instant)
+        .map(Some)
+        .map_err(|error| Error::Storage {
+            detail: format!("the earliest expiry is not a time: {error}"),
+        })
+}
+
+impl<C> Clone for DurableObjectStore<C> {
+    /// Another handle to the same store.
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            alarm: Arc::clone(&self.alarm),
+        }
+    }
+}
+
+impl<C> fmt::Debug for DurableObjectStore<C> {
+    /// `DurableObjectStore { .. }`: no lock is taken.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DurableObjectStore")
+            .finish_non_exhaustive()
+    }
+}

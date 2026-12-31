@@ -11,8 +11,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures-core = { workspace = true }
 gotoes = { path = "../gotoes", version = "0.0.0" }
-time = { workspace = true }
+gotoes-localstore = { path = "../gotoes-localstore", version = "0.0.0" }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
 # The Workers bindings (founder decision 107), at the version slice DO1
 # checked. `js_sys` and `wasm_bindgen` are reached through its re-exports.
 worker = "=0.10.0"
+
+[dev-dependencies]
+gotoes-testkit = { path = "../gotoes-testkit", version = "0.0.0" }
+serde = { workspace = true }
