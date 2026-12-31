@@ -108,6 +108,21 @@ fn given_a_failed_run_then_the_retry_is_one_interval_later_rounded_up() {
 }
 
 #[test]
+fn given_a_failed_run_before_1970_then_the_retry_is_rounded_up_too() {
+    let on_millisecond = datetime!(1969-12-31 23:58:00.001 UTC);
+    let inside = datetime!(1969-12-31 23:58:00.0000005 UTC);
+
+    assert_eq!(
+        retry_at(on_millisecond),
+        Some(millis(datetime!(1969-12-31 23:59:00.001 UTC)))
+    );
+    assert_eq!(
+        retry_at(inside),
+        Some(millis(datetime!(1969-12-31 23:59:00.001 UTC)))
+    );
+}
+
+#[test]
 fn given_a_retry_past_the_latest_time_then_there_is_none() {
     let latest = PrimitiveDateTime::MAX.assume_utc();
 

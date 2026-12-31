@@ -191,3 +191,37 @@ fn given_the_applications_alarm_read_when_nothing_is_asked_then_it_is_left_alone
     assert_eq!(state.ask(800), Call::Nothing);
     assert_eq!(state.ask(600), Call::Set { at: 600, reads: 1 });
 }
+
+// A set that succeeds after a rearm's read was issued, where that read
+// finds no alarm, is not taken as the alarm known to be set: the read's
+// own set is the one the next call relies on.
+#[test]
+fn given_a_set_that_succeeds_after_a_read_that_finds_no_alarm_then_the_next_ask_does_not_rely_on_it()
+ {
+    let mut state = read_as(None);
+    assert_eq!(state.ask(100), Call::Set { at: 100, reads: 1 });
+    assert_eq!(state.rearm(Some(400)), Call::Read(2));
+    state.set(100, 1);
+
+    assert_eq!(
+        state.read(2, Some(400), None),
+        Call::Set { at: 400, reads: 2 }
+    );
+    assert_eq!(state.ask(500), Call::Set { at: 400, reads: 2 });
+}
+
+// A rearm forgets the time last set: once its read finds no alarm, an ask
+// made while the rearm's set is pending does not rely on the earlier set.
+#[test]
+fn given_a_set_before_a_rearm_whose_read_finds_no_alarm_then_the_next_ask_does_not_rely_on_it() {
+    let mut state = read_as(None);
+    assert_eq!(state.ask(100), Call::Set { at: 100, reads: 1 });
+    state.set(100, 1);
+    assert_eq!(state.rearm(Some(400)), Call::Read(2));
+
+    assert_eq!(
+        state.read(2, Some(400), None),
+        Call::Set { at: 400, reads: 2 }
+    );
+    assert_eq!(state.ask(500), Call::Set { at: 400, reads: 2 });
+}

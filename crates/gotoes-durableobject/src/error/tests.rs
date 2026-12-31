@@ -9,10 +9,12 @@
 use std::error::Error as _;
 
 use gotoes::{
-    EventAlreadyExists, EventNotFound, IdempotencyConflict, IdempotencyConflictReason,
-    NotSupported, SeqRefError, SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
+    BatchContext, DrawMarkerError, EventAlreadyExists, EventNotFound, EventParams,
+    IdempotencyConflict, IdempotencyConflictReason, NotSupported, Payload, PreparedEvent,
+    SeqRefError, SequenceNotCommitted, StoreError, StoreErrorDetail, StoreErrorKind,
 };
 use gotoes_testkit::seq;
+use time::OffsetDateTime;
 
 use crate::{EVENT_SIZE_LIMIT, Error};
 
@@ -29,6 +31,11 @@ fn given_the_variants_this_store_words_differently_then_their_texts_and_kinds() 
                 detail: "Error: no such table: gotoes_events".to_owned(),
             },
             "durable object: Error: no such table: gotoes_events",
+            StoreErrorKind::Other,
+        ),
+        (
+            Error::SequenceNotAvailable { seq: seq(9) },
+            "sequence 9 not yet available",
             StoreErrorKind::Other,
         ),
         (
@@ -181,9 +188,67 @@ fn given_a_refused_reference_then_its_source_is_the_refusal() {
         source: refusal.clone(),
     };
 
+    assert_eq!(error.to_string(), format!("prepare event 1: {refusal}"));
     assert_eq!(error.kind(), StoreErrorKind::InvalidSeqRef);
+    assert_eq!(error.batch_position(), Some(1));
     assert_eq!(
         error.source().map(ToString::to_string),
         Some(refusal.to_string())
     );
+}
+
+// As the memory store's
+// `given_a_preparing_error_then_its_batch_position_is_the_events` (slice
+// B1): a quote without an ID, refused while its batch was prepared, gives
+// the text, kind, source and position of the `PrepareError` it holds.
+#[test]
+fn given_an_event_refused_while_prepared_then_it_gives_the_prepare_error() {
+    let unprepared = PreparedEvent::prepare(
+        2,
+        EventParams::new("", "delivery-1", Requested),
+        &mut BatchContext::new("", OffsetDateTime::UNIX_EPOCH, no_marker),
+    )
+    .unwrap_err();
+    let error = Error::Prepare(unprepared.clone());
+
+    assert_eq!(error.to_string(), unprepared.to_string());
+    assert_eq!(error.kind(), unprepared.kind());
+    assert_eq!(
+        error.source().map(ToString::to_string),
+        unprepared.source().map(ToString::to_string)
+    );
+    let held = error.held_store_error().expect("a held error");
+    assert_eq!(held.to_string(), unprepared.to_string());
+    assert_eq!(error.batch_position(), Some(2));
+    assert_ne!(error.to_string(), "");
+}
+
+#[derive(serde::Serialize)]
+struct Requested;
+
+impl Payload for Requested {
+    const SCHEMA_TYPE: &'static str = "quote_requested_v1";
+}
+
+fn no_marker() -> Result<i64, DrawMarkerError> {
+    Err(DrawMarkerError::MarkerSourceRepeats)
+}
+
+#[test]
+fn given_a_patched_payload_that_is_not_json_then_its_text_kind_and_position() {
+    let error = Error::PatchedData {
+        position: 2,
+        detail: "expected value at line 1 column 1".to_owned(),
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "prepare event 2: the payload with its sequences is not JSON: expected value at line 1 column 1"
+    );
+    assert_eq!(error.kind(), StoreErrorKind::Other);
+    // As the memory and SQLite stores', whose `batch_position` names only a
+    // refused reference's position and a held error's.
+    assert_eq!(error.batch_position(), None);
+    assert!(error.source().is_none());
+    assert!(error.held_store_error().is_none());
 }

@@ -270,3 +270,36 @@ fn given_nothing_left_to_erase_then_a_rearm_reads_the_alarm_and_sets_nothing() {
     assert_eq!(poll(rearm.as_mut()), Poll::Ready(Ok(())));
     assert_eq!(fake.made(), [Called::Get]);
 }
+
+#[test]
+fn given_a_rearm_that_passes_while_an_ask_reads_then_the_ask_still_sets_its_time() {
+    let (alarm, fake) = alarm();
+    let mut ask = pin!(alarm.ask(1_000));
+    assert!(poll(ask.as_mut()).is_pending());
+    let mut rearm = pin!(alarm.rearm(None));
+    assert!(poll(rearm.as_mut()).is_pending());
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(rearm.as_mut()), Poll::Ready(Ok(())));
+
+    fake.answer(0, Ok(None));
+    assert!(poll(ask.as_mut()).is_pending());
+
+    assert_eq!(fake.made(), [Called::Get, Called::Get, Called::Set(1_000)]);
+}
+
+#[test]
+fn given_a_set_pending_then_a_later_ask_does_not_rely_on_it_and_sets_again() {
+    let (alarm, fake) = alarm();
+    let mut first = pin!(alarm.ask(1_000));
+    assert!(poll(first.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(first.as_mut()).is_pending());
+
+    let mut later = pin!(alarm.ask(2_000));
+
+    assert!(poll(later.as_mut()).is_pending());
+    assert_eq!(
+        fake.made(),
+        [Called::Get, Called::Set(1_000), Called::Set(1_000)]
+    );
+}

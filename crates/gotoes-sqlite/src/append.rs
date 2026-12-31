@@ -8,6 +8,8 @@ mod batch_tests;
 #[path = "../../gotoes-memorystore/src/append/idempotency_tests.rs"]
 mod idempotency_tests;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 #[path = "../../gotoes-memorystore/src/append/random_seq_ref_tests.rs"]
 mod random_seq_ref_tests;
 #[cfg(test)]

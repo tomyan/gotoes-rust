@@ -54,6 +54,31 @@ fn given_an_event_then_its_size_is_its_texts_and_eight_bytes_for_each_integer() 
     assert_eq!(event_size(&quote), INTEGERS + 7 + 2 + 2 + 9);
 }
 
+// Each text of a different length, a power of two, so that the size tells
+// which were counted: a column counted twice or left out gives another sum.
+#[test]
+fn given_texts_of_different_lengths_then_each_is_counted_once() {
+    let key = EventKey {
+        owner: "o".to_owned(),
+        namespace: "n".repeat(2),
+        aggregate_type: "t".repeat(4),
+        aggregate_id: "a".repeat(8),
+        id: "i".repeat(16),
+    };
+    let mut metadata =
+        EventMetadata::new(seq(1), key, datetime!(2027-03-03 12:00 UTC), "s".repeat(32));
+    metadata.origin = Origin {
+        actor: "c".repeat(64),
+        agent: Some("g".repeat(128)),
+    };
+    let quote = Event {
+        metadata,
+        data: RawValue::from_string(payload(256)).expect("JSON"),
+    };
+
+    assert_eq!(event_size(&quote), INTEGERS + 511);
+}
+
 #[test]
 fn given_text_of_several_bytes_a_character_then_its_bytes_are_counted() {
     let mut quote = event(1, "\"é\"");
