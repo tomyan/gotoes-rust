@@ -389,8 +389,8 @@ one document's events.
 
 ```toml
 [dependencies]
-gotoes = { git = "https://github.com/tomyan/gotoes-rust", tag = "preview-1" }
-gotoes-durableobject = { git = "https://github.com/tomyan/gotoes-rust", tag = "preview-1" }
+gotoes = { git = "https://github.com/tomyan/gotoes-rust", rev = "9dc7f2674476043bfa30e83b477bc33ce1f3c120" }  # preview-1
+gotoes-durableobject = { git = "https://github.com/tomyan/gotoes-rust", rev = "9dc7f2674476043bfa30e83b477bc33ce1f3c120" }  # preview-1
 worker = "=0.10.0"
 wasm-bindgen = "0.2"   # worker's #[durable_object] macro names it
 ```
