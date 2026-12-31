@@ -1,35 +1,35 @@
-Commit: 7d565cc2cffa323da914845e8fdd828e2c774698
-Verdict: fail
+Commit: 826574f621eed0016e8c6fe99cd7c93d37505bd7
+Verdict: pass
 
-Rows review (founder decision 24) of slice T24's proposed `MAPPING.md` rows: `git diff 2025617 7d565cc -- MAPPING.md`. Go reference: `/home/user/gotoes` at `8fb72a1`. Read only; no gate or test was run, as instructed. Line numbers are those of `MAPPING.md` at 7d565cc.
+Confirm pass. This reviews slice T24's proposed `MAPPING.md` rows (founder decision 24) at 826574f, against the first round's findings at 7d565cc (that report is committed at d23c30f). Diff read: `git diff 7d565cc 826574f -- MAPPING.md`. This was a read-only review: no gate or test was run. Line numbers are those of `MAPPING.md` at 826574f.
 
-## Findings that fail the rows
+## First round (7d565cc, Verdict: fail), summary
 
-1. **The erasure rule goes into a module named `query_rules`** (`MAPPING.md:280`, `:286`-`:288`; items 4 and 7). `gotoes::query_rules::EXPIRED_ERASURE_MARGIN`, `EXPIRED_ERASURE_INTERVAL` and `erasable_before` are not query rules. They are the erasure loop's cadence and the cut-off for deleting events, and no query reads them. The module's own header (`crates/gotoes/src/store/query_rules.rs:1-9`) defines it as "the rules by which a store that holds its own events selects them for a query, finds where the query starts, and gives its window". Its last paragraph says "The PostgreSQL store resolves its starts in SQL and does not use these rules". The section introduction plans to rewrite that paragraph so it says the PostgreSQL store uses the erasure rule. That proves the point: the documentation has to correct what the public path says. The rows give one reason against a module of its own: "a separate module for three items would add a module to `gotoes`'s public names for no reader's benefit". That reason does not hold. The reader of a path benefits when the path says what the item is. A module of its own also drops the prefix that each name now carries to say what it belongs to: `gotoes::expired_erasure::{MARGIN, INTERVAL, erasable_before}`, or `gotoes::erasure::...`, in place of `gotoes::query_rules::EXPIRED_ERASURE_MARGIN`. If the founder wants one module for "rules a store applies", the honest fix is to rename the module, e.g. `store_rules`. That would change SR1's approved row, so it is the founder's call. The rows as proposed keep a name that says something the items do not.
+1. The erasure constants and `erasable_before` were placed in `gotoes::query_rules`, a module whose name and header are about selecting, starting and windowing a query (items 4 and 7).
+2. `ScriptedStream` was said to implement `Send` and `Unpin` with no bound, although its answers hold `E`.
+3. The margin row was wrong in two ways:
+   - It said only the PostgreSQL copy was a `time::Duration`; the memory store's was one too.
+   - It argued from `OffsetDateTime - std::time::Duration`, an operator that panics on overflow and that a saturating `erasable_before` cannot use.
+4. Two gaps in the move of the scripted streams:
+   - `gotoes-projection`'s stream answers `Err(NotSupported)` to all three `QueryStart` methods, not the kit's default `Ok(None)`, and the rows did not say whether the move keeps that answer.
+   - The server's `Refused` is not `Clone`, which `E: Clone` needs.
+5. For the founder: decision 109 is narrowed (`gotoes-sqlite` deferred) and extended (`erasable_before` public).
+6. For the founder: decision 111 is narrowed (four of the ten streams move; I checked the reasons for the six that stay and each holds).
 
-2. **`ScriptedStream`'s auto traits are stated without the bounds they need** (`MAPPING.md:1382`; item 7). The row says the type "implements `futures_core::Stream<...>`, `Unpin` and `Send`" with no bound. It holds the three answers as `Result<Option<_>, E>`, so it is `Send` only where `E: Send`. Every constructor requires `E: Send + 'static`, so in practice every value is `Send`, but that is a property of the constructors, not of the impl. It is also `Unpin` only where `E: Unpin`, unless it carries an explicit `impl<E> Unpin for ScriptedStream<E>` (sound, since nothing is pinned structurally) or boxes its answers. `Vec`/`VecDeque<T>` and a `Result<_, E>` field are `Unpin` only when `T`/`E` are. The rows should state the bound (`Send` where `E: Send`) and which way `Unpin` holds unconditionally. Otherwise the built impls cannot be checked against the row.
+## Each finding at 826574f
 
-## Findings on the truth of row text (should be corrected, low)
+1. **Resolved.** The items are now in a public module of their own, `gotoes::expired_erasure`, declared in the private module `store` and re-exported by `pub use store::expired_erasure;` in the same way as `query_rules` (`:282`). Because the module's name now says what the items belong to, they drop Go's prefix: `MARGIN` and `INTERVAL` (`:286`-`:287`). `erasable_before` is at `:288`. The section introduction no longer promises to rewrite `query_rules`' header, so that header ("The PostgreSQL store ... does not use these rules", `crates/gotoes/src/store/query_rules.rs`) stays true. `is_erasable` (`:289`) and the store row (`:290`) refer to the new paths. No `query_rules::EXPIRED_*` path remains in `MAPPING.md`.
+2. **Resolved.** `:1382` now states `Unpin` for every `E`, through an explicit `impl<E> Unpin`. This is sound: the type has no structural pinning, its items are a boxed function and its answers are plain values. It also states `Send` where `E: Send`, with the reason that the answers hold `E`.
+3. **Resolved.** `:286` now names both private copies as `time::Duration`s. It rests the choice of `std::time::Duration` on the interval's type, and says `erasable_before` subtracts in nanoseconds and saturates. That matches both existing copies (`crates/gotoes-postgres/src/erasure/expiry.rs:27-34`, `crates/gotoes-memorystore/src/erasure.rs:72-80`).
+4. **Resolved.** `:1378` now says each moved stream keeps its answers:
+   - The server's `Items` takes them from its `Starts`, and `Refused` gains `Clone` in test code.
+   - `PacedStream` and `PulledStream` keep `Ok(None)`, as they answer today (`routes/stream/support_tests.rs:289-303`, `write_timeout/tests/slow_reader.rs:52-66`).
+   - The projection's stream keeps `Err(StoreErrorKind::NotSupported)` for all three, through the `with_` methods. That matches `tests/projection/scripted.rs:64-77` and `:120-125`.
+5. **Unchanged; for the founder.** It goes to the lead with the rows.
+6. **Unchanged; for the founder.** It goes to the lead with the rows.
 
-3. **The margin row's statement about types** (`MAPPING.md:286`). "The PostgreSQL store's private copy was a `time::Duration`" leaves out that the memory store's copy was one too (`crates/gotoes-memorystore/src/erasure.rs:27`, `const EXPIRED_ERASURE_MARGIN: Duration = Duration::minutes(5)` with `time::Duration`). Both copies change type, not only PostgreSQL's. The row also argues for `std::time::Duration` because "`OffsetDateTime` subtracts a `std::time::Duration` directly". That subtraction is `time`'s `Sub<std::time::Duration>`, which panics on overflow. `erasable_before` saturates by its own row (`:288`), so it cannot use that operator, and the one place that subtracts the margin gets nothing from it. The other reason (one type with the interval, which `Clock::sleep` takes) stands on its own. That argument should be the one recorded.
+## For the built slice (not a finding on these rows)
 
-4. **The projection's stream does not answer `Ok(None)`** (`MAPPING.md:1378`, `:1382`). `gotoes-projection`'s `ScriptedStream` answers all three `QueryStart` methods with `Err(NotSupported)` (`crates/gotoes-projection/tests/projection/scripted.rs:64-77`, `unused` at `:120-125`), not the kit stream's default `Ok(None)`. Moving it onto the kit stream with the defaults changes its answers. No assertion depends on them today: `gotoes-projection/src` calls none of the three. Keeping them takes three `with_` calls per stream. The rows should say which of the two the slice does. In the same move, `gotoes-server`'s `Refused` (`crates/gotoes-server/src/routes/error_body_tests.rs:10`, `#[derive(Debug, Default)]`) is not `Clone`, and the row's `QueryStart` bound `E: Clone` needs it to be. This is a test-only change, but the move needs it and the rows do not mention it.
+- `MAPPING.md:666`-`:668` (Area E, PostgreSQL's crate-private rows) still list `erasure::expiry::EXPIRED_ERASURE_INTERVAL`, `EXPIRED_ERASURE_MARGIN` and `erasable_before` as `time::Duration` items of `gotoes-postgres`, "to move to the `gotoes` crate when that store is ported". They are true at 826574f, but `:290` removes `erasure/expiry.rs`. The commit that builds the slice must update or retire those three rows, or they will describe items that no longer exist. The cold review will check this.
 
-## For the founder (the rows narrow or extend the decisions; stated openly, not errors)
-
-5. **Decision 109** (`PLAN.md` section 13) says the rule is "used by the three stores and the Durable Object adapter's alarm". The rows leave `gotoes-sqlite` on its private copy until decision 108's shared crate (`MAPPING.md:282`). They also add `erasable_before` as a public item that the decision does not name (`:288`; the row says so). Both reasons are sound: SQ2 is changing that crate, and PostgreSQL erases in SQL and needs the instant. The narrowing and the extra item are still the founder's to approve.
-
-6. **Decision 111** says the scripted streams, all ten, move onto the kit stream. The rows move four and keep six (`MAPPING.md:1378`). I checked each reason for keeping a stream against the code, and each is true:
-   - The two `gotoes` `Items` cannot move. The unit tests cannot use the kit (`MAPPING.md:1339`, the `seq` row), and `CarrierStore` must show a store written against the public traits alone (`:1341`).
-   - `StartingStream`'s `start_after` for `None` is `std::future::pending()` (`crates/gotoes-server/src/routes/stream/reported_start_tests.rs:43-48`), and no given value can stand for it.
-   - Three streams forward a memory store's `QueryStream`: `tests/errors/support.rs:94-130` (or a refusal), the kit's `FaultyStream` (`contract/faulty_stream_tests.rs:25-27`) and the bench's `Faulty` (`test_store_tests.rs:120-128`).
-   The founder still has to accept four streams in place of ten.
-
-## Statements checked and found true
-
-- Go `8fb72a1`, `internal/store/erase_expired.go`: `ExpiredErasureInterval = time.Minute`, `ExpiredErasureMargin = 5 * time.Minute`, both "chosen, not measured"; `ErasableBefore(now) = now.UTC().Add(-margin)`. In `memorystore/erase_expired.go`, `erasable` is `ExpiresAt.Before(erasableBefore)`, strict, with false for no erasure or no time. The rows' `erasable_before` (UTC, an expiry exactly the margin before `now` kept) and `is_erasable` match. The saturation is the existing Rust copies' (`gotoes-postgres/src/erasure/expiry.rs:27-34`, `gotoes-memorystore/src/erasure.rs:72-80`).
-- PostgreSQL passes the instant as `$1` of the delete (`gotoes-postgres/src/erasure/expired.rs:46-60`). The statement is `DELETE ... WHERE seq IN (SELECT seq ... AND erasure_expires_at < $1 ...)`, which the row's `...` abbreviates fairly. The overdue read also takes it (`:72-86`), and health measures the age from it (`store/erase.rs:265`).
-- PostgreSQL's interval is a `time::Duration` (`erasure/expiry.rs:10`), converted with `unsigned_abs` for the clock's wait (`store/erasure_loop.rs:25-28`). The memory store's interval is already a `std::time::Duration` (`lifecycle.rs:23`).
-- `EventMetadata::is_expired` exists with the stated rule (`crates/gotoes/src/event.rs:130-135`), so `is_erasable` beside it with the same argument is consistent.
-- `gotoes-projection` has no `gotoes-testkit` dependency today (`crates/gotoes-projection/Cargo.toml`). The kit does not depend on `gotoes-projection`, so the new development dependency makes no cycle. The kit already depends on `futures-core`, `gotoes` and `time`.
-- The idiom of the `ScriptedStream` rows apart from finding 2 is sound: builder `with_*` methods, a boxed poll function so the type can be named as `EventStream`, `Debug` where `E: Debug`, no `Clone`, and `#[must_use]`.
+No other new or changed public row has a finding under items 2, 3 or 4.
