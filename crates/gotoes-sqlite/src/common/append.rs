@@ -12,6 +12,9 @@ use super::sql;
 use super::store::Store;
 use crate::Error;
 
+#[cfg(test)]
+mod tests;
+
 /// The stored keys of a database, read in the append's transaction.
 struct Keys<'d, D: ?Sized>(&'d D);
 
