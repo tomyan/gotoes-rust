@@ -201,44 +201,50 @@ fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
     }
 }
 
+/// A change that writes a value of the wrong type into one column, and
+/// the `Storage` detail its read gives: rusqlite's text.
+const WRONG_TYPE: [(&str, &str); 8] = [
+    (
+        "UPDATE events SET erasure = 'yes'",
+        "Invalid column type Text at index: 10, name: erasure",
+    ),
+    (
+        "UPDATE events SET erasure = 1.5",
+        "Invalid column type Real at index: 10, name: erasure",
+    ),
+    (
+        "UPDATE events SET expires_seconds = 'soon'",
+        "Invalid column type Text at index: 11, name: expires_seconds",
+    ),
+    (
+        "UPDATE events SET erasure = CAST(X'FF' AS TEXT)",
+        "Invalid column type Text at index: 10, name: erasure",
+    ),
+    (
+        "UPDATE events SET erasure = 'yes', actor = X'00'",
+        "Invalid column type Text at index: 10, name: erasure",
+    ),
+    (
+        "UPDATE events SET actor = X'00'",
+        "Invalid column type Blob at index: 14, name: actor",
+    ),
+    (
+        "UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)",
+        "Invalid column type Text at index: 11, name: expires_seconds",
+    ),
+    (
+        "UPDATE events SET owner = CAST(X'FF' AS TEXT)",
+        "invalid utf-8 sequence of 1 bytes from index 0 at index 1",
+    ),
+];
+
 // A column of the wrong type gives rusqlite's text, with the column's name,
 // as the store gave it when it read its rows with rusqlite's `Row::get`,
 // for the first column read in order, whatever a later column holds (slice
 // DO2's cold review, finding 1).
 #[test]
 fn given_a_column_of_the_wrong_type_then_its_read_names_the_column() {
-    let cases = [
-        (
-            "UPDATE events SET erasure = 'yes'",
-            "Invalid column type Text at index: 10, name: erasure",
-        ),
-        (
-            "UPDATE events SET erasure = 1.5",
-            "Invalid column type Real at index: 10, name: erasure",
-        ),
-        (
-            "UPDATE events SET expires_seconds = 'soon'",
-            "Invalid column type Text at index: 11, name: expires_seconds",
-        ),
-        (
-            "UPDATE events SET erasure = CAST(X'FF' AS TEXT)",
-            "Invalid column type Text at index: 10, name: erasure",
-        ),
-        (
-            "UPDATE events SET erasure = 'yes', actor = X'00'",
-            "Invalid column type Text at index: 10, name: erasure",
-        ),
-        (
-            "UPDATE events SET actor = X'00'",
-            "Invalid column type Blob at index: 14, name: actor",
-        ),
-        (
-            "UPDATE events SET owner = CAST(X'FF' AS TEXT)",
-            "invalid utf-8 sequence of 1 bytes from index 0 at index 1",
-        ),
-    ];
-
-    for (change, detail) in cases {
+    for (change, detail) in WRONG_TYPE {
         let read = read_after(change);
 
         assert!(
