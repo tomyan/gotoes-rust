@@ -1,14 +1,14 @@
-Commit: c4f3069feb74bffdeb67eb01e434d0348740a783
+Commit: fd3227721bd9076de6ed2ca112bd2232210611d5
 Verdict: pass
 
 # Fidelity review, slice DO2
 
-Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `c4f3069f`.
+Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below.
 
 ## Method
 
 - In a scratch worktree with its own target directory, the test lists (`cargo test -- --list`, every target, doc tests included) of `gotoes-sqlite` at `6a3a6c7f` and at `c4f3069f` were compared name by name.
-- At `c4f3069f`, `cargo test -p gotoes-sqlite -p gotoes-durableobject -p gotoes-localstore --all-features` was run under a timeout: every target passed, with 0 ignored and 0 filtered (`gotoes-sqlite` lib 260, contracts 10, sequences 8, public_api 2, doc tests 6; `gotoes-durableobject` 70; `gotoes-localstore` 48).
+- At `c4f3069f`, `cargo test -p gotoes-sqlite -p gotoes-durableobject -p gotoes-localstore --all-features` was run under a timeout: every target passed, with 0 ignored and 0 filtered (`gotoes-sqlite` lib 260, contracts 10, sequences 2, public_api 2, doc tests 6; `gotoes-durableobject` 70; `gotoes-localstore` 48). The first round's report gave sequences as 8, in error: `tests/sequences.rs` holds 2 tests, unchanged from `6a3a6c7f` to `fd322772`.
 - `git diff 6a3a6c7f c4f3069f` was read for every test file and test module declaration in `gotoes-sqlite`, `gotoes-memorystore`, `gotoes-localstore` and `gotoes`. No `#[path]` line was removed, and no file in `gotoes-memorystore` or in `gotoes-sqlite/tests/` changed.
 - Each test the slice adds was read against the Go source and the `MAPPING.md` rows: Area O, Area A's `EventBatch::earliest_expiry`, Area L's `Lifecycle::live_only` and Area Q's schema version.
 
@@ -25,7 +25,31 @@ Tests added to `gotoes-sqlite`:
 - `common::append::tests::*` (2);
 - `open::tests::version_tests::*` (6).
 
-The Go files named for this check (`memorystore/store_test.go`, `batch_test.go` and `idempotency_conflict_test.go`) are ported in `gotoes-memorystore`'s `append/*`, `query/*` and `traits/*` test files, which `gotoes-sqlite` compiles. All of them are still in its list at `c4f3069f`, under the same names as at `6a3a6c7f`. Status: **ported, unchanged**.
+The Go files named for this check (`memorystore/store_test.go`, `batch_test.go` and `idempotency_conflict_test.go`) are ported in `gotoes-memorystore`'s `append/*`, `query/*` and `traits/*` test files, which `gotoes-sqlite` compiles. All of them are still in its list at `c4f3069f` and at `fd322772`, under the same names as at `6a3a6c7f`. Status: **ported, unchanged**.
+
+## Since `c4f3069f`
+
+Method: in a scratch worktree with its own target directory, the test lists (`cargo test -- --list`, every target, doc tests included, line numbers removed) of `gotoes-sqlite`, `gotoes-durableobject` and `gotoes-localstore` were taken at `c4f3069f` (411 tests) and `fd322772` (424) and compared name by name. Nothing was removed or renamed; 13 tests were added. At `fd322772`, `cargo test -p gotoes-sqlite -p gotoes-durableobject -p gotoes-localstore --all-features` passed under a timeout, with 0 ignored and 0 filtered: `gotoes-sqlite` lib 264, contracts 10, sequences 2, public_api 2, doc tests 6; `gotoes-durableobject` lib 79, doc tests 8; `gotoes-localstore` lib 48, doc tests 5. `git diff c4f3069f fd322772 -- crates` was read in full. No `#[path]` line was removed, and no file in `gotoes-memorystore` or `gotoes-sqlite/tests/` changed.
+
+Changes to existing tests:
+- `row_tests.rs`: the fixture `database()` makes its tables with `crate::common::prepare(&mut connection, None)` in place of `create_tables` and `insert_counter`. `prepare` makes the tables, the version row and the counter, then checks the columns and makes the indexes, so the fixture's database holds what it held before, plus the version row, which no row test reads. No assertion changed.
+- `select_tests.rs`: `plan` and `given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once` make their tables with `prepare` in place of `create_tables`, which no longer makes the indexes (`check_tables` does). The plans these tests assert depend on the indexes, so `prepare` keeps the tables as they were. No assertion changed.
+- `version_tests.rs` `REFUSED`: the text for a version of text changes from `Invalid column type Text at index: 0, not an integer` to `Invalid column type Text at index: 0, name: version`. The comparison is still exact. The Area O "Schema version" row gives "the column's text, as for a counter of the wrong type". At `6a3a6c7f` the SQLite store read the counter and its rows with rusqlite's `Row::get`, whose `InvalidColumnType` text names the column; Area O's "How the SQL is shared" row requires no change of behaviour. The new text restores that one; the old one did not match it.
+- `gotoes-durableobject` `store/tests.rs`: the fake `Answering` builds each `Row` with the query's two column names. No assertion changed.
+- `gotoes-durableobject` `error/tests.rs`: `given_the_variants_this_store_words_differently_then_their_texts_and_kinds` gains a case (`SequenceNotAvailable`, text `sequence 9 not yet available`, Go `memorystore/store.go:158`); `given_a_refused_reference_then_its_source_is_the_refusal` gains assertions on the text and `batch_position`. Both assert more.
+
+Tests added, and what supports them:
+- `gotoes-sqlite` `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column` (text in `erasure`, a real in `erasure`, text in `expires_seconds`; each an exact `Storage` text): the same support as the version text above (rusqlite's `Row::get` text at `6a3a6c7f`, columns 10 and 11 of the row read; "no change of behaviour").
+- `gotoes-sqlite` `open::tests::version_tests::given_a_later_version_whose_tables_lack_a_column_when_opened_then_its_version_is_refused`: the "Schema version" row ("a version above 1 is refused with `OpenError::Storage` (`the database's schema is version {n}; this store reads version 1`)", with no exception for its tables, and a later version may change them, as the row's migration sentence says).
+- `gotoes-sqlite` `append::order_tests::*` (2): Area O `Error` row of `gotoes_durableobject` ("Order of an append's refusals: ... `EventTooLarge` ... then `SequencesExhausted`"; "nothing of the batch is stored"), run on the shared append with a small last sequence and a size check that refuses. The second test's follow-up append receiving sequence 1 checks that nothing was stored.
+- `gotoes-durableobject` `alarm::calls_tests::given_a_rearm_that_passes_while_an_ask_reads_then_the_ask_still_sets_its_time`, `alarm::calls_tests::given_a_set_pending_then_a_later_ask_does_not_rely_on_it_and_sets_again`, `alarm::state::tests::given_a_set_that_succeeds_after_a_read_that_finds_no_alarm_then_the_next_ask_does_not_rely_on_it`, `alarm::state::tests::given_a_set_before_a_rearm_whose_read_finds_no_alarm_then_the_next_ask_does_not_rely_on_it`: the `run_alarm` row (an ask sets its time unless an alarm at or before it is known to be set; `run_alarm` forgets the times asked for; findings C to G on interleaving).
+- `gotoes-durableobject` `alarm::tests::given_a_failed_run_before_1970_then_the_retry_is_rounded_up_too`: the `run_alarm` row (a failed run is retried one `INTERVAL` later, the time rounded up to the millisecond), for a time before 1970.
+- `gotoes-durableobject` `alarm::storage::tests::given_a_refused_call_then_its_error_is_storage_with_the_exceptions_text`: the `Error` row (`Storage`'s `detail` is a JavaScript exception's text) and the `run_alarm` row (a refused alarm is `Storage`).
+- `gotoes-durableobject` `error::tests::given_an_event_refused_while_prepared_then_it_gives_the_prepare_error`: the `Error` row ("every variant the SQLite store has keeps its meaning, text, `source`, kind, `held_store_error` and `batch_position`"), as the memory store's test it names.
+- `gotoes-durableobject` `error::tests::given_a_patched_payload_that_is_not_json_then_its_text_kind_and_position`: the same row; the text, kind, `None` position and no source are those of the SQLite store's `PatchedData`.
+- `gotoes-durableobject` `limits::tests::given_texts_of_different_lengths_then_each_is_counted_once`: the `EVENT_SIZE_LIMIT` row (each text column's bytes once, plus 8 for each of the eight integer columns).
+
+None of the Go tests in the table below lost its Rust test or had it changed, except where noted above, and every change asserts the same or more.
 
 ## Go tests and their status
 
@@ -65,6 +89,6 @@ Go has no source for any of these, so each was checked against its `MAPPING.md` 
   - `open::*`: `OpenOptions` row.
   - `clock::*`: `WorkersClock`/`WorkersSleep` rows.
 
-One observation, not a finding: `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` checks that a zero sleep is ready natively. The `WorkersClock` row says, without exception, that natively "`sleep`'s future panics when first polled". The code's `# Panics` says "for a duration above zero". The `WorkersSleep` row's "ready once its duration has passed, as `Clock::sleep` asks" supports the test. The `WorkersClock` row's wording could add "for a duration above zero" to match.
+One observation, not a finding, unchanged since the first round: `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` checks that a zero sleep is ready natively. The `WorkersClock` row still says, without exception, that natively "`sleep`'s future panics when first polled"; the code's `# Panics` says "for a duration above zero". The test is supported by the `WorkersSleep` row ("ready once its duration has passed, as `Clock::sleep` asks"), so it asserts nothing the rows do not support, and no Go test is involved. The `WorkersClock` row's wording could add "for a duration above zero" to match; that is a wording fix to the row, not a missing or weakened test, so it does not count against the verdict.
 
 No Rust test the slice adds asserts behaviour that its rows do not support.

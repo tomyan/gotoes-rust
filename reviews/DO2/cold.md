@@ -1,49 +1,69 @@
-Commit: c4f3069feb74bffdeb67eb01e434d0348740a783
+Commit: fd3227721bd9076de6ed2ca112bd2232210611d5
 Verdict: fail
 
-Cold review of slice DO2 (the Durable Object store preview, decision 113), base `6a3a6c7f`, Go reference `8fb72a1` (memorystore through the SQLite store's shared code).
+Confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). Base `6a3a6c7f`, Go reference `8fb72a1`. The earlier review was at `c4f3069f`: fail, seven findings. Reviewed now: `git diff c4f3069f fd322772`. That covers the fixes (`3a06e944`), the factory change (`c623fb1e`), the records (`fd322772`) and the added tests (`e319461b`).
 
-Gate: `scripts/check full` at `c4f3069f` in a scratch worktree, exit 0. The first run failed at "tests" with `No space left on device` (the disk was 97% full, with other reviewers running). It was run again with the scratch `target/debug` removed and `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` to save disk. Those settings change the build only; no check was changed. Every stage passed.
+Gate: `scripts/check full` at `fd322772`, run in a scratch worktree with its own `CARGO_TARGET_DIR` and `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_BUILD_JOBS=2`. These settings change only how it builds; no check was changed. Exit 0, "full gate passed". Deep was not run, as instructed.
 
-What was checked and found to hold: every public item against its Area O row and `public-surface.txt` / `public-items.txt`; `EventBatch::earliest_expiry` against its Area A row (matches; its idiom holds); the alarm state machine (`alarm/state.rs`, `alarm.rs`) against the `run_alarm` row's "How it decides" rules (base not read / reading / read, the read counter, the time last set recorded only on success with no later read, cleared on each read, a failed or dropped call marking the base not read, `rearm` forgetting the times asked for and issuing the read in one step with no `await`); `alarm_at` and `retry_at` rounding against `EventMetadata::is_erasable` (strictly after `expires + MARGIN`); the size check (nine text columns plus 8 × 8 integer columns, matching the table's columns), its order before the `SEQ_LIMIT` check, and `SEQ_LIMIT` through `Settings::last_seq` and `within`; the seed check (`> SEQ_LIMIT` refused before the transaction, `SEQ_LIMIT` taken); the binding (integers above ±`SEQ_LIMIT` bound as text, reads limited to safe integers, text and NULL); `transaction_sync` rollback on `Err`; the error texts and kinds against `gotoes_sqlite::Error`. The shared files under `crates/gotoes-sqlite/src/common/` hold no `pub` item.
+## Earlier findings
 
-## Findings
+### 1. The refactor changes `gotoes-sqlite`'s `Storage` text for a column of the wrong type: partly fixed, still open
 
-### 1. The refactor changes `gotoes-sqlite`'s `Storage` text for a column of the wrong type (behaviour; commit be95f3d2)
+Fixed: the shared `Row` now carries the statement's column names (`common/database.rs:28-42`, `connection.rs:66-75`, `binding.rs:53-63`). `Columns::wrong` gives rusqlite's text with the name (`database.rs:106-121`). A real or a blob is named too (`connection.rs:41-45`). The new test `given_a_column_of_the_wrong_type_then_its_read_names_the_column` (`common/sql/row_tests.rs:207-232`) pins the three single-column cases. The UTF-8 part of my earlier finding was wrong. rusqlite's `Row::get` also maps a non-UTF-8 text to `Error::Utf8Error(idx, _)` (rusqlite 0.44 `src/row.rs:295`), so a text column holding non-UTF-8 bytes gives the same text as before.
 
-`be95f3d2` says "No public item and no behaviour changes", and Area Q's `OpenError` row says `detail` is "the text of SQLite or of the driver over it (… or a value of the wrong type in the counter)". Before the refactor the rows were read with rusqlite's `row.get`, whose error text is `Invalid column type {t} at index: {i}, name: {name}` (rusqlite 0.44 `src/error.rs:318`). After it:
+Still open. Before the refactor each column was read with `Row::get` in the order the code reads it, with the type it wants (`2891e773:crates/gotoes-sqlite/src/sql/row.rs:102-118`). Now `connection.rs:66-73` first converts every column of the row through `column`. That refuses non-UTF-8 text, a real or a blob in any column whatever type is wanted. Only after that are the types checked in order. Two kinds of row give a different `Storage` text from before:
 
-- a column of a type the store writes, but the wrong one, gives the store's own text, `Invalid column type Text at index: 10, not an integer` (`crates/gotoes-sqlite/src/common/database.rs:88-102`);
-- a real or a blob gives rusqlite's error with an empty name, `Invalid column type Real at index: 10, name: ` (`crates/gotoes-sqlite/src/connection.rs:37-41`, `String::new()`);
-- text that is not UTF-8 gives `rusqlite::Error::Utf8Error`'s text (`connection.rs:35`), where it used to give rusqlite's `FromSqlConversionFailure` text.
+- non-UTF-8 text in an integer column. It is refused as `Utf8Error`, where `Row::get::<i64>` gave `InvalidColumnType`;
+- a row with a wrong-typed column followed by a later blob, real or non-UTF-8 text. The later column is reported, where the first was before.
 
-How I know: I ran a probe test with `read_after` in `row_tests.rs` in the scratch worktree, at the merge `2891e773` and at `c4f3069f`. For `UPDATE events SET erasure = 'yes'` it gives `"Invalid column type Text at index: 10, name: erasure"` before and `"Invalid column type Text at index: 10, not an integer"` after. For `erasure = 1.5` it gives `"… Real at index: 10, name: erasure"` before and `"… Real at index: 10, name: "` after. The existing test checks only the substring `Invalid column type` (`common/sql/row_tests.rs:189`), so it passes either way. The same applies to the counter row at open (`common/sql/schema.rs:166-171`). There are two fixes: keep the column name (for example, carry the column names from `Statement::column_names` into the error), or record the change in the commit and in Area Q's rows. Until then, both the commit's statement and the row's are false.
+How I know: I added a probe test with `read_after` at `fd322772` and at the pre-refactor merge `2891e773`, in the scratch worktree:
 
-### 2. The version is checked after the column checks and indexes, so a later schema is refused with a column error, not the version text (behaviour the slice settles itself)
+| change | `2891e773` | `fd322772` |
+|---|---|---|
+| `UPDATE events SET erasure = CAST(X'FF' AS TEXT)` | `Invalid column type Text at index: 10, name: erasure` | `invalid utf-8 sequence of 1 bytes from index 0 at index 10` |
+| `UPDATE events SET erasure = 'yes', actor = X'00'` | `Invalid column type Text at index: 10, name: erasure` | `Invalid column type Blob at index: 14, name: actor` |
 
-`common/open.rs:31-46` runs `sql::create_tables` first. That runs the `EVENT_COLUMNS` and `COUNTER` reads and the `CREATE INDEX` statements (`common/sql/schema.rs:142-152`). Only then does it read the version. Consider a database at a later version whose tables lack or rename a column this store reads, or on which one of this store's indexes cannot be created. It is refused with SQLite's `no such column: …` text, not `the database's schema is version {n}; this store reads version 1`. But Area O's note "Schema version" and Area Q's `seeded_after` row both give that text for "a version above 1". The rows do not say which check comes first, and the order matters exactly in the case the version table exists for: a later store's data opened by this one. Both crates run this code. The fix is to create the version table and read the version before the other tables' column checks and indexes. Otherwise the founder must settle the order, and the rows must say it.
+These rows are possible only in a database that something other than the store has altered, and only the error's text differs. But `be95f3d2` says no behaviour changes, and `TIDY.md` "2026-12-31, slice DO2" item 13 says "the error is rusqlite's text again". Neither statement holds for these rows. There are two ways to fix it:
 
-### 3. `run_alarm`'s docs say a failed erasure is rolled back, but a failure after the erasure committed takes the same path (statement)
+- (a) make `column` refuse nothing, and leave each refusal to `Columns` in read order with rusqlite's texts. For example, keep the column's SQLite type, or the raw bytes, until it is read.
+- (b) record in item 13, and in Area Q's `OpenError`/`Error` rows where they describe `detail`, that a row the store did not write is refused at its first column of a type the store never writes (a real, a blob or non-UTF-8 text), whatever column is read first.
 
-`crates/gotoes-durableobject/src/store.rs:93` is `erase_expired_at(..).and_then(|_| earliest_expiry(..))`. The erasure's transaction commits first. When the read of the earliest expiry then fails (`store.rs:113-127`, a failed query or `the earliest expiry is not a time`), the code takes the "erasure failed" branch. It sets the retry alarm and returns the error. The events are erased, not rolled back. The doc at `store.rs:79-82` ("when the erasure fails (it is rolled back, and the alarm is set one INTERVAL from now …)") and the `run_alarm` row ("when the erasure fails (rolled back, nothing erased)") do not describe this case. The behaviour itself is reasonable: the retry runs again. The doc and the row should say that the read of the next time can fail after the erasure has committed.
+### 2. The version was checked after the column checks and indexes: resolved
 
-### 4. Area O's note says `impl Database for` the storage type is recorded in `public-surface.txt`; it is not (statement)
+`common/open.rs:34-52`: `create_tables`, then the version is read or written, then `check_tables` (the column reads and the indexes, now separate in `common/sql/schema.rs:135-153`), then the counter. A refusal rolls the transaction back (`open.rs:13-26`), so a later database is not changed, not even by a table `create_tables` added. The order is recorded for the founder in `TIDY.md` item 12. The new test `given_a_later_version_whose_tables_lack_a_column_when_opened_then_its_version_is_refused` (`open/tests/version_tests.rs:115-133`) covers it. The Durable Object store runs the same `prepare`.
 
-The note in `MAPPING.md`, Area O, "How the SQL is shared", says: "this crate's `impl Database for` its storage type is recorded in its `public-surface.txt`, since the script does not see that the trait is crate-private there (a recorded line, not a public item)". `crates/gotoes-durableobject/public-surface.txt` has no such line. `scripts/public-surface` (lines 10-11, 26-27, 84-) leaves out an impl whose type is crate-private, and `Sql` is (`binding.rs:30`). The gate's result is fine; the note is false and should be corrected.
+### 3. `run_alarm`'s docs on a failure after the erasure committed: resolved
 
-### 5. The mutants exclusion covers `failed` in `alarm/storage.rs`, which runs natively (statement in `FACTORY.md`; exclusion wider than stated)
+The docs at `store.rs:90-96`, the `run_alarm` row (Area O) and `skills/gotoes/SKILL.md` now say that the read of the next expiry can fail after the erasure has committed, with the events erased, and that the retry alarm is set either way. This matches `store.rs` (`erase_expired_at(..).and_then(..)`).
 
-`.cargo/mutants.toml` excludes the whole of `gotoes-durableobject/src/alarm/storage.rs:`. `FACTORY.md` ("Mutation gate", (b)) says the excluded functions "natively … panic in `wasm-bindgen` or need a `worker::Storage`". `failed` (`alarm/storage.rs:41-45`) does neither: it formats a `worker::Error`, whose `Display` for `RustError`/`JsError` is `f.write_str(s)` (worker 0.10.0 `src/error.rs:231-232`). It can be unit-tested natively. `scheduled` (`Date::new`) and the two trait methods really cannot run natively. Either narrow the pattern to those, or move `failed` out and test it. The other patterns cover only code that needs a `worker::Storage` or calls into JavaScript; I read each one.
+### 4. Area O's note on `impl Database for` the storage type: resolved
 
-### 6. `Lifecycle::live_only` is a `const fn`; the row does not say so (public API differs from the row)
+The note now says the impl is not in `public-surface.txt`, because `scripts/public-surface` leaves out an impl for a crate-private type and `Sql` is one. That is what the script and the file do.
 
-`crates/gotoes-localstore/src/lifecycle.rs:80` is `pub const fn live_only() -> Self`, and `public-surface.txt` records it. Area L's row (`MAPPING.md`, Area O table) gives `gotoes_localstore::Lifecycle::live_only() -> Lifecycle` (`#[must_use]`). `const` is a public commitment: removing it later breaks callers in `const` contexts. Either the row should say `const` or the code should drop it.
+### 5. The mutants exclusion covered `failed`: resolved
 
-### 7. The alarm's guarantee depends on `getAlarm` not returning the alarm that is firing; this is stated as fact and not listed for Miniflare (statement / unrecorded premise)
+`.cargo/mutants.toml` now excludes only `<impl AlarmStorage for ObjectStorage>::` and `scheduled -> ` in `alarm/storage.rs`. `failed` is tested natively (`alarm/storage_tests.rs`, `worker::Error::RustError`, whose `Display` writes the text unchanged). `FACTORY.md` ("Mutation gate", (b)) and the module doc (`alarm/storage.rs:1-4`) say so, and the counts are updated with their earlier values. The change is a `factory:` commit, as `FACTORY.md` requires for `.cargo/`.
 
-`alarm/state.rs:93-99` (`rearm`: "the alarm is read again, as the one that fired is gone") and the `run_alarm` row rely on `get_alarm`, called inside the `alarm()` handler, returning no alarm (or a later one set since) rather than the firing alarm's own time. Suppose workerd returned the firing time `x`. `decide` would then compute `at = min(next, x) = x` and `known = x`, and make no call. The runtime then deletes the fired alarm when the handler returns, so no next alarm would be set and erasure would stop for the object. My understanding is that workerd's deferred delete makes `getAlarm` report no alarm during the handler, so the premise is probably true. But this slice ran nothing on workerd, and `TIDY.md` "2026-12-31, slice DO2" lists what only Miniflare can confirm (items 3, 4 and 10) without this. Record it there, so that the Miniflare slice tests it.
+### 6. `Lifecycle::live_only` was a `const fn`: resolved
 
-## Not findings, noted
+`gotoes-localstore/src/lifecycle.rs:80` is `pub fn live_only() -> Self`, as its row says, and `public-surface.txt` matches. The gate's lints pass without it.
 
-- The verdict on the `EventBatch::earliest_expiry` row (Area A, decision 112): the row and the code agree, and its shape is idiomatic (`&self`, `Option<OffsetDateTime>`, `#[must_use]`). This review raises nothing against it. Because the verdict is `fail`, though, this review does not pass it.
-- `State::read` for a stale read takes a newer read's resolved base where the row says "as if the base were none" (`state.rs:105-111`). Calls are carried out in the order made, so this arises only if a resolved read's continuation is polled after a later read's. The result is then no later than the row's rule would give, so it is safe; I record it only because the wording differs.
+### 7. The `getAlarm` premise was not listed for Miniflare: resolved
+
+`TIDY.md` item 11 records it for the Miniflare slice with items 3, 4 and 10. It states the consequence (no next alarm, and the erasure stops) and that nothing here has run on workerd.
+
+## New findings
+
+None beyond the remainder of finding 1. Checked:
+
+- `binding.rs:53` reads `cursor.column_names()` (worker 0.10.0 `src/sql.rs:352-358`; the `columnNames` getter, `worker-sys` `sql_storage.rs:54-55`). That getter does not catch, while the binding note in Area O lists the cursor methods that do not catch as unused. I read workerd's current `src/workerd/api/sql.c++` (`SqlStorage::exec`, `getColumnNames`). The names are computed when the statement runs and sent with the first batch, for a query with no rows too, so reading them does not throw. Item 13 records that this read has not run on workerd. Not a finding.
+- The added tests (`e319461b`): they are in `*_tests.rs` or `tests.rs` files, they add no library behaviour, and `append/order_tests.rs` is declared under `#[cfg(test)]`.
+- `select_tests.rs` and `row_tests.rs` now build their tables with `common::prepare`, which `create_tables` alone can no longer do. The plans and reads they check are unchanged.
+
+## `EventBatch::earliest_expiry` (Area A, decision 112)
+
+The item passes this review. Its row and its code (`crates/gotoes/src/batch.rs:128-139`, not changed since `c4f3069f`) agree. The earliest `expires_at` among the events' erasures, passing over an erasure with no time, `None` when no event has one. Its shape is idiomatic: `&self`, `Option<OffsetDateTime>`, `#[must_use]`. It settles no behaviour Go leaves open: it reads the batch and decides nothing. The remaining finding 1 does not touch it. The slice's verdict stays `fail`, for finding 1 only.
+
+## Noted, not a finding
+
+- As before: for a stale read, `State::read` takes a newer read's resolved base, where the row says "as if the base were none" (`alarm/state.rs`). The result is no later than the row's rule gives, so it is safe.
