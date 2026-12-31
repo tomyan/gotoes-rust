@@ -9,10 +9,10 @@ use gotoes::{Seq, StartWindow};
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
-use super::super::Started;
-use super::super::window::{field, object, read_from_time, read_window};
 use super::{Live, Reader, StartAfter, Step};
 use crate::reconnect_waits::FIRST_WAIT;
+use crate::stream::Started;
+use crate::stream::window::{field, object, read_from_time, read_window};
 
 /// What the first start frame's data gives: its window and its
 /// `from_time`.

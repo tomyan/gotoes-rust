@@ -29,9 +29,9 @@ use crate::live::LiveRead;
 /// selected, in sequence order, offline and with its sequence as its
 /// position, then ends. A live read yields every event the query
 /// selects, in sequence order, as it is appended, and does not end, unless
-/// the query has a limit, after whose last event it ends: once
-/// the store is closed it yields [`Error::StreamClosed`] on every poll,
-/// before any event it has not delivered. An error does not end the
+/// the query has a limit, after whose last event it ends: once the store
+/// is closed it yields [`Error::StreamClosed`] on every poll, before any
+/// event it has not delivered. An error does not end the
 /// stream, so a consumer stops at one, or reads through
 /// [`gotoes::ErrorBackoff`], which ends at [`Error::StreamClosed`].
 /// Dropping the stream releases what it holds.

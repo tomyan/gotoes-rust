@@ -13,8 +13,9 @@ use crate::{Error, StoreStream};
 
 /// The events a query returns, in sequence order, each with its position.
 /// A historical read reads 100 matching events at a time as it is polled,
-/// or fewer when the query's limit leaves fewer, never past the contiguous watermark (Go's `docs/design/event-storage.md`,
-/// section "Stream ordering invariant"), and waits for a transaction that
+/// or fewer when the query's limit leaves fewer, never past the contiguous
+/// watermark (Go's `docs/design/event-storage.md`, section "Stream
+/// ordering invariant"), and waits for a transaction that
 /// holds a sequence below the highest it can see. An error does not end
 /// the stream: a refusal is every item, a row that does not read is
 /// every item once the events before it have been given, and any other

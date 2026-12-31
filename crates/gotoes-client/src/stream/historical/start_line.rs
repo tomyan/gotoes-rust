@@ -6,11 +6,11 @@ use gotoes::Seq;
 use gotoes_protocol::MAX_SEQUENCE;
 use serde_json::value::RawValue;
 
-use super::super::Started;
-use super::super::resend::Asked;
-use super::super::window::{Fields, field, integer, object, read_from_time, read_window};
 use super::line::malformed;
 use crate::Error;
+use crate::stream::Started;
+use crate::stream::resend::Asked;
+use crate::stream::window::{Fields, field, integer, object, read_from_time, read_window};
 
 /// The start that the line `line` gives a response to a request that
 /// asked `asked`: `{"start":{"after":A}}`, with `"window":W` when the

@@ -7,10 +7,10 @@ use bytes::Bytes;
 use http::StatusCode;
 use serde_json::value::RawValue;
 
-use super::super::{Item, stream_event};
 use super::ROUTE;
 use crate::event_object::decode_event;
 use crate::response::in_stream_error;
+use crate::stream::{Item, stream_event};
 use crate::{Error, ResponseError};
 
 /// What one line of the response holds: nothing, for a blank line
