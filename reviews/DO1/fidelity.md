@@ -1,14 +1,28 @@
-Commit: a686ed5cdb54f2c1897754a3b26ac795940fda4a
+Commit: 255feb0554f6225388f7b19c0652dd70d242252a
 Verdict: pass
 
-# Fidelity review, slice DO1
+# Fidelity review, slice DO1 (confirm pass)
 
-Base 51cd00f, head a686ed5. Go reference /home/user/gotoes at 8fb72a1. I read the
+Base 51cd00f, head 255feb0. Go reference /home/user/gotoes at 8fb72a1. I read the
 code only; I ran no tests and built nothing.
+
+## Changes since the first round (a686ed5)
+
+`git diff --stat a686ed5 255feb0` touches only `FACTORY.md`, `TIDY.md`,
+`reviews/DO1/cold.md` and `reviews/DO1/fidelity.md`. No code, test, helper,
+manifest or script changed. `git diff 51cd00f 255feb0` with `reviews/`, `FACTORY.md`
+and `TIDY.md` left out is byte for byte the same as the matching diff at a686ed5
+(same SHA-1 of the diff text). The doc changes are: the FACTORY.md wasm-build
+entry now says what the stage does not catch, and TIDY.md items 9 to 11 are new.
+Item 11 records this review's note about the missing `cfg` on the new test. None of
+this changes a test or what a test asserts.
+
+The first round's conclusions still hold for the slice diff `51cd00f..255feb0`. The
+first round's report follows, unchanged apart from its header.
 
 ## What the slice changes in tests and test helpers
 
-`git diff 51cd00f a686ed5 --stat` touches one test file and three helpers or
+`git diff 51cd00f 255feb0 --stat` touches one test file and three helpers or
 library files that tests reach:
 
 | File | Change | Effect on assertions |
@@ -21,7 +35,7 @@ library files that tests reach:
 No test file was deleted or edited apart from the addition. `crates/gotoes-testkit/src/clock/tests.rs`
 and the stores' lifecycle tests are not changed.
 
-## Go clock tests and their Rust equivalents at a686ed5
+## Go clock tests and their Rust equivalents at 255feb0
 
 | Go test / case | Status | Rust test |
 |---|---|---|
