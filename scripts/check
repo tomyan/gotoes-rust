@@ -3,7 +3,8 @@
 # so the common mistakes are reported in seconds.
 #
 #   scripts/check fast   format, structure, lints, tests       (pre-commit)
-#   scripts/check full   fast + docs, doc tests, dependencies  (before review)
+#   scripts/check full   fast + docs, doc tests, dependencies,
+#                        gotoes built for wasm32               (before review)
 #   scripts/check deep   full + commit rules, mutation gate    (pre-push, CI)
 #
 # Success is the exit code: 0 only when every stage of the level passed.
@@ -49,6 +50,10 @@ stage "tests"     run_tests
 stage "doc tests" timeout --foreground 120 cargo test --workspace --doc --quiet
 stage "docs"      env RUSTDOCFLAGS="-D warnings" timeout --foreground 120 cargo doc --workspace --no-deps --quiet
 stage "dependencies" timeout --foreground 120 cargo deny --log-level error check
+# gotoes must keep building for wasm32-unknown-unknown, where the Durable
+# Object adapter runs it (founder decisions 95 and 107; FACTORY.md, "What
+# each stage enforces"). The target comes from rust-toolchain.toml.
+stage "wasm build" timeout --foreground 300 cargo build -p gotoes --target wasm32-unknown-unknown --quiet
 [ "$level" = full ] && { echo "full gate passed"; exit 0; }
 
 stage "commit rules" scripts/commit-check

@@ -1,3 +1,6 @@
 [toolchain]
 channel = "1.97.0"
 components = ["rustfmt", "clippy", "llvm-tools"]
+# The wasm build stage of scripts/check full (FACTORY.md, "What each stage
+# enforces"); rustup installs the target with the toolchain.
+targets = ["wasm32-unknown-unknown"]
