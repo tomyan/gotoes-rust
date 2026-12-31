@@ -1,5 +1,86 @@
-Commit: f3e15439f506c80e06e45ff9b70d1f1096314d12
-Verdict: pass
+Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
+Verdict: capped
+
+## Re-check at f0f23ea: the merge rewrite (not a new round)
+
+`git diff c4bf89e f0f23ea` changes only `crates/gotoes-sqlite/src/sql/merge.rs`.
+`Merged::first` now takes `min_by_key` over a rank. `Order::rank` gives
+`seq` for `Oldest` and `-seq` for `Newest`, and a failed row has the rank
+`i64::MIN`. No test changed in that diff.
+
+I tested only the new merge code, in a fresh worktree at f0f23ea. Each
+variant was run with `cargo nextest run -p gotoes-sqlite --no-fail-fast`
+under a 600 s timeout. The baseline is 266 tests, all passed.
+
+| Id | Wrong variant | Result |
+|----|---------------|--------|
+| V1/V6 | ties go to the last statement listed (`max_by_key` over the negated rank) | passed; equivalent: equal heads hold the same event, and `skip` takes it from the others |
+| V2 | a failed row ranked `i64::MAX` (taken last) | **passed (266 of 266)**: survivor S6 below |
+| V3 | a failed row dropped from the candidates (`Err(_) => None`) | caught by 10 `storage_tests`, for example `given_an_unreadable_row_when_read_historically_then_storage_until_it_is_mended` |
+| V4 | `Newest` ranked as `Oldest` (`seq.get()`) | caught by `reads_tests::given_overlapping_filters_when_the_latest_are_read_then_each_event_counts_once` and 2 others |
+| V5 | a failed row ranked `0` (`seq.map_or(0, ...)`) | **passed (266 of 266)**: survivor S6 below |
+
+### S6 (V2, V5): a failed row is not taken before the other statements' rows. Class (b)
+
+```diff
+--- a/crates/gotoes-sqlite/src/sql/merge.rs
++++ b/crates/gotoes-sqlite/src/sql/merge.rs
+-            .min_by_key(|&(_, seq)| seq.map_or(i64::MIN, |seq| order.rank(seq)))
++            .min_by_key(|&(_, seq)| seq.map_or(0, |seq| order.rank(seq)))
+```
+
+V5 is shown. V2 is the same edit with `i64::MAX`.
+
+V5 is wrong only for `Newest`, where every rank is negative and so comes
+before 0. V2 is wrong for both orders. In both cases, another statement's
+row is yielded before the failed row. A read that stops early then returns
+a later event where it should fail with `Storage`. A read stops early in two
+ways:
+
+- a limit is reached (`LatestN`, `take(limit)`)
+- the live poll's `find` reaches an accepted row
+
+The live poll would then move past the row it cannot read, and never
+deliver that row once it is mended. This breaks the promise in the
+`storage_tests` of `Storage` and then the same event.
+
+Why the tests miss it: every `storage_tests` case reads through one filter,
+so the failed row is the only row at the head.
+
+Why class (b): it changes results only when a stored row cannot be read and
+the read has two or more filters, which happens only with a damaged file.
+
+Tests that would refuse it, both written in the scratch copy. Each passes
+at f0f23ea. The fixture for both: `quote-1` for `delivery-1` (seq 1) and
+`quote-2` for `delivery-2` (seq 2), read with the filters
+`[delivery-1, delivery-2]`.
+
+1. Spoil seq 1 and read from the beginning with limit 1. The read must fail
+   with `Storage`. This refuses V2.
+2. Spoil seq 2 and read with `LatestN(1)`. The read must fail with
+   `Storage`. This refuses V2 and V5.
+
+The older form of `first` returned a failed row at once, so it did not have
+this fault. The two tests were missing at f3e1543 too.
+
+`cargo mutants` on this file reported 13 caught and 3 unviable. Its
+mutations do not include a changed constant in `map_or`, which is why it
+did not find V2 or V5.
+
+## Entries for TIDY.md
+
+- `reviews/SQ2/adversary.md`, S6, class (b): `Merged::first` in
+  `crates/gotoes-sqlite/src/sql/merge.rs` passes when a failed row is ranked
+  `0` or `i64::MAX` in place of `i64::MIN`. Another filter's row is then
+  yielded first, and a limited read or a live poll returns a later event in
+  place of `Storage`. The tests that would refuse it: two filters
+  (`delivery-1` at seq 1, `delivery-2` at seq 2); with seq 1 unreadable, a
+  read with limit 1 must fail with `Storage`; with seq 2 unreadable, a
+  `LatestN(1)` read must fail with `Storage`.
+
+---
+
+# Earlier history
 
 ## Re-check at f3e1543 (not a third round)
 

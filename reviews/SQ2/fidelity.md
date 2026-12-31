@@ -1,5 +1,23 @@
-Commit: f3e15439f506c80e06e45ff9b70d1f1096314d12
+Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
 Verdict: pass
+
+Third confirm review of the SQ2 fidelity findings, at f0f23ea. The history of the earlier passes is below.
+
+## Confirm at f0f23ea
+
+The only code change since my pass at f3e1543 is the `refactor:` commit f0f23ea (`git diff c4bf89e f0f23ea`, `crates/gotoes-sqlite/src/sql/merge.rs`). It changes no test, so the Go-test table below still holds unchanged.
+
+`Merged::first` is rewritten from a loop to `min_by_key` over `Order::rank`. I compared the old and new forms:
+- **Order:** in the old form `Order::before(a, b)` is `a < b` (`Oldest`) or `a > b` (`Newest`). The new `rank` is `seq` or `-seq`, which gives the same order. A sequence is at least 1, so no rank overflows.
+- **Ties on one sequence:** the old form replaced the held statement only on a strict `before`, so the first statement listed won. `Iterator::min_by_key` also returns the first of equal minima.
+- **Failed rows:** the old form returned the first failed statement in list order straight away. The new form ranks every failed row `i64::MIN`, below every sequence, so the first failed statement in list order still wins. The only difference is that the new form peeks every statement first, so later statements may read ahead by one row. `Peekable` keeps that row and yields it in its proper turn, so no read returns anything different.
+
+I ran `cargo test -p gotoes-sqlite` at f0f23ea in a scratch worktree, now removed, with a separate target directory. Every test binary passed (lib: 252 passed, 0 failed). I did not run `scripts/check`.
+
+Findings: none.
+
+## Earlier pass at f3e1543 (verdict pass)
+
 
 This is the second confirm review of the SQ2 fidelity findings. The first round was at 7bad5a9 and failed; the first confirm was at 8b9b838 and passed. I read the code changed since 8b9b838 in `git diff 8b9b838 f3e1543 -- . ':!reviews'`. It touches only test files: `reads_tests.rs`, `sql/row_tests.rs` and `sql/select_tests.rs`. The Go reference is `/home/user/gotoes` at 8fb72a1. In a scratch worktree, now removed, with a separate target directory, I ran `cargo test -p gotoes-sqlite --lib -- reads_tests select_tests row_tests`: 39 passed, 0 failed. I did not run the rest of the suite or `scripts/check`.
 

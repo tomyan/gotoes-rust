@@ -1,5 +1,25 @@
-Commit: f3e15439f506c80e06e45ff9b70d1f1096314d12
+Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
 Verdict: pass
+
+## Fourth pass, at f0f23ea
+
+Since my pass at `f3e1543`, recorded in `c4bf89e`, one `refactor:` commit has changed one file: `crates/gotoes-sqlite/src/sql/merge.rs`.
+
+- **What changed.** `Merged::first` used to scan the statements by hand with `Order::before`. It now ranks each statement's next row with `Order::rank` and takes the lowest with `min_by_key`. `rank` is `seq` for `Oldest` and `-seq` for `Newest`, and a failed row ranks `i64::MIN`.
+
+- **The behaviour is the same.**
+  - A sequence is at least 1 (`Seq::try_from` refuses anything below 1, `crates/gotoes/src/seq.rs:54`). So `-seq` is at least `i64::MIN + 1`, and every failed row ranks below every event, in both orders.
+  - `Iterator::min_by_key` returns the first of several equal minima. When more than one statement's next row has failed, the first such statement is taken, as before: the old loop returned at the first `Err`.
+  - Among `Ok` rows, the lowest rank is the lowest sequence for `Oldest` and the highest for `Newest`, as `before` gave. When two statements tie on a sequence, the first is taken, as before: the old loop replaced its pick only when strictly before. `skip` then drops the same event from the other statement.
+
+- **The comments are true.** The new doc lines are the tie rule on `first` and the rank's bound on `rank`. Both describe what the code does.
+
+- **Gate.** `scripts/check full` exited 0 in a scratch worktree at `f0f23ea`, with a separate target directory and `CARGO_BUILD_JOBS=2`.
+
+There are no findings. The history of the earlier passes follows.
+
+## Third pass, at f3e1543 (verdict pass)
+
 
 This is the third pass of the cold review of slice SQ2. The first round, at `7bad5a9`, failed; the second, at `8b9b838`, also failed. Since `8b9b838` only tests have changed (`git diff 8b9b838 f3e1543 -- . ':!reviews'`): `reads_tests.rs`, `sql/row_tests.rs` and `sql/select_tests.rs`. Library code, `MAPPING.md` and `TIDY.md` are unchanged since the second round, so my findings on them still stand as recorded there.
 
