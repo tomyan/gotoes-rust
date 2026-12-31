@@ -77,7 +77,7 @@ impl Lifecycle {
     /// [`start`](Self::start) is refused as [`StartError::AlreadyStarted`],
     /// and [`close`](Self::close) closes it as any other.
     #[must_use]
-    pub const fn live_only() -> Self {
+    pub fn live_only() -> Self {
         Self {
             phase: Phase::Started,
             erasure: None,

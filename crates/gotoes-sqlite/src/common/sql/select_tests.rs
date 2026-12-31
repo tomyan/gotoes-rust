@@ -348,8 +348,8 @@ fn given_a_boundary_and_no_filters_then_the_tail_is_every_row_after_it() {
 /// The plan `SQLite` gives the statement of a read of `filter` after
 /// sequence 1, on the store's tables.
 fn plan(filter: Filter) -> String {
-    let connection = rusqlite::Connection::open_in_memory().expect("a database");
-    super::create_tables(&connection).expect("the tables");
+    let mut connection = rusqlite::Connection::open_in_memory().expect("a database");
+    crate::common::prepare(&mut connection, None).expect("the tables");
     let conditions = conditions(vec![filter]);
     let candidates = Candidates {
         conditions: &conditions,
@@ -418,8 +418,8 @@ fn given_only_owners_namespace_and_aggregate_type_then_the_table_is_read_in_sequ
 // the planner reads a bound value, as it does for a bare `LIMIT ?`.
 #[test]
 fn given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once() {
-    let connection = rusqlite::Connection::open_in_memory().expect("a database");
-    super::create_tables(&connection).expect("the tables");
+    let mut connection = rusqlite::Connection::open_in_memory().expect("a database");
+    crate::common::prepare(&mut connection, None).expect("the tables");
     let every = Filter::default()
         .with_owners(Owners::Only(vec!["carrier:acme".to_owned()]))
         .with_namespace("quotes")

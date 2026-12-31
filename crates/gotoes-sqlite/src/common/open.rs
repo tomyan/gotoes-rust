@@ -26,8 +26,11 @@ pub(crate) fn prepare<D: Database>(database: &mut D, seed: Option<Seq>) -> Resul
     }
 }
 
-/// The tables made where missing, then the version and the counter made or
-/// checked: `Ok(Err(refusal))` when the database is refused.
+/// The tables made where missing, the version made or checked, the tables'
+/// columns checked and their indexes made, then the counter made or
+/// checked: `Ok(Err(refusal))` when the database is refused. The version
+/// comes before the columns, so that a database of a later version is
+/// refused for its version, whatever its tables hold.
 fn check<D: Database>(database: &D, seed: Option<Seq>) -> Result<Result<(), OpenError>, Error> {
     sql::create_tables(database)?;
     match sql::version(database)? {
@@ -46,6 +49,7 @@ fn check<D: Database>(database: &D, seed: Option<Seq>) -> Result<Result<(), Open
         Some(_) => {}
         None => sql::insert_version(database)?,
     }
+    sql::check_tables(database)?;
     match sql::counter(database)? {
         Some(counter) => Ok(check_seed(seed, counter.seed)),
         None if sql::holds_events(database)? => Ok(Err(OpenError::Storage {

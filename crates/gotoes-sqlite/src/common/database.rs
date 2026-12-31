@@ -7,6 +7,8 @@
 //! `spike-sqlite`, "Where rusqlite and the Durable Object `SqlStorage` API
 //! differ").
 
+use std::sync::Arc;
+
 use crate::Error;
 
 /// A value bound to a statement or read from a row: the only types the
@@ -23,8 +25,21 @@ pub(crate) enum Value {
     Text(String),
 }
 
-/// One row of a query's answer, its columns in the order selected.
-pub(crate) type Row = Vec<Value>;
+/// One row of a query's answer: its columns in the order selected, and
+/// the names of the statement's columns, which an error for a column of
+/// the wrong type gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Row {
+    values: Vec<Value>,
+    names: Arc<[String]>,
+}
+
+impl Row {
+    /// The row of `values`, whose columns are named `names`, in order.
+    pub(crate) fn new(values: Vec<Value>, names: Arc<[String]>) -> Self {
+        Self { values, names }
+    }
+}
 
 /// A database the store's statements run on.
 pub(crate) trait Database {
@@ -66,6 +81,7 @@ impl From<Option<&str>> for Value {
 /// wrote: a column of another type is [`Error::Storage`], naming the column.
 pub(crate) struct Columns {
     values: std::vec::IntoIter<Value>,
+    names: Arc<[String]>,
     index: usize,
 }
 
@@ -73,7 +89,8 @@ impl Columns {
     /// The columns of `row`.
     pub(crate) fn new(row: Row) -> Self {
         Self {
-            values: row.into_iter(),
+            values: row.values.into_iter(),
+            names: row.names,
             index: 0,
         }
     }
@@ -86,18 +103,20 @@ impl Columns {
             .ok_or_else(|| super::sql::storage(format!("the row has no column {index}")))
     }
 
-    /// The error for a column of the wrong type, worded as rusqlite words
-    /// its own (`Invalid column type Text at index: 10`), so that both
-    /// stores report one text.
-    fn wrong(&self, value: &Value, wanted: &str) -> Error {
+    /// The error for a column of the wrong type, in rusqlite's words
+    /// (`Invalid column type Text at index: 10, name: erasure`), as the
+    /// `SQLite` store gave it when it read its rows with rusqlite's
+    /// `Row::get`.
+    fn wrong(&self, value: &Value) -> Error {
         let index = self.index - 1;
         let kind = match value {
             Value::Null => "Null",
             Value::Integer(_) => "Integer",
             Value::Text(_) => "Text",
         };
+        let name = self.names.get(index).map_or("", String::as_str);
         super::sql::storage(format!(
-            "Invalid column type {kind} at index: {index}, not {wanted}"
+            "Invalid column type {kind} at index: {index}, name: {name}"
         ))
     }
 
@@ -105,7 +124,7 @@ impl Columns {
     pub(crate) fn integer(&mut self) -> Result<i64, Error> {
         match self.next_value()? {
             Value::Integer(integer) => Ok(integer),
-            other => Err(self.wrong(&other, "an integer")),
+            other => Err(self.wrong(&other)),
         }
     }
 
@@ -114,7 +133,7 @@ impl Columns {
         match self.next_value()? {
             Value::Integer(integer) => Ok(Some(integer)),
             Value::Null => Ok(None),
-            other @ Value::Text(_) => Err(self.wrong(&other, "an integer or NULL")),
+            other @ Value::Text(_) => Err(self.wrong(&other)),
         }
     }
 
@@ -122,7 +141,7 @@ impl Columns {
     pub(crate) fn text(&mut self) -> Result<String, Error> {
         match self.next_value()? {
             Value::Text(text) => Ok(text),
-            other => Err(self.wrong(&other, "text")),
+            other => Err(self.wrong(&other)),
         }
     }
 
@@ -131,7 +150,7 @@ impl Columns {
         match self.next_value()? {
             Value::Text(text) => Ok(Some(text)),
             Value::Null => Ok(None),
-            other @ Value::Integer(_) => Err(self.wrong(&other, "text or NULL")),
+            other @ Value::Integer(_) => Err(self.wrong(&other)),
         }
     }
 

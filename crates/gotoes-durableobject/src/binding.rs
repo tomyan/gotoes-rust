@@ -50,9 +50,17 @@ impl Sql {
     fn rows(&self, sql: &str, parameters: &[Value]) -> Result<Vec<Row>, Error> {
         let bindings = parameters.iter().map(bound).collect::<Vec<_>>();
         let cursor = self.sql.exec_raw(sql, bindings).map_err(storage)?;
+        let names: Arc<[String]> = cursor.column_names().into();
         cursor
             .raw()
-            .map(|row| row.map_err(storage)?.into_iter().map(read).collect())
+            .map(|row| {
+                let values = row
+                    .map_err(storage)?
+                    .into_iter()
+                    .map(read)
+                    .collect::<Result<_, _>>()?;
+                Ok(Row::new(values, Arc::clone(&names)))
+            })
             .collect()
     }
 }

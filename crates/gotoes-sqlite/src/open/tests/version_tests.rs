@@ -91,7 +91,7 @@ const REFUSED: [(&str, &str); 5] = [
     ),
     (
         "UPDATE schema_version SET version = 'one'",
-        "Invalid column type Text at index: 0, not an integer",
+        "Invalid column type Text at index: 0, name: version",
     ),
 ];
 
@@ -110,6 +110,26 @@ fn given_a_version_other_than_1_when_opened_then_it_is_refused() {
             "{change}"
         );
     }
+}
+
+// The version is read before the tables' columns are checked, so that a
+// database of a later version whose tables differ is refused for its
+// version (slice DO2's cold review, finding 2).
+#[test]
+fn given_a_later_version_whose_tables_lack_a_column_when_opened_then_its_version_is_refused() {
+    let path = changed(
+        "version-columns",
+        "UPDATE schema_version SET version = 2; ALTER TABLE events DROP COLUMN expires_offset",
+    );
+
+    let refused = SqliteStore::open(&path.0);
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the database's schema is version 2; this store reads version 1".to_owned()
+        })
+    );
 }
 
 #[test]

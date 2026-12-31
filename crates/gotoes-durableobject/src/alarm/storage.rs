@@ -1,6 +1,7 @@
-//! The alarm's storage calls on the object's storage. They run only on
-//! Workers: no native test reaches them (`TIDY.md`, "2026-12-31, slice
-//! DO2").
+//! The alarm's storage calls on the object's storage. The calls and the
+//! conversion of a time to a JavaScript `Date` run only on Workers: no
+//! native test reaches them (`TIDY.md`, "2026-12-31, slice DO2"). The
+//! error for a refused call runs natively, and is tested.
 
 use worker::ScheduledTime;
 use worker::js_sys::Date;
@@ -43,3 +44,7 @@ fn failed(error: &worker::Error) -> Error {
         detail: error.to_string(),
     }
 }
+
+#[cfg(test)]
+#[path = "storage_tests.rs"]
+mod tests;

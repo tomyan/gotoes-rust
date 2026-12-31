@@ -2,7 +2,7 @@
 //! sets the next alarm. Not in Go, whose stores erase on a fixed interval.
 //! The database is a fake that answers the one query with the rows given.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use time::macros::datetime;
 
@@ -18,9 +18,17 @@ struct Answering {
 }
 
 impl Answering {
-    fn new(rows: Vec<Row>) -> Self {
+    /// The database whose every answer is `rows`, each the two columns of
+    /// the query.
+    fn new(rows: Vec<Vec<Value>>) -> Self {
+        let names: Arc<[String]> = ["expires_seconds", "expires_nanos"]
+            .map(str::to_owned)
+            .into();
         Self {
-            rows,
+            rows: rows
+                .into_iter()
+                .map(|values| Row::new(values, Arc::clone(&names)))
+                .collect(),
             asked: Mutex::new(Vec::new()),
         }
     }

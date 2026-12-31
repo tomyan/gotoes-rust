@@ -10,13 +10,13 @@ use rusqlite::Connection;
 use serde_json::value::RawValue;
 use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::{create_tables, event, insert, insert_counter};
+use super::{event, insert};
 use crate::Error;
+use crate::common::prepare;
 
 fn database() -> Connection {
-    let connection = Connection::open_in_memory().expect("a database");
-    create_tables(&connection).expect("the tables");
-    insert_counter(&connection, None).expect("the counter");
+    let mut connection = Connection::open_in_memory().expect("a database");
+    prepare(&mut connection, None).expect("the tables and the counter");
     connection
 }
 
@@ -196,6 +196,36 @@ fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
 
         assert!(
             matches!(&read, Err(Error::Storage { detail: got }) if got.contains(detail)),
+            "{change}: {read:?}"
+        );
+    }
+}
+
+// A column of the wrong type gives rusqlite's text, with the column's name,
+// as the store gave it when it read its rows with rusqlite's `Row::get`
+// (slice DO2's cold review, finding 1).
+#[test]
+fn given_a_column_of_the_wrong_type_then_its_read_names_the_column() {
+    let cases = [
+        (
+            "UPDATE events SET erasure = 'yes'",
+            "Invalid column type Text at index: 10, name: erasure",
+        ),
+        (
+            "UPDATE events SET erasure = 1.5",
+            "Invalid column type Real at index: 10, name: erasure",
+        ),
+        (
+            "UPDATE events SET expires_seconds = 'soon'",
+            "Invalid column type Text at index: 11, name: expires_seconds",
+        ),
+    ];
+
+    for (change, detail) in cases {
+        let read = read_after(change);
+
+        assert!(
+            matches!(&read, Err(Error::Storage { detail: got }) if got == detail),
             "{change}: {read:?}"
         );
     }

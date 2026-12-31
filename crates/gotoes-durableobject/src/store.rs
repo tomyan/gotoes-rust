@@ -89,9 +89,11 @@ impl<C: Clock> DurableObjectStore<C> {
     ///
     /// # Errors
     ///
-    /// [`Error::Storage`] when the erasure fails (it is rolled back, and the
-    /// alarm is set one [`gotoes::expired_erasure::INTERVAL`] from now, so
-    /// that it is tried again), or when the storage refuses the alarm.
+    /// [`Error::Storage`] when the erasure fails (it is rolled back), or when
+    /// the read of the next expiry fails after the erasure has committed
+    /// (the events are erased): either way the alarm is set one
+    /// [`gotoes::expired_erasure::INTERVAL`] from now, so that it is tried
+    /// again. Also [`Error::Storage`] when the storage refuses the alarm.
     #[expect(
         clippy::manual_async_fn,
         reason = "the signature states that the future is Send, which an async fn does not"

@@ -132,12 +132,19 @@ pub(crate) struct Counter {
     pub(crate) seed: Option<i64>,
 }
 
-/// Creates the tables where they are missing, checks that each has every
-/// column the store uses, and creates the indexes where they are missing.
+/// Creates the tables where they are missing.
 pub(crate) fn create_tables<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
     for table in CREATE_TABLES {
         database.execute(table, &[])?;
     }
+    Ok(())
+}
+
+/// Checks that the events and counter tables have every column the store
+/// uses, and creates the indexes where they are missing. The open runs it
+/// after the schema version is checked, so that a database of a later
+/// version is refused for its version, not for a column it lacks.
+pub(crate) fn check_tables<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
     database.query(EVENT_COLUMNS, &[])?;
     database.query(COUNTER, &[])?;
     for index in CREATE_INDEXES {

@@ -125,7 +125,7 @@ mod stream;
 mod traits;
 
 #[cfg(test)]
-use common::sql::{create_tables, event, insert, insert_counter, read, row, select};
+use common::sql::{event, insert, read, row, select};
 pub use error::Error;
 pub use lifecycle::StartError;
 pub use open::{OpenError, OpenOptions};

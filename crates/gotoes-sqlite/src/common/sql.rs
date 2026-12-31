@@ -33,8 +33,8 @@ pub(crate) mod select;
 
 pub(crate) use read::{Candidates, Conditions, boundary, due, event, newest, oldest};
 pub(crate) use schema::{
-    SCHEMA_VERSION, counter, create_tables, highest, holds_events, insert_counter, insert_version,
-    version,
+    SCHEMA_VERSION, check_tables, counter, create_tables, highest, holds_events, insert_counter,
+    insert_version, version,
 };
 
 const BY_KEY: &str = concat!(
