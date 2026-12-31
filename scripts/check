@@ -4,7 +4,7 @@
 #
 #   scripts/check fast   format, structure, lints, tests       (pre-commit)
 #   scripts/check full   fast + docs, doc tests, dependencies,
-#                        gotoes built for wasm32               (before review)
+#                        gotoes built and linted for wasm32    (before review)
 #   scripts/check deep   full + commit rules, mutation gate    (pre-push, CI)
 #
 # Success is the exit code: 0 only when every stage of the level passed.
@@ -63,14 +63,18 @@ stage "wasm build" timeout --foreground 300 cargo build -p gotoes --target wasm3
 # std::time::Instant::now itself, which is why this runs for wasm only.
 wasm_lints() {
   local conf status=0
-  conf=$(mktemp -d)
-  { cat clippy.toml; cat <<'TOML'
+  conf=$(mktemp -d) || return 1
+  [ -n "$conf" ] && [ -d "$conf" ] || return 1
+  if ! { cat clippy.toml && cat <<'TOML'
 disallowed-methods = [
   { path = "std::time::Instant::now", reason = "panics on wasm32-unknown-unknown: read a Clock, or gotoes::Instant" },
   { path = "std::time::SystemTime::now", reason = "panics on wasm32-unknown-unknown: read a Clock" },
 ]
 TOML
-  } > "$conf/clippy.toml"
+  } > "$conf/clippy.toml"; then
+    rm -rf "$conf"
+    return 1
+  fi
   CLIPPY_CONF_DIR="$conf" timeout --foreground 300 cargo clippy -p gotoes --target wasm32-unknown-unknown --quiet -- -D warnings || status=$?
   rm -rf "$conf"
   return "$status"
