@@ -1,5 +1,22 @@
-Commit: 81f5183615e29c202cdd17bdded2f1ae576e5587
+Commit: 42f9ce3c6d2b8e4cd1cd7b7f1c5a3b87390ede74
 Verdict: pass
+
+# Fidelity review, slice T24: confirm pass (round 2)
+
+Reviewed `git diff 81f5183 42f9ce3` (commits 20d6db1, 9e25c1c, 42f9ce3), outside `reviews/`. Go reference `/home/user/gotoes` at `8fb72a1`.
+
+| Change | Effect on ported tests |
+|---|---|
+| crates/gotoes-client/src/stream/resend.rs (20d6db1) | Moves the doc comment of `unknown_delivery` from above `start_after` to above `unknown_delivery`. No code or test changes. |
+| MAPPING.md (20d6db1) | The `Store.eraseExpired` row now says the rule is `gotoes::EventMetadata::is_erasable` with the margin in `gotoes::expired_erasure` (slice T24). The five `ScriptedStream` method rows drop the method-level `#[must_use]` (`clippy::double_must_use`; the type is still `#[must_use]`). No test row, and no "not applicable" reason, was removed or changed. |
+| crates/gotoes-testkit/src/contract/support_tests.rs (9e25c1c) | Adds `given_the_first_stream_yields_an_event_then_nothing_more_from_any_fails_naming_it`. This is a test of the kit's own `nothing_more_from_any`: an event on the first of two streams must make it fail and name that stream. It claims no Go origin, which is correct, because the helper has no Go form. It adds coverage and takes none away. The file goes from 5 to 6 tests. |
+| TIDY.md (42f9ce3) | One entry. Not a test. |
+
+No test was removed or changed, and no `Go:` comment was added or removed. All Go-to-Rust mappings in the round-1 table below still hold. I ran `cargo test -p gotoes-testkit --lib contract::support_tests` at 42f9ce3 in a scratch worktree with its own target directory: 6 passed. I then removed the worktree.
+
+None missing or weakened.
+
+# Round 1 (reviewed 81f5183)
 
 # Fidelity review, slice T24
 

@@ -1,5 +1,25 @@
-Commit: 81f5183615e29c202cdd17bdded2f1ae576e5587
-Verdict: fail
+Commit: 42f9ce3c6d2b8e4cd1cd7b7f1c5a3b87390ede74
+Verdict: pass
+
+## Confirm pass (round 2)
+
+Reviewed `git diff 81f5183 42f9ce3` (fixes `20d6db1`, `9e25c1c`, `42f9ce3`).
+
+Gate: `scripts/check fast` at 42f9ce3, in a scratch worktree with its own target directory (`CARGO_BUILD_JOBS=2`), exited 0: 3369 tests run, 3369 passed, 26.1 s. The worktree has been removed. The deep gate passed on the push of 42f9ce3, as the brief reports; I did not rerun it.
+
+Round-1 findings:
+1. Fixed. `crates/gotoes-client/src/stream/resend.rs:215-216`: `unknown_delivery`'s doc comment is now directly above `fn unknown_delivery` (`:217`). `start_after` (`:204-206`) keeps only its own two-line doc. No code changed.
+2. Fixed. `MAPPING.md:309` now says the rule is `gotoes::EventMetadata::is_erasable` with the margin in `gotoes::expired_erasure` (slice T24, decision 109), and that the private copies were the state before. This agrees with `crates/gotoes-memorystore/src/erasure.rs`.
+3. Fixed. The five `ScriptedStream` method rows in "The scripted stream (slice T24)" now say the methods carry no `#[must_use]` of their own, because the type carries it and `clippy::double_must_use` refuses it on the methods. This matches `crates/gotoes-testkit/src/scripted.rs`, which does not change. `TIDY.md` "2026-12-31, slice T24" item 11 records the change to the approved rows for the founder.
+
+The fixes add no new problem:
+- The new test `support_tests::given_the_first_stream_yields_an_event_then_nothing_more_from_any_fails_naming_it` (`crates/gotoes-testkit/src/contract/support_tests.rs:68-85`) mirrors the second-stream test. It appends to `scope-a` and expects the panic text naming `a`. This kills a `nothing_more_from_any` (`support.rs:215-231`) that keeps only the last stream's poll, as the adversary's S1 describes. The wait is still bounded by `WINDOW` through `tokio::time::timeout`. Like the second-stream test, it does not close the store before the panic.
+- `TIDY.md` item 11 says what the three commits do. Its statement that fidelity passed matches `reviews/T24/fidelity.md` at 81f5183.
+
+Not a finding on the commit: the working tree I was started in has an uncommitted change to `reviews/T24/fidelity.md`. I did not make it and did not touch it.
+
+## Round-1 report (at 81f5183, verdict fail)
+
 
 Cold review of slice T24 at 81f5183 against origin/main at 2025617 (`git diff 2025617 81f5183`, 23 commits), Go reference `8fb72a1`.
 
