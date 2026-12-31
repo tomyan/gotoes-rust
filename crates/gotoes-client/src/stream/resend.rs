@@ -201,8 +201,6 @@ fn historical_body(filters: &[Filter], options: &QueryOptions) -> Result<(Bytes,
     }
 }
 
-/// The refusal of a request whose delivery has changed, which a resend
-/// does not do: the options' delivery is kept.
 /// The start of a request resumed after `after`: from the first event when
 /// it is `None`.
 fn start_after(after: Option<Seq>) -> Start {
@@ -214,6 +212,8 @@ fn below(seq: Seq) -> Option<Seq> {
     Seq::try_from(seq.get() - 1).ok()
 }
 
+/// The refusal of a request whose delivery has changed, which a resend
+/// does not do: the options' delivery is kept.
 fn unknown_delivery() -> Error {
     UnsupportedQuery::new(UnsupportedReason::UnknownDelivery).into()
 }
