@@ -146,41 +146,52 @@ fn read_after(change: &str) -> Result<Option<Event>, Error> {
     event(&connection, Seq::try_from(1).expect("a sequence"))
 }
 
+/// A change to a row the store wrote, and a part of the `Storage` detail its
+/// read gives.
+const NOT_WRITTEN_BY_THE_STORE: [(&str, &str); 14] = [
+    ("UPDATE events SET created_offset = 93600", "out of range"),
+    ("UPDATE events SET created_offset = -93600", "out of range"),
+    (
+        "UPDATE events SET created_nanos = 1000000000",
+        "out of range",
+    ),
+    ("UPDATE events SET created_nanos = -1", "out of range"),
+    (
+        "UPDATE events SET created_seconds = 9223372036854775807",
+        "out of range",
+    ),
+    ("UPDATE events SET expires_offset = 93600", "out of range"),
+    (
+        "UPDATE events SET expires_nanos = NULL",
+        "an expiry stored in part",
+    ),
+    (
+        "UPDATE events SET expires_offset = NULL",
+        "an expiry stored in part",
+    ),
+    (
+        "UPDATE events SET expires_seconds = NULL",
+        "an expiry stored in part",
+    ),
+    (
+        "UPDATE events SET erasure = 0",
+        "an expiry stored without an erasure",
+    ),
+    (
+        "UPDATE events SET erasure = 0, expires_seconds = NULL",
+        "an expiry stored without an erasure",
+    ),
+    (
+        "UPDATE events SET erasure = 0, expires_seconds = NULL, expires_nanos = NULL",
+        "an expiry stored without an erasure",
+    ),
+    ("UPDATE events SET data = 'not json'", "expected"),
+    ("UPDATE events SET erasure = 'yes'", "Invalid column type"),
+];
+
 #[test]
 fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
-    let cases = [
-        ("UPDATE events SET created_offset = 93600", "out of range"),
-        ("UPDATE events SET created_offset = -93600", "out of range"),
-        (
-            "UPDATE events SET created_nanos = 1000000000",
-            "out of range",
-        ),
-        ("UPDATE events SET created_nanos = -1", "out of range"),
-        (
-            "UPDATE events SET created_seconds = 9223372036854775807",
-            "out of range",
-        ),
-        ("UPDATE events SET expires_offset = 93600", "out of range"),
-        (
-            "UPDATE events SET expires_nanos = NULL",
-            "an expiry stored in part",
-        ),
-        (
-            "UPDATE events SET expires_offset = NULL",
-            "an expiry stored in part",
-        ),
-        (
-            "UPDATE events SET expires_seconds = NULL",
-            "an expiry stored in part",
-        ),
-        (
-            "UPDATE events SET erasure = 0",
-            "an expiry stored without an erasure",
-        ),
-        ("UPDATE events SET data = 'not json'", "expected"),
-        ("UPDATE events SET erasure = 'yes'", "Invalid column type"),
-    ];
-    for (change, detail) in cases {
+    for (change, detail) in NOT_WRITTEN_BY_THE_STORE {
         let read = read_after(change);
 
         assert!(

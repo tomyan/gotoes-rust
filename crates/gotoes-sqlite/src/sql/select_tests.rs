@@ -95,7 +95,8 @@ fn given_an_empty_filter_then_its_statement_has_only_the_expiry_check() {
     assert_eq!(built[0].text, text("", "ASC"));
 }
 
-// Go: TestQueryBuilder_SingleFilter, filterConditions in Go's order.
+// Go: filterConditions in Go's order; see also TestQueryBuilder_SingleFilter,
+// ported as a store read in `reads_tests.rs`.
 #[test]
 fn given_every_field_of_a_filter_then_each_condition_with_its_parameter() {
     let filter = Filter::default()
@@ -137,7 +138,8 @@ fn given_schema_types_and_no_aggregate_ids_then_the_schema_type_index_is_read() 
     );
 }
 
-// Go: TestQueryBuilder_MultipleAggregateIDs; here a list is one parameter.
+// Here a list is one parameter; see also Go's
+// TestQueryBuilder_MultipleAggregateIDs, ported as a store read in `reads_tests.rs`.
 #[test]
 fn given_many_aggregate_ids_then_one_parameter_holds_them_all() {
     let ids: Vec<String> = (0..500).map(|n| format!("delivery-{n}")).collect();
@@ -240,9 +242,9 @@ fn given_every_bound_then_each_condition_in_order_with_its_parameters() {
 }
 
 // gotoes-postgres `given_a_branch_and_a_bound_then_the_boundary_query_is_gos`
-// (Go 8fb72a1, `postgresstore/query_builder_latest_schema.go`, the boundary
-// query; founder decisions 103 and 106): the boundary of each filter leaves
-// out its schema types.
+// (Go 8fb72a1, `postgresstore/latest_schema.go`,
+// `latestOfSchemaTypeInBranch`; founder decisions 103 and 106): the
+// boundary of each filter leaves out its schema types.
 #[test]
 fn given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_type() {
     let by_delivery = Filter::default()

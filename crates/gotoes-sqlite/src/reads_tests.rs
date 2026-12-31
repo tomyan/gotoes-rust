@@ -363,3 +363,62 @@ fn given_a_clock_west_of_utc_then_a_time_start_compares_instants() {
 
     assert_eq!(ids(&read), ["at"]);
 }
+
+/// Appends the first event of a case, which the case's filter leaves out.
+type LeftOut = fn(&SqliteStore);
+
+/// For each filter field, its name, a filter of it, and the event it leaves
+/// out.
+fn filter_field_cases() -> [(&'static str, Filter, LeftOut); 4] {
+    let acme = Owners::Only(vec!["carrier:acme".to_owned()]);
+    [
+        ("owners", Filter::default().with_owners(acme), |store| {
+            let other = quote("q0", "swift").with_owner("carrier:swift");
+            store.add_event_now(other).expect("appended");
+        }),
+        (
+            "namespace",
+            Filter::default().with_namespace("quotes"),
+            |store| {
+                let other = quote("q0", "acme").with_namespace("tracking");
+                store.add_event_now(other).expect("appended");
+            },
+        ),
+        (
+            "aggregate type",
+            Filter::default().with_aggregate_type("delivery"),
+            |store| {
+                let other = EventParams::new("depot", "depot-1", quote_received("acme", "1"));
+                store
+                    .add_event_now(other.with_namespace("quotes"))
+                    .expect("appended");
+            },
+        ),
+        (
+            "schema types",
+            Filter::default().with_schema_types(["quote_received_v1"]),
+            |store| {
+                let other = picked_up("q0", "carrier:acme");
+                store.add_event_now(other).expect("appended");
+            },
+        ),
+    ]
+}
+
+#[test]
+fn given_a_limit_and_each_filter_field_leaving_out_the_first_event_then_the_limit_counts_its_events()
+ {
+    let options = QueryOptions::default().with_limit(NonZeroU32::new(2).expect("not 0"));
+    for (field, filter, left_out) in filter_field_cases() {
+        let store = SqliteStore::open_in_memory().expect("a store");
+        left_out(&store);
+        for id in ["q1", "q2"] {
+            let quote = quote(id, "acme").with_owner("carrier:acme");
+            store.add_event_now(quote).expect("appended");
+        }
+
+        let read = store.read_events(&[filter], &options).expect("a read");
+
+        assert_eq!(ids(&read), ["q1", "q2"], "{field}");
+    }
+}
