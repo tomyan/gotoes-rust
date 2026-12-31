@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 use crate::Error;
 
+#[cfg(test)]
+mod tests;
+
 /// A value bound to a statement or read from a row: the only types the
 /// store writes. A boolean is an integer, 0 or 1, and no blob is written,
 /// as a Durable Object's bindings of either are not confirmed (slice DO1's

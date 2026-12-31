@@ -132,6 +132,25 @@ fn given_a_later_version_whose_tables_lack_a_column_when_opened_then_its_version
     );
 }
 
+// The tables' columns are checked before the counter, so that a database
+// whose tables lack a column is refused for that column, not for its
+// counter (slice DO2's adversary review, round 2, N8b).
+#[test]
+fn given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused() {
+    let path = changed(
+        "version-counter",
+        "DELETE FROM sequence_counter; ALTER TABLE events DROP COLUMN expires_offset",
+    );
+
+    let refused = SqliteStore::open(&path.0);
+
+    assert!(
+        matches!(&refused, Err(OpenError::Storage { detail }) if detail.starts_with("no such column: expires_offset")),
+        "{:?}",
+        refused.err()
+    );
+}
+
 #[test]
 fn given_a_refused_version_when_opened_then_nothing_is_changed() {
     let path = changed(
