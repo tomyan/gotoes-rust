@@ -1,7 +1,45 @@
-Commit: 8b9b838a301291ce24d3838a50fd41011c660626
-Verdict: capped
+Commit: f3e15439f506c80e06e45ff9b70d1f1096314d12
+Verdict: pass
 
-# Slice SQ2: test adversary review, round 2 (the last)
+## Re-check at f3e1543 (not a third round)
+
+The round-2 verdict was `capped`, committed at cde7650. The cold review then
+changed the slice again, to f3e1543.
+
+`git diff 8b9b838 f3e1543 -- . ':!reviews'` changes only three test files:
+`reads_tests.rs`, `sql/row_tests.rs` and `sql/select_tests.rs`. The library
+code is the same as at 8b9b838.
+
+Nothing is loosened:
+
+- The `row_tests` cases moved into the `NOT_WRITTEN_BY_THE_STORE` table with
+  none removed, and two cases were added.
+- The `select_tests` changes are comments only.
+
+The added tests cannot make a wrong implementation pass. So the round-2
+search holds at f3e1543, apart from the two survivors, which I re-ran below
+in a fresh worktree at f3e1543 (265 of 266 passed in each run).
+
+| Variant | Wrong implementation | Now refused by |
+|---------|----------------------|----------------|
+| M34 (R2-1) | limited historical read keeps only aggregate IDs and schema types | `reads_tests::given_a_limit_and_each_filter_field_leaving_out_the_first_event_then_the_limit_counts_its_events` |
+| M34a (R2-1) | ... drops only owners | the same test |
+| M38 (R2-1) | ... drops only schema types | the same test |
+| M39 (R2-1) | ... drops namespace and aggregate type | the same test |
+| M39a (R2-1) | ... drops only namespace | the same test |
+| M39b (R2-1) | ... drops only aggregate type | the same test |
+| M32 (R2-2) | `decode` checks only `expires_seconds` for an expiry without an erasure | `sql::row_tests::given_a_row_the_store_did_not_write_then_its_read_is_storage` |
+| M32b (R2-2) | `decode` checks only `expires_nanos` | the same test |
+
+No class (a) or (b) survivor remains, and no class (c) variant passed.
+Verdict at f3e1543: pass.
+
+The round-2 report follows as it was written for 8b9b838. Its "Entries for
+TIDY.md" section is removed, because both of its survivors are now refused.
+
+---
+
+# Slice SQ2: test adversary review, round 2 (the last), with its re-check
 
 I reviewed 8b9b838 against 7bad5a9, in a fresh detached worktree with its
 own target directory. Every attempt was run with
@@ -25,7 +63,7 @@ tests.
 I ran the same diffs as in round one against 8b9b838. Each variant fails
 exactly the new test named in its row.
 
-## New survivors
+## New survivors at 8b9b838 (both refused at f3e1543)
 
 ### R2-1 (M34, M38, M39): the limited historical read pushes only some filter fields into SQL. Class (a)
 
@@ -106,19 +144,3 @@ None.
 
 The 25 attempts that round one caught were not run again. Apart from
 `decode`, the library code they edit has not changed.
-
-## Entries for TIDY.md
-
-- `reviews/SQ2/adversary.md`, R2-1, class (a): the limited historical read
-  passes if its SQL keeps the aggregate IDs but drops the owners, namespace,
-  aggregate type or schema types of a filter (variants M34, M38, M39). The
-  test that would refuse it: one limited historical read for each of those
-  fields, where the first stored event is one the field refuses. For owners:
-  `q1` from `carrier:swift`, `q2` and `q3` from `carrier:acme`, a filter of
-  `carrier:acme` with limit 2, giving `["q2", "q3"]`.
-- `reviews/SQ2/adversary.md`, R2-2, class (b): `row::decode` passes if it
-  refuses an expiry without an erasure only when `expires_seconds` is set
-  (variant M32). The test that would refuse it: the case
-  `UPDATE events SET erasure = 0, expires_seconds = NULL` in
-  `row_tests::given_a_row_the_store_did_not_write_then_its_read_is_storage`,
-  expecting storage.

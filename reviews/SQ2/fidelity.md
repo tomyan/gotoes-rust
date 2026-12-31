@@ -1,40 +1,26 @@
-Commit: 8b9b838a301291ce24d3838a50fd41011c660626
+Commit: f3e15439f506c80e06e45ff9b70d1f1096314d12
 Verdict: pass
 
-Confirm review of the SQ2 fidelity findings. The first round, at 7bad5a9, failed. I read the fixes in `git diff 7bad5a9 8b9b838` against Go at `/home/user/gotoes` (8fb72a1): `postgresstore/query_builder_test.go`, `query_builder_latest_schema_test.go` and `query_builder_time_test.go`. In a scratch worktree, since removed, with a separate target directory, I ran `cargo test -p gotoes-sqlite --lib -- reads_tests select_tests`: 33 passed, 0 failed.
+This is the second confirm review of the SQ2 fidelity findings. The first round was at 7bad5a9 and failed; the first confirm was at 8b9b838 and passed. I read the code changed since 8b9b838 in `git diff 8b9b838 f3e1543 -- . ':!reviews'`. It touches only test files: `reads_tests.rs`, `sql/row_tests.rs` and `sql/select_tests.rs`. The Go reference is `/home/user/gotoes` at 8fb72a1. In a scratch worktree, now removed, with a separate target directory, I ran `cargo test -p gotoes-sqlite --lib -- reads_tests select_tests row_tests`: 39 passed, 0 failed. I did not run the rest of the suite or `scripts/check`.
 
 ## Go tests and their status
 
 | Go test | Status | Rust test |
 |---|---|---|
-| `TestQueryBuilder_SingleFilter` | ported | `reads_tests::given_a_filter_of_one_aggregate_id_then_only_its_event_is_read`. Go's inputs: aggregates `a`, `b`, `c`, filter `[a]`. It asserts that exactly the event of `a` is returned, with nothing after it. |
-| `TestQueryBuilder_MultipleAggregateIDs` | ported | `reads_tests::given_a_filter_of_two_aggregate_ids_then_the_events_of_both_are_read`. Go's inputs: `id1`..`id4`, filter `[id1, id3]`. It asserts that exactly those two events are returned, in sequence order. Go checks only set membership plus a count of two, so this assertion is stricter than Go's. |
-| `TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQueryThenTheBoundaryAppliesToTheOrOfTheFilters` | ported | `select_tests::given_a_boundary_and_two_filters_then_the_tail_of_each_starts_after_it`. Both filter statements carry `seq > ?3` with the bound, and each filter's parameters follow in order. Here each filter is its own statement, where Go ORs the filters in one statement. Behaviour is also covered by kit `latest_schema::filter_list::later_boundary` and shared `latest_schema_tests::given_two_filters_then_an_event_below_the_later_ones_boundary_is_not_returned`. |
-| `TestBuildQuery_GivenOneBoundaryAndNoFiltersWhenBuildingTheTailQueryThenEveryRowFromTheBoundaryIsSelected` | ported | `select_tests::given_a_boundary_and_no_filters_then_the_tail_is_every_row_after_it`. There is one statement whose only condition besides the expiry check is `seq > ?3`, and its only parameter besides the expiry time is the bound. Go's `seq >= b` is the same as this store's `seq > b-1` (`query_rules::Boundaries::start_after`). |
-| `TestBuildQuery_GivenNoBoundaryWhenBuildingTheQueryThenOnlyTheFiltersSelect` | ported | Kit `latest_schema::no_boundary` and `other_owner_no_boundary` check the behaviour. `select_tests::given_two_filters_then_a_statement_for_each` checks the SQL: no `seq` condition when there is no lower bound. Unchanged since the first round. |
-| `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter` | ported | `select_tests::given_every_bound_then_each_condition_in_order_with_its_parameters`, plus `reads_tests::given_a_time_start_then_events_created_at_that_instant_in_any_offset_are_read` and the new `given_a_clock_west_of_utc_then_a_time_start_compares_instants`. |
+| `TestQueryBuilder_SingleFilter` | ported | `reads_tests::given_a_filter_of_one_aggregate_id_then_only_its_event_is_read`. Go's inputs: aggregates `a`, `b`, `c`, filtered on `a`. Unchanged since 8b9b838. |
+| `TestQueryBuilder_MultipleAggregateIDs` | ported | `reads_tests::given_a_filter_of_two_aggregate_ids_then_the_events_of_both_are_read`. Go's inputs: `id1` to `id4`, filtered on `[id1, id3]`. Unchanged. |
+| `TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQueryThenTheBoundaryAppliesToTheOrOfTheFilters` | ported | `select_tests::given_a_boundary_and_two_filters_then_the_tail_of_each_starts_after_it`. Unchanged. The behaviour is also covered by the kit's `latest_schema::filter_list::later_boundary`. |
+| `TestBuildQuery_GivenOneBoundaryAndNoFiltersWhenBuildingTheTailQueryThenEveryRowFromTheBoundaryIsSelected` | ported | `select_tests::given_a_boundary_and_no_filters_then_the_tail_is_every_row_after_it`. Unchanged. |
+| `TestBuildQuery_GivenNoBoundaryWhenBuildingTheQueryThenOnlyTheFiltersSelect` | ported | The kit's `latest_schema::no_boundary` and `other_owner_no_boundary`, and `select_tests::given_two_filters_then_a_statement_for_each`. Unchanged. |
+| `TestBuildQuery_GivenFromTime_WhenBuilt_ThenItUsesAnInclusiveUTCParameter` | ported | `select_tests::given_every_bound_then_each_condition_in_order_with_its_parameters`, and the `reads_tests` time-start tests. Unchanged. |
 
-## First-round findings
+## Changes since 8b9b838
 
-1. **Closed.** `TestQueryBuilder_SingleFilter` is ported as a store read with Go's inputs.
-2. **Closed.** `TestQueryBuilder_MultipleAggregateIDs` is ported as a store read with Go's inputs.
-3. **Closed.**
-   - The two boundary-statement tests now cite gotoes-postgres's boundary-query test and Go's `query_builder_latest_schema.go`. They no longer cite the tail-query tests.
-   - The new tail tests check that every statement carries the lower bound. The first-round mutation (no bound on the second filter's statement, or on the no-filter statement) would now fail a SQL-text test.
+1. **Comments.** The comments on `given_every_field_of_a_filter_...` and `given_many_aggregate_ids_...` now say "see also" and point to the store-read ports. This closes the note from the 8b9b838 review.
+2. **Corrected Go citation.** The boundary-statement test now cites `postgresstore/latest_schema.go`, `latestOfSchemaTypeInBranch`. That function exists in Go 8fb72a1 (line 60) and finds one branch's boundary, so the citation is correct.
+3. **New test.** `reads_tests::given_a_limit_and_each_filter_field_leaving_out_the_first_event_then_the_limit_counts_its_events` checks one case per field (owners, namespace, aggregate type, schema types). In each case a limit of 2 counts only the events the filter accepts. This follows `Filter::matches` and the limit rule of `gotoes::query_rules`, and contradicts no Go behaviour.
+4. **Row tests.** The cases of `row_tests::given_a_row_the_store_did_not_write_then_its_read_is_storage` moved into a constant, `NOT_WRITTEN_BY_THE_STORE`. All 12 earlier cases are kept with the same expected detail, and two cases were added (an expiry stored without an erasure, with some expiry columns null). No case was removed or loosened. These checks are about this store's own storage format and have no Go counterpart.
 
-## Remaining note (does not affect the verdict)
+## Findings
 
-`select_tests.rs` lines 98 and 140 still say "Go: TestQueryBuilder_SingleFilter" and "Go: TestQueryBuilder_MultipleAggregateIDs" on the SQL-text tests. Each Go test is now ported by a store read in `reads_tests.rs`, so these comments only point to a related check. Changing them to "see also" would make the record exact.
-
-## Rust tests with no Go basis
-
-The tests added in this round follow `gotoes::query_rules` and the store contract and contradict no Go behaviour:
-- the boundary read with `to_seq`;
-- the boundary read with an owner filter;
-- a limit counted after a filter;
-- a limit counted from a `Time` start;
-- a clock west of UTC;
-- the row check for an expiry stored without an erasure;
-- the 12-parameter cap.
-
-The first round's assessment of the plan and prepare-once tests still holds: requirements 1 and 2 of the slice support them.
+None. No ported test is missing or weakened. No new Rust test asserts behaviour without support from Go, the store contract or the slice requirements.
