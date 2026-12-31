@@ -2,19 +2,15 @@
 //! and the drop of their streams, a response read frame by frame under a
 //! deadline, and the request's encoding.
 
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::Poll;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use futures_core::Stream;
-use gotoes::{
-    Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StreamEvent,
-};
+use gotoes::{Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq};
 use gotoes_memorystore::{Error, MemoryStore, QueryStream};
-use gotoes_testkit::{Call, ForwardingStore};
+use gotoes_testkit::{Call, ForwardingStore, ScriptedStream};
 use http::{HeaderMap, HeaderValue, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde::Serialize;
@@ -279,43 +275,8 @@ pub(in crate::routes) struct Paced {
     pub(in crate::routes) ready: bool,
 }
 
-/// The stream of a [`Paced`] store.
-pub(in crate::routes) struct PacedStream {
-    ready: bool,
-    next: i64,
-}
-
-/// A live stream from the first event.
-impl gotoes::QueryStart for PacedStream {
-    type Error = Error;
-
-    async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        Ok(None)
-    }
-
-    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
-        Ok(None)
-    }
-
-    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Error> {
-        Ok(None)
-    }
-}
-
-impl Stream for PacedStream {
-    type Item = Result<StreamEvent, Error>;
-
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let this = self.get_mut();
-        if !this.ready {
-            return Poll::Pending;
-        }
-        this.next += 1;
-        let mut event = super::super::scripted_tests::stream_event(this.next);
-        event.state = gotoes::StreamState::default();
-        Poll::Ready(Some(Ok(event)))
-    }
-}
+/// The stream of a [`Paced`] store: a live stream from the first event.
+pub(in crate::routes) type PacedStream = ScriptedStream<Error>;
 
 impl EventStore for Paced {
     type Error = Error;
@@ -334,10 +295,17 @@ impl EventStore for Paced {
 
     async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> PacedStream {
         tokio::time::sleep(self.delay).await;
-        PacedStream {
-            ready: self.ready,
-            next: 0,
-        }
+        let ready = self.ready;
+        let mut next = 0;
+        ScriptedStream::polled_by(move |_| {
+            if !ready {
+                return Poll::Pending;
+            }
+            next += 1;
+            let mut event = super::super::scripted_tests::stream_event(next);
+            event.state = gotoes::StreamState::default();
+            Poll::Ready(Some(Ok(event)))
+        })
     }
 
     async fn event_by_seq(&self, _: Seq) -> Result<Event, Error> {

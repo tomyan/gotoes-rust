@@ -6,17 +6,12 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Poll;
 
-use futures_core::Stream;
-use futures_util::stream;
 use gotoes::{
     ConsistentSnapshotStore, Event, EventBatch, EventParams, EventStore, Filter, Payload,
-    QueryOptions, QueryStart, Seq, SnapshotError, StoreError, StoreErrorKind, StreamEvent,
+    QueryOptions, Seq, SnapshotError, StoreError, StoreErrorKind, StreamEvent,
 };
 
 /// An error with the kind and sequence the test chose.
@@ -46,50 +41,25 @@ impl StoreError for ScriptedError {
 
 pub type Item = Result<StreamEvent, ScriptedError>;
 
-/// A scripted stream: the items of a historical read.
-pub struct ScriptedStream(Pin<Box<dyn Stream<Item = Item> + Send>>);
-
-impl Stream for ScriptedStream {
-    type Item = Item;
-
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        context: &mut std::task::Context<'_>,
-    ) -> Poll<Option<Item>> {
-        self.0.as_mut().poll_next(context)
-    }
-}
-
-/// The projection reads no live stream: no start to report.
-impl QueryStart for ScriptedStream {
-    type Error = ScriptedError;
-
-    async fn start_after(&mut self) -> Result<Option<Seq>, ScriptedError> {
-        unused()
-    }
-
-    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, ScriptedError> {
-        unused()
-    }
-
-    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, ScriptedError> {
-        unused()
-    }
-}
+/// A scripted stream: the items of a historical read. The projection reads
+/// no live stream, so it has no start to report: each `QueryStart` answer
+/// is `NotSupported`.
+pub type ScriptedStream = gotoes_testkit::ScriptedStream<ScriptedError>;
 
 /// A stream of `items` that then ends, and fails the test if it is polled
 /// again after it has ended.
 pub fn ending(items: Vec<Item>) -> ScriptedStream {
     let mut items = VecDeque::from(items);
-    let ended = Arc::new(AtomicBool::new(false));
-    ScriptedStream(Box::pin(stream::poll_fn(move |_| {
-        assert!(!ended.load(Ordering::SeqCst), "polled after its end");
+    let mut ended = false;
+    ScriptedStream::polled_by(move |_| {
+        assert!(!ended, "polled after its end");
         let item = items.pop_front();
-        if item.is_none() {
-            ended.store(true, Ordering::SeqCst);
-        }
+        ended = item.is_none();
         Poll::Ready(item)
-    })))
+    })
+    .with_start_after(unused())
+    .with_window(unused())
+    .with_start_time(unused())
 }
 
 /// The store: each query takes the next scripted stream, and the snapshot

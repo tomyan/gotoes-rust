@@ -79,10 +79,7 @@ impl EventStore for Reading {
     }
 
     async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> Items {
-        Items(
-            std::collections::VecDeque::new(),
-            super::scripted_tests::Starts::default(),
-        )
+        super::scripted_tests::items_starting(Vec::new(), super::scripted_tests::Starts::default())
     }
 
     async fn event_by_seq(&self, seq: Seq) -> Result<Event, Refused> {

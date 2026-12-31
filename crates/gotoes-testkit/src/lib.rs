@@ -12,7 +12,8 @@
 //!   [`assert_all_stores`] runs the tests Go runs on every store
 //!   (`RunWithAllStores`).
 //! - [`ForwardingStore`], a store for tests that forwards to another and
-//!   changes one answer.
+//!   changes one answer, and [`ScriptedStream`], a stream whose items and
+//!   start the test gives.
 //! - [`seq`], [`assert_value_type`] and [`next_within`], which the tests
 //!   of several crates use.
 //!
@@ -30,6 +31,7 @@ mod factory;
 mod forwarding;
 mod helpers;
 mod next_within;
+mod scripted;
 
 pub use clock::{ManualClock, ManualSleep};
 pub use contract::{
@@ -42,3 +44,4 @@ pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 pub use forwarding::{Call, ForwardedStream, ForwardingStore, Method};
 pub use helpers::{assert_value_type, seq};
 pub use next_within::{NextWithin, next_within};
+pub use scripted::ScriptedStream;

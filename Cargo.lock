@@ -454,6 +454,7 @@ dependencies = [
  "futures-util",
  "gotoes",
  "gotoes-memorystore",
+ "gotoes-testkit",
  "serde",
  "serde_json",
  "sha2",

@@ -1,16 +1,14 @@
 //! A store whose answers a test gives: the lines and the sequences a
 //! memory store cannot cause.
 
-use std::collections::VecDeque;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 
-use futures_core::Stream;
 use gotoes::{
     Event, EventBatch, EventParams, EventStore, Filter, Payload, QueryOptions, Seq, StoreErrorKind,
     StreamEvent, StreamState,
 };
+
+use gotoes_testkit::ScriptedStream;
 
 use super::error_body_tests::Refused;
 use crate::Server;
@@ -36,52 +34,30 @@ pub(super) struct Starts {
     pub(super) time_refused: Option<StoreErrorKind>,
 }
 
-pub(super) struct Items(
-    pub(super) VecDeque<Result<StreamEvent, Refused>>,
-    pub(super) Starts,
-);
+/// The stream of a scripted query.
+pub(super) type Items = ScriptedStream<Refused>;
 
-/// The scripted items stand for a stream that starts and has the window
-/// its `Starts` say: by default from the first event, with no window.
-impl gotoes::QueryStart for Items {
-    type Error = Refused;
-
-    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Refused> {
-        match self.1.after_refused {
-            Some(kind) => Err(Refused {
-                kind: Some(kind),
-                ..Refused::default()
-            }),
-            None => Ok(self.1.after),
-        }
-    }
-
-    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Refused> {
-        match self.1.window_refused {
-            Some(kind) => Err(Refused {
-                kind: Some(kind),
-                ..Refused::default()
-            }),
-            None => Ok(self.1.window),
-        }
-    }
-
-    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Refused> {
-        match self.1.time_refused {
-            Some(kind) => Err(Refused {
-                kind: Some(kind),
-                ..Refused::default()
-            }),
-            None => Ok(self.1.time),
-        }
-    }
+/// A stream that yields `items`, then ends, and answers `QueryStart` as
+/// `starts` says: by default from the first event, with no window and no
+/// time.
+pub(super) fn items_starting(
+    items: impl IntoIterator<Item = Result<StreamEvent, Refused>>,
+    starts: Starts,
+) -> Items {
+    ScriptedStream::new(items)
+        .with_start_after(answer(starts.after, starts.after_refused))
+        .with_window(answer(starts.window, starts.window_refused))
+        .with_start_time(answer(starts.time, starts.time_refused))
 }
 
-impl Stream for Items {
-    type Item = Result<StreamEvent, Refused>;
-
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Poll::Ready(self.get_mut().0.pop_front())
+/// `value`, or a refusal of the kind `refused` when there is one.
+fn answer<T>(value: T, refused: Option<StoreErrorKind>) -> Result<T, Refused> {
+    match refused {
+        Some(kind) => Err(Refused {
+            kind: Some(kind),
+            ..Refused::default()
+        }),
+        None => Ok(value),
     }
 }
 
@@ -105,7 +81,7 @@ impl EventStore for Scripted {
     }
 
     async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> Items {
-        Items(self.items.lock().unwrap().drain(..).collect(), self.starts)
+        items_starting(self.items.lock().unwrap().drain(..), self.starts)
     }
 
     async fn event_by_seq(&self, _: Seq) -> Result<Event, Refused> {

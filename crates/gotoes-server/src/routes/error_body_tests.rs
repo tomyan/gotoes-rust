@@ -7,7 +7,7 @@ use gotoes_protocol::{ErrorKind, WireName};
 use super::error_body::{Request, store_error_body};
 
 /// A store error of any kind, with the details a test gives it.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Refused {
     pub(super) kind: Option<StoreErrorKind>,
     pub(super) seq: Option<i64>,

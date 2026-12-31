@@ -9,6 +9,7 @@ ManualSleep
 Method
 NextWithin
 NowStart
+ScriptedStream
 StoreFactory
 assert_all_stores
 assert_behind_consumer
