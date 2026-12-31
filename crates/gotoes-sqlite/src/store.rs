@@ -1,18 +1,22 @@
-//! The store: its database, the locks around it, and how it is made.
+//! The store: a handle to the shared code's store on a rusqlite
+//! connection, and how it is made.
 
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gotoes::{Clock, DrawMarkerError, SystemClock};
-use gotoes_localstore::{Lifecycle, Subscribers};
+use gotoes::SystemClock;
+
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::MutexGuard;
+
 use rusqlite::Connection;
 
+use crate::common::Store;
+#[cfg(test)]
+pub(crate) use crate::common::store::MarkerSource;
+use crate::common::store::Shared;
 use crate::{OpenError, OpenOptions};
-
-/// The source of the markers that stand for sequence references while a
-/// batch is prepared. Go: `store.SeqRefMarkerSource`.
-pub(crate) type MarkerSource = dyn Fn() -> Result<i64, DrawMarkerError> + Send + Sync;
 
 /// An event store in one `SQLite` database, in a file or held in memory.
 ///
@@ -30,12 +34,13 @@ pub(crate) type MarkerSource = dyn Fn() -> Result<i64, DrawMarkerError> + Send +
 /// [`append_event_from_snapshot`](gotoes::ConsistentSnapshotStore::append_event_from_snapshot),
 /// which awaits the caller's builder.
 ///
-/// The store reads the time from its [`Clock`], [`SystemClock`] unless it
-/// is opened with [`OpenOptions::clock`]. It keeps each payload as the JSON
-/// its append encoded; a reader decodes with [`gotoes::Registry`]. Live
-/// queries are served between [`start`](SqliteStore::start) and
-/// [`close`](SqliteStore::close). Another process, or another
-/// `SqliteStore`, writing the same file at the same time is not supported.
+/// The store reads the time from its [`Clock`](gotoes::Clock),
+/// [`SystemClock`] unless it is opened with [`OpenOptions::clock`]. It
+/// keeps each payload as the JSON its append encoded; a reader decodes
+/// with [`gotoes::Registry`]. Live queries are served between
+/// [`start`](SqliteStore::start) and [`close`](SqliteStore::close).
+/// Another process, or another `SqliteStore`, writing the same file at the
+/// same time is not supported.
 ///
 /// # Examples
 ///
@@ -73,20 +78,7 @@ pub(crate) type MarkerSource = dyn Fn() -> Result<i64, DrawMarkerError> + Send +
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct SqliteStore<C = SystemClock> {
-    shared: Arc<Shared<C>>,
-}
-
-/// What every handle of a store, its live streams and its erasure loop
-/// share.
-pub(crate) struct Shared<C> {
-    /// The database. Every statement runs under this lock.
-    pub(crate) database: Mutex<Connection>,
-    /// The live streams to wake on an append.
-    pub(crate) subscribers: Subscribers,
-    /// Whether the store is started, and its erasure loop.
-    pub(crate) lifecycle: Mutex<Lifecycle>,
-    pub(crate) markers: Arc<MarkerSource>,
-    pub(crate) clock: C,
+    pub(crate) inner: Store<Connection, C>,
 }
 
 impl SqliteStore {
@@ -114,69 +106,11 @@ impl SqliteStore {
     }
 }
 
-impl<C> SqliteStore<C> {
-    /// The store on `connection`, whose tables and counter are ready.
-    pub(crate) fn with_connection(
-        connection: Connection,
-        clock: C,
-        markers: Arc<MarkerSource>,
-    ) -> Self {
-        Self {
-            shared: Arc::new(Shared {
-                database: Mutex::new(connection),
-                subscribers: Subscribers::default(),
-                lifecycle: Mutex::default(),
-                markers,
-                clock,
-            }),
-        }
-    }
-
-    /// What the store's handles share.
-    pub(crate) fn shared(&self) -> &Arc<Shared<C>> {
-        &self.shared
-    }
-
-    /// The database, locked.
-    pub(crate) fn database(&self) -> MutexGuard<'_, Connection> {
-        self.shared.database()
-    }
-}
-
-impl<C: Clock> SqliteStore<C> {
-    /// The time on the store's clock.
-    pub(crate) fn now(&self) -> time::OffsetDateTime {
-        self.shared.clock.now()
-    }
-}
-
-impl<C> Shared<C> {
-    /// The database, locked. A lock poisoned by a panic holds a consistent
-    /// database: a transaction a panic leaves is rolled back when it is
-    /// dropped.
-    pub(crate) fn database(&self) -> MutexGuard<'_, Connection> {
-        self.database.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The live streams' registrations.
-    pub(crate) fn subscribers(&self) -> &Subscribers {
-        &self.subscribers
-    }
-
-    /// The lifecycle. No code that can panic part way runs under this
-    /// lock, so a poisoned one is used as it is.
-    pub(crate) fn lifecycle(&self) -> MutexGuard<'_, Lifecycle> {
-        self.lifecycle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
 impl<C> Clone for SqliteStore<C> {
     /// Another handle to the same store.
     fn clone(&self) -> Self {
         Self {
-            shared: Arc::clone(&self.shared),
+            inner: self.inner.clone(),
         }
     }
 }
@@ -187,5 +121,19 @@ impl<C> fmt::Debug for SqliteStore<C> {
         formatter
             .debug_struct("SqliteStore")
             .finish_non_exhaustive()
+    }
+}
+
+impl<C> SqliteStore<C> {
+    /// What the store's handles, live streams and erasure share.
+    pub(crate) fn shared(&self) -> &Arc<Shared<Connection, C>> {
+        self.inner.shared()
+    }
+
+    /// The connection, locked, for the tests that write rows the store
+    /// would not.
+    #[cfg(test)]
+    pub(crate) fn database(&self) -> MutexGuard<'_, Connection> {
+        self.inner.database()
     }
 }

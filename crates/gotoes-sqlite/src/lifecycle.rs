@@ -11,8 +11,10 @@ use gotoes::Clock;
 use gotoes_localstore::{EraseExpired, Lifecycle};
 use time::OffsetDateTime;
 
+use rusqlite::Connection;
+
 use crate::SqliteStore;
-use crate::store::Shared;
+use crate::common::store::Shared;
 
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/lifecycle/tests.rs"]
@@ -122,7 +124,7 @@ impl<C> SqliteStore<C> {
     }
 }
 
-impl<C: Clock + 'static> EraseExpired for Shared<C> {
+impl<C: Clock + 'static> EraseExpired for Shared<Connection, C> {
     type Clock = C;
 
     fn clock(&self) -> &C {

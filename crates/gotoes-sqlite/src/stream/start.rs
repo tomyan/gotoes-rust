@@ -1,6 +1,6 @@
 //! What a stream reports of where it started: [`QueryStart`] on
-//! [`QueryStream`], as the memory store's stream reports it, after making
-//! an unresolved query again.
+//! [`QueryStream`], as the memory store's stream reports it: the shared
+//! stream's answers, which make an unresolved query again first.
 
 use gotoes::{Clock, QueryStart, Seq, StartWindow};
 use time::OffsetDateTime;
@@ -27,8 +27,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// store has closed a live stream; [`Error::NotSupported`] for a
     /// snapshot's stream.
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        let opened = self.retried()?;
-        opened.start_after().await.map_err(Error::from_local)
+        self.inner.start_after().await
     }
 
     /// The window of a `LatestN` read, fixed when the query was made: the
@@ -40,8 +39,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
-        let opened = self.retried()?;
-        opened.window().await.map_err(Error::from_local)
+        self.inner.window().await
     }
 
     /// The time a `Time` or `Interval` read starts from, fixed when the
@@ -53,7 +51,6 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
-        let opened = self.retried()?;
-        opened.start_time().await.map_err(Error::from_local)
+        self.inner.start_time().await
     }
 }

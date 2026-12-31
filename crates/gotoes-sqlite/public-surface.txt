@@ -1,5 +1,3 @@
-src/append.rs: impl<C: Clock> SqliteStore<C> {
-src/erasure.rs: impl<C> SqliteStore<C> {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
@@ -49,7 +47,6 @@ src/lifecycle.rs: impl<C: Clock + 'static> SqliteStore<C> {
 src/lifecycle.rs: pub fn start(&self) -> Result<(), StartError> {
 src/lifecycle.rs: impl<C> SqliteStore<C> {
 src/lifecycle.rs: pub fn close(&self) {
-src/live.rs: impl<C: Clock> SqliteStore<C> {
 src/open.rs: #[derive(Debug, Clone)]
 src/open.rs: pub struct OpenOptions<C = SystemClock> {
 src/open.rs: #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,25 +72,21 @@ src/open.rs: pub fn open(self, path: impl AsRef<Path>) -> Result<SqliteStore<C>,
 src/open.rs: pub fn open_in_memory(self) -> Result<SqliteStore<C>, OpenError> {
 src/open.rs: impl fmt::Display for OpenError {
 src/open.rs: impl std::error::Error for OpenError {}
-src/query.rs: impl<C: Clock> SqliteStore<C> {
 src/store.rs: pub struct SqliteStore<C = SystemClock> {
 src/store.rs: impl SqliteStore {
 src/store.rs: pub fn open_in_memory() -> Result<Self, OpenError> {
 src/store.rs: pub fn open(path: impl AsRef<Path>) -> Result<Self, OpenError> {
-src/store.rs: impl<C> SqliteStore<C> {
-src/store.rs: impl<C: Clock> SqliteStore<C> {
 src/store.rs: impl<C> Clone for SqliteStore<C> {
 src/store.rs: impl<C> fmt::Debug for SqliteStore<C> {
+src/store.rs: impl<C> SqliteStore<C> {
 src/stream/start.rs: impl<C: Clock> QueryStart for QueryStream<C> {
 src/stream.rs: #[must_use = "a stream does nothing unless it is polled"]
 src/stream.rs: pub struct QueryStream<C = SystemClock> {
 src/stream.rs: impl<C> QueryStream<C> {
-src/stream.rs: impl<C: Clock> QueryStream<C> {
 src/stream.rs: impl<C: Clock> FusedStream for QueryStream<C> {
 src/stream.rs: impl<C: Clock> Stream for QueryStream<C> {
 src/stream.rs: impl<C> fmt::Debug for QueryStream<C> {
 src/traits.rs: impl<C: Clock + 'static> EventStore for SqliteStore<C> {
 src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for SqliteStore<C> {
-src/traits.rs: impl<C: Clock> SqliteStore<C> {
 src/traits.rs: impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
 src/traits.rs: impl<C: Clock> HealthReporter for SqliteStore<C> {

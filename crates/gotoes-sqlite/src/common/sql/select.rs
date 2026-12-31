@@ -8,9 +8,9 @@
 //! (owners, aggregate IDs, schema types) is one parameter, the list as a
 //! JSON array read with `json_each`, so a statement has at most 12
 //! parameters however long the lists are. The text is the same for every
-//! read of a shape, so a Durable Object's `SqlStorage` can run it as it is;
-//! this store takes each statement from rusqlite's cache of prepared
-//! statements (`read::run`), which nothing depends on.
+//! read of a shape: the `SQLite` store's database takes each from rusqlite's
+//! cache of prepared statements, and a Durable Object's `SqlStorage`, which
+//! has none, runs it as it is.
 //!
 //! Each condition is the rule `gotoes` states, written in SQL exactly:
 //! text compares byte for byte, as Rust's `==` does, and a time by its
@@ -22,15 +22,16 @@
 //! place of a narrow one. With neither, it reads the table in sequence
 //! order.
 
+use crate::common::database::Value;
 use gotoes::Filter;
-use rusqlite::types::Value;
 
+use super::EVENTS;
 use super::read::Candidates;
 use super::row::{COLUMNS, time};
 
 /// The order of a read's rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Order {
+pub(crate) enum Order {
     /// Ascending sequence order.
     Oldest,
     /// Descending sequence order.
@@ -39,7 +40,7 @@ pub(super) enum Order {
 
 /// The schema types a statement selects.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum SchemaTypes<'t> {
+pub(crate) enum SchemaTypes<'t> {
     /// The filter's own: `Filter::matches`.
     Filter,
     /// Only this one, whatever the filter's: the boundary of a read from
@@ -51,15 +52,15 @@ pub(super) enum SchemaTypes<'t> {
 /// A statement's text and its parameters, in the order of their
 /// placeholders.
 #[derive(Debug, PartialEq)]
-pub(super) struct Statement {
-    pub(super) text: String,
-    pub(super) parameters: Vec<Value>,
+pub(crate) struct Statement {
+    pub(crate) text: String,
+    pub(crate) parameters: Vec<Value>,
 }
 
 /// The statements of a read of `candidates`: one for each filter, or one
 /// with no filter condition when there are no filters, as
 /// `gotoes::matches_filters` reads a filter list.
-pub(super) fn statements(
+pub(crate) fn statements(
     candidates: &Candidates<'_>,
     schema_types: SchemaTypes<'_>,
     order: Order,
@@ -100,8 +101,9 @@ fn statement(
     let limit = limit.map_or_else(String::new, |limit| {
         format!(" LIMIT +{}", built.bind(Value::Integer(i64::from(limit))))
     });
-    let text =
-        format!("SELECT {COLUMNS} FROM events WHERE {conditions} ORDER BY seq {direction}{limit}");
+    let text = format!(
+        "SELECT {COLUMNS} FROM {EVENTS} WHERE {conditions} ORDER BY seq {direction}{limit}"
+    );
     Statement {
         text,
         parameters: built.parameters,

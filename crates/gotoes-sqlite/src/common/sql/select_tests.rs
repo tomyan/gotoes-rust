@@ -8,8 +8,8 @@
 //! `query_builder_time_test.go`); the text differs, as each statement here
 //! is one filter's, and lists are one JSON parameter.
 
+use crate::common::Value;
 use gotoes::{Filter, Owners, Seq};
-use rusqlite::types::Value;
 use time::OffsetDateTime;
 use time::macros::datetime;
 

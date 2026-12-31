@@ -6,10 +6,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gotoes::{Clock, Seq, SystemClock, random_seq_ref_marker};
-use rusqlite::{Connection, TransactionBehavior};
+use gotoes_localstore::Lifecycle;
+use rusqlite::Connection;
 
-use crate::store::MarkerSource;
-use crate::{Error, SqliteStore, sql};
+use crate::SqliteStore;
+use crate::common::store::MarkerSource;
+use crate::common::{Settings, Store, prepare};
 
 #[cfg(test)]
 mod tests;
@@ -162,10 +164,11 @@ impl<C: Clock> OpenOptions<C> {
         self.open_connection(connection, markers)
     }
 
-    /// The store on `connection`, its tables and counter made or checked.
+    /// The store on `connection`, its tables, schema version and counter
+    /// made or checked.
     fn open_connection(
         self,
-        mut connection: Connection,
+        connection: Connection,
         markers: Arc<MarkerSource>,
     ) -> Result<SqliteStore<C>, OpenError> {
         // rusqlite gives every connection it opens a busy timeout of 5 s;
@@ -175,44 +178,17 @@ impl<C: Clock> OpenOptions<C> {
         connection
             .busy_timeout(std::time::Duration::ZERO)
             .map_err(open_storage)?;
-        prepare(&mut connection, self.seed)?;
-        Ok(SqliteStore::with_connection(
-            connection, self.clock, markers,
-        ))
-    }
-}
-
-/// Creates the tables and the counter where they are missing, or checks
-/// the counter's seed against `seed`, in one transaction: a refusal
-/// changes nothing.
-fn prepare(connection: &mut Connection, seed: Option<Seq>) -> Result<(), OpenError> {
-    let transaction = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(open_storage)?;
-    sql::create_tables(&transaction).map_err(failed)?;
-    match sql::counter(&transaction).map_err(failed)? {
-        Some(counter) => check_seed(seed, counter.seed)?,
-        None if sql::holds_events(&transaction).map_err(failed)? => {
-            return Err(OpenError::Storage {
-                detail: "the database holds events and no sequence counter".to_owned(),
-            });
-        }
-        None => sql::insert_counter(&transaction, seed).map_err(failed)?,
-    }
-    transaction.commit().map_err(open_storage)
-}
-
-/// [`OpenError::SeedMismatch`] when `seed` is asked for and the database
-/// was created with `stored`, another seed or none.
-fn check_seed(seed: Option<Seq>, stored: Option<i64>) -> Result<(), OpenError> {
-    let Some(seed) = seed else {
-        return Ok(());
-    };
-    let stored = stored.and_then(|stored| Seq::try_from(stored).ok());
-    if stored == Some(seed) {
-        Ok(())
-    } else {
-        Err(OpenError::SeedMismatch { seed, stored })
+        let mut database = connection;
+        prepare(&mut database, self.seed)?;
+        let settings = Settings {
+            clock: self.clock,
+            markers,
+            lifecycle: Lifecycle::default(),
+            last_seq: i64::MAX,
+        };
+        Ok(SqliteStore {
+            inner: Store::new(database, settings),
+        })
     }
 }
 
@@ -221,16 +197,6 @@ fn open_storage(error: impl std::fmt::Display) -> OpenError {
     OpenError::Storage {
         detail: error.to_string(),
     }
-}
-
-/// A statement's failure while opening: the store's errors there are all
-/// [`Error::Storage`].
-fn failed(error: Error) -> OpenError {
-    let detail = match error {
-        Error::Storage { detail } => detail,
-        other => other.to_string(),
-    };
-    OpenError::Storage { detail }
 }
 
 impl fmt::Display for OpenError {

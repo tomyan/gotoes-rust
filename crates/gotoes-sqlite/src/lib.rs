@@ -68,7 +68,31 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+/// The name of one of the store's tables or indexes, as a string literal:
+/// the shared statements (`common`) name them through this macro, and the
+/// Durable Object store's names them with a prefix (`MAPPING.md`, Area O,
+/// "Table names").
+macro_rules! table {
+    (events) => {
+        "events"
+    };
+    (sequence_counter) => {
+        "sequence_counter"
+    };
+    (events_by_aggregate_id) => {
+        "events_by_aggregate_id"
+    };
+    (events_by_schema_type) => {
+        "events_by_schema_type"
+    };
+    (events_by_expiry) => {
+        "events_by_expiry"
+    };
+}
+
 mod append;
+mod common;
+mod connection;
 mod erasure;
 mod error;
 #[cfg(test)]
@@ -85,13 +109,20 @@ mod open;
 mod query;
 #[cfg(test)]
 mod reads_tests;
-mod sql;
+#[cfg(test)]
+#[path = "common/sql/row_tests.rs"]
+mod row_tests;
+#[cfg(test)]
+#[path = "common/sql/select_tests.rs"]
+mod select_tests;
 #[cfg(test)]
 mod storage_tests;
 mod store;
 mod stream;
 mod traits;
 
+#[cfg(test)]
+use common::sql::{create_tables, event, insert, insert_counter, read, row, select};
 pub use error::Error;
 pub use lifecycle::StartError;
 pub use open::{OpenError, OpenOptions};

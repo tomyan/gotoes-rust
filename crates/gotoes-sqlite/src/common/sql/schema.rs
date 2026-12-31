@@ -1,0 +1,181 @@
+//! The schema: the tables and indexes, and the sequence counter, as an
+//! open makes and checks them.
+
+use gotoes::Seq;
+
+use super::{one_row, storage};
+use crate::Error;
+use crate::common::database::{Database, Value};
+
+/// The tables, each created when it is missing, one statement each. A time
+/// is three integers: seconds since 1970-01-01 00:00 UTC, the nanoseconds
+/// of the second, and the offset from UTC in seconds, each well inside
+/// 2^53 for every time `time::OffsetDateTime` holds. `erasure` is 1 when the
+/// metadata has an erasure, with or without a time.
+const CREATE_TABLES: [&str; 2] = [
+    concat!(
+        "CREATE TABLE IF NOT EXISTS ",
+        table!(events),
+        " (
+    seq             INTEGER PRIMARY KEY,
+    owner           TEXT NOT NULL,
+    namespace       TEXT NOT NULL,
+    aggregate_type  TEXT NOT NULL,
+    aggregate_id    TEXT NOT NULL,
+    id              TEXT NOT NULL,
+    schema_type     TEXT NOT NULL,
+    created_seconds INTEGER NOT NULL,
+    created_nanos   INTEGER NOT NULL,
+    created_offset  INTEGER NOT NULL,
+    erasure         INTEGER NOT NULL,
+    expires_seconds INTEGER,
+    expires_nanos   INTEGER,
+    expires_offset  INTEGER,
+    actor           TEXT NOT NULL,
+    agent           TEXT,
+    data            TEXT NOT NULL,
+    UNIQUE (owner, namespace, aggregate_type, aggregate_id, id)
+)"
+    ),
+    concat!(
+        "CREATE TABLE IF NOT EXISTS ",
+        table!(sequence_counter),
+        " (
+    only     INTEGER PRIMARY KEY CHECK (only = 1),
+    last_seq INTEGER NOT NULL,
+    seed     INTEGER
+)"
+    ),
+];
+
+/// The indexes, each created when it is missing. Each ends with the row
+/// id, `seq`, so a read of one aggregate ID or one schema type finds its
+/// rows in sequence order; `select` says which a statement uses. The
+/// expiry index serves the erasure of expired events.
+const CREATE_INDEXES: [&str; 3] = [
+    concat!(
+        "CREATE INDEX IF NOT EXISTS ",
+        table!(events_by_aggregate_id),
+        " ON ",
+        table!(events),
+        " (aggregate_id)"
+    ),
+    concat!(
+        "CREATE INDEX IF NOT EXISTS ",
+        table!(events_by_schema_type),
+        " ON ",
+        table!(events),
+        " (schema_type)"
+    ),
+    concat!(
+        "CREATE INDEX IF NOT EXISTS ",
+        table!(events_by_expiry),
+        " ON ",
+        table!(events),
+        " (expires_seconds, expires_nanos)
+    WHERE expires_seconds IS NOT NULL"
+    ),
+];
+
+/// A read of every column the store uses of the events table, which fails
+/// when one is missing.
+const EVENT_COLUMNS: &str = concat!(
+    "SELECT seq, owner, namespace, aggregate_type, aggregate_id, id, \
+     schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
+     expires_nanos, expires_offset, actor, agent, data FROM ",
+    table!(events),
+    " LIMIT 0"
+);
+
+/// The counter's row: the highest sequence given and the seed.
+const COUNTER: &str = concat!(
+    "SELECT last_seq, seed FROM ",
+    table!(sequence_counter),
+    " WHERE only = 1"
+);
+
+const INSERT_COUNTER: &str = concat!(
+    "INSERT INTO ",
+    table!(sequence_counter),
+    " (only, last_seq, seed) VALUES (1, ?1, ?2)"
+);
+const HOLDS_EVENTS: &str = concat!("SELECT EXISTS (SELECT 1 FROM ", table!(events), ")");
+/// The counter's row as stored: the highest sequence given, 0 before the
+/// first, and the seed, `None` for a database created without one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Counter {
+    pub(crate) last: i64,
+    pub(crate) seed: Option<i64>,
+}
+
+/// Creates the tables where they are missing, checks that each has every
+/// column the store uses, and creates the indexes where they are missing.
+pub(crate) fn create_tables<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
+    for table in CREATE_TABLES {
+        database.execute(table, &[])?;
+    }
+    database.query(EVENT_COLUMNS, &[])?;
+    database.query(COUNTER, &[])?;
+    for index in CREATE_INDEXES {
+        database.execute(index, &[])?;
+    }
+    Ok(())
+}
+
+/// The counter's row, or `None` when the database has none.
+/// A counter whose highest sequence is below 0, whose seed is below 1, or
+/// whose highest sequence is below its seed is one the store did not
+/// write, and is refused: the store writes the seed as the highest
+/// sequence and only moves the highest sequence up.
+pub(crate) fn counter<D: Database + ?Sized>(database: &D) -> Result<Option<Counter>, Error> {
+    let counter = match one_row(database, COUNTER, &[])? {
+        Some(mut row) => Some(Counter {
+            last: row.integer()?,
+            seed: row.optional_integer()?,
+        }),
+        None => None,
+    };
+    match counter {
+        Some(Counter { last, .. }) if last < 0 => Err(storage(format!(
+            "the sequence counter holds {last}, below 0"
+        ))),
+        Some(Counter {
+            seed: Some(seed), ..
+        }) if seed < 1 => Err(storage(format!(
+            "the sequence counter's seed is {seed}, below 1"
+        ))),
+        Some(Counter {
+            last,
+            seed: Some(seed),
+        }) if seed > last => Err(storage(format!(
+            "the sequence counter holds {last}, below its seed {seed}"
+        ))),
+        counter => Ok(counter),
+    }
+}
+
+/// Writes the counter's row of a new database: `seed` given, or 0.
+pub(crate) fn insert_counter<D: Database + ?Sized>(
+    database: &D,
+    seed: Option<Seq>,
+) -> Result<(), Error> {
+    let last = Value::Integer(seed.map_or(0, Seq::get));
+    let seed = seed.map_or(Value::Null, |seed| Value::Integer(seed.get()));
+    database.execute(INSERT_COUNTER, &[last, seed])
+}
+
+/// Whether the events table holds a row.
+pub(crate) fn holds_events<D: Database + ?Sized>(database: &D) -> Result<bool, Error> {
+    one_row(database, HOLDS_EVENTS, &[])?
+        .ok_or_else(|| storage("EXISTS gave no row"))?
+        .boolean()
+}
+
+/// The highest sequence given, erased events and the seed included; `None`
+/// before the first, in a database created without a seed. The counter
+/// holds the highest, not the next, so that the store's last sequence can
+/// be given and then refused as exhausted.
+pub(crate) fn highest<D: Database + ?Sized>(database: &D) -> Result<Option<Seq>, Error> {
+    let counter = counter(database)?.ok_or_else(|| storage("the sequence counter is missing"))?;
+    Ok(Seq::try_from(counter.last).ok())
+}

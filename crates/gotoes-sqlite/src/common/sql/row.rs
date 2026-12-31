@@ -8,15 +8,15 @@
 //! its year or offset, and an expiry is compared in SQL by its instant.
 
 use gotoes::{ErasureConfig, Event, EventKey, EventMetadata, Origin, Seq};
-use rusqlite::types::Value;
 use serde_json::value::RawValue;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::storage;
 use crate::Error;
+use crate::common::database::{Columns, Row, Value};
 
 /// The columns a read selects, in the order [`read`] takes them.
-pub(super) const COLUMNS: &str = "seq, owner, namespace, aggregate_type, aggregate_id, id, \
+pub(crate) const COLUMNS: &str = "seq, owner, namespace, aggregate_type, aggregate_id, id, \
      schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
      expires_nanos, expires_offset, actor, agent, data";
 
@@ -36,48 +36,35 @@ pub(super) struct Stored {
     data: String,
 }
 
-/// The values an event is written with, in the order of the insert's
+/// The values `event` is written with, in the order of the insert's
 /// parameters.
-pub(super) struct Written(Vec<Value>);
-
-impl Written {
-    /// The row of `event`.
-    pub(super) fn of(event: &Event) -> Self {
-        let metadata = &event.metadata;
-        let expiry = metadata
-            .erasure
-            .as_ref()
-            .and_then(|erasure| erasure.expires_at)
-            .map(time);
-        let (created_seconds, created_nanos, created_offset) = time(metadata.created);
-        Self(vec![
-            Value::Integer(metadata.seq.get()),
-            text(&metadata.owner),
-            text(&metadata.namespace),
-            text(&metadata.aggregate_type),
-            text(&metadata.aggregate_id),
-            text(&metadata.id),
-            text(&metadata.schema_type),
-            Value::Integer(created_seconds),
-            Value::Integer(created_nanos),
-            Value::Integer(created_offset),
-            Value::Integer(i64::from(metadata.erasure.is_some())),
-            expiry.map_or(Value::Null, |(seconds, _, _)| Value::Integer(seconds)),
-            expiry.map_or(Value::Null, |(_, nanos, _)| Value::Integer(nanos)),
-            expiry.map_or(Value::Null, |(_, _, offset)| Value::Integer(offset)),
-            text(&metadata.origin.actor),
-            metadata.origin.agent.as_deref().map_or(Value::Null, text),
-            text(event.data.get()),
-        ])
-    }
-
-    /// The values, as the insert's parameters.
-    pub(super) fn parameters(&self) -> Vec<&dyn rusqlite::ToSql> {
-        self.0
-            .iter()
-            .map(|value| value as &dyn rusqlite::ToSql)
-            .collect()
-    }
+pub(super) fn written(event: &Event) -> Vec<Value> {
+    let metadata = &event.metadata;
+    let expiry = metadata
+        .erasure
+        .as_ref()
+        .and_then(|erasure| erasure.expires_at)
+        .map(time);
+    let (created_seconds, created_nanos, created_offset) = time(metadata.created);
+    vec![
+        Value::Integer(metadata.seq.get()),
+        text(&metadata.owner),
+        text(&metadata.namespace),
+        text(&metadata.aggregate_type),
+        text(&metadata.aggregate_id),
+        text(&metadata.id),
+        text(&metadata.schema_type),
+        Value::Integer(created_seconds),
+        Value::Integer(created_nanos),
+        Value::Integer(created_offset),
+        Value::Integer(i64::from(metadata.erasure.is_some())),
+        expiry.map_or(Value::Null, |(seconds, _, _)| Value::Integer(seconds)),
+        expiry.map_or(Value::Null, |(_, nanos, _)| Value::Integer(nanos)),
+        expiry.map_or(Value::Null, |(_, _, offset)| Value::Integer(offset)),
+        text(&metadata.origin.actor),
+        metadata.origin.agent.as_deref().map_or(Value::Null, text),
+        text(event.data.get()),
+    ]
 }
 
 fn text(value: &str) -> Value {
@@ -87,7 +74,7 @@ fn text(value: &str) -> Value {
 /// `at` as it is stored. Every value fits: the seconds of the years
 /// `OffsetDateTime` holds are within ±2^39, a nanosecond is below 10^9, and
 /// an offset within ±26 hours.
-pub(super) fn time(at: OffsetDateTime) -> Time {
+pub(crate) fn time(at: OffsetDateTime) -> Time {
     (
         at.unix_timestamp(),
         i64::from(at.nanosecond()),
@@ -97,25 +84,30 @@ pub(super) fn time(at: OffsetDateTime) -> Time {
 
 /// The columns of `row`, selected as [`COLUMNS`] lists them. A column of
 /// another type than the store writes fails here.
-pub(super) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
+pub(super) fn read(row: Row) -> Result<Stored, Error> {
+    let mut row = Columns::new(row);
     Ok(Stored {
-        seq: row.get(0)?,
+        seq: row.integer()?,
         key: EventKey {
-            owner: row.get(1)?,
-            namespace: row.get(2)?,
-            aggregate_type: row.get(3)?,
-            aggregate_id: row.get(4)?,
-            id: row.get(5)?,
+            owner: row.text()?,
+            namespace: row.text()?,
+            aggregate_type: row.text()?,
+            aggregate_id: row.text()?,
+            id: row.text()?,
         },
-        schema_type: row.get(6)?,
-        created: (row.get(7)?, row.get(8)?, row.get(9)?),
-        erasure: row.get(10)?,
-        expires: (row.get(11)?, row.get(12)?, row.get(13)?),
+        schema_type: row.text()?,
+        created: (row.integer()?, row.integer()?, row.integer()?),
+        erasure: row.boolean()?,
+        expires: (
+            row.optional_integer()?,
+            row.optional_integer()?,
+            row.optional_integer()?,
+        ),
         origin: Origin {
-            actor: row.get(14)?,
-            agent: row.get(15)?,
+            actor: row.text()?,
+            agent: row.optional_text()?,
         },
-        data: row.get(16)?,
+        data: row.text()?,
     })
 }
 
