@@ -1,4 +1,4 @@
-//! The start a live stream reports (`gotoes::QueryStart`, founder decision
+//! The start a query's stream reports (`gotoes::QueryStart`, founder decision
 //! 77): Go's cursor, which Go's memory store keeps to itself
 //! (`liveStartCursor`, `cursorBeforeLatestN`, `createFromNowLiveStream`,
 //! `createLatestSchemaLiveStream`). No Go test reads it; each case below
