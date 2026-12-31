@@ -468,10 +468,11 @@ What differs from `SqliteStore`:
   `gotoes::expired_erasure::MARGIN`, unless an earlier alarm is already set.
   `run_alarm` erases what is due in one transaction, sets the alarm for the
   next expiry and returns that time (`None` when nothing is left to expire).
-  An object with nothing due is not woken. If the erasure fails, the alarm is
-  set one `INTERVAL` (a minute) on and the call returns the error. If the
-  storage refuses the alarm, an append returns `Error::Storage` and stores
-  nothing, and `run_alarm` returns `Error::Storage`.
+  An object with nothing due is not woken. If the erasure fails, or the read
+  of the next expiry after it, the alarm is set one `INTERVAL` (a minute) on
+  and the call returns the error. If the storage refuses the alarm, an
+  append returns `Error::Storage` and stores nothing, and `run_alarm`
+  returns `Error::Storage`.
 - **If you use the alarm yourself**, set your own time only after `run_alarm`
   returns, and keep the earlier of the two. If you delete the alarm, or set a
   later time, at any other moment, call `run_alarm` afterwards. The store only
