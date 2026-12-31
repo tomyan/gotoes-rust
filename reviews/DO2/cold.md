@@ -1,5 +1,7 @@
-Commit: b89371129bcef0e959d00e2fd35d0deea88180d0
+Commit: d6b8293f48128c2fc1e0b59f2c07ed05f6a915c3
 Verdict: pass
+
+Reworded-commit confirm: `d6b8293f` replaces `b8937112` after the doc-only commit `416c0536` was retyped from `slice(DO2):` to `tidy:` (now `c000cb91`). `git diff b8937112 d6b8293f` is empty, so the tree is the one reviewed below and on which `scripts/check full` passed; `git log 0704c174..HEAD` against `do2-before-reword` differs only in that one subject; `scripts/commit-check` exits 0. The verdict below stands.
 
 This is the fifth confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). The base is `6a3a6c7f` and the Go reference is `8fb72a1`. The last pass was at `3a0ca33b`, with verdict fail on finding 8 (the `WorkersSleep` row's `Send` note) and finding 9 (the sleep's `# Panics` doc and the `WorkersClock` row). Outside `reviews/`, `git diff 3a0ca33b b8937112` changes only two things:
 
