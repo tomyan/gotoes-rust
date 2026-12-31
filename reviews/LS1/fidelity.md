@@ -1,7 +1,26 @@
-Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Commit: 61d5fbe430f5a9679658a4c4a2d11230d2ad10d1
 Verdict: pass
 
 # Slice LS1: fidelity review
+
+## Confirm pass, at 61d5fbe
+
+61d5fbe merges origin/main into slice-LS1. I checked that the merge changes
+no test and no Go mapping.
+
+- `git diff --stat c6aaec6 61d5fbe` lists only `PLAN.md` (decision 112,
+  2 lines added), `skills/gotoes/SKILL.md`, `skills/gotoes/reference.md`,
+  and the review files under `reviews/LS1/`.
+- `crates/`, `MAPPING.md` and `Cargo.lock` have the same git object at both
+  commits (trees `a31194c`, `4cb349a`, `e4f03fe`). No test, no source file,
+  no mapping row and no dependency changes.
+- Decision 112 is a process decision (standing approval of rows). It
+  records the founder's approval of LS1's rows and changes no behaviour.
+
+So the confirm pass at c6aaec6 holds unchanged. I did not rerun the tests,
+because no file they compile has changed.
+
+Pass: nothing is missing or weakened.
 
 ## Confirm pass, at c6aaec6
 

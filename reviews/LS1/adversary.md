@@ -1,7 +1,18 @@
-Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Commit: 61d5fbe430f5a9679658a4c4a2d11230d2ad10d1
 Verdict: pass
 
 # Test-adversary review of slice LS1
+
+# Re-check at 61d5fbe430f5a9679658a4c4a2d11230d2ad10d1 (not a new round; verdict: pass)
+
+61d5fbe merges origin/main into slice-LS1. Outside `reviews/`,
+`git diff c6aaec6 61d5fbe` changes only `PLAN.md` (decision 112, 2 lines)
+and adds `skills/gotoes/SKILL.md` and `skills/gotoes/reference.md`.
+Nothing changes under `crates/`: the tree hash of `crates/` is the same
+at both commits (`git rev-parse c6aaec6:crates 61d5fbe:crates`). Nothing
+changes in `Cargo.toml`, `Cargo.lock`, `scripts/` or `clippy.toml`
+either. No library code and no test changed, so round 2's result holds
+unchanged, and I did not re-run the attempts.
 
 # Round 2, at c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec (verdict: pass)
 

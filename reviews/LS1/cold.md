@@ -1,5 +1,25 @@
-Commit: c6aaec6bb5870ac29b8234ce0fd0d72891ac2fec
+Commit: 61d5fbe430f5a9679658a4c4a2d11230d2ad10d1
 Verdict: pass
+
+## Confirm pass at 61d5fbe (merge of origin/main)
+
+I read `git diff --stat c6aaec6 61d5fbe`. Outside `reviews/`, the merge adds `PLAN.md` decision 112 (2 lines), `skills/gotoes/SKILL.md` and `skills/gotoes/reference.md`. Nothing under `crates/`, `MAPPING.md`, `TIDY.md` or `scripts/` changes. The code reviewed at c6aaec6 is the code at 61d5fbe, so I did not run the gate again.
+
+What I checked for conflicts with LS1:
+- **Decision 112.** It records the founder's approval of LS1's rows: `MAPPING.md` Area L at b5c095e, `Subscribers::len` and `is_empty` public for the stores' tests, and the two `QueryStream` rows corrected to have no `C: Clock` bound. This agrees with `TIDY.md` "2026-12-31, slice LS1" items 1 and 2 and with the code. The standing approval it sets up applies from now on and changes nothing in this slice.
+- **The skill: crate list.** It describes only the stores' public behaviour, which LS1 does not change. `SKILL.md` lists the crates an application depends on and does not name `gotoes-localstore`. That is right, because the crate's documentation and its Area L row say no crate but the stores is to depend on it.
+- **The skill: lifecycle and errors.** What it says about the lifecycle matches the code after LS1:
+  - live queries need `start()` inside a runtime with its timer;
+  - `close()` ends live streams with `StreamClosed`, stops the erasure loop and refuses later live queries with `StoreClosed`;
+  - a closed store is not started again.
+
+  The error table in `reference.md` says the two stores have the same variants, with SQLite adding `Storage`. That also still holds.
+- **The skill: erasure.** It says an event is erased once its expiry is before `now - MARGIN`, at the next whole minute after `start` on the store's clock. That is `EventMetadata::is_erasable` and `gotoes-localstore`'s loop, which both stores now use.
+- **The skill: pinned commit.** The skill pins `1ead00c`, an earlier `main`. A git dependency on `gotoes-memorystore` or `gotoes-sqlite` at a commit after LS1 also resolves their path dependency on `gotoes-localstore`, which is in the same repository, so the pin stays usable once LS1 merges.
+
+No statement in the merged files is made untrue by LS1, and nothing merged conflicts with it. No new findings. Both earlier findings remain resolved.
+
+---
 
 ## Confirm pass at c6aaec6
 
