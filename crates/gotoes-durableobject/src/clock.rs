@@ -51,10 +51,14 @@ impl Clock for WorkersClock {
 
     /// A sleep of `duration`, rounded up to a whole millisecond.
     ///
-    /// # Panics
+    /// # Aborts
     ///
-    /// Its future, for a duration above zero, panics when first polled
-    /// outside a Worker, where there is no `setTimeout`.
+    /// Outside wasm32, its future, for a duration above zero, aborts the
+    /// process when first polled: its first `worker::Delay` builds its
+    /// JavaScript callback, and `wasm-bindgen`'s native stand-in for that
+    /// panics inside an `extern "C"` function, which cannot unwind, so no
+    /// caller can catch it. A sleep of zero makes no `Delay` and is ready at
+    /// once.
     fn sleep(&self, duration: Duration) -> WorkersSleep {
         WorkersSleep {
             remaining: whole_millis(duration),
