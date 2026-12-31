@@ -10,15 +10,15 @@ use http::header::HeaderName;
 use http::{HeaderValue, StatusCode};
 use tokio::time::Instant;
 
+mod event;
+mod start;
+
 use super::body::Chunk;
 use super::connection::{Connection, EVENT_STREAM};
 use super::frame::Frame;
 use super::lines::LineTooLong;
 use super::resend::Resend;
 use super::{Item, Reader, Started};
-
-mod event;
-mod start;
 use crate::exchange::{Outgoing, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
 use crate::response::{in_stream_error, refusal};
