@@ -23,8 +23,10 @@ ulid = { version = "3", default-features = false }
 # library's panics.
 web-time = "1"
 # The versions the E0 driver check ran against (PLAN.md, section 4), pinned
-# so that a change of driver is a change of this file.
-tokio = { version = "=1.54.1" }
+# so that a change of driver is a change of this file. tokio moved from
+# 1.54.1 to 1.55.1 in slice DO2: `worker` 0.10.0, the Durable Object
+# adapter's bindings, requires `^1.55` (TIDY.md, "2026-12-31, slice DO2").
+tokio = { version = "=1.55.1" }
 tokio-postgres = { version = "=0.7.18" }
 # The pool of founder decision 1, at the version the E0 driver check ran
 # against, with its default `rt_tokio_1` runtime, which its timeouts need.
