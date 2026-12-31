@@ -96,6 +96,23 @@ macro_rules! refused {
     };
 }
 
+/// A test that `$run` fails on a `$factory` store under `$fault`, and that
+/// the case that fails first is the one whose name begins `$name`: for a
+/// runner of several cases, a test that it runs that case.
+macro_rules! refused_by {
+    ($test:ident: $factory:ident($fault:expr), $run:path, $name:literal) => {
+        #[test]
+        fn $test() {
+            let failure = failure($factory::new($fault), |factory| Box::pin($run(factory)));
+            let failure = failure.expect("the runner passed on a store that breaks a case");
+            assert!(
+                failure.starts_with(concat!("contract case failed: ", $name)),
+                "another case failed first: {failure}"
+            );
+        }
+    };
+}
+
 /// A test that `$case` passes on a `$factory` store under `$fault`.
 macro_rules! kept {
     ($test:ident: $factory:ident($fault:expr), $case:path) => {

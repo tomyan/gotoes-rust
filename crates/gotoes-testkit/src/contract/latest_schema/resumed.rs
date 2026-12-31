@@ -19,7 +19,7 @@ use super::super::support::{
 use super::delivery::{QuoteAccepted, QuoteRequested, from_the_latest_request};
 use crate::{ManualClock, StoreFactory};
 
-pub(super) async fn each_case<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn each_case<F: StoreFactory>(factory: &F) {
     boundary_refused_by_every_filter(factory).await;
     boundary_accepted_by_a_filter(factory).await;
     no_boundary(factory).await;
@@ -240,13 +240,16 @@ pub(in crate::contract) async fn no_boundary<F: StoreFactory>(factory: &F) {
 // New (founder decisions 103 and 106): one filter of accepted quotes, whose
 // schema types leave the type out: the latest requested quote, which the
 // filter accepts only with its schema types left out, is the boundary and
-// is not delivered; the accepted quote below it is not read.
+// is not delivered; the accepted quote below it is not read. The request
+// is `carrier_c`'s, which neither of the two carriers' filters accepts even
+// with its schema types left out, so that the two filter lists resolve
+// different starts here (`TIDY.md` "2026-12-30, slice LB1" item 8 b).
 pub(in crate::contract) async fn one_filter_refusing_the_boundary<F: StoreFactory>(factory: &F) {
     let name = "Given one filter of accepted quotes when queried from the latest requested quote then the request is not delivered and a query after the start reported reads the same";
     named(name, async {
         let store = factory.store(ManualClock::default()).await;
         append(&store, accepted("a-accepted-old", "carrier_a")).await;
-        let boundary = append(&store, requested("b-requested", "carrier_b")).await;
+        let boundary = append(&store, requested("c-requested", "carrier_c")).await;
         append(&store, accepted("b-accepted", "carrier_b")).await;
         append(&store, accepted("a-accepted", "carrier_a")).await;
 
