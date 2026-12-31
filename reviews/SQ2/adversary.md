@@ -1,5 +1,31 @@
-Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
-Verdict: capped
+Commit: 85c21d65c9278c7acb531341e6a891108393e97a
+Verdict: pass
+
+## Re-check at 85c21d6 (not a new round)
+
+`git diff f0f23ea 85c21d6 -- . ':!reviews'` adds two tests to
+`crates/gotoes-sqlite/src/storage_tests.rs` and changes nothing else. I
+re-ran the two S6 variants in a fresh worktree at 85c21d6, with
+`cargo nextest run -p gotoes-sqlite --no-fail-fast` under a 600 s timeout.
+The baseline is 268 tests.
+
+| Variant | Wrong implementation | Now refused by |
+|---------|----------------------|----------------|
+| V2 (S6) | failed row ranked `i64::MAX` | `storage_tests::given_two_filters_and_the_oldest_row_unreadable_when_one_event_is_read_then_storage` and `storage_tests::given_two_filters_and_the_newest_row_unreadable_when_the_latest_is_read_then_storage` (266 of 268 passed) |
+| V5 (S6) | failed row ranked `0` | `storage_tests::given_two_filters_and_the_newest_row_unreadable_when_the_latest_is_read_then_storage` (267 of 268 passed) |
+
+The added tests cannot make a wrong implementation pass. The earlier
+searches therefore hold at 85c21d6.
+
+No class (a) or (b) survivor remains, and no class (c) variant passed.
+Verdict at 85c21d6: pass.
+
+The S6 entry for TIDY.md is removed from the f0f23ea section below, because
+S6 is now refused.
+
+---
+
+# History
 
 ## Re-check at f0f23ea: the merge rewrite (not a new round)
 
@@ -66,17 +92,6 @@ this fault. The two tests were missing at f3e1543 too.
 `cargo mutants` on this file reported 13 caught and 3 unviable. Its
 mutations do not include a changed constant in `map_or`, which is why it
 did not find V2 or V5.
-
-## Entries for TIDY.md
-
-- `reviews/SQ2/adversary.md`, S6, class (b): `Merged::first` in
-  `crates/gotoes-sqlite/src/sql/merge.rs` passes when a failed row is ranked
-  `0` or `i64::MAX` in place of `i64::MIN`. Another filter's row is then
-  yielded first, and a limited read or a live poll returns a later event in
-  place of `Storage`. The tests that would refuse it: two filters
-  (`delivery-1` at seq 1, `delivery-2` at seq 2); with seq 1 unreadable, a
-  read with limit 1 must fail with `Storage`; with seq 2 unreadable, a
-  `LatestN(1)` read must fail with `Storage`.
 
 ---
 

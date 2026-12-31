@@ -1,7 +1,24 @@
-Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
+Commit: 85c21d65c9278c7acb531341e6a891108393e97a
 Verdict: pass
 
-Third confirm review of the SQ2 fidelity findings, at f0f23ea. The history of the earlier passes is below.
+Fourth confirm review of the SQ2 fidelity findings, at 85c21d6. The earlier passes follow, newest first.
+
+## Confirm at 85c21d6
+
+Since my pass at f0f23ea, the only change outside `reviews/` is commit 85c21d6 (`git diff f0f23ea 85c21d6 -- . ':!reviews'`). It adds two tests to `crates/gotoes-sqlite/src/storage_tests.rs`. No library code and no earlier test changed, so the Go-test table below still holds unchanged.
+
+The two tests are `given_two_filters_and_the_oldest_row_unreadable_when_one_event_is_read_then_storage` and `given_two_filters_and_the_newest_row_unreadable_when_the_latest_is_read_then_storage`. Each sets up two filters, one per delivery. Then:
+- the first spoils sequence 1 and reads with a limit of 1;
+- the second spoils sequence 2 and reads with `LatestN(1)`.
+
+Both expect `Error::Storage`. They check the store's own handling of a failed row in the merge, and assert the specific error kind, not just any error. No Go test covers this, and none is needed: it concerns this store's storage format. It is consistent with the store contract, under which a failed read is an error.
+
+I ran `cargo test -p gotoes-sqlite` at 85c21d6 in a scratch worktree, now removed, with a separate target directory. Every test binary passed (lib: 254 passed, 0 failed). I did not run `scripts/check`.
+
+Findings: none.
+
+## Earlier pass at f0f23ea (verdict pass)
+
 
 ## Confirm at f0f23ea
 

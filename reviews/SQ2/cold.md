@@ -1,5 +1,21 @@
-Commit: f0f23ea75816b5489fac8d98c8b47dd2e4e989f8
+Commit: 85c21d65c9278c7acb531341e6a891108393e97a
 Verdict: pass
+
+## Fifth pass, at 85c21d6
+
+The only change since `f0f23ea` is two new tests in `crates/gotoes-sqlite/src/storage_tests.rs`, for the adversary's S6 (`git diff f0f23ea 85c21d6 -- . ':!reviews'`). No library code changed.
+
+Each test reads through two filters, one for each delivery, after the row of one of them has been spoilt. The two tests are:
+
+- `given_two_filters_and_the_oldest_row_unreadable_when_one_event_is_read_then_storage`: a limit of 1, with sequence 1 unreadable;
+- `given_two_filters_and_the_newest_row_unreadable_when_the_latest_is_read_then_storage`: `LatestN(1)`, with sequence 2 unreadable.
+
+Both expect `Storage`. Each would catch a merge that ranked a failed row after the other filter's row. With such a merge, the readable row of the other filter would fill the limit of 1, and the read would return `Ok`. So each test checks what S6 asks for: a failed row is yielded before another filter's row. Under `Merged::first`, a failed row ranks `i64::MIN`. The test names and the helper's doc comment describe what the tests do.
+
+Gate: `scripts/check full` exited 0 in a scratch worktree at `85c21d6`, with a separate target directory and `CARGO_BUILD_JOBS=2`.
+
+There are no findings. The history of the earlier passes follows.
+
 
 ## Fourth pass, at f0f23ea
 
