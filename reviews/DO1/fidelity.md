@@ -1,7 +1,28 @@
-Commit: 8a5bc10e54f1a7dc145235d306fd33e9b31ff903
+Commit: a56226795f8a964dcc982f6198bd40a0977df51e
 Verdict: pass
 
-# Fidelity review, slice DO1 (confirm pass after merging main at LS1)
+# Fidelity review, slice DO1 (confirm pass at a562267)
+
+## Changes since 8a5bc10
+
+`git diff --stat 8a5bc10 a562267` lists three files: `MAPPING.md` (1 line),
+`reviews/DO1/cold.md` and `reviews/DO1/fidelity.md`. No other path differs
+(`git diff --name-only 8a5bc10 a562267 -- ':!reviews' ':!MAPPING.md'` is
+empty). No code, test, test helper, script or manifest changed. The two commits
+are a937bd25 (review reports) and a5622679.
+
+The `MAPPING.md` change rewords one phrase in the "none in Go |
+`gotoes::Instant`" row: "the memory store's and the SQLite store's erasure
+loops" becomes "`gotoes-localstore`'s erasure loop, which the memory and SQLite
+stores share since slice LS1". This matches the code (the import is in
+`crates/gotoes-localstore/src/lifecycle.rs`, as found at 8a5bc10). It changes no
+"not applicable" reason relied on below, and the new test's support (decision
+95 and this row) still holds.
+
+The conclusions at 8a5bc10, below, hold unchanged at a562267. I only read the
+repository; I ran no tests and built nothing.
+
+# Findings carried over from 8a5bc10
 
 Head 8a5bc10. New main a71b896 (slice LS1), merged into slice-DO1 at fee4cf1.
 Go reference /home/user/gotoes at 8fb72a1. I only read the code. I ran no tests

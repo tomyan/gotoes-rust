@@ -1,54 +1,127 @@
-Commit: 1110a0cb61131ac5e434246d7b9b186da71e851f
+Commit: a56226795f8a964dcc982f6198bd40a0977df51e
 Verdict: capped
 
-## Confirmation at `1110a0c`
+## Confirmation at `a562267`, after main (slice LS1) was merged in
 
-This is the round-2 result confirmed at `1110a0c`; it is not a third round.
-Between `33c625f` and `1110a0c` no code or test changed. Outside `reviews/`
-the changes are `TIDY.md` (V9 and V8b entered as "2026-12-31, slice DO1"
-item 12), `FACTORY.md`, and `scripts/check`'s `wasm_lints`, which now fails
-hard when `mktemp` fails, when it returns an empty or missing directory, or
-when writing the configuration fails (`cat clippy.toml && cat <<TOML`, in
-place of `;`).
+This confirms the round-2 result at `a562267`; it is not a third round.
+Since `1110a0c`, slice LS1 (`a71b896`) was merged in (`fee4cf1`): the two
+stores' lifecycle and erasure loop now live in `gotoes-localstore`, whose
+`src/lifecycle.rs` names `gotoes::Instant` (`use gotoes::{Clock, Instant};`)
+for the values `Clock::instant` returns. A `factory:` commit (`ced622c`)
+adds `-p gotoes-localstore` to the "wasm build" and "wasm lints" stages.
+`MAPPING.md`, `FACTORY.md` and `TIDY.md` text followed.
 
-I worked in a scratch worktree at `1110a0c` with its own `CARGO_TARGET_DIR`
-and `CARGO_BUILD_JOBS=4`, one run at a time, under a timeout. The "wasm
-build" and "wasm lints" stages were run as copied verbatim from
-`1110a0c`'s `scripts/check` (its `stage` function and the lines from
-`stage "wasm build"` to `stage "wasm lints"`). Both pass at the commit.
+I worked in a scratch worktree at `a562267` with its own `CARGO_TARGET_DIR`,
+`CARGO_BUILD_JOBS=4` and `TMPDIR`, one run at a time, under a timeout. The
+two wasm stages were run as copied verbatim from `a562267`'s
+`scripts/check` (its `stage` function and the lines from
+`stage "wasm build"` to `stage "wasm lints"`). "Tests" means
+`cargo nextest run --workspace --all-targets` (3454 tests). At the commit
+both wasm stages pass and 3454 of 3454 tests pass.
 
-| Variant | wasm build | wasm lints | tests (nextest) | Result |
+### Results
+
+| Variant | wasm build | wasm lints | tests | Result |
 |---|---|---|---|---|
-| V8 | ok | refused: `std::time::Instant::now` at `clock.rs:85:9` | not needed | refused |
-| V8d | ok | refused: same, `clock.rs:85:9` | not needed | refused |
+| V8 | ok | refused: `std::time::Instant::now` at `gotoes/src/clock.rs:85:9` | not needed | refused |
 | V8c | ok | refused: same, `clock.rs:85:37` (the function pointer) | not needed | refused |
-| V8b | ok | ok | 3411 of 3411 passed | passes, class (a) |
-| V9 | ok | ok | 3411 of 3411 passed (`Cargo.lock` loses one line) | passes, class (a) |
+| V8d | **refused**: E0308 in `gotoes-localstore/src/lifecycle.rs:166`, `:167` (expected `gotoes::Instant`, found `std::time::Instant`) | not reached | not needed | refused (now one stage earlier) |
+| V8b | **refused**: E0308 in `gotoes-localstore/src/lifecycle.rs:166`, `:167` (expected `gotoes::Instant`, found `web_time::Instant`) | not reached | not needed | **refused (survived at `1110a0c`)** |
+| V9 | ok | ok | 3454 of 3454 passed | passes, class (a) |
+| V16 | ok | ok | 3454 of 3454 passed | passes, class (c) |
 
-### The set-up change opens no way past the stage
+**V8b is now refused.** At `1110a0c` it survived because nothing built for
+wasm32 compiled the equality of `gotoes::Instant` and the type
+`Clock::instant` returns. `gotoes-localstore`'s erasure loop now does
+(`let first_due = clock.instant() + INTERVAL;` into a `gotoes::Instant`,
+`next_due(due, clock.instant())`, and `due.saturating_duration_since(clock.instant())`),
+and the wasm build stage now builds `gotoes-localstore`. That is the
+"cheaper" refusal the round-2 report proposed for V8b, reached by LS1's code
+in place of a change to `clock.rs`. V8b with only `lib.rs` edited, the slip
+the round-2 report classed (a), fails the gate. (Independently, V8b also
+changes `crates/gotoes/public-surface.txt` line 526, so
+`scripts/structure-check` refuses it unless the author rewrites the
+recorded surface, which puts the change in front of review: "structure:
+crates/gotoes/public-surface.txt does not match the crate's public
+declarations". The round-2 report did not say so; it holds at `1110a0c` too.)
 
-Each of these was run with V8 applied; each failed the stage:
+**V8b resurrected, V8e. Passes. Class (c).** V8b's error can be silenced
+only by making `gotoes-localstore` name a type other than the re-export:
 
-- `clippy.toml` with no final newline: the concatenation joins its last line
-  and `disallowed-methods = [`; clippy stops with "error reading Clippy's
-  configuration file: expected newline". Failed.
-- `disallowed-methods = []` added to the workspace `clippy.toml`: "duplicate
-  key `disallowed-methods`". Failed.
-- `clippy.toml` deleted: `cat` fails and the new `&&` and `if !` return 1
-  before clippy runs. Failed (before the change, the stage would have run
-  with only the two entries, and still refused V8).
-- An empty `crates/gotoes/clippy.toml`: `CLIPPY_CONF_DIR` wins over the
-  crate directory, and V8 was still refused (`disallowed method
-  std::time::Instant::now`).
-- `mktemp` failing (`TMPDIR` set to a missing directory, unmodified tree):
-  the stage failed, exit 1.
+```diff
+--- a/crates/gotoes/src/lib.rs
+-pub use web_time::Instant;
++pub use std::time::Instant;
+--- a/crates/gotoes-localstore/Cargo.toml
+ tokio = { workspace = true, features = ["rt"] }
++web-time = { workspace = true }
+--- a/crates/gotoes-localstore/src/lifecycle.rs
+-use gotoes::{Clock, Instant};
++use gotoes::Clock;
++use web_time::Instant;
+```
 
-The change only turns set-up failures, which before could reach clippy with
-a partial configuration, into stage failures. It adds no path on which the
-stage passes and did not before.
+Both wasm stages and the tests (3454 of 3454) pass; `structure-check`
+refuses it as for V8b unless the surface file is rewritten. I class it (c):
+the author has to read the compiler's "expected `gotoes::Instant`, found
+`web_time::Instant`" and answer it with a new dependency in a second crate
+so as not to use the approved re-export, an edit made to get past the
+check. The test that refuses it is V8b's from round 2: code built for
+wasm32-unknown-unknown that names `gotoes::Instant` as a clock reading
+outside `gotoes-localstore`, for instance in the wasm test of V9.
 
-The round-2 report follows, unchanged except where `TIDY.md` now holds V8b
-(item 12).
+### The erasure loop, now in `gotoes-localstore`
+
+The round-1 variants V11 to V14 (the two stores' loops reading
+`Instant::now()` in place of `clock.instant()`) moved with the loop. Here
+`Instant` is `gotoes::Instant`, which on wasm32 is web-time's, so the wasm
+lints do not see these calls; the tests refuse each one.
+
+| Variant | Edit in `gotoes-localstore/src/lifecycle.rs` | wasm stages | Refused by |
+|---|---|---|---|
+| L11 (round-1 V11 and V12) | `let first_due = Instant::now() + INTERVAL;` | ok | 9 tests: `gotoes-localstore` `lifecycle::tests::given_a_started_lifecycle_when_intervals_pass_then_the_store_is_erased_at_each`, `given_the_first_run_wakes_half_an_interval_late_then_the_next_wait_ends_at_the_second`, `given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once`, and three each in `gotoes-memorystore` and `gotoes-sqlite` `lifecycle::tests` (among them `given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute`) |
+| L13 (round-1 V13) | `due = next_due(due, Instant::now());` | ok | 3 tests: `gotoes-localstore` `given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once`, and `given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute` in both stores |
+| L14 (round-1 V14) | `due.saturating_duration_since(Instant::now())` | ok | 9 tests: the three `gotoes-localstore` lifecycle tests of L11 and three in each store |
+| L16 (new) | `store.erase_expired(OffsetDateTime::now_utc());` in `run_if_started` | ok | 3 tests: `gotoes-localstore` `given_a_started_lifecycle_when_intervals_pass_then_the_store_is_erased_at_each`, and `given_a_started_store_when_minutes_pass_then_each_minute_removes_what_has_expired_by_then` in both stores |
+
+### `gotoes-localstore`'s lifecycle with `std::time::Instant` put back
+
+| Variant | Edit | wasm build | wasm lints | tests | Result |
+|---|---|---|---|---|---|
+| LSa | `use gotoes::{Clock, Instant};` becomes `use gotoes::Clock; use std::time::Instant;` | refused: E0308 at `lifecycle.rs:167:29`, `:168:58` (expected `std::time::Instant`, found `web_time::Instant`) | not reached | 3454 of 3454 pass (on native they are one type) | refused by the wasm build |
+| LSb | LSa, and all three `clock.instant()` reads replaced by `Instant::now()` (so the types agree on wasm) | ok | refused: `std::time::Instant::now` at `lifecycle.rs:113:25`, `167:29`, `168:58` | not needed (L11 to L14 tests would refuse it too) | refused |
+
+Both are refused before the tests, by the stages `ced622c` extended to
+`gotoes-localstore`. Before that commit, LSa would have passed the whole
+gate and failed to compile only in an application's wasm build.
+
+### Survivors at `a562267`
+
+- **V9**, class (a): still passes (wasm stages, and 3454 of 3454 tests).
+  The call to `SystemTime::now` is inside the `time` crate, which clippy
+  does not lint, and `gotoes-localstore` reads wall time only through the
+  store's clock (`store.clock().now()`), so LS1 changes nothing for V9.
+- V8b no longer survives. The verdict stays `capped` because of V9.
+
+`TIDY.md` "2026-12-31, slice DO1" item 12 still lists V8b as a survivor; at
+`a562267` it is refused by the wasm build stage (through
+`gotoes-localstore`) and by `structure-check`, and only the class (c) V8e
+gets through. The entries below reflect that. I did not edit `TIDY.md`.
+
+### Class (c) variants that passed at `a562267`
+
+- **V16** (round 2): `tokio::time::Instant::now().into_std()` with
+  `lib.rs` re-exporting `std::time::Instant`. Both wasm stages and the
+  tests pass (the types agree, so `gotoes-localstore` compiles).
+  `structure-check` refuses it unless the surface file is rewritten. The
+  wasm run-time test of V9 that reads `SystemClock.instant()` refuses it.
+- **V8e** (above): V8b with `gotoes-localstore` given its own
+  `web-time` dependency and import. Code built for the target that names
+  `gotoes::Instant` as a clock reading refuses it.
+- **V5** and **V5c** (round 1, edits to the gate's own script): unchanged.
+
+The round-2 report follows as it was at `1110a0c`. Where it says V8b
+passes, the table above supersedes it.
 
 
 # Test adversary, slice DO1, round 2 (the last)
@@ -219,20 +292,21 @@ The wasm lints stage closes V8 as written in round 1 and its direct
 variants (V8c, V8d). Two class (a) variants survive: V9 and V8b. This is
 round two, so the verdict is `capped`.
 
-## Entries for TIDY.md
+(The round-2 entries for `TIDY.md` at `33c625f` named V9 and V8b; they are replaced by the entries below.)
+
+
+## Entries for TIDY.md (at `a562267`)
 
 1. `reviews/DO1/adversary.md`, V9 (time's `wasm-bindgen` feature removed),
    class (a); `TIDY.md` "2026-12-31, slice DO1" items 9 and 12. Test that
    would refuse it: a test run on wasm32-unknown-unknown
    (`wasm-bindgen-test` under Node.js; a new dependency, decision 22) that
    reads `SystemClock.now()` and `SystemClock.instant()` (the second
-   reading also refuses V16).
-2. `reviews/DO1/adversary.md`, V8b (`lib.rs` re-exports
-   `std::time::Instant` while `clock.rs` keeps `web_time::Instant`), class
-   (a); `TIDY.md` "2026-12-31, slice DO1" item 12. `gotoes::Instant` is then not the type
-   `Clock::instant` returns on the target, so applications that name it
-   fail to compile there. Test that would refuse it: code built for
-   wasm32-unknown-unknown that names `gotoes::Instant` as a clock reading
-   (`fn read(clock: &impl Clock) -> gotoes::Instant { clock.instant() }`),
-   in a wasm test of item 1. Or, with no new dependency, `clock.rs` imports
-   `crate::Instant` so that the "wasm build" stage compiles the equality.
+   reading also refuses the class (c) V16).
+2. Item 12's V8b entry: no longer a survivor at `a562267`. The wasm build
+   stage refuses it through `gotoes-localstore/src/lifecycle.rs`, which
+   names `gotoes::Instant` for `Clock::instant`'s values, and
+   `structure-check` refuses the changed re-export. What gets through is
+   V8e, class (c) (V8b plus a `web-time` dependency and import in
+   `gotoes-localstore`), refused by code built for the target that names
+   `gotoes::Instant` as a clock reading, in the wasm test of entry 1.
