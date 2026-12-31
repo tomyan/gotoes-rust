@@ -3,6 +3,7 @@
 
 mod body;
 mod connection;
+mod fields;
 mod frame;
 mod historical;
 mod lines;

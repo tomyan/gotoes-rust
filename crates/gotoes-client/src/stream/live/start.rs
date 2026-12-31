@@ -13,7 +13,8 @@ use super::{Live, Reader, Step};
 use crate::Error;
 use crate::reconnect_waits::FIRST_WAIT;
 use crate::stream::Started;
-use crate::stream::window::{field, object, read_from_time, read_window};
+use crate::stream::fields::{field, object};
+use crate::stream::window::{read_from_time, read_window};
 
 /// What the first start frame's data gives: its window and its
 /// `from_time`.

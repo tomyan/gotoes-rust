@@ -2,10 +2,10 @@
 
 use gotoes::Seq;
 
-use super::super::frame::parse_id;
 use super::super::{Item, stream_event};
 use super::Live;
 use crate::event_object::decode_event;
+use crate::stream::frame::parse_id;
 
 impl Live {
     /// The event of an event frame: its `id` a sequence above the last
