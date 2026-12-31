@@ -1,61 +1,38 @@
-Commit: 7bad5a9801d1dee216cd44aafcbe5a8b2f6b4b90
+Commit: 8b9b838a301291ce24d3838a50fd41011c660626
 Verdict: fail
 
-Cold review of slice SQ2 (the SQLite store's reads in SQL), `git diff 0a3b67e 7bad5a9`. Go reference: `gotoesdev/gotoes` at 8fb72a1 (`/home/user/gotoes`). Go has no SQLite store. The reference is the store contract, `gotoes::query_rules` and the memory store. The SQL-level tests are checked against `postgresstore/query_builder*_test.go`.
+This is the confirm pass of the cold review of slice SQ2. The first round was at `7bad5a9` and its verdict was fail. I checked the fixes in `git diff 7bad5a9 8b9b838` and read each file the fixes touched:
 
-Gate: `scripts/check full` exited 0 in a scratch worktree at 7bad5a9, with its own target directory and `CARGO_BUILD_JOBS=2`.
+- `TIDY.md`
+- `sql/select.rs`
+- `sql/row.rs`
+- `sql/row_tests.rs`
+- `sql/select_tests.rs`
+- `reads_tests.rs`
 
-What I checked and found to hold:
+The Go reference is `gotoesdev/gotoes` at 8fb72a1, in `/home/user/gotoes`.
 
-- Each SQL condition in `sql/select.rs` against the rules it stands for:
-  - `Filter::matches` and `Owners::listed`: the wildcard gives no condition, and an empty list matches nothing.
-  - `Some("")` namespace matches only `""`.
-  - `matches_filters`: one statement per filter, or one with no filter condition.
-  - `EventMetadata::is_expired`: an expiry at or before `now` hides the event. The SQL compares `(seconds, nanos)` by instant. `time`'s `unix_timestamp`/`nanosecond` split is floor-based, so the comparison also holds before 1970.
-  - `Selection::accepts` for `After`, `CreatedFrom` and `FromBoundary`.
-  - `Boundary::resolve`: per filter, schema types left out. With no filter, any row of `t`.
-  - `ResolvedStart::latest`: the newest `n` per filter, and the union cut by the rules.
-- The live read's lower bound, `position.max(start)`.
-- The `LIMIT` per statement, followed by the merged `take(limit)`.
-- The dedup in `sql/merge.rs`. A sequence present in another statement must be at that statement's front when it is the minimum.
-- Lossless metadata in `sql/row.rs`: `agent` `NULL` against `''`, `erasure` 0/1, three integers per time, and `at` for an instant whose UTC form is out of range.
-- The open order in `create_tables`. A SQ1 file fails on the column read before any index is made.
-- TIDY SQ1 item 15's new test.
+Gate: I ran `scripts/check full` in a scratch worktree at 8b9b838, with its own target directory and `CARGO_BUILD_JOBS=2`. It exited 0.
 
-A throwaway test in the scratch copy (not committed) ran aggregate IDs containing NUL, `"`, `\`, U+2028, non-ASCII and astral characters through the `json_each` path, with `Beginning` and `LatestN(1)` starts. No row was lost.
+## Each first-round finding at 8b9b838
 
-No public item is added or changed, and there is no new `#[expect]`.
+1. **Closed.** The header of `sql/select.rs` claimed that no statement was kept and no cache was needed. Lines 6-13 now say that the text is the same for every read of a shape, and that this store takes each statement from rusqlite's cache (`read::run`). That is what `read.rs` `run` does.
+2. **Closed.** "At most 11 parameters" is now "at most 12", in `select.rs:9` and in `TIDY.md` SQ2 item 4 (b). Twelve is the count of the binds in `Builder`. The test `given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once` builds that 12-parameter statement and now asserts `<= 12`.
+3. **Partly closed. A new false statement remains (finding A below).**
+   - The boundary test no longer cites Go's tail-query test.
+   - Go's two tail-query tests are now ported by `given_a_boundary_and_two_filters_then_the_tail_of_each_starts_after_it` and `given_a_boundary_and_no_filters_then_the_tail_is_every_row_after_it`. They correspond to `query_builder_latest_schema_test.go:10` and `:27`. Go's `seq >= boundary` is written here as `seq > boundary - 1`, which the helper `tail` states. The no-boundary Go test (`:40`) is covered by the existing filter-only statement tests.
+   - Fidelity's addition: Go's `TestQueryBuilder_SingleFilter` and `TestQueryBuilder_MultipleAggregateIDs` are also ported as store reads in `reads_tests.rs`, with correct citations.
+4. **Closed.** `row.rs:132-133` now refuses a row with `erasure = 0` and any expiry column set, with `Storage` ("an expiry stored without an erasure"). The case table of `row_tests.rs` checks it. The store writes expiry columns only when an erasure is `Some` (`Written::of`), so no row the store writes is refused.
 
-## Findings
+The note on the erasure run, which now decodes only the rows that are due, is now stated in `TIDY.md` SQ2 item 4 (e), and its text is true. The adversary's new tests in `reads_tests.rs` are read-level checks of conditions already reviewed, and they pass in the gate. I found nothing wrong in them: boundary with `to_seq`, boundary with an owner filter, limit with a filter, limit with a `Time` start, and a `Time` start on a clock west of UTC.
 
-1. **`crates/gotoes-sqlite/src/sql/select.rs:10-12` says something the code does not do.** The module header says: "No statement is prepared ahead or kept, so the text needs no cache; a Durable Object's `SqlStorage` can run it as it is." Since 7bad5a9, `sql/read.rs:146` `run` takes every read statement from `connection.prepare_cached`. Rusqlite keeps them in its per-connection LRU cache between calls. TIDY SQ2 item 4 (h) says the same: "A read takes its statements from rusqlite's cache of prepared statements". The statements are kept, and the header must say so. Whether keeping them meets the brief's "no dependence on a statement cache" is left to the lead in TIDY 4 (h). The header must not state the opposite either way.
+## Finding
 
-2. **`crates/gotoes-sqlite/src/sql/select.rs:8-10` and `TIDY.md:1862` (SQ2 item 4 (b)) state "at most 11 parameters", which is false.** `Builder` can bind 12:
-   - `now`: 2
-   - `after`: 1
-   - `to_seq`: 1
-   - `created_from`: 2
-   - schema types: 1
-   - owners, namespace, aggregate type, aggregate IDs: 4
-   - limit: 1
+A. **`crates/gotoes-sqlite/src/sql/select_tests.rs:242-245` cites a Go file that does not exist.** The fix for finding 3 says the boundary test comes from "Go 8fb72a1, `postgresstore/query_builder_latest_schema.go`, the boundary query".
 
-   This shape is reachable. A live stream with a `Time` start sets `created_from`. After its first delivery it also has `after = position`, and each poll has `LIMIT 1` (`live.rs` `next_selected`). With `to_seq` and every filter field set, it binds all 12. To confirm, I printed the parameters in the scratch copy for `select_tests::given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once`. Its first statement has 12 parameters and ends `LIMIT +?12`. This is still well under the brief's limit of 100 parameters, so no behaviour changes. The stated bound is wrong in two places.
+- At 8fb72a1 there is no such file. `postgresstore/` holds `query_builder.go`, `query_builder_latest_schema_test.go` and `latest_schema.go`.
+- The boundary query of one filter, which leaves out the filter's schema types, is `latestOfSchemaTypeInBranch` in `postgresstore/latest_schema.go:60`. It calls `filterConditions(branch, false, args)` and then adds `schema_type = …`.
 
-3. **`crates/gotoes-sqlite/src/sql/select_tests.rs:242` names a Go test that checks something else.**
-   - The comment cites `TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQuery...` for `given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_type`.
-   - That Go test (`postgresstore/query_builder_latest_schema_test.go:10-25`) checks the tail query. In it the boundary `seq >= $5` applies to the OR of the filters, and each filter keeps its schema types (`schema_type IN ($2)`).
-   - The Rust test checks the boundary query of each filter with its schema types left out. That is the subject of the cited gotoes-postgres test, `given_a_branch_and_a_bound_then_the_boundary_query_is_gos`, not of this Go test.
+I checked this with `ls /home/user/gotoes/postgresstore` and `grep -n "func " postgresstore/latest_schema.go`. Fix: cite `postgresstore/latest_schema.go`, `latestOfSchemaTypeInBranch`.
 
-   CLAUDE.md requires a ported test to name the Go test it came from. The two other Go tests in that file, for the tail query with no filters and with no boundary, are not cited by any test. Name the Go source correctly, or drop the Go citation and keep only the gotoes-postgres one.
-
-4. **`crates/gotoes-sqlite/src/sql/row.rs:130` accepts a row it does not recognise (minor; only for rows the store did not write).** `decode` reads the expiry columns only when `erasure` is 1. Take a row with `erasure = 0` and `expires_*` set:
-   - it decodes to an event with no erasure;
-   - every read's SQL condition (`select.rs` `bounds`) hides it once that expiry has passed;
-   - the erasure run's `DUE` selects it, and `erasable` then leaves it.
-
-   So the store's SQL and its decoded metadata disagree about the same row. An expiry stored in part is already refused with `Storage`, at `row.rs:141`. An expiry stored beside `erasure = 0` is the same kind of inconsistency and is accepted silently. On its own this would not fail the review, because the store never writes such a row. Refusing it there with `Storage`, as the partial expiry is refused, would make the check complete.
-
-## Not findings (recorded for the lead)
-
-- TIDY SQ2 item 4 (h) reads the brief's "no dependence on a statement cache" as a rule on correctness and keeps `prepare_cached`. It is marked as the lead's to overrule. I checked that correctness does not depend on the cache: the text and parameters are built the same way for every call, and `prepare_cached` prepares on a miss.
-- The erasure of expired events now decodes only the rows that are due (`DUE`). An unreadable row that is not yet due no longer fails a run, where in SQ1 every row with an expiry was decoded. TIDY 4 (e) states the rows due, so the text matches.
+This finding changes no behaviour or public API. It is a false statement, so the verdict stays fail until it is corrected.
