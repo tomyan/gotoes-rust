@@ -1,82 +1,68 @@
-Commit: 42c96e801c9bc0446df92871df7895c149990f90
+Commit: 6ea21ab63857c2ef634874ad084dfb39612ddb75
 Verdict: fail
 
-This is the fourth confirm pass of the rows-first review of slice DO2 (founder
-decision 24). It covers the rows of `MAPPING.md` at 42c96e8; only the
-`run_alarm` row changed (`git diff 2db064b7 42c96e80 -- MAPPING.md`). I checked
-it against finding D of the third confirm pass (at e6403db) and against the
-lead's reason for recording the time last set when the set is issued. No code
-exists yet, so nothing was built or run. Findings 1 to 20, A, B and C were
-settled in earlier passes, and the text that settled them has not changed.
+This is the fifth confirm pass of the rows-first review of slice DO2 (founder
+decision 24). It covers the rows of `MAPPING.md` at 6ea21ab. Only the
+`run_alarm` row changed (`git diff e34bae6a 6ea21ab6 -- MAPPING.md`). I checked
+the row against finding E of the fourth confirm pass (at 42c96e8) and walked
+through the decision rule again across interleaved calls. No code exists yet,
+so nothing was built or run. Findings 1 to 20, A, B, C and D were settled in
+earlier passes, and the text that settled them has not changed.
 
-## Finding D
+## Finding E: resolved
 
-- **Fix 1 is taken: resolved.** The time last set is now cleared whenever the
-  store issues a read of the base. After the alarm fires, the handler's
-  `run_alarm` therefore no longer compares against the fired time, and it sets
-  the next time.
-- **Fix 3 is taken: resolved.** `run_alarm` now does all of the following in
-  one step under the lock, with no `await` between:
-  - works out its next time;
-  - forgets the times asked for;
-  - clears the time last set;
-  - issues the read.
+The time last set is now recorded only when a set succeeds, and only if the
+store has issued no read of the base since that set. I checked the cases:
 
-  So no append can commit between those steps without being counted.
-- **Fix 2 was changed: the reason given does not hold, and the change opens a
-  gap.** See E.
+- **Sets with no read between them.** The sets issued are never later than the
+  ones before. The times asked for only grow and the base stays fixed, so each
+  set is the earliest of a growing collection. Successes arrive in the order the
+  sets were made, so the time recorded is the alarm.
+- **A set that fails while a later set is pending.**
+  - The later set is no later than the failed one, and its success is recorded
+    because no read was issued in between.
+  - The alarm then is that later set's time.
+  - The failed call returns `Err` and stores nothing.
+- **A success that arrives after a read was issued.** It is not recorded. The
+  read was made after the set, and calls run in order, so the value the read
+  returns already includes that set.
+- **A call that makes no storage call.** This happens only when a recorded
+  success, with no read since, is no later than the time it needs. That alarm is
+  real. If it has fired since, the handler's `run_alarm` counts the call's
+  committed event in the next time it works out.
 
-## Findings at 42c96e8
+## Findings at 6ea21ab
 
-E. **If the time last set is recorded when the set is issued, a call can rely
-   on a pending set that then fails.** (The `run_alarm` row.)
+F. **A call that is waiting for its read of the base can lose its own time to
+   a `run_alarm` that forgets the times asked for.** (The `run_alarm` row.)
 
-   **The lead's reason.** Recording on success "would let a call made while a
-   set is still pending issue a later time, which would win."
+   **How it happens.**
+   1. After `open`, append X asks for T_X. The base has not been read, so X
+      issues `get_alarm` (read R1) and awaits it. Its transaction has not run.
+   2. In the same event, `run_alarm` runs, which the row allows: "may call it
+      at any other time", for example `join!`ed with the append. In one step it
+      works out its next time N, forgets the times asked for (T_X among them),
+      clears the time last set, and issues read R2.
+   3. N does not include X's event, which is not committed yet.
+   4. R1 resolves. The row says X then makes "the same decision again with the
+      value read as the base". That decision is made against the store's state,
+      where T_X has been forgotten. X may therefore make no set, run its
+      transaction and return `Ok` with no alarm for its event.
+   5. Separately, R1's value is older than R2's, which is still in progress.
+      Taking R1's value as the base would replace R2's place in the state with
+      a stale value.
 
-   **Why that reason does not hold.** Under the row's own rule, a call sets
-   "the earliest of the base and every time asked for".
-   - The pending call's time is already among the times asked for, because a
-     call updates that state before it issues its set.
-   - So a second call made while the first set is pending sets a time no later
-     than the pending one: at most the earliest of both.
-   - Its set is made after the pending one, and calls run in the order they
-     are made, so it wins, and it is not later.
-   - Recording on success costs at most one repeated, harmless set. It does not
-     move the alarm later.
+   **Why the row's reason does not cover it.** The row's reason for forgetting
+   the times asked for is that every pending append "has made its set already".
+   That does not hold for an append still waiting for its read.
 
-   **What recording on issue does instead.** Take append Y and append Z:
-   1. Append Y issues `set_alarm(t1)`. With recording on issue, t1 is
-      recorded at once as the time last set.
-   2. Append Z, made while Y's set is pending, asks for T_Z, which is not
-      earlier than t1. Z makes no storage call, runs its transaction, and
-      returns `Ok`.
-   3. Y's set then fails. Y returns `Err(Storage)` and stores nothing. The base
-      is marked not read and the time last set is cleared.
-   4. Z's event is committed, but no alarm covers it. The alarm Z relied on
-      was never set, and Z has already returned `Ok`.
-   5. T_Z is still among the times asked for, so it is covered only when some
-      later call asks for a time and makes the read and set. On an idle object
-      no such call comes, so the expired event is not erased.
-
-   This contradicts two claims in the row:
-   - "the last set carried out is never later than any time asked for";
-   - that an append returns `Ok` only once its alarm is set ("the transaction
-     runs only once the alarm is set").
-
-   **Fix.** Either of these closes the gap:
-   - Record the time last set only when `set_alarm` succeeds, as finding D
-     asked. A call made while a set is pending then makes its own set, which
-     is no later, by the argument above. If that set fails, the call returns
-     `Err` and stores nothing.
-   - Or a call that relies on a pending set awaits that set's outcome, and
-     fails with `Error::Storage` if the set fails, before it runs its
-     transaction.
-
-   Either way, state the argument in the row.
-
-## Rest of the changed text
-
-- Clearing the state on failure or on a dropped call is safe under either
-  rule. A dropped call's JavaScript promise still runs to completion. The next
-  call reads the base again and sets the alarm again.
+   **Fix.**
+   - A call that resolves a read makes its decision with its own time included
+     again.
+   - A read's value is taken as the base only when it is the latest read issued,
+     using the read counter the row already has. When it is not, the decision
+     treats the base as still not read and uses only the times asked for and
+     the call's own time.
+   - Alternatively, `run_alarm` keeps the times of calls still in progress and
+     forgets only the rest.
+   - Then state in the row that a call waiting for its read is covered.
