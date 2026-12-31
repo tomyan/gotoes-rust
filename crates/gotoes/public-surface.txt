@@ -64,6 +64,8 @@ src/batch.rs: #[must_use]
 src/batch.rs: pub fn len(&self) -> usize {
 src/batch.rs: #[must_use]
 src/batch.rs: pub fn is_empty(&self) -> bool {
+src/batch.rs: #[must_use]
+src/batch.rs: pub fn earliest_expiry(&self) -> Option<OffsetDateTime> {
 src/batch.rs: pub fn prepare<'a, S, E>(
 src/batch.rs: self,
 src/batch.rs: batch: &'a mut BatchContext<'_, S>,

@@ -10,8 +10,8 @@ use time::macros::datetime;
 use super::EventBatch;
 use crate::fixture_tests::TransitionCompleted;
 use crate::{
-    BatchContext, DrawMarkerError, EventParams, EventSeqRef, MIN_SEQ_REF_MARKER, Payload,
-    PrepareCause, PrepareError, PreparedEvent,
+    BatchContext, DrawMarkerError, ErasureConfig, EventParams, EventSeqRef, MIN_SEQ_REF_MARKER,
+    Payload, PrepareCause, PrepareError, PreparedEvent,
 };
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 10:15:00.5 UTC);
@@ -277,4 +277,27 @@ fn given_events_with_every_optional_value_when_prepared_in_a_batch_then_each_val
     );
     assert_eq!(prepared[1].origin.actor, "carrier:acme");
     assert_eq!(prepared[1].origin.agent.as_deref(), Some("quote-bot"));
+}
+
+// Not in Go: the earliest erasure time a store reads before it prepares
+// the batch (the Durable Object store's alarm, slice DO2).
+#[test]
+fn given_events_with_and_without_erasure_times_then_the_earliest_expiry_is_the_earliest_time() {
+    let mut batch = EventBatch::new();
+    assert_eq!(batch.earliest_expiry(), None);
+    batch.push(request("quote-1"));
+    batch.push(request("quote-2").with_erasure(ErasureConfig::default()));
+    assert_eq!(batch.earliest_expiry(), None);
+
+    batch.push(request("quote-3").with_erasure(ErasureConfig::at(datetime!(2027-03-04 0:00 UTC))));
+    batch.push(
+        transition("transition-1", 0)
+            .with_erasure(ErasureConfig::at(datetime!(2027-03-03 0:00 UTC))),
+    );
+    batch.push(request("quote-4").with_erasure(ErasureConfig::at(datetime!(2027-03-05 0:00 UTC))));
+
+    assert_eq!(
+        batch.earliest_expiry(),
+        Some(datetime!(2027-03-03 0:00 UTC))
+    );
 }

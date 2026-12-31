@@ -6,6 +6,8 @@
 use std::error::Error as StdError;
 use std::fmt;
 
+use time::OffsetDateTime;
+
 use crate::prepare::encode::{EncodePayload, ErasedPayload};
 use crate::prepare::prepare_at;
 use crate::{
@@ -121,6 +123,19 @@ impl EventBatch {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
+    }
+
+    /// The earliest erasure time among the batch's events
+    /// ([`ErasureConfig::expires_at`](crate::ErasureConfig)), or `None`
+    /// when none has one, read before the batch is prepared: a store that
+    /// arranges the erasure of expired events ahead of the append (the
+    /// Durable Object store's alarm) reads it. Not in Go.
+    #[must_use]
+    pub fn earliest_expiry(&self) -> Option<OffsetDateTime> {
+        self.events
+            .iter()
+            .filter_map(|params| params.erasure.as_ref()?.expires_at)
+            .min()
     }
 
     /// Prepares each event as [`PreparedEvent::prepare`] does, at
