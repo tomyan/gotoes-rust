@@ -1,6 +1,6 @@
 ---
 name: gotoes
-description: Load when building an application on the GoToES Rust event store (crates gotoes, gotoes-memorystore, gotoes-sqlite): defining payloads, appending events or batches, querying or streaming them live, resuming streams from a saved sequence, erasing aggregates or expiring events, testing against an in-memory store, and later running the store inside a Cloudflare Durable Object.
+description: Load when building an application on the GoToES Rust event store (crates gotoes, gotoes-memorystore, gotoes-sqlite, gotoes-durableobject): defining payloads, appending events or batches, querying or streaming them live, resuming streams from a saved sequence, erasing aggregates or expiring events, testing against an in-memory store, and running the store inside a Cloudflare Durable Object.
 ---
 
 # Using the GoToES Rust event store
@@ -45,7 +45,7 @@ futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["macros"] }
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "time"] }
 
 [dev-dependencies]
 gotoes-testkit = { git = "https://github.com/tomyan/gotoes-rust", rev = "1ead00c6fef4c8e432339ce2b5a8c8697e3b73eb" }
@@ -55,12 +55,13 @@ gotoes-testkit = { git = "https://github.com/tomyan/gotoes-rust", rev = "1ead00c
   (the same for every GoToES crate, so they stay at one commit).
 - The repository may be private: the build then needs GitHub access (for
   example `CARGO_NET_GIT_FETCH_WITH_CLI=true` and git credentials).
-- The crates pin **tokio to exactly `=1.54.1`**; a requirement that needs a
-  later tokio will not resolve.
+- The crates pin **tokio to exactly `=1.55.1`**; a requirement that needs
+  another tokio will not resolve.
 - Build with **Rust 1.97** or later (the repository's `rust-toolchain.toml`).
 - Crate names: `gotoes` (types and traits), `gotoes-memorystore`
   (`MemoryStore`), `gotoes-sqlite` (`SqliteStore`), `gotoes-postgres`
-  (`PostgresStore`), `gotoes-projection` (folds and rollups over a stream; see
+  (`PostgresStore`), `gotoes-durableobject` (`DurableObjectStore`, inside a
+  Cloudflare Durable Object), `gotoes-projection` (folds and rollups over a stream; see
   its crate docs), `gotoes-testkit` (test support, dev-dependency only).
 
 ## Choosing a store
@@ -70,6 +71,7 @@ gotoes-testkit = { git = "https://github.com/tomyan/gotoes-rust", rev = "1ead00c
 | `gotoes_memorystore::MemoryStore` | tests, prototypes; no C dependency | `MemoryStore::new()`, `MemoryStore::with_clock(clock)` |
 | `gotoes_sqlite::SqliteStore` | one process, one file; also in-memory | `SqliteStore::open(path)`, `SqliteStore::open_in_memory()`, `OpenOptions::new().clock(c).seeded_after(seq).open(path)` |
 | `gotoes_postgres::PostgresStore` | several processes on one database | see that crate's docs (builder, schema migration, read replicas) |
+| `gotoes_durableobject::DurableObjectStore` | one Cloudflare Durable Object, one document | `DurableObjectStore::open(state.storage())`; see "Cloudflare Durable Objects" |
 
 Write application code against the **traits** in `gotoes`, not a store type:
 
@@ -80,13 +82,14 @@ Write application code against the **traits** in `gotoes`, not a store type:
 - `EraserStore: EventStore`: `erase_aggregate_events`.
 - `HealthReporter`: `health()`.
 
-All three stores implement all four. The traits are **not dyn-compatible**
+All four stores implement all four traits. The traits are **not dyn-compatible**
 (their methods return `impl Future`), so take a store as a generic parameter
 (`S: EventStore`), never `Box<dyn EventStore>`. A clone of `MemoryStore` or
 `SqliteStore` is another handle to the same events: clone it into tasks.
 
-**Lifecycle.** Appends, historical reads, `event_by_seq` and erasure work on a
-store that was never started. **Live queries need `store.start()`**, which
+**Lifecycle.** (Not for `DurableObjectStore`, which has no `start` or `close`:
+see "Cloudflare Durable Objects".) Appends, historical reads, `event_by_seq`
+and erasure work on a store that was never started. **Live queries need `store.start()`**, which
 must be called inside a Tokio runtime with its timer enabled (it spawns the
 erasure of expired events); outside one it returns `StartError::NoRuntime`.
 `store.close()` ends every live stream (their next item is
@@ -373,39 +376,153 @@ that is more than `expired_erasure::MARGIN` (five minutes) ago
 never started hides expired events but never deletes them. Example in
 `reference.md`.
 
-## Cloudflare Durable Objects (coming)
+## Cloudflare Durable Objects
 
-The Durable Object adapter is **not built yet**. The design is fixed by
-founder decisions 95 to 111 in `PLAN.md` section 13. What it will be:
+`gotoes-durableobject` is an event store in a Durable Object's own SQLite
+storage (Cloudflare's `SqlStorage`), built for `wasm32-unknown-unknown` with
+`worker` 0.10.0 (workers-rs). `DurableObjectStore` implements the same traits
+as `SqliteStore` and runs the same SQL statements, so code written against the
+traits (`S: EventStore + EraserStore`) moves to it with a change of
+constructor. Your Durable Object calls the traits directly and exposes its own
+API; `gotoes-server` does not run inside it (decision 101). One object holds
+one document's events.
 
-- A store opened from the Durable Object's own SQL storage (Cloudflare's
-  `SqlStorage`), implementing the same traits as `gotoes-sqlite` and running the
-  same SQL statements. Your Durable Object code calls the traits directly and
-  exposes its own API; `gotoes-server` does not run inside it (decision 101).
-- Live streams that the object drops on hibernation and reopens cheaply from a
-  stored sequence: keep each client's last sequence (for example in its
-  WebSocket attachment) and reopen with `Start::AfterSeq`, as in "Resuming".
-  The WebSocket transport is the application's (decisions 98, 101).
-- Erasure of expired events as an **alarm entry point** that the application
-  calls from its `alarm()` handler; the alarm is set to the earliest expiry
-  plus the margin, so an object with nothing due is not woken (decision 99).
-- Events whose encoded size exceeds Cloudflare's 8 MB row limit refused with
-  their own error naming the batch position, the size and the limit; nothing
-  of the batch is stored (decision 100). Only the Durable Object store has
-  this limit.
-- Sequences capped at 2^53 − 1 (the largest integer a JavaScript number holds
-  exactly).
-- A fork of a document is a new object seeded with `seeded_after(S)`, so its
-  first event is S + 1 (decision 97, already in `gotoes_sqlite::OpenOptions`).
-  Erasure in the source does not reach forks (decision 102).
-- `Clock::instant` will return `web_time::Instant` (decision 95). This matters
-  only if you implement `gotoes::Clock` yourself.
+```toml
+[dependencies]
+gotoes = { git = "https://github.com/tomyan/gotoes-rust", tag = "preview-1" }
+gotoes-durableobject = { git = "https://github.com/tomyan/gotoes-rust", tag = "preview-1" }
+worker = "=0.10.0"
+wasm-bindgen = "0.2"   # worker's #[durable_object] macro names it
+```
 
-Until it exists, build and test the application against `SqliteStore` or
-`MemoryStore` behind the traits (`S: EventStore + EraserStore`). Moving to the
-adapter is then a change of constructor. Do not depend on SQLite-only items
-(`SqliteStore::open(path)`, `gotoes_sqlite::Error::Storage`) outside the code
-that makes the store.
+The object's class must use SQLite storage: list it under
+`new_sqlite_classes` in the migration of your Wrangler file. On a class with
+the older key-value storage, `open` throws a JavaScript exception rather than
+returning an error.
+
+Open one store in the object's constructor and keep it; call `run_alarm` from
+the object's `alarm()` handler:
+
+```rust
+use gotoes::{EventParams, EventStore, Payload};
+use gotoes_durableobject::{DurableObjectStore, OpenError};
+use worker::{DurableObject, Env, Request, Response, Result, State, durable_object};
+
+#[derive(serde::Serialize)]
+struct QuoteReceived {
+    carrier: String,
+    price: String,
+}
+
+impl Payload for QuoteReceived {
+    const SCHEMA_TYPE: &'static str = "quote_received_v1";
+}
+
+/// One delivery's quotes: one object, one store.
+#[durable_object]
+pub struct Delivery {
+    store: std::result::Result<DurableObjectStore, OpenError>,
+}
+
+impl Delivery {
+    fn store(&self) -> Result<&DurableObjectStore> {
+        self.store
+            .as_ref()
+            .map_err(|error| worker::Error::RustError(error.to_string()))
+    }
+}
+
+impl DurableObject for Delivery {
+    fn new(state: State, _env: Env) -> Self {
+        Self { store: DurableObjectStore::open(state.storage()) }
+    }
+
+    async fn fetch(&self, _request: Request) -> Result<Response> {
+        let quote = QuoteReceived { carrier: "acme".into(), price: "12.50".into() };
+        let seq = self
+            .store()?
+            .add_event(EventParams::new("delivery", "delivery-1", quote))
+            .await
+            .map_err(|error| worker::Error::RustError(error.to_string()))?;
+        Response::ok(seq.to_string())
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        self.store()?
+            .run_alarm()
+            .await
+            .map_err(|error| worker::Error::RustError(error.to_string()))?;
+        Response::ok("")
+    }
+}
+```
+
+What differs from `SqliteStore`:
+
+- **No `start` and no `close`.** Live queries are served from `open` on.
+  Nothing in the store holds a task or a timer, so it does not keep the object
+  awake.
+- **Erasure runs on the object's alarm, not on a loop** (decision 99). An
+  append whose events carry an erasure time sets the alarm, before its
+  transaction, to the first whole millisecond after the earliest expiry plus
+  `gotoes::expired_erasure::MARGIN`, unless an earlier alarm is already set.
+  `run_alarm` erases what is due in one transaction, sets the alarm for the
+  next expiry and returns that time (`None` when nothing is left to expire).
+  An object with nothing due is not woken. If the erasure fails, the alarm is
+  set one `INTERVAL` (a minute) on and the call returns the error. If the
+  storage refuses the alarm, an append returns `Error::Storage` and stores
+  nothing, and `run_alarm` returns `Error::Storage`.
+- **If you use the alarm yourself**, set your own time only after `run_alarm`
+  returns, and keep the earlier of the two. If you delete the alarm, or set a
+  later time, at any other moment, call `run_alarm` afterwards. The store only
+  moves the alarm earlier and never deletes it.
+- **An event's row is at most `EVENT_SIZE_LIMIT` (8,000,000) bytes**, measured
+  as the bytes of its text columns plus 8 for each integer column (decision
+  100). A larger event is refused with `Error::EventTooLarge { position, size,
+  limit }`, and nothing of the batch is stored. Keep large documents out of
+  events.
+- **Sequences stop at `SEQ_LIMIT`, 2^53 − 1**, the largest integer a JavaScript
+  number holds exactly: an append past it is `Error::SequencesExhausted`, and
+  a seed above it is `OpenError::SeedOutOfRange` at open.
+- **One store per object.** A second `open` on the same storage reads the same
+  tables, but its appends do not wake the first store's live streams.
+- **The tables are named `gotoes_events`, `gotoes_sequence_counter` and
+  `gotoes_schema_version`**, beside your own; do not use those names.
+- **`WorkersClock`** is the default clock: the time from JavaScript's `Date`,
+  sleep on `setTimeout`. `Clock::instant` returns `gotoes::Instant`
+  (`web_time::Instant` on wasm).
+
+**Hibernation.** When the object hibernates, the store and its streams go with
+its memory. The woken object's constructor opens the store again; reopen each
+client's stream with `Start::AfterSeq` of the last sequence that client was
+given (for example, kept in its WebSocket attachment), as in "Resuming":
+
+```rust
+use futures_util::StreamExt;
+use gotoes::{EventStore, Filter, QueryOptions, Seq, Start};
+use gotoes_durableobject::DurableObjectStore;
+
+/// The quotes after `saved`, the last sequence a client was given.
+async fn resume(store: &DurableObjectStore, saved: Seq) -> usize {
+    let options = QueryOptions::default().with_start(Start::AfterSeq(saved));
+    let filter = Filter::default().with_aggregate_ids(["delivery-1"]);
+    store.query_events(vec![filter], options).await.count().await
+}
+```
+
+The WebSocket transport is the application's (decisions 98 and 101).
+
+**Forks.** A fork of a document is a new object whose store is opened with
+`OpenOptions::new().seeded_after(s).open(storage)`, so its first event is
+`s + 1` (decision 97). On storage that already holds events, the seed is
+checked, not applied (`OpenError::SeedMismatch`). Erasure in the source does
+not reach forks (decision 102).
+
+**Testing.** No Durable Object storage exists natively, so test the
+application's logic against `SqliteStore` or `MemoryStore` behind the traits,
+and keep `gotoes-durableobject` for the object itself. Do not depend on
+SQLite-only items (`SqliteStore::open(path)`) outside the code that makes the
+store.
 
 ## Testing an application
 
