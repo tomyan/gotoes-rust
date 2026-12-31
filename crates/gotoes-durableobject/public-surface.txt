@@ -1,0 +1,8 @@
+src/clock.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+src/clock.rs: pub struct WorkersClock;
+src/clock.rs: impl Clock for WorkersClock {
+src/clock.rs: #[must_use = "a sleep does nothing unless it is awaited"]
+src/clock.rs: pub struct WorkersSleep {
+src/clock.rs: impl Future for WorkersSleep {
+src/clock.rs: impl fmt::Debug for WorkersSleep {
+src/lib.rs: pub use clock::{WorkersClock, WorkersSleep};

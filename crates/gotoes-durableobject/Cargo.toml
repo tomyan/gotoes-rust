@@ -1,0 +1,18 @@
+[package]
+name = "gotoes-durableobject"
+version = "0.0.0"
+description = "Event sourcing: an event store in a Cloudflare Durable Object's SQLite storage."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gotoes = { path = "../gotoes", version = "0.0.0" }
+time = { workspace = true }
+# The Workers bindings (founder decision 107), at the version slice DO1
+# checked. `js_sys` and `wasm_bindgen` are reached through its re-exports.
+worker = "=0.10.0"
