@@ -210,13 +210,13 @@ fn given_an_expiry_then_an_event_is_hidden_from_that_instant_and_shown_before_it
     .remove(0);
     event.metadata.erasure = Some(ErasureConfig::at(at));
 
-    assert!(super::expired(&event, at));
-    assert!(super::expired(&event, at + Duration::nanoseconds(1)));
-    assert!(!super::expired(&event, at - Duration::nanoseconds(1)));
+    assert!(event.metadata.is_expired(at));
+    assert!(event.metadata.is_expired(at + Duration::nanoseconds(1)));
+    assert!(!event.metadata.is_expired(at - Duration::nanoseconds(1)));
     event.metadata.erasure = Some(ErasureConfig::default());
-    assert!(!super::expired(&event, at));
+    assert!(!event.metadata.is_expired(at));
     event.metadata.erasure = None;
-    assert!(!super::expired(&event, at));
+    assert!(!event.metadata.is_expired(at));
 }
 
 #[test]

@@ -15,8 +15,10 @@ use gotoes::{
 use rusqlite::Connection;
 use time::OffsetDateTime;
 
+use gotoes_localstore::Started;
+
 use crate::sql::{self, Candidates, Conditions};
-use crate::stream::Started;
+use crate::stream::LocalStream;
 use crate::{Error, QueryStream, SqliteStore};
 
 #[cfg(test)]
@@ -54,20 +56,41 @@ impl<C: Clock> SqliteStore<C> {
     /// events or live read, its refusal, or, when a read fails, the query
     /// held unresolved, to be tried again at the next poll.
     pub(crate) fn open_query(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
-        let now = self.now();
-        let opened = match options.delivery {
-            Delivery::Historical(_) => self
-                .historical(filters.clone(), &options, now)
-                .map(|(events, started)| QueryStream::historical(events, started)),
-            Delivery::Live => self.live(filters.clone(), &options, now),
-            _ => Err(Error::NotSupported(NotSupported::new("this delivery"))),
-        };
+        let opened = self.try_open(filters.clone(), &options);
+        self.stream_of(opened, filters, options)
+    }
+
+    /// The stream of the query of `filters` and `options` that `opened`
+    /// gives: the stream it opened, the refusal, or the query held
+    /// unresolved after a failed read.
+    pub(crate) fn stream_of(
+        &self,
+        opened: Result<LocalStream<C>, Error>,
+        filters: Vec<Filter>,
+        options: QueryOptions,
+    ) -> QueryStream<C> {
         match opened {
-            Ok(stream) => stream,
+            Ok(stream) => QueryStream::opened(stream),
             Err(failure @ Error::Storage { .. }) => {
                 QueryStream::unresolved(self.clone(), filters, options, failure)
             }
             Err(refusal) => QueryStream::refused(refusal),
+        }
+    }
+
+    /// The query's events or live read, or its refusal or failed read.
+    pub(crate) fn try_open(
+        &self,
+        filters: Vec<Filter>,
+        options: &QueryOptions,
+    ) -> Result<LocalStream<C>, Error> {
+        let now = self.now();
+        match options.delivery {
+            Delivery::Historical(_) => self
+                .historical(filters, options, now)
+                .map(|(events, started)| LocalStream::historical(events, started)),
+            Delivery::Live => self.live(filters, options, now),
+            _ => Err(Error::NotSupported(NotSupported::new("this delivery"))),
         }
     }
 
@@ -85,27 +108,18 @@ impl<C: Clock> SqliteStore<C> {
         // check and the selection, as Go's does (`from_now.go`), and
         // reports the highest sequence given.
         if options.start == Start::Now {
-            let started = Started {
-                after: highest,
-                window: None,
-                time: None,
-            };
-            return Ok((Vec::new(), started));
+            return Ok((Vec::new(), Started::after(highest)));
         }
         refuse_uncommitted(highest, options)?;
         let conditions = Conditions::new(filters, options);
         let (selection, resolved) = resolve(&connection, &conditions, options, highest, now)?;
-        let started = Started {
-            after: resolved.start_after(),
-            window: resolved.window(),
-            time: time_of(&options.start),
-        };
+        let started = Started::of(&resolved, &options.start);
         // A read of any start but `LatestN` reads from the start's lower
         // bound: after the sequence of an `AfterSeq` start, from the
         // boundary of a `LatestOfSchemaType` one; `None` for any other.
         let from_start = Candidates {
             conditions: &conditions,
-            after: started.after,
+            after: resolved.start_after(),
             now,
         };
         let events = if let Some(latest) = resolved.into_latest() {
@@ -120,15 +134,11 @@ impl<C: Clock> SqliteStore<C> {
     pub(crate) fn event(&self, seq: Seq) -> Result<Event, Error> {
         let now = self.now();
         sql::event(&self.database(), seq)?
-            .filter(|event| !expired(event, now))
+            // A read by sequence does not return an expired event. Go: the
+            // expiry check of `GetEventBySeq`.
+            .filter(|event| !event.metadata.is_expired(now))
             .ok_or(Error::EventNotFound(EventNotFound::new(seq)))
     }
-}
-
-/// Whether `event` is expired at `now`: a read by sequence does not return
-/// it. Go: the expiry check of `GetEventBySeq`.
-fn expired(event: &Event, now: OffsetDateTime) -> bool {
-    event.metadata.is_expired(now)
 }
 
 /// The selection of `conditions`' filters from `options`' start. For a
@@ -241,15 +251,6 @@ fn selected(
             .take(taken)
             .collect()
     })?
-}
-
-/// The time a resolved start starts from: a `Time` start's, which an
-/// `Interval` start has become; `None` for any other start.
-pub(crate) const fn time_of(start: &Start) -> Option<OffsetDateTime> {
-    match start {
-        Start::Time(time) => Some(*time),
-        _ => None,
-    }
 }
 
 /// [`Error::SequenceNotCommitted`] when the read's target is above

@@ -413,12 +413,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotoes-localstore"
+version = "0.0.0"
+dependencies = [
+ "futures-core",
+ "futures-util",
+ "gotoes",
+ "gotoes-testkit",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "gotoes-memorystore"
 version = "0.0.0"
 dependencies = [
  "futures-core",
  "futures-util",
  "gotoes",
+ "gotoes-localstore",
  "gotoes-testkit",
  "serde",
  "serde_json",
@@ -505,6 +519,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "gotoes",
+ "gotoes-localstore",
  "gotoes-testkit",
  "rusqlite",
  "serde",

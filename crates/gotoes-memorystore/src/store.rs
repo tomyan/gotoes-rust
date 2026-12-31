@@ -9,8 +9,7 @@ use gotoes::{
     Clock, DrawMarkerError, Event, EventKey, EventMetadata, Seq, SystemClock, random_seq_ref_marker,
 };
 
-use crate::lifecycle::Lifecycle;
-use crate::live::Subscribers;
+use gotoes_localstore::{Lifecycle, Subscribers};
 
 /// The source of the markers that stand for sequence references while a
 /// batch is prepared. Go: `store.SeqRefMarkerSource`.
@@ -82,7 +81,7 @@ pub(crate) struct Shared<C> {
     /// The events, the idempotency index and the highest sequence.
     pub(crate) state: RwLock<State>,
     /// The live streams to wake on an append.
-    pub(crate) subscribers: Mutex<Subscribers>,
+    pub(crate) subscribers: Subscribers,
     /// Whether the store is started, and its erasure loop.
     pub(crate) lifecycle: Mutex<Lifecycle>,
     pub(crate) markers: Arc<MarkerSource>,
@@ -160,7 +159,7 @@ impl<C: Clock> MemoryStore<C> {
         Self {
             shared: Arc::new(Shared {
                 state: RwLock::default(),
-                subscribers: Mutex::default(),
+                subscribers: Subscribers::default(),
                 lifecycle: Mutex::default(),
                 markers,
                 clock,
@@ -200,16 +199,13 @@ impl<C> Shared<C> {
         self.state.write().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The live streams' registrations. No code that can panic part way
-    /// runs under this lock, so a poisoned one is used as it is.
-    pub(crate) fn subscribers(&self) -> MutexGuard<'_, Subscribers> {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    /// The live streams' registrations.
+    pub(crate) fn subscribers(&self) -> &Subscribers {
+        &self.subscribers
     }
 
-    /// The lifecycle; poisoning as for
-    /// [`subscribers`](Self::subscribers).
+    /// The lifecycle. No code that can panic part way runs under this
+    /// lock, so a poisoned one is used as it is.
     pub(crate) fn lifecycle(&self) -> MutexGuard<'_, Lifecycle> {
         self.lifecycle
             .lock()

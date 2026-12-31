@@ -121,6 +121,27 @@ impl Error {
             | Self::StreamClosed => None,
         }
     }
+
+    /// The error of `gotoes-localstore`'s machinery as this store's: the
+    /// variant of the same name. Its `Store` variant holds an
+    /// `Infallible`, since this store's reads of memory cannot fail.
+    pub(crate) fn from_local(error: gotoes_localstore::Error) -> Self {
+        use gotoes_localstore::Error as Local;
+        match error {
+            Local::Prepare(error) => Self::Prepare(error),
+            Local::SeqRef { position, source } => Self::SeqRef { position, source },
+            Local::PatchedData { position, detail } => Self::PatchedData { position, detail },
+            Local::EventAlreadyExists(error) => Self::EventAlreadyExists(error),
+            Local::IdempotencyConflict(error) => Self::IdempotencyConflict(error),
+            Local::SequenceNotCommitted(error) => Self::SequenceNotCommitted(error),
+            Local::SequencesExhausted => Self::SequencesExhausted,
+            Local::StoreNotStarted => Self::StoreNotStarted,
+            Local::StoreClosed => Self::StoreClosed,
+            Local::StreamClosed => Self::StreamClosed,
+            Local::NotSupported(error) => Self::NotSupported(error),
+            Local::Store(never) => match never {},
+        }
+    }
 }
 
 impl fmt::Display for Error {
