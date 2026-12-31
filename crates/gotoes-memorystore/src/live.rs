@@ -17,16 +17,15 @@
 //! sees the events or wakes the stream after it.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use gotoes::query_rules::{ResolvedStart, Selection};
+use gotoes::query_rules::Selection;
 use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState};
 use time::OffsetDateTime;
 
-use crate::store::{Shared, newest_first};
+use crate::store::Shared;
 use crate::stream::Started;
 use crate::{Error, MemoryStore, QueryStream};
 
@@ -93,30 +92,19 @@ impl<C: Clock + 'static> MemoryStore<C> {
             return QueryStream::refused(refusal);
         }
         let state = shared.read();
-        let selection = match Selection::new(filters, options, now, newest_first(&state)) {
-            Ok(selection) => selection,
-            Err(refusal) => return QueryStream::refused(Error::NotSupported(refusal)),
+        let (selection, resolved) = match crate::query::resolve(&state, filters, options, now) {
+            Ok(resolved) => resolved,
+            Err(refusal) => return QueryStream::refused(refusal),
         };
-        let Ok(resolved) = ResolvedStart::new(
-            &selection,
-            state.highest,
-            now,
-            newest_first::<Infallible>(&state),
-        );
         let position = resolved.position();
-        let start = resolved.start_after();
-        let window = resolved.window();
+        let started = Started::of(&resolved, &options.start);
+        let start = started.after;
         let subscription = Arc::new(Subscription {
             selection,
             waker: Mutex::new(None),
             closed: AtomicBool::new(false),
         });
         let id = shared.subscribers().register(Arc::clone(&subscription));
-        let started = Started {
-            after: start,
-            window,
-            time: crate::query::time_of(&options.start),
-        };
         let read = LiveRead {
             shared: Arc::clone(shared),
             id,

@@ -9,9 +9,10 @@ use std::task::{Context, Poll};
 use std::vec;
 
 use futures_core::{FusedStream, Stream};
+use gotoes::query_rules::ResolvedStart;
 use gotoes::{
-    Clock, Event, NotSupported, QueryStart, Seq, StartWindow, StreamEvent, StreamPosition,
-    StreamState, SystemClock,
+    Clock, Event, EventMetadata, NotSupported, QueryStart, Seq, Start, StartWindow, StreamEvent,
+    StreamPosition, StreamState, SystemClock,
 };
 
 use time::OffsetDateTime;
@@ -54,6 +55,21 @@ pub(crate) struct Started {
     /// The time of a `Time` start, or of an `Interval` start once
     /// resolved.
     pub(crate) time: Option<OffsetDateTime>,
+}
+
+impl Started {
+    /// What a query of `start`, resolved as `resolved`, reports: the start
+    /// and window of `resolved`, and the time of a `Time` start.
+    pub(crate) fn of<E: AsRef<EventMetadata>>(resolved: &ResolvedStart<E>, start: &Start) -> Self {
+        Self {
+            after: resolved.start_after(),
+            window: resolved.window(),
+            time: match start {
+                Start::Time(time) => Some(*time),
+                _ => None,
+            },
+        }
+    }
 }
 
 enum Inner<C> {
@@ -171,7 +187,8 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// `cursorBeforeLatestN` gives the stored event before the first, or 0);
     /// for `LatestOfSchemaType`, one below its one boundary, `None` when it
     /// has none or the boundary is the first sequence, whatever the filters
-    /// (founder decisions 92, 103 and 106); for any other start, `None`. The future completes when first polled.
+    /// (founder decisions 92, 103 and 106); for any other start, `None`.
+    /// The future completes when first polled.
     ///
     /// # Errors
     ///
