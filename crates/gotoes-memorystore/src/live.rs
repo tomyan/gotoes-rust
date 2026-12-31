@@ -11,23 +11,20 @@
 //! A live stream holds no copy of the events: it is a position in the
 //! store's events, and each poll delivers the next event after it that
 //! the query selects. The position is a sequence, not an index, so an
-//! erasure that removes events does not move it. An append wakes each
-//! stream whose selection accepts an appended event; a stream registers
-//! its waker before it reads, so an append either lands before the read
-//! sees the events or wakes the stream after it.
+//! erasure that removes events does not move it. The registrations, the
+//! wake-up and the stream are `gotoes-localstore`'s; this module gives
+//! them the store's read ([`Reader`]).
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::task::{Context, Poll, Waker};
+use std::convert::Infallible;
+use std::sync::Arc;
 
 use gotoes::query_rules::Selection;
-use gotoes::{Clock, Event, QueryOptions, Seq, StreamEvent, StreamPosition, StreamState};
+use gotoes::{Clock, Event, QueryOptions, Seq};
+use gotoes_localstore::LiveSource;
 use time::OffsetDateTime;
 
 use crate::store::Shared;
-use crate::stream::Started;
-use crate::{Error, MemoryStore, QueryStream};
+use crate::{MemoryStore, QueryStream};
 
 #[cfg(test)]
 mod contract_tests;
@@ -40,40 +37,9 @@ mod start_tests;
 #[cfg(test)]
 mod tests;
 
-/// The live streams registered with a store. Go: `Store.subscriptions`
-/// and `nextSubID`, guarded by `subMu`.
-#[derive(Default)]
-pub(crate) struct Subscribers {
-    next_id: u64,
-    registered: HashMap<u64, Arc<Subscription>>,
-}
-
-/// A live stream's registration: what it selects, the waker of its last
-/// poll, and whether the store has closed it. Go: `subscription`.
-pub(crate) struct Subscription {
-    selection: Selection,
-    waker: Mutex<Option<Waker>>,
-    closed: AtomicBool,
-}
-
-/// A live stream's read of the store. Go: `liveEventStream`.
-pub(crate) struct LiveRead<C> {
+/// A live stream's read of the store's events.
+pub(crate) struct Reader<C> {
     shared: Arc<Shared<C>>,
-    id: u64,
-    subscription: Arc<Subscription>,
-    /// The sequence of the last event delivered, or where the stream
-    /// starts; `None` before the first event.
-    position: Option<Seq>,
-    /// The highest sequence assigned when the stream was made: an event
-    /// above it is online.
-    opened_at: Option<Seq>,
-    /// The sequence the stream reports it starts after
-    /// (`crate::start::Starts`), which for an `AfterSeq` or
-    /// `LatestOfSchemaType` start is not always the position.
-    start: Option<Seq>,
-    /// How many more events the stream yields before it ends, under the
-    /// query's limit; `None` for no limit.
-    remaining: Option<u32>,
 }
 
 impl<C: Clock + 'static> MemoryStore<C> {
@@ -88,7 +54,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let shared = self.shared();
         // Lock order, everywhere: lifecycle, state, subscribers.
         let lifecycle = shared.lifecycle();
-        if let Err(refusal) = lifecycle.live_refusal() {
+        if let Err(refusal) = lifecycle.ensure_live() {
             return QueryStream::refused(refusal);
         }
         let state = shared.read();
@@ -96,158 +62,37 @@ impl<C: Clock + 'static> MemoryStore<C> {
             Ok(resolved) => resolved,
             Err(refusal) => return QueryStream::refused(refusal),
         };
-        let position = resolved.position();
-        let started = Started::of(&resolved, &options.start);
-        let start = started.after;
-        let subscription = Arc::new(Subscription {
-            selection,
-            waker: Mutex::new(None),
-            closed: AtomicBool::new(false),
-        });
-        let id = shared.subscribers().register(Arc::clone(&subscription));
-        let read = LiveRead {
+        let subscription = shared.subscribers().register(selection);
+        let reader = Reader {
             shared: Arc::clone(shared),
-            id,
-            subscription,
-            position,
-            opened_at: state.highest,
-            start,
-            remaining: options.limit.map(std::num::NonZeroU32::get),
         };
-        QueryStream::live(read, started)
+        let live = gotoes_localstore::QueryStream::live(
+            reader,
+            subscription,
+            &resolved,
+            options,
+            state.highest,
+        );
+        QueryStream::of(live)
     }
 }
 
-impl Subscribers {
-    /// Registers `subscription` and returns its identity.
-    fn register(&mut self, subscription: Arc<Subscription>) -> u64 {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.registered.insert(id, subscription);
-        id
-    }
+impl<C: Clock> LiveSource for Reader<C> {
+    type Error = Infallible;
 
-    /// Wakes every stream whose selection accepts one of `appended` at
-    /// `now`. Go: `notifySubscribers`.
-    pub(crate) fn wake(&self, appended: &[Event], now: OffsetDateTime) {
-        for subscription in self.registered.values() {
-            if appended
-                .iter()
-                .any(|event| subscription.selection.accepts(&event.metadata, now))
-            {
-                subscription.wake();
-            }
-        }
-    }
-
-    /// Closes every registered stream and forgets them. Go: the streams
-    /// `Lifecycle.Close` closes.
-    pub(crate) fn close_all(&mut self) {
-        for (_, subscription) in self.registered.drain() {
-            subscription.closed.store(true, Ordering::SeqCst);
-            subscription.wake();
-        }
-    }
-
-    /// The number of registered streams.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.registered.len()
-    }
-}
-
-impl Subscription {
-    /// Wakes the stream's last poll, if one is waiting. Go: `signal`.
-    fn wake(&self) {
-        let waker = self
-            .waker
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-    }
-
-    /// Keeps `waker` for the next wake.
-    fn wait_with(&self, waker: &Waker) {
-        let mut held = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
-        match held.as_mut() {
-            Some(held) => held.clone_from(waker),
-            None => *held = Some(waker.clone()),
-        }
-    }
-}
-
-impl<C: Clock> LiveRead<C> {
-    /// The next event, the refusal of a closed stream, a wait, or `None`
-    /// once the stream has yielded as many events as its limit allows. Go:
-    /// `liveEventStream.Next`, less the limit, which Go does not have.
-    pub(crate) fn poll_next(
-        &mut self,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<StreamEvent, Error>>> {
-        if self.remaining == Some(0) {
-            return Poll::Ready(None);
-        }
-        self.poll_event(context).map(|item| {
-            if item.is_ok() {
-                self.remaining = self.remaining.map(|remaining| remaining.saturating_sub(1));
-            }
-            Some(item)
-        })
-    }
-
-    /// The next event, the refusal of a closed stream, or a wait.
-    fn poll_event(&mut self, context: &mut Context<'_>) -> Poll<Result<StreamEvent, Error>> {
-        // The waker is kept before the checks, so that a close or an
-        // append after them wakes this poll's task.
-        self.subscription.wait_with(context.waker());
-        if self.subscription.closed.load(Ordering::SeqCst) {
-            return Poll::Ready(Err(Error::StreamClosed));
-        }
+    /// The first stored event after `after` that `selection` accepts at
+    /// the clock's time now, copied. Go: `liveEventStream.Next`'s read.
+    fn next_event(
+        &self,
+        after: Option<Seq>,
+        selection: &Selection,
+    ) -> Result<Option<Event>, Infallible> {
         let now = self.shared.clock.now();
         let state = self.shared.read();
-        let next = state
-            .events_after(self.position)
+        Ok(state
+            .events_after(after)
             .iter()
-            .find(|event| self.subscription.selection.accepts(&event.metadata, now));
-        let Some(event) = next else {
-            return Poll::Pending;
-        };
-        let seq = event.metadata.seq;
-        self.position = Some(seq);
-        let state = StreamState::default()
-            .with_online(Some(seq) > self.opened_at)
-            .with_position(StreamPosition::default().with_seq(seq));
-        Poll::Ready(Ok(StreamEvent {
-            event: event.clone(),
-            state,
-        }))
-    }
-}
-
-impl<C> LiveRead<C> {
-    /// Where the stream is: the sequence of the last event delivered, or
-    /// where it starts.
-    pub(crate) fn position(&self) -> Option<Seq> {
-        self.position
-    }
-
-    /// The sequence the stream starts after, or [`Error::StreamClosed`]
-    /// once the store has closed it, as a poll yields then.
-    pub(crate) fn start(&self) -> Result<Option<Seq>, Error> {
-        if self.subscription.closed.load(Ordering::SeqCst) {
-            return Err(Error::StreamClosed);
-        }
-        Ok(self.start)
-    }
-}
-
-impl<C> Drop for LiveRead<C> {
-    /// Removes the stream's registration, so that appends no longer test
-    /// it. Go: `liveEventStream.Close`.
-    fn drop(&mut self) {
-        self.shared.subscribers().registered.remove(&self.id);
+            .find(|event| selection.accepts(&event.metadata, now))
+            .cloned())
     }
 }

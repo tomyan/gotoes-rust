@@ -1,39 +1,20 @@
 //! Starting and closing the store, and the erasure of expired events that
-//! runs between the two. Go: `memorystore/lifecycle.go`, the loop of
-//! `memorystore/erase_expired.go` (`expiredErasure`), and
-//! `internal/store/lifecycle.go` (`Lifecycle`) and `RunExpiredErasure`
-//! with `ExpiredErasureInterval` (`internal/store/erase_expired.go`).
+//! runs between the two. Go: `memorystore/lifecycle.go`. The lifecycle and
+//! its erasure loop (Go: `internal/store/lifecycle.go` and
+//! `RunExpiredErasure`) are `gotoes-localstore`'s [`Lifecycle`].
 
 use std::fmt;
-use std::sync::Weak;
+use std::sync::MutexGuard;
 
-use gotoes::expired_erasure::INTERVAL;
-use gotoes::{Clock, Instant};
-use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
+use gotoes::Clock;
+use gotoes_localstore::{EraseExpired, Lifecycle};
+use time::OffsetDateTime;
 
+use crate::MemoryStore;
 use crate::store::Shared;
-use crate::{Error, MemoryStore};
 
 #[cfg(test)]
 mod tests;
-
-/// Whether the store serves live queries, and its erasure loop. Go:
-/// `store.Lifecycle` and `expiredErasure`.
-#[derive(Default)]
-pub(crate) struct Lifecycle {
-    phase: Phase,
-    erasure: Option<JoinHandle<()>>,
-}
-
-/// Go: `lifecycleState`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    #[default]
-    New,
-    Started,
-    Closed,
-}
 
 /// Why [`MemoryStore::start`] did not start the store.
 ///
@@ -81,15 +62,14 @@ impl fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
-impl Lifecycle {
-    /// The refusal of a live query, or `Ok` while the store is started.
-    /// Go: `Lifecycle.LiveRefusal`.
-    pub(crate) fn live_refusal(&self) -> Result<(), Error> {
-        match self.phase {
-            Phase::New => Err(Error::StoreNotStarted),
-            Phase::Started => Ok(()),
-            Phase::Closed => Err(Error::StoreClosed),
-        }
+/// The refusal of `gotoes-localstore`'s lifecycle as this store's: the
+/// variant of the same name.
+pub(crate) const fn start_error(error: gotoes_localstore::StartError) -> StartError {
+    use gotoes_localstore::StartError as Local;
+    match error {
+        Local::AlreadyStarted => StartError::AlreadyStarted,
+        Local::Closed => StartError::Closed,
+        Local::NoRuntime => StartError::NoRuntime,
     }
 }
 
@@ -114,28 +94,16 @@ impl<C: Clock + 'static> MemoryStore<C> {
     /// store started or closed before; [`StartError::NoRuntime`] when
     /// called outside a Tokio runtime. The store is then as it was.
     pub fn start(&self) -> Result<(), StartError> {
-        let mut lifecycle = self.shared().lifecycle();
-        match lifecycle.phase {
-            Phase::New => {}
-            Phase::Started => return Err(StartError::AlreadyStarted),
-            Phase::Closed => return Err(StartError::Closed),
-        }
-        let runtime = Handle::try_current().map_err(|_| StartError::NoRuntime)?;
-        let clock = &self.shared().clock;
-        let first_due = clock.instant() + INTERVAL;
-        let first_wait = clock.sleep(INTERVAL);
-        let shared = std::sync::Arc::downgrade(self.shared());
-        let erasure = erase_expired_every_interval(shared, first_due, first_wait);
-        lifecycle.erasure = Some(runtime.spawn(erasure));
-        lifecycle.phase = Phase::Started;
-        Ok(())
+        let shared = self.shared();
+        shared.lifecycle().start(shared).map_err(start_error)
     }
 }
 
 impl<C> MemoryStore<C> {
     /// Ends every live stream, whose next item is
-    /// [`Error::StreamClosed`], stops the erasure of expired events, and
-    /// makes later live queries [`Error::StoreClosed`]. A run of the
+    /// [`Error::StreamClosed`](crate::Error::StreamClosed), stops the
+    /// erasure of expired events, and makes later live queries
+    /// [`Error::StoreClosed`](crate::Error::StoreClosed). A run of the
     /// erasure in progress finishes first, and none starts after `close`
     /// has returned: the wait is for a lock the run holds only while it
     /// removes events in memory. `close` before `start` closes the store
@@ -144,59 +112,24 @@ impl<C> MemoryStore<C> {
     pub fn close(&self) {
         let shared = self.shared();
         let mut lifecycle = shared.lifecycle();
-        lifecycle.phase = Phase::Closed;
-        if let Some(erasure) = lifecycle.erasure.take() {
-            erasure.abort();
-        }
+        lifecycle.close();
         shared.subscribers().close_all();
     }
 }
 
-/// The erasure loop: a run at each whole interval after `start` on the
-/// store's clock, while the store is started, as Go's `time.NewTicker`
-/// runs at a fixed rate. A run that comes late does not move the later
-/// ones; after a run that lasts past one or more whole intervals, one run
-/// follows at once, as a Go ticker keeps one tick for a late receiver and
-/// drops the rest. Each run holds the lifecycle lock, so that `close`
-/// waits for a run in progress and no run starts once the store is
-/// closed. The loop ends when the store is closed, or at its next wake
-/// once the store is dropped. Go: `RunExpiredErasure`.
-/// `wait` is the wait for the run due at `due`, made by `start`.
-async fn erase_expired_every_interval<C: Clock>(
-    shared: Weak<Shared<C>>,
-    mut due: Instant,
-    mut wait: C::Sleep,
-) {
-    loop {
-        wait.await;
-        let Some(shared) = shared.upgrade() else {
-            return;
-        };
-        if !run_if_started(&shared) {
-            return;
-        }
-        due = next_due(due, shared.clock.instant());
-        wait = shared
-            .clock
-            .sleep(due.saturating_duration_since(shared.clock.instant()));
-    }
-}
+impl<C: Clock + 'static> EraseExpired for Shared<C> {
+    type Clock = C;
 
-/// When the run after the one due at `due` is due, at `now`: the next
-/// whole interval after `due`, or, when that has passed, the last whole
-/// interval at or before `now`, which is then run at once.
-fn next_due(due: Instant, now: Instant) -> Instant {
-    let passed = now.saturating_duration_since(due).as_nanos() / INTERVAL.as_nanos();
-    let passed = u32::try_from(passed.max(1)).unwrap_or(u32::MAX);
-    due + INTERVAL.saturating_mul(passed)
-}
-
-/// One run of the erasure, if the store is still started; whether it was.
-fn run_if_started<C: Clock>(shared: &Shared<C>) -> bool {
-    let lifecycle = shared.lifecycle();
-    if lifecycle.phase != Phase::Started {
-        return false;
+    fn clock(&self) -> &C {
+        &self.clock
     }
-    crate::erasure::erase_expired_at(&mut shared.write(), shared.clock.now());
-    true
+
+    fn lifecycle(&self) -> MutexGuard<'_, Lifecycle> {
+        Shared::lifecycle(self)
+    }
+
+    /// One run of the erasure at `now`; the count is not reported.
+    fn erase_expired(&self, now: OffsetDateTime) {
+        crate::erasure::erase_expired_at(&mut self.write(), now);
+    }
 }

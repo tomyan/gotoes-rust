@@ -92,11 +92,6 @@ mod store;
 mod stream;
 mod traits;
 
-// The memory store's unit tests, compiled here with `#[path]`, name the
-// store `crate::MemoryStore` (`fixture_tests.rs`).
-#[cfg(test)]
-use fixture_tests::MemoryStore;
-
 pub use error::Error;
 pub use lifecycle::StartError;
 pub use open::{OpenError, OpenOptions};

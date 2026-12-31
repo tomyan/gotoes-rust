@@ -10,15 +10,15 @@ use std::task::Poll;
 use futures_core::FusedStream;
 use gotoes::{Clock, Delivery, EventParams, EventStore, QueryOptions, QueryStart, Seq, Start};
 
-use crate::MemoryStore;
 use crate::fixture_tests::{Blocking, Now, ids, quote_received, ready, seq, started};
+use crate::fixture_tests::{Store, subscriber_count};
 
 fn count(value: u32) -> NonZeroU32 {
     NonZeroU32::new(value).expect("a test's count is 1 or more")
 }
 
 /// Appends the quote `id` from carrier `carrier`.
-fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str, carrier: &str) -> Seq {
+fn append<C: Clock + 'static>(store: &Store<C>, id: &str, carrier: &str) -> Seq {
     store
         .add_event_now(
             EventParams::new("delivery", "delivery-1", quote_received(carrier, "1")).with_id(id),
@@ -26,13 +26,13 @@ fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str, carrier: &str) -
         .expect("appended")
 }
 
-fn read<C: Clock + 'static>(store: &MemoryStore<C>, options: &QueryOptions) -> Vec<String> {
+fn read<C: Clock + 'static>(store: &Store<C>, options: &QueryOptions) -> Vec<String> {
     ids(&store.read_events(&[], options).expect("read"))
 }
 
 /// A store, not started, holding the quotes `q1` to `q5`.
-fn five() -> MemoryStore {
-    let store = MemoryStore::new();
+fn five() -> Store {
+    let store = Store::new();
     for index in 1..=5 {
         append(&store, &format!("q{index}"), "acme");
     }
@@ -135,11 +135,7 @@ async fn given_a_live_read_with_a_limit_then_it_ends_after_stored_and_appended_e
     assert!(stream.is_terminated());
     append(&store, "q4", "acme");
     assert_eq!(next_id(&mut stream), None, "it stays ended");
-    assert_eq!(
-        store.shared().subscribers().len(),
-        0,
-        "its registration is dropped"
-    );
+    assert_eq!(subscriber_count(&store), 0, "its registration is dropped");
 }
 
 #[tokio::test]

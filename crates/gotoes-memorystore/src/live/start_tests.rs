@@ -9,7 +9,7 @@ use std::time::Duration;
 use gotoes::{Clock, ErasureConfig, EventParams, EventStore, Filter, Owners, Payload, Seq, Start};
 use time::OffsetDateTime;
 
-use crate::MemoryStore;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{
     Now, QuoteRevised, live_from, next_ids, quote_received, ready, started,
 };
@@ -17,7 +17,7 @@ use gotoes_testkit::ManualClock;
 
 /// Go's `appendContractEvent`, with a payload of type `P`.
 fn append_as<C: Clock + 'static, P: Payload + Send + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     id: &str,
     owner: &str,
     payload: P,
@@ -34,7 +34,7 @@ fn append_as<C: Clock + 'static, P: Payload + Send + 'static>(
 }
 
 /// Go's `appendContractEvent` of a tail event.
-fn append<C: Clock + 'static>(store: &MemoryStore<C>, id: &str) -> Seq {
+fn append<C: Clock + 'static>(store: &Store<C>, id: &str) -> Seq {
     append_as(store, id, "scope-a", quote_received("acme", "1"))
 }
 
@@ -101,7 +101,7 @@ async fn given_fewer_events_than_the_latest_window_when_read_live_then_each_come
 
 /// Appends `id` under `owner`, expiring at `expires_at` when given.
 fn append_owned<C: Clock + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     id: &str,
     owner: &str,
     expires_at: Option<time::OffsetDateTime>,
@@ -122,7 +122,7 @@ fn append_owned<C: Clock + 'static>(
 async fn given_events_the_query_leaves_out_among_the_latest_when_read_live_latest_two_then_the_two_it_selects_come()
  {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     store.start().expect("started");
     let soon = clock.now() + Duration::from_secs(1);
     append_owned(&store, "a-1", "scope-a", None);
@@ -146,7 +146,7 @@ async fn given_events_the_query_leaves_out_among_the_latest_when_read_live_lates
 #[tokio::test]
 async fn given_a_store_on_its_own_clock_when_read_live_then_expiry_is_judged_on_that_clock() {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     store.start().expect("started");
     append_owned(
         &store,
@@ -172,7 +172,7 @@ async fn given_a_store_on_its_own_clock_when_read_live_then_expiry_is_judged_on_
 /// Appends, as [`append_as`] does under the owner `scope-a`, an event that
 /// expires at `expires_at`.
 fn append_expiring<C: Clock + 'static, P: Payload + Send + 'static>(
-    store: &MemoryStore<C>,
+    store: &Store<C>,
     id: &str,
     payload: P,
     expires_at: OffsetDateTime,
@@ -191,9 +191,9 @@ fn append_expiring<C: Clock + 'static, P: Payload + Send + 'static>(
 
 /// A started store on a clock two days before the system's, as the
 /// clock stands still at 2026-12-03 09:30 UTC.
-fn started_on_its_own_clock() -> (MemoryStore<ManualClock>, ManualClock) {
+fn started_on_its_own_clock() -> (Store<ManualClock>, ManualClock) {
     let clock = ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     store.start().expect("started");
     (store, clock)
 }
@@ -282,7 +282,7 @@ async fn given_the_clock_set_back_then_a_live_latest_n_stream_delivers_nothing_a
     let opened = ManualClock::DEFAULT_START;
     for (latest, kept, start) in [(1, false, 1), (5, true, 1), (1, true, 1)] {
         let clock = SetClock(std::sync::Arc::new(std::sync::Mutex::new(opened)));
-        let store = MemoryStore::with_clock(clock.clone());
+        let store = Store::with_clock(clock.clone());
         store.start().expect("started");
         append_owned(
             &store,

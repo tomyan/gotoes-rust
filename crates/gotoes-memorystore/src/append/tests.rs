@@ -7,14 +7,15 @@ use gotoes::{
 };
 use time::{Duration, OffsetDateTime};
 
+use crate::Error;
 use crate::fixture_tests::{Blocking, scope};
+use crate::fixture_tests::{STORE_DEBUG, Store, empty_store, set_highest};
 use crate::fixture_tests::{all_events, quote, quote_received, seq, stored_ids};
-use crate::{Error, MemoryStore};
 
 // Go: TestMemoryStore_BasicOperations (memorystore/store_test.go)
 #[test]
 fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let first = store
         .add_event_now(
@@ -40,7 +41,7 @@ fn given_an_event_when_appended_then_it_takes_sequence_1_and_reads_back() {
 // Go: TestMemoryStore_Idempotency (memorystore/store_test.go)
 #[test]
 fn given_an_event_with_an_id_when_appended_twice_then_the_second_reports_the_first_sequence() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 
     let retry = store.add_event_now(quote("quote-1", "acme"));
@@ -55,7 +56,7 @@ fn given_an_event_with_an_id_when_appended_twice_then_the_second_reports_the_fir
 
 #[test]
 fn given_events_appended_one_by_one_then_each_takes_the_next_sequence() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let seqs: Vec<_> = ["a", "b", "c"]
         .into_iter()
@@ -68,7 +69,7 @@ fn given_events_appended_one_by_one_then_each_takes_the_next_sequence() {
 
 #[test]
 fn given_parameters_without_owner_namespace_or_id_when_appended_then_the_defaults_are_stored() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let before = OffsetDateTime::now_utc();
 
     store
@@ -99,7 +100,7 @@ fn given_parameters_without_owner_namespace_or_id_when_appended_then_the_default
 
 #[test]
 fn given_parameters_with_every_field_when_appended_then_each_is_stored() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let expires_at = OffsetDateTime::now_utc() + Duration::hours(1);
     let origin = Origin::new("carrier:acme").with_agent("gateway:edi");
 
@@ -122,7 +123,7 @@ fn given_parameters_with_every_field_when_appended_then_each_is_stored() {
 
 #[test]
 fn given_an_erasure_without_an_expiry_when_appended_then_no_erasure_is_stored() {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     store
         .add_event_now(quote("quote-1", "acme").with_erasure(ErasureConfig::default()))
@@ -134,7 +135,7 @@ fn given_an_erasure_without_an_expiry_when_appended_then_no_erasure_is_stored() 
 #[test]
 fn given_a_refused_event_when_appended_then_the_preparation_error_is_returned_and_nothing_is_stored()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
 
     let refused = store
         .add_event_now(EventParams::new(
@@ -160,8 +161,8 @@ fn given_a_refused_event_when_appended_then_the_preparation_error_is_returned_an
 #[test]
 fn given_the_highest_sequence_assigned_when_an_event_is_appended_then_it_is_refused_and_nothing_is_stored()
  {
-    let store = MemoryStore::new();
-    store.write().highest = Some(seq(i64::MAX));
+    let store = Store::new();
+    set_highest(&store, i64::MAX);
 
     let refused = store.add_event_now(quote("quote-1", "acme"));
 
@@ -173,8 +174,8 @@ fn given_the_highest_sequence_assigned_when_an_event_is_appended_then_it_is_refu
 #[test]
 fn given_one_sequence_left_when_a_batch_of_two_is_appended_then_it_is_refused_and_nothing_is_stored()
  {
-    let store = MemoryStore::new();
-    store.write().highest = Some(seq(i64::MAX - 1));
+    let store = Store::new();
+    set_highest(&store, i64::MAX - 1);
 
     let refused = store.add_batch_now([quote("a", "acme"), quote("b", "acme")]);
 
@@ -185,7 +186,7 @@ fn given_one_sequence_left_when_a_batch_of_two_is_appended_then_it_is_refused_an
 
 #[test]
 fn given_events_erased_when_another_is_appended_then_its_sequence_follows_the_highest_assigned() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store.add_event_now(quote("a", "acme")).expect("appended");
     store.add_event_now(quote("b", "acme")).expect("appended");
     store.erase_now(&scope("default", "quotes", "delivery", "delivery-1"));
@@ -195,7 +196,7 @@ fn given_events_erased_when_another_is_appended_then_its_sequence_follows_the_hi
 
 #[test]
 fn given_a_clone_of_a_store_when_one_appends_then_the_other_reads_the_event() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let other = store.clone();
 
     store
@@ -205,14 +206,14 @@ fn given_a_clone_of_a_store_when_one_appends_then_the_other_reads_the_event() {
     assert_eq!(stored_ids(&other), ["quote-1"]);
     assert_eq!(
         format!("{other:?}"),
-        "MemoryStore { .. }",
+        STORE_DEBUG,
         "Debug writes the type's name only"
     );
 }
 
 #[test]
-fn given_a_default_store_then_it_is_empty_and_appends_from_sequence_1() {
-    let store: MemoryStore = MemoryStore::default();
+fn given_an_empty_store_then_it_holds_no_events_and_appends_from_sequence_1() {
+    let store = empty_store();
 
     assert!(all_events(&store).is_empty());
     assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
@@ -232,7 +233,7 @@ impl gotoes::Payload for Unencodable {
 fn given_a_payload_that_cannot_be_encoded_then_the_error_passes_the_preparations_text_source_and_kind_through()
  {
     use std::error::Error as _;
-    let store = MemoryStore::new();
+    let store = Store::new();
     let payload = Unencodable {
         prices: [((1, 2), "12.50".to_owned())].into_iter().collect(),
     };
@@ -264,8 +265,8 @@ fn given_the_highest_sequence_assigned_when_a_stored_event_is_retried_alone_or_i
  {
     // Go's AddEvent is a batch of one: preparation and the key's
     // comparison come before a sequence is given.
-    let store = MemoryStore::new();
-    store.write().highest = Some(seq(i64::MAX - 1));
+    let store = Store::new();
+    set_highest(&store, i64::MAX - 1);
     let stored = store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -291,8 +292,8 @@ fn given_the_highest_sequence_assigned_when_a_stored_event_is_retried_alone_or_i
 #[test]
 fn given_the_highest_sequence_assigned_when_a_refused_event_is_appended_then_the_preparation_error_is_returned()
  {
-    let store = MemoryStore::new();
-    store.write().highest = Some(seq(i64::MAX));
+    let store = Store::new();
+    set_highest(&store, i64::MAX);
 
     let refused = store
         .add_event_now(EventParams::new(
@@ -320,7 +321,7 @@ fn ulid_millis(id: &str) -> i128 {
 
 #[test]
 fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let before = OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
 
     store
@@ -345,9 +346,9 @@ fn given_events_without_ids_when_appended_then_each_ids_time_is_the_appends() {
 }
 
 #[test]
-fn given_two_default_stores_then_each_holds_its_own_events_and_resolves_references() {
-    let store: MemoryStore = MemoryStore::default();
-    let other: MemoryStore = MemoryStore::default();
+fn given_two_empty_stores_then_each_holds_its_own_events_and_resolves_references() {
+    let store = empty_store();
+    let other = empty_store();
 
     let seqs = store
         .add_batch_now([

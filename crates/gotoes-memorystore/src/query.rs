@@ -13,9 +13,13 @@ use gotoes::{
 };
 use time::OffsetDateTime;
 
+use gotoes_localstore::Started;
+
 use crate::store::{State, newest_first};
-use crate::stream::Started;
 use crate::{Error, MemoryStore, QueryStream};
+
+/// The error of a query: `gotoes-localstore`'s, whose stream holds it.
+type QueryError = gotoes_localstore::Error;
 
 #[cfg(test)]
 mod at_least_tests;
@@ -38,7 +42,7 @@ impl<C: Clock + 'static> MemoryStore<C> {
                     QueryStream::historical(events, started)
                 }),
             Delivery::Live => self.live(filters, &options, now),
-            _ => QueryStream::refused(Error::NotSupported(NotSupported::new("this delivery"))),
+            _ => QueryStream::refused(QueryError::NotSupported(NotSupported::new("this delivery"))),
         }
     }
 
@@ -51,19 +55,14 @@ impl<C: Clock + 'static> MemoryStore<C> {
         filters: Vec<Filter>,
         options: &QueryOptions,
         now: OffsetDateTime,
-    ) -> Result<(Vec<Event>, Started), Error> {
+    ) -> Result<(Vec<Event>, Started), QueryError> {
         let state = self.read();
         // A historical `Now` read returns no event before the at-least
         // check and the selection, as Go's does (`from_now.go`); it reports
         // the start `ResolvedStart::start_after` gives for `Now`: the
         // highest sequence assigned.
         if options.start == Start::Now {
-            let started = Started {
-                after: state.highest,
-                window: None,
-                time: None,
-            };
-            return Ok((Vec::new(), started));
+            return Ok((Vec::new(), Started::after(state.highest)));
         }
         refuse_uncommitted(&state, options)?;
         let (selection, resolved) = resolve(&state, filters, options, now)?;
@@ -82,7 +81,9 @@ impl<C: Clock + 'static> MemoryStore<C> {
         let state = self.read();
         state
             .event(seq)
-            .filter(|event| !expired(event, now))
+            // A read by sequence does not return an expired event. Go: the
+            // expiry check of `GetEventBySeq`.
+            .filter(|event| !event.metadata.is_expired(now))
             .cloned()
             .ok_or(Error::EventNotFound(EventNotFound::new(seq)))
     }
@@ -109,24 +110,18 @@ fn selected(
         .collect()
 }
 
-/// Whether `event` is expired at `now`: a read by sequence does not return
-/// it. Go: the expiry check of `GetEventBySeq`.
-fn expired(event: &Event, now: OffsetDateTime) -> bool {
-    event.metadata.is_expired(now)
-}
-
 /// What a query of `filters` and `options` selects from `state` at `now`,
 /// and where it starts: the rules of `gotoes::query_rules`, applied once
-/// for a historical read and a live stream alike. [`Error::NotSupported`]
-/// for a start the selection refuses.
+/// for a historical read and a live stream alike. `NotSupported` for a
+/// start the selection refuses.
 pub(crate) fn resolve<'a>(
     state: &'a State,
     filters: Vec<Filter>,
     options: &QueryOptions,
     now: OffsetDateTime,
-) -> Result<(Selection, ResolvedStart<&'a Event>), Error> {
-    let selection =
-        Selection::new(filters, options, now, newest_first(state)).map_err(Error::NotSupported)?;
+) -> Result<(Selection, ResolvedStart<&'a Event>), QueryError> {
+    let selection = Selection::new(filters, options, now, newest_first(state))
+        .map_err(QueryError::NotSupported)?;
     let Ok(resolved) = ResolvedStart::new(
         &selection,
         state.highest,
@@ -136,11 +131,11 @@ pub(crate) fn resolve<'a>(
     Ok((selection, resolved))
 }
 
-/// [`Error::SequenceNotCommitted`] when the read's target is above the
-/// highest sequence assigned. Go: `refuseUncommitted`.
-fn refuse_uncommitted(state: &State, options: &QueryOptions) -> Result<(), Error> {
+/// `SequenceNotCommitted` when the read's target is above the highest
+/// sequence assigned. Go: `refuseUncommitted`.
+fn refuse_uncommitted(state: &State, options: &QueryOptions) -> Result<(), QueryError> {
     match options.at_least_target() {
-        Some(wanted) if state.highest < Some(wanted) => Err(Error::SequenceNotCommitted(
+        Some(wanted) if state.highest < Some(wanted) => Err(QueryError::SequenceNotCommitted(
             SequenceNotCommitted::new(wanted, state.highest),
         )),
         _ => Ok(()),

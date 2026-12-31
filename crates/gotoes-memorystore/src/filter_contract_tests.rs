@@ -7,8 +7,8 @@
 use gotoes::{Clock, EventParams, Filter, Owners, Payload};
 use serde::{Deserialize, Serialize};
 
-use crate::MemoryStore;
 use crate::fixture_tests::Blocking;
+use crate::fixture_tests::Store;
 
 const FILTER_CONTRACT: &str = include_str!("../../../golden/filter_contract.json");
 
@@ -103,10 +103,7 @@ fn fixture_params<P>(fixture: &ContractFixture, payload: P) -> EventParams<P> {
     .with_id(fixture.id.clone())
 }
 
-pub(crate) fn append_fixture<C: Clock + 'static>(
-    store: &MemoryStore<C>,
-    fixture: &ContractFixture,
-) {
+pub(crate) fn append_fixture<C: Clock + 'static>(store: &Store<C>, fixture: &ContractFixture) {
     let appended = match fixture.schema_type.as_str() {
         Alpha::SCHEMA_TYPE => store.add_event_now(fixture_params(fixture, Alpha {})),
         Beta::SCHEMA_TYPE => store.add_event_now(fixture_params(fixture, Beta {})),

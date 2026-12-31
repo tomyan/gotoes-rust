@@ -15,7 +15,8 @@ use gotoes::{Clock, EventBatch, EventStore, Filter, Start, SystemClock};
 use time::OffsetDateTime;
 
 use crate::fixture_tests::{DEADLINE, live_from, next, next_seqs, ordering, started};
-use crate::{Error, MemoryStore, QueryStream};
+use crate::fixture_tests::{Store, hold_store_lock};
+use crate::{Error, QueryStream};
 
 /// A waker that counts its wakes.
 struct Counting(AtomicUsize);
@@ -152,7 +153,7 @@ impl Clock for GateClock {
 async fn given_a_poll_past_its_closed_check_when_the_store_is_closed_then_the_reader_is_woken_or_told()
  {
     let (clock, gate) = gate_clock();
-    let store = MemoryStore::with_clock(clock);
+    let store = Store::with_clock(clock);
     store.start().expect("started");
     let mut stream = live_from(&store, Vec::new(), Start::Beginning);
     gate.armed.store(true, Ordering::SeqCst);
@@ -193,9 +194,9 @@ fn given_a_live_query_being_made_when_the_store_is_closed_then_its_stream_reads_
         .enable_time()
         .build()
         .expect("a runtime");
-    let store = MemoryStore::new();
+    let store = Store::new();
     runtime.block_on(async { store.start().expect("started") });
-    let state = store.write();
+    let state = hold_store_lock(&store);
 
     let querying = store.clone();
     let query = std::thread::spawn(move || live_from(&querying, Vec::new(), Start::Beginning));

@@ -17,16 +17,17 @@ use gotoes::{
     QueryOptions, SnapshotError, Start, StoreError, StoreErrorKind, SystemClock,
 };
 
+use crate::Error;
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{
     Blocking, DEADLINE, Now, ids, live_from, next, ordering, quote, ready, seq, started,
 };
-use crate::{Error, MemoryStore};
 
 // Go: TestStore_WaitForSequence. Its wait cancelled by a context has no Rust form: the memory
 // store does not wait.
 #[tokio::test]
 async fn given_a_sequence_assigned_or_not_when_waited_for_then_it_returns_at_once_or_is_refused() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let first = store
         .add_event(quote("quote-1", "acme"))
         .await
@@ -49,7 +50,7 @@ async fn given_a_sequence_assigned_or_not_when_waited_for_then_it_returns_at_onc
 // Not in Go's test: an erased event's sequence stays assigned.
 #[tokio::test]
 async fn given_the_only_event_erased_when_its_sequence_is_waited_for_then_it_is_available() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let only = store
         .add_event(quote("quote-1", "acme"))
         .await
@@ -66,10 +67,7 @@ async fn given_the_only_event_erased_when_its_sequence_is_waited_for_then_it_is_
 
 /// A live read of the namespace `quotes` through Go's channel, which is
 /// `ErrorBackoff` here.
-fn channel(
-    store: &MemoryStore,
-    delivery: Delivery,
-) -> ErrorBackoff<crate::QueryStream, SystemClock> {
+fn channel(store: &Store, delivery: Delivery) -> ErrorBackoff<crate::QueryStream, SystemClock> {
     let options = QueryOptions::default().with_delivery(delivery);
     let stream = store
         .query_events(vec![Filter::default().with_namespace("quotes")], options)
@@ -102,7 +100,7 @@ async fn given_a_live_read_through_the_back_off_when_five_events_are_appended_th
 #[tokio::test]
 async fn given_three_events_when_read_historically_through_the_back_off_then_three_come_and_it_ends()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     for index in 0..3 {
         store
             .add_event(quote(&format!("quote-{index}"), "acme"))
@@ -134,7 +132,7 @@ async fn given_three_events_when_read_historically_through_the_back_off_then_thr
 // ends.
 #[test]
 fn given_a_refused_read_then_every_poll_yields_the_refusal_and_the_stream_does_not_end() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let mut stream = live_from(&store, Vec::new(), Start::Beginning);
 
     for _ in 0..3 {
@@ -153,7 +151,7 @@ fn given_a_refused_read_then_every_poll_yields_the_refusal_and_the_stream_does_n
 
 #[test]
 fn given_a_historical_read_then_it_ends_after_its_last_event_and_says_so() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -169,7 +167,7 @@ fn given_a_historical_read_then_it_ends_after_its_last_event_and_says_so() {
 
 #[test]
 fn given_a_historical_read_of_its_last_event_then_it_ends_and_says_so() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -211,7 +209,7 @@ async fn given_a_live_read_then_it_is_never_terminated_and_its_debug_names_its_p
 // events the filters accept, and the builder's error is returned unchanged.
 #[tokio::test]
 async fn given_filters_when_a_snapshot_is_built_then_it_holds_the_visible_events_they_accept() {
-    let store = MemoryStore::new();
+    let store = Store::new();
     for (id, aggregate_id) in [("a-1", "a"), ("b-1", "b"), ("a-2", "a")] {
         store
             .add_event_now(ordering(id, aggregate_id))
@@ -255,7 +253,7 @@ async fn given_filters_when_a_snapshot_is_built_then_it_holds_the_visible_events
 #[tokio::test]
 async fn given_a_snapshot_built_event_already_stored_when_appended_then_the_refusal_carries_its_sequence()
  {
-    let store = MemoryStore::new();
+    let store = Store::new();
     let stored = store
         .add_event(quote("rollup-1", "acme"))
         .await
@@ -280,10 +278,10 @@ async fn given_a_snapshot_built_event_already_stored_when_appended_then_the_refu
 
 /// A store on a clock two days before the system's, holding an event
 /// expired on that clock and one expired on the system's clock only.
-fn store_on_its_own_clock() -> MemoryStore<gotoes_testkit::ManualClock> {
+fn store_on_its_own_clock() -> Store<gotoes_testkit::ManualClock> {
     use gotoes::Clock;
     let clock = gotoes_testkit::ManualClock::default();
-    let store = MemoryStore::with_clock(clock.clone());
+    let store = Store::with_clock(clock.clone());
     let expiring = |id: &str, at| ordering(id, "a").with_erasure(gotoes::ErasureConfig::at(at));
     let hour = Duration::from_hours(1);
     store

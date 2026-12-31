@@ -10,8 +10,9 @@
 
 use gotoes::{Delivery, EventParams, EventStore, Filter, QueryOptions, QueryStart, Seq, Start};
 
+use crate::fixture_tests::Store;
 use crate::fixture_tests::{Now, live_from, next_ids, quote_received, started};
-use crate::{Error, MemoryStore, QueryStream};
+use crate::{Error, QueryStream};
 
 fn seq(value: i64) -> Seq {
     Seq::try_from(value).expect("a sequence")
@@ -19,7 +20,7 @@ fn seq(value: i64) -> Seq {
 
 /// Appends quotes from `carrier` with the ids `ids`, each on the
 /// delivery named for the carrier.
-fn append(store: &MemoryStore, carrier: &str, ids: &[&str]) {
+fn append(store: &Store, carrier: &str, ids: &[&str]) {
     for id in ids {
         let params = EventParams::new("delivery", carrier, quote_received(carrier, "12.50"))
             .with_namespace("quotes")

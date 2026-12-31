@@ -1,14 +1,11 @@
-//! Appending one event or a batch. Go: `memorystore/append.go`.
+//! Appending one event or a batch. Go: `memorystore/append.go`. The batch
+//! rules are `gotoes-localstore`'s [`accept_batch`].
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::convert::Infallible;
 
-use gotoes::{
-    BatchContext, Clock, ErasureConfig, Event, EventAlreadyExists, EventBatch, EventContent,
-    EventKey, EventMetadata, IdempotencyConflict, PreparedEvent, Seq, idempotency_conflict_reason,
-    patch_seq_ref_markers, seq_refs_as_written,
-};
-use serde_json::value::RawValue;
-use time::OffsetDateTime;
+use gotoes::{Clock, Event, EventBatch, EventKey, Seq};
+use gotoes_localstore::{StoredEvent, StoredKeys, accept_batch};
 
 use crate::store::{State, key_of};
 use crate::{Error, MemoryStore};
@@ -23,28 +20,6 @@ mod random_seq_ref_tests;
 mod seq_ref_tests;
 #[cfg(test)]
 mod tests;
-
-/// The owner of an event appended without one. Go: the literal `"default"`
-/// `appendBatchLocked` passes to `store.PrepareBatchEvent`.
-const DEFAULT_OWNER: &str = "default";
-
-/// An event as written: its schema type, and its data with each marker
-/// replaced by the batch position it names. Go: the `written` map's
-/// values.
-struct Written {
-    schema_type: String,
-    data: Vec<u8>,
-}
-
-/// A batch being appended: the events accepted so far. Go: the locals of
-/// `appendBatchLocked`.
-struct Batch<'s> {
-    state: &'s State,
-    now: OffsetDateTime,
-    seqs: Vec<Seq>,
-    accepted: Vec<Event>,
-    written: HashMap<EventKey, Written>,
-}
 
 impl<C: Clock> MemoryStore<C> {
     /// Appends `batch`, whole or not at all, and returns the sequences of
@@ -63,12 +38,9 @@ impl<C: Clock> MemoryStore<C> {
         let shared = self.shared();
         let mut state = shared.write();
         let now = shared.clock.now();
-        let mut accepting = Batch::new(&state, now);
-        let mut context = BatchContext::new(DEFAULT_OWNER, now, shared.markers.as_ref());
-        for (position, prepared) in batch.prepare(&mut context).enumerate() {
-            accepting.accept(prepared?, position)?;
-        }
-        let accepted = accepting.accepted;
+        let markers = shared.markers.as_ref();
+        let accepted =
+            accept_batch(batch, &*state, state.highest, now, markers).map_err(Error::from_local)?;
         let first = state.events.len();
         let seqs = commit(&mut state, accepted);
         shared
@@ -78,120 +50,18 @@ impl<C: Clock> MemoryStore<C> {
     }
 }
 
-impl<'s> Batch<'s> {
-    fn new(state: &'s State, now: OffsetDateTime) -> Self {
-        Self {
-            state,
-            now,
-            seqs: Vec::new(),
-            accepted: Vec::new(),
-            written: HashMap::new(),
-        }
-    }
+impl StoredKeys for State {
+    type Error = Infallible;
 
-    /// Accepts the event at `position`, or refuses it. Go: the body of
-    /// `appendBatchLocked`'s loop.
-    fn accept(&mut self, prepared: PreparedEvent, position: usize) -> Result<(), Error> {
-        let written = as_written(&prepared, position)?;
-        let patched =
-            patch_seq_ref_markers(prepared.data.as_bytes(), &prepared.markers, &self.seqs)
-                .map_err(|source| Error::SeqRef { position, source })?;
-        if let Some(stored) = self.stored(&prepared.key) {
-            return Err(duplicate(&prepared.schema_type, &patched, stored));
-        }
-        if let Some(earlier) = self.written.get(&prepared.key) {
-            return Err(duplicate(
-                &written.schema_type,
-                &written.data,
-                (earlier.content(), None),
-            ));
-        }
-        let (seq, event) = self.stored_event(&prepared, position, patched.into_owned())?;
-        self.written.insert(prepared.key, written);
-        self.seqs.push(seq);
-        self.accepted.push(event);
-        Ok(())
-    }
-
-    /// The event at `position` as stored, with `data`, its data with
-    /// sequence references patched, and its sequence, the next after the
-    /// store's highest. Go: `memoryEvent`.
-    fn stored_event(
-        &self,
-        prepared: &PreparedEvent,
-        position: usize,
-        data: Vec<u8>,
-    ) -> Result<(Seq, Event), Error> {
-        let seq = next_seq(self.state.highest, position)?;
-        let not_json = |detail: String| Error::PatchedData { position, detail };
-        let text = String::from_utf8(data).map_err(|error| not_json(error.to_string()))?;
-        let data = RawValue::from_string(text).map_err(|error| not_json(error.to_string()))?;
-        let mut metadata = EventMetadata::new(
-            seq,
-            prepared.key.clone(),
-            self.now,
-            prepared.schema_type.clone(),
-        )
-        .with_origin(prepared.origin.clone());
-        if let Some(expires_at) = prepared.erasure_expires_at {
-            metadata = metadata.with_erasure(ErasureConfig::at(expires_at));
-        }
-        Ok((seq, Event { metadata, data }))
-    }
-
-    /// The stored event with `key`: its content and its sequence.
-    fn stored(&self, key: &EventKey) -> Option<(EventContent<'s>, Option<Seq>)> {
-        let event = self
-            .state
-            .keys
-            .get(key)
-            .and_then(|seq| self.state.event(*seq))?;
-        let content = EventContent {
-            schema_type: &event.metadata.schema_type,
-            data: event.data.get().as_bytes(),
-        };
-        Some((content, Some(event.metadata.seq)))
-    }
-}
-
-impl Written {
-    fn content(&self) -> EventContent<'_> {
-        EventContent {
-            schema_type: &self.schema_type,
-            data: &self.data,
-        }
-    }
-}
-
-/// The sequence of the event at `position`, after `highest`.
-fn next_seq(highest: Option<Seq>, position: usize) -> Result<Seq, Error> {
-    let after = highest.map_or(0, Seq::get);
-    i64::try_from(position)
-        .ok()
-        .and_then(|position| after.checked_add(position)?.checked_add(1))
-        .and_then(|seq| Seq::try_from(seq).ok())
-        .ok_or(Error::SequencesExhausted)
-}
-
-/// `prepared` as written: each marker replaced by the batch position it
-/// names. Go: `store.SeqRefsAsWritten`.
-fn as_written(prepared: &PreparedEvent, position: usize) -> Result<Written, Error> {
-    let data = seq_refs_as_written(prepared.data.as_bytes(), &prepared.markers, position)
-        .map_err(|source| Error::SeqRef { position, source })?;
-    Ok(Written {
-        schema_type: prepared.schema_type.clone(),
-        data: data.into_owned(),
-    })
-}
-
-/// The refusal of a key held by `stored`, the content and sequence of the
-/// event that holds it. Go: `duplicateEventError`.
-fn duplicate(schema_type: &str, data: &[u8], stored: (EventContent<'_>, Option<Seq>)) -> Error {
-    let (stored, seq) = stored;
-    let prepared = EventContent { schema_type, data };
-    match idempotency_conflict_reason(prepared, stored) {
-        Some(reason) => Error::IdempotencyConflict(IdempotencyConflict::new(seq, reason)),
-        None => Error::EventAlreadyExists(EventAlreadyExists::new(seq)),
+    /// The stored event with `key`, lent: a read of memory, which cannot
+    /// fail.
+    fn stored(&self, key: &EventKey) -> Result<Option<StoredEvent<'_>>, Infallible> {
+        let stored = self.keys.get(key).and_then(|seq| self.event(*seq));
+        Ok(stored.map(|event| StoredEvent {
+            schema_type: Cow::Borrowed(event.metadata.schema_type.as_str()),
+            data: Cow::Borrowed(event.data.get().as_bytes()),
+            seq: Some(event.metadata.seq),
+        }))
     }
 }
 
