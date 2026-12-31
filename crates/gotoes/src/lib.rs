@@ -99,3 +99,7 @@ pub use store::{
     ConsistentSnapshotStore, EraserStore, EventStore, SnapshotError, expired_erasure, query_rules,
 };
 pub use stream_state::{StreamEvent, StreamPosition, StreamState};
+/// The monotonic time a [`Clock`] returns: `std::time::Instant` on native
+/// targets, and `web-time`'s instant, read from JavaScript's
+/// `performance.now()`, on wasm32-unknown-unknown (founder decision 95).
+pub use web_time::Instant;

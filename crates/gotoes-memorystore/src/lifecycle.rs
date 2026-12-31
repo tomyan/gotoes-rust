@@ -6,10 +6,9 @@
 
 use std::fmt;
 use std::sync::Weak;
-use std::time::Instant;
 
-use gotoes::Clock;
 use gotoes::expired_erasure::INTERVAL;
+use gotoes::{Clock, Instant};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 

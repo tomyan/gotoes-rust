@@ -7,9 +7,9 @@
 
 use std::fmt;
 use std::sync::Weak;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gotoes::Clock;
+use gotoes::{Clock, Instant};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 

@@ -8,9 +8,10 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use time::OffsetDateTime;
+use web_time::Instant;
 
 /// The time and the waits a store reads. Go: `timeprovider.Provider`.
 ///
@@ -44,6 +45,11 @@ pub trait Clock: Send + Sync {
 
     /// The monotonic time now: what a store measures a duration with,
     /// such as how long a problem has lasted.
+    ///
+    /// The type is [`Instant`](crate::Instant), which is
+    /// `std::time::Instant` on native targets; on wasm32-unknown-unknown,
+    /// where `std::time::Instant::now()` panics, it is read from
+    /// JavaScript's `performance.now()`.
     fn instant(&self) -> Instant;
 
     /// A future that is ready once `duration` has passed on this clock.
@@ -55,6 +61,16 @@ pub trait Clock: Send + Sync {
 ///
 /// [`sleep`](Clock::sleep) needs a Tokio runtime with its timer enabled,
 /// as `tokio::time::sleep` does.
+///
+/// On wasm32-unknown-unknown, [`now`](Clock::now) reads JavaScript's
+/// `Date` and [`instant`](Clock::instant) reads `performance.now()`. An
+/// application on that target gives its store a clock of its own.
+///
+/// # Panics
+///
+/// On wasm32-unknown-unknown, [`sleep`](Clock::sleep) panics, with a Tokio
+/// runtime or without one: `tokio::time::sleep` reads
+/// `std::time::Instant::now()`, which panics on that target.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SystemClock;
 

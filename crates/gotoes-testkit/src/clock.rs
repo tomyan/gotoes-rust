@@ -7,9 +7,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gotoes::Clock;
+use gotoes::{Clock, Instant};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -40,7 +40,7 @@ struct Pending {
 /// `timeprovider.Mock`.
 ///
 /// [`now`](Clock::now) is the start plus the time the clock has been
-/// moved, and [`instant`](Clock::instant) is the `Instant` at which the
+/// moved, and [`instant`](Clock::instant) is the [`Instant`] at which the
 /// clock was made plus that time, so both move together and only when the
 /// test moves them. A [`sleep`](Clock::sleep) ends when the clock is moved
 /// to its end. A clone is the same clock: it shares the time and the
