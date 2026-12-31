@@ -34,7 +34,8 @@ pub trait EraseExpired: Send + Sync + 'static {
     /// that `close` waits for a run in progress.
     fn lifecycle(&self) -> MutexGuard<'_, Lifecycle>;
 
-    /// One run of the store's erasure of the events expired at `now`.
+    /// One run of the store's erasure of the events erasable at `now`
+    /// ([`gotoes::EventMetadata::is_erasable`]).
     fn erase_expired(&self, now: OffsetDateTime);
 }
 
