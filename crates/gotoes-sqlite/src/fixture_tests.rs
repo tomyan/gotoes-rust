@@ -68,15 +68,6 @@ impl<C: Clock> SqliteStore<C> {
             .open_in_memory()
             .expect("an empty store in memory")
     }
-
-    /// An empty store in memory on `clock` that draws its markers from
-    /// `markers`: `MemoryStore::with_parts`.
-    pub(crate) fn with_parts(clock: C, markers: Arc<MarkerSource>) -> Self {
-        OpenOptions::new()
-            .clock(clock)
-            .open_in_memory_with(markers)
-            .expect("an empty store in memory")
-    }
 }
 
 /// Sets the store's counter, the highest sequence given, to `highest`.
@@ -207,7 +198,18 @@ pub(crate) fn stored_keys<C>(store: &Store<C>) -> usize {
 /// A store whose every marker is `marker`. Go: `NewWithSeqRefMarkers`
 /// with a fixed source.
 pub(crate) fn store_with_marker(marker: i64) -> Store {
-    Store::with_parts(SystemClock, Arc::new(move || Ok(marker)))
+    store_with_markers(move || Ok(marker))
+}
+
+/// An empty store in memory on the system clock that draws its markers
+/// from `markers`. Go: `NewWithSeqRefMarkers`.
+pub(crate) fn store_with_markers(
+    markers: impl Fn() -> Result<i64, gotoes::DrawMarkerError> + Send + Sync + 'static,
+) -> Store {
+    let markers: Arc<MarkerSource> = Arc::new(markers);
+    OpenOptions::new()
+        .open_in_memory_with(markers)
+        .expect("an empty store in memory")
 }
 
 /// The aggregate `owner`, `namespace`, `aggregate_type`, `aggregate_id`.

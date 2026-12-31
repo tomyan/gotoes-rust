@@ -6,8 +6,11 @@
 //! test files reach the store only through the crate's public items and
 //! the fixture interface below (`Store`, `empty_store`, `STORE_PREFIX`,
 //! `STORE_DEBUG`, `subscriber_count`, `hold_store_lock`, `set_highest`,
-//! `erase_expired`, `stored_ids`, `stored_keys`), never through a private
-//! name, so that each crate's private items are its own.
+//! `erase_expired`, `stored_ids`, `stored_keys`, `store_with_marker`,
+//! `store_with_markers`), never through a private name, so that each
+//! crate's private items are its own. `Store::new` and `Store::with_clock`
+//! are the memory store's public constructors; `gotoes-sqlite`'s fixture
+//! gives its store the same two.
 
 use std::future::Future;
 use std::pin::{Pin, pin};
@@ -160,7 +163,15 @@ pub(crate) fn stored_keys<C>(store: &MemoryStore<C>) -> usize {
 /// A store whose every marker is `marker`. Go: `NewWithSeqRefMarkers`
 /// with a fixed source.
 pub(crate) fn store_with_marker(marker: i64) -> MemoryStore {
-    MemoryStore::with_parts(SystemClock, Arc::new(move || Ok(marker)))
+    store_with_markers(move || Ok(marker))
+}
+
+/// A store on the system clock that draws its markers from `markers`. Go:
+/// `NewWithSeqRefMarkers`.
+pub(crate) fn store_with_markers(
+    markers: impl Fn() -> Result<i64, gotoes::DrawMarkerError> + Send + Sync + 'static,
+) -> MemoryStore {
+    MemoryStore::with_parts(SystemClock, Arc::new(markers))
 }
 
 /// The aggregate `owner`, `namespace`, `aggregate_type`, `aggregate_id`.

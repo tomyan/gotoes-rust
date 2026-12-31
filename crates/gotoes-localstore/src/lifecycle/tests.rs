@@ -27,14 +27,24 @@ struct Fake {
     clock: ManualClock,
     lifecycle: Arc<Mutex<Lifecycle>>,
     runs: Arc<Mutex<Vec<OffsetDateTime>>>,
+    /// How long each run takes on the clock, first run first; a run past
+    /// the list takes no time.
+    lasting: Mutex<Vec<Duration>>,
 }
 
 impl Fake {
     fn new(clock: &ManualClock) -> Arc<Self> {
+        Self::lasting(clock, Vec::new())
+    }
+
+    /// A store whose runs take `lasting` on the clock, first run first.
+    fn lasting(clock: &ManualClock, mut lasting: Vec<Duration>) -> Arc<Self> {
+        lasting.reverse();
         Arc::new(Self {
             clock: clock.clone(),
             lifecycle: Arc::default(),
             runs: Arc::default(),
+            lasting: Mutex::new(lasting),
         })
     }
 
@@ -64,6 +74,14 @@ impl EraseExpired for Fake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(now);
+        let lasting = self
+            .lasting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop();
+        if let Some(lasting) = lasting {
+            self.clock.advance(lasting);
+        }
     }
 }
 
@@ -84,7 +102,12 @@ async fn let_the_loop_run() {
     }
 }
 
-// Go: Lifecycle.LiveRefusal, before Start, while started and after Close.
+// Go: TestLifecycle_GivenANewLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsNotStarted
+// and TestLifecycle_GivenAClosedLifecycle_WhenAStreamIsTracked_ThenItIsRefusedAsClosedAndNotClosedByClose
+// (internal/store/lifecycle_test.go): Lifecycle.LiveRefusal, before Start,
+// while started and after Close. A refused stream is never registered
+// (each store's `live` asks before it registers), so Go's check that Close
+// does not close it has no Rust form.
 #[tokio::test]
 async fn given_each_phase_then_a_live_query_is_refused_unless_started() {
     let store = Fake::new(&ManualClock::default());
@@ -114,7 +137,9 @@ fn given_no_runtime_when_started_then_it_is_refused_and_the_lifecycle_is_new() {
     assert_eq!(store.lifecycle().phase, Phase::Started);
 }
 
-// Go's Start checks the state first (internal/store/lifecycle.go, Start):
+// Go: TestLifecycle_GivenAStartedLifecycle_WhenStartedAgain_ThenTheErrorNamesTheState
+// (internal/store/lifecycle_test.go), without Startable, which only the
+// PostgreSQL store calls. Go's Start checks the state first:
 // a second start, or a start after close, outside a runtime names the
 // state, not the missing runtime.
 #[test]
@@ -186,6 +211,27 @@ async fn given_the_first_run_wakes_half_an_interval_late_then_the_next_wait_ends
 
     assert_eq!(store.runs().len(), 1);
     assert_eq!(clock.requested_sleeps(), [INTERVAL, INTERVAL / 2]);
+    store.lifecycle().close();
+}
+
+// Go's time.Ticker drops the ticks a slow receiver misses: after a run
+// that lasts three and a half intervals, one run follows at once, and the
+// wait after it ends at the next whole interval.
+#[tokio::test]
+async fn given_a_run_lasting_past_whole_intervals_then_one_run_follows_at_once() {
+    let clock = ManualClock::default();
+    let store = Fake::lasting(&clock, vec![INTERVAL * 3 + INTERVAL / 2]);
+    start(&store).expect("started");
+    let_the_loop_run().await;
+
+    clock.advance(INTERVAL);
+    let_the_loop_run().await;
+
+    assert_eq!(store.runs().len(), 2);
+    assert_eq!(
+        clock.requested_sleeps(),
+        [INTERVAL, Duration::ZERO, INTERVAL / 2]
+    );
     store.lifecycle().close();
 }
 
