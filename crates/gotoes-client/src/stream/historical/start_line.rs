@@ -6,11 +6,12 @@ use gotoes::Seq;
 use gotoes_protocol::MAX_SEQUENCE;
 use serde_json::value::RawValue;
 
-use super::super::Started;
-use super::super::resend::Asked;
-use super::super::window::{Fields, field, integer, object, read_from_time, read_window};
 use super::line::malformed;
 use crate::Error;
+use crate::stream::Started;
+use crate::stream::fields::{Fields, field, object, sequence};
+use crate::stream::resend::Asked;
+use crate::stream::window::{read_from_time, read_window};
 
 /// The start that the line `line` gives a response to a request that
 /// asked `asked`: `{"start":{"after":A}}`, with `"window":W` when the
@@ -56,16 +57,12 @@ pub(super) fn read_start(line: &[u8], asked: Asked) -> Result<Started, Error> {
 fn read_after(fields: &Fields, line: &[u8]) -> Result<Option<i64>, Error> {
     match fields.get("after").map(|after| (after.get(), after)) {
         Some(("null", _)) => Ok(None),
-        Some((_, after)) => integer(after)
-            .and_then(|after| i64::try_from(after).ok())
-            .filter(|after| *after <= MAX_SEQUENCE)
-            .map(Some)
-            .ok_or_else(|| {
-                let problem = format!(
-                    "a start line whose after is not null or an integer from 0 to {MAX_SEQUENCE}"
-                );
-                malformed(problem, line)
-            }),
+        Some((_, after)) => sequence(after).map(Some).ok_or_else(|| {
+            let problem = format!(
+                "a start line whose after is not null or an integer from 0 to {MAX_SEQUENCE}"
+            );
+            malformed(problem, line)
+        }),
         None => Err(malformed("a start line without after", line)),
     }
 }

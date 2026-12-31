@@ -6,7 +6,6 @@
 //! client does not resume (`PROTOCOL.md` section 6 makes a cut-off an
 //! error), so no Go test is ported here.
 
-use std::num::NonZeroU32;
 use std::time::Duration;
 
 use futures_core::FusedStream;
@@ -15,75 +14,18 @@ use gotoes_client::{Error, QueryStream, Settings};
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::query::{line, start_line};
+use crate::historical_support::{
+    NDJSON, count, done, event, line, query, read, response, sent_options, start_line,
+};
 use crate::seq;
-use crate::support::{Piece, Server, Step, Within, event_object, next_item};
-
-pub(crate) const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
-
-pub(crate) fn count(value: u32) -> NonZeroU32 {
-    NonZeroU32::new(value).expect("a test's count is 1 or more")
-}
-
-pub(crate) fn event(seq: i64) -> Piece {
-    line(&format!(r#"{{"event":{}}}"#, event_object(seq)))
-}
-
-pub(crate) fn done() -> Piece {
-    line(r#"{"done":true}"#)
-}
-
-/// A response of these events, then the end when `ends`, or cut off.
-pub(crate) fn response(seqs: &[i64], ends: bool) -> Step {
-    let mut pieces: Vec<Piece> = std::iter::once(start_line())
-        .chain(seqs.iter().map(|seq| event(*seq)))
-        .collect();
-    if ends {
-        pieces.push(done());
-    }
-    Step::Stream(vec![NDJSON], pieces)
-}
-
-pub(crate) async fn open(
-    server: &Server,
-    filters: Vec<Filter>,
-    options: QueryOptions,
-) -> QueryStream {
-    server
-        .client()
-        .query_events(filters, options)
-        .within()
-        .await
-}
-
-/// Every event `stream` yields, to its end; or the first error.
-pub(crate) async fn read(stream: &mut QueryStream) -> Result<Vec<i64>, Error> {
-    let mut seqs = Vec::new();
-    while let Some(item) = next_item(stream).await {
-        seqs.push(item?.event.metadata.seq.get());
-    }
-    assert!(stream.is_terminated());
-    Ok(seqs)
-}
-
-/// The options of each request the server received.
-pub(crate) fn sent_options(server: &Server) -> Vec<Value> {
-    server
-        .received()
-        .iter()
-        .map(|received| {
-            let body: Value = serde_json::from_slice(&received.body).expect("JSON");
-            body["options"].clone()
-        })
-        .collect()
-}
+use crate::support::{Piece, Server, Step, Within, next_item};
 
 #[tokio::test(start_paused = true)]
 async fn given_a_response_cut_off_then_the_query_resumes_after_the_last_event() {
     let server = Server::start(vec![response(&[1, 2], false), response(&[3, 4], true)]).await;
     let filter = Filter::default().with_namespace("quotes");
     let options = QueryOptions::default().with_to_seq(seq(9));
-    let mut stream = open(&server, vec![filter], options).await;
+    let mut stream = query(&server, vec![filter], options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2, 3, 4]);
     let received = server.received();
     assert_eq!(
@@ -108,7 +50,7 @@ async fn given_a_limit_when_cut_off_then_the_resume_asks_for_what_remains() {
     ])
     .await;
     let options = QueryOptions::default().with_limit(count(5));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2, 3, 4, 5]);
     assert_eq!(
         sent_options(&server),
@@ -127,7 +69,7 @@ async fn given_a_historical_read_when_resumed_then_from_primary_and_at_least_are
         .with_from_primary(true)
         .with_at_least(seq(2));
     let options = QueryOptions::default().with_delivery(Delivery::Historical(read_from));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     let expected = json!({"since_sequence": 1, "from_primary": true, "at_least_sequence": 2});
     assert_eq!(sent_options(&server)[1], expected);
@@ -140,7 +82,7 @@ async fn given_a_5xx_then_the_query_is_sent_again() {
         response(&[1], true),
     ])
     .await;
-    let mut stream = open(&server, Vec::new(), QueryOptions::default()).await;
+    let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1]);
     assert_eq!(server.received().len(), 2);
 }
@@ -179,7 +121,7 @@ async fn given_a_4xx_after_a_cut_off_then_it_is_the_streams_error() {
         response(&[2], true),
     ])
     .await;
-    let mut stream = open(&server, Vec::new(), QueryOptions::default()).await;
+    let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     let first = next_item(&mut stream)
         .await
         .expect("an item")
@@ -286,7 +228,7 @@ async fn given_each_resume_yields_an_event_then_the_waits_and_the_deadline_start
 async fn given_a_cut_off_after_the_last_event_of_a_limit_then_the_stream_ends() {
     let server = Server::start(vec![response(&[1, 2], false)]).await;
     let options = QueryOptions::default().with_limit(count(2));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     assert_eq!(server.received().len(), 1);
 }
@@ -299,7 +241,7 @@ async fn given_a_cut_off_after_the_last_event_of_a_limit_then_the_stream_ends() 
 async fn given_a_limit_reached_then_the_stream_ends_without_reading_further() {
     let server = Server::start(vec![response(&[1, 2], true)]).await;
     let options = QueryOptions::default().with_limit(count(2));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     assert_eq!(server.received().len(), 1);
     let error_after = Server::start(vec![Step::Stream(
@@ -312,7 +254,7 @@ async fn given_a_limit_reached_then_the_stream_ends_without_reading_further() {
     )])
     .await;
     let options = QueryOptions::default().with_limit(count(1));
-    let mut stream = open(&error_after, Vec::new(), options).await;
+    let mut stream = query(&error_after, Vec::new(), options).await;
     assert!(next_item(&mut stream).await.expect("an item").is_ok());
     assert!(
         next_item(&mut stream).await.is_none(),
@@ -323,7 +265,7 @@ async fn given_a_limit_reached_then_the_stream_ends_without_reading_further() {
         vec![start_line(), event(1), Piece::Hold],
     )])
     .await;
-    let mut stream = open(&held, Vec::new(), options_of_limit(1)).await;
+    let mut stream = query(&held, Vec::new(), options_of_limit(1)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1]);
 }
 
@@ -334,7 +276,7 @@ fn options_of_limit(limit: u32) -> QueryOptions {
 #[tokio::test(start_paused = true)]
 async fn given_a_resumed_response_that_repeats_an_event_then_it_is_a_response_error() {
     let server = Server::start(vec![response(&[1, 2], false), response(&[2, 3], true)]).await;
-    let mut stream = open(&server, Vec::new(), QueryOptions::default()).await;
+    let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     for expected in [1, 2] {
         let item = next_item(&mut stream)
             .await

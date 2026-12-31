@@ -5,7 +5,8 @@ use std::num::NonZeroU32;
 
 use serde_json::value::RawValue;
 
-use super::{integer, read_window};
+use super::read_window;
+use crate::stream::fields::integer;
 
 fn raw(text: &str) -> Box<RawValue> {
     RawValue::from_string(text.to_owned()).expect("JSON")

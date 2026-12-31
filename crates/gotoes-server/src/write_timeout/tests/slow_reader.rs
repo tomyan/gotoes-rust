@@ -6,18 +6,17 @@
 //! frames before it stops polling the body (`TIDY.md`, "2026-12-07, slice
 //! C3", item 10).
 
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+use std::task::Poll;
 use std::time::Duration;
 
-use futures_core::Stream;
 use gotoes::{
     Event, EventBatch, EventParams, EventStore, Filter, Health, HealthReporter, Payload,
     QueryOptions, Seq, StreamEvent, StreamState,
 };
 use gotoes_memorystore::Error;
+use gotoes_testkit::ScriptedStream;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 
@@ -42,44 +41,33 @@ struct Pulled {
     dropped: Arc<AtomicUsize>,
 }
 
-struct PulledStream {
-    next: usize,
-    pulled: Arc<AtomicUsize>,
-    dropped: Arc<AtomicUsize>,
-}
+/// Counts a stream's drop: the closure of a [`Pulled`] store's stream owns
+/// it, and dropping the stream drops the closure.
+struct CountsDrop(Arc<AtomicUsize>);
 
-/// A live stream from the first event.
-impl gotoes::QueryStart for PulledStream {
-    type Error = Error;
-
-    async fn start_after(&mut self) -> Result<Option<gotoes::Seq>, Error> {
-        Ok(None)
-    }
-
-    async fn window(&mut self) -> Result<Option<gotoes::StartWindow>, Error> {
-        Ok(None)
-    }
-
-    async fn start_time(&mut self) -> Result<Option<time::OffsetDateTime>, Error> {
-        Ok(None)
+impl Drop for CountsDrop {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
     }
 }
 
-impl Stream for PulledStream {
-    type Item = Result<StreamEvent, Error>;
-
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let this = self.get_mut();
-        if this.next == EVENTS {
+/// A live stream from the first event, of [`EVENTS`] large events, each
+/// counted as it is read; then `Pending`.
+fn pulled_stream(pulled: Arc<AtomicUsize>, dropped: Arc<AtomicUsize>) -> ScriptedStream<Error> {
+    let dropped = CountsDrop(dropped);
+    let mut next = 0;
+    ScriptedStream::polled_by(move |_| {
+        let _counts = &dropped;
+        if next == EVENTS {
             return Poll::Pending;
         }
-        this.next += 1;
-        this.pulled.fetch_add(1, Ordering::SeqCst);
+        next += 1;
+        pulled.fetch_add(1, Ordering::SeqCst);
         let text = format!(
             r#"{{"metadata": {{"seq": {}, "id": "q", "owner": "north", "created": "2026-12-07T09:00:00Z",
                 "schema_type": "quote_received_v1", "aggregate_type": "delivery", "aggregate_id": "d",
                 "namespace": "quotes", "origin": {{"actor": ""}}}}, "data": {{"notes": "{}"}}}}"#,
-            this.next,
+            next,
             "q".repeat(DATA_BYTES)
         );
         let event: Event = serde_json::from_str(&text).expect("an event");
@@ -87,18 +75,12 @@ impl Stream for PulledStream {
             event,
             state: StreamState::default(),
         })))
-    }
-}
-
-impl Drop for PulledStream {
-    fn drop(&mut self) {
-        self.dropped.fetch_add(1, Ordering::SeqCst);
-    }
+    })
 }
 
 impl EventStore for Pulled {
     type Error = Error;
-    type EventStream = PulledStream;
+    type EventStream = ScriptedStream<Error>;
 
     async fn add_event<P: Payload + Send + 'static>(
         &self,
@@ -111,12 +93,8 @@ impl EventStore for Pulled {
         Err(Error::StoreNotStarted)
     }
 
-    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> PulledStream {
-        PulledStream {
-            next: 0,
-            pulled: Arc::clone(&self.pulled),
-            dropped: Arc::clone(&self.dropped),
-        }
+    async fn query_events(&self, _: Vec<Filter>, _: QueryOptions) -> ScriptedStream<Error> {
+        pulled_stream(Arc::clone(&self.pulled), Arc::clone(&self.dropped))
     }
 
     async fn event_by_seq(&self, _: Seq) -> Result<Event, Error> {

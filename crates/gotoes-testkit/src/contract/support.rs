@@ -16,6 +16,10 @@ use serde::Serialize;
 
 use crate::{StoreFactory, next_within};
 
+mod values;
+
+pub(crate) use values::{case, count};
+
 /// How long a read that must deliver may take. Go's `deliveryDeadline`
 /// (`internal/testutil/stream_ordering_contract.go`): chosen, not
 /// measured; a local delivery takes milliseconds.
@@ -201,6 +205,28 @@ pub(crate) async fn nothing_more<S: EventStore>(events: &mut Events<S>, reason: 
     if let Ok(item) = tokio::time::timeout(WINDOW, read).await {
         let item = item.map(|item| item.map(|item| item.event.metadata.id));
         panic!("{reason}: the stream yielded {item:?}");
+    }
+}
+
+/// Fails when any of `streams` yields anything within one [`WINDOW`]:
+/// [`nothing_more`] for each of them at once, so that their windows run
+/// together and not one after another. `reasons` names each stream's
+/// failure, in the same order.
+pub(crate) async fn nothing_more_from_any<S: EventStore, const N: usize>(
+    mut streams: [&mut Events<S>; N],
+    reasons: [&str; N],
+) {
+    let read = poll_fn(|context| {
+        for (index, events) in streams.iter_mut().enumerate() {
+            if let Poll::Ready(item) = events.as_mut().poll_next(context) {
+                return Poll::Ready((index, item));
+            }
+        }
+        Poll::Pending
+    });
+    if let Ok((index, item)) = tokio::time::timeout(WINDOW, read).await {
+        let item = item.map(|item| item.map(|item| item.event.metadata.id));
+        panic!("{}: the stream yielded {item:?}", reasons[index]);
     }
 }
 

@@ -3,6 +3,7 @@
 
 mod body;
 mod connection;
+mod fields;
 mod frame;
 mod historical;
 mod lines;
@@ -13,8 +14,6 @@ mod resend;
 mod window;
 
 use std::collections::VecDeque;
-
-pub(crate) use query_start::Started;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -27,15 +26,12 @@ use crate::query::{Route, route};
 use crate::{Client, Error, RetryStrategy, UnsupportedQuery, UnsupportedReason};
 use historical::Historical;
 use live::Live;
+use query_start::Started;
 use reader::Reader;
 use resend::Resend;
 
 /// An item of a stream.
 type Item = Result<StreamEvent, Error>;
-
-/// Where a stream starts and its window, or why the stream has no start to
-/// report.
-type StartAfter = Result<Started, Error>;
 
 /// The future of one item, which hands back the reader.
 type Step = Pin<Box<dyn Future<Output = (Option<Item>, Reader)> + Send>>;
@@ -138,7 +134,7 @@ pub struct QueryStream {
     state: State,
     reads: &'static str,
     /// Where the stream starts and its window, fixed when it opened.
-    start: StartAfter,
+    start: Result<Started, Error>,
 }
 
 impl QueryStream {
@@ -164,7 +160,7 @@ impl QueryStream {
         Self::new(Reader::Read(events), Err(snapshot_start()))
     }
 
-    fn new(reader: Reader, start: StartAfter) -> Self {
+    fn new(reader: Reader, start: Result<Started, Error>) -> Self {
         Self {
             reads: reader.reads(),
             state: State::Idle(reader),

@@ -11,7 +11,7 @@ use gotoes_client::{Error, Settings};
 use http::StatusCode;
 use tokio::time::Instant;
 
-use crate::live::{
+use crate::live_support::{
     connection, event, gaps, last_event_ids, open, read_to_end, read_to_error, send, start,
     stream_end,
 };
@@ -151,7 +151,7 @@ async fn given_an_error_response_not_5xx_whose_body_is_not_read_then_it_is_not_m
     .await;
     let client = short_reading(&server);
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     let error = read_to_error(&mut stream, &[1]).await;
@@ -161,7 +161,7 @@ async fn given_an_error_response_not_5xx_whose_body_is_not_read_then_it_is_not_m
     let server = Server::start(vec![Step::Reply(StatusCode::FORBIDDEN, LONG_FORBIDDEN)]).await;
     let client = short_reading(&server);
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     let error = read_to_error(&mut stream, &[]).await;
@@ -194,7 +194,7 @@ async fn given_a_5xx_whose_body_is_not_read_then_it_is_made_again() {
     .await;
     let client = short_reading(&server);
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     assert_eq!(read_to_end(&mut stream).await, [1, 2]);
@@ -207,7 +207,7 @@ async fn given_a_5xx_whose_body_is_not_read_then_it_is_made_again() {
     .await;
     let client = short_reading(&server);
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     assert_eq!(read_to_end(&mut stream).await, [1]);
@@ -231,7 +231,7 @@ async fn given_an_error_response_whose_body_stops_partway_then_it_is_a_timeout_o
             .with_retry_deadline(Duration::ZERO);
         let client = server.client().with_settings(settings);
         let mut stream = client
-            .query_events(Vec::new(), crate::live::live())
+            .query_events(Vec::new(), crate::live_support::live())
             .within()
             .await;
         let returned = Instant::now();
@@ -275,7 +275,7 @@ async fn given_no_server_until_later_then_the_live_stream_opens_once_it_listens(
     });
 
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     assert_eq!(read_to_end(&mut stream).await, [1, 2]);
@@ -294,7 +294,7 @@ async fn given_a_server_that_restarts_then_the_live_stream_reconnects_once_it_li
     let first = port.serve(vec![connection(vec![start(0), event(1), Piece::Hold])]);
     let client = first.client();
     let mut stream = client
-        .query_events(Vec::new(), crate::live::live())
+        .query_events(Vec::new(), crate::live_support::live())
         .within()
         .await;
     let item = next_item(&mut stream)

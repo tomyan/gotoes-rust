@@ -66,19 +66,8 @@ impl<C: Clock + 'static> MemoryStore<C> {
             return Ok((Vec::new(), started));
         }
         refuse_uncommitted(&state, options)?;
-        let selection = Selection::new(filters, options, now, newest_first(&state))
-            .map_err(Error::NotSupported)?;
-        let Ok(resolved) = ResolvedStart::new(
-            &selection,
-            state.highest,
-            now,
-            newest_first::<Infallible>(&state),
-        );
-        let started = Started {
-            after: resolved.start_after(),
-            window: resolved.window(),
-            time: time_of(&options.start),
-        };
+        let (selection, resolved) = resolve(&state, filters, options, now)?;
+        let started = Started::of(&resolved, &options.start);
         let events = resolved.into_latest().map_or_else(
             || selected(&state, &selection, options, now),
             |latest| latest.into_iter().cloned().collect(),
@@ -126,13 +115,25 @@ fn expired(event: &Event, now: OffsetDateTime) -> bool {
     event.metadata.is_expired(now)
 }
 
-/// The time a resolved start starts from: a `Time` start's, which an
-/// `Interval` start has become; `None` for any other start.
-pub(crate) const fn time_of(start: &Start) -> Option<OffsetDateTime> {
-    match start {
-        Start::Time(time) => Some(*time),
-        _ => None,
-    }
+/// What a query of `filters` and `options` selects from `state` at `now`,
+/// and where it starts: the rules of `gotoes::query_rules`, applied once
+/// for a historical read and a live stream alike. [`Error::NotSupported`]
+/// for a start the selection refuses.
+pub(crate) fn resolve<'a>(
+    state: &'a State,
+    filters: Vec<Filter>,
+    options: &QueryOptions,
+    now: OffsetDateTime,
+) -> Result<(Selection, ResolvedStart<&'a Event>), Error> {
+    let selection =
+        Selection::new(filters, options, now, newest_first(state)).map_err(Error::NotSupported)?;
+    let Ok(resolved) = ResolvedStart::new(
+        &selection,
+        state.highest,
+        now,
+        newest_first::<Infallible>(state),
+    );
+    Ok((selection, resolved))
 }
 
 /// [`Error::SequenceNotCommitted`] when the read's target is above the

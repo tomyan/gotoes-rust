@@ -16,7 +16,9 @@ use crate::ordered_reader::Selection;
 pub(crate) mod tests;
 
 /// True when `selection` selects the row of `metadata`, with expiry judged
-/// at `now`, which stands for the server's `NOW()`. Go: `matchesQuery`.
+/// at `now`, which stands for the server's `NOW()`: a row whose erasure time
+/// is at or before `now` is expired ([`EventMetadata::is_expired`], Go's
+/// `expiredAt`). Go: `matchesQuery`.
 pub(crate) fn matches_query(
     metadata: &EventMetadata,
     selection: &Selection,
@@ -24,7 +26,7 @@ pub(crate) fn matches_query(
 ) -> bool {
     matches_selection(metadata, selection)
         && matches_range(metadata, selection)
-        && !expired_at(metadata, now)
+        && !metadata.is_expired(now)
         && !is_internal_row(metadata)
 }
 
@@ -57,14 +59,4 @@ fn matches_range(metadata: &EventMetadata, selection: &Selection) -> bool {
         Start::Time(from) => metadata.created >= from,
         _ => true,
     }
-}
-
-/// True when the row's erasure time is at or before `now`. Go:
-/// `expiredAt`.
-fn expired_at(metadata: &EventMetadata, now: OffsetDateTime) -> bool {
-    metadata
-        .erasure
-        .as_ref()
-        .and_then(|erasure| erasure.expires_at)
-        .is_some_and(|expires_at| expires_at <= now)
 }

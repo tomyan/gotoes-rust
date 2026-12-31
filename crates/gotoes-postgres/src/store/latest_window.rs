@@ -19,7 +19,7 @@ impl<S: ConnectionSource, C: Clock> Store<S, C> {
     /// The position before the first event of a `LatestN` read's selection,
     /// 0 when nothing matches, and the window of the oldest `limit` of
     /// those events. Go: `startBeforeLatestN`.
-    pub(crate) async fn start_before_latest_n(
+    pub(crate) async fn latest_n_window(
         &self,
         query: &ReadQuery<'_>,
         limit: Option<NonZeroU32>,

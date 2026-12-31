@@ -1,6 +1,10 @@
 //! Every suite of the kit, run on the memory store through the kit's
 //! public items, as a store crate runs them: the proof that the suites
-//! pass on a store that keeps Go's contracts.
+//! pass on a store that keeps Go's contracts. The latest schema type
+//! suite is the one left out: the kit's fault test
+//! `latest_schema_type_keeps_the_memory_store` runs it on the memory store
+//! with no fault, and `gotoes-memorystore`'s contract tests run it through
+//! the public items (factoring finding 173 b).
 
 use gotoes_memorystore::{MemoryStore, StartError};
 use gotoes_testkit::{LifecycleFactory, ManualClock, NowStart, StoreFactory};
@@ -54,11 +58,6 @@ async fn the_memory_store_keeps_the_query_start_contract() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_memory_store_keeps_the_start_position_contract() {
     gotoes_testkit::assert_start_position(&Memory).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_memory_store_keeps_the_latest_schema_type_contract() {
-    gotoes_testkit::assert_latest_schema_type(&Memory).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

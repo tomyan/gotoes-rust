@@ -12,7 +12,7 @@ use gotoes_client::{Error, UnsupportedReason};
 use serde_json::{Value, json};
 use time::macros::datetime;
 
-use crate::query::{answering, answering_lines, line, query};
+use crate::historical_support::{answering, answering_lines, line, query};
 use crate::seq;
 use crate::support::next_item;
 

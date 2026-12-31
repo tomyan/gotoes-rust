@@ -73,6 +73,7 @@ WindowEnd
 ZeroBackoff
 check_reserved_key
 equal_json
+expired_erasure
 find_seq_ref_markers
 idempotency_conflict_reason
 matches_filters

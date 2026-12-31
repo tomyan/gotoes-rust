@@ -1,11 +1,11 @@
 //! One response of a historical query, read line by line.
 
-use super::super::Started;
-use super::super::body::{Body, Chunk};
-use super::super::lines::{Lines, Next};
-use super::super::resend::Asked;
 use super::{Interrupted, line, start_line, too_long};
 use crate::Error;
+use crate::stream::Started;
+use crate::stream::body::{Body, Chunk};
+use crate::stream::lines::{Lines, Next};
+use crate::stream::resend::Asked;
 
 /// One response being read.
 #[derive(Debug)]

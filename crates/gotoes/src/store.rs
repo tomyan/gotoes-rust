@@ -14,6 +14,7 @@
 //! and some are generic over the payload type. Code that takes a store is
 //! generic over it.
 
+pub mod expired_erasure;
 pub mod query_rules;
 mod snapshot_error;
 
@@ -71,8 +72,8 @@ pub trait EventStore: Send + Sync {
     /// with its state, or an error, for each item, and `None` once the
     /// stream has ended (Go's `StreamState.Done`). As in Go, an error does
     /// not end the stream. Dropping it releases what it holds (Go's
-    /// `Close`). It does not borrow the store. A live query's stream
-    /// reports where it starts ([`QueryStart`]).
+    /// `Close`). It does not borrow the store. Every query's stream
+    /// reports where it starts and its window ([`QueryStart`]).
     type EventStream: Stream<Item = Result<StreamEvent, Self::Error>>
         + QueryStart<Error = Self::Error>
         + Send

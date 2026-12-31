@@ -3,15 +3,14 @@
 //! so that the memory store, the PostgreSQL store and the client against
 //! the server on each run them. Go has no such option; each case is new.
 
-use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{Delivery, EventParams, EventStore, QueryOptions, Start};
 use time::macros::datetime;
 
 use super::support::{
-    Boundary, DEADLINE, Events, append, caught_up, contract_event, named, next_ids, open, read_ids,
-    same_ids, tail,
+    Boundary, DEADLINE, Events, append, caught_up, contract_event, count, named, next_ids, open,
+    read_ids, same_ids, tail,
 };
 use crate::{ManualClock, StoreFactory, next_within, seq};
 
@@ -27,11 +26,6 @@ pub(super) async fn limit<F: StoreFactory>(factory: &F) {
     with_an_upper_bound(factory).await;
     live_from_the_beginning(factory).await;
     live_from_now(factory).await;
-}
-
-/// The limit `value`, which the case knows is 1 or more.
-fn count(value: u32) -> NonZeroU32 {
-    NonZeroU32::new(value).unwrap_or(NonZeroU32::MIN)
 }
 
 /// A new store from `factory` holding the tail events `t1` to `t5`,

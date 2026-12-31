@@ -9,10 +9,12 @@ use gotoes::{Seq, StartWindow};
 use serde_json::value::RawValue;
 use time::OffsetDateTime;
 
-use super::super::Started;
-use super::super::window::{field, object, read_from_time, read_window};
-use super::{Live, Reader, StartAfter, Step};
+use super::{Live, Reader, Step};
+use crate::Error;
 use crate::reconnect_waits::FIRST_WAIT;
+use crate::stream::Started;
+use crate::stream::fields::{field, object};
+use crate::stream::window::{read_from_time, read_window};
 
 /// What the first start frame's data gives: its window and its
 /// `from_time`.
@@ -30,7 +32,7 @@ pub(super) enum FirstStart {
 
 impl Live {
     /// The reader of the opened stream, and where it starts.
-    pub(super) fn opened(self) -> (Reader, StartAfter) {
+    pub(super) fn opened(self) -> (Reader, Result<Started, Error>) {
         let start = self.start();
         (Reader::Live(Box::new(self)), start)
     }
@@ -42,7 +44,7 @@ impl Live {
     /// them (founder decision 83), so the last arm is reached by no
     /// response; it keeps the start an error whenever no start frame was
     /// read.
-    fn start(&self) -> StartAfter {
+    fn start(&self) -> Result<Started, Error> {
         match (self.start, &self.pending) {
             (FirstStart::Read(id, window, time), _) => Ok(Started {
                 after: id.and_then(|id| Seq::try_from(id).ok()),

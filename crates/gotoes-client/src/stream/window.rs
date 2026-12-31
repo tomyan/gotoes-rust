@@ -2,45 +2,17 @@
 //! (`PROTOCOL.md` section 6) and a live stream's start frame (section 7)
 //! carry it, read and checked (`MAPPING.md`, slice Q2).
 
-use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use gotoes::{ErasureConfig, Seq, StartWindow, WindowEnd};
+use gotoes::{Seq, StartWindow, WindowEnd};
 use gotoes_protocol::MAX_SEQUENCE;
 use serde_json::value::RawValue;
 
+use super::fields::{Fields, field, integer, object, sequence, time};
 use super::resend::Asked;
 
 #[cfg(test)]
 mod tests;
-
-/// The fields of a JSON object, read as section 2 reads a response: a
-/// field written twice is its last value.
-pub(super) type Fields = HashMap<String, Box<RawValue>>;
-
-/// The fields of `raw`, when it is a JSON object.
-pub(super) fn object(raw: &RawValue) -> Option<Fields> {
-    serde_json::from_str(raw.get()).ok()
-}
-
-/// The field `name` of `fields`, `None` when it is absent or null.
-pub(super) fn field<'a>(fields: &'a Fields, name: &str) -> Option<&'a RawValue> {
-    fields
-        .get(name)
-        .map(AsRef::as_ref)
-        .filter(|value| value.get() != "null")
-}
-
-/// `raw` as an integer of section 2: digits only, with no fraction,
-/// exponent or sign.
-pub(super) fn integer(raw: &RawValue) -> Option<u64> {
-    let text = raw.get();
-    // An empty text has only digits and does not parse.
-    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
 
 /// The window `raw` holds, of a request whose `latest_n` is `latest_n` and
 /// whose `limit` is `limit`; or what is wrong with it, in the words of a
@@ -60,7 +32,7 @@ pub(super) fn read_window(
         .and_then(integer)
         .and_then(|count| u32::try_from(count).ok())
         .ok_or("a window whose count is not an integer from 0 to 2^32 - 1")?;
-    let most = limit.map_or(latest_n, |limit| limit.min(latest_n));
+    let most = smaller_of(latest_n, limit);
     if count > most.get() {
         return Err(format!(
             "a window of {count} events, above the {most} the query asks for"
@@ -108,9 +80,7 @@ fn check_ends(count: NonZeroU32, first: WindowEnd, last: WindowEnd) -> Result<()
 fn end(raw: &RawValue, name: &str) -> Result<WindowEnd, String> {
     let fields = object(raw).ok_or_else(|| format!("a window whose {name} is not an object"))?;
     let seq = field(&fields, "seq")
-        .and_then(integer)
-        .and_then(|seq| i64::try_from(seq).ok())
-        .filter(|seq| *seq <= MAX_SEQUENCE)
+        .and_then(sequence)
         .and_then(|seq| Seq::try_from(seq).ok())
         .ok_or_else(|| {
             format!("a window whose {name}.seq is not an integer from 1 to {MAX_SEQUENCE}")
@@ -119,19 +89,6 @@ fn end(raw: &RawValue, name: &str) -> Result<WindowEnd, String> {
         .and_then(time)
         .ok_or_else(|| format!("a window whose {name}.created is not an RFC 3339 time"))?;
     Ok(WindowEnd { seq, created })
-}
-
-/// `raw` as a time, read by the rules of the `gotoes` crate (`MAPPING.md`,
-/// "times in JSON"), which are private to it: through [`ErasureConfig`],
-/// its one public type that reads a single time.
-fn time(raw: &RawValue) -> Option<time::OffsetDateTime> {
-    if !raw.get().starts_with('"') {
-        return None;
-    }
-    let object = format!(r#"{{"expires_at":{}}}"#, raw.get());
-    serde_json::from_str::<ErasureConfig>(&object)
-        .ok()?
-        .expires_at
 }
 
 /// The `from_time` of a start line's or start frame's `fields`, of a
@@ -150,4 +107,10 @@ pub(super) fn read_from_time(
         .and_then(time)
         .map(Some)
         .ok_or("the first start of a query from a time without a from_time that is a time")
+}
+
+/// The most events a query of the latest `latest_n` with `limit` gives:
+/// the smaller of the two.
+pub(super) fn smaller_of(latest_n: NonZeroU32, limit: Option<NonZeroU32>) -> NonZeroU32 {
+    limit.map_or(latest_n, |limit| limit.min(latest_n))
 }

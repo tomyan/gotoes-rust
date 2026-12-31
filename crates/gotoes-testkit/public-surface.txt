@@ -158,6 +158,7 @@ src/lib.rs: pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 src/lib.rs: pub use forwarding::{Call, ForwardedStream, ForwardingStore, Method};
 src/lib.rs: pub use helpers::{assert_value_type, seq};
 src/lib.rs: pub use next_within::{NextWithin, next_within};
+src/lib.rs: pub use scripted::ScriptedStream;
 src/next_within.rs: #[track_caller]
 src/next_within.rs: pub fn next_within<S>(stream: &mut S, within: Duration) -> NextWithin<'_, S>
 src/next_within.rs: where
@@ -167,3 +168,16 @@ src/next_within.rs: #[must_use = "futures do nothing unless awaited"]
 src/next_within.rs: pub struct NextWithin<'a, S: ?Sized> {
 src/next_within.rs: impl<S: Stream + Unpin + ?Sized> Future for NextWithin<'_, S> {
 src/next_within.rs: impl<S: ?Sized> fmt::Debug for NextWithin<'_, S> {
+src/scripted.rs: #[must_use = "streams do nothing unless polled"]
+src/scripted.rs: pub struct ScriptedStream<E> {
+src/scripted.rs: impl<E: Send + 'static> ScriptedStream<E> {
+src/scripted.rs: pub fn new(items: impl IntoIterator<Item = Result<StreamEvent, E>>) -> Self {
+src/scripted.rs: pub fn polled_by(poll: impl FnMut(&mut Context<'_>) -> Polled<E> + Send + 'static) -> Self {
+src/scripted.rs: impl<E> ScriptedStream<E> {
+src/scripted.rs: pub fn with_start_after(self, answer: Result<Option<Seq>, E>) -> Self {
+src/scripted.rs: pub fn with_window(self, answer: Result<Option<StartWindow>, E>) -> Self {
+src/scripted.rs: pub fn with_start_time(self, answer: Result<Option<OffsetDateTime>, E>) -> Self {
+src/scripted.rs: impl<E> Stream for ScriptedStream<E> {
+src/scripted.rs: impl<E> Unpin for ScriptedStream<E> {}
+src/scripted.rs: impl<E: Clone + Send> QueryStart for ScriptedStream<E> {
+src/scripted.rs: impl<E: fmt::Debug> fmt::Debug for ScriptedStream<E> {

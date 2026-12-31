@@ -8,8 +8,8 @@ use gotoes::{Delivery, EventStore, Filter, Owners, QueryOptions, QueryStart, Sto
 use gotoes_client::{Error, UnsupportedReason};
 use http::StatusCode;
 
-use crate::live::{connection, event, live, open, read_to_error, send, start, stream_end};
-use crate::query::{answering_lines, line, query};
+use crate::historical_support::{answering_lines, line, query};
+use crate::live_support::{connection, event, live, open, read_to_error, send, start, stream_end};
 use crate::seq;
 use crate::support::{Piece, Server, Step, Within, event_object, next_item};
 

@@ -4,15 +4,14 @@
 //! store, the PostgreSQL store and the client against the server on each
 //! run them. Go has no window; each case is new.
 
-use std::num::NonZeroU32;
-
 use gotoes::{
     Delivery, Event, EventStore, Filter, QueryOptions, QueryStart, Seq, Start, StartWindow,
     WindowEnd,
 };
 
 use super::support::{
-    DEADLINE, Tail, append, caught_up, contract_event, named, next_event, owned_by, tail,
+    DEADLINE, Tail, append, case, caught_up, contract_event, count, named, next_event, owned_by,
+    tail,
 };
 use crate::{ManualClock, StoreFactory, next_within};
 
@@ -33,26 +32,11 @@ pub(super) async fn on<F: StoreFactory>(factory: &F, delivery: Delivery) {
     without_latest_n(factory, delivery).await;
 }
 
-/// A count the case knows is 1 or more.
-fn count(value: u32) -> NonZeroU32 {
-    NonZeroU32::new(value).unwrap_or(NonZeroU32::MIN)
-}
-
 /// The query of the latest `n` with `delivery`.
 fn latest(n: u32, delivery: Delivery) -> QueryOptions {
     QueryOptions::default()
         .with_delivery(delivery)
         .with_start(Start::LatestN(count(n)))
-}
-
-/// The name of a case on `delivery`.
-fn case(name: &str, delivery: Delivery) -> String {
-    let delivery = if delivery == Delivery::Live {
-        "Live"
-    } else {
-        "Historical"
-    };
-    format!("Window/{delivery}/{name}")
 }
 
 /// A new store from `factory` holding the tail events `t1` to `t{n}`,
@@ -139,7 +123,7 @@ fn check(window: Option<StartWindow>, events: &[Event], expected: &[&str]) {
 }
 
 pub(super) async fn fewer_than_n<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("FewerThanN", delivery), async {
+    named(case("Window", "FewerThanN", delivery), async {
         let store = holding(factory, 2).await;
         let (window, events) = window_and_events(&store, Vec::new(), latest(3, delivery), 2).await;
         check(window, &events, &["t1", "t2"]);
@@ -148,7 +132,7 @@ pub(super) async fn fewer_than_n<F: StoreFactory>(factory: &F, delivery: Deliver
 }
 
 pub(super) async fn exactly_n<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("ExactlyN", delivery), async {
+    named(case("Window", "ExactlyN", delivery), async {
         let store = holding(factory, 3).await;
         let (window, events) = window_and_events(&store, Vec::new(), latest(3, delivery), 3).await;
         check(window, &events, &["t1", "t2", "t3"]);
@@ -157,7 +141,7 @@ pub(super) async fn exactly_n<F: StoreFactory>(factory: &F, delivery: Delivery) 
 }
 
 pub(super) async fn more_than_n<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("MoreThanN", delivery), async {
+    named(case("Window", "MoreThanN", delivery), async {
         let store = holding(factory, 5).await;
         let (window, events) = window_and_events(&store, Vec::new(), latest(3, delivery), 3).await;
         check(window, &events, &["t3", "t4", "t5"]);
@@ -166,7 +150,7 @@ pub(super) async fn more_than_n<F: StoreFactory>(factory: &F, delivery: Delivery
 }
 
 pub(super) async fn with_a_limit<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("WithALimit", delivery), async {
+    named(case("Window", "WithALimit", delivery), async {
         let store = holding(factory, 5).await;
         let options = latest(4, delivery).with_limit(count(2));
         let (window, events) = window_and_events(&store, Vec::new(), options, 2).await;
@@ -176,7 +160,7 @@ pub(super) async fn with_a_limit<F: StoreFactory>(factory: &F, delivery: Deliver
 }
 
 pub(super) async fn with_filters<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("WithFilters", delivery), async {
+    named(case("Window", "WithFilters", delivery), async {
         let store = factory.store(ManualClock::default()).await;
         for (id, owner) in [
             ("a1", "scope-a"),
@@ -200,7 +184,7 @@ pub(super) async fn with_filters<F: StoreFactory>(factory: &F, delivery: Deliver
 }
 
 pub(super) async fn none_stored<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("NoneStored", delivery), async {
+    named(case("Window", "NoneStored", delivery), async {
         let store = holding(factory, 0).await;
         let (window, _) = window_and_events(&store, Vec::new(), latest(3, delivery), 0).await;
         assert_eq!(window, Some(StartWindow::Empty), "the window of no event");
@@ -209,7 +193,7 @@ pub(super) async fn none_stored<F: StoreFactory>(factory: &F, delivery: Delivery
 }
 
 pub(super) async fn without_latest_n<F: StoreFactory>(factory: &F, delivery: Delivery) {
-    named(case("WithoutLatestN", delivery), async {
+    named(case("Window", "WithoutLatestN", delivery), async {
         let store = holding(factory, 2).await;
         let options = QueryOptions::default().with_delivery(delivery);
         let (window, _) = window_and_events(&store, Vec::new(), options, 2).await;

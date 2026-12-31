@@ -1,16 +1,15 @@
 //! One line of a historical query's response (`PROTOCOL.md` section 6).
 
-use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use bytes::Bytes;
 use http::StatusCode;
-use serde_json::value::RawValue;
 
-use super::super::{Item, stream_event};
 use super::ROUTE;
 use crate::event_object::decode_event;
 use crate::response::in_stream_error;
+use crate::stream::fields::Fields;
+use crate::stream::{Item, stream_event};
 use crate::{Error, ResponseError};
 
 /// What one line of the response holds: nothing, for a blank line
@@ -24,7 +23,7 @@ pub(super) fn read(line: &[u8]) -> Line {
     if line.trim_ascii().is_empty() {
         return ControlFlow::Continue(());
     }
-    let Ok(fields) = serde_json::from_slice::<HashMap<String, Box<RawValue>>>(line) else {
+    let Ok(fields) = serde_json::from_slice::<Fields>(line) else {
         return ControlFlow::Break(Some(Err(malformed(
             "a line that is not a JSON object",
             line,

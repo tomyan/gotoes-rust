@@ -4,12 +4,12 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::num::NonZeroU32;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
-use std::num::NonZeroU32;
 
 use gotoes::{
     QueryOptions, Seq, StoreError, StoreErrorDetail, StoreErrorKind, StreamEvent, StreamState,

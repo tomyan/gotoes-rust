@@ -32,10 +32,10 @@ use crate::routes::Shared;
 /// the stream where it starts or for its window, and an error that is the
 /// stream's first item, are error responses; otherwise the first line is
 /// the start line (`PROTOCOL.md` section 6), and once it is sent, an error
-/// is the last line. On an authorised server the caller is
-/// resolved first (401), and the query runs with the caller's read scope
-/// narrowed by the request's filters (403 when refused), its events passed
-/// through the scope's filter/map.
+/// is the last line. On an authorised server the caller is resolved first
+/// (401), and the query runs with the caller's read scope narrowed by the
+/// request's filters (403 when refused), its events passed through the
+/// scope's filter/map.
 pub(crate) async fn query<S: EventStore>(
     State(shared): State<Arc<Shared<S>>>,
     head: Parts,
@@ -101,8 +101,8 @@ enum Next<T> {
 }
 
 /// The lines of the response: the start line, an event line for each
-/// event, then the `done` line at the end of the store's stream, or an `error` line as the
-/// last.
+/// event, then the `done` line at the end of the store's stream, or an
+/// `error` line as the last.
 struct Lines<St, E> {
     /// The stream's first item, read before the response began, until it
     /// is sent.

@@ -10,9 +10,9 @@ use hyper_util::client::legacy::Client as HttpClient;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
-use crate::base_url::path_prefix;
 use gotoes::{Filter, QueryOptions};
 
+use crate::base_url::path_prefix;
 use crate::{BaseUrlError, QueryStream, RetryStrategy, Settings};
 
 /// A client of one GoToES server, speaking `PROTOCOL.md` version 1 over

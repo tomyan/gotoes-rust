@@ -4,6 +4,8 @@
 
 use gotoes_protocol::MAX_SEQUENCE;
 
+use super::fields::sequence_text;
+
 #[cfg(test)]
 mod tests;
 
@@ -132,8 +134,5 @@ fn start(id: &str, data: Option<String>) -> Frame {
 /// `id` as an integer from 0 to [`MAX_SEQUENCE`]: decimal digits only, as
 /// section 2 writes an integer that is not negative.
 pub(crate) fn parse_id(id: &str) -> Option<i64> {
-    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    id.parse().ok().filter(|&value: &i64| value <= MAX_SEQUENCE)
+    sequence_text(id)
 }

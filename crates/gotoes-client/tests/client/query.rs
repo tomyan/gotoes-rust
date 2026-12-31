@@ -14,51 +14,11 @@ use http::StatusCode;
 use serde_json::{Value, json};
 use time::macros::datetime;
 
+use crate::historical_support::{NDJSON, answering, event, line, query, start_line};
 use crate::seq;
 use crate::support::{
     Piece, Received, Server, Step, Within, event_object, event_object_of, next_item,
 };
-
-const NDJSON: (&str, &str) = ("content-type", "application/x-ndjson");
-
-pub(crate) fn line(text: &str) -> Piece {
-    Piece::Send(format!("{text}\n"))
-}
-
-fn event_line(seq: i64) -> Piece {
-    line(&format!(r#"{{"event":{}}}"#, event_object(seq)))
-}
-
-/// The start line `{"start":{"after":0}}` (slice Q2), of a query without
-/// `latest_n` from the first sequence.
-pub(crate) fn start_line() -> Piece {
-    line(r#"{"start":{"after":0}}"#)
-}
-
-/// A server that answers every query with the start line, then `pieces`,
-/// as an NDJSON body.
-pub(crate) async fn answering(pieces: Vec<Piece>) -> Server {
-    let pieces = std::iter::once(start_line()).chain(pieces).collect();
-    answering_lines(pieces).await
-}
-
-/// A server that answers every query with `pieces` alone as an NDJSON
-/// body, its start line among them if it has one.
-pub(crate) async fn answering_lines(pieces: Vec<Piece>) -> Server {
-    Server::start(vec![Step::Stream(vec![NDJSON], pieces)]).await
-}
-
-pub(crate) async fn query(
-    server: &Server,
-    filters: Vec<Filter>,
-    options: QueryOptions,
-) -> QueryStream {
-    server
-        .client()
-        .query_events(filters, options)
-        .within()
-        .await
-}
 
 /// Reads `stream` to its end or its first error.
 async fn read_all(stream: &mut QueryStream) -> (Vec<i64>, Option<Error>) {
@@ -158,7 +118,7 @@ async fn given_lines_with_fields_twice_or_undefined_and_blank_lines_then_they_ar
 
 #[tokio::test(start_paused = true)]
 async fn given_a_last_line_without_a_line_feed_then_it_is_read_as_a_line() {
-    let server = answering(vec![event_line(1), send_text(r#"{"done":true}"#)]).await;
+    let server = answering(vec![event(1), send_text(r#"{"done":true}"#)]).await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;
     assert_read(&mut stream, &[1]).await;
 
@@ -208,9 +168,9 @@ async fn ends_with(pieces: Vec<Piece>) -> (Vec<i64>, Error) {
 #[tokio::test(start_paused = true)]
 async fn given_an_error_line_then_it_is_a_refusal_with_the_status_received() {
     let (seqs, error) = ends_with(vec![
-        event_line(1),
+        event(1),
         line(r#"{"error":{"kind":"store_closed","message":"store closed"}}"#),
-        event_line(2),
+        event(2),
     ])
     .await;
     assert_eq!(seqs, [1]);
@@ -238,7 +198,7 @@ async fn given_an_error_line_of_a_kind_the_client_does_not_know_then_it_keeps_it
 
 #[tokio::test(start_paused = true)]
 async fn given_a_response_that_ends_without_a_last_line_then_it_is_cut_off() {
-    let (seqs, error) = ends_with(vec![event_line(1), event_line(2)]).await;
+    let (seqs, error) = ends_with(vec![event(1), event(2)]).await;
     assert_eq!(seqs, [1, 2]);
     assert!(matches!(error, Error::Response(_)), "{error:?}");
     assert_eq!(
@@ -249,7 +209,7 @@ async fn given_a_response_that_ends_without_a_last_line_then_it_is_cut_off() {
 
 #[tokio::test(start_paused = true)]
 async fn given_a_response_that_breaks_then_it_is_a_transport_error() {
-    let (seqs, error) = ends_with(vec![event_line(1), Piece::Break]).await;
+    let (seqs, error) = ends_with(vec![event(1), Piece::Break]).await;
     assert_eq!(seqs, [1]);
     assert!(
         matches!(&error, Error::Transport(transport) if !transport.is_timeout()),
@@ -271,7 +231,7 @@ async fn given_lines_that_are_not_of_section_6_then_each_is_a_response_error() {
         r#"{"event":7"#,
     ];
     for text in table {
-        let (seqs, error) = ends_with(vec![event_line(1), line(text)]).await;
+        let (seqs, error) = ends_with(vec![event(1), line(text)]).await;
         assert_eq!(seqs, [1], "{text}");
         let Error::Response(response) = &error else {
             panic!("{text}: not a response error: {error:?}")
@@ -303,7 +263,7 @@ async fn given_a_line_longer_than_the_client_reads_then_it_is_a_response_error()
 
 #[tokio::test(start_paused = true)]
 async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
-    let server = answering(vec![event_line(1), Piece::Hold]).await;
+    let server = answering(vec![event(1), Piece::Hold]).await;
     // No attempt after the first, so the quiet body is not resumed
     // (founder decision 87; `resume.rs` tests the resume).
     let settings = Settings::default()
@@ -325,7 +285,7 @@ async fn given_a_body_quiet_for_the_request_timeout_then_it_is_a_timeout() {
 #[tokio::test(start_paused = true)]
 async fn given_events_sent_one_at_a_time_then_each_is_yielded_before_the_next_arrives() {
     let server = answering(vec![
-        event_line(1),
+        event(1),
         Piece::Pause(Duration::from_secs(3)),
         line(r#"{"done":true}"#),
     ])
@@ -406,7 +366,7 @@ async fn given_a_query_unanswered_once_then_it_is_sent_again() {
         Step::Hang,
         Step::Stream(
             vec![NDJSON],
-            vec![start_line(), event_line(9), line(r#"{"done":true}"#)],
+            vec![start_line(), event(9), line(r#"{"done":true}"#)],
         ),
     ])
     .await;
@@ -420,7 +380,7 @@ async fn given_a_body_whose_pieces_together_take_longer_than_the_request_timeout
     let mut pieces = Vec::new();
     for seq in 1..=5 {
         pieces.push(Piece::Pause(Duration::from_millis(100)));
-        pieces.push(event_line(seq));
+        pieces.push(event(seq));
     }
     pieces.push(line(r#"{"done":true}"#));
     let server = answering(pieces).await;

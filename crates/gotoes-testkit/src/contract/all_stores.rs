@@ -36,10 +36,9 @@ const LATER_WAIT: Duration = Duration::from_millis(100);
 /// `TestExample_NewStyle`, which Go runs with `testutil.RunWithAllStores`;
 /// then the cases of the query option `limit`, which Go does not have
 /// (founder decision 87), and of the window of a `LatestN` query (founder
-/// decision 90).
-/// Then runs [`assert_query_start`](crate::assert_query_start), whose case
-/// of a store not started is why `factory` is a [`LifecycleFactory`]
-/// (founder decision 85).
+/// decision 90). Then runs [`assert_query_start`](crate::assert_query_start),
+/// whose case of a store not started is why `factory` is a
+/// [`LifecycleFactory`] (founder decision 85).
 ///
 /// Runs on either flavour of the Tokio runtime: the one case with a writer
 /// beside its reader (`TestStreaming`) spawns the writer, which runs while

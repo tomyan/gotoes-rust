@@ -10,14 +10,14 @@ use gotoes::{Delivery, HistoricalRead, QueryOptions, Start};
 use gotoes_client::{QueryStream, RetryStrategy};
 use serde_json::json;
 
-use crate::query::line;
-use crate::resume::{NDJSON, count, done, event, open, read, sent_options};
+use crate::historical_support::line;
+use crate::historical_support::{NDJSON, count, done, event, query, read, sent_options};
 use crate::seq;
 use crate::support::{Piece, Server, Step, Within, window_of};
 
 /// A response whose start line carries `window`, then these events, then
 /// the end when `ends`, or cut off.
-fn within(window: &str, seqs: &[i64], ends: bool) -> Step {
+fn windowed(window: &str, seqs: &[i64], ends: bool) -> Step {
     let mut pieces = vec![line(&format!(
         r#"{{"start":{{"after":0,"window":{window}}}}}"#
     ))];
@@ -30,7 +30,7 @@ fn within(window: &str, seqs: &[i64], ends: bool) -> Step {
 
 /// A resumed response, which has no window: its request has no `latest_n`.
 fn resumed(seqs: &[i64], ends: bool) -> Step {
-    crate::resume::response(seqs, ends)
+    crate::historical_support::response(seqs, ends)
 }
 
 fn latest(n: u32) -> QueryOptions {
@@ -53,11 +53,11 @@ async fn topped_up(server: &Server, options: QueryOptions) -> QueryStream {
 #[tokio::test(start_paused = true)]
 async fn given_fewer_than_n_stored_when_cut_off_then_the_default_yields_the_set_first_selected() {
     let server = Server::start(vec![
-        within(&window_of(1, 2), &[1], false),
+        windowed(&window_of(1, 2), &[1], false),
         resumed(&[2, 3, 4], true),
     ])
     .await;
-    let mut stream = open(&server, Vec::new(), latest(5)).await;
+    let mut stream = query(&server, Vec::new(), latest(5)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     assert_eq!(
         sent_options(&server),
@@ -73,7 +73,7 @@ async fn given_fewer_than_n_stored_when_cut_off_then_the_default_yields_the_set_
 #[tokio::test(start_paused = true)]
 async fn given_fewer_than_n_stored_when_cut_off_with_top_up_to_n_then_appended_events_make_up_n() {
     let server = Server::start(vec![
-        within(&window_of(1, 2), &[1], false),
+        windowed(&window_of(1, 2), &[1], false),
         resumed(&[2, 3, 4, 5], true),
     ])
     .await;
@@ -93,7 +93,7 @@ async fn given_fewer_than_n_stored_when_cut_off_with_top_up_to_n_then_appended_e
 async fn given_n_stored_when_cut_off_then_both_resumes_yield_the_same_events() {
     for top_up in [false, true] {
         let server = Server::start(vec![
-            within(&window_of(7, 9), &[7, 8], false),
+            windowed(&window_of(7, 9), &[7, 8], false),
             resumed(&[9], true),
         ])
         .await;
@@ -123,7 +123,7 @@ async fn given_n_stored_when_cut_off_then_both_resumes_yield_the_same_events() {
 #[tokio::test(start_paused = true)]
 async fn given_a_limit_and_a_historical_read_when_cut_off_then_the_default_keeps_the_read() {
     let server = Server::start(vec![
-        within(&window_of(4, 5), &[4], false),
+        windowed(&window_of(4, 5), &[4], false),
         resumed(&[5], true),
     ])
     .await;
@@ -134,7 +134,7 @@ async fn given_a_limit_and_a_historical_read_when_cut_off_then_the_default_keeps
         .with_limit(count(2))
         .with_to_seq(seq(8))
         .with_delivery(Delivery::Historical(read_from));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [4, 5]);
     assert_eq!(
         sent_options(&server)[1],
@@ -149,11 +149,11 @@ async fn given_a_limit_and_a_historical_read_when_cut_off_then_the_default_keeps
 async fn given_a_cut_off_before_any_event_then_the_default_asks_for_the_window() {
     for (first, since) in [(5, Some(4)), (1, None)] {
         let server = Server::start(vec![
-            within(&window_of(first, first + 1), &[], false),
+            windowed(&window_of(first, first + 1), &[], false),
             resumed(&[first, first + 1], true),
         ])
         .await;
-        let mut stream = open(&server, Vec::new(), latest(2).with_limit(count(4))).await;
+        let mut stream = query(&server, Vec::new(), latest(2).with_limit(count(4))).await;
         assert_eq!(read(&mut stream).await.expect("read"), [first, first + 1]);
         let mut expected = json!({"to_sequence": first + 1});
         if let Some(since) = since {
@@ -193,7 +193,7 @@ async fn given_a_cut_off_before_any_event_with_top_up_to_n_then_the_resume_start
     ];
     for (options, (first, last), events, resume) in cases {
         let server = Server::start(vec![
-            within(&window_of(first, last), &[], false),
+            windowed(&window_of(first, last), &[], false),
             resumed(&events, true),
         ])
         .await;
@@ -220,7 +220,7 @@ fn count_of(options: &QueryOptions) -> u32 {
 #[tokio::test(start_paused = true)]
 async fn given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed() {
     let server = Server::start(vec![
-        within(r#"{"count":0}"#, &[], false),
+        windowed(r#"{"count":0}"#, &[], false),
         resumed(&[1], true),
     ])
     .await;
@@ -233,8 +233,8 @@ async fn given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed()
 // the response further, and without sending the query again.
 #[tokio::test(start_paused = true)]
 async fn given_an_empty_window_then_the_stream_ends_without_reading_further() {
-    let server = Server::start(vec![within(r#"{"count":0}"#, &[], false)]).await;
-    let mut stream = open(&server, Vec::new(), latest(3)).await;
+    let server = Server::start(vec![windowed(r#"{"count":0}"#, &[], false)]).await;
+    let mut stream = query(&server, Vec::new(), latest(3)).await;
     assert_eq!(read(&mut stream).await.expect("read"), Vec::<i64>::new());
     assert_eq!(server.received().len(), 1);
 }
@@ -257,7 +257,7 @@ async fn given_the_windows_count_yielded_then_the_stream_ends_without_reading_fu
         ],
     )])
     .await;
-    let mut stream = open(&server, Vec::new(), latest(2)).await;
+    let mut stream = query(&server, Vec::new(), latest(2)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [7, 8]);
     assert_eq!(server.received().len(), 1);
 }
@@ -268,7 +268,7 @@ async fn given_the_windows_count_yielded_then_the_stream_ends_without_reading_fu
 async fn given_latest_n_below_the_limit_with_top_up_to_n_then_the_resume_asks_for_latest_n_less_received()
  {
     let server = Server::start(vec![
-        within(&window_of(7, 9), &[7], false),
+        windowed(&window_of(7, 9), &[7], false),
         resumed(&[8, 9], true),
     ])
     .await;
@@ -286,7 +286,7 @@ async fn given_latest_n_below_the_limit_with_top_up_to_n_then_the_resume_asks_fo
 async fn given_a_limit_below_latest_n_with_top_up_to_n_then_the_resume_asks_for_the_limit_less_received()
  {
     let server = Server::start(vec![
-        within(&window_of(7, 8), &[7], false),
+        windowed(&window_of(7, 8), &[7], false),
         resumed(&[8], true),
     ])
     .await;
@@ -303,12 +303,12 @@ async fn given_a_limit_below_latest_n_with_top_up_to_n_then_the_resume_asks_for_
 #[tokio::test(start_paused = true)]
 async fn given_filters_when_cut_off_then_the_default_resume_sends_them_again() {
     let server = Server::start(vec![
-        within(&window_of(3, 4), &[3], false),
+        windowed(&window_of(3, 4), &[3], false),
         resumed(&[4], true),
     ])
     .await;
     let filter = gotoes::Filter::default().with_namespace("quotes");
-    let mut stream = open(&server, vec![filter], latest(2)).await;
+    let mut stream = query(&server, vec![filter], latest(2)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [3, 4]);
     let received = server.received();
     for request in &received {

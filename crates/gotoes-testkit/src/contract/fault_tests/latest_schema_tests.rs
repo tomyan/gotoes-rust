@@ -77,3 +77,17 @@ fn latest_schema_type_runs_the_cases_of_one_boundary() {
         );
     }
 }
+
+// Each runner runs each of its cases (`TIDY.md` "2026-12-30, slice LB1"
+// item 8 a): under each fault below the case named is the first of its
+// runner's cases to fail, so a runner that left it out would fail on a
+// later case, or not at all, and the name would differ.
+refused_by!(filter_list_each_case_runs_later_boundary: Plain(Fault::IgnoreStart), filter_list::each_case, "Given filters whose latest boundary events are at different sequences when queried from the latest schema type");
+refused_by!(filter_list_each_case_runs_a_filter_without_a_boundary: Plain(Fault::IgnoreFilters), filter_list::each_case, "Given one filter with a boundary event and one without when queried");
+refused_by!(filter_list_each_case_runs_live_later_boundary: Plain(Fault::LiveAsHistorical), filter_list::each_case, "Given filters whose latest boundary events are at different sequences when a live stream is opened");
+refused_by!(delivery_each_case_runs_requested_quote_not_delivered: Plain(Fault::IgnoreFilters), delivery::each_case, "Given a filter for accepted quotes when queried from the latest requested quote");
+refused_by!(delivery_each_case_runs_live_requested_quote_not_delivered: Plain(Fault::LiveAsHistorical), delivery::each_case, "Given a filter for accepted quotes when a live stream is opened");
+refused_by!(resumed_each_case_runs_boundary_refused_by_every_filter: Plain(Fault::IgnoreStart), resumed::each_case, "Given two carriers' filters and the latest requested quote refused by both");
+refused_by!(resumed_each_case_runs_boundary_accepted_by_a_filter: Plain(Fault::StopAfter(4)), resumed::each_case, "Given two carriers' filters and the latest requested quote accepted by one");
+refused_by!(resumed_each_case_runs_no_boundary: Plain(Fault::StartAtOne(super::super::faulty_tests::NoSequenceStart::LatestOfSchemaType)), resumed::each_case, "Given two carriers' filters and no requested quote");
+refused_by!(resumed_each_case_runs_one_filter_refusing_the_boundary: Plain(Fault::IgnoreSingleFilter), resumed::each_case, "Given one filter of accepted quotes");

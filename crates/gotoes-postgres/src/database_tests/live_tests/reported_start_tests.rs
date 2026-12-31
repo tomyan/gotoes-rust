@@ -1,4 +1,4 @@
-//! The start a live stream reports (`gotoes::QueryStart`, founder decision
+//! The start a query's stream reports (`gotoes::QueryStart`, founder decision
 //! 77, 92 and 94): the position Go's `startLive` resolves, which Go keeps
 //! to itself (`postgresstore/live_start.go`, `ordered_reader.go`), but for
 //! a `LatestOfSchemaType` stream, which reports its boundary start, and an

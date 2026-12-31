@@ -20,10 +20,9 @@ use super::resend::{Asked, Resend};
 use super::{Item, Reader, Started};
 use crate::exchange::{Outgoing, Retry, may_start};
 use crate::reconnect_waits::{FIRST_WAIT, next_wait};
-use response::{LineRead, Response};
-
 use crate::transport_error::TransportError;
 use crate::{Client, Error, ResponseError};
+use response::{LineRead, Response};
 
 /// The media type of the response.
 const NDJSON: &str = "application/x-ndjson";

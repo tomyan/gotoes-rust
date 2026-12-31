@@ -13,13 +13,13 @@ use gotoes::{EventParams, EventStore, Filter, Payload, QueryOptions, QueryStart,
 
 use super::super::start_position::{from, live};
 use super::super::support::{
-    DEADLINE, Events, append, caught_up, contract_event, named, next_ids, nothing_more, open,
-    read_ids, same, same_ids,
+    DEADLINE, Events, append, caught_up, contract_event, named, next_ids, nothing_more_from_any,
+    open, read_ids, same, same_ids,
 };
-use super::delivery::{QuoteAccepted, QuoteRequested};
+use super::delivery::{QuoteAccepted, QuoteRequested, from_the_latest_request};
 use crate::{ManualClock, StoreFactory};
 
-pub(super) async fn each_case<F: StoreFactory>(factory: &F) {
+pub(in crate::contract) async fn each_case<F: StoreFactory>(factory: &F) {
     boundary_refused_by_every_filter(factory).await;
     boundary_accepted_by_a_filter(factory).await;
     no_boundary(factory).await;
@@ -81,10 +81,6 @@ fn accepted_only() -> Vec<Filter> {
     vec![Filter::default().with_schema_types([QuoteAccepted::SCHEMA_TYPE])]
 }
 
-fn from_the_latest_request() -> Start {
-    Start::LatestOfSchemaType(QuoteRequested::SCHEMA_TYPE.to_owned())
-}
-
 /// The start a query of `shape`'s filters with `options` reports, within
 /// [`DEADLINE`].
 async fn start_of<S: EventStore>(store: &S, shape: &Shape, options: QueryOptions) -> Option<Seq> {
@@ -138,7 +134,7 @@ async fn historical<S: EventStore>(
 /// requested quote, kept, and one opened after the start a second live
 /// stream reported (that stream dropped before its first event), with
 /// three quotes appended between, both deliver `expected` and the two
-/// appended quotes the filters accept, and nothing more.
+/// appended quotes the filters accept, and nothing more within one window.
 async fn live_too<S: EventStore>(store: &S, shape: &Shape, expected: &[&str], start: Option<Seq>) {
     let mut kept = open(store, (shape.filters)(), live(from_the_latest_request())).await;
     let after = start_of(store, shape, live(from_the_latest_request())).await;
@@ -147,8 +143,17 @@ async fn live_too<S: EventStore>(store: &S, shape: &Shape, expected: &[&str], st
     let mut wanted = expected.to_vec();
     wanted.extend(shape.accepted_live);
     let mut reopened = open(store, (shape.filters)(), live(resumed(after))).await;
-    delivers_only::<S>(&mut kept, &wanted, "the kept stream").await;
-    delivers_only::<S>(&mut reopened, &wanted, "the stream opened again").await;
+    delivers::<S>(&mut kept, &wanted, "the kept stream").await;
+    delivers::<S>(&mut reopened, &wanted, "the stream opened again").await;
+    // The two streams' windows run together: one window, not two.
+    nothing_more_from_any::<S, 2>(
+        [&mut kept, &mut reopened],
+        [
+            "the kept stream delivered no more",
+            "the stream opened again delivered no more",
+        ],
+    )
+    .await;
 }
 
 /// Appends a quote accepted of `carrier_b`, a quote requested of
@@ -159,12 +164,11 @@ async fn append_three_quotes<S: EventStore>(store: &S) {
     append(store, accepted("a-accepted-live", "carrier_a")).await;
 }
 
-/// Checks that `events` delivers `wanted`, each within [`DEADLINE`], and
-/// nothing more within the support's window; `what` names the stream.
-async fn delivers_only<S: EventStore>(events: &mut Events<S>, wanted: &[&str], what: &str) {
+/// Checks that `events` delivers `wanted`, each within [`DEADLINE`];
+/// `what` names the stream.
+async fn delivers<S: EventStore>(events: &mut Events<S>, wanted: &[&str], what: &str) {
     let delivered = next_ids::<S>(events, wanted.len(), DEADLINE).await;
     same_ids(&delivered, wanted, &format!("the events {what} delivered"));
-    nothing_more::<S>(events, &format!("{what} delivered no more")).await;
 }
 
 /// One below `boundary`.
@@ -236,13 +240,16 @@ pub(in crate::contract) async fn no_boundary<F: StoreFactory>(factory: &F) {
 // New (founder decisions 103 and 106): one filter of accepted quotes, whose
 // schema types leave the type out: the latest requested quote, which the
 // filter accepts only with its schema types left out, is the boundary and
-// is not delivered; the accepted quote below it is not read.
+// is not delivered; the accepted quote below it is not read. The request
+// is `carrier_c`'s, which neither of the two carriers' filters accepts even
+// with its schema types left out, so that the two filter lists resolve
+// different starts here (`TIDY.md` "2026-12-30, slice LB1" item 8 b).
 pub(in crate::contract) async fn one_filter_refusing_the_boundary<F: StoreFactory>(factory: &F) {
     let name = "Given one filter of accepted quotes when queried from the latest requested quote then the request is not delivered and a query after the start reported reads the same";
     named(name, async {
         let store = factory.store(ManualClock::default()).await;
         append(&store, accepted("a-accepted-old", "carrier_a")).await;
-        let boundary = append(&store, requested("b-requested", "carrier_b")).await;
+        let boundary = append(&store, requested("c-requested", "carrier_c")).await;
         append(&store, accepted("b-accepted", "carrier_b")).await;
         append(&store, accepted("a-accepted", "carrier_a")).await;
 

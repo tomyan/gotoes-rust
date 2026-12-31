@@ -156,8 +156,8 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
         closes_at: tokio::time::Instant::now() + Duration::from_mins(1),
     };
     let events = super::super::visible::Visible::new(
-        super::super::scripted_tests::Items(
-            vec![Ok(stream_event(5))].into(),
+        super::super::scripted_tests::items_starting(
+            vec![Ok(stream_event(5))],
             super::super::scripted_tests::Starts::default(),
         ),
         None,
