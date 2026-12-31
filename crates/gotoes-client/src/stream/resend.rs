@@ -10,6 +10,7 @@ use bytes::Bytes;
 use gotoes::{Filter, QueryOptions, Seq, Start, StartWindow};
 
 use super::Started;
+use super::window::smaller_of;
 use crate::query::{Route, route};
 use crate::{Error, RetryStrategy, UnsupportedQuery, UnsupportedReason};
 
@@ -84,7 +85,7 @@ impl Resend {
                 self.options.start = Start::Time(time);
             }
             (Start::LatestOfSchemaType(_), _) if started.at_sequence => {
-                self.options.start = started.after.map_or(Start::Beginning, Start::AfterSeq);
+                self.options.start = start_after(started.after);
             }
             _ => {}
         }
@@ -116,15 +117,13 @@ impl Resend {
             return Some(window.count().saturating_sub(self.received));
         }
         let latest = match self.options.start {
-            Start::LatestN(latest) => Some(latest.get()),
+            Start::LatestN(latest) => Some(latest),
             _ => None,
         };
-        let limit = self.options.limit.map(NonZeroU32::get);
-        let most = match (latest, limit) {
-            (Some(latest), Some(limit)) => Some(latest.min(limit)),
-            (latest, limit) => latest.or(limit),
-        };
-        most.map(|most| most.saturating_sub(self.received))
+        let most = latest
+            .map(|latest| smaller_of(latest, self.options.limit))
+            .or(self.options.limit);
+        most.map(|most| most.get().saturating_sub(self.received))
     }
 
     /// How many more events a live stream yields: its `limit` less the
@@ -151,22 +150,15 @@ impl Resend {
             return Ok(None);
         }
         if let Some(StartWindow::Events { first, last, .. }) = self.resumed_within() {
-            let after = self
-                .last
-                .or_else(|| Seq::try_from(first.seq.get() - 1).ok());
-            let mut options = self
-                .options
-                .clone()
-                .with_start(after.map_or(Start::Beginning, Start::AfterSeq));
+            let after = self.last.or_else(|| below(first.seq));
+            let mut options = self.options.clone().with_start(start_after(after));
             options.limit = None;
             options.to_seq = Some(last.seq);
             return historical_body(&self.filters, &options).map(Some);
         }
         let start = match (self.last, self.window) {
             (Some(last), _) => Start::AfterSeq(last),
-            (None, Some(StartWindow::Events { first, .. })) => {
-                Seq::try_from(first.seq.get() - 1).map_or(Start::Beginning, Start::AfterSeq)
-            }
+            (None, Some(StartWindow::Events { first, .. })) => start_after(below(first.seq)),
             // An empty window has yielded all its events.
             (None, Some(_)) => return Ok(None),
             (None, None) => return historical_body(&self.filters, &self.options).map(Some),
@@ -211,6 +203,17 @@ fn historical_body(filters: &[Filter], options: &QueryOptions) -> Result<(Bytes,
 
 /// The refusal of a request whose delivery has changed, which a resend
 /// does not do: the options' delivery is kept.
+/// The start of a request resumed after `after`: from the first event when
+/// it is `None`.
+fn start_after(after: Option<Seq>) -> Start {
+    after.map_or(Start::Beginning, Start::AfterSeq)
+}
+
+/// The sequence one below `seq`, the start before it; `None` below 1.
+fn below(seq: Seq) -> Option<Seq> {
+    Seq::try_from(seq.get() - 1).ok()
+}
+
 fn unknown_delivery() -> Error {
     UnsupportedQuery::new(UnsupportedReason::UnknownDelivery).into()
 }

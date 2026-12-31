@@ -60,7 +60,7 @@ pub(super) fn read_window(
         .and_then(integer)
         .and_then(|count| u32::try_from(count).ok())
         .ok_or("a window whose count is not an integer from 0 to 2^32 - 1")?;
-    let most = limit.map_or(latest_n, |limit| limit.min(latest_n));
+    let most = smaller_of(latest_n, limit);
     if count > most.get() {
         return Err(format!(
             "a window of {count} events, above the {most} the query asks for"
@@ -150,4 +150,10 @@ pub(super) fn read_from_time(
         .and_then(time)
         .map(Some)
         .ok_or("the first start of a query from a time without a from_time that is a time")
+}
+
+/// The most events a query of the latest `latest_n` with `limit` gives:
+/// the smaller of the two.
+pub(super) fn smaller_of(latest_n: NonZeroU32, limit: Option<NonZeroU32>) -> NonZeroU32 {
+    limit.map_or(latest_n, |limit| limit.min(latest_n))
 }
