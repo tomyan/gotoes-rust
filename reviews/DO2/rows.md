@@ -1,89 +1,84 @@
-Commit: 25801fa37a2f4e24683aa866f091ec3725c7ce6a
+Commit: e6403dbee616aa48fe0b1fbbc690a9507550b0b7
 Verdict: fail
 
-Second confirm pass of the rows-first review of slice DO2 (founder decision
-24). This pass covers the rows of `MAPPING.md` at 25801fa. I checked them
-against findings A and B of the first confirm pass (at 24faa49), and looked for
-new problems in the text that changed (`git diff 62dcfea4 25801fa3 --
-MAPPING.md`). That diff changes four rows: `DurableObjectStore`, `Error`,
-`run_alarm` and the trait impls. No code exists yet, so nothing was built or
-run. Findings 1 to 20 of the first round were settled at 24faa49, and the text
-that settled them has not changed since.
+This is the third confirm pass of the rows-first review of slice DO2 (founder
+decision 24). It covers the rows of `MAPPING.md` at e6403db: the `run_alarm`
+row is the only one that changed (`git diff a70fdc03 e6403dbe -- MAPPING.md`).
+I checked it against finding C of the second confirm pass (at 25801fa), and
+worked through the windows the coordinator asked about. No code exists yet, so
+nothing was built or run. Findings 1 to 20, A and B were settled in earlier
+passes, and the text that settled them has not changed.
 
-## Earlier findings
+## Finding C: the window while the read is in progress is covered
 
-A. **The alarm's ordering claim: replaced, but the new argument does not hold.**
-   The input-gate claim is gone, and the row now says that two readings and
-   settings of the alarm can interleave. The argument it gives for why
-   interleaving is safe is wrong; see C below.
+The store now decides against state it holds under its lock: the earliest time
+asked for, the base read with `get_alarm`, and the time it last set. It makes
+the one storage call it needs in the same step as the decision, with no
+`await` between. This removes the stale-read race of C. I checked the windows
+around a read in progress:
 
-B. **The health condition: resolved.**
-   - `health` is now `Ok`, as the SQLite store's is.
-   - A refused alarm is now the `Err` of the append or of `run_alarm`. An
-     append whose alarm is refused stores nothing, because the alarm is set
-     before the transaction. That keeps the contract that an append's `Err`
-     means nothing was stored.
-   - The `Error` row says that the alarm's `Storage` refusal comes before the
-     other checks.
-   - The cost of a commit that fails after the alarm was set is one alarm run
-     that erases nothing, and the row states it. A batch refused inside the
-     transaction (a duplicate, say) costs the same.
-   - Both failure rules are marked for the founder.
+- **A call made during the read.**
+  - Call X has asked for its time and issued `get_alarm`. Call Y then asks for
+    T_Y.
+  - Y decides as if the base were none, over a set of times that includes X's.
+    If it sets, it sets t, the earliest of all times asked for, and that set
+    is made after X's read.
+  - X's read resolves with V, the alarm as it was before Y's set, because
+    storage calls run in the order they are made.
+  - X then decides with base V. If V is earlier than t, X sets V, which brings
+    back an earlier alarm (for example the application's) that Y's set
+    replaced. Otherwise it makes no call and the alarm stays at t.
+  - Either way, the last set carried out is no later than any time asked for,
+    nor later than V.
+- **A call that fails, or is dropped while its read is in progress.** The base
+  is marked not read, so the next call reads it again. That is safe.
+- **An append's set made before `run_alarm`'s read.** `run_alarm`'s read sees
+  it, so forgetting the times asked for loses nothing in this case. The case
+  where the append made no set is D below.
 
-## Findings at 25801fa
+## Findings at e6403db
 
-C. **Two interleaved readings and settings can leave the alarm later than an
-   erasure that is owed.** (The `run_alarm` row.)
-
-   **What the row claims.** "each reading and setting asks for a time no later
-   than the earliest erasure it knows is owed, and only ever moves the alarm
-   earlier, so of two that interleave the alarm ends at the earlier of their
-   times or earlier, and an erasure owed is never left without an alarm at or
-   before it."
-
-   **Why that is not true.** "Only ever moves the alarm earlier" compares
-   against the value `get_alarm` returned, and that value can be stale by the
-   time the set is made. Storage calls run in the order they are made, so the
-   value set last wins. Here is a counter-example within one event, with two
-   appends A and B, where B's time T_B is earlier than A's time T_A:
-
-   1. B calls `get_alarm`.
-   2. A calls `get_alarm`.
-   3. B's read resolves with no alarm set, so B calls `set_alarm(T_B)`.
-   4. A's read resolves. It was made before B's set, so it also says no alarm
-      is set, and A calls `set_alarm(T_A)`.
-   5. A's set was made last, so the alarm ends at T_A, later than T_B.
-
-   B's events are then not erased until T_A. They are hidden from reads once
-   they expire (`is_expired`), so this delays erasure, not visibility. The same
-   race occurs between `run_alarm` and an append.
-
-   **Fix.** Make each decision against a current value, and make the call in
-   the same step as the decision. Either of these works:
-   - The store keeps the alarm time it last read or set in memory, for example
-     in a `Cell` under its lock. On each call it compares against that value,
-     updates it, and makes the `set_alarm` call in the same synchronous step,
-     with no `await` between them. It reads `get_alarm` only when it holds no
-     value: once after `open`, and again whenever a `run_alarm` call runs from
-     the handler, since the alarm that fired is gone. Because storage calls run
-     in order, the last call made is then the earliest time.
-   - Or it serialises each read-and-set pair with a lock that is held across
-     both awaits. That wait then needs the deadline argument `CLAUDE.md` asks
-     for.
-
-   Then state the argument that holds. Note that the application's own alarm,
-   set outside the store, is only seen when the store next reads it, which the
-   docs should say.
+D. **"The time last set" is never cleared. Once an alarm has fired, the store
+   can decide that no set is needed when the object has no alarm.** (The
+   `run_alarm` row.)
+   - The rule sets t "when the earliest of the base and every time asked for
+     is earlier than the time last set (or none was set)".
+   - The row resets the base (at each `run_alarm`, and after a failure or a
+     drop) and the times asked for (at each `run_alarm`). It does not reset
+     the time last set.
+   - When the store's alarm at L fires, the object has no alarm, but the store
+     still holds L as the time last set. While the handler runs, `get_alarm`
+     returns none, as the alarm has started.
+   - The handler's `run_alarm` computes the next time N, which is after L
+     because everything due by L has just been erased.
+   - N is not earlier than L, so the rule makes no call. The object is left
+     with no alarm while erasures are owed.
+   - The same applies to an append that asks during or after `run_alarm`'s
+     read. It too compares against the stale L, makes no set, commits, and its
+     event has no alarm.
+   - This also undoes the argument for forgetting the times asked for ("an
+     append whose alarm was set ... has made its set already"). An append that
+     decided against the stale L made no set.
+   - The same gap applies to a failed `set_alarm`. The row does not say
+     whether the failed time is kept as the time last set. If it is kept, later
+     calls make no set either.
+   - Fix:
+     - When the store issues a read of the base (after `open`, at each
+       `run_alarm`, and after a failure or a drop), clear the time last set
+       too. Only sets made after the read was issued count, and the value read
+       stands for everything before it.
+     - Record the time last set only when `set_alarm` succeeds.
+     - Say that `run_alarm` computes its next time and forgets the times asked
+       for in one step, with no `await` between. Then no append can commit
+       between the two without being counted in the next time, and none can ask
+       for a time that is then forgotten.
+     - With these, the row's closing claim, "the last set carried out is never
+       later than any time asked for, nor than the alarm the store read",
+       holds.
 
 ## Rest of the changed text
 
-- The append now reads and sets the alarm before its transaction, using the
-  earliest time among the batch's events: each event's expiry plus `MARGIN`,
-  rounded up as `run_alarm` rounds.
-  - Together with "only earlier", this covers every stored erasure, because
-    the alarm already set covers the events stored before.
-  - The `DurableObjectStore` row's "first awaits the reading and setting of
-    the alarm" agrees with it.
-- The `Error` row's added sentence agrees with the `run_alarm` row.
-- The `TIDY.md` entry is to be added in the build. The built review will check
-  that it exists.
+- The application's own alarm: it is seen at the store's next read, and until
+  then the store may set a later time over it. This is stated, and its
+  earlier time is put back at that read, as the window above shows.
+- The failure and drop rules otherwise agree with the rest of the row.
