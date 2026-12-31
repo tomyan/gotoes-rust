@@ -1,10 +1,9 @@
 //! Every SQL statement the store runs, and the conversion of a row to an
 //! [`Event`]. Nothing else in the library code names a table or a column;
-//! the tests do. Each
-//! statement's text is a constant for its shape, with bound parameters, and
-//! rows are handed back through an iterator, so that a Durable Object
-//! adapter can run the same statements through `SqlStorage::exec`, which has
-//! neither prepared statements nor `BEGIN`
+//! the tests do. Each statement's text is a constant for its shape, with
+//! bound parameters, and rows are handed back through an iterator, so that
+//! a Durable Object adapter can run the same statements through
+//! `SqlStorage::exec`, which has neither prepared statements nor `BEGIN`
 //! (`docs/research/2026-12-26-sqlite-store.md` on the branch
 //! `spike-sqlite`, "Where rusqlite and the Durable Object `SqlStorage` API
 //! differ").
@@ -101,7 +100,10 @@ const INSERT: &str = "INSERT INTO events (seq, owner, namespace, aggregate_type,
      id, schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
      expires_nanos, expires_offset, actor, agent, data) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)";
+const INSERT_COUNTER: &str =
+    "INSERT INTO sequence_counter (only, last_seq, seed) VALUES (1, ?1, ?2)";
 const MOVE_COUNTER: &str = "UPDATE sequence_counter SET last_seq = ?1 WHERE only = 1";
+const HOLDS_EVENTS: &str = "SELECT EXISTS (SELECT 1 FROM events)";
 const DELETE_AGGREGATE: &str = "DELETE FROM events
      WHERE owner = ?1 AND namespace = ?2 AND aggregate_type = ?3 AND aggregate_id = ?4";
 const DELETE_SEQ: &str = "DELETE FROM events WHERE seq = ?1";
@@ -169,7 +171,7 @@ pub(crate) fn counter(connection: &Connection) -> Result<Option<Counter>, Error>
 pub(crate) fn insert_counter(connection: &Connection, seed: Option<Seq>) -> Result<(), Error> {
     connection
         .execute(
-            "INSERT INTO sequence_counter (only, last_seq, seed) VALUES (1, ?1, ?2)",
+            INSERT_COUNTER,
             params![seed.map_or(0, Seq::get), seed.map(Seq::get)],
         )
         .map_err(storage)?;
@@ -179,7 +181,7 @@ pub(crate) fn insert_counter(connection: &Connection, seed: Option<Seq>) -> Resu
 /// Whether the events table holds a row.
 pub(crate) fn holds_events(connection: &Connection) -> Result<bool, Error> {
     connection
-        .query_row("SELECT EXISTS (SELECT 1 FROM events)", [], |row| row.get(0))
+        .query_row(HOLDS_EVENTS, [], |row| row.get(0))
         .map_err(storage)
 }
 
