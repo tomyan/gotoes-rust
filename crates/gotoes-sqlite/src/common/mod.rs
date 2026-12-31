@@ -1,8 +1,9 @@
 //! The store's logic on a SQL database, shared by the `SQLite` store and the
 //! Durable Object store: its statements and row mapping, its append, reads,
-//! live reads and erasure, and the open's tables and counter, over the
-//! [`Database`] each store implements (rusqlite in `gotoes-sqlite`, a
-//! Durable Object's `SqlStorage` in `gotoes-durableobject`).
+//! live reads and erasure, and the open's tables, schema version and
+//! counter, over the [`Database`] each store implements (rusqlite in
+//! `gotoes-sqlite`, a Durable Object's `SqlStorage` in
+//! `gotoes-durableobject`).
 //!
 //! These files are compiled into both crates: `gotoes-sqlite` declares
 //! this module, and `gotoes-durableobject` declares it by `#[path]`

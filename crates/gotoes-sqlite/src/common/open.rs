@@ -1,14 +1,15 @@
-//! The open's work on a database: its tables and counter made or checked, in one transaction, so that a refusal changes nothing.
+//! The open's work on a database: its tables, schema version and counter
+//! made or checked, in one transaction, so that a refusal changes nothing.
 
 use gotoes::Seq;
 
 use super::database::Database;
-use super::sql;
+use super::sql::{self, SCHEMA_VERSION};
 use crate::{Error, OpenError};
 
-/// Creates the tables and the counter where they are missing, or checks
-/// the counter's seed against `seed`, in one transaction: a refusal changes
-/// nothing.
+/// Creates the tables, the schema version and the counter where they are
+/// missing, or checks the version and the counter's seed against `seed`,
+/// in one transaction: a refusal changes nothing.
 pub(crate) fn prepare<D: Database>(database: &mut D, seed: Option<Seq>) -> Result<(), OpenError> {
     let mut refusal = None;
     let prepared = database.transaction(|database| {
@@ -25,9 +26,26 @@ pub(crate) fn prepare<D: Database>(database: &mut D, seed: Option<Seq>) -> Resul
     }
 }
 
-/// The tables made where missing, then the counter made or checked: `Ok(Err(refusal))` when the database is refused.
+/// The tables made where missing, then the version and the counter made or
+/// checked: `Ok(Err(refusal))` when the database is refused.
 fn check<D: Database>(database: &D, seed: Option<Seq>) -> Result<Result<(), OpenError>, Error> {
     sql::create_tables(database)?;
+    match sql::version(database)? {
+        Some(version) if version > SCHEMA_VERSION => {
+            return Ok(Err(OpenError::Storage {
+                detail: format!(
+                    "the database's schema is version {version}; this store reads version {SCHEMA_VERSION}"
+                ),
+            }));
+        }
+        Some(version) if version < 1 => {
+            return Ok(Err(OpenError::Storage {
+                detail: format!("the database's schema version is {version}, below 1"),
+            }));
+        }
+        Some(_) => {}
+        None => sql::insert_version(database)?,
+    }
     match sql::counter(database)? {
         Some(counter) => Ok(check_seed(seed, counter.seed)),
         None if sql::holds_events(database)? => Ok(Err(OpenError::Storage {

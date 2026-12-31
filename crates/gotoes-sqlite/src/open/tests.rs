@@ -15,6 +15,7 @@ use temp_path::TempPath;
 mod lock_tests;
 #[path = "../../tests/support/temp_path.rs"]
 mod temp_path;
+mod version_tests;
 
 /// A store seeded after `seed`, in memory.
 fn seeded(seed: i64) -> SqliteStore {

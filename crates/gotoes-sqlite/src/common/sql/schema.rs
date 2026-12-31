@@ -1,5 +1,5 @@
-//! The schema: the tables and indexes, and the sequence counter, as an
-//! open makes and checks them.
+//! The schema: the tables and indexes, the schema version, and the
+//! sequence counter, as an open makes and checks them.
 
 use gotoes::Seq;
 
@@ -7,12 +7,18 @@ use super::{one_row, storage};
 use crate::Error;
 use crate::common::database::{Database, Value};
 
+/// The schema version this code writes and reads. Version 1 is the schema
+/// of slice SQ2: the tables below. A database whose tables exist and that
+/// has no version row was made by a store of version 1 before the row was
+/// kept, and is given it.
+pub(crate) const SCHEMA_VERSION: i64 = 1;
+
 /// The tables, each created when it is missing, one statement each. A time
 /// is three integers: seconds since 1970-01-01 00:00 UTC, the nanoseconds
 /// of the second, and the offset from UTC in seconds, each well inside
 /// 2^53 for every time `time::OffsetDateTime` holds. `erasure` is 1 when the
 /// metadata has an erasure, with or without a time.
-const CREATE_TABLES: [&str; 2] = [
+const CREATE_TABLES: [&str; 3] = [
     concat!(
         "CREATE TABLE IF NOT EXISTS ",
         table!(events),
@@ -44,6 +50,14 @@ const CREATE_TABLES: [&str; 2] = [
     only     INTEGER PRIMARY KEY CHECK (only = 1),
     last_seq INTEGER NOT NULL,
     seed     INTEGER
+)"
+    ),
+    concat!(
+        "CREATE TABLE IF NOT EXISTS ",
+        table!(schema_version),
+        " (
+    only    INTEGER PRIMARY KEY CHECK (only = 1),
+    version INTEGER NOT NULL
 )"
     ),
 ];
@@ -94,6 +108,16 @@ const COUNTER: &str = concat!(
     " WHERE only = 1"
 );
 
+const VERSION: &str = concat!(
+    "SELECT version FROM ",
+    table!(schema_version),
+    " WHERE only = 1"
+);
+const INSERT_VERSION: &str = concat!(
+    "INSERT INTO ",
+    table!(schema_version),
+    " (only, version) VALUES (1, ?1)"
+);
 const INSERT_COUNTER: &str = concat!(
     "INSERT INTO ",
     table!(sequence_counter),
@@ -120,6 +144,18 @@ pub(crate) fn create_tables<D: Database + ?Sized>(database: &D) -> Result<(), Er
         database.execute(index, &[])?;
     }
     Ok(())
+}
+
+/// The schema version the database records, or `None` when it has no row.
+pub(crate) fn version<D: Database + ?Sized>(database: &D) -> Result<Option<i64>, Error> {
+    one_row(database, VERSION, &[])?
+        .map(|mut row| row.integer())
+        .transpose()
+}
+
+/// Records [`SCHEMA_VERSION`] as the database's version.
+pub(crate) fn insert_version<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
+    database.execute(INSERT_VERSION, &[Value::Integer(SCHEMA_VERSION)])
 }
 
 /// The counter's row, or `None` when the database has none.

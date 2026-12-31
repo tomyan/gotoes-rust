@@ -79,6 +79,9 @@ macro_rules! table {
     (sequence_counter) => {
         "sequence_counter"
     };
+    (schema_version) => {
+        "schema_version"
+    };
     (events_by_aggregate_id) => {
         "events_by_aggregate_id"
     };

@@ -135,7 +135,9 @@ impl<C: Clock> OpenOptions<C> {
     /// # Errors
     ///
     /// [`OpenError::Storage`] when `SQLite` cannot open the file or create
-    /// the tables, or the database is not one the store can use;
+    /// the tables, or the database is not one the store can use (among
+    /// them, one whose schema version is not 1, the one version this store
+    /// reads and writes);
     /// [`OpenError::SeedMismatch`] as [`seeded_after`](Self::seeded_after)
     /// says. Nothing in the file is changed then.
     pub fn open(self, path: impl AsRef<Path>) -> Result<SqliteStore<C>, OpenError> {

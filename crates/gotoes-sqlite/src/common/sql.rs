@@ -32,7 +32,10 @@ mod schema;
 pub(crate) mod select;
 
 pub(crate) use read::{Candidates, Conditions, boundary, due, event, newest, oldest};
-pub(crate) use schema::{counter, create_tables, highest, holds_events, insert_counter};
+pub(crate) use schema::{
+    SCHEMA_VERSION, counter, create_tables, highest, holds_events, insert_counter, insert_version,
+    version,
+};
 
 const BY_KEY: &str = concat!(
     "SELECT schema_type, data, seq FROM ",
