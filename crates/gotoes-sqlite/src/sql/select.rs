@@ -6,10 +6,11 @@
 //! filter's fields are set, which bounds the read has, its order and
 //! whether it has a limit. Every value is a bound parameter, and a list
 //! (owners, aggregate IDs, schema types) is one parameter, the list as a
-//! JSON array read with `json_each`, so a statement has at most 11
-//! parameters however long the lists are. No statement is prepared ahead
-//! or kept, so the text needs no cache; a Durable Object's `SqlStorage`
-//! can run it as it is.
+//! JSON array read with `json_each`, so a statement has at most 12
+//! parameters however long the lists are. The text is the same for every
+//! read of a shape, so a Durable Object's `SqlStorage` can run it as it is;
+//! this store takes each statement from rusqlite's cache of prepared
+//! statements (`read::run`), which nothing depends on.
 //!
 //! Each condition is the rule `gotoes` states, written in SQL exactly:
 //! text compares byte for byte, as Rust's `==` does, and a time by its

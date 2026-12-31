@@ -212,3 +212,154 @@ fn given_metadata_with_an_empty_agent_and_far_times_when_appended_then_read_back
     let erased = crate::erasure::erase_expired_at(&mut store.database(), created);
     assert_eq!(erased, Ok(1));
 }
+
+// Go: TestQueryBuilder_SingleFilter (`postgresstore/query_builder_test.go`):
+// a filter of one aggregate ID reads that aggregate's event and no other.
+#[test]
+fn given_a_filter_of_one_aggregate_id_then_only_its_event_is_read() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    for (id, on) in [("q1", "a"), ("q2", "b"), ("q3", "c")] {
+        store.add_event_now(quote_for(id, on)).expect("appended");
+    }
+
+    let read = store
+        .read_events(&[delivery("a")], &QueryOptions::default())
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["q1"]);
+}
+
+// Go: TestQueryBuilder_MultipleAggregateIDs (`postgresstore/query_builder_test.go`):
+// a filter of two aggregate IDs reads the events of both and no other.
+#[test]
+fn given_a_filter_of_two_aggregate_ids_then_the_events_of_both_are_read() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    for (id, on) in [("q1", "id1"), ("q2", "id2"), ("q3", "id3"), ("q4", "id4")] {
+        store.add_event_now(quote_for(id, on)).expect("appended");
+    }
+    let both = Filter::default().with_aggregate_ids(["id1", "id3"]);
+
+    let read = store
+        .read_events(&[both], &QueryOptions::default())
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["q1", "q3"]);
+}
+
+fn picked_up(id: &str, owner: &str) -> EventParams<crate::fixture_tests::DeliveryStep> {
+    EventParams::new(
+        "delivery",
+        "delivery-1",
+        crate::fixture_tests::step("picked up"),
+    )
+    .with_namespace("quotes")
+    .with_owner(owner)
+    .with_id(id)
+}
+
+fn from_the_latest_quote() -> QueryOptions {
+    QueryOptions::default().with_start(Start::LatestOfSchemaType("quote_received_v1".to_owned()))
+}
+
+#[test]
+fn given_to_seq_below_the_newest_quote_then_the_boundary_is_the_newest_quote_within_it() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    store
+        .add_event_now(picked_up("before", "carrier:acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote("boundary", "acme"))
+        .expect("appended");
+    let upper = store
+        .add_event_now(picked_up("tail", "carrier:acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote("above", "acme"))
+        .expect("appended");
+
+    let read = store
+        .read_events(&[], &from_the_latest_quote().with_to_seq(upper))
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["boundary", "tail"]);
+}
+
+#[test]
+fn given_a_newer_quote_of_another_owner_then_the_boundary_is_the_filtered_owners_quote() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    let quote_of = |id: &str, owner: &str| quote(id, "acme").with_owner(owner);
+    store
+        .add_event_now(picked_up("before", "carrier:acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote_of("boundary", "carrier:acme"))
+        .expect("appended");
+    store
+        .add_event_now(picked_up("tail", "carrier:acme"))
+        .expect("appended");
+    store
+        .add_event_now(quote_of("other", "carrier:swift"))
+        .expect("appended");
+    let acme = Filter::default().with_owners(Owners::Only(vec!["carrier:acme".to_owned()]));
+
+    let read = store
+        .read_events(&[acme], &from_the_latest_quote())
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["boundary", "tail"]);
+}
+
+#[test]
+fn given_a_limit_and_a_filter_that_leaves_out_the_first_events_then_the_limit_counts_its_events() {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    for (id, on) in [
+        ("q1", "delivery-2"),
+        ("q2", "delivery-1"),
+        ("q3", "delivery-1"),
+    ] {
+        store.add_event_now(quote_for(id, on)).expect("appended");
+    }
+    let options = QueryOptions::default().with_limit(NonZeroU32::new(2).expect("not 0"));
+
+    let read = store
+        .read_events(&[delivery("delivery-1")], &options)
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["q2", "q3"]);
+}
+
+#[test]
+fn given_a_time_start_and_a_limit_then_the_limit_counts_from_the_time() {
+    let clock = ManualClock::new(START);
+    let store = SqliteStore::with_clock(clock.clone());
+    store
+        .add_event_now(quote("before", "acme"))
+        .expect("appended");
+    clock.advance(std::time::Duration::from_secs(1));
+    store.add_event_now(quote("at", "acme")).expect("appended");
+    let options = QueryOptions::default()
+        .with_start(Start::Time(START + Duration::seconds(1)))
+        .with_limit(NonZeroU32::MIN);
+
+    let read = store.read_events(&[], &options).expect("a read");
+
+    assert_eq!(ids(&read), ["at"]);
+}
+
+#[test]
+fn given_a_clock_west_of_utc_then_a_time_start_compares_instants() {
+    let clock = ManualClock::new(START.to_offset(offset(-5)));
+    let store = SqliteStore::with_clock(clock.clone());
+    store
+        .add_event_now(quote("before", "acme"))
+        .expect("appended");
+    clock.advance(std::time::Duration::from_nanos(1));
+    store.add_event_now(quote("at", "acme")).expect("appended");
+
+    let from = Start::Time(START + Duration::nanoseconds(1));
+    let read = store
+        .read_events(&[], &QueryOptions::default().with_start(from))
+        .expect("a read");
+
+    assert_eq!(ids(&read), ["at"]);
+}

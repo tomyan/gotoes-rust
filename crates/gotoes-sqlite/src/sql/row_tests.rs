@@ -173,6 +173,10 @@ fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
             "UPDATE events SET expires_seconds = NULL",
             "an expiry stored in part",
         ),
+        (
+            "UPDATE events SET erasure = 0",
+            "an expiry stored without an erasure",
+        ),
         ("UPDATE events SET data = 'not json'", "expected"),
         ("UPDATE events SET erasure = 'yes'", "Invalid column type"),
     ];

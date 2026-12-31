@@ -120,8 +120,8 @@ pub(super) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
 }
 
 /// The event `stored` holds: [`Error::Storage`] when a sequence, time or
-/// offset is out of range, an expiry is stored in part, or the data is not
-/// JSON.
+/// offset is out of range, an expiry is stored in part or without an
+/// erasure, or the data is not JSON.
 pub(super) fn decode(stored: Stored) -> Result<Event, Error> {
     let seq = Seq::try_from(stored.seq).map_err(storage)?;
     let created = at(stored.created)?;
@@ -129,6 +129,8 @@ pub(super) fn decode(stored: Stored) -> Result<Event, Error> {
         EventMetadata::new(seq, stored.key, created, stored.schema_type).with_origin(stored.origin);
     if stored.erasure {
         metadata = metadata.with_erasure(erasure(stored.expires)?);
+    } else if stored.expires != (None, None, None) {
+        return Err(storage("an expiry stored without an erasure"));
     }
     let data = RawValue::from_string(stored.data).map_err(storage)?;
     Ok(Event { metadata, data })

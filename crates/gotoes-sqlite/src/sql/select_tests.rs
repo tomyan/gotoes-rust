@@ -239,9 +239,10 @@ fn given_every_bound_then_each_condition_in_order_with_its_parameters() {
     );
 }
 
-// Go: TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQuery...
-// and gotoes-postgres `given_a_branch_and_a_bound_then_the_boundary_query_is_gos`:
-// the boundary of each filter leaves out its schema types.
+// gotoes-postgres `given_a_branch_and_a_bound_then_the_boundary_query_is_gos`
+// (Go 8fb72a1, `postgresstore/query_builder_latest_schema.go`, the boundary
+// query; founder decisions 103 and 106): the boundary of each filter leaves
+// out its schema types.
 #[test]
 fn given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_type() {
     let by_delivery = Filter::default()
@@ -281,6 +282,8 @@ fn given_a_boundary_then_each_filter_leaves_out_its_schema_types_for_the_one_typ
     );
 }
 
+// gotoes-postgres `given_a_branch_and_a_bound_then_the_boundary_query_is_gos`
+// with no filter: the boundary of the read is the newest event of the type.
 #[test]
 fn given_a_boundary_and_no_filters_then_one_statement_for_the_type() {
     let built = boundary(&conditions(Vec::new()));
@@ -290,6 +293,54 @@ fn given_a_boundary_and_no_filters_then_one_statement_for_the_type() {
         built[0].text,
         text(" AND schema_type = ?3", "DESC LIMIT +?4")
     );
+}
+
+/// The statements of a read of `conditions` after `boundary`, oldest first:
+/// the tail of a read whose boundary is the event after `boundary`.
+fn tail(conditions: &Conditions, boundary: i64) -> Vec<Statement> {
+    let candidates = Candidates {
+        conditions,
+        after: Some(seq(boundary)),
+        now: NOW,
+    };
+    statements(&candidates, SchemaTypes::Filter, Order::Oldest, None)
+}
+
+// Go: TestBuildQuery_GivenOneBoundaryAndTwoFiltersWhenBuildingTheTailQueryThenTheBoundaryAppliesToTheOrOfTheFilters
+// (`postgresstore/query_builder_latest_schema_test.go`); here each filter is
+// a statement, and each carries the boundary.
+#[test]
+fn given_a_boundary_and_two_filters_then_the_tail_of_each_starts_after_it() {
+    let by_delivery = Filter::default().with_aggregate_ids(["delivery-1"]);
+    let by_namespace = Filter::default().with_namespace("quotes");
+
+    let built = tail(&conditions(vec![by_delivery, by_namespace]), 4);
+
+    assert_eq!(built.len(), 2);
+    let first = " AND seq > ?3 AND aggregate_id IN (SELECT value FROM json_each(?4))";
+    assert_eq!(built[0].text, text(first, "ASC"));
+    assert_eq!(
+        built[0].parameters,
+        parameters(&[Value::Integer(4), list(r#"["delivery-1"]"#)])
+    );
+    assert_eq!(
+        built[1].text,
+        text(" AND seq > ?3 AND +namespace = ?4", "ASC")
+    );
+    assert_eq!(
+        built[1].parameters,
+        parameters(&[Value::Integer(4), value("quotes")])
+    );
+}
+
+// Go: TestBuildQuery_GivenOneBoundaryAndNoFiltersWhenBuildingTheTailQueryThenEveryRowFromTheBoundaryIsSelected.
+#[test]
+fn given_a_boundary_and_no_filters_then_the_tail_is_every_row_after_it() {
+    let built = tail(&conditions(Vec::new()), 4);
+
+    assert_eq!(built.len(), 1);
+    assert_eq!(built[0].text, text(" AND seq > ?3", "ASC"));
+    assert_eq!(built[0].parameters, parameters(&[Value::Integer(4)]));
 }
 
 /// The plan `SQLite` gives the statement of a read of `filter` after
@@ -392,5 +443,6 @@ fn given_every_condition_and_a_limit_when_run_then_sqlite_prepares_it_once() {
 
         let prepared_again = statement.get_status(rusqlite::StatementStatus::RePrepare);
         assert_eq!(prepared_again, 0, "{}", built.text);
+        assert!(built.parameters.len() <= 12, "{}", built.text);
     }
 }
