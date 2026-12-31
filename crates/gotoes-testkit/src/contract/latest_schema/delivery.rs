@@ -68,7 +68,8 @@ fn accepted_quotes() -> Vec<Filter> {
     vec![owned_by("scope-a").with_schema_types([QuoteAccepted::SCHEMA_TYPE])]
 }
 
-fn from_the_latest_request() -> Start {
+/// From the latest requested quote.
+pub(super) fn from_the_latest_request() -> Start {
     Start::LatestOfSchemaType(QuoteRequested::SCHEMA_TYPE.to_owned())
 }
 

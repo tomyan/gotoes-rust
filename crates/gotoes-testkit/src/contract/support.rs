@@ -5,13 +5,16 @@
 
 use std::fmt::Debug;
 use std::future::{Future, poll_fn};
+use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
-use gotoes::{Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq};
+use gotoes::{
+    Delivery, Event, EventParams, EventStore, Filter, Owners, Payload, QueryOptions, Seq,
+};
 use serde::Serialize;
 
 use crate::{StoreFactory, next_within};
@@ -245,4 +248,20 @@ pub(crate) fn same<T: PartialEq + Debug + ?Sized>(actual: &T, expected: &T, what
 /// Checks the IDs `actual` are `expected`, naming `what`.
 pub(crate) fn same_ids(actual: &[String], expected: &[&str], what: &str) {
     assert!(actual == expected, "{what}: {actual:?}, want {expected:?}");
+}
+
+/// The name of the case `name` of the suite `suite` on `delivery`, such as
+/// `Window/Live/ExactlyN`.
+pub(crate) fn case(suite: &str, name: &str, delivery: Delivery) -> String {
+    let delivery = if delivery == Delivery::Live {
+        "Live"
+    } else {
+        "Historical"
+    };
+    format!("{suite}/{delivery}/{name}")
+}
+
+/// A count the case knows is 1 or more, such as a `LatestN` or a limit.
+pub(crate) fn count(value: u32) -> NonZeroU32 {
+    NonZeroU32::new(value).unwrap_or(NonZeroU32::MIN)
 }

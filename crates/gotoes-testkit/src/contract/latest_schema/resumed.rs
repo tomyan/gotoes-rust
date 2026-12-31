@@ -16,7 +16,7 @@ use super::super::support::{
     DEADLINE, Events, append, caught_up, contract_event, named, next_ids, nothing_more, open,
     read_ids, same, same_ids,
 };
-use super::delivery::{QuoteAccepted, QuoteRequested};
+use super::delivery::{QuoteAccepted, QuoteRequested, from_the_latest_request};
 use crate::{ManualClock, StoreFactory};
 
 pub(super) async fn each_case<F: StoreFactory>(factory: &F) {
@@ -79,10 +79,6 @@ fn two_carriers() -> Vec<Filter> {
 /// Accepted quotes of every carrier.
 fn accepted_only() -> Vec<Filter> {
     vec![Filter::default().with_schema_types([QuoteAccepted::SCHEMA_TYPE])]
-}
-
-fn from_the_latest_request() -> Start {
-    Start::LatestOfSchemaType(QuoteRequested::SCHEMA_TYPE.to_owned())
 }
 
 /// The start a query of `shape`'s filters with `options` reports, within
