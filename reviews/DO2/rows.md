@@ -1,84 +1,82 @@
-Commit: e6403dbee616aa48fe0b1fbbc690a9507550b0b7
+Commit: 42c96e801c9bc0446df92871df7895c149990f90
 Verdict: fail
 
-This is the third confirm pass of the rows-first review of slice DO2 (founder
-decision 24). It covers the rows of `MAPPING.md` at e6403db: the `run_alarm`
-row is the only one that changed (`git diff a70fdc03 e6403dbe -- MAPPING.md`).
-I checked it against finding C of the second confirm pass (at 25801fa), and
-worked through the windows the coordinator asked about. No code exists yet, so
-nothing was built or run. Findings 1 to 20, A and B were settled in earlier
-passes, and the text that settled them has not changed.
+This is the fourth confirm pass of the rows-first review of slice DO2 (founder
+decision 24). It covers the rows of `MAPPING.md` at 42c96e8; only the
+`run_alarm` row changed (`git diff 2db064b7 42c96e80 -- MAPPING.md`). I checked
+it against finding D of the third confirm pass (at e6403db) and against the
+lead's reason for recording the time last set when the set is issued. No code
+exists yet, so nothing was built or run. Findings 1 to 20, A, B and C were
+settled in earlier passes, and the text that settled them has not changed.
 
-## Finding C: the window while the read is in progress is covered
+## Finding D
 
-The store now decides against state it holds under its lock: the earliest time
-asked for, the base read with `get_alarm`, and the time it last set. It makes
-the one storage call it needs in the same step as the decision, with no
-`await` between. This removes the stale-read race of C. I checked the windows
-around a read in progress:
+- **Fix 1 is taken: resolved.** The time last set is now cleared whenever the
+  store issues a read of the base. After the alarm fires, the handler's
+  `run_alarm` therefore no longer compares against the fired time, and it sets
+  the next time.
+- **Fix 3 is taken: resolved.** `run_alarm` now does all of the following in
+  one step under the lock, with no `await` between:
+  - works out its next time;
+  - forgets the times asked for;
+  - clears the time last set;
+  - issues the read.
 
-- **A call made during the read.**
-  - Call X has asked for its time and issued `get_alarm`. Call Y then asks for
-    T_Y.
-  - Y decides as if the base were none, over a set of times that includes X's.
-    If it sets, it sets t, the earliest of all times asked for, and that set
-    is made after X's read.
-  - X's read resolves with V, the alarm as it was before Y's set, because
-    storage calls run in the order they are made.
-  - X then decides with base V. If V is earlier than t, X sets V, which brings
-    back an earlier alarm (for example the application's) that Y's set
-    replaced. Otherwise it makes no call and the alarm stays at t.
-  - Either way, the last set carried out is no later than any time asked for,
-    nor later than V.
-- **A call that fails, or is dropped while its read is in progress.** The base
-  is marked not read, so the next call reads it again. That is safe.
-- **An append's set made before `run_alarm`'s read.** `run_alarm`'s read sees
-  it, so forgetting the times asked for loses nothing in this case. The case
-  where the append made no set is D below.
+  So no append can commit between those steps without being counted.
+- **Fix 2 was changed: the reason given does not hold, and the change opens a
+  gap.** See E.
 
-## Findings at e6403db
+## Findings at 42c96e8
 
-D. **"The time last set" is never cleared. Once an alarm has fired, the store
-   can decide that no set is needed when the object has no alarm.** (The
-   `run_alarm` row.)
-   - The rule sets t "when the earliest of the base and every time asked for
-     is earlier than the time last set (or none was set)".
-   - The row resets the base (at each `run_alarm`, and after a failure or a
-     drop) and the times asked for (at each `run_alarm`). It does not reset
-     the time last set.
-   - When the store's alarm at L fires, the object has no alarm, but the store
-     still holds L as the time last set. While the handler runs, `get_alarm`
-     returns none, as the alarm has started.
-   - The handler's `run_alarm` computes the next time N, which is after L
-     because everything due by L has just been erased.
-   - N is not earlier than L, so the rule makes no call. The object is left
-     with no alarm while erasures are owed.
-   - The same applies to an append that asks during or after `run_alarm`'s
-     read. It too compares against the stale L, makes no set, commits, and its
-     event has no alarm.
-   - This also undoes the argument for forgetting the times asked for ("an
-     append whose alarm was set ... has made its set already"). An append that
-     decided against the stale L made no set.
-   - The same gap applies to a failed `set_alarm`. The row does not say
-     whether the failed time is kept as the time last set. If it is kept, later
-     calls make no set either.
-   - Fix:
-     - When the store issues a read of the base (after `open`, at each
-       `run_alarm`, and after a failure or a drop), clear the time last set
-       too. Only sets made after the read was issued count, and the value read
-       stands for everything before it.
-     - Record the time last set only when `set_alarm` succeeds.
-     - Say that `run_alarm` computes its next time and forgets the times asked
-       for in one step, with no `await` between. Then no append can commit
-       between the two without being counted in the next time, and none can ask
-       for a time that is then forgotten.
-     - With these, the row's closing claim, "the last set carried out is never
-       later than any time asked for, nor than the alarm the store read",
-       holds.
+E. **If the time last set is recorded when the set is issued, a call can rely
+   on a pending set that then fails.** (The `run_alarm` row.)
+
+   **The lead's reason.** Recording on success "would let a call made while a
+   set is still pending issue a later time, which would win."
+
+   **Why that reason does not hold.** Under the row's own rule, a call sets
+   "the earliest of the base and every time asked for".
+   - The pending call's time is already among the times asked for, because a
+     call updates that state before it issues its set.
+   - So a second call made while the first set is pending sets a time no later
+     than the pending one: at most the earliest of both.
+   - Its set is made after the pending one, and calls run in the order they
+     are made, so it wins, and it is not later.
+   - Recording on success costs at most one repeated, harmless set. It does not
+     move the alarm later.
+
+   **What recording on issue does instead.** Take append Y and append Z:
+   1. Append Y issues `set_alarm(t1)`. With recording on issue, t1 is
+      recorded at once as the time last set.
+   2. Append Z, made while Y's set is pending, asks for T_Z, which is not
+      earlier than t1. Z makes no storage call, runs its transaction, and
+      returns `Ok`.
+   3. Y's set then fails. Y returns `Err(Storage)` and stores nothing. The base
+      is marked not read and the time last set is cleared.
+   4. Z's event is committed, but no alarm covers it. The alarm Z relied on
+      was never set, and Z has already returned `Ok`.
+   5. T_Z is still among the times asked for, so it is covered only when some
+      later call asks for a time and makes the read and set. On an idle object
+      no such call comes, so the expired event is not erased.
+
+   This contradicts two claims in the row:
+   - "the last set carried out is never later than any time asked for";
+   - that an append returns `Ok` only once its alarm is set ("the transaction
+     runs only once the alarm is set").
+
+   **Fix.** Either of these closes the gap:
+   - Record the time last set only when `set_alarm` succeeds, as finding D
+     asked. A call made while a set is pending then makes its own set, which
+     is no later, by the argument above. If that set fails, the call returns
+     `Err` and stores nothing.
+   - Or a call that relies on a pending set awaits that set's outcome, and
+     fails with `Error::Storage` if the set fails, before it runs its
+     transaction.
+
+   Either way, state the argument in the row.
 
 ## Rest of the changed text
 
-- The application's own alarm: it is seen at the store's next read, and until
-  then the store may set a later time over it. This is stated, and its
-  earlier time is put back at that read, as the window above shows.
-- The failure and drop rules otherwise agree with the rest of the row.
+- Clearing the state on failure or on a dropped call is safe under either
+  rule. A dropped call's JavaScript promise still runs to completion. The next
+  call reads the base again and sets the alarm again.
