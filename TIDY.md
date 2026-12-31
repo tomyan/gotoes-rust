@@ -1864,10 +1864,10 @@ Slice SQ2 moves the SQLite store's reads into SQL (founder decisions 96, 97, 104
 
 ## 2026-12-31, slice LS1
 
-Slice LS1 is the shared crate for the in-process store machinery (founder decision 108; factoring finding 163). Rows: `MAPPING.md` Area L; rows review `reviews/LS1/rows.md`. Go reference `8fb72a1`.
+Slice LS1 is the shared crate for the in-process store machinery (founder decision 108; factoring finding 163). Rows: `MAPPING.md` Area L at `b5c095e`, approved by the founder on 2026-12-31 with items 1 and 2 answered; rows review `reviews/LS1/rows.md`. Go reference `8fb72a1`.
 
-1. **The `QueryStream` rows of both stores write a bound the code has never had (founder, rows).** `MAPPING.md` Area M (slice M2) and Area Q (slice SQ1) write the struct as `QueryStream<C: Clock = SystemClock>`; `gotoes-memorystore/src/stream.rs` and `gotoes-sqlite/src/stream.rs` declare `QueryStream<C = SystemClock>`, with no bound, and both rows' `Debug` say "no bound on `C`". Found by LS1's rows review (finding N1). LS1 changes neither the code nor those rows. Recommendation: correct the two rows to the code (no bound), which changes no item.
-2. **`Subscribers::len` and `is_empty` (founder, rows).** Public in `gotoes-localstore` only so that both stores' tests, in other crates, can check that a dropped or closed live stream is forgotten (finding 163's `subscriber_count`). Not built until the founder answers. Recommendation: allow it; it is an observation, not a knob, and without it the SQLite store's tests lose those checks.
+1. **The `QueryStream` rows of both stores write a bound the code has never had (founder, rows).** `MAPPING.md` Area M (slice M2) and Area Q (slice SQ1) write the struct as `QueryStream<C: Clock = SystemClock>`; `gotoes-memorystore/src/stream.rs` and `gotoes-sqlite/src/stream.rs` declare `QueryStream<C = SystemClock>`, with no bound, and both rows' `Debug` say "no bound on `C`". Found by LS1's rows review (finding N1). LS1 changes neither the code nor those rows. Recommendation: correct the two rows to the code (no bound), which changes no item. Answered by the founder, 2026-12-31: the two rows are corrected to the code (`QueryStream<C = SystemClock>`); done in LS1's `docs:` commit.
+2. **`Subscribers::len` and `is_empty` (founder, rows).** Public in `gotoes-localstore` only so that both stores' tests, in other crates, can check that a dropped or closed live stream is forgotten (finding 163's `subscriber_count`). Recommendation: allow it; it is an observation, not a knob, and without it the SQLite store's tests lose those checks. Answered by the founder, 2026-12-31: allowed, both public.
 
 ## 2026-12-31, slice T24
 
