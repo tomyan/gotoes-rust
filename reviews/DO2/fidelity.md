@@ -1,9 +1,9 @@
-Commit: 704455cea19acb9c2241e2b1f98f6df06213aa85
+Commit: a76853ea4e5c32fa4bf084b1e1e704e389a1877b
 Verdict: pass
 
 # Fidelity review, slice DO2
 
-Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
+Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The fourth round adds the changes from `704455ce` to `a76853ea`, in the section "Since `704455ce`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
 
 ## Method
 
@@ -68,6 +68,19 @@ Tests added, and what supports them:
 
 None of the Go tests in the table below lost its Rust test or had it changed in this round.
 
+## Since `704455ce`
+
+Method: `git diff 704455ce a76853ea -- . ':!reviews'` was read in full. It changes `MAPPING.md` (the `WorkersSleep` row), `TIDY.md` (item 14) and one test file, `gotoes-sqlite/src/common/sql/row_tests.rs`; no library code and no `#[path]` line changed. In a scratch worktree at `a76853ea` with its own target directory, `cargo test -p gotoes-sqlite -p gotoes-durableobject -p gotoes-localstore --all-features` passed under a timeout, with 0 ignored and 0 filtered: `gotoes-sqlite` lib 269, contracts 10, sequences 2, public_api 2, doc tests 6; `gotoes-durableobject` lib 83, doc tests 8; `gotoes-localstore` lib 48, doc tests 5. These are the counts at `704455ce`, so no test was removed or added.
+
+Changes to existing tests:
+- `row_tests.rs` `given_a_column_of_the_wrong_type_then_its_read_names_the_column`: its cases move from a local array into the constant `WRONG_TYPE`. Each of the seven earlier cases is kept with the same change and the same expected text, and the loop's assertion is unchanged (an exact comparison of the `Storage` detail). One case is added: `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)`, expected `Invalid column type Text at index: 11, name: expires_seconds`. The test asserts more.
+
+What supports the added case: before the refactor the store read `expires_seconds` with rusqlite's `Row::get::<Option<i64>>`. rusqlite's `FromSql` for an integer refuses any text value as `InvalidType` without decoding it, so text that is not UTF-8 gives the same `InvalidColumnType` text as any other text. This round checked that by running it: the test at `a76853ea`, all eight cases, was added to `sql/row_tests.rs` in a scratch worktree at `2891e773` (before the move into `common/`), and it passed there. Area O's "How the SQL is shared" row requires no change of behaviour, so the expected text is backed. No Go test is involved.
+
+`MAPPING.md`: the `WorkersSleep` row now says that a sleep of zero is ready when first polled, with no `setTimeout`, and that natively a sleep never holds a `Delay`. This matches the `WorkersClock` row and `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled`. It changes no test. `TIDY.md` item 14 records the adversary's capped pass and changes nothing.
+
+None of the Go tests in the table below lost its Rust test or had it changed in this round.
+
 ## Go tests and their status
 
 | Go test | Status | Rust test |
@@ -106,6 +119,6 @@ Go has no source for any of these, so each was checked against its `MAPPING.md` 
   - `open::*`: `OpenOptions` row.
   - `clock::*`: `WorkersClock`/`WorkersSleep` rows.
 
-The observation of the first two rounds, on `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` against the `WorkersClock` row's wording, is settled: at `704455ce` the row says that a sleep of zero is ready at once natively (see "Since `fd322772`").
+The observation of the first two rounds, on `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` against the `WorkersClock` row's wording, is settled: since `704455ce` the `WorkersClock` row says that a sleep of zero is ready at once natively (see "Since `fd322772`"), and at `a76853ea` the `WorkersSleep` row says the same (see "Since `704455ce`").
 
 No Rust test the slice adds asserts behaviour that its rows do not support.

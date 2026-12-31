@@ -1,7 +1,50 @@
-Commit: 704455cea19acb9c2241e2b1f98f6df06213aa85
-Verdict: capped
+Commit: a76853ea4e5c32fa4bf084b1e1e704e389a1877b
+Verdict: pass
 
-# Slice DO2: test-adversary review, round 3 (final commit)
+# Slice DO2: test-adversary review, round 4 (final commit)
+
+Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 3 reviewed
+704455cea19acb9c2241e2b1f98f6df06213aa85, round 2
+fd3227721bd9076de6ed2ca112bd2232210611d5 and round 1
+c4f3069feb74bffdeb67eb01e434d0348740a783; their records follow this
+round's. Rounds are capped at two, so this pass on the commit being merged
+takes round two's verdict rules: a surviving variant of class (a) or (b)
+would give `capped`.
+
+Changes since 704455ce, outside `reviews/`: `row_tests.rs` moves the cases
+of `given_a_column_of_the_wrong_type_then_its_read_names_the_column` into a
+table `WRONG_TYPE` and adds the case round 3 named for M5; `MAPPING.md`'s
+`WorkersSleep` row; `TIDY.md` item 14. No library code changed.
+
+Worked in a scratch worktree at a76853ea with its own `CARGO_TARGET_DIR`
+(`CARGO_BUILD_JOBS=2`, no incremental build, no debug information). The
+workspace passes on the commit (`timeout 900 cargo nextest run --workspace`:
+3556 tests, all passed). The worktree has been removed.
+
+## Round 3's survivor, applied again
+
+| Variant | Test that refuses it now |
+| --- | --- |
+| M5 `Columns::optional_integer` calls `next_value(true)` | `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column` |
+
+With M5 applied, the workspace run gives 3165 passed and 1 failed: that
+test panics on the case `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)`.
+
+## The table's move
+
+The seven earlier cases are carried into `WRONG_TYPE` unchanged, and the
+loop still asserts, for every case, that the read is `Error::Storage` with
+exactly the case's detail. The move opens no gap, so no new attempts were
+made: no library code changed.
+
+## Class (c) variants that passed
+
+None new. Round 3's list (W1 to W3, Workers only, not reachable by a native
+test) stands as recorded below.
+
+## Round 3 record (at 704455cea19acb9c2241e2b1f98f6df06213aa85, verdict capped)
+
+### Slice DO2: test-adversary review, round 3 (final commit)
 
 Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 2 reviewed
 fd3227721bd9076de6ed2ca112bd2232210611d5 and round 1 reviewed
@@ -23,7 +66,7 @@ is listed under "Entries for TIDY.md". The test suggested for it was
 written in the scratch worktree and run: it passes on 704455ce and fails on
 M5.
 
-## Round 2's survivors, applied again
+### Round 2's survivors, applied again
 
 | Variant | Test that refuses it now |
 | --- | --- |
@@ -31,9 +74,9 @@ M5.
 | N3 `kind_of` words `Integer` as "Int" | `common::database::tests::given_an_integer_where_text_is_wanted_then_its_type_is_integer` |
 | N8b the counter's refusal returned before `check_tables` | `open::tests::version_tests::given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused` |
 
-## Round 3: wrong implementations that passed
+### Round 3: wrong implementations that passed
 
-### M5: `optional_integer` asks for the column as text (b)
+#### M5: `optional_integer` asks for the column as text (b)
 
 ```diff
 --- a/crates/gotoes-sqlite/src/common/database.rs
@@ -63,7 +106,7 @@ the detail `Invalid column type Text at index: 11, name: expires_seconds`;
 or, in `common/database/tests.rs`, assert that `not_utf8().optional_integer()`
 is `Storage { detail: "Invalid column type Text at index: 0, name: version" }`.
 
-## Round 3: wrong implementations that were caught
+### Round 3: wrong implementations that were caught
 
 | Variant | Test that caught it |
 | --- | --- |
@@ -83,7 +126,7 @@ is `Storage { detail: "Invalid column type Text at index: 0, name: version" }`.
 | M15 `column` gives a blob as `Value::Null` | the same |
 | M16 `column`'s UTF-8 error is `Utf8Error`'s own text, without rusqlite's " at index N" | the same |
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None was attempted that needs intent.
 
@@ -105,6 +148,17 @@ would pass:
   nothing is refused.
 - W3 (from round 2): `Row::new(cells, Arc::from([]))`: the type error names
   no column.
+
+### Entries for TIDY.md (round 3)
+
+- `reviews/DO2/adversary.md`, round 3, M5, class (b): `Columns::optional_integer`
+  can call `next_value(true)`, so that text that is not UTF-8 in an optional
+  integer column (`expires_seconds`, `expires_nanos`, `expires_offset`, the
+  counter's `seed`) gives rusqlite's UTF-8 error in place of
+  `Invalid column type Text`. Test that would refuse it: in
+  `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column`,
+  the case `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)` with the
+  detail `Invalid column type Text at index: 11, name: expires_seconds`.
 
 ## Round 2 record (at fd3227721bd9076de6ed2ca112bd2232210611d5, verdict capped)
 
@@ -572,13 +626,3 @@ rearm with `retry_at(now)` on success. These are listed in `TIDY.md`
 ("2026-12-31, slice DO2") and wait for the Miniflare slice; no native test
 would refuse them.
 
-## Entries for TIDY.md
-
-- `reviews/DO2/adversary.md`, round 3, M5, class (b): `Columns::optional_integer`
-  can call `next_value(true)`, so that text that is not UTF-8 in an optional
-  integer column (`expires_seconds`, `expires_nanos`, `expires_offset`, the
-  counter's `seed`) gives rusqlite's UTF-8 error in place of
-  `Invalid column type Text`. Test that would refuse it: in
-  `row_tests::given_a_column_of_the_wrong_type_then_its_read_names_the_column`,
-  the case `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)` with the
-  detail `Invalid column type Text at index: 11, name: expires_seconds`.

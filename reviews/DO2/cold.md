@@ -1,60 +1,45 @@
-Commit: 704455cea19acb9c2241e2b1f98f6df06213aa85
+Commit: a76853ea4e5c32fa4bf084b1e1e704e389a1877b
 Verdict: fail
 
-Second confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). Base `6a3a6c7f`, Go reference `8fb72a1`. The last pass was at `fd322772`: fail, finding 1 still open. Reviewed now: `git diff fd322772 704455ce`. That covers `2545f042` (a column refused in read order), `499b5c3b` (tests for the adversary's round-2 variants), `704455ce` (`TIDY.md` items 8, 13 and 14, and two `MAPPING.md` rows) and the reports in `reviews/`.
+This is the third confirm pass of the cold review of slice DO2 (the Durable Object store preview, decision 113). The base is `6a3a6c7f` and the Go reference is `8fb72a1`. The last pass was at `704455ce`, with verdict fail on finding 8 only. This pass reviews `git diff 704455ce a76853ea -- . ':!reviews'`, which changes three things:
 
-Gate: `scripts/check full` at `704455ce`, run in a scratch worktree with its own `CARGO_TARGET_DIR` and `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_BUILD_JOBS=2`. These settings change only how it builds; no check was changed. Exit 0, "full gate passed". Deep was not run, as instructed.
+- `MAPPING.md`'s `WorkersSleep` row (finding 8);
+- `TIDY.md` item 14;
+- `row_tests.rs`, whose wrong-type cases move into the table `WRONG_TYPE` and gain a case for non-UTF-8 text in `expires_seconds`.
 
-The verdict is `fail` for the new finding 8 only, a wording fault in two `MAPPING.md` rows. Finding 1 is resolved.
+Gate: I ran `scripts/check full` at `a76853ea` in a scratch worktree. It had its own `CARGO_TARGET_DIR`, with `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0` and `CARGO_BUILD_JOBS=2`. These settings change only how it builds; no check was changed. It exited 0 with "full gate passed". Deep was not run, as instructed.
+
+The verdict is `fail` on one point: finding 8's new `Send` note says something the code does not do. I suggested that wording in the last pass, and it was wrong.
 
 ## Earlier findings
 
-### 1. The refactor changed `gotoes-sqlite`'s `Storage` text for a column of the wrong type: resolved
+### 1. The refactor changed `gotoes-sqlite`'s `Storage` text for a column of the wrong type: still resolved
 
-`connection.rs:36-55` now turns non-UTF-8 text, a real or a blob into `Unreadable` and refuses nothing (`common/database.rs:40-49`). The row keeps it as `Err(Unreadable)` in its cell. Only `Columns::next_value` (`database.rs:114-127`) refuses it, when the reader gets to that column. A column the reader never reaches is not refused. I checked each case against rusqlite 0.44's `Row::get` (`src/row.rs:285-302`; `FromSql for String` through `ValueRef::as_str`, `types/value_ref.rs:85-90`, which gives `FromSqlError::Utf8Error` for non-UTF-8 text and `InvalidType` for any other type):
+No code changed. The test's cases are now in `WRONG_TYPE` (`common/sql/row_tests.rs:204-240`). The seven earlier cases are unchanged, with the same changes and the same texts. The new case writes `CAST(X'FF' AS TEXT)` into `expires_seconds` and expects `Invalid column type Text at index: 11, name: expires_seconds`. That is what rusqlite's `Row::get::<Option<i64>>` gives: `FromSql for i64` returns `InvalidType` for any text, whether or not it is UTF-8. The case refuses the adversary's M5 (`optional_integer` calling `next_value(true)`), as `reviews/DO2/adversary.md` round 3 records.
 
-- non-UTF-8 text read as text (`text`, `optional_text`): rusqlite's `Utf8Error(index, _)` text. `next_value(true)` takes `unreadable.utf8`, which `connection.rs` built from that same `rusqlite::Error::Utf8Error(index, error)`;
-- non-UTF-8 text read as an integer: `InvalidColumnType … Text` (`FromSql for i64` gives `InvalidType`). `next_value(false)` gives `wrong("Text")`;
-- a real or a blob read as either type: `InvalidColumnType` with `Real` or `Blob`, as `wrong(kind)` gives;
-- `Null`, `Integer` and `Text` of the wrong type: unchanged, `wrong(kind_of(..))`.
+### 2 to 7: still resolved
 
-The pre-refactor reads (`2891e773:sql/row.rs:100-119`, `sql.rs:145-146, 184, 211`) used only `i64`, `Option<i64>`, `String`, `Option<String>` and `bool`. `bool` is read through `i64`, so no other `FromSqlError` arm could have been reached. My two probe cases are now in `given_a_column_of_the_wrong_type_then_its_read_names_the_column` (`common/sql/row_tests.rs:205-240`). Their expected texts are the ones I got at `2891e773` in the last pass. The two added single-column cases (a blob `actor`, non-UTF-8 `owner`) give rusqlite's texts for `Option<String>` and `String`, as above. `TIDY.md` item 13 now says what the code does.
+None of `common/open.rs`, `store.rs`, `binding.rs`, `alarm/`, `.cargo/mutants.toml`, `FACTORY.md`, `skills/gotoes/SKILL.md` or `gotoes-localstore` changed since `704455ce`. The only `MAPPING.md` change is the `WorkersSleep` row, and the only `TIDY.md` change is item 14.
 
-The Durable Object binding still refuses a float, a boolean or a blob for the whole row (`binding.rs:121-131`). It wraps each value it reads in `Ok`. That crate is new, so no earlier behaviour changes, and `read`'s doc says it refuses them. Not a finding.
+### 8. Two `MAPPING.md` rows disagreed on a sleep of zero: partly resolved, one statement still untrue
 
-### 2. The version was checked after the column checks and indexes: still resolved
+The zero case is resolved. `WorkersSleep`'s row (`MAPPING.md:438`) now says: "a sleep of zero is ready when first polled, with no `setTimeout`". That matches `clock.rs:96-114`: `remaining` is 0, so the first poll returns `Ready` before it makes any `Delay`. It also agrees with `WorkersClock`'s row, which cites it.
 
-`common/open.rs` is unchanged since `fd322772`. The added test `given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused` (`open/tests/version_tests.rs`) pins the column check ahead of the counter, the order `TIDY.md` item 12 records.
+The new `Send` note is wrong for a sleep above zero. It says: "natively it never holds a `Delay`: a sleep above zero panics when it would make one". In fact the future makes a `Delay` and holds it before anything panics:
 
-### 3. `run_alarm`'s docs on a failure after the erasure committed: still resolved
+- `clock.rs:111` builds the `Delay` with `Delay::from(Duration::from_millis(step))`. In `worker` 0.10.0 (`src/delay.rs`, `impl From<Duration> for Delay`), that is plain Rust. It stores the duration and an `Rc<Cell<bool>>` and calls no JavaScript, so it does not panic natively.
+- `clock.rs:112` stores it in `self.step`, as `SendFuture<Delay>` (it holds a `!Send` `Rc` there).
+- The loop then polls it. `Delay::poll` builds a `Closure` and calls the imported `setTimeout`. Natively, that call to a JavaScript import is where it panics.
 
-`store.rs`, the `run_alarm` row and `skills/gotoes/SKILL.md` are unchanged since `fd322772`.
+So natively a sleep above zero does hold a `Delay` when it panics. The `Send` reasoning itself still holds: on that panic the future is on the thread that polled it, and nothing is left running. But the stated reason is untrue. In the last pass I suggested this exact wording ("it panics before making one"). My suggestion was wrong; it was not the author's error.
 
-### 4. Area O's note on `impl Database for` the storage type: still resolved
-
-Unchanged. `binding.rs` changed only inside `Sql::rows`.
-
-### 5. The mutants exclusion covered `failed`: still resolved
-
-`.cargo/mutants.toml`, `FACTORY.md` and `alarm/storage.rs` are unchanged since `fd322772`.
-
-### 6. `Lifecycle::live_only` was a `const fn`: still resolved
-
-Unchanged.
-
-### 7. The `getAlarm` premise was not listed for Miniflare: still resolved
-
-`TIDY.md` item 11 is unchanged.
-
-## New finding
-
-### 8. Two `MAPPING.md` rows disagree on a sleep of zero
-
-`704455ce` changed the `WorkersClock` row (`MAPPING.md:437`). For a duration above zero, `sleep`'s future panics natively when first polled. The row adds: "a sleep of zero is ready at once, as `WorkersSleep`'s row gives". The code does that (`clock.rs:96-114`: `remaining` is 0, so the first poll returns `Ready` and makes no `Delay`). But `WorkersSleep`'s row (`MAPPING.md:438`) does not say so. It says only "ready once its duration has passed", and its `Send` note still says "natively it panics before it holds anything". Natively a sleep of zero does not panic. So one row cites the other for a statement that row does not make, and the second row's note is wrong for a duration of zero. The `Send` reasoning itself holds: natively a sleep of zero holds no JavaScript value either. Fix: in `WorkersSleep`'s row, say that a sleep of zero is ready when first polled without a `setTimeout`. Change the note to say that natively the future never holds a `Delay`, because it panics before making one, or, for zero, makes none.
+Fix: in the row's `Send` note, say what happens. Natively, a sleep above zero panics on its first poll, in its first `Delay`'s `setTimeout`, on the thread that polls it. A sleep of zero makes no `Delay`.
 
 ## Checked, not a finding
 
-- `common/database/tests.rs` is compiled into both crates through `#[cfg(test)] mod tests;` in the shared `database.rs`. It adds no library behaviour, and it names its source (the adversary's N2 and N3) and says the text is rusqlite's, not Go's.
-- `Unreadable` is `pub(crate)` and is not in `public-surface.txt`. In the Durable Object crate nothing outside the tests builds it. The gate's lints pass on both targets, wasm included.
-- `TIDY.md` item 8 records that the cold review passed `earliest_expiry` at `fd32277`. That is true: the last pass said so, and `batch.rs:128-139` has not changed since. Item 14 records the adversary's capped round 2 and the tests added after it, and says that no review has run on those tests. That is accurate.
+- `TIDY.md` item 14 says three things, and each is accurate:
+  - The pass of `704455c` was capped, with one class (b) survivor, M5.
+  - A case added later to `given_a_column_of_the_wrong_type_then_its_read_names_the_column` refuses M5. This is the new `expires_seconds` case above.
+  - The same pass lists wrong forms of `Sql::rows`'s wrapping that no native test reaches. These are W1 onwards in `adversary.md`, and the class (c) note on the column names.
+- `WRONG_TYPE` is a test-only `const` in `row_tests.rs`. It adds no library behaviour.
 - As before: for a stale read, `State::read` takes a newer read's resolved base, where the row says "as if the base were none" (`alarm/state.rs`). The result is no later than the row's rule gives, so it is safe.
