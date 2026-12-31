@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use gotoes::{EventStore, QueryOptions, QueryStart, Start, StartWindow};
 use gotoes_client::{Error, QueryStream};
 
-use crate::live::{
+use crate::live_support::{
     connection, event, live, read_to_error, send, start, start_with_window, stream_end,
 };
 use crate::seq;

@@ -10,8 +10,8 @@ use gotoes::{QueryOptions, QueryStart, Start, StartWindow, WindowEnd};
 use gotoes_client::Error;
 use time::macros::datetime;
 
-use crate::query::{answering_lines, line, query};
-use crate::resume::{done, event};
+use crate::historical_support::{answering_lines, line, query};
+use crate::historical_support::{done, event};
 use crate::seq;
 use crate::support::{Piece, Within, next_item, window_of};
 
@@ -257,8 +257,11 @@ async fn given_latest_n_and_window_ends_not_of_section_6_then_it_is_a_malformed_
 #[tokio::test(start_paused = true)]
 async fn given_a_resumed_response_without_a_start_line_then_it_is_a_malformed_response() {
     let server = crate::support::Server::start(vec![
-        crate::resume::response(&[1], false),
-        crate::support::Step::Stream(vec![crate::resume::NDJSON], vec![event(2), done()]),
+        crate::historical_support::response(&[1], false),
+        crate::support::Step::Stream(
+            vec![crate::historical_support::NDJSON],
+            vec![event(2), done()],
+        ),
     ])
     .await;
     let mut stream = query(&server, Vec::new(), QueryOptions::default()).await;

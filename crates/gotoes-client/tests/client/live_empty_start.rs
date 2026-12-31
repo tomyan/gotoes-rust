@@ -9,7 +9,7 @@
 use gotoes::{EventStore, QueryStart, Start, StoreError, StoreErrorKind};
 use gotoes_client::Error;
 
-use crate::live::{
+use crate::live_support::{
     connection, event, gaps, last_event_ids, live, open, read_to_end, read_to_error, send, start,
     stream_end,
 };

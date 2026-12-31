@@ -10,11 +10,11 @@ use std::time::Duration;
 use gotoes::{Delivery, Filter, QueryOptions, Start};
 use serde_json::{Value, json};
 
-use crate::live::{
+use crate::historical_support::line;
+use crate::historical_support::{NDJSON, count, done, query, read, sent_options};
+use crate::live_support::{
     connection, event, last_event_ids, read_to_end, read_to_error, send, stream_end,
 };
-use crate::query::line;
-use crate::resume::{NDJSON, count, done, open, read, sent_options};
 use crate::support::{Piece, Server, Step, Within, query_parameter};
 
 /// The time a test's server reports as a start.
@@ -39,7 +39,10 @@ fn live(start: Start) -> QueryOptions {
 /// `seqs`, cut off unless `ends`.
 fn response(start: &str, seqs: &[i64], ends: bool) -> Step {
     let mut pieces = vec![line(&format!(r#"{{"start":{start}}}"#))];
-    pieces.extend(seqs.iter().map(|seq| crate::resume::event(*seq)));
+    pieces.extend(
+        seqs.iter()
+            .map(|seq| crate::historical_support::event(*seq)),
+    );
     if ends {
         pieces.push(done());
     }
@@ -59,7 +62,7 @@ async fn given_a_live_stream_from_an_interval_closed_before_its_first_event_then
     ])
     .await;
     let options = live(Start::Interval(Duration::from_mins(10)));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read_to_end(&mut stream).await, [3]);
     assert_eq!(
         stream_options(&server),
@@ -83,7 +86,7 @@ async fn given_a_live_stream_from_a_time_closed_before_its_first_event_then_it_i
     ])
     .await;
     let asked = time::macros::datetime!(2026-12-23 09:50:00.1234567 UTC);
-    let mut stream = open(&server, Vec::new(), live(Start::Time(asked))).await;
+    let mut stream = query(&server, Vec::new(), live(Start::Time(asked))).await;
     assert_eq!(read_to_end(&mut stream).await, [3]);
     assert_eq!(
         stream_options(&server),
@@ -118,7 +121,7 @@ async fn given_a_live_stream_from_a_schema_type_or_the_latest_n_closed_before_it
             connection(vec![send("id: 4\n\n"), event(5), stream_end()]),
         ])
         .await;
-        let mut stream = open(&server, Vec::new(), live(start.clone())).await;
+        let mut stream = query(&server, Vec::new(), live(start.clone())).await;
         assert_eq!(read_to_end(&mut stream).await, [5], "{start:?}");
         assert_eq!(
             last_event_ids(&server),
@@ -141,7 +144,7 @@ async fn given_a_historical_query_from_an_interval_cut_off_before_its_first_even
     ])
     .await;
     let options = QueryOptions::default().with_start(Start::Interval(Duration::from_mins(10)));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("the events"), [3]);
     assert_eq!(
         sent_options(&server),
@@ -182,7 +185,7 @@ async fn given_a_historical_query_from_a_schema_type_cut_off_before_its_first_ev
         .await;
         let options = QueryOptions::default()
             .with_start(Start::LatestOfSchemaType("quote_received_v1".to_owned()));
-        let mut stream = open(&server, filters, options).await;
+        let mut stream = query(&server, filters, options).await;
         assert_eq!(read(&mut stream).await.expect("the events"), [5], "{start}");
         assert_eq!(sent_options(&server), [asked.clone(), again], "{start}");
     }
@@ -193,7 +196,7 @@ async fn given_a_historical_query_from_a_schema_type_cut_off_before_its_first_ev
 /// malformed response; the query is not made again.
 async fn first_start_error(answer: Step, options: QueryOptions) -> gotoes_client::Error {
     let server = Server::start(vec![answer]).await;
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     let reported = gotoes::QueryStart::start_time(&mut stream)
         .within()
         .await

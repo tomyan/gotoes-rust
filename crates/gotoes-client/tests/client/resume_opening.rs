@@ -8,7 +8,7 @@ use gotoes::{EventStore, QueryOptions};
 use gotoes_client::Settings;
 use http::StatusCode;
 
-use crate::resume::{read, response};
+use crate::historical_support::{read, response};
 use crate::support::{Server, Step, Within};
 
 /// A bound the wait before the first resume after the opening stays

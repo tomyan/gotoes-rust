@@ -31,6 +31,8 @@ mod errors;
 #[cfg(test)]
 mod health;
 #[cfg(test)]
+mod historical_support;
+#[cfg(test)]
 mod live;
 #[cfg(test)]
 mod live_empty_start;
@@ -40,6 +42,8 @@ mod live_errors;
 mod live_failures;
 #[cfg(test)]
 mod live_limit;
+#[cfg(test)]
+mod live_support;
 #[cfg(test)]
 mod live_timing;
 #[cfg(test)]

@@ -10,7 +10,7 @@ use gotoes::EventStore;
 use gotoes_client::Error;
 use http::StatusCode;
 
-use crate::live::{
+use crate::live_support::{
     connection, event, gaps, live, open, read_to_end, read_to_error, start, stream_end,
 };
 use crate::support::{Server, Step, Within};

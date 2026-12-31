@@ -8,7 +8,7 @@ use gotoes::EventStore;
 use gotoes_client::Error;
 use http::StatusCode;
 
-use crate::live::{
+use crate::live_support::{
     EVENT_STREAM, connection, event, gaps, last_event_ids, live, open, read_to_end, read_to_error,
     send, start, stream_end,
 };

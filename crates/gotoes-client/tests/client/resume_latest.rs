@@ -10,8 +10,8 @@ use gotoes::{Delivery, HistoricalRead, QueryOptions, Start};
 use gotoes_client::{QueryStream, RetryStrategy};
 use serde_json::json;
 
-use crate::query::line;
-use crate::resume::{NDJSON, count, done, event, open, read, sent_options};
+use crate::historical_support::line;
+use crate::historical_support::{NDJSON, count, done, event, query, read, sent_options};
 use crate::seq;
 use crate::support::{Piece, Server, Step, Within, window_of};
 
@@ -30,7 +30,7 @@ fn windowed(window: &str, seqs: &[i64], ends: bool) -> Step {
 
 /// A resumed response, which has no window: its request has no `latest_n`.
 fn resumed(seqs: &[i64], ends: bool) -> Step {
-    crate::resume::response(seqs, ends)
+    crate::historical_support::response(seqs, ends)
 }
 
 fn latest(n: u32) -> QueryOptions {
@@ -57,7 +57,7 @@ async fn given_fewer_than_n_stored_when_cut_off_then_the_default_yields_the_set_
         resumed(&[2, 3, 4], true),
     ])
     .await;
-    let mut stream = open(&server, Vec::new(), latest(5)).await;
+    let mut stream = query(&server, Vec::new(), latest(5)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [1, 2]);
     assert_eq!(
         sent_options(&server),
@@ -134,7 +134,7 @@ async fn given_a_limit_and_a_historical_read_when_cut_off_then_the_default_keeps
         .with_limit(count(2))
         .with_to_seq(seq(8))
         .with_delivery(Delivery::Historical(read_from));
-    let mut stream = open(&server, Vec::new(), options).await;
+    let mut stream = query(&server, Vec::new(), options).await;
     assert_eq!(read(&mut stream).await.expect("read"), [4, 5]);
     assert_eq!(
         sent_options(&server)[1],
@@ -153,7 +153,7 @@ async fn given_a_cut_off_before_any_event_then_the_default_asks_for_the_window()
             resumed(&[first, first + 1], true),
         ])
         .await;
-        let mut stream = open(&server, Vec::new(), latest(2).with_limit(count(4))).await;
+        let mut stream = query(&server, Vec::new(), latest(2).with_limit(count(4))).await;
         assert_eq!(read(&mut stream).await.expect("read"), [first, first + 1]);
         let mut expected = json!({"to_sequence": first + 1});
         if let Some(since) = since {
@@ -234,7 +234,7 @@ async fn given_an_empty_window_cut_off_with_top_up_to_n_then_it_is_not_resumed()
 #[tokio::test(start_paused = true)]
 async fn given_an_empty_window_then_the_stream_ends_without_reading_further() {
     let server = Server::start(vec![windowed(r#"{"count":0}"#, &[], false)]).await;
-    let mut stream = open(&server, Vec::new(), latest(3)).await;
+    let mut stream = query(&server, Vec::new(), latest(3)).await;
     assert_eq!(read(&mut stream).await.expect("read"), Vec::<i64>::new());
     assert_eq!(server.received().len(), 1);
 }
@@ -257,7 +257,7 @@ async fn given_the_windows_count_yielded_then_the_stream_ends_without_reading_fu
         ],
     )])
     .await;
-    let mut stream = open(&server, Vec::new(), latest(2)).await;
+    let mut stream = query(&server, Vec::new(), latest(2)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [7, 8]);
     assert_eq!(server.received().len(), 1);
 }
@@ -308,7 +308,7 @@ async fn given_filters_when_cut_off_then_the_default_resume_sends_them_again() {
     ])
     .await;
     let filter = gotoes::Filter::default().with_namespace("quotes");
-    let mut stream = open(&server, vec![filter], latest(2)).await;
+    let mut stream = query(&server, vec![filter], latest(2)).await;
     assert_eq!(read(&mut stream).await.expect("read"), [3, 4]);
     let received = server.received();
     for request in &received {
