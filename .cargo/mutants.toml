@@ -4,3 +4,23 @@ test_tool = "nextest"
 timeout_multiplier = 3.0
 minimum_test_timeout = 20.0
 additional_cargo_test_args = ["--no-fail-fast"]
+
+# Two kinds of code in gotoes-durableobject make no mutants here (FACTORY.md,
+# "Mutation gate", slice DO2):
+# - the shared SQLite code it compiles from crates/gotoes-sqlite/src/common
+#   with #[path]: that code is mutated as gotoes-sqlite's, and its tests run
+#   it; reached through this crate's path, its mutants would be tested with
+#   this crate's tests, which do not run it;
+# - the functions that run only on Workers (the calls into the object's
+#   storage, its alarm and setTimeout, and the trait methods that need a
+#   store on that storage): no native test reaches them, and nothing runs on
+#   wasm32 in the gate (TIDY.md, "2026-12-31, slice DO2").
+exclude_re = [
+  'gotoes-durableobject/src/\.\./',
+  'gotoes-durableobject/src/alarm/storage\.rs:',
+  'gotoes-durableobject/src/binding\.rs:.*(Sql::new|Sql::rows|bound -> |<impl Database for Sql>)',
+  'gotoes-durableobject/src/clock\.rs:.*<impl Future for WorkersSleep>::poll',
+  'gotoes-durableobject/src/store\.rs:.*(DurableObjectStore::open|run_alarm|<impl fmt::Debug for DurableObjectStore)',
+  'gotoes-durableobject/src/open\.rs:.*OpenOptions<C>::open',
+  'gotoes-durableobject/src/traits\.rs:.*for DurableObjectStore<C>>::',
+]

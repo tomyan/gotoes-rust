@@ -4,8 +4,9 @@
 #
 #   scripts/check fast   format, structure, lints, tests       (pre-commit)
 #   scripts/check full   fast + docs, doc tests, dependencies,
-#                        gotoes and gotoes-localstore built
-#                        and linted for wasm32                 (before review)
+#                        gotoes, gotoes-localstore and
+#                        gotoes-durableobject built and
+#                        linted for wasm32                     (before review)
 #   scripts/check deep   full + commit rules, mutation gate    (pre-push, CI)
 #
 # Success is the exit code: 0 only when every stage of the level passed.
@@ -51,17 +52,17 @@ stage "tests"     run_tests
 stage "doc tests" timeout --foreground 120 cargo test --workspace --doc --quiet
 stage "docs"      env RUSTDOCFLAGS="-D warnings" timeout --foreground 120 cargo doc --workspace --no-deps --quiet
 stage "dependencies" timeout --foreground 120 cargo deny --log-level error check
-# gotoes and gotoes-localstore must keep building for wasm32-unknown-unknown,
-# where the Durable Object adapter runs them (founder decisions 95, 107 and
-# 108; FACTORY.md, "What each stage enforces"). The target comes from
-# rust-toolchain.toml.
-stage "wasm build" timeout --foreground 300 cargo build -p gotoes -p gotoes-localstore --target wasm32-unknown-unknown --quiet
+# gotoes, gotoes-localstore and the Durable Object adapter,
+# gotoes-durableobject, must keep building for wasm32-unknown-unknown, where
+# the adapter runs (founder decisions 95, 107 and 108; FACTORY.md, "What
+# each stage enforces"). The target comes from rust-toolchain.toml.
+stage "wasm build" timeout --foreground 300 cargo build -p gotoes -p gotoes-localstore -p gotoes-durableobject --target wasm32-unknown-unknown --quiet
 
 # On that target the standard library's Instant::now and SystemTime::now
 # compile and panic when called, so the build alone does not refuse them
 # (TIDY.md, "2026-12-31, slice DO1", item 9). Clippy for the target, with
 # the workspace's clippy.toml and both methods disallowed, refuses a call to
-# either in the code of those two crates. On native targets
+# either in the code of those three crates. On native targets
 # gotoes::Instant::now is std::time::Instant::now itself, which is why this
 # runs for wasm only.
 wasm_lints() {
@@ -78,7 +79,7 @@ TOML
     rm -rf "$conf"
     return 1
   fi
-  CLIPPY_CONF_DIR="$conf" timeout --foreground 300 cargo clippy -p gotoes -p gotoes-localstore --target wasm32-unknown-unknown --quiet -- -D warnings || status=$?
+  CLIPPY_CONF_DIR="$conf" timeout --foreground 300 cargo clippy -p gotoes -p gotoes-localstore -p gotoes-durableobject --target wasm32-unknown-unknown --quiet -- -D warnings || status=$?
   rm -rf "$conf"
   return "$status"
 }
