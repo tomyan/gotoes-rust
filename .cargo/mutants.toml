@@ -17,7 +17,7 @@ additional_cargo_test_args = ["--no-fail-fast"]
 #   wasm32 in the gate (TIDY.md, "2026-12-31, slice DO2").
 exclude_re = [
   'gotoes-durableobject/src/\.\./',
-  'gotoes-durableobject/src/alarm/storage\.rs:',
+  'gotoes-durableobject/src/alarm/storage\.rs:.*(<impl AlarmStorage for ObjectStorage>::|scheduled -> )',
   'gotoes-durableobject/src/binding\.rs:.*(Sql::new|Sql::rows|bound -> |<impl Database for Sql>)',
   'gotoes-durableobject/src/clock\.rs:.*<impl Future for WorkersSleep>::poll',
   'gotoes-durableobject/src/store\.rs:.*(DurableObjectStore::open|run_alarm|<impl fmt::Debug for DurableObjectStore)',
