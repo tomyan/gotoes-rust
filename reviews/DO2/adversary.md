@@ -1,7 +1,40 @@
-Commit: a76853ea4e5c32fa4bf084b1e1e704e389a1877b
+Commit: 3a0ca33b203ed64120c0050431a782e4f7374d70
 Verdict: pass
 
-# Slice DO2: test-adversary review, round 4 (final commit)
+# Slice DO2: test-adversary review, round 5 (final commit)
+
+Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 4 reviewed
+a76853ea4e5c32fa4bf084b1e1e704e389a1877b (pass), round 3
+704455cea19acb9c2241e2b1f98f6df06213aa85, round 2
+fd3227721bd9076de6ed2ca112bd2232210611d5 and round 1
+c4f3069feb74bffdeb67eb01e434d0348740a783; their records follow this
+round's. Rounds are capped at two, so this pass on the commit being merged
+takes round two's verdict rules: a surviving variant of class (a) or (b)
+would give `capped`.
+
+## Changes since a76853ea
+
+`git diff a76853ea 3a0ca33b -- . ':!reviews'` gives one line of
+`MAPPING.md`: the `WorkersSleep` row's sentence on `Send` through
+`SendWrapper` now says that natively a sleep above zero panics on its first
+poll, in its first `Delay`'s `setTimeout`, on the thread that polls it, with
+nothing left running, and that a sleep of zero makes no `Delay`. The rest
+of the diff is under `reviews/DO2/`. No library code and no test changed.
+
+Every wrong implementation tried in earlier rounds meets the same tests as
+at a76853ea, and a sentence of documentation in `MAPPING.md` is not code a
+wrong implementation can live in, so no new attempts were made and nothing
+was built. Round 4's verdict holds: no variant of class (a) or (b)
+survives.
+
+## Class (c) variants that passed
+
+None new. Round 3's list (W1 to W3, Workers only, not reachable by a native
+test) stands as recorded below.
+
+## Round 4 record (at a76853ea4e5c32fa4bf084b1e1e704e389a1877b, verdict pass)
+
+### Slice DO2: test-adversary review, round 4 (final commit)
 
 Base: 6a3a6c7f109cfe827b2505e326fc308599a38751. Round 3 reviewed
 704455cea19acb9c2241e2b1f98f6df06213aa85, round 2
@@ -21,7 +54,7 @@ Worked in a scratch worktree at a76853ea with its own `CARGO_TARGET_DIR`
 workspace passes on the commit (`timeout 900 cargo nextest run --workspace`:
 3556 tests, all passed). The worktree has been removed.
 
-## Round 3's survivor, applied again
+### Round 3's survivor, applied again
 
 | Variant | Test that refuses it now |
 | --- | --- |
@@ -30,14 +63,14 @@ workspace passes on the commit (`timeout 900 cargo nextest run --workspace`:
 With M5 applied, the workspace run gives 3165 passed and 1 failed: that
 test panics on the case `UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)`.
 
-## The table's move
+### The table's move
 
 The seven earlier cases are carried into `WRONG_TYPE` unchanged, and the
 loop still asserts, for every case, that the read is `Error::Storage` with
 exactly the case's detail. The move opens no gap, so no new attempts were
 made: no library code changed.
 
-## Class (c) variants that passed
+### Class (c) variants that passed
 
 None new. Round 3's list (W1 to W3, Workers only, not reachable by a native
 test) stands as recorded below.

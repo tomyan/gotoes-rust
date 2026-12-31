@@ -1,9 +1,9 @@
-Commit: a76853ea4e5c32fa4bf084b1e1e704e389a1877b
+Commit: 3a0ca33b203ed64120c0050431a782e4f7374d70
 Verdict: pass
 
 # Fidelity review, slice DO2
 
-Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The fourth round adds the changes from `704455ce` to `a76853ea`, in the section "Since `704455ce`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
+Base `6a3a6c7f` (origin/main). Go reference `/home/user/gotoes` at `8fb72a1`. The slice's own commits are those after the merge `2891e773`, up to `fd322772`. The first round reviewed `c4f3069f`; this round adds the changes from `c4f3069f` to `fd322772` (commits `e319461b`, `3a06e944` and `bbeba63b`'s tests, with `c623fb1e` and `fd322772`, which change no test), in the section "Since `c4f3069f`" below. The third round adds the changes from `fd322772` to `704455ce` (commit `499b5c3b`'s tests and code, with `87ebe28f` and `704455ce`, which change records only), in the section "Since `fd322772`". The fourth round adds the changes from `704455ce` to `a76853ea`, in the section "Since `704455ce`". The fifth round adds the changes from `a76853ea` to `3a0ca33b`, in the section "Since `a76853ea`". The brief for the third round gave the commit's full hash as `704455ce0567fe5b…`, which is not in the repository; `git rev-parse 704455ce` gives `704455cea19acb9c2241e2b1f98f6df06213aa85`, the branch's HEAD, and that is the commit reviewed.
 
 ## Method
 
@@ -81,6 +81,19 @@ What supports the added case: before the refactor the store read `expires_second
 
 None of the Go tests in the table below lost its Rust test or had it changed in this round.
 
+## Since `a76853ea`
+
+Method: `git rev-parse HEAD` gives `3a0ca33b203ed64120c0050431a782e4f7374d70`. `git diff --name-only a76853ea 3a0ca33b` lists `MAPPING.md` and three files under `reviews/DO2/`, and nothing else. `git diff a76853ea 3a0ca33b -- . ':!reviews'` was read in full: it changes one line of `MAPPING.md`, the `WorkersSleep` row's `Send` note. No Rust file, no test and no library code changed, so the test counts are those of `a76853ea`, and nothing was built this round.
+
+The note now says that natively a sleep above zero panics on its first poll, in its first `Delay`'s `setTimeout`, on the thread that polls it, with nothing left running, and that a sleep of zero makes no `Delay`. In place of "natively it never holds a `Delay`", it says where the panic happens. The source agrees: `WorkersSleep::poll` makes its first `Delay` and polls it in the same call (`clock.rs`), and `worker` 0.10.0 calls `setTimeout` in `Delay::poll`, not in `Delay::from` (`worker/src/delay.rs`, lines 50 to 82). The `clock::*` tests remain backed:
+- `given_a_sleep_of_zero_then_it_is_ready_when_first_polled`: the row still says a sleep of zero is ready when first polled with no `setTimeout`, and the note says it makes no `Delay`.
+- `given_a_sleep_not_yet_polled_then_it_shows_its_milliseconds_and_no_timer`: a sleep not yet polled has made no `Delay`, which the note's "on its first poll" now states.
+- `given_a_duration_then_it_is_rounded_up_to_a_whole_millisecond`, `given_a_wait_longer_than_a_timeout_takes_then_it_is_waited_in_steps` and `given_the_workers_clock_natively_then_its_times_are_read`: the parts of the `WorkersSleep` and `WorkersClock` rows they rest on did not change.
+
+No test asserts the native panic, and the note adds no behaviour that a test would need. No test is left without a row to support it.
+
+None of the Go tests in the table below lost its Rust test or had it changed in this round.
+
 ## Go tests and their status
 
 | Go test | Status | Rust test |
@@ -119,6 +132,6 @@ Go has no source for any of these, so each was checked against its `MAPPING.md` 
   - `open::*`: `OpenOptions` row.
   - `clock::*`: `WorkersClock`/`WorkersSleep` rows.
 
-The observation of the first two rounds, on `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` against the `WorkersClock` row's wording, is settled: since `704455ce` the `WorkersClock` row says that a sleep of zero is ready at once natively (see "Since `fd322772`"), and at `a76853ea` the `WorkersSleep` row says the same (see "Since `704455ce`").
+The observation of the first two rounds, on `clock::tests::given_a_sleep_of_zero_then_it_is_ready_when_first_polled` against the `WorkersClock` row's wording, is settled: since `704455ce` the `WorkersClock` row says that a sleep of zero is ready at once natively (see "Since `fd322772`"), and at `a76853ea` the `WorkersSleep` row says the same (see "Since `704455ce`"); the note changed at `3a0ca33b` keeps it (see "Since `a76853ea`").
 
 No Rust test the slice adds asserts behaviour that its rows do not support.
