@@ -64,3 +64,22 @@ async fn given_the_second_stream_yields_an_event_then_nothing_more_from_any_fail
     )
     .await;
 }
+
+// The adversary's round-1 survivor S1 (reviews/T24/adversary.md): an event
+// on a stream before the last is refused, not read and then dropped by a
+// later stream's poll.
+#[tokio::test(flavor = "multi_thread")]
+#[should_panic(expected = r#"a yielded more: the stream yielded Some(Ok("a-1"))"#)]
+async fn given_the_first_stream_yields_an_event_then_nothing_more_from_any_fails_naming_it() {
+    let (store, [mut a, mut b]) = two_streams().await;
+    append(
+        &store,
+        contract_event("a-1", "scope-a", "domain", "a", Tail::default()),
+    )
+    .await;
+    nothing_more_from_any::<gotoes_memorystore::MemoryStore<crate::ManualClock>, 2>(
+        [&mut a, &mut b],
+        ["a yielded more", "b yielded more"],
+    )
+    .await;
+}
