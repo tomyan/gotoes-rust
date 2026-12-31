@@ -1,0 +1,187 @@
+//! An event's metadata kept in columns reads back exactly as it was
+//! written: empty text and an empty agent, an erasure without a time, and
+//! the earliest and latest times `OffsetDateTime` holds in any offset
+//! (`TIDY.md`, "2026-12-30, slice SQ1", items 9 and 10; the memory store
+//! keeps the metadata it is given). Not in Go, whose stores keep the
+//! metadata as JSON.
+
+use gotoes::{ErasureConfig, Event, EventKey, EventMetadata, Origin, Seq};
+use rusqlite::Connection;
+use serde_json::value::RawValue;
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
+
+use super::{create_tables, event, insert, insert_counter};
+use crate::Error;
+
+fn database() -> Connection {
+    let connection = Connection::open_in_memory().expect("a database");
+    create_tables(&connection).expect("the tables");
+    insert_counter(&connection, None).expect("the counter");
+    connection
+}
+
+fn offset(hours: i8, minutes: i8, seconds: i8) -> UtcOffset {
+    UtcOffset::from_hms(hours, minutes, seconds).expect("an offset")
+}
+
+/// An event at sequence 1, every text of its key empty, created at
+/// `created`.
+fn blank(created: OffsetDateTime) -> Event {
+    let key = EventKey {
+        owner: String::new(),
+        namespace: String::new(),
+        aggregate_type: String::new(),
+        aggregate_id: String::new(),
+        id: String::new(),
+    };
+    let seq = Seq::try_from(1).expect("a sequence");
+    Event {
+        metadata: EventMetadata::new(seq, key, created, ""),
+        data: RawValue::from_string("{}".to_owned()).expect("JSON"),
+    }
+}
+
+/// `written` stored and read back by its sequence.
+fn round_trip(written: &Event) -> Event {
+    let connection = database();
+    insert(&connection, std::slice::from_ref(written)).expect("inserted");
+    event(&connection, written.metadata.seq)
+        .expect("a read")
+        .expect("the event")
+}
+
+/// Whether `read` is `written` to the nanosecond, in the same offset:
+/// `OffsetDateTime`'s `==` compares instants only.
+fn same_time(read: OffsetDateTime, written: OffsetDateTime) -> bool {
+    read == written && read.offset() == written.offset()
+}
+
+#[test]
+fn given_empty_text_in_every_field_and_an_empty_agent_then_each_reads_back_as_written() {
+    let mut written = blank(OffsetDateTime::UNIX_EPOCH);
+    written.metadata.origin = Origin {
+        actor: String::new(),
+        agent: Some(String::new()),
+    };
+
+    let read = round_trip(&written);
+
+    assert_eq!(read.metadata, written.metadata);
+    assert_eq!(read.data.get(), written.data.get());
+    assert_eq!(read.metadata.origin.agent.as_deref(), Some(""));
+}
+
+#[test]
+fn given_no_agent_then_it_reads_back_as_none_and_not_empty() {
+    let mut written = blank(OffsetDateTime::UNIX_EPOCH);
+    written.metadata.origin = Origin::new("carrier:acme");
+
+    assert_eq!(round_trip(&written).metadata.origin.agent, None);
+}
+
+#[test]
+fn given_an_erasure_without_a_time_then_it_reads_back_apart_from_no_erasure() {
+    let without = blank(OffsetDateTime::UNIX_EPOCH);
+    let mut with = blank(OffsetDateTime::UNIX_EPOCH);
+    with.metadata.erasure = Some(ErasureConfig::default());
+
+    assert_eq!(round_trip(&without).metadata.erasure, None);
+    assert_eq!(
+        round_trip(&with).metadata.erasure,
+        Some(ErasureConfig::default())
+    );
+}
+
+#[test]
+fn given_the_extreme_times_in_the_extreme_offsets_then_each_reads_back_as_written() {
+    let latest = offset(-25, -59, -59);
+    let earliest = offset(25, 59, 59);
+    let cases = [
+        (
+            PrimitiveDateTime::MIN.assume_offset(earliest),
+            PrimitiveDateTime::MAX.assume_offset(latest),
+        ),
+        (
+            PrimitiveDateTime::MAX.assume_offset(latest),
+            PrimitiveDateTime::MIN.assume_offset(earliest),
+        ),
+        (
+            PrimitiveDateTime::MIN.assume_utc(),
+            PrimitiveDateTime::MAX.assume_utc(),
+        ),
+        (
+            OffsetDateTime::UNIX_EPOCH.to_offset(offset(5, 30, 15)),
+            OffsetDateTime::UNIX_EPOCH
+                .replace_nanosecond(999_999_999)
+                .expect("a time")
+                .to_offset(offset(-9, -45, -1)),
+        ),
+    ];
+    for (created, expires_at) in cases {
+        let mut written = blank(created);
+        written.metadata.erasure = Some(ErasureConfig::at(expires_at));
+
+        let read = round_trip(&written).metadata;
+
+        assert!(
+            same_time(read.created, created),
+            "{:?} for {created:?}",
+            read.created
+        );
+        let read_expiry = read.erasure.and_then(|erasure| erasure.expires_at);
+        assert!(
+            read_expiry.is_some_and(|read| same_time(read, expires_at)),
+            "{read_expiry:?} for {expires_at:?}"
+        );
+    }
+}
+
+/// The read of the event at sequence 1 after `change` is made to its row.
+fn read_after(change: &str) -> Result<Option<Event>, Error> {
+    let connection = database();
+    let mut written = blank(OffsetDateTime::UNIX_EPOCH);
+    written.metadata.erasure = Some(ErasureConfig::at(OffsetDateTime::UNIX_EPOCH));
+    insert(&connection, &[written]).expect("inserted");
+    connection.execute_batch(change).expect("changed");
+    event(&connection, Seq::try_from(1).expect("a sequence"))
+}
+
+#[test]
+fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
+    let cases = [
+        ("UPDATE events SET created_offset = 93600", "out of range"),
+        ("UPDATE events SET created_offset = -93600", "out of range"),
+        (
+            "UPDATE events SET created_nanos = 1000000000",
+            "out of range",
+        ),
+        ("UPDATE events SET created_nanos = -1", "out of range"),
+        (
+            "UPDATE events SET created_seconds = 9223372036854775807",
+            "out of range",
+        ),
+        ("UPDATE events SET expires_offset = 93600", "out of range"),
+        (
+            "UPDATE events SET expires_nanos = NULL",
+            "an expiry stored in part",
+        ),
+        (
+            "UPDATE events SET expires_offset = NULL",
+            "an expiry stored in part",
+        ),
+        (
+            "UPDATE events SET expires_seconds = NULL",
+            "an expiry stored in part",
+        ),
+        ("UPDATE events SET data = 'not json'", "expected"),
+        ("UPDATE events SET erasure = 'yes'", "Invalid column type"),
+    ];
+    for (change, detail) in cases {
+        let read = read_after(change);
+
+        assert!(
+            matches!(&read, Err(Error::Storage { detail: got }) if got.contains(detail)),
+            "{change}: {read:?}"
+        );
+    }
+}

@@ -48,7 +48,7 @@ pub(crate) fn erase_expired_at(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
-    let erased: Vec<Seq> = sql::expiring(&transaction, |events| {
+    let erased: Vec<Seq> = sql::due(&transaction, before, |events| {
         events
             .filter_map(|event| match event {
                 Ok(event) => erasable(&event, before).then_some(Ok(event.metadata.seq)),

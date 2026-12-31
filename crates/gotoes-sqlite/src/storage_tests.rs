@@ -18,12 +18,13 @@ use crate::fixture_tests::{
 };
 use crate::{Error, SqliteStore};
 
-/// Makes the metadata of the event at `at` unreadable.
+/// Makes the metadata of the event at `at` unreadable: its offset is text,
+/// which no read's condition looks at.
 fn spoil(store: &SqliteStore, at: i64) {
     let changed = store
         .database()
         .execute(
-            "UPDATE events SET metadata = 'not json' WHERE seq = ?1",
+            "UPDATE events SET created_offset = 'not an offset' WHERE seq = ?1",
             [at],
         )
         .expect("an update");
@@ -35,19 +36,21 @@ fn mend(store: &SqliteStore, at: i64, metadata: &str) {
     store
         .database()
         .execute(
-            "UPDATE events SET metadata = ?1 WHERE seq = ?2",
+            "UPDATE events SET created_offset = CAST(?1 AS INTEGER) WHERE seq = ?2",
             rusqlite::params![metadata, at],
         )
         .expect("an update");
 }
 
-/// The stored metadata of the event at `at`.
+/// The stored metadata of the event at `at` that [`spoil`] changes.
 fn keep(store: &SqliteStore, at: i64) -> String {
     store
         .database()
-        .query_row("SELECT metadata FROM events WHERE seq = ?1", [at], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT CAST(created_offset AS TEXT) FROM events WHERE seq = ?1",
+            [at],
+            |row| row.get(0),
+        )
         .expect("the metadata")
 }
 
@@ -430,19 +433,4 @@ async fn given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream
         ));
     }
     assert_eq!(stream.start_after().now(), Err(Error::StreamClosed));
-}
-
-#[test]
-fn given_metadata_that_cannot_be_written_as_json_when_appended_then_storage_and_nothing_stored() {
-    let store = SqliteStore::open_in_memory().expect("a store");
-    let year_before_1 = time::Date::from_calendar_date(-1, time::Month::January, 1)
-        .expect("a date")
-        .midnight()
-        .assume_utc();
-
-    let added = store.add_event_now(expiring("expired-1", year_before_1));
-
-    assert!(added.as_ref().is_err_and(is_storage), "{added:?}");
-    assert_eq!(stored_ids(&store), Vec::<String>::new());
-    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 }

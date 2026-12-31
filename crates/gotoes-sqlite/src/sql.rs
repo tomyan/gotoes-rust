@@ -9,12 +9,19 @@
 //! `spike-sqlite`, "Where rusqlite and the Durable Object `SqlStorage` API
 //! differ").
 //!
-//! The events are in one table whose `seq` is the row id. The highest
+//! The events are in one table whose `seq` is the row id, each field of
+//! the metadata in columns of its own (`row`), so that it reads back
+//! exactly as appended. The highest
 //! sequence given is kept in a one-row table, `sequence_counter`, read and
 //! moved in the transaction that inserts the events it numbers, so that
 //! sequences are given in order with no gap, and erasing the newest event
 //! does not give its sequence again, as `max(seq) + 1` would. The row also
 //! keeps the seed the database was created with (founder decision 97).
+//!
+//! A read selects its rows in SQL (`select`): the filters, the bounds of
+//! its sequences and creation times, and the expiry check are conditions
+//! of its statements, written as the rules of `gotoes::query_rules` are,
+//! which the callers apply again to the rows returned.
 
 use std::fmt::Display;
 
@@ -23,23 +30,42 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Error;
 
+mod merge;
 mod read;
+mod row;
+mod select;
 
-pub(crate) use read::{event, expiring, newest_first, oldest_after};
+#[cfg(test)]
+mod row_tests;
+#[cfg(test)]
+mod select_tests;
 
-/// The tables, each created when it is missing.
+pub(crate) use read::{Candidates, Conditions, boundary, due, event, newest, oldest};
+
+/// The tables, each created when it is missing. A time is three integers:
+/// seconds since 1970-01-01 00:00 UTC, the nanoseconds of the second, and
+/// the offset from UTC in seconds, each well inside 2^53 for every time
+/// `time::OffsetDateTime` holds. `erasure` is 1 when the metadata has an
+/// erasure, with or without a time.
 const CREATE_TABLES: &str = "
 CREATE TABLE IF NOT EXISTS events (
-    seq            INTEGER PRIMARY KEY,
-    owner          TEXT NOT NULL,
-    namespace      TEXT NOT NULL,
-    aggregate_type TEXT NOT NULL,
-    aggregate_id   TEXT NOT NULL,
-    id             TEXT NOT NULL,
-    schema_type    TEXT NOT NULL,
-    has_expiry     INTEGER NOT NULL,
-    metadata       TEXT NOT NULL,
-    data           TEXT NOT NULL,
+    seq             INTEGER PRIMARY KEY,
+    owner           TEXT NOT NULL,
+    namespace       TEXT NOT NULL,
+    aggregate_type  TEXT NOT NULL,
+    aggregate_id    TEXT NOT NULL,
+    id              TEXT NOT NULL,
+    schema_type     TEXT NOT NULL,
+    created_seconds INTEGER NOT NULL,
+    created_nanos   INTEGER NOT NULL,
+    created_offset  INTEGER NOT NULL,
+    erasure         INTEGER NOT NULL,
+    expires_seconds INTEGER,
+    expires_nanos   INTEGER,
+    expires_offset  INTEGER,
+    actor           TEXT NOT NULL,
+    agent           TEXT,
+    data            TEXT NOT NULL,
     UNIQUE (owner, namespace, aggregate_type, aggregate_id, id)
 );
 CREATE TABLE IF NOT EXISTS sequence_counter (
@@ -49,22 +75,32 @@ CREATE TABLE IF NOT EXISTS sequence_counter (
 );
 ";
 
+/// The indexes, each created when it is missing. Each ends with the row
+/// id, `seq`, so a read of one aggregate ID or one schema type finds its
+/// rows in sequence order; `select` says which a statement uses. The
+/// expiry index serves the erasure of expired events.
+const CREATE_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS events_by_aggregate_id ON events (aggregate_id);
+CREATE INDEX IF NOT EXISTS events_by_schema_type ON events (schema_type);
+CREATE INDEX IF NOT EXISTS events_by_expiry ON events (expires_seconds, expires_nanos)
+    WHERE expires_seconds IS NOT NULL;
+";
+
 /// A read of every column the store uses of the events table, which fails
 /// to prepare when one is missing.
 const EVENT_COLUMNS: &str = "SELECT seq, owner, namespace, aggregate_type, aggregate_id, id, \
-     schema_type, has_expiry, metadata, data FROM events LIMIT 0";
+     schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
+     expires_nanos, expires_offset, actor, agent, data FROM events LIMIT 0";
 
 /// The counter's row: the highest sequence given and the seed.
 const COUNTER: &str = "SELECT last_seq, seed FROM sequence_counter WHERE only = 1";
 
-const NEWEST_FIRST: &str = "SELECT metadata, data FROM events ORDER BY seq DESC";
-const OLDEST_AFTER: &str = "SELECT metadata, data FROM events WHERE seq > ?1 ORDER BY seq";
-const EXPIRING: &str = "SELECT metadata, data FROM events WHERE has_expiry = 1 ORDER BY seq";
-const BY_SEQ: &str = "SELECT metadata, data FROM events WHERE seq = ?1";
 const BY_KEY: &str = "SELECT schema_type, data, seq FROM events
      WHERE owner = ?1 AND namespace = ?2 AND aggregate_type = ?3 AND aggregate_id = ?4 AND id = ?5";
 const INSERT: &str = "INSERT INTO events (seq, owner, namespace, aggregate_type, aggregate_id, \
-     id, schema_type, has_expiry, metadata, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
+     id, schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
+     expires_nanos, expires_offset, actor, agent, data) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)";
 const MOVE_COUNTER: &str = "UPDATE sequence_counter SET last_seq = ?1 WHERE only = 1";
 const DELETE_AGGREGATE: &str = "DELETE FROM events
      WHERE owner = ?1 AND namespace = ?2 AND aggregate_type = ?3 AND aggregate_id = ?4";
@@ -85,12 +121,13 @@ pub(crate) fn storage(error: impl Display) -> Error {
     }
 }
 
-/// Creates the tables where they are missing, and checks that each has
-/// every column the store uses.
+/// Creates the tables where they are missing, checks that each has every
+/// column the store uses, and creates the indexes where they are missing.
 pub(crate) fn create_tables(connection: &Connection) -> Result<(), Error> {
     connection.execute_batch(CREATE_TABLES).map_err(storage)?;
     connection.prepare(EVENT_COLUMNS).map_err(storage)?;
     connection.prepare(COUNTER).map_err(storage)?;
+    connection.execute_batch(CREATE_INDEXES).map_err(storage)?;
     Ok(())
 }
 
@@ -180,25 +217,10 @@ pub(crate) fn stored_by_key(
 /// or not at all.
 pub(crate) fn insert(connection: &Connection, events: &[Event]) -> Result<(), Error> {
     for event in events {
-        let metadata = &event.metadata;
-        let encoded = serde_json::to_string(metadata).map_err(storage)?;
-        let has_expiry = metadata
-            .erasure
-            .as_ref()
-            .is_some_and(|erasure| erasure.expires_at.is_some());
-        let row = params![
-            metadata.seq.get(),
-            metadata.owner,
-            metadata.namespace,
-            metadata.aggregate_type,
-            metadata.aggregate_id,
-            metadata.id,
-            metadata.schema_type,
-            has_expiry,
-            encoded,
-            event.data.get(),
-        ];
-        connection.execute(INSERT, row).map_err(storage)?;
+        let row = row::Written::of(event);
+        connection
+            .execute(INSERT, row.parameters().as_slice())
+            .map_err(storage)?;
     }
     if let Some(last) = events.last() {
         let last = params![last.metadata.seq.get()];

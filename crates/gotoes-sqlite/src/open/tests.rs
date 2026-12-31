@@ -255,7 +255,7 @@ fn given_events_and_no_counter_when_opened_then_it_is_refused_and_nothing_is_cha
 }
 
 /// The columns of the events table, as the store creates them.
-const EVENT_COLUMNS: [(&str, &str); 10] = [
+const EVENT_COLUMNS: [(&str, &str); 17] = [
     ("seq", "INTEGER PRIMARY KEY"),
     ("owner", "TEXT"),
     ("namespace", "TEXT"),
@@ -263,8 +263,15 @@ const EVENT_COLUMNS: [(&str, &str); 10] = [
     ("aggregate_id", "TEXT"),
     ("id", "TEXT"),
     ("schema_type", "TEXT"),
-    ("has_expiry", "INTEGER"),
-    ("metadata", "TEXT"),
+    ("created_seconds", "INTEGER"),
+    ("created_nanos", "INTEGER"),
+    ("created_offset", "INTEGER"),
+    ("erasure", "INTEGER"),
+    ("expires_seconds", "INTEGER"),
+    ("expires_nanos", "INTEGER"),
+    ("expires_offset", "INTEGER"),
+    ("actor", "TEXT"),
+    ("agent", "TEXT"),
     ("data", "TEXT"),
 ];
 
@@ -444,6 +451,26 @@ fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
             );
         }
     }
+}
+
+// TIDY.md, "2026-12-30, slice SQ1", item 15 (`reviews/SQ1/adversary.md`,
+// R3-1): the check of a counter below 0 does not depend on a seed.
+#[test]
+fn given_a_file_created_without_a_seed_and_its_counter_below_0_when_opened_then_it_is_refused() {
+    let path = TempPath::new("unseeded-below-0");
+    drop(SqliteStore::open(&path.0).expect("a new file"));
+    let raw = Connection::open(&path.0).expect("the file");
+    raw.execute_batch("UPDATE sequence_counter SET last_seq = -1")
+        .expect("changed");
+
+    let refused = SqliteStore::open(&path.0);
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the sequence counter holds -1, below 0".to_owned()
+        })
+    );
 }
 
 #[test]
