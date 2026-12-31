@@ -434,3 +434,38 @@ async fn given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream
     }
     assert_eq!(stream.start_after().now(), Err(Error::StreamClosed));
 }
+
+/// A store with a quote for `delivery-1` at sequence 1 and one for
+/// `delivery-2` at sequence 2, the event at `unreadable` spoilt, and a
+/// filter for each delivery.
+fn two_filters_one_unreadable(unreadable: i64) -> (SqliteStore, [Filter; 2]) {
+    let store = SqliteStore::open_in_memory().expect("a store");
+    for delivery in ["delivery-1", "delivery-2"] {
+        let quote = EventParams::new("delivery", delivery, quote_received("acme", "12.50"))
+            .with_namespace("quotes");
+        store.add_event_now(quote).expect("appended");
+    }
+    spoil(&store, unreadable);
+    let filters = ["delivery-1", "delivery-2"].map(|id| Filter::default().with_aggregate_ids([id]));
+    (store, filters)
+}
+
+#[test]
+fn given_two_filters_and_the_oldest_row_unreadable_when_one_event_is_read_then_storage() {
+    let (store, filters) = two_filters_one_unreadable(1);
+    let first = QueryOptions::default().with_limit(std::num::NonZeroU32::MIN);
+
+    let read = store.read_events(&filters, &first);
+
+    assert!(read.is_err_and(|error| is_storage(&error)));
+}
+
+#[test]
+fn given_two_filters_and_the_newest_row_unreadable_when_the_latest_is_read_then_storage() {
+    let (store, filters) = two_filters_one_unreadable(2);
+    let latest = QueryOptions::default().with_start(Start::LatestN(std::num::NonZeroU32::MIN));
+
+    let read = store.read_events(&filters, &latest);
+
+    assert!(read.is_err_and(|error| is_storage(&error)));
+}
