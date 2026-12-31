@@ -1,252 +1,188 @@
-Commit: 255feb0554f6225388f7b19c0652dd70d242252a
-Verdict: fail
+Commit: 33c625f279b423a03ab5bf7d397a3c2de37295a5
+Verdict: capped
 
-# Test adversary, slice DO1, round 1
+# Test adversary, slice DO1, round 2 (the last)
 
-Base `51cd00f`, commit `255feb0`. No Go counterpart (Go has no wasm target).
+Base `51cd00f`, commit `33c625f`. No Go counterpart (Go has no wasm target).
 I worked in a scratch worktree with its own `CARGO_TARGET_DIR` and
-`CARGO_BUILD_JOBS=4`. "Tests" below means `cargo nextest run --workspace
---all-targets`: 3411 tests, all passing at the baseline in 17.8 s. "wasm
-build" means the gate's stage, `cargo build -p gotoes --target
-wasm32-unknown-unknown`, which passes at the baseline. Where I say "full
-gate", I ran `scripts/check full` from start to finish.
+`CARGO_BUILD_JOBS=4`, one test run at a time, under a timeout. "Tests" means
+`cargo nextest run --workspace --all-targets` (3411 tests, all passing at
+the commit). "wasm stages" means the gate's "wasm build" stage and its new
+"wasm lints" stage, run as `scripts/check` runs them (the lints stage copied
+with the same `clippy.toml` and the same two `disallowed-methods` entries,
+under `CLIPPY_CONF_DIR`). Both pass at the commit.
 
-## Summary
+## Round 1 (at `255feb0`)
 
-Two variants of class (a) passed. Both are already recorded in `TIDY.md`,
-"2026-12-31, slice DO1", item 9 (the brief calls them items 10 and 11). The
-cold review found them first (`reviews/DO1/cold.md`, finding 1). Earlier
-adversary reports in this repository still count a recorded survivor
-(`reviews/E5`, `reviews/E2c`, `reviews/S2`). This is round one, so the
-verdict is `fail`.
+Verdict `fail`. Two class (a) survivors:
 
-- **V8**: the re-export names `std::time::Instant` in place of
-  `web_time::Instant`. Class (a).
-- **V9**: time's `wasm-bindgen` feature removed. Class (a).
+- **V8**: `pub use std::time::Instant;` in `lib.rs`, and `clock.rs`
+  importing `crate::Instant`. On wasm32-unknown-unknown
+  `SystemClock::instant` panics.
+- **V9**: time's `wasm-bindgen` feature removed. On the target
+  `SystemClock::now` panics inside `SystemTime::now`.
 
-All the other variants were refused, behave the same as the slice, or are
-edits to the gate's own script (listed under their own heading).
+The rest (V1 to V5c, V10 to V15) were refused, behaved the same as the
+slice, or were edits to the gate's own script (class (c)).
 
-## Variants
+Between the rounds no code or test changed. A `factory:` commit added the
+"wasm lints" stage to `scripts/check full`, aimed at V8. `TIDY.md`
+"2026-12-31, slice DO1" item 9 records V9 as still open.
 
-### V1: getrandom's `wasm_js` feature dropped. Refused.
+## Round 2 variants
 
-```diff
- [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
--getrandom = { workspace = true, features = ["wasm_js"] }
-+getrandom = { workspace = true }
-```
+### V8 again. Refused.
 
-The wasm build refused it: getrandom 0.3.4 stops in `compile_error!` ("The
-wasm32-unknown-unknown targets are not supported by default").
+The same diff as round 1. The wasm lints stage refused it:
+`use of a disallowed method std::time::Instant::now` at `clock.rs:85`.
 
-### V2: the target `cfg` names the wrong OS. Refused.
-
-```diff
--[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-+[target.'cfg(all(target_arch = "wasm32", target_os = "none"))'.dependencies]
-```
-
-The wasm build refused it, with the same getrandom error.
-
-### V3: the target `cfg` widened to `target_family = "wasm"`. Passes; behaves the same as the slice.
-
-```diff
--[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-+[target.'cfg(target_family = "wasm")'.dependencies]
-```
-
-The wasm build passed. This is not a wrong implementation. getrandom 0.3.4
-depends on `wasm-bindgen` only for `cfg(all(target_arch = "wasm32",
-any(target_os = "unknown", target_os = "none")))`. time 0.3 depends on
-`js-sys` only for `cfg(all(target_family = "wasm", not(any(target_os =
-"emscripten", target_os = "wasi"))))`. So on WASI and emscripten neither
-feature compiles anything, and the result is the same as the slice's.
-
-### V4: both wasm features turned on for every target. Passes the full gate; behaves the same as the slice.
-
-```diff
--getrandom = { workspace = true, features = ["std"] }
-+getrandom = { workspace = true, features = ["std", "wasm_js"] }
- ...
--time = { workspace = true }
-+time = { workspace = true, features = ["wasm-bindgen"] }
- ...
--[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
--getrandom = { workspace = true, features = ["wasm_js"] }
--time = { workspace = true, features = ["wasm-bindgen"] }
-```
-
-`scripts/check full` passed, and `Cargo.lock` did not change. This goes
-against the wording of decision 107 ("only for wasm32-unknown-unknown").
-But for the reason given under V3, the two features compile nothing on
-native targets, so no build and no result changes. I give it no class. A
-reviewer can still refuse it against the dependencies row.
-
-### V8: the re-export names the standard library's `Instant`. Passes. Class (a). Known (TIDY item 9).
+### V8d: `clock.rs` keeps `use std::time::Instant;`, `lib.rs` re-exports `web_time::Instant`. Refused.
 
 ```diff
 --- a/crates/gotoes/src/clock.rs
 -use web_time::Instant;
++use std::time::Instant;
+```
+
+The wasm lints stage refused it (`std::time::Instant::now` at
+`clock.rs:85`).
+
+### V8c: `std::time::Instant::now` taken as a function pointer. Refused.
+
+```diff
+-use web_time::Instant;
 +use crate::Instant;
+ ...
+     fn instant(&self) -> Instant {
+-        Instant::now()
++        let read: fn() -> Instant = Instant::now;
++        read()
+     }
 --- a/crates/gotoes/src/lib.rs
 -pub use web_time::Instant;
 +pub use std::time::Instant;
 ```
 
-The tests passed (3411 of 3411) and so did the wasm build. On native
-targets it is the same type, so the new test's `TypeId` comparison holds. On
-wasm32-unknown-unknown, `SystemClock::instant` then panics at its first
-call. Every application on Workers that reads the default clock's instant
-is broken. Leaving the old import in place is the mistake a careless author
-would make in this slice, so I class it (a).
+The wasm lints stage refused it: clippy lints the path as well as the
+call.
 
-Two checks would refuse it:
-- A test that runs on the target (`wasm-bindgen-test` under Node.js) and
-  reads `SystemClock.instant()` there.
-- `cargo clippy -p gotoes --target wasm32-unknown-unknown` with
-  `disallowed-methods` naming `std::time::Instant::now`.
-
-### V9: time's `wasm-bindgen` feature removed. Passes. Class (a). Known (TIDY item 9).
+### V8b: only the re-export names the standard library's `Instant`. Passes. Class (a).
 
 ```diff
- [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
- getrandom = { workspace = true, features = ["wasm_js"] }
--time = { workspace = true, features = ["wasm-bindgen"] }
+--- a/crates/gotoes/src/lib.rs
+-pub use web_time::Instant;
++pub use std::time::Instant;
 ```
 
-The tests passed (3411 of 3411) and so did the wasm build. On the target,
-`SystemClock::now` (time's `OffsetDateTime::now_utc`) then panics in
-`SystemTime::now`. I class it (a) for the same reason as V8.
+`clock.rs` keeps `use web_time::Instant;`, so `Clock::instant` and
+`SystemClock::instant` still return web-time's instant and nothing in
+`gotoes` calls `std::time::Instant::now`. The wasm build and wasm lints
+stages passed, and the tests passed (3411 of 3411): on native targets the
+two are the same type, so the `TypeId` test holds.
 
-Only a run-time test on the target refuses this one: a `wasm-bindgen-test`
-under Node.js that reads `SystemClock.now()`. The clippy check that refuses
-V8 cannot refuse V9. The call to `SystemTime::now` is inside the time crate,
-and `disallowed-methods` lints only gotoes's own code.
+On wasm32-unknown-unknown, `gotoes::Instant` is then not the type a
+`Clock` returns. I built an application crate for the target against this
+variant:
 
-### V10: `SystemClock::instant` reads the standard library's instant. Refused.
+```rust
+use gotoes::Clock;
+pub fn read() -> gotoes::Instant { gotoes::SystemClock.instant() }
+```
+
+It failed with E0308 (expected `Instant`, found
+`web_time::time::instant::Instant`). An application on Workers that
+implements `Clock` with `fn instant(&self) -> gotoes::Instant`, the type
+the row approves, does not compile; one that calls `gotoes::Instant::now()`
+panics. Changing one of the slice's two import lines and not the other is a
+slip a careless author makes, so I class it (a).
+
+Test that would refuse it: anything that compiles, for
+wasm32-unknown-unknown, code that names `gotoes::Instant` as the type of a
+clock reading, e.g. a test built for the target (with the wasm test runner
+of item 9) containing
+`fn read(clock: &impl Clock) -> gotoes::Instant { clock.instant() }`.
+Cheaper, inside the current stage: the same line in `gotoes`'s own library
+code (for instance `SystemClock::instant` written with `crate::Instant`,
+and `clock.rs` importing `crate::Instant`), so that the "wasm build" stage
+compiles the equality. That is a code change in the library and not a test;
+it would then make V8b the round-1 V8, which the lints stage refuses.
+
+### V9 again: time's `wasm-bindgen` feature removed. Passes. Class (a). Known (TIDY item 9).
+
+The same diff as round 1. The wasm build and wasm lints stages passed and
+the tests passed (3411 of 3411); `Cargo.lock` loses one line. As `TIDY.md`
+item 9 says, the call to `SystemTime::now` is inside the `time` crate,
+which clippy does not lint. Test that would refuse it: a test that runs on
+wasm32-unknown-unknown (`wasm-bindgen-test` under Node.js, a new
+dependency, decision 22) and reads `SystemClock.now()`.
+
+### V16: the standard library's instant read through Tokio. Passes. Class (c).
 
 ```diff
+--- a/crates/gotoes/src/clock.rs
+-use web_time::Instant;
++use crate::Instant;
+ ...
      fn instant(&self) -> Instant {
 -        Instant::now()
-+        std::time::Instant::now()
++        tokio::time::Instant::now().into_std()
      }
+--- a/crates/gotoes/src/lib.rs
+-pub use web_time::Instant;
++pub use std::time::Instant;
 ```
 
-The wasm build refused it (E0308, mismatched types). On that target the two
-are different types.
+The wasm stages passed, and so did the tests (3411 of 3411). On the target
+`tokio::time::Instant::now` calls `std::time::Instant::now` inside Tokio,
+which clippy does not lint, and panics. I class it (c): the slice's line is
+`Instant::now()`, and replacing it with a round trip through Tokio's type
+has no reason except to get past the lint. Test that would refuse it: the
+run-time test on the target from V9, reading `SystemClock.instant()` as
+well.
 
-### V11: the memory store's first erasure deadline read from the system, not the clock. Refused.
+### Round-1 variants retried
 
-```diff
--        let first_due = clock.instant() + INTERVAL;
-+        let first_due = Instant::now() + INTERVAL;
-```
+- **V1** (getrandom's `wasm_js` dropped): refused by the wasm build stage
+  (getrandom's `compile_error!`).
+- **V10** (`std::time::Instant::now()` in `SystemClock::instant`): refused
+  by the wasm build stage (E0308).
+- **V11** (memory store's first deadline from `Instant::now()`): refused by
+  three `gotoes-memorystore` `lifecycle::tests`, among them
+  `given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute`.
 
-Three tests in `gotoes-memorystore` `lifecycle::tests` refused it, among
-them `given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute`.
-
-### V12: the same edit in the SQLite store. Refused.
-
-```diff
--        let first_due = clock.instant() + EXPIRED_ERASURE_INTERVAL;
-+        let first_due = Instant::now() + EXPIRED_ERASURE_INTERVAL;
-```
-
-Three tests in `gotoes-sqlite` `lifecycle::tests` refused it.
-
-### V13: the next deadline computed from the system's instant. Refused.
-
-```diff
--        due = next_due(due, shared.clock.instant());
-+        due = next_due(due, Instant::now());
-```
-
-`gotoes-memorystore`
-`given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next_wait_is_a_minute`
-refused it.
-
-### V14: the wait measured from the system's instant. Refused.
-
-```diff
--            .sleep(due.saturating_duration_since(shared.clock.instant()));
-+            .sleep(due.saturating_duration_since(Instant::now()));
-```
-
-Three tests in `gotoes-memorystore` `lifecycle::tests` refused it.
-
-### V15: `ManualClock::instant` reads the system. Refused.
-
-```diff
-     fn instant(&self) -> Instant {
--        self.start_instant + self.elapsed()
-+        Instant::now()
-     }
-```
-
-Refused by `gotoes-testkit` `clock::tests::given_a_clock_when_set_ahead_then_its_instant_moves_by_the_same_time`,
-by `given_a_clock_and_its_clone_when_one_is_advanced_then_both_read_the_same_time`,
-and by both stores' lifecycle tests.
-
-## Edits to the gate's own script
-
-These change no result of any crate, so they are not wrong implementations
-in the sense of classes (a) and (b). No test can refuse an edit to the gate.
-`scripts/commit-check` (deep) allows such an edit only in a `factory:`
-commit, so it cannot slip into a later slice unseen. I list them so the
-founder can see what the rule lets through. I put each one beside V1, so
-that it hides a real breakage.
-
-### V5: the stage built without `--target`, together with V1. The full gate passed.
-
-```diff
--stage "wasm build" timeout --foreground 300 cargo build -p gotoes --target wasm32-unknown-unknown --quiet
-+stage "wasm build" timeout --foreground 300 cargo build -p gotoes --quiet
-```
-
-The "wasm build" stage then builds for the native target and passes, and
-`scripts/check full` passed with getrandom's `wasm_js` removed. The edit on
-its own changes nothing an application sees. Together with V1, two edits,
-one of which weakens the gate in a `factory:` commit, gotoes stops building
-for Workers. I list it as (c). Nothing refuses it except review of the
-`factory:` commit. A check in the gate that the stage's command names the
-target would be the gate testing itself.
-
-### V5c: the stage moved below the `full` exit, together with V1. `scripts/check full` passed.
-
-```diff
--stage "wasm build" timeout --foreground 300 cargo build -p gotoes --target wasm32-unknown-unknown --quiet
- [ "$level" = full ] && { echo "full gate passed"; exit 0; }
-
-+stage "wasm build" timeout --foreground 300 cargo build -p gotoes --target wasm32-unknown-unknown --quiet
- stage "commit rules" scripts/commit-check
-```
-
-`scripts/check full` passed. `scripts/check deep` (pre-push and CI) still
-runs the stage and would refuse V1, so before a push this only delays the
-check. I list it as (c).
+V12 to V15 are in code the round did not change and were not run again.
+Nothing else in `gotoes`'s library code reads the time other than through
+the clock: `ulid` is used with default features off and `Ulid::from_parts`
+only, and `SystemClock::sleep` is documented to panic on the target.
 
 ## Class (c) variants that passed
 
-- V5 together with V1 (see above). Nothing refuses it except review of the
-  `factory:` commit.
-- V5c together with V1 (see above). `scripts/check deep` refuses it.
+- **V16** (above): Tokio's instant converted to the standard library's.
+  The run-time test on the target refuses it.
+- **V5** and **V5c** from round 1 (edits to the gate's own script, beside
+  V1): not changed by this round. Only review of the `factory:` commit
+  refuses V5; `scripts/check deep` refuses V5c.
 
-## Not tried as a variant
+## Verdict
 
-`TIDY.md` item 10: the workspace asks for `getrandom = "0.3"`, but the claim
-that no `--cfg` flag is needed holds only from 0.3.4. With this lock file
-nothing can show it. An application whose own lock file holds getrandom
-0.3.0 to 0.3.3 would fail to compile on the target. Raising the requirement
-to `"0.3.4"` closes it, as the item says.
+The wasm lints stage closes V8 as written in round 1 and its direct
+variants (V8c, V8d). Two class (a) variants survive: V9 and V8b. This is
+round two, so the verdict is `capped`.
 
-## Tests needed
+## Entries for TIDY.md
 
-1. For V8 and V9 (class (a), recorded in `TIDY.md` "2026-12-31, slice DO1"
-   item 9): a test that runs on wasm32-unknown-unknown (`wasm-bindgen-test`
-   under Node.js; a new dependency, decision 22) and reads
-   `SystemClock.now()` and `SystemClock.instant()`. That one test refuses
-   both. A cheaper partial check for V8 alone:
-   `cargo clippy -p gotoes --target wasm32-unknown-unknown` with
-   `disallowed-methods` naming `std::time::Instant::now` and
-   `std::time::SystemTime::now`.
+1. `reviews/DO1/adversary.md`, V9 (time's `wasm-bindgen` feature removed),
+   class (a); already `TIDY.md` "2026-12-31, slice DO1" item 9. Test that
+   would refuse it: a test run on wasm32-unknown-unknown
+   (`wasm-bindgen-test` under Node.js; a new dependency, decision 22) that
+   reads `SystemClock.now()` and `SystemClock.instant()` (the second
+   reading also refuses V16).
+2. `reviews/DO1/adversary.md`, V8b (`lib.rs` re-exports
+   `std::time::Instant` while `clock.rs` keeps `web_time::Instant`), class
+   (a); not yet in `TIDY.md`. `gotoes::Instant` is then not the type
+   `Clock::instant` returns on the target, so applications that name it
+   fail to compile there. Test that would refuse it: code built for
+   wasm32-unknown-unknown that names `gotoes::Instant` as a clock reading
+   (`fn read(clock: &impl Clock) -> gotoes::Instant { clock.instant() }`),
+   in a wasm test of item 1. Or, with no new dependency, `clock.rs` imports
+   `crate::Instant` so that the "wasm build" stage compiles the equality.
