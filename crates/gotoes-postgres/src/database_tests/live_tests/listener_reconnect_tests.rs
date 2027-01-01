@@ -61,6 +61,38 @@ async fn given_a_reconnect_after_a_failed_attempt_when_it_is_lost_4_s_later_then
     listening_again(&listening).await;
 }
 
+// No Go test: the connect time is read when the attempt has connected,
+// not when it started: here the clock moves on 5 s while the handshake's
+// replies are held, so a connect time read at the start of the attempt
+// would make the next reconnect come 1 s after a loss 4 s later, not 6 s
+// (`reviews/T25/adversary.md`, round 1, L6).
+#[tokio::test]
+async fn given_a_reconnect_whose_handshake_took_5_s_when_it_is_lost_4_s_later_then_the_next_reconnect_comes_6_s_later()
+ {
+    let listening = Listening::started().await;
+    let idle = listening.idle_sleeps().await;
+    let accepted = listening.proxy.accepted();
+    listening.clock.advance(Duration::from_secs(11));
+    listening.proxy.hold_replies();
+    let mark = listening.mark();
+    listening.proxy.drop_connections();
+    listening.accepted(accepted + 1).await;
+    listening.asked(mark, ATTEMPT_DEADLINE, 1).await;
+    listening.clock.advance(Duration::from_secs(5));
+    listening.proxy.release_replies();
+    listening_again(&listening).await;
+    connect_time_read(&listening, idle).await;
+    listening.clock.advance(Duration::from_secs(4));
+
+    let mark = listening.mark();
+    listening.proxy.drop_connections();
+
+    let rest = Duration::from_secs(6);
+    listening.pass(mark, rest, 1).await;
+    listening.accepted(accepted + 2).await;
+    listening_again(&listening).await;
+}
+
 // No Go test: after each failed attempt the wait doubles, 10 s, 20 s, 40 s,
 // then a minute.
 #[tokio::test]

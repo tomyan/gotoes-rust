@@ -1,7 +1,7 @@
 //! Go's failure fixtures: a loopback relay to the run's cluster that can
-//! refuse connections, stop forwarding the server's replies, forward
-//! again, drop its connections, and answer as a server that is starting
-//! up. Go: `freezingProxy` (`freezing_proxy_test.go`) and
+//! refuse connections, stop forwarding the server's replies, hold them
+//! back and release them, forward again, drop its connections, and answer
+//! as a server that is starting up. Go: `freezingProxy` (`freezing_proxy_test.go`) and
 //! `startingUpServer` (`unreachable_starting_test.go`) at commit d9c89c7.
 //! Test code only: the store under test knows nothing of it.
 
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::AbortHandle;
 
 use super::{cluster_socket, relayed_config};
@@ -45,6 +45,10 @@ struct Inner {
 pub(super) struct FreezingProxy {
     pub(super) port: u16,
     inner: Arc<Mutex<Inner>>,
+    /// Whether the server's replies are held back, to be forwarded once
+    /// released. Not in Go's proxy (`TIDY.md`, "2027-01-01, slice T25",
+    /// item 3).
+    held: Arc<watch::Sender<bool>>,
 }
 
 impl FreezingProxy {
@@ -58,6 +62,7 @@ impl FreezingProxy {
         let proxy = Self {
             port,
             inner: Arc::default(),
+            held: Arc::new(watch::Sender::new(false)),
         };
         tokio::spawn(proxy.clone().accept(listener, cluster_socket()));
         proxy
@@ -94,6 +99,19 @@ impl FreezingProxy {
         let (sender, receiver) = oneshot::channel();
         self.lock().freeze_after = Some((Box::new(accept), sender));
         receiver
+    }
+
+    /// Holds back every later reply from the server, on every connection,
+    /// until [`release_replies`](Self::release_replies): the bytes are kept,
+    /// not discarded as [`freeze_replies`](Self::freeze_replies) discards
+    /// them, so a handshake held here completes once released.
+    pub(super) fn hold_replies(&self) {
+        self.held.send_replace(true);
+    }
+
+    /// Forwards the replies held back, and every later one.
+    pub(super) fn release_replies(&self) {
+        self.held.send_replace(false);
     }
 
     /// Forwards later connections and every reply again. Go:
@@ -172,6 +190,12 @@ impl FreezingProxy {
                 Ok(0) | Err(_) => return,
                 Ok(read) => read,
             };
+            // Ends when the test releases the replies, or with the relay,
+            // which the test's runtime stops: the test bounds its own wait.
+            let mut held = self.held.subscribe();
+            if held.wait_for(|held| !held).await.is_err() {
+                return;
+            }
             let frozen = self.lock().frozen;
             if frozen {
                 continue;
