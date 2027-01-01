@@ -3,11 +3,11 @@
 //! (`postgresstore/health_evaluate.go`) and `describeErasureOverdue`
 //! (`postgresstore/health_details.go`), at commit 8fb72a1, with the
 //! duration and the time in the layouts Go writes them in. The PostgreSQL
-//! store applies them to a [`ReaderFailure`](crate::ReaderFailure)'s
-//! measurements; the `SQLite` store, which compiles this file from
-//! `gotoes-postgres/src/` with `#[path]`, to its own erasure runs' (founder
-//! decision 115), so that a change to Go's rule or text is one edit
-//! (factoring finding 192). Every item here is used by both crates.
+//! store applies them to a `ReaderFailure`'s measurements; the `SQLite`
+//! store, which compiles this file from `gotoes-postgres/src/` with
+//! `#[path]`, to its own erasure runs' (founder decision 115), so that a
+//! change to Go's rule or text is one edit (factoring finding 192). Every
+//! item here is used by both crates.
 
 use std::time::Duration;
 

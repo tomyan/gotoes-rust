@@ -24,7 +24,7 @@ mod tests;
 /// The health of the erasure runs: the problem of the failed runs since
 /// the last run that succeeded, the `erasure_overdue` condition, and when
 /// the health state last changed. Not the PostgreSQL store's
-/// `ErasureHealth`, which is what one failed run measured.
+/// `ErasureReport`, which is what one failed run measured.
 #[derive(Debug)]
 pub(crate) struct ErasureHealth {
     problem: Option<Problem>,
