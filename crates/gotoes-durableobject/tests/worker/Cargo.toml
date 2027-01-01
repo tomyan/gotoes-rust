@@ -1,9 +1,10 @@
 # The test Worker of the workers stage (FACTORY.md, "What each stage
-# enforces"): a Durable Object on SQLite storage whose fetch handler runs
-# named checks against a DurableObjectStore, run in workerd under Miniflare
-# by scripts/workers-check. Written as skills/gotoes/SKILL.md tells an
-# application to write one, so the checks also check the skill. Not
-# published, and nothing of it reaches an application.
+# enforces"): three Durable Object classes on SQLite storage whose fetch
+# handlers run named checks against a DurableObjectStore, run in workerd
+# under Miniflare by scripts/workers-check.mjs. Written as
+# skills/gotoes/SKILL.md tells an application to write one, so the checks
+# also check the skill. Not published, and nothing of it reaches an
+# application.
 [package]
 name = "gotoes-durableobject-worker"
 version = "0.0.0"

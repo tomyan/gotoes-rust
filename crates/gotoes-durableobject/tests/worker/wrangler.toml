@@ -1,5 +1,5 @@
 # The test Worker's configuration, for `wrangler dev` in local mode only
-# (scripts/workers-check): it is never deployed.
+# (scripts/workers-check.mjs): it is never deployed.
 name = "gotoes-durableobject-worker"
 main = "build/worker/shim.mjs"
 compatibility_date = "2026-12-01"

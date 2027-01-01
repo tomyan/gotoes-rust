@@ -1,13 +1,14 @@
 //! The test Worker of the workers stage: three Durable Object classes on
-//! `SQLite` storage, each opening a [`DurableObjectStore`] in its
+//! `SQLite` storage, each opening a
+//! [`DurableObjectStore`](gotoes_durableobject::DurableObjectStore) in its
 //! constructor and keeping it, as `skills/gotoes/SKILL.md` ("Cloudflare
 //! Durable Objects") tells an application to. Their fetch handlers run the
-//! named checks of [`checks`] against that store, and answer each with
-//! `200` and what it saw, or `500` and the failure.
+//! named checks of the module `checks` against that store, and answer each
+//! with `200` and what it saw, or `500` and the failure.
 //!
 //! A request's path is `/<binding>/<object>/<check>`: the Worker's fetch
 //! handler sends it to the object named `<object>` of the class bound as
-//! `<binding>` (`wrangler.toml`). `scripts/workers-check` builds this
+//! `<binding>` (`wrangler.toml`). `scripts/workers-check.mjs` builds this
 //! Worker with worker-build, runs it under `wrangler dev` in local mode
 //! (workerd, through Miniflare), and calls each check.
 
