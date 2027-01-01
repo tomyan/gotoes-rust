@@ -5,6 +5,7 @@ src/clock.rs: #[must_use = "a sleep does nothing unless it is awaited"]
 src/clock.rs: pub struct WorkersSleep {
 src/clock.rs: impl Future for WorkersSleep {
 src/clock.rs: impl fmt::Debug for WorkersSleep {
+src/error/local.rs: impl Error {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
