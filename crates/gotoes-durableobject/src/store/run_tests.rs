@@ -10,12 +10,10 @@
 //! `reviews/DO3/adversary.md`, round 2 (`TIDY.md`, "2027-01-01, slice
 //! DO3", item 14).
 
-use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::task::{Context, Poll, Waker};
 
 use gotoes_localstore::Lifecycle;
-use gotoes_testkit::ManualClock;
+use gotoes_testkit::{ManualClock, ready_now};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
@@ -243,18 +241,6 @@ fn store(
     )
 }
 
-/// The future's output, polled once: every call here completes then.
-fn ready<F: Future>(future: F) -> F::Output {
-    let mut future = std::pin::pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("pending at the first poll"),
-    }
-}
-
 /// A quote erasable at [`NOW`] (past its expiry and the margin), and one
 /// that expires an hour after it.
 fn due_and_later() -> (Stored, Stored) {
@@ -275,7 +261,7 @@ fn given_a_due_quote_and_a_later_one_when_run_then_the_next_alarm_is_the_later_o
     let (due, later) = due_and_later();
     let (store, alarm, set) = store(Quotes::new(vec![due, later], Refuse::Nothing));
 
-    let next = ready(run(&store, &alarm));
+    let next = ready_now(run(&store, &alarm));
 
     let at = alarm::alarm_at(later.expires).expect("an alarm");
     assert_eq!(next, Ok(alarm::time_of(at)));
@@ -288,7 +274,7 @@ fn given_only_a_due_quote_when_run_then_no_next_alarm_is_returned_or_set() {
     let (due, _) = due_and_later();
     let (store, alarm, set) = store(Quotes::new(vec![due], Refuse::Nothing));
 
-    let next = ready(run(&store, &alarm));
+    let next = ready_now(run(&store, &alarm));
 
     assert_eq!(next, Ok(None));
     assert_eq!(set.at(), None);
@@ -300,7 +286,7 @@ fn given_a_refused_delete_when_run_then_it_fails_nothing_is_erased_and_the_alarm
     let (due, later) = due_and_later();
     let (store, alarm, set) = store(Quotes::new(vec![due, later], Refuse::Delete));
 
-    let next = ready(run(&store, &alarm));
+    let next = ready_now(run(&store, &alarm));
 
     assert_eq!(
         next,
@@ -317,11 +303,11 @@ fn given_the_fired_alarm_gone_and_a_refused_read_when_run_then_the_alarm_is_retr
     let (due, later) = due_and_later();
     let (store, alarm, set) = store(Quotes::new(vec![due, later], Refuse::EarliestExpiry));
     let fired = alarm::alarm_at(NOW - Duration::minutes(6)).expect("an alarm");
-    ready(alarm.ask(fired)).expect("the alarm set");
+    ready_now(alarm.ask(fired)).expect("the alarm set");
     assert_eq!(set.at(), Some(fired));
     set.delete();
 
-    let next = ready(run(&store, &alarm));
+    let next = ready_now(run(&store, &alarm));
 
     assert_eq!(
         next,

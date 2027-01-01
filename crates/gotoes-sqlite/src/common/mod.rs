@@ -29,6 +29,8 @@ macro_rules! event_columns {
 pub(crate) mod append;
 pub(crate) mod database;
 mod erasure;
+#[cfg(test)]
+pub(crate) mod fixture_tests;
 mod live;
 pub(crate) mod open;
 mod query;

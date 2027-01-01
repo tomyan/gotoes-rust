@@ -7,34 +7,13 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use futures_core::{FusedStream, Stream};
-use gotoes::{Event, EventKey, EventMetadata, QueryStart, StreamEvent};
-use gotoes_testkit::seq;
-use serde_json::value::RawValue;
-use time::macros::datetime;
+use gotoes::{QueryStart, StreamEvent};
+use gotoes_testkit::{ready_now, seq};
 
 use crate::binding::Sql;
 use crate::common::SharedStream;
+use crate::common::fixture_tests::quote;
 use crate::{Error, QueryStream, WorkersClock};
-
-/// The quote at `at`.
-fn quote(at: i64) -> Event {
-    let key = EventKey {
-        owner: "carrier:acme".to_owned(),
-        namespace: "quotes".to_owned(),
-        aggregate_type: "delivery".to_owned(),
-        aggregate_id: "delivery-1".to_owned(),
-        id: format!("quote-{at}"),
-    };
-    Event {
-        metadata: EventMetadata::new(
-            seq(at),
-            key,
-            datetime!(2027-03-03 12:00 UTC),
-            "quote_received_v1",
-        ),
-        data: RawValue::from_string("{\"price\":\"12.50\"}".to_owned()).expect("JSON"),
-    }
-}
 
 fn stream(shared: SharedStream<Sql, WorkersClock>) -> QueryStream {
     QueryStream::new(shared)
@@ -43,18 +22,6 @@ fn stream(shared: SharedStream<Sql, WorkersClock>) -> QueryStream {
 /// The next item, polled once.
 fn next(stream: &mut QueryStream) -> Poll<Option<Result<StreamEvent, Error>>> {
     Pin::new(stream).poll_next(&mut Context::from_waker(Waker::noop()))
-}
-
-/// The future's output, polled once: the store's futures complete then.
-fn now<F: Future>(future: F) -> F::Output {
-    let mut future = std::pin::pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("pending at the first poll"),
-    }
 }
 
 /// The stream's next item is the quote at `at`.
@@ -86,9 +53,9 @@ fn given_a_refused_query_then_the_stream_yields_the_refusal_and_reports_it_as_it
     let mut refused = stream(SharedStream::refused(refusal.clone()));
 
     assert!(matches!(next(&mut refused), Poll::Ready(Some(Err(error))) if error == refusal));
-    assert_eq!(now(refused.start_after()), Err(refusal.clone()));
-    assert_eq!(now(refused.window()), Err(refusal.clone()));
-    assert_eq!(now(refused.start_time()), Err(refusal));
+    assert_eq!(ready_now(refused.start_after()), Err(refusal.clone()));
+    assert_eq!(ready_now(refused.window()), Err(refusal.clone()));
+    assert_eq!(ready_now(refused.start_time()), Err(refusal));
 }
 
 #[test]
@@ -96,7 +63,7 @@ fn given_a_snapshot_then_its_start_is_not_supported() {
     let mut snapshot = stream(SharedStream::snapshot(vec![quote(1)]));
 
     assert!(matches!(
-        now(snapshot.start_after()),
+        ready_now(snapshot.start_after()),
         Err(Error::NotSupported(_))
     ));
 }
