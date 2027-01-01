@@ -523,7 +523,17 @@ not reach forks (decision 102).
 application's logic against `SqliteStore` or `MemoryStore` behind the traits,
 and keep `gotoes-durableobject` for the object itself. Do not depend on
 SQLite-only items (`SqliteStore::open(path)`) outside the code that makes the
-store.
+store. Test the object itself in workerd under `wrangler dev --local`
+(Miniflare), as this repository does: the gate's workers stage builds a test
+Worker (`crates/gotoes-durableobject/tests/worker`) whose objects open the
+store as above, and runs checks against it there. They cover appends and
+batches with their retries, reads by sequence, queries with each `Start`,
+the filters, `to_seq` and `limit`, live streams, reopening the store after
+workerd restarts on the same storage, `seeded_after`, the 8 MB limit, the
+sequence cap, the alarm (set by an append, moved only earlier, kept when your
+own is earlier, and `run_alarm` inside `alarm()`), erasure, and
+`WorkersClock`. Miniflare accepts rows larger than the production limit, so a
+local test shows the store's own `EVENT_SIZE_LIMIT` but not Cloudflare's.
 
 ## Testing an application
 
