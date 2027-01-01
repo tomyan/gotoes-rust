@@ -1,51 +1,65 @@
-Commit: bd425306fb8da62ba050881364a977de6a834f62
+Commit: f1cf312dc44387ba4195870eb10b61f694588348
 Verdict: fail
 
-Cold review of slice DO3: `git diff 3563ea94 bd425306`. Go reference 8fb72a1. Go has no Durable Object store, so I used the store contract, Area Q and Area O as the reference.
+Confirm pass of the cold review of slice DO3. I checked the first round's findings (made at bd425306) against f1cf312d, and reviewed `git diff bd425306 f1cf312d` as new code. Base 3563ea94. Go reference 8fb72a1, which has no Durable Object store.
 
-`scripts/check full` was run in a scratch worktree at bd425306, with its own CARGO_TARGET_DIR and CARGO_BUILD_JOBS=4. It exited 0. Each of the 22 checks answered 200. The Worker's build took 32 s from an empty target. wrangler answered after 1.3 s. The checks took 2.6 s, and `live` took 2019 ms of that.
+`scripts/check full` was run in a scratch worktree at f1cf312d, with its own CARGO_TARGET_DIR and CARGO_BUILD_JOBS=4. It exited 0, after 6 min 30 s. The workers stage took 32 s: the build 26 s, wrangler answered after 1.0 s, the checks 2.5 s. Each of the 24 checks answered 200, `rollback` and `retry` among them. `integers` showed the exact refusal text, and `clock` waited 51 ms for a 50 ms sleep.
 
-What holds:
-- The runner calls every entry of the Worker's `CHECKS` table: 17 in its `CHECKS` list, plus `alarm-arm`, `alarm-record`, `reopen-write`, `reopen-read`, and `nothing` as the start probe.
-- A missing worker-build, a worker-build of another version, or a missing `node_modules/.bin/wrangler` fails the stage.
-- The `columns` check tells the old binding from the new. The old `read` refused `SET erasure = 'yes', actor = X'00'` and `SET actor = X'00'` with its own text.
-- The binding change matches `gotoes-sqlite/src/connection.rs` for a real and for a blob. Every integer and text column has integer or text affinity. So a real that is a whole number cannot be stored in a column the store reads, and the platform difference is limited to the integer and UTF-8 cases TIDY item 2 names.
+I also sent SIGTERM to the runner while wrangler was serving the checks. Its handler printed `FAILED: stopped by SIGTERM` and exited 1. No wrangler or workerd process was left, and the `/tmp/gotoes-workers-*` directory was removed.
 
-## Findings
+## Earlier findings
 
-1. **FACTORY.md line 56 and scripts/workers-check.mjs: the stage downloads wasm-bindgen at build time, so "the stage needs no network once the tools are installed" is false.**
-   - worker-build 0.10.0 (`src/binary.rs`, `get_binary`) looks for `wasm-bindgen` 0.2.132 in `$XDG_CACHE_HOME/worker-build`. When it is not there, it downloads it from `https://github.com/wasm-bindgen/wasm-bindgen/releases/...`. There is no checksum beyond the version.
-   - I ran `worker-build --release --no-opt` in the Worker with an empty `XDG_CACHE_HOME` and the proxy pointed at a closed port. It printed `Downloading Wasm Bindgen@0.2.132...`, failed five times, and ended with `Error: Failed to download Wasm Bindgen after 5 attempts`.
-   - CI starts with an empty cache, so every CI run of the stage fetches this binary.
-   - FACTORY names only wasm-opt as something worker-build would download. decision 114 approves Node.js, wrangler and worker-build; it does not approve a binary fetched at run time.
-   - The docs should state the download. Or the tool should be pinned and installed beforehand, through `WASM_BINDGEN_BIN` or the cache; that choice is the founder's.
+1. **The stage downloads wasm-bindgen at build time: resolved.**
+   - FACTORY.md line 56 now records the download: from where, of which version, into which cache, on every fresh CI run, and the lead's approval under decision 114.
+   - The text no longer says the stage needs no network.
+   - worker-build 0.10.0's `src/binary.rs` (`cache_path`, `dirs_next::cache_dir()`) confirms the cache path `~/.cache/worker-build/wasm-bindgen-<target>-<version>`.
+   - When the build fails, the runner's error names the download (workers-check.mjs lines 240 to 247).
 
-2. **TIDY.md line 1946 (DO3 item 2) says "`MAPPING.md` Area O's note on the binding says so". The note covers only one of the two differences.**
-   - Item 2 names two differences: an integer beyond ±`SEQ_LIMIT` read as `Real`, and text that is not UTF-8 read as U+FFFD with no refusal.
-   - Area O's note on the binding (MAPPING.md line 418) states only the integer difference.
-   - The note's sentence "A value read back that is not an integer within ±`SEQ_LIMIT` ..., text or NULL is refused only when the store reads its column ... as the SQLite store refuses a column of the wrong type" says nothing about text that is not UTF-8. The SQLite store refuses such text (`invalid utf-8 sequence of 1 bytes from index 0 at index 1`, row_tests.rs line 237). This store reads it as `"\u{FFFD}"`: checks/columns.rs line 83, confirmed in the run.
-   - This is a behaviour difference an application can meet, and the approved area's text leaves it out.
+2. **Area O's note covered one of the two platform differences: resolved**, in that the note (MAPPING.md line 418) now names the text that is not UTF-8 read as U+FFFD. The third difference added beside it is not true: new finding A.
 
-3. **TIDY.md line 1945 (DO3 item 1) says "`Unreadable`'s doc is true of both". It is not.**
-   - `crates/gotoes-sqlite/src/common/database.rs` lines 40 to 49 describe `Unreadable` as "a real, a blob, or text that is not UTF-8", with `kind` "as rusqlite names it: `Real`, `Blob` or `Text`".
-   - `crates/gotoes-durableobject/src/binding.rs` line 132 now makes `Unreadable { kind: "Boolean", .. }`, which is none of these. `binding/tests.rs` lines 75 and 90 assert `Invalid column type Boolean ...`, a text rusqlite never gives.
-   - Either the doc or the claim has to change. The doc lives in the shared code, which this slice may not edit except for a fault. The claim can simply be corrected.
+3. **"`Unreadable`'s doc is true of both": resolved.**
+   - TIDY.md line 1945 withdraws the claim.
+   - It records that the doc names rusqlite's kinds while the binding also makes `Boolean`, and leaves the doc open with the rest of finding 180's docs half.
 
-4. **scripts/workers-check.mjs lines 527, 570 and scripts/check line 96: on the stage's own timeout, wrangler and workerd are left running.**
-   - Both children are spawned with `detached: true`, in their own process group. They are killed only in `finally` blocks and `stop()`.
-   - `timeout --foreground 900` sends SIGTERM to `node` alone. Node has no handler for it, so it exits without running those `finally` blocks. wrangler dev and workerd are left running and the persisted temporary directory stays. Ctrl-C on `scripts/check` does the same, because SIGINT goes to the foreground group only.
-   - I reproduced this with a Node script that spawns a detached `sleep` and kills its group in `finally`: under `timeout --foreground 2` the script exited 124 and the `sleep` was still running.
-   - The outer 900 s is not reached only in unusual runs. The inner deadlines add up to more: build 600 s, two starts of 60 s (each able to overrun by up to one 30 s request), 22 requests of 30 s, two alarm waits of 15 s, and four stops of 10 s. So when the Worker hangs, the outer timeout is the deadline that acts, and the process cleanup is skipped.
-   - The comment in scripts/check ("fifteen minutes covers the ten the build may take and the rest") holds only for the measured runs. A SIGTERM/SIGINT handler in the runner that stops the process groups would close this.
+4. **The stage's own timeout left wrangler and workerd running: resolved, with one gap (new finding B).**
+   - workers-check.mjs lines 96 to 106 add a handler for SIGTERM, SIGINT and SIGHUP. It kills the process groups of every tracked child (`spawnTracked`, used by `run` and `start`) and removes the persisted directory.
+   - I confirmed it by the SIGTERM test above.
 
-5. **scripts/workers-check.mjs lines 40 to 41: the stated source of `REQUEST_DEADLINE_MS` is not true.** The comment says "The slowest check, `size`, ... answered in under 2 s". The slowest check is `live`, which waits twice on `POLL_DEADLINE` by design: 2019 ms in my run, and FACTORY line 56 itself says "2 s of it the live check's two waits". `size` took 238 ms. The 30 s deadline is still generous, but its stated reason names the wrong check.
+5. **The source of `REQUEST_DEADLINE_MS` named the wrong check: resolved.** Lines 42 to 44 now name `live` and its two 1 s waits on `POLL_DEADLINE`. `live` took 2016 ms in my run.
 
-6. **checks/limits.rs lines 415 to 417: the assertion is weaker than its doc.**
-   - The doc (lines 386 to 391) says `AfterSeq(2^53)` "reaches the copy, whose sequence the storage cannot give as an exact number". The check asserts only `reached.is_err()`, so any failure passes: a poll that times out in `within`, or a different storage error.
-   - The run shows the intended error, `Storage { detail: "Invalid column type Real at index: 0, name: seq" }`, but the check does not require it. Comparing the detail would make it assert what it says.
+6. **`integers` accepted any error: resolved.**
+   - checks/limits.rs lines 214 to 218 compare the whole text: `a historical read failed: Storage { detail: "Invalid column type Real at index: 0, name: seq" }`.
+   - The run showed that text, and the doc (lines 188 to 190) now says what is asserted.
 
-7. **checks/clock.rs lines 398 to 400 and 418 to 419: the doc says "a sleep of zero is ready at once". The check does not assert that.** It awaits `clock.sleep(Duration::ZERO)` and checks nothing about how long it took. A zero sleep that waited, for example, a full timer tick or several seconds would pass, up to the runner's 30 s request deadline.
+7. **`clock` did not assert that a zero sleep is ready at once: resolved.**
+   - checks/clock.rs lines 94 to 96 poll `sleep(Duration::ZERO)` once with `now_or_never` and require it to be ready.
+   - Lines 87 to 89 bound the 50 ms sleep under 450 ms (`SLEEP_SLACK`, whose source is stated). A sleep rounded up to a second now fails.
 
-8. **scripts/check lines 92 to 93: the comment says the stage "fails when ... the wrangler of package-lock.json (`npm ci`) ... is missing". The runner only checks that `node_modules/.bin/wrangler` exists** (workers-check.mjs line 626). A wrangler of another version, from `npm install` or a stale `node_modules`, runs without complaint. worker-build's version, by contrast, is checked. This is minor, and it matters only for a local run, since CI runs `npm ci`. Either check the version against `package-lock.json`, or reword the comment.
+8. **The wrangler version was not checked: resolved.**
+   - workers-check.mjs line 238 runs `wrangler --version` and requires the version that package.json pins (`4.177.0`, line 31). package-lock.json's `node_modules/wrangler` is the same version.
+   - The comment in scripts/check (lines 93 to 95) now says this.
 
-No public item changed. `scripts/public-surface` and MAPPING.md rows are untouched apart from Area O's notes, so items 3 and 4 of the review list have nothing to report. The `#[expect]`s in the Worker (clock.rs line 359, alarm.rs line 146) have true reasons.
+## New findings
+
+A. **MAPPING.md line 418 (Area O, the binding note) and TIDY.md line 1946 (DO3 item 2): the "third platform difference" does not exist for the store's tables.**
+   - The added text says that "a real with no fraction, written by the application's own SQL, reaches Rust as an integer and is read as one, where the SQLite store refuses it as `Real`". TIDY gives `SET erasure = 1.0` (from `reviews/DO3/adversary.md`, V28) and says the note "records all three".
+   - Every column the store reads has INTEGER or TEXT affinity (`crates/gotoes-sqlite/src/common/sql/schema.rs` lines 20 to 62). Both stores create these tables with the same statements.
+   - SQLite converts a REAL with no fraction, stored in an INTEGER-affinity column, to an INTEGER when it stores it. In a TEXT column it stores the real as text. So the SQLite store reads `SET erasure = 1.0` as the integer 1, the same as this store, and refuses nothing.
+   - I checked it with SQLite itself. On a table `t(a INTEGER, b TEXT, ...)`, inserting `1.0, 1.0` and then running `UPDATE t SET a = CAST(3 AS REAL)` reads back `(3, 'integer', '1.0', 'text')`.
+   - The shared SQL selects only plain columns (`read.rs`, `select.rs`, `schema.rs`), so no computed real reaches the reader either.
+   - This is why the tests (row_tests.rs line 212, columns.rs line 42) use `1.5`: a whole number would not be refused by either store.
+   - The note and item 2 should go back to the two real differences. The adversary's "consequence for the record" under V28 is what is wrong. The binding's doc (binding.rs lines 114 to 124) does not claim this difference and is correct.
+
+B. **scripts/workers-check.mjs line 131: `requireTool`'s `spawnSync` has no deadline, and the new signal handler stops the outer timeout from ending the runner while it runs.**
+   - `spawnSync(command, args, { encoding: "utf8" })` passes no `timeout`. This slice adds a third call of it, `wrangler --version` (line 238), to the `worker-build --version` call.
+   - Before the handler, the stage's `timeout --foreground 900` SIGTERM killed `node` at once, whatever it was doing.
+   - Now the handler (line 98) replaces the default action. Node cannot run a JavaScript handler while `spawnSync` blocks, and `timeout --foreground` never escalates to SIGKILL. So a hung `--version` call keeps the stage running with no deadline.
+   - I checked this with a Node script that has a SIGTERM handler and calls `spawnSync("sleep", ["5"])`, run under `timeout --foreground 1`. It ran for 5.0 s, and the handler never ran.
+   - This breaks CLAUDE.md's rule that every wait has a deadline. FACTORY.md line 56 ("When that outer limit, or Ctrl-C, stops the runner, its signal handler kills wrangler and workerd") does not hold during these calls. A `timeout` option on the `spawnSync`, with its source stated, would close it.
+
+No public item changed. `public-surface.txt` and the MAPPING rows are unchanged; only Area O's prose note changed. So items 3 and 4 of the review list have nothing to report.
+
+The new checks look right:
+- `rollback` asserts the storage's refusal text, no stored events, the counter `(0, None)`, the alarm already set for `quote-1`, and then sequence 1.
+- `retry` asserts `Error::Storage`, and an alarm within [before + `INTERVAL`, after + `INTERVAL` + 1 ms]. This matches the `run_alarm` row's failure rule (MAPPING.md line 434).
+- The stricter `append` compares the whole `Health` with the doc at traits.rs line 183, and the `Debug` text with store.rs line 150.
