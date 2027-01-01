@@ -2,10 +2,12 @@
 //! Area Q, the trait row), each run made as the erasure loop makes it
 //! (`EraseExpired::erase_expired`) on a clock the test moves. Go has no
 //! `SQLite` store; the rule is the PostgreSQL store's, whose tests are
-//! Go's `TestErasureOverdueAlerting` (`postgresstore/reader_error_test.go`)
-//! and `TestHealthErasureOverdue` (`health_test.go`), ported in
-//! `gotoes-postgres` (`health/tests/erasure_tests.rs`); these cases follow
-//! them on this store.
+//! Go's
+//! `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue`
+//! (`postgresstore/reader_error_test.go`) and the tests of
+//! `postgresstore/health_erasure_test.go`, ported in `gotoes-postgres`
+//! (`health/tests/erasure_tests.rs`); these cases follow them on this
+//! store.
 
 use std::time::Duration;
 
@@ -62,9 +64,11 @@ fn overdue(since: OffsetDateTime, detail: &str, changed: OffsetDateTime) -> Heal
     Health::new(HealthState::Degraded, vec![reason], changed)
 }
 
-// Go: `TestErasureOverdueAlerting`, "two runs over the threshold alert"
-// and "one run over the threshold does not"; `recordErasureRun` keeps the
-// detail of the run that set the condition.
+// Go: `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue`,
+// "over the threshold, twice" and "over the threshold, first time";
+// `TestHealth_GivenErasureRefusedForWantOfDelete_ThenWritesRefusedAtTheFirstRunAndErasureOverdueAtTheSecond_UntilARunSucceeds`
+// (`health_erasure_test.go`), the condition at the second run; and
+// `recordErasureRun` keeps the detail of the run that set it.
 #[test]
 fn given_two_failed_runs_each_over_an_hour_overdue_then_erasure_overdue_is_set_and_kept() {
     let clock = ManualClock::default();
@@ -89,7 +93,8 @@ fn given_two_failed_runs_each_over_an_hour_overdue_then_erasure_overdue_is_set_a
     assert_eq!(store.health(), overdue(first, detail, second));
 }
 
-// Go: `TestHealthErasureOverdue`, a successful run clears the condition.
+// Go: `TestHealth_GivenErasureRefusedForWantOfDelete_ThenWritesRefusedAtTheFirstRunAndErasureOverdueAtTheSecond_UntilARunSucceeds`,
+// "until a run succeeds".
 #[test]
 fn given_erasure_overdue_when_a_run_succeeds_then_it_clears_at_that_run() {
     let clock = ManualClock::default();
@@ -156,8 +161,9 @@ fn spoil_expiry(store: &SqliteStore<ManualClock>) {
         .expect("an update");
 }
 
-// Go: `TestErasureOverdueAlerting`, "an unknown age alerts after the
-// threshold" and "an unknown age does not alert before it".
+// Go: `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue`,
+// "unknown, failing for over the threshold" and "unknown, failing for the
+// threshold".
 #[test]
 fn given_runs_that_cannot_measure_then_erasure_overdue_is_set_once_they_have_failed_over_an_hour() {
     let clock = ManualClock::new(datetime!(2027-01-01 09:30:15.5 +02:00));
@@ -238,7 +244,82 @@ fn given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_
         &database.connection,
         clock.now() + MARGIN + Duration::from_secs(90),
     );
+    let both_due = super::overdue(
+        &database.connection,
+        clock.now() + MARGIN + Duration::from_mins(40),
+    );
 
     assert_eq!(before, Ok(Duration::ZERO));
     assert_eq!(due, Ok(Duration::from_secs(90)));
+    assert_eq!(both_due, Ok(Duration::from_mins(40)), "the oldest's age");
+}
+
+/// Sets `erasure_overdue` on `store`: two failed runs, each finding
+/// `quote-1` due for over an hour.
+fn set_overdue(store: &SqliteStore<ManualClock>, clock: &ManualClock) {
+    clock.advance(MARGIN + Duration::from_mins(90));
+    run(store, clock);
+    clock.advance(Duration::from_mins(1));
+    run(store, clock);
+    assert_eq!(store.health().state, HealthState::Degraded);
+}
+
+// Every handle is the same store: a clone reports the same health, and
+// `close` through a clone clears it for every handle (slice SQ3's
+// adversary, round 1, survivor 2).
+#[test]
+fn given_erasure_overdue_then_a_clone_reports_it_and_its_close_clears_it_for_all() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    set_overdue(&store, &clock);
+    let clone = store.clone();
+
+    assert_eq!(clone.health(), store.health());
+    clone.close();
+
+    assert_eq!(store.health().state, HealthState::Ok);
+    assert_eq!(store.health().since, clock.now());
+}
+
+// Go: `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_ThenErasureIsNoLongerOverdueAndTheRefusalHolds`
+// (`health_erasure_test.go`): a failed run that finds nothing due measures
+// zero, and clears the condition. Here the row is deleted on the file, and
+// the run fails because another connection holds the write lock past the
+// busy timeout (the run waits 1 s).
+#[test]
+fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run() {
+    let clock = ManualClock::default();
+    let path = crate::open::tests::temp_path::TempPath::new("erasure-nothing-due");
+    let store = OpenOptions::new()
+        .clock(clock.clone())
+        .open(&path.0)
+        .expect("a store");
+    let expiring = quote("quote-1", "acme").with_erasure(ErasureConfig::at(clock.now()));
+    store.add_event_now(expiring).expect("appended");
+    store
+        .database()
+        .execute_batch(
+            "CREATE TRIGGER held BEFORE DELETE ON events \
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        )
+        .expect("a trigger");
+    set_overdue(&store, &clock);
+    store
+        .database()
+        .execute_batch("DROP TRIGGER held; DELETE FROM events")
+        .expect("erased by another writer");
+    let other = rusqlite::Connection::open(&path.0).expect("another connection");
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("the write lock");
+    clock.advance(Duration::from_mins(1));
+    let cleared = clock.now();
+
+    run(&store, &clock);
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), cleared)
+    );
+    drop(other);
 }

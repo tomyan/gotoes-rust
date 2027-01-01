@@ -15,7 +15,7 @@ use temp_path::TempPath;
 mod column_tests;
 mod lock_tests;
 #[path = "../../tests/support/temp_path.rs"]
-mod temp_path;
+pub(crate) mod temp_path;
 mod version_tests;
 
 /// A store seeded after `seed`, in memory.

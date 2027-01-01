@@ -4,7 +4,7 @@
 //! `eraseExpiredAndReport` and `erasureOverdue`
 //! (`postgresstore/shared_reader_erasure.go`, `erase_expired.go`),
 //! `recordErasureRun` (`health_inputs.go`) and `erasureOverdueAlerting`
-//! (`reader_error.go`), at commit 8fb72a1.
+//! (`health_evaluate.go`), at commit 8fb72a1.
 
 use std::time::Duration;
 

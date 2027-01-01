@@ -130,15 +130,64 @@ fn given_another_connection_holding_the_write_lock_when_opened_then_storage_afte
 
 #[test]
 fn given_sqlites_answer_to_the_journal_mode_then_only_wal_is_taken() {
-    assert_eq!(super::super::journal_mode_taken("wal"), Ok(()));
-    assert_eq!(super::super::journal_mode_taken("WAL"), Ok(()));
+    assert_eq!(super::super::wal::journal_mode_taken("wal"), Ok(()));
+    assert_eq!(super::super::wal::journal_mode_taken("WAL"), Ok(()));
     for mode in ["delete", "memory", "truncate", "off", ""] {
         assert_eq!(
-            super::super::journal_mode_taken(mode),
+            super::super::wal::journal_mode_taken(mode),
             Err(OpenError::Storage {
                 detail: format!("the journal mode is {mode}, not wal")
             }),
             "{mode}"
         );
     }
+}
+
+/// The journal mode of the file at `path`, read on a connection of its own.
+fn journal_mode(path: &TempPath) -> String {
+    Connection::open(&path.0)
+        .expect("the file")
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("the journal mode")
+}
+
+// A refused open changes nothing in the file: WAL mode, which `SQLite`
+// writes into the file at once and no rollback undoes, is set only once
+// the database is accepted (slice SQ3's cold review, finding 1).
+#[test]
+fn given_a_refused_open_then_the_file_keeps_its_journal_mode() {
+    let refusals = [
+        "CREATE TABLE schema_version (only INTEGER PRIMARY KEY, version INTEGER); \
+         INSERT INTO schema_version VALUES (1, 2)",
+        "CREATE TABLE sequence_counter (only INTEGER PRIMARY KEY, last_seq INTEGER)",
+        "CREATE TABLE sequence_counter (only INTEGER PRIMARY KEY, last_seq INTEGER, seed INTEGER); \
+         INSERT INTO sequence_counter VALUES (1, 7, 7)",
+    ];
+    for tables in refusals {
+        let path = TempPath::new("refused-journal");
+        Connection::open(&path.0)
+            .expect("the file")
+            .execute_batch(tables)
+            .expect("created");
+
+        let refused = crate::OpenOptions::new().seeded_after(seq(3)).open(&path.0);
+
+        assert!(refused.is_err(), "{tables}");
+        assert_eq!(journal_mode(&path), "delete", "{tables}");
+    }
+}
+
+// `SQLite` answers `PRAGMA journal_mode = WAL` with the mode it keeps and
+// raises no error when it cannot change it: a database in memory, named
+// as a path, keeps `memory`, and the open refuses it.
+#[test]
+fn given_a_path_that_names_a_database_in_memory_when_opened_then_the_journal_mode_is_refused() {
+    let refused = SqliteStore::open(":memory:");
+
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Storage {
+            detail: "the journal mode is memory, not wal".to_owned()
+        })
+    );
 }

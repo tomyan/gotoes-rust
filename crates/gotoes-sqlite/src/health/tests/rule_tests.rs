@@ -1,47 +1,66 @@
 //! The rule of `erasure_overdue` on the report alone, at its bounds. Go:
-//! `TestErasureOverdueAlerting` (`postgresstore/reader_error_test.go`),
-//! whose cases the PostgreSQL store's port also runs
-//! (`gotoes-postgres`, `health/tests/erasure_tests.rs`).
+//! `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue`
+//! (`postgresstore/reader_error_test.go`), whose level at Error is
+//! `erasureOverdueAlerting` (`health_evaluate.go`), the rule that sets the
+//! condition; and `health_erasure_test.go`.
 
 use std::time::Duration;
 
 use gotoes::{Clock, HealthState};
 use gotoes_testkit::ManualClock;
 
-use super::super::{ErasureReport, alerting};
+use super::super::{ERASURE_OVERDUE_ALERT, ErasureReport, alerting};
 
 const HOUR: Duration = Duration::from_hours(1);
-const SECOND: Duration = Duration::from_secs(1);
 
-// Go: "both runs over the threshold alert", "only this run over it does
-// not", "only the previous over it does not", and "exactly the threshold
-// does not": the comparisons are strictly greater.
-#[test]
-fn given_measured_ages_then_both_must_be_over_an_hour() {
-    let cases = [
-        (HOUR + SECOND, HOUR + SECOND, true),
-        (HOUR + SECOND, HOUR, false),
-        (HOUR, HOUR + SECOND, false),
-        (HOUR + SECOND, Duration::ZERO, false),
-        (Duration::ZERO, HOUR + SECOND, false),
-    ];
-    for (overdue, previous, alerts) in cases {
-        assert_eq!(
-            alerting(Some(overdue), previous, Duration::ZERO),
-            alerts,
-            "{overdue:?} after {previous:?}"
-        );
-    }
+/// Go's cases of a run that measured an age, by name: this run's age, the
+/// previous run's, how long the problem has lasted, and whether the run
+/// alerts.
+fn measured_cases() -> [(&'static str, Duration, Duration, Duration, bool); 6] {
+    let (over, under) = (
+        ERASURE_OVERDUE_ALERT + Duration::from_secs(1),
+        ERASURE_OVERDUE_ALERT,
+    );
+    let zero = Duration::ZERO;
+    [
+        ("no row due", zero, zero, 2 * HOUR, false),
+        ("due for the threshold, twice", under, under, zero, false),
+        ("over the threshold, first time", over, zero, zero, false),
+        (
+            "over the threshold, previous run under it",
+            over,
+            under,
+            zero,
+            false,
+        ),
+        (
+            "under the threshold, previous run over it",
+            under,
+            over,
+            zero,
+            false,
+        ),
+        ("over the threshold, twice", over, over, zero, true),
+    ]
 }
 
-// Go: an unknown age alerts when the problem has lasted over the
-// threshold, whatever the previous run measured.
+// Go: `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue`.
 #[test]
-fn given_an_unmeasured_age_then_the_problem_must_have_lasted_over_an_hour() {
-    assert!(!alerting(None, HOUR + SECOND, HOUR));
-    assert!(alerting(None, Duration::ZERO, HOUR + SECOND));
-    // A measured age does not look at how long the problem has lasted.
-    assert!(!alerting(Some(HOUR + SECOND), Duration::ZERO, 10 * HOUR));
+fn given_a_failed_run_then_it_alerts_only_when_it_and_the_previous_run_found_a_row_over_an_hour_overdue()
+ {
+    for (name, overdue, previous, lasted, alerts) in measured_cases() {
+        assert_eq!(alerting(Some(overdue), previous, lasted), alerts, "{name}");
+    }
+    let over = ERASURE_OVERDUE_ALERT + Duration::from_secs(1);
+    let threshold = ERASURE_OVERDUE_ALERT;
+    assert!(
+        !alerting(None, over, threshold),
+        "unknown, failing for the threshold"
+    );
+    assert!(
+        alerting(None, Duration::ZERO, over),
+        "unknown, failing for over the threshold"
+    );
 }
 
 // Go's `lastOverdue` is the age a run measured, zero when it could not
@@ -59,8 +78,9 @@ fn given_an_unmeasured_run_between_two_over_an_hour_then_the_next_run_does_not_a
     assert_eq!(report.health().state, HealthState::Ok);
 }
 
-// Go: `recordErasureRun` clears the condition at a failed run for which
-// the rule no longer holds, and `since` moves at that run.
+// Go: `recordErasureRun` (`health_inputs.go`) clears the condition at a
+// failed run for which the rule no longer holds, and `since` moves at that
+// run.
 #[test]
 fn given_erasure_overdue_when_a_failed_run_measures_under_an_hour_then_it_clears_at_that_run() {
     let clock = ManualClock::default();
@@ -78,8 +98,8 @@ fn given_erasure_overdue_when_a_failed_run_measures_under_an_hour_then_it_clears
     assert_eq!(health.since, clock.now());
 }
 
-// The condition is set once: a later alerting run changes neither the
-// state's `since` nor the detail.
+// Go: `recordErasureRun` sets the condition once: a later alerting run
+// changes neither the state's `since` nor the detail.
 #[test]
 fn given_erasure_overdue_when_another_run_alerts_then_nothing_changes() {
     let clock = ManualClock::default();

@@ -16,7 +16,10 @@ use crate::health::ErasureReport;
 use crate::{SqliteStore, UnusableDatabase};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+mod wal;
+
+use wal::into_wal;
 
 /// How a [`SqliteStore`] is opened: the clock it reads and the seed of its
 /// sequences, as `std::fs::OpenOptions` says how a file is opened.
@@ -161,11 +164,7 @@ impl<C: Clock> OpenOptions<C> {
         connection
             .busy_timeout(BUSY_TIMEOUT)
             .map_err(open_storage)?;
-        let mode: String = connection
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
-            .map_err(open_storage)?;
-        journal_mode_taken(&mode)?;
-        self.open_connection(connection, Arc::new(random_seq_ref_marker))
+        self.open_connection(connection, Arc::new(random_seq_ref_marker), into_wal)
     }
 
     /// Opens a new, empty database held in memory, which ends when the
@@ -192,18 +191,21 @@ impl<C: Clock> OpenOptions<C> {
         connection
             .busy_timeout(std::time::Duration::ZERO)
             .map_err(open_storage)?;
-        self.open_connection(connection, markers)
+        self.open_connection(connection, markers, |_| Ok(()))
     }
 
     /// The store on `connection`, its tables, schema version and counter
-    /// made or checked.
+    /// made or checked, then `accepted` run on it: after the checks, so
+    /// that a refused database is left as it was.
     fn open_connection(
         self,
         connection: Connection,
         markers: Arc<MarkerSource>,
+        accepted: fn(&Connection) -> Result<(), OpenError>,
     ) -> Result<SqliteStore<C>, OpenError> {
         let mut connection = connection;
         prepare(&mut connection, self.seed)?;
+        accepted(&connection)?;
         let erasure = Arc::new(Mutex::new(ErasureReport::default()));
         let database = StoreConnection {
             connection,
@@ -231,19 +233,6 @@ impl<C: Clock> OpenOptions<C> {
 /// pages, about 3.7 MB) held an append for under 9 ms, so 1 s is over 100
 /// times that (`TIDY.md`, "2027-01-01, slice SQ3", item 2).
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// `Ok` when `PRAGMA journal_mode = WAL` answered `wal`. `SQLite` answers
-/// with the mode the database is in and raises no error when it cannot
-/// change it, so any other answer is refused.
-fn journal_mode_taken(mode: &str) -> Result<(), OpenError> {
-    if mode.eq_ignore_ascii_case("wal") {
-        Ok(())
-    } else {
-        Err(OpenError::Storage {
-            detail: format!("the journal mode is {mode}, not wal"),
-        })
-    }
-}
 
 /// A failure of `SQLite` while opening.
 fn open_storage(error: impl std::fmt::Display) -> OpenError {
