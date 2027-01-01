@@ -284,8 +284,10 @@ fn given_erasure_overdue_then_a_clone_reports_it_and_its_close_clears_it_for_all
 // Go: `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_ThenErasureIsNoLongerOverdueAndTheRefusalHolds`
 // (`health_erasure_test.go`): a failed run that finds nothing due measures
 // zero, and clears the condition. Here the row is deleted on the file, and
-// the run fails because another connection holds the write lock past the
-// busy timeout (the run waits 1 s).
+// the run fails because another connection holds the write lock. The
+// test sets the store's connection to wait for no lock, so that the run
+// fails at once where the store's own busy timeout would wait 1 s first;
+// the run fails in the same way either way (slice T27).
 #[test]
 fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run() {
     let clock = ManualClock::default();
@@ -312,6 +314,10 @@ fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_t
     other
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock");
+    store
+        .database()
+        .busy_timeout(Duration::ZERO)
+        .expect("the store's connection waits for no lock");
     clock.advance(Duration::from_mins(1));
     let cleared = clock.now();
 
