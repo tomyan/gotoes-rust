@@ -188,10 +188,9 @@ impl<C: Clock> HealthReporter for SqliteStore<C> {
     /// that succeeded, and its detail, made when it is set, names the two
     /// ages, or since when the runs have failed. Otherwise
     /// [`HealthState::Ok`](gotoes::HealthState::Ok) with no reasons, as the
-    /// memory store's. `since`
-    /// is when the state last changed, Go's zero time, 0001-01-01 00:00
-    /// UTC, before it changes. It takes no lock of the database. Go:
-    /// `eraseExpiredAndReport`, `recordErasureRun` and
+    /// memory store's. `since` is when the state last changed, Go's zero
+    /// time, 0001-01-01 00:00 UTC, before it changes. It takes no lock of
+    /// the database. Go: `eraseExpiredAndReport`, `recordErasureRun` and
     /// `erasureOverdueAlerting`.
     fn health(&self) -> Health {
         self.erasure().health()

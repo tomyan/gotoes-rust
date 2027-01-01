@@ -84,8 +84,8 @@ impl<C: Clock + 'static> SqliteStore<C> {
     /// expiry is more than five minutes past, in one transaction. A run
     /// that fails is rolled back and tried again at the next minute, and
     /// is reported through [`health`](gotoes::HealthReporter::health) as
-    /// its doc says.
-    /// Appends and historical reads do not need it. Go: `Store.Start`.
+    /// its doc says. Appends and historical reads do not need it. Go:
+    /// `Store.Start`.
     ///
     /// The erasure runs on a task of the caller's Tokio runtime, and ends
     /// at its next wake once every handle and stream of the store is
@@ -116,11 +116,10 @@ impl<C> SqliteStore<C> {
     /// while `SQLite` runs its one transaction. Then the health of failed
     /// runs is cleared, so that `health` is `Ok` once `close` has returned;
     /// the state changes at the clock's time then, if it was `Degraded`.
-    /// `close` before `start`
-    /// closes the store all the same, and a second `close` does nothing
-    /// more. It does not close the database: appends and historical reads
-    /// still work, and the database closes when the last handle and stream
-    /// are dropped. Go: `Store.Close`.
+    /// `close` before `start` closes the store all the same, and a second
+    /// `close` does nothing more. It does not close the database: appends
+    /// and historical reads still work, and the database closes when the
+    /// last handle and stream are dropped. Go: `Store.Close`.
     pub fn close(&self) {
         let shared = self.shared();
         let mut lifecycle = shared.lifecycle();

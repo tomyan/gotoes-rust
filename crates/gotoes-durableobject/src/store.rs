@@ -82,10 +82,10 @@ impl<C: Clock> DurableObjectStore<C> {
     /// only, so a later time is set as the latest and an earlier one as the
     /// earliest (founder decision 116): when an alarm set at the latest
     /// time fires, this erases only what is due and sets the alarm by the
-    /// same rule again. An application that
-    /// uses the alarm for its own work sets its own time only after this
-    /// returns, keeping the earlier of the two; if it deletes the alarm, or
-    /// sets a later time, at any other moment, it calls this afterwards.
+    /// same rule again. An application that uses the alarm for its own work
+    /// sets its own time only after this returns, keeping the earlier of
+    /// the two; if it deletes the alarm, or sets a later time, at any other
+    /// moment, it calls this afterwards.
     ///
     /// # Errors
     ///
