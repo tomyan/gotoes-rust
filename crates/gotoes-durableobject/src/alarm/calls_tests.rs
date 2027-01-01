@@ -373,3 +373,22 @@ fn given_a_run_whose_next_time_is_before_the_earliest_then_the_alarm_is_set_at_t
     fake.answer(1, Ok(None));
     assert_eq!(poll(rearm.as_mut()), Poll::Ready(Ok(())));
 }
+
+// The state holds the clamped time, so a later ask still past the latest
+// time, but earlier than the first, sets nothing (`reviews/DO4/adversary.md`,
+// round 1, A5: a clamp at the storage call only would set it again).
+#[test]
+fn given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_no_call() {
+    let (alarm, fake) = alarm();
+    let mut first = pin!(alarm.ask(i64::MAX));
+    assert!(poll(first.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(first.as_mut()).is_pending());
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(first.as_mut()), Poll::Ready(Ok(())));
+
+    let mut earlier = pin!(alarm.ask(LATEST + 1));
+
+    assert_eq!(poll(earlier.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(fake.made(), [Called::Get, Called::Set(LATEST)]);
+}
