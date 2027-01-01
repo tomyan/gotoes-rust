@@ -1,7 +1,80 @@
-Commit: 35867c732d658dcdebdb04f1844e34513c56621b
-Verdict: fail
+Commit: ed7379cbb9ab9584dfda5b85c8ad9900475cbe22
+Verdict: capped
 
-# Slice SQ3, test adversary, round 1
+# Slice SQ3, test adversary
+
+# Round 2, at ed7379cbb9ab9584dfda5b85c8ad9900475cbe22
+
+This is the last round: the cap is two. Each variant was applied alone in
+a scratch worktree with its own `CARGO_TARGET_DIR` and run with
+`cargo nextest run -p gotoes-sqlite -p gotoes-durableobject`. All 405 tests
+pass on the commit as reviewed.
+
+## Round 1 survivors, re-run
+
+| Round-1 variant | Now caught by |
+| --- | --- |
+| 1. the newest due event's age (`ORDER BY ... DESC`) | `health::tests::given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero` |
+| 2. a clone with a fresh `ErasureReport` | `health::tests::given_erasure_overdue_then_a_clone_reports_it_and_its_close_clears_it_for_all` |
+| 3. the answer to `PRAGMA journal_mode = WAL` ignored (now in `open/wal.rs`) | `open::tests::lock_tests::given_a_path_that_names_a_database_in_memory_when_opened_then_the_journal_mode_is_refused` |
+
+## New variants refused by the tests
+
+| Variant | Caught by |
+| --- | --- |
+| the WAL switch run before `prepare`, as before cold finding 1 | `open::tests::lock_tests::given_a_refused_open_then_the_file_keeps_its_journal_mode` |
+
+## Surviving wrong implementation
+
+### 1. A failed run that finds nothing due is taken as one that could not measure (class a)
+
+```diff
+--- a/crates/gotoes-sqlite/src/lifecycle.rs
++++ b/crates/gotoes-sqlite/src/lifecycle.rs
+@@ -152,7 +152,7 @@ impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
+         let run = crate::erasure::erase_expired_at(&mut database.connection, now);
+         let overdue = run
+             .is_err()
+-            .then(|| health::overdue(&database.connection, self.clock.now()).ok());
++            .then(|| health::overdue(&database.connection, self.clock.now()).ok().filter(|age| !age.is_zero()));
+```
+
+All 405 tests pass. Go keeps a measured zero apart from an unknown age
+(`ErasureOverdueUnknown`). A measured zero never alerts, however long the
+problem has lasted. With this variant, a failed run that finds nothing
+due goes down the unknown-age path, which alerts once the problem has
+lasted over an hour.
+
+The rule tests do not catch it. The case "no row due" (`alerting(Some(0),
+0, 2h)` is `false`) tests `alerting` alone, and the variant is in the
+loop, before `alerting` is called.
+
+The store-level test
+`health::tests::given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run`
+does not catch it either. Its problem has lasted only about 2 minutes when
+the run finds nothing due, so both paths clear the condition.
+
+What changes for an application: a store whose erasure runs have failed
+for over an hour can have its due quotes deleted some other way, for
+example by `erase_aggregate_events`. After that, each failed run finds
+nothing due. The variant then keeps `erasure_overdue` set, or sets it,
+with the detail "could not be measured". Go clears it.
+
+The mistake is easy to make without meaning to: the module itself uses
+zero for "measured none" (Go's `lastOverdue`, `Problem::last`).
+
+Test needed: the nothing-due store test, with the problem lasting over an
+hour before the run that finds nothing due. For example, keep the runs
+failing for 61 minutes after `set_overdue`, then delete the rows and fail
+the next run. Assert that the condition clears at that run. A second case
+would start with no condition: a problem over an hour old whose latest
+failed run finds nothing due, with `health` staying `Ok`.
+
+## Class (c) variants that passed
+
+None.
+
+# Round 1, at 35867c732d658dcdebdb04f1844e34513c56621b (verdict: fail)
 
 Base f07c0e339003938c29fbf78a42afe34efa77addd. Each variant was applied
 alone in a scratch worktree with its own `CARGO_TARGET_DIR` and run with
@@ -168,3 +241,13 @@ pragma test).
 ## Class (c) variants that passed
 
 None.
+
+## Entries for TIDY.md
+
+- `reviews/SQ3/adversary.md`, round 2, survivor 1 (class a): the erasure
+  loop can treat a failed run's measured age of zero as unmeasured
+  (`lifecycle.rs`, `.filter(|age| !age.is_zero())`), and every test still
+  passes. Test that would refuse it: in `health/tests.rs`, a failed run
+  that finds nothing due after the problem has lasted over an hour clears
+  `erasure_overdue` (and does not set it when it was not set).
+

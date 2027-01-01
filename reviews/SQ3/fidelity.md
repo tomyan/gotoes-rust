@@ -1,3 +1,24 @@
+Commit: ed7379cbb9ab9584dfda5b85c8ad9900475cbe22
+Verdict: pass
+
+## Confirm pass at ed7379cb
+
+Confirm review of slice SQ3 at ed7379cb, against the first-round findings below (made at 35867c73). Go reference: /home/user/gotoes at 8fb72a1. In a scratch worktree with its own target directory (CARGO_BUILD_JOBS=4, under a timeout), `cargo test -p gotoes-sqlite` passed: 293 unit tests plus the integration binaries, with the health tests at 17/17. I then built the three one-line variants of `crates/gotoes-sqlite/src/health.rs` from the first round again, and now one test fails under each of them. The worktree and target directory are removed.
+
+### Earlier findings
+
+1. **Resolved.** `rule_tests::given_a_failed_run_then_it_alerts_only_when_it_and_the_previous_run_found_a_row_over_an_hour_overdue` runs all eight cases of Go's `TestDefaultOnReaderError_GivenAFailedErasureRun_ThenItLogsAtErrorOnlyWhenItAndThePreviousRunFoundARowOverAnHourOverdue` under Go's names, with Go's inputs (`over` = alert + 1s, `under` = alert) and Go's expected levels. That includes "no row due" (0, 0, lasted 2h, does not alert). The variant `Some(age) if age.is_zero() => lasted > ERASURE_OVERDUE_ALERT` now fails this test.
+2. **Resolved.** The same test has "due for the threshold, twice" (1h, 1h, lasted 0, does not alert). The variant that alerts at exactly 1h on both sides now fails it. This also covers `health_log_agreement_internal_test.go`'s "two runs at the alert".
+3. **Resolved.** `health/tests.rs` `given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run` sets the condition on a file store with two failed runs. It then deletes the row, has a second connection hold the write lock, and checks that the next run clears the condition, with `Ok` and `since` at that run. Under the variant `(false, true) if overdue != Some(Duration::ZERO) => self.clear(at)` this test fails. That shows the run does fail and the clear happens on the failed-run path: had the run succeeded, the variant would still have cleared the condition and the test would have passed. It follows Go's `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_...`. The "refusal holds" half stays not applicable (no `writes_refused`, trait row). The run waits out the 1 s busy timeout, so the test takes about 1 s; the suite stays well under its 30 s limit.
+4. **Recorded.** `TIDY.md` "2027-01-01, slice SQ3" item 10 records that the two `close` tests follow the proposal in item 3(c), not Go, for the founder. The new `given_erasure_overdue_then_a_clone_reports_it_and_its_close_clears_it_for_all` follows the same proposal, together with the trait row's statement that every handle is the same store. So it too stands only if the founder accepts 3(c). This is not a finding of this review.
+5. **Resolved.** The three Go test names now cited in `crates/gotoes-sqlite/src/health/` (`TestDefaultOnReaderError_GivenAFailedErasureRun_...`, `TestHealth_GivenErasureRefusedForWantOfDelete_...`, `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_...`) each exist at 8fb72a1. The case names in `rule_tests.rs` and `health/tests.rs` match Go's. `health.rs` now puts `erasureOverdueAlerting` in `health_evaluate.go`. No cite of `TestErasureOverdueAlerting`, `TestHealthErasureOverdue` or `reader_error.go` remains in `gotoes-sqlite`, `gotoes-durableobject` or `gotoes-localstore`.
+
+### New at this commit
+
+`given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero` also checks that, with two events due, the age is the oldest's (Go's `min(erasure_expires_at)`). This has Go support. No new finding. Every Go test and case in the first-round table is now ported, or not applicable under a MAPPING.md row; none is missing or weakened.
+
+## First round at 35867c73 (kept for the record)
+
 Commit: 35867c732d658dcdebdb04f1844e34513c56621b
 Verdict: fail
 
