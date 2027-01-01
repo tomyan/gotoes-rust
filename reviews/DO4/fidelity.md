@@ -1,7 +1,7 @@
-Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
+Commit: f904079151afc5dab4cf62d24fd4abf77af89bd5
 Verdict: pass
 
-Fidelity review of slice DO4 (diff `origin/main..d0337a0c`). Confirm pass: first round passed at 5aa48e06.
+Fidelity review of slice DO4 (diff `origin/main..f9040791`). First round passed at 5aa48e06, confirm pass at d0337a0c, merge confirm at f9040791.
 
 Go source: there is no Go checkout under /home/user, and `gh api` cannot read the contents of gotoesdev/gotoes (403, repository not enabled for this session). GitHub code search worked and returned fragments, but only from the default branch, not from reference `8fb72a1`. The findings below rest on those fragments: `postgresstore/health_evaluate.go` (`erasureOverdueAlerting`), `health_inputs.go` (`recordErasureRun`), `shared_reader_erasure.go`, `reader_error.go`, `STORE_HEALTH_PLAN.md` 2.3.4, `memorystore/erase_expired_test.go`, `postgresstore/erasure_test.go` and `erasure_run_test.go`.
 
@@ -40,5 +40,12 @@ Nothing missing, nothing weakened, and no Rust assertion without support. The on
 - `MAPPING.md` and `TIDY.md`: the wording changed, with no test or behaviour claim that bears on fidelity.
 - gotoes-sqlite: no change (`git diff 5aa48e06..d0337a0c -- crates/gotoes-sqlite` is empty), so the findings above still hold.
 - In a scratch worktree at d0337a0c (its own target directory, `CARGO_BUILD_JOBS=4`, under a timeout; since removed), `cargo test -p gotoes-durableobject --lib latest` passes 12 tests.
+
+Verdict unchanged: nothing missing or weakened.
+
+## Merge of main after slice T27 (f9040791)
+
+- `git diff d0337a0c f9040791 -- crates/gotoes-durableobject crates/gotoes-sqlite` changes only `gotoes-sqlite/src/health/tests.rs`: the `nothing_due_and_locked` helper now also sets the store's connection to `busy_timeout(Duration::ZERO)` (slice T27), and two comments are reworded. The setting lives in the test, not the library. The run still fails on the other connection's write lock, just without the 1 s wait. The assertions of the three nothing-due tests are unchanged, and the Durable Object crate is unchanged.
+- In a scratch worktree at f9040791 (its own target directory, `CARGO_BUILD_JOBS=4`, under a timeout; since removed), all 3 `nothing_due` tests pass, in 0.01 s. With the SQ3 survivor applied (`.ok().filter(|age| !age.is_zero())` at `lifecycle.rs:155`), the two survivor tests still fail and the original one passes.
 
 Verdict unchanged: nothing missing or weakened.

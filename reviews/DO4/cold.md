@@ -1,7 +1,7 @@
-Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
+Commit: f904079151afc5dab4cf62d24fd4abf77af89bd5
 Verdict: pass
 
-Confirm pass of the cold review of slice DO4. The first round failed at 5aa48e06b358cabff2151fe0c645ab4a8d71bedc with one finding. The fixes are `git diff 5aa48e06..d0337a0c`. They touch `MAPPING.md` (the `run_alarm` row), `TIDY.md` (DO4 entry 2 and new entry 5), `alarm/calls_tests.rs` (one test), and `store/run_tests.rs`, whose three tests at the latest time moved unchanged to the new `store/run_tests/limit_tests.rs`, with one new test added there. The records of the first-round reviews are also added under `reviews/DO4/`. No library code changed.
+Confirm pass of the cold review of slice DO4, first at d0337a0c32676c6ffe6a698dbdce3a682dc23553, then at f9040791, the merge of main after slice T27 (see "The merge" below). The first round failed at 5aa48e06b358cabff2151fe0c645ab4a8d71bedc with one finding. The fixes are `git diff 5aa48e06..d0337a0c`. They touch `MAPPING.md` (the `run_alarm` row), `TIDY.md` (DO4 entry 2 and new entry 5), `alarm/calls_tests.rs` (one test), and `store/run_tests.rs`, whose three tests at the latest time moved unchanged to the new `store/run_tests/limit_tests.rs`, with one new test added there. The records of the first-round reviews are also added under `reviews/DO4/`. No library code changed.
 
 ## Earlier finding
 
@@ -40,3 +40,16 @@ The application's alarm is kept. Each test's comment names A5 and says what it c
 ## Gate
 
 The deep gate passed at d0337a0c with exit 0 (`/tmp/claude-0/s/082182167494/scratchpad/deep2.log`: mutation gate 5 of 5 caught). I did not run it again.
+
+## The merge (f9040791, main after slice T27)
+
+- **DO4's own diff.** For every file DO4 changes, I compared its diff against main at each point: from the old merge base to d0337a0c, and from main after T27 (a50e6c56) to f9040791. The two are the same except for the following:
+  - `crates/gotoes-sqlite/src/health/tests.rs`, the conflict;
+  - `TIDY.md`: SQ3 item 11's line is reworded, and a new DO4 entry 6 records the second-round adversary's capped A14;
+  - the review records under `reviews/DO4/`.
+
+  No library code differs from d0337a0c.
+- **The conflict.** T27 set the store's connection to `busy_timeout(Duration::ZERO)` in the one nothing-due health test. It now sits in DO4's `nothing_due_and_locked` helper, after the other connection takes the write lock, so all three tests that use the helper get it. Each test's comment and the helper's doc say so.
+- **Checked.** In a scratch worktree at f9040791, with its own target directory, the 19 health tests pass in 0.01 s. With SQ3's survivor applied (`.ok().filter(|age| !age.is_zero())` in `lifecycle.rs`), exactly the two DO4 tests fail and the other 17 pass.
+- **Gate.** The deep gate passed at f9040791 with exit 0 (`/tmp/claude-0/s/082182167494/scratchpad/deep3.log`, mutation gate 5 of 5 caught). I did not run it again.
+- **Note.** SQ3 item 11's line in `TIDY.md` (line 2139) still describes the run as "failing on another connection's write lock past the 1 s busy timeout". That is not a finding: the same line's last sentence says that since the merge none of the three tests waits the busy timeout. It could be tidied.

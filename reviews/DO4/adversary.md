@@ -1,7 +1,41 @@
-Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
+Commit: f904079151afc5dab4cf62d24fd4abf77af89bd5
 Verdict: capped
 
-# Slice DO4, test adversary, round 2 (the last)
+# Slice DO4, test adversary: merge check at f9040791
+
+f9040791 merges main into slice-DO4 after slice T27. This is not a new
+round: the cap of two rounds is spent. I checked only that the merge keeps
+round 2's findings.
+
+In DO4's crates, `git diff d0337a0c f9040791 -- crates/gotoes-durableobject
+crates/gotoes-sqlite` changes only `gotoes-sqlite/src/health/tests.rs`: the
+`nothing_due_and_locked` helper now sets T27's `busy_timeout(Duration::ZERO)`.
+I checked it in a scratch worktree with its own target directory
+(`CARGO_BUILD_JOBS=4`, every run under `timeout 600`):
+
+- At f9040791, `cargo nextest run -p gotoes-durableobject -p gotoes-sqlite`
+  runs 421 tests and all pass.
+- A5 is still refused, by
+  `alarm::calls_tests::given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_no_call`
+  and
+  `store::run_tests::limit_tests::given_the_alarm_at_the_latest_time_and_an_earlier_own_alarm_when_a_quote_past_it_asks_then_the_own_is_kept`.
+- SQ3's survivor (S1) is still refused, by
+  `health::tests::given_erasure_overdue_for_over_an_hour_when_a_failed_run_finds_nothing_due_then_it_clears`
+  and
+  `health::tests::given_a_problem_over_an_hour_old_when_a_failed_run_finds_nothing_due_then_erasure_overdue_is_not_set`.
+  With the busy timeout at zero, the failing run now takes about 30 ms, not
+  1 s, and it still goes through the failed-run path.
+- A14 still passes all 112 tests, and the round 2 probe still refuses it. It
+  is still the one survivor, class (b), recorded as entry 6 of `TIDY.md`,
+  "2027-01-01, slice DO4". The test that would refuse it is unchanged: in
+  `alarm/calls_tests.rs`, after an ask before the earliest time has set the
+  alarm at `EARLIEST`, a later ask (`ask(5_000)`) makes no call.
+
+No library code in DO4's crates changed, so the other variants of rounds 1
+and 2 are as recorded below.
+
+# Round 2 (at d0337a0c32676c6ffe6a698dbdce3a682dc23553, verdict capped)
+
 
 Reviewed at d0337a0c in a scratch worktree with its own target directories
 (`CARGO_BUILD_JOBS=4`). Nothing in the library changed after round 1 (the
