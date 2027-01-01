@@ -12,6 +12,18 @@
 //! `OpenError` by the variants both crates' types have. Nothing here names
 //! rusqlite or `worker`.
 
+/// The columns of the events table the store writes and reads, in the
+/// order of a row ([`sql::row`]): one list for the read, the insert and the
+/// open's check of the columns. A macro, so that the statements built from
+/// it stay constants.
+macro_rules! event_columns {
+    () => {
+        "seq, owner, namespace, aggregate_type, aggregate_id, id, schema_type, \
+         created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
+         expires_nanos, expires_offset, actor, agent, data"
+    };
+}
+
 pub(crate) mod append;
 pub(crate) mod database;
 mod erasure;

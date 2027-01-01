@@ -9,14 +9,8 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params_from_iter};
 
 use crate::Error;
 use crate::common::database::Unreadable;
+use crate::common::sql::storage;
 use crate::common::{Database, Row, Value};
-
-/// A failure of rusqlite or `SQLite`, as the store's error.
-fn storage(error: &rusqlite::Error) -> Error {
-    Error::Storage {
-        detail: error.to_string(),
-    }
-}
 
 impl ToSql for Value {
     /// The value as rusqlite binds it.
@@ -56,11 +50,11 @@ fn column(value: ValueRef<'_>, index: usize) -> Result<Value, Unreadable> {
 
 impl Database for Connection {
     fn execute(&self, sql: &str, parameters: &[Value]) -> Result<(), Error> {
-        let mut statement = self.prepare_cached(sql).map_err(|e| storage(&e))?;
+        let mut statement = self.prepare_cached(sql).map_err(storage)?;
         let mut rows = statement
             .query(params_from_iter(parameters))
-            .map_err(|e| storage(&e))?;
-        while rows.next().map_err(|e| storage(&e))?.is_some() {}
+            .map_err(storage)?;
+        while rows.next().map_err(storage)?.is_some() {}
         Ok(())
     }
 
@@ -70,7 +64,7 @@ impl Database for Connection {
     /// not in it is prepared, and the text and parameters are the same
     /// either way.
     fn query(&self, sql: &str, parameters: &[Value]) -> Result<Vec<Row>, Error> {
-        let mut statement = self.prepare_cached(sql).map_err(|e| storage(&e))?;
+        let mut statement = self.prepare_cached(sql).map_err(storage)?;
         let names: Arc<[String]> = statement.column_names().map(str::to_owned).collect();
         let rows = statement
             .query_map(params_from_iter(parameters), |row| {
@@ -79,19 +73,19 @@ impl Database for Connection {
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(Row::new(cells, Arc::clone(&names)))
             })
-            .map_err(|e| storage(&e))?;
+            .map_err(storage)?;
         rows.collect::<rusqlite::Result<Vec<Row>>>()
-            .map_err(|e| storage(&e))
+            .map_err(storage)
     }
 
     /// `BEGIN IMMEDIATE`, so that the write lock is held before the first
     /// read; a transaction left by an error or a panic is rolled back when
     /// rusqlite's guard is dropped.
     fn transaction<T>(&mut self, body: impl FnOnce(&Self) -> Result<T, Error>) -> Result<T, Error> {
-        let transaction = Transaction::new_unchecked(self, TransactionBehavior::Immediate)
-            .map_err(|e| storage(&e))?;
+        let transaction =
+            Transaction::new_unchecked(self, TransactionBehavior::Immediate).map_err(storage)?;
         let done = body(self)?;
-        transaction.commit().map_err(|e| storage(&e))?;
+        transaction.commit().map_err(storage)?;
         Ok(done)
     }
 }

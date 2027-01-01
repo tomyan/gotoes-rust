@@ -18,6 +18,7 @@ use worker::wasm_bindgen::JsValue;
 use worker::{SqlStorage, SqlStorageValue, Storage};
 
 use crate::common::database::Unreadable;
+use crate::common::sql::storage;
 use crate::common::{Database, Row, Value};
 use crate::{Error, SEQ_LIMIT};
 
@@ -59,13 +60,6 @@ impl Sql {
                 Ok(Row::new(cells, Arc::clone(&names)))
             })
             .collect()
-    }
-}
-
-/// A refused call as the store's error.
-fn storage(error: impl std::fmt::Display) -> Error {
-    Error::Storage {
-        detail: error.to_string(),
     }
 }
 

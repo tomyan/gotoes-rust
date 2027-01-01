@@ -94,9 +94,9 @@ const CREATE_INDEXES: [&str; 3] = [
 /// A read of every column the store uses of the events table, which fails
 /// when one is missing.
 const EVENT_COLUMNS: &str = concat!(
-    "SELECT seq, owner, namespace, aggregate_type, aggregate_id, id, \
-     schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
-     expires_nanos, expires_offset, actor, agent, data FROM ",
+    "SELECT ",
+    event_columns!(),
+    " FROM ",
     table!(events),
     " LIMIT 0"
 );

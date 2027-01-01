@@ -16,9 +16,7 @@ use crate::Error;
 use crate::common::database::{Columns, Row, Value};
 
 /// The columns a read selects, in the order [`read`] takes them.
-pub(crate) const COLUMNS: &str = "seq, owner, namespace, aggregate_type, aggregate_id, id, \
-     schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
-     expires_nanos, expires_offset, actor, agent, data";
+pub(crate) const COLUMNS: &str = event_columns!();
 
 /// A time as it is stored: seconds since 1970-01-01 00:00 UTC, the
 /// nanoseconds of the second, and the offset from UTC in seconds.

@@ -46,10 +46,10 @@ const BY_KEY: &str = concat!(
 const INSERT: &str = concat!(
     "INSERT INTO ",
     table!(events),
-    " (seq, owner, namespace, aggregate_type, aggregate_id, \
-     id, schema_type, created_seconds, created_nanos, created_offset, erasure, expires_seconds, \
-     expires_nanos, expires_offset, actor, agent, data) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
+    " (",
+    event_columns!(),
+    ") ",
+    "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
 );
 const MOVE_COUNTER: &str = concat!(
     "UPDATE ",
