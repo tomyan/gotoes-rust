@@ -12,12 +12,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use deadpool_postgres::Pool;
+use gotoes::expired_erasure::INTERVAL;
 use gotoes::{EventStore, Start};
 use gotoes_testkit::ManualClock;
 
 use super::super::proxy_tests::{FreezingProxy, Mode};
 use super::{
-    BACK_OFF_ASKED, DELIVERY, LiveTable, WINDOW, listening_backends, live, next,
+    BACK_OFF_ASKED, DELIVERY, LiveTable, REPORTED, WINDOW, listening_backends, live, next,
     no_listening_backend, polled, quote, start,
 };
 use crate::database_tests::{cluster_config, core_store, pool};
@@ -74,6 +75,24 @@ impl Listening {
         start(&listening.store).await.expect("the store starts");
         assert_eq!(listening_backends(&listening.table).await, 1);
         listening
+    }
+
+    /// The store's pending sleeps while the listener is connected and
+    /// waiting, once the erasure loop, a task `start` spawns, has asked
+    /// for its first wait (`gotoes::expired_erasure::INTERVAL`, with the
+    /// clock not yet moved), within [`REPORTED`]: the count
+    /// [`connect_time_read`] waits for after a reconnect. Called after
+    /// [`started`](Self::started), which returns once the listener has
+    /// read its connect time.
+    pub(super) async fn idle_sleeps(&self) -> usize {
+        let erasing = tokio::time::timeout(REPORTED, async {
+            while !self.clock.requested_sleeps().contains(&INTERVAL) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(erasing.is_ok(), "the erasure loop waits for its first run");
+        self.clock.pending_sleeps()
     }
 
     /// The warnings handed on so far, as text.
@@ -349,6 +368,30 @@ pub(super) async fn listening_again(listening: &Listening) {
     })
     .await;
     assert!(reached.is_ok(), "the reconnect listens again");
+}
+
+/// Waits, within [`REPORTED`], until the store's clock has `idle` pending
+/// sleeps again, `idle` being [`Listening::idle_sleeps`]: the reconnect
+/// has read its connect time.
+/// [`listening_again`] returns once the server runs the `LISTEN`, which can
+/// be before the listener has read the reply; the attempt's deadline sleep
+/// (`ATTEMPT_DEADLINE`) is dropped when the attempt returns, in the same
+/// poll as `keep` reads `connected_at` (`listener/keep.rs`, no `await`
+/// between), so once the count is back at `idle` the connect time has been
+/// read and the clock can be moved (factoring finding 174). The reply is
+/// read within a poll or two of the `LISTEN`, as [`REPORTED`] allows.
+pub(super) async fn connect_time_read(listening: &Listening, idle: usize) {
+    let read = tokio::time::timeout(REPORTED, async {
+        while listening.clock.pending_sleeps() != idle {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        read.is_ok(),
+        "{idle} pending sleeps expected once the reconnect has connected; {} pending",
+        listening.clock.pending_sleeps()
+    );
 }
 
 // Go: TestSharedReader_GivenAStalledHandshake_WhenStartsContextEnds_ThenStartReturnsAtOnceAndTheListenerGoroutineEndsAtTheDeadline.
