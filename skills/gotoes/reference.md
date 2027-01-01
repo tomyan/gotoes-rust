@@ -23,7 +23,7 @@ then ends the stream, live or historical.
 
 ## Store errors (`gotoes_memorystore::Error`, `gotoes_sqlite::Error`)
 
-Both enums have the same variants (SQLite adds `Storage`). `kind()` is from the
+Both enums have the same variants (SQLite adds `Storage` and `Unusable`). `kind()` is from the
 `gotoes::StoreError` trait.
 
 | Variant | When | `kind()` | What the application does |
@@ -42,10 +42,19 @@ Both enums have the same variants (SQLite adds `Storage`). `kind()` is from the
 | `StreamClosed` | live stream's item after `close()` | `StreamClosed` | stop reading |
 | `NotSupported(e)` | a start or delivery this store does not know | `NotSupported` | |
 | `Storage { detail }` (SQLite only) | SQLite failed, or a row could not be read back | `Other` | a failed append stored nothing and took no sequence; a failed read is tried again at the next poll |
+| `Unusable(reason)` (SQLite only) | the sequence counter was changed or deleted by another writer after `open` (`UnusableDatabase::NoCounter`, `CounterBelowZero`, `SeedBelowOne`, `CounterBelowSeed`) | `Other` | stop writing to the file and find the other writer; nothing was stored, and a read is tried again at the next poll |
 
 Other errors: `StartError` (`AlreadyStarted`, `Closed`, `NoRuntime`) from
 `start()`; `gotoes_sqlite::OpenError` (`Storage { detail }`,
-`SeedMismatch { seed, stored }`) from opening; `gotoes::EraseScopeError` from
+`Unusable(reason)`, `SeedMismatch { seed, stored }`) from opening, where
+`Storage` is a failure of SQLite and `Unusable` holds a
+`gotoes_sqlite::UnusableDatabase` naming why the file is not one this store
+wrote: `UnknownSchemaVersion { found }` (a later store's file, or a version
+below 1), `MissingColumn { table, column }` (a table without a column the store
+uses), `EventsWithoutCounter`,
+or a counter the store did not write. `gotoes_durableobject` has the same
+`OpenError::Unusable` and `UnusableDatabase`, its tables named `gotoes_events`
+and so on; `gotoes::EraseScopeError` from
 `EraseScope::new` with an empty value; `gotoes::SnapshotError::{Store, Build}`
 from `append_event_from_snapshot`.
 
@@ -685,3 +694,14 @@ fn health() -> Result<(), Box<dyn std::error::Error>> {
 
 `Health` has `state` (`Ok`, `Degraded`, `Failed`), `reasons` (one per condition
 that holds) and `since`. Asking runs no query.
+
+`SqliteStore` reports failed runs of its erasure of expired events here, as
+the PostgreSQL store does: `Degraded` with the reason
+`HealthCondition::ErasureOverdue` from a failed run at which this run and the
+failed run before it both found the oldest event due for erasure due for over
+an hour (or, when the age could not be measured, the runs have failed for over
+an hour). It clears at the next run that succeeds and at `close()`. The
+reason's `since` is the first failed run, and its `detail` names the ages.
+`MemoryStore` and `DurableObjectStore` are always `Ok`; a Durable Object's
+failed erasure is the `Err` of `run_alarm`, which your `alarm()` handler
+should log.

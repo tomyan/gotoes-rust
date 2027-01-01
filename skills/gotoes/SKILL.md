@@ -95,7 +95,8 @@ erasure of expired events); outside one it returns `StartError::NoRuntime`.
 `store.close()` ends every live stream (their next item is
 `Error::StreamClosed`), stops the erasure loop, and refuses later live queries
 with `Error::StoreClosed`; appends and historical reads still work after it.
-A closed store cannot be started again.
+A closed store cannot be started again. A `SqliteStore` whose erasure runs keep
+failing reports it through `health()` (`reference.md`, "Health").
 
 ## Payloads
 
@@ -238,7 +239,8 @@ payloads of different types; it also collects from an iterator of
 `IdempotencyConflict` (caller bug), `Prepare` (invalid event: empty aggregate
 type or ID, the reserved namespace `system` with aggregate type `system` or
 `watermark`, a payload serde cannot encode, a bad reference),
-`SequencesExhausted`, and SQLite's `Storage { detail }` (nothing stored).
+`SequencesExhausted`, and SQLite's `Storage { detail }` and `Unusable(reason)`
+(nothing stored).
 Match on `error.kind()` in generic code.
 
 ## Querying
@@ -470,7 +472,8 @@ What differs from `SqliteStore`:
   next expiry and returns that time (`None` when nothing is left to expire).
   An object with nothing due is not woken. If the erasure fails, or the read
   of the next expiry after it, the alarm is set one `INTERVAL` (a minute) on
-  and the call returns the error. If the storage refuses the alarm, an
+  and the call returns the error; `health()` stays `Ok`, so log that error
+  in your `alarm()` handler. If the storage refuses the alarm, an
   append returns `Error::Storage` and stores nothing, and `run_alarm`
   returns `Error::Storage`.
 - **If you use the alarm yourself**, set your own time only after `run_alarm`
