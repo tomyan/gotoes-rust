@@ -14,6 +14,10 @@ use crate::Error;
 use crate::common::prepare;
 use crate::common::sql::{event, insert};
 
+#[path = "row_cases_tests.rs"]
+mod cases;
+use cases::{NOT_WRITTEN_BY_THE_STORE, WRONG_TYPE};
+
 fn database() -> Connection {
     let mut connection = Connection::open_in_memory().expect("a database");
     prepare(&mut connection, None).expect("the tables and the counter");
@@ -136,58 +140,18 @@ fn given_the_extreme_times_in_the_extreme_offsets_then_each_reads_back_as_writte
     }
 }
 
-/// The read of the event at sequence 1 after `change` is made to its row.
+/// The read of the event at sequence 1 after `change`, a `SET` clause, is
+/// made to its row.
 fn read_after(change: &str) -> Result<Option<Event>, Error> {
     let connection = database();
     let mut written = blank(OffsetDateTime::UNIX_EPOCH);
     written.metadata.erasure = Some(ErasureConfig::at(OffsetDateTime::UNIX_EPOCH));
     insert(&connection, &[written]).expect("inserted");
-    connection.execute_batch(change).expect("changed");
+    connection
+        .execute_batch(&format!("UPDATE events {change}"))
+        .expect("changed");
     event(&connection, Seq::try_from(1).expect("a sequence"))
 }
-
-/// A change to a row the store wrote, and a part of the `Storage` detail its
-/// read gives.
-const NOT_WRITTEN_BY_THE_STORE: [(&str, &str); 14] = [
-    ("UPDATE events SET created_offset = 93600", "out of range"),
-    ("UPDATE events SET created_offset = -93600", "out of range"),
-    (
-        "UPDATE events SET created_nanos = 1000000000",
-        "out of range",
-    ),
-    ("UPDATE events SET created_nanos = -1", "out of range"),
-    (
-        "UPDATE events SET created_seconds = 9223372036854775807",
-        "out of range",
-    ),
-    ("UPDATE events SET expires_offset = 93600", "out of range"),
-    (
-        "UPDATE events SET expires_nanos = NULL",
-        "an expiry stored in part",
-    ),
-    (
-        "UPDATE events SET expires_offset = NULL",
-        "an expiry stored in part",
-    ),
-    (
-        "UPDATE events SET expires_seconds = NULL",
-        "an expiry stored in part",
-    ),
-    (
-        "UPDATE events SET erasure = 0",
-        "an expiry stored without an erasure",
-    ),
-    (
-        "UPDATE events SET erasure = 0, expires_seconds = NULL",
-        "an expiry stored without an erasure",
-    ),
-    (
-        "UPDATE events SET erasure = 0, expires_seconds = NULL, expires_nanos = NULL",
-        "an expiry stored without an erasure",
-    ),
-    ("UPDATE events SET data = 'not json'", "expected"),
-    ("UPDATE events SET erasure = 'yes'", "Invalid column type"),
-];
 
 #[test]
 fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
@@ -200,43 +164,6 @@ fn given_a_row_the_store_did_not_write_then_its_read_is_storage() {
         );
     }
 }
-
-/// A change that writes a value of the wrong type into one column, and
-/// the `Storage` detail its read gives: rusqlite's text.
-const WRONG_TYPE: [(&str, &str); 8] = [
-    (
-        "UPDATE events SET erasure = 'yes'",
-        "Invalid column type Text at index: 10, name: erasure",
-    ),
-    (
-        "UPDATE events SET erasure = 1.5",
-        "Invalid column type Real at index: 10, name: erasure",
-    ),
-    (
-        "UPDATE events SET expires_seconds = 'soon'",
-        "Invalid column type Text at index: 11, name: expires_seconds",
-    ),
-    (
-        "UPDATE events SET erasure = CAST(X'FF' AS TEXT)",
-        "Invalid column type Text at index: 10, name: erasure",
-    ),
-    (
-        "UPDATE events SET erasure = 'yes', actor = X'00'",
-        "Invalid column type Text at index: 10, name: erasure",
-    ),
-    (
-        "UPDATE events SET actor = X'00'",
-        "Invalid column type Blob at index: 14, name: actor",
-    ),
-    (
-        "UPDATE events SET expires_seconds = CAST(X'FF' AS TEXT)",
-        "Invalid column type Text at index: 11, name: expires_seconds",
-    ),
-    (
-        "UPDATE events SET owner = CAST(X'FF' AS TEXT)",
-        "invalid utf-8 sequence of 1 bytes from index 0 at index 1",
-    ),
-];
 
 // A column of the wrong type gives rusqlite's text, with the column's name,
 // as the store gave it when it read its rows with rusqlite's `Row::get`,
