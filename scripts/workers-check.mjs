@@ -13,7 +13,7 @@
 // Miniflare and workerd, and worker-build from
 // `cargo install --locked worker-build --version 0.10.0`.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -56,36 +56,10 @@ const VERSION_DEADLINE_MS = 30_000;
 // How often a wait polls.
 const POLL_MS = 200;
 
-// The checks run on an object of their own, named after the check, of the
-// class bound as `binding` (the Worker's wrangler.toml).
-const CHECKS = [
-  ["DELIVERY", "append"],
-  ["DELIVERY", "duplicates"],
-  ["DELIVERY", "erase"],
-  ["DELIVERY", "snapshot"],
-  ["DELIVERY", "queries"],
-  ["DELIVERY", "filters"],
-  ["DELIVERY", "live"],
-  ["FORK", "seed"],
-  ["DELIVERY", "size"],
-  ["NEAR_CAP", "cap"],
-  ["NEAR_CAP", "integers"],
-  ["DELIVERY", "alarm-set"],
-  ["DELIVERY", "alarm-own"],
-  ["DELIVERY", "columns"],
-  ["DELIVERY", "rollback"],
-  ["DELIVERY", "retry"],
-  ["DELIVERY", "rows"],
-  ["DELIVERY", "clock"],
-  ["DELIVERY", "system-clock"],
-];
-
-// The alarm checks: each object is armed, and its alarm() handler's record
-// read once it has fired. `keep` stores an event expiring later too.
-const ALARMS = [
-  ["alarm-fire", ""],
-  ["alarm-fire-keep", "?keep"],
-];
+// The Worker lists its checks (the check `list`, from the table in its
+// checks.rs), one call a line: the stage, the binding, the object, the check
+// and the query, separated by tabs. The stages, in the order they run.
+const STAGES = ["arm", "check", "record", "write", "reopen"];
 
 let failures = 0;
 
@@ -129,12 +103,24 @@ function fail(what) {
   failures += 1;
 }
 
-// Fails hard when `command --version` does not print `expected`.
-function requireTool(command, args, expected, install) {
-  const run = spawnSync(command, args, { encoding: "utf8", timeout: VERSION_DEADLINE_MS, killSignal: "SIGKILL" });
-  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  if (run.error || run.status !== 0 || !output.includes(expected)) {
-    throw new Error(`${command} ${expected} is needed: ${install} (${run.error?.message ?? output.trim()})`);
+// Fails hard when `command --version` does not print `expected` within the
+// deadline. The command runs in a process group of its own, so that a kill
+// at the deadline reaches what it starts too (wrangler's launcher starts
+// Node).
+async function requireTool(command, args, expected, install) {
+  const { child, exited } = spawnTracked(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stdout.on("data", (data) => { output += data; });
+  child.stderr.on("data", (data) => { output += data; });
+  const failed = new Promise((resolve) => child.on("error", (error) => resolve(error)));
+  const outcome = await Promise.race([exited, failed, deadline(VERSION_DEADLINE_MS)]);
+  if (outcome === "deadline") {
+    try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+  }
+  if (outcome !== 0 || !output.includes(expected)) {
+    const seen = outcome instanceof Error ? outcome.message
+      : outcome === "deadline" ? `no answer within ${VERSION_DEADLINE_MS} ms` : output.trim();
+    throw new Error(`${command} ${expected} is needed: ${install} (${seen})`);
   }
 }
 
@@ -217,28 +203,51 @@ async function check(base, binding, object, name, query = "") {
   }
 }
 
-// Reads the record of the armed object `object` until its handler has run.
-async function alarmRecord(base, object) {
+// Reads the check `name` (an armed object's record) on `object` of `binding`
+// until its alarm() handler has run.
+async function record(base, binding, object, name, query) {
   const started = Date.now();
   let last = "";
   while (Date.now() - started < ALARM_DEADLINE_MS) {
-    const { status, text } = await get(base, `/DELIVERY/${object}/alarm-record`);
+    const { status, text } = await get(base, `/${binding}/${object}/${name}${query}`);
     if (status === 200) {
-      console.log(`   ok alarm-record of ${object} (${Date.now() - started} ms after the checks): ${text}`);
+      console.log(`   ok ${name} of ${object} (${Date.now() - started} ms after the checks): ${text}`);
       return;
     }
     last = text;
     if (text !== "not yet") break;
     await sleep(POLL_MS);
   }
-  fail(`alarm-record of ${object}: ${last}${last === "not yet" ? ` after ${ALARM_DEADLINE_MS} ms` : ""}`);
+  fail(`${name} of ${object}: ${last}${last === "not yet" ? ` after ${ALARM_DEADLINE_MS} ms` : ""}`);
+}
+
+// The Worker's list of calls, by stage. Fails hard when the list cannot be
+// read, a line is not five fields, a stage is not one of STAGES, or no check
+// is listed at the stage "check".
+async function calls(base) {
+  const { status, text } = await get(base, "/DELIVERY/list/list");
+  if (status !== 200) throw new Error(`the Worker's list of checks (${status}): ${text}`);
+  const byStage = new Map(STAGES.map((stage) => [stage, []]));
+  for (const line of text.split("\n").filter((line) => line !== "")) {
+    const fields = line.split("\t");
+    if (fields.length !== 5 || !byStage.has(fields[0])) throw new Error(`the Worker listed ${JSON.stringify(line)}`);
+    const [stage, binding, object, name, query] = fields;
+    byStage.get(stage).push({ binding, object, name, query });
+  }
+  if (byStage.get("check").length === 0) throw new Error("the Worker listed no checks");
+  return byStage;
+}
+
+// Calls each of `listed` with `call`.
+async function each(base, listed, call) {
+  for (const { binding, object, name, query } of listed) await call(base, binding, object, name, query);
 }
 
 async function main() {
-  requireTool("worker-build", ["--version"], WORKER_BUILD_VERSION,
+  await requireTool("worker-build", ["--version"], WORKER_BUILD_VERSION,
     `cargo install --locked worker-build --version ${WORKER_BUILD_VERSION}`);
   if (!existsSync(wrangler)) throw new Error(`${wrangler} is missing: run npm ci`);
-  requireTool(wrangler, ["--version"], WRANGLER_VERSION, "run npm ci");
+  await requireTool(wrangler, ["--version"], WRANGLER_VERSION, "run npm ci");
   let started = Date.now();
   try {
     await run("worker-build", ["--release", "--no-opt"], worker, BUILD_DEADLINE_MS);
@@ -253,13 +262,15 @@ async function main() {
   persistDir = persist;
   try {
     let server = await start(persist);
+    let listed;
     console.log(`   wrangler dev answered after ${server.startedMs} ms`);
     try {
       started = Date.now();
-      for (const [object, query] of ALARMS) await check(server.base, "DELIVERY", object, "alarm-arm", query);
-      for (const [binding, name] of CHECKS) await check(server.base, binding, name, name);
-      for (const [object] of ALARMS) await alarmRecord(server.base, object);
-      await check(server.base, "FORK", "reopen", "reopen-write");
+      listed = await calls(server.base);
+      await each(server.base, listed.get("arm"), check);
+      await each(server.base, listed.get("check"), check);
+      await each(server.base, listed.get("record"), record);
+      await each(server.base, listed.get("write"), check);
       console.log(`   the checks took ${Date.now() - started} ms`);
     } finally {
       await stop(server);
@@ -268,7 +279,7 @@ async function main() {
     // persisted directory, and the same object read back.
     server = await start(persist);
     try {
-      await check(server.base, "FORK", "reopen", "reopen-read", "?saved=122");
+      await each(server.base, listed.get("reopen"), check);
     } finally {
       await stop(server);
     }

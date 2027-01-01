@@ -10,10 +10,15 @@ additional_cargo_test_args = ["--no-fail-fast"]
 # - the shared SQLite code it compiles from crates/gotoes-sqlite/src/common
 #   with #[path]: that code is mutated as gotoes-sqlite's, and its tests run
 #   it; reached through this crate's path, its mutants would be tested with
-#   this crate's tests, which do not run it;
+#   this crate's tests, which run only the two test modules declared inside
+#   common/ (append/tests.rs and database/tests.rs) and this crate's own
+#   settings of it (table_names_tests.rs), not the reads, appends and
+#   erasure the SQLite store's tests run;
 # - the functions that run only on Workers (the calls into the object's
 #   storage, its alarm and setTimeout, and the trait methods that need a
-#   store on that storage): no native test reaches them. The workers stage
+#   store on that storage, run_alarm among them, whose erasure run and
+#   retry are the generic `run` beside it, mutated and tested natively since
+#   slice T26): no native test reaches them. The workers stage
 #   runs them in workerd (slice DO3), but cargo-mutants runs a mutant's
 #   tests with cargo or nextest only, so it cannot run that stage (TIDY.md,
 #   "2026-12-31, slice DO2" and "2027-01-01, slice DO3").
