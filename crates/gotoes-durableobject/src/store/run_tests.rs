@@ -8,7 +8,8 @@
 //! each call at once.
 //! These are the wrong implementations N16, N2, N4 and N17 of
 //! `reviews/DO3/adversary.md`, round 2 (`TIDY.md`, "2027-01-01, slice
-//! DO3", item 14), and V3 to V5 of `reviews/T26/adversary.md`, round 1.
+//! DO3", item 14), V3 to V5 of `reviews/T26/adversary.md`, round 1, and
+//! R3 of its round 2 (`TIDY.md`, "2027-01-01, slice T26", item 5).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -386,4 +387,21 @@ fn given_a_failed_run_and_a_refused_retry_then_the_runs_error_is_returned() {
         );
         assert_eq!(set.at(), None);
     }
+}
+
+#[test]
+fn given_a_run_that_leaves_no_expiry_when_a_later_quote_asks_then_its_alarm_is_set() {
+    let (due, later) = due_and_later();
+    let (store, alarm, set) = store(Quotes::new(vec![due], Refuse::Nothing));
+    let fired = alarm::alarm_at(NOW - Duration::minutes(6)).expect("an alarm");
+    ready_now(alarm.ask(fired)).expect("the alarm set");
+    set.delete();
+    assert_eq!(ready_now(run(&store, &alarm)), Ok(None));
+    let asked = alarm::alarm_at(later.expires).expect("an alarm");
+
+    ready_now(alarm.ask(asked)).expect("the later quote's alarm");
+
+    // The run forgot the fired alarm's time, so the later quote's alarm is
+    // set, not taken as covered by an alarm that is gone.
+    assert_eq!(set.at(), Some(asked));
 }
