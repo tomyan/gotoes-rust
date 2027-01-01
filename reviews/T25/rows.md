@@ -1,80 +1,79 @@
-Commit: e86eae17c4efa19553eabb7a827ebec39b303eeb
+Commit: a1496bda53d0cd2296efe48ea21b5aa37e140caf
 Verdict: fail
 
-Rows review of slice T25 (founder decision 24): the section "A future polled
-once (slice T25)", `MAPPING.md` lines 1457-1465, against base `3563ea94`. Go
-has no counterpart, so items 1 and 2 reduce to whether the rows state what the
-item does truly; item 3 to whether the row is complete; item 4 to idiom.
-Read-only: nothing was built or run.
+Rows review of slice T25 (founder decision 24), confirm pass: the section "A
+future polled once (slice T25)", `MAPPING.md` lines 1458-1465 at `a1496bda`,
+against the first round (this file at `a1496bda`, reviewing `e86eae17`).
+Read-only for the repository: nothing in it was built or run. Two questions of
+fact about rustc and clippy were settled by compiling a probe file of a few
+lines with the workspace's toolchain (1.97.0) in a scratch directory, since
+deleted; they are noted where used.
 
-## Findings
+## First-round findings
 
-1. `MAPPING.md:1460` and `:1464` contradict each other about
-   `gotoes-durableobject/src/stream/tests.rs`. Line 1460 declines
-   `quote_event(seq)` because its copy is in
-   "`gotoes-durableobject/src/stream/tests.rs`, which this slice may not
-   change". Line 1464 lists that file's `fn now`
-   (`crates/gotoes-durableobject/src/stream/tests.rs:49-58`) among the copies
-   `ready_now` replaces. One of the two statements is false: either the slice
-   changes the file, and the reason given for leaving out `quote_event` does
-   not hold for that copy, or it does not, and the row replaces three copies,
-   not four, and must say so.
+1. Answered. Line 1460 now says slice T25 replaces three of the four copies
+   (the two `Now` traits and `gotoes-localstore`'s `fn now`) and leaves
+   `fn now` in `gotoes-durableobject/src/stream/tests.rs` to a later slice,
+   the same file it gives as out of reach for `quote_event(seq)`. The two
+   statements agree. Line 1465 now says "all three crates that call it",
+   which matches. (The record of what is left over is finding 1 below.)
 
-2. `MAPPING.md:1464`, "panics at the caller's line", is not true for most
-   callers under the plan the same row states. The row keeps the memory
-   store's and the SQLite store's `Now` trait (about sixty calls of `now()`;
-   63 `.now()` calls counted in the two crates' sources) "with its body
-   replaced by a call of this function". `#[track_caller]` on `ready_now`
-   reports the location of its own caller, which would then be the body of
-   `Now::now` in `crates/gotoes-memorystore/src/fixture_tests.rs` and
-   `crates/gotoes-sqlite/src/fixture_tests.rs`, not the test's line, unless
-   `Now::now` also carries `#[track_caller]`. The row does not say it does.
-   Either state that the kept `now` is `#[track_caller]` too, or narrow the
-   claim.
+2. Answered. The traits go and each `.now()` call becomes a call of
+   `ready_now` (line 1460), so `#[track_caller]` on `ready_now` reports the
+   test's own line. The claim at line 1464, "the location being the line that
+   called `ready_now`", is now true of every caller.
 
-3. `MAPPING.md:1464` argues against the shape it then keeps. It rejects an
-   extension trait implemented for every `Future` because "such a trait would
-   put its method on every future in a test that imports it", and in the same
-   row keeps two such traits (`pub(crate) trait Now: Future + Sized` with
-   `impl<F: Future> Now for F {}`, `crates/gotoes-memorystore/src/fixture_tests.rs:190-203`,
-   `crates/gotoes-sqlite/src/fixture_tests.rs:228-241`), which put `now()` on
-   every future in the sixty-odd test files that import them. Finding 185
-   (`reviews/factoring/2027-01-01-d8a0376.md`) proposed that "the four copies
-   of each then go". If the reason against the trait holds, the two traits are
-   the copies it is against and go too (the calls become `ready_now(...)`); if
-   keeping them is preferred for the size of the edit, the row should say
-   that is the reason and not give a reason that condemns them. As written the
-   row does not finish the factoring it claims to finish.
+3. Answered. Both `Now` traits go (line 1460; line 1464 "which is why the
+   fixtures' `Now` traits go with it"). The reason given against an extension
+   trait no longer condemns a shape the row keeps. No crate outside
+   `gotoes-memorystore` and `gotoes-sqlite` imports either trait
+   (`gotoes-durableobject` takes `gotoes-sqlite/src/common/mod.rs` by
+   `#[path]`, `crates/gotoes-durableobject/src/lib.rs:77`, which does not use
+   `fixture_tests::Now`), so removing them reaches no crate T25 may not change.
 
-4. `MAPPING.md:1464`, "Takes the future by value, as `.await` does": `.await`
-   takes any `IntoFuture`, not only a `Future`. Rust idiom for a function that
-   consumes an awaitable is `F: IntoFuture` (as `tokio::time::timeout` takes
-   it), returning `F::Output`, with `into_future()` called before the poll.
-   Either take `impl IntoFuture` / `F: IntoFuture`, or drop the comparison
-   with `.await`. Low; it changes the public signature, so it is reported.
+4. Answered. The signature is `ready_now<F: IntoFuture>(future: F) ->
+   F::Output`, and the notes say it turns `future` into its future before the
+   poll. `tokio::time::timeout` does take `F: IntoFuture`, so the comparison
+   is true. `IntoFuture` is in the 2024 prelude (`Cargo.toml:6`).
 
-5. `MAPPING.md:1464` does not state whether the function is `#[must_use]`.
-   Every other row of the kit that returns a value either states it
-   (`NextWithin`, line 1419) or the code carries it (`seq`,
-   `crates/gotoes-testkit/src/helpers.rs:18`), and the workspace enables
-   `clippy::pedantic` (`Cargo.toml:44`), whose `must_use_candidate` applies to
-   a public function like this one. The output is generic and is often `()`
-   or an already `#[must_use]` `Result`, so the choice is not obvious; the row
-   should state it, with the reason, so that the built item can be checked
-   against it.
+5. Answered. The row states "not `#[must_use]`" with its reason. Checked: the
+   reason holds. A `#[must_use]` function whose output is `()` at a call site
+   is reported by `unused_must_use` at that call (probe: `ready_now(async {})`
+   under `#[must_use]` was an error with `deny(unused_must_use)`, as
+   `Cargo.toml:41` sets it), and `Result` is `#[must_use]` of itself. Also
+   checked: without the attribute, `clippy::must_use_candidate` does not fire
+   on this signature (probe under `-W clippy::pedantic`: only
+   `missing_panics_doc`, which the built item's `# Panics` section answers, as
+   `seq` has at `crates/gotoes-testkit/src/helpers.rs:9-11`), so no `#[expect]`
+   is needed.
 
-## Checked and found sound
+## Finding
 
-- No Go counterpart, and the item settles no store behaviour: it polls once
-  and panics on `Pending`, as all four copies do
-  (`crates/gotoes-memorystore/src/fixture_tests.rs:190-203`,
-  `crates/gotoes-sqlite/src/fixture_tests.rs:228-241`,
-  `crates/gotoes-localstore/src/stream/tests.rs:23-32`,
-  `crates/gotoes-durableobject/src/stream/tests.rs:49-58`). The copies' panic
-  messages differ; no `should_panic(expected = ...)` in the four crates reads
-  them, so one message changes no test.
-- A free function beside `seq`, panicking as the TK1 shape (line 1375) says,
-  not `async`, taking the future by value: idiomatic for a test helper.
-- `std::task::Waker::noop` is stable since Rust 1.85; the toolchain is 1.97.0
-  (`rust-toolchain.toml`). All four crates already take `gotoes-testkit` as a
-  development dependency, so "new dependencies: none" (line 1465) is true.
+1. `MAPPING.md:1460`, "It is left to the tidy slice after DO3 (`TIDY.md`)",
+   and "the tidy slice after DO3 replaces it", point to a record that does not
+   exist at `a1496bda`. `TIDY.md`'s entry for finding 185 (entry 12 of
+   "2027-01-01, factoring review d8a0376", `TIDY.md:1999`) says only
+   "`gotoes_testkit::ready_now`, and if wanted `quote_event(seq)`"; it does
+   not record that the Durable Object copy of `fn now` and `quote_event(seq)`
+   are deferred, nor to which slice. No "tidy slice after DO3" is named in
+   `PLAN.md` (DO3 appears only at `PLAN.md:334`, decision 114) or elsewhere.
+   As written, the row cites `TIDY.md` for a statement `TIDY.md` does not
+   make, and the two leftovers have no entry that would bring them back. Fix:
+   record both leftovers in `TIDY.md` entry 12 (or a new entry), naming when
+   they are done, or reword the row to say that slice T25's commit adds that
+   record. Low; it is a statement that is not true at the reviewed commit.
+
+## Checked afresh and found sound
+
+- Idiom (item 4): a free `#[track_caller]` function beside `seq`, not an
+  extension trait; the name says what it does and does not stutter the crate;
+  takes its argument by value, which a poll that consumes the future needs;
+  returns the output itself, not a `bool` or an `Option`, and fails the test
+  by panicking, as the TK1 shape (the Area T rows) says kit items do; not
+  `async`. No type is added, so decision 19 does not apply.
+- Items 2 and 3: no Go counterpart; the function settles no store behaviour.
+  It polls once with `std::task::Waker::noop` and panics on `Pending`, as the
+  copies do. The panic message changes; no `should_panic(expected = ...)` in
+  the three crates reads the old ones (first round).
+- Line 1465: "new dependencies: none" holds; `Waker::noop` is stable since
+  1.85 and the toolchain is 1.97.0 (`rust-toolchain.toml`).
