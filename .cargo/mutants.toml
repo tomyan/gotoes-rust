@@ -10,10 +10,11 @@ additional_cargo_test_args = ["--no-fail-fast"]
 # - the shared SQLite code it compiles from crates/gotoes-sqlite/src/common
 #   with #[path]: that code is mutated as gotoes-sqlite's, and its tests run
 #   it; reached through this crate's path, its mutants would be tested with
-#   this crate's tests, which run only the two test modules declared inside
-#   common/ (append/tests.rs and database/tests.rs) and this crate's own
-#   settings of it (table_names_tests.rs), not the reads, appends and
-#   erasure the SQLite store's tests run;
+#   this crate's tests, which run parts of it (the two test modules declared
+#   inside common/, and this crate's tests that call into it: the erasure
+#   run's, the statements' table names, the earliest expiry's decoding, the
+#   stream's and the binding's) but not on a real database, so most of its
+#   mutants would survive there while gotoes-sqlite's tests catch them;
 # - the functions that run only on Workers (the calls into the object's
 #   storage, its alarm and setTimeout, and the trait methods that need a
 #   store on that storage, run_alarm among them, whose erasure run and

@@ -108,12 +108,15 @@ function fail(what) {
 // at the deadline reaches what it starts too (wrangler's launcher starts
 // Node).
 async function requireTool(command, args, expected, install) {
-  const { child, exited } = spawnTracked(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const { child } = spawnTracked(command, args, { stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (data) => { output += data; });
   child.stderr.on("data", (data) => { output += data; });
+  // "close" comes once the process has exited and its output streams have
+  // ended, so the whole output has been read; "exit" can come before.
+  const closed = new Promise((resolve) => child.on("close", (code, signal) => resolve(code ?? signal)));
   const failed = new Promise((resolve) => child.on("error", (error) => resolve(error)));
-  const outcome = await Promise.race([exited, failed, deadline(VERSION_DEADLINE_MS)]);
+  const outcome = await Promise.race([closed, failed, deadline(VERSION_DEADLINE_MS)]);
   if (outcome === "deadline") {
     try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
   }
@@ -222,8 +225,10 @@ async function record(base, binding, object, name, query) {
 }
 
 // The Worker's list of calls, by stage. Fails hard when the list cannot be
-// read, a line is not five fields, a stage is not one of STAGES, or no check
-// is listed at the stage "check".
+// read, a line is not five fields, a stage is not one of STAGES, or a stage
+// of STAGES has no calls listed: each stage's checks depend on the stages
+// before it, so a stage the Worker leaves out would let the rest pass on
+// nothing.
 async function calls(base) {
   const { status, text } = await get(base, "/DELIVERY/list/list");
   if (status !== 200) throw new Error(`the Worker's list of checks (${status}): ${text}`);
@@ -234,7 +239,9 @@ async function calls(base) {
     const [stage, binding, object, name, query] = fields;
     byStage.get(stage).push({ binding, object, name, query });
   }
-  if (byStage.get("check").length === 0) throw new Error("the Worker listed no checks");
+  for (const [stage, listed] of byStage) {
+    if (listed.length === 0) throw new Error(`the Worker listed no calls at the stage ${stage}`);
+  }
   return byStage;
 }
 
