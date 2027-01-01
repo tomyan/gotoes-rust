@@ -14,7 +14,7 @@
 // `cargo install --locked worker-build --version 0.10.0`.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -27,6 +27,8 @@ const wrangler = join(root, "node_modules/.bin/wrangler");
 
 // The worker-build version the stage runs with, pinned as FACTORY.md records.
 const WORKER_BUILD_VERSION = "0.10.0";
+// The wrangler version package.json pins, which `npm ci` installs.
+const WRANGLER_VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.wrangler;
 
 // Deadlines, each with where its number came from (CLAUDE.md).
 // A release build of the Worker for wasm32 into an empty target directory
@@ -37,8 +39,9 @@ const BUILD_DEADLINE_MS = 600_000;
 // `wrangler dev` answered its first request 1 to 4 s after it was started
 // (slice DO3); a minute leaves room for a loaded machine.
 const START_DEADLINE_MS = 60_000;
-// The slowest check, `size`, builds and stores an 8 MB event and answered in
-// under 2 s (slice DO3); thirty seconds leaves room for a loaded machine.
+// The slowest check, `live`, waits on two streams for 1 s each (POLL_DEADLINE
+// in the Worker's checks/support.rs) and answered in about 2 s (slice DO3);
+// thirty seconds leaves room for a loaded machine.
 const REQUEST_DEADLINE_MS = 30_000;
 // The alarm is set 1.5 s after `alarm-arm` (FIRES_AFTER in the Worker's
 // checks/alarm.rs), and its handler had run 1.5 s after the arm (slice
@@ -67,6 +70,8 @@ const CHECKS = [
   ["DELIVERY", "alarm-set"],
   ["DELIVERY", "alarm-own"],
   ["DELIVERY", "columns"],
+  ["DELIVERY", "rollback"],
+  ["DELIVERY", "retry"],
   ["DELIVERY", "rows"],
   ["DELIVERY", "clock"],
   ["DELIVERY", "system-clock"],
@@ -80,6 +85,36 @@ const ALARMS = [
 ];
 
 let failures = 0;
+
+// What a signal must stop or remove: the running wrangler or worker-build
+// process groups, and the persisted storage.
+const running = new Set();
+let persistDir;
+
+// On SIGTERM (the stage's `timeout`), SIGINT or SIGHUP: the children run in
+// process groups of their own, which the signal does not reach, so they are
+// killed here and the storage removed before the runner exits with 1.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.on(signal, () => {
+    for (const child of running) {
+      try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+    }
+    if (persistDir) rmSync(persistDir, { recursive: true, force: true });
+    console.error(`FAILED: stopped by ${signal}`);
+    process.exit(1);
+  });
+}
+
+// Spawns `command` in a process group of its own, tracked until it exits.
+function spawnTracked(command, args, options) {
+  const child = spawn(command, args, { ...options, detached: true });
+  running.add(child);
+  const exited = new Promise((resolve) => child.on("exit", (code, signal) => {
+    running.delete(child);
+    resolve(code ?? signal);
+  }));
+  return { child, exited };
+}
 
 // Resolves to "deadline" after `ms`, without keeping Node running for it.
 function deadline(ms) {
@@ -102,8 +137,7 @@ function requireTool(command, args, expected, install) {
 
 // Runs `command` in `cwd` to its end, within `deadlineMs`.
 async function run(command, args, cwd, deadlineMs) {
-  const child = spawn(command, args, { cwd, stdio: "inherit", detached: true });
-  const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
+  const { child, exited } = spawnTracked(command, args, { cwd, stdio: "inherit" });
   const outcome = await Promise.race([exited, deadline(deadlineMs)]);
   if (outcome === "deadline") {
     process.kill(-child.pid, "SIGKILL");
@@ -145,8 +179,7 @@ async function start(persist) {
     ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true",
     CLOUDFLARE_CF_FETCH_ENABLED: "false",
   };
-  const child = spawn(wrangler, args, { cwd: worker, env, stdio: ["ignore", "inherit", "inherit"], detached: true });
-  const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
+  const { child, exited } = spawnTracked(wrangler, args, { cwd: worker, env, stdio: ["ignore", "inherit", "inherit"] });
   let done = false;
   exited.then(() => { done = true; });
   const base = `http://127.0.0.1:${port}`;
@@ -202,10 +235,19 @@ async function main() {
   requireTool("worker-build", ["--version"], WORKER_BUILD_VERSION,
     `cargo install --locked worker-build --version ${WORKER_BUILD_VERSION}`);
   if (!existsSync(wrangler)) throw new Error(`${wrangler} is missing: run npm ci`);
+  requireTool(wrangler, ["--version"], WRANGLER_VERSION, "run npm ci");
   let started = Date.now();
-  await run("worker-build", ["--release", "--no-opt"], worker, BUILD_DEADLINE_MS);
+  try {
+    await run("worker-build", ["--release", "--no-opt"], worker, BUILD_DEADLINE_MS);
+  } catch (error) {
+    // worker-build downloads the wasm-bindgen CLI of Cargo.lock's
+    // wasm-bindgen from its GitHub release when its cache lacks it
+    // (FACTORY.md, "What each stage enforces"): a failed build names it.
+    throw new Error(`${error.message}; on an empty cache worker-build downloads the wasm-bindgen CLI from github.com/wasm-bindgen/wasm-bindgen/releases, and its output above says whether that failed`);
+  }
   console.log(`   built the test Worker in ${Date.now() - started} ms`);
   const persist = mkdtempSync(join(tmpdir(), "gotoes-workers-"));
+  persistDir = persist;
   try {
     let server = await start(persist);
     console.log(`   wrangler dev answered after ${server.startedMs} ms`);

@@ -90,8 +90,8 @@ stage "wasm lints" wasm_lints
 # Miniflare: scripts/workers-check.mjs builds the test Worker in
 # crates/gotoes-durableobject/tests/worker and calls each of its checks
 # (founder decision 114; FACTORY.md, "What each stage enforces"). It fails
-# when Node, the wrangler of package-lock.json (`npm ci`) or worker-build
-# 0.10.0 is missing. Its own waits have deadlines; fifteen minutes covers the
+# when Node is missing, when the installed wrangler is not the version
+# package.json pins (`npm ci`), or when worker-build 0.10.0 is missing. Its own waits have deadlines; fifteen minutes covers the
 # ten the build may take and the rest, which took under 10 s (slice DO3).
 stage "workers" timeout --foreground 900 node scripts/workers-check.mjs
 [ "$level" = full ] && { echo "full gate passed"; exit 0; }
