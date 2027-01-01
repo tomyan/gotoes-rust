@@ -24,31 +24,11 @@ mod limit_tests;
 use crate::Error;
 use crate::alarm::{self, Alarm, AlarmStorage};
 use crate::common::sql::read::EARLIEST_EXPIRY;
+use crate::common::sql::row::COLUMNS;
 use crate::common::{Database, Row, Settings, Store, Value};
 
 /// The time of every run.
 const NOW: OffsetDateTime = datetime!(2027-03-03 12:00 UTC);
-
-/// The names of the columns a read of events selects, in order.
-const COLUMNS: [&str; 17] = [
-    "seq",
-    "owner",
-    "namespace",
-    "aggregate_type",
-    "aggregate_id",
-    "id",
-    "schema_type",
-    "created_seconds",
-    "created_nanos",
-    "created_offset",
-    "erasure",
-    "expires_seconds",
-    "expires_nanos",
-    "expires_offset",
-    "actor",
-    "agent",
-    "data",
-];
 
 /// A stored quote: its sequence and expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +71,7 @@ impl Quotes {
 
     /// The row of the events table for `stored`.
     fn row(stored: Stored) -> Row {
-        let names: Arc<[String]> = COLUMNS.map(str::to_owned).into();
+        let names: Arc<[String]> = COLUMNS.split(", ").map(str::to_owned).collect();
         let created = datetime!(2027-03-01 09:00 UTC);
         let values = vec![
             Value::Integer(stored.seq),

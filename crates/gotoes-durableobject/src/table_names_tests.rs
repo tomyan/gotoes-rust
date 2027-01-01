@@ -18,6 +18,7 @@ use time::macros::datetime;
 
 use crate::Error;
 use crate::common::sql::read::EARLIEST_EXPIRY;
+use crate::common::sql::row::COLUMNS;
 use crate::common::sql::{self, Candidates, Conditions};
 use crate::common::{Database, Row, Value, prepare};
 
@@ -67,36 +68,17 @@ impl Database for Recorder {
 
 /// The answer of `PRAGMA table_info` for any table: every column the store
 /// uses of any of its tables, so that the open's check of the columns
-/// passes and the statements after it, the indexes among them, run. A
-/// column the store comes to use and this list lacks stops the check, and
-/// the test's count of statements falls.
+/// passes and the statements after it, the indexes among them, run: the
+/// events table's columns as a read selects them (`row::COLUMNS`, so that
+/// a column added there is here too), and the counter's and the version's.
+/// A column of those two tables the store comes to use and this list lacks
+/// stops the check, and the test's count of statements falls.
 fn every_column() -> Vec<Row> {
-    const COLUMNS: [&str; 21] = [
-        "seq",
-        "owner",
-        "namespace",
-        "aggregate_type",
-        "aggregate_id",
-        "id",
-        "schema_type",
-        "created_seconds",
-        "created_nanos",
-        "created_offset",
-        "erasure",
-        "expires_seconds",
-        "expires_nanos",
-        "expires_offset",
-        "actor",
-        "agent",
-        "data",
-        "only",
-        "last_seq",
-        "seed",
-        "version",
-    ];
+    const COUNTER_AND_VERSION: [&str; 4] = ["only", "last_seq", "seed", "version"];
     let names: std::sync::Arc<[String]> = ["cid".to_owned(), "name".to_owned()].into();
     COLUMNS
-        .into_iter()
+        .split(", ")
+        .chain(COUNTER_AND_VERSION)
         .zip(0..)
         .map(|(column, cid)| {
             Row::new(
