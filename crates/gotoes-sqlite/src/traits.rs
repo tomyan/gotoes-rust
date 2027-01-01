@@ -9,10 +9,8 @@
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,
-    EventStore, Filter, Health, HealthReporter, HealthState, Payload, QueryOptions, Seq,
-    SnapshotError,
+    EventStore, Filter, Health, HealthReporter, Payload, QueryOptions, Seq, SnapshotError,
 };
-use time::macros::datetime;
 
 use crate::common;
 use crate::{Error, QueryStream, SqliteStore};
@@ -177,12 +175,26 @@ impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
 }
 
 impl<C: Clock> HealthReporter for SqliteStore<C> {
-    /// [`HealthState::Ok`] with no reasons, before `start`, while started
-    /// and after `close`, as the memory store's, until slice SQ3 reports a
-    /// failed erasure run here. `since` is Go's zero time, 0001-01-01 00:00
-    /// UTC: the state never changes. Go: the memory store's `Store.Health`.
+    /// The report of the erasure of expired events, as the PostgreSQL
+    /// store reports its failed runs:
+    /// [`HealthState::Degraded`](gotoes::HealthState::Degraded) with
+    /// [`HealthCondition::ErasureOverdue`](gotoes::HealthCondition::ErasureOverdue)
+    /// from a failed run at which this run and the failed run before it
+    /// measured the oldest event due for erasure as due over one hour, or,
+    /// when this run could not measure it, the runs have failed for over
+    /// one hour; cleared at the next run that succeeds, at a failed run for
+    /// which that no longer holds, and at [`close`](SqliteStore::close).
+    /// Its reason's `since` is the first failed run of those since the last
+    /// that succeeded, and its detail, made when it is set, names the two
+    /// ages, or since when the runs have failed. Otherwise
+    /// [`HealthState::Ok`](gotoes::HealthState::Ok) with no reasons, as the
+    /// memory store's. `since`
+    /// is when the state last changed, Go's zero time, 0001-01-01 00:00
+    /// UTC, before it changes. It takes no lock of the database. Go:
+    /// `eraseExpiredAndReport`, `recordErasureRun` and
+    /// `erasureOverdueAlerting`.
     fn health(&self) -> Health {
-        Health::new(HealthState::Ok, Vec::new(), datetime!(0001-01-01 00:00 UTC))
+        self.erasure().health()
     }
 }
 

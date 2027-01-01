@@ -3,19 +3,17 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gotoes::SystemClock;
-
-use std::sync::Arc;
-#[cfg(test)]
-use std::sync::MutexGuard;
-
-use rusqlite::Connection;
+use time::OffsetDateTime;
 
 use crate::common::Store;
 #[cfg(test)]
 pub(crate) use crate::common::store::MarkerSource;
 use crate::common::store::Shared;
+use crate::connection::StoreConnection;
+use crate::health::ErasureReport;
 use crate::{OpenError, OpenOptions};
 
 /// An event store in one `SQLite` database, in a file or held in memory.
@@ -78,7 +76,12 @@ use crate::{OpenError, OpenOptions};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct SqliteStore<C = SystemClock> {
-    pub(crate) inner: Store<Connection, C>,
+    pub(crate) inner: Store<StoreConnection, C>,
+    /// The report of the erasure runs, which the database also holds.
+    pub(crate) erasure: Arc<Mutex<ErasureReport>>,
+    /// The clock's `now`, for [`close`](Self::close), whose impl has no
+    /// `Clock` bound (its row in `MAPPING.md`).
+    pub(crate) now: fn(&C) -> OffsetDateTime,
 }
 
 impl SqliteStore {
@@ -112,6 +115,8 @@ impl<C> Clone for SqliteStore<C> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
+            erasure: Arc::clone(&self.erasure),
+            now: self.now,
         }
     }
 }
@@ -127,14 +132,20 @@ impl<C> fmt::Debug for SqliteStore<C> {
 
 impl<C> SqliteStore<C> {
     /// What the store's handles, live streams and erasure share.
-    pub(crate) fn shared(&self) -> &Arc<Shared<Connection, C>> {
+    pub(crate) fn shared(&self) -> &Arc<Shared<StoreConnection, C>> {
         self.inner.shared()
     }
 
     /// The connection, locked, for the tests that write rows the store
     /// would not.
     #[cfg(test)]
-    pub(crate) fn database(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn database(&self) -> MutexGuard<'_, StoreConnection> {
         self.inner.database()
+    }
+
+    /// The report of the erasure runs, locked. No code that can panic part
+    /// way runs under this lock, so a poisoned one is used as it is.
+    pub(crate) fn erasure(&self) -> MutexGuard<'_, ErasureReport> {
+        self.erasure.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

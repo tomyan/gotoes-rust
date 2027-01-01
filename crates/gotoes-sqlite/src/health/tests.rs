@@ -1,0 +1,244 @@
+//! The store's report of failed erasure runs through health (`MAPPING.md`,
+//! Area Q, the trait row), each run made as the erasure loop makes it
+//! (`EraseExpired::erase_expired`) on a clock the test moves. Go has no
+//! `SQLite` store; the rule is the PostgreSQL store's, whose tests are
+//! Go's `TestErasureOverdueAlerting` (`postgresstore/reader_error_test.go`)
+//! and `TestHealthErasureOverdue` (`health_test.go`), ported in
+//! `gotoes-postgres` (`health/tests/erasure_tests.rs`); these cases follow
+//! them on this store.
+
+use std::time::Duration;
+
+use gotoes::{
+    Clock, ErasureConfig, Health, HealthCondition, HealthReason, HealthReporter, HealthState,
+};
+use gotoes_localstore::EraseExpired;
+use gotoes_testkit::ManualClock;
+use time::OffsetDateTime;
+use time::macros::datetime;
+
+use crate::fixture_tests::{Blocking, quote};
+use crate::{OpenOptions, SqliteStore};
+
+mod rule_tests;
+mod text_tests;
+
+/// Go's zero time, the health's `since` before its state changes.
+const ZERO_TIME: OffsetDateTime = datetime!(0001-01-01 00:00 UTC);
+
+/// How long past its expiry an event becomes erasable:
+/// `gotoes::expired_erasure::MARGIN`.
+const MARGIN: Duration = Duration::from_mins(5);
+
+/// A store on `clock` holding `quote-1`, which expires at the clock's
+/// time, and a trigger that refuses its delete, so that each erasure run
+/// fails once the event is due.
+fn failing_store(clock: &ManualClock) -> SqliteStore<ManualClock> {
+    let store = OpenOptions::new()
+        .clock(clock.clone())
+        .open_in_memory()
+        .expect("a store");
+    let expiring = quote("quote-1", "acme").with_erasure(ErasureConfig::at(clock.now()));
+    store.add_event_now(expiring).expect("appended");
+    store
+        .database()
+        .execute_batch(
+            "CREATE TRIGGER held BEFORE DELETE ON events \
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        )
+        .expect("a trigger");
+    store
+}
+
+/// One run of the erasure at the clock's time, as the loop makes it.
+fn run(store: &SqliteStore<ManualClock>, clock: &ManualClock) {
+    store.shared().erase_expired(clock.now());
+}
+
+/// The health `erasure_overdue` gives: the reason's `since` and detail,
+/// and the state's change at `changed`.
+fn overdue(since: OffsetDateTime, detail: &str, changed: OffsetDateTime) -> Health {
+    let reason = HealthReason::new(HealthCondition::ErasureOverdue, since, detail.to_owned());
+    Health::new(HealthState::Degraded, vec![reason], changed)
+}
+
+// Go: `TestErasureOverdueAlerting`, "two runs over the threshold alert"
+// and "one run over the threshold does not"; `recordErasureRun` keeps the
+// detail of the run that set the condition.
+#[test]
+fn given_two_failed_runs_each_over_an_hour_overdue_then_erasure_overdue_is_set_and_kept() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    clock.advance(MARGIN + Duration::from_mins(61));
+    let first = clock.now();
+
+    run(&store, &clock);
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), ZERO_TIME)
+    );
+    clock.advance(Duration::from_mins(1));
+    let second = clock.now();
+    run(&store, &clock);
+
+    let detail = "the oldest row due for erasure was overdue by 1h2m0s at a failed run, \
+                  and by 1h1m0s at the failed run before it";
+    assert_eq!(store.health(), overdue(first, detail, second));
+    clock.advance(Duration::from_mins(1));
+    run(&store, &clock);
+    assert_eq!(store.health(), overdue(first, detail, second));
+}
+
+// Go: `TestHealthErasureOverdue`, a successful run clears the condition.
+#[test]
+fn given_erasure_overdue_when_a_run_succeeds_then_it_clears_at_that_run() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    clock.advance(MARGIN + Duration::from_mins(90));
+    run(&store, &clock);
+    clock.advance(Duration::from_mins(1));
+    run(&store, &clock);
+    assert_eq!(store.health().state, HealthState::Degraded);
+    store
+        .database()
+        .execute_batch("DROP TRIGGER held")
+        .expect("dropped");
+    clock.advance(Duration::from_mins(1));
+    let cleared = clock.now();
+
+    run(&store, &clock);
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), cleared)
+    );
+}
+
+// The problem ends at a run that succeeds: the next failed run is a new
+// problem's first, whose previous age is zero.
+#[test]
+fn given_a_run_that_succeeds_between_failed_runs_then_the_next_failed_run_starts_a_new_problem() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    clock.advance(MARGIN + Duration::from_mins(90));
+    run(&store, &clock);
+    store
+        .database()
+        .execute_batch("DROP TRIGGER held")
+        .expect("dropped");
+    let later = quote("quote-2", "swift").with_erasure(ErasureConfig::at(clock.now()));
+    store.add_event_now(later).expect("appended");
+    clock.advance(Duration::from_mins(1));
+    run(&store, &clock);
+    store
+        .database()
+        .execute_batch(
+            "CREATE TRIGGER held BEFORE DELETE ON events \
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        )
+        .expect("a trigger");
+
+    clock.advance(MARGIN + Duration::from_mins(61));
+    run(&store, &clock);
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), ZERO_TIME)
+    );
+}
+
+/// Makes the expiry of `quote-1` unreadable, so that both the run and the
+/// measure of the oldest event due fail.
+fn spoil_expiry(store: &SqliteStore<ManualClock>) {
+    store
+        .database()
+        .execute_batch("UPDATE events SET expires_nanos = 'not nanoseconds'")
+        .expect("an update");
+}
+
+// Go: `TestErasureOverdueAlerting`, "an unknown age alerts after the
+// threshold" and "an unknown age does not alert before it".
+#[test]
+fn given_runs_that_cannot_measure_then_erasure_overdue_is_set_once_they_have_failed_over_an_hour() {
+    let clock = ManualClock::new(datetime!(2027-01-01 09:30:15.5 +02:00));
+    let store = failing_store(&clock);
+    spoil_expiry(&store);
+    clock.advance(MARGIN + Duration::from_secs(1));
+    let first = clock.now();
+    run(&store, &clock);
+    clock.advance(Duration::from_hours(1));
+    run(&store, &clock);
+    assert_eq!(store.health().state, HealthState::Ok, "at exactly one hour");
+    clock.advance(Duration::from_secs(1));
+    let set = clock.now();
+
+    run(&store, &clock);
+
+    let detail = "the oldest row due for erasure could not be measured, and erasure runs \
+                  have failed since 2027-01-01T09:35:16+02:00";
+    assert_eq!(store.health(), overdue(first, detail, set));
+}
+
+// Go's health stops tracking at `Close`; the rows clear the condition at
+// `close`, at its time, so that `health` is `Ok` once it has returned.
+#[test]
+fn given_erasure_overdue_when_the_store_is_closed_then_it_clears_at_close() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    clock.advance(MARGIN + Duration::from_mins(90));
+    run(&store, &clock);
+    clock.advance(Duration::from_mins(1));
+    run(&store, &clock);
+    assert_eq!(store.health().state, HealthState::Degraded);
+    clock.advance(Duration::from_secs(7));
+    let closed = clock.now();
+
+    store.close();
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), closed)
+    );
+    clock.advance(Duration::from_mins(1));
+    store.close();
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), closed)
+    );
+}
+
+#[test]
+fn given_a_failed_run_not_yet_alerting_when_the_store_is_closed_then_the_state_is_unchanged() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    clock.advance(MARGIN + Duration::from_mins(90));
+    run(&store, &clock);
+
+    store.close();
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), ZERO_TIME)
+    );
+}
+
+// Go: `erasureOverdue`, from the moment the oldest event due became
+// erasable, and zero when no event is due.
+#[test]
+fn given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero() {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    let later = quote("quote-2", "swift")
+        .with_erasure(ErasureConfig::at(clock.now() + Duration::from_mins(30)));
+    store.add_event_now(later).expect("appended");
+    let database = store.database();
+
+    let before = super::overdue(&database.connection, clock.now() + MARGIN);
+    let due = super::overdue(
+        &database.connection,
+        clock.now() + MARGIN + Duration::from_secs(90),
+    );
+
+    assert_eq!(before, Ok(Duration::ZERO));
+    assert_eq!(due, Ok(Duration::from_secs(90)));
+}

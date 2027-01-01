@@ -10,7 +10,6 @@
 use std::sync::Arc;
 
 use gotoes::{Clock, SystemClock};
-use rusqlite::Connection;
 
 use crate::store::MarkerSource;
 use crate::{OpenOptions, SqliteStore};
@@ -44,7 +43,9 @@ pub(crate) fn subscriber_count<C>(store: &Store<C>) -> usize {
 
 /// Holds the database's lock until the guard is dropped, so that an
 /// append or a read waits.
-pub(crate) fn hold_store_lock<C>(store: &Store<C>) -> std::sync::MutexGuard<'_, Connection> {
+pub(crate) fn hold_store_lock<C>(
+    store: &Store<C>,
+) -> std::sync::MutexGuard<'_, crate::connection::StoreConnection> {
     store.database()
 }
 

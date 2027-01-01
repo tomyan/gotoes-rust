@@ -5,16 +5,16 @@
 //! `gotoes-localstore`'s [`Lifecycle`].
 
 use std::fmt;
-use std::sync::MutexGuard;
+use std::sync::{Arc, MutexGuard, PoisonError};
 
 use gotoes::Clock;
 use gotoes_localstore::{EraseExpired, Lifecycle};
 use time::OffsetDateTime;
 
-use rusqlite::Connection;
-
 use crate::SqliteStore;
 use crate::common::store::Shared;
+use crate::connection::StoreConnection;
+use crate::health;
 
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/lifecycle/tests.rs"]
@@ -82,7 +82,9 @@ impl<C: Clock + 'static> SqliteStore<C> {
     /// expired events: until [`close`](Self::close), at each whole minute
     /// after `start` on the store's clock, it deletes every event whose
     /// expiry is more than five minutes past, in one transaction. A run
-    /// that fails is rolled back and tried again at the next minute.
+    /// that fails is rolled back and tried again at the next minute, and
+    /// is reported through [`health`](gotoes::HealthReporter::health) as
+    /// its doc says.
     /// Appends and historical reads do not need it. Go: `Store.Start`.
     ///
     /// The erasure runs on a task of the caller's Tokio runtime, and ends
@@ -111,7 +113,10 @@ impl<C> SqliteStore<C> {
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). A run of the
     /// erasure in progress finishes first, and none starts after `close`
     /// has returned: the wait is for the store's lock, which the run holds
-    /// while `SQLite` runs its one transaction. `close` before `start`
+    /// while `SQLite` runs its one transaction. Then the report of failed
+    /// runs is cleared, so that `health` is `Ok` once `close` has returned;
+    /// the state changes at the clock's time then, if it was `Degraded`.
+    /// `close` before `start`
     /// closes the store all the same, and a second `close` does nothing
     /// more. It does not close the database: appends and historical reads
     /// still work, and the database closes when the last handle and stream
@@ -120,11 +125,12 @@ impl<C> SqliteStore<C> {
         let shared = self.shared();
         let mut lifecycle = shared.lifecycle();
         lifecycle.close();
+        self.erasure().closed((self.now)(&shared.clock));
         shared.subscribers().close_all();
     }
 }
 
-impl<C: Clock + 'static> EraseExpired for Shared<Connection, C> {
+impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
     type Clock = C;
 
     fn clock(&self) -> &C {
@@ -135,11 +141,24 @@ impl<C: Clock + 'static> EraseExpired for Shared<Connection, C> {
         Shared::lifecycle(self)
     }
 
-    /// One run of the erasure at `now`. Its result is not reported: a
-    /// failed run is rolled back and tried again at the next interval, and
-    /// slice SQ3 reports it through health (`TIDY.md`, "2026-12-30, slice
-    /// SQ1").
+    /// One run of the erasure at `now`, recorded in the store's report: a
+    /// run that succeeded at the clock's time after it; a failed run, rolled
+    /// back and tried again at the next interval, with the age of the oldest
+    /// event due measured at the clock's time after the failure, then
+    /// recorded at the clock's time after the measure. Go:
+    /// `eraseExpiredAndReport`.
     fn erase_expired(&self, now: OffsetDateTime) {
-        let _unreported = crate::erasure::erase_expired_at(&mut self.database(), now);
+        let mut database = self.database();
+        let run = crate::erasure::erase_expired_at(&mut database.connection, now);
+        let overdue = run
+            .is_err()
+            .then(|| health::overdue(&database.connection, self.clock.now()).ok());
+        let erasure = Arc::clone(&database.erasure);
+        drop(database);
+        let mut report = erasure.lock().unwrap_or_else(PoisonError::into_inner);
+        match overdue {
+            None => report.succeeded(self.clock.now()),
+            Some(overdue) => report.failed(overdue, self.clock.now(), self.clock.instant()),
+        }
     }
 }

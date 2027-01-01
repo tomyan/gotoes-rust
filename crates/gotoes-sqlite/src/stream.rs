@@ -13,7 +13,7 @@ use gotoes::{Clock, StreamEvent, SystemClock};
 
 use crate::Error;
 use crate::common;
-use rusqlite::Connection;
+use crate::connection::StoreConnection;
 
 mod start;
 
@@ -43,12 +43,12 @@ mod start;
 /// again from the same position.
 #[must_use = "a stream does nothing unless it is polled"]
 pub struct QueryStream<C = SystemClock> {
-    inner: common::SharedStream<Connection, C>,
+    inner: common::SharedStream<StoreConnection, C>,
 }
 
 impl<C> QueryStream<C> {
     /// The stream that wraps `inner`.
-    pub(crate) fn new(inner: common::SharedStream<Connection, C>) -> Self {
+    pub(crate) fn new(inner: common::SharedStream<StoreConnection, C>) -> Self {
         Self { inner }
     }
 }

@@ -180,10 +180,14 @@ impl<C: Clock + 'static> EraserStore for DurableObjectStore<C> {
 }
 
 impl<C: Clock> HealthReporter for DurableObjectStore<C> {
-    /// [`HealthState::Ok`] with no reasons, as the `SQLite` store's: a refused
-    /// alarm is the `Err` of the append or of `run_alarm`, and a failed
-    /// erasure `run_alarm`'s, until slice SQ3 settles health for both
-    /// stores. `since` is Go's zero time, 0001-01-01 00:00 UTC.
+    /// [`HealthState::Ok`] with no reasons, always: a refused alarm is the
+    /// `Err` of the append or of `run_alarm`, and a failed erasure is
+    /// `run_alarm`'s `Err`, which the object's `alarm()` handler has at
+    /// every failed run. The `SQLite` store's rule for a failed erasure
+    /// needs failed runs an hour into one problem, kept in the store's
+    /// memory, which goes when the object is evicted or hibernates between
+    /// alarms, so it is not applied here (`MAPPING.md`, Area O, the trait
+    /// row). `since` is Go's zero time, 0001-01-01 00:00 UTC.
     fn health(&self) -> Health {
         Health::new(HealthState::Ok, Vec::new(), datetime!(0001-01-01 00:00 UTC))
     }

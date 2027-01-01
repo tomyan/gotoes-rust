@@ -106,6 +106,7 @@ mod error;
 mod filter_contract_tests;
 #[cfg(test)]
 mod fixture_tests;
+mod health;
 mod lifecycle;
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/limit_tests.rs"]

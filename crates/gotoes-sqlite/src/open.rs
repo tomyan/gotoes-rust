@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gotoes::{Clock, Seq, SystemClock, random_seq_ref_marker};
 use gotoes_localstore::Lifecycle;
@@ -11,6 +11,8 @@ use rusqlite::Connection;
 
 use crate::common::store::MarkerSource;
 use crate::common::{Settings, Store, prepare};
+use crate::connection::StoreConnection;
+use crate::health::ErasureReport;
 use crate::{SqliteStore, UnusableDatabase};
 
 #[cfg(test)]
@@ -200,8 +202,13 @@ impl<C: Clock> OpenOptions<C> {
         connection: Connection,
         markers: Arc<MarkerSource>,
     ) -> Result<SqliteStore<C>, OpenError> {
-        let mut database = connection;
-        prepare(&mut database, self.seed)?;
+        let mut connection = connection;
+        prepare(&mut connection, self.seed)?;
+        let erasure = Arc::new(Mutex::new(ErasureReport::default()));
+        let database = StoreConnection {
+            connection,
+            erasure: Arc::clone(&erasure),
+        };
         let settings = Settings {
             clock: self.clock,
             markers,
@@ -210,6 +217,8 @@ impl<C: Clock> OpenOptions<C> {
         };
         Ok(SqliteStore {
             inner: Store::new(database, settings),
+            erasure,
+            now: C::now,
         })
     }
 }
