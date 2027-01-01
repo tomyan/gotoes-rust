@@ -76,9 +76,11 @@ pub(crate) async fn retry(call: &Call<'_>) -> Outcome {
     let before = millis(WorkersClock.now());
     let ran = store.run_alarm().await;
     let after = millis(WorkersClock.now());
-    ensure(matches!(ran, Err(Error::Storage { .. })), || {
-        format!("run_alarm on a damaged row gave {ran:?}")
-    })?;
+    let refusal = "Invalid column type Real at index: 1, name: expires_nanos";
+    ensure(
+        matches!(&ran, Err(Error::Storage { detail }) if detail == refusal),
+        || format!("run_alarm on a damaged row gave {ran:?}"),
+    )?;
     let set = alarm(state).await?;
     ensure(
         set.is_some_and(|at| (before + interval..=after + interval + 1).contains(&at)),
