@@ -576,10 +576,17 @@ local test shows the store's own `EVENT_SIZE_LIMIT` but not Cloudflare's.
   meaning; old events keep the old JSON. Add a new schema type instead.
 - **One SQLite file, one store.** Share one `SqliteStore` by cloning it. A
   second connection to the same file (another process, or a second `open`) is
-  not supported: at this commit a statement that meets the other connection's
-  lock fails at once with `Storage`, and live streams see only appends made
-  through their own store. Statements run on the thread that polls the
+  not supported: a statement that meets the other connection's lock waits up
+  to 1 s for it, then fails with `Storage`, and live streams see only appends
+  made through their own store. Statements run on the thread that polls the
   future, so a file store's disk work blocks that thread.
+- **A file is in WAL mode.** `open` sets it, and it stays in the file. SQLite
+  keeps `{path}-wal` and `{path}-shm` beside the file while it is open, and
+  committed appends may be only in the `-wal` file until a checkpoint, so
+  copying the database file alone can lose them. Back up with SQLite's backup
+  (`sqlite3 quotes.db ".backup copy.db"` or `VACUUM INTO`), or copy all three
+  files with the store closed. A reader such as an operator's `sqlite3` shell
+  does not block the store's writes in WAL mode.
 - **Erasure and expiry are not hidden from live consumers**: events already
   delivered stay delivered. Keep personal data in aggregates you can erase,
   and out of snapshot and rollup events (which erasure of the source does not
