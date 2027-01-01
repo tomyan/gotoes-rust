@@ -113,7 +113,7 @@ impl<C> SqliteStore<C> {
     /// [`Error::StoreClosed`](crate::Error::StoreClosed). A run of the
     /// erasure in progress finishes first, and none starts after `close`
     /// has returned: the wait is for the store's lock, which the run holds
-    /// while `SQLite` runs its one transaction. Then the report of failed
+    /// while `SQLite` runs its one transaction. Then the health of failed
     /// runs is cleared, so that `health` is `Ok` once `close` has returned;
     /// the state changes at the clock's time then, if it was `Degraded`.
     /// `close` before `start`
@@ -141,11 +141,11 @@ impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
         Shared::lifecycle(self)
     }
 
-    /// One run of the erasure at `now`, recorded in the store's report: a
-    /// run that succeeded at the clock's time after it; a failed run, rolled
-    /// back and tried again at the next interval, with the age of the oldest
-    /// event due measured at the clock's time after the failure, then
-    /// recorded at the clock's time after the measure. Go:
+    /// One run of the erasure at `now`, recorded in the store's erasure
+    /// health: a run that succeeded at the clock's time after it; a failed
+    /// run, rolled back and tried again at the next interval, with the age
+    /// of the oldest event due measured at the clock's time after the
+    /// failure, then recorded at the clock's time after the measure. Go:
     /// `eraseExpiredAndReport`.
     fn erase_expired(&self, now: OffsetDateTime) {
         let mut database = self.database();
@@ -155,10 +155,10 @@ impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
             .then(|| health::overdue(&database.connection, self.clock.now()).ok());
         let erasure = Arc::clone(&database.erasure);
         drop(database);
-        let mut report = erasure.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut health = erasure.lock().unwrap_or_else(PoisonError::into_inner);
         match overdue {
-            None => report.succeeded(self.clock.now()),
-            Some(overdue) => report.failed(overdue, self.clock.now(), self.clock.instant()),
+            None => health.succeeded(self.clock.now()),
+            Some(overdue) => health.failed(overdue, self.clock.now(), self.clock.instant()),
         }
     }
 }

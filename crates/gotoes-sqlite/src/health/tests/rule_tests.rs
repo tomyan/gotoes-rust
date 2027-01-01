@@ -9,7 +9,7 @@ use std::time::Duration;
 use gotoes::{Clock, HealthState};
 use gotoes_testkit::ManualClock;
 
-use super::super::ErasureReport;
+use super::super::ErasureHealth as ErasureReport;
 
 const HOUR: Duration = Duration::from_hours(1);
 

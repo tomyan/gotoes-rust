@@ -1,5 +1,5 @@
 //! The shared code's [`Database`] on a rusqlite connection, and the
-//! store's database: the connection with the report of its erasure runs.
+//! store's database: the connection with the health of its erasure runs.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,7 @@ use crate::Error;
 use crate::common::database::Unreadable;
 use crate::common::sql::storage;
 use crate::common::{Database, Row, Value};
-use crate::health::ErasureReport;
+use crate::health::ErasureHealth;
 
 impl ToSql for Value {
     /// The value as rusqlite binds it.
@@ -102,14 +102,14 @@ fn in_transaction<S, T>(
     Ok(done)
 }
 
-/// The store's database: its connection, and the report of the erasure
+/// The store's database: its connection, and the health of the erasure
 /// runs made on it, which the erasure loop reaches through the state the
-/// store's handles share (`common::store::Shared`). The report is also
+/// store's handles share (`common::store::Shared`). The health is also
 /// held by each handle, so that `health` and `close` take no lock of the
 /// database.
 pub(crate) struct StoreConnection {
     pub(crate) connection: Connection,
-    pub(crate) erasure: Arc<Mutex<ErasureReport>>,
+    pub(crate) erasure: Arc<Mutex<ErasureHealth>>,
 }
 
 impl Deref for StoreConnection {

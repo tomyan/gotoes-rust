@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use crate::common::store::MarkerSource;
 use crate::common::{Settings, Store, prepare};
 use crate::connection::StoreConnection;
-use crate::health::ErasureReport;
+use crate::health::ErasureHealth;
 use crate::{SqliteStore, UnusableDatabase};
 
 #[cfg(test)]
@@ -206,7 +206,7 @@ impl<C: Clock> OpenOptions<C> {
         let mut connection = connection;
         prepare(&mut connection, self.seed)?;
         accepted(&connection)?;
-        let erasure = Arc::new(Mutex::new(ErasureReport::default()));
+        let erasure = Arc::new(Mutex::new(ErasureHealth::default()));
         let database = StoreConnection {
             connection,
             erasure: Arc::clone(&erasure),

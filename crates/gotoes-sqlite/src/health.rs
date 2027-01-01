@@ -21,11 +21,12 @@ use crate::erasure_overdue::{alerting, detail};
 #[cfg(test)]
 mod tests;
 
-/// The erasure runs' report: the problem of the failed runs since the last
-/// run that succeeded, the `erasure_overdue` condition, and when the
-/// health state last changed.
+/// The health of the erasure runs: the problem of the failed runs since
+/// the last run that succeeded, the `erasure_overdue` condition, and when
+/// the health state last changed. Not the PostgreSQL store's
+/// `ErasureHealth`, which is what one failed run measured.
 #[derive(Debug)]
-pub(crate) struct ErasureReport {
+pub(crate) struct ErasureHealth {
     problem: Option<Problem>,
     condition: Option<HealthReason>,
     state_since: OffsetDateTime,
@@ -42,7 +43,7 @@ struct Problem {
     last: Duration,
 }
 
-impl Default for ErasureReport {
+impl Default for ErasureHealth {
     /// No problem, no condition, and Go's zero time, 0001-01-01 00:00 UTC,
     /// as the state's change: the state has not changed.
     fn default() -> Self {
@@ -54,7 +55,7 @@ impl Default for ErasureReport {
     }
 }
 
-impl ErasureReport {
+impl ErasureHealth {
     /// A run that succeeded at `now`: the problem ends and the condition
     /// clears. Go: `problemEnded(problemErasure)`.
     pub(crate) fn succeeded(&mut self, now: OffsetDateTime) {

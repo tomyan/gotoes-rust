@@ -13,7 +13,7 @@ use crate::common::Store;
 pub(crate) use crate::common::store::MarkerSource;
 use crate::common::store::Shared;
 use crate::connection::StoreConnection;
-use crate::health::ErasureReport;
+use crate::health::ErasureHealth;
 use crate::{OpenError, OpenOptions};
 
 /// An event store in one `SQLite` database, in a file or held in memory.
@@ -77,8 +77,8 @@ use crate::{OpenError, OpenOptions};
 /// ```
 pub struct SqliteStore<C = SystemClock> {
     pub(crate) inner: Store<StoreConnection, C>,
-    /// The report of the erasure runs, which the database also holds.
-    pub(crate) erasure: Arc<Mutex<ErasureReport>>,
+    /// The health of the erasure runs, which the database also holds.
+    pub(crate) erasure: Arc<Mutex<ErasureHealth>>,
     /// The clock's `now`, for [`close`](Self::close), whose impl has no
     /// `Clock` bound (its row in `MAPPING.md`).
     pub(crate) now: fn(&C) -> OffsetDateTime,
@@ -143,9 +143,9 @@ impl<C> SqliteStore<C> {
         self.inner.database()
     }
 
-    /// The report of the erasure runs, locked. No code that can panic part
+    /// The health of the erasure runs, locked. No code that can panic part
     /// way runs under this lock, so a poisoned one is used as it is.
-    pub(crate) fn erasure(&self) -> MutexGuard<'_, ErasureReport> {
+    pub(crate) fn erasure(&self) -> MutexGuard<'_, ErasureHealth> {
         self.erasure.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
