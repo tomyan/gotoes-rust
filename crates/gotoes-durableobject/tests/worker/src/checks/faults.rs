@@ -2,7 +2,7 @@
 //! second insert the storage refuses is rolled back whole, with the alarm
 //! already asked for before it ran; a `run_alarm` whose read fails sets
 //! the alarm one `INTERVAL` on; an append whose alarm the storage refuses
-//! is refused and stores nothing; tables the store did not write are
+//! (on an object with no `alarm()` handler) is refused and stores nothing; tables the store did not write are
 //! refused at open.
 
 use std::time::Duration;
@@ -93,26 +93,23 @@ pub(crate) async fn retry(call: &Call<'_>) -> Outcome {
     ))
 }
 
-/// An expiry whose alarm workerd refuses: `setAlarm` throws "This API
-/// doesn't support dates after 2189." (workerd under wrangler 4.177.0,
-/// slice T26).
-const PAST_2189: time::OffsetDateTime = time::macros::datetime!(9999-12-31 23:50 UTC);
-
-/// An append of an event expiring at [`PAST_2189`], whose alarm the
-/// storage refuses: the append is `Error::Storage` with the storage's
-/// text, nothing is stored and no alarm is set; the store then reads the
-/// alarm again, and the next append is given 1. The only way found to
-/// make workerd refuse `setAlarm` (`TIDY.md`, "2027-01-01, slice T26":
-/// V25 and N11 of `reviews/DO3/adversary.md`). Whether an expiry past 2189
-/// should be refused on Durable Objects is the founder's (same entry).
+/// An append of an event expiring in an hour, on an object whose class
+/// has no `alarm()` handler, so that workerd refuses the alarm: the append
+/// is `Error::Storage` with the storage's text, nothing is stored and no
+/// alarm is set; the store then reads the alarm again, and the next
+/// append, with no erasure time, is given 1. Refuses V25 and N11 of
+/// `reviews/DO3/adversary.md` (`TIDY.md`, "2027-01-01, slice T26"); until
+/// slice DO4 this check made workerd refuse an alarm after its latest
+/// time, which the store now keeps within its limits (decision 116).
 pub(crate) async fn alarm_refused(call: &Call<'_>) -> Outcome {
     let (state, store) = (call.state, call.store);
     let params = quote("delivery-1", "quote-1", "acme", "12.50");
+    let hour = WorkersClock.now() + Duration::from_hours(1);
     let refused = store
-        .add_event(params.with_erasure(ErasureConfig::at(PAST_2189)))
+        .add_event(params.with_erasure(ErasureConfig::at(hour)))
         .await;
     ensure(
-        matches!(&refused, Err(Error::Storage { detail }) if detail.contains("dates after 2189")),
+        matches!(&refused, Err(Error::Storage { detail }) if detail.contains("alarm() handler")),
         || format!("the append whose alarm is refused gave {refused:?}"),
     )?;
     same(

@@ -281,15 +281,13 @@ fn given_erasure_overdue_then_a_clone_reports_it_and_its_close_clears_it_for_all
     assert_eq!(store.health().since, clock.now());
 }
 
-// Go: `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_ThenErasureIsNoLongerOverdueAndTheRefusalHolds`
-// (`health_erasure_test.go`): a failed run that finds nothing due measures
-// zero, and clears the condition. Here the row is deleted on the file, and
-// the run fails because another connection holds the write lock past the
-// busy timeout (the run waits 1 s).
-#[test]
-fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run() {
-    let clock = ManualClock::default();
-    let path = crate::open::tests::temp_path::TempPath::new("erasure-nothing-due");
+/// A store on a file at `path` with `clock`, holding `quote-1`, which
+/// expires at the clock's time, and a trigger that refuses its delete, so
+/// that each erasure run fails once the event is due.
+fn held_file_store(
+    clock: &ManualClock,
+    path: &crate::open::tests::temp_path::TempPath,
+) -> SqliteStore<ManualClock> {
     let store = OpenOptions::new()
         .clock(clock.clone())
         .open(&path.0)
@@ -303,7 +301,17 @@ fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_t
              BEGIN SELECT RAISE(ABORT, 'held'); END",
         )
         .expect("a trigger");
-    set_overdue(&store, &clock);
+    store
+}
+
+/// Deletes every event of `store`, as another writer would, and takes the
+/// file's write lock on another connection, so that the next run fails
+/// (it waits the 1 s busy timeout) and then measures no event due. The
+/// lock is held until the connection returned is dropped.
+fn nothing_due_and_locked(
+    store: &SqliteStore<ManualClock>,
+    path: &crate::open::tests::temp_path::TempPath,
+) -> rusqlite::Connection {
     store
         .database()
         .execute_batch("DROP TRIGGER held; DELETE FROM events")
@@ -312,6 +320,21 @@ fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_t
     other
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock");
+    other
+}
+
+// Go: `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_ThenErasureIsNoLongerOverdueAndTheRefusalHolds`
+// (`health_erasure_test.go`): a failed run that finds nothing due measures
+// zero, and clears the condition. Here the row is deleted on the file, and
+// the run fails because another connection holds the write lock past the
+// busy timeout (the run waits 1 s).
+#[test]
+fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run() {
+    let clock = ManualClock::default();
+    let path = crate::open::tests::temp_path::TempPath::new("erasure-nothing-due");
+    let store = held_file_store(&clock, &path);
+    set_overdue(&store, &clock);
+    let other = nothing_due_and_locked(&store, &path);
     clock.advance(Duration::from_mins(1));
     let cleared = clock.now();
 
@@ -320,6 +343,53 @@ fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_t
     assert_eq!(
         store.health(),
         Health::new(HealthState::Ok, Vec::new(), cleared)
+    );
+    drop(other);
+}
+
+// As above, once the problem has lasted over an hour: the age measured is
+// zero, not "could not be measured", so the condition clears as in Go,
+// where the rule for an unmeasured age (failing for over an hour) would
+// keep it (slice SQ3's adversary, round 2, survivor 1; `TIDY.md`,
+// "2027-01-01, slice SQ3", item 11).
+#[test]
+fn given_erasure_overdue_for_over_an_hour_when_a_failed_run_finds_nothing_due_then_it_clears() {
+    let clock = ManualClock::default();
+    let path = crate::open::tests::temp_path::TempPath::new("erasure-nothing-due-hour");
+    let store = held_file_store(&clock, &path);
+    set_overdue(&store, &clock);
+    let other = nothing_due_and_locked(&store, &path);
+    clock.advance(Duration::from_hours(1));
+    let cleared = clock.now();
+
+    run(&store, &clock);
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), cleared)
+    );
+    drop(other);
+}
+
+// A problem over an hour old whose first run measured an age under the
+// alert: a failed run that finds nothing due measures zero, so the
+// condition is not set (survivor 1 above, the other way round).
+#[test]
+fn given_a_problem_over_an_hour_old_when_a_failed_run_finds_nothing_due_then_erasure_overdue_is_not_set()
+ {
+    let clock = ManualClock::default();
+    let path = crate::open::tests::temp_path::TempPath::new("erasure-nothing-due-unset");
+    let store = held_file_store(&clock, &path);
+    clock.advance(MARGIN + Duration::from_mins(1));
+    run(&store, &clock);
+    let other = nothing_due_and_locked(&store, &path);
+    clock.advance(Duration::from_mins(61));
+
+    run(&store, &clock);
+
+    assert_eq!(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), ZERO_TIME)
     );
     drop(other);
 }

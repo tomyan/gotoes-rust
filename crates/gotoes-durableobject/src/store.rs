@@ -87,7 +87,12 @@ impl<C: Clock> DurableObjectStore<C> {
     /// among the stored events and the margin, rounded up to the first
     /// whole millisecond after it), or `None` when no stored event has an
     /// expiry. The alarm is set at or before that time; the store only ever
-    /// moves the alarm earlier and never deletes it. An application that
+    /// moves the alarm earlier and never deletes it. workerd takes alarm
+    /// times from 1970-01-01 00:00:00.001 to 2262-04-11 23:47:16.854 UTC
+    /// only, so a later time is set as the latest and an earlier one as the
+    /// earliest (founder decision 116): when an alarm set at the latest
+    /// time fires, this erases only what is due and sets the alarm by the
+    /// same rule again. An application that
     /// uses the alarm for its own work sets its own time only after this
     /// returns, keeping the earlier of the two; if it deletes the alarm, or
     /// sets a later time, at any other moment, it calls this afterwards.

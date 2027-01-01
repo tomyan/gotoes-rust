@@ -1,12 +1,13 @@
 //! The alarm's times: the first whole millisecond an expired event is
 //! erasable, the retry after a failed erasure, and the time an alarm
-//! names. Not in Go, whose stores erase on a fixed interval.
+//! names, and the limits workerd puts on an alarm's time (founder decision
+//! 116). Not in Go, whose stores erase on a fixed interval.
 
 use gotoes::{ErasureConfig, EventKey, EventMetadata, Seq};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::{alarm_at, retry_at, time_of};
+use super::{EARLIEST, LATEST, alarm_at, retry_at, settable, time_of};
 
 /// The milliseconds since 1970 of `at`, a whole millisecond.
 fn millis(at: OffsetDateTime) -> i64 {
@@ -136,4 +137,42 @@ fn given_milliseconds_then_their_time_is_the_instant_they_name() {
 
     assert_eq!(time_of(millis(at)), Some(at));
     assert_eq!(time_of(i64::MAX), None);
+}
+
+#[test]
+fn given_the_latest_alarm_time_then_it_is_the_largest_signed_64_bit_nanoseconds_in_whole_milliseconds()
+ {
+    assert_eq!(LATEST, i64::MAX / 1_000_000);
+    assert_eq!(
+        time_of(LATEST),
+        Some(datetime!(2262-04-11 23:47:16.854 UTC))
+    );
+    assert_eq!(EARLIEST, 1);
+}
+
+#[test]
+fn given_a_time_after_the_latest_then_the_alarm_is_set_at_the_latest() {
+    assert_eq!(settable(LATEST + 1), LATEST);
+    assert_eq!(settable(i64::MAX), LATEST);
+    assert_eq!(settable(LATEST), LATEST);
+    assert_eq!(settable(LATEST - 1), LATEST - 1);
+}
+
+#[test]
+fn given_a_time_before_the_earliest_then_the_alarm_is_set_at_the_earliest() {
+    assert_eq!(settable(0), EARLIEST);
+    assert_eq!(settable(i64::MIN), EARLIEST);
+    assert_eq!(settable(EARLIEST), EARLIEST);
+    assert_eq!(settable(EARLIEST + 1), EARLIEST + 1);
+}
+
+// An expiry late enough to be refused by workerd, and one early enough:
+// each alarm is set at the nearest time the platform takes.
+#[test]
+fn given_an_expiry_outside_the_limits_then_the_settable_alarm_is_the_nearest_limit() {
+    let late = datetime!(9999-12-31 23:50 UTC);
+    let early = datetime!(1900-01-01 00:00 UTC);
+
+    assert_eq!(alarm_at(late).map(settable), Some(LATEST));
+    assert_eq!(alarm_at(early).map(settable), Some(EARLIEST));
 }

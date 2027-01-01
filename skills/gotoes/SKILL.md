@@ -476,6 +476,15 @@ What differs from `SqliteStore`:
   in your `alarm()` handler. If the storage refuses the alarm, an
   append returns `Error::Storage` and stores nothing, and `run_alarm`
   returns `Error::Storage`.
+- **Alarm times are kept within what workerd takes**: 1970-01-01
+  00:00:00.001 to 2262-04-11 23:47:16.854 UTC (workerd's own error names
+  2189, but the limit is a signed 64-bit count of nanoseconds). An expiry
+  whose alarm would be later is stored as any other, with the alarm set at
+  the latest time; when it fires, `run_alarm` erases only what is due and
+  sets it there again, until the expiry is due. An alarm that would be
+  before 1970 is set at the earliest time, and fires at once. `run_alarm`
+  still returns the real next erasable time. Whether deployed Workers have
+  the same limits has not been checked.
 - **If you use the alarm yourself**, set your own time only after `run_alarm`
   returns, and keep the earlier of the two. If you delete the alarm, or set a
   later time, at any other moment, call `run_alarm` afterwards. The store only
@@ -534,8 +543,8 @@ batches with their retries, reads by sequence, queries with each `Start`,
 the filters, `to_seq` and `limit`, live streams, reopening the store after
 workerd restarts on the same storage, `seeded_after`, the 8 MB limit, the
 sequence cap, the alarm (set by an append, moved only earlier, kept when your
-own is earlier, `run_alarm` inside `alarm()`, and the retry alarm after a
-failed run), erasure, a batch the storage refuses part way through (nothing
+own is earlier, `run_alarm` inside `alarm()`, the retry alarm after a
+failed run, and workerd's limits on its time), erasure, a batch the storage refuses part way through (nothing
 of it stored), and `WorkersClock`. Miniflare accepts rows larger than the production limit, so a
 local test shows the store's own `EVENT_SIZE_LIMIT` but not Cloudflare's.
 

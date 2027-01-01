@@ -1,6 +1,7 @@
 //! The alarm's storage calls as the store makes them: which call each step
 //! makes, what a refused or dropped call leaves, and that a set is made
-//! only when the alarm known to be set is later. Not in Go, whose stores
+//! only when the alarm known to be set is later, at a time within the limits
+//! workerd takes (founder decision 116). Not in Go, whose stores
 //! erase on a fixed interval. The storage is a fake whose calls stay
 //! pending until the test answers them, polled by hand.
 
@@ -9,7 +10,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use super::{Alarm, AlarmStorage};
+use super::{Alarm, AlarmStorage, EARLIEST, LATEST};
 use crate::Error;
 
 /// A call's answer, empty until the test gives it: the alarm read, or
@@ -302,4 +303,73 @@ fn given_a_set_pending_then_a_later_ask_does_not_rely_on_it_and_sets_again() {
         fake.made(),
         [Called::Get, Called::Set(1_000), Called::Set(1_000)]
     );
+}
+
+#[test]
+fn given_an_ask_after_the_latest_time_then_the_alarm_is_set_at_the_latest() {
+    let (alarm, fake) = alarm();
+    let mut ask = pin!(alarm.ask(LATEST + 1));
+
+    assert!(poll(ask.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(ask.as_mut()).is_pending());
+    assert_eq!(fake.made(), [Called::Get, Called::Set(LATEST)]);
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(ask.as_mut()), Poll::Ready(Ok(())));
+
+    let mut later = pin!(alarm.ask(i64::MAX));
+
+    assert_eq!(poll(later.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(fake.made(), [Called::Get, Called::Set(LATEST)]);
+}
+
+#[test]
+fn given_the_latest_time_read_then_an_ask_after_it_sets_nothing() {
+    let (alarm, fake) = alarm();
+    let mut ask = pin!(alarm.ask(LATEST + 60_000));
+
+    assert!(poll(ask.as_mut()).is_pending());
+    fake.answer(0, Ok(Some(LATEST)));
+
+    assert_eq!(poll(ask.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(fake.made(), [Called::Get]);
+}
+
+#[test]
+fn given_an_ask_before_the_earliest_time_then_the_alarm_is_set_at_the_earliest() {
+    let (alarm, fake) = alarm();
+    let mut ask = pin!(alarm.ask(-300_000));
+
+    assert!(poll(ask.as_mut()).is_pending());
+    fake.answer(0, Ok(Some(5_000)));
+    assert!(poll(ask.as_mut()).is_pending());
+    assert_eq!(fake.made(), [Called::Get, Called::Set(EARLIEST)]);
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(ask.as_mut()), Poll::Ready(Ok(())));
+}
+
+#[test]
+fn given_a_run_whose_next_time_is_after_the_latest_then_the_alarm_is_set_at_the_latest() {
+    let (alarm, fake) = alarm();
+    let mut rearm = pin!(alarm.rearm(Some(LATEST + 1)));
+
+    assert!(poll(rearm.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(rearm.as_mut()).is_pending());
+    assert_eq!(fake.made(), [Called::Get, Called::Set(LATEST)]);
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(rearm.as_mut()), Poll::Ready(Ok(())));
+}
+
+#[test]
+fn given_a_run_whose_next_time_is_before_the_earliest_then_the_alarm_is_set_at_the_earliest() {
+    let (alarm, fake) = alarm();
+    let mut rearm = pin!(alarm.rearm(Some(i64::MIN)));
+
+    assert!(poll(rearm.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(rearm.as_mut()).is_pending());
+    assert_eq!(fake.made(), [Called::Get, Called::Set(EARLIEST)]);
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(rearm.as_mut()), Poll::Ready(Ok(())));
 }

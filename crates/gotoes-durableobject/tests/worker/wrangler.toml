@@ -16,6 +16,10 @@ class_name = "Fork"
 name = "NEAR_CAP"
 class_name = "NearCap"
 
+[[durable_objects.bindings]]
+name = "UNALARMED"
+class_name = "Unalarmed"
+
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["Delivery", "Fork", "NearCap"]
+new_sqlite_classes = ["Delivery", "Fork", "NearCap", "Unalarmed"]

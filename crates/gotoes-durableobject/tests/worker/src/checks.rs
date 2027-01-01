@@ -10,6 +10,7 @@ use gotoes_durableobject::{DurableObjectStore, OpenError};
 use worker::{Request, Response, Result, State, Url};
 
 pub(crate) mod alarm;
+mod alarm_limit;
 mod append;
 mod clock;
 mod columns;
@@ -120,7 +121,7 @@ const RECORDS: [Run; 2] = [
 
 /// Every check, by name, with how the runner calls it. This table is the
 /// one list of the checks: the runner reads it from the check `list`.
-const CHECKS: [(&str, Calls, Check); 26] = [
+const CHECKS: [(&str, Calls, Check); 30] = [
     ("append", Calls::Own("DELIVERY"), |call| {
         Box::pin(append::append(call.store))
     }),
@@ -195,8 +196,20 @@ const CHECKS: [(&str, Calls, Check); 26] = [
     ("retry", Calls::Own("DELIVERY"), |call| {
         Box::pin(faults::retry(call))
     }),
-    ("alarm-refused", Calls::Own("DELIVERY"), |call| {
+    ("alarm-refused", Calls::Own("UNALARMED"), |call| {
         Box::pin(faults::alarm_refused(call))
+    }),
+    ("alarm-limits", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm_limit::limits(call))
+    }),
+    ("alarm-late", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm_limit::late(call))
+    }),
+    ("alarm-early", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm_limit::early(call))
+    }),
+    ("alarm-stepped", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm_limit::stepped(call))
     }),
     ("unusable", Calls::Own("DELIVERY"), |call| {
         Box::pin(faults::unusable(call))

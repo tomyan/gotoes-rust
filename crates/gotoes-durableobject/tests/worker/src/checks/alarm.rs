@@ -142,7 +142,7 @@ pub(crate) async fn own(call: &Call<'_>) -> Outcome {
 }
 
 /// Sets the object's alarm to `at`, as an application's own code would.
-async fn set_alarm(state: &State, at: i64) -> std::result::Result<(), String> {
+pub(crate) async fn set_alarm(state: &State, at: i64) -> std::result::Result<(), String> {
     #[expect(
         clippy::cast_precision_loss,
         reason = "an alarm time in milliseconds since 1970 is far below 2^53, held exactly"

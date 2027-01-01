@@ -44,6 +44,33 @@ pub(crate) trait AlarmStorage: Send + Sync {
 /// The nanoseconds in a millisecond.
 const NANOS_PER_MILLI: i128 = 1_000_000;
 
+/// The latest alarm time workerd's `setAlarm` takes, in milliseconds since
+/// 1970: 2262-04-11 23:47:16.854 UTC, `i64::MAX` nanoseconds rounded down
+/// to a whole millisecond. workerd converts the JavaScript `Date` to
+/// nanoseconds in a signed 64-bit integer and refuses a time that does not
+/// fit, with the text "This API doesn't support dates after 2189."
+/// (`toKjDate` in `src/workerd/jsg/value.h`, workerd v1.20261217.1, the
+/// version wrangler 4.177.0 carries). The workers check `alarm-limits`
+/// sets this time and the millisecond after it in workerd.
+pub(crate) const LATEST: i64 = 9_223_372_036_854;
+
+/// The earliest alarm time workerd's `setAlarm` takes, in milliseconds
+/// since 1970: it refuses a time at or before 1970-01-01 00:00 UTC
+/// (`setAlarm() cannot be called with an alarm time <= 0`,
+/// `DurableObjectStorageOperations::setAlarm` in
+/// `src/workerd/api/actor-state.c++`, the same version), and sets a time
+/// in the past to its own time, so an alarm at this time fires at once.
+pub(crate) const EARLIEST: i64 = 1;
+
+/// `at` as the alarm can be set (founder decision 116): [`LATEST`] in
+/// place of a later time, [`EARLIEST`] in place of an earlier one. Every
+/// time the store gives the alarm passes through here, so no append is
+/// refused because of its expiry's time; an alarm set at [`LATEST`] that
+/// fires finds nothing due that is not, and is set by the same rule again.
+pub(crate) fn settable(at: i64) -> i64 {
+    at.clamp(EARLIEST, LATEST)
+}
+
 /// The alarm time for an event that expires at `expires`: the first whole
 /// millisecond after `expires` and [`MARGIN`], since the event is erasable
 /// only once that instant has passed
@@ -97,16 +124,20 @@ impl<S: AlarmStorage> Alarm<S> {
         }
     }
 
-    /// Makes sure the alarm is set at or before `at`, before an append
-    /// whose batch holds an event erasable from `at` runs its transaction.
+    /// Makes sure the alarm is set at or before `at`, clamped as
+    /// [`settable`] says, before an append whose batch holds an event
+    /// erasable from `at` runs its transaction.
     pub(crate) async fn ask(&self, at: i64) -> Result<(), Error> {
+        let at = settable(at);
         let call = self.state().ask(at);
         self.carry_out(call, Some(at)).await
     }
 
     /// After a run of the erasure: forgets the times asked for, reads the
-    /// alarm again, and sets it at or before `next` when that is earlier.
+    /// alarm again, and sets it at or before `next`, clamped as
+    /// [`settable`] says, when that is earlier.
     pub(crate) async fn rearm(&self, next: Option<i64>) -> Result<(), Error> {
+        let next = next.map(settable);
         let call = self.state().rearm(next);
         self.carry_out(call, next).await
     }

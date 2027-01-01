@@ -222,8 +222,11 @@ impl AlarmStorage for Arc<AlarmSet> {
         Ok(self.at())
     }
 
+    /// Refuses a time outside those workerd takes, as workerd does: 1 to
+    /// 9 223 372 036 854 ms since 1970 (`crate::alarm::LATEST`'s source).
     async fn set(&self, at: i64) -> Result<(), Error> {
-        if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
+        let refusing = self.refusing.load(std::sync::atomic::Ordering::SeqCst);
+        if refusing || !(1..=9_223_372_036_854).contains(&at) {
             return Err(Error::Storage {
                 detail: "alarm refused".to_owned(),
             });
@@ -242,8 +245,21 @@ fn store(
     Alarm<Arc<AlarmSet>>,
     Arc<AlarmSet>,
 ) {
+    store_on(quotes, ManualClock::new(NOW))
+}
+
+/// A store on `quotes` with `clock`, the alarm on a new fake storage, and
+/// that storage.
+fn store_on(
+    quotes: Quotes,
+    clock: ManualClock,
+) -> (
+    Store<Quotes, ManualClock>,
+    Alarm<Arc<AlarmSet>>,
+    Arc<AlarmSet>,
+) {
     let settings = Settings {
-        clock: ManualClock::new(NOW),
+        clock,
         markers: Arc::new(|| Ok(1)),
         lifecycle: Lifecycle::live_only(),
         last_seq: 1 << 53,
@@ -404,4 +420,79 @@ fn given_a_run_that_leaves_no_expiry_when_a_later_quote_asks_then_its_alarm_is_s
     // The run forgot the fired alarm's time, so the later quote's alarm is
     // set, not taken as covered by an alarm that is gone.
     assert_eq!(set.at(), Some(asked));
+}
+
+/// The latest time workerd takes for an alarm (`alarm::LATEST`).
+fn latest() -> OffsetDateTime {
+    alarm::time_of(alarm::LATEST).expect("a time")
+}
+
+/// A quote that expires at the end of 9999, whose erasable time is after
+/// the latest alarm time.
+const FOREVER: Stored = Stored {
+    seq: 9,
+    expires: datetime!(9999-12-31 23:50 UTC),
+};
+
+#[test]
+fn given_a_quote_erasable_after_the_latest_alarm_time_when_run_then_it_is_kept_and_the_alarm_set_at_the_latest()
+ {
+    let (store, alarm, set) = store(Quotes::new(vec![FOREVER], Refuse::Nothing));
+
+    let next = ready_now(run(&store, &alarm));
+
+    let erasable = alarm::alarm_at(FOREVER.expires).and_then(alarm::time_of);
+    assert_eq!(next, Ok(erasable));
+    assert_eq!(set.at(), Some(alarm::LATEST));
+    assert_eq!(store.database().stored(), [FOREVER]);
+}
+
+// The alarm set at the latest time fires: the quote due then is erased,
+// the one erasable after it is kept, and the alarm is set at the latest
+// time again, not refused.
+#[test]
+fn given_the_alarm_at_the_latest_time_fired_when_run_then_only_the_due_quote_is_erased_and_it_is_set_there_again()
+ {
+    let due = Stored {
+        seq: 1,
+        expires: latest() - Duration::minutes(10),
+    };
+    let clock = ManualClock::new(latest());
+    let (store, alarm, set) = store_on(Quotes::new(vec![due, FOREVER], Refuse::Nothing), clock);
+    ready_now(alarm.ask(alarm::LATEST + 1)).expect("the alarm set");
+    assert_eq!(set.at(), Some(alarm::LATEST));
+    set.delete();
+
+    let next = ready_now(run(&store, &alarm));
+
+    assert!(matches!(next, Ok(Some(_))), "{next:?}");
+    assert_eq!(store.database().stored(), [FOREVER]);
+    assert_eq!(set.at(), Some(alarm::LATEST));
+}
+
+// Before the latest time, a quote due before it names the alarm; once it
+// is erased, the alarm moves forward to the latest time.
+#[test]
+fn given_a_quote_due_before_the_latest_time_when_its_alarm_fires_then_the_next_is_the_latest() {
+    let soon = Stored {
+        seq: 1,
+        expires: latest() - Duration::minutes(40),
+    };
+    let clock = ManualClock::new(latest() - Duration::hours(1));
+    let (store, alarm, set) = store_on(
+        Quotes::new(vec![soon, FOREVER], Refuse::Nothing),
+        clock.clone(),
+    );
+
+    ready_now(run(&store, &alarm)).expect("the first run");
+    let soon_at = alarm::alarm_at(soon.expires).expect("an alarm");
+    assert_eq!(set.at(), Some(soon_at));
+    assert_eq!(store.database().stored(), [soon, FOREVER]);
+    set.delete();
+    clock.advance_to(alarm::time_of(soon_at).expect("a time"));
+
+    ready_now(run(&store, &alarm)).expect("the second run");
+
+    assert_eq!(store.database().stored(), [FOREVER]);
+    assert_eq!(set.at(), Some(alarm::LATEST));
 }

@@ -67,6 +67,9 @@ impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
     /// fails, or, for a batch with an erasure time, before any of these,
     /// when the storage refuses the alarm (`run_alarm`'s rules);
     /// [`Error::Unusable`] when the counter is one the store did not write.
+    /// An expiry whose alarm would be outside the times workerd takes is
+    /// not refused: the alarm is set at the nearest time it takes
+    /// ([`DurableObjectStore::run_alarm`]).
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
         if let Some(at) = batch.earliest_expiry().and_then(alarm::alarm_at) {
             self.alarm.ask(at).await?;

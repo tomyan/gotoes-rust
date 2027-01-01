@@ -1,5 +1,5 @@
 # The test Worker of the workers stage (FACTORY.md, "What each stage
-# enforces"): three Durable Object classes on SQLite storage whose fetch
+# enforces"): four Durable Object classes on SQLite storage whose fetch
 # handlers run named checks against a DurableObjectStore, run in workerd
 # under Miniflare by scripts/workers-check.mjs. Written as
 # skills/gotoes/SKILL.md tells an application to write one, so the checks

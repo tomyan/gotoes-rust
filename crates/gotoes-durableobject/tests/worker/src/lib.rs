@@ -1,4 +1,4 @@
-//! The test Worker of the workers stage: three Durable Object classes on
+//! The test Worker of the workers stage: four Durable Object classes on
 //! `SQLite` storage, each opening a
 //! [`DurableObjectStore`](gotoes_durableobject::DurableObjectStore) in its
 //! constructor and keeping it, as `skills/gotoes/SKILL.md` ("Cloudflare

@@ -27,12 +27,13 @@ impl AlarmStorage for ObjectStorage {
 }
 
 /// The alarm time `millis` as `set_alarm` takes it: a JavaScript `Date`.
-/// Every time the store sets is within the years 1 to 9999, whose
-/// milliseconds a JavaScript number holds exactly.
+/// Every time the store sets is within [`super::EARLIEST`] and
+/// [`super::LATEST`] ([`super::settable`]), whose milliseconds a
+/// JavaScript number holds exactly.
 fn scheduled(millis: i64) -> ScheduledTime {
     #[expect(
         clippy::cast_precision_loss,
-        reason = "the alarm times are within ±2^53 milliseconds, held exactly"
+        reason = "the alarm times are within 1 to 2^53 milliseconds, held exactly"
     )]
     let millis = millis as f64;
     ScheduledTime::new(Date::new(&JsValue::from_f64(millis)))

@@ -1,4 +1,4 @@
-//! The three Durable Object classes of `wrangler.toml`. The module is
+//! The four Durable Object classes of `wrangler.toml`. The module is
 //! private: workerd reaches the classes through the exports
 //! `#[durable_object]` makes, not through Rust paths.
 
@@ -61,6 +61,28 @@ pub struct NearCap {
 impl DurableObject for NearCap {
     fn new(state: State, _env: Env) -> Self {
         let store = seeded(&state, NEAR_CAP_SEED);
+        Self { state, store }
+    }
+
+    async fn fetch(&self, request: Request) -> Result<Response> {
+        checks::answer(&self.state, &self.store, &request).await
+    }
+}
+
+/// A delivery whose class has no `alarm()` handler (`#[durable_object(fetch)]`
+/// binds only the fetch handler), so that workerd refuses every `setAlarm`
+/// on its storage: the only way found to make the storage refuse the
+/// store's alarm once the store keeps every alarm time within workerd's
+/// limits (founder decision 116).
+#[durable_object(fetch)]
+pub struct Unalarmed {
+    state: State,
+    store: std::result::Result<DurableObjectStore, OpenError>,
+}
+
+impl DurableObject for Unalarmed {
+    fn new(state: State, _env: Env) -> Self {
+        let store = DurableObjectStore::open(state.storage());
         Self { state, store }
     }
 
