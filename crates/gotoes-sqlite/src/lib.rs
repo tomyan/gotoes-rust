@@ -100,6 +100,11 @@ mod connection;
 #[cfg(test)]
 mod counter_tests;
 mod erasure;
+// Go's `erasure_overdue` rule and its detail's text, kept in the
+// PostgreSQL store and shared with this store's health (factoring
+// finding 192).
+#[path = "../../gotoes-postgres/src/erasure_overdue.rs"]
+mod erasure_overdue;
 mod error;
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/filter_contract_tests.rs"]

@@ -9,7 +9,8 @@ use std::time::Duration;
 use gotoes::{Clock, HealthState};
 use gotoes_testkit::ManualClock;
 
-use super::super::{ERASURE_OVERDUE_ALERT, ErasureReport, alerting};
+use super::super::ErasureReport;
+use crate::erasure_overdue::{ERASURE_OVERDUE_ALERT, alerting};
 
 const HOUR: Duration = Duration::from_hours(1);
 

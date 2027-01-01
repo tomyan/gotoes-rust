@@ -181,6 +181,15 @@ pub(crate) const fn go_age(measured: Option<ErasureOverdue>) -> Duration {
     }
 }
 
+/// What a failed erasure run measured, as Go's rule and detail take it
+/// (`crate::erasure_overdue`): this run's age, `None` when the measure
+/// failed (zero when no row is due), and the previous failed run's age,
+/// zero when there was none or it measured none.
+pub(crate) fn go_ages(report: ErasureReport) -> (Option<Duration>, Duration) {
+    let overdue = (report.overdue != ErasureOverdue::Unknown).then(|| go_age(Some(report.overdue)));
+    (overdue, go_age(report.previous))
+}
+
 /// The step that failed: one of the shared reader's, or a run of the
 /// store's erasure, which carries what the run measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

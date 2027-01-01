@@ -55,30 +55,9 @@ pub(crate) fn format_utc(time: OffsetDateTime) -> Result<String, YearOutOfRange>
     ))
 }
 
-/// `time` as Go's `time.RFC3339` layout writes it: to the second, with
-/// `Z` for UTC and the offset otherwise.
-pub(crate) fn format_rfc3339(time: OffsetDateTime) -> String {
-    let offset = time.offset();
-    let zone = if offset.is_utc() {
-        "Z".to_owned()
-    } else {
-        let sign = if offset.is_negative() { '-' } else { '+' };
-        format!(
-            "{sign}{:02}:{:02}",
-            offset.whole_hours().unsigned_abs(),
-            offset.minutes_past_hour().unsigned_abs()
-        )
-    };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone}",
-        time.year(),
-        u8::from(time.month()),
-        time.day(),
-        time.hour(),
-        time.minute(),
-        time.second(),
-    )
-}
+// `time.RFC3339`'s layout is written in the file this store shares with
+// the `SQLite` store's health (factoring finding 192).
+pub(crate) use crate::erasure_overdue::format_rfc3339;
 
 /// Parses an RFC 3339 time as Go's `time.Time` decodes one from JSON.
 /// `None` when `text` is not one. Four kinds of string that Go accepts

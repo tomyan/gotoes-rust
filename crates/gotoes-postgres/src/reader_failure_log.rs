@@ -9,8 +9,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::reader_failure::go_age;
-use crate::{ErasureOverdue, LogLevel, Next, ReaderFailure, ReaderStep};
+use crate::erasure_overdue::alerting;
+use crate::reader_failure::go_ages;
+use crate::{LogLevel, Next, ReaderFailure, ReaderStep};
 
 /// How long a problem lasts before the default handler logs its attempts
 /// at Error and not Warn: five minutes. Go's `readerErrorEscalation`
@@ -18,13 +19,6 @@ use crate::{ErasureOverdue, LogLevel, Next, ReaderFailure, ReaderStep};
 /// measured: past the first seven retries (about two minutes) and longer
 /// than a database restart or a replica's failover usually takes.
 pub(crate) const READER_ERROR_ESCALATION: Duration = Duration::from_mins(5);
-
-/// How long the oldest row due for erasure may have been due before the
-/// default handler logs a failed run at Error and not Warn: one hour. Go's
-/// `erasureOverdueAlert` (`postgresstore/shared_reader_erasure.go`, founder
-/// decision 2026-10-14), which says it was chosen, not measured: sixty runs
-/// of the erasure loop.
-pub(crate) const ERASURE_OVERDUE_ALERT: Duration = Duration::from_hours(1);
 
 /// The message of the record for an unrecoverable failure.
 pub(crate) const READER_STOPPED_MESSAGE: &str =
@@ -42,7 +36,8 @@ pub(crate) fn problem_escalated(since: Instant, at: Instant) -> bool {
 
 /// Says whether a failed erasure run is one the default handler logs at
 /// Error: this run and the previous failed run each measured the oldest
-/// row due for erasure as due longer than [`ERASURE_OVERDUE_ALERT`], or,
+/// row due for erasure as due longer than
+/// [`ERASURE_OVERDUE_ALERT`](crate::erasure_overdue::ERASURE_OVERDUE_ALERT), or,
 /// when this run could not measure it, the runs have been failing longer
 /// than that. False for every other step, which has no measurement, as Go's
 /// zero values give. Go's `erasureOverdueAlerting`.
@@ -50,11 +45,8 @@ pub(crate) fn erasure_overdue_alerting(failure: &ReaderFailure) -> bool {
     let ReaderStep::Erase(report) = failure.step else {
         return false;
     };
-    if report.overdue == ErasureOverdue::Unknown {
-        return failure.age() > ERASURE_OVERDUE_ALERT;
-    }
-    go_age(Some(report.overdue)) > ERASURE_OVERDUE_ALERT
-        && go_age(report.previous) > ERASURE_OVERDUE_ALERT
+    let (overdue, previous) = go_ages(report);
+    alerting(overdue, previous, failure.age())
 }
 
 /// The level the default handler logs `failure` at: an unrecoverable

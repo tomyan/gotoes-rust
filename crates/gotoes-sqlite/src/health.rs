@@ -16,16 +16,10 @@ use time::macros::datetime;
 
 use crate::Error;
 use crate::common::sql;
+use crate::erasure_overdue::{alerting, detail};
 
 #[cfg(test)]
 mod tests;
-mod text;
-
-/// How long the oldest event due for erasure may have been due, at this
-/// failed run and the one before it, before `erasure_overdue` is set: one
-/// hour. Go's `erasureOverdueAlert`, which it says was chosen, not
-/// measured: sixty runs of the loop (founder decision 2026-10-14).
-const ERASURE_OVERDUE_ALERT: Duration = Duration::from_hours(1);
 
 /// The erasure runs' report: the problem of the failed runs since the last
 /// run that succeeded, the `erasure_overdue` condition, and when the
@@ -93,7 +87,7 @@ impl ErasureReport {
             self.condition.is_some(),
         ) {
             (true, false) => {
-                let detail = text::erasure_overdue(overdue, previous, since);
+                let detail = detail(overdue, previous, since);
                 self.condition = Some(HealthReason::new(
                     HealthCondition::ErasureOverdue,
                     since,
@@ -130,18 +124,6 @@ impl ErasureReport {
         if self.condition.take().is_some() {
             self.state_since = now;
         }
-    }
-}
-
-/// Whether a failed run sets `erasure_overdue`: when it measured an age,
-/// that age and the one the failed run before it in the problem measured
-/// (`previous`, zero when there was none or it measured none) are both
-/// over [`ERASURE_OVERDUE_ALERT`]; when it measured none, the problem has
-/// `lasted` over it. Go: `erasureOverdueAlerting`.
-fn alerting(overdue: Option<Duration>, previous: Duration, lasted: Duration) -> bool {
-    match overdue {
-        Some(age) => age > ERASURE_OVERDUE_ALERT && previous > ERASURE_OVERDUE_ALERT,
-        None => lasted > ERASURE_OVERDUE_ALERT,
     }
 }
 

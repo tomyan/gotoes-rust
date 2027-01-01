@@ -23,7 +23,6 @@ use crate::fixture_tests::{Blocking, quote};
 use crate::{Error, OpenOptions, SqliteStore};
 
 mod rule_tests;
-mod text_tests;
 
 /// Go's zero time, the health's `since` before its state changes.
 const ZERO_TIME: OffsetDateTime = datetime!(0001-01-01 00:00 UTC);

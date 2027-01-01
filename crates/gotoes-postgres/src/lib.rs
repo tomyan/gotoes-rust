@@ -36,6 +36,7 @@ mod default_owner;
 mod driver_error;
 mod endpoint;
 mod erasure;
+mod erasure_overdue;
 mod error;
 mod error_class;
 mod event_row;

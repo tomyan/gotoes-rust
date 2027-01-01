@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use gotoes::HealthCondition::{ErasureOverdue as Overdue, ReaderFailing, WritesRefused};
 
-use super::super::details::{erasure_overdue, go_seconds};
+use super::super::details::erasure_overdue;
 use super::super::evaluate::evaluate_health;
 use super::super::inputs::{ProblemKind, WriteSource};
 use super::{FIRST, at, conditions, failure, started_inputs};
-use crate::reader_failure_log::ERASURE_OVERDUE_ALERT;
+use crate::erasure_overdue::{ERASURE_OVERDUE_ALERT, go_seconds};
 use crate::{ErasureOverdue, ErasureReport, LogLevel, ReaderFailure, ReaderStep};
 
 const HOUR: Duration = Duration::from_hours(1);

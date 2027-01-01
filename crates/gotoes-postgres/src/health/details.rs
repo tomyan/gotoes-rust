@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use crate::go_time::format_rfc3339;
-use crate::reader_failure::go_age;
-use crate::{ErasureOverdue, ErasureReport, ReaderFailure, ReaderFailureCause, ReaderStep};
+use crate::erasure_overdue::detail;
+use crate::reader_failure::go_ages;
+use crate::{ReaderFailure, ReaderFailureCause, ReaderStep};
 
 /// A problem's detail: its first failure's step and SQLSTATE, or its
 /// error's text when it has none. Go: `describeFirstFailure`.
@@ -46,34 +46,8 @@ pub(crate) fn sqlstate_text(code: &str) -> String {
 /// `describeErasureOverdue`.
 pub(crate) fn erasure_overdue(failure: &ReaderFailure) -> String {
     let (overdue, previous) = match failure.step {
-        ReaderStep::Erase(ErasureReport {
-            overdue: ErasureOverdue::Unknown,
-            ..
-        }) => {
-            return format!(
-                "the oldest row due for erasure could not be measured, and erasure runs have failed since {}",
-                format_rfc3339(failure.since)
-            );
-        }
-        ReaderStep::Erase(report) => (report.overdue, report.previous),
-        _ => (ErasureOverdue::NotDue, None),
+        ReaderStep::Erase(report) => go_ages(report),
+        _ => (Some(Duration::ZERO), Duration::ZERO),
     };
-    format!(
-        "the oldest row due for erasure was overdue by {} at a failed run, and by {} at the failed run before it",
-        go_seconds(go_age(Some(overdue))),
-        go_seconds(go_age(previous)),
-    )
-}
-
-/// `duration` rounded to the second, halves away from zero, and written as
-/// Go writes a `time.Duration`: `0s`, `45s`, `1m5s`, `1h55m0s`. Go:
-/// `d.Round(time.Second).String()`.
-pub(crate) fn go_seconds(duration: Duration) -> String {
-    let seconds = duration.as_secs() + u64::from(duration.subsec_nanos() >= 500_000_000);
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    match (hours, minutes) {
-        (0, 0) => format!("{seconds}s"),
-        (0, _) => format!("{minutes}m{seconds}s"),
-        _ => format!("{hours}h{minutes}m{seconds}s"),
-    }
+    detail(overdue, previous, failure.since)
 }

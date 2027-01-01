@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use time::macros::datetime;
 
-use super::super::text::{erasure_overdue, format_rfc3339, go_seconds};
+use super::{detail as erasure_overdue, format_rfc3339, go_seconds};
 
 // Go: `d.Round(time.Second).String()`: halves away from zero, and the
 // larger units only when they are not zero.
