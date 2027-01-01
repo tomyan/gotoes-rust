@@ -25,7 +25,6 @@ futures-util = { version = "0.3", default-features = false }
 gotoes = { path = "../../../gotoes", version = "0.0.0" }
 gotoes-durableobject = { path = "../..", version = "0.0.0" }
 serde = { workspace = true }
-serde_json = { workspace = true }
 time = { workspace = true }
 # The lines skills/gotoes/SKILL.md gives an application.
 wasm-bindgen = "0.2"
