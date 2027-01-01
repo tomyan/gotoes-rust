@@ -56,6 +56,23 @@ fn given_a_future_that_is_pending_once_then_it_panics_and_does_not_poll_again() 
     }));
 }
 
+// A future that wakes itself before it returns pending is still pending
+// at its first poll: `ready_now` panics and does not poll it again.
+#[test]
+#[should_panic(expected = "the future was pending at its first poll")]
+fn given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics() {
+    let mut polled = 0;
+    ready_now(std::future::poll_fn(move |cx| {
+        polled += 1;
+        if polled == 1 {
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        } else {
+            std::task::Poll::Ready(())
+        }
+    }));
+}
+
 // nextest runs each test in a process of its own, so the panic hook this
 // test sets is seen by no other test.
 #[test]

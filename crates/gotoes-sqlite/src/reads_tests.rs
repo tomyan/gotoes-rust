@@ -1,9 +1,9 @@
 //! The store's reads in SQL (slice SQ2): what each condition selects at
 //! its edges, that the rows of several filters are merged with each event
 //! once, and that metadata the store kept in columns reads back through
-//! the store as appended. Not in Go, whose
-//! memory store filters in memory; the rules are `gotoes::query_rules`'s,
-//! and `MAPPING.md` Area Q states the reads.
+//! the store as appended. Not in Go, whose memory store filters in
+//! memory; the rules are `gotoes::query_rules`'s, and `MAPPING.md` Area Q
+//! states the reads.
 
 use std::num::NonZeroU32;
 
