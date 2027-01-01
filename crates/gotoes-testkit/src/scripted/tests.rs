@@ -2,7 +2,6 @@
 //! function, its answers and their defaults. Go has no such stream; each
 //! case is new.
 
-use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +15,7 @@ use serde_json::value::RawValue;
 use time::macros::datetime;
 
 use super::ScriptedStream;
-use crate::seq;
+use crate::{ready_now, seq};
 
 /// A carrier's quote stored at `value`.
 fn quote(value: i64) -> StreamEvent {
@@ -46,15 +45,6 @@ fn poll(stream: &mut ScriptedStream<String>) -> Poll<Option<Result<i64, String>>
     Pin::new(stream)
         .poll_next(&mut context)
         .map(|item| item.map(|item| item.map(|event| event.event.metadata.seq.get())))
-}
-
-/// The output of `future`, which must be ready at its first poll.
-fn now<T>(future: impl Future<Output = T>) -> T {
-    let mut context = Context::from_waker(Waker::noop());
-    match std::pin::pin!(future).poll(&mut context) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("the answer was not ready"),
-    }
 }
 
 #[test]
@@ -105,9 +95,9 @@ fn given_no_answers_then_each_is_none_at_every_call() {
     let mut stream = ScriptedStream::<String>::new([]);
 
     for _ in 0..2 {
-        assert_eq!(now(stream.start_after()), Ok(None));
-        assert_eq!(now(stream.window()), Ok(None));
-        assert_eq!(now(stream.start_time()), Ok(None));
+        assert_eq!(ready_now(stream.start_after()), Ok(None));
+        assert_eq!(ready_now(stream.window()), Ok(None));
+        assert_eq!(ready_now(stream.start_time()), Ok(None));
     }
 }
 
@@ -129,9 +119,9 @@ fn given_answers_then_each_is_given_at_every_call_and_a_second_replaces_the_firs
         .with_start_time(Err("no time".to_owned()));
 
     for _ in 0..2 {
-        assert_eq!(now(stream.start_after()), Ok(Some(seq(3))));
-        assert_eq!(now(stream.window()), Ok(Some(window)));
-        assert_eq!(now(stream.start_time()), Err("no time".to_owned()));
+        assert_eq!(ready_now(stream.start_after()), Ok(Some(seq(3))));
+        assert_eq!(ready_now(stream.window()), Ok(Some(window)));
+        assert_eq!(ready_now(stream.start_time()), Err("no time".to_owned()));
     }
 }
 
