@@ -1,0 +1,31 @@
+# The test Worker of the workers stage (FACTORY.md, "What each stage
+# enforces"): a Durable Object on SQLite storage whose fetch handler runs
+# named checks against a DurableObjectStore, run in workerd under Miniflare
+# by scripts/workers-check. Written as skills/gotoes/SKILL.md tells an
+# application to write one, so the checks also check the skill. Not
+# published, and nothing of it reaches an application.
+[package]
+name = "gotoes-durableobject-worker"
+version = "0.0.0"
+description = "The test Worker that runs the Durable Object store's checks in workerd."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false }
+gotoes = { path = "../../../gotoes", version = "0.0.0" }
+gotoes-durableobject = { path = "../..", version = "0.0.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+# The lines skills/gotoes/SKILL.md gives an application.
+wasm-bindgen = "0.2"
+worker = "=0.10.0"

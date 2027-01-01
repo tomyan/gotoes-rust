@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# The test Worker of the workers stage is a member too, so that the
+# workspace's lints, lock file and dependency check cover it.
+members = ["crates/*", "crates/gotoes-durableobject/tests/worker"]
 
 [workspace.package]
 edition = "2024"

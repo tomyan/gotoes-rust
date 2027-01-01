@@ -1,0 +1,21 @@
+# The test Worker's configuration, for `wrangler dev` in local mode only
+# (scripts/workers-check): it is never deployed.
+name = "gotoes-durableobject-worker"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "DELIVERY"
+class_name = "Delivery"
+
+[[durable_objects.bindings]]
+name = "FORK"
+class_name = "Fork"
+
+[[durable_objects.bindings]]
+name = "NEAR_CAP"
+class_name = "NearCap"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Delivery", "Fork", "NearCap"]

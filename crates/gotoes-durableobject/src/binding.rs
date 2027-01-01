@@ -17,6 +17,7 @@ use worker::send::SendWrapper;
 use worker::wasm_bindgen::JsValue;
 use worker::{SqlStorage, SqlStorageValue, Storage};
 
+use crate::common::database::Unreadable;
 use crate::common::{Database, Row, Value};
 use crate::{Error, SEQ_LIMIT};
 
@@ -54,11 +55,7 @@ impl Sql {
         cursor
             .raw()
             .map(|row| {
-                let cells = row
-                    .map_err(storage)?
-                    .into_iter()
-                    .map(|value| read(value).map(Ok))
-                    .collect::<Result<_, _>>()?;
+                let cells = row.map_err(storage)?.into_iter().map(read).collect();
                 Ok(Row::new(cells, Arc::clone(&names)))
             })
             .collect()
@@ -116,19 +113,25 @@ const fn exact(integer: i64) -> f64 {
 
 /// A column as the storage gives it, as the store reads it. workers-rs
 /// gives a number that is a whole number within ±[`SEQ_LIMIT`] as an
-/// integer; any other number, a boolean or a blob, none of which the store
-/// writes, is refused.
-pub(crate) fn read(value: SqlStorageValue) -> Result<Value, Error> {
-    match value {
-        SqlStorageValue::Null => Ok(Value::Null),
-        SqlStorageValue::Integer(integer) => Ok(Value::Integer(integer)),
-        SqlStorageValue::String(text) => Ok(Value::Text(text)),
-        other @ (SqlStorageValue::Float(_)
-        | SqlStorageValue::Boolean(_)
-        | SqlStorageValue::Blob(_)) => Err(storage(format!(
-            "the storage gave {other:?}, not an integer within ±{SEQ_LIMIT}, text or NULL"
-        ))),
-    }
+/// integer, and any other number as a float, which the store hands over as
+/// an unreadable `Real`; a blob is an unreadable `Blob`, and a boolean,
+/// which workerd's SQL does not give, an unreadable `Boolean`. None of
+/// them is one the store writes, and each is refused only when the store
+/// reads its column, naming the column, as rusqlite refuses it on the
+/// `SQLite` store (`TIDY.md`, "2026-12-31, slice DO2", items 13 and 14;
+/// the workers stage's `columns` check). An integer stored beyond
+/// ±[`SEQ_LIMIT`] therefore reads as a `Real`: JavaScript cannot give it
+/// exactly.
+pub(crate) fn read(value: SqlStorageValue) -> Result<Value, Unreadable> {
+    let kind = match value {
+        SqlStorageValue::Null => return Ok(Value::Null),
+        SqlStorageValue::Integer(integer) => return Ok(Value::Integer(integer)),
+        SqlStorageValue::String(text) => return Ok(Value::Text(text)),
+        SqlStorageValue::Float(_) => "Real",
+        SqlStorageValue::Blob(_) => "Blob",
+        SqlStorageValue::Boolean(_) => "Boolean",
+    };
+    Err(Unreadable { kind, utf8: None })
 }
 
 impl Database for Sql {
