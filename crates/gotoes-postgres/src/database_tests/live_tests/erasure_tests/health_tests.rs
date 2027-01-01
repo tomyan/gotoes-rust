@@ -165,27 +165,10 @@ async fn runs_until_ok(reporting: &Reporting, problem: &mut ErasureProblem) {
 /// past each back-off the reader reports meanwhile: the sessions `lift`
 /// ended can fail one of its reads.
 async fn ok_after_back_offs(reporting: &Reporting) {
-    let mut seen = 0;
-    let cleared = super::super::polled(|| {
-        let failures = reporting.failures.all();
-        if let Some(last) = failures.get(seen..).and_then(<[_]>::last)
-            && let crate::Next::RetryIn(delay) = last.next
-        {
-            reporting.clock.advance(delay);
-        }
-        seen = failures.len();
-        reporting
-            .store
-            .current_health()
-            .reasons
-            .is_empty()
-            .then_some(())
+    let cleared = super::super::after_back_offs(reporting, || {
+        reporting.store.current_health().reasons.is_empty()
     });
-    assert!(
-        cleared.await.is_some(),
-        "{:?}",
-        reporting.store.current_health()
-    );
+    assert!(cleared.await, "{:?}", reporting.store.current_health());
 }
 
 // Go: TestHealth_GivenAStoreWhoseConnectionIsReadOnlyAtStart_WhenAnErasureRunSucceedsLater_ThenWritesRefusedNoLongerNamesStart
