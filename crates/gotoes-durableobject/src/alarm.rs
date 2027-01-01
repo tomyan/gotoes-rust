@@ -13,6 +13,7 @@
 
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use gotoes::expired_erasure::{INTERVAL, MARGIN};
 use time::OffsetDateTime;
@@ -78,9 +79,7 @@ pub(crate) fn settable(at: i64) -> i64 {
 /// past the latest time `OffsetDateTime` holds: such an event is never
 /// erasable.
 pub(crate) fn alarm_at(expires: OffsetDateTime) -> Option<i64> {
-    let margin = i128::try_from(MARGIN.as_nanos()).ok()?;
-    let due = expires.unix_timestamp_nanos().checked_add(margin)?;
-    OffsetDateTime::from_unix_timestamp_nanos(due).ok()?;
+    let due = after(expires, MARGIN)?;
     i64::try_from(due.div_euclid(NANOS_PER_MILLI) + 1).ok()
 }
 
@@ -89,11 +88,19 @@ pub(crate) fn alarm_at(expires: OffsetDateTime) -> Option<i64> {
 /// stores' loop tries again at its next interval. `None` past the latest
 /// time `OffsetDateTime` holds.
 pub(crate) fn retry_at(now: OffsetDateTime) -> Option<i64> {
-    let interval = i128::try_from(INTERVAL.as_nanos()).ok()?;
-    let due = now.unix_timestamp_nanos().checked_add(interval)?;
-    OffsetDateTime::from_unix_timestamp_nanos(due).ok()?;
+    let due = after(now, INTERVAL)?;
     let millis = due.div_euclid(NANOS_PER_MILLI) + i128::from(due.rem_euclid(NANOS_PER_MILLI) != 0);
     i64::try_from(millis).ok()
+}
+
+/// The nanoseconds since 1970 of `wait` after `time`; `None` past the
+/// latest time `OffsetDateTime` holds. Each caller rounds them to a
+/// millisecond its own way.
+fn after(time: OffsetDateTime, wait: Duration) -> Option<i128> {
+    let wait = i128::try_from(wait.as_nanos()).ok()?;
+    let due = time.unix_timestamp_nanos().checked_add(wait)?;
+    OffsetDateTime::from_unix_timestamp_nanos(due).ok()?;
+    Some(due)
 }
 
 /// The time an alarm of `millis` names; `None` outside the times
