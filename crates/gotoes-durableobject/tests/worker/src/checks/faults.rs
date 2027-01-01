@@ -2,8 +2,8 @@
 //! second insert the storage refuses is rolled back whole, with the alarm
 //! already asked for before it ran; a `run_alarm` whose read fails sets
 //! the alarm one `INTERVAL` on; an append whose alarm the storage refuses
-//! (on an object with no `alarm()` handler) is refused and stores nothing; tables the store did not write are
-//! refused at open.
+//! (on an object with no `alarm()` handler) is refused and stores
+//! nothing; tables the store did not write are refused at open.
 
 use std::time::Duration;
 

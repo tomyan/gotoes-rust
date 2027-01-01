@@ -3,8 +3,8 @@
 //! and states, and the sequence a duplicate carries. Go:
 //! `TestStore_WaitForSequence`, `TestLiveStream_GetChannel`,
 //! `TestLiveStream_GetChannelWithOptions`, `TestHistoricalStream_GetChannel`
-//! (`memorystore/store_extended_test.go`). The cases of Go's contract suites run from `tests/contracts.rs`,
-//! through `gotoes-testkit`.
+//! (`memorystore/store_extended_test.go`). The cases of Go's contract
+//! suites run from `tests/contracts.rs`, through `gotoes-testkit`.
 
 use std::convert::Infallible;
 use std::task::Poll;

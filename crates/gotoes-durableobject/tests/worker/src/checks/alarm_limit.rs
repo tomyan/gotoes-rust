@@ -2,9 +2,9 @@
 //! them (founder decision 116; `MAPPING.md`, Area O, the `run_alarm` row):
 //! workerd takes 1 to [`LATEST`] milliseconds since 1970; an append whose
 //! expiry is after the latest is stored, with the alarm at the latest, and
-//! one whose alarm is before the earliest is stored too; a
-//! run at the latest time erases only what is due and sets the alarm there
-//! again, or at the next due time when that is earlier.
+//! one whose alarm is before the earliest is stored too; a run at the
+//! latest time erases only what is due and sets the alarm there again, or
+//! at the next due time when that is earlier.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
