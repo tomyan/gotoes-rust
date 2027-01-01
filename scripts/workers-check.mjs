@@ -50,6 +50,9 @@ const ALARM_DEADLINE_MS = 15_000;
 // `wrangler dev` and workerd stopped within a second of SIGTERM (slice
 // DO3); after ten seconds the process group is killed.
 const STOP_DEADLINE_MS = 10_000;
+// A tool's `--version` answered in under a second (wrangler, the slowest,
+// starts Node; slice DO3); thirty seconds leaves room for a loaded machine.
+const VERSION_DEADLINE_MS = 30_000;
 // How often a wait polls.
 const POLL_MS = 200;
 
@@ -128,7 +131,7 @@ function fail(what) {
 
 // Fails hard when `command --version` does not print `expected`.
 function requireTool(command, args, expected, install) {
-  const run = spawnSync(command, args, { encoding: "utf8" });
+  const run = spawnSync(command, args, { encoding: "utf8", timeout: VERSION_DEADLINE_MS, killSignal: "SIGKILL" });
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
   if (run.error || run.status !== 0 || !output.includes(expected)) {
     throw new Error(`${command} ${expected} is needed: ${install} (${run.error?.message ?? output.trim()})`);
