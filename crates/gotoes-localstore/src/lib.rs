@@ -4,9 +4,9 @@
 //! This crate is for the stores' implementations, not for code that uses a
 //! store: `gotoes-memorystore`, `gotoes-sqlite` and the Durable Object
 //! store, `gotoes-durableobject`, use it; no other crate is to depend on
-//! it. In Go these are
-//! private parts of `memorystore` and of `internal/store`; `MAPPING.md` at
-//! the repository root, Area L, lists each Go item and its form here.
+//! it. In Go these are private parts of `memorystore` and of
+//! `internal/store`; `MAPPING.md` at the repository root, Area L, lists
+//! each Go item and its form here.
 //!
 //! It holds the live streams' registrations and their wake-up
 //! ([`Subscribers`], [`Subscription`]), the stream a query gives and its
