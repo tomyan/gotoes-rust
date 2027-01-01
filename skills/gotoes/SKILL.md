@@ -531,8 +531,9 @@ batches with their retries, reads by sequence, queries with each `Start`,
 the filters, `to_seq` and `limit`, live streams, reopening the store after
 workerd restarts on the same storage, `seeded_after`, the 8 MB limit, the
 sequence cap, the alarm (set by an append, moved only earlier, kept when your
-own is earlier, and `run_alarm` inside `alarm()`), erasure, and
-`WorkersClock`. Miniflare accepts rows larger than the production limit, so a
+own is earlier, `run_alarm` inside `alarm()`, and the retry alarm after a
+failed run), erasure, a batch the storage refuses part way through (nothing
+of it stored), and `WorkersClock`. Miniflare accepts rows larger than the production limit, so a
 local test shows the store's own `EVENT_SIZE_LIMIT` but not Cloudflare's.
 
 ## Testing an application
