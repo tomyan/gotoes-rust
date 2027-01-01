@@ -12,7 +12,7 @@ use super::super::details::erasure_overdue;
 use super::super::evaluate::evaluate_health;
 use super::super::inputs::{ProblemKind, WriteSource};
 use super::{FIRST, at, conditions, failure, started_inputs};
-use crate::erasure_overdue::{ERASURE_OVERDUE_ALERT, go_seconds};
+use crate::erasure_overdue::ERASURE_OVERDUE_ALERT;
 use crate::{ErasureOverdue, ErasureReport, LogLevel, ReaderFailure, ReaderStep};
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -191,25 +191,6 @@ fn given_an_unknown_age_then_the_detail_names_since_when_runs_have_failed() {
         erasure_overdue(&failed),
         "the oldest row due for erasure could not be measured, and erasure runs have failed since 2026-10-16T12:00:00Z"
     );
-}
-
-// Go: `d.Round(time.Second).String()`: halves away from zero, and the
-// larger units only when they are not zero.
-#[test]
-fn given_durations_then_they_are_written_as_go_writes_them_rounded_to_the_second() {
-    let cases = [
-        (Duration::ZERO, "0s"),
-        (Duration::from_millis(499), "0s"),
-        (Duration::from_millis(500), "1s"),
-        (Duration::from_secs(45), "45s"),
-        (Duration::from_secs(65), "1m5s"),
-        (Duration::from_millis(3_599_600), "1h0m0s"),
-        (Duration::from_mins(115), "1h55m0s"),
-        (Duration::from_hours(26) + Duration::from_secs(7), "26h0m7s"),
-    ];
-    for (duration, text) in cases {
-        assert_eq!(go_seconds(duration), text, "{duration:?}");
-    }
 }
 
 // Go: describeErasureOverdue writes this run's age, then the run's before
