@@ -11,14 +11,15 @@ use gotoes::{
     Clock, ErasureConfig, EventParams, EventStore, HealthReporter, HealthState, Seq, Start,
     StoreError, StoreErrorKind,
 };
+use gotoes_testkit::ready_now;
 use time::macros::datetime;
 
-use gotoes::expired_erasure::INTERVAL as EXPIRED_ERASURE_INTERVAL;
+use gotoes::expired_erasure;
 
-use crate::fixture_tests::{
-    Now, live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
-};
 use crate::fixture_tests::{STORE_PREFIX, Store, subscriber_count};
+use crate::fixture_tests::{
+    live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
+};
 use crate::{Error, StartError};
 use gotoes_testkit::ManualClock;
 
@@ -72,16 +73,16 @@ fn append_expiring<C: Clock + 'static>(
     id: &str,
     expires_at: time::OffsetDateTime,
 ) -> Seq {
-    store
-        .add_event(
+    ready_now(
+        store.add_event(
             EventParams::new("fact", id, quote_received("acme", id))
                 .with_owner("o")
                 .with_namespace("n")
                 .with_id(id)
                 .with_erasure(ErasureConfig::at(expires_at)),
-        )
-        .now()
-        .expect("appended")
+        ),
+    )
+    .expect("appended")
 }
 
 /// Lets the erasure loop's task run on the current-thread runtime.
@@ -102,14 +103,14 @@ async fn given_an_event_expired_past_the_margin_when_a_minute_passes_after_start
     store.start().expect("started");
     let_the_loop_run().await;
 
-    clock.advance(EXPIRED_ERASURE_INTERVAL.saturating_sub(Duration::from_nanos(1)));
+    clock.advance(expired_erasure::INTERVAL.saturating_sub(Duration::from_nanos(1)));
     let_the_loop_run().await;
     assert_eq!(stored_ids(&store), ["expired"], "removed before a minute");
 
     clock.advance(Duration::from_nanos(1));
     let_the_loop_run().await;
     assert!(stored_ids(&store).is_empty(), "not removed at the minute");
-    assert_eq!(clock.requested_sleeps()[0], EXPIRED_ERASURE_INTERVAL);
+    assert_eq!(clock.requested_sleeps()[0], expired_erasure::INTERVAL);
     store.close();
 }
 
@@ -123,14 +124,14 @@ async fn given_a_started_store_when_minutes_pass_then_each_minute_removes_what_h
     append_expiring(&store, "second", clock.now() - Duration::from_mins(4));
     let_the_loop_run().await;
 
-    clock.advance(EXPIRED_ERASURE_INTERVAL);
+    clock.advance(expired_erasure::INTERVAL);
     let_the_loop_run().await;
     assert_eq!(
         stored_ids(&store),
         ["second"],
         "within the margin at the first run"
     );
-    clock.advance(EXPIRED_ERASURE_INTERVAL);
+    clock.advance(expired_erasure::INTERVAL);
     let_the_loop_run().await;
 
     assert!(stored_ids(&store).is_empty(), "the second run removes it");
@@ -147,7 +148,7 @@ async fn given_a_store_closed_straight_after_start_when_a_minute_passes_then_not
     let_the_loop_run().await;
 
     store.close();
-    clock.advance(EXPIRED_ERASURE_INTERVAL * 2);
+    clock.advance(expired_erasure::INTERVAL * 2);
     let_the_loop_run().await;
 
     assert_eq!(stored_ids(&store), ["expired"]);
@@ -181,12 +182,12 @@ async fn given_the_first_run_wakes_half_a_minute_late_then_the_next_wait_ends_at
     store.start().expect("started");
     let_the_loop_run().await;
 
-    clock.advance(EXPIRED_ERASURE_INTERVAL + EXPIRED_ERASURE_INTERVAL / 2);
+    clock.advance(expired_erasure::INTERVAL + expired_erasure::INTERVAL / 2);
     let_the_loop_run().await;
 
     assert_eq!(
         clock.requested_sleeps(),
-        [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL / 2]
+        [expired_erasure::INTERVAL, expired_erasure::INTERVAL / 2]
     );
     store.close();
 }
@@ -224,12 +225,12 @@ async fn given_a_clock_behind_the_system_s_when_the_first_run_ends_then_the_next
     store.start().expect("started");
     let_the_loop_run().await;
 
-    clock.advance(EXPIRED_ERASURE_INTERVAL);
+    clock.advance(expired_erasure::INTERVAL);
     let_the_loop_run().await;
 
     assert_eq!(
         clock.requested_sleeps(),
-        [EXPIRED_ERASURE_INTERVAL, EXPIRED_ERASURE_INTERVAL]
+        [expired_erasure::INTERVAL, expired_erasure::INTERVAL]
     );
     store.close();
 }

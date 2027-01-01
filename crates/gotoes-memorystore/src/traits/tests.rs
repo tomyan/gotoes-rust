@@ -16,11 +16,12 @@ use gotoes::{
     BackoffOptions, ConsistentSnapshotStore, Delivery, ErrorBackoff, EventStore, Filter,
     QueryOptions, SnapshotError, Start, StoreError, StoreErrorKind, SystemClock,
 };
+use gotoes_testkit::ready_now;
 
 use crate::Error;
 use crate::fixture_tests::Store;
 use crate::fixture_tests::{
-    Blocking, DEADLINE, Now, ids, live_from, next, ordering, quote, ready, seq, started,
+    Blocking, DEADLINE, ids, live_from, next, ordering, quote, ready, seq, started,
 };
 
 // Go: TestStore_WaitForSequence. Its wait cancelled by a context has no Rust form: the memory
@@ -69,9 +70,8 @@ async fn given_the_only_event_erased_when_its_sequence_is_waited_for_then_it_is_
 /// `ErrorBackoff` here.
 fn channel(store: &Store, delivery: Delivery) -> ErrorBackoff<crate::QueryStream, SystemClock> {
     let options = QueryOptions::default().with_delivery(delivery);
-    let stream = store
-        .query_events(vec![Filter::default().with_namespace("quotes")], options)
-        .now();
+    let stream =
+        ready_now(store.query_events(vec![Filter::default().with_namespace("quotes")], options));
     ErrorBackoff::new(stream, SystemClock, BackoffOptions::default())
 }
 
@@ -155,9 +155,7 @@ fn given_a_historical_read_then_it_ends_after_its_last_event_and_says_so() {
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
-    let mut stream = store
-        .query_events(Vec::new(), QueryOptions::default())
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), QueryOptions::default()));
     assert_eq!(stream.size_hint(), (1, Some(1)));
     assert_eq!(format!("{stream:?}"), "QueryStream { historical_left: 1 }");
 
@@ -171,9 +169,7 @@ fn given_a_historical_read_of_its_last_event_then_it_ends_and_says_so() {
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
-    let mut stream = store
-        .query_events(Vec::new(), QueryOptions::default())
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), QueryOptions::default()));
     assert!(matches!(ready(&mut stream), Poll::Ready(Some(Ok(_)))));
 
     let ends: Vec<bool> = (0..2)
@@ -284,13 +280,8 @@ fn store_on_its_own_clock() -> Store<gotoes_testkit::ManualClock> {
     let store = Store::with_clock(clock.clone());
     let expiring = |id: &str, at| ordering(id, "a").with_erasure(gotoes::ErasureConfig::at(at));
     let hour = Duration::from_hours(1);
-    store
-        .add_event(expiring("expired-here", clock.now() - hour))
-        .now()
-        .expect("appended");
-    store
-        .add_event(expiring("expired-on-the-system-only", clock.now() + hour))
-        .now()
+    ready_now(store.add_event(expiring("expired-here", clock.now() - hour))).expect("appended");
+    ready_now(store.add_event(expiring("expired-on-the-system-only", clock.now() + hour)))
         .expect("appended");
     store
 }

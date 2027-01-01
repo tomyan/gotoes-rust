@@ -10,7 +10,9 @@
 use std::time::Duration;
 
 use super::super::proxy_tests::Mode;
-use super::listener_deadline_tests::{ATTEMPT_DEADLINE, Listening, MIN_RECONNECT, listening_again};
+use super::listener_deadline_tests::{
+    ATTEMPT_DEADLINE, Listening, MIN_RECONNECT, connect_time_read, listening_again,
+};
 use super::polled;
 
 // No Go test: a connection that lasted longer than listenerMinReconnect is
@@ -29,11 +31,14 @@ async fn given_a_connection_that_lasted_11_s_when_it_is_lost_then_it_is_reconnec
 
 // No Go test: the interval is counted from the latest connect, here one
 // made after a failed attempt, not from the first connect or from before
-// the back-off.
+// the back-off. The clock moves on only once the reconnect has read its
+// connect time, which can come after the server shows the LISTEN
+// (factoring finding 174).
 #[tokio::test]
 async fn given_a_reconnect_after_a_failed_attempt_when_it_is_lost_4_s_later_then_the_next_reconnect_comes_6_s_later()
  {
     let listening = Listening::started().await;
+    let idle = listening.idle_sleeps().await;
     let accepted = listening.proxy.accepted();
     listening.proxy.set_mode(Mode::Refuse);
     let mark = listening.mark();
@@ -44,6 +49,7 @@ async fn given_a_reconnect_after_a_failed_attempt_when_it_is_lost_4_s_later_then
     listening.pass(mark, MIN_RECONNECT, 2).await;
     listening.accepted(accepted + 2).await;
     listening_again(&listening).await;
+    connect_time_read(&listening, idle).await;
     listening.clock.advance(Duration::from_secs(4));
 
     let mark = listening.mark();

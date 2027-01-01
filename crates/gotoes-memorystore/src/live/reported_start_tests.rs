@@ -9,9 +9,10 @@
 //! run of `assert_all_stores` runs (slice T21).
 
 use gotoes::{Delivery, EventParams, EventStore, Filter, QueryOptions, QueryStart, Seq, Start};
+use gotoes_testkit::ready_now;
 
 use crate::fixture_tests::Store;
-use crate::fixture_tests::{Now, live_from, next_ids, quote_received, started};
+use crate::fixture_tests::{live_from, next_ids, quote_received, started};
 use crate::{Error, QueryStream};
 
 fn seq(value: i64) -> Seq {
@@ -25,14 +26,14 @@ fn append(store: &Store, carrier: &str, ids: &[&str]) {
         let params = EventParams::new("delivery", carrier, quote_received(carrier, "12.50"))
             .with_namespace("quotes")
             .with_id(*id);
-        store.add_event(params).now().expect("appended");
+        ready_now(store.add_event(params)).expect("appended");
     }
 }
 
 /// The start `stream` reports, which the store gives the first time the
 /// future is polled.
 fn start_of(stream: &mut QueryStream) -> Result<Option<Seq>, Error> {
-    stream.start_after().now()
+    ready_now(stream.start_after())
 }
 
 /// A filter of the quotes from `carrier`.
@@ -104,7 +105,7 @@ async fn given_a_gap_left_by_an_erasure_then_a_stream_of_the_latest_n_reports_on
     append(&store, "acme", &["third"]);
     let scope =
         gotoes::EraseScope::new("default", "quotes", "delivery", "parcel_co").expect("a scope");
-    let erased = gotoes::EraserStore::erase_aggregate_events(&store, &scope).now();
+    let erased = ready_now(gotoes::EraserStore::erase_aggregate_events(&store, &scope));
     assert_eq!(erased, Ok(1));
     let mut stream = live_from(&store, Vec::new(), Start::LatestN(1.try_into().expect("1")));
     assert_eq!(start_of(&mut stream), Ok(Some(seq(2))));
@@ -135,20 +136,16 @@ async fn given_a_historical_read_then_it_reports_the_live_reads_start() {
             .with_start(start)
     };
     let latest = Start::LatestN(std::num::NonZeroU32::new(2).expect("not 0"));
-    let mut stream = store
-        .query_events(vec![carrier("acme")], historical(latest))
-        .now();
+    let mut stream = ready_now(store.query_events(vec![carrier("acme")], historical(latest)));
     assert_eq!(start_of(&mut stream), Ok(Some(seq(2))), "Go's cursor");
     assert_eq!(next_ids(&mut stream, 2).await, ["a2", "a3"]);
     assert_eq!(start_of(&mut stream), Ok(Some(seq(2))), "once ended");
-    let mut stream = store.query_events(Vec::new(), historical(Start::Now)).now();
+    let mut stream = ready_now(store.query_events(Vec::new(), historical(Start::Now)));
     assert_eq!(start_of(&mut stream), Ok(Some(seq(4))), "the highest");
     let after = Start::AfterSeq(seq(3));
-    let mut stream = store.query_events(Vec::new(), historical(after)).now();
+    let mut stream = ready_now(store.query_events(Vec::new(), historical(after)));
     assert_eq!(start_of(&mut stream), Ok(Some(seq(3))));
-    let mut stream = store
-        .query_events(Vec::new(), historical(Start::Beginning))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), historical(Start::Beginning)));
     assert_eq!(start_of(&mut stream), Ok(None));
 }
 
@@ -159,12 +156,14 @@ async fn given_a_snapshot_then_its_stream_gives_not_supported() {
     let store = started();
     append(&store, "acme", &["first"]);
     let refusals = std::sync::Mutex::new(Vec::new());
-    let built = gotoes::ConsistentSnapshotStore::append_event_from_snapshot(
+    let built = ready_now(gotoes::ConsistentSnapshotStore::append_event_from_snapshot(
         &store,
         Vec::new(),
         |mut stream: QueryStream| {
             let start = start_of(&mut stream).map(|_| ()).map_err(|e| e.to_string());
-            let window = stream.window().now().map(|_| ()).map_err(|e| e.to_string());
+            let window = ready_now(stream.window())
+                .map(|_| ())
+                .map_err(|e| e.to_string());
             refusals
                 .lock()
                 .expect("not poisoned")
@@ -172,8 +171,7 @@ async fn given_a_snapshot_then_its_stream_gives_not_supported() {
             let params = EventParams::new("delivery", "acme", quote_received("acme", "1.00"));
             std::future::ready(Ok::<_, Error>(params))
         },
-    )
-    .now();
+    ));
     assert!(built.is_ok(), "{built:?}");
     let text = "the start of a snapshot's stream is not supported".to_owned();
     assert_eq!(
@@ -192,7 +190,7 @@ async fn given_the_newest_event_erased_then_a_stream_reports_the_highest_sequenc
     append(&store, "parcel_co", &["erased"]);
     let scope =
         gotoes::EraseScope::new("default", "quotes", "delivery", "parcel_co").expect("a scope");
-    let erased = gotoes::EraserStore::erase_aggregate_events(&store, &scope).now();
+    let erased = ready_now(gotoes::EraserStore::erase_aggregate_events(&store, &scope));
     assert_eq!(erased, Ok(1));
     let historical = |start: Start| {
         QueryOptions::default()
@@ -202,9 +200,7 @@ async fn given_the_newest_event_erased_then_a_stream_reports_the_highest_sequenc
     let none_selected = || Start::LatestN(1.try_into().expect("1"));
     let mut now = live_from(&store, Vec::new(), Start::Now);
     let mut live = live_from(&store, vec![carrier("dpd")], none_selected());
-    let mut past = store
-        .query_events(vec![carrier("dpd")], historical(none_selected()))
-        .now();
+    let mut past = ready_now(store.query_events(vec![carrier("dpd")], historical(none_selected())));
     assert_eq!(start_of(&mut now), Ok(Some(seq(2))), "now");
     assert_eq!(start_of(&mut live), Ok(Some(seq(2))), "live latest");
     assert_eq!(start_of(&mut past), Ok(Some(seq(2))), "historical latest");

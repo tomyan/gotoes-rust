@@ -3,13 +3,11 @@
 //! the memory store's `QueryEvents`; the stores' own tests run the cases
 //! of Go's query and live tests on each store.
 
-use std::future::Future;
 use std::num::NonZeroU32;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
 
 use futures_core::{FusedStream, Stream};
 use gotoes::{Event, NotSupported, QueryOptions, QueryStart, Seq, Start, StartWindow};
+use gotoes_testkit::ready_now;
 
 use crate::fixture_tests::{
     Source, appended_at, ended, failure, live_stream, next_event, quote_at, ready, seq,
@@ -17,19 +15,6 @@ use crate::fixture_tests::{
 use crate::{Error, QueryStream, Started, Subscribers};
 
 type Stream_ = QueryStream<Source, String>;
-
-/// `future` polled once: the stream's `QueryStart` futures complete the
-/// first time they are polled.
-fn now<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("the stream's future waited"),
-    }
-}
 
 /// What `stream`'s three `QueryStart` calls answer.
 type Answers = (
@@ -40,9 +25,9 @@ type Answers = (
 
 fn answers(stream: &mut Stream_) -> Answers {
     (
-        now(stream.start_after()),
-        now(stream.window()),
-        now(stream.start_time()),
+        ready_now(stream.start_after()),
+        ready_now(stream.window()),
+        ready_now(stream.start_time()),
     )
 }
 

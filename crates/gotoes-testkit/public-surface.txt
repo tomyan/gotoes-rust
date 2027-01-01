@@ -147,6 +147,8 @@ src/forwarding.rs: impl<S: EventStore + fmt::Debug> fmt::Debug for ForwardingSto
 src/helpers.rs: #[must_use]
 src/helpers.rs: pub fn seq(value: i64) -> Seq {
 src/helpers.rs: pub fn assert_value_type<T: Clone + Debug + PartialEq + Eq + Send + Sync + 'static>() {}
+src/helpers.rs: #[track_caller]
+src/helpers.rs: pub fn ready_now<F: IntoFuture>(future: F) -> F::Output {
 src/lib.rs: pub use clock::{ManualClock, ManualSleep};
 src/lib.rs: pub use contract::{
 src/lib.rs: BEHIND_CONSUMER_BOUND_BYTES, assert_all_stores, assert_behind_consumer,
@@ -156,7 +158,7 @@ src/lib.rs: assert_time_erasure,
 src/lib.rs: };
 src/lib.rs: pub use factory::{Buffer, LifecycleFactory, NowStart, StoreFactory};
 src/lib.rs: pub use forwarding::{Call, ForwardedStream, ForwardingStore, Method};
-src/lib.rs: pub use helpers::{assert_value_type, seq};
+src/lib.rs: pub use helpers::{assert_value_type, ready_now, seq};
 src/lib.rs: pub use next_within::{NextWithin, next_within};
 src/lib.rs: pub use scripted::ScriptedStream;
 src/next_within.rs: #[track_caller]

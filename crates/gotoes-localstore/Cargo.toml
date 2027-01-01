@@ -1,7 +1,7 @@
 [package]
 name = "gotoes-localstore"
 version = "0.0.0"
-description = "Event sourcing: the shared machinery of the stores that hold their own events, for gotoes-memorystore and gotoes-sqlite."
+description = "Event sourcing: the shared machinery of the stores that hold their own events, for gotoes-memorystore, gotoes-sqlite and gotoes-durableobject."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

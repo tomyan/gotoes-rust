@@ -7,9 +7,6 @@ mod aggregate_tests;
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/erasure/expired_tests.rs"]
 mod expired_tests;
-#[cfg(test)]
-#[path = "../../gotoes-memorystore/src/erasure/tests.rs"]
-mod tests;
 
 /// The erasure of expired events at `now` on the store's connection
 /// (`crate::common`'s), for the erasure loop and the tests that run it

@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use gotoes::{EraserStore, EventStore, Filter, Start};
+use gotoes_testkit::ready_now;
 
 use crate::Error;
 use crate::fixture_tests::{
-    Now, QuoteReceived, live_from, next, next_seqs, quote_received, ready, scope, seqs, started,
+    QuoteReceived, live_from, next, next_seqs, quote_received, ready, scope, seqs, started,
 };
 use crate::fixture_tests::{Store, subscriber_count};
 
@@ -147,7 +148,7 @@ fn append_or_open(store: &Store, appends: bool, rounds: usize) {
         if appends {
             let params = gotoes::EventParams::new("test", "a-1", quote_received("acme", "1"))
                 .with_namespace("test");
-            store.add_event(params).now().expect("appended");
+            ready_now(store.add_event(params)).expect("appended");
         } else {
             let five = Start::LatestN(5.try_into().expect("not zero"));
             drop(live_from(store, test_namespace(), five));
