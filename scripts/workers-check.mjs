@@ -245,9 +245,22 @@ async function calls(base) {
   return byStage;
 }
 
-// Calls each of `listed` with `call`.
-async function each(base, listed, call) {
-  for (const { binding, object, name, query } of listed) await call(base, binding, object, name, query);
+// The stages whose calls `each` has made, so that main can fail hard on a
+// stage of STAGES it listed and did not run (TIDY.md, "2027-01-01, slice
+// T26", item 6; W3 of reviews/T26/adversary.md).
+const ran = new Set();
+
+// Calls each of the calls listed at `stage` with `call`, and records the
+// stage as run.
+async function each(base, listed, stage, call) {
+  for (const { binding, object, name, query } of listed.get(stage)) await call(base, binding, object, name, query);
+  ran.add(stage);
+}
+
+// Fails hard unless every stage of STAGES was run.
+function requireEveryStageRun() {
+  const missed = STAGES.filter((stage) => !ran.has(stage));
+  if (missed.length > 0) throw new Error(`the runner did not run the stage(s) ${missed.join(", ")}`);
 }
 
 async function main() {
@@ -274,10 +287,10 @@ async function main() {
     try {
       started = Date.now();
       listed = await calls(server.base);
-      await each(server.base, listed.get("arm"), check);
-      await each(server.base, listed.get("check"), check);
-      await each(server.base, listed.get("record"), record);
-      await each(server.base, listed.get("write"), check);
+      await each(server.base, listed, "arm", check);
+      await each(server.base, listed, "check", check);
+      await each(server.base, listed, "record", record);
+      await each(server.base, listed, "write", check);
       console.log(`   the checks took ${Date.now() - started} ms`);
     } finally {
       await stop(server);
@@ -286,13 +299,14 @@ async function main() {
     // persisted directory, and the same object read back.
     server = await start(persist);
     try {
-      await each(server.base, listed.get("reopen"), check);
+      await each(server.base, listed, "reopen", check);
     } finally {
       await stop(server);
     }
   } finally {
     rmSync(persist, { recursive: true, force: true });
   }
+  requireEveryStageRun();
 }
 
 try {
