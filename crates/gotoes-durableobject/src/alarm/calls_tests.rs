@@ -392,3 +392,26 @@ fn given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_n
     assert_eq!(poll(earlier.as_mut()), Poll::Ready(Ok(())));
     assert_eq!(fake.made(), [Called::Get, Called::Set(LATEST)]);
 }
+
+// The state holds the clamped time at the early end too, so once an ask
+// before the earliest time has set the alarm at `EARLIEST`, a later ask
+// sets nothing (`reviews/DO4/adversary.md`, round 2, A14: a clamp at the
+// storage call, with the clamped time recorded as the set's, left the
+// state holding the time asked for, and the next ask set the alarm again;
+// `TIDY.md`, "2027-01-01, slice DO4", item 6).
+#[test]
+fn given_the_alarm_set_at_the_earliest_time_then_a_later_ask_makes_no_call() {
+    let (alarm, fake) = alarm();
+    let mut first = pin!(alarm.ask(-300_000));
+    assert!(poll(first.as_mut()).is_pending());
+    fake.answer(0, Ok(None));
+    assert!(poll(first.as_mut()).is_pending());
+    fake.answer(1, Ok(None));
+    assert_eq!(poll(first.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(fake.made(), [Called::Get, Called::Set(EARLIEST)]);
+
+    let mut later = pin!(alarm.ask(5_000));
+
+    assert_eq!(poll(later.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(fake.made(), [Called::Get, Called::Set(EARLIEST)]);
+}
