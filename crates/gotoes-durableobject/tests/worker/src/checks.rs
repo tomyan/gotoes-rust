@@ -37,37 +37,210 @@ pub(crate) struct Call<'a> {
 /// A check's run.
 type Check = for<'a> fn(&'a Call<'a>) -> Pin<Box<dyn Future<Output = Outcome> + 'a>>;
 
-/// Every check, by name.
-const CHECKS: [(&str, Check); 24] = [
-    ("append", |call| Box::pin(append::append(call.store))),
-    ("duplicates", |call| {
+/// When, in a run of the workers stage, the runner calls a check: the
+/// stages in the order the runner takes them.
+#[derive(Debug, Clone, Copy)]
+enum Stage {
+    /// First: the alarm checks' objects are armed.
+    Arm,
+    /// Then each check once, on an object of its own.
+    Check,
+    /// Then the armed objects' records, read until their handlers have run.
+    Record,
+    /// Then what the reopen check stores, before workerd is stopped.
+    Write,
+    /// After workerd is started again on the same storage.
+    Reopen,
+}
+
+impl Stage {
+    /// The stage's name in the list the runner reads.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Arm => "arm",
+            Self::Check => "check",
+            Self::Record => "record",
+            Self::Write => "write",
+            Self::Reopen => "reopen",
+        }
+    }
+}
+
+/// One call of a check: at `stage`, on the object `object` of the class
+/// bound as `binding`, with `query` after the path.
+#[derive(Debug, Clone, Copy)]
+struct Run {
+    stage: Stage,
+    binding: &'static str,
+    object: &'static str,
+    query: &'static str,
+}
+
+/// How the runner calls a check.
+#[derive(Debug, Clone, Copy)]
+enum Calls {
+    /// Once at [`Stage::Check`], on an object of the class bound as the
+    /// binding given, named after the check.
+    Own(&'static str),
+    /// The calls listed.
+    Runs(&'static [Run]),
+    /// Only while the runner waits for workerd to answer.
+    Probe,
+}
+
+/// The objects the alarm checks arm, and the query each is armed with:
+/// `keep` stores an event expiring later too.
+const ARMED: [Run; 2] = [
+    Run {
+        stage: Stage::Arm,
+        binding: "DELIVERY",
+        object: "alarm-fire",
+        query: "",
+    },
+    Run {
+        stage: Stage::Arm,
+        binding: "DELIVERY",
+        object: "alarm-fire-keep",
+        query: "?keep",
+    },
+];
+
+/// The records of the objects in [`ARMED`].
+const RECORDS: [Run; 2] = [
+    Run {
+        stage: Stage::Record,
+        ..ARMED[0]
+    },
+    Run {
+        stage: Stage::Record,
+        query: "",
+        ..ARMED[1]
+    },
+];
+
+/// Every check, by name, with how the runner calls it. This table is the
+/// one list of the checks: the runner reads it from the check `list`.
+const CHECKS: [(&str, Calls, Check); 24] = [
+    ("append", Calls::Own("DELIVERY"), |call| {
+        Box::pin(append::append(call.store))
+    }),
+    ("duplicates", Calls::Own("DELIVERY"), |call| {
         Box::pin(append::duplicates(call.store))
     }),
-    ("erase", |call| Box::pin(append::erase(call.store))),
-    ("snapshot", |call| Box::pin(append::snapshot(call.store))),
-    ("queries", |call| Box::pin(queries::starts(call.store))),
-    ("filters", |call| Box::pin(queries::filters(call.store))),
-    ("live", |call| Box::pin(live::live(call.store))),
-    ("reopen-write", |call| Box::pin(reopen::write(call))),
-    ("reopen-read", |call| Box::pin(reopen::read_back(call))),
-    ("seed", |call| Box::pin(seed::seeded(call))),
-    ("size", |call| Box::pin(limits::size(call))),
-    ("cap", |call| Box::pin(limits::cap(call.store))),
-    ("integers", |call| Box::pin(limits::integers(call))),
-    ("alarm-set", |call| Box::pin(alarm::set(call))),
-    ("alarm-own", |call| Box::pin(alarm::own(call))),
-    ("alarm-arm", |call| Box::pin(alarm::arm(call))),
-    ("alarm-record", |call| Box::pin(alarm::record(call.state))),
-    ("columns", |call| Box::pin(columns::wrong_types(call))),
-    ("rollback", |call| Box::pin(faults::rollback(call))),
-    ("retry", |call| Box::pin(faults::retry(call))),
-    ("rows", |call| Box::pin(columns::not_written(call))),
-    ("clock", |_| Box::pin(clock::workers())),
-    ("system-clock", |_| Box::pin(async { clock::system() })),
-    ("nothing", |_| {
+    ("erase", Calls::Own("DELIVERY"), |call| {
+        Box::pin(append::erase(call.store))
+    }),
+    ("snapshot", Calls::Own("DELIVERY"), |call| {
+        Box::pin(append::snapshot(call.store))
+    }),
+    ("queries", Calls::Own("DELIVERY"), |call| {
+        Box::pin(queries::starts(call.store))
+    }),
+    ("filters", Calls::Own("DELIVERY"), |call| {
+        Box::pin(queries::filters(call.store))
+    }),
+    ("live", Calls::Own("DELIVERY"), |call| {
+        Box::pin(live::live(call.store))
+    }),
+    (
+        "reopen-write",
+        Calls::Runs(&[Run {
+            stage: Stage::Write,
+            binding: "FORK",
+            object: "reopen",
+            query: "",
+        }]),
+        |call| Box::pin(reopen::write(call)),
+    ),
+    (
+        "reopen-read",
+        Calls::Runs(&[Run {
+            stage: Stage::Reopen,
+            binding: "FORK",
+            object: "reopen",
+            query: "?saved=122",
+        }]),
+        |call| Box::pin(reopen::read_back(call)),
+    ),
+    ("seed", Calls::Own("FORK"), |call| {
+        Box::pin(seed::seeded(call))
+    }),
+    ("size", Calls::Own("DELIVERY"), |call| {
+        Box::pin(limits::size(call))
+    }),
+    ("cap", Calls::Own("NEAR_CAP"), |call| {
+        Box::pin(limits::cap(call.store))
+    }),
+    ("integers", Calls::Own("NEAR_CAP"), |call| {
+        Box::pin(limits::integers(call))
+    }),
+    ("alarm-set", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm::set(call))
+    }),
+    ("alarm-own", Calls::Own("DELIVERY"), |call| {
+        Box::pin(alarm::own(call))
+    }),
+    ("alarm-arm", Calls::Runs(&ARMED), |call| {
+        Box::pin(alarm::arm(call))
+    }),
+    ("alarm-record", Calls::Runs(&RECORDS), |call| {
+        Box::pin(alarm::record(call.state))
+    }),
+    ("columns", Calls::Own("DELIVERY"), |call| {
+        Box::pin(columns::wrong_types(call))
+    }),
+    ("rollback", Calls::Own("DELIVERY"), |call| {
+        Box::pin(faults::rollback(call))
+    }),
+    ("retry", Calls::Own("DELIVERY"), |call| {
+        Box::pin(faults::retry(call))
+    }),
+    ("rows", Calls::Own("DELIVERY"), |call| {
+        Box::pin(columns::not_written(call))
+    }),
+    ("clock", Calls::Own("DELIVERY"), |_| {
+        Box::pin(clock::workers())
+    }),
+    ("system-clock", Calls::Own("DELIVERY"), |_| {
+        Box::pin(async { clock::system() })
+    }),
+    ("nothing", Calls::Probe, |_| {
         Box::pin(async { Ok("the object answered".to_owned()) })
     }),
 ];
+
+/// The name of the check that lists the others.
+const LIST: &str = "list";
+
+/// The calls the runner makes, one line each: the stage, the binding, the
+/// object, the check and the query, separated by tabs, in the order of
+/// [`CHECKS`] within each stage.
+fn list() -> String {
+    let mut lines = Vec::new();
+    for (name, calls, _) in &CHECKS {
+        let runs = match calls {
+            Calls::Own(binding) => vec![Run {
+                stage: Stage::Check,
+                binding,
+                object: name,
+                query: "",
+            }],
+            Calls::Runs(runs) => runs.to_vec(),
+            Calls::Probe => Vec::new(),
+        };
+        for run in runs {
+            let stage = run.stage.name();
+            let Run {
+                binding,
+                object,
+                query,
+                ..
+            } = run;
+            lines.push(format!("{stage}\t{binding}\t{object}\t{name}\t{query}\n"));
+        }
+    }
+    lines.concat()
+}
 
 /// Runs the check the last segment of `request`'s path names, on `store`,
 /// the object's store, and `state`, the object's state.
@@ -78,10 +251,13 @@ pub(crate) async fn answer(
 ) -> Result<Response> {
     let url = request.url()?;
     let name = url.path_segments().and_then(Iterator::last).unwrap_or("");
-    let outcome = match (store, CHECKS.iter().find(|(check, _)| *check == name)) {
+    if name == LIST {
+        return Response::ok(list());
+    }
+    let outcome = match (store, CHECKS.iter().find(|(check, _, _)| *check == name)) {
         (Err(error), _) => Err(format!("the store did not open: {error:?}")),
         (Ok(_), None) => Err(format!("no check is named {name:?}")),
-        (Ok(store), Some((_, check))) => {
+        (Ok(store), Some((_, _, check))) => {
             let call = Call {
                 state,
                 store,

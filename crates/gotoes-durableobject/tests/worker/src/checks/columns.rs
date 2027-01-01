@@ -1,5 +1,5 @@
 //! Rows the store did not write, read on workerd: the cases of
-//! `gotoes-sqlite`'s `common/sql/row_tests.rs`, each a change made to a
+//! `gotoes-sqlite`'s `src/row_tests.rs`, each a change made to a
 //! stored row by the object's own SQL, and the `Storage` detail the read
 //! of that row gives. The error for a column of the wrong type names the
 //! column from the cursor's `columnNames` (`TIDY.md`, "2026-12-31, slice
