@@ -73,6 +73,17 @@ fn given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics() {
     }));
 }
 
+// The waker does nothing: a future that wakes itself and is ready at the
+// same poll gives its output (`reviews/T25/adversary.md`, round 2, V11b).
+#[test]
+fn given_a_future_that_wakes_itself_and_is_ready_then_its_output_is_returned() {
+    let quote = ready_now(std::future::poll_fn(|cx| {
+        cx.waker().wake_by_ref();
+        std::task::Poll::Ready("quote-1")
+    }));
+    assert_eq!(quote, "quote-1");
+}
+
 // nextest runs each test in a process of its own, so the panic hook this
 // test sets is seen by no other test.
 #[test]
