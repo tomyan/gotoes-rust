@@ -24,7 +24,7 @@ mod run_tests;
 
 /// The query of the earliest expiry among the stored events, over the
 /// expiry index.
-const EARLIEST_EXPIRY: &str = concat!(
+pub(crate) const EARLIEST_EXPIRY: &str = concat!(
     "SELECT expires_seconds, expires_nanos FROM ",
     table!(events),
     " WHERE expires_seconds IS NOT NULL ORDER BY expires_seconds, expires_nanos LIMIT 1"

@@ -82,6 +82,8 @@ mod open;
 mod open_error;
 mod store;
 mod stream;
+#[cfg(test)]
+mod table_names_tests;
 mod traits;
 
 pub use clock::{WorkersClock, WorkersSleep};
