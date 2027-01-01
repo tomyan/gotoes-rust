@@ -389,8 +389,8 @@ one document's events.
 
 ```toml
 [dependencies]
-gotoes = { git = "https://github.com/tomyan/gotoes-rust", rev = "9dc7f2674476043bfa30e83b477bc33ce1f3c120" }  # preview-1
-gotoes-durableobject = { git = "https://github.com/tomyan/gotoes-rust", rev = "9dc7f2674476043bfa30e83b477bc33ce1f3c120" }  # preview-1
+gotoes = { git = "https://github.com/tomyan/gotoes-rust", rev = "9f59e8ebe39a9dffdb08d43ed9c312ef9ddca756" }  # preview-2
+gotoes-durableobject = { git = "https://github.com/tomyan/gotoes-rust", rev = "9f59e8ebe39a9dffdb08d43ed9c312ef9ddca756" }  # preview-2
 worker = "=0.10.0"
 wasm-bindgen = "0.2"   # worker's #[durable_object] macro names it
 ```
@@ -523,7 +523,18 @@ not reach forks (decision 102).
 application's logic against `SqliteStore` or `MemoryStore` behind the traits,
 and keep `gotoes-durableobject` for the object itself. Do not depend on
 SQLite-only items (`SqliteStore::open(path)`) outside the code that makes the
-store.
+store. Test the object itself in workerd under `wrangler dev --local`
+(Miniflare), as this repository does: the gate's workers stage builds a test
+Worker (`crates/gotoes-durableobject/tests/worker`) whose objects open the
+store as above, and runs checks against it there. They cover appends and
+batches with their retries, reads by sequence, queries with each `Start`,
+the filters, `to_seq` and `limit`, live streams, reopening the store after
+workerd restarts on the same storage, `seeded_after`, the 8 MB limit, the
+sequence cap, the alarm (set by an append, moved only earlier, kept when your
+own is earlier, `run_alarm` inside `alarm()`, and the retry alarm after a
+failed run), erasure, a batch the storage refuses part way through (nothing
+of it stored), and `WorkersClock`. Miniflare accepts rows larger than the production limit, so a
+local test shows the store's own `EVENT_SIZE_LIMIT` but not Cloudflare's.
 
 ## Testing an application
 

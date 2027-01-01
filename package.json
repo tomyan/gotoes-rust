@@ -1,0 +1,9 @@
+{
+  "name": "gotoes-rust-workers-check",
+  "private": true,
+  "description": "Test-only tooling: wrangler, which carries Miniflare and workerd, runs the Durable Object store's checks in workerd (scripts/workers-check.mjs; founder decision 114).",
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

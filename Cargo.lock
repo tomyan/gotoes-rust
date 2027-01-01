@@ -487,6 +487,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotoes-durableobject-worker"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "gotoes",
+ "gotoes-durableobject",
+ "serde",
+ "serde_json",
+ "time",
+ "wasm-bindgen",
+ "worker",
+]
+
+[[package]]
 name = "gotoes-localstore"
 version = "0.0.0"
 dependencies = [

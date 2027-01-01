@@ -18,8 +18,9 @@
 #   docs: ...        documents only. Must change no file under crates/ or
 #                    golden/.
 # Only a factory: commit may change the gate's own files (scripts/, .github/,
-# .config/, .cargo/, .claude/, deny.toml, rust-toolchain.toml, any clippy.toml
-# or rustfmt.toml) or the [workspace.lints] table of the root Cargo.toml.
+# .config/, .cargo/, .claude/, deny.toml, rust-toolchain.toml, package.json,
+# package-lock.json, any clippy.toml or rustfmt.toml) or the
+# [workspace.lints] table of the root Cargo.toml.
 #   merge: ...       a merge commit, and only a merge commit. What a merge
 #                    changes beyond its parents is not checked.
 # With an argument, checks that one message file instead (the commit-msg hook).

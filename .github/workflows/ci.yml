@@ -37,7 +37,8 @@ jobs:
           tool: cargo-nextest
       - run: scripts/check fast
 
-  # Docs, dependencies, commit rules and the mutation gate.
+  # Docs, dependencies, the wasm stages, the workers stage, commit rules
+  # and the mutation gate.
   deep:
     needs: fast
     runs-on: ubuntu-24.04
@@ -52,6 +53,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny,cargo-mutants
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      # The workers stage's tools (FACTORY.md, "Gates"; founder decision 114).
+      - run: npm ci
+      - run: cargo install --locked worker-build --version 0.10.0
       - run: scripts/check deep
 
   # Weekly: mutate the whole workspace, not only changed lines.
@@ -65,5 +72,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny,cargo-mutants
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      # The workers stage's tools (FACTORY.md, "Gates"; founder decision 114).
+      - run: npm ci
+      - run: cargo install --locked worker-build --version 0.10.0
       - run: scripts/check full
       - run: scripts/mutation-gate --all
